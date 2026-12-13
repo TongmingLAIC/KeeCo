@@ -101,7 +101,7 @@
   --ifm-h1-font-size: var(--keeco-font-title);
 }
 
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
   .installed-skill-record .plugin-detail-header:has(> .plugin-detail-return) {
     grid-template-columns: auto var(--keeco-space-12) minmax(0, 1fr) auto;
     grid-template-areas: 'back icon title actions' 'summary summary summary summary';
@@ -141,7 +141,7 @@
   }
 }
 
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .installed-skill-record .plugin-detail-header .plugin-detail-title h1 {
     font-size: var(--keeco-font-title);
   }

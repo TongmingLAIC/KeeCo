@@ -14,8 +14,10 @@ import {
   publicAgendaEvent,
   retainAgendaReminder,
   startAgendaSeries,
+  type AgendaDateRange,
   type AgendaRow
 } from './recurrence.js';
+import { dueAgendaOccurrences } from './occurrences.js';
 export { personalAgendaInput } from '@keeco/contracts';
 export { agendaEventMutationSchema } from './mutations.js';
 const fail = (statusCode: number, message: string) =>
@@ -168,7 +170,7 @@ export function personalAgenda(store: AgendaStore, now = () => new Date().toISOS
       await store.saveEvent(owner, next, { source, event });
       return publicAgendaEvent(next);
     },
-    async snapshot(owner: string) {
+    async snapshot(owner: string, range: AgendaDateRange = defaultAgendaRange(now())) {
       const sources = await store.sources(owner);
       const enabled = new Set(
         sources
@@ -177,10 +179,15 @@ export function personalAgenda(store: AgendaStore, now = () => new Date().toISOS
       );
       return {
         sources: sources.filter((s) => enabled.has(s.id)),
-        events: (await expandAgendaSeries(store, owner, sources, defaultAgendaRange(now())))
+        events: (await expandAgendaSeries(store, owner, sources, range))
           .filter((e) => enabled.has(e.sourceId))
           .map(publicAgendaEvent)
       };
+    },
+    async due(owner: string) {
+      return dueAgendaOccurrences(await this.snapshot(owner), Date.parse(now())).map(
+        (group) => group.event
+      );
     }
   };
 }

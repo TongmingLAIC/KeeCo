@@ -7,7 +7,7 @@ import {
   LocalCodeExecution,
   isTestCommand
 } from '../packages/plugins/dist/modules/project-files/local-execution.js';
-import { LocalProjectGit } from '../packages/plugins/dist/modules/project-files/local-git.js';
+import { LocalWorkspaceGit } from '../packages/plugins/dist/modules/git/local-git.js';
 import { link, mkdtemp, mkdir, realpath, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -19,8 +19,7 @@ import { personalWorkspaceRegistrations } from '../apps/api/src/local-workspace-
 import { newEntityId } from '@keeco/ids';
 import { projectSourceLimits } from '@keeco/contracts';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteProjects, SqliteSessionStore } from '@keeco/plugins/sessions';
-import { unavailableSessionRunPorts } from '@keeco/plugins/composition';
+import { openSqliteProjects, openSqliteSessionStore } from '@keeco/plugins/sessions';
 import { LocalProjectFolders } from '@keeco/plugins/projects';
 import { LocalCodeFiles } from '../packages/plugins/dist/modules/project-files/local-files.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
@@ -37,9 +36,8 @@ async function world(submodule = false) {
   try {
     const owner = await ensureTestLocalOwner(db);
     const actor = { tenantId: owner.tenantId, userId: owner.userId };
-    const sessions = new SqliteSessionStore(db, unavailableSessionRunPorts().binding);
-    await sessions.initialize();
-    const projects = await SqliteProjects.open(db);
+    await openSqliteSessionStore(db);
+    const projects = await openSqliteProjects(db);
     const folders = new LocalProjectFolders(projects, data, async () => repository);
     const selected = await folders.choose(actor);
     const project = await folders.create(
@@ -263,7 +261,7 @@ it('refuses text and tree mutations while preserving the original file', async (
 
 it('refuses Git index changes without the Git application permission', async () => {
   const w = await world();
-  const git = new LocalProjectGit(w.folders, w.files);
+  const git = new LocalWorkspaceGit(w.folders, w.files);
   try {
     await promisify(execFile)('git', ['init', '-q'], { cwd: w.repository });
     const review = await git.indexReview(w.actor, w.project.id);

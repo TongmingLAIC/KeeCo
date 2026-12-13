@@ -139,6 +139,8 @@ class ContributionLease {
           onOpen: composer.action.onOpen && this.guard(composer.action.onOpen)
         },
         onModelChange: composer.onModelChange && this.guard(composer.onModelChange),
+        onModelsChange: composer.onModelsChange && this.guard(composer.onModelsChange),
+        onDraft: composer.onDraft && this.guard(composer.onDraft),
         onSubmitBackground: composer.onSubmitBackground && this.guard(composer.onSubmitBackground)
       }
     };

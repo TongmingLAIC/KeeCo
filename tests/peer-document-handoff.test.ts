@@ -6,7 +6,7 @@ import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteDocumentStore, documentDigest, documentHandoffState } from '@keeco/document';
-import { SqliteHandoffStore } from '@keeco/session';
+import { openSqliteHandoffStore } from '@keeco/session';
 import { LocalDocumentHandoff } from '../apps/api/src/local-document-handoff.js';
 
 it('moves full document authority atomically between independent owners and permanently fences the old writer', async () => {
@@ -21,8 +21,7 @@ it('moves full document authority atomically between independent owners and perm
       databases.push(db);
       const documents = new SqliteDocumentStore(db);
       await documents.initialize();
-      const handoffs = new SqliteHandoffStore(db);
-      await handoffs.initialize();
+      const handoffs = await openSqliteHandoffStore(db);
       const nodeId = newEntityId();
       const owner = {
         ...(await ensureTestLocalOwner(db)),
@@ -95,19 +94,19 @@ it('moves full document authority atomically between independent owners and perm
     await expect(
       b.service.activate(b.owner, sealed.record, { ...sealed.proof, epoch: sealed.proof.epoch + 1 })
     ).rejects.toThrow('Proof');
-    expect((await b.db.query('SELECT document_id FROM local_document_states')).rows).toHaveLength(
-      0
-    );
+    expect(
+      (await b.db.query('SELECT DISTINCT document_id FROM document_revisions')).rows
+    ).toHaveLength(0);
     await b.db.query(
-      "CREATE TEMP TRIGGER isolated_activation_failure BEFORE INSERT ON local_document_states BEGIN SELECT RAISE(ABORT,'isolated activation failure'); END"
+      "CREATE TEMP TRIGGER isolated_activation_failure BEFORE INSERT ON document_revisions BEGIN SELECT RAISE(ABORT,'isolated activation failure'); END"
     );
     await expect(b.service.activate(b.owner, sealed.record, sealed.proof)).rejects.toThrow(
       'isolated activation failure'
     );
     expect((await b.handoffs.read(sealed.record.transferId))?.phase).toBe('source-sealed');
-    expect((await b.db.query('SELECT document_id FROM local_document_states')).rows).toHaveLength(
-      0
-    );
+    expect(
+      (await b.db.query('SELECT DISTINCT document_id FROM document_revisions')).rows
+    ).toHaveLength(0);
     await b.db.query('DROP TRIGGER isolated_activation_failure');
     await b.service.activate(b.owner, sealed.record, sealed.proof);
     await a.service.complete(sealed.record.transferId, sealed.proof);
@@ -139,8 +138,7 @@ it('moves full document authority atomically between independent owners and perm
     await expect(b.documents.readDocument(a.owner, id, 0)).rejects.toThrow('not found');
     const restoredDocuments = new SqliteDocumentStore(a.db);
     await restoredDocuments.initialize();
-    const restoredHandoffs = new SqliteHandoffStore(a.db);
-    await restoredHandoffs.initialize();
+    const restoredHandoffs = await openSqliteHandoffStore(a.db);
     new LocalDocumentHandoff({
       store: restoredHandoffs,
       documents: restoredDocuments,
@@ -156,7 +154,7 @@ it('moves full document authority atomically between independent owners and perm
       })
     ).rejects.toThrow('frozen or sealed');
     expect(
-      (await b.db.query('SELECT transfer_id FROM local_document_handoff_staging')).rows
+      (await b.db.query('SELECT transfer_id FROM document_handoff_staging')).rows
     ).toHaveLength(0);
     await expect(
       a.service.prepare(

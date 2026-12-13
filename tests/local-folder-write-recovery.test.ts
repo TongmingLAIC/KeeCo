@@ -121,6 +121,21 @@ it.each([
   90000
 );
 
+it('journals a native write to its selected session directory with Projects disabled', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-selected-folder-write-')));
+  const folder = join(root, 'repository');
+  try {
+    await mkdir(folder);
+    await writeFile(join(root, 'key'), randomBytes(32), { mode: 0o600 });
+    await writeFile(join(folder, 'source.txt'), 'original text');
+    const { receipt } = await worker(root, 'selected-folder');
+    expect(receipt.outcome).toBe('succeeded');
+    expect(await readFile(join(folder, 'source.txt'), 'utf8')).toBe('committed text');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}, 90000);
+
 it.each(['create-before', 'create-after'])(
   'resumes atomic file creation through the native bridge at %s link publication',
   async (point) => {

@@ -5,8 +5,8 @@ import { expect, it } from 'vitest';
 import {
   ArtifactService,
   FsBlobStore,
-  SqliteArtifactMetaStore,
-  SqliteArtifactReferenceIndex
+  openSqliteArtifactReferenceIndex,
+  openSqliteArtifactMetaStore
 } from '@keeco/artifacts';
 import { SqliteDatabase } from '@keeco/storage';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
@@ -18,21 +18,18 @@ it.each(['orphan scan', 'remove duplicate'])(
     const path = join(root, 'owner.sqlite');
     const objects = join(root, 'attachments');
     let db = await SqliteDatabase.open(path);
-    const openService = (database: SqliteDatabase) => {
-      const meta = new SqliteArtifactMetaStore(database);
-      const pins = new SqliteArtifactReferenceIndex(database);
+    const openService = async (database: SqliteDatabase) => {
+      const meta = await openSqliteArtifactMetaStore(database);
+      const pins = await openSqliteArtifactReferenceIndex(database);
       return {
         pins,
-        meta,
         service: new ArtifactService(meta, new FsBlobStore(objects), undefined, undefined, pins)
       };
     };
-    let active = openService(db);
+    let active = await openService(db);
     try {
       const owner = await ensureTestLocalOwner(db);
-      const { pins, meta, service } = active;
-      await meta.initialize();
-      await pins.initialize();
+      const { pins, service } = active;
       const body = Buffer.from('only retained copy');
       const upload = (name: string) =>
         service.put({
@@ -64,7 +61,7 @@ it.each(['orphan scan', 'remove duplicate'])(
       await service.close();
       await db.close();
       db = await SqliteDatabase.open(path);
-      active = openService(db);
+      active = await openService(db);
       expect(await active.pins.list(owner.tenantId, record.id)).toMatchObject([
         { referenceId: 'session:attachment', digest: null, blobKey: null }
       ]);

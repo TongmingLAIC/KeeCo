@@ -290,7 +290,7 @@ it('projects permission review only for an admitted native tool call', async () 
   });
   const applicationDeclaration = {
     id: newEntityId(),
-    capability: 'project.shell.run',
+    capability: 'shell.run',
     destination: '本机项目与代码'
   };
   const refusedDeclaration = { ...applicationDeclaration, id: newEntityId() };
@@ -298,7 +298,7 @@ it('projects permission review only for an admitted native tool call', async () 
     runId: 'run-native',
     callId: 'call-native',
     attemptId: 'attempt-native',
-    providerOrTool: 'project.shell.run',
+    providerOrTool: 'shell.run',
     kind: 'tool' as const,
     intentRecordedAt: '2026-10-12T01:00:00.000Z',
     intent: {

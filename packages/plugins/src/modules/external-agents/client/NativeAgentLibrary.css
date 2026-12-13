@@ -12,6 +12,7 @@
 }
 
 .native-agent-project {
+  container: native-agent-project / inline-size;
   border-block-end: 1px solid var(--keeco-color-split);
 }
 
@@ -62,7 +63,7 @@
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 480px) {
+@container native-agent-project (max-width: 480px) {
   .native-agent-project-content {
     margin-inline-start: var(--keeco-space-4);
   }

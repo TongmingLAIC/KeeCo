@@ -6,9 +6,9 @@ export {
 } from './plugin-owner-pg.js';
 import { nodeIdentityCrypto } from './platform-crypto-node.js';
 export {
-  PgPeerSessionAuthorization,
+  CloudPeerSessionAuthorization,
   type CloudPeerSessionBinding
-} from './peer-authorization-pg.js';
+} from './peer-session-authorization.js';
 export {
   readResourceAuthenticatedAccount,
   type DeviceResourceAuthentication,
@@ -91,7 +91,18 @@ export {
   type UserStatus
 } from './store.js';
 export { InMemoryIdentityStore, type InMemoryIdentityStoreOptions } from './memory.js';
-export { InvalidRolesError, PgIdentityStore, type PgIdentityStoreOptions } from './pg.js';
+export {
+  InvalidRolesError,
+  SqlIdentityStore,
+  canonicalizeCreateRoles,
+  identityOnlyPersonalSpacePurge,
+  openSqliteIdentityStore,
+  provisionPersonalSpace,
+  purgePersonalSpaceIn,
+  type IdentityStoreOptions,
+  type PersonalSpaceHostPurge
+} from './identity-store.js';
+export { purgePersonalHostData } from './personal-space-purge.js';
 export {
   isPbkdf2Record,
   migrateLegacyIdentity,
@@ -140,8 +151,8 @@ export {
   type ExternalIdentityBinding,
   type ExternalIdentityBindingRepository
 } from './channel-binding.js';
-export { PgExternalIdentityBindingRepository } from './channel-binding-pg.js';
-export { PgChannelEnterpriseTenantReader } from './channel-enterprise-pg.js';
+export { SqlExternalIdentityBindingRepository } from './channel-binding-store.js';
+export { SqlChannelEnterpriseTenantReader } from './channel-enterprise.js';
 export {
   ACCOUNT_ERRORS,
   IDENTITY_ERRORS,
@@ -164,8 +175,10 @@ export {
   permissionDomain,
   roleScope,
   validateRoleAssignment,
+  directoryStorage,
   type DirectoryTx,
   type EffectiveAccess,
+  type GovernanceSubject,
   type IdentityAuditEntry,
   type IdentityAuditWriter,
   type IdentityTransactor,
@@ -195,13 +208,6 @@ export {
   type IdentityAuthorizationDeps,
   type RoleAdministrationKind
 } from './authorization-service.js';
-export {
-  InMemoryIdentityAuditLog,
-  InMemoryRoleDirectoryStore,
-  MemoryDirectoryTx,
-  MemoryIdentityTransactor,
-  type DirectorySeedExtension
-} from './authorization-memory.js';
 // Round 22: resource-authorization permission registry (plugin.* / mcp.*) —
 // the adapter contract for the plugin-platform StandardAuthority and the
 // protocol-mcp InstalledMcpPolicy wiring in app.ts.
@@ -220,11 +226,12 @@ export {
   type StandardActionName
 } from './resource-permissions.js';
 export {
-  PgIdentityAuditWriter,
-  PgIdentityTransactor,
-  PgRoleDirectoryStore,
-  type PgDirectoryTx
-} from './authorization-pg.js';
+  SqlIdentityAuditWriter,
+  SqlIdentityTransactor,
+  SqlRoleDirectoryStore,
+  identityAuditLogTable,
+  readIdentityGovernanceEvidence
+} from './authorization-sql.js';
 export {
   IdentityAuthorizationServiceHost,
   createIdentityAuthorizationPlugin
@@ -295,11 +302,7 @@ export {
   normalizeServiceAccountStatus
 } from './service-accounts/types.js';
 export type { ServiceAccountStore } from './service-accounts/port.js';
-export { InMemoryServiceAccountStore } from './service-accounts/memory.js';
-export { PgServiceAccountStore } from './service-accounts/pg.js';
-// EC-03 local half of "resolve account/device/workload": the same store and
-// authority contract on the SQLite owner (staged directory batches).
-export { SqliteServiceAccountStore, serviceAccountAuthorityOf } from './service-accounts/sqlite.js';
+export { SqlServiceAccountStore, serviceAccountAuthorityOf } from './service-accounts/sql-store.js';
 export { ServiceAccountService, type ServiceAccountDeps } from './service-accounts/service.js';
 export {
   ServiceAccountServiceHost,
@@ -330,10 +333,15 @@ export {
 // T04: neutral account use-case port + PG/SQLite adapters, local identity
 // authority (schema/store/directory) for the personal no-PostgreSQL entry.
 export { type AccountIdentityStorePort, type AccountUseCaseMetadata } from './account-store.js';
-export { PgAccountIdentityStore } from './account-store-pg.js';
 export {
-  SqliteAccountIdentityStore,
-  type SqliteAccountStoreOptions,
+  SqlAccountIdentityStore,
+  bindLoginDevice,
+  openSqliteAccountIdentityStore,
+  type AccountIdentityStoreOptions,
+  type AccountMintMetadata,
+  type AccountSessionCredential
+} from './account-store-sql.js';
+export {
   type SqliteOwnerDatabase,
   type SqliteOwnerResult,
   type SqliteOwnerStatement
@@ -363,9 +371,10 @@ export {
   type DeviceCredentialDenial
 } from './device-authorization.js';
 export {
-  SqliteDeviceAuthorizationStore,
-  type SqliteDeviceAuthorizationOptions
-} from './device-authorization-sqlite.js';
+  DeviceAuthorizationStore,
+  openSqliteDeviceAuthorizationStore,
+  type DeviceAuthorizationOptions
+} from './device-authorization-store.js';
 // One-call device-subject authorization: EC-06a/I11 delegation gates judge
 // under the owner user behind the credential, never the channel itself.
 export {
@@ -377,12 +386,14 @@ export {
 // EC-05 sync-plane ports identity owns (structurally compatible with A03's
 // consuming interfaces; A01 injects them at composition).
 export {
-  SqliteCatalogOwnerResolver,
-  SqliteHandoffGovernance,
-  PgHandoffGovernance,
-  SqliteMaterialPolicy,
-  SqliteAccountClaimProofs,
-  PgAccountClaimProofs,
+  HostCatalogOwnerResolver,
+  openSqliteCatalogOwnerResolver,
+  SqlHandoffGovernance,
+  openSqliteHandoffGovernance,
+  HostMaterialPolicy,
+  openSqliteMaterialPolicy,
+  AccountClaimProofs,
+  openSqliteAccountClaimProofs,
   type AccountClaimPrincipalProofPort,
   type AccountClaimProofPort,
   type ClaimProofVerification,
@@ -391,21 +402,21 @@ export {
   type HandoffGovernanceDecision,
   type MaterialDisposition,
   type MaterialPolicyReview,
-  type MaterialReviewDescriptor,
-  type PgIdentityQueryExecutor
+  type MaterialReviewDescriptor
 } from './sync-governance.js';
 // Trusted source for A03's SessionAcceptInput.authorityCeiling: identity
 // derives the authority facts from the authenticated subject (account /
 // bound device / service account) instead of six ad-hoc route objects.
 export {
-  SqliteAuthorityCeilingSource,
+  AuthorityCeilingSource,
+  openSqliteAuthorityCeilingSource,
   type AuthorityCeilingFacts,
   type AuthorityCeilingInput,
   type AuthorityCeilingOutcome,
   type AuthorityCeilingPort,
   type AuthorityCeilingRefusal,
   type AuthoritySubjectRef,
-  type SqliteAuthorityCeilingOptions
+  type AuthorityCeilingOptions
 } from './authority-ceiling.js';
 export {
   DeviceTrustError,
@@ -431,11 +442,18 @@ export {
   type PairingInvitationIssued,
   type PairingPurpose
 } from './device-trust.js';
-export { SqliteDeviceTrustStore, type SqliteDeviceTrustOptions } from './device-trust-sqlite.js';
-// W5-N1 / EC-06b cloud side: PostgreSQL twin of the device trust plane
-// (DeviceTrustPort + DeviceEndpointPort + DeviceAuthorizationPort +
-// OutboundCredentialPort). DDL is A01's migration (proposal: 0278).
-export { PgDeviceTrustStore, type PgDeviceTrustOptions } from './device-trust-pg.js';
+export {
+  DeviceTrustStore,
+  openSqliteDeviceTrustStore,
+  pairingInvitationsTable,
+  trustClockTable,
+  deviceConnectionsTable,
+  deviceEndpointsTable,
+  deviceAuthorizationCacheTable,
+  outboundTargetCredentialsTable,
+  type DeviceTrustOptions,
+  type DeviceTrustTransaction
+} from './device-trust-store.js';
 // Startup persistent-identity capability check (EC-03a delivery row: verify
 // the persistent capability instead of merely requiring a database object).
 export {
@@ -446,8 +464,8 @@ export {
 // EC-05c/EC-08: identity-owned exit policy facts — the A02 piece of A03's
 // CloudExitFactsPort (governance derived from tenant kind, never caller-set).
 export {
-  PgIdentityExitFacts,
-  SqliteIdentityExitFacts,
+  IdentityExitFacts,
+  openSqliteIdentityExitFacts,
   type ExitGovernance,
   type IdentityExitFactsPort,
   type TenantExitPolicy
@@ -464,18 +482,18 @@ export {
   type AccountMergeStatus,
   type AccountMergeStep
 } from './account-merge.js';
-export { SqliteAccountMergeStore, type AccountMergeTokenResolver } from './account-merge-sqlite.js';
-// EC-05c cloud side: PostgreSQL twin of the account merge port — same
-// judgment table, error codes, state machine and audit actions as SQLite;
-// row locks + CAS replace `coordinate`. DDL is A01's migration (0280).
-export { PgAccountMergeStore } from './account-merge-pg.js';
-// Claim write faces behind one port (ruling §二.3): the SQLite bodies moved
-// verbatim, plus the PG twin the cloud composition injects via
-// `AccountClaimAuthorizer.openWith`.
+export {
+  AccountMergeStore,
+  accountIdHistoryTable,
+  accountMergePlansTable,
+  accountMergeReceiptsTable,
+  openSqliteAccountMergeStore,
+  type AccountMergeTokenResolver
+} from './account-merge-store.js';
 export {
   AccountClaimImportError,
-  PgAccountClaimWrites,
-  SqliteAccountClaimWrites,
+  AccountClaimWrites,
+  type AccountClaimWritesOptions,
   type AccountClaimWritePort,
   type ClaimedAccountImport
 } from './account-claim-writes.js';
@@ -485,7 +503,7 @@ export {
 export {
   ACCOUNT_CLAIM_MATERIAL_TTL_MS,
   AccountClaimMaterialError,
-  PgAccountClaimMaterialStore,
+  SqlAccountClaimMaterialStore,
   type AccountClaimMaterial,
   type AccountClaimMaterialConsumption,
   type AccountClaimMaterialRefusalReason,
@@ -504,13 +522,6 @@ export {
   type AccountClaimRequest,
   type AccountClaimAuthorizerDeps
 } from './account-claim-authorizer.js';
-export { SqliteIdentityStore } from './sqlite.js';
-export {
-  SqliteIdentityAuditWriter,
-  SqliteIdentityTransactor,
-  SqliteRoleDirectoryStore,
-  type SqliteDirectoryTx
-} from './authorization-sqlite.js';
 export {
   AccountClosureError,
   type AccountClosureBlocker,
@@ -534,7 +545,6 @@ export {
 export {
   LoginDeviceService,
   LoginDeviceError,
-  bindLoginDevice,
   describeLoginDevice,
   type LoginDeviceView,
   type LoginDeviceMetadata,
@@ -544,13 +554,17 @@ export {
 export { nodeIdentityCrypto };
 export * from './local-owner-store.js';
 export * from './local-owner-migration.js';
-export { SqliteAccountConnections, type AccountConnection } from './account-connections-sqlite.js';
-export { PgDeviceAccess, serverInstanceId } from './device-access-pg.js';
+export {
+  AccountConnections,
+  openSqliteAccountConnections,
+  type AccountConnection
+} from './account-connections.js';
+export { DeviceAccess, serverInstanceId } from './device-access.js';
 
 export { enterpriseModelAccessAllowed } from './enterprise-model-access.js';
 export * from './peer-trust.js';
-export * from './peer-trust-sqlite.js';
-export * from './peer-authorization-sqlite.js';
+export * from './peer-trust-store.js';
+export * from './peer-authorization-store.js';
 
 export {
   personalDataOwnerId,
@@ -563,11 +577,12 @@ export * from './authorization-evidence.js';
 export * from './governance-evidence.js';
 
 export {
-  createPgManagementSessions,
-  PgManagementSessionStore,
-  AccountManagementAuthority
-} from './management-sessions-pg.js';
-export { SqliteHostManagementSessionStore } from './management-sessions-sqlite.js';
+  AccountManagementAuthority,
+  AccountManagementSessionStore,
+  createAccountManagementSessions,
+  HostManagementSessionStore,
+  openSqliteHostManagementSessions
+} from './management-session-stores.js';
 export {
   LocalOwnerManagementAuthority,
   type LocalManagementAuthentication

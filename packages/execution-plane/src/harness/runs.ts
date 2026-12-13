@@ -1,3 +1,4 @@
+import { currentCapabilityId } from '@keeco/contracts';
 import {
   isOnDemandSessionTool,
   SESSION_TOOL_USE_GUIDANCE,
@@ -77,6 +78,7 @@ import {
   type StreamResult
 } from './native-model-receipt.js';
 import {
+  DeviceModelRequestTooLargeError,
   splitSessionPreviewText,
   toolReviewApprovalPrefix,
   type SessionModelRetry
@@ -993,7 +995,7 @@ export class AgentRunBridge {
           ];
           if (!binding.onDemandPluginContext && catalog.some((c) => !c.file))
             requested.push('catalog.consult');
-          if (catalog.some((c) => c.file)) requested.push('project.files.read');
+          if (catalog.some((c) => c.file)) requested.push('workspace.files.read');
           if (binding.skills?.length || catalog.some((c) => c.kind === 'skill' && !c.file))
             requested.push('skill.read');
           const visible = await discoverContinuedTools(
@@ -1205,7 +1207,7 @@ export class AgentRunBridge {
                     .filter((c) => c.kind === kind)
                     .flatMap((c) => {
                       const tool = c.file
-                        ? 'project.files.read'
+                        ? 'workspace.files.read'
                         : kind === 'agent'
                           ? 'catalog.consult'
                           : 'skill.read';
@@ -1476,7 +1478,8 @@ export class AgentRunBridge {
                       calls.some(
                         (call) =>
                           !call.receipt &&
-                          call.intent?.executionPin?.capability === 'project.files.write'
+                          currentCapabilityId(call.intent?.executionPin?.capability ?? '') ===
+                            'workspace.files.write'
                       )
                         ? await this.ledger.listRecoverableResourceCalls(
                             ownership,
@@ -2198,6 +2201,8 @@ export class AgentRunBridge {
  */
 export class BridgeApprovalService implements ApprovalService {
   private readonly pendingDelegations = new Map<string, Promise<ApprovalOutcome>>();
+  /** Pending cards of a run as this holder first saw them; a released card leaves the set. */
+  private readonly pendingCards = new WeakMap<LiveHold, Promise<Set<string>>>();
 
   constructor(
     private readonly holds: ReadonlyMap<string, LiveHold>,
@@ -2346,7 +2351,52 @@ export class BridgeApprovalService implements ApprovalService {
     });
     const declaration = preparation && applicationDeclarationOf(preparation);
     if (declaration) rememberApplicationDeclaration(exec, declaration);
+    if (decision.kind === 'allow' && decision.approvalRevision !== undefined)
+      await this.releaseSupersededAsk(
+        hold,
+        String(exec.callId),
+        sha256Hex(JSON.stringify(args)),
+        decision.approvalRevision
+      );
     return decision;
+  }
+
+  /**
+   * A pending card that only a former decision raised is closed when the live policy allows
+   * the same call again. The waiting loop does this every 500 ms while someone waits; this
+   * also covers cards nobody is waiting on, such as after a restart.
+   */
+  private async releaseSupersededAsk(
+    hold: LiveHold,
+    callId: string,
+    requestDigest: string,
+    revision: number
+  ) {
+    const runId = hold.ownership.runId;
+    try {
+      let pending = this.pendingCards.get(hold);
+      if (!pending) {
+        pending = this.approvals.port
+          .listApprovals(runId)
+          .then(
+            (rows) =>
+              new Set(rows.filter((row) => row.status === 'pending').map((row) => row.callId))
+          );
+        this.pendingCards.set(hold, pending);
+      }
+      // One attempt per card and holder: a refusal or a failure leaves it to a person.
+      if (!(await pending).delete(callId)) return;
+      await this.approvals.port.decideApproval({
+        runId,
+        callId,
+        decision: 'approved',
+        requestDigest,
+        decidedBy: `policy:recheck:${revision}`,
+        now: new Date()
+      });
+    } catch {
+      // The live verdict stands either way.
+    }
   }
 
   async request(input: Parameters<ApprovalService['request']>[0]): Promise<ApprovalOutcome> {
@@ -2728,7 +2778,8 @@ function attachDurableToolDispatch(
     const atomicResource =
       !!ledger.commitResourceResult &&
       !!hold.executionSeal &&
-      (capability === 'project.files.write' || capability === 'memory.write');
+      (currentCapabilityId(capability ?? '') === 'workspace.files.write' ||
+        capability === 'memory.write');
     // A completed call can predate the marker and carries its original
     // declaration even though receipt replay does not request permission again.
     const declaration = original?.receipt
@@ -2871,15 +2922,20 @@ function attachDurableToolDispatch(
               )
             : await next()
         );
+        // An error the tool body settled on is its own report and stays a known
+        // failure. The effect is unknown only when the tool says so, or when an
+        // external-effect body was interrupted before its report could count.
+        const code = result.isError ? result.error.info?.code : undefined;
+        const refusedBeforeEffect =
+          code === 'ABORTED_BEFORE_DISPATCH' || code === 'DISPATCH_REFUSED';
         const unknown =
           result.isError &&
-          (result.error.info?.code === 'EXTERNAL_UNKNOWN' ||
+          (code === 'EXTERNAL_UNKNOWN' ||
             result.error.message.includes('external side effect state unknown') ||
             (!atomicResource &&
+              !refusedBeforeEffect &&
               facts.sideEffect === 'external-unknown' &&
-              !['ABORTED_BEFORE_DISPATCH', 'DISPATCH_REFUSED'].includes(
-                result.error.info?.code ?? ''
-              )));
+              (code === 'ABORTED' || exec.signal.aborted)));
         const outcome: DispatchReceipt['outcome'] = !result.isError
           ? 'succeeded'
           : unknown
@@ -3562,6 +3618,13 @@ function attachDurableDispatch(
                   ? { status }
                   : {})
               };
+              const overflowStatus =
+                cause instanceof DeviceModelRequestTooLargeError
+                  ? 413
+                  : provider?.code === 'provider_context_exceeded' &&
+                      (provider.status === 400 || provider.status === 403)
+                    ? provider.status
+                    : undefined;
               const contextOverflow: NativeContextOverflow | undefined =
                 chunk.reason.kind === 'error' &&
                 modelInput &&
@@ -3569,12 +3632,11 @@ function attachDurableDispatch(
                 !modelOutputObserved &&
                 !options.signal?.aborted &&
                 !hold.lost &&
-                provider?.code === 'provider_context_exceeded' &&
-                (provider.status === 400 || provider.status === 403)
+                overflowStatus
                   ? {
                       version: 'native-context-overflow-v1',
                       requestDigest: modelInput.requestDigest,
-                      status: provider.status
+                      status: overflowStatus
                     }
                   : undefined;
               const failedResult = {

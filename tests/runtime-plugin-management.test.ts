@@ -1,5 +1,5 @@
 import { Context, Service, type Plugin } from '@keeco/cordis';
-import { SqliteLocalOwnerStore } from '@keeco/identity';
+import { openSqliteLocalOwnerStore } from '@keeco/identity';
 import { isEntityId } from '@keeco/ids';
 import { memoryProjection } from '@keeco/plugins/memory';
 import { openComposition, runtimeManagementEntries } from '@keeco/plugins/composition';
@@ -38,7 +38,7 @@ async function fixture() {
   cleanups.push(() => db.close());
   const box = new SecretsBox({ masterKey: generateMasterKey() });
   const localOwner = await (
-    await SqliteLocalOwnerStore.open(db, {
+    await openSqliteLocalOwnerStore(db, {
       sessionTtlMs: 60_000,
       deviceName: 'isolated-controls',
       sealer: {

@@ -9,7 +9,7 @@ import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src
 import { applicationDeclarationOf } from '../packages/execution-plane/dist/application-permission-port.js';
 import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import {
   SqliteRunStore,
   PgMirroringSessionLedgerQueries,
@@ -21,9 +21,10 @@ import {
   SqliteApplicationInvocation,
   createRunPrincipalReader
 } from '@keeco/execution-plane';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 it.each([true])(
   'validates genuine whiteboard tool consumers and native declarations with Session binding=%s',
@@ -59,7 +60,7 @@ it.each([true])(
       const sessionQueries = new PgMirroringSessionLedgerQueries(db);
       const store = await SqliteRunStore.open(db, { sessions: sessionQueries });
       const proof = await (
-        await SqliteAuthorityCeilingSource.open(db)
+        await openSqliteAuthorityCeilingSource(db)
       ).ceiling({
         subject: { kind: 'local-owner', ownerId: owner.ownerId },
         workspaceId: 'personal'
@@ -147,7 +148,7 @@ it.each([true])(
         approvalMode: 'full_access',
         now: new Date()
       });
-      const ledger = new SqliteRunLedgerPort(db),
+      const ledger = localRunLedger(db),
         runtimeSessionId = newEntityId();
       expect(
         (
@@ -203,7 +204,9 @@ it.each([true])(
       const approve = createRunToolApprovalPolicyCore(
         store,
         { waiver: async () => null },
-        permissions
+        permissions,
+        undefined,
+        permissionControl
       );
       expect(
         await approve({
@@ -400,7 +403,7 @@ it.each([true])(
         const value = await query(sql, params);
         if (
           pause &&
-          sql === 'SELECT body FROM whiteboards WHERE id=?' &&
+          sql === 'SELECT body FROM whiteboards WHERE id = ?' &&
           params?.[0] === board.id
         ) {
           pause = false;

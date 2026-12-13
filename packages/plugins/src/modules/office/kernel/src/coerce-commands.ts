@@ -13,17 +13,31 @@ const INTEGER_FIELDS = new Set([
   'widthEmu',
   'heightEmu',
   'indentLevel',
-  'baseline'
+  'baseline',
+  'durationMs'
 ]);
 const NUMBER_FIELDS = new Set([
   'characterSpacingPt',
   'fontSizePt',
   'lineSpacingPercent',
   'spaceBeforePt',
-  'spaceAfterPt'
+  'spaceAfterPt',
+  'brightness',
+  'contrast'
 ]);
-const BOOLEAN_FIELDS = new Set(['bold', 'italic', 'underline', 'strike']);
-const STRING_ARRAY_FIELDS = new Set(['bullets', 'categories']);
+const BOOLEAN_FIELDS = new Set([
+  'bold',
+  'italic',
+  'underline',
+  'strike',
+  'firstRow',
+  'lastRow',
+  'firstColumn',
+  'lastColumn',
+  'bandColumn',
+  'bandRow'
+]);
+const STRING_ARRAY_FIELDS = new Set(['bullets', 'categories', 'elementIds']);
 const JSON_FIELDS = new Set(['paragraphs', 'colors', 'series', 'range']);
 
 /**

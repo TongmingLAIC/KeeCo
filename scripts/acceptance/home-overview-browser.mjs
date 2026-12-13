@@ -6,9 +6,9 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { newEntityId, isEntityId } from '@keeco/ids';
-import { PgSessionStore, PgSessionResourceStore } from '@keeco/session';
+import { pgSessionStore, SqlSessionResourceStore } from '@keeco/session';
 import { createPresentation } from '@keeco/office-kernel';
 import { docxEngine } from '../../packages/plugins/src/modules/office/service/dist/formats.js';
 import { buildApp } from '../../apps/api/dist/app.js';
@@ -141,8 +141,8 @@ try {
         [accountId]
       )
     ).rows[0];
-    const store = new PgSessionStore(pool),
-      resources = new PgSessionResourceStore(pool);
+    const store = pgSessionStore(pool),
+      resources = new SqlSessionResourceStore(postgresEngine(pool, { detached: true }));
     const word = docxEngine.compose(docxEngine.create('十月的一个下午', 'blank').document, {
       kind: 'docx',
       title: '十月的一个下午',

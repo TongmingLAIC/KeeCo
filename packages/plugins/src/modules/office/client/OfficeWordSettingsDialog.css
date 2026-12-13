@@ -1,4 +1,5 @@
 .office-word-settings {
+  container: office-word-settings / inline-size;
   color: var(--app-text, #303641);
   font-size: 12px;
 }
@@ -114,7 +115,7 @@
 .office-word-settings-footer-spacer {
   flex: 1;
 }
-@media (max-width: 560px) {
+@container office-word-settings (max-width: 420px) {
   .office-word-settings-grid,
   .office-word-settings-checks {
     grid-template-columns: minmax(0, 1fr);

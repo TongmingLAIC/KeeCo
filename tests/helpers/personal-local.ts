@@ -22,7 +22,7 @@ import type { ControlHostInfo } from '../../apps/desktop/src/protocol.js';
 export interface PersonalLocalRoot {
   root: string;
   data: string;
-  objects: string;
+  artifacts: string;
   work: string;
   cache: string;
   backups: string;
@@ -44,7 +44,7 @@ export async function createPersonalLocalRoot(
   const layout: PersonalLocalRoot = {
     root,
     data: join(root, 'data'),
-    objects: join(root, 'objects'),
+    artifacts: join(root, 'artifacts'),
     work: join(root, 'work'),
     cache: join(root, 'cache'),
     backups: join(root, 'backups'),
@@ -61,7 +61,7 @@ export async function createPersonalLocalRoot(
   for (const directory of [
     layout.root,
     layout.data,
-    layout.objects,
+    layout.artifacts,
     layout.work,
     layout.cache,
     layout.backups,

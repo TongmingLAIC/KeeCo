@@ -9,6 +9,7 @@ import { createPool, databaseStatus, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 
 import { registerWorkspaceSearchRoutes } from '../apps/api/src/workspace-search.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -41,12 +42,12 @@ describePg('physical retirement of the Collaboration aggregate', () => {
       VALUES ($1,$2,'main',1,'text','human','owner','archive-secret',now())`,
       [messageId, id]
     );
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
   }, 60000);
   afterAll(async () => {
     if (!pool) return;
     try {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
@@ -89,7 +90,7 @@ describePg('physical retirement of the Collaboration aggregate', () => {
         ?.name
     ).toBe('document_collaboration_states');
     expect(await databaseStatus(pool, schema)).toBe('ready');
-    expect(await migrate(pool, resolve('migrations'), schema)).toEqual([]);
+    expect(await migrateTestSchema(pool, schema)).toEqual([]);
   });
 
   it('prevents resurrection and archive mutation while permitting explicit account erasure', async () => {

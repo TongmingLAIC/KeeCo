@@ -1,3 +1,6 @@
+import type { StorageTransaction } from '@keeco/storage/driver';
+import type { UserStatus } from './identity-records.js';
+
 /**
  * Role / permission directory domain, ported from the legacy
  * TongminLAIC identity module:
@@ -382,11 +385,26 @@ export interface EffectiveAccess {
 }
 
 /**
- * Branded transaction handle. Callers cannot accidentally pass another
- * subsystem's handle; backends attach their own execution context.
+ * The open storage transaction a directory operation runs in. Every store the
+ * operation touches reads and writes through `storage` and nothing else, so
+ * the facts it decides on and the writes it makes commit together.
  */
 export interface DirectoryTx {
   readonly directoryTx: 'identity-directory-tx';
+  readonly storage: StorageTransaction;
+}
+
+/** The storage of a directory transaction; a foreign or absent handle is refused before any statement runs. */
+export function directoryStorage(tx: unknown, owner: string): StorageTransaction {
+  if (
+    typeof tx !== 'object' ||
+    tx === null ||
+    (tx as Partial<DirectoryTx>).directoryTx !== 'identity-directory-tx' ||
+    typeof (tx as Partial<DirectoryTx>).storage !== 'object' ||
+    (tx as Partial<DirectoryTx>).storage === null
+  )
+    throw new Error(`transaction handle required by ${owner}`);
+  return (tx as DirectoryTx).storage;
 }
 
 export interface IdentityTransactor {
@@ -431,21 +449,27 @@ export type TenantKind = 'personal' | 'organization' | 'team';
 
 export const TENANT_KINDS: readonly TenantKind[] = ['personal', 'organization', 'team'];
 
+/** What governance needs to know about a subject, read inside its transaction. */
+export interface GovernanceSubject {
+  id: string;
+  tenantId: string;
+  status: UserStatus;
+  /** Linked to exactly one active account, as `IdentityStore.isAccountSubjectActive`. */
+  accountActive: boolean;
+}
+
 /**
- * The durable role/permission directory authority. The PostgreSQL
- * implementation is the production authority; the in-memory implementation
- * exists for behavior tests and the no-database profile, exactly like
- * InMemoryIdentityStore.
+ * The durable role/permission directory authority.
  *
- * Mutation methods REQUIRE a transaction handle: a production write that can
- * run half-committed on a bare pool is not an authority. Reads accept one
+ * Mutation methods REQUIRE a transaction handle: a write that can run
+ * half-committed outside a transaction is not an authority. Reads accept one
  * optionally so governance can re-read authority inside the same locked
  * transaction it writes in.
  */
 export interface RoleDirectoryStore {
   listRoles(): Promise<RoleDirectoryEntry[]>;
   listPermissions(): Promise<PermissionDirectoryEntry[]>;
-  getRolesByCodes(codes: readonly string[]): Promise<RoleDirectoryEntry[]>;
+  getRolesByCodes(codes: readonly string[], tx?: DirectoryTx): Promise<RoleDirectoryEntry[]>;
   getPermissionByCode(code: string): Promise<PermissionDirectoryEntry | null>;
   /** Effective access anchored at `tenantId` ('' = the platform anchor). */
   effectiveAccess(tenantId: string, userId: string, tx?: DirectoryTx): Promise<EffectiveAccess>;
@@ -461,7 +485,7 @@ export interface RoleDirectoryStore {
    * statement on PG) for the authorize() decision path.
    */
   effectivePermissions(tenantId: string, userId: string, tx?: DirectoryTx): Promise<string[]>;
-  getTenantStatus(tenantId: string): Promise<TenantStatusView>;
+  getTenantStatus(tenantId: string, tx?: DirectoryTx): Promise<TenantStatusView>;
   /**
    * Tenant kind for GOVERNANCE-WRITE guards only: personal spaces reject
    * member/role administration because those concepts do not exist there —
@@ -469,11 +493,11 @@ export interface RoleDirectoryStore {
    * when no tenant row exists (same unknown-tenant semantics as status).
    */
   getTenantKind(tenantId: string, tx?: DirectoryTx): Promise<TenantKind | null>;
+  governanceSubject(userId: string, tx: DirectoryTx): Promise<GovernanceSubject | null>;
   /**
-   * Row-lock a governance subject by user id for this transaction so the
-   * subject-fact reads and the writes that follow are serialized against
-   * concurrent status/anchor/role changes (PG: SELECT … FOR UPDATE; the
-   * memory transactor is serialized). Returns false when no user row exists.
+   * Lock a governance subject's tenant and user rows for this transaction so
+   * the subject-fact reads and the writes that follow are serialized against
+   * concurrent status/anchor/role changes. Returns false when no user row exists.
    * The tenant anchor is verified AFTER the lock, from the locked row's own
    * facts — the lock itself must not conflate "different tenant" with
    * "unknown actor".

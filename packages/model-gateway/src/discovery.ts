@@ -1,6 +1,27 @@
-import { geminiBase, versionedBase } from '@keeco/model-adapters/providers/endpoint-base';
 import type { LanguageProtocol } from '@keeco/contracts/language-protocol';
 import { PROVIDER_MODEL_CAPABILITIES, type ProviderModelCapability } from '@keeco/contracts';
+import {
+  connectionModelService,
+  connectionModelServiceRoute,
+  connectionModelServiceSetup
+} from '@keeco/contracts/omniroute/model-service-setup';
+import {
+  modelApiKeyHeaders,
+  modelDirectoryProtocols,
+  modelProtocolAuthentication,
+  modelProtocolHeaders,
+  modelProviderQueryProtocols,
+  type ModelApiKeyAuthentication,
+  type ModelProviderFoundationModel,
+  type ModelProviderModelDirectory,
+  type ModelProviderQueryProtocol,
+  type ModelProviderSpendSnapshot,
+  type ModelServiceQuery
+} from '@keeco/contracts/model-service-interfaces';
+import {
+  normalizedProviderEndpoint,
+  runtimeProviderBase
+} from '@keeco/contracts/provider-endpoint';
 import type { ModelCatalogStore } from './catalog/port.js';
 import type {
   CatalogActor,
@@ -17,8 +38,6 @@ type FetchLike = typeof fetch;
 interface ProbeSpec {
   readonly path: string;
   readonly method: 'GET' | 'POST';
-  readonly auth: 'bearer' | 'x-api-key' | 'x-goog-api-key';
-  readonly headers?: Record<string, string>;
   readonly body?: Record<string, unknown>;
 }
 
@@ -31,29 +50,24 @@ const PROBES: Readonly<Record<string, ProbeSpec>> = {
   'openai.chat': {
     path: '/chat/completions',
     method: 'POST',
-    auth: 'bearer',
     body: { model: 'probe', max_tokens: 1, messages: [{ role: 'user', content: 'ping' }] }
   },
   'ark.chat': {
     path: '/chat/completions',
     method: 'POST',
-    auth: 'bearer',
     body: { model: 'probe', max_tokens: 1, messages: [{ role: 'user', content: 'ping' }] }
   },
   'openai.responses': {
     path: '/responses',
     method: 'POST',
-    auth: 'bearer',
     body: { model: 'probe', max_output_tokens: 1, input: 'ping' }
   },
   'anthropic.messages': {
     path: '/messages',
     method: 'POST',
-    auth: 'x-api-key',
-    headers: { 'anthropic-version': '2023-06-01' },
     body: { model: 'probe', max_tokens: 1, messages: [{ role: 'user', content: 'ping' }] }
   },
-  'gemini.generate_content': { path: '/models', method: 'GET', auth: 'x-goog-api-key' }
+  'gemini.generate_content': { path: '/models', method: 'GET' }
 };
 
 function probeFor(protocol: string, baseUrl: string): { spec: ProbeSpec; url: string } {
@@ -64,9 +78,7 @@ function probeFor(protocol: string, baseUrl: string): { spec: ProbeSpec; url: st
       400,
       `protocol ${protocol} has no probe endpoint`
     );
-  const base =
-    protocol === 'gemini.generate_content' ? geminiBase(baseUrl) : versionedBase(baseUrl);
-  return { spec, url: `${base}${spec.path}` };
+  return { spec, url: `${runtimeProviderBase(protocol, baseUrl)}${spec.path}` };
 }
 
 function positiveCapacity(value: unknown): value is number {
@@ -122,14 +134,12 @@ function declaredCapabilities(metadata: Record<string, unknown>): ProviderModelC
   });
 }
 
-function headersFor(spec: ProbeSpec, credential: string): Record<string, string> {
-  const headers: Record<string, string> = {
-    ...(spec.auth === 'bearer'
-      ? { authorization: `Bearer ${credential}` }
-      : { [spec.auth]: credential })
+function headersFor(protocol: string, method: ProbeSpec['method'], key: string) {
+  return {
+    ...modelApiKeyHeaders(modelProtocolAuthentication(protocol), key),
+    ...modelProtocolHeaders(protocol),
+    ...(method === 'POST' ? { 'content-type': 'application/json' } : {})
   };
-  if (spec.method === 'POST') headers['content-type'] = 'application/json';
-  return { ...headers, ...spec.headers };
 }
 
 /**
@@ -148,7 +158,11 @@ function classify(status: number | null): { endpointExists: boolean; failureKind
   return { endpointExists: true, failureKind: null };
 }
 
-function parseDiscoveredModels(list: unknown[], gemini: boolean): DiscoveredModel[] {
+function parseDiscoveredModels(
+  list: unknown[],
+  gemini: boolean,
+  includeProtocolMetadata: boolean
+): DiscoveredModel[] {
   const models: DiscoveredModel[] = [];
   for (const entry of list) {
     if (typeof entry !== 'object' || entry === null) continue;
@@ -166,7 +180,14 @@ function parseDiscoveredModels(list: unknown[], gemini: boolean): DiscoveredMode
         ? metadata.name.replace(/^models\//, '')
         : metadata.id;
     if (typeof id !== 'string' || id.length === 0) continue;
-    const ownedBy = metadata.owned_by;
+    const model = {
+      upstreamModelId: id,
+      ownedBy: typeof metadata.owned_by === 'string' ? metadata.owned_by : null
+    };
+    if (!includeProtocolMetadata) {
+      models.push(model);
+      continue;
+    }
     const contextLength = gemini
       ? metadata.inputTokenLimit
       : firstCapacity(metadata.context_length, metadata.max_input_tokens);
@@ -175,8 +196,7 @@ function parseDiscoveredModels(list: unknown[], gemini: boolean): DiscoveredMode
       : firstCapacity(metadata.max_output_tokens, metadata.max_tokens);
     const declared = declaredCapabilities(metadata);
     models.push({
-      upstreamModelId: id,
-      ownedBy: typeof ownedBy === 'string' ? ownedBy : null,
+      ...model,
       ...(positiveCapacity(contextLength) ? { contextLength } : {}),
       ...(positiveCapacity(maxOutputTokens) ? { maxOutputTokens } : {}),
       ...(declared.includes('image-input') ? { vision: true } : {}),
@@ -186,6 +206,154 @@ function parseDiscoveredModels(list: unknown[], gemini: boolean): DiscoveredMode
   }
   return models;
 }
+
+function parseArkLanguageModels(list: unknown[]): DiscoveredModel[] {
+  return list.flatMap((entry) => {
+    const { id, domain, modalities, token_limits, features, context_window, max_output_tokens } =
+      record(entry);
+    if (typeof id !== 'string' || !id || (domain !== 'LLM' && domain !== 'VLM')) return [];
+    const limits = record(token_limits);
+    const contextLength = firstCapacity(limits.context_window, context_window);
+    const maxOutputTokens = firstCapacity(limits.max_output_token_length, max_output_tokens);
+    const inputModalities = record(modalities).input_modalities;
+    const capabilities: ProviderModelCapability[] = [];
+    if (Array.isArray(inputModalities)) {
+      if (inputModalities.includes('image')) capabilities.push('image-input');
+      if (inputModalities.includes('video')) capabilities.push('video-input');
+      if (inputModalities.includes('audio')) capabilities.push('audio-input');
+    }
+    const tools = record(record(features).tools);
+    if (tools.function_calling === true) capabilities.push('tools');
+    if (tools.web_search === true) capabilities.push('web-search');
+    if (record(record(features).thinking).type === 'enabled') capabilities.push('reasoning');
+    return [
+      {
+        upstreamModelId: id,
+        ownedBy: null,
+        ...(contextLength === undefined ? {} : { contextLength }),
+        ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
+        ...(capabilities.includes('image-input') && { vision: true }),
+        ...(capabilities.includes('reasoning') && { reasoning: true }),
+        ...(capabilities.length > 0 && { providerCapabilities: capabilities })
+      }
+    ];
+  });
+}
+
+function parseFoundationModels(payload: unknown): ModelProviderFoundationModel[] {
+  const data = record(payload).data;
+  if (!Array.isArray(data))
+    throw new CatalogError('modelhub_unavailable', 502, '供应商返回的基础模型目录格式无效。');
+  const readModalities = (value: unknown) =>
+    Array.isArray(value)
+      ? value.filter((item): item is string => typeof item === 'string')
+      : undefined;
+  const models = new Map<string, ModelProviderFoundationModel>();
+  for (const entry of data) {
+    const metadata = record(entry);
+    const { id, name, version, domain, status, modalities, token_limits } = metadata;
+    if (typeof id !== 'string' || !id) continue;
+    const { input_modalities, output_modalities } = record(modalities);
+    const { context_window, max_input_token_length, max_output_token_length } =
+      record(token_limits);
+    const inputModalities = readModalities(input_modalities);
+    const outputModalities = readModalities(output_modalities);
+    const contextWindow = firstCapacity(context_window, metadata.context_window);
+    const maxOutputTokens = firstCapacity(max_output_token_length, metadata.max_output_tokens);
+    models.set(id, {
+      id,
+      ...(typeof name === 'string' && { name }),
+      ...(typeof version === 'string' && { version }),
+      ...(typeof domain === 'string' && { domain }),
+      ...(typeof status === 'string' && { lifecycleStatus: status }),
+      ...(inputModalities && { inputModalities }),
+      ...(outputModalities && { outputModalities }),
+      ...(contextWindow !== undefined && { contextWindow }),
+      ...(positiveCapacity(max_input_token_length) && { maxInputTokens: max_input_token_length }),
+      ...(maxOutputTokens !== undefined && { maxOutputTokens })
+    });
+  }
+  return [...models.values()];
+}
+
+async function parseSpendJson(response: Response): Promise<unknown> {
+  return JSON.parse(await response.text(), (_key, value, context?: { source?: string }) =>
+    typeof value === 'number' ? context?.source : value
+  ) as unknown;
+}
+
+function parseSpendSnapshot(
+  payload: unknown,
+  providerId: string,
+  queryId: string
+): ModelProviderSpendSnapshot {
+  const data = record(record(payload).data);
+  const amount = (value: unknown) =>
+    typeof value === 'string' &&
+    value.length <= 80 &&
+    /^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(value)
+      ? value
+      : null;
+  const total = amount(data.usage);
+  if (total === null)
+    throw new CatalogError('modelhub_unavailable', 502, '供应商未返回有效的 Key 用量。');
+  return {
+    providerId,
+    queryId,
+    source: 'provider',
+    scope: 'api-key',
+    unit: 'credit',
+    total,
+    daily: amount(data.usage_daily),
+    weekly: amount(data.usage_weekly),
+    monthly: amount(data.usage_monthly)
+  };
+}
+
+type GatewayQueryProtocol = {
+  [
+    P in ModelProviderQueryProtocol
+  ]: (typeof modelProviderQueryProtocols)[P]['execution'] extends 'gateway' ? P : never;
+}[ModelProviderQueryProtocol];
+
+/** The gateway sends one unpaginated GET that carries only the declared API key. */
+interface GatewayQueryCodec {
+  readonly method: 'GET';
+  readonly path: string;
+  readonly authentication: ModelApiKeyAuthentication;
+  readonly pagination: { readonly mode: 'single' };
+  readonly query?: never;
+  readonly headers?: never;
+  readonly requestEncoding?: never;
+}
+
+const gatewayQueries: {
+  readonly [P in GatewayQueryProtocol]: {
+    readonly codec: GatewayQueryCodec;
+    decode?(response: Response): Promise<unknown>;
+    read(
+      payload: unknown,
+      providerId: string,
+      queryId: string
+    ): ModelProviderSpendSnapshot | ModelProviderModelDirectory;
+  };
+} = {
+  'ark.base-models': {
+    codec: modelProviderQueryProtocols['ark.base-models'],
+    read: (payload, providerId, queryId) => ({
+      providerId,
+      queryId,
+      source: 'provider',
+      scope: 'foundation-models',
+      models: parseFoundationModels(payload)
+    })
+  },
+  'openrouter.key': {
+    codec: modelProviderQueryProtocols['openrouter.key'],
+    decode: parseSpendJson,
+    read: parseSpendSnapshot
+  }
+};
 
 export interface ProviderProbeOptions {
   readonly store: ModelCatalogStore;
@@ -200,7 +368,7 @@ export interface ProviderProbeOptions {
 export type { DiscoveredModel } from './catalog/types.js';
 
 /**
- * Provider probing: model discovery ({base}/models) and per-protocol
+ * Provider probing: model discovery and per-protocol
  * handshakes whose evidence lands in provider_protocol_checks. All failures
  * are sanitized to kind/status/upstream-request-id — never response bodies or
  * credential material. Implements the structural `ProviderProbePort`; the
@@ -217,34 +385,111 @@ export class ProviderProbe implements ProviderProbePort {
     protocol?: LanguageProtocol,
     onPage?: (size: number) => void
   ): Promise<DiscoveredModel[]> {
-    const credential = this.options.credentials.resolve(provider);
     const language = providerDiscoveryProtocol(provider, protocol);
-    const gemini = language === 'gemini.generate_content';
-    const base = gemini ? geminiBase(provider.baseUrl) : versionedBase(provider.baseUrl);
-    const url = new URL(base + '/models');
-    const headers = headersFor({ ...PROBES[language]!, method: 'GET' }, credential);
+    const endpoint = normalizedProviderEndpoint(provider.baseUrl) ?? provider.baseUrl;
+    const base = runtimeProviderBase(language, endpoint);
+    const registered =
+      connectionModelServiceRoute(provider, language) ??
+      (protocol === undefined ? connectionModelServiceSetup(provider) : undefined);
+    const discovery = registered?.modelService.discovery;
+    if (discovery?.mode === 'manual')
+      throw new CatalogError(
+        'modelhub_protocol_unsupported',
+        422,
+        '此连接请手动添加模型 ID 或推理接入点 ID。'
+      );
+    const fallbackDirectory =
+      language === 'gemini.generate_content'
+        ? 'gemini.models'
+        : language === 'anthropic.messages'
+          ? 'anthropic.models'
+          : 'openai.models';
+    const directory = modelDirectoryProtocols[discovery?.protocol ?? fallbackDirectory];
+    const directoryProtocol = discovery ? directory.protocol : language;
+    const gemini = directoryProtocol === 'gemini.generate_content';
+    const directoryEndpoint =
+      discovery && discovery.endpoint !== registered?.modelService.endpoint
+        ? discovery.baseUrl
+        : endpoint;
+    const directoryBase = runtimeProviderBase(directoryProtocol, directoryEndpoint);
+    const url = new URL(directoryBase + directory.path);
+    const reportsRouteCapabilities =
+      directoryBase === base && directoryProtocol === (registered?.protocol ?? language);
+    const credential = this.options.credentials.resolve(provider);
+    const headers = headersFor(directoryProtocol, directory.method, credential);
     const signal = AbortSignal.timeout(this.options.timeoutMs ?? 15_000);
     const models = new Map<string, DiscoveredModel>();
     const visited = new Set<string>();
     while (true) {
-      const { json } = await this.fetchJson(url.href, { headers, redirect: 'error', signal });
+      const { json } = await this.fetchJson(url.href, {
+        method: directory.method,
+        headers,
+        redirect: 'error',
+        signal
+      });
       const payload = record(json);
       const list = gemini ? payload.models : (payload.data ?? json);
       if (!Array.isArray(list))
         throw new CatalogError('modelhub_unavailable', 502, '供应商返回的模型列表格式无效。');
       onPage?.(list.length);
-      for (const model of parseDiscoveredModels(list, gemini))
-        models.set(model.upstreamModelId, model);
-      const more = gemini
-        ? Boolean(payload.nextPageToken)
-        : language === 'anthropic.messages' && payload.has_more === true;
+      // A sibling directory identifies available models, while capabilities belong to the inference endpoint.
+      const discovered =
+        discovery?.protocol === 'ark.language-models'
+          ? parseArkLanguageModels(list)
+          : parseDiscoveredModels(list, gemini, reportsRouteCapabilities);
+      for (const model of discovered) models.set(model.upstreamModelId, model);
+      const pagination = directory.pagination;
+      if (pagination.mode === 'single') return [...models.values()];
+      const cursor = payload[pagination.response];
+      const more = 'more' in pagination ? payload[pagination.more] === true : Boolean(cursor);
       if (!more) return [...models.values()];
-      const cursor = gemini ? payload.nextPageToken : payload.last_id;
       if (typeof cursor !== 'string' || !cursor || visited.has(cursor))
         throw new CatalogError('modelhub_unavailable', 502, '供应商返回了无效的模型列表分页游标。');
       visited.add(cursor);
-      url.searchParams.set(gemini ? 'pageToken' : 'after_id', cursor);
+      url.searchParams.set(pagination.request, cursor);
     }
+  }
+
+  async readProviderQuery(
+    provider: ProviderRecord,
+    query: ModelServiceQuery
+  ): Promise<ModelProviderSpendSnapshot | ModelProviderModelDirectory> {
+    const gateway = Object.hasOwn(gatewayQueries, query.protocol)
+      ? gatewayQueries[query.protocol as GatewayQueryProtocol]
+      : undefined;
+    const codec = gateway?.codec;
+    const registered = connectionModelService(provider);
+    // The gateway runs a query only on the endpoint the connection's own registration declares it.
+    if (
+      !gateway ||
+      !codec ||
+      !registered ||
+      query.endpoint !== registered.endpoint.id ||
+      query.baseUrl !== registered.endpoint.baseUrl ||
+      ![...registered.service.modelQueries, ...registered.service.usageQueries].some(
+        ({ id, protocol, baseUrl }) =>
+          id === query.id && protocol === query.protocol && baseUrl === query.baseUrl
+      )
+    )
+      throw new CatalogError(
+        'modelhub_protocol_unsupported',
+        422,
+        '此查询接口需要对应的供应商连接。'
+      );
+    const { json } = await this.fetchJson(
+      query.baseUrl + codec.path,
+      {
+        method: codec.method,
+        headers: modelApiKeyHeaders(
+          codec.authentication,
+          this.options.credentials.resolve(provider)
+        ),
+        redirect: 'error',
+        signal: AbortSignal.timeout(this.options.timeoutMs ?? 15_000)
+      },
+      gateway.decode
+    );
+    return gateway.read(json, provider.id, query.id);
   }
 
   async checkProtocol(
@@ -267,7 +512,7 @@ export class ProviderProbe implements ProviderProbePort {
       const response = await this.fetchImpl(url, {
         method: spec.method,
         redirect: 'error',
-        headers: headersFor(spec, credential),
+        headers: headersFor(protocol, spec.method, credential),
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
         signal: AbortSignal.timeout(this.options.timeoutMs ?? 15_000)
       });
@@ -298,7 +543,8 @@ export class ProviderProbe implements ProviderProbePort {
 
   private async fetchJson(
     url: string,
-    init: RequestInit
+    init: RequestInit,
+    decode: (response: Response) => Promise<unknown> = (response) => response.json()
   ): Promise<{ json: unknown; status: number }> {
     let response: Response;
     try {
@@ -315,10 +561,10 @@ export class ProviderProbe implements ProviderProbePort {
     }
     let json: unknown = null;
     try {
-      json = await response.json();
+      json = await decode(response);
     } catch {
       if (init.signal?.aborted)
-        throw new CatalogError('modelhub_unavailable', 502, '读取供应商模型列表超时。');
+        throw new CatalogError('modelhub_unavailable', 502, '供应商查询超时。');
       // Body intentionally discarded — only the shape matters, not the text.
     }
     if (!response.ok) {
@@ -330,7 +576,7 @@ export class ProviderProbe implements ProviderProbePort {
       throw new CatalogError(
         'modelhub_unavailable',
         502,
-        `model discovery failed: ${classified.failureKind ?? 'http_error'} (${response.status}).${hint}`
+        `provider query failed: ${classified.failureKind ?? 'http_error'} (${response.status}).${hint}`
       );
     }
     return { json, status: response.status };

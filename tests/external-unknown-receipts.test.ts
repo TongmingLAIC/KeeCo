@@ -19,6 +19,7 @@ import {
   type RunStore,
   type ServiceObservation
 } from '@keeco/agent-runtime';
+import { runApproval } from './helpers/permission-policy.js';
 
 const SCRIPT_BASE = Date.parse('2026-09-19T00:00:00Z');
 const SCOPE = { tenantId: 'tenant-a', workspaceId: 'ws-1' } as const;
@@ -50,6 +51,7 @@ async function makeService(handle: StoreHandle, model: ModelClient) {
   const observations: ServiceObservation[] = [];
   let idSeq = 0;
   const service = new AgentRunService({
+    approvalPolicy: runApproval(handle.store),
     store: handle.store,
     targets: [new LocalTrustedTarget(model, builtinTestCapabilities())],
     authority: 'local-test',

@@ -7,27 +7,27 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { PgSessionStore } from '@keeco/session';
+import { pgSessionStore } from '@keeco/session';
 import {
   CreatorRegistry,
   CreatorService,
-  PgCreatorStore,
+  SqlCreatorStore,
   creatorDigest
 } from '@keeco/creator-runtime';
 import { skillCreatorContribution } from '@keeco/skill-creator';
 import {
   OptimizationRegistry,
   OptimizationService,
-  PgOptimizationStore,
+  SqlOptimizationStore,
   budgetSchema
 } from '@keeco/optimization-runtime';
 import { skillOptimizerContribution } from '@keeco/skill-optimizer';
 import {
   BenchmarkRegistry,
   EvaluationService,
-  PgEvaluationStore,
+  SqlEvaluationStore,
   EvaluationError,
   evaluationDigest as digest
 } from '@keeco/evaluation';
@@ -118,7 +118,7 @@ try {
   const me = await (await get('/api/v1/me')).json();
   const actor = { tenantId: me.tenantId, userId: me.id, sessionId: newEntityId() };
   assert.ok(actor.tenantId && actor.userId);
-  const sessions = new PgSessionStore(pool);
+  const sessions = pgSessionStore(pool);
   await sessions.createSession({
     ...actor,
     workspaceId: config.runtime.workspaceId,
@@ -198,7 +198,10 @@ try {
     }
   };
   benchmarkRegistry.register(bench);
-  const evaluation = new EvaluationService(benchmarkRegistry, new PgEvaluationStore(pool));
+  const evaluation = new EvaluationService(
+    benchmarkRegistry,
+    new SqlEvaluationStore(postgresEngine(pool, { detached: true }))
+  );
   const plan = (await evaluation.catalog())[0];
   const registry = new CreatorRegistry();
   registry.register(skillCreatorContribution());
@@ -207,7 +210,7 @@ try {
   const contents = new Map();
   const creator = new CreatorService({
     registry,
-    store: new PgCreatorStore(pool),
+    store: new SqlCreatorStore(postgresIsolatedEngine(pool)),
     authorize: async () => {},
     evaluation: {
       service: evaluation,
@@ -332,38 +335,42 @@ try {
     digest: digest('baseline'),
     snapshot: {}
   };
-  const optimizer = new OptimizationService(new PgOptimizationStore(pool), optimizerRegistry, {
-    authorize: async () => {},
-    capture: async () => baseline,
-    validate: async () => {},
-    suite: async () => ({
-      id: plan.id,
-      digest: plan.digest,
-      development: [],
-      holdout: [],
-      minGain: 0,
-      repeats: 1,
-      benchmark: plan
-    }),
-    tokenReservation: () => 100,
-    generate: async (input) => ({
-      content:
-        input.responseFormat === 'json_object'
-          ? JSON.stringify({ instruction: 'fixed', hypothesis: '协议替身修复' })
-          : '{}',
-      totalTokens: 4,
-      modelFingerprint: 'controlled-model'
-    }),
-    execute: async () => {
-      throw Error('native path only');
-    },
-    check: () => true,
-    evaluation,
-    adopt: async () => {
-      throw Error('Acceptance never adopts');
-    },
-    recover: async () => undefined
-  });
+  const optimizer = new OptimizationService(
+    new SqlOptimizationStore(postgresIsolatedEngine(pool)),
+    optimizerRegistry,
+    {
+      authorize: async () => {},
+      capture: async () => baseline,
+      validate: async () => {},
+      suite: async () => ({
+        id: plan.id,
+        digest: plan.digest,
+        development: [],
+        holdout: [],
+        minGain: 0,
+        repeats: 1,
+        benchmark: plan
+      }),
+      tokenReservation: () => 100,
+      generate: async (input) => ({
+        content:
+          input.responseFormat === 'json_object'
+            ? JSON.stringify({ instruction: 'fixed', hypothesis: '协议替身修复' })
+            : '{}',
+        totalTokens: 4,
+        modelFingerprint: 'controlled-model'
+      }),
+      execute: async () => {
+        throw Error('native path only');
+      },
+      check: () => true,
+      evaluation,
+      adopt: async () => {
+        throw Error('Acceptance never adopts');
+      },
+      recover: async () => undefined
+    }
+  );
   let job = await optimizer.accept(actor, 'skill', {
     inputId: newEntityId(),
     inputSeq: 1,

@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import AutomationPage from './AutomationPage';
 import { AutomationEditorPage } from '@keeco/plugins/automation/client/AutomationEditorPage';
+import { keeAttentionPrompt } from '@keeco/plugins/kee/skills/attention';
+import attentionSkill from '../../../../packages/plugins/src/modules/kee/skills/attention/SKILL.md?raw';
 import { fromAutomationTaskWire } from '@keeco/plugins/automation/client/automationTaskModel';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { PageErrorBoundary } from '@keeco/components/basic/PageErrorBoundary';
@@ -464,6 +466,7 @@ function AutomationRoutes() {
         <Route path="/automations/new" element={<AutomationPage />} />
         <Route path="/automations/edit" element={<AutomationPage />} />
         <Route path="/automations/:taskId" element={<AutomationPage />} />
+        <Route path="/notifications" element={<LocationProbe />} />
         <Route path="/" element={<LocationProbe />} />
         <Route path="/session/:id" element={<LocationProbe />} />
       </Routes>
@@ -696,6 +699,37 @@ describe('AutomationPage interactions', () => {
     expect(created.schedule.timezone).toBeTruthy();
   });
 
+  it('shows creation time and links a conversation task back to its source', async () => {
+    const createdAt = '2026-11-12T02:00:00.000Z';
+    tenant.tasks = [
+      task(),
+      task({
+        id: 'from-chat',
+        name: '会话提醒',
+        source: 'conversation',
+        createdAt,
+        creationSession: { id: 'source-session', title: '安排工作提醒' }
+      }),
+      task({ id: 'old-chat-task', name: '早期提醒', source: 'conversation' })
+    ];
+    await renderAutomation('/automations?filter=enabled');
+
+    expect(screen.getByRole('columnheader', { name: '创建时间' })).toBeTruthy();
+    const row = screen.getByRole('link', { name: '会话提醒' }).closest('tr')!;
+    expect(within(row).getByText(/对话内创建/)).toBeTruthy();
+    expect(row.querySelector('td time')?.getAttribute('datetime')).toBe(createdAt);
+    expect(row.querySelector('td time')?.textContent).toContain('11月12日');
+    const older = screen.getByRole('link', { name: '早期提醒' }).closest('tr')!;
+    expect(within(older).getByText(/来源会话不可用/)).toBeTruthy();
+    expect(within(older).getAllByRole('link')).toHaveLength(1);
+    expect(screen.getByText(/手动创建/)).toBeTruthy();
+
+    fireEvent.click(within(row).getByRole('link', { name: '安排工作提醒' }));
+    expect((await screen.findByTestId('location')).textContent).toBe(
+      '/session/source-session|return:/automations?filter=enabled'
+    );
+  });
+
   it('filters paused tasks, opens their detail page and edits from there', async () => {
     tenant.tasks = [task(), task({ id: 'automation-weekly', name: '每周回顾', enabled: false })];
     await renderAutomation();
@@ -774,6 +808,40 @@ describe('AutomationPage interactions', () => {
     );
     fireEvent.click(recent.getByRole('link', { name: /已完成/ }));
     expect(screen.getByRole('button', { name: '打开会话' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '返回' }));
+    fireEvent.click(screen.getByRole('button', { name: '返回列表' }));
+    expect(screen.getByRole('heading', { name: '自动化任务' })).toBeTruthy();
+  });
+
+  it('returns to notifications after reviewing a task run and its history', async () => {
+    tenant.tasks = [task()];
+    tenant.runs = [
+      {
+        id: 'run-1',
+        tenantId: 'tenant-1',
+        taskId: 'automation-daily',
+        status: 'succeeded',
+        scheduledAt: '2026-11-12T01:00:00Z',
+        createdAt: '2026-11-12T01:00:00Z'
+      }
+    ];
+    await renderAutomation('/automations/automation-daily?returnTo=%2Fnotifications');
+    expect(screen.getByRole('button', { name: '返回通知' })).toBeTruthy();
+
+    const recent = within(screen.getByRole('region', { name: '最近运行' }));
+    fireEvent.click(recent.getByRole('link', { name: /已完成/ }));
+    expect(screen.getByRole('heading', { name: '运行详情' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '返回' }));
+    fireEvent.click(screen.getByRole('link', { name: '运行记录' }));
+    fireEvent.click(screen.getByRole('button', { name: '返回通知' }));
+    expect(screen.getByTestId('location').textContent).toBe('/notifications');
+  });
+
+  it('returns to notifications when the linked task is missing', async () => {
+    await renderAutomation('/automations/automation-missing?returnTo=%2Fnotifications');
+    const dialog = await screen.findByRole('dialog', { name: '找不到这个自动化任务' });
+    fireEvent.click(within(dialog).getByRole('button', { name: '返回通知' }));
+    expect(screen.getByTestId('location').textContent).toBe('/notifications');
   });
 
   it('pauses from the detail page through a designed confirmation', async () => {
@@ -984,6 +1052,56 @@ describe('AutomationPage interactions', () => {
       expect(save).toHaveBeenCalledWith(
         expect.objectContaining({ name: '我的修改', definitionDigest: 'reviewed' })
       )
+    );
+  });
+
+  it('keeps a KeeBot change source intact through the directory, detail and editor', async () => {
+    const base = keeAttentionPrompt(attentionSkill.replace(/^---[\s\S]*?\n---\s*/, ''), true);
+    const original = base + '\n\n优先提醒本周到期的事项。';
+    const summary = '核对需要你处理的事项，说明变化并附上来源链接。';
+    tenant.tasks = [
+      task({
+        prompt: original,
+        schedule: {
+          kind: 'change',
+          source: 'items.due@1',
+          resource: 'owner',
+          timezone: 'UTC'
+        },
+        observation: { status: 'waiting' }
+      })
+    ];
+    await renderAutomation();
+    expect(screen.getAllByText(/到期跟进事项有更新时/).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('link', { name: '每日简报' }));
+    expect(screen.getByText('等待到期跟进事项更新')).toBeTruthy();
+    expect(screen.getByText(summary, { exact: false }).textContent).toContain(
+      '优先提醒本周到期的事项。'
+    );
+    expect(screen.queryByText(/items\.read/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '编辑' }));
+    expect((screen.getByLabelText('任务内容') as HTMLTextAreaElement).value).toBe(
+      summary + '\n\n优先提醒本周到期的事项。'
+    );
+    expect(screen.getByLabelText('来源').textContent).toBe('到期跟进事项');
+    expect(screen.queryByText('owner')).toBeNull();
+    expect(screen.queryByRole('combobox', { name: '关注的记忆' })).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: '按时间' }));
+    fireEvent.click(screen.getByRole('radio', { name: '来源变化时' }));
+    fireEvent.change(screen.getByLabelText('任务名称'), { target: { value: '更新后的名称' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }));
+    await waitFor(() => expect(tenant.updated[0]?.body.patchFields).toEqual(['name']));
+    expect(tenant.updated[0]?.body.prompt).toBe(original);
+    fireEvent.click(await screen.findByRole('button', { name: '编辑' }));
+    fireEvent.change(screen.getByLabelText('任务内容'), {
+      target: { value: summary + '\n\n只提醒今天。' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }));
+    await waitFor(() =>
+      expect(tenant.updated[1]?.body).toMatchObject({
+        prompt: base + '\n\n只提醒今天。',
+        patchFields: ['prompt']
+      })
     );
   });
 

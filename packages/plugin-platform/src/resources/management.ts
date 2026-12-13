@@ -580,18 +580,21 @@ export class AppStoreManagementService {
     return queued;
   }
   async control(owner: AppStoreOwner, id: string, input: AppStoreControlInput) {
-    await this.rejectProductManaged(
-      owner,
-      (await this.installation(owner, id)).installation.itemId
-    );
+    // Host inspection would make an enclosing read consumer depend on the very
+    // installation row this command changes.
+    const installation = this.required(await this.installations.get(owner, id));
+    await this.rejectProductManaged(owner, installation.itemId);
     const replay = await this.installations.replayControl(owner, id, input);
     if (replay) return replay;
     if (input.action === 'enable') {
-      const detail = await this.installation(owner, id);
-      if (detail.effective)
-        await this.adapters.source?.revalidate(owner, detail.effective.plan.graph);
-      if (detail.effective)
-        await this.checkSecrets(owner, this.preparationSettings(detail.effective.plan));
+      const revision = installation.effectiveRevisionId
+        ? await this.installations.getRevision(owner, installation.effectiveRevisionId)
+        : null;
+      if (revision) {
+        const plan = await this.plan(owner, revision.planId);
+        await this.adapters.source?.revalidate(owner, plan.graph);
+        await this.checkSecrets(owner, this.preparationSettings(plan));
+      }
     }
     const result = await this.installations.control(owner, id, input);
     this.adapters.host?.onOperationQueued?.(result.operation);

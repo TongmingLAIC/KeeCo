@@ -1,26 +1,30 @@
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import Fastify from 'fastify';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { SqliteDatabase, createPool, migrate } from '@keeco/storage';
+import { SqliteDatabase, createPool, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
-  PgAgentPlatformStore,
-  SqliteAgentPlatformStore,
-  type AgentPlatformStore
+  type AgentPlatformStore,
+  SqlAgentPlatformStore,
+  openSqliteAgentPlatformStore
 } from '@keeco/agent-platform';
 import {
-  PgWorkflowExecutionStore,
-  SqliteWorkflowExecutionStore,
+  SqlWorkflowExecutionStore,
+  openSqliteWorkflowExecutionStore,
   type WorkflowExecutionStore,
   type CreateWorkflowExecution
 } from '@keeco/execution-plane';
 import { registerWorkflowExecutionRoutes } from '../apps/api/src/workflow-executions.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 // Actual queue records and HTTP reads in isolated storage. No runtime/model/tool substitute.
 for (const driver of ['sqlite', 'postgres'] as const) {
@@ -36,18 +40,19 @@ for (const driver of ['sqlite', 'postgres'] as const) {
       let platform: AgentPlatformStore;
       if (driver === 'sqlite') {
         db = await SqliteDatabase.open(join(root, 'queue.sqlite'));
-        const sqlite = new SqliteWorkflowExecutionStore(db);
-        await sqlite.initialize();
+        const sqlite = await openSqliteWorkflowExecutionStore(db);
         store = sqlite;
-        platform = await SqliteAgentPlatformStore.open(db);
+        platform = await openSqliteAgentPlatformStore(db);
       } else {
         const config = await loadConfig('.local/test-database.yaml');
         if (!config.database) throw new Error('Isolated TEST database required');
         schema = `workflow_pages_${randomBytes(6).toString('hex')}`;
         pool = createPool(boundedTestDatabase(config.database, schema), () => {});
-        await migrate(pool, resolve('migrations'), schema);
-        store = new PgWorkflowExecutionStore(pool);
-        platform = new PgAgentPlatformStore(pool);
+        await migrateTestSchema(pool, schema);
+        store = new SqlWorkflowExecutionStore(postgresEngine(pool, { detached: true }));
+        platform = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+          personalDataOwner: 'accountId'
+        });
       }
       const tenantId = newEntityId(),
         userId = newEntityId();

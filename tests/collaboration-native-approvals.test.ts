@@ -5,7 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import {
   AgentRunService,
   EchoModelAdapter,
@@ -23,6 +27,7 @@ import {
   type OuterRunRecord
 } from './helpers/retired-collaboration/index.js';
 import { toLegacyRunView } from './helpers/retired-api/collaboration-ws.js';
+import { runApproval } from './helpers/permission-policy.js';
 
 const scope = { tenantId: 'approval-tenant', workspaceId: 'default' };
 const principal = { subjectKind: 'user' as const, subjectId: 'owner', source: 'ws-session' };
@@ -41,6 +46,7 @@ for (const backend of ['memory', 'pg'] as const) {
     let live: boolean;
     function compose() {
       runs = new AgentRunService({
+        approvalPolicy: runApproval(ledger),
         store: ledger,
         scope,
         authority: 'test',
@@ -96,7 +102,7 @@ for (const backend of ['memory', 'pg'] as const) {
           () => {}
         );
         databases.push({ pool: runtimePool, schema: runtimeSchema });
-        await migrate(runtimePool, resolve('migrations'), runtimeSchema);
+        await migrateTestSchema(runtimePool, runtimeSchema);
         ledger = new PgRunStore(runtimePool);
         store = new PgCollaborationStore(pool);
       } else {

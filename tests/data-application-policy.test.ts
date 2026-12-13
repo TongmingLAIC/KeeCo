@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
-import { ArtifactService, FsBlobStore, SqliteArtifactMetaStore } from '@keeco/artifacts';
+import { ArtifactService, FsBlobStore, openSqliteArtifactMetaStore } from '@keeco/artifacts';
 import {
   dataApplicationAccess,
   dataApplicationDatabase,
@@ -465,8 +465,7 @@ it.each(['staging', 'committed'])(
   'refuses original artifact publication after data revocation at %s and does not promote it on recovery',
   async (stage) => {
     const w = await world();
-    const metadata = new SqliteArtifactMetaStore(w.db);
-    await metadata.initialize();
+    const metadata = await openSqliteArtifactMetaStore(w.db);
     let release!: () => void;
     let arrived!: () => void;
     const staged = new Promise<void>((resolve) => {

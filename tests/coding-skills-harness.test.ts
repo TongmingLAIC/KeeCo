@@ -10,14 +10,15 @@ import { SessionGoalContinuation } from '@keeco/session';
 import { ContextPolicyService } from '@keeco/harness';
 import { configSchema } from '@keeco/config';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import {
   confirmedContextOverflow,
   reducedContextRecoveryInput
 } from '../packages/execution-plane/src/harness/context-overflow.js';
 import { Session, SessionId, type SessionEvent } from '@keeco/harness/runtime/session';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { codingSkillDefinitions } from '../packages/plugins/src/modules/coding/index.js';
+import { withoutToolReceipt } from './helpers/native-peer-tool.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 
 type WireRequest = {
   stream?: boolean;
@@ -37,7 +38,7 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
   let host: Awaited<ReturnType<typeof startPersonalLocal>> | undefined;
   let mode: 'ask' | 'plan' | 'execute' = 'ask';
   let step = 0;
-  const approvals = expectedToolApprovals(['project.files.edit']);
+  const approvals = expectedToolApprovals(['workspace.files.edit']);
   let compact = false;
   let semantic = false;
   let overflow = false;
@@ -118,10 +119,10 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
         if (step === 0)
           call = {
             name: 'tools_load',
-            arguments: JSON.stringify({ names: ['project.files.read', 'agent.finish'] })
+            arguments: JSON.stringify({ names: ['workspace.files.read', 'agent.finish'] })
           };
         else if (step === 1)
-          call = { name: 'project_files_read', arguments: JSON.stringify({ path: 'hello.ts' }) };
+          call = { name: 'workspace_files_read', arguments: JSON.stringify({ path: 'hello.ts' }) };
         else if (step === 2) {
           expect(JSON.stringify(last)).toContain('answer = 42');
           call = {
@@ -151,23 +152,23 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
           step === 0
             ? {
                 name: 'tools_load',
-                arguments: JSON.stringify({ names: ['project.files.read'] })
+                arguments: JSON.stringify({ names: ['workspace.files.read'] })
               }
             : {
-                name: 'project_files_read',
+                name: 'workspace_files_read',
                 arguments: JSON.stringify({ path: 'hello.ts' })
               };
       } else if (compact) {
         if (step === 0) {
           call = {
             name: 'tools_load',
-            arguments: JSON.stringify({ names: ['project.files.read'] })
+            arguments: JSON.stringify({ names: ['workspace.files.read'] })
           };
         } else if (step <= 4) {
           // Request the full character page so this exercises large-result offload.
           // The default first 80 lines of this fixture are under the offload threshold.
           call = {
-            name: 'project_files_read',
+            name: 'workspace_files_read',
             arguments: JSON.stringify({ path: 'large.ts', offset: 0 })
           };
         } else if (step === 5) {
@@ -175,7 +176,10 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
             .filter((message) => message.role === 'tool')
             .map((message) => {
               try {
-                return JSON.parse(String(message.content)) as Record<string, unknown>;
+                return JSON.parse(withoutToolReceipt(String(message.content))) as Record<
+                  string,
+                  unknown
+                >;
               } catch {
                 return {};
               }
@@ -206,7 +210,10 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
             const expanded = structuredClone(body);
             expanded.messages = expanded.messages.map((message) => {
               if (message.role !== 'tool') return message;
-              const receipt = JSON.parse(String(message.content)) as Record<string, unknown>;
+              const receipt = JSON.parse(withoutToolReceipt(String(message.content))) as Record<
+                string,
+                unknown
+              >;
               if (!receipt.historicalEvidence) return message;
               const { historicalEvidence: _reference, ...metadata } = receipt;
               return { ...message, content: JSON.stringify({ ...metadata, text: largeSource }) };
@@ -217,7 +224,7 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
           }
           const read = summary
             ? summary.receipts.find(
-                (receipt: { tool: string }) => receipt.tool === 'project.files.read'
+                (receipt: { tool: string }) => receipt.tool === 'workspace.files.read'
               ).read
             : (
                 offloaded!.historicalEvidence as {
@@ -234,7 +241,7 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
             })
           };
         } else {
-          const readback = JSON.parse(String(last?.content));
+          const readback = JSON.parse(withoutToolReceipt(String(last?.content)));
           expect(JSON.parse(readback.content).text).toBe(largeSource);
         }
       } else if (step === 0 || (mode !== 'execute' && step === 1)) {
@@ -246,22 +253,26 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
           name: 'tools_load',
           arguments: JSON.stringify({
             names:
-              step === 0 ? ['project.files.read', 'project.files.edit'] : ['project.files.read']
+              step === 0
+                ? ['workspace.files.read', 'workspace.files.edit']
+                : ['workspace.files.read']
           })
         };
       } else if (step === readStep) {
-        if (mode !== 'execute') expect(names).not.toContain('project_files_edit');
-        call = { name: 'project_files_read', arguments: JSON.stringify({ path: 'hello.ts' }) };
+        if (mode !== 'execute') expect(names).not.toContain('workspace_files_edit');
+        call = { name: 'workspace_files_read', arguments: JSON.stringify({ path: 'hello.ts' }) };
       } else if (step === readStep + 1) {
         const result = JSON.parse(
-          typeof last?.content === 'string' ? last.content : JSON.stringify(last?.content)
+          typeof last?.content === 'string'
+            ? withoutToolReceipt(last.content)
+            : JSON.stringify(last?.content)
         );
         expect(JSON.stringify(result)).toContain('export const answer = 41;');
         expect(JSON.stringify(result)).toContain('Keep exported names unchanged.');
         version = result.file.version;
         if (mode === 'execute')
           call = {
-            name: 'project_files_edit',
+            name: 'workspace_files_edit',
             arguments: JSON.stringify({
               path: 'hello.ts',
               oldString: '41',
@@ -441,8 +452,8 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
         )
         .toBe('succeeded');
       const firstTools = seen[0]!.tools!.map((tool) => tool.function.name);
-      expect(firstTools).toContain('project_files_read');
-      expect(firstTools).not.toContain('project_files_edit');
+      expect(firstTools).toContain('workspace_files_read');
+      expect(firstTools).not.toContain('workspace_files_edit');
       if (next === 'plan') {
         plannedSession = accepted.sessionId;
         await expect
@@ -695,7 +706,7 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
         completion: {
           kind: 'agent_reported',
           report: { objective: completionObjective },
-          evidence: [{ tool: 'project.files.read' }]
+          evidence: [{ tool: 'workspace.files.read' }]
         }
       });
     expect(seen).toHaveLength(3);
@@ -708,7 +719,7 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
     try {
       const rows = (
         await reopened.query(
-          'SELECT session_id,event FROM runtime_session_events ORDER BY session_id,seq'
+          'SELECT runtime_session_id AS session_id,event FROM agent_session_events ORDER BY runtime_session_id,seq'
         )
       ).rows;
       const grouped = new Map<string, SessionEvent[]>();
@@ -724,7 +735,7 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
         )
       );
       expect(summaries).toHaveLength(expectedSummarySessions);
-      const ledger = new SqliteRunLedgerPort(reopened);
+      const ledger = localRunLedger(reopened);
       for (const events of summaries) {
         const summary = events.find(
           (event) =>
@@ -782,7 +793,7 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
       for (const events of summaries) {
         expect(
           events.filter(
-            (event) => event.type === 'tool/call' && event.data.name === 'project.files.read'
+            (event) => event.type === 'tool/call' && event.data.name === 'workspace.files.read'
           )
         ).toHaveLength(4);
         expect(

@@ -91,12 +91,10 @@ export function createRequestedSessionCompaction(options: {
       );
       const validateControl = async () => {
         const current = await check();
-        const currentHead = await options.store.eventHead(scope, input.sessionId);
-        // check() also awaits membership and admission. The Session row it
-        // started with may already predate a stop or authorization change.
-        const final = await options.store.getSession(scope, input.sessionId);
-        const matches = (session: typeof final) =>
-          session?.id === baseline.session.id &&
+        const changed = () =>
+          new SessionError('invalid_request', '压缩期间会话已变化，本次摘要未写入，请重试。');
+        const matches = (session: typeof baseline.session) =>
+          session.id === baseline.session.id &&
           session.tenantId === baseline.session.tenantId &&
           session.workspaceId === baseline.session.workspaceId &&
           session.lifecycle === baseline.session.lifecycle &&
@@ -104,13 +102,27 @@ export function createRequestedSessionCompaction(options: {
           session.policyRevision === baseline.session.policyRevision &&
           session.stopEpoch === baseline.session.stopEpoch &&
           session.nextInputSeq === baseline.session.nextInputSeq;
-        if (
-          !matches(current.session) ||
-          !matches(final) ||
-          currentHead !== head ||
-          final?.nextEventSeq !== current.session.nextEventSeq
-        )
-          throw new SessionError('invalid_request', '压缩期间会话已变化，本次摘要未写入，请重试。');
+        if (!matches(current.session)) throw changed();
+        let checkedThrough = head;
+        for (;;) {
+          input.signal.throwIfAborted();
+          const final = await options.store.getSession(scope, input.sessionId);
+          if (!final || !matches(final)) throw changed();
+          const currentHead = Math.max(0, final.nextEventSeq - 1);
+          if (currentHead === checkedThrough) break;
+          const page = await options.store.listEvents(scope, input.sessionId, {
+            afterSeq: checkedThrough
+          });
+          // The compactor publishes timeline progress while its source is held.
+          if (
+            page.lastSeq <= checkedThrough ||
+            page.events.some(
+              (event) => event.type !== 'context.compaction' || event.actor.type !== 'service'
+            )
+          )
+            throw changed();
+          checkedThrough = page.lastSeq;
+        }
         input.signal.throwIfAborted();
       };
       const validate = async () => {

@@ -1,3 +1,10 @@
+export function homeDeviceParams(search: string | URLSearchParams, device: string) {
+  const params = new URLSearchParams(search);
+  if (device) params.set('homeDevice', device);
+  else params.delete('homeDevice');
+  return params;
+}
+
 /**
  * Preserve every existing collaboration deep link and navigation payload.
  * Home-only filters and the explicit fresh-conversation action use the unified home.

@@ -1,7 +1,7 @@
 import { continueOfficeEdits, wholeDocumentEdit } from './edit-continuation.js';
 import { documentReviewScope } from './document-reference.js';
 import { sessionDocumentReferenceSchema } from '@keeco/contracts';
-import type { Pool } from 'pg';
+import type { StorageEngine } from '@keeco/storage/driver';
 import type { ExecutionCommand, ExecutionReceipt } from '@keeco/contracts';
 import { documentDigest, type DocumentActor } from '@keeco/document/portable';
 import {
@@ -57,8 +57,10 @@ export interface OfficeResourceRelease {
 /** B05/V87: the invoke owner reports each per-call resource release here. */
 export type OfficeReleaseReporter = (release: OfficeResourceRelease) => void;
 
+export type OfficeUseDatabase = Pick<StorageEngine, 'query'>;
+
 export interface OfficeUseTargetOptions {
-  pool?: Pool;
+  engine?: OfficeUseDatabase;
   /** Host-owned authority adapter; model input never supplies this function. */
   authorize?: (invocation: InvocationContext) => Promise<ReviewScope[] | null>;
   committedEdits?: (
@@ -414,7 +416,7 @@ function validInvocation(value: unknown): value is InvocationContext {
  * for delegated work; model arguments cannot mint or replace them.
  */
 export async function authorizeOfficeUse(
-  pool: Pool,
+  engine: OfficeUseDatabase,
   invocation: {
     runId: string;
     principal: Pick<
@@ -424,43 +426,60 @@ export async function authorizeOfficeUse(
   }
 ): Promise<ReviewScope[] | null> {
   const principal = invocation.principal;
-  const session = await pool.query(
+  const { rows } = await engine.query(
     `WITH RECURSIVE lineage AS (
        SELECT id, parent_run_id, tenant_id, session_id, 0 AS depth FROM agent_runs
-       WHERE id=$1 AND tenant_id=$3
+       WHERE id=? AND tenant_id=?
        UNION ALL SELECT p.id, p.parent_run_id, p.tenant_id, p.session_id, l.depth+1
        FROM agent_runs p JOIN lineage l ON p.id=l.parent_run_id
-       WHERE p.tenant_id=$3 AND l.depth<32
-     ) SELECT (
-       SELECT i.authority_ceiling->'documentReferences'
-       FROM lineage l JOIN session_inputs i ON i.tenant_id=l.tenant_id
-         AND i.session_id=l.session_id AND i.claim->>'claimedByRun'=l.id
-       WHERE jsonb_array_length(COALESCE(i.authority_ceiling->'documentReferences', '[]'::jsonb))>0
-       ORDER BY l.depth LIMIT 1
-     ) AS document_references FROM agent_runs n
+       WHERE p.tenant_id=? AND l.depth<32
+     ) SELECT CAST(i.authority_ceiling AS TEXT) AS ceiling FROM agent_runs n
      JOIN session_memberships m ON m.session_id=n.session_id AND m.tenant_id=n.tenant_id
-       AND m.principal_type='human' AND m.principal_id=$2 AND m.status='active'
-     WHERE n.id=$1 AND n.tenant_id=$3 AND n.workspace_id=$4 AND n.session_id IS NOT NULL
-       AND n.binding->'principal'->'subject'->>'kind'='user'
-       AND n.binding->'principal'->'subject'->>'id'=$2`,
-    [invocation.runId, principal.subjectId, principal.tenantId, principal.workspaceId]
+       AND m.principal_type='human' AND m.principal_id=? AND m.status='active'
+     LEFT JOIN lineage l ON 1=1
+     LEFT JOIN session_inputs i ON i.tenant_id=l.tenant_id
+       AND i.session_id=l.session_id AND i.claimed_by_run=l.id
+     WHERE n.id=? AND n.tenant_id=? AND n.workspace_id=? AND n.session_id IS NOT NULL
+       AND n.principal_subject_kind='user' AND n.principal_subject_id=?
+     ORDER BY l.depth`,
+    [
+      invocation.runId,
+      principal.tenantId,
+      principal.tenantId,
+      principal.subjectId,
+      invocation.runId,
+      principal.tenantId,
+      principal.workspaceId,
+      principal.subjectId
+    ]
   );
-  if (session.rowCount === 1) {
-    const references: unknown = session.rows[0]?.document_references;
-    if (references === undefined || references === null) return [];
-    if (!Array.isArray(references) || references.length > 16)
+  if (rows.length === 0) return null;
+  const references = sealedDocumentReferences(rows.map((row) => row['ceiling']));
+  if (references.length > 16) throw new Error('office_review_scope_invalid');
+  return references.map((reference) => {
+    const parsed = sessionDocumentReferenceSchema.safeParse(reference);
+    if (!parsed.success || !reviewScopeValid(documentReviewScope(parsed.data.selection)))
       throw new Error('office_review_scope_invalid');
-    return references.map((reference) => {
-      const parsed = sessionDocumentReferenceSchema.safeParse(reference);
-      if (!parsed.success || !reviewScopeValid(documentReviewScope(parsed.data.selection)))
-        throw new Error('office_review_scope_invalid');
-      return {
-        ...documentReviewScope(parsed.data.selection, parsed.data.annotations),
-        intent: parsed.data.intent ?? 'suggest'
-      };
-    });
+    const scope = documentReviewScope(parsed.data.selection, parsed.data.annotations);
+    if (!reviewScopeValid(scope)) throw new Error('office_review_scope_invalid');
+    return { ...scope, intent: parsed.data.intent ?? 'suggest' };
+  });
+}
+
+/** The nearest claimed input in the run lineage that carries selected document references. */
+function sealedDocumentReferences(ceilings: readonly unknown[]): unknown[] {
+  for (const ceiling of ceilings) {
+    if (ceiling === null || ceiling === undefined) continue;
+    const parsed: unknown = JSON.parse(String(ceiling));
+    const references =
+      parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)['documentReferences']
+        : undefined;
+    if (references === undefined || references === null) continue;
+    if (!Array.isArray(references)) throw new Error('office_review_scope_invalid');
+    if (references.length > 0) return references;
   }
-  return null;
+  return [];
 }
 
 const capability: ToolCapability = {
@@ -499,7 +518,7 @@ const capability: ToolCapability = {
     'Call envelope: {"operation":"transact","arguments":{"documentId":"...","baseVersion":1,"baseDigest":"...","commands":[{"type":"replaceSourceText","find":"old","replacement":"new","expectedMatches":1}]}}. The operation field belongs only at the top level; never put operation inside arguments. ' +
     'For XLSX, inspect sheetStructureEditable before renaming with {"type":"renameSheet","sheetId":"s1","name":"Data"}. Rename a new sheet before adding formulas: existing formula dependencies prevent later renames. Numeric arithmetic and bounded same-sheet SUM ranges can be calculated; inspect calculation to distinguish calculated values from deferred formulas. Never claim a deferred formula has a verified result. ' +
     'For a standalone webpage or HTML Canvas artifact, create format code with an .html filename, then inspect and transact its source text. Keep CSS and JavaScript inline: the saved HTML preview runs in an isolated frame without external resources. A create receipt alone contains only the initial blank source; write the actual page before claiming completion. ' +
-    'Create, inspect, edit and export durable Office documents in this session. Use the documented operations directly; query capabilities only when required operation details are missing. Create with arguments {"title":"Document title","format":"pptx"} or format "docx" or "xlsx"; the title determines the filename. For a TypeScript source file use {"title":"example.ts","format":"code"}: code titles must be portable filenames with a supported source extension. Do not pass filename, name or slides to create. Inspect with {"documentId":"..."} to obtain version, digest, current text for source files and, for PPTX, slideId. XLSX inspect returns worksheet IDs and a bounded cell window; use target {"sheetId":"s1","cell":"A1"} for one cell. XLSX writes use setTableCell with sheetId, cell and value (string) or number, or setCellFormula with sheetId, cell and formula. XLSX styling uses setCellStyle or setRangeStyle; consult capabilities for supported style properties. XLSX sorting is not available. A selected document reference limits inspect output to the selected content and the exact reviewed revision. The sealed reference intent controls writes: analyze permits reading only; edit permits atomic transact calls and saves the document; a whole-document edit continues through successful writes from this same Run, using each returned version/digest; suggest (including omitted intent) turns transact into a pending proposal. Never call confirm on the human\'s behalf. A successful direct-write receipt proves the commit; a narrowed selection then expires, so do not repeat a successful write or change its baseline to bypass expiration. A new human selection is needed for a narrowed selection after writing. Whole-document edits may inspect, render and export their own saved revisions; an intervening external edit requires a fresh selection. To write, call transact with documentId, baseVersion, baseDigest and commands (a native JSON array of Office commands; avoid double-encoded strings). For code, Markdown and text, replaceSourceText accepts only type, find, replacement, expectedMatches, e.g. [{"type":"replaceSourceText","find":"old","replacement":"new","expectedMatches":1}]. To edit an exact inspected source range instead, patchSourceRange accepts only type, startCharacter, endCharacter, expectedText and replacement. A selected source range permits only patchSourceRange within that exact range; replaceSourceText is refused even when its text appears in the selection. Do not mix the two source command shapes; character positions are Unicode scalar indexes, not UTF-16 offsets. For a new DOCX with known content, create it in one call with arguments {"title":"Filename","format":"docx","plan":{"kind":"docx","title":"Document heading","blocks":[{"type":"paragraph","text":"Body paragraph"}]}}. The complete body is saved atomically in revision 1; no separate compose or transact is needed. The ordered blocks also support {"type":"table","rows":[["Header","Value"],["Item","Actual value"]]}. For a whole-body rewrite of an existing unscoped DOCX, use compose with documentId, baseVersion, baseDigest and plan {kind:"docx",title,replaceExisting:true,blocks:[...]}. replaceExisting belongs INSIDE plan, never alongside documentId. Compose table blocks accept only type and rows:string[][]; put column headers in the first row, never add headers or columns fields. Before editing an existing unscoped DOCX, inspect its current saved revision; use that returned block order and text rather than reconstructing the document from historical transaction receipts. For an entire paragraph correction, prefer setTextBody with blockId and the complete replacement text instead of repeating the old paragraph in replaceAllText. For a DOCX paragraph containing pictures, inspect its textSegments in native order. Use setTextSegment {blockId,segmentIndex,text} to edit one zero-based text region before/between/after pictures while retaining all image objects. Empty regions are valid. A text replacement spanning pictures is ambiguous: use separate segment commands rather than flattening the paragraph. For targeted DOCX edits, insertParagraph accepts type, text, optional style and optional afterBlockId; do not pass clientRef. DOCX commands execute sequentially. To append a section, omit afterBlockId on every insertParagraph and batch paragraphs in reading order. Repeating the same afterBlockId reverses their order because each insert goes immediately after that anchor. Inspect before using new blockIds. To correct an existing paragraph, use setTextBody with blockId and text; deleteParagraph accepts blockId. DOCX insertTable accepts only type, rows (integer 1-20), columns (integer 1-10) and optional afterBlockId, e.g. [{"type":"insertTable","afterBlockId":"p3","rows":3,"columns":2}]. It creates empty cells; never pass cell data, columnCount or array-valued rows. Inspect the saved table to obtain its cell paragraph blockIds, then fill each cell with DOCX setTextBody commands containing type, blockId and text using a new baseVersion and baseDigest. To replace text in one DOCX paragraph, use replaceAllText with find, replacement, expectedMatches and optional blockIds array, e.g. [{"type":"replaceAllText","find":"old","replacement":"new","expectedMatches":1,"blockIds":["p4"]}]. Do not use expectedText or blockId with DOCX replaceAllText. For an exact PPTX text selection, inspect returns element textRanges with paragraphId, startScalar, endScalar and text. Use replaceTextRange with elementId, paragraphId, range:{startScalar,endScalar}, expectedText, text and stylePolicy:"inheritRangeStart". Offsets count Unicode scalars within that paragraph. Whole-object commands are refused for text selections. For PPTX, replaceText accepts elementId, expectedText and text (not replacement); replaceAllText accepts find, replacement and expectedMatches. PPTX setTextBody accepts elementId and paragraphs:[{runs:[{text:"new text"}]}] and optional stylePolicy, not expectedText and not a top-level text field. An empty text box is written with setTextBody. PPTX duplicateElement takes elementId, clientRef, optional name and frame; insertTableRow/deleteTableRow take elementId and zero-based row. insertTableRow inserts after its source. PPTX insertTextBox requires slideId, clientRef, text and xEmu/yEmu/cxEmu/cyEmu; omitting slideId never creates a page. To create another PPTX page use insertSlide with clientRef, optional afterSlideId, title, layout and bullets. Bullets beyond that layout capacity are saved as consecutive slides in order. Inspect unscoped documents again to verify the saved revision. Never report a document as created or edited without succeeded tool calls and a matching saved Document revision.',
+    'Create, inspect, edit and export durable Office documents in this session. Use the documented operations directly; query capabilities only when required operation details are missing. Create with arguments {"title":"Document title","format":"pptx"} or format "docx" or "xlsx"; the title determines the filename. For a TypeScript source file use {"title":"example.ts","format":"code"}: code titles must be portable filenames with a supported source extension. Do not pass filename, name or slides to create. Inspect with {"documentId":"..."} to obtain version, digest, current text for source files and, for PPTX, slideId. XLSX inspect returns worksheet IDs and a bounded cell window; use target {"sheetId":"s1","cell":"A1"} for one cell. XLSX writes use setTableCell with sheetId, cell and value (string) or number, or setCellFormula with sheetId, cell and formula. XLSX styling uses setCellStyle or setRangeStyle; consult capabilities for supported style properties. XLSX sorting is not available. A selected document reference limits inspect output to the selected content and the exact reviewed revision. The sealed reference intent controls writes: analyze permits reading only; edit permits atomic transact calls and saves the document; a whole-document edit continues through successful writes from this same Run, using each returned version/digest; suggest (including omitted intent) turns transact into a pending proposal. Never call confirm on the human\'s behalf. A successful direct-write receipt proves the commit; a narrowed selection then expires, so do not repeat a successful write or change its baseline to bypass expiration. A new human selection is needed for a narrowed selection after writing. Whole-document edits may inspect, render and export their own saved revisions; an intervening external edit requires a fresh selection. To write, call transact with documentId, baseVersion, baseDigest and commands (a native JSON array of Office commands; avoid double-encoded strings). For code, Markdown and text, replaceSourceText accepts only type, find, replacement, expectedMatches, e.g. [{"type":"replaceSourceText","find":"old","replacement":"new","expectedMatches":1}]. To edit an exact inspected source range instead, patchSourceRange accepts only type, startCharacter, endCharacter, expectedText and replacement. A selected source range permits only patchSourceRange within that exact range; replaceSourceText is refused even when its text appears in the selection. Do not mix the two source command shapes; character positions are Unicode scalar indexes, not UTF-16 offsets. For a new DOCX with known content, create it in one call with arguments {"title":"Filename","format":"docx","plan":{"kind":"docx","title":"Document heading","blocks":[{"type":"paragraph","text":"Body paragraph"}]}}. The complete body is saved atomically in revision 1; no separate compose or transact is needed. The ordered blocks also support {"type":"table","rows":[["Header","Value"],["Item","Actual value"]]}. For a whole-body rewrite of an existing unscoped DOCX, use compose with documentId, baseVersion, baseDigest and plan {kind:"docx",title,replaceExisting:true,blocks:[...]}. replaceExisting belongs INSIDE plan, never alongside documentId. Compose table blocks accept only type and rows:string[][]; put column headers in the first row, never add headers or columns fields. Before editing an existing unscoped DOCX, inspect its current saved revision; use that returned block order and text rather than reconstructing the document from historical transaction receipts. For an entire paragraph correction, prefer setTextBody with blockId and the complete replacement text instead of repeating the old paragraph in replaceAllText. For a DOCX paragraph containing pictures, inspect its textSegments in native order. Use setTextSegment {blockId,segmentIndex,text} to edit one zero-based text region before/between/after pictures while retaining all image objects. Empty regions are valid. A text replacement spanning pictures is ambiguous: use separate segment commands rather than flattening the paragraph. For targeted DOCX edits, insertParagraph accepts type, text, optional style and optional afterBlockId; do not pass clientRef. DOCX commands execute sequentially. To append a section, omit afterBlockId on every insertParagraph and batch paragraphs in reading order. To fill the section under an existing heading, give every insertParagraph of the batch that heading as afterBlockId in reading order: one batch keeps the command order after a shared anchor. Inspect before using new blockIds. To correct an existing paragraph, use setTextBody with blockId and text; deleteParagraph accepts blockId. DOCX insertTable accepts only type, rows (integer 1-20), columns (integer 1-10) and optional afterBlockId, e.g. [{"type":"insertTable","afterBlockId":"p3","rows":3,"columns":2}]. It creates empty cells; never pass cell data, columnCount or array-valued rows. Inspect the saved table to obtain its cell paragraph blockIds, then fill each cell with DOCX setTextBody commands containing type, blockId and text using a new baseVersion and baseDigest. To replace text in one DOCX paragraph, use replaceAllText with find, replacement, expectedMatches and optional blockIds array, e.g. [{"type":"replaceAllText","find":"old","replacement":"new","expectedMatches":1,"blockIds":["p4"]}]. Do not use expectedText or blockId with DOCX replaceAllText. For an exact PPTX text selection, inspect returns element textRanges with paragraphId, startScalar, endScalar and text. Use replaceTextRange with elementId, paragraphId, range:{startScalar,endScalar}, expectedText, text and stylePolicy:"inheritRangeStart". Offsets count Unicode scalars within that paragraph. Whole-object commands are refused for text selections. For PPTX, replaceText accepts elementId, expectedText and text (not replacement); replaceAllText accepts find, replacement and expectedMatches. PPTX setTextBody accepts elementId and paragraphs:[{runs:[{text:"new text"}]}] and optional stylePolicy, not expectedText and not a top-level text field. An empty text box is written with setTextBody. PPTX duplicateElement takes elementId, clientRef, optional name and frame; insertTableRow/deleteTableRow take elementId and zero-based row. insertTableRow inserts after its source. PPTX insertTextBox requires slideId, clientRef, text and xEmu/yEmu/cxEmu/cyEmu; omitting slideId never creates a page. To create another PPTX page use insertSlide with clientRef, optional afterSlideId, title, layout and bullets. Bullets beyond that layout capacity are saved as consecutive slides in order. Inspect unscoped documents again to verify the saved revision. Never report a document as created or edited without succeeded tool calls and a matching saved Document revision.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -511,7 +530,7 @@ const capability: ToolCapability = {
           DOCX_AUTHORING_GUIDANCE +
           ' ' +
           'Do not include operation here; it belongs alongside arguments at the top level. ' +
-          'Operation-specific controls only. create accepts title, format, optional theme, optional template {templateId, revisionId?}, optional variant and a DOCX plan {kind:"docx",title,blocks:[{type:"paragraph",text}]} for a complete initial document; code requires title to be a source filename such as example.ts. variant only changes colors on a shipped theme and is refused for a content template or an unknown id. Do not pass filename or slides. savetemplate accepts name, format, kind and documentId or attachmentId. setdefaults accepts themeId and brandId. inspect accepts documentId. transact accepts documentId, baseVersion, baseDigest and a native JSON array in commands. Source replaceSourceText uses find, replacement, expectedMatches; source patchSourceRange uses startCharacter, endCharacter, expectedText, replacement. Never put source range fields on replaceSourceText. DOCX insertParagraph accepts text, optional style and optional afterBlockId, but no clientRef. Omit afterBlockId to append; batch unanchored paragraphs in reading order. Commands execute sequentially, so repeated inserts after the same anchor reverse order. A selected DOCX text range returns only selected text with absolute Unicode-scalar startCharacter/endCharacter offsets. Use replaceTextRange {blockId,start,count,text} or setRunStyle {blockId,start,count,...style}; offsets address the result of preceding commands in the batch. Whole-paragraph writes are forbidden for text-range grants. Ranged mutation receipts omit content; request a fresh human reference for another revision. DOCX setTextBody replaces a paragraph using blockId and text; deleteParagraph uses blockId. DOCX insertTable accepts integer rows and columns plus optional afterBlockId, no data or columnCount; inspect new cell paragraph blockIds before filling them with DOCX setTextBody {type,blockId,text}. DOCX replaceAllText accepts find, replacement, expectedMatches and optional blockIds array; it does not accept expectedText or blockId. PPTX replaceText uses text, not replacement; setTextBody uses paragraphs, not text, and does not accept expectedText. PPTX insertTextBox requires slideId and EMU geometry; insertSlide creates a new page. A longer insertSlide bullets list is split across consecutive slides of the same layout. A rejected call names the field path and the expected shape. Correct that call instead of repeating the same arguments.',
+          'Operation-specific controls only. create accepts title, format, optional theme, optional template {templateId, revisionId?}, optional variant and a DOCX plan {kind:"docx",title,blocks:[{type:"paragraph",text}]} for a complete initial document; code requires title to be a source filename such as example.ts. variant only changes colors on a shipped theme and is refused for a content template or an unknown id. Do not pass filename or slides. savetemplate accepts name, format, kind and documentId or attachmentId. setdefaults accepts themeId and brandId. inspect accepts documentId. transact accepts documentId, baseVersion, baseDigest and a native JSON array in commands. Source replaceSourceText uses find, replacement, expectedMatches; source patchSourceRange uses startCharacter, endCharacter, expectedText, replacement. Never put source range fields on replaceSourceText. DOCX insertParagraph accepts text, optional style and optional afterBlockId, but no clientRef. Omit afterBlockId to append; batch unanchored paragraphs in reading order. Commands execute sequentially; inserts in one batch after the same anchor keep their command order. A selected DOCX text range returns only selected text with absolute Unicode-scalar startCharacter/endCharacter offsets. Use replaceTextRange {blockId,start,count,text} or setRunStyle {blockId,start,count,...style}; offsets address the result of preceding commands in the batch. Whole-paragraph writes are forbidden for text-range grants. Ranged mutation receipts omit content; request a fresh human reference for another revision. DOCX setTextBody replaces a paragraph using blockId and text; deleteParagraph uses blockId. DOCX insertTable accepts integer rows and columns plus optional afterBlockId, no data or columnCount; inspect new cell paragraph blockIds before filling them with DOCX setTextBody {type,blockId,text}. DOCX replaceAllText accepts find, replacement, expectedMatches and optional blockIds array; it does not accept expectedText or blockId. PPTX replaceText uses text, not replacement; setTextBody uses paragraphs, not text, and does not accept expectedText. PPTX insertTextBox requires slideId and EMU geometry; insertSlide creates a new page. A longer insertSlide bullets list is split across consecutive slides of the same layout. A rejected call names the field path and the expected shape. Correct that call instead of repeating the same arguments.',
         properties: {
           documentId: { type: 'string' },
           attachmentId: { type: 'string' },
@@ -731,8 +750,8 @@ export function createOfficeUseTarget(options: OfficeUseTargetOptions): Executio
           throw new Error('office_invocation_unsealed');
         let reviews = options.authorize
           ? await options.authorize(invocation)
-          : options.pool
-            ? await authorizeOfficeUse(options.pool, invocation)
+          : options.engine
+            ? await authorizeOfficeUse(options.engine, invocation)
             : null;
         if (reviews === null) throw new Error('office_session_access_denied');
         if (options.committedEdits && reviews.some(wholeDocumentEdit))

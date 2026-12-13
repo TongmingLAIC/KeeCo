@@ -14,15 +14,17 @@ import { agentContextPlugin, type AgentContextService } from '@keeco/agent-conte
 import { z } from 'zod';
 import type { ModelClient, ExecutionInstructionProvider } from '@keeco/agent-runtime/portable';
 import type { BuiltinToolContribution } from '@keeco/plugins/catalog';
+import { permissionControl } from '@keeco/plugins/permission-control';
 import {
-  createSqliteSessionPersistencePlugin,
-  SqliteHumanDecisions,
-  SqliteRunToolApprovalPort,
-  type SqliteRunLedgerPort
+  createSessionPersistencePlugin,
+  exclusiveFileSessionPersistence,
+  HumanDecisions,
+  SqlRunToolApprovalPort,
+  type LocalRunLedger
 } from '@keeco/plugin-platform/harness-portable';
 import {
   AgentRunOrchestrator,
-  createPersonalLocalBridgedRunRouter,
+  createBridgedRunRouter,
   GovernedLlmAdapter,
   catalogInvocationResolver,
   boundModelToAgentOptions,
@@ -41,15 +43,16 @@ import {
   type PortableSessionTools
 } from '@keeco/execution-plane/portable';
 import type { SessionPreviewFrame } from '@keeco/contracts';
+import type { StorageEngine } from '@keeco/storage/driver';
 import type { MobileSqliteDriver } from './sqlite-driver.js';
 import type { TrustedSessionStores } from './trusted-session-entries.js';
 
 /** Same runtime and durable owners as desktop, with preinstalled contributions only. */
 export interface MobileHarnessRuntime {
   orchestrator: AgentRunOrchestrator;
-  router: ReturnType<typeof createPersonalLocalBridgedRunRouter>;
-  approvals: SqliteRunToolApprovalPort;
-  decisions: SqliteHumanDecisions;
+  router: ReturnType<typeof createBridgedRunRouter>;
+  approvals: SqlRunToolApprovalPort;
+  decisions: HumanDecisions;
   memoryCalls?: MemoryCallReader | undefined;
   memorySelection?: Pick<ContextPolicyService, 'select'> | undefined;
   close(): Promise<void>;
@@ -57,7 +60,9 @@ export interface MobileHarnessRuntime {
 export async function openMobileHarness(input: {
   driver: MobileSqliteDriver;
   stores: TrustedSessionStores;
-  ledger: SqliteRunLedgerPort;
+  ledger: LocalRunLedger;
+  /** The engine over `driver`. */
+  engine: StorageEngine;
   client: ModelClient;
   instructions: ExecutionInstructionProvider;
   tools: readonly BuiltinToolContribution[];
@@ -93,13 +98,15 @@ export async function openMobileHarness(input: {
   ).rows[0];
   if (!publication) throw new Error('harness_publication_unavailable');
   const host = new HarnessHost();
-  const decisions = new SqliteHumanDecisions(
-    input.driver,
+  const decisions = new HumanDecisions(
+    input.engine,
     input.stores.runs,
-    () => new Date(input.now())
+    () => new Date(input.now()),
+    'local-owner',
+    input.driver
   );
   await decisions.initialize();
-  const approvals = new SqliteRunToolApprovalPort(input.driver);
+  const approvals = new SqlRunToolApprovalPort(input.engine);
   const generation = await host.prepare({
     publicationId: String(publication.publication_id),
     entries: [],
@@ -109,7 +116,9 @@ export async function openMobileHarness(input: {
       },
       list: () => []
     },
-    sessionPersistence: createSqliteSessionPersistencePlugin(input.driver),
+    sessionPersistence: createSessionPersistencePlugin(
+      exclusiveFileSessionPersistence(input.driver)
+    ),
     hostServices: [
       {
         name: 'mobile-context-owner',
@@ -193,7 +202,9 @@ export async function openMobileHarness(input: {
           waiver: async ({ capabilityId }) =>
             SESSION_INTERNAL_TOOLS.has(capabilityId) ? 'session-owned' : null
         },
-        input.permissions
+        input.permissions,
+        undefined,
+        permissionControl
       )
     },
     preview: createPersonalLocalSessionPreviewPort({
@@ -201,7 +212,7 @@ export async function openMobileHarness(input: {
       runs: input.stores.runs
     })
   });
-  const router = createPersonalLocalBridgedRunRouter({
+  const router = createBridgedRunRouter({
     orchestrator,
     ledger: input.ledger,
     runs: input.stores.runs,

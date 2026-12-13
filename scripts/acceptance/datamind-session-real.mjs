@@ -39,7 +39,9 @@ async function snapshot() {
     await db.query('SELECT run_id,binding_id,source_references FROM data_answer_delivery')
   ).rows;
   report.events = (
-    await db.query('SELECT session_id,event FROM runtime_session_events ORDER BY session_id,seq')
+    await db.query(
+      'SELECT runtime_session_id AS session_id,event FROM agent_session_events ORDER BY runtime_session_id,seq'
+    )
   ).rows
     .map((row) => ({ sessionId: row.session_id, ...JSON.parse(String(row.event)) }))
     .filter((event) => ['tool/call', 'tool/result'].includes(event.type));

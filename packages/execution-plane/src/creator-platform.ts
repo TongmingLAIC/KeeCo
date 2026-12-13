@@ -6,7 +6,7 @@ import {
   CreatorError,
   creatorRepairBudget,
   CreatorService,
-  PgCreatorStore,
+  SqlCreatorStore,
   type CreatorActor,
   type CreatorCommandBinding,
   type CreatorDomain,
@@ -14,9 +14,9 @@ import {
 } from '@keeco/creator-runtime';
 import type { EvaluationPort } from '@keeco/evaluation';
 import {
+  CatalogError,
   ModelPublicationRevisionService,
-  PgModelPublicationRevisionStore,
-  resolveAuthorizedModelById,
+  SqlModelPublicationRevisionStore,
   resolveDefaultModelIdentifier,
   type ModelAccessPolicy,
   type ModelCatalogStore
@@ -29,19 +29,20 @@ import {
   CandidateConfigurationService,
   CandidatePluginResolutionService,
   NativeAgentBuildService,
-  PgAgentPlatformStore
+  SqlAgentPlatformStore
 } from '@keeco/plugins/agents';
 import { creatorModelPins } from '@keeco/plugins/authoring';
 import { createCreatorOptimization } from '@keeco/plugins/authoring/host/optimization';
 import { researchToolDefinitions, type ResearchTools } from '@keeco/plugins/research';
-import { PgSessionStore } from '@keeco/plugins/sessions';
+import { pgSessionStore, PgSessionDelegationStore } from '@keeco/plugins/sessions';
 import {
-  PgSkillPublicationStore,
+  SqlSkillPublicationStore,
   SkillPublicationService,
   type SkillService
 } from '@keeco/plugins/skills';
 import { createCreatorSkillDomain, type CreatorSkillDomainOptions } from '@keeco/skill-creator';
 import type { Pool } from 'pg';
+import { postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import { z } from 'zod';
 import {
   combineAuthoringExecutions,
@@ -52,7 +53,7 @@ import { createAuthoringResearchExecution } from './authoring-research.js';
 import { modelPublicationResolver, skillPublicationResolver } from './candidate-resolution.js';
 import {
   createCreatorCandidateTests,
-  PgCreatorTestLedger,
+  SqlCreatorTestLedger,
   type CreatorCandidateTestOptions
 } from './creator-candidate-tests.js';
 import type { CreatorCodeArchive } from './creator-code.js';
@@ -96,7 +97,7 @@ export interface CreatorHostStorage {
   selectedModel(
     tenantId: string,
     runId: string
-  ): Promise<{ modelCatalogId?: string; identifier?: string } | undefined>;
+  ): Promise<{ modelCatalogId?: string | null; identifier?: string } | undefined>;
   hasQuestions(actor: import('@keeco/creator-runtime').CreatorActor): Promise<boolean>;
   pendingApproval(tenantId: string, sessionId: string): Promise<boolean>;
 }
@@ -138,22 +139,27 @@ export function createPersonalCreatorServices(options: {
   const pool = options.pool;
   if (!pool && !options.storage) throw new CreatorError('creator_storage_unavailable');
   const storage: CreatorHostStorage = options.storage ?? {
-    sessions: new PgSessionStore(pool!),
-    agents: new PgAgentPlatformStore(pool!),
-    models: new PgModelPublicationRevisionStore(pool!),
-    skills: new PgSkillPublicationStore(pool!),
-    jobs: new PgCreatorStore(pool!),
-    tests: new PgCreatorTestLedger(pool!),
+    sessions: pgSessionStore(pool!),
+    agents: new SqlAgentPlatformStore(postgresEngine(pool!, { detached: true }), {
+      personalDataOwner: 'accountId'
+    }),
+    models: new SqlModelPublicationRevisionStore(postgresEngine(pool!, { detached: true })),
+    skills: new SqlSkillPublicationStore(postgresEngine(pool!, { detached: true })),
+    jobs: new SqlCreatorStore(postgresIsolatedEngine(pool!)),
+    tests: new SqlCreatorTestLedger(postgresIsolatedEngine(pool!)),
     canAuthor: (actor) => canUseSessionAuthoring(pool!, actor),
     selectedModel: async (tenantId, runId) =>
       (
         await pool!.query<{
-          binding: { model?: { modelCatalogId?: string; identifier?: string } };
+          binding: { model?: { modelCatalogId?: string | null; identifier?: string } };
         }>('SELECT binding FROM agent_runs WHERE id=$1 AND tenant_id=$2', [runId, tenantId])
       ).rows[0]?.binding?.model,
     hasQuestions: async (actor) =>
-      (await new PgSessionStore(pool!).listQuestions(actor, actor.sessionId, { status: 'asked' }))
-        .length > 0,
+      (
+        await new PgSessionDelegationStore(pool!).listQuestions(actor, actor.sessionId, {
+          status: 'asked'
+        })
+      ).length > 0,
     pendingApproval: async (tenantId, sessionId) =>
       (
         await pool!.query(
@@ -199,23 +205,40 @@ export function createPersonalCreatorServices(options: {
     )
       throw new CreatorError('creator_not_found', '此会话不可创建或发布资源。');
   };
-  const captureModel = async (actor: CreatorActor, identifier: string) => {
+  const captureModel = async (actor: CreatorActor, catalogId: string) => {
     await authorize(actor);
-    const binding = await resolveAuthorizedModelById(
-      options.models,
-      options.modelPolicy,
-      actor,
-      identifier
-    );
-    const pin = await models.capture(actor, binding.model.id);
+    const pin = await models.capture(actor, catalogId);
     return { id: pin.modelId, catalogId: pin.catalogId, revisionDigest: pin.revisionDigest };
   };
-  const selectedModel = async (actor: CreatorActor) => {
+  const sessionRunModel = async (actor: CreatorActor) => {
     const session = await sessions.getSession(actor, actor.sessionId);
-    const selected = session?.mainRunId
+    return session?.mainRunId
       ? await storage.selectedModel(actor.tenantId, session.mainRunId)
       : undefined;
-
+  };
+  const agentModel = async (actor: CreatorActor, requestedId?: string) => {
+    if (requestedId) return captureModel(actor, requestedId);
+    const origin = modelOriginForActor(actor);
+    // A conversation-only model has no publishable catalog identity.
+    const catalogId = origin
+      ? origin.modelCatalogId
+      : (await sessionRunModel(actor))?.modelCatalogId;
+    if (!catalogId) return undefined;
+    try {
+      return await captureModel(actor, catalogId);
+    } catch (error) {
+      if (
+        error instanceof CatalogError &&
+        ['modelhub_not_found', 'model_not_authorized', 'model_route_unavailable'].includes(
+          error.code
+        )
+      )
+        return undefined;
+      throw error;
+    }
+  };
+  const selectedModel = async (actor: CreatorActor) => {
+    const selected = await sessionRunModel(actor);
     const identifier =
       selected?.modelCatalogId ??
       selected?.identifier ??
@@ -569,9 +592,10 @@ export function createPersonalCreatorServices(options: {
           if (!options.execution) throw new CreatorError('creator_tool_executor_unavailable');
           await options.execution.validate(actor, execution);
         }
+        const model = await agentModel(actor, content.modelId);
         return {
           ...(execution ? { execution } : {}),
-          ...(content.modelId ? { model: await captureModel(actor, content.modelId) } : {}),
+          ...(model ? { model } : {}),
           plugins: [],
           skills: await Promise.all(
             content.existingSkillIds.map(async (id) => {

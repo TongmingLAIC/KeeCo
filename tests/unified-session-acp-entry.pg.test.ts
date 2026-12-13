@@ -1,7 +1,7 @@
 /**
  * US11 inbound peer-protocol entry (migration map §2, ACP half of the
  * A2A/ACP row): 对端任务作为 Session 的 child Run + 参与者事实. Three
- * describes: (1) the projection over the REAL PgSessionStore/PgSessionAdmission
+ * describes: (1) the projection over the REAL SqlSessionStore/PgSessionAdmission
  * twins and REAL agent_runs rows — conversation-key convergence, parentless
  * child discipline (an inbound editor turn never touches the live-mainline
  * slot), participant facts, replay idempotency, honest run_already_bound;
@@ -22,7 +22,7 @@ import { loadConfig } from '@keeco/config';
 import type { Pool } from 'pg';
 import { openMigratedTestPool } from './helpers/bounded-test-database.js';
 import { newEntityId } from '@keeco/ids';
-import { PgSessionAdmission, PgSessionStore } from '@keeco/session';
+import { PgSessionAdmission, pgSessionStore, type SqlSessionStore } from '@keeco/session';
 import { Context } from '@keeco/cordis';
 import { client, methods, ndJsonStream } from '@agentclientprotocol/sdk';
 import type { ClientConnection, SessionNotification } from '@agentclientprotocol/sdk';
@@ -105,12 +105,12 @@ function editorTurn(input: {
 
 describePg('US11 acp session projection (editor turn = child Run + participant facts)', () => {
   const closeSchema: (() => Promise<unknown>)[] = [];
-  let h: { pool: Pool; store: PgSessionStore; projection: SessionAcpProjection };
+  let h: { pool: Pool; store: SqlSessionStore; projection: SessionAcpProjection };
   beforeAll(async () => {
     const config = await loadConfig(configPath);
     if (!config.database) throw new Error('Missing test database');
     const pool = await openMigratedTestPool(config.database, closeSchema);
-    const store = new PgSessionStore(pool);
+    const store = pgSessionStore(pool);
     const admission = new PgSessionAdmission(pool);
     h = { pool, store, projection: new SessionAcpProjection({ store, admission }) };
   }, 60_000);

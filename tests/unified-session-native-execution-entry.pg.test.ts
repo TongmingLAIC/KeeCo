@@ -1,4 +1,4 @@
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 /**
  * US11 native-execution entry (migration map §2): triggered Runs project
  * into the unified Session for their runtime conversation — root when the
@@ -7,7 +7,7 @@ import { dropTestSchema } from './helpers/bounded-test-database.js';
  * idempotency) and `agent_executions`/`agent_runtime_sessions` stay pure
  * projections/credentials.
  *
- * Two describes: (1) the projection over the REAL PgSessionStore /
+ * Two describes: (1) the projection over the REAL SqlSessionStore /
  * PgSessionAdmission twins and REAL agent_runs rows — alias convergence,
  * root/child discipline, live-root invariant under races, replay
  * idempotency, tenant scoping, honest run_already_bound; (2) the REAL
@@ -25,9 +25,9 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import type { Pool } from 'pg';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { PgSessionAdmission, PgSessionStore } from '@keeco/session';
+import { PgSessionAdmission, pgSessionStore, type SqlSessionStore } from '@keeco/session';
 import {
   AgentRunService,
   type RunRecord,
@@ -65,20 +65,20 @@ async function freshSchema(): Promise<Pool> {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   return pool;
 }
 
 interface Harness {
   pool: Pool;
-  store: PgSessionStore;
+  store: SqlSessionStore;
   admission: PgSessionAdmission;
   projection: SessionNativeExecutionProjection;
 }
 
 async function harness(): Promise<Harness> {
   const pool = await freshSchema();
-  const store = new PgSessionStore(pool);
+  const store = pgSessionStore(pool);
   const admission = new PgSessionAdmission(pool);
   return {
     pool,

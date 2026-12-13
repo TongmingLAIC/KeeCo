@@ -1,9 +1,24 @@
-import type { ProColumns, ProFormInstance } from '@keeco/components/advanced/ProControls';
-import { Button, CopyableText, Descriptions, Drawer, Tag } from '@keeco/components/basic';
-import { useSearchParams } from 'react-router-dom';
-import type { Dayjs } from 'dayjs';
-import dayjs from 'dayjs';
-import { useMemo, useRef, useState } from 'react';
+import {
+  Button,
+  ContentState,
+  DatePicker,
+  Drawer,
+  Grid,
+  Pagination,
+  Select,
+  Skeleton,
+  Tag,
+  UnifiedSearchInput,
+  ListItemButton
+} from '@keeco/components/basic';
+import { PageActionsSlot, PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
+import { DetailSection, DetailSummary, FieldGrid } from '@keeco/components/advanced/DetailLayout';
+import { ProPageContainer } from '@keeco/components/advanced';
+import { useRemoteTableState } from '@keeco/components';
+import { ChevronRight, LogIn } from 'lucide-react';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import dayjs, { type Dayjs } from 'dayjs';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
   LoginEventDTO,
   LoginEventQuery,
@@ -13,312 +28,273 @@ import type {
 } from '@keeco/shared/api';
 import { formatFullDateTime } from '@keeco/shared/domain';
 import { useLoginEventsTable } from '@keeco/shared/hooks';
-import { DataProTable, ProPageContainer } from '@keeco/components/advanced';
-import { useRemoteTableState } from '@keeco/components';
+import { rebaseAdminHref, tenantRoute, useAdminRouteQuery } from '../../routing';
+import './OrgAccessList.css';
+import './LoginEventsPage.css';
 
-interface LoginEventQueryForm {
-  keyword?: string;
-  method: LoginMethod | 'all';
-  result: LoginEventResult | 'all';
-  surface: LoginSurface | 'all';
-  range?: [Dayjs, Dayjs];
+const filterKeys = [
+  'logins_q',
+  'logins_method',
+  'logins_result',
+  'logins_surface',
+  'logins_from',
+  'logins_to'
+] as const;
+
+const rangePresets: Array<{ label: string; value: () => [Dayjs, Dayjs] }> = [
+  { label: '最近 24 小时', value: () => [dayjs().subtract(24, 'hour'), dayjs()] },
+  { label: '最近 7 天', value: () => [dayjs().subtract(7, 'day').startOf('day'), dayjs()] },
+  { label: '最近 30 天', value: () => [dayjs().subtract(30, 'day').startOf('day'), dayjs()] }
+];
+
+function optionValue<T extends string>(value: string | null, labels: Record<T, string>) {
+  return value && value in labels ? (value as T) : undefined;
 }
 
-interface LoginEventFilterState {
-  method: LoginMethod | 'all';
-  result: LoginEventResult | 'all';
-  surface: LoginSurface | 'all';
-  from?: string;
-  to?: string;
+function validTime(value: string | null) {
+  return value && dayjs(value).isValid() ? value : undefined;
 }
-
-const DEFAULT_LOGIN_EVENT_FILTERS: LoginEventQueryForm = {
-  keyword: '',
-  method: 'all',
-  result: 'all',
-  surface: 'all'
-};
-
-const DEFAULT_FILTER_STATE: LoginEventFilterState = {
-  method: 'all',
-  result: 'all',
-  surface: 'all'
-};
 
 export default function LoginEventsPage() {
+  const narrow = Grid.useBreakpoint().md === false;
   const [routeParams, setRouteParams] = useSearchParams();
   const memberId = routeParams.get('logins_member') || undefined;
-  const queryFormRef = useRef<ProFormInstance<LoginEventQueryForm> | undefined>(undefined);
+  const memberLabel = routeParams.get('logins_member_label') || memberId;
+  const method = optionValue<LoginMethod>(routeParams.get('logins_method'), loginMethodLabel);
+  const result = optionValue<LoginEventResult>(routeParams.get('logins_result'), resultLabel);
+  const surface = optionValue<LoginSurface>(routeParams.get('logins_surface'), filterSurfaceLabel);
+  const from = validTime(routeParams.get('logins_from'));
+  const to = validTime(routeParams.get('logins_to'));
   const [selectedEvent, setSelectedEvent] = useState<LoginEventDTO>();
-  const [filters, setFilters] = useState<LoginEventFilterState>(DEFAULT_FILTER_STATE);
-  const [tableState, setTableState] = useRemoteTableState({
-    prefix: 'logins',
-    defaultPageSize: 20
-  });
+  const [tableState] = useRemoteTableState({ prefix: 'logins', defaultPageSize: 20 });
+  const search = tableState.search ?? '';
+  const [searchDraft, setSearchDraft] = useState(search);
   const params = useMemo<LoginEventQuery>(
-    () => ({
-      ...tableState,
-      userId: memberId,
-      method: filters.method === 'all' ? undefined : filters.method,
-      result: filters.result === 'all' ? undefined : filters.result,
-      surface: filters.surface === 'all' ? undefined : filters.surface,
-      from: filters.from,
-      to: filters.to
-    }),
-    [
-      filters.from,
-      filters.method,
-      filters.result,
-      filters.surface,
-      filters.to,
-      memberId,
-      tableState
-    ]
+    () => ({ ...tableState, userId: memberId, method, result, surface, from, to }),
+    [from, memberId, method, result, surface, tableState, to]
   );
   const query = useLoginEventsTable(params);
   const events = query.error ? [] : (query.data?.data ?? []);
   const total = query.data?.pagination?.total ?? events.length;
+  const filtered = Boolean(search || method || result || surface || from || to);
 
-  const handleLoginEventQuery = (values: LoginEventQueryForm) => {
-    setTableState({
-      search: values.keyword?.trim() || undefined,
-      page: 1
-    });
-    setFilters({
-      method: values.method ?? 'all',
-      result: values.result ?? 'all',
-      surface: values.surface ?? 'all',
-      from: values.range?.[0] ? dayjs(values.range[0]).toISOString() : undefined,
-      to: values.range?.[1] ? dayjs(values.range[1]).toISOString() : undefined
-    });
-  };
-
-  const resetLoginEventQuery = () => {
-    queryFormRef.current?.setFieldsValue(DEFAULT_LOGIN_EVENT_FILTERS);
-    setTableState({
-      search: undefined,
-      page: 1,
-      sort: undefined,
-      order: undefined
-    });
-    setFilters(DEFAULT_FILTER_STATE);
-  };
-
-  const columns: ProColumns<LoginEventDTO>[] = useMemo(
-    () => [
-      {
-        title: '搜索',
-        dataIndex: 'keyword',
-        key: 'keyword',
-        hideInTable: true,
-        order: 5,
-        fieldProps: {
-          allowClear: true,
-          placeholder: '搜索登录账号'
-        }
-      },
-      {
-        title: '登录方式',
-        dataIndex: 'method',
-        key: 'method',
-        valueType: 'select',
-        order: 4,
-        width: 125,
-        fieldProps: {
-          options: loginMethodOptions,
-          allowClear: false,
-          popupMatchSelectWidth: false
+  const update = useCallback(
+    (values: Record<string, string | undefined>, resetPage = true) =>
+      setRouteParams(
+        (previous) => {
+          const next = new URLSearchParams(previous);
+          for (const [key, value] of Object.entries(values)) {
+            if (value) next.set(key, value);
+            else next.delete(key);
+          }
+          if (resetPage) next.delete('logins_page');
+          return next;
         },
-        render: (_dom, record) => loginMethodLabel[record.method]
-      },
-      {
-        title: '结果',
-        dataIndex: 'result',
-        key: 'result',
-        valueType: 'select',
-        order: 3,
-        width: 105,
-        fieldProps: {
-          options: loginResultOptions,
-          allowClear: false
-        },
-        render: (_dom, record) => <LoginResultTag result={record.result} />
-      },
-      {
-        title: '登录入口',
-        dataIndex: 'surface',
-        key: 'surface',
-        valueType: 'select',
-        hideInTable: true,
-        order: 2,
-        fieldProps: {
-          options: loginSurfaceOptions,
-          allowClear: false,
-          popupMatchSelectWidth: false
-        }
-      },
-      {
-        title: '登录时间',
-        dataIndex: 'range',
-        key: 'range',
-        valueType: 'dateTimeRange',
-        hideInTable: true,
-        order: 1,
-        fieldProps: {
-          showTime: true
-        }
-      },
-      {
-        title: '登录时间',
-        dataIndex: 'occurredAt',
-        key: 'occurredAt',
-        search: false,
-        width: 180,
-        render: (_dom, record) => formatFullDateTime(record.occurredAt)
-      },
-      {
-        title: '账号',
-        dataIndex: 'account',
-        key: 'account',
-        search: false,
-        width: 250,
-        render: (_dom, record) => <CopyableText value={record.account} ellipsis />
-      },
-      {
-        title: '登录 IP',
-        dataIndex: 'ipAddress',
-        key: 'ipAddress',
-        search: false,
-        width: 145,
-        render: (_dom, record) => fallbackText(record.ipAddress)
-      },
-      {
-        title: '浏览器',
-        dataIndex: 'browser',
-        key: 'browser',
-        search: false,
-        width: 135,
-        render: (_dom, record) => fallbackText(record.browser)
-      },
-      {
-        title: '操作系统',
-        dataIndex: 'operatingSystem',
-        key: 'operatingSystem',
-        search: false,
-        width: 125,
-        render: (_dom, record) => fallbackText(record.operatingSystem)
-      },
-      {
-        title: '设备',
-        dataIndex: 'deviceType',
-        key: 'deviceType',
-        search: false,
-        width: 95,
-        render: (_dom, record) => deviceLabel[record.deviceType]
-      }
-    ],
-    []
+        { replace: true }
+      ),
+    [setRouteParams]
   );
+  useEffect(() => {
+    const next = searchDraft.trim();
+    if (next === search) return;
+    const timer = window.setTimeout(() => update({ logins_q: next }), 300);
+    return () => window.clearTimeout(timer);
+  }, [search, searchDraft, update]);
+  const clearFilters = () => {
+    setSearchDraft('');
+    update(Object.fromEntries(filterKeys.map((key) => [key, undefined])));
+  };
+  const showAllMembers = () => update({ logins_member: undefined, logins_member_label: undefined });
 
   return (
-    <ProPageContainer surface="admin" className="tenant-login-events-page tenant-access-list-page">
-      <div className="tenant-access-list-content">
-        {memberId && (
-          <p>
-            成员：{routeParams.get('logins_member_label') || memberId}
-            <Button
-              type="link"
-              onClick={() =>
-                setRouteParams(
-                  (previous) => {
-                    const next = new URLSearchParams(previous);
-                    next.delete('logins_member');
-                    next.delete('logins_member_label');
-                    next.delete('logins_page');
-                    return next;
-                  },
-                  { replace: true }
+    <ProPageContainer surface="admin">
+      <div className="org-page">
+        <PageHeader
+          title="登录记录"
+          description="查看本企业成员的登录时间、方式、结果与来源。"
+          actions={
+            <Button loading={query.isFetching} onClick={() => void query.refetch()}>
+              刷新
+            </Button>
+          }
+        />
+        <PagePanel
+          title={memberId ? `${memberLabel} 的登录记录` : '全部成员'}
+          description={query.data && !query.error ? `共 ${total} 条` : undefined}
+          extra={
+            memberId && (
+              <Button variant="outlined" onClick={showAllMembers}>
+                查看全部登录记录
+              </Button>
+            )
+          }
+          flush
+          aria-busy={query.isLoading}
+        >
+          <div className="org-list-filters login-events-filters">
+            <UnifiedSearchInput
+              allowClear
+              className="org-list-search"
+              aria-label="搜索登录账号"
+              placeholder="搜索登录账号"
+              value={searchDraft}
+              onChange={setSearchDraft}
+            />
+            <Select
+              className="org-list-select"
+              aria-label="登录方式"
+              value={method ?? 'all'}
+              options={loginMethodOptions}
+              popupMatchSelectWidth={false}
+              onChange={(value: string) =>
+                update({ logins_method: value === 'all' ? undefined : value })
+              }
+            />
+            <Select
+              className="org-list-select"
+              aria-label="登录结果"
+              value={result ?? 'all'}
+              options={loginResultOptions}
+              onChange={(value: string) =>
+                update({ logins_result: value === 'all' ? undefined : value })
+              }
+            />
+            <Select
+              className="org-list-select"
+              aria-label="登录入口"
+              value={surface ?? 'all'}
+              options={loginSurfaceOptions}
+              popupMatchSelectWidth={false}
+              onChange={(value: string) =>
+                update({ logins_surface: value === 'all' ? undefined : value })
+              }
+            />
+            <DatePicker.RangePicker
+              className="org-list-range"
+              aria-label="登录时间"
+              showTime={{ format: 'HH:mm' }}
+              format="YYYY-MM-DD HH:mm"
+              placeholder={['开始时间', '结束时间']}
+              presets={rangePresets}
+              value={from && to ? [dayjs(from), dayjs(to)] : null}
+              onChange={(range) =>
+                update({
+                  logins_from: range?.[0]?.toISOString(),
+                  logins_to: range?.[1]?.toISOString()
+                })
+              }
+            />
+            {(filtered || searchDraft) && (
+              <Button type="text" onClick={clearFilters}>
+                清除筛选
+              </Button>
+            )}
+            <PageActionsSlot />
+          </div>
+          {query.isLoading ? (
+            <div role="status" aria-label="正在加载登录记录" className="org-list-loading">
+              <Skeleton active title={false} paragraph={{ rows: 4 }} />
+            </div>
+          ) : query.error ? (
+            <ContentState
+              tone="error"
+              title="登录记录加载失败"
+              description={query.error.message || undefined}
+              actions={<Button onClick={() => void query.refetch()}>重试</Button>}
+            />
+          ) : events.length === 0 ? (
+            <ContentState
+              icon={<LogIn size={32} aria-hidden />}
+              title={filtered ? '没有匹配的登录记录' : '暂无登录记录'}
+              description={
+                filtered ? '调整搜索词、筛选条件或时间范围后再试。' : '成员登录后会在这里留下记录。'
+              }
+              actions={
+                filtered ? (
+                  <Button onClick={clearFilters}>清除筛选</Button>
+                ) : (
+                  memberId && <Button onClick={showAllMembers}>查看全部登录记录</Button>
                 )
               }
-            >
-              查看全部登录记录
-            </Button>
-          </p>
-        )}
-        <DataProTable<LoginEventDTO, LoginEventQueryForm>
-          rowKey="id"
-          className="tenant-login-events-table"
-          columns={columns}
-          dataSource={events}
-          loading={query.isLoading}
-          listTitle="登录记录"
-          total={total}
-          totalUnit="条"
-          columnsStateKey="tenant-login-events-protable-v1"
-          loadError={
-            query.error
-              ? {
-                  message: '登录记录加载失败',
-                  onRetry: () => {
-                    void query.refetch();
+            />
+          ) : (
+            <>
+              <div className="org-list login-events-list">
+                <div className="org-list-row org-list-head" aria-hidden>
+                  <span>账号</span>
+                  <span>结果</span>
+                  <span>登录时间</span>
+                  <span>登录方式</span>
+                  <span>登录入口</span>
+                  <span>登录 IP</span>
+                  <span>浏览器 / 系统</span>
+                </div>
+                {events.map((event) => (
+                  <ListItemButton
+                    key={event.id}
+                    variant="row"
+                    className="org-list-row"
+                    aria-haspopup="dialog"
+                    aria-current={selectedEvent?.id === event.id || undefined}
+                    onClick={() => setSelectedEvent(event)}
+                  >
+                    <span className="org-list-name">
+                      <strong>{event.account}</strong>
+                      <small>{deviceLabel[event.deviceType]}</small>
+                    </span>
+                    <span>
+                      <LoginResultTag result={event.result} />
+                    </span>
+                    <span data-wide>
+                      <span className="org-list-label">登录时间：</span>
+                      {formatFullDateTime(event.occurredAt)}
+                    </span>
+                    <span data-wide>
+                      <span className="org-list-label">登录方式：</span>
+                      {loginMethodLabel[event.method]}
+                    </span>
+                    <span data-wide>
+                      <span className="org-list-label">登录入口：</span>
+                      {surfaceLabel[event.surface]}
+                    </span>
+                    <span data-wide>
+                      <span className="org-list-label">登录 IP：</span>
+                      {fallbackText(event.ipAddress)}
+                    </span>
+                    <span data-wide>
+                      <span className="org-list-label">浏览器 / 系统：</span>
+                      {[event.browser, event.operatingSystem]
+                        .map((value) => value?.trim())
+                        .filter(Boolean)
+                        .join(' · ') || '—'}
+                    </span>
+                  </ListItemButton>
+                ))}
+              </div>
+              <div className="org-list-footer">
+                <span>共 {total} 条</span>
+                <Pagination
+                  size="small"
+                  simple={narrow}
+                  current={query.data?.pagination?.current ?? tableState.page}
+                  pageSize={query.data?.pagination?.pageSize ?? tableState.pageSize}
+                  total={total}
+                  showSizeChanger={!narrow}
+                  onChange={(page, pageSize) =>
+                    update(
+                      {
+                        logins_page:
+                          page === 1 || pageSize !== tableState.pageSize ? undefined : String(page),
+                        logins_pageSize: pageSize === 20 ? undefined : String(pageSize)
+                      },
+                      false
+                    )
                   }
-                }
-              : null
-          }
-          formRef={queryFormRef}
-          form={{
-            initialValues: {
-              keyword: tableState.search ?? '',
-              method: filters.method,
-              result: filters.result,
-              surface: filters.surface,
-              range:
-                filters.from && filters.to
-                  ? ([dayjs(filters.from), dayjs(filters.to)] as [Dayjs, Dayjs])
-                  : undefined
-            }
-          }}
-          onSubmit={handleLoginEventQuery}
-          onReset={resetLoginEventQuery}
-          options={{
-            reload: () => {
-              void query.refetch();
-            }
-          }}
-          pagination={{
-            current: query.data?.pagination?.current ?? tableState.page,
-            pageSize: query.data?.pagination?.pageSize ?? tableState.pageSize,
-            total
-          }}
-          onChange={(pagination, _filters, sorter) => {
-            const activeSorter = Array.isArray(sorter) ? sorter.find((item) => item.order) : sorter;
-            const field = activeSorter?.field;
-            const sort =
-              typeof activeSorter?.columnKey === 'string'
-                ? activeSorter.columnKey
-                : typeof field === 'string'
-                  ? field
-                  : undefined;
-            const order =
-              activeSorter?.order === 'ascend'
-                ? 'asc'
-                : activeSorter?.order === 'descend'
-                  ? 'desc'
-                  : undefined;
-            setTableState({
-              page: pagination.current ?? tableState.page,
-              pageSize: pagination.pageSize ?? tableState.pageSize,
-              sort,
-              order
-            });
-          }}
-          rowClassName="admin-row-clickable"
-          onRow={(event) => ({ onClick: () => setSelectedEvent(event) })}
-          locale={{
-            emptyText: query.error ? '登录记录加载失败，请重试' : '暂无登录记录'
-          }}
-        />
-
+                />
+              </div>
+            </>
+          )}
+        </PagePanel>
         <LoginEventDrawer event={selectedEvent} onClose={() => setSelectedEvent(undefined)} />
       </div>
     </ProPageContainer>
@@ -326,43 +302,72 @@ export default function LoginEventsPage() {
 }
 
 function LoginEventDrawer({ event, onClose }: { event?: LoginEventDTO; onClose: () => void }) {
+  const { tid } = useAdminRouteQuery();
+  const { pathname } = useLocation();
+  const failed = event && event.result !== 'success';
   return (
     <Drawer title="登录详情" overlaySize="standard" open={Boolean(event)} onClose={onClose}>
       {event ? (
-        <Descriptions column={1} size="small" bordered>
-          <Descriptions.Item label="登录时间">
-            {formatFullDateTime(event.occurredAt)}
-          </Descriptions.Item>
-          <Descriptions.Item label="账号">
-            <CopyableText value={event.account} />
-          </Descriptions.Item>
-          <Descriptions.Item label="登录 IP">
-            <CopyableText value={event.ipAddress} fallback="—" />
-          </Descriptions.Item>
-          <Descriptions.Item label="登录方式">{loginMethodLabel[event.method]}</Descriptions.Item>
-          <Descriptions.Item label="登录结果">
-            <LoginResultTag result={event.result} />
-          </Descriptions.Item>
-          <Descriptions.Item label="失败原因">{loginReasonLabel(event.reason)}</Descriptions.Item>
-          {event.result !== 'success' ? (
-            <>
-              <Descriptions.Item label="累计失败次数">{event.failureCount}</Descriptions.Item>
-              <Descriptions.Item label="剩余尝试次数">{event.remainingAttempts}</Descriptions.Item>
-            </>
-          ) : null}
-          <Descriptions.Item label="登录入口">{surfaceLabel[event.surface]}</Descriptions.Item>
-          <Descriptions.Item label="浏览器">{fallbackText(event.browser)}</Descriptions.Item>
-          <Descriptions.Item label="操作系统">
-            {fallbackText(event.operatingSystem)}
-          </Descriptions.Item>
-          <Descriptions.Item label="设备">{deviceLabel[event.deviceType]}</Descriptions.Item>
-          <Descriptions.Item label="User-Agent">
-            <CopyableText value={event.userAgent} code fallback="—" />
-          </Descriptions.Item>
-          <Descriptions.Item label="请求 ID">
-            <CopyableText value={event.requestId} code fallback="—" />
-          </Descriptions.Item>
-        </Descriptions>
+        <div className="org-detail">
+          <DetailSummary
+            icon={<LogIn size={18} aria-hidden />}
+            title={event.account}
+            meta={<LoginResultTag result={event.result} />}
+            subtitle={`${formatFullDateTime(event.occurredAt)} · ${loginMethodLabel[event.method]}`}
+            actions={
+              event.userId && (
+                <Link
+                  className="org-text-link"
+                  to={rebaseAdminHref(
+                    tenantRoute(tid, 'users', {
+                      users_member: event.userId,
+                      users_q: event.account
+                    }),
+                    pathname
+                  )}
+                >
+                  查看成员
+                  <ChevronRight size={14} aria-hidden />
+                </Link>
+              )
+            }
+          />
+          {failed && (
+            <DetailSection title="失败信息">
+              <FieldGrid
+                items={[
+                  {
+                    key: 'reason',
+                    label: '失败原因',
+                    value: loginReasonLabel(event.reason),
+                    wide: true
+                  },
+                  { key: 'failures', label: '累计失败次数', value: event.failureCount },
+                  { key: 'remaining', label: '剩余尝试次数', value: event.remainingAttempts }
+                ]}
+              />
+            </DetailSection>
+          )}
+          <DetailSection title="来源">
+            <FieldGrid
+              items={[
+                { key: 'surface', label: '登录入口', value: surfaceLabel[event.surface] },
+                { key: 'ip', label: '登录 IP', value: event.ipAddress?.trim(), copy: true },
+                { key: 'browser', label: '浏览器', value: event.browser?.trim() },
+                { key: 'os', label: '操作系统', value: event.operatingSystem?.trim() },
+                { key: 'device', label: '设备', value: deviceLabel[event.deviceType] },
+                {
+                  key: 'ua',
+                  label: 'User-Agent',
+                  value: event.userAgent?.trim(),
+                  copy: true,
+                  wide: true
+                },
+                { key: 'request', label: '请求 ID', value: event.requestId?.trim(), copy: true }
+              ]}
+            />
+          </DetailSection>
+        </div>
       ) : null}
     </Drawer>
   );
@@ -370,11 +375,15 @@ function LoginEventDrawer({ event, onClose }: { event?: LoginEventDTO; onClose: 
 
 function LoginResultTag({ result }: { result: LoginEventResult }) {
   const mapping = {
-    success: { color: 'green', label: '成功' },
-    failure: { color: 'red', label: '失败' },
-    limited: { color: 'orange', label: '受限' }
+    success: 'success',
+    failure: 'error',
+    limited: 'warning'
   } as const;
-  return <Tag color={mapping[result].color}>{mapping[result].label}</Tag>;
+  return (
+    <Tag bordered={false} color={mapping[result]}>
+      {resultLabel[result]}
+    </Tag>
+  );
 }
 
 const loginMethodLabel: Record<LoginMethod, string> = {
@@ -391,25 +400,31 @@ const loginMethodOptions = [
   ...Object.entries(loginMethodLabel).map(([value, label]) => ({ value, label }))
 ];
 
+const resultLabel: Record<LoginEventResult, string> = {
+  success: '成功',
+  failure: '失败',
+  limited: '受限'
+};
+
 const loginResultOptions = [
   { value: 'all', label: '全部结果' },
-  { value: 'success', label: '成功' },
-  { value: 'failure', label: '失败' },
-  { value: 'limited', label: '受限' }
+  ...Object.entries(resultLabel).map(([value, label]) => ({ value, label }))
 ];
+
+const filterSurfaceLabel: Record<LoginSurface, string> = {
+  app: '应用',
+  admin: '控制台',
+  platform: '平台管理'
+};
 
 const loginSurfaceOptions = [
   { value: 'all', label: '全部入口' },
-  { value: 'app', label: '应用' },
-  { value: 'admin', label: '租户管理台' },
-  { value: 'platform', label: '平台管理台' }
+  ...Object.entries(filterSurfaceLabel).map(([value, label]) => ({ value, label }))
 ];
 
 const surfaceLabel: Record<LoginEventDTO['surface'], string> = {
   unknown: '未记录',
-  app: '应用',
-  admin: '租户管理台',
-  platform: '平台管理台'
+  ...filterSurfaceLabel
 };
 
 const deviceLabel: Record<LoginEventDTO['deviceType'], string> = {

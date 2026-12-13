@@ -36,7 +36,6 @@ import {
   type ThemeMode,
   type ThemeSelectionId
 } from '@keeco/shared/theme';
-import { ContentLoadingBoundary } from '@keeco/components/basic/ContentLoadingBoundary';
 import { useBranding } from '@keeco/shared/branding';
 import {
   App as AntApp,
@@ -48,13 +47,16 @@ import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Outlet, useNavigate } from 'react-router-dom';
 import { readHostBridge } from '../shared/host/hostBridge';
-import { useCompactViewport } from '../shared/hooks/useCompactViewport';
+import { useLocalResourceSync } from './desktop/useLocalResourceSync';
+import { useMobileForm } from '../shared/hooks/useMobileForm';
 import { useMobileViewport } from '../shared/hooks/useMobileViewport';
 import ModelSetupGuide from './onboarding/ModelSetupGuide';
 import { NativeBrowserPool } from './session/NativeBrowserPool';
 import SessionCommandCatalog from './session/SessionCommandCatalog';
+import { StartupScreen } from './StartupScreen';
 import { createAppChromeStyle, resolveAppThemePalette } from './siteConfig';
 import { AppSitePreferencesContext } from './sitePreferences';
+import { isLocalOwner } from '@keeco/shared/auth/subject';
 
 const THEME_STORAGE_KEY = 'tlaic.app.themeMode';
 const FONT_ID_STORAGE_KEY = 'tlaic.app.fontId';
@@ -131,6 +133,7 @@ function useSystemPrefersDark() {
 export default function AppRoot() {
   const navigate = useNavigate();
   const { user } = useAuth();
+  useLocalResourceSync(isLocalOwner(user) ? user.ownerId : undefined);
   const [desktopConnectionOrigin, setDesktopConnectionOrigin] = useState<string>();
   useTodoNotificationNavigation();
   useEffect(
@@ -142,8 +145,7 @@ export default function AppRoot() {
       }),
     [navigate]
   );
-  const compact = useCompactViewport();
-  useMobileViewport(compact);
+  useMobileViewport(useMobileForm());
   const { i18n } = useTranslation();
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => readStoredThemeMode());
   const [themePackageId, setThemePackageId] = useState<ThemeSelectionId>(() =>
@@ -304,15 +306,15 @@ export default function AppRoot() {
                     <SlotOutlet name="application.runtime" owner={{ scopeKey: 'application' }} />
                   </Suspense>
                 </LoadFailureScope>
-                <ContentLoadingBoundary mode="module">
+                <Suspense fallback={<StartupScreen />}>
                   <SessionCommandCatalog>
                     <Outlet />
                   </SessionCommandCatalog>
-                </ContentLoadingBoundary>
+                </Suspense>
                 <NativeBrowserPool />
                 <Suspense fallback={null}>
                   <ModelSetupGuide />
-                  {desktopConnectionOrigin && user?.kind === 'local-owner' && (
+                  {desktopConnectionOrigin && isLocalOwner(user) && (
                     <ConnectionConfirmation
                       open
                       confirmService

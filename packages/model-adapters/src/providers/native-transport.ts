@@ -1,12 +1,21 @@
 import type { NativeModelRequest, NativeModelResult } from '@keeco/agent-protocol';
-import { lookupProtocol } from './catalog.js';
+import { lookupProtocol, nativeProviderWireOperation } from './catalog.js';
 import { combineSignals, versionedBase, classifyHttpFailure } from './http.js';
 import { geminiBase } from './gemini.js';
 import { classifyAbort, ProviderHttpError } from './errors.js';
 import { asRecord, usageFromUnknown } from './parse.js';
 import type { ProviderUsage, ResolvedModelBinding } from './types.js';
-import { applyProviderRequestCompatibility, publishesChatReasoning } from './compatibility.js';
+import {
+  applyProviderRequestCompatibility,
+  publishesChatReasoning,
+  routeWire
+} from './compatibility.js';
 import type { ModelUnitUsage } from '@keeco/contracts/model-usage';
+import {
+  modelApiKeyHeaders,
+  modelProtocolAuthentication,
+  modelProtocolHeaders
+} from '@keeco/contracts/model-service-interfaces';
 import { estimateNativeUnitUsage } from './unit-usage.js';
 
 export interface NativeReceipt {
@@ -64,6 +73,11 @@ class UsageObserver {
       body['duration'] >= 0
     )
       this.measurements = [{ unit: 'audio-second', quantity: String(body['duration']) }];
+    if (this.protocol === 'ark.audio.generations') {
+      const durationMs = asRecord(body['usage'])?.['duration_ms'];
+      if (typeof durationMs === 'number' && Number.isSafeInteger(durationMs) && durationMs >= 0)
+        this.measurements = [{ unit: 'audio-second', quantity: String(durationMs / 1_000) }];
+    }
     if (this.protocol === 'cohere.rerank') {
       const quantity = asRecord(asRecord(body['meta'])?.['billed_units'])?.['search_units'];
       if (typeof quantity === 'number' && Number.isSafeInteger(quantity) && quantity >= 0)
@@ -201,22 +215,23 @@ export async function executeNativeModel(input: {
   const gemini = binding.protocol.startsWith('gemini.');
   const anthropic = binding.protocol === 'anthropic.messages';
   const base = gemini ? geminiBase(binding.baseUrl) : versionedBase(binding.baseUrl);
-  const path = operation.path
-    .replace(/^\/v1\//, '/')
-    .replace('{model}', encodeURIComponent(binding.model));
-  const url = new URL(`${base}${path}${gemini && operation.name === 'stream' ? '?alt=sse' : ''}`);
+  const wire = nativeProviderWireOperation(descriptor, operation);
+  const path = wire.path.replace('{model}', encodeURIComponent(binding.model));
+  const url = new URL(`${base}${path}`);
+  for (const [key, value] of Object.entries(wire.query ?? {})) url.searchParams.set(key, value);
   for (const [key, value] of Object.entries(input.wireOptions?.query ?? {})) {
     if (/^(?:key|api[-_]?key|access_token|token)$/i.test(key)) continue;
     url.searchParams.set(key, value);
   }
-  const headers: Record<string, string> = form ? {} : { 'content-type': 'application/json' };
+  const headers: Record<string, string> = {
+    ...(form ? {} : { 'content-type': 'application/json' }),
+    ...modelProtocolHeaders(binding.protocol),
+    ...modelApiKeyHeaders(modelProtocolAuthentication(binding.protocol), binding.apiKey)
+  };
   if (anthropic) {
-    headers['x-api-key'] = binding.apiKey;
-    headers['anthropic-version'] = '2023-06-01';
     for (const key of ['anthropic-version', 'anthropic-beta'])
       if (request.headers?.[key]) headers[key] = request.headers[key];
-  } else if (gemini) headers['x-goog-api-key'] = binding.apiKey;
-  else headers['authorization'] = `Bearer ${binding.apiKey}`;
+  }
   if (binding.protocol.startsWith('openai.') || binding.protocol === 'ark.chat')
     for (const key of ['openai-beta', 'x-client-request-id', 'x-codex-turn-state'])
       if (request.headers?.[key]) headers[key] = request.headers[key];
@@ -243,7 +258,7 @@ export async function executeNativeModel(input: {
     deadline.signal.throwIfAborted();
     dispatched = true;
     response = await (input.fetchImpl ?? fetch)(url.toString(), {
-      method: 'POST',
+      method: wire.method,
       headers,
       body: form ? (body as FormData) : JSON.stringify(wireBody),
       redirect: 'manual',
@@ -391,7 +406,8 @@ export async function executeNativeModel(input: {
   return {
     status: response.status,
     headers: outputHeaders,
-    ...(binding.protocol === 'openai.chat' && publishesChatReasoning(url, binding.model)
+    ...(binding.protocol === 'openai.chat' &&
+    publishesChatReasoning(routeWire(binding, binding.protocol), binding.model)
       ? { publishedChatReasoning: true }
       : {}),
     body: new ReadableStream<Uint8Array>({

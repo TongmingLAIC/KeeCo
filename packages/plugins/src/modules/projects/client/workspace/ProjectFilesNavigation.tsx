@@ -4,25 +4,24 @@ import { ProjectFileTree } from './ProjectFileTree';
 import { useProjectReferences } from './useProjectReferences';
 import { useState, type ReactNode } from 'react';
 import { Modal, Button } from '@keeco/components/basic';
-import { IconButton } from '@keeco/components/basic/Controls';
 import { Link2 } from 'lucide-react';
 import { ProjectReferences } from './ProjectReferenceManager';
 import './ProjectReferences.css';
 
 export function ProjectFilesNavigation({
   projectId,
+  folderPath,
   selectedPath,
   archived = false,
   previewContent,
-  onReturn,
-  presentation
+  onReturn
 }: {
   projectId: string;
+  folderPath?: string | undefined;
   selectedPath?: string;
   archived?: boolean;
   previewContent?: ReactNode;
   onReturn?: () => void;
-  presentation?: 'tree' | 'directory';
 }) {
   useInterfaceLanguage();
   const references = useProjectReferences(projectId);
@@ -30,8 +29,8 @@ export function ProjectFilesNavigation({
   return (
     <>
       <ProjectFileTree
-        presentation={presentation}
         projectId={projectId}
+        folderPath={folderPath}
         selectedPath={selectedPath}
         archived={
           archived || (Boolean(references.references) && !references.error && !references.active)
@@ -39,13 +38,14 @@ export function ProjectFilesNavigation({
         previewContent={previewContent}
         onReturn={onReturn}
         references={references.references}
-        toolbar={
-          <IconButton
-            label={interfaceCopy('管理项目参考')}
-            icon={<Link2 size={15} />}
-            onClick={() => setManaging(true)}
-          />
-        }
+        directoryMenu={[
+          {
+            key: 'manage-project-references',
+            label: interfaceCopy('管理项目参考'),
+            icon: <Link2 size={15} />,
+            onClick: () => setManaging(true)
+          }
+        ]}
         notice={
           references.error ? (
             <StatusNotice as="p" tone="error" role="alert">
@@ -76,5 +76,5 @@ export function ProjectFilesNavigation({
 }
 
 export function ProjectFilesHome({ projectId }: { projectId: string }) {
-  return <ProjectFilesNavigation projectId={projectId} presentation="directory" />;
+  return <ProjectFilesNavigation projectId={projectId} />;
 }

@@ -1,9 +1,8 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
 import { apiGet } from '@keeco/shared/api';
-import { hostSummary, readHostBridge, type HostStatusSnapshot } from '../../shared/host/hostBridge';
+import { useHostStatus } from '@keeco/shared/host/useHostStatus';
 import { useLocalRuntimeStatus } from '../../shared/host/localRuntimeStatus';
 import { useConnections } from '@keeco/plugins/connections/client/host/connectionsStatus';
 import { useSyncStatusView, type SyncStatusIdentity } from '../../shared/host/syncStatus';
@@ -133,34 +132,4 @@ export function SystemOverview({
       ) : null}
     </section>
   );
-}
-
-/**
- * Local-host facts only exist under the desktop shell. In a browser or cloud
- * deployment the bridge is absent and this renders nothing — the header must
- * never imply a local backend that is not there.
- */
-function useHostStatus(): ReturnType<typeof hostSummary> {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  const [status, setStatus] = useState<HostStatusSnapshot | null>(null);
-  useEffect(() => {
-    const bridge = readHostBridge();
-    if (bridge === null) return undefined;
-    let active = true;
-    void bridge
-      .getStatus()
-      .then((value) => {
-        if (active) setStatus(value);
-      })
-      .catch(() => undefined);
-    const unsubscribe = bridge.onStatus((value) => {
-      if (active) setStatus(value);
-    });
-    return () => {
-      active = false;
-      unsubscribe();
-    };
-  }, []);
-  return status === null ? null : hostSummary(status);
 }

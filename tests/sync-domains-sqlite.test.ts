@@ -13,6 +13,7 @@ import {
   type SyncAuthorizationSnapshot,
   type SyncScope
 } from '@keeco/session';
+import { migrateSqliteModelCatalog } from '@keeco/model-gateway';
 
 /**
  * EC-05b domain adapters (source only): membership-scoped visibility,
@@ -42,7 +43,7 @@ beforeAll(async () => {
       sql: `CREATE TABLE sessions (
         id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, workspace_id TEXT NOT NULL,
         owner_type TEXT NOT NULL, owner_id TEXT NOT NULL, lifecycle TEXT NOT NULL,
-        title TEXT NOT NULL, revision INTEGER NOT NULL, updated_at INTEGER NOT NULL,next_event_seq INTEGER NOT NULL DEFAULT 1)`
+        title TEXT NOT NULL, revision INTEGER NOT NULL, updated_at TEXT NOT NULL,next_event_seq INTEGER NOT NULL DEFAULT 1)`
     },
     {
       sql: `CREATE TABLE session_memberships (
@@ -53,13 +54,7 @@ beforeAll(async () => {
       sql: `CREATE TABLE artifacts (
         id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL,
         media_type TEXT NOT NULL, size_bytes INTEGER NOT NULL, digest TEXT,
-        status TEXT NOT NULL, created_by TEXT NOT NULL, updated_at INTEGER NOT NULL)`
-    },
-    {
-      sql: `CREATE TABLE model_catalog_entries (
-        id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, entity TEXT NOT NULL,
-        owner_user_id TEXT, provider_id TEXT, model_id TEXT, model_catalog_id TEXT,
-        status TEXT NOT NULL, deleted INTEGER NOT NULL, updated_at INTEGER NOT NULL)`
+        status TEXT NOT NULL, created_by TEXT NOT NULL, updated_at TEXT NOT NULL)`
     },
     {
       sql: `CREATE TABLE document_revisions (
@@ -78,24 +73,18 @@ beforeAll(async () => {
   await db.transaction([
     {
       sql: `INSERT INTO sessions (id,tenant_id,workspace_id,owner_type,owner_id,lifecycle,title,revision,updated_at) VALUES
-        ('s1','t1','w1','human','u1','open','one',1,1000),
-        ('s2','t1','w1','human','u2','open','two',1,1000),
-        ('s3','t1','w1','human','u2','open','three',1,1000)`
+        ('s1','t1','w1','human','u1','open','one',1,'1970-01-01T00:00:01.000Z'),
+        ('s2','t1','w1','human','u2','open','two',1,'1970-01-01T00:00:01.000Z'),
+        ('s3','t1','w1','human','u2','open','three',1,'1970-01-01T00:00:01.000Z')`
     },
     {
       sql: `INSERT INTO session_memberships VALUES ('m1','s2','t1','human','u3','active')`
     },
     {
       sql: `INSERT INTO artifacts VALUES
-        ('a1','t1','mine','text/plain',3,'sha256:aaa','available','u1',1000),
-        ('a2','t1','theirs','text/plain',3,'sha256:bbb','available','u2',1000),
-        ('a3','t1','gone','text/plain',3,'sha256:ccc','deleted','u1',1500)`
-    },
-    {
-      sql: `INSERT INTO model_catalog_entries VALUES
-        ('m-platform','t1','model',NULL,NULL,'m1',NULL,'enabled',0,1000),
-        ('m-mine','t1','grant','u1',NULL,'m1',NULL,'enabled',0,1200),
-        ('m-theirs','t1','grant','u2',NULL,'m1',NULL,'enabled',0,1200)`
+        ('a1','t1','mine','text/plain',3,'sha256:aaa','available','u1','1970-01-01T00:00:01.000Z'),
+        ('a2','t1','theirs','text/plain',3,'sha256:bbb','available','u2','1970-01-01T00:00:01.000Z'),
+        ('a3','t1','gone','text/plain',3,'sha256:ccc','deleted','u1','1970-01-01T00:00:01.500Z')`
     },
     {
       sql: `INSERT INTO document_revisions VALUES
@@ -110,6 +99,21 @@ beforeAll(async () => {
         ('m2','t1','personal','u1','gone',2,0,1,1500),
         ('m3','t1','team','team-1','shared',1,1,0,1200),
         ('m4','t1','personal','u2','theirs',1,1,0,900)`
+    }
+  ]);
+  await migrateSqliteModelCatalog(db);
+  await db.transaction([
+    {
+      sql: `INSERT INTO models (id,tenant_id,provider_id,owner_user_id,model_id,upstream_model_id,
+          status,deleted,created_at,updated_at) VALUES
+        ('m-platform','t1','p1',NULL,'m1','m1','enabled',0,'1970-01-01T00:00:01.000Z','1970-01-01T00:00:01.000Z'),
+        ('m-mine','t1','p1','u1','m2','m2','enabled',0,'1970-01-01T00:00:01.000Z','1970-01-01T00:00:01.200Z'),
+        ('m-theirs','t1','p1','u2','m3','m3','enabled',0,'1970-01-01T00:00:01.000Z','1970-01-01T00:00:01.200Z')`
+    },
+    {
+      sql: `INSERT INTO model_grants (id,tenant_id,model_catalog_id,scope,subject_id,status,deleted,
+          created_at,updated_at)
+        VALUES ('g1','t1','m-platform','user','u1','active',1,'1970-01-01T00:00:01.000Z','1970-01-01T00:00:01.500Z')`
     }
   ]);
 });
@@ -151,7 +155,7 @@ describe('SessionSyncDomain', () => {
     };
     await db.transaction([
       {
-        sql: "UPDATE sessions SET lifecycle='tombstoned', revision=2, updated_at=2000 WHERE id='s1'"
+        sql: "UPDATE sessions SET lifecycle='tombstoned', revision=2, updated_at='1970-01-01T00:00:02.000Z' WHERE id='s1'"
       }
     ]);
     const baseline = cursorFor(scope, authorization, '1000', '1000|s1', undefined, 1000);
@@ -195,7 +199,39 @@ describe('ModelConfigSyncDomain', () => {
       projection: domain.projectionGeneration
     };
     const page = await domain.snapshot(scope, { cursor: null, limit: 10, authorization });
-    expect(page.items.map((item) => item.id).sort()).toEqual(['m-mine', 'm-platform']);
+    expect(page.items.map((item) => item.id).sort()).toEqual(['g1', 'm-mine', 'm-platform']);
+    expect(page.highWater.value).toBe('1500');
+  });
+
+  it('advances its watermark in change order and sends a deleted grant as a delete', async () => {
+    const domain = new ModelConfigSyncDomain(query, { placeholder: sqlite() });
+    const scope = scopeFor('u1', 'model-config');
+    const authorization: SyncAuthorizationSnapshot = {
+      generation: '0',
+      projection: domain.projectionGeneration
+    };
+    const first = await domain.incremental(scope, {
+      cursor: cursorFor(scope, authorization, '1000', '1000|m-platform', undefined, 1000),
+      limit: 1,
+      authorization
+    });
+    expect(first.changes.map((change) => [change.resourceId, change.kind, change.version])).toEqual(
+      [['m-mine', 'upsert', 'u1200']]
+    );
+    const second = await domain.incremental(scope, {
+      cursor: first.nextCursor,
+      limit: 10,
+      authorization
+    });
+    expect(
+      second.changes.map((change) => [change.resourceId, change.kind, change.version])
+    ).toEqual([['g1', 'delete', 'u1500']]);
+    const third = await domain.incremental(scope, {
+      cursor: second.nextCursor,
+      limit: 10,
+      authorization
+    });
+    expect(third.changes).toEqual([]);
   });
 });
 

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { expect, it, vi } from 'vitest';
@@ -42,7 +42,7 @@ it('opens read-only evidence and returns to the original filter and page', async
   expect(drawer.textContent).toContain('record-52');
   expect(drawer.textContent).toContain('未记录');
   expect(drawer.textContent).not.toContain('系统');
-  fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+  fireEvent.click(within(drawer).getByRole('button', { name: /关闭|Close/ }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(center).toHaveBeenLastCalledWith({
     limit: 50,
@@ -79,7 +79,7 @@ it('shows no match separately from an empty audit list', async () => {
   expect(await screen.findByText('没有匹配当前条件的记录。')).toBeTruthy();
   expect(screen.queryByText('审计记录加载失败')).toBeNull();
   expect(screen.queryByText('暂无身份与授权记录。')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '清除筛选' }));
+  fireEvent.click(screen.getAllByRole('button', { name: '清除筛选' })[0]!);
   await waitFor(() => expect(center).toHaveBeenLastCalledWith({ limit: 50, offset: 0 }));
   expect(await screen.findByText('暂无身份与授权记录。')).toBeTruthy();
   client.clear();

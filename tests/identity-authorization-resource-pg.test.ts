@@ -6,15 +6,15 @@ import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig, type DatabaseConfig } from '@keeco/config';
-import { createPool } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { migrateBaselineBefore, migrationFile } from './helpers/migration-baseline.js';
 import {
   AuthorizationUnavailableError,
   IdentityAuthorizationService,
-  PgIdentityAuditWriter,
-  PgIdentityTransactor,
-  PgRoleDirectoryStore,
-  PgServiceAccountStore,
+  SqlIdentityAuditWriter,
+  SqlIdentityTransactor,
+  SqlRoleDirectoryStore,
+  SqlServiceAccountStore,
   ServiceAccountService,
   RESOURCE_PERMISSION_CODES,
   type AuthorizationActor
@@ -29,8 +29,8 @@ import {
  * suite applies the real migrations/ baseline 0001..0049, then the round-22
  * seed candidate (docs/verification/P01-authz-seed.sql — the future
  * migrations/0050) by hand exactly like the integrator will, and drives the
- * REAL service stacks: user subjects through PgRoleDirectoryStore grants,
- * service subjects through a PgServiceAccountStore-backed authority wired
+ * REAL service stacks: user subjects through SqlRoleDirectoryStore grants,
+ * service subjects through a SqlServiceAccountStore-backed authority wired
  * into IdentityAuthorizationService.
  *
  * Everything lives in a throwaway p01r_<hex> schema created for this run and
@@ -49,7 +49,7 @@ const ADMIN: AuthorizationActor = { tenantId: TENANT, userId: 'res-admin' };
 interface World {
   pool: Pool;
   users: HistoricalIdentityStore;
-  directory: PgRoleDirectoryStore;
+  directory: SqlRoleDirectoryStore;
   judge: IdentityAuthorizationService;
   accounts: ServiceAccountService;
 }
@@ -123,9 +123,9 @@ describePg('round 22 resource-authorization PostgreSQL rehearsal', () => {
       // Two authorization instances break the create/judge cycle: the
       // service-account service gates itself through the user-subject
       // instance, while resource judgments run on the service-wired one.
-      const directory = new PgRoleDirectoryStore(pool);
-      const transactor = new PgIdentityTransactor(pool);
-      const audit = new PgIdentityAuditWriter();
+      const directory = new SqlRoleDirectoryStore(postgresEngine(pool, { detached: true }));
+      const transactor = new SqlIdentityTransactor(postgresEngine(pool, { detached: true }));
+      const audit = new SqlIdentityAuditWriter();
       const base = new IdentityAuthorizationService({
         users,
         directory,
@@ -134,7 +134,7 @@ describePg('round 22 resource-authorization PostgreSQL rehearsal', () => {
         now: () => FIXED_NOW
       });
       const accounts = new ServiceAccountService({
-        store: new PgServiceAccountStore(pool),
+        store: new SqlServiceAccountStore(postgresEngine(pool, { detached: true })),
         authorization: base,
         transactor,
         audit,
@@ -360,8 +360,8 @@ describePg('round 22 resource-authorization PostgreSQL rehearsal', () => {
     const unwired = new IdentityAuthorizationService({
       users,
       directory,
-      transactor: new PgIdentityTransactor(pool),
-      audit: new PgIdentityAuditWriter(),
+      transactor: new SqlIdentityTransactor(postgresEngine(pool, { detached: true })),
+      audit: new SqlIdentityAuditWriter(),
       now: () => FIXED_NOW
     });
     await expect(

@@ -198,7 +198,7 @@ try {
     report.calls = provider.calls;
     report.events = (
       await host.runtime.context.sqliteDatabase.query(
-        'SELECT event FROM runtime_session_events ORDER BY session_id,seq'
+        'SELECT event FROM agent_session_events ORDER BY runtime_session_id,seq'
       )
     ).rows
       .map((r) => JSON.parse(String(r.event)))
@@ -209,7 +209,7 @@ try {
       assert.equal(run.status, 'succeeded', JSON.stringify(run.failure));
       const calls = report.events.filter((e) => e.type === 'tool/call');
       const names = calls.map((e) => e.data.name);
-      for (const name of ['project.files.list', 'data.ingest', 'data.query'])
+      for (const name of ['workspace.files.list', 'data.ingest', 'data.query'])
         assert(names.includes(name), `missing ${name}`);
       const queries = new Set(
         calls.filter((e) => e.data.name === 'data.query').map((e) => e.data.callId)

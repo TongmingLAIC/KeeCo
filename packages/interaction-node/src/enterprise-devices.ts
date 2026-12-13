@@ -17,8 +17,8 @@
  * dispatch consumer (WP08/WP11 providers) composes eligibility as a union.
  */
 
-import type { Pool } from 'pg';
 import { newEntityId } from '@keeco/ids';
+import type { EngineValue, StorageEngine } from '@keeco/storage/driver';
 
 export interface EnterpriseDeviceRecord {
   readonly id: string;
@@ -60,27 +60,19 @@ export interface EnterpriseDeviceStore {
   list(tenantId: string): Promise<EnterpriseDeviceRecord[]>;
 }
 
-const columns = `id, tenant_id, node_id, label, created_by_account,
-  created_at::text AS created_at, revoked_at::text AS revoked_at`;
+const columns = 'id, tenant_id, node_id, label, created_by_account, created_at, revoked_at';
 
-interface DeviceRow {
-  readonly id: string;
-  readonly tenant_id: string;
-  readonly node_id: string;
-  readonly label: string | null;
-  readonly created_by_account: string;
-  readonly created_at: string;
-  readonly revoked_at: string | null;
-}
+const instant = (value: string | undefined): string =>
+  (value === undefined ? new Date() : new Date(value)).toISOString();
 
-const mapRecord = (row: DeviceRow): EnterpriseDeviceRecord => ({
-  id: row.id,
-  tenantId: row.tenant_id,
-  nodeId: row.node_id,
-  label: row.label,
-  createdByAccountId: row.created_by_account,
-  createdAt: row.created_at,
-  revokedAt: row.revoked_at
+const mapRecord = (row: Record<string, EngineValue>): EnterpriseDeviceRecord => ({
+  id: String(row['id']),
+  tenantId: String(row['tenant_id']),
+  nodeId: String(row['node_id']),
+  label: row['label'] === null ? null : String(row['label']),
+  createdByAccountId: String(row['created_by_account']),
+  createdAt: String(row['created_at']),
+  revokedAt: row['revoked_at'] === null ? null : String(row['revoked_at'])
 });
 
 export class InMemoryEnterpriseDeviceStore implements EnterpriseDeviceStore {
@@ -148,8 +140,8 @@ export class InMemoryEnterpriseDeviceStore implements EnterpriseDeviceStore {
   }
 }
 
-export class PgEnterpriseDeviceStore implements EnterpriseDeviceStore {
-  constructor(private readonly pool: Pool) {}
+export class SqlEnterpriseDeviceStore implements EnterpriseDeviceStore {
+  constructor(private readonly engine: StorageEngine) {}
 
   async register(input: {
     tenantId: string;
@@ -158,13 +150,12 @@ export class PgEnterpriseDeviceStore implements EnterpriseDeviceStore {
     createdByAccountId: string;
     now?: string;
   }): Promise<EnterpriseDeviceRegisterResult> {
-    // The partial unique index (active rows only) arbitrates: DO NOTHING
-    // skips exactly when an ACTIVE row already owns the node — revoked
-    // history never blocks a re-registration and never gets overwritten.
-    const result = await this.pool.query<DeviceRow>(
+    // The unique index over active rows arbitrates: revoked history never
+    // blocks a re-registration and is never overwritten.
+    const { rows } = await this.engine.query(
       `INSERT INTO interaction_enterprise_devices
          (id, tenant_id, node_id, label, created_by_account, created_at)
-       VALUES ($1, $2, $3, $4, $5, COALESCE($6::timestamptz, now()))
+       VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT (tenant_id, node_id) WHERE revoked_at IS NULL DO NOTHING
        RETURNING ${columns}`,
       [
@@ -173,11 +164,11 @@ export class PgEnterpriseDeviceStore implements EnterpriseDeviceStore {
         input.nodeId,
         input.label ?? null,
         input.createdByAccountId,
-        input.now ?? null
+        instant(input.now)
       ]
     );
-    if (result.rows.length === 0) return { registered: false, reason: 'duplicate_node' };
-    return { registered: true, record: mapRecord(result.rows[0]!) };
+    if (rows.length === 0) return { registered: false, reason: 'duplicate_node' };
+    return { registered: true, record: mapRecord(rows[0]!) };
   }
 
   async revoke(input: {
@@ -186,35 +177,41 @@ export class PgEnterpriseDeviceStore implements EnterpriseDeviceStore {
     nodeId: string;
     now?: string;
   }): Promise<EnterpriseDeviceRecord | null> {
-    const result = await this.pool.query<DeviceRow>(
-      `UPDATE interaction_enterprise_devices
-       SET revoked_at = COALESCE($3::timestamptz, now())
-       WHERE tenant_id=$1 AND node_id=$2 AND revoked_at IS NULL AND ($4::text IS NULL OR id=$4)
-       RETURNING ${columns}`,
-      [input.tenantId, input.nodeId, input.now ?? null, input.registrationId ?? null]
-    );
-    const row = result.rows[0];
+    const row = (
+      await this.engine.query(
+        `UPDATE interaction_enterprise_devices SET revoked_at = ?
+          WHERE tenant_id = ? AND node_id = ? AND revoked_at IS NULL
+            AND (CAST(? AS TEXT) IS NULL OR id = ?)
+          RETURNING ${columns}`,
+        [
+          instant(input.now),
+          input.tenantId,
+          input.nodeId,
+          input.registrationId ?? null,
+          input.registrationId ?? null
+        ]
+      )
+    ).rows[0];
     return row ? mapRecord(row) : null;
   }
 
   async listActive(tenantIds: readonly string[]): Promise<EnterpriseDeviceRecord[]> {
     if (tenantIds.length === 0) return [];
-    const result = await this.pool.query<DeviceRow>(
+    const { rows } = await this.engine.query(
       `SELECT ${columns} FROM interaction_enterprise_devices
-       WHERE revoked_at IS NULL AND tenant_id = ANY($1::text[])
-       ORDER BY tenant_id, node_id`,
-      [[...tenantIds]]
+        WHERE revoked_at IS NULL AND tenant_id IN (${tenantIds.map(() => '?').join(',')})
+        ORDER BY tenant_id, node_id`,
+      [...tenantIds]
     );
-    return result.rows.map(mapRecord);
+    return rows.map(mapRecord);
   }
 
   async list(tenantId: string): Promise<EnterpriseDeviceRecord[]> {
-    const result = await this.pool.query<DeviceRow>(
+    const { rows } = await this.engine.query(
       `SELECT ${columns} FROM interaction_enterprise_devices
-       WHERE tenant_id=$1
-       ORDER BY created_at, id`,
+        WHERE tenant_id = ? ORDER BY created_at, id`,
       [tenantId]
     );
-    return result.rows.map(mapRecord);
+    return rows.map(mapRecord);
   }
 }

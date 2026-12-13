@@ -31,6 +31,26 @@ const repo = fileURLToPath(new URL('../../', import.meta.url));
 const hash = (data) => createHash('sha256').update(data).digest('hex');
 const posix = (path) => path.split(sep).join('/');
 
+// Windows extraction and installation prefixes consume the rest of the 260-character path limit.
+export const MAX_STAGED_PATH_LENGTH = 140;
+// The renderer build in dist/client already carries these files.
+const rendererSource = /^packages\/plugins\/src\/(?:.+\/)?client\//;
+
+export function stagePlanViolations(plan) {
+  const violations = [];
+  for (const part of ['runtime', 'backend']) {
+    for (const { path } of plan[part].files) {
+      if (path.length > MAX_STAGED_PATH_LENGTH)
+        violations.push(`${part}/${path}: longer than ${MAX_STAGED_PATH_LENGTH} characters`);
+      if (part !== 'backend') continue;
+      if (/(?:^|\/)node_modules\/.*\.(?:map|pdb)$/i.test(path))
+        violations.push(`${part}/${path}: dependency debug file`);
+      if (rendererSource.test(path)) violations.push(`${part}/${path}: renderer-only source`);
+    }
+  }
+  return violations;
+}
+
 function run(command, args, cwd = repo, env = process.env) {
   const result = spawnSync(command, args, { cwd, env, stdio: 'inherit', shell: false });
   if (result.error || result.status !== 0)
@@ -132,7 +152,7 @@ async function prepareBackend(destination, platform, arch) {
     'migrations-sqlite/'
   ];
   for (const path of tracked.stdout.split('\0')) {
-    if (!path || !existsSync(join(repo, path))) continue;
+    if (!path || rendererSource.test(path) || !existsSync(join(repo, path))) continue;
     const packageManifest =
       Object.hasOwn(lock.packages, dirname(path)) && path.endsWith('/package.json');
     if (
@@ -187,15 +207,14 @@ async function prepareBackend(destination, platform, arch) {
     destination
   );
   await materializeWorkspaceLinks(destination, lock);
-  const dependencies = `${join(destination, 'node_modules')}${sep}`;
   // electron-builder deliberately ignores these empty/OS metadata files.
   // Remove them before hashing so the package must match the plan exactly.
   for (const path of await files(destination)) {
-    const dependencySourceMap =
-      platform === 'win32' &&
-      path.startsWith(dependencies) &&
-      /\.(?:[cm]?[jt]s|css)\.map$/i.test(path);
-    if (dependencySourceMap || ['.gitkeep', '.DS_Store'].includes(basename(path))) await rm(path);
+    // The same files the stage plan refuses under node_modules.
+    const dependencyDebugFile =
+      relative(destination, path).split(sep).includes('node_modules') &&
+      /\.(?:map|pdb)$/i.test(path);
+    if (dependencyDebugFile || ['.gitkeep', '.DS_Store'].includes(basename(path))) await rm(path);
   }
   // esbuild's JS launcher normally creates this during postinstall. Select the
   // pinned target binary directly; never execute a foreign-platform installer.
@@ -348,7 +367,6 @@ async function main() {
   if (!args.includes('--skip-build')) {
     runNpm(['run', 'build:server']);
     runNpm(['run', 'build:client']);
-    runNpm(['run', 'build:docs']);
   }
   await copyFile(
     join(repo, 'apps/desktop/src/preload.cjs'),
@@ -373,6 +391,11 @@ async function main() {
     plan[part] = { root, files: manifest.files };
   }
   await json(join(work, 'stage-plan.json'), plan);
+  const violations = stagePlanViolations(plan);
+  if (violations.length)
+    throw new Error(
+      `Stage plan refused (${violations.length} violations):\n${violations.slice(0, 20).join('\n')}`
+    );
   const staging = join(work, 'staging');
   await stageRelease({ plan, output: staging });
   const config = desktopConfig;

@@ -11,13 +11,15 @@ import {
   AccountIdentityError,
   LoginDeviceError,
   describeLoginDevice as describeFromBarrel,
-  SqliteAccountIdentityStore
+  SqlAccountIdentityStore,
+  openSqliteAccountIdentityStore
 } from '@keeco/identity';
 import {
   AccountIdentityError as PortableAccountIdentityError,
   LoginDeviceError as PortableLoginDeviceError,
   describeLoginDevice,
-  SqliteAccountIdentityStore as PortableStore
+  SqlAccountIdentityStore as PortableStore,
+  openSqliteAccountIdentityStore as openPortableStore
 } from '@keeco/identity/portable';
 import { SqliteDatabase } from '@keeco/storage';
 
@@ -58,7 +60,7 @@ describe('data: identity portable subpath compatibility', () => {
   });
 
   it('exposes one and the same store class and helper behavior', () => {
-    expect(PortableStore).toBe(SqliteAccountIdentityStore);
+    expect(PortableStore).toBe(SqlAccountIdentityStore);
     expect(describeLoginDevice('Mozilla/5.0 (Android 15; Mobile)')).toEqual(
       describeFromBarrel('Mozilla/5.0 (Android 15; Mobile)')
     );
@@ -68,7 +70,7 @@ describe('data: identity portable subpath compatibility', () => {
     await withTempDatabase(async (db) => {
       // No `crypto` option: the barrel-installed Node default must serve
       // token hashing/minting exactly as before the extraction.
-      const store = await SqliteAccountIdentityStore.open(db, {
+      const store = await openSqliteAccountIdentityStore(db, {
         sessionTtlMs: 60_000,
         rememberMeTtlMs: 600_000
       });
@@ -86,7 +88,7 @@ describe('data: identity portable subpath compatibility', () => {
 
   it('serves the same default account through the portable store class', async () => {
     await withTempDatabase(async (db) => {
-      const store = await PortableStore.open(db, {
+      const store = await openPortableStore(db, {
         sessionTtlMs: 60_000,
         rememberMeTtlMs: 600_000
       });

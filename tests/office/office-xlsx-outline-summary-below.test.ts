@@ -64,6 +64,17 @@ test('places summary rows above without dropping other outline flags', () => {
   expect(flagOf(saved.document)).toBe(false);
 });
 
+test('places outlinePr after an existing tabColor', () => {
+  const engine = new XlsxFormatEngine();
+  const source = fixture('<sheetPr><tabColor rgb="FFFF0000"/></sheetPr>');
+  const saved = engine.apply(source, [
+    { type: 'setOutlineSummaryBelow', sheetId: 's1', summaryBelow: true }
+  ]);
+  const xml = sheetXml(saved.document);
+  // tabColor precedes outlinePr in CT_SheetPr; a plain append would reverse them.
+  expect(xml.indexOf('<tabColor')).toBeLessThan(xml.indexOf('<outlinePr'));
+});
+
 test('declares setOutlineSummaryBelow in capabilities', () => {
   const engine = new XlsxFormatEngine();
   expect(engine.capabilities()['commands']).toContain('setOutlineSummaryBelow');

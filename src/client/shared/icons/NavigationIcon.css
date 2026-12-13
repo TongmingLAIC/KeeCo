@@ -17,7 +17,7 @@
   mask-image: var(--navigation-icon-active);
 }
 
-.keeco-navigation-icon[data-icon='projects'] {
+.keeco-navigation-icon:is([data-icon='projects'], [data-icon='files']) {
   background: none;
 }
 
@@ -25,7 +25,7 @@
   color: var(--keeco-color-text-heading);
 }
 
-.keeco-navigation-icon > .keeco-project-icon {
+.keeco-navigation-icon > :is(.keeco-project-icon, .lucide-files) {
   display: block;
   transform: scale(0.8333);
 }

@@ -1,13 +1,11 @@
-import { Typography } from '@keeco/components/basic';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useGatewayRequestTrace } from '@keeco/shared/hooks';
 import { ProPageContainer } from '@keeco/components/advanced';
 import { DataProDetail } from '@keeco/components/advanced/DataProDetail';
+import { PageHeader } from '@keeco/components/advanced/PageSkeletons';
 import { TraceDetail } from './GatewayRequestTracesPage';
 import { spanDetailPath, traceListReturnPath } from './gatewayRequestNavigation';
 import { rebaseAdminHref, useAdminRouteQuery } from '../../routing';
-
-const { Text } = Typography;
 
 export default function TraceDetailPage() {
   const navigate = useNavigate();
@@ -27,6 +25,26 @@ export default function TraceDetailPage() {
   const requestTraceQuery = useGatewayRequestTrace(requestId, {
     enabled: Boolean(requestId)
   });
+  const loaded = Boolean(requestTraceQuery.data?.requestId);
+
+  const fromMonitor = Boolean(location.state?.sessionMonitor);
+  const back = {
+    label: fromMonitor ? '返回会话执行过程' : '返回请求列表',
+    onBack: () =>
+      navigate(
+        fromMonitor
+          ? rebaseAdminHref('/tenant/session-monitor?' + monitorParams, location.pathname)
+          : rebaseAdminHref(
+              traceListReturnPath(tenantId, location.state?.traceListSearch),
+              location.pathname
+            ),
+        {
+          state: location.state?.monitorRunList
+            ? { monitorRunList: location.state.monitorRunList }
+            : undefined
+        }
+      )
+  };
 
   const snapshot = requestTraceQuery.data?.requestSnapshot;
   const sessionId =
@@ -44,31 +62,8 @@ export default function TraceDetailPage() {
   };
 
   return (
-    <ProPageContainer
-      workspace={!requestTraceQuery.data?.requestId}
-      surface="admin"
-      className="gateway-trace-detail-page"
-    >
-      <Text type="secondary" className="gateway-trace-detail-back">
-        <Link
-          state={
-            location.state?.monitorRunList
-              ? { monitorRunList: location.state.monitorRunList }
-              : undefined
-          }
-          to={
-            location.state?.sessionMonitor
-              ? rebaseAdminHref('/tenant/session-monitor?' + monitorParams, location.pathname)
-              : rebaseAdminHref(
-                  traceListReturnPath(tenantId, location.state?.traceListSearch),
-                  location.pathname
-                )
-          }
-        >
-          {location.state?.sessionMonitor ? '返回会话执行过程' : '返回请求列表'}
-        </Link>
-      </Text>
-
+    <ProPageContainer workspace={!loaded} surface="admin" className="gateway-trace-detail-page">
+      {!loaded && <PageHeader title="请求详情" back={back} />}
       <DataProDetail
         stateLayout="fill"
         isLoading={requestTraceQuery.isLoading}
@@ -82,32 +77,33 @@ export default function TraceDetailPage() {
         errorMessage="请求详情加载失败"
       >
         {(trace) => (
-          <>
-            {sessionId && sessionId !== location.state?.sessionMonitor && (
-              <Link
-                to={rebaseAdminHref(
-                  '/tenant/session-monitor?' +
-                    new URLSearchParams({ tid: tenantId, session: sessionId }),
-                  location.pathname
-                )}
-              >
-                查看会话执行过程
-              </Link>
-            )}
-            <TraceDetail
-              fromMonitor={Boolean(location.state?.sessionMonitor)}
-              tenantId={tenantId}
-              trace={trace}
-              selectedSpanId={selectedSpanId}
-              onSelectSpan={handleSelectSpan}
-              onOpenSpan={(spanId) => {
-                navigate(
-                  rebaseAdminHref(spanDetailPath(tenantId, requestId, spanId), location.pathname),
-                  { state: location.state }
-                );
-              }}
-            />
-          </>
+          <TraceDetail
+            fromMonitor={fromMonitor}
+            tenantId={tenantId}
+            trace={trace}
+            back={back}
+            actions={
+              sessionId && sessionId !== location.state?.sessionMonitor ? (
+                <Link
+                  to={rebaseAdminHref(
+                    '/tenant/session-monitor?' +
+                      new URLSearchParams({ tid: tenantId, session: sessionId }),
+                    location.pathname
+                  )}
+                >
+                  查看会话执行过程
+                </Link>
+              ) : undefined
+            }
+            selectedSpanId={selectedSpanId}
+            onSelectSpan={handleSelectSpan}
+            onOpenSpan={(spanId) => {
+              navigate(
+                rebaseAdminHref(spanDetailPath(tenantId, requestId, spanId), location.pathname),
+                { state: location.state }
+              );
+            }}
+          />
         )}
       </DataProDetail>
     </ProPageContainer>

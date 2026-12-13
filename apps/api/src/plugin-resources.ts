@@ -1,3 +1,4 @@
+import { requestOwner } from './host.js';
 import { captureExternalPublicationAuthority } from './plugin-resource-external.js';
 import { sameOrigin } from './management-credentials.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -38,17 +39,16 @@ export interface PluginResourceRequestPrincipal {
 export function resolvePluginResourcePrincipal(
   request: FastifyRequest
 ): PluginResourceRequestPrincipal | null {
-  if (request.localActor) return { owner: { kind: 'local-owner', id: request.localActor.ownerId } };
-  const accountId =
-    request.accountPrincipal?.authentication.accountId ?? request.sessionPrincipal?.accountId;
-  return accountId
-    ? {
-        owner: { kind: 'account', id: accountId },
+  const owner = requestOwner(request);
+  if (!owner) return null;
+  return owner.kind === 'local-owner'
+    ? { owner }
+    : {
+        owner,
         authentication:
           request.accountPrincipal?.authentication ??
           request.sessionPrincipal?.accountAuthentication
-      }
-    : null;
+      };
 }
 export function registerPluginResourceRoutes(
   app: FastifyInstance,

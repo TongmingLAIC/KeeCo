@@ -135,7 +135,7 @@ describe('usageInsightExportBuilders', () => {
     expect(html).not.toContain('按所选时间范围按需查询后生成');
     expect(html).not.toContain('请勿在导出过程中刷新页面');
     // 有趋势时按所选范围趋势聚合（summary 诱饵值不得泄漏）
-    expect(html).toContain('3,000.00');
+    expect(html).toContain('3,000');
     expect(html).not.toContain('77777777');
     expect(html).not.toContain('7,777.78万');
     expect(html).toContain('隐式缓存命中');

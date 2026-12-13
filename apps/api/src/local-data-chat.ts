@@ -33,11 +33,9 @@ import { shippedBundleIcon, shippedBundleReferences } from '@keeco/plugins/compo
 import { bundleEntryCatalog } from '@keeco/plugins/composition/catalog-metadata';
 import {
   DataAnswerLedger,
-  DataPublications,
-  DataSemanticIndex,
   DataSettingsStore,
-  SqliteDataModelBudget,
   UnifiedDataStore,
+  DataModelBudget,
   consumeDataDirectoryCompletion,
   createDataModels,
   dataChatCapabilities,
@@ -46,15 +44,14 @@ import {
   dataMethodSchemas,
   dataSemanticSchemas,
   dataSettingsSchema,
-  initializeDataCollections,
-  initializeDataDirectory,
   isDataSelection,
   resolveDataCollection,
   textDigest,
   withDataCollectionScope,
   type DataChatTool,
   type DataInvocation,
-  type DataMethodTool
+  type DataMethodTool,
+  SqlDataRepository
 } from '@keeco/plugins/data';
 import { executeDataTool } from '@keeco/plugins/data/host/execute';
 import { validateDataMethodResult } from '@keeco/plugins/data/host/method-sources';
@@ -104,6 +101,8 @@ import {
   type DataModelSourcePorts
 } from './local-data-model-sources.js';
 import { dataGenerationBody, localDataGateway } from './local-data-models.js';
+import { applyDataModelBudgetSchema, applyDataDeliverySchema } from '@keeco/local-schema';
+import { sqliteEngine } from '@keeco/storage/driver';
 const DATA_PACKAGE_NAME = 'keeco-data';
 const dataCopy = bundleEntryCatalog.get('keeco-data-chat');
 const dataName = dataCopy?.name ?? 'DataMind';
@@ -250,29 +249,11 @@ export async function mountLocalDataChat(options: {
       throw new Error('session_authorization_revoked');
     return run;
   };
-  const budget = await SqliteDataModelBudget.open(db);
-  const settings = await DataSettingsStore.open(db);
-  const answerLedger = await DataAnswerLedger.open(db);
-  const preparedData = await UnifiedDataStore.open(
-    db,
-    {
-      read: async () => {
-        throw new Error('data_probe_read_denied');
-      }
-    },
-    {},
-    {
-      authorize: async () => {
-        throw new Error('data_probe_use_denied');
-      }
-    }
-  );
-  // Prepare every supported store before admitting the native application.
-  // These owners refuse content access; only the existing schema migrations run.
-  await DataPublications.open(db, preparedData);
-  await DataSemanticIndex.open(db);
-  await initializeDataCollections(db);
-  await initializeDataDirectory(db);
+  await applyDataModelBudgetSchema(db);
+  const budget = new DataModelBudget(sqliteEngine(db));
+  const settings = new DataSettingsStore(db);
+  await applyDataDeliverySchema(db);
+  const answerLedger = new DataAnswerLedger(db);
   const withManagement = async <T>(
     actor: StandardActor,
     capability: DataChatTool,
@@ -318,8 +299,8 @@ export async function mountLocalDataChat(options: {
       releaseDigest: '',
       signal: new AbortController().signal
     };
-    const data = await UnifiedDataStore.open(
-      db,
+    const data = new UnifiedDataStore(
+      new SqlDataRepository(sqliteEngine(db)),
       {
         read: async () => {
           throw new Error('data_management_content_read_denied');
@@ -642,14 +623,14 @@ export async function mountLocalDataChat(options: {
           await options.permissions.assertApplicationDependency(
             run,
             call.parent,
-            operation === 'list' ? 'project.files.list' : 'project.files.read',
+            operation === 'list' ? 'workspace.files.list' : 'workspace.files.read',
             operation === 'list' ? { prefix: path } : { path }
           );
         }
       });
     const sourceConsumption = new DataSourceConsumption(resources);
-    const data = await UnifiedDataStore.open(
-      dataDb,
+    const data = new UnifiedDataStore(
+      new SqlDataRepository(sqliteEngine(dataDb)),
       sourceConsumption.resources,
       input.tool !== 'data.query' && !['data.index', 'data.search.semantic'].includes(input.tool)
         ? {}
@@ -1148,7 +1129,7 @@ export async function mountLocalDataChat(options: {
             authorizeProject: async (path, operation = 'read') => {
               await validate();
               await assertDependency(
-                operation === 'list' ? 'project.files.list' : 'project.files.read',
+                operation === 'list' ? 'workspace.files.list' : 'workspace.files.read',
                 operation === 'list' ? { prefix: path } : { path }
               );
             }

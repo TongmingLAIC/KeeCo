@@ -7,7 +7,7 @@ import { configSchema } from '@keeco/config';
 import type { KeeCoCreationCandidate, KeeCoCreationRelease } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { expect, it } from 'vitest';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { nativeCreationFiles } from '../apps/api/src/keeco-creation-candidate.js';
 
 it('recovers an unpublished Skill draft and its confirmed revision in KeeCo Creation', async () => {

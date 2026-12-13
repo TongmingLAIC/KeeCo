@@ -13,7 +13,6 @@ import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import { listenForUIPluginChanges } from './uiPluginRefresh';
 import { z } from 'zod';
 import { apiQuery } from '@keeco/shared/api/client';
-import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { useAuth } from '@keeco/shared/auth';
 import {
   UISurfaceRegistry,
@@ -32,6 +31,7 @@ import { createKeeCoCreationUIPlugin } from '@keeco/plugins/authoring/client/cre
 import { bundledMeetingUIPlugin } from '@keeco/plugins/meeting/client';
 import { createOfficeUIPlugin, OFFICE_UI_VERSIONS } from '@keeco/plugins/documents/client/plugin';
 import { createConnectionsUIPlugin } from '@keeco/plugins/connections/client';
+import { createStarmapUIPlugin, starmapProjection } from '@keeco/plugins/starmap/client';
 import { createKleinUIPlugin } from '@keeco/plugins/klein/client';
 import { createPermissionRecordsUIPlugin } from '@keeco/plugins/permission-control/client';
 import { PermissionActivityView } from '../permissions/PermissionActivityRoute';
@@ -42,6 +42,7 @@ import { pluginClientModuleSchema } from '@keeco/contracts';
 import { ClientModuleLoader, type ClientModuleDescriptor } from './clientModules';
 import { dshClientPlugin } from './dshClientAdapter';
 import { ClientPluginFailuresContext } from './clientStatus';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 
 const snapshotSchema = z.object({
   bindings: z.array(
@@ -67,6 +68,10 @@ export function createApplicationUI(
   const factories = new Map<string, { versions: readonly string[]; create: () => Plugin.Object }>([
     ['keeco.creation', { versions: ['0.1.0'], create: createKeeCoCreationUIPlugin }],
     ['keeco.connections', { versions: ['0.1.0'], create: createConnectionsUIPlugin }],
+    [
+      starmapProjection.key,
+      { versions: [starmapProjection.version], create: createStarmapUIPlugin }
+    ],
     [
       memoryManagement.key,
       {
@@ -425,7 +430,7 @@ function SynchronizedUI({ children }: { children: ReactNode }) {
     queryFn: async ({ signal }) => {
       const snapshot = snapshotSchema.parse(await apiQuery('/api/v1/ui-plugins', { signal }));
       // The native carrier ships this view without a managed installation.
-      if (hasMobileNativeCarrier())
+      if (!hostCapability('managedPlugins'))
         snapshot.bindings.push({
           pluginKey: 'keeco.permission-control',
           version: '0.1.0',

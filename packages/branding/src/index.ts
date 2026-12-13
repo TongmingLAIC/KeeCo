@@ -38,13 +38,6 @@ export {
   type InMemoryBrandingSeed
 } from './memory.js';
 export {
-  PgBrandingAuditWriter,
-  PgBrandingHostResolver,
-  PgBrandingStore,
-  PgBrandingTransactor,
-  type PgBrandingTx
-} from './pg.js';
-export {
   BrandingServiceHost,
   brandingConfigSchema,
   createBrandingPlugin,

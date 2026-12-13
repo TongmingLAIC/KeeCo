@@ -98,6 +98,7 @@ export function registerManagementCredentials<A>(
         if (
           request.headers['x-keeco-credential-audience'] === 'management' &&
           (managementOperation(path) ||
+            /^\/api\/v1\/starmap\/agent-groups(?:\/|$)/.test(path) ||
             connectionSetupOperation(path) ||
             path.startsWith('/api/v1/system/') ||
             ((/^\/api\/v1\/plugin-resources(?:\/|$)/.test(path) ||

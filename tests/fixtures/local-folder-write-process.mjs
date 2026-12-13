@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { runFolderBridge } from './local-folder-bridge.mjs';
 import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import { buildExecutionBinding } from '@keeco/agent-runtime';
 import { CapabilityPermissions, NativeAgentTools } from '@keeco/execution-plane';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
@@ -18,7 +18,7 @@ const path = 'source.txt';
 const target = join(folder, path);
 const state = join(root, 'original.json');
 const key = fs.readFileSync(join(root, 'key'));
-const capability = 'project.files.write';
+const capability = 'workspace.files.write';
 const captured = {};
 const register = NativeAgentTools.prototype.registerCapabilities;
 NativeAgentTools.prototype.registerCapabilities = function (...args) {
@@ -70,13 +70,13 @@ try {
     origin: 'http://127.0.0.1',
     cookie: 'isolated_folder_write=' + boot.token
   };
-  const request = async (url, payload) => {
+  const request = async (url, payload, status = 200) => {
     const response = await host.app.inject({
       url,
       headers,
       ...(payload ? { method: 'POST', payload } : {})
     });
-    assert.equal(response.statusCode, 200, response.body);
+    assert.equal(response.statusCode, status, response.body);
     return response.json();
   };
   const switchProjects = async (enabled) => {
@@ -107,23 +107,47 @@ try {
       native: ref
     });
   };
-  if (['before', 'after', 'create-before', 'create-after'].includes(action)) {
-    await switchProjects(true);
+  if (['before', 'after', 'create-before', 'create-after', 'selected-folder'].includes(action)) {
+    const standalone = action === 'selected-folder';
+    await switchProjects(!standalone);
     const provider = await host.pluginPlatform.store.resolveUserComponent(
       owner.tenantId,
       owner.userId,
-      '@keeco/plugins/projects',
+      '@keeco/plugins/sessions',
       'host'
     );
     assert.ok(provider?.binding);
-    const chosen = await request('/api/v1/projects/local-folder/choose', {});
-    const project = (
-      await request('/api/v1/projects/local-folder/create', {
-        name: 'Isolated repository',
-        commandKey: newEntityId(),
-        selectionToken: chosen.selection.token
-      })
-    ).project;
+    let rootId, revision, sessionId;
+    if (standalone) {
+      sessionId = (
+        await request(
+          '/api/v1/sessions',
+          {
+            title: 'Isolated coding folder',
+            commandKey: newEntityId()
+          },
+          201
+        )
+      ).sessionId;
+      const chosen = await request('/api/v1/session-folders/choose', {});
+      rootId = (
+        await request('/api/v1/sessions/' + sessionId + '/coding-folder', {
+          selectionToken: chosen.selection.token
+        })
+      ).folder.id;
+      revision = 1;
+    } else {
+      const chosen = await request('/api/v1/projects/local-folder/choose', {});
+      const project = (
+        await request('/api/v1/projects/local-folder/create', {
+          name: 'Isolated repository',
+          commandKey: newEntityId(),
+          selectionToken: chosen.selection.token
+        })
+      ).project;
+      rootId = project.id;
+      revision = project.folderRevision;
+    }
     const sessions = ctx.personalLocalSessions;
     const draft = await sessions.admission.createDraft(
       owner.tenantId,
@@ -134,7 +158,7 @@ try {
     const accepted = await sessions.admission.accept({
       tenantId: owner.tenantId,
       workspaceId: 'personal',
-      projectId: project.id,
+      ...(standalone ? { sessionId } : { projectId: rootId }),
       actor: { type: 'human', id: owner.userId },
       submissionToken: draft.submissionToken,
       payloadDigest: draft.submissionToken,
@@ -144,7 +168,7 @@ try {
     });
     assert.equal(accepted.outcome, 'accepted');
     const auth = await (
-      await SqliteAuthorityCeilingSource.open(db)
+      await openSqliteAuthorityCeilingSource(db)
     ).ceiling({
       subject: { kind: 'local-owner', ownerId: owner.ownerId },
       workspaceId: 'personal'
@@ -232,7 +256,7 @@ try {
       if (dest === target && action.endsWith('after')) ready();
     };
     syncBuiltinESMExports();
-    await runFolderBridge({
+    const receipt = await runFolderBridge({
       db,
       store,
       ledger,
@@ -243,13 +267,40 @@ try {
       callId,
       inputId: accepted.inputId,
       resume: false,
-      onDispatch: (ref) =>
+      async onDispatch(ref, run) {
+        if (standalone) {
+          for (const workspace of [
+            { rootId: newEntityId(), revision },
+            { rootId, revision: revision + 1 }
+          ]) {
+            await assert.rejects(
+              permissions.assertCall(
+                run,
+                capability,
+                args,
+                ref.callId.slice(5),
+                undefined,
+                workspace
+              ),
+              /application_call_declaration_required/
+            );
+          }
+        }
         fs.writeFileSync(
           state,
-          JSON.stringify({ mapping, ref, projectId: project.id, inputId: accepted.inputId, args })
-        )
+          JSON.stringify({ mapping, ref, projectId: rootId, inputId: accepted.inputId, args })
+        );
+      }
     });
-    throw Error('missed file publication');
+    if (!standalone) throw Error('missed file publication');
+    const journal = (
+      await db.query(
+        'SELECT evidence FROM local_folder_write_evidence WHERE run_id=? AND call_id=?',
+        [runId, 'tool:' + callId]
+      )
+    ).rows[0];
+    assert.equal(JSON.parse(JSON.parse(journal.evidence).scope)[3], rootId);
+    fs.writeSync(3, JSON.stringify({ receipt: receipt.receipt }) + '\n');
   } else {
     const { mapping, ref, projectId, inputId } = saved;
     const stage = fs.readdirSync(folder).find((name) => name.startsWith('.keeco-write-'));

@@ -16,7 +16,9 @@ export {
   modeRevision,
   nativeRuntimeModeReadiness,
   runtimeModeSelectionId,
+  runtimeModesRoute,
   type OrchestrationModeDescriptor,
   type RuntimeModeCatalog,
-  type RuntimeModeReadiness
+  type RuntimeModeReadiness,
+  type RuntimeModeRouteContext
 } from './runtime-modes.js';

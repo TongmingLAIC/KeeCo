@@ -2,21 +2,35 @@ import { goalOperationGuards } from './goal-operation-guard.js';
 import { applicationLaneGuards } from './application-lane-guards.js';
 import { withAgentBindingUse, type AgentBindingUseGuard } from './agent-binding-use.js';
 import { createHash } from 'node:crypto';
-import { executionValueDigest, type RunRecord, type SqliteRunStore } from '@keeco/agent-runtime';
+import { executionValueDigest, type RunRecord, type RunStore } from '@keeco/agent-runtime';
 import type {
   AuthorizationRequest,
   NativeToolDispatchReference,
   Principal
 } from '@keeco/contracts';
-import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
+import { sqliteEngine, type StorageEngine } from '@keeco/storage/driver';
+import type { SqliteDatabase } from '@keeco/storage';
 import type { CapabilityPermissions } from './capability-permissions-core.js';
 import { applicationDomain, isApplicationPermission } from './application-permission-port.js';
+import {
+  driverCommitFences,
+  type CommitGuard,
+  type GuardCommitFence
+} from './application-commit-fence.js';
+
+type InvocationRuns = Pick<RunStore, 'getRun' | 'readNativeToolDispatch'> & {
+  nativeUseGuards(
+    reference: NativeToolDispatchReference,
+    subjectPolicy?: (run: RunRecord) => Promise<readonly CommitGuard[] | null>
+  ): Promise<CommitGuard[]>;
+};
 
 /** Existing Run/delegation and CapabilityPermissions authorities, composed at native dispatch. */
-export class SqliteApplicationInvocation {
+export class ApplicationInvocation {
   constructor(
-    private readonly db: SqliteDatabase,
-    private readonly runs: SqliteRunStore,
+    private readonly engine: StorageEngine,
+    private readonly fence: GuardCommitFence | undefined,
+    private readonly runs: InvocationRuns,
     private readonly permissions: CapabilityPermissions,
     private readonly principalOf: (runId: string) => Promise<Principal | null>,
     private readonly withBindingCommitGuard?: AgentBindingUseGuard,
@@ -124,8 +138,10 @@ export class SqliteApplicationInvocation {
         principal,
         context,
         withCommitGuard: async <T>(action: () => Promise<T>) => {
-          const guards: SqliteStatement[] = await this.runs.nativeUseGuards(reference, (live) =>
-            applicationLaneGuards(this.db, live, capability)
+          const fence = this.fence;
+          if (!fence) throw new Error('application_commit_fence_unavailable');
+          const guards: CommitGuard[] = await this.runs.nativeUseGuards(reference, (live) =>
+            applicationLaneGuards(this.engine, live, capability)
           );
           guards.push(
             ...goalOperationGuards(
@@ -135,7 +151,7 @@ export class SqliteApplicationInvocation {
               reference.callId.slice(5)
             )
           );
-          return this.db.withCommitGuard(guards, async () => {
+          return fence(guards, async () => {
             const live = await this.runs.getRun(run.id);
             if (!live || !(await this.evaluate(request, live)))
               throw new Error('application_dispatch_invalid');
@@ -157,5 +173,27 @@ export class SqliteApplicationInvocation {
         }
       }
     };
+  }
+}
+
+/** The desktop host's invocation authority, fenced by its SQLite driver. */
+export class SqliteApplicationInvocation extends ApplicationInvocation {
+  constructor(
+    db: SqliteDatabase,
+    runs: InvocationRuns,
+    permissions: CapabilityPermissions,
+    principalOf: (runId: string) => Promise<Principal | null>,
+    withBindingCommitGuard?: AgentBindingUseGuard,
+    withGoalOperation?: <T>(run: RunRecord, action: () => Promise<T>) => Promise<T>
+  ) {
+    super(
+      sqliteEngine(db),
+      driverCommitFences(db).guards,
+      runs,
+      permissions,
+      principalOf,
+      withBindingCommitGuard,
+      withGoalOperation
+    );
   }
 }

@@ -14,7 +14,7 @@ import { apiCommand, apiGet } from '@keeco/shared/api/client';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
 import { installedSkillCatalogKey } from '@keeco/shared/api/installedSkillCatalog';
-import { authSubjectId } from '@keeco/shared/auth/subject';
+import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
 import { useAuth } from '@keeco/shared/auth';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -176,7 +176,7 @@ export function MemoryCoreServer(props: ServerPanelProps) {
 function MemoryServicePanel({ active, busy }: ServerPanelProps) {
   const { user } = useAuth();
   const owner = authSubjectId(user);
-  const local = user?.kind === 'local-owner';
+  const local = isLocalOwner(user);
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const language = useInterfaceLanguage();

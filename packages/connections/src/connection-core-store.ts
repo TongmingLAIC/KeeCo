@@ -1,18 +1,13 @@
-import {
-  authAttemptSecretStatements,
-  type AuthAttemptSecretCommit
-} from './auth-attempt-secret.js';
+import { commitAttemptSecret, type AuthAttemptSecretCommit } from './auth-attempt-secret.js';
 import { newEntityId } from '@keeco/ids';
-import type { CredentialMutationReader } from '@keeco/credentials';
+import { credentialKey, credentialLockKey, type CredentialReader } from '@keeco/credentials';
 import {
   CONNECTION_LEGACY_MIGRATION_TABLE,
-  prepareLegacyMigration,
+  migrateLegacyConnection,
   type ConnectionMigrationStore,
-  type LegacyMigrationReader,
   type LegacyConnectionScope,
   type LegacyConnectionMigrationPlan
 } from './legacy-migration.js';
-import type { Pool } from 'pg';
 import type {
   AuthAttemptStatus,
   AuthStep,
@@ -22,18 +17,24 @@ import type {
   ClientType,
   ReturnTo
 } from '@keeco/contracts';
-import { applyDomainMigrations } from '@keeco/storage/driver';
-import type { SqliteDriverPort, SqliteDriverStatement } from '@keeco/storage/driver';
-import { authorizationCommitStatements, type AuthorizationCommit } from './auth-commit.js';
-import { refreshCommitStatements, type RefreshCommit } from './refresh-commit.js';
+import {
+  applyDomainMigrations,
+  defineTable,
+  sqliteEngine,
+  type EngineValue,
+  type SqliteDriverPort,
+  type SqliteDriverStatement,
+  type StorageEngine,
+  type StorageTransaction
+} from '@keeco/storage/driver';
+import { commitAuthorization, type AuthorizationCommit } from './auth-commit.js';
+import { CommitRefused, holdMethodControl } from './commit-guards.js';
+import { commitRefresh, type RefreshCommit } from './refresh-commit.js';
 import { CONNECTION_LABEL_MIGRATION } from './connection-label.js';
 
 /**
- * 连接核心存储（§5）。SQLite（设备）由本包建表（v1 建表 + v2 个人应用
- * 所有者）；PostgreSQL（Web、worker）经 `migrations/0335_connections_core.sql`
- * 与 `migrations/0336_personal_provider_app_owners.sql` 建在 `keeco` schema。
- * 两端表结构相同；凭据仍在 `credentials`（`connection/<id>`、
- * `connection-attempt/<id>`、`provider-app/<appId>`）。
+ * The connection core store. Secrets stay in `credentials`
+ * (`connection/<id>`, `connection-attempt/<id>`, `provider-app/<appId>`).
  */
 
 export class ConnectionCoreError extends Error {
@@ -152,7 +153,6 @@ export interface ConnectionPreferenceRecord {
   readonly connectionId: string;
 }
 
-/** 端口：两端（SQLite/PG）实现同一契约。 */
 export interface ConnectionCoreStore {
   migrateLegacyConnection?: ConnectionMigrationStore['migrateLegacyConnection'];
   commitAttemptSecret(input: AuthAttemptSecretCommit): Promise<void>;
@@ -213,7 +213,7 @@ export interface ConnectionCoreStore {
   ): Promise<ConnectionIndexRecord>;
   connectionOf(
     connectionId: string,
-    reader?: CredentialMutationReader
+    reader?: CredentialReader
   ): Promise<ConnectionIndexRecord | null>;
   listConnections(
     tenantId: string,
@@ -279,8 +279,6 @@ export interface ConnectionCoreStore {
 // ---- 共享的行折算 ----
 
 function jsonList(value: unknown): readonly string[] {
-  // PG jsonb 已折算为数组；SQLite 存的是 JSON 文本。
-  if (Array.isArray(value)) return value.map(String);
   if (typeof value === 'string' && value) {
     try {
       const parsed: unknown = JSON.parse(value);
@@ -364,9 +362,7 @@ function connectionRow(row: Record<string, unknown>): ConnectionIndexRecord {
   };
 }
 
-/** 步骤折算两端方言：PG jsonb 已是对象，SQLite 是 JSON 文本。 */
 function authStepOf(value: unknown): AuthStep | null {
-  if (value && typeof value === 'object') return value as AuthStep;
   if (typeof value === 'string' && value) {
     try {
       const parsed: unknown = JSON.parse(value);
@@ -729,122 +725,186 @@ const CONNECTIONS_TABLES_V5: readonly SqliteDriverStatement[] = [
   { sql: 'ALTER TABLE connections ADD COLUMN refresh_retry_at TEXT' }
 ];
 
-/** 设备端（SQLite）实现：由 @keeco/connections 自己的存储类建表。 */
-export class SqliteConnectionCoreStore implements ConnectionCoreStore {
-  constructor(private readonly db: SqliteDriverPort) {}
+const text = { type: 'text' } as const;
+const optionalText = { type: 'text', nullable: true } as const;
+const timestamp = { type: 'timestamp' } as const;
+const optionalTimestamp = { type: 'timestamp', nullable: true } as const;
+const json = { type: 'json' } as const;
+const optionalJson = { type: 'json', nullable: true } as const;
 
-  async migrateLegacyConnection(
-    scope: LegacyConnectionScope,
-    prepare: (reader: LegacyMigrationReader) => Promise<LegacyConnectionMigrationPlan>
-  ): Promise<ConnectionIndexRecord> {
-    return this.db.coordinate(
-      `credential:${scope.tenantId}:connection/${scope.connectionId}`,
-      async () => {
-        const prepared = await prepareLegacyMigration(
-          { query: (sql, params) => this.db.query(sql, [...params]) },
-          scope,
-          prepare,
-          (name) => name,
-          'sqlite'
-        );
-        return 'existing' in prepared
-          ? connectionRow(prepared.existing)
-          : this.commitStatements(prepared.statements);
-      }
-    );
+export const connectionProviderAppsTable = defineTable({
+  name: 'connection_provider_apps',
+  columns: {
+    id: { type: 'text', primaryKey: true },
+    provider_id: text,
+    app_type: text,
+    client_type: text,
+    tenant_id: optionalText,
+    tenant_scope: text,
+    client_id: text,
+    secret_ref: optionalText,
+    redirect_uris: json,
+    status: text,
+    created_at: timestamp,
+    updated_at: timestamp,
+    owner_kind: optionalText,
+    owner_id: optionalText
   }
+});
 
-  async commitAttemptSecret(input: AuthAttemptSecretCommit): Promise<void> {
-    await this.executeStatements(authAttemptSecretStatements(input, (name) => name, 'sqlite'));
+export const connectionExternalAccountsTable = defineTable({
+  name: 'connection_external_accounts',
+  columns: {
+    id: { type: 'text', primaryKey: true },
+    provider_id: text,
+    provider_app_id: text,
+    subject: text,
+    tenant_key: optionalText,
+    label: text,
+    first_seen_at: timestamp
+  },
+  unique: [['provider_app_id', 'subject']]
+});
+
+export const connectionsTable = defineTable({
+  name: 'connections',
+  columns: {
+    id: { type: 'text', primaryKey: true },
+    tenant_id: text,
+    user_id: text,
+    provider_id: text,
+    provider_app_id: optionalText,
+    external_account_id: optionalText,
+    auth_method: text,
+    granted_scopes: json,
+    enabled_operations: json,
+    status: text,
+    credential_revision: { type: 'integer' },
+    expires_at: optionalTimestamp,
+    created_at: timestamp,
+    updated_at: timestamp,
+    revoke_lease_owner: optionalText,
+    revoke_lease_until: optionalTimestamp,
+    revoke_retry_at: optionalTimestamp,
+    revoke_completed_at: optionalTimestamp,
+    refresh_lease_owner: optionalText,
+    refresh_lease_until: optionalTimestamp,
+    refresh_retry_at: optionalTimestamp,
+    display_label: optionalText
+  },
+  indexes: [{ name: 'connections_owner', columns: ['tenant_id', 'user_id'] }]
+});
+
+export const connectionAuthAttemptsTable = defineTable({
+  name: 'connection_auth_attempts',
+  columns: {
+    id: { type: 'text', primaryKey: true },
+    tenant_id: text,
+    user_id: text,
+    initiator_kind: text,
+    provider_id: text,
+    provider_app_id: optionalText,
+    auth_method: text,
+    connection_id: optionalText,
+    requested_scopes: json,
+    state_hash: optionalText,
+    return_to: optionalJson,
+    status: text,
+    failure_code: optionalText,
+    last_step: optionalJson,
+    lease_owner: optionalText,
+    lease_until: optionalTimestamp,
+    expires_at: optionalTimestamp,
+    created_at: timestamp,
+    updated_at: timestamp,
+    connection_snapshot: optionalJson,
+    method_control: optionalJson,
+    secret_revision: { type: 'integer' }
   }
+});
 
-  async commitAuthorization(input: AuthorizationCommit): Promise<ConnectionIndexRecord> {
-    return this.commitStatements(authorizationCommitStatements(input, (name) => name, 'sqlite'));
+export const connectionPreferencesTable = defineTable({
+  name: 'connection_preferences',
+  columns: {
+    tenant_id: text,
+    user_id: text,
+    level: text,
+    ref_id: text,
+    connector_id: text,
+    connection_id: text
   }
+});
 
-  async commitRefresh(input: RefreshCommit): Promise<ConnectionIndexRecord> {
-    return this.commitStatements(refreshCommitStatements(input, (name) => name, 'sqlite'));
+export const connectionLegacyMigrationsTable = defineTable({
+  name: 'connection_legacy_migrations',
+  columns: {
+    connection_id: { type: 'text', primaryKey: true },
+    migration_id: text,
+    tenant_id: text,
+    user_id: text,
+    provider_id: text,
+    owner_kind: text,
+    owner_id: text,
+    source_format: text,
+    source_sealed_payload: text,
+    source_updated_at: text,
+    source_created_at: text,
+    source_status: text,
+    source_credential_revision: { type: 'integer' },
+    account_label: text,
+    mapped_operations: text,
+    created_at: text
   }
+});
 
-  private async commitStatements(
-    statements: readonly SqliteDriverStatement[]
-  ): Promise<ConnectionIndexRecord> {
-    return connectionRow(await this.executeStatements(statements));
-  }
-
-  private async executeStatements(
-    statements: readonly SqliteDriverStatement[]
-  ): Promise<Record<string, unknown>> {
-    try {
-      const results = await this.db.transaction(statements);
-      return results.at(-1)!.rows[0]!;
-    } catch (error) {
-      if (
-        error &&
-        typeof error === 'object' &&
-        'code' in error &&
-        error.code === 'sqlite_compare_and_swap_failed'
-      )
-        throw new ConnectionCoreError(
-          'connection_core_conflict',
-          'Connection state changed before publication.'
-        );
-      throw error;
-    }
-  }
-
-  async migrate(): Promise<void> {
-    await this.db.coordinate('connections-core:initialize', async () => {
-      // 重启安全：已记录版本之上的步骤才交给驱动（驱动自身拒绝回退、
-      // 校验语句校验和）；v1 语句保持逐字节不变。
-      await applyDomainMigrations(this.db, 'connections-core', [
-        { version: 1, statements: CONNECTIONS_TABLES },
-        { version: 2, statements: CONNECTIONS_TABLES_V2 },
-        { version: 3, statements: CONNECTIONS_TABLES_V3 },
-        { version: 4, statements: CONNECTIONS_TABLES_V4 },
-        { version: 5, statements: CONNECTIONS_TABLES_V5 },
-        {
-          version: 6,
-          statements: [
-            { sql: 'ALTER TABLE connection_auth_attempts ADD COLUMN method_control TEXT' }
-          ]
-        },
-        {
-          version: 7,
-          statements: [
-            {
-              sql: 'ALTER TABLE connection_auth_attempts ADD COLUMN secret_revision INTEGER NOT NULL DEFAULT 0'
-            }
-          ]
-        },
-        {
-          version: 8,
-          statements: [{ sql: CONNECTION_LEGACY_MIGRATION_TABLE }]
-        },
-        {
-          version: 9,
-          statements: CONNECTION_LABEL_MIGRATION.map((sql) => ({ sql }))
-        },
-        {
-          version: 10,
-          statements: [
-            {
-              sql: 'CREATE INDEX IF NOT EXISTS connection_auth_attempts_status_created ON connection_auth_attempts (status, created_at, id)'
-            }
-          ]
-        }
-      ]);
-    });
-  }
-
-  /** Called only after the trusted local identity store has completed owner bootstrap. */
-  async migrateLocalProviderAppOwners(): Promise<void> {
-    await this.db.migrate('connection-provider-app-local-owner', 1, [
-      { sql: 'SELECT owner_id FROM host_owners WHERE singleton=1', expectRows: 1 },
+/** The device host creates the tables; applied statements stay byte-identical. */
+export async function openSqliteConnectionCoreStore(
+  db: SqliteDriverPort
+): Promise<SqlConnectionCoreStore> {
+  await db.coordinate('connections-core:initialize', () =>
+    applyDomainMigrations(db, 'connections-core', [
+      { version: 1, statements: CONNECTIONS_TABLES },
+      { version: 2, statements: CONNECTIONS_TABLES_V2 },
+      { version: 3, statements: CONNECTIONS_TABLES_V3 },
+      { version: 4, statements: CONNECTIONS_TABLES_V4 },
+      { version: 5, statements: CONNECTIONS_TABLES_V5 },
       {
-        // The personal unique index rejects collisions and rolls back the whole migration.
-        // Sealed credential references and their original tenant partition remain valid.
-        sql: `UPDATE connection_provider_apps
+        version: 6,
+        statements: [{ sql: 'ALTER TABLE connection_auth_attempts ADD COLUMN method_control TEXT' }]
+      },
+      {
+        version: 7,
+        statements: [
+          {
+            sql: 'ALTER TABLE connection_auth_attempts ADD COLUMN secret_revision INTEGER NOT NULL DEFAULT 0'
+          }
+        ]
+      },
+      { version: 8, statements: [{ sql: CONNECTION_LEGACY_MIGRATION_TABLE }] },
+      { version: 9, statements: CONNECTION_LABEL_MIGRATION.map((sql) => ({ sql })) },
+      {
+        version: 10,
+        statements: [
+          {
+            sql: 'CREATE INDEX IF NOT EXISTS connection_auth_attempts_status_created ON connection_auth_attempts (status, created_at, id)'
+          }
+        ]
+      }
+    ])
+  );
+  return new SqlConnectionCoreStore(sqliteEngine(db));
+}
+
+/** Called only after the trusted local identity store has completed owner bootstrap. */
+export async function migrateSqliteProviderAppOwners(
+  db: Pick<SqliteDriverPort, 'migrate'>
+): Promise<void> {
+  await db.migrate('connection-provider-app-local-owner', 1, [
+    { sql: 'SELECT owner_id FROM host_owners WHERE singleton=1', expectRows: 1 },
+    {
+      // The personal unique index rejects collisions and rolls back the whole migration.
+      // Sealed credential references and their original tenant partition remain valid.
+      sql: `UPDATE connection_provider_apps
           SET owner_kind='local-owner',owner_id=(SELECT owner_id FROM host_owners WHERE singleton=1)
           WHERE app_type='personal' AND (
             (owner_kind='account' AND owner_id IN (SELECT account_id FROM host_owner_legacy_accounts))
@@ -854,117 +914,136 @@ export class SqliteConnectionCoreStore implements ConnectionCoreStore {
                 JOIN host_owner_legacy_accounts m ON m.account_id=a.id
             ))
           )`
+    }
+  ]);
+}
+
+type ConnectionPatch = Parameters<ConnectionCoreStore['updateConnection']>[1];
+type AttemptPatch = Parameters<ConnectionCoreStore['updateAttempt']>[1];
+
+const ATTEMPT_COLUMNS = `(id, tenant_id, user_id, initiator_kind, provider_id, provider_app_id, auth_method,
+  connection_id, requested_scopes, state_hash, return_to, status, failure_code, last_step, lease_owner,
+  lease_until, expires_at, created_at, updated_at, connection_snapshot, method_control)`;
+
+const conflict = () =>
+  new ConnectionCoreError(
+    'connection_core_conflict',
+    'Connection state changed before publication.'
+  );
+
+/** The connection core store of every host; the host supplies the engine. */
+export class SqlConnectionCoreStore implements ConnectionCoreStore {
+  constructor(private readonly engine: StorageEngine) {}
+
+  /** A commit refused by one of its guards changed nothing. */
+  private async commit<T>(work: (tx: StorageTransaction) => Promise<T>): Promise<T> {
+    try {
+      return await this.engine.transact(work);
+    } catch (error) {
+      throw error instanceof CommitRefused ? conflict() : error;
+    }
+  }
+
+  async migrateLegacyConnection(
+    scope: LegacyConnectionScope,
+    prepare: (reader: CredentialReader) => Promise<LegacyConnectionMigrationPlan>
+  ): Promise<ConnectionIndexRecord> {
+    return this.engine.coordinate(
+      credentialLockKey(scope.tenantId, credentialKey('connection', scope.connectionId)),
+      async () => {
+        try {
+          return connectionRow(await migrateLegacyConnection(this.engine, scope, prepare));
+        } catch (error) {
+          throw error instanceof CommitRefused ? conflict() : error;
+        }
       }
-    ]);
+    );
+  }
+
+  async commitAttemptSecret(input: AuthAttemptSecretCommit): Promise<void> {
+    await this.commit((tx) => commitAttemptSecret(tx, input));
+  }
+
+  async commitAuthorization(input: AuthorizationCommit): Promise<ConnectionIndexRecord> {
+    return connectionRow(await this.commit((tx) => commitAuthorization(tx, input)));
+  }
+
+  async commitRefresh(input: RefreshCommit): Promise<ConnectionIndexRecord> {
+    return connectionRow(await this.commit((tx) => commitRefresh(tx, input)));
   }
 
   async saveApp(
     input: ProviderAppInput & { tenantId: string | null; owner?: ProviderAppOwner | null }
   ): Promise<ProviderAppRecord> {
     const owner = validatedAppWrite(input);
-    // 同进程内按表串行（coordinate 是互斥而非事务）；跨进程并发由 v2 的
-    // 部分唯一索引兜底——撞唯一键时重读并返回既有权威行。
-    return this.db.coordinate('connections-core:apps', () => this.saveAppRow(input, owner));
-  }
-
-  private async saveAppRow(
-    input: ProviderAppInput & { tenantId: string | null },
-    owner: ProviderAppOwner | null
-  ): Promise<ProviderAppRecord> {
     const key = appKeyOf(input, owner);
     const where = `${key.columns.map((column) => `${column}=?`).join(' AND ')}${
       key.requireNullTenant ? ' AND tenant_id IS NULL' : ''
     }`;
-    // 秘密本体不经存储：机密客户端只落凭据引用，密钥由服务层写入
-    // credentials 的 `provider-app/<appId>` 记录。
+    const find = async () =>
+      (await this.engine.query(`SELECT * FROM connection_provider_apps WHERE ${where}`, key.values))
+        .rows[0];
+    // The secret itself is never stored here: a confidential client keeps only
+    // the reference to its sealed `provider-app/<appId>` credential record.
     const secretRefOf = (appId: string): string | null =>
       input.clientType === 'confidential' ? `provider-app/${appId}` : null;
-    const existing = await this.db.query(
-      `SELECT * FROM connection_provider_apps WHERE ${where}`,
-      key.values
-    );
-    const current = existing.rows[0];
     const now = new Date().toISOString();
+    const current = await find();
     if (current) {
       const appId = String(current['id']);
-      // personal 保留首次登记的 tenant_id/tenant_scope（凭据分区）——owner
-      // 才是归属权威，更新不得改挂分区；其余类别的租户由定位键钉死。
-      if (input.appType === 'personal') {
-        await this.db.query(
-          `UPDATE connection_provider_apps SET
-             app_type=?, client_type=?, secret_ref=?, redirect_uris=?,
-             status='active', updated_at=?
-           WHERE id=?`,
-          [
-            input.appType,
-            input.clientType,
-            secretRefOf(appId),
-            JSON.stringify(input.redirectUris),
-            now,
-            appId
-          ]
-        );
-      } else {
-        await this.db.query(
-          `UPDATE connection_provider_apps SET
-             app_type=?, client_type=?, tenant_id=?, tenant_scope=?, secret_ref=?, redirect_uris=?,
-             status='active', updated_at=?
-           WHERE id=?`,
-          [
-            input.appType,
-            input.clientType,
-            input.tenantId,
-            input.tenantId ?? '',
-            secretRefOf(appId),
-            JSON.stringify(input.redirectUris),
-            now,
-            appId
-          ]
-        );
-      }
-    } else {
-      const appId = newEntityId();
-      try {
-        await this.db.query(
-          `INSERT INTO connection_provider_apps
-            (id, provider_id, app_type, client_type, tenant_id, tenant_scope, client_id,
-             secret_ref, redirect_uris, status, created_at, updated_at, owner_kind, owner_id)
-           VALUES (?,?,?,?,?,?,?,?,?,'active',?,?,?,?)`,
-          [
-            appId,
-            input.providerId,
-            input.appType,
-            input.clientType,
-            input.tenantId,
-            input.tenantId ?? '',
-            input.clientId,
-            secretRefOf(appId),
-            JSON.stringify(input.redirectUris),
-            now,
-            now,
-            owner ? owner.kind : null,
-            owner ? owner.id : null
-          ]
-        );
-      } catch (error) {
-        // 跨进程并发：另一写入者先落了同一权威行——收敛到它。
-        if (!isUniqueAppViolation(error)) throw error;
-        const raced = await this.db.query(
-          `SELECT * FROM connection_provider_apps WHERE ${where}`,
-          key.values
-        );
-        if (!raced.rows[0]) throw error;
-        return appRow(raced.rows[0]);
-      }
+      // A personal app keeps the tenant it was first registered under: that is
+      // its credential partition, and the owner is its authority.
+      const partition = input.appType === 'personal' ? [] : [input.tenantId, input.tenantId ?? ''];
+      const updated = await this.engine.query(
+        `UPDATE connection_provider_apps SET app_type=?, client_type=?,${
+          input.appType === 'personal' ? '' : ' tenant_id=?, tenant_scope=?,'
+        } secret_ref=?, redirect_uris=?, status='active', updated_at=?
+          WHERE id=? RETURNING *`,
+        [
+          input.appType,
+          input.clientType,
+          ...partition,
+          secretRefOf(appId),
+          JSON.stringify(input.redirectUris),
+          now,
+          appId
+        ]
+      );
+      if (!updated.rows[0])
+        throw new ConnectionCoreError('connection_core_unavailable', 'app row missing after save');
+      return appRow(updated.rows[0]);
     }
-    const rows = await this.db.query(
-      `SELECT * FROM connection_provider_apps WHERE ${where}`,
-      key.values
-    );
-    const row = rows.rows[0];
-    if (!row)
-      throw new ConnectionCoreError('connection_core_unavailable', 'app row missing after save');
-    return appRow(row);
+    const appId = newEntityId();
+    try {
+      const inserted = await this.engine.query(
+        `INSERT INTO connection_provider_apps
+          (id, provider_id, app_type, client_type, tenant_id, tenant_scope, client_id,
+           secret_ref, redirect_uris, status, created_at, updated_at, owner_kind, owner_id)
+         VALUES (?,?,?,?,?,?,?,?,?,'active',?,?,?,?) RETURNING *`,
+        [
+          appId,
+          input.providerId,
+          input.appType,
+          input.clientType,
+          input.tenantId,
+          input.tenantId ?? '',
+          input.clientId,
+          secretRefOf(appId),
+          JSON.stringify(input.redirectUris),
+          now,
+          now,
+          owner ? owner.kind : null,
+          owner ? owner.id : null
+        ]
+      );
+      return appRow(inserted.rows[0]!);
+    } catch (error) {
+      // Another writer registered the same app first: its row is the authority.
+      if (!isUniqueAppViolation(error)) throw error;
+      const raced = await find();
+      if (!raced) throw error;
+      return appRow(raced);
+    }
   }
 
   async listApps(filter?: {
@@ -973,7 +1052,7 @@ export class SqliteConnectionCoreStore implements ConnectionCoreStore {
     owner?: ProviderAppOwner;
   }): Promise<readonly ProviderAppRecord[]> {
     const clauses: string[] = [];
-    const params: (string | null)[] = [];
+    const params: string[] = [];
     if (filter?.providerId) {
       clauses.push('provider_id=?');
       params.push(filter.providerId);
@@ -983,27 +1062,30 @@ export class SqliteConnectionCoreStore implements ConnectionCoreStore {
       params.push(filter.tenantId ?? '');
     }
     if (filter?.owner) {
-      // 归属过滤与其他显式条件取交集；无主历史行不匹配任何 owner。
+      // A historical app without an owner matches no owner.
       clauses.push('owner_kind=?', 'owner_id=?');
       params.push(filter.owner.kind, filter.owner.id);
     }
-    const rows = await this.db.query(
+    const { rows } = await this.engine.query(
       `SELECT * FROM connection_provider_apps${clauses.length ? ` WHERE ${clauses.join(' AND ')}` : ''} ORDER BY created_at`,
       params
     );
-    return rows.rows.map(appRow);
+    return rows.map(appRow);
   }
 
   async appOf(appId: string): Promise<ProviderAppRecord | null> {
-    const rows = await this.db.query('SELECT * FROM connection_provider_apps WHERE id=?', [appId]);
-    return rows.rows[0] ? appRow(rows.rows[0]) : null;
+    const { rows } = await this.engine.query('SELECT * FROM connection_provider_apps WHERE id=?', [
+      appId
+    ]);
+    return rows[0] ? appRow(rows[0]) : null;
   }
 
   async externalAccountOf(id: string): Promise<ExternalAccountRecord | null> {
-    const result = await this.db.query('SELECT * FROM connection_external_accounts WHERE id=?', [
-      id
-    ]);
-    return result.rows[0] ? externalAccountRow(result.rows[0]) : null;
+    const { rows } = await this.engine.query(
+      'SELECT * FROM connection_external_accounts WHERE id=?',
+      [id]
+    );
+    return rows[0] ? externalAccountRow(rows[0]) : null;
   }
 
   async upsertExternalAccount(input: {
@@ -1013,12 +1095,14 @@ export class SqliteConnectionCoreStore implements ConnectionCoreStore {
     tenantKey: string | null;
     label: string;
   }): Promise<ExternalAccountRecord> {
-    const rows = await this.db.query(
-      `INSERT INTO connection_external_accounts (id, provider_id, provider_app_id, subject, tenant_key, label, first_seen_at)
+    const { rows } = await this.engine.query(
+      `INSERT INTO connection_external_accounts
+        (id, provider_id, provider_app_id, subject, tenant_key, label, first_seen_at)
        VALUES (?,?,?,?,?,?,?)
        ON CONFLICT (provider_app_id, subject) DO UPDATE SET label=excluded.label
        WHERE connection_external_accounts.provider_id=excluded.provider_id
-         AND connection_external_accounts.tenant_key IS excluded.tenant_key
+         AND (connection_external_accounts.tenant_key=excluded.tenant_key
+           OR (connection_external_accounts.tenant_key IS NULL AND excluded.tenant_key IS NULL))
        RETURNING *`,
       [
         newEntityId(),
@@ -1030,24 +1114,24 @@ export class SqliteConnectionCoreStore implements ConnectionCoreStore {
         new Date().toISOString()
       ]
     );
-    const row = rows.rows[0];
-    if (!row)
+    if (!rows[0])
       throw new ConnectionCoreError(
         'connection_core_conflict',
         'external account provider or tenant binding changed'
       );
-    return externalAccountRow(row);
+    return externalAccountRow(rows[0]);
   }
 
   async insertConnection(
     input: Omit<ConnectionIndexRecord, 'createdAt' | 'updatedAt'>
   ): Promise<ConnectionIndexRecord> {
     const now = new Date().toISOString();
-    await this.db.query(
+    const { rows } = await this.engine.query(
       `INSERT INTO connections
         (id, tenant_id, user_id, provider_id, provider_app_id, external_account_id, auth_method,
-         granted_scopes, enabled_operations, status, credential_revision, expires_at, created_at, updated_at, display_label)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+         granted_scopes, enabled_operations, status, credential_revision, expires_at, created_at,
+         updated_at, display_label)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING *`,
       [
         input.connectionId,
         input.tenantId,
@@ -1066,76 +1150,53 @@ export class SqliteConnectionCoreStore implements ConnectionCoreStore {
         input.displayLabel ?? null
       ]
     );
-    return { ...input, createdAt: now, updatedAt: now };
+    return connectionRow(rows[0]!);
   }
 
   async updateConnection(
     connectionId: string,
-    patch: Partial<
-      Pick<
-        ConnectionIndexRecord,
-        | 'grantedScopes'
-        | 'enabledOperations'
-        | 'status'
-        | 'credentialRevision'
-        | 'expiresAt'
-        | 'externalAccountId'
-      >
-    >
+    patch: ConnectionPatch
   ): Promise<ConnectionIndexRecord> {
     const sets: string[] = [];
-    const params: (string | number | null)[] = [];
-    if (patch.grantedScopes !== undefined) {
-      sets.push('granted_scopes=?');
-      params.push(JSON.stringify(patch.grantedScopes));
-    }
-    if (patch.enabledOperations !== undefined) {
-      sets.push('enabled_operations=?');
-      params.push(JSON.stringify(patch.enabledOperations));
-    }
-    if (patch.status !== undefined) {
-      sets.push('status=?');
-      params.push(patch.status);
-    }
-    if (patch.credentialRevision !== undefined) {
-      sets.push('credential_revision=?');
-      params.push(patch.credentialRevision);
-    }
-    if (patch.expiresAt !== undefined) {
-      sets.push('expires_at=?');
-      params.push(patch.expiresAt);
-    }
-    if (patch.externalAccountId !== undefined) {
-      sets.push('external_account_id=?');
-      params.push(patch.externalAccountId);
-    }
+    const params: EngineValue[] = [];
+    const set = (column: string, value: EngineValue | undefined): void => {
+      if (value === undefined) return;
+      sets.push(`${column}=?`);
+      params.push(value);
+    };
+    set('granted_scopes', patch.grantedScopes && JSON.stringify(patch.grantedScopes));
+    set('enabled_operations', patch.enabledOperations && JSON.stringify(patch.enabledOperations));
+    set('status', patch.status);
+    set('credential_revision', patch.credentialRevision);
+    set('expires_at', patch.expiresAt);
+    set('external_account_id', patch.externalAccountId);
     if (!sets.length) {
       const existing = await this.connectionOf(connectionId);
       if (!existing)
         throw new ConnectionCoreError('connection_core_not_found', 'connection not found');
       return existing;
     }
-    sets.push('updated_at=?');
-    params.push(new Date().toISOString());
-    params.push(connectionId);
-    await this.db.query(`UPDATE connections SET ${sets.join(', ')} WHERE id=?`, params);
-    const updated = await this.connectionOf(connectionId);
-    if (!updated)
+    set('updated_at', new Date().toISOString());
+    const { rows } = await this.engine.query(
+      `UPDATE connections SET ${sets.join(', ')} WHERE id=? RETURNING *`,
+      [...params, connectionId]
+    );
+    if (!rows[0])
       throw new ConnectionCoreError(
         'connection_core_not_found',
         'connection not found after update'
       );
-    return updated;
+    return connectionRow(rows[0]);
   }
 
   async connectionOf(
     connectionId: string,
-    reader?: CredentialMutationReader
+    reader?: CredentialReader
   ): Promise<ConnectionIndexRecord | null> {
-    const rows = await (reader ?? this.db).query('SELECT * FROM connections WHERE id=?', [
+    const { rows } = await (reader ?? this.engine).query('SELECT * FROM connections WHERE id=?', [
       connectionId
     ]);
-    return rows.rows[0] ? connectionRow(rows.rows[0]) : null;
+    return rows[0] ? connectionRow(rows[0]) : null;
   }
 
   async listConnections(
@@ -1143,17 +1204,12 @@ export class SqliteConnectionCoreStore implements ConnectionCoreStore {
     userId: string,
     filter?: { providerId?: string }
   ): Promise<readonly ConnectionIndexRecord[]> {
-    const clauses = ['tenant_id=?', 'user_id=?'];
-    const params: string[] = [tenantId, userId];
-    if (filter?.providerId) {
-      clauses.push('provider_id=?');
-      params.push(filter.providerId);
-    }
-    const rows = await this.db.query(
-      `SELECT * FROM connections WHERE ${clauses.join(' AND ')} ORDER BY created_at`,
-      params
+    const { rows } = await this.engine.query(
+      `SELECT * FROM connections WHERE tenant_id=? AND user_id=?
+        AND (CAST(? AS TEXT) IS NULL OR provider_id=?) ORDER BY created_at`,
+      [tenantId, userId, filter?.providerId || null, filter?.providerId || null]
     );
-    return rows.rows.map(connectionRow);
+    return rows.map(connectionRow);
   }
 
   async claimRefresh(
@@ -1170,14 +1226,16 @@ export class SqliteConnectionCoreStore implements ConnectionCoreStore {
       expectedRevision < 1
     )
       throw new ConnectionCoreError('connection_core_invalid', 'invalid refresh lease');
-    const result = await this.db.query(
-      `UPDATE connections SET refresh_lease_owner=?,refresh_lease_until=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
-      WHERE id=? AND tenant_id=? AND status='active' AND credential_revision=?
-      AND (refresh_lease_until IS NULL OR refresh_lease_until<=strftime('%Y-%m-%dT%H:%M:%fZ','now'))
-      AND (refresh_retry_at IS NULL OR refresh_retry_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND CAST(? AS TEXT)>strftime('%Y-%m-%dT%H:%M:%fZ','now') RETURNING *`,
-      [owner, until, connectionId, tenantId, expectedRevision, until]
+    const now = new Date().toISOString();
+    if (!(Date.parse(until) > Date.parse(now))) return null;
+    const { rows } = await this.engine.query(
+      `UPDATE connections SET refresh_lease_owner=?, refresh_lease_until=?, updated_at=?
+        WHERE id=? AND tenant_id=? AND status='active' AND credential_revision=?
+        AND (refresh_lease_until IS NULL OR refresh_lease_until<=?)
+        AND (refresh_retry_at IS NULL OR refresh_retry_at<=?) RETURNING *`,
+      [owner, until, now, connectionId, tenantId, expectedRevision, now, now]
     );
-    return result.rows[0] ? connectionRow(result.rows[0]) : null;
+    return rows[0] ? connectionRow(rows[0]) : null;
   }
 
   async refreshInProgress(
@@ -1185,12 +1243,12 @@ export class SqliteConnectionCoreStore implements ConnectionCoreStore {
     tenantId: string,
     revision: number
   ): Promise<boolean> {
-    const result = await this.db.query(
+    const { rows } = await this.engine.query(
       `SELECT id FROM connections WHERE id=? AND tenant_id=?
-      AND credential_revision=? AND status='active' AND refresh_lease_until>strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
-      [connectionId, tenantId, revision]
+        AND credential_revision=? AND status='active' AND refresh_lease_until>?`,
+      [connectionId, tenantId, revision, new Date().toISOString()]
     );
-    return result.rows.length === 1;
+    return rows.length === 1;
   }
 
   async failRefresh(
@@ -1199,35 +1257,45 @@ export class SqliteConnectionCoreStore implements ConnectionCoreStore {
     expectedRevision: number,
     reauth: boolean
   ): Promise<boolean> {
-    const result = await this.db.query(
-      `UPDATE connections SET status=?,refresh_lease_owner=NULL,refresh_lease_until=NULL,
-      refresh_retry_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 seconds'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
-      WHERE id=? AND status='active' AND credential_revision=? AND refresh_lease_owner=? AND refresh_lease_until>strftime('%Y-%m-%dT%H:%M:%fZ','now') RETURNING id`,
-      [reauth ? 'reauth_required' : 'active', connectionId, expectedRevision, owner]
+    const now = Date.now();
+    const { rows } = await this.engine.query(
+      `UPDATE connections SET status=?, refresh_lease_owner=NULL, refresh_lease_until=NULL,
+        refresh_retry_at=?, updated_at=?
+        WHERE id=? AND status='active' AND credential_revision=? AND refresh_lease_owner=?
+        AND refresh_lease_until>? RETURNING id`,
+      [
+        reauth ? 'reauth_required' : 'active',
+        new Date(now + 30_000).toISOString(),
+        new Date(now).toISOString(),
+        connectionId,
+        expectedRevision,
+        owner,
+        new Date(now).toISOString()
+      ]
     );
-    return result.rows.length === 1;
+    return rows.length === 1;
   }
 
   async beginRevocation(connectionId: string): Promise<ConnectionIndexRecord | null> {
-    const result = await this.db.query(
+    const { rows } = await this.engine.query(
       `UPDATE connections SET
-      revoke_completed_at=CASE WHEN status='revoke_pending' THEN revoke_completed_at ELSE NULL END,
-      revoke_retry_at=CASE WHEN status='revoke_pending' THEN revoke_retry_at ELSE NULL END,
-      status=CASE WHEN status='revoked' THEN status ELSE 'revoke_pending' END,
-      updated_at=? WHERE id=? RETURNING *`,
+        revoke_completed_at=CASE WHEN status='revoke_pending' THEN revoke_completed_at ELSE NULL END,
+        revoke_retry_at=CASE WHEN status='revoke_pending' THEN revoke_retry_at ELSE NULL END,
+        status=CASE WHEN status='revoked' THEN status ELSE 'revoke_pending' END,
+        updated_at=? WHERE id=? RETURNING *`,
       [new Date().toISOString(), connectionId]
     );
-    return result.rows[0] ? connectionRow(result.rows[0]) : null;
+    return rows[0] ? connectionRow(rows[0]) : null;
   }
 
   async pendingRevocations(now: string): Promise<readonly ConnectionIndexRecord[]> {
-    const result = await this.db.query(
+    const { rows } = await this.engine.query(
       `SELECT * FROM connections WHERE status='revoke_pending'
-      AND (revoke_retry_at IS NULL OR revoke_retry_at<=?)
-      AND (revoke_lease_until IS NULL OR revoke_lease_until<=?) ORDER BY updated_at, id LIMIT 100`,
+        AND (revoke_retry_at IS NULL OR revoke_retry_at<=?)
+        AND (revoke_lease_until IS NULL OR revoke_lease_until<=?) ORDER BY updated_at, id LIMIT 100`,
       [now, now]
     );
-    return result.rows.map(connectionRow);
+    return rows.map(connectionRow);
   }
 
   async claimRevocation(
@@ -1236,43 +1304,46 @@ export class SqliteConnectionCoreStore implements ConnectionCoreStore {
     now: string,
     until: string
   ): Promise<ConnectionRevocationLease | null> {
-    if (!owner || Date.parse(until) <= Date.parse(now))
+    if (!owner || !(Date.parse(until) > Date.parse(now)))
       throw new ConnectionCoreError('connection_core_invalid', 'invalid revocation lease');
-    const result = await this.db.query(
+    const { rows } = await this.engine.query(
       `UPDATE connections SET revoke_lease_owner=?, revoke_lease_until=?, updated_at=?
-      WHERE id=? AND status='revoke_pending'
-      AND (revoke_retry_at IS NULL OR revoke_retry_at<=?)
-      AND (revoke_lease_until IS NULL OR revoke_lease_until<=?) RETURNING *`,
+        WHERE id=? AND status='revoke_pending'
+        AND (revoke_retry_at IS NULL OR revoke_retry_at<=?)
+        AND (revoke_lease_until IS NULL OR revoke_lease_until<=?) RETURNING *`,
       [owner, until, now, connectionId, now, now]
     );
-    const row = result.rows[0];
+    const row = rows[0];
     return row
       ? { connection: connectionRow(row), providerRevoked: row['revoke_completed_at'] !== null }
       : null;
   }
 
   async acknowledgeRevocation(connectionId: string, owner: string, now: string): Promise<boolean> {
-    const result = await this.db.query(
+    const { rows } = await this.engine.query(
       `UPDATE connections SET revoke_completed_at=?
-      WHERE id=? AND status='revoke_pending' AND revoke_lease_owner=? AND revoke_lease_until>? RETURNING id`,
+        WHERE id=? AND status='revoke_pending' AND revoke_lease_owner=? AND revoke_lease_until>?
+        RETURNING id`,
       [now, connectionId, owner, now]
     );
-    return result.rows.length === 1;
+    return rows.length === 1;
   }
 
   async finishRevocation(connectionId: string, owner: string, now: string): Promise<boolean> {
-    const result = await this.db.query(
-      `UPDATE connections SET status='revoked', revoke_lease_owner=NULL, revoke_lease_until=NULL, revoke_retry_at=NULL, updated_at=?
-      WHERE id=? AND status='revoke_pending' AND revoke_lease_owner=? AND revoke_lease_until>? AND revoke_completed_at IS NOT NULL RETURNING id`,
+    const { rows } = await this.engine.query(
+      `UPDATE connections SET status='revoked', revoke_lease_owner=NULL, revoke_lease_until=NULL,
+        revoke_retry_at=NULL, updated_at=?
+        WHERE id=? AND status='revoke_pending' AND revoke_lease_owner=? AND revoke_lease_until>?
+        AND revoke_completed_at IS NOT NULL RETURNING id`,
       [now, connectionId, owner, now]
     );
-    return result.rows.length === 1;
+    return rows.length === 1;
   }
 
   async releaseRevocation(connectionId: string, owner: string, retryAt: string): Promise<void> {
-    await this.db.query(
+    await this.engine.query(
       `UPDATE connections SET revoke_lease_owner=NULL, revoke_lease_until=NULL, revoke_retry_at=?
-      WHERE id=? AND status='revoke_pending' AND revoke_lease_owner=?`,
+        WHERE id=? AND status='revoke_pending' AND revoke_lease_owner=?`,
       [retryAt, connectionId, owner]
     );
   }
@@ -1281,65 +1352,62 @@ export class SqliteConnectionCoreStore implements ConnectionCoreStore {
     input: Omit<AuthAttemptRecord, 'createdAt' | 'updatedAt'>
   ): Promise<AuthAttemptRecord> {
     const now = new Date().toISOString();
-    const inserted = await this.db.query(
-      `INSERT INTO connection_auth_attempts
-        (id, tenant_id, user_id, initiator_kind, provider_id, provider_app_id, auth_method, connection_id,
-         requested_scopes, state_hash, return_to, status, failure_code, last_step, lease_owner, lease_until, expires_at,
-         created_at, updated_at, connection_snapshot, method_control)
-       SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?${input.methodControl ? " FROM runtime_plugin_controls WHERE scope_key=? AND plugin_key=? AND revision=? AND enabled=1 AND phase='idle'" : ''} RETURNING id`,
-      [
-        input.attemptId,
-        input.tenantId,
-        input.userId,
-        input.initiatorKind,
-        input.providerId,
-        input.providerAppId,
-        input.authMethod,
-        input.connectionId,
-        JSON.stringify(input.requestedScopes),
-        input.stateHash,
-        input.returnTo === null ? null : JSON.stringify(input.returnTo),
-        input.status,
-        input.failureCode,
-        input.lastStep === null ? null : JSON.stringify(input.lastStep),
-        input.leaseOwner,
-        input.leaseUntil,
-        input.expiresAt,
-        now,
-        now,
-        input.connectionSnapshot ? JSON.stringify(input.connectionSnapshot) : null,
-        input.methodControl ? JSON.stringify(input.methodControl) : null,
-        ...(input.methodControl
-          ? [input.methodControl.scopeKey, input.methodControl.key, input.methodControl.revision]
-          : [])
-      ]
-    );
-    if (!inserted.rows.length)
-      throw new ConnectionCoreError(
-        'connection_core_conflict',
-        'Authentication method control changed'
+    const control = input.methodControl;
+    const insert = async (target: CredentialReader) =>
+      (
+        await target.query(
+          `INSERT INTO connection_auth_attempts ${ATTEMPT_COLUMNS}
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING *`,
+          [
+            input.attemptId,
+            input.tenantId,
+            input.userId,
+            input.initiatorKind,
+            input.providerId,
+            input.providerAppId,
+            input.authMethod,
+            input.connectionId,
+            JSON.stringify(input.requestedScopes),
+            input.stateHash,
+            input.returnTo === null ? null : JSON.stringify(input.returnTo),
+            input.status,
+            input.failureCode,
+            input.lastStep === null ? null : JSON.stringify(input.lastStep),
+            input.leaseOwner,
+            input.leaseUntil,
+            input.expiresAt,
+            now,
+            now,
+            input.connectionSnapshot ? JSON.stringify(input.connectionSnapshot) : null,
+            control ? JSON.stringify(control) : null
+          ]
+        )
+      ).rows[0]!;
+    if (!control) return attemptRow(await insert(this.engine));
+    try {
+      return attemptRow(
+        await this.engine.transact(async (tx) => {
+          await holdMethodControl(tx, control);
+          return insert(tx);
+        })
       );
-    return { ...input, createdAt: now, updatedAt: now };
+    } catch (error) {
+      if (error instanceof CommitRefused)
+        throw new ConnectionCoreError(
+          'connection_core_conflict',
+          'Authentication method control changed'
+        );
+      throw error;
+    }
   }
 
   async updateAttempt(
     attemptId: string,
-    patch: Partial<
-      Pick<
-        AuthAttemptRecord,
-        | 'status'
-        | 'failureCode'
-        | 'leaseOwner'
-        | 'leaseUntil'
-        | 'connectionId'
-        | 'stateHash'
-        | 'lastStep'
-      >
-    >,
+    patch: AttemptPatch,
     expectedLeaseOwner?: string | null
   ): Promise<AuthAttemptRecord> {
     const sets: string[] = [];
-    const params: (string | null)[] = [];
+    const params: EngineValue[] = [];
     for (const [column, value] of [
       ['status', patch.status],
       ['failure_code', patch.failureCode],
@@ -1361,90 +1429,94 @@ export class SqliteConnectionCoreStore implements ConnectionCoreStore {
         params.push(value);
       }
     }
-    if (!sets.length) {
-      const existing = await this.attemptOf(attemptId);
-      if (!existing)
-        throw new ConnectionCoreError('connection_core_not_found', 'attempt not found');
-      return existing;
+    if (sets.length) {
+      const now = new Date().toISOString();
+      sets.push('updated_at=?');
+      params.push(now, attemptId);
+      let lease = '';
+      if (expectedLeaseOwner === null) lease = ' AND lease_owner IS NULL';
+      else if (expectedLeaseOwner !== undefined) {
+        lease = ' AND lease_owner=? AND lease_until>?';
+        params.push(expectedLeaseOwner, now);
+      }
+      const { rows } = await this.engine.query(
+        `UPDATE connection_auth_attempts SET ${sets.join(', ')}
+          WHERE id=? AND status='pending'${lease} RETURNING *`,
+        params
+      );
+      if (rows[0]) return attemptRow(rows[0]);
     }
-    sets.push('updated_at=?');
-    params.push(new Date().toISOString());
-    params.push(attemptId);
-    const leaseGuard =
-      expectedLeaseOwner === undefined
-        ? ''
-        : ' AND lease_owner IS ?' +
-          (expectedLeaseOwner === null
-            ? ''
-            : " AND lease_until>strftime('%Y-%m-%dT%H:%M:%fZ','now')");
-    if (expectedLeaseOwner !== undefined) params.push(expectedLeaseOwner);
-    await this.db.query(
-      `UPDATE connection_auth_attempts SET ${sets.join(', ')} WHERE id=? AND status='pending'${leaseGuard}`,
-      params
-    );
-    const updated = await this.attemptOf(attemptId);
-    if (!updated)
-      throw new ConnectionCoreError('connection_core_not_found', 'attempt not found after update');
-    return updated;
+    const current = await this.attemptOf(attemptId);
+    if (!current) throw new ConnectionCoreError('connection_core_not_found', 'attempt not found');
+    return current;
   }
 
   async attemptOf(attemptId: string): Promise<AuthAttemptRecord | null> {
-    const rows = await this.db.query('SELECT * FROM connection_auth_attempts WHERE id=?', [
+    const { rows } = await this.engine.query('SELECT * FROM connection_auth_attempts WHERE id=?', [
       attemptId
     ]);
-    return rows.rows[0] ? attemptRow(rows.rows[0]) : null;
+    return rows[0] ? attemptRow(rows[0]) : null;
   }
 
   async listPendingAttempts(): Promise<readonly AuthAttemptRecord[]> {
-    const result = await this.db.query(
-      "SELECT * FROM connection_auth_attempts WHERE status='pending' ORDER BY created_at, id",
-      []
+    const { rows } = await this.engine.query(
+      "SELECT * FROM connection_auth_attempts WHERE status='pending' ORDER BY created_at, id"
     );
-    return result.rows.map(attemptRow);
+    return rows.map(attemptRow);
   }
 
   async listMethodAttemptsToCancel(
     methodId: string,
     controlScope?: Pick<NonNullable<AuthAttemptRecord['methodControl']>, 'scopeKey' | 'key'>
   ): Promise<readonly AuthAttemptRecord[]> {
-    const result = await this.db.query(
-      `SELECT * FROM connection_auth_attempts WHERE auth_method=? AND status IN ('pending','cancelled') AND ${controlScope ? "method_control ->> 'scopeKey'=? AND method_control ->> 'key'=?" : 'method_control IS NULL'} ORDER BY created_at,id`,
-      [methodId, ...(controlScope ? [controlScope.scopeKey, controlScope.key] : [])]
+    const { rows } = await this.engine.query(
+      `SELECT * FROM connection_auth_attempts
+        WHERE auth_method=? AND status IN ('pending','cancelled') ORDER BY created_at, id`,
+      [methodId]
     );
-    return result.rows.map(attemptRow);
+    // An attempt belongs to exactly the control scope sealed into it, or to none.
+    return rows
+      .map(attemptRow)
+      .filter((attempt) =>
+        controlScope
+          ? attempt.methodControl?.scopeKey === controlScope.scopeKey &&
+            attempt.methodControl.key === controlScope.key
+          : !attempt.methodControl
+      );
   }
 
   async tryAcquireAttemptLease(attemptId: string, owner: string, until: string): Promise<boolean> {
-    const result = await this.db.query(
+    const now = new Date().toISOString();
+    if (!(Date.parse(until) > Date.parse(now))) return false;
+    const { rows } = await this.engine.query(
       `UPDATE connection_auth_attempts SET lease_owner=?, lease_until=?, updated_at=?
-       WHERE id=? AND status='pending'
-         AND (expires_at IS NULL OR expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now'))
-         AND ?>strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         AND (lease_until IS NULL OR lease_until < strftime('%Y-%m-%dT%H:%M:%fZ','now') OR lease_owner = ?)`,
-      [owner, until, new Date().toISOString(), attemptId, until, owner]
+        WHERE id=? AND status='pending' AND (expires_at IS NULL OR expires_at>?)
+        AND (lease_until IS NULL OR lease_until<? OR lease_owner=?) RETURNING id`,
+      [owner, until, now, attemptId, now, now, owner]
     );
-    return result.changes > 0;
+    return rows.length === 1;
   }
 
   async findPendingAttemptByState(stateHash: string): Promise<AuthAttemptRecord | null> {
-    const rows = await this.db.query(
-      `SELECT * FROM connection_auth_attempts WHERE state_hash=? AND status='pending' ORDER BY created_at DESC`,
+    const { rows } = await this.engine.query(
+      `SELECT * FROM connection_auth_attempts WHERE state_hash=? AND status='pending'
+        ORDER BY created_at DESC`,
       [stateHash]
     );
-    return rows.rows[0] ? attemptRow(rows.rows[0]) : null;
+    return rows[0] ? attemptRow(rows[0]) : null;
   }
 
   async markExpiredAttempts(now: string): Promise<number> {
-    const rows = await this.db.query(
+    const { rows } = await this.engine.query(
       `UPDATE connection_auth_attempts SET status='expired', updated_at=?
-       WHERE status='pending' AND expires_at IS NOT NULL AND expires_at < ?`,
+        WHERE status='pending' AND expires_at IS NOT NULL AND expires_at<? RETURNING id`,
       [now, now]
     );
-    return rows.changes;
+    return rows.length;
   }
 
   async setPreference(record: ConnectionPreferenceRecord): Promise<void> {
-    await this.db.query(
+    await this.engine.query(
       `INSERT INTO connection_preferences (tenant_id, user_id, level, ref_id, connector_id, connection_id)
        VALUES (?,?,?,?,?,?)
        ON CONFLICT (tenant_id, user_id, level, ref_id, connector_id) DO UPDATE SET
@@ -1467,777 +1539,11 @@ export class SqliteConnectionCoreStore implements ConnectionCoreStore {
     refId: string;
     connectorId: string;
   }): Promise<ConnectionPreferenceRecord | null> {
-    const rows = await this.db.query(
+    const { rows } = await this.engine.query(
       `SELECT * FROM connection_preferences
-       WHERE tenant_id=? AND user_id=? AND level=? AND ref_id=? AND connector_id=?`,
+        WHERE tenant_id=? AND user_id=? AND level=? AND ref_id=? AND connector_id=?`,
       [input.tenantId, input.userId, input.level, input.refId, input.connectorId]
     );
-    const row = rows.rows[0];
-    if (!row) return null;
-    return {
-      tenantId: String(row['tenant_id']),
-      userId: String(row['user_id']),
-      level: String(row['level']) as PreferenceLevel,
-      refId: String(row['ref_id']),
-      connectorId: String(row['connector_id']),
-      connectionId: String(row['connection_id'])
-    };
-  }
-}
-
-/** Web/worker（PostgreSQL）实现；表由编号迁移建在 keeco schema。 */
-export class PgConnectionCoreStore implements ConnectionCoreStore {
-  constructor(
-    private readonly pool: Pool,
-    private readonly schema = 'keeco'
-  ) {}
-
-  async migrateLegacyConnection(
-    scope: LegacyConnectionScope,
-    prepare: (reader: LegacyMigrationReader) => Promise<LegacyConnectionMigrationPlan>
-  ): Promise<ConnectionIndexRecord> {
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-      const databaseScope = await client.query<{ schema: string }>(
-        'SELECT current_schema() AS schema'
-      );
-      if (databaseScope.rows[0]?.schema !== this.schema)
-        throw new Error('legacy_migration_database_scope_mismatch');
-      await client.query(
-        "SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':credential:' || $1, 0))",
-        [`${scope.tenantId}:connection/${scope.connectionId}`]
-      );
-      const reader: CredentialMutationReader = {
-        query: (sql, params) => {
-          let parameter = 0;
-          return client.query(
-            sql.replace(/\?/g, () => `$${++parameter}`),
-            [...params]
-          );
-        }
-      };
-      const prepared = await prepareLegacyMigration(
-        reader,
-        scope,
-        prepare,
-        (name) => this.table(name),
-        'postgres'
-      );
-      let row: Record<string, unknown>;
-      if ('existing' in prepared) row = prepared.existing;
-      else {
-        let last: Record<string, unknown> | undefined;
-        for (const statement of prepared.statements) {
-          let parameter = 0;
-          const result = await client.query(
-            statement.sql.replace(/\?/g, () => `$${++parameter}`),
-            [...(statement.params ?? [])]
-          );
-          if (statement.expectRows !== undefined && result.rows.length !== statement.expectRows)
-            throw new ConnectionCoreError(
-              'connection_core_conflict',
-              'Legacy connection changed before migration.'
-            );
-          last = result.rows[0];
-        }
-        row = last!;
-      }
-      await client.query('COMMIT');
-      return connectionRow(row);
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
-  }
-
-  async commitAttemptSecret(input: AuthAttemptSecretCommit): Promise<void> {
-    await this.executeStatements(
-      authAttemptSecretStatements(input, (name) => this.table(name), 'postgres')
-    );
-  }
-
-  async commitAuthorization(input: AuthorizationCommit): Promise<ConnectionIndexRecord> {
-    return this.commitStatements(
-      authorizationCommitStatements(input, (name) => this.table(name), 'postgres')
-    );
-  }
-
-  async commitRefresh(input: RefreshCommit): Promise<ConnectionIndexRecord> {
-    return this.commitStatements(
-      refreshCommitStatements(input, (name) => this.table(name), 'postgres')
-    );
-  }
-
-  private async commitStatements(
-    statements: readonly SqliteDriverStatement[]
-  ): Promise<ConnectionIndexRecord> {
-    return connectionRow(await this.executeStatements(statements));
-  }
-
-  private async executeStatements(
-    statements: readonly SqliteDriverStatement[]
-  ): Promise<Record<string, unknown>> {
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-      let row: Record<string, unknown> | undefined;
-      for (const statement of statements) {
-        let parameter = 0;
-        const sql =
-          statement.sql.replace(/\?/g, () => `$${++parameter}`) +
-          (statement.sql.startsWith('SELECT') ? ' FOR SHARE' : '');
-        const result = await client.query(sql, [...(statement.params ?? [])]);
-        if (statement.expectRows !== undefined && result.rows.length !== statement.expectRows)
-          throw new ConnectionCoreError(
-            'connection_core_conflict',
-            'Connection state changed before publication.'
-          );
-        row = result.rows[0];
-      }
-      await client.query('COMMIT');
-      return row!;
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
-  }
-
-  private table(name: string): string {
-    return `${this.schema}.${name}`;
-  }
-
-  async saveApp(
-    input: ProviderAppInput & { tenantId: string | null; owner?: ProviderAppOwner | null }
-  ): Promise<ProviderAppRecord> {
-    const owner = validatedAppWrite(input);
-    const key = appKeyOf(input, owner);
-    // pg 的 query 重载要求数组形参，定位键的值先拷贝成可变数组。
-    const keyParams = [...key.values];
-    const where = `${key.columns
-      .map((column, index) => `${column}=$${index + 1}`)
-      .join(' AND ')}${key.requireNullTenant ? ' AND tenant_id IS NULL' : ''}`;
-    const now = new Date().toISOString();
-    // 与 SQLite 实现同语义：秘密本体不经存储，只落 `provider-app/<appId>` 引用。
-    const secretRefOf = (appId: string): string | null =>
-      input.clientType === 'confidential' ? `provider-app/${appId}` : null;
-    const existing = (
-      await this.pool.query(
-        `SELECT * FROM ${this.table('connection_provider_apps')} WHERE ${where}`,
-        keyParams
-      )
-    ).rows;
-    if (existing[0]) {
-      const appId = String(existing[0]['id']);
-      // personal 保留首次登记的 tenant_id/tenant_scope（凭据分区）——owner
-      // 才是归属权威；其余类别的租户由定位键钉死。
-      const rows = (
-        await this.pool.query(
-          input.appType === 'personal'
-            ? `UPDATE ${this.table('connection_provider_apps')} SET
-                 app_type=$1, client_type=$2, secret_ref=$3, redirect_uris=$4::jsonb,
-                 status='active', updated_at=$5
-               WHERE id=$6
-               RETURNING *`
-            : `UPDATE ${this.table('connection_provider_apps')} SET
-                 app_type=$1, client_type=$2, tenant_id=$3, tenant_scope=$4, secret_ref=$5,
-                 redirect_uris=$6::jsonb, status='active', updated_at=$7
-               WHERE id=$8
-               RETURNING *`,
-          input.appType === 'personal'
-            ? [
-                input.appType,
-                input.clientType,
-                secretRefOf(appId),
-                JSON.stringify(input.redirectUris),
-                now,
-                appId
-              ]
-            : [
-                input.appType,
-                input.clientType,
-                input.tenantId,
-                input.tenantId ?? '',
-                secretRefOf(appId),
-                JSON.stringify(input.redirectUris),
-                now,
-                appId
-              ]
-        )
-      ).rows;
-      return appRow(rows[0]!);
-    }
-    const appId = newEntityId();
-    try {
-      const rows = (
-        await this.pool.query(
-          `INSERT INTO ${this.table('connection_provider_apps')}
-            (id, provider_id, app_type, client_type, tenant_id, tenant_scope, client_id,
-             secret_ref, redirect_uris, status, created_at, updated_at, owner_kind, owner_id)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,'active',$10,$10,$11,$12)
-           RETURNING *`,
-          [
-            appId,
-            input.providerId,
-            input.appType,
-            input.clientType,
-            input.tenantId,
-            input.tenantId ?? '',
-            input.clientId,
-            secretRefOf(appId),
-            JSON.stringify(input.redirectUris),
-            now,
-            owner ? owner.kind : null,
-            owner ? owner.id : null
-          ]
-        )
-      ).rows;
-      return appRow(rows[0]!);
-    } catch (error) {
-      // 并发保存同一 app：部分唯一索引拒绝后来者——收敛到既有权威行。
-      if (!isUniqueAppViolation(error)) throw error;
-      const raced = (
-        await this.pool.query(
-          `SELECT * FROM ${this.table('connection_provider_apps')} WHERE ${where}`,
-          keyParams
-        )
-      ).rows;
-      if (!raced[0]) throw error;
-      return appRow(raced[0]);
-    }
-  }
-
-  async listApps(filter?: {
-    providerId?: string;
-    tenantId?: string | null;
-    owner?: ProviderAppOwner;
-  }): Promise<readonly ProviderAppRecord[]> {
-    const clauses: string[] = [];
-    const params: (string | null)[] = [];
-    if (filter?.providerId) {
-      params.push(filter.providerId);
-      clauses.push(`provider_id=$${params.length}`);
-    }
-    if (filter?.tenantId !== undefined) {
-      params.push(filter.tenantId ?? '');
-      clauses.push(`tenant_scope=$${params.length}`);
-    }
-    if (filter?.owner) {
-      // 归属过滤与其他显式条件取交集；无主历史行不匹配任何 owner。
-      params.push(filter.owner.kind, filter.owner.id);
-      clauses.push(`owner_kind=$${params.length - 1}`, `owner_id=$${params.length}`);
-    }
-    const rows = (
-      await this.pool.query(
-        `SELECT * FROM ${this.table('connection_provider_apps')}${
-          clauses.length ? ` WHERE ${clauses.join(' AND ')}` : ''
-        } ORDER BY created_at`,
-        params
-      )
-    ).rows;
-    return rows.map(appRow);
-  }
-
-  async appOf(appId: string): Promise<ProviderAppRecord | null> {
-    const rows = (
-      await this.pool.query(`SELECT * FROM ${this.table('connection_provider_apps')} WHERE id=$1`, [
-        appId
-      ])
-    ).rows;
-    return rows[0] ? appRow(rows[0]) : null;
-  }
-
-  async externalAccountOf(id: string): Promise<ExternalAccountRecord | null> {
-    const result = await this.pool.query(
-      `SELECT * FROM ${this.table('connection_external_accounts')} WHERE id=$1`,
-      [id]
-    );
-    return result.rows[0] ? externalAccountRow(result.rows[0]) : null;
-  }
-
-  async upsertExternalAccount(input: {
-    providerId: string;
-    providerAppId: string;
-    subject: string;
-    tenantKey: string | null;
-    label: string;
-  }): Promise<ExternalAccountRecord> {
-    const rows = (
-      await this.pool.query(
-        `INSERT INTO ${this.table('connection_external_accounts')}
-          (id, provider_id, provider_app_id, subject, tenant_key, label, first_seen_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7)
-         ON CONFLICT (provider_app_id, subject) DO UPDATE SET label=EXCLUDED.label
-         WHERE connection_external_accounts.provider_id=EXCLUDED.provider_id
-           AND connection_external_accounts.tenant_key IS NOT DISTINCT FROM EXCLUDED.tenant_key
-         RETURNING *`,
-        [
-          newEntityId(),
-          input.providerId,
-          input.providerAppId,
-          input.subject,
-          input.tenantKey,
-          input.label,
-          new Date().toISOString()
-        ]
-      )
-    ).rows;
-    if (!rows[0])
-      throw new ConnectionCoreError(
-        'connection_core_conflict',
-        'external account provider or tenant binding changed'
-      );
-    return externalAccountRow(rows[0]);
-  }
-
-  async insertConnection(
-    input: Omit<ConnectionIndexRecord, 'createdAt' | 'updatedAt'>
-  ): Promise<ConnectionIndexRecord> {
-    const now = new Date().toISOString();
-    const rows = (
-      await this.pool.query(
-        `INSERT INTO ${this.table('connections')}
-          (id, tenant_id, user_id, provider_id, provider_app_id, external_account_id, auth_method,
-           granted_scopes, enabled_operations, status, credential_revision, expires_at, created_at, updated_at, display_label)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10,$11,$12,$13,$13,$14)
-         RETURNING *`,
-        [
-          input.connectionId,
-          input.tenantId,
-          input.userId,
-          input.providerId,
-          input.providerAppId,
-          input.externalAccountId,
-          input.authMethod,
-          JSON.stringify(input.grantedScopes),
-          JSON.stringify(input.enabledOperations),
-          input.status,
-          input.credentialRevision,
-          input.expiresAt,
-          now,
-          input.displayLabel ?? null
-        ]
-      )
-    ).rows;
-    return connectionRow(rows[0]!);
-  }
-
-  async updateConnection(
-    connectionId: string,
-    patch: Partial<
-      Pick<
-        ConnectionIndexRecord,
-        | 'grantedScopes'
-        | 'enabledOperations'
-        | 'status'
-        | 'credentialRevision'
-        | 'expiresAt'
-        | 'externalAccountId'
-      >
-    >
-  ): Promise<ConnectionIndexRecord> {
-    const sets: string[] = [];
-    const params: (string | number | null)[] = [];
-    const push = (value: string | number | null, column: string, raw = false): void => {
-      params.push(value);
-      sets.push(`${column}=$${params.length}${raw ? '::jsonb' : ''}`);
-    };
-    if (patch.grantedScopes !== undefined)
-      push(JSON.stringify(patch.grantedScopes), 'granted_scopes', true);
-    if (patch.enabledOperations !== undefined)
-      push(JSON.stringify(patch.enabledOperations), 'enabled_operations', true);
-    if (patch.status !== undefined) push(patch.status, 'status');
-    if (patch.credentialRevision !== undefined)
-      push(patch.credentialRevision, 'credential_revision');
-    if (patch.expiresAt !== undefined) push(patch.expiresAt, 'expires_at');
-    if (patch.externalAccountId !== undefined) push(patch.externalAccountId, 'external_account_id');
-    if (!sets.length) {
-      const existing = await this.connectionOf(connectionId);
-      if (!existing)
-        throw new ConnectionCoreError('connection_core_not_found', 'connection not found');
-      return existing;
-    }
-    push(new Date().toISOString(), 'updated_at');
-    params.push(connectionId);
-    const rows = (
-      await this.pool.query(
-        `UPDATE ${this.table('connections')} SET ${sets.join(', ')} WHERE id=$${params.length} RETURNING *`,
-        params
-      )
-    ).rows;
-    if (!rows[0])
-      throw new ConnectionCoreError(
-        'connection_core_not_found',
-        'connection not found after update'
-      );
-    return connectionRow(rows[0]);
-  }
-
-  async connectionOf(
-    connectionId: string,
-    reader?: CredentialMutationReader
-  ): Promise<ConnectionIndexRecord | null> {
-    const rows = (
-      await (reader ?? this.pool).query(`SELECT * FROM ${this.table('connections')} WHERE id=$1`, [
-        connectionId
-      ])
-    ).rows;
-    return rows[0] ? connectionRow(rows[0]) : null;
-  }
-
-  async listConnections(
-    tenantId: string,
-    userId: string,
-    filter?: { providerId?: string }
-  ): Promise<readonly ConnectionIndexRecord[]> {
-    const params: string[] = [tenantId, userId];
-    let clause = 'tenant_id=$1 AND user_id=$2';
-    if (filter?.providerId) {
-      params.push(filter.providerId);
-      clause += ` AND provider_id=$${params.length}`;
-    }
-    const rows = (
-      await this.pool.query(
-        `SELECT * FROM ${this.table('connections')} WHERE ${clause} ORDER BY created_at`,
-        params
-      )
-    ).rows;
-    return rows.map(connectionRow);
-  }
-
-  async claimRefresh(
-    connectionId: string,
-    tenantId: string,
-    expectedRevision: number,
-    owner: string,
-    until: string
-  ): Promise<ConnectionIndexRecord | null> {
-    if (
-      !owner ||
-      !Number.isFinite(Date.parse(until)) ||
-      !Number.isSafeInteger(expectedRevision) ||
-      expectedRevision < 1
-    )
-      throw new ConnectionCoreError('connection_core_invalid', 'invalid refresh lease');
-    const result = await this.pool.query(
-      `UPDATE ${this.table('connections')} SET refresh_lease_owner=$1,refresh_lease_until=$2,updated_at=clock_timestamp()
-      WHERE id=$3 AND tenant_id=$4 AND status='active' AND credential_revision=$5
-      AND (refresh_lease_until IS NULL OR refresh_lease_until<=clock_timestamp())
-      AND (refresh_retry_at IS NULL OR refresh_retry_at<=clock_timestamp()) AND CAST($6 AS timestamptz)>clock_timestamp() RETURNING *`,
-      [owner, until, connectionId, tenantId, expectedRevision, until]
-    );
-    return result.rows[0] ? connectionRow(result.rows[0]) : null;
-  }
-
-  async refreshInProgress(
-    connectionId: string,
-    tenantId: string,
-    revision: number
-  ): Promise<boolean> {
-    const result = await this.pool.query(
-      `SELECT id FROM ${this.table('connections')} WHERE id=$1 AND tenant_id=$2
-      AND credential_revision=$3 AND status='active' AND refresh_lease_until>clock_timestamp()`,
-      [connectionId, tenantId, revision]
-    );
-    return result.rows.length === 1;
-  }
-
-  async failRefresh(
-    connectionId: string,
-    owner: string,
-    expectedRevision: number,
-    reauth: boolean
-  ): Promise<boolean> {
-    const result = await this.pool.query(
-      `UPDATE ${this.table('connections')} SET status=$1,refresh_lease_owner=NULL,refresh_lease_until=NULL,
-      refresh_retry_at=clock_timestamp()+interval '30 seconds',updated_at=clock_timestamp()
-      WHERE id=$2 AND status='active' AND credential_revision=$3 AND refresh_lease_owner=$4 AND refresh_lease_until>clock_timestamp() RETURNING id`,
-      [reauth ? 'reauth_required' : 'active', connectionId, expectedRevision, owner]
-    );
-    return result.rows.length === 1;
-  }
-
-  async beginRevocation(connectionId: string): Promise<ConnectionIndexRecord | null> {
-    const result = await this.pool.query(
-      `UPDATE ${this.table('connections')} SET
-      revoke_completed_at=CASE WHEN status='revoke_pending' THEN revoke_completed_at ELSE NULL END,
-      revoke_retry_at=CASE WHEN status='revoke_pending' THEN revoke_retry_at ELSE NULL END,
-      status=CASE WHEN status='revoked' THEN status ELSE 'revoke_pending' END,
-      updated_at=$1 WHERE id=$2 RETURNING *`,
-      [new Date().toISOString(), connectionId]
-    );
-    return result.rows[0] ? connectionRow(result.rows[0]) : null;
-  }
-
-  async pendingRevocations(now: string): Promise<readonly ConnectionIndexRecord[]> {
-    const result = await this.pool.query(
-      `SELECT * FROM ${this.table('connections')} WHERE status='revoke_pending'
-      AND (revoke_retry_at IS NULL OR revoke_retry_at<=$1)
-      AND (revoke_lease_until IS NULL OR revoke_lease_until<=$2) ORDER BY updated_at, id LIMIT 100`,
-      [now, now]
-    );
-    return result.rows.map(connectionRow);
-  }
-
-  async claimRevocation(
-    connectionId: string,
-    owner: string,
-    now: string,
-    until: string
-  ): Promise<ConnectionRevocationLease | null> {
-    if (!owner || Date.parse(until) <= Date.parse(now))
-      throw new ConnectionCoreError('connection_core_invalid', 'invalid revocation lease');
-    const result = await this.pool.query(
-      `UPDATE ${this.table('connections')} SET revoke_lease_owner=$1, revoke_lease_until=$2, updated_at=$3
-      WHERE id=$4 AND status='revoke_pending'
-      AND (revoke_retry_at IS NULL OR revoke_retry_at<=$5)
-      AND (revoke_lease_until IS NULL OR revoke_lease_until<=$6) RETURNING *`,
-      [owner, until, now, connectionId, now, now]
-    );
-    const row = result.rows[0];
-    return row
-      ? { connection: connectionRow(row), providerRevoked: row['revoke_completed_at'] !== null }
-      : null;
-  }
-
-  async acknowledgeRevocation(connectionId: string, owner: string, now: string): Promise<boolean> {
-    const result = await this.pool.query(
-      `UPDATE ${this.table('connections')} SET revoke_completed_at=$1
-      WHERE id=$2 AND status='revoke_pending' AND revoke_lease_owner=$3 AND revoke_lease_until>$4 RETURNING id`,
-      [now, connectionId, owner, now]
-    );
-    return result.rows.length === 1;
-  }
-
-  async finishRevocation(connectionId: string, owner: string, now: string): Promise<boolean> {
-    const result = await this.pool.query(
-      `UPDATE ${this.table('connections')} SET status='revoked', revoke_lease_owner=NULL, revoke_lease_until=NULL, revoke_retry_at=NULL, updated_at=$1
-      WHERE id=$2 AND status='revoke_pending' AND revoke_lease_owner=$3 AND revoke_lease_until>$4 AND revoke_completed_at IS NOT NULL RETURNING id`,
-      [now, connectionId, owner, now]
-    );
-    return result.rows.length === 1;
-  }
-
-  async releaseRevocation(connectionId: string, owner: string, retryAt: string): Promise<void> {
-    await this.pool.query(
-      `UPDATE ${this.table('connections')} SET revoke_lease_owner=NULL, revoke_lease_until=NULL, revoke_retry_at=$1
-      WHERE id=$2 AND status='revoke_pending' AND revoke_lease_owner=$3`,
-      [retryAt, connectionId, owner]
-    );
-  }
-
-  async insertAttempt(
-    input: Omit<AuthAttemptRecord, 'createdAt' | 'updatedAt'>
-  ): Promise<AuthAttemptRecord> {
-    const now = new Date().toISOString();
-    const rows = (
-      await this.pool.query(
-        `INSERT INTO ${this.table('connection_auth_attempts')}
-          (id, tenant_id, user_id, initiator_kind, provider_id, provider_app_id, auth_method, connection_id,
-           requested_scopes, state_hash, return_to, status, failure_code, last_step, lease_owner, lease_until, expires_at,
-           created_at, updated_at, connection_snapshot, method_control)
-         SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11::jsonb,$12,$13,$14,$15,$16,$17,$18,$18,$19::jsonb,$20::jsonb${input.methodControl ? ` FROM (SELECT 1 FROM ${this.table('runtime_plugin_controls')} WHERE scope_key=$21 AND plugin_key=$22 AND revision=$23 AND enabled=1 AND phase='idle' FOR SHARE) control_guard` : ''}
-         RETURNING *`,
-        [
-          input.attemptId,
-          input.tenantId,
-          input.userId,
-          input.initiatorKind,
-          input.providerId,
-          input.providerAppId,
-          input.authMethod,
-          input.connectionId,
-          JSON.stringify(input.requestedScopes),
-          input.stateHash,
-          input.returnTo === null ? null : JSON.stringify(input.returnTo),
-          input.status,
-          input.failureCode,
-          input.lastStep === null ? null : JSON.stringify(input.lastStep),
-          input.leaseOwner,
-          input.leaseUntil,
-          input.expiresAt,
-          now,
-          input.connectionSnapshot ? JSON.stringify(input.connectionSnapshot) : null,
-          input.methodControl ? JSON.stringify(input.methodControl) : null,
-          ...(input.methodControl
-            ? [input.methodControl.scopeKey, input.methodControl.key, input.methodControl.revision]
-            : [])
-        ]
-      )
-    ).rows;
-    if (!rows.length)
-      throw new ConnectionCoreError(
-        'connection_core_conflict',
-        'Authentication method control changed'
-      );
-    return attemptRow(rows[0]!);
-  }
-
-  async updateAttempt(
-    attemptId: string,
-    patch: Partial<
-      Pick<
-        AuthAttemptRecord,
-        | 'status'
-        | 'failureCode'
-        | 'leaseOwner'
-        | 'leaseUntil'
-        | 'connectionId'
-        | 'stateHash'
-        | 'lastStep'
-      >
-    >,
-    expectedLeaseOwner?: string | null
-  ): Promise<AuthAttemptRecord> {
-    const sets: string[] = [];
-    const params: (string | null)[] = [];
-    for (const [column, value] of [
-      ['status', patch.status],
-      ['failure_code', patch.failureCode],
-      ['lease_owner', patch.leaseOwner],
-      ['lease_until', patch.leaseUntil],
-      ['connection_id', patch.connectionId],
-      ['state_hash', patch.stateHash],
-      [
-        'last_step',
-        patch.lastStep === undefined
-          ? undefined
-          : patch.lastStep === null
-            ? null
-            : JSON.stringify(patch.lastStep)
-      ]
-    ] as const) {
-      if (value !== undefined) {
-        params.push(value);
-        sets.push(`${column}=$${params.length}`);
-      }
-    }
-    if (!sets.length) {
-      const existing = await this.attemptOf(attemptId);
-      if (!existing)
-        throw new ConnectionCoreError('connection_core_not_found', 'attempt not found');
-      return existing;
-    }
-    params.push(new Date().toISOString());
-    sets.push(`updated_at=$${params.length}`);
-    params.push(attemptId);
-    const idParameter = params.length;
-    const leaseGuard =
-      expectedLeaseOwner === undefined
-        ? ''
-        : ` AND lease_owner IS NOT DISTINCT FROM $${params.length + 1}` +
-          (expectedLeaseOwner === null ? '' : ' AND lease_until>clock_timestamp()');
-    if (expectedLeaseOwner !== undefined) params.push(expectedLeaseOwner);
-    const rows = (
-      await this.pool.query(
-        `UPDATE ${this.table('connection_auth_attempts')} SET ${sets.join(', ')} WHERE id=$${idParameter} AND status='pending'${leaseGuard} RETURNING *`,
-        params
-      )
-    ).rows;
-    if (!rows[0]) {
-      const current = await this.attemptOf(attemptId);
-      if (current) return current;
-      throw new ConnectionCoreError('connection_core_not_found', 'attempt not found after update');
-    }
-    return attemptRow(rows[0]);
-  }
-
-  async attemptOf(attemptId: string): Promise<AuthAttemptRecord | null> {
-    const rows = (
-      await this.pool.query(`SELECT * FROM ${this.table('connection_auth_attempts')} WHERE id=$1`, [
-        attemptId
-      ])
-    ).rows;
-    return rows[0] ? attemptRow(rows[0]) : null;
-  }
-
-  async listPendingAttempts(): Promise<readonly AuthAttemptRecord[]> {
-    const result = await this.pool.query(
-      `SELECT * FROM ${this.table('connection_auth_attempts')} WHERE status='pending' ORDER BY created_at, id`
-    );
-    return result.rows.map(attemptRow);
-  }
-
-  async listMethodAttemptsToCancel(
-    methodId: string,
-    controlScope?: Pick<NonNullable<AuthAttemptRecord['methodControl']>, 'scopeKey' | 'key'>
-  ): Promise<readonly AuthAttemptRecord[]> {
-    const result = await this.pool.query(
-      `SELECT * FROM ${this.table('connection_auth_attempts')} WHERE auth_method=$1 AND status IN ('pending','cancelled') AND ${controlScope ? "method_control ->> 'scopeKey'=$2 AND method_control ->> 'key'=$3" : 'method_control IS NULL'} ORDER BY created_at,id`,
-      [methodId, ...(controlScope ? [controlScope.scopeKey, controlScope.key] : [])]
-    );
-    return result.rows.map(attemptRow);
-  }
-
-  async tryAcquireAttemptLease(attemptId: string, owner: string, until: string): Promise<boolean> {
-    const now = new Date().toISOString();
-    const rows = await this.pool.query(
-      `UPDATE ${this.table('connection_auth_attempts')} SET lease_owner=$1, lease_until=$2, updated_at=$3
-       WHERE id=$4 AND status='pending'
-         AND (expires_at IS NULL OR expires_at>clock_timestamp()) AND $2>clock_timestamp()
-         AND (lease_until IS NULL OR lease_until < clock_timestamp() OR lease_owner = $1)
-       RETURNING id`,
-      [owner, until, now, attemptId]
-    );
-    return (rows.rowCount ?? 0) > 0;
-  }
-
-  async findPendingAttemptByState(stateHash: string): Promise<AuthAttemptRecord | null> {
-    const rows = (
-      await this.pool.query(
-        `SELECT * FROM ${this.table('connection_auth_attempts')}
-         WHERE state_hash=$1 AND status='pending' ORDER BY created_at DESC`,
-        [stateHash]
-      )
-    ).rows;
-    return rows[0] ? attemptRow(rows[0]) : null;
-  }
-
-  async markExpiredAttempts(now: string): Promise<number> {
-    const rows = await this.pool.query(
-      `UPDATE ${this.table('connection_auth_attempts')} SET status='expired', updated_at=$1
-       WHERE status='pending' AND expires_at IS NOT NULL AND expires_at < $2`,
-      [now, now]
-    );
-    return rows.rowCount ?? 0;
-  }
-
-  async setPreference(record: ConnectionPreferenceRecord): Promise<void> {
-    await this.pool.query(
-      `INSERT INTO ${this.table('connection_preferences')}
-        (tenant_id, user_id, level, ref_id, connector_id, connection_id)
-       VALUES ($1,$2,$3,$4,$5,$6)
-       ON CONFLICT (tenant_id, user_id, level, ref_id, connector_id) DO UPDATE SET
-         connection_id=EXCLUDED.connection_id`,
-      [
-        record.tenantId,
-        record.userId,
-        record.level,
-        record.refId,
-        record.connectorId,
-        record.connectionId
-      ]
-    );
-  }
-
-  async preferenceOf(input: {
-    tenantId: string;
-    userId: string;
-    level: PreferenceLevel;
-    refId: string;
-    connectorId: string;
-  }): Promise<ConnectionPreferenceRecord | null> {
-    const rows = (
-      await this.pool.query(
-        `SELECT * FROM ${this.table('connection_preferences')}
-         WHERE tenant_id=$1 AND user_id=$2 AND level=$3 AND ref_id=$4 AND connector_id=$5`,
-        [input.tenantId, input.userId, input.level, input.refId, input.connectorId]
-      )
-    ).rows;
     const row = rows[0];
     if (!row) return null;
     return {

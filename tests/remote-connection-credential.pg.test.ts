@@ -1,13 +1,16 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgDeviceTrustStore } from '@keeco/identity';
+import { createPool, postgresEngine } from '@keeco/storage';
+import { DeviceTrustStore } from '@keeco/identity';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { newEntityId } from '@keeco/ids';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
 const test = existsSync(configPath) ? it : it.skip;
@@ -17,14 +20,16 @@ test('persists the attested link through PostgreSQL rotation and clears it on un
   const schema = `remote_link_${randomBytes(6).toString('hex')}`;
   const pool = createPool(boundedTestDatabase(config.database, schema), () => {});
   try {
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const box = new SecretsBox({ masterKey: generateMasterKey() });
     const outboundSealer = {
       activeKeyId: async () => 'isolated',
       seal: async (text: string, aad?: Uint8Array) => box.encrypt(text, Buffer.from(aad ?? [])),
       unseal: async (text: string, aad?: Uint8Array) => box.decrypt(text, Buffer.from(aad ?? []))
     };
-    const store = new PgDeviceTrustStore(pool, { outboundSealer });
+    const store = new DeviceTrustStore(postgresEngine(pool, { detached: true }), {
+      outboundSealer
+    });
     const accountLink = {
       linkId: newEntityId(),
       accountId: newEntityId(),
@@ -47,7 +52,9 @@ test('persists the attested link through PostgreSQL rotation and clears it on un
         generation: 2
       })
     ).toMatchObject({ accountLink });
-    const reopened = new PgDeviceTrustStore(pool, { outboundSealer });
+    const reopened = new DeviceTrustStore(postgresEngine(pool, { detached: true }), {
+      outboundSealer
+    });
     expect(await reopened.outboundCredentialOf(record.targetScope)).toMatchObject({
       kind: 'ok',
       accountLink

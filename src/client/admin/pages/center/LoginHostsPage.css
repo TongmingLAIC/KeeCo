@@ -1,9 +1,30 @@
 .login-hosts-section {
-  display: grid;
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-5);
   min-width: 0;
-  gap: var(--keeco-space-4);
 }
-.login-hosts-header,
+.login-hosts-section > .keeco-page-header {
+  margin-bottom: 0;
+}
+.login-hosts-panel-notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+  margin: 0 var(--keeco-space-5) var(--keeco-space-3);
+}
+.login-hosts-panel table :is(th, td):first-child {
+  padding-inline-start: var(--keeco-space-5);
+}
+.login-hosts-methods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-1);
+}
+.login-hosts-muted {
+  color: var(--keeco-color-text-tertiary);
+}
 .login-hosts-cell,
 .login-hosts-pagination,
 .login-hosts-footer,
@@ -13,62 +34,65 @@
   align-items: center;
   gap: var(--keeco-space-2);
 }
-.login-hosts-header,
 .login-hosts-pagination,
 .login-hosts-switch-row {
   justify-content: space-between;
-}
-.login-hosts-header h2,
-.login-hosts-method-title {
-  margin: 0;
-  color: var(--keeco-color-text-heading);
-  font-size: var(--keeco-font-section);
-  font-weight: var(--keeco-weight-strong);
-  line-height: var(--keeco-leading-section);
 }
 .login-hosts-cell {
   overflow-wrap: anywhere;
 }
 .login-hosts-row {
   height: calc(var(--keeco-space-12) + var(--keeco-space-8));
+  cursor: pointer;
+  transition: background-color var(--keeco-motion-fast) var(--keeco-ease-standard);
 }
 .login-hosts-pagination,
-.login-hosts-hint,
-.login-hosts-notice {
+.login-hosts-hint {
   color: var(--keeco-color-text-secondary);
 }
 .login-hosts-pagination,
-.login-hosts-hint,
-.login-hosts-notice {
+.login-hosts-hint {
   font-size: var(--keeco-font-caption);
   line-height: var(--keeco-leading-caption);
 }
 .login-hosts-pagination {
-  padding-block: var(--keeco-space-1);
+  padding: var(--keeco-space-3) var(--keeco-space-5);
 }
 .login-hosts-mobile-row {
   display: grid;
   gap: var(--keeco-space-2);
-  padding-block: var(--keeco-space-4);
+  padding: var(--keeco-space-4);
   border-bottom: 1px solid var(--keeco-color-split);
 }
 .login-hosts-switch-row {
   flex-wrap: nowrap;
-  min-height: calc(var(--keeco-space-12) + var(--keeco-space-3));
+  gap: var(--keeco-space-4);
+  min-height: var(--keeco-space-12);
+  padding-block: var(--keeco-space-2);
 }
-.login-hosts-method-title {
-  padding-top: var(--keeco-space-5);
-  margin-block: var(--keeco-space-2);
+.login-hosts-switch-list > .login-hosts-switch-row + .login-hosts-switch-row {
   border-top: 1px solid var(--keeco-color-split);
 }
-.login-hosts-port {
-  width: 100%;
+.login-hosts-switch-label {
+  display: grid;
+  gap: var(--keeco-space-1);
+  min-width: 0;
 }
-.login-hosts-notice {
-  background: var(--keeco-color-bg-fill);
-  margin: var(--keeco-space-3) 0 0;
-  padding: var(--keeco-space-3);
-  border-radius: var(--keeco-radius-md);
+.login-hosts-switch-label > label {
+  color: var(--keeco-color-text-body);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+}
+.login-hosts-switch-label > small {
+  color: var(--keeco-color-text-tertiary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+.login-hosts-switch-row[data-unsupported] > .login-hosts-switch-label > label {
+  color: var(--keeco-color-text-secondary);
+}
+.login-hosts-unsupported {
+  color: var(--keeco-color-text-tertiary);
 }
 .login-hosts-footer {
   justify-content: flex-end;

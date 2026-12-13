@@ -6,12 +6,13 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { configSchema, loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { PgIdentityStore, hashPassword } from '@keeco/identity';
+import { SqlIdentityStore, hashPassword } from '@keeco/identity';
 const managed = process.argv.includes('--managed');
 const managedTenantId = newEntityId();
-import { createPool, migrate } from '@keeco/storage';
-import { PgProjects, PgSessionStore, PgProjectFiles } from '@keeco/session';
-import { PgFileCatalog } from '../../apps/api/dist/files.js';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { pgProjects, pgSessionStore, pgProjectFiles } from '@keeco/session';
+import { SqlFileCatalog } from '@keeco/files';
+import { SqlDocumentStore } from '@keeco/document';
 import { buildApp } from '../../apps/api/dist/app.js';
 import { ProjectWorkspaceManager, projectWorkspaceDirectory } from '@keeco/execution-plane';
 import { cleanupProjectSandboxes } from '../../packages/execution-plane/dist/project-sandbox.js';
@@ -95,7 +96,7 @@ try {
   const email = 'project-browser@example.test',
     password = 'Project-browser-isolated-123';
   if (managed) {
-    await new PgIdentityStore(pool).createUser({
+    await new SqlIdentityStore(postgresEngine(pool, { detached: true })).createUser({
       id: newEntityId(),
       tenantId: managedTenantId,
       email,
@@ -115,7 +116,7 @@ try {
     rows: [user]
   } = await pool.query('SELECT id,tenant_id FROM identity_users WHERE email=$1', [email]);
   const actor = { tenantId: user.tenant_id, userId: user.id };
-  const projects = new PgProjects(pool);
+  const projects = pgProjects(pool);
   const project = managed
     ? null
     : await projects.create(actor, {
@@ -123,7 +124,7 @@ try {
         description: '整理调研、发布方案与演示页面。',
         commandKey: 'seed-project'
       });
-  const store = new PgSessionStore(pool);
+  const store = pgSessionStore(pool);
   const sessionId = newEntityId();
   await store.createSession({
     sessionId,
@@ -136,7 +137,7 @@ try {
   });
   if (project) await projects.assign(actor, sessionId, project.id, 0);
   if (project && workbench) {
-    const files = new PgProjectFiles(pool);
+    const files = pgProjectFiles(pool);
     await files.write(actor, project.id, {
       path: 'src/main.ts',
       content: 'export const greeting = "Hello KeeCo";\n',
@@ -153,7 +154,14 @@ try {
         '<!doctype html><html><body><h1>Workspace page</h1><button onclick="this.textContent=\'Rendered\'">Run</button></body></html>',
       expectedVersion: 0
     });
-    const catalog = new PgFileCatalog(pool);
+    const catalog = new SqlFileCatalog(
+      postgresEngine(pool),
+      new SqlDocumentStore(postgresEngine(pool)),
+      {
+        attachmentIds: 'publication',
+        directoryIndex: false
+      }
+    );
     for (const name of ['notes.md', 'second.md'])
       await catalog.operate(actor, { action: 'create-file', parentId: null, name });
   }

@@ -10,6 +10,7 @@ import type {
   PeerNearbyIdentification
 } from '@keeco/contracts';
 import { Alert, Button, ProductStatus, Select } from '@keeco/components/basic';
+import { Radio, ScanSearch } from 'lucide-react';
 import { apiRequest } from '@keeco/shared/api/client';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import './LocalPeerConnections.css';
@@ -26,11 +27,11 @@ export function PeerNearbyDevices({
   onJoin,
   onPairUpdated
 }: {
-  status: PeerConnectionsStatus;
+  status?: PeerConnectionsStatus | undefined;
   busy: boolean;
   onInvite?: (() => void) | undefined;
   onJoin(): void;
-  onPairUpdated(): void;
+  onPairUpdated(): Promise<PeerConnectionsStatus | undefined>;
 }) {
   const interfaces = useQuery({
     queryKey: ['peer-discovery-interfaces'],
@@ -40,19 +41,16 @@ export function PeerNearbyDevices({
   const available = (interfaces.data?.addresses ?? []).filter(
     (address) => address.discoveryAvailable
   );
-  const [interfaceAddress, setInterfaceAddress] = useState('');
-  useEffect(() => {
-    if (interfaceAddress || !available.length) return;
-    const configured = status.settings
-      ? available.find(
-          (address) =>
-            address.interfaceName === status.settings!.interfaceName &&
-            address.address === status.settings!.address
-        )
-      : undefined;
-    setInterfaceAddress((configured ?? available[0]!).address);
-  }, [available, interfaceAddress, status.settings]);
-  const selected = available.find((address) => address.address === interfaceAddress);
+  const [choice, setChoice] = useState<string>();
+  const selected =
+    available.find((address) => address.address === choice) ??
+    available.find(
+      (address) =>
+        address.interfaceName === status?.settings?.interfaceName &&
+        address.address === status?.settings?.address
+    ) ??
+    available[0];
+  const interfaceAddress = selected?.address;
   const [result, setResult] = useState<DeviceDiscoveryResult>();
   const [scanning, setScanning] = useState(false);
   const [identifying, setIdentifying] = useState(false);
@@ -62,10 +60,15 @@ export function PeerNearbyDevices({
   useEffect(() => {
     setResult(undefined);
     setIdentified([]);
+    setError('');
+    setNotice('');
   }, [interfaceAddress]);
   const scan = async () => {
     if (!selected || scanning || busy) return;
+    setChoice(selected.address);
     setScanning(true);
+    setResult(undefined);
+    setIdentified([]);
     setError('');
     setNotice('');
     try {
@@ -106,7 +109,7 @@ export function PeerNearbyDevices({
       setScanning(false);
     }
   };
-  const pairs = status.pairs ?? [];
+  const pairs = status?.pairs ?? [];
   const rowFor = (candidate: DeviceDiscoveryCandidate) => {
     const claim = identified.find(
       (item) =>
@@ -120,12 +123,15 @@ export function PeerNearbyDevices({
     setError('');
     setNotice('');
     try {
-      await apiRequest('/api/v1/connectors/devices/lan/sync', {
+      await apiRequest('/api/v1/connectors/devices/lan/check-connection', {
         method: 'POST',
         body: { pairingId: claim.pairingId }
       });
-      setNotice(interfaceCopy('已配对设备的地址已更新'));
-      onPairUpdated();
+      const refreshed = await onPairUpdated();
+      const updated = refreshed?.pairs.some(
+        (pair) => pair.id === claim.pairingId && pair.endpoint === claim.endpoint
+      );
+      setNotice(interfaceCopy(updated ? '已配对设备的地址已更新' : '连接正常'));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : interfaceCopy('连接未完成，请重试'));
     } finally {
@@ -133,13 +139,13 @@ export function PeerNearbyDevices({
     }
   };
   const alternatives = (
-    <div className="local-peer-actions">
+    <div className="peer-connect-alternatives">
       {onInvite && (
-        <Button variant="outlined" disabled={busy} onClick={onInvite}>
+        <Button disabled={busy} onClick={onInvite}>
           {interfaceCopy('显示连接码')}
         </Button>
       )}
-      <Button variant="outlined" disabled={busy} onClick={onJoin}>
+      <Button disabled={busy} onClick={onJoin}>
         {interfaceCopy('输入连接码')}
       </Button>
     </div>
@@ -147,19 +153,22 @@ export function PeerNearbyDevices({
   if (interfaces.isPending) return <ContentState busy title={interfaceCopy('正在读取网络…')} />;
   if (interfaces.isError)
     return (
-      <Alert
-        type="warning"
-        title={interfaceCopy('附近设备发现不可用，请检查网络')}
-        action={
-          <Button
-            variant="outlined"
-            loading={interfaces.isFetching}
-            onClick={() => void interfaces.refetch()}
-          >
-            {interfaceCopy('重试')}
-          </Button>
-        }
-      />
+      <>
+        <Alert
+          type="warning"
+          title={interfaceCopy('附近设备发现不可用，请检查网络')}
+          action={
+            <Button
+              variant="outlined"
+              loading={interfaces.isFetching}
+              onClick={() => void interfaces.refetch()}
+            >
+              {interfaceCopy('重试')}
+            </Button>
+          }
+        />
+        {alternatives}
+      </>
     );
   if (!available.length)
     return (
@@ -173,29 +182,33 @@ export function PeerNearbyDevices({
   const candidates = result?.candidates ?? [];
   return (
     <div className="peer-nearby-devices">
-      {available.length > 1 && (
+      {available.length > 1 ? (
         <label>
           {interfaceCopy('连接网络')}
           <Select
             aria-label={interfaceCopy('连接网络')}
             value={interfaceAddress}
             disabled={busy || scanning}
-            onChange={setInterfaceAddress}
+            onChange={setChoice}
             options={available.map((address) => ({
               value: address.address,
               label: `${address.interfaceName} · ${address.address}`
             }))}
           />
         </label>
+      ) : (
+        <div className="local-peer-confirm-identity">
+          <span className="peer-pairing-icon" aria-hidden>
+            <Radio size={24} />
+          </span>
+          <div>
+            <span>{interfaceCopy('连接网络')}</span>
+            <strong>
+              {selected?.interfaceName} · {selected?.address}
+            </strong>
+          </div>
+        </div>
       )}
-      <Button
-        type="primary"
-        loading={scanning}
-        disabled={busy || !selected}
-        onClick={() => void scan()}
-      >
-        {interfaceCopy(result ? '重新扫描' : '扫描附近设备')}
-      </Button>
       {error && <Alert type="error" title={error} />}
       {notice && (
         <StatusNotice as="p" tone="info" role="status">
@@ -213,22 +226,23 @@ export function PeerNearbyDevices({
         </StatusNotice>
       )}
       {candidates.length > 0 && (
-        <ul className="plugin-action-list">
+        <ul className="peer-nearby-list">
           {candidates.map((candidate) => {
             const { claim, changed } = rowFor(candidate);
             return (
               <li key={`${candidate.address}:${candidate.port}:${candidate.serviceName}`}>
-                <strong>{interfaceCopy('网络名称')}</strong>
-                <div>
-                  <p>
-                    {candidate.serviceName} · {candidate.address}:{candidate.port}
-                  </p>
+                <div className="peer-nearby-row">
+                  <strong>{claim?.label ?? candidate.serviceName}</strong>
+                  <span>
+                    {claim && `${candidate.serviceName} · `}
+                    {candidate.address}:{candidate.port}
+                  </span>
                   {!candidate.supportedDiscoveryVersion && (
                     <p className="plugin-action-requirement">{interfaceCopy('版本不兼容')}</p>
                   )}
                   {claim ? (
                     <p>
-                      <ProductStatus domain="device" value="paired" /> {claim.label}
+                      <ProductStatus domain="device" value="paired" />
                       {changed && (
                         <>
                           {' · '}
@@ -256,8 +270,21 @@ export function PeerNearbyDevices({
           })}
         </ul>
       )}
-      <p className="plugin-action-requirement">{interfaceCopy('请用连接码核对设备。')}</p>
-      {alternatives}
+      {candidates.length > 0 && (
+        <p className="peer-connect-hint">{interfaceCopy('请用连接码核对设备。')}</p>
+      )}
+      <div className="peer-connect-actions">
+        {result && alternatives}
+        <Button
+          type="primary"
+          icon={<ScanSearch size={16} aria-hidden />}
+          loading={scanning}
+          disabled={busy || identifying || !selected}
+          onClick={() => void scan()}
+        >
+          {interfaceCopy(result ? '重新扫描' : '扫描附近设备')}
+        </Button>
+      </div>
     </div>
   );
 }

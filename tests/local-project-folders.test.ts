@@ -26,9 +26,10 @@ import { configSchema } from '@keeco/config';
 import { LocalCodeExecution, type CodeSandboxPort } from '@keeco/plugins/project-files';
 import { newEntityId } from '@keeco/ids';
 import { createLocalCodeSandbox, createProjectFileToolsAccess } from '@keeco/execution-plane';
-import { SqliteProjectFiles } from '@keeco/plugins/sessions';
+import { sqliteProjectFiles } from '@keeco/plugins/sessions';
 import { ExternalProjectGrants } from '@keeco/plugins/external-agents';
-import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
+import type { PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 const execute = promisify(execFile);
 let runtime: PersonalLocalRuntime;
@@ -260,6 +261,31 @@ it('binds ordinary sessions to a shared directory without creating a project or 
       })
     ).statusCode
   ).toBe(409);
+});
+
+it('can read a session-selected workspace while the Projects application is disabled', async () => {
+  const { sessionId } = (
+    await post('/api/v1/sessions', { title: 'Folder', commandKey: newEntityId() })
+  ).json();
+  const projects = await hostPluginBinding(runtime, 'projects');
+  try {
+    await setHostPluginEnabled(runtime, projects.installationId, false);
+    nextPath = directory;
+    const selected = await post('/api/v1/session-folders/choose', {});
+    expect(selected.statusCode, selected.body).toBe(200);
+    const bound = await post('/api/v1/sessions/' + sessionId + '/coding-folder', {
+      selectionToken: selected.json().selection.token
+    });
+    expect(bound.statusCode, bound.body).toBe(200);
+    const folder = bound.json().folder;
+    const workspace = runtime.runtime.context.workspaceFiles;
+    expect(await workspace.read(localOwner, folder.id, 'hello.txt')).toMatchObject({
+      text: 'after\n'
+    });
+    expect((await post('/api/v1/projects/local-folder/choose', {})).statusCode).toBe(409);
+  } finally {
+    await setHostPluginEnabled(runtime, projects.installationId, true);
+  }
 });
 
 it('reports a recoverable chooser timeout without allocating a project and permits retry', async () => {
@@ -1041,7 +1067,7 @@ it('binds, replaces and unlinks a project folder with durable routing and stale-
       now: new Date(),
       management: { commandKey: 'binding-session', projectId: id }
     });
-    const storedFiles = new SqliteProjectFiles(context.sqliteDatabase);
+    const storedFiles = sqliteProjectFiles(context.sqliteDatabase);
     const toolFiles = createProjectFileToolsAccess({
       files: context.workspaceFiles,
       target: (who, sessionId) => storedFiles.target(who, sessionId)
@@ -1062,7 +1088,7 @@ it('binds, replaces and unlinks a project folder with durable routing and stale-
     const questionId = newEntityId();
     await context.sqliteDatabase.query(
       "INSERT INTO session_questions(tenant_id,session_id,question_id,question,blocking,status,created_at) VALUES(?,?,?,?,?,'asked',?)",
-      [actor.tenantId, session.id, questionId, '等待答复', 'run', Date.now()]
+      [actor.tenantId, session.id, questionId, '等待答复', 'run', new Date().toISOString()]
     );
     expect(
       (

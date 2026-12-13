@@ -14,7 +14,7 @@ import {
   type ArtifactService,
   type MaterialPolicyPort
 } from '@keeco/artifacts';
-import type { SqliteHandoffStore, HandoffRecord } from '@keeco/session';
+import type { SqlHandoffStore, HandoffRecord } from '@keeco/session';
 import type { DocumentStore } from '@keeco/document';
 import type { LocalResourceHandoff, HandoffKind } from './local-resource-handoff.js';
 
@@ -59,7 +59,7 @@ export class LocalPeerHandoff implements PeerHandoffPort {
   constructor(
     private readonly deps: {
       peer: PeerConnectionsService;
-      store: SqliteHandoffStore;
+      store: SqlHandoffStore;
       handoff: LocalResourceHandoff;
       resourceHandoffs?: Partial<
         Record<

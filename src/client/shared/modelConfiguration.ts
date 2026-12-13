@@ -1,4 +1,5 @@
 import { LANGUAGE_PROTOCOLS, type LanguageProtocol } from '@keeco/contracts/language-protocol';
+import { modelProtocolRoles } from '@keeco/contracts/model-protocol';
 import { composerModelCapabilities } from './composerModelCapabilities';
 import type { AgentInputComposerModelSource } from './pluginUI/composer';
 import type { ModelProtocol } from './api/types';
@@ -55,23 +56,18 @@ export const catalogOperations = [
   ...MEDIA_INFERENCE_INTERFACES.map(({ protocol, label }) => ({
     protocol,
     label,
-    type:
-      protocol.includes('audio') || protocol.includes('asr')
-        ? 'audio'
-        : protocol.includes('image')
-          ? 'image'
-          : protocol.includes('video')
-            ? 'video'
-            : 'rerank'
+    type: modelProtocolRoles[protocol]
   })),
-  { protocol: 'openai.embeddings' as const, label: '向量', type: 'embedding' }
+  { protocol: 'openai.embeddings' as const, label: '向量', type: 'embedding' },
+  { protocol: 'jina.embeddings' as const, label: 'Jina 向量', type: 'embedding' },
+  { protocol: 'ark.multimodal.embeddings' as const, label: '多模态向量', type: 'embedding' }
 ] satisfies { protocol: ModelProtocol; label: string; type: string }[];
 
 export function canSelectForChat(model: AgentInputComposerModelSource) {
   if (!model.nativeProtocols) return true;
   return model.nativeProtocols.some(
     (protocol) =>
-      protocol === 'ark.chat' || LANGUAGE_PROTOCOLS.some((language) => language === protocol)
+      Object.hasOwn(modelProtocolRoles, protocol) && modelProtocolRoles[protocol] === 'language'
   );
 }
 

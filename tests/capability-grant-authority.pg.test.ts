@@ -1,9 +1,8 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { AccountIdentityService, LoginThrottle } from '@keeco/identity';
 import {
   CapabilityPermissions,
@@ -11,7 +10,11 @@ import {
   SYSTEM_PERMISSION_KEY
 } from '@keeco/execution-plane';
 import { newEntityId } from '@keeco/ids';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 async function world() {
   const config = await loadConfig(
@@ -32,7 +35,7 @@ async function world() {
     await pool.end();
   };
   try {
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const { login } = await accounts.register({
       email: 'grant@example.test',
       password: 'Isolated-Grant-2026!',
@@ -87,11 +90,11 @@ describe.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/te
           definitionDigest: permissionDigest(w.catalog[0]!.schema)
         };
         await w.pool.query(
-          "INSERT INTO account_capability_settings(account_id,executor_key,capability,enabled,revision,mode,authorization_scope) VALUES ($1,$2,'computer.open',true,7,'allow',$3)",
+          "INSERT INTO account_capability_settings(owner_id,executor_key,capability,enabled,revision,mode,authorization_scope) VALUES ($1,$2,'computer.open',true,7,'allow',$3)",
           [w.auth.accountId, SYSTEM_PERMISSION_KEY, scope]
         );
         await w.pool.query(
-          "INSERT INTO account_capability_settings(account_id,executor_key,capability,enabled,revision,mode) VALUES ($1,'builtin:assistant','computer.open',false,1,'deny')",
+          "INSERT INTO account_capability_settings(owner_id,executor_key,capability,enabled,revision,mode) VALUES ($1,'builtin:assistant','computer.open',false,1,'deny')",
           [w.auth.accountId]
         );
         const historicalId = newEntityId();

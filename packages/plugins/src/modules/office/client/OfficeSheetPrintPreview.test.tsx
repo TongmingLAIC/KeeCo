@@ -47,6 +47,99 @@ it('renders the loaded cells with column letters and row numbers, and prints', (
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
+it('drops the headings and gridlines when the sheet turns them off for printing', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeSheetPrintPreview
+      sheet={{ ...sheet, printOptions: { headings: false, gridLines: false } } as XlsxSheet}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const table = within(dialog).getByRole('table');
+  expect(table.classList.contains('is-gridlines-hidden')).toBe(true);
+  expect(within(dialog).queryByRole('columnheader')).toBeNull();
+  expect(dialog.querySelector('th[scope="row"]')).toBeNull();
+  expect(within(dialog).getByText('铅笔')).toBeTruthy();
+});
+
+it('collapses a merged area into one spanning printed cell', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeSheetPrintPreview
+      sheet={{ ...sheet, mergedCells: ['A1:B1'] } as XlsxSheet}
+      cells={new Map([['A1', { value: '合并标题' }]])}
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const title = within(dialog).getByText('合并标题').closest('td') as HTMLTableCellElement;
+  expect(title.colSpan).toBe(2);
+  const firstBodyRow = dialog.querySelector('tbody tr') as HTMLElement;
+  // A1 spans both columns, so the row shows only the spanning cell.
+  expect(firstBodyRow.querySelectorAll('td')).toHaveLength(1);
+});
+
+it('sizes printed columns and rows by their stored widths and heights', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeSheetPrintPreview
+      sheet={{ ...sheet, columnWidths: { A: 20 }, rowHeights: { 1: 30 } } as XlsxSheet}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const cols = dialog.querySelectorAll('colgroup col');
+  // First col is the row-number gutter; A is the first data column.
+  expect((cols[1] as HTMLElement).style.width).toBe('145px');
+  const firstBodyRow = dialog.querySelector('tbody tr') as HTMLElement;
+  expect(firstBodyRow.style.height).toBe('30pt');
+});
+
+it('prints a cell with its double underline, strike and wrap', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={new Map([['A1', { value: '合计' }]])}
+      cellFormat={() => ({ doubleUnderline: true, strike: true, wrapText: true })}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const cell = within(dialog).getByText('合计');
+  expect(cell.style.textDecorationLine).toContain('underline');
+  expect(cell.style.textDecorationLine).toContain('line-through');
+  expect(cell.style.textDecorationStyle).toBe('double');
+  expect(cell.style.whiteSpace).toBe('pre-wrap');
+});
+
+it('prints a number-formatted cell with its display text, not the raw value', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={
+        new Map([
+          ['A1', { value: '45000', displayValue: '2023-03-15' }],
+          ['B1', { value: '0.25', displayValue: '25%' }]
+        ])
+      }
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  expect(within(dialog).getByText('2023-03-15')).toBeTruthy();
+  expect(within(dialog).getByText('25%')).toBeTruthy();
+  expect(within(dialog).queryByText('45000')).toBeNull();
+});
+
 it('closes on Escape and prints on Ctrl+P without editing the file', () => {
   const onClose = vi.fn();
   render(

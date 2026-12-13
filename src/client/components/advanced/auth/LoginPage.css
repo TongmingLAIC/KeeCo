@@ -261,6 +261,7 @@
   --tm-login-card-muted: #9c92b8;
   --tm-login-card-border: rgb(176 152 232 / 20%);
   --tm-login-card-split: rgb(164 142 216 / 15%);
+  container: login-card / inline-size;
   flex: 0 0 auto;
   width: min(100%, 560px);
   margin: 0 auto;
@@ -1090,19 +1091,7 @@
   margin-top: 12px;
 }
 
-@media (max-width: 979px) {
-  .tm-transition-stage {
-    grid-template-columns: minmax(0, 1fr);
-    width: min(680px, calc(100% - 40px));
-    min-height: 0;
-  }
-
-  .tm-transition-card {
-    padding: 40px;
-  }
-}
-
-@media (max-width: 639px) {
+@media (max-width: 767px) {
   .tm-transition-header {
     width: calc(100% - 32px);
     min-height: 72px;
@@ -1114,7 +1103,9 @@
   }
 
   .tm-transition-stage {
+    grid-template-columns: minmax(0, 1fr);
     width: calc(100% - 24px);
+    min-height: 0;
     margin: 12px auto 32px;
     border-radius: 16px;
   }
@@ -1279,7 +1270,7 @@
   }
 }
 
-@media (max-width: 399px) {
+@container login-card (max-width: 324px) {
   .tm-login-options {
     align-items: flex-start;
     gap: 10px;
@@ -1361,7 +1352,7 @@
   margin: 16px 0 12px;
 }
 
-@media (max-width: 480px) {
+@container login-card (max-width: 400px) {
   .tm-login-screen--dialog .tm-login-options {
     flex-wrap: wrap;
   }

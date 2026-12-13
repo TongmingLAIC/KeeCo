@@ -1,6 +1,6 @@
 import { Service, type Context, type Plugin } from '@keeco/cordis';
 import type { KnowledgeService } from '@keeco/knowledge';
-import type { Pool } from 'pg';
+import type { StorageEngine } from '@keeco/storage';
 import { ownBuiltinTools } from '../owned-tools.js';
 import { knowledgeTools } from './tools.js';
 import type { BuiltinToolContribution } from '../types.js';
@@ -23,7 +23,7 @@ export class KnowledgeHost extends Service {
     this.tools = ownBuiltinTools(
       ctx,
       knowledgeTools({
-        pool: options.pool,
+        engine: options.engine,
         permissions: options.permissions,
         knowledge: this.service
       })
@@ -37,7 +37,7 @@ export class KnowledgeHost extends Service {
 }
 
 export interface KnowledgePluginOptions {
-  readonly pool: Pool;
+  readonly engine: StorageEngine;
   readonly permissions: CapabilityPermissionPort;
   /** An already-constructed service; construction itself is module-owned. */
   readonly service: KnowledgeService;

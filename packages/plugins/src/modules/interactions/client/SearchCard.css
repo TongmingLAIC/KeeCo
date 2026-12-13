@@ -40,7 +40,7 @@
   color: var(--app-text-secondary, #667085);
   margin: 12px 0 0;
 }
-@media (max-width: 440px) {
+@media (max-width: 767px) {
   .genui-search-card {
     padding: 16px;
   }

@@ -1,0 +1,3 @@
+DROP TRIGGER monthly_quota_policy_warning_levels ON monthly_quota_policies;
+DROP FUNCTION sync_monthly_quota_policy_warning_levels();
+ALTER TABLE monthly_quota_policies DROP COLUMN warning_levels;

@@ -10,9 +10,9 @@ import { SqliteDatabase } from '@keeco/storage';
 import { builtinTemplateManifest, ComputeHost, OfficeService } from '@keeco/office';
 import {
   memoryOfficeTemplateCatalog,
-  sqliteOfficeTemplateCatalog,
-  sqliteTemplateBlobs
+  localTemplateBlobs
 } from '../../packages/plugins/src/modules/office/template-catalog.js';
+import { sqliteOfficeTemplateCatalog } from '../helpers/local-stores.js';
 
 it('protects explicit Word template structure atomically while allowing text edits and human restructuring', async () => {
   const actor = { tenantId: newEntityId(), userId: newEntityId() };
@@ -218,7 +218,7 @@ it('retains the editing contract across SQLite reopen without requiring access t
   const actor = { tenantId: newEntityId(), userId: newEntityId() };
   let db = await SqliteDatabase.open(path);
   try {
-    let catalog = await sqliteOfficeTemplateCatalog(db, sqliteTemplateBlobs(db));
+    let catalog = await sqliteOfficeTemplateCatalog(db, localTemplateBlobs(db));
     const saved = await catalog.save({
       actor,
       key: 'contract',
@@ -239,7 +239,7 @@ it('retains the editing contract across SQLite reopen without requiring access t
     await catalog.revoke(actor, saved.revisionId);
     await db.close();
     db = await SqliteDatabase.open(path);
-    catalog = await sqliteOfficeTemplateCatalog(db, sqliteTemplateBlobs(db));
+    catalog = await sqliteOfficeTemplateCatalog(db, localTemplateBlobs(db));
     expect((await catalog.readUse(actor, documentId))?.editingContract).toEqual(editingContract);
     expect(await catalog.readUse({ ...actor, userId: newEntityId() }, documentId)).toBeNull();
     await expect(catalog.resolve(actor, { templateId: saved.templateId })).rejects.toThrow();

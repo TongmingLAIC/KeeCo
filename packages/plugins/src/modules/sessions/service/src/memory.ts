@@ -11,7 +11,11 @@ import { sessionItemEvidence, type SessionItemEvidence } from './item-evidence.j
 import type { MembershipChangeAudit } from './ports.js';
 import { newEntityId } from '@keeco/ids';
 import { assertCurrentAliasKind } from './historical-context.js';
-import { sessionImportOriginSchema, type SessionItemView } from '@keeco/contracts';
+import {
+  currentCapabilityId,
+  sessionImportOriginSchema,
+  type SessionItemView
+} from '@keeco/contracts';
 import { SessionError, sameForkOrigin, effectiveRole, roleAllows } from './domain.js';
 import type {
   PrincipalType,
@@ -67,7 +71,7 @@ import type {
  * In-memory SessionStore for single-node, no-database setups (the same role
  * InMemoryRunStore plays for the run ledger). NOT a second authority: any
  * deployment that also runs the worker or more than one API process must use
- * PgSessionStore. Sequencing semantics mirror the PG store exactly, including
+ * SqlSessionStore. Sequencing semantics mirror the SQL store exactly, including
  * the one-live-root rule and idempotent event append by source event id.
  *
  * The state lives in a MemorySessionCore shared with InMemorySessionAdmission
@@ -1139,6 +1143,25 @@ export class InMemorySessionStore
     return (this.core.items.get(sessionId) ?? [])
       .filter((row) => selected.has(row.itemId))
       .map((row) => sessionItemEvidence(this.toItemView(row)));
+  }
+
+  async listProjectFileReceipts(scope: SessionTenantScope, sessionId: string) {
+    const session = this.require(scope, sessionId);
+    return (this.core.items.get(sessionId) ?? [])
+      .filter((row) => {
+        const payload = row.payload as { status?: string; tool?: string } | null;
+        return (
+          row.kind === 'call' &&
+          payload?.status === 'succeeded' &&
+          typeof payload.tool === 'string' &&
+          ['workspace.files.write', 'workspace.files.edit'].includes(
+            currentCapabilityId(payload.tool)
+          ) &&
+          !itemInRecovery(session.conversationRecovery, row.payload, row.throughSeq)
+        );
+      })
+      .sort((left, right) => left.throughSeq - right.throughSeq)
+      .map((row) => ({ item: this.toItemView(row), updatedAt: row.updatedAt.toISOString() }));
   }
 
   async listItems(

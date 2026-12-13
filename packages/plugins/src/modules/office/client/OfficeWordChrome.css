@@ -303,10 +303,27 @@
   flex-wrap: wrap;
   gap: 1px;
 }
+.office-word-table-confirm {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--keeco-color-text-secondary);
+}
 .office-word-alignment-buttons {
   display: flex;
   align-items: center;
   gap: 1px;
+}
+.office-word-table-confirm {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--keeco-color-text-secondary);
 }
 .office-word-flow-glyph {
   font-size: 12px;
@@ -575,4 +592,24 @@
   height: 14px;
   border-radius: 50%;
   background: conic-gradient(red, yellow, lime, aqua, blue, magenta, red);
+}
+
+.office-word-word-count {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+.office-word-word-count-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 24px;
+}
+.office-word-word-count-row dt {
+  color: var(--keeco-color-text-secondary);
+}
+.office-word-word-count-row dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
 }

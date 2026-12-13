@@ -55,7 +55,7 @@ interface BudgetRequest {
 const convert = (value: bigint, rate: bigint) => (value * rate + SCALE / 2n) / SCALE;
 
 /** Persistent monthly reservation and settlement. Each tenant's check and
- * update serialize in PostgreSQL, so separate API processes cannot overdraw
+ * update serialize in the database, so separate API processes cannot overdraw
  * the same user/team/tenant limit. Unknown provider usage stays reserved.
  */
 export class MonthlyBudgetEngine<Tx> {

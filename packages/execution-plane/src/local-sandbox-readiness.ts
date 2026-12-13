@@ -9,6 +9,7 @@ export type LocalSandboxReadiness =
       code:
         | 'checking'
         | 'native_unavailable'
+        | 'native_unsupported'
         | 'docker_missing'
         | 'docker_unavailable'
         | 'image_unavailable'
@@ -20,13 +21,15 @@ export interface LocalSandboxReadinessOwner {
   capabilityAvailability(id: string): { registered?: false; unavailableReason?: string };
   close(): void;
 }
-const unavailable = (
+export const unavailable = (
   code: Exclude<LocalSandboxReadiness, { ready: true }>['code']
 ): LocalSandboxReadiness => ({
   ready: false,
   code,
   message: {
     native_unavailable: '原生代码沙箱不可用。',
+    native_unsupported:
+      '当前操作系统没有原生代码沙箱。请将 personal.codingSandbox 设为 auto 或 docker，通过 Docker 运行项目命令。',
     checking: '正在检查项目命令运行环境。',
     docker_missing: '未找到 Docker，项目命令暂不可用。',
     docker_unavailable: '无法连接 Docker，请启动 Docker 后重试。',

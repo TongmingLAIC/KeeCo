@@ -10,9 +10,9 @@ import { officeThemePackage } from '@keeco/office-kernel';
 import { firstPartyOfficeAuthorizer } from '@keeco/plugins/documents';
 import {
   memoryOfficeTemplateCatalog,
-  sqliteOfficeTemplateCatalog,
-  sqliteTemplateBlobs
+  localTemplateBlobs
 } from '../../packages/plugins/src/modules/office/template-catalog.js';
+import { sqliteOfficeTemplateCatalog } from '../helpers/local-stores.js';
 
 const computations: ComputeHost[] = [];
 afterEach(async () => {
@@ -123,7 +123,7 @@ it('keeps SQLite template revisions and receipts atomic across denial, retry and
   const make = async () =>
     new OfficeService({
       store: new InMemoryDocumentStore(),
-      templates: await sqliteOfficeTemplateCatalog(db, sqliteTemplateBlobs(db)),
+      templates: await sqliteOfficeTemplateCatalog(db, localTemplateBlobs(db)),
       attachments: {
         read: async () => ({ name: 'plain.pptx', content: bytes }),
         publish: async () => {
@@ -254,7 +254,7 @@ it('saves a shipped theme default on a cold SQLite catalog and consumes it on cr
   const compute = new ComputeHost();
   computations.push(compute);
   try {
-    const catalog = await sqliteOfficeTemplateCatalog(db, sqliteTemplateBlobs(db));
+    const catalog = await sqliteOfficeTemplateCatalog(db, localTemplateBlobs(db));
     const service = new OfficeService({
       store: new InMemoryDocumentStore(),
       templates: catalog,
@@ -295,7 +295,7 @@ it('rolls back page confirmation, brand, defaults and pins together, then reopen
   let db = await SqliteDatabase.open(join(directory, 'documents.sqlite'));
   const actor = { tenantId: newEntityId(), userId: newEntityId() };
   try {
-    let catalog = await sqliteOfficeTemplateCatalog(db, sqliteTemplateBlobs(db));
+    let catalog = await sqliteOfficeTemplateCatalog(db, localTemplateBlobs(db));
     const saved = await catalog.save({
       actor,
       key: 'pages',
@@ -359,7 +359,7 @@ it('rolls back page confirmation, brand, defaults and pins together, then reopen
     expect(results.filter((result) => result.status === 'rejected')).toHaveLength(1);
     await db.close();
     db = await SqliteDatabase.open(join(directory, 'documents.sqlite'));
-    catalog = await sqliteOfficeTemplateCatalog(db, sqliteTemplateBlobs(db));
+    catalog = await sqliteOfficeTemplateCatalog(db, localTemplateBlobs(db));
     expect(await catalog.mutate(request, work)).toEqual(committed);
     expect((await db.query('SELECT * FROM office_template_revisions')).rows).toHaveLength(2);
     expect(

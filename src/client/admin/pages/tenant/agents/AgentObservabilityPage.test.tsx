@@ -15,6 +15,17 @@ vi.mock('./useSessionMonitorRuns', () => ({
     refetch: vi.fn()
   })
 }));
+vi.mock('@keeco/plugins/authoring/client/hooks/agentLifecycle', () => ({
+  useWorkflows: () => ({ data: [{ id: 'flow-named', name: '合同审查流程' }] })
+}));
+vi.mock('@keeco/shared/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@keeco/shared/auth')>()),
+  useCan: () => true
+}));
+vi.mock('@keeco/shared/hooks', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@keeco/shared/hooks')>()),
+  useUsers: () => ({ data: [] })
+}));
 const refetch = vi.fn();
 const fetchNextPage = vi.fn();
 let nextPageError = false;
@@ -256,9 +267,22 @@ describe('AgentObservabilityPage', () => {
     expect(screen.queryByRole('link', { name: '继续调试' })).toBeNull();
     fireEvent.click(screen.getByRole('link', { name: 'flow' }));
     expect(screen.getByRole('link', { name: '继续调试' }).getAttribute('href')).toBe(
-      '/market/workflow?id=flow&execution=my-wait'
+      '/tenant/workflow?id=flow&view=debug&execution=my-wait'
     );
     expect(screen.queryByRole('button', { name: /恢复执行|继续运行/ })).toBeNull();
+  });
+
+  it('names workflow runs after the workflow instead of its id', () => {
+    executions = [{ ...executions[0]!, workflowId: 'flow-named' }];
+    render(
+      <MemoryRouter>
+        <App>
+          <AgentObservabilityPage />
+        </App>
+      </MemoryRouter>
+    );
+    expect(screen.getByRole('link', { name: '合同审查流程' })).toBeTruthy();
+    expect(screen.queryByText('flow-named')).toBeNull();
   });
 
   it('does not report zero pending decisions when the current execution has no attention projection', () => {
@@ -284,7 +308,7 @@ describe('AgentObservabilityPage', () => {
       </MemoryRouter>
     );
 
-    expect(screen.getByText('工作流运行读取失败')).toBeTruthy();
+    expect(screen.getByText(/工作流运行读取失败/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /重\s*试/ }));
     expect(refetch).toHaveBeenCalledOnce();
   });

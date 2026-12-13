@@ -49,6 +49,16 @@ export function OfficePdfReadingBar({
   const [address, setAddress] = useState(String(page));
   const [outlineOpen, setOutlineOpen] = useState(false);
   useEffect(() => setAddress(String(page)), [page]);
+  // Reveal the current chapter when the outline opens, so a reader deep in a
+  // long document lands on their section instead of the top of the list. The
+  // popover content mounts in a portal after `outlineOpen` flips, so run it
+  // from the nav's ref callback.
+  const revealOutline = (list: HTMLElement | null) => {
+    list?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView?.({
+      block: 'nearest',
+      inline: 'nearest'
+    });
+  };
   return (
     <footer
       className="office-pdf-reading-bar"
@@ -74,7 +84,11 @@ export function OfficePdfReadingBar({
             </Button>
           )}
         >
-          <nav className="office-pdf-outline" aria-label={interfaceCopy('PDF 目录')}>
+          <nav
+            className="office-pdf-outline"
+            aria-label={interfaceCopy('PDF 目录')}
+            ref={revealOutline}
+          >
             <ul>
               {outline.map((entry, index) => (
                 <li key={index} style={{ paddingInlineStart: `${entry.level * 14}px` }}>

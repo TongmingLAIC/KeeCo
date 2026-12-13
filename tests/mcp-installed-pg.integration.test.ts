@@ -5,11 +5,11 @@ import { resolve } from 'node:path';
 import type { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool } from '@keeco/storage';
-import { ArtifactService, InMemoryBlobStore, PgArtifactMetaStore } from '@keeco/artifacts';
-import { PgPluginPlatformStore } from '@keeco/plugin-platform';
+import { createPool, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
+import { ArtifactService, InMemoryBlobStore, SqlArtifactMetaStore } from '@keeco/artifacts';
+import { pgPluginPlatformStore } from '@keeco/plugin-platform';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
-import { InstalledMcpOwner, PgInstalledMcpStore, PgMcpIntentStore } from '@keeco/protocol-mcp';
+import { InstalledMcpOwner, SqlInstalledMcpStore, SqlMcpIntentStore } from '@keeco/protocol-mcp';
 import {
   COMPONENT_ID,
   OPERATOR_SECRET,
@@ -57,11 +57,14 @@ describePg(
     const pgHarness = (): Harness =>
       harness({
         limits: { timeoutMs: 2_000 },
-        platformStore: new PgPluginPlatformStore(pool),
-        installedStore: new PgInstalledMcpStore(pool),
-        intents: new PgMcpIntentStore(pool),
+        platformStore: pgPluginPlatformStore(pool),
+        installedStore: new SqlInstalledMcpStore(postgresEngine(pool, { detached: true })),
+        intents: new SqlMcpIntentStore(postgresEngine(pool, { detached: true })),
         secrets,
-        artifacts: new ArtifactService(new PgArtifactMetaStore(pool), blobs)
+        artifacts: new ArtifactService(
+          new SqlArtifactMetaStore(postgresEngine(pool), postgresIsolatedEngine(pool)),
+          blobs
+        )
       });
     const facts = async (table: string) =>
       (
@@ -84,9 +87,11 @@ describePg(
         'migrations/0372_artifact_personal_provenance.sql',
         'migrations/0047_plugin_standard_install.sql',
         'migrations/0048_protocol_mcp_intents.sql',
+        'migrations/0480_mcp_intent_columns.sql',
         'migrations/0049_mcp_installed.sql',
         'migrations/0383_mcp_approval_protocol_version.sql',
-        'migrations/0416_mcp_automatic_protocol_negotiation.sql'
+        'migrations/0416_mcp_automatic_protocol_negotiation.sql',
+        'migrations/0481_mcp_installed_binding_columns.sql'
       ])
         await pool.query(await readFile(resolve(path), 'utf8'));
       peer = await loopbackPeer();
@@ -160,7 +165,7 @@ describePg(
         )
       ).rejects.toThrow(); // one binding per acquisition key
       // The store's own write loop refuses a row that tries to leave its tenant (rolled back).
-      const store = new PgInstalledMcpStore(pool);
+      const store = new SqlInstalledMcpStore(postgresEngine(pool, { detached: true }));
       await expect(
         store.transact(actor.tenantId, (state) => {
           state.bindings[0]!.tenantId = 'tenant-other';
@@ -229,12 +234,12 @@ describePg(
       const revoked = await b.service.revoke(actor, row.id, row.controlVersion, 'pg operator');
       expect(revoked.observedState).toBe('tombstoned');
       const fresh = new InstalledMcpOwner({
-        store: new PgInstalledMcpStore(pool),
+        store: new SqlInstalledMcpStore(postgresEngine(pool, { detached: true })),
         platform: b.service,
         artifacts: b.artifacts,
         policy: { activationPrincipal: async () => principal, authorize: async () => true },
         secrets: b.secrets,
-        intents: new PgMcpIntentStore(pool)
+        intents: new SqlMcpIntentStore(postgresEngine(pool, { detached: true }))
       });
       expect(await code(fresh.acquire(ctx))).toBe('binding_revoked');
       expect(

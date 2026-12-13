@@ -134,7 +134,7 @@ export default function ProfileAPIKeysSection() {
     <section className="profile-single-page profile-api-keys-page" aria-label="API Keys">
       <ProfilePageHeader
         title="API Keys"
-        action={
+        primaryAction={
           <Button
             type="primary"
             icon={<Plus size={14} />}

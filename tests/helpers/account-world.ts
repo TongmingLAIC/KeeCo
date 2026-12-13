@@ -1,17 +1,18 @@
-import { dropTestSchema } from './bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './bounded-test-database.js';
 import { createSessionGuard } from '../../apps/api/src/session-auth.js';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   AccountIdentityService,
   AccountParticipationService,
   IdentityService,
   LoginThrottle,
-  PgIdentityStore
+  SqlIdentityStore,
+  purgePersonalHostData
 } from '@keeco/identity';
 import { buildApp } from '../../apps/api/src/app.js';
 import type { FastifyInstance } from 'fastify';
@@ -43,14 +44,16 @@ export async function accountWorld(
       await rm(directory, { recursive: true, force: true });
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   const accounts = new AccountIdentityService(pool, {
     sessionTtlMs: 8 * 3_600_000,
     rememberMeTtlMs: 30 * 86_400_000,
     throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
   });
   cleanup.push(async () => accounts.close());
-  const store = new PgIdentityStore(pool);
+  const store = new SqlIdentityStore(postgresEngine(pool, { detached: true }), {
+    purgeHost: purgePersonalHostData
+  });
   const config = configSchema.parse({
     ...settings,
     database,

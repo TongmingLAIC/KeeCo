@@ -17,7 +17,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Eye, Upload as UploadIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useBlocker, useSearchParams } from 'react-router-dom';
+import { useBlocker, useLocation, useSearchParams } from 'react-router-dom';
 import type { TFunction } from 'i18next';
 import { ApiError } from '@keeco/shared/api';
 import {
@@ -32,6 +32,9 @@ import {
 import { useLoginHosts } from '@keeco/shared/hooks';
 import type { LoginHost } from '@keeco/shared/api';
 import { ProPageContainer } from '@keeco/components/advanced';
+import { PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
+import { rebaseAdminHref } from '../../routing';
+import { ManagementRouteButton } from '../ManagementRouteButton';
 import {
   BrandingAssetCropUpload,
   type BrandingAssetCropUploadProps,
@@ -60,35 +63,29 @@ export default function BrandingPage() {
   const host = requested
     ? list.find((item) => item.id === requested)
     : (list.find((item) => item.isDefault) ?? list[0]);
-  const manage = <Link to="../login-hosts">{t('brandingPage.manageHosts')}</Link>;
+  const { pathname } = useLocation();
+  const loginHostsHref = rebaseAdminHref('/center/login-hosts', pathname);
   return (
     <ProPageContainer surface="admin" className="branding-page">
-      <QueryState
-        isLoading={hosts.isLoading}
-        error={hosts.data && canKeepDraft(hosts.error) ? null : hosts.error}
-        data={hosts.data}
-        isEmpty={(data) => !data.items.length}
-        onRetry={() => void hosts.refetch()}
-        emptyDescription={t('brandingPage.noHosts')}
-        emptyActions={manage}
-      >
-        {() => (
-          <>
-            {hosts.error && (
-              <Alert
-                type="warning"
-                title={t('loginHostsPage.loadError')}
-                action={
-                  <Button type="text" onClick={() => void hosts.refetch()}>
-                    {t('brandingPage.retry')}
-                  </Button>
-                }
-              />
-            )}
-            <div className="branding-host-bar">
-              <label htmlFor="branding-host">{t('brandingPage.editHost')}</label>
+      <div className="branding-page-stack">
+        <PageHeader
+          title={t('brandingPage.title')}
+          description="按登录域名设置产品名称、标志、主题色和登录页文案。"
+          actions={
+            <ManagementRouteButton variant="outlined" to={loginHostsHref}>
+              {t('brandingPage.manageHosts')}
+            </ManagementRouteButton>
+          }
+        />
+        <PagePanel
+          title={host ? host.hostname : list.length ? t('brandingPage.chooseHost') : '登录域名'}
+          description={host?.displayName}
+          extra={
+            (list.length > 1 || !host) &&
+            list.length > 0 && (
               <Select
                 id="branding-host"
+                aria-label={t('brandingPage.editHost')}
                 className="branding-host-select"
                 value={host?.id}
                 placeholder={t('brandingPage.chooseHost')}
@@ -105,18 +102,47 @@ export default function BrandingPage() {
                   })
                 }
               />
-              {manage}
-            </div>
-            {host ? (
-              <HostBrandingEditor key={host.id} host={host} />
-            ) : (
-              <StatusNotice as="p" tone="error" role="alert">
-                {t('brandingPage.hostMissing')}
-              </StatusNotice>
+            )
+          }
+        >
+          <QueryState
+            isLoading={hosts.isLoading}
+            error={hosts.data && canKeepDraft(hosts.error) ? null : hosts.error}
+            data={hosts.data}
+            isEmpty={(data) => !data.items.length}
+            onRetry={() => void hosts.refetch()}
+            emptyDescription={t('brandingPage.noHosts')}
+            emptyActions={
+              <ManagementRouteButton type="primary" to={loginHostsHref}>
+                前往添加登录域名
+              </ManagementRouteButton>
+            }
+          >
+            {() => (
+              <>
+                {hosts.error && (
+                  <Alert
+                    type="warning"
+                    title={t('loginHostsPage.loadError')}
+                    action={
+                      <Button type="text" onClick={() => void hosts.refetch()}>
+                        {t('brandingPage.retry')}
+                      </Button>
+                    }
+                  />
+                )}
+                {host ? (
+                  <HostBrandingEditor key={host.id} host={host} />
+                ) : (
+                  <StatusNotice as="p" tone="error" role="alert">
+                    {t('brandingPage.hostMissing')}
+                  </StatusNotice>
+                )}
+              </>
             )}
-          </>
-        )}
-      </QueryState>
+          </QueryState>
+        </PagePanel>
+      </div>
     </ProPageContainer>
   );
 }

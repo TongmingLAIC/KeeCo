@@ -7,7 +7,7 @@ import {
   UsageMeter,
   UsageOutboxFlusher,
   MonthlyQuotaReconciler,
-  type PgMonthlyReconciliation,
+  type SqlMonthlyReconciliation,
   type UsageLookup,
   type MonthlyBudgetService,
   type NonModelUsageLedger,
@@ -23,7 +23,7 @@ export interface BudgetPluginOptions {
     store: UsageStore &
       NonModelUsageLedger & {
         monthlyBudget?: MonthlyBudgetService;
-        reconciliation?: PgMonthlyReconciliation;
+        reconciliation?: SqlMonthlyReconciliation;
       };
     outbox: UsageOutboxStore;
   } | null;

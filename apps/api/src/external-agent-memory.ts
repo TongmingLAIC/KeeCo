@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
-import type { RunRecord, RunStore, SqliteStoreDatabase } from '@keeco/agent-runtime';
+import type { RunRecord, RunStore } from '@keeco/agent-runtime';
+import type { ToolDecisionPolicy } from '@keeco/harness/runtime/tools';
+import type { SqliteDriverPort } from '@keeco/storage/driver';
 import {
   externalMemoryReadSchema,
   externalMemoryWriteSchema,
@@ -14,8 +16,8 @@ import { createExternalResourceApproval } from './external-agent-approvals.js';
  * disclosure/change. Ordinary delegated-memory requests remain denied.
  */
 export function createExternalMemoryBroker(options: {
-  policy?: typeof import('@keeco/plugins/permission-control').permissionControl;
-  database: SqliteStoreDatabase;
+  policy: ToolDecisionPolicy | undefined;
+  database: Pick<SqliteDriverPort, 'query' | 'transaction' | 'transact' | 'coordinate'>;
   runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>;
   memory(): Awaited<ReturnType<typeof openLocalMemory>>['provider'] | null;
 }) {

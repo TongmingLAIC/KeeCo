@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { ArtifactService, FsBlobStore, SqliteArtifactMetaStore } from '@keeco/artifacts';
+import { ArtifactService, FsBlobStore, openSqliteArtifactMetaStore } from '@keeco/artifacts';
 import { DocumentHostAttachments } from '@keeco/execution-plane';
 import { InMemoryDocumentStore } from '@keeco/document';
 import { ComputeHost } from '@keeco/office';
@@ -27,8 +27,7 @@ async function fixture() {
   cleanups.push(() => db.close());
   const owner = await ensureTestLocalOwner(db);
   const actor = { tenantId: owner.tenantId, userId: owner.userId };
-  const meta = new SqliteArtifactMetaStore(db);
-  await meta.initialize();
+  const meta = await openSqliteArtifactMetaStore(db);
   const artifacts = new ArtifactService(meta, new FsBlobStore(join(root, 'attachments')));
   const attachments = new DocumentHostAttachments(artifacts, meta);
   const source = await attachments.publish(actor, {

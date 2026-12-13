@@ -5,21 +5,22 @@ import type { Pool } from 'pg';
 import { afterEach, beforeEach, describe } from 'vitest';
 import type { RunBudget } from '@keeco/contracts';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { PgRunStore, revalidateSessionRun, type SubmitRunInput } from '@keeco/agent-runtime';
 import { dispatchedEarlierSql } from '../packages/agent-runtime/src/store/queue-position.js';
 import {
   PgSessionAdmission,
-  PgSessionStore,
   type AcceptSubmissionInput,
-  type SessionInputRecord
+  type SessionInputRecord,
+  PgSessionDelegationStore
 } from '@keeco/session';
 import {
   queueRunAdmissionCases,
   type QueueRunAdmissionBackend,
   type QueuedMessage
 } from './helpers/session-queue-run-admission.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -45,12 +46,12 @@ async function freshSchema(): Promise<Pool> {
   const pool = createPool({ ...config.database, schema }, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   return pool;
 }
 
@@ -58,7 +59,7 @@ const textOf = (input: SessionInputRecord) => String((input.content as { text: s
 
 describePg('queue order agreed by the scheduler and the Run store (PostgreSQL)', () => {
   let pool: Pool;
-  let sessions: PgSessionStore;
+  let sessions: PgSessionDelegationStore;
   let admission: PgSessionAdmission;
   let runs: PgRunStore;
   let tokens = 0;
@@ -265,7 +266,7 @@ describePg('queue order agreed by the scheduler and the Run store (PostgreSQL)',
 
   beforeEach(async () => {
     pool = await freshSchema();
-    sessions = new PgSessionStore(pool);
+    sessions = new PgSessionDelegationStore(pool);
     admission = new PgSessionAdmission(pool);
     runs = new PgRunStore(pool);
     tokens = 0;

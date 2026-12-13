@@ -26,7 +26,7 @@
   min-height: 58px;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .market-filter-button,
   .core-module-rail-section button,
   .profile-side-nav-item,

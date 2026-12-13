@@ -1,7 +1,7 @@
 import { authoringEvidenceMissing } from './authoring-execution.js';
 import { authoringExecutionSchema, type AuthoringExecution } from '@keeco/contracts';
 import { creatorActorIdentity } from '@keeco/creator-runtime';
-import type { Pool } from 'pg';
+import { defineTable, type StorageEngine } from '@keeco/storage';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
 import { isGraphAgentSpec, parseAgentSpec } from '@keeco/plugins/agents';
@@ -37,48 +37,63 @@ export interface CreatorTestLedger {
   ): Promise<CreatorTestEvidence>;
 }
 
-export class PgCreatorTestLedger implements CreatorTestLedger {
-  constructor(private readonly pool: Pool) {}
-  async run(
+export const sessionCreationTestsTable = defineTable({
+  name: 'session_creation_tests',
+  columns: {
+    id: { type: 'text', primaryKey: true },
+    tenant_id: { type: 'text' },
+    owner_user_id: { type: 'text' },
+    session_id: { type: 'text' },
+    operation_key: { type: 'text' },
+    request_digest: { type: 'text' },
+    evidence: { type: 'json', nullable: true },
+    created_at: { type: 'timestamp' },
+    completed_at: { type: 'timestamp', nullable: true }
+  },
+  unique: [['tenant_id', 'owner_user_id', 'session_id', 'operation_key']]
+});
+
+/**
+ * One operation runs under `creator-test:<tenant>:<user>:<session>:<operation>`,
+ * the key earlier releases took with a session advisory lock, held across the
+ * test itself. An unfinished operation keeps its durable id and is run again;
+ * its evidence is never fabricated.
+ */
+export class SqlCreatorTestLedger implements CreatorTestLedger {
+  constructor(private readonly engine: StorageEngine) {}
+  run(
     actor: CreatorActor,
     operationKey: string,
     requestDigest: string,
     execute: (run: CreatorTestRun) => Promise<CreatorTestEvidence>
   ) {
-    const db = await this.pool.connect();
-    const lock = `creator-test:${actor.tenantId}:${actor.userId}:${actor.sessionId}:${operationKey}`;
-    try {
-      await db.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [lock]);
-      await db.query(
-        `INSERT INTO session_creation_tests (id, tenant_id, owner_user_id, session_id, operation_key, request_digest)
-        VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (tenant_id,owner_user_id,session_id,operation_key) DO NOTHING`,
-        [newEntityId(), actor.tenantId, actor.userId, actor.sessionId, operationKey, requestDigest]
-      );
-      const result = await db.query<{
-        id: string;
-        request_digest: string;
-        evidence: CreatorTestEvidence | null;
-      }>(
-        `SELECT id, request_digest, evidence FROM session_creation_tests WHERE tenant_id=$1 AND owner_user_id=$2 AND session_id=$3 AND operation_key=$4`,
-        [actor.tenantId, actor.userId, actor.sessionId, operationKey]
-      );
-      const row = result.rows[0]!;
-      if (row.request_digest !== requestDigest)
+    const scope = [actor.tenantId, actor.userId, actor.sessionId, operationKey];
+    return this.engine.coordinate(`creator-test:${scope.join(':')}`, async () => {
+      const [, selected] = await this.engine.transaction([
+        {
+          sql: `INSERT INTO session_creation_tests (id,tenant_id,owner_user_id,session_id,operation_key,request_digest,created_at)
+                VALUES (?,?,?,?,?,?,?)
+                ON CONFLICT (tenant_id,owner_user_id,session_id,operation_key) DO NOTHING`,
+          params: [newEntityId(), ...scope, requestDigest, new Date().toISOString()]
+        },
+        {
+          sql: 'SELECT id,request_digest,evidence FROM session_creation_tests WHERE tenant_id=? AND owner_user_id=? AND session_id=? AND operation_key=?',
+          params: scope
+        }
+      ]);
+      const row = selected!.rows[0]!;
+      if (row['request_digest'] !== requestDigest)
         throw new CreatorError('creator_test_request_conflict');
-      if (row.evidence) return row.evidence;
-      const evidence = await execute({ id: row.id, actor, operationKey, requestDigest });
-      await db.query(
-        'UPDATE session_creation_tests SET evidence=$2, completed_at=now() WHERE id=$1',
-        [row.id, JSON.stringify(evidence)]
+      if (row['evidence'] !== null)
+        return JSON.parse(String(row['evidence'])) as CreatorTestEvidence;
+      const id = String(row['id']);
+      const evidence = await execute({ id, actor, operationKey, requestDigest });
+      await this.engine.query(
+        'UPDATE session_creation_tests SET evidence=?,completed_at=? WHERE id=? AND request_digest=?',
+        [JSON.stringify(evidence), new Date().toISOString(), id, requestDigest]
       );
       return evidence;
-    } finally {
-      try {
-        await db.query('SELECT pg_advisory_unlock(hashtextextended($1, 0))', [lock]);
-      } finally {
-        db.release();
-      }
-    }
+    });
   }
 }
 

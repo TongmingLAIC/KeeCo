@@ -122,7 +122,7 @@
   font-weight: var(--keeco-weight-medium);
 }
 
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .sess-context-trigger {
     min-width: 36px;
     min-height: 36px;

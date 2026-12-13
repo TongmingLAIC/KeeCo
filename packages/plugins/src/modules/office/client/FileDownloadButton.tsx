@@ -5,14 +5,17 @@ import { Download, Share2 } from 'lucide-react';
 import { Button } from '@keeco/components/basic';
 import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
-import { downloadAgentAttachment } from '@keeco/shared/api/agentAttachments';
-import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
+import {
+  downloadAgentAttachment,
+  downloadCatalogAttachment
+} from '@keeco/shared/api/agentAttachments';
 import type { FileEntry } from '@keeco/shared/api/types/files';
 import {
   mobileDeviceCapabilities,
   performMobileDeviceAction
 } from '@keeco/shared/api/mobileDevice';
 import type { MobileDeviceAction } from '@keeco/contracts/mobile-device';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 
 async function exportAttachment(entry: FileEntry, signal?: AbortSignal, requestKey?: string) {
   signal?.throwIfAborted();
@@ -36,8 +39,10 @@ export async function downloadFileEntry(
   signal?: AbortSignal,
   requestKey?: string
 ) {
+  if (entry.kind === 'attachment' && entry.localFile)
+    return downloadCatalogAttachment(entry, signal);
   const attachmentId = await exportAttachment(entry, signal, requestKey);
-  if (hasMobileNativeCarrier())
+  if (hostCapability('deviceActions'))
     await performMobileDeviceAction('file.export', { attachmentId }, signal);
   else await downloadAgentAttachment(attachmentId, entry.name, signal);
 }
@@ -65,7 +70,7 @@ export function FileDownloadButton({
     setActions([]);
     setBusy(false);
     setError('');
-    if (share && !download && hasMobileNativeCarrier()) {
+    if (share && !download && hostCapability('deviceActions')) {
       void mobileDeviceCapabilities(controller.signal)
         .then((available) => {
           if (!controller.signal.aborted) setActions(available);

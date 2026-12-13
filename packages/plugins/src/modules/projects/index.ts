@@ -4,12 +4,12 @@ import {
   workManagementToolsFor,
   type WorkManagement
 } from '../work-management/index.js';
-import { projectContextTools, projectGitTools } from './tools.js';
+import { projectContextTools } from './tools.js';
 
 /**
  * Projects: project CRUD, archive/restore and material
- * management (shared management service), pinned material reads and related
- * session search, and shared revision-bound Git workspace operations.
+ * management (shared management service) and related
+ * session search.
  */
 export const projectManagementSpecs = workManagementSpecsFor('project');
 
@@ -19,11 +19,10 @@ export function projectManagementTools(
   return workManagementToolsFor('project', resolve);
 }
 
-export { projectContextTools, projectGitTools };
+export { projectContextTools };
 export type { ProjectCall } from './tools.js';
-export type { ProjectGitWorkbenchPort } from './git-workbench-tools.js';
 export { LocalProjectFolders, createLocalProjectFoldersPlugin } from './local-folders.js';
-export { localPathSearchTool } from './local-path-search.js';
+export { localPathSearchTool } from '../workspace-files/local-path-search.js';
 
 export { PROJECT_APPLICATION_PERMISSIONS } from './application-policy.js';
 export type {

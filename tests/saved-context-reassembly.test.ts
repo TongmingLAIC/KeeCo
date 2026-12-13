@@ -1,11 +1,11 @@
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { AgentContextService, agentContextConfigSchema } from '@keeco/agent-context';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import {
   AgentRunService,
   InMemoryRunStore,
@@ -26,7 +26,7 @@ for (const backend of ['memory', 'pg'])
         if (backend !== 'pg') return;
         const config = await loadConfig('.local/test-database.yaml');
         pool = createPool({ ...config.database!, schema }, () => {});
-        await migrate(pool, 'migrations', schema);
+        await migrateTestSchema(pool, schema);
       }, 60000);
       afterAll(async () => {
         if (pool) {

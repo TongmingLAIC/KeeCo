@@ -5,11 +5,11 @@ import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { MonthlyBudgetService } from '@keeco/usage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
-import { PgIdentityStore, hashPassword, OrgSyncService } from '@keeco/identity';
+import { SqlIdentityStore, hashPassword, OrgSyncService } from '@keeco/identity';
 import { buildApp } from '../../apps/api/dist/app.js';
 import { orgSnapshotLoader } from '../../apps/api/dist/org-sync-source.js';
 const loaded = await loadConfig('.local/test-database.yaml');
@@ -43,7 +43,7 @@ try {
       logging: { level: 'silent' }
     })
   ));
-  const store = new PgIdentityStore(pool);
+  const store = new SqlIdentityStore(postgresEngine(pool, { detached: true }));
   const makeUser = async (email, roles = ['member'], tenant = tenantId) => {
     const id = newEntityId();
     await store.createUser({

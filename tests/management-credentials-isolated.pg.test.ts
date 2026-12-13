@@ -1,8 +1,9 @@
 import type { InjectOptions } from 'fastify';
 import { beforeAll, afterAll, describe, it, expect } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { GatewayKeyService, PgGatewayApiKeyStore } from '@keeco/model-gateway';
-import { PgDeviceTrustStore } from '@keeco/identity';
+import { GatewayKeyService, SqlGatewayApiKeyStore } from '@keeco/model-gateway';
+import { postgresEngine } from '@keeco/storage';
+import { DeviceTrustStore } from '@keeco/identity';
 import { randomBytes } from 'node:crypto';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 
@@ -206,7 +207,9 @@ describe('cloud use and management credentials (isolated TEST)', () => {
       (await world.app.inject({ url: '/api/self/v1/models?view=execution', headers: { cookie } }))
         .json()
         .data.map((m: { id: string }) => m.id);
-    const keys = new GatewayKeyService(new PgGatewayApiKeyStore(world.pool));
+    const keys = new GatewayKeyService(
+      new SqlGatewayApiKeyStore(postgresEngine(world.pool, { detached: true }))
+    );
     const { token } = await keys.create({
       tenantId,
       userId: memberId,
@@ -388,7 +391,7 @@ describe('cloud use and management credentials (isolated TEST)', () => {
     });
     expect(connected.statusCode, connected.body).toBe(200);
     expect(connected.json().accountId).toBe(accountId);
-    const devices = new PgDeviceTrustStore(world.pool);
+    const devices = new DeviceTrustStore(postgresEngine(world.pool, { detached: true }));
     expect(await devices.resolveDevicePrincipal({ deviceKey })).toMatchObject({ accountId });
     const denied = await world.app.inject({
       url: '/api/v1/identity/roles-governance',

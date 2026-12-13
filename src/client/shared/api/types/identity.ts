@@ -580,6 +580,7 @@ export interface GatewaySecurityPolicyView {
   clientMtlsRequired: boolean;
   dlpRules: GatewaySecurityRuleView[];
   wafRules: GatewaySecurityRuleView[];
+  disabledModelServices: string[];
 }
 
 export interface UpdateGatewaySecurityPolicyRequest {
@@ -591,6 +592,7 @@ export interface UpdateGatewaySecurityPolicyRequest {
   clientMtlsRequired?: boolean;
   dlpRules?: GatewaySecurityRuleView[];
   wafRules?: GatewaySecurityRuleView[];
+  disabledModelServices?: string[];
 }
 
 export interface UpsertServiceAccountRequest {

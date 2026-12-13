@@ -1,14 +1,40 @@
 import type { LocalProjectFolders, ProjectApplicationGuard } from '@keeco/plugins/projects';
 import type { ProjectContextSource } from '@keeco/execution-plane';
-import type {
-  SqliteProjects,
-  SqliteProjectFiles,
-  SqliteProjectMaterials
-} from '@keeco/plugins/sessions';
+import type { SqlProjects, SqlProjectFiles, SqlProjectMaterials } from '@keeco/plugins/sessions';
+import type { SqliteStatement } from '@keeco/storage';
+
+export interface LocalWorkspaceTarget {
+  kind: 'session-folder' | 'project';
+  rootId: string;
+  revision: number;
+}
+
+/** Fence the queries that open or modify the exact workspace selected for this call. */
+export function localWorkspaceTargetGuard(
+  sessionId: string,
+  target: LocalWorkspaceTarget,
+  hasSessionFolders: boolean
+): SqliteStatement {
+  if (target.kind === 'session-folder')
+    return {
+      sql: 'SELECT 1 FROM session_coding_folders WHERE session_id=? AND root_id=?',
+      params: [sessionId, target.rootId],
+      expectRows: 1,
+      beforeCommit: true
+    };
+  return {
+    sql: `SELECT 1 FROM project_sessions ps JOIN projects p ON p.id=ps.project_id
+      WHERE ps.session_id=? AND ps.project_id=? AND p.folder_revision=?
+      ${hasSessionFolders ? 'AND NOT EXISTS (SELECT 1 FROM session_coding_folders f WHERE f.session_id=ps.session_id)' : ''}`,
+    params: [sessionId, target.rootId, target.revision],
+    expectRows: 1,
+    beforeCommit: true
+  };
+}
 
 export function localSessionWorkspaceTargets(
   localFolders: Pick<LocalProjectFolders, 'sessionFolder' | 'has'> | undefined,
-  files: Pick<SqliteProjectFiles, 'target'>
+  files: Pick<SqlProjectFiles, 'target'>
 ) {
   const workspaceTarget = async (...args: Parameters<typeof files.target>) => {
     const folder = await localFolders?.sessionFolder(...args);
@@ -40,27 +66,28 @@ export function localProjectContextSource(options: {
     root: string,
     session: string
   ) => Promise<unknown>;
+  /** The host can run shell commands, so a session without a project still has a scope. */
+  runsCommands?: boolean;
+  /** Folders the owner granted to the session besides its scope. */
+  grantedFolders?: (
+    actor: { tenantId: string; userId: string },
+    sessionId: string
+  ) => Promise<readonly { path: string; access: 'read' | 'write' }[]>;
   sessionFolder?:
     | ((
         actor: { tenantId: string; userId: string },
         id: string
       ) => Promise<{ id: string; path: string } | null>)
     | undefined;
-  projects: Pick<SqliteProjects, 'get'>;
+  projects: Pick<SqlProjects, 'get'>;
   application?: ProjectApplicationGuard;
-  files: Pick<SqliteProjectFiles, 'target'>;
-  materials: Pick<SqliteProjectMaterials, 'list'>;
+  files: Pick<SqlProjectFiles, 'target'>;
+  materials: Pick<SqlProjectMaterials, 'list'>;
 }): ProjectContextSource {
-  return async (actor, sessionId, signal) => {
+  const source: ProjectContextSource = async (actor, sessionId, signal) => {
     signal?.throwIfAborted();
     const folder = await options.sessionFolder?.(actor, sessionId);
     if (folder) {
-      if (options.application)
-        await options.application.withPermissions(
-          actor,
-          ['projects.files.read'],
-          async () => undefined
-        );
       const historicalOperations = await options.sessionCheckpoint?.(actor, folder.id, sessionId);
       return {
         format: 'keeco.session-folder.v1' as const,
@@ -68,7 +95,7 @@ export function localProjectContextSource(options: {
         ...(historicalOperations === undefined ? {} : { historicalOperations }),
         folderRevision: 1,
         instructions: [
-          'The user selected a local directory for this conversation. Use the authorized file tools with paths relative to this directory. The folder can be empty or outside Git. Preserve changes made by the user.',
+          'The user selected a local directory for this conversation. File paths are relative to this directory. Follow the selected plugin’s workflow and use the file operations available at the current step. The folder can be empty or outside Git. Preserve changes made by the user.',
           ...(historicalOperations === undefined
             ? []
             : [
@@ -89,7 +116,10 @@ export function localProjectContextSource(options: {
           instructions: [
             '当前会话未关联项目。写代码、解释代码或交付独立源码文件可以直接在会话中完成。',
             (await options.canSearchPaths?.(actor, sessionId).catch(() => false))
-              ? '用户要按名称查找本机文件或文件夹时，使用可用的 local.paths.search 并按结果报告路径；若检索范围有限，请说明范围。'
+              ? '按名称查找本机文件或文件夹时，使用可用的 local.paths.search，按实际检索范围和匹配路径回答。用户还要打开文件时，定位后使用当前可用且获准的桌面操作，确认打开成功后再告诉用户。若无法代为打开，给出已核实的路径和打开方法。'
+              : '',
+            options.runsCommands
+              ? '需要运行命令或脚本时，可发现 shell.run：它在 KeeCo 为本会话保留的工作目录中执行，回执的 scope.path 是该目录。'
               : '',
             '需要读取、修改指定目录中的内容时，可在「＋」菜单选择「访问本地文件夹」。'
           ]
@@ -123,12 +153,26 @@ export function localProjectContextSource(options: {
           storage: project.localFolder ? ('local-folder' as const) : ('managed' as const),
           folderRevision: project.folderRevision ?? 0,
           instructions:
-            '当前会话属于此项目。项目文件与聊天附件、已接入资料是不同来源；附件或资料为空不能说明项目没有文件。优先使用所选插件返回的源码位置。已知路径可直接用 project.files.read，按行读取可传 lines={start,count}。按文件名或路径模式查找用 project.files.glob，例如 *employee* 或 test/**/*.js。按正文关键字查找用 project.files.search 定位；未知目录结构时按需用 project.files.list。本地文件夹中的 PPTX、PDF、DOCX、XLSX 可用 data.ingest({projectPath:实际相对路径}) 接入，再用 data.query 分析。仅在实际查找后报告未找到，权限或读取失败须说明真实原因；目录截断不等于完整清单。'
+            '当前会话属于此项目。项目文件、聊天附件和已接入资料各有独立来源；附件或资料为空不能说明项目没有文件。按所选插件的工作流程使用当前步骤可用的工具。若插件要求先分析源码，先完成分析，再按它返回的位置补读。已知相对路径时可直接按行读取；路径未知时可按文件名或路径模式查找、按正文关键字定位，或按需列出目录。仅在实际查找后报告未找到；目录结果截断时只说明已查范围，权限或读取失败时说明原因。资料工具可用时，本地文件夹中的 PPTX、PDF、DOCX、XLSX 可用 data.ingest({projectPath:实际相对路径}) 接入，再用 data.query 分析。'
         }
       };
     };
     return options.application
       ? options.application.withPermissions(actor, ['projects.read'], read)
       : read();
+  };
+  if (!options.runsCommands || !options.grantedFolders) return source;
+  return async (actor, sessionId, signal) => {
+    const context = await source(actor, sessionId, signal);
+    const folders = await options.grantedFolders!(actor, sessionId).catch(() => []);
+    if (!context || !folders.length) return context;
+    return {
+      ...context,
+      grantedFolders: {
+        folders: folders.map(({ path, access }) => ({ path, access })),
+        instructions:
+          'The user also granted these local folders to this conversation. Commands of shell.run reach them by their absolute paths; a folder with access read cannot be changed.'
+      }
+    };
   };
 }

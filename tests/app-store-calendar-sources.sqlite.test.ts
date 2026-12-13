@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { SqliteAppStoreInstallations } from '@keeco/plugin-platform/resources';
+import { openSqliteAppStoreInstallations } from '@keeco/plugin-platform/resources';
 import { newEntityId } from '@keeco/ids';
 import { SqliteExternalAppContainers } from '../apps/api/src/plugin-resource-external-containers.js';
 import { credentialConsumptionFixture } from './helpers/app-store-credential-consumption.js';
@@ -12,7 +12,7 @@ import { createAppStoreAgendaCalendars } from '../apps/api/src/installed-agenda-
 async function fixture() {
   const f = await credentialConsumptionFixture();
   try {
-    const installations = await SqliteAppStoreInstallations.open(f.db);
+    const installations = await openSqliteAppStoreInstallations(f.db);
     const target = {
       kind: 'local-device' as const,
       host: 'desktop' as const,

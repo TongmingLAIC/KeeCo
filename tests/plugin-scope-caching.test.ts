@@ -148,6 +148,7 @@ describe('plugin scope and static catalog caching', () => {
       let meetingCalls = 0;
       let releaseFirstPrepare!: () => void;
       const localSkills = await openLocalSkills({
+        routes: () => undefined,
         app,
         composition,
         db,
@@ -200,6 +201,7 @@ describe('plugin scope and static catalog caching', () => {
       const concurrentCtx = new Context();
       try {
         const localSkillsConcurrent = await openLocalSkills({
+          routes: () => undefined,
           app: concurrentApp,
           composition: openComposition(concurrentCtx, [
             { id: 'coding', name: '@keeco/plugins/coding' },
@@ -240,6 +242,7 @@ describe('plugin scope and static catalog caching', () => {
       const noisyCtx = new Context();
       try {
         const localSkillsNoisy = await openLocalSkills({
+          routes: () => undefined,
           app: noisyApp,
           composition: openComposition(noisyCtx, [
             { id: 'coding', name: '@keeco/plugins/coding' },

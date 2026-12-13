@@ -239,3 +239,25 @@
   .ant-select-selector {
   height: 32px;
 }
+
+.app-table-query-form {
+  margin-bottom: var(--keeco-space-4);
+}
+.app-table-query-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: var(--keeco-space-2) var(--keeco-space-3);
+}
+.app-table-query-actions {
+  grid-column: -2 / -1;
+  justify-self: end;
+}
+@container admin-content (max-width: 720px) {
+  .app-table-query-grid {
+    grid-template-columns: 1fr;
+  }
+  .app-table-query-actions {
+    grid-column: 1 / -1;
+  }
+}

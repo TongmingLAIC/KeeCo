@@ -2,10 +2,10 @@ import type {
   CatalogDetailContext,
   CatalogDetailProvider
 } from '@keeco/shared/pluginUI/catalogDetail';
-import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { isLinkeeMemRegistration } from '@keeco/plugins/memory/public';
 import { MemoryCoreServer } from './MemoryCoreServer';
 import { MemoryPluginOverview } from './MemoryPluginOverview';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 
 export function memoryOwnsCatalogLifecycle(pkg: Pick<CatalogDetailContext['pkg'], 'builtin'>) {
   return pkg.builtin === 'memory';
@@ -20,7 +20,7 @@ export const memoryCatalogDetail: CatalogDetailProvider = ({
   busy,
   onManage
 }) => {
-  const representedServers = hasMobileNativeCarrier()
+  const representedServers = !hostCapability('memoryLibraries')
     ? []
     : serverIds.filter((id) => isLinkeeMemRegistration(pkg.packageKey, id));
   if (memoryOwnsCatalogLifecycle(pkg))

@@ -1,0 +1,29 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Model
+metadata:
+  namespace: keeco
+  name: xai
+  version: 0.1.0
+  title: 'xAI'
+spec:
+  credentials:
+    api-key: { label: API Key, secret: true }
+  endpoints:
+    xai:
+      title: 'xAI'
+      baseUrl: https://api.x.ai/v1
+      credentialOptions: [api-key]
+  services:
+    language:
+      routes:
+        xai:
+          endpoint: xai
+          protocol: openai.chat
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: openai.models }
+          setup:
+            order: 20
+            suggestedModel: 'grok-4.3'
+            models:
+              - { id: grok-4.6, vision: true, tools: true, reasoning: true, contextLength: 500000 }
+              - { id: grok-build-0.1, contextLength: 256000 }

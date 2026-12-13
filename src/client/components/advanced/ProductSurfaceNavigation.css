@@ -37,7 +37,7 @@
   font-weight: 650;
 }
 
-@media (max-width: 860px) {
+@media (max-width: 767px) {
   .product-surface-navigation {
     max-width: calc(100vw - 96px);
     overflow-x: auto;

@@ -41,11 +41,5 @@ export {
   MemoryTagsTransactor,
   MemoryTagsTx
 } from './memory.js';
-export {
-  PgTagStore,
-  PgTagUsageReader,
-  PgTagsAuditWriter,
-  PgTagsTransactor,
-  type PgTagsTx
-} from './pg.js';
+export { SqlTagUsageReader, type TagUsageDatabase } from './usage.js';
 export { TagsServiceHost, createTagsPlugin, tagsConfigSchema, type TagsConfig } from './plugin.js';

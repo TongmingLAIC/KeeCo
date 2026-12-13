@@ -1,0 +1,89 @@
+.connection-flow-title {
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-title);
+  font-weight: var(--keeco-weight-strong);
+}
+.connection-flow-identity {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  min-width: 0;
+}
+.connection-flow-symbol {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary-on-soft);
+}
+.connection-flow-identity > dl {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 0;
+  min-width: 0;
+  margin: 0;
+}
+.connection-flow-identity dt,
+.connection-invitation-meta {
+  font-size: var(--keeco-font-caption);
+  color: var(--keeco-color-text-secondary);
+}
+.connection-flow-identity dd {
+  margin: 0;
+  font-weight: var(--keeco-weight-strong);
+  color: var(--keeco-color-text-heading);
+  overflow-wrap: anywhere;
+}
+.connection-invitation {
+  display: grid;
+  gap: var(--keeco-space-4);
+  min-width: 0;
+}
+.connection-invitation-code {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--keeco-space-2);
+  padding: var(--keeco-space-4) var(--keeco-space-4) var(--keeco-space-2);
+  background: color-mix(
+    in srgb,
+    var(--keeco-color-primary-soft) 62%,
+    var(--keeco-color-bg-container)
+  );
+  border-radius: var(--keeco-radius-lg);
+}
+.connection-scan-qr {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  justify-items: center;
+}
+.connection-invitation-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--keeco-space-2);
+  min-height: var(--keeco-space-8);
+  font-variant-numeric: tabular-nums;
+}
+.connection-invitation-meta dl {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--keeco-space-1);
+  margin: 0;
+}
+.connection-invitation-meta dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.connection-invitation-code:has(.keeco-qr-fallback) .connection-invitation-meta button {
+  display: none;
+}
+.connection-invitation-instruction {
+  margin: 0;
+  line-height: var(--keeco-leading-body);
+  overflow-wrap: anywhere;
+}

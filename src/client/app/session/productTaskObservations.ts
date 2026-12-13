@@ -66,7 +66,7 @@ export function observeProductTasks(
       if (typeof child === 'string') backgroundRuns.add(child);
     } else if (
       item.kind === 'user_message' &&
-      (!value?.origin || value.origin === 'question-answer')
+      (!value?.origin || ['question-answer', 'scheduled-task'].includes(String(value.origin)))
     ) {
       ordinaryInputIds.add(item.itemId.slice('input:'.length));
       if (typeof child === 'string') ordinaryRuns.add(child);

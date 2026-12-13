@@ -15,8 +15,8 @@ process and the entrypoints; the plugin does not start a second runtime.
   ports the composition root supplies. The adapter never authenticates on its
   own and never trusts identity fields carried by protocol payloads
   (`cwd`, `clientInfo`, `_meta`, body).
-- `AcpProtocolStore` has an in-memory and a PostgreSQL implementation
-  (`InMemoryAcpProtocolStore`, `PgAcpProtocolStore`).
+- `AcpProtocolStore` has an in-memory implementation and one on the host's
+  storage engine (`InMemoryAcpProtocolStore`, `SqlAcpProtocolStore`).
 
 The composition root also supplies the real `AgentRunService` / `RunStore` and,
 optionally, the E01 history reader. These are BORROWED resources: this package

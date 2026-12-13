@@ -12,8 +12,8 @@
  * `app.ts`, `worker.ts` or any other author's files.
  */
 
-import { SqliteHandoffStore } from './handoff-sqlite.js';
-import { SqliteSyncStateStore } from './sqlite.js';
+import { openSqliteHandoffStore, type HandoffSqliteDatabase } from './handoff-store.js';
+import { openSqliteSyncStateStore } from './sync-state-store.js';
 import { SyncService } from './service.js';
 import { SyncStatusViewer } from './status-view.js';
 import { SessionSyncDomain } from './session-domain.js';
@@ -22,7 +22,6 @@ import { DocumentSyncDomain } from './document-domain.js';
 import { MemorySyncDomain, type MemoryScopeRef } from './memory-domain.js';
 import { ModelConfigSyncDomain } from './model-domain.js';
 import type { HandoffGovernancePort, HandoffStore } from './handoff.js';
-import type { SessionSqliteDatabase } from '../sqlite.js';
 import type { SyncDomainPort, SyncResourceKind, SyncScope, SyncStateStore } from './types.js';
 import type { SyncSelection } from './selection.js';
 import {
@@ -219,7 +218,7 @@ export function createSyncRuntime(options: SyncRuntimeOptions): SyncRuntime {
 }
 
 export interface SqliteSyncRuntimeOptions {
-  readonly database: SessionSqliteDatabase;
+  readonly database: HandoffSqliteDatabase;
   readonly domains: SyncDomainWiring;
   readonly governance?: HandoffGovernancePort;
   readonly now?: () => Date;
@@ -234,10 +233,8 @@ export interface SqliteSyncRuntimeOptions {
 export async function openSqliteSyncRuntime(
   options: SqliteSyncRuntimeOptions
 ): Promise<SyncRuntime> {
-  const state = new SqliteSyncStateStore(options.database);
-  await state.initialize();
-  const handoff = new SqliteHandoffStore(options.database);
-  await handoff.initialize();
+  const state = await openSqliteSyncStateStore(options.database);
+  const handoff = await openSqliteHandoffStore(options.database);
   // S16 defaults for THIS host: one synchronous writer (the SQLite worker
   // runs a whole transaction with no interleaving) ⇒ `commit - stamp = 0` is
   // provable, so the horizon is 0. The clock must be the one that STAMPS the

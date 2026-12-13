@@ -534,7 +534,7 @@
     padding: 16px;
   }
 }
-@media (max-width: 719px) {
+@media (max-width: 767px) {
   .office-preview-stage {
     padding: 12px;
   }

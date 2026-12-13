@@ -12,7 +12,7 @@ afterEach(() => {
 
 it('surfaces a persistent API failure after one transport recovery cycle', async () => {
   vi.useFakeTimers();
-  const fetch = vi.fn(async () => new Response('{}', { status: 503 }));
+  const fetch = vi.fn(async (_url: string) => new Response('{}', { status: 503 }));
   vi.stubGlobal('fetch', fetch);
   const observer = new QueryObserver(queryClient, {
     queryKey: ['outage'],
@@ -21,9 +21,10 @@ it('surfaces a persistent API failure after one transport recovery cycle', async
   const unsubscribe = observer.subscribe(() => {});
   await vi.advanceTimersByTimeAsync(30_000);
   expect(observer.getCurrentResult().status).toBe('error');
-  expect(fetch).toHaveBeenCalledTimes(10);
+  const reads = () => fetch.mock.calls.filter(([url]) => url === '/api/v1/projects').length;
+  expect(reads()).toBe(10);
   await vi.advanceTimersByTimeAsync(60_000);
-  expect(fetch).toHaveBeenCalledTimes(10);
+  expect(reads()).toBe(10);
   unsubscribe();
 });
 

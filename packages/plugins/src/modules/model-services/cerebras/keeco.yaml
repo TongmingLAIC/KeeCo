@@ -1,0 +1,24 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Model
+metadata:
+  namespace: keeco
+  name: cerebras
+  version: 0.1.0
+  title: 'Cerebras'
+spec:
+  credentials:
+    api-key: { label: API Key, secret: true }
+  endpoints:
+    cerebras:
+      title: 'Cerebras'
+      baseUrl: https://api.cerebras.ai/v1
+      credentialOptions: [api-key]
+  services:
+    language:
+      routes:
+        cerebras:
+          endpoint: cerebras
+          protocol: openai.chat
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: openai.models }
+          setup: { order: 22, suggestedModel: 'gpt-oss-120b' }

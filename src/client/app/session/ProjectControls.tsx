@@ -37,7 +37,7 @@ import './projects.css';
 export const projectMessage = (error: unknown) =>
   error instanceof Error ? error.message : interfaceCopy('操作失败，请重试。');
 
-export function useProjectsCatalog() {
+export function useProjectsCatalog(enabled = true) {
   useInterfaceLanguage();
   const [projects, setProjects] = useState<ProjectView[]>([]);
   const [available, setAvailable] = useState(false);
@@ -53,6 +53,7 @@ export function useProjectsCatalog() {
     return () => window.removeEventListener('keeco-projects-changed', changed);
   }, []);
   useEffect(() => {
+    if (!enabled) return;
     let active = true;
     setLoading(true);
     setError('');
@@ -80,7 +81,7 @@ export function useProjectsCatalog() {
     return () => {
       active = false;
     };
-  }, [revision]);
+  }, [enabled, revision]);
   return {
     projects,
     available,
@@ -263,6 +264,7 @@ export function CreateProjectDialog({
             prefix={
               <ProjectAppearancePicker
                 value={appearance}
+                triggerVariant="text"
                 disabled={busy}
                 onChange={(value) => {
                   setAppearance(value);
@@ -345,8 +347,14 @@ export function CreateProjectDialog({
                     <ControlButton
                       ref={folderAction}
                       htmlType="button"
-                      variant="outlined"
-                      icon={folder ? undefined : <FolderPlus size={16} aria-hidden="true" />}
+                      variant="text"
+                      icon={
+                        folder ? (
+                          <FolderOpen size={16} aria-hidden="true" />
+                        ) : (
+                          <FolderPlus size={16} aria-hidden="true" />
+                        )
+                      }
                       disabled={busy}
                       loading={choosing}
                       onClick={() => void chooseFolder()}
@@ -390,8 +398,8 @@ export function ProjectPicker({
   allowCreate?: boolean;
 }) {
   useInterfaceLanguage();
-  const catalog = useProjectsCatalog();
   const [open, setOpen] = useState(false);
+  const catalog = useProjectsCatalog((open && !disabled) || Boolean(projectId));
   const [search, setSearch] = useState('');
   const [creating, setCreating] = useState(false);
   const [openingFolder, setOpeningFolder] = useState(false);

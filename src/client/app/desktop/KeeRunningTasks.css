@@ -1,0 +1,54 @@
+.kee-running-tasks {
+  min-width: 0;
+}
+
+.kee-running-tasks-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-block-size: var(--keeco-space-8);
+  margin-block-end: var(--keeco-space-3);
+}
+
+.kee-running-tasks-header h2 {
+  margin: 0;
+  font-size: var(--keeco-font-section);
+}
+
+.kee-running-tasks-summary {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.kee-running-tasks-summary,
+.kee-running-tasks-state {
+  font-size: var(--keeco-font-label);
+  color: var(--keeco-color-text-secondary);
+}
+
+.kee-running-tasks-state {
+  margin: var(--keeco-space-2) 0 0;
+}
+
+.kee-running-tasks .home-agent-records .home-agent-popover {
+  padding: var(--keeco-space-2) 0;
+}
+
+.kee-running-tasks .home-agent-popover-heading {
+  padding-inline: 0;
+  padding-block-end: var(--keeco-space-1);
+}
+
+.kee-running-tasks .home-agent-session-list {
+  max-height: none;
+  overflow: visible;
+}
+
+.kee-running-tasks .home-agent-session-list :is(a, button) {
+  min-block-size: var(--keeco-space-8);
+}
+
+.kee-running-tasks .home-agent-navigation-icon {
+  display: none;
+}

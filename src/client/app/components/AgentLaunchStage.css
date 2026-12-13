@@ -1,4 +1,5 @@
 .agent-launch-stage {
+  container: agent-launch-stage / inline-size;
   display: grid;
   place-items: center;
   width: 100%;
@@ -25,11 +26,13 @@
   width: 100%;
 }
 
-@media (max-width: 575px) {
+@media (max-width: 767px) {
   .agent-launch-stage {
     padding: 28px 20px;
   }
+}
 
+@container agent-launch-stage (max-width: 535px) {
   .agent-launch-stage-actions {
     flex-direction: column;
     align-items: center;

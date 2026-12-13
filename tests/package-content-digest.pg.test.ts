@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import type { Pool } from 'pg';
 import { createPool, migrate } from '@keeco/storage';
-import { PgPluginPlatformStore, type PluginPackageRecord } from '@keeco/plugin-platform';
+import { pgPluginPlatformStore, type PluginPackageRecord } from '@keeco/plugin-platform';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -60,7 +60,7 @@ function packageRecord(id: string, tenantId = 'tenant-a'): PluginPackageRecord {
 describePg('migration 0149 content_digest seal', () => {
   it('leaves content_digest NULL until sealed, then returns it and stays tenant-scoped', async () => {
     const { pool } = await freshSchema();
-    const store = new PgPluginPlatformStore(pool);
+    const store = pgPluginPlatformStore(pool);
     await store.insertPackage(packageRecord('pkg-1'));
 
     const before = await pool.query<{ content_digest: string | null }>(
@@ -86,7 +86,7 @@ describePg('migration 0149 content_digest seal', () => {
 
   it('refuses to seal a package that does not exist', async () => {
     const { pool } = await freshSchema();
-    const store = new PgPluginPlatformStore(pool);
+    const store = pgPluginPlatformStore(pool);
     await expect(store.sealContentDigest('tenant-a', 'absent', 'd'.repeat(64))).rejects.toThrow(
       /not found/
     );
@@ -108,7 +108,7 @@ describePg('migration 0149 content_digest seal', () => {
     // rename — an intentional cutover rehearsal on a disposable schema.
     await migrate(pool, resolve('migrations'), schema, { allowRuntimeIdentityRename: true });
 
-    const store = new PgPluginPlatformStore(pool);
+    const store = pgPluginPlatformStore(pool);
     const legacy = await store.findPackage('tenant-a', 'pkg-old');
     expect(legacy).not.toHaveProperty('contentDigest');
     await store.sealContentDigest('tenant-a', 'pkg-old', 'f'.repeat(64));

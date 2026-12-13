@@ -7,7 +7,7 @@ describe('Plugin navigation', () => {
     expect(item).toMatchObject({
       group: 'agent-apps',
       i18nKey: 'nav.tenant.plugins',
-      fallbackLabel: '插件治理'
+      fallbackLabel: '插件'
     });
     expect(item?.to).toBe('/tenant/plugins?tid=tenant-a');
   });

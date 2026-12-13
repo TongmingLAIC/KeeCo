@@ -229,7 +229,6 @@
     "src/client/app/session/AuthoringRequirements.css": "packages/plugins/src/modules/authoring/client/session/AuthoringRequirements.css",
     "src/client/app/session/SessionSkillInstall.tsx": "packages/plugins/src/modules/skills/client/SessionSkillInstall.tsx",
     "src/client/app/session/SessionSkillInstall.css": "packages/plugins/src/modules/skills/client/SessionSkillInstall.css",
-    "src/client/admin/pages/tenant/WebSearchPolicyPage.tsx": "packages/plugins/src/modules/websearch/client/WebSearchPolicyPage.tsx",
     "src/client/components/advanced/genui/BaiduSearchCard.tsx": "packages/plugins/src/modules/interactions/client/SearchCard.tsx",
     "src/client/components/advanced/genui/SearchCard.css": "packages/plugins/src/modules/interactions/client/SearchCard.css",
     "src/client/app/pages/FeishuCalendarSources.tsx": "packages/plugins/src/modules/feishu/src/client/FeishuCalendarSources.tsx",

@@ -30,8 +30,8 @@ import { afterAll, expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { ArtifactService, InMemoryBlobStore, PgArtifactMetaStore } from '@keeco/artifacts';
+import { createPool, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
+import { ArtifactService, InMemoryBlobStore, SqlArtifactMetaStore } from '@keeco/artifacts';
 import { PgRunStore } from '@keeco/agent-runtime';
 import {
   assertUnpublishedComposition,
@@ -39,11 +39,12 @@ import {
   cordisHost,
   executionCompositionScope,
   lockProfile,
-  PgCompositionPublicationStore,
+  SqlCompositionPublicationStore,
   prepareOwnedPublishedComposition,
   resolveProfile,
   type CompositionOwnerClaim
 } from '@keeco/plugins';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 let pool: Pool | null = null;
@@ -58,10 +59,13 @@ it.skipIf(!existsSync(configPath))(
     if (!config.database) throw new Error('Test database is not configured');
     const schema = `session_cap_${randomUUID().replaceAll('-', '')}`;
     pool = createPool({ ...config.database, schema }, () => {});
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const tenant = `test-${randomUUID()}`;
     const scope = executionCompositionScope(tenant, 'workspace');
-    const artifacts = new ArtifactService(new PgArtifactMetaStore(pool), new InMemoryBlobStore());
+    const artifacts = new ArtifactService(
+      new SqlArtifactMetaStore(postgresEngine(pool), postgresIsolatedEngine(pool)),
+      new InMemoryBlobStore()
+    );
     const content = 'us05-capability-module';
     const digest = `sha256:${createHash('sha256').update(content).digest('hex')}`;
     const { record } = await artifacts.put({
@@ -92,7 +96,7 @@ it.skipIf(!existsSync(configPath))(
       },
       [{ name: '@test/plugin', version: '1.0.0', tenantId: scope, artifactId: record.id, digest }]
     );
-    const store = new PgCompositionPublicationStore(pool);
+    const store = new SqlCompositionPublicationStore(postgresEngine(pool, { detached: true }));
     await store.save(revision);
     const verifyArtifact = compositionArtifactVerifier(artifacts);
     const root = new Context();
@@ -332,7 +336,7 @@ it.skipIf(!existsSync(configPath))(
         revision.publicationId
       ]);
       await artifacts.remove(scope, record.id);
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     }
   }
 );

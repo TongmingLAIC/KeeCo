@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { configSchema } from '@keeco/config';
 import { expect, it } from 'vitest';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { nativeCreationFiles } from '../apps/api/src/keeco-creation-candidate.js';
 import { emptyGraphWorkflow } from '@keeco/plugins/agents';
 import { creatorAgentSpec } from '@keeco/agent-creator';
@@ -17,9 +17,9 @@ import type {
 } from '@keeco/contracts';
 import {
   ModelPublicationRevisionService,
-  PersonalLocalModelAccessPolicy,
-  SqliteModelPublicationRevisionStore
+  PersonalLocalModelAccessPolicy
 } from '@keeco/model-gateway';
+import { openSqliteModelPublicationRevisionStore } from './helpers/local-stores.js';
 
 it('generates and publishes reviewed session candidates in one KeeCo-Creation plugin', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-creation-'));
@@ -113,7 +113,7 @@ it('generates and publishes reviewed session candidates in one KeeCo-Creation pl
         key: 'keeco-creation',
         platformState: 'active',
         runtimeControl: { key: 'keeco.creation', revision: 0, active: true, status: 'enabled' },
-        name: { 'zh-CN': 'KeeCo 创作', en: 'KeeCo-Creation' }
+        name: { 'zh-CN': 'KeeCo 创作', en: 'KeeCo Creator' }
       })
     );
     expect(
@@ -312,7 +312,7 @@ it('generates and publishes reviewed session candidates in one KeeCo-Creation pl
 
     const context = host.runtime.context;
     const models = context.personalLocalModelCatalog.catalog;
-    const revisions = new SqliteModelPublicationRevisionStore(context.sqliteDatabase);
+    const revisions = await openSqliteModelPublicationRevisionStore(context.sqliteDatabase);
     const actor = { tenantId: boot.owner.tenantId, userId: boot.owner.userId };
     const pin = await new ModelPublicationRevisionService(
       models,

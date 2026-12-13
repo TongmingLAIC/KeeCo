@@ -1,12 +1,13 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { sqliteEngine } from '@keeco/storage';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
-import { SqliteConnectionCoreStore } from '@keeco/connections';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
+import { SqlConnectionCoreStore } from '@keeco/connections';
 import { ProviderCredentialResolver } from '@keeco/model-gateway';
 import { prepareToolInput, type DriverPatch } from '@keeco/agent-runtime';
 import { personalLocalRegistrations } from '@keeco/plugins';
@@ -372,7 +373,7 @@ describe('A2 runs-ledger boot (real entry)', () => {
     };
     await seedCatalog(runtime, owner.tenantId);
     const facts = await (
-      await SqliteAuthorityCeilingSource.open(runtime.runtime.context.sqliteDatabase)
+      await openSqliteAuthorityCeilingSource(runtime.runtime.context.sqliteDatabase)
     ).ceiling({
       subject: { kind: 'local-owner', ownerId: owner.ownerId },
       workspaceId: config.runtime.workspaceId
@@ -509,9 +510,7 @@ describe('A2 runs-ledger boot (real entry)', () => {
       if (!owner) throw new Error('Expected real device owner');
       await seedCatalog(runtime, owner.tenantId);
       const workspaceId = (await loadConfig(join(directory, 'local.yaml'))).runtime.workspaceId;
-      const source = await SqliteAuthorityCeilingSource.open(
-        runtime.runtime.context.sqliteDatabase
-      );
+      const source = await openSqliteAuthorityCeilingSource(runtime.runtime.context.sqliteDatabase);
       const facts = await source.ceiling({
         subject: { kind: 'local-owner', ownerId: owner.ownerId },
         workspaceId
@@ -524,7 +523,9 @@ describe('A2 runs-ledger boot (real entry)', () => {
       if (connectionState === 'credentials-missing') {
         // Isolated storage fixture: a connection whose secret is unavailable
         // must pass the actual owner/run authorization, then require reauth.
-        const core = new SqliteConnectionCoreStore(runtime.runtime.context.sqliteDatabase);
+        const core = new SqlConnectionCoreStore(
+          sqliteEngine(runtime.runtime.context.sqliteDatabase)
+        );
         await core.insertConnection({
           connectionId,
           tenantId: owner.tenantId,

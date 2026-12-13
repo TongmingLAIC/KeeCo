@@ -93,13 +93,10 @@ export interface SqlExitResourceAuthorityOptions {
   readonly defaultAuthority?: ExitAuthority;
   /**
    * SQL for the model-config enumeration, or `false` when this host does not
-   * register model-config as a sync domain at all (interfaces.md §9.10 —
-   * `model_catalog_entries` is the desktop catalog; the cloud catalog is the
-   * normalized `models` table). The default is the desktop catalog, so a cloud
-   * composition must pass its own projection: leaving the default there makes
-   * the plan fail unreadably, which is the correct outcome until one row = one
-   * syncable entity is frozen. `at(1)` is the tenant and `at(2)` the scan
-   * bound (limit + 1).
+   * register model-config as a sync domain at all. The default enumerates
+   * every syncable catalog row with one placeholder per position; a cloud
+   * composition passes `cloudModelResources`. `at(1)` is the tenant and
+   * `at(2)` the scan bound (limit + 1).
    */
   readonly modelResources?: ((at: (index: number) => string) => string) | false;
   /**
@@ -114,15 +111,22 @@ export interface SqlExitResourceAuthorityOptions {
 
 const SEALED: ReadonlySet<HandoffRecord['phase']> = new Set(['target-active', 'completed']);
 
-/** Desktop catalog projection: one row per non-deleted catalog entry. */
+/** Desktop catalog projection: one row per non-deleted catalog row. */
 const defaultModelResources = (at: (index: number) => string): string =>
-  `SELECT id FROM model_catalog_entries
-    WHERE tenant_id=${at(1)} AND deleted=0
-    ORDER BY updated_at, id LIMIT ${at(2)}`;
+  `SELECT id FROM (
+    SELECT id, tenant_id, updated_at FROM model_providers WHERE NOT deleted
+    UNION ALL
+    SELECT id, tenant_id, updated_at FROM models WHERE NOT deleted
+    UNION ALL
+    SELECT id, tenant_id, updated_at FROM model_routes WHERE NOT deleted
+    UNION ALL
+    SELECT id, tenant_id, updated_at FROM model_grants WHERE NOT deleted
+    UNION ALL
+    SELECT id, tenant_id, created_at FROM provider_protocol_checks
+  ) model_resources WHERE tenant_id=${at(1)} ORDER BY updated_at, id LIMIT ${at(2)}`;
 
 /**
- * Cloud catalog projection: the cloud's model-config
- * is the normalized catalog, not `model_catalog_entries`. Providers, models
+ * Cloud catalog projection. Providers, models
  * and routes are three independent tenant-owned entities and the exit PLAN is
  * not a watermark read — it needs every non-deleted row, not an `updated_at`
  * order. Hence a plain tenant-scoped UNION ALL, deterministically ordered and
@@ -131,9 +135,8 @@ const defaultModelResources = (at: (index: number) => string): string =>
  *
  * PG placeholder form (`$n`) is REQUIRED: `$1` appears once per branch, which
  * only binds correctly where an index is a name rather than a position. A
- * SQLite host (`?`) must not pass this projection; the desktop keeps its
- * `model_catalog_entries` default (or `false` when it registers no model
- * domain at all).
+ * SQLite host (`?`) must not pass this projection; the desktop keeps the
+ * default (or `false` when it registers no model domain at all).
  */
 export const cloudModelResources = (at: (index: number) => string): string =>
   `SELECT id FROM (

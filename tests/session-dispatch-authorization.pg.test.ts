@@ -5,10 +5,11 @@ import { resolve } from 'node:path';
 import type { Pool } from 'pg';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgSessionStore } from '@keeco/session';
+import { createPool } from '@keeco/storage';
+import { pgSessionStore, type SqlSessionStore } from '@keeco/session';
 import { revalidateSessionRun } from '@keeco/agent-runtime';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -17,20 +18,20 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
-async function fixture(): Promise<{ pool: Pool; store: PgSessionStore; sessionId: string }> {
+async function fixture(): Promise<{ pool: Pool; store: SqlSessionStore; sessionId: string }> {
   const config = await loadConfig(configPath);
   if (!config.database) throw new Error('Missing test database');
   const schema = `session_auth_${randomBytes(8).toString('hex')}`;
   const pool = createPool({ ...config.database, schema }, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
-  const store = new PgSessionStore(pool);
+  await migrateTestSchema(pool, schema);
+  const store = pgSessionStore(pool);
   const session = await store.createSession({
     sessionId: 'session-auth',
     tenantId: 'tenant-auth',

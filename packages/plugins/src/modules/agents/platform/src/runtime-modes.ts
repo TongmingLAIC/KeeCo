@@ -1,3 +1,4 @@
+import type { HostRoute } from '@keeco/contracts/host-route';
 import { sha256Hex } from '@keeco/contracts/sha256';
 
 /**
@@ -258,3 +259,30 @@ export function buildRuntimeModeCatalog(
   )}`;
   return { revision, defaultId, items };
 }
+
+export interface RuntimeModeRouteContext {
+  /** The caller the host authenticated; the catalog identity is per tenant and user. */
+  readonly tenantId: string;
+  readonly userId: string;
+  /** What this host can execute for the caller now. */
+  readiness(): Promise<RuntimeModeReadiness> | RuntimeModeReadiness;
+}
+
+const runtimeModeCatalog = async (ctx: RuntimeModeRouteContext) =>
+  buildRuntimeModeCatalog(ctx.tenantId, ctx.userId, await ctx.readiness());
+
+export const runtimeModesRoute = {
+  method: 'GET',
+  path: '/api/v1/runtime-modes',
+  operation: 'runtime.modes' as const,
+  handler: runtimeModeCatalog
+} satisfies HostRoute<RuntimeModeRouteContext>;
+
+export const legacyRuntimeModesRoute = {
+  method: 'GET',
+  path: '/api/runtime/v1/runtime-modes',
+  operation: 'runtime.modes' as const,
+  handler: runtimeModeCatalog
+} satisfies HostRoute<RuntimeModeRouteContext>;
+
+export const runtimeModeRoutes = [runtimeModesRoute, legacyRuntimeModesRoute];

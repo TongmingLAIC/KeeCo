@@ -3,8 +3,8 @@ import { packetizeDeviceModelConversation } from '@keeco/contracts';
 // the existing host and enterprise remain the credential and model authorities.
 import { createHash, timingSafeEqual, randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+import { resolvePersonalDataRoot } from '@keeco/storage/dataroot';
 import { createServer } from 'node:http';
-import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { z } from 'zod';
 import type { ModelStreamDelta } from '@keeco/agent-runtime';
@@ -18,8 +18,8 @@ import { guardSpeechStream } from '../../apps/api/src/speech-models.js';
 import type { AsrStreamClient } from '@keeco/asr';
 import { SecretsAccess } from '@keeco/secrets';
 import {
-  SqliteAccountConnections,
-  SqliteDeviceTrustStore,
+  openSqliteAccountConnections,
+  openSqliteDeviceTrustStore,
   type SqliteOwnerDatabase
 } from '@keeco/identity';
 import { desktopLayout } from '../../apps/desktop/src/config-bootstrap.js';
@@ -155,7 +155,7 @@ export async function openConnectedCodingModel(
   const outputLimit = options.maxOutputTokens ?? 4096;
   if (!Number.isSafeInteger(outputLimit) || outputLimit < 1 || outputLimit > 8192)
     throw new Error('acceptance_output_limit_invalid');
-  const db = new DatabaseSync(join(dataRoot, 'data/keeco.sqlite3'), {
+  const db = new DatabaseSync(resolvePersonalDataRoot(dataRoot).databaseFile, {
     readOnly: true,
     timeout: 5000
   });
@@ -196,7 +196,7 @@ export async function openConnectedCodingModel(
     }
   });
   const database: SqliteOwnerDatabase = {
-    path: join(dataRoot, 'data/keeco.sqlite3'),
+    path: resolvePersonalDataRoot(dataRoot).databaseFile,
     async query(sql, params = []) {
       // Credential revalidation uses a SELECT with a CTE. SQLite's readOnly handle
       // remains the enforcement boundary even if a WITH statement attempts a write.
@@ -216,6 +216,9 @@ export async function openConnectedCodingModel(
       return { rows, changes: 0 };
     },
     async transaction() {
+      throw new Error('acceptance_daily_write_forbidden');
+    },
+    async transact() {
       throw new Error('acceptance_daily_write_forbidden');
     },
     async coordinate(_key, work) {
@@ -241,7 +244,7 @@ export async function openConnectedCodingModel(
     new SecretsAccessOutboundSealer(new SecretsAccess(hostKey))
   );
   try {
-    const credentials = await SqliteDeviceTrustStore.open(database, {
+    const credentials = await openSqliteDeviceTrustStore(database, {
       outboundSealer: diagnostics.sealer
     });
     // Read-only compatibility for an installation whose recoverable owner migration
@@ -251,7 +254,7 @@ export async function openConnectedCodingModel(
         "SELECT name FROM pragma_table_info('identity_account_connections') WHERE name='owner_id'"
       )
       .get();
-    const connectionStore = ownerColumn ? new SqliteAccountConnections(database) : null;
+    const connectionStore = ownerColumn ? openSqliteAccountConnections(database) : null;
     const ownerQuery = ownerColumn
       ? "SELECT DISTINCT owner_id AS reader_key FROM identity_account_connections WHERE state='connected'"
       : "SELECT DISTINCT c.local_account_id AS reader_key FROM identity_account_connections c JOIN identity_local_defaults d ON d.account_id=c.local_account_id JOIN identity_accounts a ON a.id=d.account_id AND a.status='active' WHERE c.state='connected'";

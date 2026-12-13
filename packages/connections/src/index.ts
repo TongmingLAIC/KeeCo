@@ -42,7 +42,6 @@ export * from './connection-core-store.js';
 export * from './module-access.js';
 export type {
   ConnectionMigrationStore,
-  LegacyMigrationReader,
   LegacyConnectionScope,
   LegacyConnectionMigrationPlan
 } from './legacy-migration.js';

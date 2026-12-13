@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SqliteDatabase } from '@keeco/storage';
 import {
-  SqliteAccountIdentityStore,
-  SqliteDeviceTrustStore,
+  openSqliteAccountIdentityStore,
+  openSqliteDeviceTrustStore,
   type AccountUseCaseMetadata,
   type OutboundCredentialSealer
 } from '@keeco/identity';
@@ -104,14 +104,14 @@ async function openAuthority(options: { masterKey?: string; sealer?: boolean } =
   // session expiry from `now + sessionTtlMs`, and an absent TTL yields NaN ⇒
   // `toISOString()` throws 'Invalid time value' (T1259 E-CRED-STORE twin of
   // the recovery fixture defect).
-  const accounts = await SqliteAccountIdentityStore.open(db, {
+  const accounts = await openSqliteAccountIdentityStore(db, {
     sessionTtlMs: 60_000,
     rememberMeTtlMs: 600_000,
     now
   });
   const provider = new TestKeyProvider(keyMaterialOf(masterKey));
   const access = new SecretsAccess(provider);
-  const trust = await SqliteDeviceTrustStore.open(db, {
+  const trust = await openSqliteDeviceTrustStore(db, {
     now,
     ...(options.sealer === false ? {} : { outboundSealer: sealerOf(access) })
   });
@@ -152,7 +152,7 @@ async function openAuthority(options: { masterKey?: string; sealer?: boolean } =
 async function reopenAuthority(dbPath: string, provider: TestKeyProvider, clock: () => Date) {
   const db = await SqliteDatabase.open(dbPath);
   const access = new SecretsAccess(provider);
-  const trust = await SqliteDeviceTrustStore.open(db, {
+  const trust = await openSqliteDeviceTrustStore(db, {
     now: clock,
     outboundSealer: sealerOf(access)
   });

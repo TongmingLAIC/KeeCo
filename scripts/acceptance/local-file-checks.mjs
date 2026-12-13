@@ -23,9 +23,10 @@ export async function checkLocalFiles({ host, request, check }) {
   assert.equal(moved.name, 'renamed.md');
   assert.equal(moved.parentId, null);
   const db = host.runtime.runtime.context.sqliteDatabase;
-  const before = (await db.query('SELECT count(*) AS n FROM local_document_states')).rows[0].n;
+  const before = (await db.query('SELECT count(DISTINCT document_id) AS n FROM document_revisions'))
+    .rows[0].n;
   await db.query(
-    "CREATE TRIGGER isolated_catalog_failure BEFORE UPDATE ON file_catalog_state BEGIN SELECT RAISE(ABORT,'isolated rollback'); END"
+    "CREATE TRIGGER isolated_catalog_failure BEFORE INSERT ON file_placements BEGIN SELECT RAISE(ABORT,'isolated rollback'); END"
   );
   try {
     await operate({ action: 'copy', source, parentId: child.id }, 500);
@@ -33,7 +34,7 @@ export async function checkLocalFiles({ host, request, check }) {
     await db.query('DROP TRIGGER isolated_catalog_failure');
   }
   assert.equal(
-    (await db.query('SELECT count(*) AS n FROM local_document_states')).rows[0].n,
+    (await db.query('SELECT count(DISTINCT document_id) AS n FROM document_revisions')).rows[0].n,
     before
   );
   const raced = await Promise.all([

@@ -6,7 +6,7 @@ import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
-import { SqliteStandardPluginStore, StandardPluginService } from '@keeco/plugin-platform';
+import { openSqliteStandardPluginStore, StandardPluginService } from '@keeco/plugin-platform';
 import { parseManifest } from '@keeco/imports/manifest';
 import { registerStandardPluginRoutes } from '../apps/api/src/standard-plugin-import.js';
 
@@ -18,7 +18,7 @@ it('installs five resource kinds as one revision and preserves the old bindings 
   const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
   const options = { artifacts, authority: { authorize: async () => true } };
   let db = await SqliteDatabase.open(filename);
-  let store = await SqliteStandardPluginStore.open(db, async () => owner);
+  let store = await openSqliteStandardPluginStore(db, async () => owner);
   const service = new StandardPluginService(store, options);
   const app = Fastify();
   registerStandardPluginRoutes(app, { service, resolveActor: () => actor });
@@ -137,7 +137,7 @@ it('installs five resource kinds as one revision and preserves the old bindings 
     await service.upgrade(actor, row.id, row.controlVersion, next.packageId);
     await db.close();
     db = await SqliteDatabase.open(filename);
-    store = await SqliteStandardPluginStore.open(db, async () => owner);
+    store = await openSqliteStandardPluginStore(db, async () => owner);
     const restored = new StandardPluginService(store, options);
     const reopened = await restored.inspect(actor, row.id);
     expect(reopened.revision.originalVersion).toBe('1.1.0');

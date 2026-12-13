@@ -3,16 +3,17 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
-  PgSessionStore,
   SessionItemProjection,
   SessionContextService,
-  PgSessionAdmission
+  PgSessionAdmission,
+  pgSessionStore
 } from '@keeco/session';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
-import { PgSessionModelMessages } from '@keeco/execution-plane';
+import { SessionModelMessages, SqlSessionMessageEvidenceSource } from '@keeco/execution-plane';
 import { hydratePgSessionItems } from '../apps/api/src/session-item-hydration.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml');
 
@@ -24,8 +25,8 @@ it.skipIf(!existsSync(configPath))(
     const schema = `session_messages_${randomBytes(8).toString('hex')}`;
     const pool = createPool({ ...config.database, schema }, () => {});
     try {
-      await migrate(pool, resolve('migrations'), schema);
-      const store = new PgSessionStore(pool);
+      await migrateTestSchema(pool, schema);
+      const store = pgSessionStore(pool);
       const scope = { tenantId: 'tenant' };
       await store.createSession({
         ...scope,
@@ -84,8 +85,8 @@ it.skipIf(!existsSync(configPath))(
           ]
         );
       }
-      const messages = new PgSessionModelMessages(
-        pool,
+      const messages = new SessionModelMessages(
+        new SqlSessionMessageEvidenceSource(postgresEngine(pool)),
         { loadCorrelations: async () => [] },
         store
       );
@@ -157,8 +158,8 @@ it.skipIf(!existsSync(configPath))(
       ).toBeNull();
       expect(await messages.getCall('other', 'session', 'reply', 'office-succeeded')).toBeNull();
       expect(await messages.getCall('tenant', 'session', 'child', 'child')).toBeNull();
-      const fenced = new PgSessionModelMessages(
-        pool,
+      const fenced = new SessionModelMessages(
+        new SqlSessionMessageEvidenceSource(postgresEngine(pool)),
         {
           loadCorrelations: async () => [
             {
@@ -187,14 +188,14 @@ it.skipIf(!existsSync(configPath))(
       ).toEqual(['native-one']);
       expect(await ledger.loadCorrelations('reply', [])).toEqual([]);
       expect(await ledger.loadCorrelations('foreign', ['native-one'])).toEqual([]);
-      const targeted = new PgSessionModelMessages(pool, ledger, store).createContextReader(
-        'tenant',
-        'session',
-        [
-          { runId: 'reply', callId: 'native-one' },
-          { runId: 'reply', callId: 'office-succeeded' }
-        ]
-      );
+      const targeted = new SessionModelMessages(
+        new SqlSessionMessageEvidenceSource(postgresEngine(pool)),
+        ledger,
+        store
+      ).createContextReader('tenant', 'session', [
+        { runId: 'reply', callId: 'native-one' },
+        { runId: 'reply', callId: 'office-succeeded' }
+      ]);
       expect(await targeted.getCall('reply', 'native-one')).toMatchObject({
         result: { text: 'native-one' }
       });
@@ -279,7 +280,11 @@ it.skipIf(!existsSync(configPath))(
           ]
         );
       }
-      const recovered = new PgSessionModelMessages(pool, ledger, store);
+      const recovered = new SessionModelMessages(
+        new SqlSessionMessageEvidenceSource(postgresEngine(pool)),
+        ledger,
+        store
+      );
       await recovered.reconcile(scope, 'session');
       await recovered.reconcile(scope, 'session');
       await new SessionItemProjection({ store }).advance(scope, 'session');
@@ -311,7 +316,7 @@ it.skipIf(!existsSync(configPath))(
       for (const id of ['lookalike', 'old-finish', 'failed-finish'])
         expect(await recovered.getMessage('tenant', 'session', 'reply', id)).toBeNull();
     } finally {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   },

@@ -1,7 +1,13 @@
 import { newEntityId } from '@keeco/ids';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { Pool } from 'pg';
-import type { SqliteDatabase } from '@keeco/storage';
+import {
+  applyDomainMigrations,
+  defineTable,
+  sqliteEngine,
+  type EngineValue,
+  type SqliteDriverPort,
+  type StorageEngine
+} from '@keeco/storage/driver';
 import type { Json, McpInputDecisionPort } from './types.js';
 
 export interface PendingMcpInputRequest {
@@ -167,106 +173,105 @@ export class McpInputDecisionMailbox implements McpInputDecisionPort {
   }
 }
 
-/** Pools are borrowed; numbered migrations own the table. */
-export class PgMcpInputDecisionStore implements McpInputDecisionStore {
-  constructor(private readonly pool: Pool) {}
+/**
+ * The input decision store of every host; the host supplies the engine. The
+ * answer has its own column, so settling is one compare-and-set on it.
+ */
+export class SqlMcpInputDecisionStore implements McpInputDecisionStore {
+  constructor(private readonly engine: StorageEngine) {}
   async put(row: McpInputDecisionRecord) {
-    await this.pool.query('DELETE FROM mcp_input_decisions WHERE expires_at<=now()');
-    await this.pool.query(
-      'INSERT INTO mcp_input_decisions(id,tenant_id,workspace_id,user_id,expires_at,facts) VALUES($1,$2,$3,$4,$5,$6::jsonb)',
+    await this.engine.query('DELETE FROM mcp_input_decisions WHERE expires_at<=?', [
+      new Date().toISOString()
+    ]);
+    await this.engine.query(
+      'INSERT INTO mcp_input_decisions(id,tenant_id,workspace_id,user_id,expires_at,facts,answer) VALUES(?,?,?,?,?,?,?)',
       [
         row.requestId,
         row.tenantId,
         row.workspaceId,
         row.subjectId,
         row.expiresAt,
-        JSON.stringify(row)
+        JSON.stringify({ ...row, answer: null }),
+        row.answer ? JSON.stringify(row.answer) : null
       ]
     );
   }
   async get(id: string) {
-    return (
-      (
-        await this.pool.query<{ facts: McpInputDecisionRecord }>(
-          'SELECT facts FROM mcp_input_decisions WHERE id=$1',
-          [id]
-        )
-      ).rows[0]?.facts ?? null
-    );
+    const row = (
+      await this.engine.query('SELECT facts,answer FROM mcp_input_decisions WHERE id=?', [id])
+    ).rows[0];
+    return row ? readRecord(row) : null;
   }
   async list(tenant: string, workspace: string, user: string) {
     return (
-      await this.pool.query<{ facts: McpInputDecisionRecord }>(
-        "SELECT facts FROM mcp_input_decisions WHERE tenant_id=$1 AND workspace_id=$2 AND user_id=$3 AND expires_at>now() AND facts->'answer'='null'::jsonb ORDER BY id LIMIT 64",
-        [tenant, workspace, user]
-      )
-    ).rows.map((r) => r.facts);
-  }
-  async settle(id: string, tenant: string, workspace: string, user: string, answer: Answer) {
-    return (
-      (
-        await this.pool.query(
-          "UPDATE mcp_input_decisions SET facts=jsonb_set(facts,'{answer}',$5::jsonb) WHERE id=$1 AND tenant_id=$2 AND workspace_id=$3 AND user_id=$4 AND expires_at>now() AND facts->'answer'='null'::jsonb",
-          [id, tenant, workspace, user, JSON.stringify(answer)]
-        )
-      ).rowCount === 1
-    );
-  }
-  async remove(id: string) {
-    await this.pool.query('DELETE FROM mcp_input_decisions WHERE id=$1', [id]);
-  }
-}
-export class SqliteMcpInputDecisionStore implements McpInputDecisionStore {
-  private constructor(private readonly db: SqliteDatabase) {}
-  static async open(db: SqliteDatabase) {
-    await db.migrate('mcp-input-decisions', 1, [
-      {
-        sql: 'CREATE TABLE mcp_input_decisions(id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,workspace_id TEXT NOT NULL,user_id TEXT NOT NULL,expires_at TEXT NOT NULL,facts TEXT NOT NULL CHECK(json_valid(facts)))'
-      },
-      {
-        sql: 'CREATE INDEX mcp_input_decision_owner ON mcp_input_decisions(tenant_id,workspace_id,user_id,expires_at)'
-      },
-      { sql: 'CREATE INDEX mcp_input_decision_expiry ON mcp_input_decisions(expires_at)' }
-    ]);
-    return new SqliteMcpInputDecisionStore(db);
-  }
-  async put(row: McpInputDecisionRecord) {
-    await this.db.query('DELETE FROM mcp_input_decisions WHERE expires_at<=?', [
-      new Date().toISOString()
-    ]);
-    await this.db.query('INSERT INTO mcp_input_decisions VALUES(?,?,?,?,?,?)', [
-      row.requestId,
-      row.tenantId,
-      row.workspaceId,
-      row.subjectId,
-      row.expiresAt,
-      JSON.stringify(row)
-    ]);
-  }
-  async get(id: string) {
-    const row = (await this.db.query('SELECT facts FROM mcp_input_decisions WHERE id=?', [id]))
-      .rows[0];
-    return row ? (JSON.parse(String(row.facts)) as McpInputDecisionRecord) : null;
-  }
-  async list(tenant: string, workspace: string, user: string) {
-    return (
-      await this.db.query(
-        "SELECT facts FROM mcp_input_decisions WHERE tenant_id=? AND workspace_id=? AND user_id=? AND expires_at>? AND json_type(facts,'$.answer')='null' ORDER BY id LIMIT 64",
+      await this.engine.query(
+        'SELECT facts,answer FROM mcp_input_decisions WHERE tenant_id=? AND workspace_id=? AND user_id=? AND expires_at>? AND answer IS NULL ORDER BY id LIMIT 64',
         [tenant, workspace, user, new Date().toISOString()]
       )
-    ).rows.map((r) => JSON.parse(String(r.facts)) as McpInputDecisionRecord);
+    ).rows.map(readRecord);
   }
   async settle(id: string, tenant: string, workspace: string, user: string, answer: Answer) {
     return (
       (
-        await this.db.query(
-          "UPDATE mcp_input_decisions SET facts=json_set(facts,'$.answer',json(?)) WHERE id=? AND tenant_id=? AND workspace_id=? AND user_id=? AND expires_at>? AND json_type(facts,'$.answer')='null' RETURNING id",
+        await this.engine.query(
+          'UPDATE mcp_input_decisions SET answer=? WHERE id=? AND tenant_id=? AND workspace_id=? AND user_id=? AND expires_at>? AND answer IS NULL',
           [JSON.stringify(answer), id, tenant, workspace, user, new Date().toISOString()]
         )
-      ).rows.length === 1
+      ).changes === 1
     );
   }
   async remove(id: string) {
-    await this.db.query('DELETE FROM mcp_input_decisions WHERE id=?', [id]);
+    await this.engine.query('DELETE FROM mcp_input_decisions WHERE id=?', [id]);
   }
+}
+
+function readRecord(row: Record<string, EngineValue>): McpInputDecisionRecord {
+  const record = JSON.parse(String(row['facts'])) as McpInputDecisionRecord;
+  return {
+    ...record,
+    answer: row['answer'] === null ? null : (JSON.parse(String(row['answer'])) as Answer)
+  };
+}
+
+export const mcpInputDecisionsTable = defineTable({
+  name: 'mcp_input_decisions',
+  columns: {
+    id: { type: 'text', primaryKey: true },
+    tenant_id: { type: 'text' },
+    workspace_id: { type: 'text' },
+    user_id: { type: 'text' },
+    expires_at: { type: 'timestamp' },
+    facts: { type: 'json' },
+    answer: { type: 'json', nullable: true }
+  }
+});
+
+/** A SQLite host creates the table when it opens; the Web host's comes from `migrations/`. */
+export async function openSqliteMcpInputDecisionStore(
+  db: Pick<SqliteDriverPort, 'query' | 'transaction' | 'transact' | 'coordinate' | 'migrate'>
+): Promise<SqlMcpInputDecisionStore> {
+  await applyDomainMigrations(db, 'mcp-input-decisions', [
+    {
+      version: 1,
+      statements: [
+        {
+          sql: 'CREATE TABLE mcp_input_decisions(id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,workspace_id TEXT NOT NULL,user_id TEXT NOT NULL,expires_at TEXT NOT NULL,facts TEXT NOT NULL CHECK(json_valid(facts)))'
+        },
+        {
+          sql: 'CREATE INDEX mcp_input_decision_owner ON mcp_input_decisions(tenant_id,workspace_id,user_id,expires_at)'
+        },
+        { sql: 'CREATE INDEX mcp_input_decision_expiry ON mcp_input_decisions(expires_at)' }
+      ]
+    },
+    {
+      version: 2,
+      statements: [
+        { sql: 'ALTER TABLE mcp_input_decisions ADD COLUMN answer TEXT' },
+        {
+          sql: "UPDATE mcp_input_decisions SET answer=json_extract(facts,'$.answer'), facts=json_set(facts,'$.answer',json('null')) WHERE json_type(facts,'$.answer')='object'"
+        }
+      ]
+    }
+  ]);
+  return new SqlMcpInputDecisionStore(sqliteEngine(db));
 }

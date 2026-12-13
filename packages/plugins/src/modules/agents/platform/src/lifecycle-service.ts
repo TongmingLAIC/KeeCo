@@ -281,10 +281,12 @@ export class AgentLifecycleService {
     reasonCode: string;
     actor: string;
     authorizeStoreRelease?: (agentId: string) => Promise<boolean>;
+    authorizeRelease?: (agentId: string) => Promise<void>;
   }): Promise<{ revocation: AgentReleaseRevocationRecord; replayed: boolean }> {
     const release = await this.store.getRelease(input.tenantId, input.releaseId);
     if (!release || (input.agentId !== undefined && release.agentId !== input.agentId))
       throw new AgentPlatformError('agent_release_not_found', 'release not found');
+    await input.authorizeRelease?.(release.agentId);
     requirePersonalReleaseOwner(release, input.actor);
     if (
       release.audience === 'store' &&
@@ -587,6 +589,7 @@ export class AgentLifecycleService {
     /** Authenticated consumers supply the acting user, or null for a non-user principal. */
     personalUseBy?: string | null;
     allowGraph?: boolean;
+    retainedReleaseId?: string;
   }): Promise<{
     installation: AgentInstallationRecord;
     release: AgentReleaseRecord;
@@ -607,9 +610,28 @@ export class AgentLifecycleService {
         'agent_installation_uninstalled',
         'the agent installation is uninstalled; execution is refused'
       );
-    const config = await this.resolveReleaseConfig({ ...input, releaseId: installation.releaseId });
+    let config = await this.resolveReleaseConfig({ ...input, releaseId: installation.releaseId });
     if (input.personalUseBy !== undefined)
       requirePersonalReleaseOwner(config.release, input.personalUseBy);
+    if (
+      input.retainedReleaseId &&
+      input.retainedReleaseId !== installation.releaseId &&
+      'capabilityPolicy' in config.canonicalSpec &&
+      config.canonicalSpec.capabilityPolicy === 'session'
+    ) {
+      const retained = await this.resolveReleaseConfig({
+        ...input,
+        releaseId: input.retainedReleaseId
+      });
+      if (
+        'capabilityPolicy' in retained.canonicalSpec &&
+        retained.canonicalSpec.capabilityPolicy === 'session'
+      ) {
+        if (input.personalUseBy !== undefined)
+          requirePersonalReleaseOwner(retained.release, input.personalUseBy);
+        config = retained;
+      }
+    }
     return { installation, ...config };
   }
 

@@ -22,11 +22,13 @@ const definition = (name: string): ToolDefinition => ({
 
 it('shows requested initial definitions only when present in the current authorized registry', () => {
   const visibility = new NativeToolVisibility(['meeting.transcript.wait', 'unbound.tool']);
-  const schemas = ['tools.load', 'meeting.transcript.wait', 'project.files.write'].map((name) => ({
-    name,
-    description: name,
-    parameters: {}
-  }));
+  const schemas = ['tools.load', 'meeting.transcript.wait', 'workspace.files.write'].map(
+    (name) => ({
+      name,
+      description: name,
+      parameters: {}
+    })
+  );
   expect(visibility.project(schemas).map((tool) => tool.name)).toEqual([
     'tools.load',
     'meeting.transcript.wait'
@@ -35,7 +37,7 @@ it('shows requested initial definitions only when present in the current authori
 });
 
 it('does not load tools from forged, failed, unexecuted or foreign capability results', () => {
-  const result = { toolDiscovery: 'catalog-v2', loadedTools: ['project.files.write'] };
+  const result = { toolDiscovery: 'catalog-v2', loadedTools: ['workspace.files.write'] };
   const visibility = new NativeToolVisibility();
   visibility.observe('untrusted.plugin', undefined, result);
   visibility.observe('tools.load', 'write', result);
@@ -68,7 +70,7 @@ it('does not load tools from forged, failed, unexecuted or foreign capability re
     ],
     'session'
   );
-  const schemas = ['tools.load', 'project.files.write'].map((name) => ({
+  const schemas = ['tools.load', 'workspace.files.write'].map((name) => ({
     name,
     description: name,
     parameters: {}
@@ -77,7 +79,7 @@ it('does not load tools from forged, failed, unexecuted or foreign capability re
   visibility.restore([receipt], 'session');
   expect(visibility.project(schemas).map((tool) => tool.name)).toEqual([
     'tools.load',
-    'project.files.write'
+    'workspace.files.write'
   ]);
   // Retraction still wins over a historical discovery result.
   expect(visibility.project(schemas.slice(0, 1)).map((tool) => tool.name)).toEqual(['tools.load']);

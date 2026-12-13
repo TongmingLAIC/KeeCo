@@ -4,7 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { newEntityId } from '@keeco/ids';
 import { newSessionToken } from '@keeco/identity';
-import { PgSessionStore } from '@keeco/session';
+import { pgSessionStore } from '@keeco/session';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 
 it.skipIf(!process.env.KEECO_PEER_UI)(
@@ -56,7 +56,7 @@ it.skipIf(!process.env.KEECO_PEER_UI)(
           [accountId]
         )
       ).rows[0];
-      const session = await new PgSessionStore(world.pool).createSession({
+      const session = await pgSessionStore(world.pool).createSession({
         sessionId: newEntityId(),
         tenantId: member.tenant_id,
         workspaceId: 'default',

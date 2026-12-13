@@ -16,7 +16,7 @@
 .sess-feedback-error {
   color: var(--ant-color-error, #b2434b);
 }
-@media (max-width: 480px) {
+@media (max-width: 767px) {
   .sess-feedback-reasons {
     gap: 8px;
   }

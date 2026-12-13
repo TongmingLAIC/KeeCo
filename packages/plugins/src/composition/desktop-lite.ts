@@ -1,9 +1,15 @@
 import type { Plugin } from '@keeco/cordis';
-import { createSqliteSessionPersistencePlugin } from '@keeco/plugin-platform';
 import {
-  SqliteLocalOwnerStore,
-  SqliteDeviceAuthorizationStore,
-  SqliteDeviceTrustStore,
+  createSessionPersistencePlugin,
+  exclusiveFileSessionPersistence
+} from '@keeco/plugin-platform';
+import {
+  LocalOwnerStore,
+  openSqliteLocalOwnerStore,
+  DeviceAuthorizationStore,
+  openSqliteDeviceAuthorizationStore,
+  DeviceTrustStore,
+  openSqliteDeviceTrustStore,
   type IdentityCryptoPort,
   type OutboundCredentialSealer
 } from '@keeco/identity';
@@ -24,9 +30,9 @@ export const desktopLiteStorageProfile = [
 /** Trusted local owner and remote device authorization share the host SQLite
  * owner. No account bootstrap, claim or account-merge writer is mounted. */
 export interface DesktopLiteIdentityServices {
-  readonly owner: SqliteLocalOwnerStore;
-  readonly deviceAuthorization: SqliteDeviceAuthorizationStore;
-  readonly deviceTrust: SqliteDeviceTrustStore;
+  readonly owner: LocalOwnerStore;
+  readonly deviceAuthorization: DeviceAuthorizationStore;
+  readonly deviceTrust: DeviceTrustStore;
 }
 
 export interface DesktopLiteIdentityOptions {
@@ -63,7 +69,7 @@ export function desktopLiteIdentityRegistration(
       async apply(ctx) {
         const db = ctx.sqliteDatabase;
         if (!options.outboundSealer) throw new Error('local_owner_host_key_required');
-        const owner = await SqliteLocalOwnerStore.open(db, {
+        const owner = await openSqliteLocalOwnerStore(db, {
           sessionTtlMs: options.sessionTtlMs ?? 10 * 60_000,
           deviceName: options.deviceName ?? 'KeeCo',
           sealer: options.outboundSealer,
@@ -72,11 +78,11 @@ export function desktopLiteIdentityRegistration(
         });
         await owner.ensure();
         ctx.provide('device', owner);
-        const deviceAuthorization = await SqliteDeviceAuthorizationStore.open(db, {
+        const deviceAuthorization = await openSqliteDeviceAuthorizationStore(db, {
           ...(options.now === undefined ? {} : { now: options.now }),
           ...(options.crypto === undefined ? {} : { crypto: options.crypto })
         });
-        const deviceTrust = await SqliteDeviceTrustStore.open(db, {
+        const deviceTrust = await openSqliteDeviceTrustStore(db, {
           ...(options.now === undefined ? {} : { now: options.now }),
           ...(options.crypto === undefined ? {} : { crypto: options.crypto }),
           ...(options.outboundSealer === undefined
@@ -116,7 +122,9 @@ export function createDesktopLiteStoragePlugin(
         name: 'keeco-session-persistence-sqlite',
         inject: ['sqliteDatabase'],
         async apply(ctx) {
-          await ctx.plugin(createSqliteSessionPersistencePlugin(ctx.sqliteDatabase));
+          await ctx.plugin(
+            createSessionPersistencePlugin(exclusiveFileSessionPersistence(ctx.sqliteDatabase))
+          );
         }
       }
     }

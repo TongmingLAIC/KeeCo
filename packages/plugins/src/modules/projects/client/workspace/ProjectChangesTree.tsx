@@ -4,10 +4,8 @@ import { Plus, Minus } from 'lucide-react';
 import type { ProjectGitIndexReview } from '@keeco/contracts';
 import { useCallback, useMemo, useRef } from 'react';
 import { projectFilePathSchema } from '@keeco/contracts';
-import {
-  FileNavigator,
-  type ExplorerEntry
-} from '@keeco/components/advanced/fileExplorer/FileNavigator';
+import type { ExplorerEntry } from '@keeco/components/advanced/fileExplorer/directoryEntries';
+import { FileDirectoryNavigator } from '@keeco/components/advanced/fileExplorer/FileDirectoryNavigator';
 import { useProjectOpen } from '@keeco/shared/pluginUI/fileNavigation';
 
 type Group = 'conflicted' | 'unstaged' | 'staged' | 'untracked';
@@ -166,20 +164,6 @@ export function ProjectChangesTree({
         ? 'untracked'
         : 'unstaged';
   const selectedKey = `${group}:${selection.path ?? ''}`;
-  const reveal = useMemo(() => {
-    if (!selection.path) return [];
-    const parts = selection.path.split('/');
-    return [
-      groups.find((entry) => entry.group === group)!,
-      ...parts.slice(0, -1).map((name, index) => ({
-        key: `${group}:${parts.slice(0, index + 1).join('/')}`,
-        name,
-        folder: true,
-        group,
-        path: parts.slice(0, index + 1).join('/')
-      }))
-    ];
-  }, [selection.path, group]);
   const indexAction = (entry: ChangeEntry) => {
     const action = entry.group === 'staged' ? 'unstage' : 'stage';
     const paths = changes
@@ -209,14 +193,13 @@ export function ProjectChangesTree({
     };
   };
   return (
-    <FileNavigator<ChangeEntry>
+    <FileDirectoryNavigator<ChangeEntry>
+      compact
       previewOnSelect
       label={interfaceCopy('Git 变更文件')}
       load={load}
       revision={revision}
-      defaultExpanded={groups}
       selectedKey={selectedKey}
-      reveal={reveal}
       onRefresh={onRefresh}
       rowActions={
         onIndexChange

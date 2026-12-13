@@ -4,28 +4,8 @@ import { DocumentError, documentDigest, type DocumentStore } from '@keeco/docume
 import { createProjectToolsAccess } from '@keeco/execution-plane';
 
 type Row = Record<string, unknown>;
-/**
- * Minimal pool double: routes each query by a recognizable SQL fragment.
- * Only the reads the project functions issue are modelled — anything else
- * fails the test instead of silently returning empty state.
- */
-function poolOf(rules: [matcher: RegExp, rows: () => Row[]][]): Pick<Pool, 'query'> {
-  return {
-    query: vi.fn(async (text: string) => {
-      for (const [matcher, rows] of rules) if (matcher.test(text)) return { rows: rows() };
-      throw new Error('unexpected query: ' + text);
-    })
-  } as unknown as Pick<Pool, 'query'>;
-}
-const projectsTable: [RegExp, () => Row[]] = [/to_regclass\('projects'\)/, () => [{ ready: true }]];
-const materialsTable: [RegExp, () => Row[]] = [
-  /to_regclass\('project_materials'\)/,
-  () => [{ ready: true }]
-];
-const accountRow: [RegExp, () => Row[]] = [
-  /FROM identity_accounts a/,
-  () => [{ account_id: 'account-1' }]
-];
+type Storage = Exclude<Parameters<typeof createProjectToolsAccess>[0], Pool>;
+type Search = Awaited<ReturnType<Storage['searchSessions']>>;
 
 const text = '# 说明\n' + '正文内容。'.repeat(40);
 const content = Buffer.from(text, 'utf8');
@@ -45,18 +25,34 @@ function materialRow(over: Row = {}): Row {
     ...over
   };
 }
-const materialLink: [RegExp, () => Row[]] = [
-  /FROM project_materials pm\s+JOIN project_sessions/,
-  () => [materialRow()]
-];
-/** Full read-path pool: readiness probes, account, then the material row. */
-function readPool(material?: Row | null): Pick<Pool, 'query'> {
-  return poolOf([
-    projectsTable,
-    materialsTable,
-    accountRow,
-    [materialLink[0], () => (material === undefined ? [materialRow()] : material ? [material] : [])]
-  ]);
+/** The material a run may read as the projects owner resolves it; null when not linked. */
+function readPool(material?: Row | null, unavailable?: 'projects_unavailable'): Storage {
+  return {
+    materialForRead: vi.fn(async () => {
+      if (unavailable) return { unavailable };
+      const row = material === undefined ? materialRow() : material;
+      if (!row) return null;
+      if (row.removed_at) return { unavailable: 'material_removed' as const };
+      return {
+        project: {
+          id: String(row.project_id),
+          lifecycle: row.project_lifecycle as 'active' | 'archived'
+        },
+        material: {
+          id: String(row.id),
+          documentId: String(row.document_id),
+          pinnedVersion: Number(row.pinned_version),
+          pinnedDigest: String(row.pinned_digest),
+          format: String(row.format),
+          title: String(row.title)
+        }
+      };
+    }),
+    searchSessions: vi.fn(async () => null)
+  };
+}
+function searchOf(result: Search): Storage {
+  return { materialForRead: vi.fn(async () => null), searchSessions: vi.fn(async () => result) };
 }
 function documentStub(revisions: Map<number, { digest: string; format: string; content: Buffer }>) {
   return {
@@ -83,7 +79,7 @@ describe('project material tool access', () => {
       new Map([[2, { digest: digestOf(content), format: 'markdown', content }]])
     );
     const unavailable = createProjectToolsAccess(
-      poolOf([projectsTable, [materialsTable[0], () => [{ ready: false }]]]),
+      readPool(undefined, 'projects_unavailable'),
       documents
     );
     await expect(
@@ -226,28 +222,19 @@ describe('project material tool access', () => {
   it('maps cross-session search results through the locatable projection', async () => {
     const documents = documentStub(new Map());
     const search = createProjectToolsAccess(
-      poolOf([
-        projectsTable,
-        accountRow,
-        [/FROM project_sessions WHERE session_id/, () => [{ project_id: 'project-1' }]],
-        [
-          /FROM projects WHERE tenant_id=\$1 AND id=\$2/,
-          () => [{ id: 'project-1', name: '资料项目' }]
-        ],
-        [
-          /FROM project_sessions ps\s+JOIN sessions/,
-          () => [
-            {
-              session_id: 'session-2',
-              title: '历史调研',
-              item_id: 'item-1',
-              kind: 'user_message',
-              detail: '接口必须固定版本。',
-              updated_at: new Date('2026-10-09T00:00:00Z')
-            }
-          ]
+      searchOf({
+        project: { id: 'project-1', name: '资料项目' },
+        hits: [
+          {
+            sessionId: 'session-2',
+            sessionTitle: '历史调研',
+            itemId: 'item-1',
+            kind: 'user_message',
+            excerpt: '接口必须固定版本。',
+            updatedAt: '2026-10-09T00:00:00.000Z'
+          }
         ]
-      ]),
+      }),
       documents
     );
     const result = await search.searchSessions({
@@ -268,10 +255,7 @@ describe('project material tool access', () => {
       }
     ]);
 
-    const unlinked = createProjectToolsAccess(
-      poolOf([projectsTable, accountRow, [/FROM project_sessions WHERE session_id/, () => []]]),
-      documents
-    );
+    const unlinked = createProjectToolsAccess(searchOf(null), documents);
     await expect(
       unlinked.searchSessions({ actor, sessionId: 'session-1', query: '任意', limit: 10 })
     ).rejects.toThrow('project_session_required');

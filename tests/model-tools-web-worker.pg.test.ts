@@ -8,7 +8,7 @@ import { PgRunStore } from '@keeco/agent-runtime';
 import { createAgentRunSessionExecutionPort } from '@keeco/execution-plane';
 import { AccountParticipationService } from '@keeco/identity';
 import { createModelProviderFetch } from '@keeco/model-gateway';
-import { PgSessionAdmission, PgSessionStore, SessionService } from '@keeco/plugins/sessions';
+import { PgSessionAdmission, SessionService, pgSessionStore } from '@keeco/plugins/sessions';
 import { createPool } from '@keeco/storage';
 import { afterEach, expect, it } from 'vitest';
 import { createSessionGuard, readSessionToken } from '../apps/api/src/session-auth.js';
@@ -158,7 +158,7 @@ async function admitWorkerSession(
   };
   const pool = createPool(config.database!, () => {}, config.runtime.authority);
   cleanup.push(() => pool.end());
-  const store = new PgSessionStore(pool);
+  const store = pgSessionStore(pool);
   const admission = new PgSessionAdmission(pool);
   // Ordinary Web turns also bind Web-only tools. Submit through the real
   // Session and Run admission ports with a tool scope the standalone lane serves.

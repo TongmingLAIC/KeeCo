@@ -1,8 +1,4 @@
-import {
-  credentialKey,
-  type CredentialStore,
-  type CredentialMutationReader
-} from '@keeco/credentials';
+import { credentialKey, type CredentialStore, type CredentialReader } from '@keeco/credentials';
 
 function modulePolicy(record: unknown): { disabledModules: string[]; enabledModules: string[] } {
   if (record === undefined) return { disabledModules: [], enabledModules: [] };
@@ -25,7 +21,7 @@ export async function readDisabledConnectionModules(
   store: Pick<CredentialStore, 'readRecord'>,
   tenantId: string,
   connectionId: string,
-  reader?: CredentialMutationReader,
+  reader?: CredentialReader,
   defaultDisabled: readonly string[] = []
 ) {
   const policy = modulePolicy(

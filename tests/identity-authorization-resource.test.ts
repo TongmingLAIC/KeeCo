@@ -1,11 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   AuthorizationUnavailableError,
   IdentityAuthorizationService,
-  InMemoryIdentityAuditLog,
-  InMemoryIdentityStore,
-  InMemoryRoleDirectoryStore,
-  MemoryIdentityTransactor,
   INSTALLED_MCP_ACTION_PERMISSIONS,
   MCP_OPERATION_PERMISSIONS,
   PERMISSION_DEFINITIONS,
@@ -21,14 +17,13 @@ import {
   type ServiceAccountOwnerFact,
   type ServiceAccountPrincipal
 } from '@keeco/identity';
+import { openIdentityDirectory, type IdentityDirectory } from './helpers/identity-directory.js';
 
 /**
- * Round 22 (P01 task 4, memory half): the resource-authorization registry —
- * the ten plugin.* and mcp.* permission codes, the enum-precise action mappings,
- * the built-in role grant matrix, the opt-in directory seed extension, and
- * the service-principal judgment path of authorize(). Memory stack only:
- * this file never branches to PostgreSQL (the PG rehearsal lives in
- * tests/identity-authorization-resource-pg.test.ts, root-run).
+ * The resource-authorization registry — the plugin.*, mcp.* and a2a.*
+ * permission codes, the enum-precise action mappings, the built-in role grant
+ * matrix, the resource permission seed, and the service-principal judgment
+ * path of authorize().
  */
 
 const FIXED_NOW = new Date('2026-09-20T00:00:00Z');
@@ -167,57 +162,49 @@ describe('resource permission registry', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Memory directory seeding: default legacy-only, extension opt-in
+// Directory seeding: legacy catalog, resource codes seeded separately
 // ---------------------------------------------------------------------------
+
+const opened: IdentityDirectory[] = [];
+afterEach(async () => {
+  for (const identity of opened.splice(0)) await identity.close();
+});
+
+async function openDirectory(resourcePermissions: boolean) {
+  const identity = await openIdentityDirectory({ now: () => FIXED_NOW, resourcePermissions });
+  opened.push(identity);
+  return identity;
+}
 
 interface UserStack {
   service: IdentityAuthorizationService;
-  directory: InMemoryRoleDirectoryStore;
-  users: InMemoryIdentityStore;
+  directory: IdentityDirectory['directory'];
   seedUser(id: string, roles: readonly string[], tenantId?: string): Promise<void>;
 }
 
-function makeUserStack(withExtension: boolean): UserStack {
-  const users = new InMemoryIdentityStore();
-  const directory = new InMemoryRoleDirectoryStore(
-    users,
-    () => FIXED_NOW,
-    withExtension
-      ? {
-          permissions: RESOURCE_PERMISSION_DEFINITIONS,
-          grants: RESOURCE_ROLE_GRANTS as Readonly<Record<string, readonly string[]>>
-        }
-      : undefined
-  );
+async function makeUserStack(withExtension: boolean): Promise<UserStack> {
+  const identity = await openDirectory(withExtension);
   const service = new IdentityAuthorizationService({
-    users,
-    directory,
-    transactor: new MemoryIdentityTransactor(),
-    audit: new InMemoryIdentityAuditLog(),
+    users: identity.users,
+    directory: identity.directory,
+    transactor: identity.transactor,
+    audit: identity.audit,
     now: () => FIXED_NOW
   });
   return {
     service,
-    directory,
-    users,
+    directory: identity.directory,
     async seedUser(id, roles, tenantId = TENANT) {
-      directory.defineTenantStatus(tenantId, 'active');
-      await users.createUser({
-        id,
-        tenantId,
-        email: `${id}@example.com`,
-        displayName: id,
-        roles: [...roles],
-        passwordHash: 'test-hash'
-      });
+      await identity.seedUser({ id, tenantId, roles });
     }
   };
 }
 
-describe('memory directory seed extension', () => {
-  it('default constructor stays legacy-only (the pin-test contract)', async () => {
-    const stack = makeUserStack(false);
-    expect(await stack.directory.listPermissions()).toHaveLength(45);
+describe('directory resource permission seed', () => {
+  it('without the resource seed the catalog stays legacy-only', async () => {
+    const stack = await makeUserStack(false);
+    // A later identity migration retires websearch.manage from the seeded catalog.
+    expect(await stack.directory.listPermissions()).toHaveLength(44);
     await stack.seedUser('admin', ['tenant_admin']);
     expect(
       await stack.service.authorize({
@@ -228,9 +215,9 @@ describe('memory directory seed extension', () => {
     ).toEqual({ allowed: false, reason: 'unknown_permission' });
   });
 
-  it('the extension layers the resource codes on top (deployment order, memory twin)', async () => {
-    const stack = makeUserStack(true);
-    expect(await stack.directory.listPermissions()).toHaveLength(56);
+  it('the resource seed layers the resource codes on top', async () => {
+    const stack = await makeUserStack(true);
+    expect(await stack.directory.listPermissions()).toHaveLength(55);
     await stack.seedUser('admin', ['tenant_admin']);
     expect(
       await stack.service.authorize({
@@ -249,28 +236,31 @@ describe('memory directory seed extension', () => {
 describe('resource grants per role through authorize()', () => {
   const memberGets = ['plugin.read', 'plugin.invoke'];
 
-  async function decideFor(role: string, permission: string) {
-    const stack = makeUserStack(true);
+  async function decisionsFor(role: string) {
+    const stack = await makeUserStack(true);
     await stack.seedUser(`u-${role}`, [role]);
-    return stack.service.authorize({
-      subjectId: `u-${role}`,
-      scope: { kind: 'tenant', tenantId: TENANT },
-      permission
-    });
+    return (permission: string) =>
+      stack.service.authorize({
+        subjectId: `u-${role}`,
+        scope: { kind: 'tenant', tenantId: TENANT },
+        permission
+      });
   }
 
   for (const role of ['system_admin', 'tenant_admin']) {
     it(`${role}: every resource code allowed, every denial is not_granted`, async () => {
+      const decideFor = await decisionsFor(role);
       for (const code of RESOURCE_PERMISSION_CODES) {
-        const decision = await decideFor(role, code);
+        const decision = await decideFor(code);
         expect(decision, `${role} × ${code}`).toEqual({ allowed: true, reason: 'allow' });
       }
     });
   }
 
   it('member: read + invoke only — and the mcp wall holds', async () => {
+    const decideFor = await decisionsFor('member');
     for (const code of RESOURCE_PERMISSION_CODES) {
-      const decision = await decideFor('member', code);
+      const decision = await decideFor(code);
       if (memberGets.includes(code)) {
         expect(decision, `member × ${code}`).toEqual({ allowed: true, reason: 'allow' });
       } else {
@@ -289,8 +279,9 @@ describe('resource grants per role through authorize()', () => {
     'team_owner'
   ]) {
     it(`${role}: nothing in the resource slice (seeded but not granted)`, async () => {
+      const decideFor = await decisionsFor(role);
       for (const code of RESOURCE_PERMISSION_CODES) {
-        const decision = await decideFor(role, code);
+        const decision = await decideFor(code);
         expect(decision, `${role} × ${code}`).toEqual({ allowed: false, reason: 'not_granted' });
       }
     });
@@ -336,22 +327,18 @@ function fakeAccounts() {
   return { put, rows, authority };
 }
 
-function makeServiceStack(authority: ServiceAccountAuthority | null) {
-  const users = new InMemoryIdentityStore();
-  const directory = new InMemoryRoleDirectoryStore(users, () => FIXED_NOW, {
-    permissions: RESOURCE_PERMISSION_DEFINITIONS,
-    grants: RESOURCE_ROLE_GRANTS as Readonly<Record<string, readonly string[]>>
-  });
-  directory.defineTenantStatus(TENANT, 'active');
+async function makeServiceStack(authority: ServiceAccountAuthority | null) {
+  const identity = await openDirectory(true);
+  await identity.defineTenant(TENANT, { status: 'active' });
   const service = new IdentityAuthorizationService({
-    users,
-    directory,
+    users: identity.users,
+    directory: identity.directory,
     serviceAccounts: authority,
-    transactor: new MemoryIdentityTransactor(),
-    audit: new InMemoryIdentityAuditLog(),
+    transactor: identity.transactor,
+    audit: identity.audit,
     now: () => FIXED_NOW
   });
-  return { users, directory, service };
+  return { identity, users: identity.users, service };
 }
 
 const svcScope = (tenantId = TENANT): AuthorizationScope => ({ kind: 'tenant', tenantId });
@@ -366,7 +353,7 @@ describe('service subjects through authorize()', () => {
   it('allows exactly what the account scopes name — no roles, no wildcards', async () => {
     const { put, authority } = fakeAccounts();
     put(TENANT, 'svc123456789');
-    const stack = makeServiceStack(authority);
+    const stack = await makeServiceStack(authority);
     expect(await stack.service.authorize(svcQuery('mcp.call'))).toEqual({
       allowed: true,
       reason: 'allow'
@@ -386,7 +373,7 @@ describe('service subjects through authorize()', () => {
     // Membership is exact-code: a '*' scope names no directory code.
     const { put: put2, authority: authority2 } = fakeAccounts();
     put2(TENANT, 'svc123456789', { scopes: ['mcp.*'] });
-    const stack2 = makeServiceStack(authority2);
+    const stack2 = await makeServiceStack(authority2);
     expect(await stack2.service.authorize(svcQuery('mcp.call'))).toEqual({
       allowed: false,
       reason: 'not_granted'
@@ -396,7 +383,7 @@ describe('service subjects through authorize()', () => {
   it('denies unknown accounts and foreign-tenant reads as unknown_subject', async () => {
     const { put, authority } = fakeAccounts();
     put(TENANT, 'svc123456789');
-    const stack = makeServiceStack(authority);
+    const stack = await makeServiceStack(authority);
     expect(await stack.service.authorize(svcQuery('mcp.call', 'ghost00000000'))).toEqual({
       allowed: false,
       reason: 'unknown_subject'
@@ -413,7 +400,7 @@ describe('service subjects through authorize()', () => {
   it('platform scope and the empty-string tenant scope are unreachable', async () => {
     const { put, authority } = fakeAccounts();
     put(TENANT, 'svc123456789');
-    const stack = makeServiceStack(authority);
+    const stack = await makeServiceStack(authority);
     expect(
       await stack.service.authorize({ ...svcQuery('mcp.call'), scope: { kind: 'platform' } })
     ).toEqual({ allowed: false, reason: 'scope_mismatch' });
@@ -425,7 +412,7 @@ describe('service subjects through authorize()', () => {
   it('an unseeded code is unknown_permission for a healthy account too', async () => {
     const { put, authority } = fakeAccounts();
     put(TENANT, 'svc123456789');
-    const stack = makeServiceStack(authority);
+    const stack = await makeServiceStack(authority);
     expect(await stack.service.authorize(svcQuery('no.such.permission'))).toEqual({
       allowed: false,
       reason: 'unknown_permission'
@@ -435,7 +422,7 @@ describe('service subjects through authorize()', () => {
   it('disabling the account flips the very next decision (no cache)', async () => {
     const { put, rows, authority } = fakeAccounts();
     put(TENANT, 'svc123456789');
-    const stack = makeServiceStack(authority);
+    const stack = await makeServiceStack(authority);
     expect(await stack.service.authorize(svcQuery('mcp.call'))).toEqual({
       allowed: true,
       reason: 'allow'
@@ -452,7 +439,7 @@ describe('service subjects through authorize()', () => {
     for (const status of ['suspended', 'archived', 'missing'] as const) {
       const { put, authority } = fakeAccounts();
       put(TENANT, 'svc123456789', { owner: { userId: 'owner-1', status } });
-      const stack = makeServiceStack(authority);
+      const stack = await makeServiceStack(authority);
       expect(status).toBeDefined();
       expect(await stack.service.authorize(svcQuery('mcp.call'))).toEqual({
         allowed: false,
@@ -464,12 +451,12 @@ describe('service subjects through authorize()', () => {
   it('tenant status gates the service path identically', async () => {
     const { put, authority } = fakeAccounts();
     put(TENANT, 'svc123456789');
-    const stack = makeServiceStack(authority);
+    const stack = await makeServiceStack(authority);
     expect(await stack.service.authorize(svcQuery('mcp.call'))).toEqual({
       allowed: true,
       reason: 'allow'
     });
-    stack.directory.defineTenantStatus(TENANT, 'suspended');
+    await stack.identity.defineTenant(TENANT, { status: 'suspended' });
     expect(await stack.service.authorize(svcQuery('mcp.call'))).toEqual({
       allowed: false,
       reason: 'tenant_suspended'
@@ -477,14 +464,14 @@ describe('service subjects through authorize()', () => {
     // A tenant with no registered status row is unknown, never assumed active.
     const { put: put2, authority: authority2 } = fakeAccounts();
     put2('tenant-z', 'svc123456789');
-    const stack2 = makeServiceStack(authority2);
+    const stack2 = await makeServiceStack(authority2);
     expect(
       await stack2.service.authorize({ ...svcQuery('mcp.call'), scope: svcScope('tenant-z') })
     ).toEqual({ allowed: false, reason: 'unknown_tenant' });
   });
 
   it('an unwired service-account dependency throws, never answers', async () => {
-    const stack = makeServiceStack(null);
+    const stack = await makeServiceStack(null);
     await expect(stack.service.authorize(svcQuery('mcp.call'))).rejects.toBeInstanceOf(
       AuthorizationUnavailableError
     );
@@ -493,17 +480,15 @@ describe('service subjects through authorize()', () => {
   it('a broken directory dependency throws for service subjects too', async () => {
     const { put, authority } = fakeAccounts();
     put(TENANT, 'svc123456789');
-    const stack = makeServiceStack(authority);
-    const users = new InMemoryIdentityStore();
+    const stack = await makeServiceStack(authority);
     const broken = new IdentityAuthorizationService({
-      users,
+      users: stack.users,
       directory: null,
       serviceAccounts: authority,
-      transactor: new MemoryIdentityTransactor(),
-      audit: new InMemoryIdentityAuditLog(),
+      transactor: stack.identity.transactor,
+      audit: stack.identity.audit,
       now: () => FIXED_NOW
     });
-    void stack;
     await expect(broken.authorize(svcQuery('mcp.call'))).rejects.toBeInstanceOf(
       AuthorizationUnavailableError
     );
@@ -512,7 +497,7 @@ describe('service subjects through authorize()', () => {
   it("subjectKind 'user' stays the default and reads the users store, not accounts", async () => {
     const { put, authority } = fakeAccounts();
     put(TENANT, 'svc123456789');
-    const stack = makeServiceStack(authority);
+    const stack = await makeServiceStack(authority);
     await stack.users.createUser({
       id: 'human-1',
       tenantId: TENANT,

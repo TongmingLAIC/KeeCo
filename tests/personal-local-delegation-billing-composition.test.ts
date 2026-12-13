@@ -7,12 +7,16 @@ import type { ModelCatalogStore } from '@keeco/model-gateway';
 import { SqliteDatabase } from '@keeco/storage';
 import { MemoryBudgetReservations } from '../packages/quota/src/reservations.js';
 import { createPersonalLocalDelegationBilling } from '../apps/api/src/local-entry.js';
-import { SqliteDelegationInboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-sqlite.js';
-import { SqliteDelegationOutboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-sqlite.js';
 import {
-  DelegationBudgetReconciler,
-  SqliteDelegationUsageStore
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-usage.js';
+  openSqliteDelegationInboxStore,
+  type SqlDelegationInboxStore
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-store.js';
+import { openSqliteDelegationOutboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-store.js';
+import { DelegationBudgetReconciler } from '../packages/plugins/src/modules/sessions/service/src/delegation-usage.js';
+import {
+  openSqliteDelegationUsageStore,
+  type SqlDelegationUsageStore
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-usage-store.js';
 import {
   DelegationBudgetRecovery,
   type DelegationBudgetLedgerPort,
@@ -53,8 +57,8 @@ const REFERENCE = 'resv-bill';
 describe('execution: personal local delegation billing composition (R21)', () => {
   let directory: string;
   let database: SqliteDatabase;
-  let inbox: SqliteDelegationInboxStore;
-  let usage: SqliteDelegationUsageStore;
+  let inbox: SqlDelegationInboxStore;
+  let usage: SqlDelegationUsageStore;
   let ledger: MemoryBudgetReservations;
   let budget: DelegationBudgetLedgerPort;
   let settlements: Array<{ id: string; actual: number | null }>;
@@ -194,11 +198,9 @@ describe('execution: personal local delegation billing composition (R21)', () =>
     directory = await mkdtemp(join(tmpdir(), 'keeco-delegation-billing-'));
     database = await SqliteDatabase.open(join(directory, 'billing.db'));
     // 'delegations' domain chain: v1 inbox → v2 outbox → v3 usage.
-    inbox = new SqliteDelegationInboxStore(database);
-    await inbox.initialize();
-    await new SqliteDelegationOutboxStore(database).initialize();
-    usage = new SqliteDelegationUsageStore(database);
-    await usage.initialize();
+    inbox = await openSqliteDelegationInboxStore(database);
+    await openSqliteDelegationOutboxStore(database);
+    usage = await openSqliteDelegationUsageStore(database);
     ledger = new MemoryBudgetReservations(() => T0.getTime());
     settlements = [];
     confirms = [];

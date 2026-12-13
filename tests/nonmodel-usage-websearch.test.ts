@@ -9,7 +9,7 @@ import {
 } from '@keeco/usage';
 import {
   createWebSearchUsageAdapter,
-  InMemoryPolicyStore,
+  InMemoryProviderStore,
   InMemoryWebSearchAudit,
   SafeWebTransport,
   WebSearchService,
@@ -30,7 +30,7 @@ async function setup(usageStore?: NonModelUsageStore, deadline = 1000, usage?: U
   const net = await fixture();
   cleanup.push(() => net.close());
   const ledger = new InMemoryUsageStore();
-  const store = new InMemoryPolicyStore(['tenant']);
+  const store = new InMemoryProviderStore();
   store.setProvider({ kind: 'duckduckgo', endpoint: `${net.origin}/ddg`, enabled: true });
   const service = new WebSearchService({
     store,
@@ -45,7 +45,7 @@ async function setup(usageStore?: NonModelUsageStore, deadline = 1000, usage?: U
         return { allowed: true };
       }
     },
-    credentials: null,
+    network: { internetBlacklist: [], internalWhitelist: ['fixture.test'] },
     usage: usage ?? createWebSearchUsageAdapter(new NonModelUsageMeter(usageStore ?? ledger)),
     timeoutMs: deadline,
     transport: new SafeWebTransport({
@@ -62,7 +62,6 @@ async function setup(usageStore?: NonModelUsageStore, deadline = 1000, usage?: U
     })
   });
   cleanup.push(() => service.close());
-  await service.putACL(actor, { internalWhitelist: ['fixture.test'] });
   return { net, ledger, service };
 }
 describe('real WebSearch execution to existing non-model usage authority', () => {

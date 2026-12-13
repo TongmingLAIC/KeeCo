@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ArtifactService, PgArtifactMetaStore } from '@keeco/artifacts';
+import type { ArtifactMetaStore, ArtifactService } from '@keeco/artifacts';
 import { configSchema, type AppConfig } from '@keeco/config';
 import type { IdentityAuthorizationService } from '@keeco/identity';
 import type { MonitorService } from '@keeco/monitor';
@@ -31,11 +31,7 @@ function fakePool() {
 
 const testConfig: AppConfig = configSchema.parse({ logging: { level: 'silent' } });
 
-function assemble(overrides: {
-  pool: Pool | null;
-  full?: boolean;
-  config?: AppConfig;
-}) {
+function assemble(overrides: { pool: Pool | null; full?: boolean; config?: AppConfig }) {
   const borrowed: Array<{ name: string; close: () => unknown }> = [];
   const records: Array<{ name: string; level: string }> = [];
   let resolverCalls = 0;
@@ -66,7 +62,7 @@ function assemble(overrides: {
         } as unknown as IdentityAuthorizationService)
       : null,
     artifacts: overrides.full ? ({} as ArtifactService) : null,
-    artifactMeta: overrides.full ? ({} as PgArtifactMetaStore) : null,
+    artifactMeta: overrides.full ? ({} as ArtifactMetaStore) : null,
     secretsBox: overrides.full ? ({} as SecretsBox) : null,
     nativeRunResolver: () => {
       resolverCalls += 1;

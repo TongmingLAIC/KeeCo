@@ -1,0 +1,61 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Model
+metadata:
+  namespace: keeco
+  name: alibaba-cn
+  version: 0.1.0
+  title: '阿里云百炼（中国）'
+  i18n: { en-US: { title: Alibaba Cloud Model Studio (China) } }
+spec:
+  presentation: { mark: bailian, featured: true }
+  credentials:
+    api-key: { label: API Key, secret: true }
+  endpoints:
+    alibaba-cn:
+      title: '阿里云百炼（中国）'
+      i18n: { en-US: { title: Alibaba Cloud Model Studio (China) } }
+      baseUrl: https://dashscope.aliyuncs.com/compatible-mode/v1
+      credentialOptions: [api-key]
+  services:
+    language:
+      routes:
+        alibaba-cn:
+          endpoint: alibaba-cn
+          protocol: openai.chat
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: openai.models }
+          setup:
+            order: 4
+            suggestedModel: 'qwen3.7-plus'
+            models:
+              - {
+                  id: qwen3.8-max,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1000000
+                }
+              - {
+                  id: qwen3.6-plus,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1000000
+                }
+              - {
+                  id: qwen3.5-plus,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1000000
+                }
+              - { id: glm-5.2, tools: true, reasoning: true, contextLength: 1000000 }
+              - { id: deepseek-v4-pro, tools: true, reasoning: true, contextLength: 1000000 }
+              - { id: deepseek-v4-flash, tools: true, reasoning: true, contextLength: 1000000 }
+              - {
+                  id: kimi-k2.7-code,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 262144
+                }

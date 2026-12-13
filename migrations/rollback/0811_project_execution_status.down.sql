@@ -1,0 +1,4 @@
+DROP INDEX project_command_executions_status;
+DROP TRIGGER project_command_executions_fill_status ON project_command_executions;
+DROP FUNCTION project_command_executions_fill_status();
+ALTER TABLE project_command_executions DROP COLUMN status;

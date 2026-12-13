@@ -1,7 +1,6 @@
 import { approvalOptionsKey } from '@keeco/shared/pluginUI/permissionControl';
 import '../plugins/permissionSlots';
 import { productMeasurements } from '@keeco/shared/telemetry/product';
-import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import { useTranslation } from 'react-i18next';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -25,6 +24,7 @@ import type { SessionItemView } from '../session/types';
 import type { ApprovalRequest } from './approvalPresentation';
 import type { ConnectionInteractionView, ConnectionInteractionResponse } from '@keeco/contracts';
 import { PluginSurface, SlotOutlet } from '@keeco/components/advanced/PluginSurface';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 
 interface InteractionDockProps {
   presentation?: 'attached' | 'inline';
@@ -221,7 +221,7 @@ export default function InteractionDock({
           owner={{
             scopeKey: approvalKey,
             inline: presentation === 'inline',
-            allowTaskPermission: allowTaskPermission && !hasMobileNativeCarrier(),
+            allowTaskPermission: allowTaskPermission && hostCapability('taskPermissions'),
             request: current.request,
             pager,
             busy: !!pending[approvalKey] || !!submitted[approvalKey],

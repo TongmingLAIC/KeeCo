@@ -65,7 +65,9 @@ export function officeSheetInsertItems(
   insertChart?: (chartType: SheetChartType, showValues: boolean) => void,
   chartOptions?: { showValues: boolean; onToggleShowValues: (next: boolean) => void },
   insertRows?: (edit: { at: number; count: number }) => void,
-  insertColumns?: (edit: { at: number; count: number }) => void
+  insertColumns?: (edit: { at: number; count: number }) => void,
+  link?: { edit: (cell: string) => void; cell?: string; current?: string },
+  insertCells?: (shift: 'right' | 'down') => void
 ): Items {
   const selected = sheetRange(range);
   const rows = selected ? selected.bottom - selected.top + 1 : 1;
@@ -159,21 +161,41 @@ export function officeSheetInsertItems(
     label: quick ? interfaceCopy('行列') : interfaceCopy('插入行列'),
     children: rowChildren
   };
+  const cellShifts: Items = insertCells
+    ? [
+        {
+          key: 'insert-cells:right',
+          label: interfaceCopy('插入单元格，现有单元格右移'),
+          disabled: !selected,
+          onClick: () => selected && insertCells('right')
+        },
+        {
+          key: 'insert-cells:down',
+          label: interfaceCopy('插入单元格，现有单元格下移'),
+          disabled: !selected,
+          onClick: () => selected && insertCells('down')
+        }
+      ]
+    : pendingItems('insert-cells', [
+        interfaceCopy('插入单元格，现有单元格右移'),
+        interfaceCopy('插入单元格，现有单元格下移')
+      ]);
   const cells = {
     key: 'insert-cells',
     label: interfaceCopy('单元格'),
-    children: pendingItems('insert-cells', [
-      interfaceCopy('插入单元格，现有单元格右移'),
-      interfaceCopy('插入单元格，现有单元格下移')
-    ])
+    children: cellShifts
   };
+  const linkItem = link?.cell
+    ? {
+        key: 'insert-link',
+        label: interfaceCopy(link.current ? '编辑链接' : '链接'),
+        onClick: () => link.edit(link.cell!)
+      }
+    : pending('insert-object:2', interfaceCopy('链接'));
   const objects = [
     chartItem,
-    ...pendingItems('insert-object', [
-      interfaceCopy('迷你图'),
-      interfaceCopy('形状'),
-      interfaceCopy('链接')
-    ])
+    ...pendingItems('insert-object', [interfaceCopy('迷你图'), interfaceCopy('形状')]),
+    linkItem
   ];
   const pivot = pending('insert-pivot', interfaceCopy('数据透视表'));
   if (quick)
@@ -196,6 +218,36 @@ export function officeSheetInsertItems(
     cells,
     ...objects,
     pending('insert-floating-image', interfaceCopy('浮动图片'))
+  ];
+}
+
+/** Delete the selected rows/columns. Each entry goes live only when its handler
+ *  and a selection are present; the rest stay pending. */
+export function officeSheetDeleteItems(
+  range: string,
+  deleteRows?: (edit: { at: number; count: number }) => void,
+  deleteColumns?: (edit: { at: number; count: number }) => void
+): Items {
+  const selected = sheetRange(range);
+  const rows = selected ? selected.bottom - selected.top + 1 : 1;
+  const columns = selected ? selected.right - selected.left + 1 : 1;
+  const rowsLabel = interfaceCopy('删除{{v0}}行', { v0: rows });
+  const columnsLabel = interfaceCopy('删除{{v0}}列', { v0: columns });
+  return [
+    deleteRows && selected
+      ? {
+          key: 'delete-rows',
+          label: rowsLabel,
+          onClick: () => deleteRows({ at: selected.top, count: rows })
+        }
+      : pending('delete-rows', rowsLabel),
+    deleteColumns && selected
+      ? {
+          key: 'delete-columns',
+          label: columnsLabel,
+          onClick: () => deleteColumns({ at: selected.left, count: columns })
+        }
+      : pending('delete-columns', columnsLabel)
   ];
 }
 
@@ -244,7 +296,15 @@ export function officeSheetCommonFunctionItems(
 
 export function officeSheetFormulaItems(
   insert?: (functionName: string) => void,
-  disabled = false
+  disabled = false,
+  nameManager?: { open: () => void; disabled: boolean },
+  calcMode?: {
+    current: 'auto' | 'manual';
+    set: (mode: 'auto' | 'manual') => void;
+    disabled: boolean;
+  },
+  quickName?: { open: () => void; disabled: boolean },
+  functionLibrary?: { open: () => void; disabled: boolean }
 ): Items {
   return [
     {
@@ -254,22 +314,67 @@ export function officeSheetFormulaItems(
       },
       children: officeSheetCommonFunctionItems(insert, disabled)
     },
-    ...pendingItems('formula-category', [
-      '财务',
-      '日期与时间',
-      '数学与三角函数',
-      '统计',
-      '查找与引用',
-      '文本',
-      '逻辑',
-      '信息',
-      '工程',
-      '数据库',
-      '兼容性',
-      '特色函数'
-    ]),
+    ...(functionLibrary
+      ? [
+          {
+            key: 'formula-category:library',
+            label: interfaceCopy('函数库…'),
+            disabled: functionLibrary.disabled,
+            onClick: functionLibrary.open
+          }
+        ]
+      : pendingItems('formula-category', [
+          '财务',
+          '日期与时间',
+          '数学与三角函数',
+          '统计',
+          '查找与引用',
+          '文本',
+          '逻辑',
+          '信息',
+          '工程',
+          '数据库',
+          '兼容性',
+          '特色函数'
+        ])),
     { type: 'divider' },
-    ...pendingItems('formula-tools', ['名称管理', '快速创建', '计算选项'])
+    nameManager
+      ? {
+          key: 'formula-tools:name-manager',
+          label: interfaceCopy('名称管理'),
+          disabled: nameManager.disabled,
+          onClick: nameManager.open
+        }
+      : pending('formula-tools:name-manager', interfaceCopy('名称管理')),
+    quickName
+      ? {
+          key: 'formula-tools:quick-create',
+          label: interfaceCopy('快速创建'),
+          disabled: quickName.disabled,
+          onClick: quickName.open
+        }
+      : pending('formula-tools:quick-create', interfaceCopy('快速创建')),
+    calcMode
+      ? {
+          key: 'formula-tools:calc-mode',
+          label: interfaceCopy('计算选项'),
+          disabled: calcMode.disabled,
+          children: [
+            {
+              key: 'formula-tools:calc-mode:auto',
+              label: `${calcMode.current === 'auto' ? '✓ ' : ''}${interfaceCopy('自动计算')}`,
+              disabled: calcMode.disabled,
+              onClick: () => calcMode.set('auto')
+            },
+            {
+              key: 'formula-tools:calc-mode:manual',
+              label: `${calcMode.current === 'manual' ? '✓ ' : ''}${interfaceCopy('手动计算')}`,
+              disabled: calcMode.disabled,
+              onClick: () => calcMode.set('manual')
+            }
+          ]
+        }
+      : pending('formula-tools:calc-mode', interfaceCopy('计算选项'))
   ];
 }
 

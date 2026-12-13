@@ -2,6 +2,9 @@
   overflow: auto;
   container-type: inline-size;
 }
+.memory-catalog > .memory-heading:empty {
+  display: none;
+}
 .memory-catalog,
 .memory-catalog-section {
   display: grid;

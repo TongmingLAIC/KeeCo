@@ -1,18 +1,20 @@
-import { boundedTestDatabase } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   AgentAdmissionService,
   AgentAuthoringService,
   AgentLifecycleService,
   CandidateConfigurationService,
   InMemoryAgentPlatformStore,
-  PgAgentPlatformStore,
   NativeAgentBuildService,
   WorkflowAuthoringService,
   WorkflowLifecycleService,
@@ -25,7 +27,8 @@ import {
   GRAPH_WORKFLOW_COMPILER_VERSION,
   emptyEditorDocument,
   verifyNativeCandidate,
-  type AgentPlatformStore
+  type AgentPlatformStore,
+  SqlAgentPlatformStore
 } from '@keeco/agent-platform';
 import { buildApp } from '../apps/api/src/app.js';
 
@@ -161,12 +164,12 @@ async function database() {
   const pool = createPool(config, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   return { pool, config };
 }
 
@@ -323,7 +326,12 @@ describe('definition persistence (memory)', () =>
   contract(async () => new InMemoryAgentPlatformStore()));
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 describePg('definition persistence (PostgreSQL)', () => {
-  contract(async () => new PgAgentPlatformStore((await database()).pool));
+  contract(
+    async () =>
+      new SqlAgentPlatformStore(postgresEngine((await database()).pool, { detached: true }), {
+        personalDataOwner: 'accountId'
+      })
+  );
   it('lets a registered person without admin roles save original drafts/layouts and read them after app restart', async () => {
     const { pool, config: databaseConfig } = await database();
     const config = configSchema.parse({ database: databaseConfig, logging: { level: 'silent' } });

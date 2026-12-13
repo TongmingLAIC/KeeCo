@@ -36,6 +36,7 @@ export function requireServerValidationRequest(body: unknown): void {
 
 export interface AgentLifecycleRouteOptions {
   lifecycle: AgentLifecycleService;
+  isManagedAgent?: (tenantId: string, agentId: string) => Promise<boolean>;
   admission?: AgentAdmissionService | null;
   publish?: (
     request: FastifyRequest,
@@ -200,6 +201,11 @@ export function registerAgentLifecycleRoutes(
 ): void {
   const { lifecycle, resolveActor } = options;
 
+  async function requireUnmanaged(tenantId: string, agentId: string) {
+    if (await options.isManagedAgent?.(tenantId, agentId))
+      throw new AgentPlatformError('agent_admission_forbidden', '这个常驻智能体由宿主管理版本。');
+  }
+
   app.post('/api/v1/agents/candidates', async (request, reply) => {
     const who = await resolveActor(request);
     const body = (request.body ?? {}) as { requiredSuites?: string[] };
@@ -282,8 +288,10 @@ export function registerAgentLifecycleRoutes(
           'agent_validation_unavailable',
           'server admission unavailable'
         );
+      const agentId = queryOf(request, 'agentId');
+      await requireUnmanaged(who.tenantId, agentId);
       const { decision } = await options.admission.revoke(who, {
-        agentId: queryOf(request, 'agentId'),
+        agentId,
         candidateId: queryOf(request, 'candidateId'),
         decisionId: queryOf(request, 'decisionId')
       });
@@ -326,6 +334,7 @@ export function registerAgentLifecycleRoutes(
     };
     try {
       const agentId = queryOf(request, 'agentId');
+      await requireUnmanaged(who.tenantId, agentId);
       if (body.publicationTarget !== undefined && body.publicationTarget !== 'enterprise')
         throw new AgentPlatformError('agent_invalid', 'publicationTarget is invalid');
       const enterprise = body.publicationTarget === 'enterprise';
@@ -383,6 +392,7 @@ export function registerAgentLifecycleRoutes(
         ...(typeof resource === 'string' ? { agentId: resource.trim() } : {}),
         releaseId: queryOf(request, 'releaseId'),
         reasonCode: body.reasonCode,
+        authorizeRelease: (agentId) => requireUnmanaged(who.tenantId, agentId),
         actor: who.userId,
         ...(options.authorizeStoreRevocation
           ? { authorizeStoreRelease: (agentId) => options.authorizeStoreRevocation!(who, agentId) }
@@ -407,6 +417,7 @@ export function registerAgentLifecycleRoutes(
     try {
       if (!body.agentId?.trim() || !body.releaseId?.trim())
         throw new AgentPlatformError('agent_invalid', 'agentId and releaseId are required');
+      await requireUnmanaged(who.tenantId, body.agentId);
       const installation = await lifecycle.install({
         tenantId: who.tenantId,
         agentId: body.agentId,
@@ -423,9 +434,11 @@ export function registerAgentLifecycleRoutes(
   app.post('/api/v1/agent-installations/uninstall', async (request, reply) => {
     const who = await resolveActor(request);
     try {
+      const agentId = queryOf(request, 'agentId');
+      await requireUnmanaged(who.tenantId, agentId);
       const installation = await lifecycle.uninstall({
         tenantId: who.tenantId,
-        agentId: queryOf(request, 'agentId'),
+        agentId,
         actor: who.userId
       });
       return toInstallationView(installation);
@@ -448,6 +461,7 @@ export function registerAgentLifecycleRoutes(
     try {
       if (!body.agentId?.trim() || !body.revisionId?.trim())
         throw new AgentPlatformError('agent_invalid', 'agentId and revisionId are required');
+      await requireUnmanaged(who.tenantId, body.agentId);
       const { release, installation, replayed } = await lifecycle.activateForPersonalUse({
         tenantId: who.tenantId,
         agentId: body.agentId,

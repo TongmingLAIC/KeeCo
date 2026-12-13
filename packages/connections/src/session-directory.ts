@@ -17,6 +17,11 @@ export function mergeDirectoryGroups(groups: PeerSessionDirectoryGroup[]) {
       result.set(group.deviceId, { ...group, sessions: [...group.sessions] });
       continue;
     }
+    if (!previous.canCreateSession && group.canCreateSession && group.state === 'available') {
+      previous.canCreateSession = true;
+      const pairingId = group.createPairingId ?? group.pairingId;
+      if (pairingId !== previous.pairingId) previous.createPairingId = pairingId;
+    }
     for (const session of group.sessions) {
       const index = previous.sessions.findIndex((item) => item.id === session.id);
       // Select one actual grant; combining permissions would invent authority.
@@ -37,7 +42,7 @@ export function mergeDirectoryGroups(groups: PeerSessionDirectoryGroup[]) {
       previous.state = 'checking';
     else if (previous.state === 'unavailable' && group.state === 'blocked')
       previous.state = 'blocked';
-    previous.sessionsState = incomplete
+    const sessionsState = incomplete
       ? previous.sessions.length
         ? 'partial'
         : 'unavailable'
@@ -48,6 +53,8 @@ export function mergeDirectoryGroups(groups: PeerSessionDirectoryGroup[]) {
             ? 'empty'
             : 'not-shared'
           : undefined;
+    if (sessionsState) previous.sessionsState = sessionsState;
+    else delete previous.sessionsState;
   }
   for (const group of result.values())
     group.sessions.sort(

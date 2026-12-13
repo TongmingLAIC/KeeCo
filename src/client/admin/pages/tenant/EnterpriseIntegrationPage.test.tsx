@@ -49,12 +49,15 @@ afterEach(() => {
 });
 
 describe('EnterpriseIntegrationPage responsibilities', () => {
-  it('renders each provider with its binding action', () => {
+  it('offers a new binding only for Feishu and explains the unavailable providers', () => {
     renderPage();
 
-    for (const provider of ['飞书', '钉钉', '企业微信']) {
-      expect(screen.getByRole('button', { name: provider })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '飞书' })).toBeTruthy();
+    for (const provider of ['钉钉', '企业微信']) {
+      expect(screen.queryByRole('button', { name: new RegExp(provider) })).toBeNull();
     }
+    expect(screen.getByText(/钉钉企业登录与通讯录同步尚未接入/)).toBeTruthy();
+    expect(screen.getByText(/企业微信企业登录尚未接入/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '飞书' }));
     expect(screen.getByRole('button', { name: '保存绑定' }).hasAttribute('disabled')).toBe(true);
     expect(screen.queryByRole('button', { name: '解除企业绑定' })).toBeNull();
@@ -82,7 +85,7 @@ describe('EnterpriseIntegrationPage responsibilities', () => {
 
     expect(screen.getByText('cli_a1b2c3')).toBeTruthy();
     expect(screen.getByText('可发起同步')).toBeTruthy();
-    expect(screen.getAllByText('不可用')).toHaveLength(2);
+    expect(screen.getAllByText('暂不可用')).toHaveLength(4);
     fireEvent.click(screen.getByRole('button', { name: '飞书' }));
     expect(screen.getByDisplayValue('cli_a1b2c3')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '解除企业绑定' }));
@@ -90,15 +93,18 @@ describe('EnterpriseIntegrationPage responsibilities', () => {
     expect(screen.getByText('不会解除个人账号自己的飞书登录方式。')).toBeTruthy();
   });
 
-  it('shows a bound provider without a directory adapter as unavailable in both views', () => {
+  it('keeps an existing DingTalk binding read-only and removable', () => {
     enterpriseState.settings = [
       { tenantId: 'tenant-a', provider: 'dingtalk', enabled: true, corpId: 'demo' }
     ];
     renderPage();
-    expect(screen.getByText('当前不支持')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '钉钉' }));
-    expect(screen.getByText('当前不支持')).toBeTruthy();
-    expect(screen.queryByRole('link', { name: '团队与成员' })).toBeNull();
+    expect(screen.getAllByText('登录不可用').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: /钉钉/ }));
+    expect(screen.getByText('demo')).toBeTruthy();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: '保存绑定' })).toBeNull();
+    expect(screen.getByRole('button', { name: '解除企业绑定' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /团队与成员/ })).toBeNull();
   });
 
   it('renders the email domains card with current domains', () => {
@@ -121,7 +127,7 @@ it('keeps disabled legacy provider identifiers unbound and conceals edit operati
   expect(screen.queryByRole('button', { name: '编辑' })).toBeNull();
 });
 it.each([
-  [501, '当前服务尚不支持企业邮箱域规则。'],
+  [501, '当前部署未开放邮箱域规则，成员加入与登录不按邮箱域限制。'],
   [503, '邮箱域规则暂不可用']
 ] as const)(
   'isolates unavailable domain policy status %d from provider bindings',

@@ -53,6 +53,7 @@ function comparable(resource: ManifestResource, root: boolean) {
 }
 
 function belongsTo(resource: ManifestResource, path: string) {
+  if (resource.kind === 'Model') return false;
   const declared = resource.spec.path;
   const icon = parseResourceIcon(resource.metadata.icon);
   const group = {

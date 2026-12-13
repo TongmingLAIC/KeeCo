@@ -137,10 +137,12 @@ export function ProjectMark({
 export function ProjectAppearancePicker({
   value,
   onChange,
+  triggerVariant,
   disabled = false
 }: {
   value: ProjectAppearance;
   onChange: (value: ProjectAppearance) => void;
+  triggerVariant?: 'text' | 'outlined';
   disabled?: boolean;
 }) {
   useInterfaceLanguage();
@@ -315,6 +317,7 @@ export function ProjectAppearancePicker({
       <Button
         ref={trigger}
         htmlType="button"
+        variant={triggerVariant}
         className="sess-project-appearance-trigger"
         disabled={disabled}
         aria-label={interfaceCopy('选择项目图标和颜色')}

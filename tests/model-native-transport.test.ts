@@ -23,6 +23,41 @@ async function serve(handler: (req: IncomingMessage, res: ServerResponse) => voi
 }
 
 describe('native operation transport', () => {
+  it('routes Seed-Audio and meters its billable duration from the provider receipt', async () => {
+    const url = 'https://ark.cn-beijing.volces.com/api/v3';
+    const settled: NativeReceipt[] = [];
+    const request = { content: [{ type: 'text', text: 'fixture' }] };
+    const output = await executeNativeModel({
+      binding: {
+        protocol: 'ark.audio.generations',
+        baseUrl: url,
+        model: 'doubao-seed-audio-fixture',
+        apiKey: 'fixture'
+      },
+      request: { protocol: 'ark.audio.generations', body: request },
+      beforeDispatch: async () => {},
+      fetchImpl: async (target, init) => {
+        expect(String(target)).toBe(`${url}/contents/generations`);
+        expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer fixture');
+        expect(JSON.parse(String(init?.body))).toEqual({
+          ...request,
+          model: 'doubao-seed-audio-fixture'
+        });
+        return Response.json({ usage: { duration_ms: 1660, final_duration_ms: 1000 } });
+      },
+      onSettled: async (receipt) => {
+        settled.push(receipt);
+      }
+    });
+    expect(await new Response(output.body).json()).toHaveProperty('usage.duration_ms', 1660);
+    expect(settled).toEqual([
+      expect.objectContaining({
+        status: 'succeeded',
+        measurements: expect.arrayContaining([{ unit: 'audio-second', quantity: '1.66' }])
+      })
+    ]);
+  });
+
   it('preserves quota rejection code/status without sending or reporting provider failure', async () => {
     let calls = 0;
     const baseUrl = await serve((_request, response) => {

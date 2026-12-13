@@ -1,12 +1,15 @@
+import { migrateTestSchema, dropTestSchema } from './helpers/bounded-test-database.js';
 /** D7: latest committed revision provenance. Written for unified verification; not run during development. */
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgSessionStore } from '@keeco/session';
-import { createPgSessionApprovalPolicy } from '@keeco/execution-plane';
+import { createPool, postgresEngine } from '@keeco/storage';
+import { pgSessionStore } from '@keeco/session';
+import { PgRunStore } from '@keeco/agent-runtime';
+import { CapabilityPermissions, createSessionToolApprovalPolicy } from '@keeco/execution-plane';
+import { authorizeOfficeUse } from '@keeco/plugins/documents';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -27,13 +30,13 @@ async function fixture(lane: ReceiptLane) {
   const pool = createPool({ ...config.database, schema }, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
-  const sessions = new PgSessionStore(pool);
+  await migrateTestSchema(pool, schema);
+  const sessions = pgSessionStore(pool);
   const makeSession = async (sourceId: string) =>
     (
       await sessions.ensureSessionByAlias({
@@ -119,7 +122,12 @@ async function fixture(lane: ReceiptLane) {
       );
     }
   };
-  const policy = createPgSessionApprovalPolicy(pool);
+  const policy = createSessionToolApprovalPolicy({
+    runs: new PgRunStore(pool),
+    officeUse: (invocation) =>
+      authorizeOfficeUse(postgresEngine(pool, { detached: true }), invocation),
+    permissions: new CapabilityPermissions(pool)
+  });
   const waiver = (tenantId = TENANT) =>
     policy.waiver({
       runId: 'current-run',

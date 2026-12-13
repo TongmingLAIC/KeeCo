@@ -7,7 +7,7 @@ import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import {
-  SqliteAutomationStore,
+  openSqliteAutomationStore,
   createAutomationPlugin,
   createAutomationCreatorPlugin,
   createSessionAutomationTools,
@@ -24,7 +24,7 @@ import { isJsonValue } from '../packages/harness/src/runtime/values.js';
 async function fixture(authorize?: AutomationPluginOptions['authorize'], now = () => new Date()) {
   const root = await mkdtemp(join(tmpdir(), 'keeco-automation-management-'));
   const db = await SqliteDatabase.open(join(root, 'test.sqlite'));
-  const store = await SqliteAutomationStore.open(db, { now });
+  const store = await openSqliteAutomationStore(db, { now });
   const ctx = new Context();
   const actor = { tenantId: newEntityId(), userId: newEntityId() };
   const agentId = newEntityId();

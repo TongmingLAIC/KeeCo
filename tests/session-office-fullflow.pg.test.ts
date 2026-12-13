@@ -1,5 +1,9 @@
 import { createModelProviderFetch } from '@keeco/model-gateway';
-import { boundedTestDatabase } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -8,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { buildApp } from '../apps/api/src/app.js';
 
 type Message = { role: string; content?: string; tool_call_id?: string };
@@ -171,7 +175,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
     if (!address || typeof address === 'string') throw new Error('Provider socket required');
     let built: Awaited<ReturnType<typeof buildApp>> | undefined;
     try {
-      await migrate(pool, 'migrations', schema);
+      await migrateTestSchema(pool, schema);
       const config = configSchema.parse({
         database,
         artifacts: { directory },
@@ -413,7 +417,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
         provider.close((error) => (error ? reject(error) : done()))
       );
       try {
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
       }

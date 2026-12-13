@@ -1,6 +1,7 @@
 import { newEntityId } from '@keeco/ids';
 import type { SessionCatalogTarget } from '@keeco/contracts';
 import { canonicalJson } from './canonical-json.js';
+import { questionFollowUpRefusal } from './input-event-identity.js';
 import { canonicalEpochMs } from './delegation-canonical-integers.js';
 import { delegationReservationId } from './delegation-budget-ledger.js';
 import { readingPositionOf, contentVisible } from './policy.js';
@@ -1724,7 +1725,7 @@ export class SessionDelegation {
         return complete(existingInput);
       }
       if (this.now().getTime() - leader.answeredAt!.getTime() >= 5 * 60_000) {
-        await this.refuseFollowUp(scope, sessionId, questionId, {
+        await this.refuseFollowUp(scope, sessionId, question, {
           reason: 'follow_up_deadline',
           message: '回答已记录，续行重试超过期限，可继续提交新输入。'
         });
@@ -1737,7 +1738,7 @@ export class SessionDelegation {
       // and the question.answered event above, not the authority ceiling.
       const authorizer = await this.continuationAuthorizer(scope, leader);
       if (!authorizer) {
-        await this.refuseFollowUp(scope, sessionId, questionId, {
+        await this.refuseFollowUp(scope, sessionId, question, {
           reason: 'continuation_authorization_unavailable',
           message: '原任务授权已失效，回答已记录，但无法以原任务身份续行。'
         });
@@ -1787,12 +1788,15 @@ export class SessionDelegation {
         // Every other code is durable (permission, conflict, session
         // state): retrying repeats the same refusal forever. Record the
         // honest terminal fact and stop — the answer itself stands above.
-        await this.refuseFollowUp(scope, sessionId, questionId, {
+        await this.refuseFollowUp(scope, sessionId, question, {
           reason:
             this.now().getTime() - question.answeredAt.getTime() >= 300_000
               ? 'follow_up_deadline'
               : submitted.code,
-          message: `回答已记录，但后续输入提交被拒绝（${submitted.code}），已停止续行。`
+          message:
+            submitted.code === 'unknown_side_effect'
+              ? submitted.message
+              : `回答已记录，但后续输入提交被拒绝（${submitted.code}），已停止续行。`
         });
         return null;
       }
@@ -1889,22 +1893,15 @@ export class SessionDelegation {
   private async refuseFollowUp(
     scope: SessionTenantScope,
     sessionId: string,
-    questionId: string,
+    question: SessionQuestionRecord,
     failure: { reason: string; message: string }
   ): Promise<boolean> {
-    return this.delegations.refuseQuestionFollowUp(scope, sessionId, questionId, {
-      eventId: `question:${questionId}:follow-up-refused`,
-      type: 'question.follow_up_refused',
-      source: {
-        kind: 'question',
-        id: questionId,
-        eventId: `question:${questionId}:follow-up-refused`
-      },
-      actor: { type: 'service', id: 'delegation' },
-      itemId: `question:${questionId}`,
-      payload: { questionId, reason: failure.reason, message: failure.message },
-      occurredAt: this.now()
-    });
+    return this.delegations.refuseQuestionFollowUp(
+      scope,
+      sessionId,
+      question.questionId,
+      questionFollowUpRefusal(question, failure.reason, failure.message, this.now())
+    );
   }
 
   /** Explicit human exit for an answer whose continuation remains pending. */
@@ -1929,7 +1926,7 @@ export class SessionDelegation {
       question.followUpInputId !== null
     )
       return false;
-    return this.refuseFollowUp(scope, sessionId, questionId, {
+    return this.refuseFollowUp(scope, sessionId, question, {
       reason: 'user_abandoned',
       message: '用户已放弃本次回答的续行。'
     });

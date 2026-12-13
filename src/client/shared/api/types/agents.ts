@@ -159,6 +159,7 @@ export interface TenantSkillView extends Omit<AssetDisplayMetadata, 'name' | 'de
   canManage?: boolean;
   enterpriseProvided?: boolean;
   origin?: 'builtin' | 'authored' | 'imported' | 'unrecorded';
+  localPath?: string;
   createdByCurrentUser?: boolean;
   id: string;
   tenantId: string;

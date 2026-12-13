@@ -12,8 +12,8 @@
 import { configPath, loadConfig } from '@keeco/config';
 import { ensureRecommendedSkills } from '@keeco/plugins/office/scenario-skills';
 import { ensureExtendedSkillLibrary } from '@keeco/plugins/skills/library-content';
-import { PgSkillStore, SkillService, type SkillRecord } from '@keeco/skills';
-import { createPool } from '@keeco/storage';
+import { SkillService, SqlSkillStore, type SkillRecord } from '@keeco/skills';
+import { createPool, postgresEngine } from '@keeco/storage';
 
 const args = process.argv.slice(2);
 const flag = (name: string): string | undefined => {
@@ -28,7 +28,7 @@ if (!config.database)
 const pool = createPool(config.database, (error) => {
   console.error('database connection error', error?.message);
 });
-const service = new SkillService(new PgSkillStore(pool));
+const service = new SkillService(new SqlSkillStore(postgresEngine(pool, { detached: true })));
 
 const report = (label: string, skill: SkillRecord): void => {
   const state =

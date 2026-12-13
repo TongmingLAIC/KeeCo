@@ -7,7 +7,7 @@ import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
-import { SqliteStandardPluginStore, StandardPluginService } from '@keeco/plugin-platform';
+import { openSqliteStandardPluginStore, StandardPluginService } from '@keeco/plugin-platform';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   MCP_SCHEMA,
@@ -17,8 +17,8 @@ import {
 } from '@keeco/imports';
 import {
   InstalledMcpOwner,
-  SqliteInstalledMcpStore,
-  SqliteMcpIntentStore,
+  openSqliteInstalledMcpStore,
+  openSqliteMcpIntentStore,
   createMcpPluginExecutorResolver
 } from '@keeco/protocol-mcp';
 import { createPluginTarget, type RunRecord, type InvocationContext } from '@keeco/agent-runtime';
@@ -41,8 +41,8 @@ it('sends workflow MCP arguments through the installed executor and keeps revoca
     const { url, received } = peer;
     const db = await SqliteDatabase.open(join(root, 'test.sqlite'));
     cleanup.push(() => db.close());
-    const installed = await SqliteInstalledMcpStore.open(db);
-    const intents = await SqliteMcpIntentStore.open(db);
+    const installed = await openSqliteInstalledMcpStore(db);
+    const intents = await openSqliteMcpIntentStore(db);
     const actor = {
       tenantId: newEntityId(),
       subjectId: newEntityId(),
@@ -50,7 +50,7 @@ it('sends workflow MCP arguments through the installed executor and keeps revoca
     };
     const principal = { ...actor, workspaceId: newEntityId(), source: 'http-session' as const };
     const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
-    const standardStore = await SqliteStandardPluginStore.open(db, async (tenantId) => ({
+    const standardStore = await openSqliteStandardPluginStore(db, async (tenantId) => ({
       kind: 'enterprise',
       id: tenantId
     }));

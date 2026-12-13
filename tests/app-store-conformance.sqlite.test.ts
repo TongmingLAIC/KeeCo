@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import {
-  SqliteAppStoreCatalog,
-  SqliteAppStoreInstallations
+  openSqliteAppStoreCatalog,
+  openSqliteAppStoreInstallations
 } from '@keeco/plugin-platform/resources';
 import {
   appStoreCatalogConformance,
@@ -19,8 +19,8 @@ describe('App Store shared conformance / SQLite', () => {
     db = await SqliteDatabase.open(join(directory, 'store.sqlite'));
     let now = new Date('2026-10-31T08:00:00Z');
     fixture = {
-      catalog: await SqliteAppStoreCatalog.open(db),
-      store: await SqliteAppStoreInstallations.open(db, { now: () => now }),
+      catalog: await openSqliteAppStoreCatalog(db),
+      store: await openSqliteAppStoreInstallations(db, { now: () => now }),
       setNow(value) {
         now = value;
       }

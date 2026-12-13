@@ -12,6 +12,7 @@ import { PickerPopover } from '@keeco/components/basic/PickerPopover';
 import { apiCommand } from '@keeco/shared/api';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { externalAgentIcons } from '../../shared/assets/logos/coding-agents';
+import './HomeRunningAgents.css';
 
 function RunningAgent({ agent, inline = false }: { agent: RunningAgentGroup; inline?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -95,7 +96,7 @@ function RunningAgent({ agent, inline = false }: { agent: RunningAgentGroup; inl
                     {interfaceCopy('{{count}} 项任务', { count: session.taskCount })}
                   </span>
                 )}
-                <ArrowUpRight size={14} aria-hidden />
+                <ArrowUpRight className="home-agent-navigation-icon" size={14} aria-hidden />
               </Link>
             ) : (
               <Button
@@ -109,7 +110,7 @@ function RunningAgent({ agent, inline = false }: { agent: RunningAgentGroup; inl
                 <span className="home-agent-session-count">
                   {interfaceCopy(opening === session.nativeRef ? '正在打开…' : '原应用')}
                 </span>
-                <ArrowUpRight size={14} aria-hidden />
+                <ArrowUpRight className="home-agent-navigation-icon" size={14} aria-hidden />
               </Button>
             )}
           </li>

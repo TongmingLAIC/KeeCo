@@ -5,8 +5,8 @@ import { useSessionTabs } from './useSessionTabs';
 import { BrowserToolbar } from '@keeco/components/advanced/BrowserToolbar';
 import { LoadFailure, LoadFailureScope } from '@keeco/components/basic/LoadFailure';
 const viewport = vi.hoisted(() => ({ compact: false }));
-vi.mock('../../shared/hooks/useCompactViewport', () => ({
-  useCompactViewport: () => viewport.compact
+vi.mock('../../shared/hooks/useMobileForm', () => ({
+  useMobileForm: () => viewport.compact
 }));
 afterEach(() => {
   cleanup();

@@ -1,21 +1,24 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresIsolatedEngine, postgresEngine } from '@keeco/storage';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
-import { PgAgentPlatformStore } from '@keeco/agent-platform';
-import { PgCreatorStore } from '@keeco/creator-runtime';
-import { PgSessionStore } from '@keeco/session';
+import { SqlAgentPlatformStore } from '@keeco/agent-platform';
+import { SqlCreatorStore } from '@keeco/creator-runtime';
+import { pgSessionStore } from '@keeco/session';
 import { createCreatorNativeTools, creatorCreationArgumentsSchema } from '@keeco/plugins/authoring';
 import {
   createCreatorNativeProvenanceReader,
   createRunPrincipalReader
 } from '@keeco/execution-plane';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { seedToolCreationDispatch } from './helpers/agent-creation-provenance.js';
 import { creatorNativeHost } from './helpers/creator-native-host.js';
 
@@ -29,7 +32,7 @@ test('PG native Creator records the full origin across pools and obeys actual Se
   const pool = createPool(database, () => {}),
     reader = createPool(database, () => {});
   try {
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     for (const legacy of [false, true]) {
       const f = await seedToolCreationDispatch(new PgRunStore(pool), new PgRunLedgerPort(pool), {
         legacy,
@@ -46,7 +49,7 @@ test('PG native Creator records the full origin across pools and obeys actual Se
           }
         }
       });
-      const sessions = new PgSessionStore(pool);
+      const sessions = pgSessionStore(pool);
       const sessionId = newEntityId();
       await sessions.createSession({
         sessionId,
@@ -69,7 +72,12 @@ test('PG native Creator records the full origin across pools and obeys actual Se
         ok: false,
         reason: 'session_binding_mismatch'
       });
-      const host = creatorNativeHost(new PgCreatorStore(pool), new PgAgentPlatformStore(pool));
+      const host = creatorNativeHost(
+        new SqlCreatorStore(postgresIsolatedEngine(pool)),
+        new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+          personalDataOwner: 'accountId'
+        })
+      );
       const creation = createCreatorNativeProvenanceReader({
         store: runs,
         principalOf: createRunPrincipalReader({
@@ -83,8 +91,10 @@ test('PG native Creator records the full origin across pools and obeys actual Se
       )!;
       await tool.run(f.args, run, undefined, f.dispatch);
       const actor = { tenantId: run.tenantId, userId: f.principal.subject.id, sessionId };
-      const jobs = new PgCreatorStore(reader),
-        agents = new PgAgentPlatformStore(reader);
+      const jobs = new SqlCreatorStore(postgresIsolatedEngine(reader)),
+        agents = new SqlAgentPlatformStore(postgresEngine(reader, { detached: true }), {
+          personalDataOwner: 'accountId'
+        });
       const [job] = await jobs.list(actor),
         [agent] = await agents.listAgents(actor.tenantId);
       expect(job?.state).toBe('draft');

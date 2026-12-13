@@ -1,3 +1,7 @@
+import {
+  projectFileNativeTools,
+  type ProjectFileToolHost
+} from '../modules/workspace-files/index.js';
 import type { Context, Fiber } from '@keeco/cordis';
 import { builtinCapabilityOwner } from '../modules/catalog.js';
 import { ownBuiltinTools } from '../modules/owned-tools.js';
@@ -11,20 +15,11 @@ import { memoryTools } from '../modules/memory/index.js';
 import { websearchTools } from '../modules/websearch/index.js';
 import { skillTools } from '../modules/skills/index.js';
 import { interactionNativeTools } from '../modules/interactions/index.js';
-import {
-  projectManagementTools,
-  projectContextTools,
-  projectGitTools
-} from '../modules/projects/index.js';
-import type { ProjectToolHost, ProjectGitToolHost } from '../modules/projects/tools.js';
-import {
-  projectFileNativeTools,
-  projectProcessNativeTools
-} from '../modules/project-files/index.js';
-import type {
-  ProjectFileToolHost,
-  ProjectProcessToolHost
-} from '../modules/project-files/tools.js';
+import { projectManagementTools, projectContextTools } from '../modules/projects/index.js';
+import { gitTools, type GitToolHost } from '../modules/git/index.js';
+import type { ProjectToolHost } from '../modules/projects/tools.js';
+import { projectProcessNativeTools } from '../modules/project-files/index.js';
+import type { ProjectProcessToolHost } from '../modules/project-files/tools.js';
 import { sessionManagementTools } from '../modules/session-management/index.js';
 import type { WorkManagement } from '../modules/work-management/index.js';
 
@@ -37,7 +32,7 @@ export function createCoreToolContributions(options: {
   session: () =>
     | (SessionRuntimeHost &
         ProjectToolHost &
-        ProjectGitToolHost &
+        GitToolHost &
         ProjectFileToolHost &
         ProjectProcessToolHost & { management?: WorkManagement })
     | null;
@@ -49,6 +44,7 @@ export function createCoreToolContributions(options: {
   return [
     ...agentRuntimeTools({
       ...options.runtime,
+      resourceAccess: options.session,
       moduleForCapability: builtinCapabilityOwner,
       beforeFinish: beforePublish
     }),
@@ -62,7 +58,7 @@ export function createCoreToolContributions(options: {
     ...sessionManagementTools(() => options.session()?.management),
     ...projectManagementTools(() => options.session()?.management),
     ...projectContextTools(options.session),
-    ...projectGitTools(options.session),
+    ...gitTools(options.session),
     ...projectFileNativeTools(options.session, async (run) => {
       await options.session()?.revisionTasks?.beforePublish(run);
     }),

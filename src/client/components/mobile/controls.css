@@ -6,6 +6,6 @@
     min-width: 44px;
   }
   .agent-input-composer {
-    scroll-margin-bottom: env(safe-area-inset-bottom, 0px);
+    scroll-margin-bottom: var(--keeco-safe-bottom);
   }
 }

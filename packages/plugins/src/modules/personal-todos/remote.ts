@@ -1,9 +1,9 @@
 import { mobileAccountTodoSchema } from '@keeco/contracts';
-import type { SqliteAccountConnections, OutboundCredentialPort } from '@keeco/identity/portable';
+import type { AccountConnections, OutboundCredentialPort } from '@keeco/identity/portable';
 /** Fixed account-resource operation. No arbitrary origin, URL, account assertion or credential reaches the renderer. */
 export async function requestAccountTodos(
   deps: {
-    links: Pick<SqliteAccountConnections, 'list'>;
+    links: Pick<AccountConnections, 'list'>;
     credentials: Pick<OutboundCredentialPort, 'outboundCredentialOf'>;
     owner: () => Promise<string | null>;
     fetchImpl?: typeof fetch;

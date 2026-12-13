@@ -6,6 +6,14 @@ export interface OfficeElement {
   name: string;
   capability: string;
   text: string;
+  /** External hyperlink target (http(s):// or mailto:), when the element has one. */
+  hyperlink?: string;
+  /** Picture crop as percent insets, when the image is cropped. */
+  crop?: { left: number; top: number; right: number; bottom: number };
+  /** Text column count (a:bodyPr@numCol), when the body flows into >1 column. */
+  textColumns?: number;
+  /** Text body direction (a:bodyPr@vert), when it is not the default horizontal. */
+  textDirection?: 'vert' | 'vert270' | 'eaVert';
   paragraphs: {
     paragraphId: string;
     text: string;
@@ -48,6 +56,9 @@ export interface OfficeElement {
   flipH?: boolean;
   /** Mirrored vertically. */
   flipV?: boolean;
+  /** Picture brightness/contrast adjustment (a:lum) as percent offsets in
+   *  -100..100, when the image carries one. */
+  lum?: { brightness: number; contrast: number };
   fillColor?: string;
   /** Solid fill transparency in percent; undefined when opaque or absent. */
   fillTransparency?: number;
@@ -69,6 +80,8 @@ export interface OfficeElement {
   glow?: boolean;
   /** Soft-edge blur radius in points; undefined when the shape has no soft edge. */
   softEdgePt?: number;
+  /** Preset geometry name (a:prstGeom@prst) the shape currently draws with. */
+  shapePreset?: string;
   textColor?: string;
   fontSizePt?: number;
   bold?: boolean;
@@ -94,6 +107,16 @@ export interface OfficeElement {
     anchor?: 'top' | 'center' | 'bottom';
   }[];
   tableGeometry?: { headerRows: number; rowHeights: number[]; columnWidths: number[] };
+  /** Native table style: the a:tableStyleId GUID plus which banding options are on. */
+  tableStyle?: {
+    styleId?: string;
+    firstRow: boolean;
+    lastRow: boolean;
+    firstColumn: boolean;
+    lastColumn: boolean;
+    bandColumn: boolean;
+    bandRow: boolean;
+  };
   chart?: {
     kind: 'column' | 'bar' | 'line' | 'area' | 'pie' | 'doughnut';
     title?: string;
@@ -108,13 +131,23 @@ export interface OfficeSlide {
   slideId: string;
   elements: OfficeElement[];
   notes?: string;
+  /** This slide's own footer text (a type="ftr" placeholder), when set. */
+  footer?: string;
+  /** True when the slide owns a page-number placeholder (type "sldNum"). */
+  slideNumber?: boolean;
   /** Layout name stored on this slide. */
   layout?: string;
   /** Hidden during a slide show (`p:sld@show="0"`); the slide stays in the deck. */
   hidden?: boolean;
   /** Effective background (#rrggbb) from this slide's override, layout or master. */
   backgroundColor?: string;
+  /** Show transition (`p:transition`); absent when the slide advances instantly. */
+  transition?: { effect: OfficeSlideTransition; durationMs?: number };
 }
+
+/** Built-in slide-show transitions the engine can write. */
+export type OfficeSlideTransition =
+  'none' | 'fade' | 'push' | 'wipe' | 'cover' | 'zoom' | 'flip' | 'cut';
 
 /** Word underline line styles, matching the OOXML `w:u w:val` values Word
  *  writes. `false` means no underline and `undefined` means inherited, so
@@ -142,12 +175,31 @@ export interface DocxBlock {
   parentTable?: string;
   gridWidthsPt?: number[];
   widthPt?: number;
+  /** Table width as a percent of the text column when tblW@type=pct (1–100). */
+  widthPercent?: number;
+  /** Width sizing mode: auto (content) or full (100% of the text column). */
+  widthMode?: 'auto' | 'full';
   layoutWarnings?: string[];
   background?: string;
   autofit?: boolean;
   align?: 'left' | 'center' | 'right';
   indentPt?: number;
-  rowStyles?: Array<{ row: number; repeatHeader?: boolean; cantSplit?: boolean }>;
+  rowStyles?: Array<{
+    row: number;
+    repeatHeader?: boolean;
+    cantSplit?: boolean;
+    heightPt?: number;
+    heightRule?: 'auto' | 'atLeast' | 'exact';
+  }>;
+
+  /** Applied table style id from w:tblPr/w:tblStyle; absent when none. */
+  tableStyle?: string;
+  /** Direct table borders from w:tblPr/w:tblBorders: box (all six edges) or
+   *  outer (perimeter only); absent when no direct borders are set. */
+  border?: 'box' | 'outer';
+  /** Default cell inset in points from tblPr/tblCellMar; absent edges fall back
+   *  to the table style default. */
+  cellMarginsPt?: { top?: number; left?: number; bottom?: number; right?: number };
   cells?: {
     row: number;
     column: number;
@@ -186,6 +238,10 @@ export interface DocxBlock {
   /** Text boxes this paragraph carries as inline objects. Their text is a nested
    *  story and never part of `text`; rendered read-only. */
   textBoxes?: { text: string; widthPt: number; heightPt: number }[];
+  /** Phonetic guides (ruby) in this paragraph. `start` is the base text's body
+   *  offset; the base stays in `text`, the annotation is `rubyText`. A paragraph
+   *  with a guide is read-only. */
+  ruby?: Array<{ text: string; rubyText: string; start: number }>;
   /** Inherited paragraph character defaults, excluding the first run's direct style. */
   textBaseFormat?: NonNullable<DocxBlock['format']>;
   runs?: {
@@ -391,6 +447,9 @@ export interface XlsxSheet {
      * produce a trustworthy result, shown instead of the stale cached value. */
     calculationReason?: string;
     format?: XlsxCellFormat;
+    /** External URL or internal `#Sheet!A1` target when the cell carries a
+     *  hyperlink; absent otherwise. */
+    hyperlink?: string;
     truncated?: boolean;
   }[];
   truncated?: boolean;
@@ -604,6 +663,9 @@ export interface PdfOutlineNode {
 }
 
 export interface OfficeInspectResult {
+  /** Table styles declared in a Word document's styles.xml, so the editor can
+   *  offer a style picker; absent when the document declares none. */
+  tableStyles?: { styleId: string; name: string; note?: string }[];
   /** Default header/footer content for each Word section, in document order. */
   pageStories?: Array<{
     header?: WordPageStoryParagraph[];
@@ -670,6 +732,12 @@ export interface OfficeInspectResult {
   sheets?: XlsxSheet[];
   /** Named cell styles stored in the workbook (Header, Total, …). */
   cellStyles?: { name: string; note?: string }[];
+  /** Workbook defined names (名称管理器): each name and what it points at. The
+   *  filter database is omitted; built-in `_xlnm.*` print names remain for the
+   *  print commands and template manifest. */
+  definedNames?: { name: string; refersTo: string }[];
+  /** Workbook calculation mode from calcPr@calcMode; absent means automatic. */
+  calcMode?: 'auto' | 'manual';
   pageCount?: number;
   text?: string;
   statistics?: Record<string, number>;
@@ -830,6 +898,25 @@ export interface OfficeThemeInfo {
   effects?: { coverGradient?: [string, string]; shadow?: boolean };
 }
 
+/** One color variant of a structural theme; rearrangeTheme recolors only. */
+export interface OfficeRearrangeThemeVariant {
+  id: string;
+  name: string;
+  ink: string;
+  paper: string;
+  accent: string;
+}
+
+/** A structural deck theme the rearrangeTheme command swaps in: master,
+ *  layouts and theme. Placeholder text stays; free shapes are listed back. */
+export interface OfficeRearrangeTheme {
+  name: string;
+  ink: string;
+  paper: string;
+  accent: string;
+  variants: OfficeRearrangeThemeVariant[];
+}
+
 export interface OfficeCapabilities {
   themes?: Record<string, OfficeThemeInfo>;
   layouts?: string[];
@@ -841,6 +928,8 @@ export interface OfficeCapabilities {
     composable?: boolean;
     creatable?: boolean;
     commands?: string[];
+    /** Structural themes for rearrangeTheme, keyed by theme id. */
+    rearrangeThemes?: Record<string, OfficeRearrangeTheme>;
     summary?: string;
   }[];
 }

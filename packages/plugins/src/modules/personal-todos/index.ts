@@ -2,6 +2,7 @@ import type { ResourceEvaluator } from '@keeco/identity';
 import type { Plugin } from '@keeco/cordis';
 import { PersonalTodos } from './service.js';
 export * from './service.js';
+export * from './routes.js';
 export * from './tools.js';
 export type { ApplicationInvocation } from '../application-invocation.js';
 declare module '@keeco/cordis' {

@@ -16,7 +16,7 @@ import type { SqliteStatement } from '@keeco/storage';
 //   one-run-per-runtime-session rule, kept verbatim.
 // - agent_run_inputs: 0147 + 0153 three-state form (no status column).
 // - agent_run_tool_approvals: 0155 + 0261 policy columns — the exact shape
-//   PgRunToolApprovalPort reads/writes (arguments_digest, runtime_session_id,
+//   SqlRunToolApprovalPort reads/writes (arguments_digest, runtime_session_id,
 //   tool_name, arguments_json, writer_fence; timestamps ISO TEXT compare
 //   lexicographically like the PG timestamptz order).
 // - session_questions / session_delegations / session_delegation_resources:
@@ -28,9 +28,8 @@ import type { SqliteStatement } from '@keeco/storage';
 //   (revalidate/recovery/admission read these tables; a missing table
 //   surfaces as a SQL error and fails closed, never as a silent pass). A
 //   missing column is a sessions v3 request through the mailbox, never an
-//   ALTER from here. Timestamps in those tables follow A03's session-side
-//   convention (INTEGER epoch-ms) because A03's SQL does arithmetic on them
-//   (e.g. `answered_at + 300000 > ?`); booleans are INTEGER 0/1.
+//   ALTER from here. Timestamps in those tables are ISO-8601 TEXT; booleans
+//   are INTEGER 0/1.
 
 export const RUN_STORE_SCHEMA_VERSION = 1;
 
@@ -272,3 +271,94 @@ CREATE TABLE IF NOT EXISTS resource_run_dispatch_fairness (
 export function runStoreMigrateStatements(): SqliteStatement[] {
   return [{ sql: RUN_STORE_SCHEMA_SQL, script: true }];
 }
+
+const safeInteger = (path: string) =>
+  `CASE WHEN json_valid(input) THEN CASE WHEN json_type(input, '${path}') = 'integer'
+    AND json_extract(input, '${path}') BETWEEN -9007199254740991 AND 9007199254740991
+    THEN json_extract(input, '${path}') END END`;
+
+const jsonText = (document: string, path: string) =>
+  `CASE WHEN json_valid(${document}) THEN CASE WHEN json_type(${document}, '${path}') = 'text'
+    THEN json_extract(${document}, '${path}') END END`;
+
+/** The same predicate as PostgreSQL's keeco_correlation_reply_visible (0820). */
+const correlationReplyVisible = (row: string) => {
+  const receipt = `${row}.receipt`;
+  const intent = `${row}.intent`;
+  const block = (field: string) => `json_extract(${receipt}, b.fullkey || '.${field}')`;
+  return `CASE WHEN json_valid(${receipt}) THEN CASE
+    WHEN ${row}.kind = 'model' THEN (COALESCE(json_extract(${receipt}, '$.result.text'), '') <> ''
+      OR EXISTS (SELECT 1 FROM json_each(${receipt}, '$.blocks') b
+        WHERE json_type(${receipt}, '$.blocks') = 'array'
+          AND (${block('type')} = 'text' OR (${block('type')} = 'reasoning'
+            AND json_type(${receipt}, b.fullkey || '.publicSummary') = 'true'))
+          AND COALESCE(${block('text')}, '') <> ''))
+    WHEN ${row}.kind = 'tool' AND json_valid(${intent}) THEN (
+      json_extract(${intent}, '$.executionPin.capability') = 'agent.finish'
+      AND json_extract(${receipt}, '$.outcome') = 'succeeded'
+      AND json_type(${receipt}, '$.result.isError') = 'false'
+      AND json_type(${receipt}, '$.result.concludesTurn') = 'true'
+      AND json_extract(${receipt}, '$.result.value.status') IN ('completed', 'blocked')
+      AND COALESCE(json_extract(${receipt}, '$.result.value.summary'), '') <> '')
+    ELSE 0 END ELSE 0 END`;
+};
+
+/** Columns the session message and office evidence readers filter and page on. */
+export const RUN_EVIDENCE_COLUMNS_SQL = `
+ALTER TABLE agent_runs ADD COLUMN source_input_seq INTEGER
+  GENERATED ALWAYS AS (${safeInteger('$.sessionContext.sourceInputSeq')}) VIRTUAL;
+ALTER TABLE agent_runs ADD COLUMN answering_input_seq INTEGER
+  GENERATED ALWAYS AS (${safeInteger('$.sessionContext.answeringInputSeq')}) VIRTUAL;
+ALTER TABLE agent_calls ADD COLUMN operation TEXT
+  GENERATED ALWAYS AS (${jsonText('input', '$.operation')}) VIRTUAL;
+ALTER TABLE agent_calls ADD COLUMN reply_visible INTEGER GENERATED ALWAYS AS (
+  CASE WHEN kind = 'model' AND json_valid(result) THEN (
+    COALESCE(json_extract(result, '$.content'), '') <> ''
+    OR (json_type(result, '$.reasoningSummary') = 'text' AND json_extract(result, '$.reasoningSummary') <> '')
+  ) ELSE 0 END) VIRTUAL;
+ALTER TABLE agent_call_correlations ADD COLUMN pin_capability TEXT
+  GENERATED ALWAYS AS (${jsonText('intent', '$.executionPin.capability')}) VIRTUAL;
+ALTER TABLE agent_call_correlations ADD COLUMN receipt_outcome TEXT
+  GENERATED ALWAYS AS (${jsonText('receipt', '$.outcome')}) VIRTUAL;
+ALTER TABLE agent_call_correlations ADD COLUMN reply_visible INTEGER NOT NULL DEFAULT 0;
+CREATE TRIGGER agent_call_correlations_reply_insert AFTER INSERT ON agent_call_correlations
+BEGIN
+  UPDATE agent_call_correlations SET reply_visible = ${correlationReplyVisible('NEW')}
+  WHERE run_id = NEW.run_id AND call_id = NEW.call_id;
+END;
+CREATE TRIGGER agent_call_correlations_reply_update
+AFTER UPDATE OF kind, intent, receipt ON agent_call_correlations
+BEGIN
+  UPDATE agent_call_correlations SET reply_visible = ${correlationReplyVisible('NEW')}
+  WHERE run_id = NEW.run_id AND call_id = NEW.call_id;
+END;
+UPDATE agent_call_correlations
+  SET reply_visible = ${correlationReplyVisible('agent_call_correlations')};
+`;
+
+const jsonScalar = (document: string, path: string) =>
+  `CASE WHEN json_valid(${document}) THEN CAST(json_extract(${document}, '${path}') AS TEXT) END`;
+
+/** The submitting principal that Run ownership and Session membership checks match. */
+export const RUN_PRINCIPAL_COLUMNS_SQL = `
+ALTER TABLE agent_runs ADD COLUMN principal_subject_id TEXT
+  GENERATED ALWAYS AS (${jsonScalar('input', '$.principal.subject.id')}) VIRTUAL;
+ALTER TABLE agent_runs ADD COLUMN principal_subject_kind TEXT
+  GENERATED ALWAYS AS (${jsonScalar('input', '$.principal.subject.kind')}) VIRTUAL;
+`;
+
+/** Columns the run store filters, joins and fences on; PostgreSQL 0960 derives the same. */
+export const RUN_STORE_COLUMNS_SQL = `
+ALTER TABLE agent_runs ADD COLUMN closure_digest TEXT
+  GENERATED ALWAYS AS (${jsonText('binding', '$.closureDigest')}) VIRTUAL;
+ALTER TABLE agent_runs ADD COLUMN barrier_active INTEGER
+  GENERATED ALWAYS AS (CASE WHEN json_valid(barrier) THEN CASE json_type(barrier, '$.active')
+    WHEN 'true' THEN 1 WHEN 'false' THEN 0 END END) VIRTUAL;
+ALTER TABLE agent_runs ADD COLUMN dispatch_actor TEXT
+  GENERATED ALWAYS AS (COALESCE(${jsonScalar('binding', '$.principal.subject.id')},
+    ${jsonScalar('input', '$.principal.subject.id')}, tenant_id)) VIRTUAL;
+ALTER TABLE agent_calls ADD COLUMN input_round TEXT
+  GENERATED ALWAYS AS (${jsonScalar('input', '$.round')}) VIRTUAL;
+ALTER TABLE agent_calls ADD COLUMN tool_call_id TEXT
+  GENERATED ALWAYS AS (${jsonText('input', '$.toolCallId')}) VIRTUAL;
+`;

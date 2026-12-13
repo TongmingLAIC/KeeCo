@@ -1,4 +1,4 @@
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 /**
  * P05 input confirmation S01–S03 on the REAL PostgreSQL ledger (migration
  * 0153 + PgRunLedgerPort). WRITTEN, NOT RUN — the unified verification phase
@@ -25,7 +25,7 @@ import { resolve } from 'node:path';
 import { beforeAll, afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
 import { AcceptRunInputRefusalError, LateWriteError, RunInputConflictError } from '@keeco/harness';
 import type { SessionClaimInput } from '@keeco/harness';
@@ -65,7 +65,7 @@ describe.skipIf(!existsSync(configPath))('P05 input confirmation (PostgreSQL)', 
     const loaded = await loadConfig(configPath);
     if (!loaded.database) throw new Error('Integration database is not configured');
     pool = createPool({ ...loaded.database, schema, maxConnections: 3 }, () => undefined);
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     ledger = new PgRunLedgerPort(pool, { leaseMs: 30_000 });
   });
 

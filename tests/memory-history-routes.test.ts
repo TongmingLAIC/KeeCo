@@ -6,9 +6,9 @@ import Fastify from 'fastify';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteCoreMemory } from '@keeco/memory';
 import type { ScopedMemoryActor } from '@keeco/execution-plane';
 import { registerCoreMemoryRoutes } from '../apps/api/src/core-memory.js';
+import { openSqliteCoreMemory } from './helpers/local-stores.js';
 
 it('serves a bounded revision index and one authorized version without weakening erasure or authentication', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-memory-history-routes-'));
@@ -19,7 +19,7 @@ it('serves a bounded revision index and one authorized version without weakening
   const otherId = newEntityId();
   const scope = { kind: 'personal' as const, id: owner.ownerId };
   const actor = { user: { id: userId, tenantId } };
-  const memory = await SqliteCoreMemory.open(db, async (source: ScopedMemoryActor) =>
+  const memory = await openSqliteCoreMemory(db, async (source: ScopedMemoryActor) =>
     'user' in source && source.user.id === userId
       ? [{ ...scope, label: '个人记忆', writable: true }]
       : []
@@ -47,7 +47,7 @@ it('serves a bounded revision index and one authorized version without weakening
         private: true
       });
     }
-    await registerCoreMemoryRoutes(app, memory);
+    registerCoreMemoryRoutes(app, memory);
     const base = `/api/v1/memory/document/history`;
     const query = `kind=personal&id=${scope.id}`;
     const read = (suffix: string, identity = 'fixture-owner') =>

@@ -331,9 +331,13 @@ export class AgentPublicationSource {
     consume: (facts: Awaited<ReturnType<AgentPublicationSource['resolveInstalled']>>) => Promise<T>
   ): Promise<T> {
     if (!this.store.withReadCommitGuard) throw new AppStoreError('app_store_host_unavailable');
-    return this.store.withReadCommitGuard(async () =>
-      consume(await this.resolveInstalled(owner, itemId, versionId))
-    );
+    const { tenantId } = (await this.resolveInstalled(owner, itemId, versionId)).release;
+    // The guard observes the tenant's Agent state before the facts are read again under it.
+    return this.store.withReadCommitGuard(tenantId, async () => {
+      const facts = await this.resolveInstalled(owner, itemId, versionId);
+      if (facts.release.tenantId !== tenantId) throw new AppStoreError('app_store_source_drift');
+      return consume(facts);
+    });
   }
 
   private definition(

@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteRunStore } from '@keeco/agent-runtime';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { newEntityId } from '@keeco/ids';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 
 it('adopts only the original durable plan call and fences duplicate or obsolete wakeups in SQLite', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-child-wait-'));
@@ -13,7 +13,7 @@ it('adopts only the original durable plan call and fences duplicate or obsolete 
   try {
     const store = await SqliteRunStore.open(db);
     await db.query('CREATE TABLE session_aliases(session_id TEXT,source_kind TEXT)');
-    const ledger = new SqliteRunLedgerPort(db);
+    const ledger = localRunLedger(db);
     const runId = newEntityId(),
       tenantId = newEntityId();
     const submission = {

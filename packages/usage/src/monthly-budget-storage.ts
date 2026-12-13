@@ -1,6 +1,5 @@
 import type { ChargeAttribution } from './account-budget.js';
-/** Named budget persistence operations. Parameters are bound values; adapters
- * implement native storage operations, never SQL translation. */
+/** Named budget persistence operations. Parameters are bound values. */
 export type BudgetOperation =
   | 'hasTenantPolicy'
   | 'isMigratedTenant'
@@ -33,7 +32,7 @@ export type BudgetOperation =
   | 'reservationIdentity'
   | 'releasePeriods'
   | 'finishRelease';
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- preserves the existing ledger column contracts while adapters project native storage.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- ledger rows are read by column name across the budget rules.
 export type BudgetRow = Record<string, any>;
 export interface BudgetStorage<Tx> {
   execute(

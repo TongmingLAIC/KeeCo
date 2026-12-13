@@ -5,10 +5,9 @@
  * contract, and the three upstream WebSocket dialers.
  */
 export * from './types.js';
-export type { AsrStore, AsrCredentialCipher } from './store.js';
+export type { AsrStore, AsrCredentialCipher, AsrAccountCipher } from './store.js';
 export { MemoryAsrStore } from './memory.js';
-export { PgAsrStore } from './pg.js';
-export { SqliteAsrStore, type AsrAccountCipher, type AsrOwnerDatabase } from './sqlite.js';
+export * from './sql-store.js';
 export {
   AsrService,
   type AsrClientFactory,
@@ -34,3 +33,4 @@ export {
 export { AsrEventQueue } from './outbound/queue.js';
 
 export { dialNodeSpeechSocket } from './socket-node.js';
+export * from './preference-routes.js';

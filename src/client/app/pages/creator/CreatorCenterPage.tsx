@@ -428,20 +428,17 @@ export function CreatorCenterPage() {
         <CapabilityCatalogHeader
           title={copy('创作者中心')}
           actions={
-            <>
-              <div className="application-search">
-                <UnifiedSearchInput
-                  aria-label={copy('搜索作品')}
-                  placeholder={copy('搜索作品')}
-                  value={params.get('q') ?? ''}
-                  onChange={(value) => change({ q: value || null })}
-                />
-              </div>
-              <CreateMenu
-                onCreateSkill={createSkill}
-                onCreatePlugin={() => setWritingPlugin(true)}
+            <div className="application-search">
+              <UnifiedSearchInput
+                aria-label={copy('搜索作品')}
+                placeholder={copy('搜索作品')}
+                value={params.get('q') ?? ''}
+                onChange={(value) => change({ q: value || null })}
               />
-            </>
+            </div>
+          }
+          primaryAction={
+            <CreateMenu onCreateSkill={createSkill} onCreatePlugin={() => setWritingPlugin(true)} />
           }
         />
         <ListToolbar divided className="plugin-catalog-tag-bar">

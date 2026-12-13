@@ -8,17 +8,17 @@ import {
   GrantChannelCredentialsReader,
   OutboundRunCompletion,
   OutboundService,
-  PgChannelCredentialsReader,
-  PgOutboundStore,
-  PgRunCompletionRouteStore,
+  SqlChannelCredentialsReader,
+  SqlOutboundStore,
+  SqlRunCompletionRouteStore,
   type ChannelAdapter,
   type OutboundCipher
 } from '@keeco/channels';
-import { PgCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
+import { SqlCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
 import type { SecretsBox } from '@keeco/secrets';
-import type { createPool } from '@keeco/storage';
+import { postgresEngine, postgresIsolatedEngine, type createPool } from '@keeco/storage';
 import { pgAccountPluginContext, pgPluginOwner } from '@keeco/identity';
-import { PgConnectionCoreStore } from '@keeco/plugins/connections';
+import { SqlConnectionCoreStore } from '@keeco/plugins/connections';
 import { createFeishuChannelAdapter } from '@keeco/plugins/feishu/channels';
 import {
   createMessagingApplicationRegistrations,
@@ -50,8 +50,8 @@ export interface ChannelAdaptersAssemblyDeps {
 }
 
 export interface ChannelAdaptersAssembly {
-  readonly sealedCredentials: PgCredentialStore | null;
-  readonly connectionCoreStore: PgConnectionCoreStore | null;
+  readonly sealedCredentials: SqlCredentialStore | null;
+  readonly connectionCoreStore: SqlConnectionCoreStore | null;
   readonly credentialStore: ChannelCredentialSource | null;
   readonly channelCredentialsReader: GrantChannelCredentialsReader | null;
   readonly captureMessagingInstallation: import('@keeco/channels').CaptureMessagingInstallation;
@@ -60,10 +60,10 @@ export interface ChannelAdaptersAssembly {
   readonly channelAdapterFibers: Awaited<ReturnType<PlatformRuntime['composition']['mountAll']>>;
   readonly channelCipher: OutboundCipher | null;
   readonly routingIdentity: ReturnType<typeof channelRoutingIdentity> | undefined;
-  readonly channelOutboundStore: PgOutboundStore | null;
+  readonly channelOutboundStore: SqlOutboundStore | null;
   readonly channelOutbound: OutboundService | null;
   readonly channelCompletion: OutboundRunCompletion | null;
-  readonly channelRouteStore: PgRunCompletionRouteStore | null;
+  readonly channelRouteStore: SqlRunCompletionRouteStore | null;
 }
 
 /**
@@ -77,10 +77,16 @@ export interface ChannelAdaptersAssembly {
 export async function assembleChannelAdapters(
   deps: ChannelAdaptersAssemblyDeps
 ): Promise<ChannelAdaptersAssembly> {
-  const { pool, runtime, secretsBox, dbSchema } = deps;
-  const legacyChannelCredentials = pool ? new PgChannelCredentialsReader(pool) : null;
-  const sealedCredentials = pool && secretsBox ? new PgCredentialStore(pool, secretsBox) : null;
-  const connectionCoreStore = pool ? new PgConnectionCoreStore(pool, dbSchema) : null;
+  const { pool, runtime, secretsBox } = deps;
+  const legacyChannelCredentials = pool
+    ? new SqlChannelCredentialsReader(postgresEngine(pool, { detached: true }))
+    : null;
+  const credentialEngine = pool ? postgresIsolatedEngine(pool) : null;
+  const sealedCredentials =
+    credentialEngine && secretsBox ? new SqlCredentialStore(credentialEngine, secretsBox) : null;
+  const connectionCoreStore = credentialEngine
+    ? new SqlConnectionCoreStore(credentialEngine)
+    : null;
   const credentialStore = pool
     ? new ChannelCredentialSource(
         sealedCredentials,
@@ -152,7 +158,9 @@ export async function assembleChannelAdapters(
     await migrateChannelAccounts(pool, channelCipher, messagingAccountMigrations);
   const routingIdentity =
     pool && channelCipher ? channelRoutingIdentity(pool, channelCipher) : undefined;
-  const channelOutboundStore = pool ? new PgOutboundStore(pool) : null;
+  const channelOutboundStore = pool
+    ? new SqlOutboundStore(postgresEngine(pool, { detached: true }))
+    : null;
   const channelOutbound =
     channelOutboundStore && channelCipher
       ? new OutboundService(channelOutboundStore, channelCipher, {
@@ -160,7 +168,9 @@ export async function assembleChannelAdapters(
         })
       : null;
   const channelCompletion = channelOutbound ? new OutboundRunCompletion(channelOutbound) : null;
-  const channelRouteStore = pool ? new PgRunCompletionRouteStore(pool) : null;
+  const channelRouteStore = pool
+    ? new SqlRunCompletionRouteStore(postgresEngine(pool, { detached: true }))
+    : null;
   return {
     sealedCredentials,
     connectionCoreStore,

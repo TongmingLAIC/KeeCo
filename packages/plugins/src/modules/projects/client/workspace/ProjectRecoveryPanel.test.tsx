@@ -146,7 +146,7 @@ it('preserves visible conflicts and an explicit decision while a refresh is pend
   view.rerender(<ProjectRecoveryPanel projectId="project" revision={1} />);
   await screen.findByText('正在核对同步状态…');
   expect(
-    within(screen.getByRole('tree', { name: '未同步结果' })).getByText('answer.txt')
+    within(screen.getByLabelText('未同步结果文件区域')).getByRole('button', { name: 'answer.txt' })
   ).toBeTruthy();
   expect(screen.getByRole('button', { name: '确认放弃' })).toBeTruthy();
   await screen.findByText('1 项执行结果尚未同步');

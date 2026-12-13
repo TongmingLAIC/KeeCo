@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Pool } from 'pg';
+import type { OfficeUseDatabase } from '@keeco/plugins/documents';
 import { sessionPluginSelectionSchema } from '@keeco/contracts';
 import type { ExecutionPrincipal } from '@keeco/agent-runtime';
 import { createOfficeUseTarget } from '@keeco/plugins/documents';
@@ -25,7 +25,7 @@ const documents = bundledPluginCatalog([
     }
   }
 ]);
-const target = createOfficeUseTarget({ pool: {} as Pool, invoke: async () => ({}) });
+const target = createOfficeUseTarget({ engine: {} as OfficeUseDatabase, invoke: async () => ({}) });
 const capability = target.describeCapability!('office.use')!;
 const principal: ExecutionPrincipal = {
   tenantId: 'tenant',

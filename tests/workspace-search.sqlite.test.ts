@@ -5,9 +5,9 @@ import Fastify from 'fastify';
 import { afterEach, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteProjects, SqliteSessionStore } from '@keeco/plugins/sessions';
+import { openSqliteProjects, openSqliteSessionStore } from '@keeco/plugins/sessions';
 import { SqliteDocumentStore, documentDigest } from '@keeco/document';
-import { SqliteArtifactMetaStore } from '@keeco/artifacts';
+import { openSqliteArtifactMetaStore } from '@keeco/artifacts';
 import { SqliteFileCatalog } from '@keeco/files';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { SqliteWorkspaceSearch } from '../apps/api/src/workspace-search-sqlite.js';
@@ -25,13 +25,8 @@ async function world() {
   cleanup.push(() => db.close());
   const owner = await ensureTestLocalOwner(db);
   const actor = { tenantId: owner.tenantId, userId: owner.userId };
-  const store = new SqliteSessionStore(db, {
-    bindSessionRun: async () => {
-      throw new Error('Search tests do not execute models');
-    }
-  });
-  await store.initialize();
-  const projects = await SqliteProjects.open(db);
+  const store = await openSqliteSessionStore(db);
+  const projects = await openSqliteProjects(db);
   const search = new SqliteWorkspaceSearch(db, 'personal');
   const create = async (title: string, index = 0) => {
     const id = newEntityId();
@@ -44,6 +39,11 @@ async function world() {
       title,
       now: new Date(1_800_000_000_000 + index)
     });
+    // The store stamps updated_at from its own clock; order the fixtures explicitly.
+    await db.query('UPDATE sessions SET updated_at=? WHERE id=?', [
+      new Date(1_800_000_000_000 + index).toISOString(),
+      id
+    ]);
     return id;
   };
   const message = (
@@ -146,7 +146,7 @@ it('searches owned text documents using existing read guards and excludes delete
   const w = await world();
   const documents = new SqliteDocumentStore(w.db);
   await documents.initialize();
-  await new SqliteArtifactMetaStore(w.db).initialize();
+  await openSqliteArtifactMetaStore(w.db);
   const catalog = await SqliteFileCatalog.open(w.db, documents);
   const id = newEntityId();
   const content = Buffer.from('部署手册包含故障恢复步骤');

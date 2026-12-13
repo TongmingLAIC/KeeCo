@@ -9,7 +9,6 @@ import {
   Alert,
   App,
   Button,
-  copyTextToClipboard,
   Form,
   InlineTabs,
   Modal,
@@ -23,8 +22,8 @@ import {
   useHighImpactConfirm
 } from '@keeco/components/basic';
 import { ExternalLink } from 'lucide-react';
-import { useContext, useMemo, useRef, useState } from 'react';
-import { useLocation, useSearchParams } from 'react-router-dom';
+import { useContext, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   apiProblemCode,
   providersApi,
@@ -84,12 +83,10 @@ import {
   type ProtocolRouteFilterState
 } from '@keeco/components/advanced';
 import { normalizeInferencePricing } from '@keeco/components/advanced';
-import {
-  DataProDescriptions,
-  DataProDetail,
-  DataProDetailHeader,
-  DataProSection
-} from '@keeco/components/advanced/DataProDetail';
+import { DataProDetail } from '@keeco/components/advanced/DataProDetail';
+import { DetailSection, DetailSummary, FieldGrid } from '@keeco/components/advanced/DetailLayout';
+import { PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
+import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
 import {
   buildModelPriceTiersPayload,
   capabilitiesForDeclaredProtocols,
@@ -147,6 +144,7 @@ export default function ModelDetailPage({
   const modelId = modelIdProp ?? searchParams.get('id')?.trim() ?? '';
   const { user } = useAuth();
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   const scope = useContext(ManagementScopeContext);
   const canViewRequests = useCan('usage.viewAll');
   const { message } = App.useApp();
@@ -300,6 +298,7 @@ export default function ModelDetailPage({
       providers.map((provider) => ({
         value: provider.id,
         label: provider.name,
+        baseUrl: provider.baseUrl,
         searchLabel: `${provider.name} ${provider.providerKey}`,
         logo: resolveModelProviderLogo(provider.name, provider.baseUrl),
         disabled: provider.status !== 'active'
@@ -520,15 +519,15 @@ export default function ModelDetailPage({
         auditNote: '状态变更将写入审计记录。'
       },
       async () => {
-        await updateCatalog.mutateAsync({ id: model.id, body: { status: nextStatus } });
-        message.success(nextStatus === 'enabled' ? '已启用' : '已停用');
+        try {
+          await updateCatalog.mutateAsync({ id: model.id, body: { status: nextStatus } });
+          message.success(nextStatus === 'enabled' ? '已启用' : '已停用');
+        } catch (err) {
+          message.error((err as Error).message || '状态更新失败');
+          throw err;
+        }
       }
     );
-  };
-
-  const copyText = async (value: string, success: string) => {
-    if (await copyTextToClipboard(value)) message.success(success);
-    else message.error('复制失败');
   };
 
   const handleSave = async () => {
@@ -558,6 +557,40 @@ export default function ModelDetailPage({
     }
   };
 
+  const listHref = rebaseAdminHref(modelCatalogPath(tenantId, searchParams), pathname);
+  const followLink = (href: string) => (event: MouseEvent<HTMLElement>) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0)
+      return;
+    event.preventDefault();
+    navigate(href);
+  };
+  const frame = (children: ReactNode) =>
+    onExit ? children : <PagePanel className="model-detail-panel">{children}</PagePanel>;
+
+  const requestsHref = model
+    ? rebaseAdminHref(gatewayRequestTracesPath(tenantId, { model: model.id }), pathname)
+    : '';
+  const requestsButton =
+    canViewRequests && model ? (
+      <Button variant="outlined" href={requestsHref} onClick={followLink(requestsHref)}>
+        查看请求
+      </Button>
+    ) : null;
+  const toggleButton =
+    canManage && model ? (
+      <Button variant="outlined" danger={model.status === 'enabled'} onClick={handleToggleStatus}>
+        {model.status === 'enabled' ? '停用模型' : '启用模型'}
+      </Button>
+    ) : null;
+  const statusTag = model ? (
+    <Tag color={model.status === 'enabled' ? 'success' : 'default'} bordered={false}>
+      {model.status === 'enabled' ? '启用' : '停用'}
+    </Tag>
+  ) : null;
+  const subtitle = model
+    ? [provider?.name, model.modelVendor].filter(Boolean).join(' · ')
+    : undefined;
+
   const content = (
     <>
       <DataProDetail
@@ -574,548 +607,568 @@ export default function ModelDetailPage({
       >
         {(record) => (
           <>
-            <DataProDetailHeader
-              title={
-                <div className="model-detail-heading">
-                  {!onExit && canManage ? (
-                    <Button
-                      type="text"
-                      href={rebaseAdminHref(modelCatalogPath(tenantId, searchParams), pathname)}
-                    >
-                      返回列表
-                    </Button>
-                  ) : null}
-                  <Text strong className="model-detail-title">
-                    {record.displayName}
-                  </Text>
-                </div>
-              }
-              meta={
-                <>
-                  <Tag color={record.status === 'enabled' ? 'success' : 'default'} variant="filled">
-                    {record.status === 'enabled' ? '启用' : '停用'}
-                  </Tag>
-                  <Text type="secondary">调用标识</Text>
-                  <Text copyable={{ text: record.modelId }}>{record.modelId}</Text>
-                  {provider ? <Text type="secondary">{provider.name}</Text> : null}
-                  {record.modelVendor ? <Text type="secondary">{record.modelVendor}</Text> : null}
-                </>
-              }
-              extra={
-                <Space size={8} wrap>
-                  {canViewRequests ? (
-                    <Button
-                      variant="outlined"
-                      href={rebaseAdminHref(
-                        gatewayRequestTracesPath(tenantId, { model: record.id }),
-                        pathname
-                      )}
-                    >
-                      查看请求
-                    </Button>
-                  ) : null}
-                  {canManage ? (
-                    <Button
-                      variant="outlined"
-                      danger={record.status === 'enabled'}
-                      onClick={handleToggleStatus}
-                    >
-                      {record.status === 'enabled' ? '停用' : '启用'}
-                    </Button>
-                  ) : null}
-                </Space>
-              }
-            />
-
-            <InlineTabs
-              className="model-detail-tabs"
-              activeKey={activeSection}
-              onChange={handleSectionChange}
-              items={[
-                { key: 'info', label: '基本信息' },
-                { key: 'protocol', label: '协议路由' },
-                { key: 'price', label: '价格' },
-                { key: 'videos', label: '我的视频任务' }
-              ]}
-            />
-
-            {activeSection === 'videos' && <ModelVideoJobs modelId={record.id} />}
-            {activeSection === 'info' && (
-              <>
-                <DataProSection
-                  title="渠道配置"
-                  extra={
-                    canManage && (
-                      <Button variant="outlined" onClick={() => openSectionEdit(['channel'])}>
-                        编辑渠道
-                      </Button>
-                    )
-                  }
-                >
-                  <DataProDescriptions column={2} labelStyle={{ width: '7em' }}>
-                    {/* label 定宽成列、value 平分余宽：每行两个字段对齐； */}
-                    {/* 内容不定的长文本（类型/能力、标签）单独成行。 */}
-                    <DataProDescriptions.Item label="显示名称">
-                      {record.displayName}
-                    </DataProDescriptions.Item>
-                    <DataProDescriptions.Item label="来源">
-                      {modelSourceLabel(record.modelSource)}
-                    </DataProDescriptions.Item>
-                    <DataProDescriptions.Item label="供应商">
-                      {provider?.name ?? record.providerId}
-                    </DataProDescriptions.Item>
-                    <DataProDescriptions.Item label="上下文">
-                      {formatTokenWindow(record.contextLength)
-                        ? `${formatTokenWindow(record.contextLength)} Token`
-                        : '—'}
-                    </DataProDescriptions.Item>
-                    <DataProDescriptions.Item label="上游模型标识">
-                      {record.upstreamModelId}
-                    </DataProDescriptions.Item>
-                    <DataProDescriptions.Item label="上游模型名称">
-                      {record.upstreamModelName}
-                    </DataProDescriptions.Item>
-                    <DataProDescriptions.Item label="企业全员">
-                      <span
-                        className={
-                          availability === '读取失败' ? 'model-detail-read-failed' : undefined
-                        }
-                      >
-                        {availability}
-                      </span>
-                    </DataProDescriptions.Item>
-                    <DataProDescriptions.Item label="原生联网搜索">
-                      {record.webSearchEnabled === false ? '关闭' : '开启'}
-                    </DataProDescriptions.Item>
-                    <DataProDescriptions.Item label="类型 / 能力" span={2}>
-                      {catalogCapabilityLabels({ ...record, baseUrl: provider?.baseUrl }).join(
-                        ' · '
-                      )}
-                    </DataProDescriptions.Item>
-                    <DataProDescriptions.Item label="标签" span={2}>
-                      {modelTagText(record)}
-                    </DataProDescriptions.Item>
-                  </DataProDescriptions>
-                </DataProSection>
-
-                <DataProSection
-                  title="标准模型资产"
-                  extra={
-                    <Space size={8} wrap>
-                      {modelSpec?.id || modelReference?.id ? (
-                        <Button
-                          type="text"
-                          onClick={() =>
-                            void copyText(
-                              modelSpec?.id || modelReference?.id || '',
-                              '已复制资产 ID'
-                            )
-                          }
-                        >
-                          复制资产 ID
-                        </Button>
-                      ) : null}
-                      {canManage ? (
-                        <Button variant="outlined" onClick={() => openSectionEdit(['asset'])}>
-                          编辑资产信息
-                        </Button>
-                      ) : null}
-                    </Space>
-                  }
-                >
-                  {modelSpec || modelReference ? (
-                    <DataProDescriptions>
-                      <DataProDescriptions.Item label="官方名称">
-                        {modelSpec?.officialName || modelReference?.displayName || '—'}
-                      </DataProDescriptions.Item>
-                      <DataProDescriptions.Item label="发布日期">
-                        {modelSpec?.releaseDate || modelReference?.releasedAt || '—'}
-                      </DataProDescriptions.Item>
-                      <DataProDescriptions.Item label="发布者">
-                        {publisher}
-                      </DataProDescriptions.Item>
-                      <DataProDescriptions.Item label="最大输出">
-                        {modelSpec?.maxOutputTokens
-                          ? `${formatTokenWindow(modelSpec.maxOutputTokens)} Token`
-                          : modelReference?.maxOutputTokens
-                            ? `${formatTokenWindow(modelReference.maxOutputTokens)} Token`
-                            : '—'}
-                      </DataProDescriptions.Item>
-                      <DataProDescriptions.Item label="基础模型">
-                        {modelSpec?.baseModelName || record.baseModelName}
-                      </DataProDescriptions.Item>
-                      <DataProDescriptions.Item label="模态">
-                        {modalityText(modelSpec?.modalities ?? modelReference?.modalities)}
-                      </DataProDescriptions.Item>
-                      <DataProDescriptions.Item label="发布状态">
-                        {modelSpec ? modelSpecStatusLabel(modelSpec.status) : '—'}
-                      </DataProDescriptions.Item>
-                      <DataProDescriptions.Item label="文档">
-                        {openDocUrl ? (
-                          <a href={openDocUrl} target="_blank" rel="noreferrer">
-                            <Space size={4}>
-                              <span>查看模型文档</span>
-                              <ExternalLink size={13} aria-hidden />
-                            </Space>
-                          </a>
-                        ) : (
-                          '—'
-                        )}
-                      </DataProDescriptions.Item>
-                      <DataProDescriptions.Item label="描述" span={2}>
-                        {modelSpec?.description?.trim() ||
-                          modelReference?.description?.trim() ||
-                          '—'}
-                      </DataProDescriptions.Item>
-                    </DataProDescriptions>
-                  ) : (
-                    <Text type="secondary">未关联平台模型资产</Text>
-                  )}
-                </DataProSection>
-              </>
+            {onExit ? (
+              <DetailSummary
+                icon={
+                  <BrandLogoAvatar
+                    logo={
+                      provider
+                        ? resolveModelProviderLogo(provider.name, provider.baseUrl)
+                        : undefined
+                    }
+                    label={provider?.name ?? record.displayName}
+                    className="admin-brand-logo admin-brand-logo-sm"
+                    imgClassName="admin-brand-logo-img"
+                    fallbackClassName="admin-brand-logo-fallback"
+                  />
+                }
+                title={record.displayName}
+                meta={statusTag}
+                subtitle={subtitle}
+                actions={
+                  <>
+                    {requestsButton}
+                    {toggleButton}
+                  </>
+                }
+              />
+            ) : (
+              <PageHeader
+                title={<span className="model-detail-title">{record.displayName}</span>}
+                mobileTitle="content"
+                meta={statusTag}
+                back={
+                  canManage
+                    ? { label: '返回模型列表', onBack: () => navigate(listHref) }
+                    : undefined
+                }
+                actions={requestsButton}
+                primaryAction={toggleButton}
+              />
             )}
 
-            {activeSection === 'protocol' && (
-              <DataProSection>
-                <Space orientation="vertical" size={12} style={{ width: '100%' }}>
-                  {codingAgentNativeGaps.length > 0 ? (
-                    <Alert
-                      showIcon
-                      type="warning"
-                      title="尚无启用的物理通道"
-                      description="Coding Agent 只列出同时具备原生协议和启用通道的模型。"
-                    />
-                  ) : null}
-                  {routeVerifyDenied ? (
-                    <Alert showIcon type="error" title="配置检查未通过" />
-                  ) : null}
-                  {verifyUnavailable ? (
-                    <Alert
-                      showIcon
-                      type="warning"
-                      title="配置检查暂不可用，请稍后重试。未保存的修改已保留。"
-                    />
-                  ) : null}
-                  {canManage ? (
-                    <QueryState
-                      isLoading={protocolRouteGraphQuery.isLoading}
-                      error={protocolRouteGraphQuery.error}
-                      data={routeGraph}
-                      isEmpty={() => false}
-                      onRetry={() => void protocolRouteGraphQuery.refetch()}
-                      errorMessage="协议路由加载失败"
+            {frame(
+              <>
+                <InlineTabs
+                  className="model-detail-tabs"
+                  activeKey={activeSection}
+                  onChange={handleSectionChange}
+                  items={[
+                    { key: 'info', label: '基本信息' },
+                    { key: 'protocol', label: '协议路由' },
+                    { key: 'price', label: '价格' },
+                    { key: 'videos', label: '我的视频任务' }
+                  ]}
+                />
+
+                {activeSection === 'videos' && <ModelVideoJobs modelId={record.id} />}
+                {activeSection === 'info' && (
+                  <>
+                    <DetailSection
+                      title="渠道配置"
+                      extra={
+                        canManage && (
+                          <Button variant="outlined" onClick={() => openSectionEdit(['channel'])}>
+                            编辑渠道
+                          </Button>
+                        )
+                      }
                     >
-                      {(graph) => {
-                        const requiredTagOptions = [
-                          ...new Set([
-                            ...(graph.routing?.requiredTags ?? []),
-                            ...(routesQuery.data ?? []).flatMap(
-                              (route) => route.complianceTags ?? []
+                      <FieldGrid
+                        items={[
+                          { label: '调用标识', value: record.modelId, copy: true },
+                          { label: '供应商', value: provider?.name ?? '—' },
+                          { label: '上游模型标识', value: record.upstreamModelId, copy: true },
+                          { label: '上游模型名称', value: record.upstreamModelName },
+                          {
+                            label: '上下文',
+                            value: formatTokenWindow(record.contextLength)
+                              ? `${formatTokenWindow(record.contextLength)} Token`
+                              : ''
+                          },
+                          { label: '来源', value: modelSourceLabel(record.modelSource) },
+                          {
+                            label: '企业全员',
+                            value: (
+                              <span
+                                className={
+                                  availability === '读取失败'
+                                    ? 'model-detail-read-failed'
+                                    : undefined
+                                }
+                              >
+                                {availability}
+                              </span>
                             )
-                          ])
-                        ].map((tag) => ({ value: tag, label: tag }));
-                        const routing = graph.routing;
-                        const retryStatuses = routing?.retryStatuses ?? [429, 503];
-                        const cooldownMs = routing?.cooldownMs ?? 30_000;
-                        const maxAttempts = routing?.maxAttempts ?? 1;
-                        return (
-                          <>
-                            {/* 筛选与设置两行共用同一行样式：标签 + 控件，节奏一致。 */}
-                            <div className="model-detail-route-row">
-                              <Tooltip title="只影响下方表格显示哪些协议组合，不修改路由数据">
-                                <Text type="secondary" className="model-detail-row-tag">
-                                  筛选
-                                </Text>
-                              </Tooltip>
-                              {(['ingressProtocol', 'upstreamProtocol'] as const).map((key) => (
+                          },
+                          {
+                            label: '原生联网搜索',
+                            value: record.webSearchEnabled === false ? '关闭' : '开启'
+                          },
+                          {
+                            label: '类型 / 能力',
+                            wide: true,
+                            value: catalogCapabilityLabels({
+                              ...record,
+                              baseUrl: provider?.baseUrl
+                            }).join(' · ')
+                          },
+                          { label: '标签', wide: true, value: modelTagText(record) },
+                          { label: '模型 ID', value: record.id, copy: true }
+                        ]}
+                      />
+                    </DetailSection>
+
+                    <DetailSection
+                      title="标准模型资产"
+                      extra={
+                        canManage ? (
+                          <Button variant="outlined" onClick={() => openSectionEdit(['asset'])}>
+                            编辑资产信息
+                          </Button>
+                        ) : null
+                      }
+                    >
+                      {modelSpec || modelReference ? (
+                        <FieldGrid
+                          items={[
+                            {
+                              label: '官方名称',
+                              value: modelSpec?.officialName || modelReference?.displayName
+                            },
+                            { label: '发布者', value: publisher },
+                            {
+                              label: '发布日期',
+                              value: modelSpec?.releaseDate || modelReference?.releasedAt
+                            },
+                            {
+                              label: '发布状态',
+                              value: modelSpec ? modelSpecStatusLabel(modelSpec.status) : ''
+                            },
+                            {
+                              label: '基础模型',
+                              value: modelSpec?.baseModelName || record.baseModelName
+                            },
+                            {
+                              label: '模态',
+                              value: modalityText(
+                                modelSpec?.modalities ?? modelReference?.modalities
+                              )
+                            },
+                            {
+                              label: '最大输出',
+                              value: modelSpec?.maxOutputTokens
+                                ? `${formatTokenWindow(modelSpec.maxOutputTokens)} Token`
+                                : modelReference?.maxOutputTokens
+                                  ? `${formatTokenWindow(modelReference.maxOutputTokens)} Token`
+                                  : ''
+                            },
+                            {
+                              label: '文档',
+                              value: openDocUrl ? (
+                                <a href={openDocUrl} target="_blank" rel="noreferrer">
+                                  <Space size={4}>
+                                    <span>查看模型文档</span>
+                                    <ExternalLink size={13} aria-hidden />
+                                  </Space>
+                                </a>
+                              ) : (
+                                ''
+                              )
+                            },
+                            {
+                              label: '描述',
+                              wide: true,
+                              value:
+                                modelSpec?.description?.trim() ||
+                                modelReference?.description?.trim()
+                            },
+                            {
+                              label: '资产 ID',
+                              value: modelSpec?.id || modelReference?.id,
+                              copy: true
+                            }
+                          ]}
+                        />
+                      ) : (
+                        <Text type="secondary">未关联平台模型资产</Text>
+                      )}
+                    </DetailSection>
+                  </>
+                )}
+
+                {activeSection === 'protocol' && (
+                  <div className="model-detail-protocol">
+                    {codingAgentNativeGaps.length > 0 ? (
+                      <Alert
+                        showIcon
+                        type="warning"
+                        title="尚无启用的物理通道"
+                        description="Coding Agent 只列出同时具备原生协议和启用通道的模型。"
+                      />
+                    ) : null}
+                    {routeVerifyDenied ? (
+                      <Alert showIcon type="error" title="配置检查未通过" />
+                    ) : null}
+                    {verifyUnavailable ? (
+                      <Alert
+                        showIcon
+                        type="warning"
+                        title="配置检查暂不可用，请稍后重试。未保存的修改已保留。"
+                      />
+                    ) : null}
+                    {canManage ? (
+                      <QueryState
+                        isLoading={protocolRouteGraphQuery.isLoading}
+                        error={protocolRouteGraphQuery.error}
+                        data={routeGraph}
+                        isEmpty={() => false}
+                        onRetry={() => void protocolRouteGraphQuery.refetch()}
+                        errorMessage="协议路由加载失败"
+                      >
+                        {(graph) => {
+                          const requiredTagOptions = [
+                            ...new Set([
+                              ...(graph.routing?.requiredTags ?? []),
+                              ...(routesQuery.data ?? []).flatMap(
+                                (route) => route.complianceTags ?? []
+                              )
+                            ])
+                          ].map((tag) => ({ value: tag, label: tag }));
+                          const routing = graph.routing;
+                          const retryStatuses = routing?.retryStatuses ?? [429, 503];
+                          const cooldownMs = routing?.cooldownMs ?? 30_000;
+                          const maxAttempts = routing?.maxAttempts ?? 1;
+                          return (
+                            <>
+                              {/* 筛选与设置两行共用同一行样式：标签 + 控件，节奏一致。 */}
+                              <div className="model-detail-route-row">
+                                <Tooltip title="只影响下方表格显示哪些协议组合，不修改路由数据">
+                                  <Text type="secondary" className="model-detail-row-tag">
+                                    筛选
+                                  </Text>
+                                </Tooltip>
+                                {(['ingressProtocol', 'upstreamProtocol'] as const).map((key) => (
+                                  <Select
+                                    key={key}
+                                    className="model-detail-route-filter"
+                                    aria-label={key === 'ingressProtocol' ? '入口协议' : '上游协议'}
+                                    value={routeFilters[key] ?? 'all'}
+                                    options={[
+                                      {
+                                        value: 'all',
+                                        label:
+                                          key === 'ingressProtocol'
+                                            ? '全部入口协议'
+                                            : '全部上游协议'
+                                      },
+                                      ...routeFilterOptions(graph.edges, key)
+                                    ]}
+                                    onChange={(value: string) =>
+                                      setRouteFilters((current) => ({
+                                        ...current,
+                                        [key]: value === 'all' ? undefined : value
+                                      }))
+                                    }
+                                  />
+                                ))}
                                 <Select
-                                  key={key}
                                   className="model-detail-route-filter"
-                                  aria-label={key === 'ingressProtocol' ? '入口协议' : '上游协议'}
-                                  value={routeFilters[key] ?? 'all'}
+                                  aria-label="策略"
+                                  value={routeFilters.strategy ?? 'all'}
                                   options={[
-                                    {
-                                      value: 'all',
-                                      label:
-                                        key === 'ingressProtocol' ? '全部入口协议' : '全部上游协议'
-                                    },
-                                    ...routeFilterOptions(graph.edges, key)
+                                    { value: 'all', label: '全部策略' },
+                                    ...(['native', 'pass', 'reject'] as const).map((value) => ({
+                                      value,
+                                      label: protocolRouteStrategyLabel(value)
+                                    }))
                                   ]}
-                                  onChange={(value: string) =>
+                                  onChange={(value: ProtocolRouteStrategy | 'all') =>
                                     setRouteFilters((current) => ({
                                       ...current,
-                                      [key]: value === 'all' ? undefined : value
+                                      strategy: value === 'all' ? undefined : value
                                     }))
                                   }
                                 />
-                              ))}
-                              <Select
-                                className="model-detail-route-filter"
-                                aria-label="策略"
-                                value={routeFilters.strategy ?? 'all'}
-                                options={[
-                                  { value: 'all', label: '全部策略' },
-                                  ...(['native', 'pass', 'reject'] as const).map((value) => ({
-                                    value,
-                                    label: protocolRouteStrategyLabel(value)
-                                  }))
-                                ]}
-                                onChange={(value: ProtocolRouteStrategy | 'all') =>
-                                  setRouteFilters((current) => ({
-                                    ...current,
-                                    strategy: value === 'all' ? undefined : value
-                                  }))
-                                }
-                              />
-                            </div>
-                            <div className="model-detail-route-row">
-                              <Tooltip title="路由策略决定多通道候选的排序；最大尝试次数与重试状态码决定何时切换通道；冷却时间控制故障通道的暂停时长；必需标签限制可用的下游通道">
-                                <Text type="secondary" className="model-detail-row-tag">
-                                  路由设置
-                                </Text>
-                              </Tooltip>
-                              <Select
-                                aria-label="路由策略"
-                                value={routing?.strategy ?? 'priority'}
-                                disabled={updateProtocolRouteGraph.isPending}
-                                options={[
-                                  { value: 'priority', label: '优先级' },
-                                  { value: 'weighted', label: '同优先级按权重分配' }
-                                ]}
-                                onChange={(strategy: 'priority' | 'weighted') =>
-                                  patchProtocolRouting(graph, { strategy })
-                                }
-                              />
-                              <Select
-                                aria-label="最大尝试次数"
-                                value={maxAttempts}
-                                disabled={updateProtocolRouteGraph.isPending}
-                                options={Array.from({ length: 8 }, (_, i) => ({
-                                  value: i + 1,
-                                  label: String(i + 1)
-                                }))}
-                                onChange={(value: number) =>
-                                  patchProtocolRouting(graph, { maxAttempts: value })
-                                }
-                              />
-                              <Select
-                                aria-label="重试状态码"
-                                mode="multiple"
-                                allowClear
-                                maxTagCount="responsive"
-                                value={retryStatuses}
-                                disabled={updateProtocolRouteGraph.isPending}
-                                options={[
-                                  { value: 429, label: '429' },
-                                  { value: 503, label: '503' }
-                                ]}
-                                onChange={(values: (429 | 503)[]) =>
-                                  patchProtocolRouting(graph, { retryStatuses: values })
-                                }
-                              />
-                              <Select
-                                aria-label="必需标签"
-                                mode="multiple"
-                                allowClear
-                                showSearch
-                                tokenSeparators={[',', '，']}
-                                maxTagCount="responsive"
-                                value={routing?.requiredTags ?? []}
-                                disabled={updateProtocolRouteGraph.isPending}
-                                options={requiredTagOptions}
-                                onChange={(values: string[]) =>
-                                  patchProtocolRouting(graph, { requiredTags: values.slice(0, 32) })
-                                }
-                              />
-                              <UnitInputNumber
-                                aria-label="冷却时间"
-                                unit="ms"
-                                min={0}
-                                max={300_000}
-                                step={1_000}
-                                precision={0}
-                                value={cooldownMs}
-                                disabled={updateProtocolRouteGraph.isPending}
-                                onChange={(value) =>
-                                  patchProtocolRouting(graph, { cooldownMs: Number(value ?? 0) })
-                                }
-                              />
-                              {maxAttempts > 1 ? (
-                                <Alert
-                                  className="model-detail-route-note"
-                                  type="info"
-                                  showIcon
-                                  title={`仅在供应商返回${retryStatuses.length ? retryStatuses.join(' 或 ') : '已配置状态码之外不再重试'}且尚未输出内容时切换通道；失败通道冷却 ${cooldownMs} ms 后再次参与候选。`}
+                              </div>
+                              <div className="model-detail-route-row">
+                                <Tooltip title="路由策略决定多通道候选的排序；最大尝试次数与重试状态码决定何时切换通道；冷却时间控制故障通道的暂停时长；必需标签限制可用的下游通道">
+                                  <Text type="secondary" className="model-detail-row-tag">
+                                    路由设置
+                                  </Text>
+                                </Tooltip>
+                                <Select
+                                  className="model-detail-route-setting"
+                                  prefix="策略"
+                                  aria-label="路由策略"
+                                  value={routing?.strategy ?? 'priority'}
+                                  disabled={updateProtocolRouteGraph.isPending}
+                                  options={[
+                                    { value: 'priority', label: '优先级' },
+                                    { value: 'weighted', label: '同优先级按权重分配' }
+                                  ]}
+                                  onChange={(strategy: 'priority' | 'weighted') =>
+                                    patchProtocolRouting(graph, { strategy })
+                                  }
                                 />
-                              ) : null}
-                            </div>
-                            <ProtocolRouteTableEditor
-                              edges={graph.edges}
-                              disabled={
-                                updateProtocolRouteGraph.isPending ||
-                                verifyProtocolRouteGraph.isPending
-                              }
-                              filters={routeFilters}
-                              verification={routeVerifyResult?.edges ?? null}
-                              onChange={handleProtocolRouteGraphChange}
-                            />
-                            <div className="model-detail-route-actions">
-                              {routeGraphDirty && (
-                                <Text className="model-detail-route-draft">有未保存修改</Text>
-                              )}
-                              <Button
-                                variant="outlined"
-                                disabled={!routeGraphDirty || updateProtocolRouteGraph.isPending}
-                                onClick={discardProtocolRouteDraft}
-                              >
-                                放弃修改
-                              </Button>
-                              <Button
-                                variant="outlined"
-                                loading={verifyProtocolRouteGraph.isPending}
+                                <Select
+                                  className="model-detail-route-setting"
+                                  prefix="最多尝试"
+                                  aria-label="最大尝试次数"
+                                  value={maxAttempts}
+                                  disabled={updateProtocolRouteGraph.isPending}
+                                  options={Array.from({ length: 8 }, (_, i) => ({
+                                    value: i + 1,
+                                    label: String(i + 1)
+                                  }))}
+                                  onChange={(value: number) =>
+                                    patchProtocolRouting(graph, { maxAttempts: value })
+                                  }
+                                />
+                                <Select
+                                  className="model-detail-route-setting model-detail-route-setting-wide"
+                                  placeholder="重试状态码"
+                                  aria-label="重试状态码"
+                                  mode="multiple"
+                                  allowClear
+                                  maxTagCount="responsive"
+                                  value={retryStatuses}
+                                  disabled={updateProtocolRouteGraph.isPending}
+                                  options={[
+                                    { value: 429, label: '429' },
+                                    { value: 503, label: '503' }
+                                  ]}
+                                  onChange={(values: (429 | 503)[]) =>
+                                    patchProtocolRouting(graph, { retryStatuses: values })
+                                  }
+                                />
+                                <Select
+                                  className="model-detail-route-setting model-detail-route-setting-wide"
+                                  placeholder="必需标签"
+                                  aria-label="必需标签"
+                                  mode="multiple"
+                                  allowClear
+                                  showSearch
+                                  tokenSeparators={[',', '，']}
+                                  maxTagCount="responsive"
+                                  value={routing?.requiredTags ?? []}
+                                  disabled={updateProtocolRouteGraph.isPending}
+                                  options={requiredTagOptions}
+                                  onChange={(values: string[]) =>
+                                    patchProtocolRouting(graph, {
+                                      requiredTags: values.slice(0, 32)
+                                    })
+                                  }
+                                />
+                                <UnitInputNumber
+                                  className="model-detail-route-setting"
+                                  prefix="冷却"
+                                  aria-label="冷却时间"
+                                  unit="ms"
+                                  min={0}
+                                  max={300_000}
+                                  step={1_000}
+                                  precision={0}
+                                  value={cooldownMs}
+                                  disabled={updateProtocolRouteGraph.isPending}
+                                  onChange={(value) =>
+                                    patchProtocolRouting(graph, {
+                                      cooldownMs: Number(value ?? 0)
+                                    })
+                                  }
+                                />
+                                {maxAttempts > 1 ? (
+                                  <Alert
+                                    className="model-detail-route-note"
+                                    type="info"
+                                    showIcon
+                                    title={`仅在供应商返回${retryStatuses.length ? retryStatuses.join(' 或 ') : '已配置状态码之外不再重试'}且尚未输出内容时切换通道；失败通道冷却 ${cooldownMs} ms 后再次参与候选。`}
+                                  />
+                                ) : null}
+                              </div>
+                              <ProtocolRouteTableEditor
+                                edges={graph.edges}
                                 disabled={
-                                  !draftRouteEdges.length || updateProtocolRouteGraph.isPending
+                                  updateProtocolRouteGraph.isPending ||
+                                  verifyProtocolRouteGraph.isPending
                                 }
-                                onClick={() => void handleVerifyProtocolRouteGraph()}
-                              >
-                                检查配置
-                              </Button>
-                              <Button
-                                type="primary"
-                                disabled={!canSaveProtocolRouteGraph}
-                                loading={updateProtocolRouteGraph.isPending}
-                                onClick={() => void handleSaveProtocolRouteGraph()}
-                              >
-                                保存路由
-                              </Button>
-                            </div>
-                          </>
-                        );
-                      }}
-                    </QueryState>
-                  ) : (
-                    <Text type="secondary">查看协议路由需要模型管理权限</Text>
-                  )}
-                </Space>
-              </DataProSection>
-            )}
+                                filters={routeFilters}
+                                verification={routeVerifyResult?.edges ?? null}
+                                onChange={handleProtocolRouteGraphChange}
+                              />
+                              <div className="model-detail-route-actions">
+                                {routeGraphDirty && (
+                                  <Text className="model-detail-route-draft">有未保存修改</Text>
+                                )}
+                                <Button
+                                  variant="outlined"
+                                  disabled={!routeGraphDirty || updateProtocolRouteGraph.isPending}
+                                  onClick={discardProtocolRouteDraft}
+                                >
+                                  放弃修改
+                                </Button>
+                                <Button
+                                  variant="outlined"
+                                  loading={verifyProtocolRouteGraph.isPending}
+                                  disabled={
+                                    !draftRouteEdges.length || updateProtocolRouteGraph.isPending
+                                  }
+                                  onClick={() => void handleVerifyProtocolRouteGraph()}
+                                >
+                                  检查配置
+                                </Button>
+                                <Button
+                                  type="primary"
+                                  disabled={!canSaveProtocolRouteGraph}
+                                  loading={updateProtocolRouteGraph.isPending}
+                                  onClick={() => void handleSaveProtocolRouteGraph()}
+                                >
+                                  保存路由
+                                </Button>
+                              </div>
+                            </>
+                          );
+                        }}
+                      </QueryState>
+                    ) : (
+                      <Text type="secondary">查看协议路由需要模型管理权限</Text>
+                    )}
+                  </div>
+                )}
 
-            {activeSection === 'price' && (
-              <>
-                <DataProSection>
-                  <div className="model-detail-price-controls">
-                    <h2>Token 价格</h2>
-                    <Text type="secondary">{formatPriceSectionLabel(record)}</Text>
-                    <Text type="secondary">
-                      / {priceDisplayUnit === '1k' ? '千 Token' : '百万 Token'}
-                    </Text>
-                    <Button
-                      type="text"
-                      onClick={() =>
-                        setPriceDisplayUnit((current) => (current === '1m' ? '1k' : '1m'))
+                {activeSection === 'price' && (
+                  <>
+                    <DetailSection
+                      title="Token 价格"
+                      description={
+                        <>
+                          <span>{formatPriceSectionLabel(record)}</span>{' '}
+                          <span>/ {priceDisplayUnit === '1k' ? '千 Token' : '百万 Token'}</span>
+                        </>
+                      }
+                      extra={
+                        <>
+                          <Button
+                            type="text"
+                            onClick={() =>
+                              setPriceDisplayUnit((current) => (current === '1m' ? '1k' : '1m'))
+                            }
+                          >
+                            {priceDisplayUnit === '1m' ? '切换为千 Token' : '切换为百万 Token'}
+                          </Button>
+                          {canManage ? (
+                            <Button variant="outlined" onClick={() => openSectionEdit(['pricing'])}>
+                              编辑价格
+                            </Button>
+                          ) : null}
+                        </>
                       }
                     >
-                      {priceDisplayUnit === '1m' ? '切换为千 Token' : '切换为百万 Token'}
-                    </Button>
-                    {canManage ? (
-                      <Button variant="outlined" onClick={() => openSectionEdit(['pricing'])}>
-                        编辑价格
-                      </Button>
-                    ) : null}
-                  </div>
+                      {priceTiers.length === 0 ? (
+                        <Text type="secondary">暂无定价</Text>
+                      ) : (
+                        priceTiers.map((tier, index) => (
+                          <div key={index} className="model-detail-price-tier">
+                            {priceTiers.length > 1 ? (
+                              <h4 className="model-detail-price-tier-title">分段 {index + 1}</h4>
+                            ) : null}
+                            <FieldGrid
+                              items={[
+                                {
+                                  label: '输入区间',
+                                  value: formatInputTokenRange(
+                                    tier.minInputTokens,
+                                    tier.maxInputTokens
+                                  )
+                                },
+                                {
+                                  label: '输出区间',
+                                  value: formatOutputTokenRange(
+                                    tier.minOutputTokens ?? 0,
+                                    tier.maxOutputTokens
+                                  )
+                                },
+                                {
+                                  label: '输入',
+                                  value: formatTierPrice(
+                                    tier.inputPricePer1k,
+                                    tier.inputPriceCentsPer1k,
+                                    record.inputPriceCurrency ?? record.priceCurrency,
+                                    priceDisplayUnit
+                                  )
+                                },
+                                {
+                                  label: '输出',
+                                  value: formatTierPrice(
+                                    tier.outputPricePer1k,
+                                    tier.outputPriceCentsPer1k,
+                                    record.outputPriceCurrency ?? record.priceCurrency,
+                                    priceDisplayUnit
+                                  )
+                                },
+                                {
+                                  label: '推理输出',
+                                  value: formatTierPrice(
+                                    tier.reasoningOutputPricePer1k,
+                                    undefined,
+                                    record.outputPriceCurrency ?? record.priceCurrency,
+                                    priceDisplayUnit
+                                  )
+                                },
+                                {
+                                  label: '图片输出',
+                                  value: formatTierPrice(
+                                    tier.imageOutputPricePer1k,
+                                    undefined,
+                                    record.outputPriceCurrency ?? record.priceCurrency,
+                                    priceDisplayUnit
+                                  )
+                                },
+                                {
+                                  label: '隐式缓存命中',
+                                  value: formatTierPrice(
+                                    tier.implicitCacheHitPricePer1k,
+                                    tier.implicitCacheHitPriceCentsPer1k,
+                                    record.cachePriceCurrency ?? record.priceCurrency,
+                                    priceDisplayUnit
+                                  )
+                                },
+                                {
+                                  label: '显式缓存读取',
+                                  value: formatTierPrice(
+                                    tier.explicitCacheReadPricePer1k,
+                                    tier.explicitCacheReadPriceCentsPer1k,
+                                    record.cachePriceCurrency ?? record.priceCurrency,
+                                    priceDisplayUnit
+                                  )
+                                },
+                                {
+                                  label: '缓存创建',
+                                  value: formatTierPrice(
+                                    tier.cacheCreationPricePer1k,
+                                    tier.explicitCacheCreate5mPriceCentsPer1k ??
+                                      tier.explicitCacheCreate1hPriceCentsPer1k,
+                                    record.cachePriceCurrency ?? record.priceCurrency,
+                                    priceDisplayUnit
+                                  )
+                                }
+                              ]}
+                            />
+                          </div>
+                        ))
+                      )}
 
-                  {/* 每档一组描述列表：label 定宽成列、一行两组，与「基本信息」同构。 */}
-                  {priceTiers.length === 0 ? (
-                    <Text type="secondary">暂无定价</Text>
-                  ) : (
-                    priceTiers.map((tier, index) => (
-                      <div key={index} className="model-detail-price-tier">
-                        {priceTiers.length > 1 ? (
-                          <Text strong className="model-detail-price-tier-title">
-                            分段 {index + 1}
-                          </Text>
-                        ) : null}
-                        <DataProDescriptions column={2} labelStyle={{ width: '7em' }}>
-                          <DataProDescriptions.Item label="输入区间">
-                            {formatInputTokenRange(tier.minInputTokens, tier.maxInputTokens)}
-                          </DataProDescriptions.Item>
-                          <DataProDescriptions.Item label="输出区间">
-                            {formatOutputTokenRange(
-                              tier.minOutputTokens ?? 0,
-                              tier.maxOutputTokens
-                            )}
-                          </DataProDescriptions.Item>
-                          <DataProDescriptions.Item label="输入">
-                            {formatTierPrice(
-                              tier.inputPricePer1k,
-                              tier.inputPriceCentsPer1k,
-                              record.inputPriceCurrency ?? record.priceCurrency,
-                              priceDisplayUnit
-                            )}
-                          </DataProDescriptions.Item>
-                          <DataProDescriptions.Item label="输出">
-                            {formatTierPrice(
-                              tier.outputPricePer1k,
-                              tier.outputPriceCentsPer1k,
-                              record.outputPriceCurrency ?? record.priceCurrency,
-                              priceDisplayUnit
-                            )}
-                          </DataProDescriptions.Item>
-                          <DataProDescriptions.Item label="推理输出">
-                            {formatTierPrice(
-                              tier.reasoningOutputPricePer1k,
-                              undefined,
-                              record.outputPriceCurrency ?? record.priceCurrency,
-                              priceDisplayUnit
-                            )}
-                          </DataProDescriptions.Item>
-                          <DataProDescriptions.Item label="图片输出">
-                            {formatTierPrice(
-                              tier.imageOutputPricePer1k,
-                              undefined,
-                              record.outputPriceCurrency ?? record.priceCurrency,
-                              priceDisplayUnit
-                            )}
-                          </DataProDescriptions.Item>
-                          <DataProDescriptions.Item label="隐式缓存命中">
-                            {formatTierPrice(
-                              tier.implicitCacheHitPricePer1k,
-                              tier.implicitCacheHitPriceCentsPer1k,
-                              record.cachePriceCurrency ?? record.priceCurrency,
-                              priceDisplayUnit
-                            )}
-                          </DataProDescriptions.Item>
-                          <DataProDescriptions.Item label="显式缓存读取">
-                            {formatTierPrice(
-                              tier.explicitCacheReadPricePer1k,
-                              tier.explicitCacheReadPriceCentsPer1k,
-                              record.cachePriceCurrency ?? record.priceCurrency,
-                              priceDisplayUnit
-                            )}
-                          </DataProDescriptions.Item>
-                          <DataProDescriptions.Item label="缓存创建">
-                            {formatTierPrice(
-                              tier.cacheCreationPricePer1k,
-                              tier.explicitCacheCreate5mPriceCentsPer1k ??
-                                tier.explicitCacheCreate1hPriceCentsPer1k,
-                              record.cachePriceCurrency ?? record.priceCurrency,
-                              priceDisplayUnit
-                            )}
-                          </DataProDescriptions.Item>
-                        </DataProDescriptions>
-                      </div>
-                    ))
-                  )}
+                      <Text type="secondary" className="model-detail-price-note">
+                        输入上限不包含，输出上限包含；不限表示无上限。
+                      </Text>
+                    </DetailSection>
 
-                  <Text type="secondary" className="model-detail-price-note">
-                    输入上限不包含，输出上限包含；不限表示无上限。
-                  </Text>
-                </DataProSection>
-
-                <NonLanguagePricingSection
-                  protocolCapabilities={record.protocolCapabilities}
-                  inferencePricing={record.inferencePricing}
-                />
+                    <NonLanguagePricingSection
+                      protocolCapabilities={record.protocolCapabilities}
+                      inferencePricing={record.inferencePricing}
+                    />
+                  </>
+                )}
               </>
             )}
           </>
@@ -1147,7 +1200,7 @@ export default function ModelDetailPage({
             sections={editSection}
             providerOptions={catalogProviderOptions}
             modelSpecsQuery={modelSpecsQuery}
-            providerPlaceholder="先在「API 与供应商」接入"
+            providerPlaceholder="先在「供应商」中接入"
             checkingModel={checkingUpstreamModel}
             onCheckModel={handleCheckUpstreamModel}
             onModelSpecChange={(_modelSpecId, spec) => handleSelectModelSpec(spec)}
@@ -1337,26 +1390,25 @@ function NonLanguagePricingSection({
     ({ protocol }) => protocolCapabilities?.[protocol]?.nonStreaming === true
   );
   return (
-    <DataProSection title="非语言接口计费">
+    <DetailSection title="非语言接口计费">
       {declared.length === 0 ? (
         <Text type="secondary">此模型未声明非语言接口。</Text>
       ) : (
-        <DataProDescriptions column={1}>
-          {declared.map(({ protocol, label }) => {
+        <FieldGrid
+          items={declared.map(({ protocol, label }) => {
             const price = inferencePricing?.[protocol];
-            const value = price?.unit
-              ? price.pricePerUnit !== undefined
-                ? `${price.pricePerUnit} / ${price.unit}`
-                : price.unit
-              : '未配置';
-            return (
-              <DataProDescriptions.Item key={protocol} label={label}>
-                {value}
-              </DataProDescriptions.Item>
-            );
+            return {
+              key: protocol,
+              label,
+              value: price?.unit
+                ? price.pricePerUnit !== undefined
+                  ? `${price.pricePerUnit} / ${price.unit}`
+                  : price.unit
+                : '未配置'
+            };
           })}
-        </DataProDescriptions>
+        />
       )}
-    </DataProSection>
+    </DetailSection>
   );
 }

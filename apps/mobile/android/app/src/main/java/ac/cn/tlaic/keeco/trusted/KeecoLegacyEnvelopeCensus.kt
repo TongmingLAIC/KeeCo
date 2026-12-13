@@ -16,11 +16,11 @@ package ac.cn.tlaic.keeco.trusted
  * connection), whether any owner credential column already holds an envelope.
  *
  * Bounds, deliberately narrow:
- * - Only the three owner tables that persist sealed credentials, and only
+ * - Only the owner tables that persist sealed credentials, and only
  *   their credential columns — never message/draft/chat text tables, so user
  *   text that happens to start `ksec` can never become credential evidence.
  * - Existence probes stop at the first MATCH, but proving ABSENCE still walks
- *   that column — so the census touches ONLY these three small owner-registry
+ *   that column — so the census touches ONLY these small owner-registry
  *   columns, never chat/message history: the no-match cost is bounded by the
  *   owners' own row counts, not by the database at large. No row value is
  *   read out; nothing but a 0/1 answer leaves SQLite.
@@ -46,13 +46,15 @@ object KeecoLegacyEnvelopeCensus {
         "SELECT name, type FROM sqlite_master WHERE name IN (" +
             "'identity_account_connections', " +
             "'identity_outbound_target_credentials', " +
-            "'model_catalog_entries')"
+            "'model_catalog_entries', " +
+            "'model_providers')"
 
     /**
      * Per-owner existence probes. Prefix match on the two envelope versions;
      * `device_key`/`revocation_secret` are sealed wholesale, the catalog keeps
-     * its provider envelope in the record JSON's `credentialRef` (soft-deleted
-     * provider rows still hold live ciphertext, so `deleted` is NOT filtered).
+     * its provider envelope in the legacy record JSON's `credentialRef` or, once
+     * migrated, in `model_providers.credential_ref` (soft-deleted provider rows
+     * still hold live ciphertext, so `deleted` is NOT filtered).
      */
     private val EVIDENCE_PROBES = mapOf(
         "identity_account_connections" to
@@ -66,7 +68,10 @@ object KeecoLegacyEnvelopeCensus {
             "SELECT EXISTS(SELECT 1 FROM model_catalog_entries " +
                 "WHERE entity = 'provider' AND (" +
                 "json_extract(record, '$.credentialRef') LIKE 'ksec1.%' OR " +
-                "json_extract(record, '$.credentialRef') LIKE 'ksec2.%')) AS evidence"
+                "json_extract(record, '$.credentialRef') LIKE 'ksec2.%')) AS evidence",
+        "model_providers" to
+            "SELECT EXISTS(SELECT 1 FROM model_providers " +
+                "WHERE credential_ref LIKE 'ksec1.%' OR credential_ref LIKE 'ksec2.%') AS evidence"
     )
 
     /**

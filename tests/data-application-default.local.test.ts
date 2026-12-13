@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 it('browsing data tools writes neither implicit permissions nor a legacy installation', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-data-default-'));
@@ -51,17 +51,10 @@ it('browsing data tools writes neither implicit permissions nor a legacy install
       "SELECT capability FROM account_capability_setting_events WHERE capability LIKE 'data.%'"
     );
     expect(events.rows).toEqual([]);
-    const legacy = await db.query('SELECT state FROM standard_plugin_state');
-    for (const row of legacy.rows) {
-      const state = JSON.parse(String(row.state)) as {
-        packages: { name?: string; packageKey?: string }[];
-      };
-      expect(
-        state.packages.some(
-          (item) => item.name === 'keeco-data' || item.packageKey === 'keeco-data'
-        )
-      ).toBe(false);
-    }
+    const packages = await db.query(
+      "SELECT id FROM plugin_packages WHERE package_key = 'keeco-data' OR json_extract(manifest, '$.name') = 'keeco-data'"
+    );
+    expect(packages.rows).toEqual([]);
     const retired = await host.app.inject({
       method: 'POST',
       url: '/api/v1/session-plugins/lifecycle',

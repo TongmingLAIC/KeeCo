@@ -5,8 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
-import { NotificationService, SqliteNotificationStore } from '@keeco/plugins/notifications';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { NotificationService } from '@keeco/plugins/notifications';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
+import { openSqliteNotificationStore } from './helpers/local-stores.js';
 
 it.each(['desktop', 'mobile'] as const)(
   'loads notifications from a Bundle on %s and guards real notification routes with the new installation',
@@ -65,7 +66,7 @@ it.each(['desktop', 'mobile'] as const)(
       const db = host.runtime.context.sqliteDatabase;
       await get('/api/v1/notifications');
       await get('/api/self/v1/notifications');
-      const seed = new NotificationService(await SqliteNotificationStore.open(db));
+      const seed = new NotificationService(await openSqliteNotificationStore(db));
       const notification = await seed.create({
         tenantId: boot.owner.tenantId,
         userId: boot.owner.userId,

@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import type { Pool, PoolClient } from 'pg';
-import { purgePersonalSpaceInTransaction } from './pg.js';
+import { postgresTransactionEngine } from '@keeco/storage';
+import { purgePersonalSpaceIn } from './identity-store.js';
+import { purgePersonalHostData } from './personal-space-purge.js';
 
 export interface AccountClosureBlocker {
   code: 'last_administrator' | 'unsupported_membership' | 'historical_cleanup_unresolved';
@@ -123,11 +125,17 @@ export async function closeAccountInTransaction(
   const preview = await previewAccountClosure(client, accountId);
   if (preview.blockers.length) throw new AccountClosureError(preview.blockers);
   for (const personal of preview.personalSpaces) {
-    await purgePersonalSpaceInTransaction(client, {
-      userId: personal.contextId,
-      tenantId: personal.tenantId,
-      purgedAt: new Date().toISOString()
-    });
+    await postgresTransactionEngine(client).transact((tx) =>
+      purgePersonalSpaceIn(
+        tx,
+        {
+          userId: personal.contextId,
+          tenantId: personal.tenantId,
+          purgedAt: new Date().toISOString()
+        },
+        purgePersonalHostData
+      )
+    );
   }
   for (const shared of preview.sharedMemberships) {
     await client.query(

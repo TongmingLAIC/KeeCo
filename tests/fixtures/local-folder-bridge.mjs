@@ -5,14 +5,18 @@ import { ModuleResolver } from '@keeco/harness';
 import {
   AgentRunBridge,
   HarnessBootstrap,
-  createSqliteLedgerNativeRunResolver,
+  createLedgerNativeRunResolver,
   defineNativeToolDefinitions
 } from '@keeco/execution-plane';
 import {
-  createSqliteSessionPersistencePlugin,
-  SqliteRunToolApprovalPort
+  createSessionPersistencePlugin,
+  exclusiveFileSessionPersistence,
+  SqlRunToolApprovalPort
 } from '@keeco/plugin-platform';
 import { createRunToolApprovalPolicyCore } from '../../packages/execution-plane/dist/harness/approval-core.js';
+import { sqliteEngine } from '@keeco/storage';
+import { nativeToolReceiptLocator } from '@keeco/agent-runtime';
+import { permissionControl } from '@keeco/plugins/permission-control';
 
 export async function runFolderBridge({
   db,
@@ -30,11 +34,11 @@ export async function runFolderBridge({
 }) {
   const run = await store.getRun(mapping.runId);
   assert.ok(run?.binding);
-  const capability = 'project.files.write';
+  const capability = 'workspace.files.write';
   const bootstrap = new HarnessBootstrap({
     role: 'worker',
     ownerId: 'isolated-folder',
-    sessionPersistence: createSqliteSessionPersistencePlugin(db)
+    sessionPersistence: createSessionPersistencePlugin(exclusiveFileSessionPersistence(db))
   });
   let bridge;
   try {
@@ -47,10 +51,10 @@ export async function runFolderBridge({
     });
     const [tool] = defineNativeToolDefinitions({
       specs: native.toolSpecs().filter((spec) => spec.id === capability),
-      runFor: createSqliteLedgerNativeRunResolver(db, store),
-      invoke: (id, input, current, signal, dispatch) => {
+      runFor: createLedgerNativeRunResolver(sqliteEngine(db), store),
+      invoke: async (id, input, current, signal, dispatch) => {
         assert.ok(dispatch?.native);
-        onDispatch?.(dispatch.native);
+        await onDispatch?.(dispatch.native, current);
         return native.invokeTool(id, input, current, signal, dispatch);
       }
     });
@@ -100,8 +104,14 @@ export async function runFolderBridge({
       }
     });
     bridge = new AgentRunBridge(generation, ledger, {
-      port: new SqliteRunToolApprovalPort(db),
-      policy: createRunToolApprovalPolicyCore(store, { waiver: async () => null }, permissions)
+      port: new SqlRunToolApprovalPort(sqliteEngine(db)),
+      policy: createRunToolApprovalPolicyCore(
+        store,
+        { waiver: async () => null },
+        permissions,
+        undefined,
+        permissionControl
+      )
     });
     const started = await bridge.start({
       ownership: { ...mapping, generationId: generation.id },
@@ -131,7 +141,10 @@ export async function runFolderBridge({
     );
     assert.equal(results.length, 1, 'the restored tool result must be consumed exactly once');
     assert.equal(results[0].data.message.isError, false);
-    assert.deepEqual(results[0].data.message.content, record.receipt.result.content);
+    assert.deepEqual(results[0].data.message.content, [
+      ...record.receipt.result.content,
+      { type: 'text', text: nativeToolReceiptLocator(callId) }
+    ]);
     return record;
   } finally {
     await bridge?.dispose();

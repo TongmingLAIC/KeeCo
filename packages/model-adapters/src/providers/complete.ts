@@ -17,7 +17,11 @@ import { asRecord, mergeUsage, usageFromUnknown, truncatedTurn } from './parse.j
 import { applyOutputAllowance, resolveOutputAllowance } from './output-budget.js';
 import { compileProviderRequest } from './request-input.js';
 import { validateModelCallBudget } from '@keeco/agent-protocol';
-import { applyProviderRequestCompatibility, publishesChatReasoning } from './compatibility.js';
+import {
+  applyProviderRequestCompatibility,
+  publishesChatReasoning,
+  routeWire
+} from './compatibility.js';
 
 export async function completeProviderTurn(input: {
   protocol: string;
@@ -47,7 +51,7 @@ export async function completeProviderTurn(input: {
     wire.body = applyOutputAllowance(input.protocol, wire.body, {
       explicit: limit,
       capacity: input.options.modelOutputCapacity,
-      baseUrl: input.options.baseUrl
+      outputTokens: routeWire(input.options, input.protocol)?.outputTokens
     });
   wire.body = applyProviderRequestCompatibility(
     { ...input.options, protocol: input.protocol },
@@ -90,7 +94,7 @@ export async function completeProviderTurn(input: {
     input.protocol === 'openai.chat' &&
     (input.options.dispatch
       ? posted.publishedChatReasoning === true
-      : publishesChatReasoning(new URL(wire.url), input.options.model));
+      : publishesChatReasoning(routeWire(input.options, input.protocol), input.options.model));
   const withPublishedReasoning = (turn: ProviderTurn) =>
     publishReasoning && turn.reasoning && !turn.reasoningSummary
       ? { ...turn, reasoningSummary: turn.reasoning }

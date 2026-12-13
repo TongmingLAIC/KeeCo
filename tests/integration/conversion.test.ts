@@ -5,12 +5,12 @@ import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig, type DatabaseConfig } from '@keeco/config';
-import { createPool } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   ConversionService,
-  PgConversionAuditWriter,
-  PgConversionStore,
-  PgConversionTransactor,
+  SqlConversionAuditWriter,
+  SqlConversionStore,
+  SqlConversionTransactor,
   sealExperience,
   type ConversionActor,
   type ConversionJob,
@@ -139,11 +139,11 @@ function makeJob(over: Partial<ConversionJob> = {}): ConversionJob {
 
 describeP21e('P21e PG integration (exclusive throwaway schema)', () => {
   let db: P21eDatabase;
-  let store: PgConversionStore;
+  let store: SqlConversionStore;
 
   beforeAll(async () => {
     db = await openP21eDatabase();
-    store = new PgConversionStore(db.pool);
+    store = new SqlConversionStore(postgresEngine(db.pool, { detached: true }));
   });
 
   afterAll(async () => {
@@ -212,8 +212,8 @@ describeP21e('P21e PG integration (exclusive throwaway schema)', () => {
 
   it('updates the mutable projection and replaces events transactionally', async () => {
     await store.insertJob(makeJob({ id: 'job-upd' }));
-    const transactor = new PgConversionTransactor(db.pool);
-    const audit = new PgConversionAuditWriter(db.pool);
+    const transactor = new SqlConversionTransactor(postgresEngine(db.pool, { detached: true }));
+    const audit = new SqlConversionAuditWriter(postgresEngine(db.pool, { detached: true }));
     await transactor.within(async (tx) => {
       await store.updateJob(
         makeJob({
@@ -268,7 +268,7 @@ describeP21e('P21e PG integration (exclusive throwaway schema)', () => {
 
   it('rolls back job and audit together when the transaction fails', async () => {
     await store.insertJob(makeJob({ id: 'job-tx' }));
-    const transactor = new PgConversionTransactor(db.pool);
+    const transactor = new SqlConversionTransactor(postgresEngine(db.pool, { detached: true }));
     await expect(
       transactor.within(async (tx) => {
         await store.updateJob(makeJob({ id: 'job-tx', status: 'failed', lastError: 'x' }), tx);
@@ -278,13 +278,15 @@ describeP21e('P21e PG integration (exclusive throwaway schema)', () => {
     expect((await store.getJob('tenant-1', 'job-tx')).status).toBe('queued');
   });
 
-  it('claims active jobs under a lease with skip-locked concurrency', async () => {
+  it('claims active jobs under an exclusive lease', async () => {
     // Lease claims are schema-wide by design (recovery drives each job under
     // its own tenant/owner), so this case needs an empty table: give it its
     // own throwaway schema via the same harness path.
     const isolated = await openP21eDatabase();
     try {
-      const isolatedStore = new PgConversionStore(isolated.pool);
+      const isolatedStore = new SqlConversionStore(
+        postgresEngine(isolated.pool, { detached: true })
+      );
       await isolatedStore.insertJob(makeJob({ id: 'job-claim-1', status: 'waiting_product' }));
       await isolatedStore.insertJob(makeJob({ id: 'job-claim-2', status: 'completed' }));
       await isolatedStore.insertJob(makeJob({ id: 'job-claim-3', status: 'cancelling' }));
@@ -321,16 +323,18 @@ describeP21e('P21e PG integration (exclusive throwaway schema)', () => {
       makeJob({ id: 'job-persist', status: 'waiting_product', runId: 'run-p' })
     );
     const reopened = await db.reopen();
-    const reread = await new PgConversionStore(reopened).getJob('tenant-1', 'job-persist');
+    const reread = await new SqlConversionStore(
+      postgresEngine(reopened, { detached: true })
+    ).getJob('tenant-1', 'job-persist');
     expect(reread.status).toBe('waiting_product');
     expect(reread.runId).toBe('run-p');
   });
 
   it('drives the full service lifecycle against PG: create → complete → audit chain', async () => {
     const deps: ConversionServiceDeps = {
-      store: new PgConversionStore(db.pool),
-      transactor: new PgConversionTransactor(db.pool),
-      audit: new PgConversionAuditWriter(db.pool),
+      store: new SqlConversionStore(postgresEngine(db.pool, { detached: true })),
+      transactor: new SqlConversionTransactor(postgresEngine(db.pool, { detached: true })),
+      audit: new SqlConversionAuditWriter(postgresEngine(db.pool, { detached: true })),
       sources: null,
       experience: null,
       native: {

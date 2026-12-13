@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 
 /** Legacy tenant routes. Missing providers are unavailable, not empty state. */
 
-import type { DatabaseMonitor } from './storage/database-monitor.js';
+import type { DatabaseMonitor } from '@keeco/storage';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
 export interface MirrorRouteOptions {

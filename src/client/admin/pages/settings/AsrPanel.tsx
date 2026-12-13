@@ -1,8 +1,9 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useManagementDraft } from '@keeco/shared/auth/managementDrafts';
-import { useCompactViewport } from '@keeco/shared/hooks/useCompactViewport';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { Alert, App, Button, Form, Input, Modal, Select, Switch } from '@keeco/components/basic';
+import { PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { asrProviderFields, asrProviderKeys } from '@keeco/plugins/speech/client/api/asrSettings';
@@ -39,17 +40,15 @@ function fieldLabelParts(label: string) {
 export function AsrPanel({
   tenantId,
   canManage,
-  tenantName = '',
-  onBack
+  tenantName = ''
 }: {
   tenantId: string;
   canManage: boolean;
   tenantName?: string;
-  onBack?: () => void;
 }) {
   const { t } = useTranslation();
   const { message } = App.useApp();
-  const compact = useCompactViewport();
+  const compact = useMobileForm();
   const query = useAsrSettings(tenantId);
   const update = useUpdateAsrSettings(tenantId);
   const [awaitingRead, setAwaitingRead] = useState(false);
@@ -61,31 +60,31 @@ export function AsrPanel({
   }, [awaitingRead, query.error, query.isFetching]);
 
   if (query.isLoading && !query.data) {
-    return <ContentState busy title={'读取中'} className="asr-read-state" />;
+    return (
+      <PagePanel title="企业流式识别">
+        <ContentState busy title="正在读取配置" />
+      </PagePanel>
+    );
   }
   if (denied || !query.data) {
     return (
-      <section className="asr-read-state">
-        {compact && onBack && (
-          <Button color="primary" onClick={onBack}>
-            返回
-          </Button>
-        )}
-        <h2>{denied ? '无权读取企业语音配置' : '无法读取语音识别配置'}</h2>
-        <StatusNotice as="p" tone="warning">
-          {denied
-            ? '当前账号不能查看此企业的语音识别配置。'
-            : '尚未取得当前企业的配置，暂不能编辑。'}
-        </StatusNotice>
-        <Button type="primary" onClick={() => void query.refetch()}>
-          重试
-        </Button>
-      </section>
+      <PagePanel title="企业流式识别">
+        <ContentState
+          tone="warning"
+          title={denied ? '无权读取企业语音配置' : '无法读取语音识别配置'}
+          description={
+            denied
+              ? '当前账号不能查看此企业的语音识别配置。'
+              : '尚未取得当前企业的配置，暂不能编辑。'
+          }
+          actions={<Button onClick={() => void query.refetch()}>重试</Button>}
+        />
+      </PagePanel>
     );
   }
 
   return (
-    <div className="settings-stack">
+    <div className="asr-stack">
       {query.error && (
         <Alert
           type="error"
@@ -102,7 +101,6 @@ export function AsrPanel({
       {!canManage && <Alert type="warning" showIcon title={t('settings.readOnlyWarning')} />}
       <AsrSettingsForm
         compact={compact}
-        onBack={onBack}
         onReload={async () => !(await query.refetch()).error}
         settings={query.data}
         canManage={canManage}
@@ -121,7 +119,6 @@ export function AsrPanel({
 function AsrSettingsForm({
   settings,
   onReload,
-  onBack,
   compact,
   canManage,
   tenantName,
@@ -129,7 +126,6 @@ function AsrSettingsForm({
   onSave
 }: {
   onReload: () => Promise<boolean>;
-  onBack?: () => void;
   compact: boolean;
   settings: AsrSettings;
   canManage: boolean;
@@ -425,14 +421,21 @@ function AsrSettingsForm({
   };
 
   return (
-    <section className="asr-panel">
-      {compact && onBack && (
-        <Button color="primary" onClick={onBack}>
-          返回
-        </Button>
-      )}
-      <header className="asr-heading">
-        <h2>企业流式识别</h2>
+    <PagePanel
+      className="asr-panel"
+      title="企业流式识别"
+      description={
+        <span className="asr-scope">
+          <span className="asr-scope-wide">
+            此设置属于{scopeName}，不改变成员的个人配置或浏览器识别方式。
+          </span>
+          <span className="asr-scope-narrow">
+            <span>{scopeName} · 企业配置</span>
+            <span>不改变成员的个人配置或浏览器识别方式。</span>
+          </span>
+        </span>
+      }
+      extra={
         <div className="asr-enabled" ref={enableRegion}>
           <span className="asr-enabled-label">启用状态</span>
           <span>{enableLabel()}</span>
@@ -450,16 +453,8 @@ function AsrSettingsForm({
             }}
           />
         </div>
-        <p className="asr-scope">
-          <span className="asr-scope-wide">
-            此设置属于{scopeName}，不改变成员的个人配置或浏览器识别方式。
-          </span>
-          <span className="asr-scope-narrow">
-            <span>{scopeName} · 企业配置</span>
-            <span>不改变成员的个人配置或浏览器识别方式。</span>
-          </span>
-        </p>
-      </header>
+      }
+    >
       <Form
         layout="vertical"
         disabled={!canManage || pending}
@@ -614,6 +609,6 @@ function AsrSettingsForm({
           </StatusNotice>
         )}
       </Modal>
-    </section>
+    </PagePanel>
   );
 }

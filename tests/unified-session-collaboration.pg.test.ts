@@ -36,7 +36,6 @@ import {
 } from './helpers/retired-collaboration/index.js';
 import {
   PgSessionAdmission,
-  PgSessionStore,
   SessionDelegation,
   SessionParticipants,
   SessionPolicy,
@@ -49,7 +48,8 @@ import {
   participantRoleToSessionRole,
   readingPositionOf,
   type SessionActorRef,
-  type SessionExecutionPort
+  type SessionExecutionPort,
+  PgSessionDelegationStore
 } from '@keeco/session';
 
 // ---- Pure lane: the ONE audience gate ----------------------------------------
@@ -180,7 +180,7 @@ class LedgerPort implements SessionExecutionPort {
 
 interface Ctx {
   pool: Pool;
-  sessionStore: PgSessionStore;
+  sessionStore: PgSessionDelegationStore;
   sessions: SessionService;
   delegations: SessionDelegation;
   participants: SessionParticipants;
@@ -195,7 +195,7 @@ interface Ctx {
  * membership surface (SessionParticipants) behind the collaboration-side
  * structural port, with the role mapping and the minimal default scope. */
 function mirrorAdapter(c: {
-  sessionStore: PgSessionStore;
+  sessionStore: PgSessionDelegationStore;
   mirrorLog: string[];
 }): SessionJoinMirror {
   const participants = new SessionParticipants({ store: c.sessionStore });
@@ -246,7 +246,7 @@ function mirrorAdapter(c: {
 }
 
 function ctx(pool: Pool): Ctx {
-  const sessionStore = new PgSessionStore(pool);
+  const sessionStore = new PgSessionDelegationStore(pool);
   const admission = new PgSessionAdmission(pool);
   const execution = new LedgerPort(pool);
   const sessions = new SessionService({ store: sessionStore, admission, execution });

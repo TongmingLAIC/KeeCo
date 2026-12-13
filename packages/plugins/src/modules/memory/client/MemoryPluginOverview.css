@@ -156,7 +156,7 @@
   overflow: hidden;
   clip-path: inset(50%);
 }
-@media (max-width: 760px) {
+@media (max-width: 767px) {
   .memory-plugin-columns {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--keeco-space-5);

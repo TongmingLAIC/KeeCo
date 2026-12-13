@@ -66,7 +66,7 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
-@media (max-width: 480px) {
+@media (max-width: 767px) {
   .plugin-connection-facts > div {
     grid-template-columns: minmax(0, 1fr);
     gap: 4px;

@@ -278,6 +278,7 @@ export function registerNativeMediaRoutes(
     ['/images/generations', 'openai.images.generations'],
     ['/images/edits', 'openai.images.edits'],
     ['/images/variations', 'openai.images.variations'],
+    ['/contents/generations', 'ark.audio.generations'],
     ['/audio/speech', 'openai.audio.speech'],
     ['/audio/transcriptions', 'openai.audio.transcriptions'],
     ['/audio/translations', 'openai.audio.translations'],

@@ -26,11 +26,11 @@ describe('AdminConsoleMenu', () => {
       'ant-menu-item-selected'
     );
 
-    fireEvent.click(screen.getByRole('menuitem', { name: '域名与准入' }));
-    expect(screen.getByTestId('location').textContent).toBe('/center/login-hosts');
+    fireEvent.click(screen.getByRole('menuitem', { name: '审计日志' }));
+    expect(screen.getByTestId('location').textContent).toBe('/center/audit');
   });
 
-  it('renders the standard model asset entry in the platform center menu', () => {
+  it('shows a group with a single entry as a top-level item', () => {
     render(
       <MemoryRouter initialEntries={['/center']}>
         <AdminConsoleMenu
@@ -43,11 +43,13 @@ describe('AdminConsoleMenu', () => {
       </MemoryRouter>
     );
 
-    expect(
-      screen.getByRole('menuitem', { name: 'AI 资源供给' }).getAttribute('aria-expanded')
-    ).toBe('true');
-    fireEvent.click(screen.getByRole('menuitem', { name: '标准模型资产' }));
-    expect(screen.getByTestId('location').textContent).toBe('/center/model-specs');
+    expect(screen.queryByRole('menuitem', { name: '模型与供应商' })).toBeNull();
+    expect(screen.getByRole('menuitem', { name: '模型规格' }).classList).toContain(
+      'ant-menu-item-selected'
+    );
+    fireEvent.click(screen.getByRole('menuitem', { name: '平台设置' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '域名与登录' }));
+    expect(screen.getByTestId('location').textContent).toBe('/center/login-hosts');
   });
 
   it('uses the collapsed Ant Design menu and can omit tenant-only groups', () => {
@@ -86,9 +88,8 @@ describe('AdminConsoleMenu', () => {
     expect(screen.getByRole('menuitem', { name: '供应商' })).not.toBeNull();
     expect(screen.getByRole('menuitem', { name: '模型' })).not.toBeNull();
     expect(screen.getByRole('menuitem', { name: '模型请求' })).not.toBeNull();
-    // 语音识别与安全暂不在控制台展示（入口隐藏，路由保留）。
-    expect(screen.queryByRole('menuitem', { name: '语音识别' })).toBeNull();
-    expect(screen.queryByRole('menuitem', { name: '安全' })).toBeNull();
+    expect(screen.getByRole('menuitem', { name: '网关安全' })).not.toBeNull();
+    expect(screen.getByRole('menuitem', { name: '语音识别' })).not.toBeNull();
   });
 
   it('keeps runtime monitoring in the sidebar without restoring execution history', () => {
@@ -114,7 +115,7 @@ describe('AdminConsoleMenu', () => {
     expect(screen.getByTestId('location').textContent).toBe('/tenant/agent/observability');
   });
 
-  it('renders user management and login records under organization access', () => {
+  it('renders members, teams and login records under organization access', () => {
     render(
       <MemoryRouter>
         <AdminConsoleMenu
@@ -130,7 +131,8 @@ describe('AdminConsoleMenu', () => {
     expect(screen.getByRole('menuitem', { name: '组织与访问' }).getAttribute('aria-expanded')).toBe(
       'true'
     );
-    expect(screen.getByRole('menuitem', { name: '用户管理' })).not.toBeNull();
+    expect(screen.getByRole('menuitem', { name: '成员' })).not.toBeNull();
+    expect(screen.getByRole('menuitem', { name: '团队' })).not.toBeNull();
     expect(screen.getByRole('menuitem', { name: '登录记录' })).not.toBeNull();
   });
 });

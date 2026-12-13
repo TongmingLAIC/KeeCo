@@ -1,3 +1,5 @@
+import { modelRequestUsageProtocols } from '@keeco/contracts/model-service-interfaces';
+import { connectionModelService } from '@keeco/contracts/omniroute/model-service-setup';
 import type { UsageLookup, UsageLookupResult } from '@keeco/usage';
 import type { ModelCatalogStore } from './catalog/port.js';
 import type { ProviderCredentialResolver } from './credentials.js';
@@ -14,15 +16,16 @@ export function createProviderUsageLookup(
     const provider = await store.getProvider(context.providerTenantId, context.event.providerId);
     if (!provider || provider.ownerUserId != null)
       return manual('usage_lookup_provider_unavailable');
-    const base = new URL(provider.baseUrl);
+    // Only a lookup the connection's registration declares, on its own origin, receives its key.
+    const registered = connectionModelService(provider);
+    const lookup = registered?.service.requestUsage;
     if (
-      base.origin !== 'https://www.sophnet.com' ||
-      base.username ||
-      base.password ||
-      !base.pathname.startsWith('/api/open-apis')
+      !registered ||
+      !lookup ||
+      new URL(lookup.baseUrl).origin !== new URL(registered.endpoint.baseUrl).origin
     )
       return manual('usage_lookup_unsupported');
-    const url = new URL('/api/open-apis/usages/detail', base.origin);
+    const url = new URL(lookup.baseUrl + modelRequestUsageProtocols[lookup.protocol].path);
     url.searchParams.set('requestId', upstreamRequestId);
     url.searchParams.set('size', '2');
     const response = await fetch(url, {

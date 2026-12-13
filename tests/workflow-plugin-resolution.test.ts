@@ -1,12 +1,13 @@
+import { postgresEngine } from '@keeco/storage';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { openMigratedTestPool } from './helpers/bounded-test-database.js';
+import { openThrowawaySqliteAgentPlatform } from './helpers/sqlite-agent-platform.js';
 import {
   CandidatePluginResolutionService,
   InMemoryAgentPlatformStore,
-  PgAgentPlatformStore,
   WorkflowAuthoringService,
   WorkflowLifecycleService,
   WorkflowDebugService,
@@ -16,7 +17,8 @@ import {
   workflowPluginResolutionDigest,
   type AgentPlatformStore,
   type PluginDefinitionRecord,
-  type PluginProviderRevisionRecord
+  type PluginProviderRevisionRecord,
+  SqlAgentPlatformStore
 } from '@keeco/agent-platform';
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -335,6 +337,50 @@ function contract(label: string, make: () => Promise<Harness>): void {
   });
 }
 
+contract('sqlite', makeSqlite);
+
+it('rolls back earlier SQLite rows when a later snapshot has invalid content', async () => {
+  await expectBatchRollback(await makeSqlite());
+});
+
+async function expectBatchRollback(harness: Harness): Promise<void> {
+  const { workflow, candidate, provider: selectedProvider, definition } = await seed(harness, true);
+  const make = (id: string, bindingId: string, operation: string) =>
+    newWorkflowPluginResolution({
+      id,
+      candidate: {
+        tenantId: candidate.tenantId,
+        workflowId: workflow.id,
+        id: candidate.id,
+        candidateDigest: candidate.candidateDigest
+      },
+      dependency: { id: 'web-search', kind: 'plugin', revisionDigest: definition.revisionDigest },
+      binding: { id: bindingId, pluginDependencyId: 'web-search', operations: [operation] },
+      definition,
+      provider: selectedProvider,
+      actor: actor.userId,
+      now
+    });
+  const first = make('workflow-resolution-first', 'binding-search', 'search');
+  const second = make('workflow-resolution-second', 'binding-fetch', 'fetch');
+  await expect(
+    harness.store.createOrGetWorkflowPluginResolutionsBatch([
+      first,
+      { ...second, providerRevisionId: 'missing-provider' }
+    ])
+  ).rejects.toMatchObject({ code: 'plugin_definition_mismatch' });
+  expect(await harness.store.listWorkflowPluginResolutions('t1', candidate.id)).toEqual([]);
+}
+
+async function makeSqlite(): Promise<Harness> {
+  const store = await openThrowawaySqliteAgentPlatform(cleanup);
+  return {
+    store,
+    authoring: new WorkflowAuthoringService(store),
+    lifecycle: new WorkflowLifecycleService(store)
+  };
+}
+
 contract('memory', async () => {
   const store = new InMemoryAgentPlatformStore();
   return {
@@ -352,7 +398,9 @@ describePg('Workflow candidate provider sealing (PostgreSQL)', () => {
     const config = await loadConfig(databaseConfig);
     if (!config.database) throw new Error('Integration database is not configured');
     const pool = await openMigratedTestPool(config.database, cleanup);
-    const store = new PgAgentPlatformStore(pool);
+    const store = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+      personalDataOwner: 'accountId'
+    });
     return {
       store,
       authoring: new WorkflowAuthoringService(store),
@@ -363,37 +411,6 @@ describePg('Workflow candidate provider sealing (PostgreSQL)', () => {
   contract('pg', makePg);
 
   it('rolls back earlier rows when a later snapshot has invalid content', async () => {
-    const harness = await makePg();
-    const {
-      workflow,
-      candidate,
-      provider: selectedProvider,
-      definition
-    } = await seed(harness, true);
-    const make = (id: string, bindingId: string, operation: string) =>
-      newWorkflowPluginResolution({
-        id,
-        candidate: {
-          tenantId: candidate.tenantId,
-          workflowId: workflow.id,
-          id: candidate.id,
-          candidateDigest: candidate.candidateDigest
-        },
-        dependency: { id: 'web-search', kind: 'plugin', revisionDigest: definition.revisionDigest },
-        binding: { id: bindingId, pluginDependencyId: 'web-search', operations: [operation] },
-        definition,
-        provider: selectedProvider,
-        actor: actor.userId,
-        now
-      });
-    const first = make('workflow-resolution-first', 'binding-search', 'search');
-    const second = make('workflow-resolution-second', 'binding-fetch', 'fetch');
-    await expect(
-      harness.store.createOrGetWorkflowPluginResolutionsBatch([
-        first,
-        { ...second, providerRevisionId: 'missing-provider' }
-      ])
-    ).rejects.toMatchObject({ code: 'plugin_definition_mismatch' });
-    expect(await harness.store.listWorkflowPluginResolutions('t1', candidate.id)).toEqual([]);
+    await expectBatchRollback(await makePg());
   });
 });

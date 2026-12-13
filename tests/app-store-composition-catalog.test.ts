@@ -13,8 +13,8 @@ import {
 } from '@keeco/contracts';
 import {
   AppStoreManagementService,
-  SqliteAppStoreCatalog,
-  SqliteAppStoreInstallations,
+  openSqliteAppStoreCatalog,
+  openSqliteAppStoreInstallations,
   type AppStoreCatalog,
   type AppStoreInstallations
 } from '@keeco/plugin-platform/resources';
@@ -62,8 +62,8 @@ async function fixture(backend: 'sqlite' | 'pg') {
   else {
     const root = await mkdtemp(join(tmpdir(), 'composition-catalog-'));
     const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
-    catalog = await SqliteAppStoreCatalog.open(db);
-    store = await SqliteAppStoreInstallations.open(db);
+    catalog = await openSqliteAppStoreCatalog(db);
+    store = await openSqliteAppStoreInstallations(db);
     close = async () => {
       await db.close();
       await rm(root, { recursive: true, force: true });

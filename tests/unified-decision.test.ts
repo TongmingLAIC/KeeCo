@@ -5,7 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { createSqliteSessionPersistencePlugin } from '@keeco/plugin-platform';
+import {
+  createSessionPersistencePlugin,
+  exclusiveFileSessionPersistence
+} from '@keeco/plugin-platform';
 import {
   HarnessHost,
   ModuleResolver,
@@ -40,7 +43,13 @@ async function fixture(database?: SqliteDatabase) {
     publicationId: newEntityId(),
     entries: [],
     moduleResolver: new ModuleResolver({ mode: 'release' }),
-    ...(database ? { sessionPersistence: createSqliteSessionPersistencePlugin(database) } : {})
+    ...(database
+      ? {
+          sessionPersistence: createSessionPersistencePlugin(
+            exclusiveFileSessionPersistence(database)
+          )
+        }
+      : {})
   });
   const ctx = generation.internalContext();
   // Generic decision-store fixtures have their own points; production no longer registers these loop choices.
@@ -687,6 +696,7 @@ it.each([
   'CAPABILITY_IDENTITY_REQUIRED',
   'CAPABILITY_TASK_REFUSED',
   'CAPABILITY_RESOURCE_SCOPE_DENIED',
+  'APPLICATION_CALL_DECLARATION_REQUIRED',
   'AUTHORIZATION_UNAVAILABLE',
   'SESSION_AUTHORIZATION_REVOKED'
 ])(

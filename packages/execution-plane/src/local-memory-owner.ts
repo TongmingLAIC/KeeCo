@@ -1,20 +1,30 @@
 import type { RunStore } from '@keeco/agent-runtime/portable';
-import type { MemoryScopeRef } from '@keeco/contracts';
 import {
   CoreMemoryError,
-  memoryMaterialDigest,
   openLinkeeMem,
   type CoreMemoryPort,
-  type ResourceMemoryProvider,
   type ResourceMemoryRequest,
-  type ResourceMemoryMaterials,
-  type MemoryCommands,
-  type MemoryWritePolicySource,
   type MemoryScopeAccess
 } from '@keeco/plugins/memory/portable';
 import type { CapabilityPermissions } from './capability-permissions-core.js';
 import type { ScopedMemoryActor } from './scoped-memory-authority.js';
-import type { SqliteProjects, SessionStore } from '@keeco/session/portable';
+import type { SqlProjects, SessionStore } from '@keeco/session/portable';
+import { CoreMemoryProvider, type MemoryAuthorityPolicy } from './memory-provider.js';
+
+/** A local host's provider, whose store opens asynchronously. */
+export class LocalMemoryProvider extends CoreMemoryProvider {
+  constructor(
+    core: CoreMemoryPort<ScopedMemoryActor>,
+    private readonly open: () => Promise<CoreMemoryPort<ScopedMemoryActor>>,
+    policy: MemoryAuthorityPolicy
+  ) {
+    super(core, policy);
+  }
+  async reopen() {
+    if (this.core.closed) this.adopt(await this.open());
+    return this.core;
+  }
+}
 
 /** Same resource owner for Node and portable local hosts; storage and admission are injected. */
 export async function openLocalMemoryOwner(options: {
@@ -24,7 +34,7 @@ export async function openLocalMemoryOwner(options: {
   runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>;
   sessions: SessionStore;
   permissions: Pick<CapabilityPermissions, 'identity'>;
-  projects: SqliteProjects;
+  projects: SqlProjects;
   actor(): Promise<{ ownerId?: string; tenantId: string; userId: string } | null>;
 }) {
   const resolve = async (source: ScopedMemoryActor) => {
@@ -47,8 +57,6 @@ export async function openLocalMemoryOwner(options: {
     ScopedMemoryActor,
     { request: ResourceMemoryRequest; inspection: boolean }
   >();
-  let handoffAccess:
-    ((actor: ScopedMemoryActor, id: string, write: boolean) => Promise<void>) | undefined;
   const openCore = () =>
     options
       .openStore(async (source, write) => {
@@ -79,11 +87,7 @@ export async function openLocalMemoryOwner(options: {
           ? boundScopes(request.request, actor, scopes, write, request.inspection)
           : scopes;
       })
-      .then((opened) => {
-        if (handoffAccess) opened.authorityHandoff.bindAccess(handoffAccess);
-        return openLinkeeMem(opened);
-      });
-  let core = await openCore();
+      .then(openLinkeeMem);
   async function boundScopes(
     request: ResourceMemoryRequest,
     actor: { tenantId: string; userId: string },
@@ -148,181 +152,44 @@ export async function openLocalMemoryOwner(options: {
     );
     return write && !directlySubmitted ? [] : allowed;
   }
-  const destination = async (
-    request: ResourceMemoryRequest,
-    write: boolean,
-    inspection = false
-  ) => {
-    const run = request.runId ? await options.runs.getRun(request.runId) : null;
-    const proof = run?.input.principal?.accountAuthentication;
-    if (proof) throw new CoreMemoryError('memory_denied');
-    const source: ScopedMemoryActor = { user: { id: request.userId, tenantId: request.tenantId } };
-    resourceRequests.set(source, { request, inspection });
-    const actor = await resolve(source);
-    const scopes = await boundScopes(request, actor, await core.scopes(source), write, inspection);
-    return { source, scopes, privateTask: scopes.some((s) => s.kind === 'personal') };
-  };
-  const provider: ResourceMemoryProvider &
-    MemoryCommands &
-    MemoryWritePolicySource & {
-      readDocument(
-        request: ResourceMemoryRequest,
-        kind: 'personal' | 'project'
-      ): Promise<{
-        scope: MemoryScopeRef;
-        text: string;
-        revision: number;
-        enabled: boolean;
-      }>;
-    } = {
-    async readDocument(request, kind) {
-      const { source, scopes, privateTask } = await destination(request, false);
-      const matches = scopes.filter((s) => s.kind === kind);
-      if (matches.length !== 1) throw new CoreMemoryError('memory_denied');
-      const scope = { kind: matches[0]!.kind, id: matches[0]!.id };
-      const document = await core.document(source, scope);
-      if (!document.enabled || (document.private && !privateTask))
-        throw new CoreMemoryError('memory_denied');
-      const fresh = await destination(request, false);
-      if (!fresh.scopes.some((s) => s.kind === scope.kind && s.id === scope.id))
-        throw new CoreMemoryError('memory_denied');
-      return {
-        scope,
-        text: document.memory.text,
-        revision: document.revision,
-        enabled: document.enabled
+  // The local owner's personal scope and active projects, bound to the
+  // request's live Run and Session. CoreMemory asks this authority again
+  // immediately before each write's transaction; a model write adds no check.
+  const policy: MemoryAuthorityPolicy = {
+    async destination(core, request, { write, inspection }) {
+      const run = request.runId ? await options.runs.getRun(request.runId) : null;
+      if (run?.input.principal?.accountAuthentication) throw new CoreMemoryError('memory_denied');
+      const source: ScopedMemoryActor = {
+        user: { id: request.userId, tenantId: request.tenantId }
       };
-    },
-    async readMaterials(request) {
-      const { source, scopes, privateTask } = await destination(request, false);
-      const records = await core.currentMany(source, scopes);
-      request.signal?.throwIfAborted();
-      return {
-        format: 'keeco.resource-memory.v1',
-        scope: {
-          kind: 'resource',
-          tenantId: request.tenantId,
-          userId: request.userId,
-          sessionId: request.sessionId
-        },
-        trust: 'reference',
-        materials: records.flatMap((r) =>
-          r && r.enabled && !r.deleted && r.body?.trim() && (!r.private || privateTask)
-            ? [
-                {
-                  source: {
-                    provider: 'keeco.memory',
-                    resourceType: r.scope.kind,
-                    id: r.id,
-                    part: 'body',
-                    revision: String(r.revision),
-                    digest: memoryMaterialDigest(r.body)
-                  },
-                  label: r.title,
-                  visibility: r.private ? ('private' as const) : ('resource' as const),
-                  form: 'original' as const,
-                  mediaType: 'text/plain',
-                  text: r.body
-                }
-              ]
-            : []
-        )
-      };
-    },
-    async writePolicy(request) {
-      const { source, scopes } = await destination(request, true);
-      return {
-        scopes: await Promise.all(
-          scopes
-            .filter((s) => s.writable)
-            .map(async (s) => ({
-              kind: s.kind,
-              id: s.id,
-              enabled: (await core.document(source, s)).enabled
-            }))
-        )
-      };
-    },
-    async command(request, input, commandId) {
-      const { source, scopes } = await destination(request, true);
-      const candidates = scopes.filter(
-        (s) => s.kind === input.scope && (!input.scopeId || s.id === input.scopeId)
+      resourceRequests.set(source, { request, inspection });
+      const actor = await resolve(source);
+      const scopes = await boundScopes(
+        request,
+        actor,
+        await core.scopes(source),
+        write,
+        inspection
       );
-      const target = candidates.length === 1 ? candidates[0] : null;
-      if (!target) throw new CoreMemoryError('memory_denied');
-      const scope: MemoryScopeRef = { kind: target.kind, id: target.id };
-      if (input.forget) {
-        if (input.intent === 'preference') throw new CoreMemoryError('memory_invalid');
-        return core.forget(source, { scope, commandId });
-      }
-      if (input.text === undefined) throw new CoreMemoryError('memory_invalid');
-      const current = await core.document(source, scope);
-      if (!current.enabled) throw new CoreMemoryError('memory_denied');
-      return core.saveDocument(source, {
-        scope,
-        commandId,
-        ...(input.expectedRevision !== undefined
-          ? { expectedRevision: input.expectedRevision }
-          : {}),
-        memory: { text: input.text },
-        enabled: true,
-        private: current.private
-      });
+      return { actor: source, scopes, privateTask: scopes.some((s) => s.kind === 'personal') };
     },
-    async authorizeHistory(request, recorded: ResourceMemoryMaterials | null) {
-      return authorizeRecorded(request, recorded, false);
-    },
-    async authorizeInspection(request, recorded) {
-      if (request.runId || request.delegated) return false;
-      return authorizeRecorded(request, recorded, true);
-    }
+    write: (_request, _target, _commandId, write) => write(async () => {})
   };
-  async function authorizeRecorded(
-    request: ResourceMemoryRequest,
-    recorded: ResourceMemoryMaterials | null,
-    inspection: boolean
-  ) {
-    const { source, scopes, privateTask } = await destination(request, false, inspection);
-    if (!recorded) return true;
-    if (
-      recorded.scope.tenantId !== request.tenantId ||
-      recorded.scope.userId !== request.userId ||
-      recorded.scope.sessionId !== request.sessionId
-    )
-      return false;
-    const current = await core.currentMany(source, scopes);
-    return recorded.materials.every((item) =>
-      current.some(
-        (r) =>
-          r &&
-          r.id === item.source.id &&
-          item.source.provider === 'keeco.memory' &&
-          item.source.part === 'body' &&
-          r.scope.kind === item.source.resourceType &&
-          (!(r.private || item.visibility === 'private') || privateTask)
-      )
-    );
-  }
-
+  const provider = new LocalMemoryProvider(await openCore(), openCore, policy);
   return {
     async dispose() {
-      core.close();
-      await core.drain();
+      provider.close();
+      await provider.drain();
     },
     bindHandoffAccess(
       check: (actor: ScopedMemoryActor, id: string, write: boolean) => Promise<void>
     ) {
-      if (handoffAccess) throw new Error('memory_authority_already_bound');
-      handoffAccess = check;
-      core.authorityHandoff.bindAccess(check);
+      provider.bindHandoffAccess(check);
     },
     get core() {
-      return core;
+      return provider.core;
     },
     provider,
-    async reopen() {
-      if (core.closed) core = await openCore();
-      return core;
-    }
+    reopen: () => provider.reopen()
   };
 }

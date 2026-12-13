@@ -6,7 +6,9 @@
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@keeco/components/basic`    | Ant Design 基础组件统一出口；Button、IconButton、CopyButton、SaveButton、SearchInput、TextArea、ConfirmActionButton；表单、状态、标签、头像和目录筛选     |
 | `@keeco/components/advanced` | AgentInputComposer、AgentComposer、DesktopDock、ApplicationWindow、ApplicationTitlebar、WindowControls、WindowToolbar、表格、资源文档、设置及其他组合界面 |
-| `@keeco/components/mobile`   | 移动端窗口布局、安全区域与触摸适配样式入口                                                                                                                |
+| `@keeco/components/mobile`   | 移动端顶栏 MobileTopBar、底部操作区 MobileActionBar、底部面板 BottomSheet 与外壳插槽；窗口布局、安全区域与触摸适配样式                                    |
+
+移动形态只有 `(max-width: 767px), (max-height: 500px) and (pointer: coarse)` 一个条件：窄屏，以及横屏手机这类触屏矮视口。脚本通过 `useMobileForm()` 读取（查询串为 `MOBILE_FORM_QUERY`），样式表使用同一条媒体查询。`basic` 的 `Dropdown`、`ListToolbar` 的筛选入口和 `Modal` 在该条件下自动改用底部面板或整页，页面不需要分支。
 
 ```tsx
 import {

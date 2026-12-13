@@ -8,7 +8,7 @@ export function discussionReviewGuard(
   tenantId: string,
   sessionId: string,
   principal: SubmitRunInput['principal'] | undefined,
-  binding: SubmitRunInput['binding'] | undefined,
+  binding: Pick<NonNullable<SubmitRunInput['binding']>, 'agent'> | null | undefined,
   key: string,
   context: Omit<RunSessionContext, 'sections'> | undefined
 ) {

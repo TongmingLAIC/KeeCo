@@ -1,4 +1,5 @@
 .protocol-route-editor {
+  container: protocol-route-editor / inline-size;
   display: grid;
   gap: var(--keeco-space-3);
   min-width: 0;
@@ -82,7 +83,7 @@
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 991px) {
+@container protocol-route-editor (max-width: 720px) {
   .protocol-route-table {
     display: none;
   }

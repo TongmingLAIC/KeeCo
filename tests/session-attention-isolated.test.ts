@@ -10,16 +10,17 @@ import { SqliteRunStore } from '@keeco/agent-runtime';
 import { dispatched, principal as connectionPrincipal } from './helpers/run-connection-binding.js';
 import type { ConnectionInteractionView } from '@keeco/contracts';
 import {
-  SqliteSessionStore,
   SessionEventReader,
   SessionItemProjection,
-  SessionPreviewHub
+  SessionPreviewHub,
+  openSqliteSessionStore,
+  type SqlSessionStore
 } from '@keeco/session';
 import { registerSessionEventRoutes } from '../apps/api/src/session-events.js';
 import type { SessionAttentionPage } from '@keeco/contracts';
 
 // Real isolated persistence. These are interaction records, not model responses.
-let root: string, database: SqliteDatabase, store: SqliteSessionStore;
+let root: string, database: SqliteDatabase, store: SqlSessionStore;
 let app: ReturnType<typeof Fastify>;
 let hydration:
   | ((
@@ -85,12 +86,7 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'keeco-attention-'));
   database = await SqliteDatabase.open(join(root, 'owner.db'));
   runStore = await SqliteRunStore.open(database);
-  store = new SqliteSessionStore(database, {
-    bindSessionRun: async () => {
-      throw new Error('No execution in this read test');
-    }
-  });
-  await store.initialize();
+  store = await openSqliteSessionStore(database);
   hydration = undefined;
   connectionRead = async () => [];
   resourceActors = [actor];

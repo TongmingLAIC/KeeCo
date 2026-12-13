@@ -1,20 +1,18 @@
 import {
-  Alert,
   App,
   Button,
-  Card,
   Modal,
   Popconfirm,
   QueryState,
   Segmented,
   Space,
   StatusTag,
-  Tag,
-  Typography
+  Tag
 } from '@keeco/components/basic';
 import { Brain, Plus, Trash2 } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { DataTable } from '@keeco/components';
+import { DetailSection } from '@keeco/components/advanced/DetailLayout';
 import { type CatalogView, type GrantView } from '@keeco/shared/api';
 import {
   DEFAULT_MODEL_PRICE_DISPLAY_UNIT,
@@ -31,8 +29,6 @@ import {
   useGrants,
   useTeams
 } from '@keeco/shared/hooks';
-
-const { Text } = Typography;
 
 /** 团队模型池面板：供团队与成员页的团队抽屉使用。 */
 export function TeamModelsPanel({ teamId }: { teamId: string }) {
@@ -156,46 +152,46 @@ export function TeamModelsPanel({ teamId }: { teamId: string }) {
       title: <PriceColumnTitle value={priceDisplayUnit} onChange={setPriceDisplayUnit} />,
       render: (_v: unknown, record: CatalogView) => (
         <Space orientation="vertical" size={0}>
-          <Text style={{ fontSize: 'calc(12px * var(--keeco-font-size-scale, 1))' }}>
+          <span className="team-models-price">
             输入{' '}
             {formatModelTokenPrice(
               record.inputPriceCentsPer1k,
               record.inputPriceCurrency ?? record.priceCurrency,
               priceDisplayUnit
             )}
-          </Text>
-          <Text style={{ fontSize: 'calc(12px * var(--keeco-font-size-scale, 1))' }}>
+          </span>
+          <span className="team-models-price">
             输出{' '}
             {formatModelTokenPrice(
               record.outputPriceCentsPer1k,
               record.outputPriceCurrency ?? record.priceCurrency,
               priceDisplayUnit
             )}
-          </Text>
-          <Text style={{ fontSize: 'calc(12px * var(--keeco-font-size-scale, 1))' }}>
+          </span>
+          <span className="team-models-price">
             隐式命中{' '}
             {formatModelTokenPrice(
               record.implicitCacheHitPriceCentsPer1k,
               record.cachePriceCurrency ?? record.priceCurrency,
               priceDisplayUnit
             )}
-          </Text>
-          <Text style={{ fontSize: 'calc(12px * var(--keeco-font-size-scale, 1))' }}>
+          </span>
+          <span className="team-models-price">
             显式读取{' '}
             {formatModelTokenPrice(
               record.explicitCacheReadPriceCentsPer1k,
               record.cachePriceCurrency ?? record.priceCurrency,
               priceDisplayUnit
             )}
-          </Text>
-          <Text style={{ fontSize: 'calc(12px * var(--keeco-font-size-scale, 1))' }}>
+          </span>
+          <span className="team-models-price">
             显式创建{' '}
             {formatModelTokenPrice(
               record.explicitCacheCreate5mPriceCentsPer1k,
               record.inputPriceCurrency ?? record.priceCurrency,
               priceDisplayUnit
             )}
-          </Text>
+          </span>
         </Space>
       )
     },
@@ -213,84 +209,80 @@ export function TeamModelsPanel({ teamId }: { teamId: string }) {
   ];
 
   return (
-    <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-      <Card
-        title={
-          teamGrantsByCatalogId.size > 0
-            ? '团队模型池（本团队配置）'
-            : inheritedFrom
-              ? `团队模型池（继承自 ${inheritedFrom.name}）`
-              : '团队模型池（继承租户全局池）'
-        }
-        className="panel"
-        extra={
-          <Button type="primary" icon={<Plus size={16} />} onClick={() => setPickerOpen(true)}>
-            从全局模型池挑选
-          </Button>
-        }
+    <DetailSection
+      title={
+        teamGrantsByCatalogId.size > 0
+          ? '团队模型池（本团队配置）'
+          : inheritedFrom
+            ? `团队模型池（继承自 ${inheritedFrom.name}）`
+            : '团队模型池（继承企业模型池）'
+      }
+      description={
+        teamGrantsByCatalogId.size > 0
+          ? '本团队及未单独配置的下级团队使用此池；移除全部模型后回到继承上一层。个人独授不受影响。'
+          : inheritedFrom
+            ? `本团队未单独配置，沿用「${inheritedFrom.name}」的模型池；加入模型后建立本团队独立池。`
+            : '本团队及上级均未单独配置，沿用企业模型池；加入模型后建立本团队独立池。'
+      }
+      extra={
+        <Button type="primary" icon={<Plus size={16} />} onClick={() => setPickerOpen(true)}>
+          从企业模型池挑选
+        </Button>
+      }
+    >
+      <QueryState
+        isLoading={catalogQuery.isLoading || grantsQuery.isLoading || teamsQuery.isLoading}
+        error={catalogQuery.error ?? grantsQuery.error ?? teamsQuery.error}
+        data={poolModels}
+        isEmpty={(d) => d.length === 0}
+        onRetry={() => {
+          catalogQuery.refetch();
+          grantsQuery.refetch();
+          teamsQuery.refetch();
+        }}
+        emptyDescription="暂无可用模型，可从企业模型池挑选加入"
       >
-        <Alert
-          showIcon
-          type="info"
-          style={{ marginBottom: 16 }}
-          title="模型池按层继承：未配置则继承上一层"
-          description={
-            teamGrantsByCatalogId.size > 0
-              ? '本团队已配置独立模型池，团队及下级未配置团队的成员使用此池；移除全部模型后将回到继承上一层。个人独授与个人偏好不受影响。'
-              : inheritedFrom
-                ? `本团队未配置模型池，当前继承上级团队「${inheritedFrom.name}」的模型池；从全局池挑选模型后将建立本团队独立池。`
-                : '本团队及其上级链均未配置模型池，成员当前继承租户全局模型池；从全局池挑选模型后将建立本团队独立池。'
-          }
-        />
-        <QueryState
-          isLoading={catalogQuery.isLoading || grantsQuery.isLoading || teamsQuery.isLoading}
-          error={catalogQuery.error ?? grantsQuery.error ?? teamsQuery.error}
-          data={poolModels}
-          isEmpty={(d) => d.length === 0}
-          onRetry={() => {
-            catalogQuery.refetch();
-            grantsQuery.refetch();
-            teamsQuery.refetch();
-          }}
-          emptyDescription="暂无可用模型，点击右上角从全局模型池挑选"
-        >
-          {(data) => (
-            <DataTable<CatalogView>
-              rowKey="id"
-              dataSource={data}
-              pagination={false}
-              columns={modelColumns((record) => {
-                const ownGrant = teamGrantsByCatalogId.get(record.id);
-                if (!ownGrant) {
-                  return <Tag>{inheritedFrom ? `继承自 ${inheritedFrom.name}` : '租户全局池'}</Tag>;
-                }
+        {(data) => (
+          <DataTable<CatalogView>
+            rowKey="id"
+            dataSource={data}
+            pagination={false}
+            columns={modelColumns((record) => {
+              const ownGrant = teamGrantsByCatalogId.get(record.id);
+              if (!ownGrant) {
                 return (
-                  <Popconfirm
-                    title="从团队模型池移除该模型？"
-                    description="移除后若本团队池变空，成员将回到继承上一层模型池（个人独授不受影响）。"
-                    okText="移除"
-                    cancelText="取消"
-                    onConfirm={() => handleRemove(record)}
-                  >
-                    <Button
-                      size="small"
-                      color="danger"
-                      danger
-                      icon={<Trash2 size={14} />}
-                      loading={deleteGrant.isPending}
-                    >
-                      移除
-                    </Button>
-                  </Popconfirm>
+                  <Tag bordered={false}>
+                    {inheritedFrom ? `继承自 ${inheritedFrom.name}` : '企业模型池'}
+                  </Tag>
                 );
-              })}
-            />
-          )}
-        </QueryState>
-      </Card>
+              }
+              return (
+                <Popconfirm
+                  title={`从团队模型池移除「${record.displayName || record.modelId}」？`}
+                  description="移除后若本团队池变空，成员将回到继承上一层模型池（个人独授不受影响）。"
+                  okText="确认移除"
+                  okButtonProps={{ danger: true }}
+                  cancelText="取消"
+                  onConfirm={() => handleRemove(record)}
+                >
+                  <Button
+                    size="small"
+                    type="text"
+                    danger
+                    icon={<Trash2 size={14} />}
+                    loading={deleteGrant.isPending}
+                  >
+                    移除
+                  </Button>
+                </Popconfirm>
+              );
+            })}
+          />
+        )}
+      </QueryState>
 
       <Modal
-        title="从全局模型池挑选模型"
+        title="从企业模型池挑选模型"
         open={pickerOpen}
         onCancel={() => setPickerOpen(false)}
         footer={null}
@@ -303,7 +295,7 @@ export function TeamModelsPanel({ teamId }: { teamId: string }) {
           data={candidateModels}
           isEmpty={(d) => d.length === 0}
           onRetry={() => catalogQuery.refetch()}
-          emptyDescription="全局模型池中的模型已全部加入团队"
+          emptyDescription="企业模型池中的模型已全部加入团队"
         >
           {(data) => (
             <DataTable<CatalogView>
@@ -325,7 +317,7 @@ export function TeamModelsPanel({ teamId }: { teamId: string }) {
           )}
         </QueryState>
       </Modal>
-    </Space>
+    </DetailSection>
   );
 }
 

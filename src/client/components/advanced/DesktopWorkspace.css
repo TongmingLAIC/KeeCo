@@ -6,6 +6,7 @@
   --desktop-content-left: calc(
     var(--desktop-grid-origin) + var(--desktop-cell-width) + var(--desktop-cell-gap)
   );
+  container: desktop-workspace / inline-size;
   position: relative;
   isolation: isolate;
   width: 100%;
@@ -309,7 +310,7 @@ html.theme-dark .desktop-application-window {
 html.theme-dark .desktop-workspace-switchbar {
   border-color: #7387a440;
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .desktop-workspace-switchbar {
     top: 8px;
     max-width: calc(100% - 16px);
@@ -461,7 +462,7 @@ html.theme-dark .desktop-workspace-switchbar {
 .desktop-workspace .desktop-application-window.is-maximized {
   left: 100px;
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .desktop-application-dock {
     left: 6px;
     width: 62px;
@@ -550,7 +551,7 @@ html.theme-dark .desktop-workspace-switchbar {
 .desktop-dock-overlays > * {
   pointer-events: auto;
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .desktop-workspace .desktop-application-dock {
     max-height: calc(100dvh - 128px);
   }
@@ -794,7 +795,7 @@ html.theme-dark .desktop-workspace-switchbar {
   padding: 0;
   overflow: hidden;
 }
-@media (max-width: 1599px) {
+@container desktop-workspace (max-width: 1599px) {
   .desktop-workspace .os-desktop:not(.os-mobile) .os-desktop-content {
     grid-template-columns: repeat(12, minmax(0, 1fr));
   }
@@ -815,7 +816,7 @@ html.theme-dark .desktop-workspace-switchbar {
     display: none;
   }
 }
-@media (max-width: 1199px) {
+@container desktop-workspace (max-width: 1199px) {
   .desktop-workspace
     .os-desktop:not(.os-mobile)
     .os-desktop-grid
@@ -827,7 +828,7 @@ html.theme-dark .desktop-workspace-switchbar {
     grid-column: 6 / -1;
   }
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .desktop-workspace {
     --desktop-cell-width: 62px;
     --desktop-cell-height: 49px;
@@ -859,7 +860,7 @@ html.theme-dark .desktop-workspace-switchbar {
 }
 
 /* Aligned desktop panels keep every section accessible above the existing composer. */
-@media (min-width: 1200px) {
+@container desktop-workspace (min-width: 1200px) {
   .desktop-workspace .os-desktop:not(.os-mobile) .os-desktop-content {
     position: relative;
     display: flex;
@@ -940,7 +941,7 @@ html.theme-dark .desktop-workspace-switchbar {
 }
 
 /* Narrow desktops scroll the panels as a group instead of squeezing their contents shut. */
-@media (max-width: 1199px) {
+@container desktop-workspace (max-width: 1199px) {
   .desktop-workspace .os-desktop:not(.os-mobile) .os-desktop-grid {
     grid-row: 1 / 12;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1151,7 +1152,7 @@ html.theme-dark .desktop-workspace-switchbar {
   gap: 5px;
   padding: 0 8px;
 }
-@media (max-width: 640px) {
+@container application-window (max-width: 640px) {
   .desktop-window-identity strong {
     display: none;
   }
@@ -1176,7 +1177,7 @@ html.theme-dark .desktop-workspace-switchbar {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-@media (max-width: 900px) {
+@container application-window (max-width: 800px) {
   .desktop-window-titlebar .desktop-window-identity strong {
     max-width: 85px;
   }
@@ -1215,7 +1216,7 @@ html.theme-dark .desktop-workspace-switchbar {
   position: fixed;
   top: auto;
   left: 50%;
-  bottom: max(24px, env(safe-area-inset-bottom, 0px));
+  bottom: max(24px, var(--keeco-safe-bottom));
   width: min(840px, calc(100% - 160px));
   max-width: none;
   transform: translateX(-50%);
@@ -1232,15 +1233,12 @@ html.theme-dark .desktop-workspace-switchbar {
   position: fixed;
   top: auto;
   left: 8px;
-  bottom: max(
-    calc(78px + env(safe-area-inset-bottom, 0px)),
-    calc(var(--mobile-keyboard-inset, 0px) + 8px)
-  );
+  bottom: max(calc(78px + var(--keeco-safe-bottom)), calc(var(--mobile-keyboard-inset, 0px) + 8px));
   width: calc(100% - 16px);
   max-width: none;
   transform: none;
   z-index: 5;
 }
 .os-desktop.os-mobile .os-desktop-content {
-  padding-bottom: calc(160px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(160px + var(--keeco-safe-bottom));
 }

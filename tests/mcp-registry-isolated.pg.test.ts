@@ -1,6 +1,7 @@
 import { PgRunStore } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
-import { PgMcpIntentStore } from '@keeco/protocol-mcp';
+import { SqlMcpIntentStore } from '@keeco/protocol-mcp';
+import { postgresEngine } from '@keeco/storage';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { afterEach, expect, it } from 'vitest';
@@ -65,7 +66,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       })
     ).json().installation;
     const me = (await app.inject({ url: '/api/v1/me', headers: owner })).json();
-    const store = new PgMcpIntentStore(pool);
+    const store = new SqlMcpIntentStore(postgresEngine(pool, { detached: true }));
     const runId = newEntityId();
     await store.admit({
       identity: newEntityId(),

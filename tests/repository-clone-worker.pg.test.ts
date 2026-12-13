@@ -13,11 +13,12 @@ import {
   ContainerRepositoryCloneRunner,
   ContainerRepositoryGitRuntime
 } from '@keeco/execution-plane';
-import { PgProjectFiles, PgProjects } from '@keeco/plugins/sessions';
+import { pgProjectFiles, pgProjects } from '@keeco/plugins/sessions';
 import type { RepositoryCloneView } from '@keeco/contracts';
 import type { RepositoryHostingOptions } from '@keeco/repository-hosting';
 import { accountCookie, accountWorld } from './helpers/account-world.js';
 import { mkDockerMountableDir } from './helpers/docker-mountable.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 vi.mock('node:dns/promises', () => ({ lookup: async () => [{ address: '8.8.8.8' }] }));
 const testPg = existsSync('.local/test-database.yaml') ? it : it.skip;
@@ -240,6 +241,7 @@ testPg.each(
       const config = configSchema.parse({ ...world.config, artifacts: null });
       const openWorker = () =>
         composeExecutionWorker({
+          permissionControl,
           context: new Context(),
           config,
           pool: world.pool,
@@ -309,9 +311,9 @@ testPg.each(
       expect(starts).toBe(1);
       if (outcome === 'completed') {
         expect(projectId).not.toBeNull();
-        const file = await new PgProjectFiles(world.pool).read(actor, projectId!, 'main.ts');
+        const file = await pgProjectFiles(world.pool).read(actor, projectId!, 'main.ts');
         expect('text' in file && file.text).toBe('export const fromRepository = true;\n');
-      } else expect((await new PgProjects(world.pool).list(actor)).projects).toHaveLength(0);
+      } else expect((await pgProjects(world.pool).list(actor)).projects).toHaveLength(0);
       await worker.close();
       recovering = true;
       worker = await openWorker();

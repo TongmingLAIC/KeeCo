@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { ArtifactService, FsBlobStore, PgArtifactMetaStore } from '@keeco/artifacts';
+import { ArtifactService, FsBlobStore, SqlArtifactMetaStore } from '@keeco/artifacts';
+import { postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import { DocumentHostAttachments } from '@keeco/execution-plane';
 import { newEntityId } from '@keeco/ids';
-import { PgFileCatalog } from '../../apps/api/dist/files.js';
+import { SqlFileCatalog } from '@keeco/files';
+import { SqlDocumentStore } from '@keeco/document';
 
 // A real two-page PDF with an xref table, independently readable by PDF.js.
 function pdfFixture() {
@@ -131,7 +133,7 @@ export async function verifyOfficeWorkbench({ app, pool, actor, directory, email
     };
     console.log(`Office acceptance: ${format} create, save, reopen, export/reimport passed`);
   }
-  const meta = new PgArtifactMetaStore(pool);
+  const meta = new SqlArtifactMetaStore(postgresEngine(pool), postgresIsolatedEngine(pool));
   const attachments = new DocumentHostAttachments(
     new ArtifactService(meta, new FsBlobStore(directory)),
     meta
@@ -196,7 +198,14 @@ export async function verifyOfficeWorkbench({ app, pool, actor, directory, email
   });
   assert.equal(inspect(await office('inspect', { documentId: html.documentId })).text, replacement);
   documents.html = { documentId: html.documentId, attachmentId: htmlId, digest: savedHtml.digest };
-  const catalog = await new PgFileCatalog(pool).list(actor, { query: '', type: 'all', offset: 0 });
+  const catalog = await new SqlFileCatalog(
+    postgresEngine(pool),
+    new SqlDocumentStore(postgresEngine(pool)),
+    {
+      attachmentIds: 'publication',
+      directoryIndex: false
+    }
+  ).list(actor, { query: '', type: 'all', offset: 0 });
   for (const { documentId } of Object.values(documents))
     assert(
       catalog.data.some((entry) => entry.kind === 'document' && entry.id === documentId),

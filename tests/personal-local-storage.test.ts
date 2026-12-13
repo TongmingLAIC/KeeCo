@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -20,11 +20,11 @@ import {
  */
 
 describe('data: personal local storage dataroot', () => {
-  it('resolves the frozen §1 layout under an absolute root', () => {
+  it('resolves the standard layout under an absolute root', () => {
     const layout = resolvePersonalDataRoot('/opt/personal');
     expect(layout.root).toBe('/opt/personal');
-    expect(layout.databaseFile).toBe('/opt/personal/data/keeco.sqlite3');
-    expect(layout.objectsDir).toBe('/opt/personal/objects');
+    expect(layout.databaseFile).toBe('/opt/personal/keeco.sqlite3');
+    expect(layout.objectsDir).toBe('/opt/personal/artifacts/.blobs');
     expect(layout.workDir).toBe('/opt/personal/work');
     expect(layout.cacheDir).toBe('/opt/personal/cache');
     expect(layout.backupsDir).toBe('/opt/personal/backups');
@@ -40,6 +40,10 @@ describe('data: personal local storage dataroot', () => {
       for (const path of [
         layout.root,
         layout.objectsDir,
+        layout.templatesDir,
+        layout.pluginsDir,
+        layout.skillsDir,
+        layout.agentsDir,
         layout.workDir,
         layout.cacheDir,
         layout.backupsDir,
@@ -52,6 +56,24 @@ describe('data: personal local storage dataroot', () => {
       expect(databaseDir.isDirectory()).toBe(true);
     } finally {
       await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('resolves the previous owner and content without creating a second database', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-legacy-layout-'));
+    try {
+      await mkdir(join(root, 'data'));
+      await mkdir(join(root, 'objects'));
+      const databaseFile = join(root, 'data', 'keeco.sqlite3');
+      await writeFile(databaseFile, '');
+      const layout = resolvePersonalDataRoot(root);
+      await ensurePersonalDataLayout(layout);
+      expect(layout.databaseFile).toBe(databaseFile);
+      expect(layout.objectsDir).toBe(join(root, 'objects'));
+      expect(layout.documentVersionsRoot).toBe(join(root, 'data'));
+      await expect(stat(join(root, 'keeco.sqlite3'))).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally {
+      await rm(root, { recursive: true, force: true });
     }
   });
 

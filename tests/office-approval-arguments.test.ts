@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import type { RunRecord } from '@keeco/agent-runtime';
 import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src/harness/approval-core.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 it.each(['office.inspect', 'office.use', 'office.startgeneration', 'office.create'])(
   'rejects invalid %s controls before permission offers and declarations',
@@ -19,7 +20,9 @@ it.each(['office.inspect', 'office.use', 'office.startgeneration', 'office.creat
     const policy = createRunToolApprovalPolicyCore(
       { getRun: async () => run },
       { waiver },
-      { offer, allows: vi.fn(), declareApplicationCall }
+      { offer, allows: vi.fn(), declareApplicationCall },
+      undefined,
+      permissionControl
     );
     const result = await policy({
       runId: run.id,

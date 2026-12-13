@@ -11,8 +11,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { ArtifactService, SqliteArtifactMetaStore, FsBlobStore } from '@keeco/artifacts';
-import { resolvePersonalDataRoot } from '@keeco/storage';
+import { ArtifactService, FsBlobStore, SqlArtifactMetaStore } from '@keeco/artifacts';
+import { resolvePersonalDataRoot, sqliteEngine } from '@keeco/storage';
 import {
   CapabilityPermissions,
   SqliteCapabilityPermissionStorage,
@@ -22,7 +22,7 @@ import { SqliteRunStore, PgMirroringSessionLedgerQueries } from '@keeco/agent-ru
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
 import { localMeetingAuthority } from '../apps/api/src/local-meeting-authority.js';
 import { localMeetingAudio } from '../apps/api/src/local-meeting-audio.js';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 it('fences late audio publication and receipt, stream reads and every original linked Session', async () => {
   const root = await mkdtemp(join(tmpdir(), 'meeting-audio-fence-')),
@@ -78,7 +78,7 @@ it('fences late audio publication and receipt, stream reads and every original l
         domain: 'meeting'
       })
     );
-    const meta = new SqliteArtifactMetaStore(db),
+    const meta = new SqlArtifactMetaStore(sqliteEngine(db)),
       blobs = new FsBlobStore(resolvePersonalDataRoot(join(root, 'data')).objectsDir),
       artifacts = new ArtifactService(meta, blobs),
       attachmentOwner = new DocumentHostAttachments(artifacts, meta);

@@ -156,6 +156,24 @@ describe('official Cordis integration', () => {
       createPlatformRuntime(10, {}, [{ id: 'keeco-monitor', disabled: true }])
     ).rejects.toThrow();
   });
+  it('starts without permission control when the composition disables it', async () => {
+    const runtime = await createPlatformRuntime(10, {}, [
+      { id: 'keeco-permission-control', disabled: true }
+    ]);
+    cleanup.push(() => runtime.close());
+    expect(runtime.permissionControlEnabled).toBe(false);
+    expect(runtime.context.permissionControl).toBeUndefined();
+    expect(runtime.healthIssues()).toEqual([]);
+    expect(
+      runtime.monitor
+        .snapshot()
+        .events.filter((event) => event.name === 'permission_control.disabled')
+    ).toHaveLength(1);
+    const enabled = await createPlatformRuntime(10);
+    cleanup.push(() => enabled.close());
+    expect(enabled.permissionControlEnabled).toBe(true);
+    expect(enabled.context.permissionControl).toBeDefined();
+  });
   it('refuses an unknown Worker profile row before attempting database work', async () => {
     const config = configSchema.parse({
       composition: { worker: [{ id: 'unknown-worker-row', disabled: true }] }
@@ -304,7 +322,9 @@ describe('API and lifecycle', () => {
     });
     expect(navigation.body).toBe(html);
     expect(navigation.headers['cache-control']).toBe('no-store');
-    expect((await app.inject('/assets/app.js')).body).toContain('original = true');
+    const asset = await app.inject('/assets/app.js');
+    expect(asset.body).toContain('original = true');
+    expect(asset.headers['cache-control']).toBe('public, max-age=31536000, immutable');
     for (const url of ['/api/unimplemented', '/assets/missing.js', '/platform-config.json']) {
       const response = await app.inject({ url, headers: { accept: 'text/html' } });
       expect(response.statusCode).toBe(404);

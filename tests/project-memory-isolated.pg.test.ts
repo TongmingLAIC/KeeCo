@@ -1,13 +1,17 @@
-import { boundedTestDatabase } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { isEntityId, newEntityId } from '@keeco/ids';
-import { PgProjects, PgSessionStore, projectContextSnapshot } from '@keeco/session';
+import { pgProjects, projectContextSnapshot, pgSessionStore } from '@keeco/session';
 import { PgCoreMemoryProvider } from '@keeco/execution-plane';
 import { buildApp } from '../apps/api/src/app.js';
 
@@ -23,7 +27,7 @@ it.skipIf(!existsSync(databaseConfig)).each(['personal', 'organization'] as cons
     const pool = createPool(database, () => {});
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       api = await buildApp(
         configSchema.parse({
           database,
@@ -66,7 +70,7 @@ it.skipIf(!existsSync(databaseConfig)).each(['personal', 'organization'] as cons
       }
       const owner = await register('project-memory-owner@example.test');
       const other = await register('project-memory-other@example.test');
-      const projects = new PgProjects(pool);
+      const projects = pgProjects(pool);
       expect(
         (await app.inject({ url: '/api/v1/projects', headers: owner.headers })).json().available
       ).toBe(true);
@@ -183,8 +187,10 @@ it.skipIf(!existsSync(databaseConfig)).each(['personal', 'organization'] as cons
       const sessionId = started.json().sessionId as string;
       const provider = new PgCoreMemoryProvider(pool);
       const request = { ...owner.actor, sessionId };
-      expect((await projectContextSnapshot(pool, owner.actor, sessionId))?.projectId).toBe(a.id);
-      expect(await projectContextSnapshot(pool, other.actor, sessionId)).toBeNull();
+      expect(
+        (await projectContextSnapshot(pgProjects(pool), owner.actor, sessionId))?.projectId
+      ).toBe(a.id);
+      expect(await projectContextSnapshot(pgProjects(pool), other.actor, sessionId)).toBeNull();
       const materials = async () => (await provider.readMaterials(request)).materials;
       expect(await materials()).toMatchObject([
         {
@@ -235,7 +241,7 @@ it.skipIf(!existsSync(databaseConfig)).each(['personal', 'organization'] as cons
       expect(
         (await write(a.id, 'enable', { id: recordA.id, expectedRevision: 3 })).statusCode
       ).toBe(200);
-      const store = new PgSessionStore(pool);
+      const store = pgSessionStore(pool);
       async function move(projectId: string | null) {
         const session = await store.getSession({ tenantId: owner.actor.tenantId }, sessionId);
         await projects.assign(owner.actor, sessionId, projectId, session!.revision);
@@ -292,7 +298,7 @@ it.skipIf(!existsSync(databaseConfig)).each(['personal', 'organization'] as cons
       ).toEqual([1, 2, 3, 4, 5, 6]);
     } finally {
       await api?.app.close();
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
       rmSync(directory, { recursive: true, force: true });
     }

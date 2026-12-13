@@ -1,6 +1,6 @@
 import type { DocumentContentStore, DocumentContentReference } from '@keeco/document';
-import type { Pool } from 'pg';
-import type { ArtifactByteReader, ArtifactRecord, ArtifactService } from '@keeco/artifacts';
+import type { EngineValue, StorageEngine } from '@keeco/storage';
+import type { ArtifactByteReader, ArtifactRecord } from '@keeco/artifacts';
 import type {
   ResourceAuthority,
   ResourceDescription,
@@ -20,10 +20,10 @@ import { FORMATS, isOfficeFormat } from '@keeco/plugins/documents';
  *   immutable artifacts byte store. Unknown versions and foreign owners
  *   never describe as readable content.
  *
- * Domain coupling is a structural port (`DocumentRevisionSource`) rather than
- * a concrete Postgres table: the cloud API wires `PgDocumentRevisionSource`,
- * the desktop can wire any store that owns document versions. Artifact bytes
- * are reached through the same `ArtifactService` shape in both.
+ * Domain coupling is a structural port (`DocumentRevisionSource`): a host wires
+ * `SqlDocumentRevisionSource` over its engine or any store that owns document
+ * versions. Artifact bytes are reached through the same `ArtifactService`
+ * shape in both.
  */
 
 const DOCUMENT_PREFIX = 'document:';
@@ -59,59 +59,75 @@ export interface ArtifactByteAuthority {
   openReader(tenantId: string, id: string): Promise<{ readonly reader: ArtifactByteReader }>;
 }
 
-/** Postgres `document_revisions` — the cloud authority. */
-export class PgDocumentRevisionSource implements DocumentRevisionSource {
+const REVISION_SCOPE = 'tenant_id=? AND document_id=? AND version=? AND owner_user_id=?';
+
+const revisionScope = (query: DocumentRevisionQuery): EngineValue[] => [
+  query.tenantId,
+  query.documentId,
+  query.version,
+  query.ownerUserId
+];
+
+/** `document_revisions` read directly; a revision of another owner never matches. */
+export class SqlDocumentRevisionSource implements DocumentRevisionSource {
   constructor(
-    private readonly pool: Pool,
+    private readonly engine: StorageEngine,
     private readonly contentStore?: DocumentContentStore
   ) {}
 
   async describe(query: DocumentRevisionQuery): Promise<DocumentRevisionFacts | null> {
-    const row = await this.pool.query<{
-      content_digest: string;
-      octet: string;
-      source_name: string;
-      format: string;
-    }>(
-      `SELECT content_digest, coalesce((content_ref->>'bytes')::bigint,octet_length(content))::text AS octet, source_name, format
-       FROM document_revisions
-       WHERE tenant_id=$1 AND document_id=$2 AND version=$3 AND owner_user_id=$4
-       LIMIT 1`,
-      [query.tenantId, query.documentId, query.version, query.ownerUserId]
-    );
-    const revision = row.rows[0];
-    return revision
-      ? {
-          digest: revision.content_digest.replace(/^sha256:/, ''),
-          contentLength: Number(revision.octet),
-          ...(revision.source_name ? { sourceName: revision.source_name } : {}),
-          ...(revision.format ? { format: revision.format } : {})
-        }
-      : null;
+    const revision = (
+      await this.engine.query(
+        `SELECT content_digest,content_bytes,CAST(content_ref AS TEXT) AS content_ref,length(content) AS inline_bytes,source_name,format
+         FROM document_revisions WHERE ${REVISION_SCOPE} LIMIT 1`,
+        revisionScope(query)
+      )
+    ).rows[0];
+    if (!revision) return null;
+    const sourceName = revision['source_name'];
+    const format = revision['format'];
+    return {
+      digest: String(revision['content_digest']).replace(/^sha256:/, ''),
+      contentLength: storedLength(revision),
+      ...(sourceName ? { sourceName: String(sourceName) } : {}),
+      ...(format ? { format: String(format) } : {})
+    };
   }
 
   async read(query: DocumentRevisionQuery): Promise<Uint8Array | null> {
-    const row = await this.pool.query<{
-      content: Buffer;
-      content_ref: DocumentContentReference | null;
-    }>(
-      `SELECT content,content_ref FROM document_revisions
-       WHERE tenant_id=$1 AND document_id=$2 AND version=$3 AND owner_user_id=$4
-       LIMIT 1`,
-      [query.tenantId, query.documentId, query.version, query.ownerUserId]
-    );
-    const revision = row.rows[0];
+    const revision = (
+      await this.engine.query(
+        `SELECT content,CAST(content_ref AS TEXT) AS content_ref FROM document_revisions
+         WHERE ${REVISION_SCOPE} LIMIT 1`,
+        revisionScope(query)
+      )
+    ).rows[0];
     if (!revision) return null;
-    if (revision.content_ref) {
+    const reference = contentReference(revision['content_ref']);
+    if (reference) {
       if (!this.contentStore) throw new Error('document_content_storage_unavailable');
       return this.contentStore.get(
         { tenantId: query.tenantId, userId: query.ownerUserId },
         query.documentId,
-        revision.content_ref
+        reference
       );
     }
-    return new Uint8Array(revision.content);
+    const content = revision['content'];
+    if (!(content instanceof Uint8Array)) throw new Error('document_content_unavailable');
+    return new Uint8Array(content);
   }
+}
+
+const contentReference = (value: EngineValue | undefined): DocumentContentReference | null =>
+  value === null || value === undefined
+    ? null
+    : (JSON.parse(String(value)) as DocumentContentReference);
+
+/** The stored byte length, whichever way the bytes are kept. */
+function storedLength(row: Record<string, EngineValue>): number {
+  if (row['content_bytes'] !== null && row['content_bytes'] !== undefined)
+    return Number(row['content_bytes']);
+  return contentReference(row['content_ref'])?.bytes ?? Number(row['inline_bytes']);
 }
 
 /**
@@ -409,12 +425,5 @@ export class SessionResourceAuthority implements ResourceAuthority {
       offset += chunk.byteLength;
     }
     return bytes;
-  }
-}
-
-/** Compatibility wrapper for existing cloud composition (same behavior as before). */
-export class PgSessionResourceAuthority extends SessionResourceAuthority {
-  constructor(pool: Pool, artifacts: ArtifactService | null, contentStore?: DocumentContentStore) {
-    super({ documents: new PgDocumentRevisionSource(pool, contentStore), artifacts });
   }
 }

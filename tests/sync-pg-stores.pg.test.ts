@@ -3,12 +3,12 @@ import { randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   AuthorityHandoffCoordinator,
-  PgAccountClaimStore,
-  PgHandoffStore,
-  PgSyncStateStore,
+  AccountClaimStore,
+  SqlHandoffStore,
+  SqlSyncStateStore,
   buildManifest,
   planAccountClaim,
   type SyncScope
@@ -85,12 +85,23 @@ CREATE TABLE sync_handoffs (
   updated_at TIMESTAMPTZ NOT NULL
 );
 CREATE INDEX sync_handoffs_resource_idx ON sync_handoffs(tenant_id, resource_kind, resource_id, created_at);
+CREATE TABLE sync_handoff_local_owners (
+  transfer_id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  pairing_id TEXT NOT NULL,
+  grant_id TEXT NOT NULL,
+  role TEXT NOT NULL
+);
 CREATE TABLE account_claim_plans (
   plan_id TEXT PRIMARY KEY,
   tenant_id TEXT NOT NULL,
   digest TEXT NOT NULL,
   record JSONB NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL
+  created_at TIMESTAMPTZ NOT NULL,
+  from_account_id TEXT,
+  to_account_id TEXT
 );
 CREATE TABLE account_claim_receipts (
   plan_id TEXT NOT NULL,
@@ -144,7 +155,7 @@ afterAll(async () => {
 
 suite('PG sync state (isolated TEST)', () => {
   it('compare-and-swaps cursors with the same contract as SQLite', async () => {
-    const state = new PgSyncStateStore(db());
+    const state = new SqlSyncStateStore(postgresEngine(db(), { detached: true }));
     const at = new Date();
     expect(await state.commitCursor(scope, 'cp', null, 'cursor-1', at)).toBe('committed');
     expect(await state.commitCursor(scope, 'cp', null, 'cursor-2', at)).toBe('stale');
@@ -161,7 +172,7 @@ suite('PG sync state (isolated TEST)', () => {
   });
 
   it("enumerates one principal's cursors for the claim producer (same order as SQLite)", async () => {
-    const state = new PgSyncStateStore(db());
+    const state = new SqlSyncStateStore(postgresEngine(db(), { detached: true }));
     const at = new Date('2026-10-18T00:00:00.000Z');
     const alice = { type: 'user' as const, id: 'alice' };
     const bob = { type: 'user' as const, id: 'bob' };
@@ -185,7 +196,7 @@ suite('PG sync state (isolated TEST)', () => {
   });
 
   it('keeps tombstones by expiry and deletes only swept rows', async () => {
-    const state = new PgSyncStateStore(db());
+    const state = new SqlSyncStateStore(postgresEngine(db(), { detached: true }));
     await state.recordTombstone({
       tenantId: 't1',
       resourceKind: 'session',
@@ -204,7 +215,7 @@ suite('PG sync state (isolated TEST)', () => {
   });
 
   it('inserts one intent per requestKey and settles it exactly once', async () => {
-    const state = new PgSyncStateStore(db());
+    const state = new SqlSyncStateStore(postgresEngine(db(), { detached: true }));
     const intent = {
       requestKey: 'r1',
       digest: 'sha256:aaa',
@@ -237,7 +248,7 @@ suite('PG sync state (isolated TEST)', () => {
   });
 
   it('attributes intents to their principal and refuses a foreign settle', async () => {
-    const state = new PgSyncStateStore(db());
+    const state = new SqlSyncStateStore(postgresEngine(db(), { detached: true }));
     const base = {
       digest: 'sha256:aaa',
       resourceKind: 'session' as const,
@@ -283,7 +294,7 @@ suite('PG sync state (isolated TEST)', () => {
   });
 
   it('bumps the authorization generation atomically', async () => {
-    const state = new PgSyncStateStore(db());
+    const state = new SqlSyncStateStore(postgresEngine(db(), { detached: true }));
     expect(await state.authorizationGeneration('t9')).toBe('0');
     const results = await Promise.all(
       Array.from({ length: 5 }, () => state.bumpAuthorization('t9', new Date()))
@@ -295,7 +306,7 @@ suite('PG sync state (isolated TEST)', () => {
 
 suite('PG handoff store (isolated TEST)', () => {
   it('runs the sealed chain through a CAS store with the same proof', async () => {
-    const store = new PgHandoffStore(db());
+    const store = new SqlHandoffStore(postgresEngine(db()), { owner: 'account' });
     const clock = () => new Date('2026-10-17T00:00:00.000Z');
     const coordinator = new AuthorityHandoffCoordinator(store, {
       now: clock,
@@ -324,7 +335,7 @@ suite('PG handoff store (isolated TEST)', () => {
   });
 
   it('refuses a stale revision instead of forking the chain', async () => {
-    const store = new PgHandoffStore(db());
+    const store = new SqlHandoffStore(postgresEngine(db()), { owner: 'account' });
     await store.create({
       transferId: 'cas',
       tenantId: 't1',
@@ -356,7 +367,7 @@ suite('PG handoff store (isolated TEST)', () => {
   });
 
   it('rejects activation once governance is withdrawn (fail-closed)', async () => {
-    const store = new PgHandoffStore(db());
+    const store = new SqlHandoffStore(postgresEngine(db()), { owner: 'account' });
     let allowed = true;
     const coordinator = new AuthorityHandoffCoordinator(store, {
       now: () => new Date('2026-10-17T00:00:00.000Z'),
@@ -392,7 +403,7 @@ suite('PG handoff store (isolated TEST)', () => {
 
 suite('PG account claim store (isolated TEST)', () => {
   it('writes the plan once and retries only a failed receipt', async () => {
-    const store = new PgAccountClaimStore(db());
+    const store = new AccountClaimStore(postgresEngine(db(), { detached: true }));
     const planned = planAccountClaim({
       tenantId: 't1',
       from: { principal: { type: 'user', id: 'u-old' }, accountId: 'a-old' },
@@ -428,7 +439,7 @@ suite('PG account claim store (isolated TEST)', () => {
   });
 
   it('answers claimInFlight from stored plans and receipts (SQLite twin semantics)', async () => {
-    const store = new PgAccountClaimStore(db());
+    const store = new AccountClaimStore(postgresEngine(db(), { detached: true }));
     const planned = planAccountClaim({
       tenantId: 't-inflight',
       from: { principal: { type: 'user', id: 'u-src' }, accountId: 'a-src' },

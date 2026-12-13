@@ -13,34 +13,34 @@ import { createDocumentContentStore } from '@keeco/document';
 
 import type { Plugin } from '@keeco/cordis';
 import type { Pool } from 'pg';
+import { postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import type { AppConfig } from '@keeco/config';
 import { agentContextPlugin, type AgentContextService } from '@keeco/agent-context';
-import { createDocumentPlugin, PgDocumentStore, type DocumentService } from '@keeco/document';
+import { createDocumentPlugin, SqlDocumentStore, type DocumentService } from '@keeco/document';
 import {
-  BoundCredentialCodec,
-  PgPolicyStore,
-  PgWebSearchAudit,
+  SqlProviderStore,
+  SqlWebSearchAudit,
   createWebSearchPlugin,
   createWebSearchUsageAdapter,
   type WebSearchService
 } from '@keeco/plugins/websearch';
-import { PgUsageStore, PgUsageOutboxStore } from '@keeco/usage';
+import { SqlUsageOutbox, WebUsageLedger } from '@keeco/usage';
 import { SecretsBox } from '@keeco/secrets';
 import {
   IdentityAuthorizationService,
-  PgIdentityAuditWriter,
-  PgIdentityStore,
-  PgIdentityTransactor,
-  PgRoleDirectoryStore
+  SqlIdentityAuditWriter,
+  SqlIdentityStore,
+  SqlIdentityTransactor,
+  SqlRoleDirectoryStore
 } from '@keeco/identity';
-import { PgModelCatalogStore } from '@keeco/model-gateway';
+import { SqlModelCatalogStore } from '@keeco/model-gateway';
 import { createBudgetPlugin, type BudgetHost } from '../budget-plugin.js';
 import { createNativeAgentToolsPlugin } from '../native-agent-tools.js';
 import type { AgentMemorySource } from '@keeco/plugins/memory';
 import type { MemoryCommands } from '@keeco/plugins/memory';
 import { PgRunStore } from '@keeco/agent-runtime';
 import type { ExecutionInstructionProvider, ExecutionTarget } from '@keeco/agent-runtime';
-import { PgHistoricalRunContexts } from '../historical-run-contexts.js';
+import { HistoricalRunContexts } from '../historical-run-contexts.js';
 import {
   websearchTenantAuthorization,
   type TenantPermissionAuthority
@@ -162,7 +162,6 @@ function deferPort<T extends object>(): { port: T; resolve(value: T): void } {
 export interface WorkerCapabilityBuildDeps {
   readonly pool: Pool;
   readonly config: AppConfig;
-  readonly databaseConfig: NonNullable<AppConfig['database']>;
   readonly log: (message: string) => void;
   /** Redis-backed rate windows when configured; PostgreSQL windows otherwise. */
   readonly windows: BudgetOptions['windows'];
@@ -229,7 +228,7 @@ export function buildWorkerCapabilityRegistrations(
   deps: WorkerCapabilityBuildDeps,
   sources: WorkerCapabilitySources = currentWorkerCapabilitySources
 ): WorkerCapabilityRegistrations {
-  const { pool, config, databaseConfig } = deps;
+  const { pool, config } = deps;
   const secretsBox = config.secrets
     ? new SecretsBox({
         ...(config.secrets.masterKey !== undefined ? { masterKey: config.secrets.masterKey } : {}),
@@ -237,11 +236,18 @@ export function buildWorkerCapabilityRegistrations(
         allowDevFallback: config.secrets.allowDevFallback
       })
     : null;
-  const catalogStore = secretsBox ? new PgModelCatalogStore(pool) : null;
+  const catalogStore = secretsBox
+    ? new SqlModelCatalogStore(postgresEngine(pool, { detached: true }), {
+        preferences: { owner: 'account' }
+      })
+    : null;
 
   const budgetPlugin = sources.createBudgetPlugin({
     windows: deps.windows,
-    usage: { store: new PgUsageStore(pool), outbox: new PgUsageOutboxStore(pool) },
+    usage: {
+      store: new WebUsageLedger(pool),
+      outbox: new SqlUsageOutbox(postgresEngine(pool, { detached: true }))
+    },
     pricing: catalogStore
       ? {
           pricingFor: async ({ tenantId, modelCatalogId }) =>
@@ -254,7 +260,7 @@ export function buildWorkerCapabilityRegistrations(
   });
 
   const documentPlugin = sources.createDocumentPlugin(
-    new PgDocumentStore(pool, createDocumentContentStore(config.artifacts))
+    new SqlDocumentStore(postgresEngine(pool), createDocumentContentStore(config.artifacts))
   );
 
   const ratePort = deferPort<NonNullable<WebSearchOptions['rate']>>();
@@ -270,15 +276,16 @@ export function buildWorkerCapabilityRegistrations(
   const webAuthorization: TenantPermissionAuthority | null =
     deps.tenantAuthorization ??
     new IdentityAuthorizationService({
-      users: new PgIdentityStore(pool),
-      directory: new PgRoleDirectoryStore(pool),
-      transactor: new PgIdentityTransactor(pool),
-      audit: new PgIdentityAuditWriter()
+      users: new SqlIdentityStore(postgresEngine(pool, { detached: true })),
+      directory: new SqlRoleDirectoryStore(postgresEngine(pool, { detached: true })),
+      transactor: new SqlIdentityTransactor(postgresEngine(pool, { detached: true })),
+      audit: new SqlIdentityAuditWriter()
     });
+  const websearchEngine = postgresIsolatedEngine(pool);
   const websearchPlugin = sources.createWebSearchPlugin({
-    store: new PgPolicyStore(pool, databaseConfig.schema, config.websearch.defaultProvider),
-    audit: new PgWebSearchAudit(pool, databaseConfig.schema),
-    credentials: secretsBox ? new BoundCredentialCodec(secretsBox) : null,
+    store: new SqlProviderStore(websearchEngine),
+    provider: config.websearch.defaultProvider,
+    audit: new SqlWebSearchAudit(websearchEngine),
     usage: usagePort.port,
     rate: ratePort.port,
     authorization: websearchTenantAuthorization(webAuthorization)
@@ -301,7 +308,8 @@ export function buildWorkerCapabilityRegistrations(
     // reader (US11 slice (c)): unified Session runs carry no collaboration
     // context reference, so only historical in-flight runs still resolve here.
     store: new PgRunStore(pool),
-    memoryContexts: new PgHistoricalRunContexts(pool).memoryContexts,
+    memoryContexts: new HistoricalRunContexts(postgresEngine(pool, { detached: true }))
+      .memoryContexts,
     memory: () => memoryHolder.current,
     memoryCommands: () => memoryCommandsHolder.current,
     web: () => webHolder.current,

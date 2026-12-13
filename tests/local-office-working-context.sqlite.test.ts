@@ -10,7 +10,7 @@ import {
   PgMirroringSessionLedgerQueries,
   buildExecutionBinding
 } from '@keeco/agent-runtime';
-import { SqliteSessionStore } from '@keeco/session';
+import { openSqliteSessionStore } from '@keeco/session';
 import { SqliteDocumentStore, documentDigest, type DocumentConsumerGuard } from '@keeco/document';
 import {
   createLocalOfficeWorkingResourceContributor,
@@ -24,18 +24,13 @@ afterEach(async () => {
   for (const close of cleanups.splice(0).reverse()) await close();
 });
 
-async function world(kind: 'legacy' | 'harness') {
+async function world(kind: 'legacy' | 'harness', existing?: Record<string, unknown>) {
   const root = await mkdtemp(join(tmpdir(), 'keeco-office-working-'));
   cleanups.push(() => rm(root, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(root, 'data.sqlite'));
   cleanups.push(() => db.close());
   const runs = await SqliteRunStore.open(db, { sessions: new PgMirroringSessionLedgerQueries(db) });
-  const sessions = new SqliteSessionStore(db, {
-    async bindSessionRun() {
-      throw new Error('This ledger projection fixture does not bind new runs');
-    }
-  });
-  await sessions.initialize();
+  const sessions = await openSqliteSessionStore(db);
   const principal = {
     tenantId: newEntityId(),
     workspaceId: 'personal',
@@ -104,7 +99,6 @@ async function world(kind: 'legacy' | 'harness') {
         return value;
       }
     );
-  const source = localOfficeWorkingResourceSource(db, access);
   const identity = (await runs.getWorkingIdentity(runId))!;
   let counter = 0;
   const insert = async (
@@ -162,6 +156,8 @@ async function world(kind: 'legacy' | 'harness') {
       );
     return id;
   };
+  if (existing) await insert(existing);
+  const source = await localOfficeWorkingResourceSource(db, access);
   return { root, db, runs, access, source, identity, insert, binding, sessionId, runId, principal };
 }
 
@@ -192,18 +188,35 @@ it.each(['legacy', 'harness'] as const)(
       await w.insert(value(newEntityId()), { isError: true });
       await w.insert(value(newEntityId()), { state: 'in-flight' });
     }
-    const query = vi.spyOn(w.db, 'query');
+    const statements: { sql: string; rows: Record<string, unknown>[] }[] = [];
+    const transact = w.db.transact.bind(w.db);
+    vi.spyOn(w.db, 'transact').mockImplementation((work) =>
+      transact((tx) =>
+        work({
+          run: async (batch) => {
+            const results = await tx.run(batch);
+            batch.forEach(({ sql }, index) => statements.push({ sql, rows: results[index]!.rows }));
+            return results;
+          }
+        })
+      )
+    );
     const facts = (await w.source.read(w.identity))!;
     expect(facts.totalResources).toBe(10);
     expect(facts.resources).toHaveLength(8);
     expect(facts.resources[0]).toMatchObject({ callId: latest, documentId: ids[9], version: 2 });
     expect(JSON.stringify(facts)).not.toMatch(/PRIVATE_PLAN|PRIVATE_BODY/);
-    const projection =
-      query.mock.results[query.mock.calls.findIndex(([sql]) => sql.includes('WITH receipts AS'))]!;
-    const rows = (await projection.value).rows;
+    const rows = statements.find(({ sql }) => sql.includes('AS document_id'))!.rows;
     expect(rows).toHaveLength(8);
-    expect(rows[0]).not.toHaveProperty('value');
-    expect(rows[0]).not.toHaveProperty('input');
+    expect(Object.keys(rows[0]!).sort()).toEqual([
+      'call_id',
+      'digest',
+      'document_id',
+      'operation',
+      'recorded_at',
+      'total',
+      'version'
+    ]);
     // Object key order is not an identity change.
     const reversed = Object.fromEntries(Object.entries(w.principal).reverse());
     await w.db.query('UPDATE agent_runs SET binding=? WHERE id=?', [
@@ -245,6 +258,17 @@ it.each(['permission', 'membership', 'binding', 'status'] as const)(
   }
 );
 
+it.each(['legacy', 'harness'] as const)(
+  'derives the receipt columns over %s rows recorded before them',
+  async (kind) => {
+    const documentId = newEntityId();
+    const w = await world(kind, { documentId, version: 1, digest: 'a'.repeat(64) });
+    expect((await w.source.read(w.identity))!.resources).toMatchObject([
+      { documentId, version: 1 }
+    ]);
+  }
+);
+
 it('does not demand document permission for an empty resource projection', async () => {
   const w = await world('harness');
   await w.db.query('UPDATE working_document_policy SET enabled=0');
@@ -268,7 +292,7 @@ it('rebuilds the same bounded resources after closing and reopening the owner da
         return action();
       }
     );
-  const source = localOfficeWorkingResourceSource(reopened, access);
+  const source = await localOfficeWorkingResourceSource(reopened, access);
   expect(await source.read(identity)).toEqual(before);
   await reopened.query('UPDATE working_document_policy SET enabled=0');
   await expect(source.read(identity)).rejects.toThrow();
@@ -306,7 +330,7 @@ it('does not turn an original selected reference into full-document working meta
   };
   await w.db.query(
     `INSERT INTO session_inputs(id,session_id,tenant_id,input_seq,actor_type,actor_id,authority_ceiling,kind,content,claim,created_at,updated_at)
-    VALUES(?,?,?,1,'human',?,?,'advance','{}',?,0,0)`,
+    VALUES(?,?,?,1,'human',?,?,'advance','{}',?,'1970-01-01T00:00:00.000Z','1970-01-01T00:00:00.000Z')`,
     [
       newEntityId(),
       w.sessionId,
@@ -328,9 +352,9 @@ it('rejects input drift after the last resource action', async () => {
     Object.assign(w.identity, { driverVersion: w.identity.driverVersion + 1 });
     return value;
   };
-  await expect(localOfficeWorkingResourceSource(w.db, access).read(w.identity)).rejects.toThrow(
-    'office_working_context_access_denied'
-  );
+  await expect(
+    (await localOfficeWorkingResourceSource(w.db, access)).read(w.identity)
+  ).rejects.toThrow('office_working_context_access_denied');
 });
 
 it('rejects cancellation and membership revocation during final resource consumption', async () => {
@@ -344,7 +368,7 @@ it('rejects cancellation and membership revocation during final resource consump
     return value;
   };
   await expect(
-    localOfficeWorkingResourceSource(w.db, access).read(w.identity, controller.signal)
+    (await localOfficeWorkingResourceSource(w.db, access)).read(w.identity, controller.signal)
   ).rejects.toThrow('cancelled');
   const revoked: DocumentConsumerGuard = async (_actor, _operation, validate, action) => {
     await validate();
@@ -354,7 +378,9 @@ it('rejects cancellation and membership revocation during final resource consump
     ]);
     return value;
   };
-  await expect(localOfficeWorkingResourceSource(w.db, revoked).read(w.identity)).rejects.toThrow();
+  await expect(
+    (await localOfficeWorkingResourceSource(w.db, revoked)).read(w.identity)
+  ).rejects.toThrow();
 });
 
 it.each(
@@ -390,7 +416,7 @@ it.each(
   );
   await w.insert({ documentId, version: 1, digest });
   const history = (await evidenceFixture()).reader;
-  const contributor = createLocalOfficeWorkingResourceContributor({
+  const contributor = await createLocalOfficeWorkingResourceContributor({
     db: w.db,
     runs: w.runs,
     documents,
@@ -436,11 +462,11 @@ it.each(
     return query(...args);
   });
   const operation =
-    mode === 'contribute' ? contributor.contribute(request) : contributor.validate(request, value);
+    mode === 'contribute' ? contributor.contribute(request) : contributor.validate!(request, value);
   await expect(operation).rejects.toThrow();
   expect(changed).toBe(true);
   querySpy.mockRestore();
   intervalSpy.mockRestore();
   expect(await contributor.contribute(original)).toBe(value);
-  await contributor.validate(original, value);
+  await contributor.validate!(original, value);
 });

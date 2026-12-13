@@ -21,7 +21,7 @@ import { localizedAssetField } from '@keeco/contracts';
 import { i18n } from '@keeco/shared/i18n';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { authoringOperationLabel } from '@keeco/shared/authoringOperationLabel';
-import { migrateToolDisplay, readSessionActivityText } from '@keeco/contracts';
+import { currentCapabilityId, migrateToolDisplay, readSessionActivityText } from '@keeco/contracts';
 
 import { localizedAsset, type AssetLocalization } from '@keeco/contracts';
 import {
@@ -32,6 +32,8 @@ import {
   type SessionActivity
 } from '@keeco/contracts';
 import { resourceVersionLabel } from '../../shared/domain/artifactPayload';
+import { isOpaqueToolName, mcpCallLabel, mcpOutcome, mcpOutput } from './mcpCallPresentation';
+import { isApplicationAuthorizationFailure } from './executionFailure';
 /** Derive a user-facing call view from durable facts without changing their identities. */
 export type CallStatus =
   | 'running'
@@ -49,19 +51,19 @@ const lineChangesSchema = z.object({
 });
 
 /** Files a whole-content write creates or replaces, and anchors a precise edit applies. */
-const WRITE_TOOLS = ['files.write', 'write_file', 'project.files.write'];
-const EDIT_TOOLS = ['project.files.edit', 'apply_patch'];
-const REMOVE_TOOLS = ['project.files.remove', 'project.files.remove_node'];
+const WRITE_TOOLS = ['files.write', 'write_file', 'workspace.files.write'];
+const EDIT_TOOLS = ['workspace.files.edit', 'apply_patch'];
+const REMOVE_TOOLS = ['workspace.files.remove', 'workspace.files.remove_node'];
 
 /** KeeCo project tools keep their meaning when a live payload carries no session activity
  * yet and DSH files them under generic tool use. */
 const CHANGE_TOOLS = [...WRITE_TOOLS, ...EDIT_TOOLS, ...REMOVE_TOOLS];
 const EXPLORE_TOOLS = [
-  'project.files.read',
+  'workspace.files.read',
   'project.material.read',
-  'project.files.list',
-  'project.files.glob',
-  'project.files.search'
+  'workspace.files.list',
+  'workspace.files.glob',
+  'workspace.files.search'
 ];
 const RUN_TOOLS = ['project.process.run'];
 /** Receipts recorded before these producers declared their activity. */
@@ -102,7 +104,7 @@ export function callFileCategory(
 ): 'read' | 'edit' | undefined {
   if (callClause(view)?.clause === 'change') return 'edit';
   return view.category === 'read' ||
-    ['project.files.read', 'project.material.read'].includes(view.identity)
+    ['workspace.files.read', 'project.material.read'].includes(view.identity)
     ? 'read'
     : undefined;
 }
@@ -132,7 +134,7 @@ export function callVerb(view: ReturnType<typeof presentCall>, language = i18n.l
         : phrase('正在编辑', '已编辑');
   if (clause.clause === 'run') return phrase('正在执行', '已执行');
   // Browsing a folder keeps its own name: it lists a place rather than looks something up.
-  if (view.identity === 'project.files.list') return view.label;
+  if (view.identity === 'workspace.files.list') return view.label;
   if (view.category === 'web') return phrase('正在抓取', '网页抓取');
   if (view.category === 'search') return phrase('正在搜索', '已搜索');
   return phrase('正在读取', '已读取');
@@ -220,18 +222,18 @@ const names: Record<string, string> = {
   'project.search': '查找项目',
   'project.materials.list': '查看项目资料',
   'project.material.read': '读取项目资料',
-  'project.files.list': '浏览项目文件',
-  'project.files.read': '读取项目文件',
-  'project.files.glob': '按模式查找项目文件',
-  'project.files.search': '搜索项目内容',
-  'project.files.write': '写入项目文件',
-  'project.files.edit': '修改项目文件',
-  'project.files.observe': '检查项目目录版本',
-  'project.files.mkdir': '新建项目文件夹',
-  'project.files.move': '移动项目文件',
-  'project.files.copy': '复制项目文件',
-  'project.files.remove': '删除项目文件',
-  'project.files.remove_node': '删除项目文件与目录',
+  'workspace.files.list': '浏览工作区文件',
+  'workspace.files.read': '读取工作区文件',
+  'workspace.files.glob': '按模式查找工作区文件',
+  'workspace.files.search': '搜索工作区内容',
+  'workspace.files.write': '写入工作区文件',
+  'workspace.files.edit': '修改工作区文件',
+  'workspace.files.observe': '检查工作区目录版本',
+  'workspace.files.mkdir': '新建工作区文件夹',
+  'workspace.files.move': '移动工作区文件',
+  'workspace.files.copy': '复制工作区文件',
+  'workspace.files.remove': '删除工作区文件',
+  'workspace.files.remove_node': '删除工作区文件与目录',
   'project.process.run': '运行项目命令',
   'project.process.review': '查看项目执行记录',
   'agenda.events.read': '读取日程',
@@ -248,11 +250,12 @@ const names: Record<string, string> = {
 };
 /** The conversation label of a built-in capability. Tools that name themselves on each call stay unnamed. */
 export function capabilityName(identity: string | undefined): string | undefined {
-  const name = identity ? names[identity] : undefined;
+  const name = identity ? names[currentCapabilityId(identity)] : undefined;
   return name ? interfaceCopy(name) : undefined;
 }
 function readableToolName(name: string | undefined, language: string): string | undefined {
-  if (name && names[name]) return interfaceCopy(names[name], {}, language);
+  const known = name && names[currentCapabilityId(name)];
+  if (known) return interfaceCopy(known, {}, language);
   const alias = officeProviderName(name);
   if (alias) return alias;
   if (!name || /^(?:plugin\.|[\w-]+:)|^[a-z0-9]+(?:[._-][a-z0-9]+)+$/i.test(name)) return undefined;
@@ -268,9 +271,10 @@ function fallbackToolLabel(tool: string | undefined, language: string): string {
     const name = externalAgentNames[external[1] as ExternalAgentProvider];
     return `${name} ${external[2] === 'run' ? interfaceCopy('执行任务', {}, language) : interfaceCopy('查看连接状态', {}, language)}`;
   }
-  // A recorded callable name is useful evidence even without display metadata.
-  return tool?.trim()
-    ? interfaceCopy('使用工具 {{v0}}', { v0: tool.trim() }, language)
+  const name = tool?.trim();
+  if (name && isOpaqueToolName(name)) return interfaceCopy('调用工具', {}, language);
+  return name
+    ? interfaceCopy('使用工具 {{v0}}', { v0: name }, language)
     : interfaceCopy('未识别的工具调用', {}, language);
 }
 // Localization follows semantic actions from the server, not provider function names.
@@ -384,13 +388,16 @@ export function presentCall(value: unknown, language = i18n.language) {
   const envelope = record(parameters);
   const operation = typeof envelope?.operation === 'string' ? envelope.operation : undefined;
   const tool = typeof payload.tool === 'string' ? payload.tool : undefined;
+  const mcpLabel = mcpCallLabel(tool, receipt, operation, language);
+  const mcp = mcpLabel ? mcpOutcome(producerValue) : undefined;
+  const opaqueTool = tool && (mcpLabel || isOpaqueToolName(tool)) ? tool : undefined;
   const title = typeof payload.title === 'string' ? payload.title : undefined;
   const identity =
     payload.kind === 'model' || receipt?.kind === 'model'
       ? 'model.generate'
-      : (operation ?? tool ?? title ?? interfaceCopy('调用', {}, language));
+      : currentCapabilityId(operation ?? tool ?? title ?? interfaceCopy('调用', {}, language));
   const humanTitle =
-    title && /[\u3400-\u9fff]/u.test(title)
+    title && (!opaqueTool || !title.includes(opaqueTool)) && /[\u3400-\u9fff]/u.test(title)
       ? (names[title] ?? title.trim().slice(0, 80))
       : undefined;
   const preparingPlugin = title?.startsWith('载入插件 ');
@@ -402,6 +409,11 @@ export function presentCall(value: unknown, language = i18n.language) {
       : payload.toolDisplay
   );
   const activity = parsedActivity.success ? parsedActivity.data : undefined;
+  const activityTitle = localizedAssetField(activity, 'name', language);
+  const activityName =
+    opaqueTool && activityTitle.includes(opaqueTool)
+      ? undefined
+      : readableToolName(activityTitle, language);
   const toolDisplay =
     activity?.toolDisplay ?? (parsedDisplay.success ? parsedDisplay.data : undefined);
   const reportedVerdict =
@@ -451,8 +463,9 @@ export function presentCall(value: unknown, language = i18n.language) {
           ? toolDisplay
             ? toolDisplayLabel(toolDisplay, language, identity.startsWith('app.'))
             : ((names[identity] ? interfaceCopy(names[identity], {}, language) : undefined) ??
-              readableToolName(localizedAssetField(activity, 'name', language), language) ??
+              activityName ??
               humanTitle ??
+              mcpLabel ??
               fallbackToolLabel(tool, language))
           : interfaceCopy(activityLabels[activity.action][0], {}, language)
         : preparingPlugin
@@ -463,6 +476,7 @@ export function presentCall(value: unknown, language = i18n.language) {
               ? toolDisplayLabel(toolDisplay, language, identity.startsWith('app.'))
               : ((names[identity] ? interfaceCopy(names[identity], {}, language) : undefined) ??
                 humanTitle ??
+                mcpLabel ??
                 fallbackToolLabel(tool, language)));
   const semanticAction = declaredAction ?? fileActivity;
   const category = ['tools.load', 'capabilities.search'].includes(identity)
@@ -500,9 +514,9 @@ export function presentCall(value: unknown, language = i18n.language) {
                           : [
                                 'exec_command',
                                 'shell.execute',
-                                'project.shell.run',
-                                'project.shell.wait',
-                                'project.shell.stop'
+                                'shell.run',
+                                'shell.wait',
+                                'shell.stop'
                               ].includes(identity)
                             ? 'command'
                             : raw === 'waiting_question'
@@ -524,6 +538,7 @@ export function presentCall(value: unknown, language = i18n.language) {
       ? 'superseded'
       : reportedSuccess
         ? (nativeOutput?.isError === true && !reportedVerdict) ||
+          mcp?.state === 'tool-error' ||
           incompleteKnowledge ||
           browserOpenFailed
           ? 'failed'
@@ -554,6 +569,13 @@ export function presentCall(value: unknown, language = i18n.language) {
     (browserOpenFailed ? record(producerValue.error)?.message : undefined);
   const errorInfo = record(record(nativeOutput?.error)?.info);
   const errorCode = errorInfo?.code;
+  const failureCode = typeof errorCode === 'string' ? errorCode : undefined;
+  const localSearchDenied =
+    identity === 'local.paths.search' &&
+    status === 'failed' &&
+    (isApplicationAuthorizationFailure(error, failureCode) ||
+      error === 'local_path_search_desktop_owner_required' ||
+      failureCode === 'local_path_search_desktop_owner_required');
   const toolUnavailable =
     identity !== 'model.generate' &&
     (errorCode === 'UNKNOWN_TOOL' ||
@@ -567,6 +589,7 @@ export function presentCall(value: unknown, language = i18n.language) {
         : nativeOutput.content;
   }
   const callResult = output;
+  if (mcp) output = mcpOutput(mcp.result);
   let surfaceStreams: string[] | undefined;
   let surfaceActions: { label: string; ttlMs?: number }[] | undefined;
   if (identity === 'session.surface.publish') {
@@ -703,7 +726,7 @@ export function presentCall(value: unknown, language = i18n.language) {
     const query = activity?.query ?? inputFields?.pattern ?? inputFields?.query;
     fileSubject =
       typeof query === 'string' ? [scope, `“${query}”`].filter(Boolean).join(' ') : scope;
-    if (!fileSubject && identity === 'project.files.list') fileSubject = '.';
+    if (!fileSubject && identity === 'workspace.files.list') fileSubject = '.';
     if (status === 'succeeded' || status === 'completed') {
       const range = record(resultFields?.lineRange);
       if (
@@ -719,14 +742,14 @@ export function presentCall(value: unknown, language = i18n.language) {
         fileSubject = scope + ':' + range.start + (range.end > range.start ? '–' + range.end : '');
       }
       const matches =
-        identity === 'project.files.glob'
+        identity === 'workspace.files.glob'
           ? resultFields?.paths
-          : identity === 'project.files.search'
+          : identity === 'workspace.files.search'
             ? resultFields?.hits
             : undefined;
       if (Array.isArray(matches)) {
         matchSummary =
-          identity === 'project.files.glob'
+          identity === 'workspace.files.glob'
             ? interfaceCopy('{{v0}} 个文件', { v0: matches.length }, language)
             : interfaceCopy('{{v0}} 个匹配{{v1}}', { v0: matches.length, v1: '' }, language);
         if (resultFields?.truncated === true)
@@ -760,7 +783,8 @@ export function presentCall(value: unknown, language = i18n.language) {
     category,
     officeOperation: office ? operation : undefined,
     rowDisplay,
-    showsCompletionStatus: !!verdict || (category === 'tool' && (office || !!toolDisplay)),
+    showsCompletionStatus:
+      !!verdict || (category === 'tool' && (office || !!toolDisplay || !!mcpLabel)),
     renderPreview,
     activity,
     activityAction: semanticAction,
@@ -774,11 +798,9 @@ export function presentCall(value: unknown, language = i18n.language) {
                 label,
                 toolDisplay ? localizedAsset(toolDisplay, language).name : '',
                 toolDisplay ? localizedAssetField(toolDisplay, 'operation', language) : ''
-              ].includes(
-                readableToolName(localizedAssetField(activity, 'name', language), language) ?? ''
-              )
+              ].includes(activityName ?? '')
                 ? undefined
-                : readableToolName(localizedAssetField(activity, 'name', language), language),
+                : activityName,
               resourceCall ||
               identity === 'skill.read' ||
               skillRevisionRead ||
@@ -839,14 +861,16 @@ export function presentCall(value: unknown, language = i18n.language) {
     hasOutput: output !== null && output !== undefined,
     // Translate known refusals; keep the raw receipt for diagnostics and do
     // not infer a failure from the requested tool name or its arguments.
-    failureCode: typeof errorCode === 'string' ? errorCode : undefined,
+    failureCode,
+    localSearchDenied,
     // The verified producer writes a public reason on line one. The remaining
     // lines may contain partial download links and guidance for the model.
-    publicFailure:
-      requestFailure ??
-      (knowledge && errorInfo?.name === 'ReportedToolFailure' && typeof nativeError === 'string'
-        ? nativeError.split('\n', 1)[0]
-        : undefined),
+    publicFailure: localSearchDenied
+      ? interfaceCopy('KeeCo 未能确认这次查找的权限，我还没查到文件的位置。', {}, language)
+      : (requestFailure ??
+        (knowledge && errorInfo?.name === 'ReportedToolFailure' && typeof nativeError === 'string'
+          ? nativeError.split('\n', 1)[0]
+          : undefined)),
     error: toolUnavailable
       ? interfaceCopy('本次调用未匹配到可执行工具，未执行该操作。', {}, language)
       : (requestFailure ?? error),

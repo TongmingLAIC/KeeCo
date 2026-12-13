@@ -60,8 +60,8 @@ export async function applyModelProtocolPlan(pool, plan, apply = false) {
       if (apply) {
         await db.query(
           `INSERT INTO model_routes(id,tenant_id,model_catalog_id,provider_id,upstream_model_id,
-           priority,weight,compliance_tags,protocol_capabilities,protocol,status,route_kind,created_at,updated_at)
-           SELECT $1,$2,$3,$4,$5,COALESCE(min(priority),100)-1,100,'{}',$6,$7,'enabled','manual',now(),now()
+           priority,weight,protocol_capabilities,protocol,status,route_kind,created_at,updated_at)
+           SELECT $1,$2,$3,$4,$5,COALESCE(min(priority),100)-1,100,$6,$7,'enabled','manual',now(),now()
            FROM model_routes WHERE model_catalog_id=$3 AND NOT deleted`,
           [
             id,

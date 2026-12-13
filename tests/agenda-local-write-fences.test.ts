@@ -5,15 +5,15 @@ import { afterEach, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteRunStore } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
-import { SqliteProjects, SqliteSessionStore, SqliteRunBindingPort } from '@keeco/plugins/sessions';
+import { openSqliteProjects, openSqliteSessionStore } from '@keeco/plugins/sessions';
 import {
   createAgendaService,
   createAgendaMeetingPort,
-  createSqliteAgendaStore,
   type AgendaService,
   type AgendaStore
 } from '@keeco/plugins/agenda';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
+import { openSqliteAgendaStore } from './helpers/local-stores.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -36,11 +36,10 @@ async function world() {
   let projectCheck: (() => Promise<void>) | undefined;
   let store: AgendaStore, service: AgendaService;
   const open = async () => {
-    store = await createSqliteAgendaStore(db);
+    store = await openSqliteAgendaStore(db);
     await SqliteRunStore.open(db);
-    const sessions = new SqliteSessionStore(db, new SqliteRunBindingPort(db));
-    await sessions.initialize();
-    const projects = await SqliteProjects.open(db);
+    const sessions = await openSqliteSessionStore(db);
+    const projects = await openSqliteProjects(db);
     const port = createAgendaMeetingPort({
       ownerKind: 'local-owner',
       projects,

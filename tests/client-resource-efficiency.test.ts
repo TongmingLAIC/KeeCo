@@ -54,6 +54,9 @@ it('cache maintenance preserves unrelated files and reports partial clear failur
     const cache = new DesktopCacheMaintenance(port, join(dir, 'Code Cache'));
     expect((await cache.enforce()).httpBytes).toBe(0);
     expect(port.clearCodeCaches).not.toHaveBeenCalled();
+    port.getCacheSize.mockClear();
+    expect((await cache.enforce()).httpBytes).toBe(0);
+    expect(port.getCacheSize).toHaveBeenCalledTimes(1);
     await cache.read();
     expect(await readFile(join(dir, 'draft.txt'), 'utf8')).toBe('keep');
     http = 123;

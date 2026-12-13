@@ -27,6 +27,7 @@ import {
   fixtureResolver,
   until
 } from './fixtures/dsh-run-path/helpers.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 /** In-memory approval transport; the real bridge/runtime still decide when
  * requests are required and whether a tool body may run. No network or DB. */
@@ -151,7 +152,7 @@ async function fixture(
     {
       port,
       ...(policyAvailable
-        ? { policy: createRunToolApprovalPolicy(store, waivers, permissions) }
+        ? { policy: createRunToolApprovalPolicy(store, waivers, permissions, permissionControl) }
         : {})
     },
     { publish: preview },
@@ -387,7 +388,7 @@ describe('ctx.approval enforces persisted Run policy across tool adapters', () =
         sourceInputSeq: 1,
         answeringInputSeq: 1
       } as NonNullable<RunRecord['input']['sessionContext']>;
-      const tool = native(h, 'none', 'project.files.read', { path: { type: 'string' } });
+      const tool = native(h, 'none', 'workspace.files.read', { path: { type: 'string' } });
       for (let index = 0; index < 10; index++) {
         const read = await h.execute(
           tool.name,

@@ -4,9 +4,9 @@ import { readFile } from 'node:fs/promises';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { createPool } from '@keeco/storage';
-import { PgDocumentStore, documentDigest } from '@keeco/document';
-import { PgHandoffStore } from '@keeco/session';
+import { createPool, postgresEngine } from '@keeco/storage';
+import { SqlDocumentStore, documentDigest } from '@keeco/document';
+import { SqlHandoffStore } from '@keeco/session';
 import { LocalDocumentHandoff } from '../apps/api/src/local-document-handoff.js';
 
 it('commits PostgreSQL original-ID document authority with the original history and receipts, fences writers and recovers failed activation', async () => {
@@ -28,7 +28,8 @@ it('commits PostgreSQL original-ID document authority with the original history 
         '0257_document_identity_bindings.sql',
         '0274_sync_authority.sql',
         '0320_resource_handoff_owners.sql',
-        '0337_document_content_references.sql'
+        '0337_document_content_references.sql',
+        '0890_document_content_bytes.sql'
       ])
         await pool.query(await readFile(`migrations/${migration}`, 'utf8'));
       const owner = {
@@ -39,8 +40,8 @@ it('commits PostgreSQL original-ID document authority with the original history 
         grantId: newEntityId()
       };
       const nodeId = newEntityId();
-      const documents = new PgDocumentStore(pool, testDocumentContent(pool));
-      const store = new PgHandoffStore(pool);
+      const documents = new SqlDocumentStore(postgresEngine(pool), testDocumentContent(pool));
+      const store = new SqlHandoffStore(postgresEngine(pool), { owner: 'account' });
       const governance = {
         verify: async ({ tenantId }: { tenantId: string }) => ({
           allowed: tenantId === owner.tenantId,
@@ -148,9 +149,9 @@ it('commits PostgreSQL original-ID document authority with the original history 
       ).replayed
     ).toBe(true);
     await write(b, 'target', 3);
-    const restored = new PgDocumentStore(a.pool, testDocumentContent(a.pool));
+    const restored = new SqlDocumentStore(postgresEngine(a.pool), testDocumentContent(a.pool));
     new LocalDocumentHandoff({
-      store: new PgHandoffStore(a.pool),
+      store: new SqlHandoffStore(postgresEngine(a.pool), { owner: 'account' }),
       documents: restored,
       governance: a.governance,
       nodeId: () => a.nodeId

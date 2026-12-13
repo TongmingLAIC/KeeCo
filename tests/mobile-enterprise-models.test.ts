@@ -37,8 +37,8 @@ import { NodeSqliteBinding } from './helpers/mobile-sqlite-binding.js';
  * grammar TrustedQuickJsEngine.kt pushes through `__keecoPumpAsync`).
  *
  * What these assertions pin, end to end — NO blanket mocks, every verdict
- * comes from the real owners (identity authority, SqliteDeviceTrustStore +
- * SqliteAccountConnections, the shared device-authorization core, the REAL
+ * comes from the real owners (identity authority, DeviceTrustStore +
+ * AccountConnections, the shared device-authorization core, the REAL
  * catalog service, the shared LocalConnectedModels registrar, the REAL
  * session execution lane):
  *
@@ -455,7 +455,7 @@ const settledPayloads = (poll: PollResult): Record<string, unknown>[] =>
 // -- the scenarios --------------------------------------------------------------
 
 describe('trusted enterprise model vertical (phase 5d, full bundle + routed remote)', () => {
-  it('closes the mobile listener across suspension and restart while the device plugin is disabled', async () => {
+  it('keeps the mobile peer client-only across suspension, restart and a disabled device plugin', async () => {
     await withFile(async (path) => {
       let certificate: { deviceId: string; certificate: string; fingerprint: string } | undefined;
       let opened = 0;
@@ -516,7 +516,8 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
           port: 0,
           enabled: true
         });
-        expect(listening).toBe(true);
+        expect(await command('status')).toMatchObject({ clientOnly: true, listener: 'off' });
+        expect(opened).toBe(0);
         const device = await findLinkPlugin(engine.host, 'device-link');
         const stopped = await ok(engine.host, 'plugin.installations.control', {
           id: device.id,
@@ -524,10 +525,9 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
           expectedControlVersion: device.controlVersion
         });
         expect(listening).toBe(false);
-        const before = opened;
         await engine.host.engine.suspend();
         await engine.host.engine.resume();
-        expect(opened).toBe(before);
+        expect(opened).toBe(0);
         await engine.close();
         engine = await boot();
         await ok(engine.host, 'owner.bootstrap', null);
@@ -536,17 +536,19 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
           ok: true,
           result: { ok: false, status: 503, code: 'plugin_unavailable' }
         });
-        expect(opened).toBe(before);
+        expect(opened).toBe(0);
         await ok(engine.host, 'plugin.installations.control', {
           id: device.id,
           action: 'enable',
           expectedControlVersion: stopped.controlVersion
         });
         expect(await command('status')).toMatchObject({
-          listener: 'listening',
+          clientOnly: true,
+          listener: 'off',
           device: { deviceId: owner.deviceId }
         });
-        expect(opened).toBe(before + 1);
+        expect(opened).toBe(0);
+        expect(listening).toBe(false);
       } finally {
         await engine.close();
       }
@@ -655,7 +657,7 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
         // ENTERPRISE-ONLY CATALOG — no personal provider exists anywhere in
         // this database. The desktop merge condition, verbatim:
         const execution = await ok(engine.host, 'model.catalog', { view: 'execution' });
-        const executionRows = execution['models'] as Record<string, unknown>[];
+        const executionRows = execution['data'] as Record<string, unknown>[];
         expect(executionRows).toHaveLength(1);
         const connected = executionRows[0]!;
         expect(String(connected['modelId'])).toMatch(/^connected\//u);
@@ -667,14 +669,14 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
         // The plain default view (full/language) does NOT merge connected
         // rows; full+all does; embedding never does.
         const plain = await ok(engine.host, 'model.catalog', null);
-        expect(plain['models'] as Record<string, unknown>[]).toHaveLength(0);
+        expect(plain['data'] as Record<string, unknown>[]).toHaveLength(0);
         const fullAll = await ok(engine.host, 'model.catalog', {
           view: 'full',
           operation: 'all'
         });
-        expect(fullAll['models'] as Record<string, unknown>[]).toHaveLength(1);
+        expect(fullAll['data'] as Record<string, unknown>[]).toHaveLength(1);
         const embedding = await ok(engine.host, 'model.catalog', { operation: 'embedding' });
-        expect(embedding['models'] as Record<string, unknown>[]).toHaveLength(0);
+        expect(embedding['data'] as Record<string, unknown>[]).toHaveLength(0);
 
         // RUNTIME-MODE READINESS from the connected model + fetch alone.
         const modes = await ok(engine.host, 'runtime.modes', null);
@@ -715,7 +717,10 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
 
         // DISPATCH consumes the SAVED identifier: a real submitted turn runs
         // through the connected model and settles with the enterprise answer.
-        const draft = await ok(engine.host, 'session.draft.create', null);
+        const draft = (await ok(engine.host, 'session.draft.create', null))['body'] as Record<
+          string,
+          unknown
+        >;
         const submissionToken = String(draft['submissionToken']);
         const payload = { kind: 'advance' as const, text: USER_TEXT };
         const submitted = await ok(engine.host, 'session.input.submit', {
@@ -787,7 +792,7 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
         });
         const catalogAfter = await ok(engine.host, 'model.catalog', { view: 'execution' });
         expect(
-          (catalogAfter['models'] as Record<string, unknown>[]).filter(
+          (catalogAfter['data'] as Record<string, unknown>[]).filter(
             (row) => row['modelSource'] === 'enterprise'
           )
         ).toHaveLength(0);
@@ -849,7 +854,7 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
           apiKey: PROVIDER_API_KEY
         });
         await ok(engine.host, 'model.model.save', {
-          providerId: (provider['provider'] as Record<string, unknown>)['id'],
+          providerId: (provider['body'] as { data: Record<string, unknown> }).data['id'],
           modelId: PERSONAL_MODEL_ID,
           displayName: 'GLM Personal'
         });
@@ -870,7 +875,7 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
 
         // The authorized execution catalog lists the personal row.
         const execution = await ok(engine.host, 'model.catalog', { view: 'execution' });
-        const rows = execution['models'] as Record<string, unknown>[];
+        const rows = execution['data'] as Record<string, unknown>[];
         expect(rows).toHaveLength(1);
         expect(rows[0]!['modelSource']).not.toBe('enterprise');
 

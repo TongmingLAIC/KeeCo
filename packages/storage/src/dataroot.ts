@@ -1,29 +1,17 @@
+import { lstatSync } from 'node:fs';
 import { mkdir, statfs } from 'node:fs/promises';
 import { resolve } from 'node:path';
-
-/**
- * Personal local data-root layout (T02; contract frozen in
- * `.local/edge-cloud-agents/interfaces.md` §1).
- *
- * ```
- * dataRoot/
- *   config.yaml          # optional; infrastructure + plugin config, no secrets
- *   data/keeco.sqlite3   # the single SQLite owner database
- *   objects/             # FsBlobStore attachment layout
- *   work/  cache/  backups/  logs/
- * ```
- *
- * Resolution is pure path arithmetic — nothing is created or probed here, so
- * the entrypoint can compare layouts before touching disk. Defaulting (~/.keeco
- * vs. an Electron private directory) belongs to the host entry, not this
- * module; nothing scans or adopts pre-existing directories (explicit L-item
- * boundary).
- */
 
 export interface PersonalDataLayout {
   readonly root: string;
   readonly databaseFile: string;
+  readonly artifactsDir: string;
+  readonly templatesDir: string;
+  readonly pluginsDir: string;
+  readonly skillsDir: string;
+  readonly agentsDir: string;
   readonly objectsDir: string;
+  readonly documentVersionsRoot: string;
   readonly workDir: string;
   readonly cacheDir: string;
   readonly backupsDir: string;
@@ -34,13 +22,44 @@ export interface PersonalDataLayout {
 export const PERSONAL_DATA_CAPACITY_WARN_RATIO = 0.1;
 export const PERSONAL_DATA_CAPACITY_WARN_BYTES = 1024 * 1024 * 1024;
 
+function existingLayoutEntry(path: string, directory = false) {
+  try {
+    const info = lstatSync(path);
+    if (directory ? !info.isDirectory() : !info.isFile())
+      throw new Error(`Unexpected personal data entry: ${path}`);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
 export function resolvePersonalDataRoot(root: string): PersonalDataLayout {
   if (!root.trim()) throw new Error('Personal data root must be a non-empty path');
   const base = resolve(root);
+  const artifactsDir = resolve(base, 'artifacts');
+  const databaseFile = resolve(base, 'keeco.sqlite3');
+  const previousDatabase = resolve(base, 'data', 'keeco.sqlite3');
+  const previousObjects = resolve(base, 'objects');
+  // Opening an existing profile must retain its original SQLite owner and blob keys.
+  const legacy = existingLayoutEntry(previousDatabase);
+  if (legacy && existingLayoutEntry(databaseFile))
+    throw new Error(
+      'The personal data root contains two SQLite databases. Choose one data layout before opening KeeCo.'
+    );
   return {
     root: base,
-    databaseFile: resolve(base, 'data', 'keeco.sqlite3'),
-    objectsDir: resolve(base, 'objects'),
+    databaseFile: legacy ? previousDatabase : databaseFile,
+    artifactsDir,
+    templatesDir: resolve(base, 'templates'),
+    pluginsDir: resolve(base, 'plugins'),
+    skillsDir: resolve(base, 'skills'),
+    agentsDir: resolve(base, 'agents'),
+    objectsDir:
+      legacy && existingLayoutEntry(previousObjects, true)
+        ? previousObjects
+        : resolve(artifactsDir, '.blobs'),
+    documentVersionsRoot: legacy ? resolve(base, 'data') : resolve(artifactsDir, '.revisions'),
     workDir: resolve(base, 'work'),
     cacheDir: resolve(base, 'cache'),
     backupsDir: resolve(base, 'backups'),
@@ -54,6 +73,11 @@ export async function ensurePersonalDataLayout(layout: PersonalDataLayout): Prom
   await Promise.all(
     [
       parent,
+      layout.artifactsDir,
+      layout.templatesDir,
+      layout.pluginsDir,
+      layout.skillsDir,
+      layout.agentsDir,
       layout.objectsDir,
       layout.workDir,
       layout.cacheDir,

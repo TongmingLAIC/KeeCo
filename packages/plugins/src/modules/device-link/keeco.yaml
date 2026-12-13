@@ -212,6 +212,18 @@ spec:
         device-link:
           resourceType: device-link
           action: sessions-list
+    device-link.sessions-create:
+      kind: service
+      entry: keeco-device-link
+      version: 1.0.0
+      title: 在设备上新建会话
+      description: 在已授权的设备上新建会话。
+      operation: sessions-create
+      availability: host
+      permissions:
+        device-link:
+          resourceType: device-link
+          action: sessions-create
     device-link.sessions-request:
       kind: service
       entry: keeco-device-link
@@ -373,6 +385,16 @@ spec:
           en:
             title: List shared sessions
             description: List the conversations shared with a paired device.
+    device-link.sessions-create:
+      order: 21
+      metadata:
+        i18n:
+          zh-CN:
+            title: 在设备上新建会话
+            description: 在已授权的设备上新建会话。
+          en:
+            title: Start a conversation on a device
+            description: Start a conversation on an authorized device.
     device-link.sessions-request:
       order: 11
       metadata:
@@ -504,6 +526,7 @@ spec:
       operations:
         - device-link.sync-resources
         - device-link.sessions-list
+        - device-link.sessions-create
         - device-link.sessions-request
         - device-link.grant
         - device-link.revoke-grant

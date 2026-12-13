@@ -15,6 +15,7 @@ export interface ProviderPatch {
   name?: string;
   alias?: string | null;
   baseUrl?: string;
+  modelService?: ProviderRecord['modelService'];
   credentialRef?: string;
   rpmLimit?: number | null;
   tpmLimit?: number | null;

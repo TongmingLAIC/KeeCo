@@ -7,7 +7,7 @@ import {
   useInstalledSkillCatalog
 } from '@keeco/shared/api/installedSkillCatalog';
 import { useAuth } from '@keeco/shared/auth';
-import { authSubjectId } from '@keeco/shared/auth/subject';
+import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
 import { ResourceIconImage } from '@keeco/shared/icons/ResourceIconImage';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { pluginMemberViewKey, PluginMemberViewsContext } from '@keeco/shared/pluginUI/members';
@@ -188,28 +188,27 @@ export function PluginMemberManagement({
     );
   } else if (embedded || (sharing && install)) {
     const target = embedded ? identity.embeddedService! : install!.installation.id;
-    body =
-      user?.kind === 'local-owner' ? (
-        <PluginMcpSharing
-          installationId={target}
-          packageKey={embedded ? identity.embeddedService! : pkg.packageKey}
-          ownerKey={JSON.stringify([authSubjectId(user), user.tenantId])}
-          drawer
-          onComplete={returnToPlugin}
-        />
-      ) : !embedded && install ? (
-        <StandardPluginManagement
-          packageKey={pkg.packageKey}
-          installationId={install.installation.id}
-          digest={pkg.digest}
-          registrySettings={{ publisher: pkg.publisher }}
-          showConnectionEditors={false}
-          hideRemove
-          hideToggle
-        />
-      ) : (
-        <ContentState title={copy('当前账号无权查看连接授权。')} />
-      );
+    body = isLocalOwner(user) ? (
+      <PluginMcpSharing
+        installationId={target}
+        packageKey={embedded ? identity.embeddedService! : pkg.packageKey}
+        ownerKey={JSON.stringify([authSubjectId(user), user.tenantId])}
+        drawer
+        onComplete={returnToPlugin}
+      />
+    ) : !embedded && install ? (
+      <StandardPluginManagement
+        packageKey={pkg.packageKey}
+        installationId={install.installation.id}
+        digest={pkg.digest}
+        registrySettings={{ publisher: pkg.publisher }}
+        showConnectionEditors={false}
+        hideRemove
+        hideToggle
+      />
+    ) : (
+      <ContentState title={copy('当前账号无权查看连接授权。')} />
+    );
   } else if (kind && !memberKey) {
     body = (
       <PluginMemberList

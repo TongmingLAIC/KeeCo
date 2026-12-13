@@ -18,3 +18,11 @@ export {
 } from './plugin.js';
 
 export * from '@keeco/knowledge';
+export {
+  embeddedKnowledgeChunksTable,
+  embeddedKnowledgeDatasetsTable,
+  embeddedKnowledgeDocumentsTable,
+  knowledgeBasesTable,
+  knowledgeDocumentsTable,
+  openKnowledge
+} from './open.js';

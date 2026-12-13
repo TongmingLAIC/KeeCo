@@ -246,7 +246,7 @@
   background: var(--keeco-color-text-tertiary, #94a3b8);
 }
 
-@media (max-width: 640px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .agent-composer__surface {
     padding: 12px 8px 8px;
     border-radius: var(--keeco-composer-radius, 20px);

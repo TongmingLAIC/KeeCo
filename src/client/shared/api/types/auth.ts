@@ -219,6 +219,7 @@ export interface ForgotPasswordResponse {
 }
 
 export interface AccountMeResponse {
+  deviceId?: string;
   kind?: 'account';
   principal?: import('@keeco/contracts').PrincipalView;
   productSurface?: 'application' | 'web';

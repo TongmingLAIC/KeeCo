@@ -6,11 +6,7 @@ import {
   type ChannelCredentialsView,
   type ChannelProvider
 } from '@keeco/channels';
-import {
-  credentialKey,
-  type CredentialStore,
-  type CredentialMutationReader
-} from '@keeco/credentials';
+import { credentialKey, type CredentialStore, type CredentialReader } from '@keeco/credentials';
 
 const identifier = z
   .string()
@@ -67,16 +63,15 @@ export type ExternalAppChannelAuthority = z.infer<typeof authoritySchema>;
 export type ExternalAppChannelAuthorize = (
   binding: ExternalAppChannelBinding,
   action: 'provision' | 'read',
-  reader?: CredentialMutationReader
+  reader?: CredentialReader
 ) => Promise<ExternalAppChannelAuthority>;
 
-/** The outer SQLite guard covers the actual credential commit; the inner PG
- * guard locks/checks through the supplied transaction reader without borrowing
- * another connection. The host must keep the authority fence effective until
- * commit. This is an adapter to existing authority, not a new permission store. */
+/** Both guards enclose the credential commit. Given a reader, the guard
+ * checks and holds authority through that open transaction alone. The host
+ * must keep the authority fence effective until commit. This is an adapter to existing authority, not a new permission store. */
 export type ExternalAppChannelProvisionGuard = <T>(
   binding: ExternalAppChannelBinding,
-  reader: CredentialMutationReader | undefined,
+  reader: CredentialReader | undefined,
   task: () => Promise<T>
 ) => Promise<T>;
 
@@ -136,7 +131,7 @@ export class ExternalAppChannelCredentials implements ChannelCredentialsReader {
     }
   }
 
-  private async authority(action: 'provision' | 'read', reader?: CredentialMutationReader) {
+  private async authority(action: 'provision' | 'read', reader?: CredentialReader) {
     return authoritySchema.parse(await this.authorize(this.binding, action, reader));
   }
 
@@ -176,7 +171,7 @@ export class ExternalAppChannelCredentials implements ChannelCredentialsReader {
       if (grant.appId !== this.binding.appId) throw unavailable();
       const key = externalAppChannelCredentialKey(this.binding.installationId);
       const result = await this.withProvisionAuthority(this.binding, undefined, () =>
-        this.credentials.modifyRecord(this.binding.tenantId, key, (current, reader) =>
+        this.credentials.transactRecord(this.binding.tenantId, key, (current, reader) =>
           this.withProvisionAuthority(this.binding, reader, async () => {
             const before = await this.authority('provision', reader);
             const previous = current === undefined ? null : this.record(current);

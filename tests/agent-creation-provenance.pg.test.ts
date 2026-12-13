@@ -1,18 +1,21 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
-import { AgentAuthoringService, PgAgentPlatformStore } from '@keeco/agent-platform';
+import { AgentAuthoringService, SqlAgentPlatformStore } from '@keeco/agent-platform';
 import { agentAuthoringTools } from '@keeco/plugins/agents';
 import {
   createAgentCreationProvenanceReader,
   createConnectorRunAuthority
 } from '@keeco/execution-plane';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { seedAgentCreationDispatch } from './helpers/agent-creation-provenance.js';
 
 const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
@@ -25,9 +28,13 @@ test('PG consumes the original native and legacy dispatches across pools and ref
   const pool = createPool(database, () => {}),
     reader = createPool(database, () => {});
   try {
-    await migrate(pool, resolve('migrations'), schema);
-    const agents = new PgAgentPlatformStore(pool),
-      observed = new PgAgentPlatformStore(reader);
+    await migrateTestSchema(pool, schema);
+    const agents = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+        personalDataOwner: 'accountId'
+      }),
+      observed = new SqlAgentPlatformStore(postgresEngine(reader, { detached: true }), {
+        personalDataOwner: 'accountId'
+      });
     for (const legacy of [false, true]) {
       const f = await seedAgentCreationDispatch(new PgRunStore(pool), new PgRunLedgerPort(pool), {
         legacy

@@ -4,7 +4,7 @@ import {
   platformPluginConfiguration,
   type AppConfig
 } from '@keeco/config';
-import type { CredentialStore, PgCredentialStore } from '@keeco/credentials';
+import type { CredentialStore } from '@keeco/credentials';
 import {
   channelConfigurationVersion,
   channelProvider,
@@ -32,7 +32,7 @@ export function registerPluginOnlineConfiguration(
   options: {
     config: AppConfig;
     credentials: CredentialStore | null;
-    writableCredentials: PgCredentialStore | null;
+    writableCredentials: CredentialStore | null;
     authorize: (actor: Actor, permission: string) => Promise<boolean>;
     resolveActor: (request: FastifyRequest) => Actor | null;
   }

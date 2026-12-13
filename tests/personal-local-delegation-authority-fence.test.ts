@@ -5,7 +5,10 @@ import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 // Pending A01 export requests (same note as the other personal-local
 // suites): deep-src imports until the sessions service index exports land.
-import { SqliteDelegationInboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-sqlite.js';
+import {
+  openSqliteDelegationInboxStore,
+  type SqlDelegationInboxStore
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-store.js';
 import { RemoteDelegationService } from '../packages/plugins/src/modules/sessions/service/src/delegation-remote.js';
 import type { RemoteDelegationExecutionPort } from '../packages/plugins/src/modules/sessions/service/src/delegation-remote.js';
 import type {
@@ -128,7 +131,7 @@ async function chainTo(
 describe('delegation authority fence (R09 over EC-05c)', () => {
   let directory: string;
   let database: SqliteDatabase;
-  let inbox: SqliteDelegationInboxStore;
+  let inbox: SqlDelegationInboxStore;
   let store: MemoryHandoffStore;
   let coordinator: AuthorityHandoffCoordinator;
   let nowMs: number;
@@ -162,8 +165,7 @@ describe('delegation authority fence (R09 over EC-05c)', () => {
   beforeEach(async () => {
     directory = await mkdtemp(join(tmpdir(), 'keeco-delegation-fence-'));
     database = await SqliteDatabase.open(join(directory, 'fence.db'));
-    inbox = new SqliteDelegationInboxStore(database);
-    await inbox.initialize();
+    inbox = await openSqliteDelegationInboxStore(database);
     store = new MemoryHandoffStore();
     coordinator = new AuthorityHandoffCoordinator(store, {
       now: () => new Date(nowMs)

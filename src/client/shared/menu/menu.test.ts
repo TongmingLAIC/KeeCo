@@ -12,7 +12,6 @@ import {
   visiblePages
 } from './visibility';
 import { searchMenuGroups } from './search';
-import { restoredManagementCapabilities } from './restoredCapabilities';
 import {
   accessibleEntryLocation,
   defaultMenuPreferences,
@@ -80,7 +79,7 @@ describe('application use surface', () => {
 describe('complete management menu registry', () => {
   it('keeps memory in its existing work application instead of personal-center submenus', () => {
     expect(menuApplications).toHaveLength(17);
-    expect(countRegistryPages()).toBe(47);
+    expect(countRegistryPages()).toBe(43);
     expect(menuApplicationById('personal.center')!.pages.map((page) => page.id)).toEqual([
       'overview',
       'token',
@@ -108,18 +107,6 @@ describe('complete management menu registry', () => {
     expect(menuApplications.filter(({ scope }) => scope === 'platform')).toHaveLength(8);
     expect(menuApplications.filter(({ scope }) => scope === 'tenant')).toHaveLength(8);
     expect(menuApplications.filter(({ scope }) => scope === 'personal')).toHaveLength(1);
-  });
-
-  it('keeps required but unwired management tasks visible with pending status', () => {
-    const pending = menuApplications.flatMap((application) =>
-      application.pages.filter((page) => page.pending).map((page) => `${application.id}:${page.id}`)
-    );
-    expect(pending.sort()).toEqual(
-      [
-        'tenant.organization:default-password',
-        ...restoredManagementCapabilities.map((item) => `${item.applicationId}:${item.key}`)
-      ].sort()
-    );
   });
 
   it('references every application from exactly one menu group', () => {
@@ -213,9 +200,9 @@ describe('management route resolution', () => {
     );
   });
 
-  it('resolves restored management pages while leaving work surfaces alone', () => {
+  it('resolves management pages while leaving work surfaces alone', () => {
     expect(resolveManagementRoute('/files')).toBeNull();
-    expect(resolveManagementRoute('/tenant/risks')?.applicationId).toBe('tenant.overview');
+    expect(resolveManagementRoute('/tenant/quotas')?.applicationId).toBe('tenant.cost-governance');
     expect(resolveManagementRoute('/center')?.applicationId).toBe('platform.overview');
     expect(resolveManagementRoute('/session')).toBeNull();
     expect(defaultApplicationForScope('platform')).toBe('platform.overview');
@@ -250,7 +237,6 @@ describe('permission aggregation', () => {
       id: 'audit',
       path: 'audit'
     });
-    expect(firstAccessiblePage(applications[0], auditor)?.pending).not.toBe(true);
   });
 
   it('requires both the tenant entrance and the page permission for 网关安全策略', () => {
@@ -312,16 +298,10 @@ describe('menu search', () => {
     expect(matches.some(({ pageId }) => pageId === 'endpoints')).toBe(true);
   });
 
-  it('finds restored sandbox tasks in both scopes with explicit pending status', () => {
+  it('finds the platform isolation page by its former name', () => {
     const matches = searchMenuGroups(groups, '沙箱').filter(({ kind }) => kind === 'page');
-    expect(matches.map(({ applicationId }) => applicationId).sort()).toEqual([
-      'platform.operations',
-      'tenant.operations'
-    ]);
-    expect(matches.every(({ pending }) => pending)).toBe(true);
-    expect(matches.map(({ sourcePath }) => sourcePath).sort()).toEqual([
-      '运行与审计 → 全局 · 运行与运维 → Sandbox 治理',
-      '运行与审计 → 当前工作区 · 运行与运维 → Sandbox 治理'
+    expect(matches.map(({ sourcePath }) => sourcePath)).toEqual([
+      '运行与审计 → 运行与运维 → 隔离环境'
     ]);
     expect(searchMenuGroups(groups, '')).toEqual([]);
   });
@@ -383,8 +363,8 @@ describe('menu preferences and entry locations', () => {
     expect(location).toBe('/tenant/traces/detail?request=r1&tid=t1');
   });
 
-  it('appends the tenant scope to restored locations that lack one', () => {
-    const location = registryEntryLocation('tenant.tags', context(adminRoles, 'tenant-9'), {
+  it('appends the tenant scope to stored locations that lack one', () => {
+    const location = registryEntryLocation('tenant.settings', context(adminRoles, 'tenant-9'), {
       lastLocation: '/tenant/tags'
     });
     expect(location).toBe('/tenant/tags?tid=tenant-9');

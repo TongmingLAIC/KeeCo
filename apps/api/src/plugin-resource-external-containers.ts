@@ -12,11 +12,15 @@ import type {
   AppStorePlan
 } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
-import { credentialKey, type CredentialStore } from '@keeco/credentials';
+import { credentialKey, type CredentialReader, type CredentialStore } from '@keeco/credentials';
 import type { SqliteDatabase } from '@keeco/storage';
+import { sqliteEngine, type StorageEngine } from '@keeco/storage/driver';
 import type { LocalPluginCredentialAuthority } from './plugin-credential-authority.js';
 import { ExternalAppData, type ExternalAppDataBinding } from './external-app-data.js';
-import { SqliteExternalAppDataStorage } from './external-app-data-storage.js';
+import {
+  openSqliteExternalAppDataStorage,
+  type SqlExternalAppDataStorage
+} from './external-app-data-storage.js';
 
 const bindingSchema = z.strictObject({
   installationId: z.uuidv7(),
@@ -86,48 +90,42 @@ export interface ExternalAppContainerData {
 
 declare module '@keeco/cordis' {
   interface Context {
-    pluginResourceExternalContainers: SqliteExternalAppContainers;
+    pluginResourceExternalContainers: ExternalAppContainers;
   }
+}
+
+/** The host's fences around container work: closing the containers ends every
+ * commit inside `lifetime`, and reads inside `readConsumer` stay under their
+ * original predicates until it returns. */
+export interface ExternalAppContainerFences {
+  lifetime<T>(
+    lifecycle: { readonly active: boolean; onDispose(callback: () => void): () => void },
+    task: () => Promise<T>
+  ): Promise<T>;
+  readConsumer<T>(task: () => Promise<T>): Promise<T>;
 }
 
 /** Derived container identity only. Original installation operations and
  * credential/owner authorities remain mandatory for every lifecycle action.
  * Preparing a container does not produce a host-ready receipt or grant data use. */
-export class SqliteExternalAppContainers {
+export class ExternalAppContainers {
   private readonly lifetime = new AbortController();
   close() {
     this.lifetime.abort(new Error('app_store_host_unavailable'));
   }
-  private constructor(
-    private readonly db: SqliteDatabase,
+  constructor(
+    private readonly engine: StorageEngine,
+    private readonly fences: ExternalAppContainerFences,
     private readonly installations: AppStoreInstallations,
     private readonly authority: LocalPluginCredentialAuthority,
     private readonly credentials: CredentialStore,
-    private readonly storage: SqliteExternalAppDataStorage,
+    private readonly storage: SqlExternalAppDataStorage,
     private readonly withPlugin: <T>(owner: AppStoreOwner, task: () => Promise<T>) => Promise<T>
   ) {}
 
-  static async open(
-    db: SqliteDatabase,
-    installations: AppStoreInstallations,
-    authority: LocalPluginCredentialAuthority,
-    credentials: CredentialStore,
-    withPlugin: <T>(owner: AppStoreOwner, task: () => Promise<T>) => Promise<T>
-  ) {
-    await migratePluginResources(db);
-    return new SqliteExternalAppContainers(
-      db,
-      installations,
-      authority,
-      credentials,
-      await SqliteExternalAppDataStorage.open(db),
-      withPlugin
-    );
-  }
-
   private async binding(owner: AppStoreOwner, installationId: string) {
     const row = (
-      await this.db.query(
+      await this.engine.query(
         'SELECT binding_json FROM plugin_resource_external_containers WHERE installation_id=?',
         [installationId]
       )
@@ -158,7 +156,7 @@ export class SqliteExternalAppContainers {
 
   private withLifetime<T>(task: () => Promise<T>) {
     const signal = this.lifetime.signal;
-    return this.db.withLifecycleCommitGuard(
+    return this.fences.lifetime(
       {
         get active() {
           return !signal.aborted;
@@ -194,7 +192,7 @@ export class SqliteExternalAppContainers {
     try {
       return await this.withPlugin(use.owner, () =>
         this.withLifetime(() =>
-          this.db.withReadConsumerGuard(async () => {
+          this.fences.readConsumer(async () => {
             const installation = await this.installations.get(use.owner, use.installationId);
             const revision = await this.installations.getAdmittedRevision(
               use.owner,
@@ -245,7 +243,8 @@ export class SqliteExternalAppContainers {
                     const assert = async (
                       candidate: ExternalAppDataBinding,
                       action: string,
-                      scope: { partition: string; resourceKey?: string }
+                      scope: { partition: string; resourceKey?: string },
+                      reader?: CredentialReader
                     ) => {
                       if (
                         !active ||
@@ -260,14 +259,14 @@ export class SqliteExternalAppContainers {
                         )
                       )
                         throw new AppStoreError('app_store_forbidden');
-                      await this.db.query('SELECT 1');
+                      await (reader ?? this.engine).query('SELECT 1');
                     };
                     const data = new ExternalAppData(
                       this.credentials,
                       this.storage,
                       assert,
-                      async (candidate, action, scope, _reader, work) => {
-                        await assert(candidate, action, scope);
+                      async (candidate, action, scope, reader, work) => {
+                        await assert(candidate, action, scope, reader);
                         return work();
                       }
                     );
@@ -348,7 +347,12 @@ export class SqliteExternalAppContainers {
   }
 
   private data(binding: ExternalAppDataBinding, action: 'provision' | 'destroy') {
-    const assert = async (candidate: ExternalAppDataBinding, requested: string) => {
+    const assert = async (
+      candidate: ExternalAppDataBinding,
+      requested: string,
+      _scope?: unknown,
+      reader?: CredentialReader
+    ) => {
       if (
         requested !== action ||
         JSON.stringify(bindingSchema.parse(candidate)) !== JSON.stringify(binding)
@@ -356,14 +360,14 @@ export class SqliteExternalAppContainers {
         throw new AppStoreError('app_store_forbidden');
       // Both original authority scopes enclose this private service, including
       // its credential INSERT and subsequent cleanup. Force predicates on reads.
-      await this.db.query('SELECT 1');
+      await (reader ?? this.engine).query('SELECT 1');
     };
     return new ExternalAppData(
       this.credentials,
       this.storage,
       assert,
-      async (candidate, requested, _scope, _reader, task) => {
-        await assert(candidate, requested);
+      async (candidate, requested, scope, reader, task) => {
+        await assert(candidate, requested, scope, reader);
         return task();
       }
     );
@@ -385,7 +389,7 @@ export class SqliteExternalAppContainers {
     return this.withPreparedBinding(input, inputScope, async (binding, plan) => {
       const ids = this.selectedCalendars(plan);
       if (ids.length)
-        await this.db.transaction(
+        await this.engine.transaction(
           ids.map((calendarId) => ({
             sql: `INSERT INTO plugin_resource_calendar_sources(source_id,installation_id,calendar_id,created_at)
           VALUES(?,?,?,?) ON CONFLICT(installation_id,calendar_id) DO NOTHING`,
@@ -483,7 +487,7 @@ export class SqliteExternalAppContainers {
     const selected = this.selectedCalendars(plan);
     if (!selected.length) return [];
     const rows = (
-      await this.db.query(
+      await this.engine.query(
         `SELECT source_id,calendar_id,created_at FROM plugin_resource_calendar_sources
          WHERE installation_id=? AND calendar_id IN (${selected.map(() => '?').join(',')})`,
         [binding.installationId, ...selected]
@@ -535,7 +539,7 @@ export class SqliteExternalAppContainers {
             providerAppId: identity.providerAppId,
             externalAccountId: identity.externalAccountId
           });
-          await this.db.query(
+          await this.engine.query(
             `INSERT INTO plugin_resource_external_containers
           (installation_id,binding_json,initial_operation_id,initial_plan_id,initial_secret_ref)
           VALUES(?,?,?,?,?) ON CONFLICT(installation_id) DO NOTHING`,
@@ -570,7 +574,7 @@ export class SqliteExternalAppContainers {
         } else {
           // With no binding, a key would be unexplained historical/corrupt state.
           // Refuse an unverifiable cleanup receipt instead of silently orphaning it.
-          const principal = await this.db.query(
+          const principal = await this.engine.query(
             'SELECT tenant_id FROM host_owners WHERE singleton=1 AND owner_id=?',
             [operation.owner.id]
           );
@@ -587,6 +591,31 @@ export class SqliteExternalAppContainers {
           await this.storage.clear(operation.installationId);
         }
       })
+    );
+  }
+}
+
+/** The desktop host's containers over its SQLite owner database. */
+export class SqliteExternalAppContainers extends ExternalAppContainers {
+  static async open(
+    db: SqliteDatabase,
+    installations: AppStoreInstallations,
+    authority: LocalPluginCredentialAuthority,
+    credentials: CredentialStore,
+    withPlugin: <T>(owner: AppStoreOwner, task: () => Promise<T>) => Promise<T>
+  ) {
+    await migratePluginResources(db);
+    return new SqliteExternalAppContainers(
+      sqliteEngine(db),
+      {
+        lifetime: (lifecycle, task) => db.withLifecycleCommitGuard(lifecycle, task),
+        readConsumer: (task) => db.withReadConsumerGuard(task)
+      },
+      installations,
+      authority,
+      credentials,
+      await openSqliteExternalAppDataStorage(db),
+      withPlugin
     );
   }
 }

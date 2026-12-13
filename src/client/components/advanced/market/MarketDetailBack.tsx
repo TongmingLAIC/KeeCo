@@ -6,16 +6,7 @@ import './MarketDetailBack.css';
 import { WindowToolbar } from '../WindowToolbar';
 
 /** Keep resource drill-downs in the same store window and restore their originating tab. */
-export function MarketDetailBack({
-  onBack,
-  label = interfaceCopy('返回目录'),
-  placement = 'toolbar'
-}: {
-  onBack: () => void;
-  label?: string;
-  /** `heading` sits beside the detail title, like the template document back control. */
-  placement?: 'toolbar' | 'heading';
-}) {
+export function useMarketDetailBack(onBack: (() => void) | undefined, label?: string) {
   useInterfaceLanguage();
   const location = useLocation();
   const navigate = useNavigate();
@@ -33,7 +24,7 @@ export function MarketDetailBack({
           ['/market/skill', '/market/plugin'].includes(returnTo.pathname)
         ? interfaceCopy('返回上一详情')
         : interfaceCopy('返回目录')
-    : label;
+    : (label ?? interfaceCopy('返回目录'));
   const goBack = () => {
     if (hasOrigin)
       navigate(
@@ -43,8 +34,22 @@ export function MarketDetailBack({
           state: returnTo.state
         }
       );
-    else onBack();
+    else onBack?.();
   };
+  return { label: title, onBack: goBack };
+}
+
+export function MarketDetailBack({
+  onBack,
+  label,
+  placement = 'toolbar'
+}: {
+  onBack: () => void;
+  label?: string;
+  /** `heading` sits beside the detail title, like the template document back control. */
+  placement?: 'toolbar' | 'heading';
+}) {
+  const { label: title, onBack: goBack } = useMarketDetailBack(onBack, label);
   if (placement === 'heading')
     return (
       <IconButton label={title} icon={<ChevronLeft size={20} aria-hidden />} onClick={goBack} />

@@ -22,8 +22,11 @@ import { OfficeWordImage } from '@keeco/plugins/documents/client/OfficeWordImage
 import type { DocxBlock, OfficeDocument, XlsxSheet } from '@keeco/shared/api/types/office';
 import { officeWordPages } from '@keeco/plugins/documents/client/OfficeWordTools';
 import { sheetCellPosition } from '@keeco/plugins/documents/client/officeSheetWindow';
-import { sheetColumnName } from '@keeco/plugins/documents/client/officeSheetEditing';
-import { officeWordVisibleText, useOfficeWordWriting } from './useOfficeWordWriting';
+import {
+  sheetColumnName,
+  sheetReferenceRange
+} from '@keeco/plugins/documents/client/officeSheetEditing';
+import { useOfficeWordWriting } from './useOfficeWordWriting';
 import './OfficeSnapshotPreview.css';
 
 import type { ReadOfficeSnapshot as ReadSnapshot } from '@keeco/shared/api/office-snapshot';
@@ -52,7 +55,8 @@ function WordParagraph({
     <p
       style={{
         ...wordTextStyle(format),
-        ...wordParagraphStyle(format)
+        ...wordParagraphStyle(format),
+        borderBottom: format.border === 'horizontal' ? '1px solid currentColor' : undefined
       }}
     >
       {block.list?.label ? (
@@ -84,14 +88,15 @@ function WordSnapshot({
   const layout = inspect.pageLayout;
   const reader = useRef<HTMLDivElement>(null);
   const caret = useRef<HTMLSpanElement>(null);
-  const pages = officeWordPages(blocks);
   const following = live?.following ?? false;
-  const frame = useOfficeWordWriting(blocks, view.version, Boolean(live), following);
+  const writing = useOfficeWordWriting(blocks, view.version, Boolean(live), following);
+  const written = writing?.blocks ?? blocks;
+  const pages = officeWordPages(written);
   const programmaticTop = useRef<number | undefined>(undefined);
   useLayoutEffect(() => {
     const node = reader.current;
     const target = caret.current?.getBoundingClientRect();
-    if (!node || !target || !following || !frame) return;
+    if (!node || !target || !following || !writing) return;
     const viewport = node.getBoundingClientRect();
     const inset = 52;
     if (target.bottom > viewport.bottom - inset)
@@ -99,7 +104,7 @@ function WordSnapshot({
     else if (target.top < viewport.top + inset) node.scrollTop += target.top - viewport.top - inset;
     else return;
     programmaticTop.current = node.scrollTop;
-  }, [following, frame]);
+  }, [following, writing]);
   const readImage = useCallback(
     (target: { blockId: string; imageId: string }, signal?: AbortSignal) =>
       read('render', { target }, signal),
@@ -108,9 +113,9 @@ function WordSnapshot({
   const paragraph = (block: DocxBlock) => (
     <WordParagraph
       key={block.blockId}
-      block={block.blockId === frame?.blockId ? officeWordVisibleText(block, frame.visible) : block}
-      caret={block.blockId === frame?.blockId}
-      caretRef={block.blockId === frame?.blockId ? caret : undefined}
+      block={block}
+      caret={block.blockId === writing?.caretId}
+      caretRef={block.blockId === writing?.caretId ? caret : undefined}
       renderImage={(image) => (
         <OfficeWordImage document={view} blockId={block.blockId} image={image} read={readImage} />
       )}
@@ -151,14 +156,14 @@ function WordSnapshot({
             if (block.type === 'paragraph') return paragraph(block);
             const id = block.type === 'table' ? block.blockId : block.table;
             if (!id || tables.has(id)) return null;
-            const table = blocks.find((item) => item.type === 'table' && item.blockId === id);
+            const table = written.find((item) => item.type === 'table' && item.blockId === id);
             if (table?.parentTable) return null;
             tables.add(id);
             return (
               <OfficeWordTable
                 key={id}
                 table={table ?? { blockId: id, type: 'table' }}
-                blocks={blocks}
+                blocks={written}
                 renderParagraph={paragraph}
               />
             );
@@ -319,6 +324,15 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
   }, [key, read, sheet?.sheetId]);
   const current = loaded?.key === key ? loaded : undefined;
   const cells = new Map(current?.sheet?.cells.map((cell) => [cell.cell, cell]));
+  // Merged areas collapse into one spanning cell; the covered cells are skipped
+  // so the snapshot keeps the same spans as the sheet.
+  const merges = (current?.sheet?.mergedCells ?? [])
+    .map((ref) => sheetReferenceRange(ref))
+    .filter((area): area is NonNullable<typeof area> => Boolean(area));
+  const mergeAt = (column: number, row: number) =>
+    merges.find(
+      (area) => column >= area.left && column <= area.right && row >= area.top && row <= area.bottom
+    );
   return (
     <div className="office-snapshot-sheet">
       <nav className="tm-option-switch" aria-label={interfaceCopy('快照工作表')}>
@@ -401,19 +415,42 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                       sheetColumnName(position.columnStart + column) + (position.rowStart + row);
                     const value = cells.get(cell);
                     const format = value?.format;
+                    const merge = mergeAt(position.columnStart + column, position.rowStart + row);
+                    if (
+                      merge &&
+                      (merge.left !== position.columnStart + column ||
+                        merge.top !== position.rowStart + row)
+                    )
+                      return null;
                     return (
                       <td
                         key={column}
+                        rowSpan={merge ? merge.bottom - merge.top + 1 : undefined}
+                        colSpan={merge ? merge.right - merge.left + 1 : undefined}
                         title={value?.formula ? `=${value.formula}` : undefined}
                         style={{
                           fontWeight: format?.bold ? 700 : undefined,
                           fontStyle: format?.italic ? 'italic' : undefined,
                           fontFamily: format?.fontName,
                           fontSize: format?.fontSizePt ? `${format.fontSizePt}pt` : undefined,
-                          textDecoration: format?.underline ? 'underline' : undefined,
+                          textDecorationLine:
+                            [
+                              format?.underline || format?.doubleUnderline ? 'underline' : '',
+                              format?.strike ? 'line-through' : ''
+                            ]
+                              .filter(Boolean)
+                              .join(' ') || undefined,
+                          textDecorationStyle: format?.doubleUnderline ? 'double' : undefined,
                           color: format?.textColor,
                           backgroundColor: format?.fillColor,
-                          textAlign: format?.align as CSSProperties['textAlign']
+                          textAlign: format?.align as CSSProperties['textAlign'],
+                          verticalAlign:
+                            format?.vertical === 'center'
+                              ? 'middle'
+                              : format?.vertical === 'top'
+                                ? 'top'
+                                : undefined,
+                          whiteSpace: format?.wrapText ? 'pre-wrap' : undefined
                         }}
                       >
                         {value?.calculation === 'deferred'

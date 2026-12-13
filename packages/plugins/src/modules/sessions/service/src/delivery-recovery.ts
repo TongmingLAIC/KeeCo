@@ -1,4 +1,5 @@
 import type { DeliveryManifest } from '@keeco/contracts';
+import type { EngineValue } from '@keeco/storage/driver';
 
 const prefix = 'delivery:';
 const receiptSegment = ':receipt:';
@@ -18,40 +19,40 @@ export interface DeliveryRecoveryCursor {
   targetId: string;
 }
 
+/**
+ * The claimed targets still owed recovery: those without a terminal receipt,
+ * and those whose terminal receipt has no projected event yet. `owned` is the
+ * condition that the manifest row `m` belongs to this host.
+ */
 export function pendingDeliveryTargetsQuery(
-  dialect: 'pg' | 'sqlite',
+  owned: { sql: string; params: readonly EngineValue[] },
   limit: number,
   after?: DeliveryRecoveryCursor,
   hasEventLog = true
 ) {
-  const pg = dialect === 'pg';
-  const targets = pg ? 'unnest(m.executing_targets) t(value)' : 'json_each(m.executing_targets) t';
-  const receipts = pg ? 'jsonb_array_elements(m.receipts) r(value)' : 'json_each(m.receipts) r';
-  const owned = pg ? 'keeco_owns_execution(m.execution_scope)' : "m.execution_scope='local'";
-  const eventKey = `'${prefix}' || m.id || '${receiptSegment}' || t.value || ':' || (r.value->>'outcome')`;
-  const limitParam = pg ? '$1' : '?1';
-  const manifestParam = pg ? '$2' : '?2',
-    targetParam = pg ? '$3' : '?3';
+  const eventKey = `'${prefix}' || m.id || '${receiptSegment}' || c.target_id || ':' || r.outcome`;
   const rotation = after
-    ? `CASE WHEN (m.id,t.value) > (${manifestParam},${targetParam}) THEN 0 ELSE 1 END,`
+    ? 'CASE WHEN m.id > ? OR (m.id = ? AND c.target_id > ?) THEN 0 ELSE 1 END,'
     : '';
   const missingEvent = hasEventLog
     ? `NOT EXISTS (SELECT 1 FROM session_events e WHERE e.session_id=m.session_id AND e.source_kind='session'
           AND e.type='delivery.receipt' AND e.source_event_id=${eventKey})`
-    : 'TRUE';
+    : '1=1';
   // Repair durable receipts first. Within each group continue after the last attempted
   // target, wrapping once so claims awaiting manual reconciliation cannot block the queue.
   return {
-    sql: `SELECT m.tenant_id,m.id,t.value AS target_id
-      FROM session_delivery_manifests m CROSS JOIN ${targets}
-      LEFT JOIN ${receipts} ON r.value->>'targetId'=t.value
-        AND r.value->>'outcome' IN (${terminalOutcomes.map((outcome) => `'${outcome}'`).join(',')})
-      WHERE ${owned} AND m.status IN ('executing','partial','completed','failed')
-        AND (r.value IS NULL OR ${missingEvent})
-      ORDER BY (r.value IS NULL),${rotation} m.id,t.value LIMIT ${limitParam}`,
+    sql: `SELECT m.tenant_id,m.id,c.target_id
+      FROM session_delivery_manifests m
+      JOIN session_delivery_claims c ON c.manifest_id=m.id
+      LEFT JOIN session_delivery_receipts r ON r.manifest_id=c.manifest_id AND r.target_id=c.target_id
+        AND r.outcome IN (${terminalOutcomes.map((outcome) => `'${outcome}'`).join(',')})
+      WHERE ${owned.sql} AND m.status IN ('executing','partial','completed','failed')
+        AND (r.target_id IS NULL OR ${missingEvent})
+      ORDER BY CASE WHEN r.target_id IS NULL THEN 1 ELSE 0 END,${rotation} m.id,c.target_id LIMIT ?`,
     params: [
-      Math.max(1, Math.min(100, limit)),
-      ...(after ? [after.manifestId, after.targetId] : [])
+      ...owned.params,
+      ...(after ? [after.manifestId, after.manifestId, after.targetId] : []),
+      Math.max(1, Math.min(100, limit))
     ]
   };
 }

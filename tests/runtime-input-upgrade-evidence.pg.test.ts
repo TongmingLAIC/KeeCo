@@ -8,6 +8,7 @@ import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
 import { PgRunStore } from '@keeco/agent-runtime';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 describe.skipIf(!existsSync('.local/test-database.yaml'))(
   'CR05 real upgrade of legacy processing markers',
@@ -113,7 +114,7 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
               ]
             );
         }
-        await migrate(pool, resolve('migrations'), schema);
+        await migrateTestSchema(pool, schema);
         await pool.query("UPDATE agent_runs SET execution_kind='harness'");
         const working = new PgRunStore(pool);
         expect(
@@ -170,7 +171,7 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
           ).rows
         ).toEqual([{ input_id: 'completed', processed_event_seq: 4 }]);
       } finally {
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
         await pool.end();
         await rm(directory, { recursive: true, force: true });
       }

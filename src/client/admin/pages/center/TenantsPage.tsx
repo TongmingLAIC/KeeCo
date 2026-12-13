@@ -8,9 +8,11 @@ import {
   App,
   Button,
   Checkbox,
+  ContentState,
   Dropdown,
   Select,
   Table,
+  Tag,
   Tooltip,
   Alert,
   Form,
@@ -20,13 +22,24 @@ import {
   Modal
 } from '@keeco/components/basic';
 import type { TableProps } from '@keeco/components/basic';
-import { LockKeyhole, RefreshCw, ArrowUpRight, ChevronDown } from 'lucide-react';
+import {
+  ArrowUpRight,
+  BarChart3,
+  Building2,
+  ChevronDown,
+  Download,
+  Plus,
+  RefreshCw
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type Key } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { rebaseAdminHref, tenantRoute } from '../../routing';
 import { TenantUsageAnalysis } from './TenantUsageAnalysis';
 import { TenantDraftGuard } from './TenantDraftGuard';
+import { ManagementRouteButton } from '../ManagementRouteButton';
 import { ProPageContainer } from '@keeco/components/advanced';
+import { PageActionsSlot, PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
+import { FieldGrid } from '@keeco/components/advanced/DetailLayout';
 import { useRemoteTableState } from '@keeco/components';
 import {
   ManagementList,
@@ -47,10 +60,7 @@ interface TenantQueryForm {
   status?: TenantFilterStatus;
 }
 
-const DEFAULT_TENANT_FILTERS: TenantQueryForm = {
-  keyword: '',
-  status: 'all'
-};
+const SEARCH_DEBOUNCE_MS = 300;
 
 interface TenantCreateForm {
   name: string;
@@ -64,13 +74,12 @@ interface FreezeForm {
 export default function TenantsPage() {
   const { message } = App.useApp();
   const compactList = Grid.useBreakpoint().md === false;
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const consoleLink = (id: string) =>
     rebaseAdminHref(tenantRoute(id), pathname.startsWith('/platform') ? '/console' : '/tenant');
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedDetail = searchParams.get('detail');
   const canViewAudit = useCan('platform.audit.view');
-  const [queryForm] = Form.useForm<TenantQueryForm>();
   const detailTrigger = useRef<HTMLElement | null>(null);
   const [tableState, setTableState] = useRemoteTableState({ defaultPageSize: 10 });
   const filters: TenantQueryForm = {
@@ -88,12 +97,20 @@ export default function TenantsPage() {
   useEffect(() => {
     setSelectedTenantKeys([]);
   }, [filterSignature]);
-  // The toolbar form mirrors the URL filters. Sync only when the keyword or
-  // status actually change (submit, reset, back/forward), never on page or
-  // sort changes, so an unsent draft survives unrelated list updates.
+  const [keywordDraft, setKeywordDraft] = useState(filters.keyword ?? '');
+  // Back/forward and 清除筛选 rewrite the URL keyword; the field follows it.
   useEffect(() => {
-    queryForm.setFieldsValue(filters);
-  }, [filters.keyword, filters.status]);
+    setKeywordDraft(filters.keyword ?? '');
+  }, [filters.keyword]);
+  useEffect(() => {
+    if (keywordDraft.trim() === (filters.keyword ?? '')) return;
+    const timer = window.setTimeout(
+      () => applyFilters({ keyword: keywordDraft, status: filters.status }),
+      SEARCH_DEBOUNCE_MS
+    );
+    return () => window.clearTimeout(timer);
+  }, [keywordDraft]);
+  const filtered = Boolean(filters.keyword) || filters.status !== 'all';
 
   const [createOpen, setCreateOpen] = useState(false);
   const [createError, setCreateError] = useState('');
@@ -170,33 +187,34 @@ export default function TenantsPage() {
     }
   };
 
-  const handleTenantQuery = (values: TenantQueryForm) => {
-    const next = new URLSearchParams(searchParams);
-    next.delete('page');
-    if (values.keyword?.trim()) next.set('q', values.keyword.trim());
-    else next.delete('q');
-    if (values.status && values.status !== 'all') next.set('status', values.status);
-    else next.delete('status');
+  function applyFilters(values: TenantQueryForm) {
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete('page');
+        if (values.keyword?.trim()) next.set('q', values.keyword.trim());
+        else next.delete('q');
+        if (values.status && values.status !== 'all') next.set('status', values.status);
+        else next.delete('status');
+        return next;
+      },
+      { replace: true }
+    );
     setSelectedTenantKeys([]);
-    setSearchParams(next, { replace: true });
-  };
+  }
 
-  const resetTenantQuery = () => {
-    const next = new URLSearchParams(searchParams);
-    for (const key of ['q', 'status', 'page', 'sort', 'order']) next.delete(key);
-    queryForm.setFieldsValue(DEFAULT_TENANT_FILTERS);
-    setSelectedTenantKeys([]);
-    setSearchParams(next, { replace: true });
+  const clearFilters = () => {
+    setKeywordDraft('');
+    applyFilters({ keyword: '', status: 'all' });
   };
 
   const openDetail = (record: TenantDTO, trigger?: HTMLElement) => {
     detailTrigger.current = trigger ?? (document.activeElement as HTMLElement);
     setSelectedDetailId(record.id);
   };
-  const setAnalysisOpen = (open: boolean) => {
+  const closeAnalysis = () => {
     const next = new URLSearchParams(searchParams);
-    if (open) next.set('view', 'analysis');
-    else next.delete('view');
+    next.delete('view');
     setSearchParams(next);
   };
   const refreshList = () => {
@@ -248,17 +266,9 @@ export default function TenantsPage() {
 
   const cells = {
     instances: (record: TenantDTO) =>
-      record.summary?.runningInstances ?? (
-        <StatusNotice as="span" tone="warning" className="keeco-management-list-muted">
-          统计暂不可用
-        </StatusNotice>
-      ),
+      record.summary ? record.summary.runningInstances.toLocaleString() : <UnavailableStat />,
     members: (record: TenantDTO) =>
-      record.summary?.activeMembers ?? (
-        <StatusNotice as="span" tone="warning" className="keeco-management-list-muted">
-          统计暂不可用
-        </StatusNotice>
-      ),
+      record.summary ? record.summary.activeMembers.toLocaleString() : <UnavailableStat />,
     name: (record: TenantDTO) => (
       <Tooltip title={record.name} trigger={['hover', 'focus']}>
         <Button
@@ -269,17 +279,13 @@ export default function TenantsPage() {
         </Button>
       </Tooltip>
     ),
-    status: (record: TenantDTO) => (
-      <span className="keeco-management-list-status" data-status={record.status}>
-        <i />
-        {record.status === 'active' ? '正常' : '已冻结'}
-      </span>
-    ),
+    status: (record: TenantDTO) => <TenantStatusTag status={record.status} />,
     usage: (record: TenantDTO) => {
       const summary = record.summary;
-      return summary ? (
+      if (!summary) return <UnavailableStat />;
+      return (
         <div className="keeco-management-list-cell-stack">
-          <span>
+          <span className={summary.monthlyTokens === null ? 'keeco-management-list-muted' : ''}>
             {summary.monthlyTokens === null
               ? 'Token 计量不完整'
               : formatTokens(summary.monthlyTokens, 'en')}
@@ -290,25 +296,13 @@ export default function TenantsPage() {
               : formatCostByCurrency(undefined, summary.monthlyCostCents)}
           </small>
         </div>
-      ) : (
-        <StatusNotice as="span" tone="warning" className="keeco-management-list-muted">
-          统计暂不可用
-        </StatusNotice>
       );
     },
 
     activity: (record: TenantDTO) => {
       const latest = record.summary?.latestActivity;
-      if (!latest)
-        return (
-          <StatusNotice
-            as="span"
-            tone={!canViewAudit ? 'warning' : record.summary ? 'neutral' : 'warning'}
-            className="keeco-management-list-muted"
-          >
-            {!canViewAudit ? '无权查看' : record.summary ? '暂无审计记录' : '活动暂不可用'}
-          </StatusNotice>
-        );
+      if (!record.summary) return <UnavailableStat />;
+      if (!latest) return <span className="keeco-management-list-muted">暂无记录</span>;
       const activity = buildAuditActivitySummary(latest);
       return (
         <div className="keeco-management-list-cell-stack">
@@ -433,337 +427,356 @@ export default function TenantsPage() {
       width: managementListColumnWidth(160),
       render: (_, record) => cells.usage(record)
     },
-    {
-      title: '最近活动',
-      key: 'activity',
-      render: (_, record) => cells.activity(record)
-    },
+    ...(canViewAudit
+      ? [
+          {
+            title: '最近活动',
+            key: 'activity',
+            render: (_: unknown, record: TenantDTO) => cells.activity(record)
+          }
+        ]
+      : []),
     {
       title: '操作',
       key: 'action',
-      // The 1440 design reserves 140px for the actions and 112px to their right.
-      width: 252,
+      width: 168,
       render: (_, record) => cells.action(record)
     }
   ];
-
-  const createButton = canManage && (
-    <Button type="primary" className="keeco-management-list-button" onClick={openCreate}>
-      创建企业
-    </Button>
-  );
+  const statsMissing = tableTenants.some((tenant) => !tenant.summary);
+  const analysisQuery = new URLSearchParams(search);
+  analysisQuery.set('view', 'analysis');
+  analysisQuery.delete('detail');
+  const analysisHref = `${pathname}?${analysisQuery.toString()}`;
 
   return (
     <ProPageContainer surface="admin" className="tenant-workspace-page">
       {!analysisOpen ? (
-        <ManagementList>
-          {compactList && (
-            <div className="tenant-compact-heading">
-              <h1>企业</h1>
-              {createButton}
-            </div>
-          )}
-          <Form
-            form={queryForm}
-            className="keeco-management-list-toolbar tenant-list-toolbar"
-            initialValues={filters}
-            onFinish={handleTenantQuery}
-          >
-            <div className="tenant-list-search-field">
-              <Form.Item name="keyword" noStyle>
+        <div className="tenant-directory-page">
+          <PageHeader
+            title="企业"
+            description="管理入驻企业的状态、配额与控制台入口。"
+            actions={
+              <>
+                {canManage && (
+                  <ManagementRouteButton
+                    variant="outlined"
+                    icon={<BarChart3 size={16} aria-hidden />}
+                    to={analysisHref}
+                  >
+                    用量分析
+                  </ManagementRouteButton>
+                )}
+                <Button
+                  aria-label="刷新企业列表"
+                  title="刷新"
+                  loading={tenantsTableQuery.isFetching && !tenantsTableQuery.isLoading}
+                  icon={<RefreshCw size={16} aria-hidden />}
+                  onClick={refreshList}
+                />
+              </>
+            }
+            primaryAction={
+              canManage && (
+                <Button type="primary" icon={<Plus size={16} aria-hidden />} onClick={openCreate}>
+                  创建企业
+                </Button>
+              )
+            }
+          />
+          <PagePanel flush className="tenant-directory" aria-busy={tenantsTableQuery.isFetching}>
+            <ManagementList>
+              <div className="tenant-directory-filters">
                 <UnifiedSearchInput
-                  className="keeco-management-list-search"
+                  className="tenant-directory-search"
                   aria-label="搜索企业名称或 ID"
                   placeholder="搜索企业名称或 ID"
                   allowClear
+                  value={keywordDraft}
+                  onChange={setKeywordDraft}
                 />
-              </Form.Item>
-            </div>
-            <div className="tenant-list-filters">
-              <Form.Item name="status" noStyle>
                 <Select
-                  className="keeco-management-list-filter"
+                  className="tenant-directory-status"
                   suffixIcon={<ChevronDown size={14} />}
                   aria-label="企业状态"
+                  value={filters.status}
                   options={[
                     { value: 'all', label: '全部状态' },
                     { value: 'active', label: '正常' },
                     { value: 'suspended', label: '已冻结' }
                   ]}
+                  onChange={(status: TenantFilterStatus) =>
+                    applyFilters({ keyword: keywordDraft, status })
+                  }
                 />
-              </Form.Item>
-              <Button variant="outlined" htmlType="submit" className="keeco-management-list-button">
-                查询
-              </Button>
-              <Button
-                color="primary"
-                className="keeco-management-list-button"
-                onClick={resetTenantQuery}
-              >
-                重置
-              </Button>
-            </div>
-            <div className="tenant-list-actions">
-              {canManage && (
-                <Button
-                  color="primary"
-                  className="keeco-management-list-button"
-                  onClick={() => setAnalysisOpen(true)}
-                >
-                  用量分析
-                </Button>
-              )}
-              <Button
-                color="primary"
-                className="keeco-management-list-button"
-                disabled={!tableTenants.length || tenantsTableQuery.isPlaceholderData}
-                onClick={() => exportTenantRows(tableTenants)}
-              >
-                导出当前页
-              </Button>
-              <Button
-                className="keeco-management-list-refresh"
-                aria-label="刷新企业列表"
-                title="刷新"
-                loading={tenantsTableQuery.isFetching && !tenantsTableQuery.isLoading}
-                icon={<RefreshCw size={18} />}
-                onClick={refreshList}
-              />
-              {!compactList && createButton}
-            </div>
-          </Form>
-          {tenantsTableQuery.error && (
-            <Alert
-              type="error"
-              showIcon
-              title={tableTenants.length ? '刷新失败，当前显示上次结果' : '企业列表加载失败'}
-              action={<Button onClick={refreshList}>重试</Button>}
-            />
-          )}
-          {tableTenants.some((tenant) => tenant.summary === null) && (
-            <Alert
-              type="warning"
-              title="部分统计或活动读取失败"
-              action={<Button onClick={refreshList}>重试</Button>}
-            />
-          )}
-          {selectedTenantKeys.length > 0 && (
-            <div className="keeco-management-list-selection">
-              <span>已选 {selectedTenantKeys.length} 家</span>
-              <Button color="primary" onClick={() => setSelectedTenantKeys([])}>
-                清除
-              </Button>
-              <div className="keeco-management-list-toolbar-spacer" />
-              <Button color="primary" onClick={exportSelectedTenants}>
-                导出所选
-              </Button>
-              {canManage && selectedTenants.length === 1 && (
-                <Button color="primary" onClick={openSelectedQuota}>
-                  调整配额
-                </Button>
-              )}
-              {canManage &&
-                selectedTenants.length === 1 &&
-                selectedTenants[0]?.status === 'active' && (
-                  <Button danger onClick={openSelectedFreeze}>
-                    冻结
+                {filtered && (
+                  <Button type="text" onClick={clearFilters}>
+                    清除筛选
                   </Button>
                 )}
-            </div>
-          )}
-          {compactList && tableTenants.length > 0 ? (
-            <div className="tenant-compact-list">
-              <div className="tenant-compact-controls">
-                <Checkbox
-                  aria-label="选择本页全部企业"
-                  checked={selectedTenantKeys.length === tableTenants.length}
-                  indeterminate={
-                    selectedTenantKeys.length > 0 && selectedTenantKeys.length < tableTenants.length
-                  }
-                  disabled={tenantsTableQuery.isPlaceholderData}
-                  onChange={(event) =>
-                    setSelectedTenantKeys(
-                      event.target.checked ? tableTenants.map((row) => row.id) : []
-                    )
-                  }
+                <div className="keeco-management-list-toolbar-spacer" />
+                <Button
+                  type="text"
+                  icon={<Download size={16} aria-hidden />}
+                  disabled={!tableTenants.length || tenantsTableQuery.isPlaceholderData}
+                  onClick={() => exportTenantRows(tableTenants)}
                 >
-                  全选
-                </Checkbox>
-                {(['name', 'status'] as const).map((sort) => (
-                  <Button
-                    key={sort}
-                    type="text"
-                    onClick={() =>
-                      setTableState({
-                        page: 1,
-                        sort,
-                        order:
-                          tableState.sort === sort && tableState.order === 'asc' ? 'desc' : 'asc'
-                      })
-                    }
-                  >
-                    {sort === 'name' ? '企业名称' : '状态'}{' '}
-                    {tableState.sort === sort ? (tableState.order === 'asc' ? '↑' : '↓') : '↕'}
-                  </Button>
-                ))}
+                  导出当前页
+                </Button>
+                <PageActionsSlot />
               </div>
-              <ul>
-                {tableTenants.map((row) => (
-                  <li key={row.id}>
-                    <div className="tenant-compact-identity">
-                      <Checkbox
-                        aria-label={'选择' + row.name}
-                        checked={selectedTenantKeys.includes(row.id)}
-                        disabled={tenantsTableQuery.isPlaceholderData}
-                        onChange={(event) =>
-                          setSelectedTenantKeys(
-                            event.target.checked
-                              ? [...selectedTenantKeys, row.id]
-                              : selectedTenantKeys.filter((id) => id !== row.id)
-                          )
-                        }
-                      />
-                      {cells.name(row)}
-                      {cells.status(row)}
-                    </div>
-                    <dl>
-                      <div>
-                        <dt>活跃成员</dt>
-                        <dd>{cells.members(row)}</dd>
-                      </div>
-                      <div>
-                        <dt>运行实例</dt>
-                        <dd>{cells.instances(row)}</dd>
-                      </div>
-                      <div className="tenant-compact-usage">
-                        <dt>本月用量</dt>
-                        <dd>{cells.usage(row)}</dd>
-                      </div>
-                      <div className="tenant-compact-activity">
-                        <dt>最近活动</dt>
-                        <dd>{cells.activity(row)}</dd>
-                      </div>
-                    </dl>
-                    {cells.action(row)}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : (
-            <Table<TenantDTO>
-              rowKey="id"
-              className="keeco-management-list-table"
-              columns={columns}
-              dataSource={tableTenants}
-              loading={tenantsTableQuery.isLoading}
-              pagination={false}
-              tableLayout="fixed"
-              scroll={{ x: 1152 }}
-              rowClassName="keeco-management-list-row"
-              onRow={(record) => ({
-                onClick: (event) => {
-                  if (
-                    (event.target as HTMLElement).closest('a,button,input,label,[role="checkbox"]')
-                  )
-                    return;
-                  openDetail(
-                    record,
-                    (event.currentTarget as HTMLElement).querySelector<HTMLButtonElement>(
-                      '.keeco-management-list-name'
-                    ) ?? undefined
-                  );
-                }
-              })}
-              rowSelection={{
-                columnWidth: 44,
-                selectedRowKeys: selectedTenantKeys,
-                onChange: setSelectedTenantKeys,
-                getCheckboxProps: (record) => ({
-                  'aria-label': '选择' + record.name,
-                  disabled: tenantsTableQuery.isPlaceholderData
-                })
-              }}
-              onChange={(_, __, sorter) => {
-                const selected = Array.isArray(sorter) ? sorter[0] : sorter;
-                setSelectedTenantKeys([]);
-                setTableState({
-                  page: 1,
-                  sort: selected.order ? String(selected.columnKey) : undefined,
-                  order:
-                    selected.order === 'ascend'
-                      ? 'asc'
-                      : selected.order === 'descend'
-                        ? 'desc'
-                        : undefined
-                });
-              }}
-              locale={{
-                emptyText: tenantsTableQuery.error ? (
-                  '列表读取失败'
-                ) : (
-                  <div className="keeco-management-list-empty">
-                    <StatusNotice as="strong" tone="neutral">
-                      {filters.keyword || filters.status !== 'all'
-                        ? '未找到符合条件的企业'
-                        : '暂无企业'}
-                    </StatusNotice>
-                    {filters.keyword || filters.status !== 'all' ? (
-                      <Button variant="outlined" onClick={resetTenantQuery}>
-                        清除筛选
+              {tenantsTableQuery.error && tableTenants.length > 0 && (
+                <StatusNotice
+                  as="div"
+                  tone="error"
+                  className="tenant-directory-notice"
+                  role="alert"
+                >
+                  刷新失败，当前显示上次结果。
+                  <Button type="link" onClick={refreshList}>
+                    重试
+                  </Button>
+                </StatusNotice>
+              )}
+              {statsMissing && !tenantsTableQuery.error && (
+                <p className="tenant-directory-notice">
+                  部分企业的统计暂时无法读取，以「—」显示。
+                  <Button type="link" size="small" onClick={refreshList}>
+                    重新读取
+                  </Button>
+                </p>
+              )}
+              {selectedTenantKeys.length > 0 && (
+                <div className="keeco-management-list-selection tenant-directory-selection">
+                  <span>已选 {selectedTenantKeys.length} 家</span>
+                  <Button type="text" onClick={() => setSelectedTenantKeys([])}>
+                    取消选择
+                  </Button>
+                  <div className="keeco-management-list-toolbar-spacer" />
+                  <Button onClick={exportSelectedTenants}>导出所选</Button>
+                  {canManage && selectedTenants.length === 1 && (
+                    <Button onClick={openSelectedQuota}>调整配额</Button>
+                  )}
+                  {canManage &&
+                    selectedTenants.length === 1 &&
+                    selectedTenants[0]?.status === 'active' && (
+                      <Button danger onClick={openSelectedFreeze}>
+                        冻结企业
                       </Button>
+                    )}
+                </div>
+              )}
+              {tenantsTableQuery.error && !tableTenants.length ? (
+                <ContentState
+                  tone="error"
+                  title="企业列表加载失败"
+                  description={tenantsTableQuery.error.message || '暂时无法读取企业列表。'}
+                  actions={<Button onClick={refreshList}>重试</Button>}
+                />
+              ) : !tenantsTableQuery.isLoading && !tableTenants.length ? (
+                <ContentState
+                  icon={<Building2 size={32} aria-hidden />}
+                  title={filtered ? '没有匹配的企业' : '还没有企业'}
+                  description={
+                    filtered
+                      ? '调整搜索词或状态后再试。'
+                      : '创建第一家企业后，即可为其分配成员与模型。'
+                  }
+                  actions={
+                    filtered ? (
+                      <Button onClick={clearFilters}>清除筛选</Button>
                     ) : canManage ? (
                       <Button type="primary" onClick={openCreate}>
                         创建企业
                       </Button>
-                    ) : null}
+                    ) : undefined
+                  }
+                />
+              ) : compactList && tableTenants.length > 0 ? (
+                <div className="tenant-compact-list">
+                  <div className="tenant-compact-controls">
+                    <Checkbox
+                      aria-label="选择本页全部企业"
+                      checked={selectedTenantKeys.length === tableTenants.length}
+                      indeterminate={
+                        selectedTenantKeys.length > 0 &&
+                        selectedTenantKeys.length < tableTenants.length
+                      }
+                      disabled={tenantsTableQuery.isPlaceholderData}
+                      onChange={(event) =>
+                        setSelectedTenantKeys(
+                          event.target.checked ? tableTenants.map((row) => row.id) : []
+                        )
+                      }
+                    >
+                      全选
+                    </Checkbox>
+                    {(['name', 'status'] as const).map((sort) => (
+                      <Button
+                        key={sort}
+                        type="text"
+                        onClick={() =>
+                          setTableState({
+                            page: 1,
+                            sort,
+                            order:
+                              tableState.sort === sort && tableState.order === 'asc'
+                                ? 'desc'
+                                : 'asc'
+                          })
+                        }
+                      >
+                        {sort === 'name' ? '企业名称' : '状态'}{' '}
+                        {tableState.sort === sort ? (tableState.order === 'asc' ? '↑' : '↓') : '↕'}
+                      </Button>
+                    ))}
                   </div>
-                )
-              }}
-            />
-          )}
-          <div className="keeco-management-list-pagination">
-            <span>共 {total} 家企业</span>
-            <div className="keeco-management-list-toolbar-spacer" />
-            <Select
-              aria-label="每页企业数量"
-              className="keeco-management-list-page-size"
-              suffixIcon={<ChevronDown size={14} />}
-              value={tableState.pageSize}
-              options={[10, 20, 50, 100].map((value) => ({ value, label: value + ' 条 / 页' }))}
-              onChange={(pageSize) => {
-                setSelectedTenantKeys([]);
-                setTableState({ page: 1, pageSize });
-              }}
-            />
-            <Button
-              className="keeco-management-list-button"
-              disabled={tableState.page <= 1 || tenantsTableQuery.isFetching}
-              onClick={() => setTableState({ page: tableState.page - 1 })}
-            >
-              上一页
-            </Button>
-            <span className="keeco-management-list-page-current" aria-current="page">
-              {tableState.page}
-            </span>
-            <Button
-              className="keeco-management-list-button"
-              disabled={
-                tableState.page * tableState.pageSize >= total || tenantsTableQuery.isFetching
-              }
-              onClick={() => setTableState({ page: tableState.page + 1 })}
-            >
-              下一页
-            </Button>
-          </div>
-        </ManagementList>
+                  <ul>
+                    {tableTenants.map((row) => (
+                      <li key={row.id}>
+                        <div className="tenant-compact-identity">
+                          <Checkbox
+                            aria-label={'选择' + row.name}
+                            checked={selectedTenantKeys.includes(row.id)}
+                            disabled={tenantsTableQuery.isPlaceholderData}
+                            onChange={(event) =>
+                              setSelectedTenantKeys(
+                                event.target.checked
+                                  ? [...selectedTenantKeys, row.id]
+                                  : selectedTenantKeys.filter((id) => id !== row.id)
+                              )
+                            }
+                          />
+                          {cells.name(row)}
+                          {cells.status(row)}
+                        </div>
+                        <dl>
+                          <div>
+                            <dt>活跃成员</dt>
+                            <dd>{cells.members(row)}</dd>
+                          </div>
+                          <div>
+                            <dt>运行实例</dt>
+                            <dd>{cells.instances(row)}</dd>
+                          </div>
+                          <div className="tenant-compact-usage">
+                            <dt>本月用量</dt>
+                            <dd>{cells.usage(row)}</dd>
+                          </div>
+                          <div className="tenant-compact-activity">
+                            <dt>最近活动</dt>
+                            <dd>{cells.activity(row)}</dd>
+                          </div>
+                        </dl>
+                        {cells.action(row)}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : (
+                <Table<TenantDTO>
+                  rowKey="id"
+                  className="keeco-management-list-table"
+                  columns={columns}
+                  dataSource={tableTenants}
+                  loading={tenantsTableQuery.isLoading}
+                  pagination={false}
+                  tableLayout="fixed"
+                  scroll={{ x: 1152 }}
+                  rowClassName="keeco-management-list-row"
+                  onRow={(record) => ({
+                    onClick: (event) => {
+                      if (
+                        (event.target as HTMLElement).closest(
+                          'a,button,input,label,[role="checkbox"]'
+                        )
+                      )
+                        return;
+                      openDetail(
+                        record,
+                        (event.currentTarget as HTMLElement).querySelector<HTMLButtonElement>(
+                          '.keeco-management-list-name'
+                        ) ?? undefined
+                      );
+                    }
+                  })}
+                  rowSelection={{
+                    columnWidth: 44,
+                    selectedRowKeys: selectedTenantKeys,
+                    onChange: setSelectedTenantKeys,
+                    getCheckboxProps: (record) => ({
+                      'aria-label': '选择' + record.name,
+                      disabled: tenantsTableQuery.isPlaceholderData
+                    })
+                  }}
+                  onChange={(_, __, sorter) => {
+                    const selected = Array.isArray(sorter) ? sorter[0] : sorter;
+                    setSelectedTenantKeys([]);
+                    setTableState({
+                      page: 1,
+                      sort: selected.order ? String(selected.columnKey) : undefined,
+                      order:
+                        selected.order === 'ascend'
+                          ? 'asc'
+                          : selected.order === 'descend'
+                            ? 'desc'
+                            : undefined
+                    });
+                  }}
+                  locale={{ emptyText: ' ' }}
+                />
+              )}
+              {total > 0 && (
+                <div className="keeco-management-list-pagination tenant-directory-footer">
+                  <span>共 {total} 家企业</span>
+                  <div className="keeco-management-list-toolbar-spacer" />
+                  <Select
+                    aria-label="每页企业数量"
+                    className="keeco-management-list-page-size"
+                    suffixIcon={<ChevronDown size={14} />}
+                    value={tableState.pageSize}
+                    options={[10, 20, 50, 100].map((value) => ({
+                      value,
+                      label: value + ' 条 / 页'
+                    }))}
+                    onChange={(pageSize) => {
+                      setSelectedTenantKeys([]);
+                      setTableState({ page: 1, pageSize });
+                    }}
+                  />
+                  <Button
+                    className="keeco-management-list-button"
+                    disabled={tableState.page <= 1 || tenantsTableQuery.isFetching}
+                    onClick={() => setTableState({ page: tableState.page - 1 })}
+                  >
+                    上一页
+                  </Button>
+                  <span className="keeco-management-list-page-current" aria-current="page">
+                    {tableState.page}
+                  </span>
+                  <Button
+                    className="keeco-management-list-button"
+                    disabled={
+                      tableState.page * tableState.pageSize >= total || tenantsTableQuery.isFetching
+                    }
+                    onClick={() => setTableState({ page: tableState.page + 1 })}
+                  >
+                    下一页
+                  </Button>
+                </div>
+              )}
+            </ManagementList>
+          </PagePanel>
+        </div>
       ) : (
-        <TenantUsageAnalysis onBack={() => setAnalysisOpen(false)} />
+        <TenantUsageAnalysis onBack={closeAnalysis} />
       )}
 
       {detailId && (
         <TenantRecordDetails
           key={detailId}
           id={detailId}
+          onFreeze={canManage ? setFreezeTenant : undefined}
           onClose={() => {
             setSelectedDetailId(null);
             if (requestedDetail) {
@@ -856,7 +869,7 @@ export default function TenantsPage() {
               }
             ]}
           >
-            <Checkbox>我已确认受影响企业与资源，并完成必要通知。</Checkbox>
+            <Checkbox>我已了解冻结无法在控制台中撤销，并已完成必要通知。</Checkbox>
           </Form.Item>
         </Form>
       </Modal>
@@ -880,42 +893,46 @@ export default function TenantsPage() {
   );
 }
 
+function UnavailableStat() {
+  return (
+    <Tooltip title="统计暂时无法读取">
+      <span className="keeco-management-list-muted" aria-label="统计暂时无法读取">
+        —
+      </span>
+    </Tooltip>
+  );
+}
+
+function TenantStatusTag({ status }: { status: TenantDTO['status'] }) {
+  return (
+    <Tag variant="filled" color={status === 'active' ? 'success' : 'default'}>
+      {status === 'active' ? '正常' : '已冻结'}
+    </Tag>
+  );
+}
+
 function FreezeImpact({ tenant }: { tenant: TenantDTO | null }) {
   if (!tenant) return null;
-  const items = [
-    {
-      label: '活跃成员',
-      value: tenant.summary ? String(tenant.summary.activeMembers) : '统计暂不可用'
-    },
-    {
-      label: '运行实例',
-      value: tenant.summary ? String(tenant.summary.runningInstances) : '统计暂不可用'
-    },
-    {
-      label: '本月费用',
-      value: tenant.summary
-        ? tenant.summary.monthlyCostCents === null
-          ? '费用未完整计价'
-          : formatCostByCurrency(undefined, tenant.summary.monthlyCostCents)
-        : '统计暂不可用'
-    }
-  ];
   return (
     <div className="tenant-freeze-impact">
-      <LockKeyhole size={18} />
-      <div>
-        <StatusNotice as="strong" tone="warning">
-          冻结后，该企业将无法访问平台服务，以下资源将受影响：
-        </StatusNotice>
-        <div className="tenant-freeze-impact-grid">
-          {items.map((item) => (
-            <span key={item.label}>
-              <small>{item.label}</small>
-              <b>{item.value}</b>
-            </span>
-          ))}
-        </div>
-      </div>
+      <StatusNotice as="p" tone="warning">
+        冻结后，该企业的成员将无法访问平台服务，且无法在控制台中解除冻结。
+      </StatusNotice>
+      <FieldGrid
+        items={[
+          { key: 'members', label: '受影响的活跃成员', value: tenant.summary?.activeMembers },
+          { key: 'running', label: '运行中的实例', value: tenant.summary?.runningInstances },
+          {
+            key: 'cost',
+            label: '本月费用',
+            value: tenant.summary
+              ? tenant.summary.monthlyCostCents === null
+                ? '费用未完整计价'
+                : formatCostByCurrency(undefined, tenant.summary.monthlyCostCents)
+              : undefined
+          }
+        ]}
+      />
     </div>
   );
 }

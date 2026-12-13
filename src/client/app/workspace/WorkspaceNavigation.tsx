@@ -11,7 +11,7 @@ import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { WorkspaceSearch } from '../desktop/WorkspaceSearch';
 import { useSharedSessionLayout } from '../session/SessionLayout';
 import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
-import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { WorkspaceMobileNav } from './WorkspaceMobileNav';
 import { workspaceHomeEntry, workspaceNavEntries } from './workspaceNavEntries';
 import { usePluginUpdates } from '../pages/usePluginUpdates';
@@ -19,8 +19,7 @@ import { WorkspaceCapabilityMenu } from './WorkspaceCapabilityMenu';
 import { workspaceRailTooltipProps } from './workspaceRailTooltip';
 import { capabilitySection } from './capabilitySections';
 import { useWorkspaceSidebar } from './WorkspaceSidebarContext';
-
-const railEntries = workspaceNavEntries.filter((entry) => entry.key !== workspaceHomeEntry.key);
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 
 export function WorkspaceNavigation({
   surfaces,
@@ -35,19 +34,20 @@ export function WorkspaceNavigation({
 }) {
   useInterfaceLanguage();
   const location = useLocation();
-  const mobile = useCompactViewport();
+  const mobile = useMobileForm();
+  const entries = workspaceNavEntries.filter(
+    ({ key }) => key !== 'kee' || hostCapability('keeApplication')
+  );
   const updates = usePluginUpdates(!mobile);
   const { status, user } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const history = useSharedSessionLayout();
   const surfaceSidebar = useWorkspaceSidebar(
-    surfaceId === 'settings'
-      ? 'settings'
-      : surfaceId === 'files'
-        ? 'materials'
-        : status === 'authenticated' && authSubjectId(user) && capabilitySection(location.pathname)
-          ? 'capabilities'
-          : undefined
+    surfaceId === 'settings' || surfaceId === 'files' || surfaceId === 'knowledge'
+      ? surfaceId
+      : status === 'authenticated' && authSubjectId(user) && capabilitySection(location.pathname)
+        ? 'capabilities'
+        : undefined
   );
   const sidebar =
     homeActive && history
@@ -86,7 +86,11 @@ export function WorkspaceNavigation({
         {/* The phone replaces the left rail with the bottom bar; the same
             session history panel, retained surfaces and activation authority
             stay in charge. */}
-        <WorkspaceMobileNav surfaces={surfaces} activateApplication={activateApplication} />
+        <WorkspaceMobileNav
+          entries={entries}
+          surfaces={surfaces}
+          activateApplication={activateApplication}
+        />
         <WorkspaceSearch
           open={searchOpen}
           signedIn={status === 'authenticated'}
@@ -141,35 +145,37 @@ export function WorkspaceNavigation({
               <NavigationIcon name="home" active={homeActive} />
             </SidebarLink>
           </Tooltip>
-          {railEntries.map(({ key, title, href, icon, matches }) => {
-            const retained = [...surfaces]
-              .reverse()
-              .find((item) => matches(item.location.pathname, item.location.search));
-            const active = matches(location.pathname, location.search);
-            if (key === 'capabilities')
+          {entries
+            .filter(({ key }) => key !== workspaceHomeEntry.key)
+            .map(({ key, title, href, icon, matches }) => {
+              const retained = [...surfaces]
+                .reverse()
+                .find((item) => matches(item.location.pathname, item.location.search));
+              const active = matches(location.pathname, location.search);
+              if (key === 'capabilities')
+                return (
+                  <WorkspaceCapabilityMenu
+                    key={key}
+                    active={active}
+                    to={retained?.location ?? href}
+                    state={retained?.location.state}
+                    updateCount={updates.data?.packageKeys.length ?? 0}
+                  />
+                );
               return (
-                <WorkspaceCapabilityMenu
-                  key={key}
-                  active={active}
-                  to={retained?.location ?? href}
-                  state={retained?.location.state}
-                  updateCount={updates.data?.packageKeys.length ?? 0}
-                />
+                <Tooltip key={key} {...workspaceRailTooltipProps} title={title}>
+                  <SidebarLink
+                    kind="rail"
+                    to={retained?.location ?? href}
+                    state={retained?.location.state}
+                    aria-label={title}
+                    aria-current={active ? 'page' : undefined}
+                  >
+                    <NavigationIcon name={icon} active={active} />
+                  </SidebarLink>
+                </Tooltip>
               );
-            return (
-              <Tooltip key={key} {...workspaceRailTooltipProps} title={title}>
-                <SidebarLink
-                  kind="rail"
-                  to={retained?.location ?? href}
-                  state={retained?.location.state}
-                  aria-label={title}
-                  aria-current={active ? 'page' : undefined}
-                >
-                  <NavigationIcon name={icon} active={active} />
-                </SidebarLink>
-              </Tooltip>
-            );
-          })}
+            })}
         </div>
         <div className="workspace-rail-utilities">
           <Tooltip {...workspaceRailTooltipProps} title={searchOpen ? undefined : searchLabel}>

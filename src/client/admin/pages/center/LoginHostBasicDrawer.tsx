@@ -6,37 +6,39 @@ import {
   Button,
   Drawer,
   Form,
-  InlineTabs,
   Input,
-  InputNumber,
   SaveButton,
-  Switch
+  Switch,
+  Tooltip
 } from '@keeco/components/basic';
+import { DetailSection, FieldGrid } from '@keeco/components/advanced/DetailLayout';
 import { ApiError, type LoginHost } from '@keeco/shared/api';
-import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useUpdateLoginHost } from '@keeco/shared/hooks';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { buildLoginHostUpdateRequest, type HostFormValues } from './loginHostForm';
+import {
+  buildLoginHostUpdateRequest,
+  UNSUPPORTED_REASON,
+  type HostFormValues
+} from './loginHostForm';
 import './LoginHostsPage.css';
 
-type HostSwitch =
-  | 'isDefault'
-  | 'passwordEnabled'
-  | 'emailOtpEnabled'
-  | 'feishuEnabled'
-  | 'dingtalkEnabled'
-  | 'wecomEnabled'
-  | 'smtpUseTls';
+const DEFAULT_MEANING =
+  '默认标记用于标识主域名并在列表中置顶。登录时按访问域名精确匹配，未登记的域名不会套用默认域名的设置。';
+
+type SupportedSwitch = 'isDefault' | 'passwordEnabled' | 'feishuEnabled';
+type UnsupportedSwitch = 'emailOtpEnabled' | 'dingtalkEnabled' | 'wecomEnabled';
 
 export function LoginHostBasicDrawer({
   host,
   currentDefaultHostname,
+  onOpenOAuth,
   onClose
 }: {
   host: LoginHost | null;
   /** Hostname of the current default, used by the default-change confirmation. */
   currentDefaultHostname?: string;
+  onOpenOAuth?: (host: LoginHost) => void;
   onClose: () => void;
 }) {
   return host ? (
@@ -44,6 +46,7 @@ export function LoginHostBasicDrawer({
       key={host.id}
       host={host}
       currentDefaultHostname={currentDefaultHostname}
+      onOpenOAuth={onOpenOAuth}
       onClose={onClose}
     />
   ) : null;
@@ -52,10 +55,12 @@ export function LoginHostBasicDrawer({
 function HostSettings({
   host,
   currentDefaultHostname,
+  onOpenOAuth,
   onClose
 }: {
   host: LoginHost;
   currentDefaultHostname?: string;
+  onOpenOAuth?: (host: LoginHost) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -63,23 +68,11 @@ function HostSettings({
   const formId = useId();
   const [form] = Form.useForm<HostFormValues>();
   const [savedHost, setSavedHost] = useState(host);
-  const [tab, setTab] = useState('basic');
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState('');
-  const [invalidField, setInvalidField] = useState<keyof HostFormValues | undefined>();
   const update = useUpdateLoginHost();
   const saving = useRef(false);
   useManagementDraft(dirty, update.isPending);
-  const emailEnabled = Form.useWatch('emailOtpEnabled', form) ?? host.emailOtpEnabled;
-
-  useEffect(() => {
-    if (!invalidField) return;
-    const frame = requestAnimationFrame(() => {
-      form.scrollToField(invalidField, { focus: true });
-      setInvalidField(undefined);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [form, invalidField, tab]);
 
   const requestClose = () => {
     if (saving.current) return;
@@ -102,8 +95,14 @@ function HostSettings({
     saving.current = true;
     setError('');
     try {
-      const body = buildLoginHostUpdateRequest({ ...values, hostname: host.hostname });
-      if (values.smtpPassword?.trim()) body.smtpPassword = values.smtpPassword;
+      // Unsupported methods and mail settings are not editable here; send their stored values back.
+      const body = buildLoginHostUpdateRequest({
+        ...hostToForm(savedHost),
+        displayName: values.displayName,
+        isDefault: values.isDefault,
+        passwordEnabled: values.passwordEnabled,
+        feishuEnabled: values.feishuEnabled
+      });
       const saved = await update.mutateAsync({ hostId: host.id, body });
       setSavedHost(saved);
       form.setFieldsValue(hostToForm(saved));
@@ -118,16 +117,10 @@ function HostSettings({
 
   const save = (values: HostFormValues) => {
     if (saving.current || !dirty) return;
-    const noMethodLeft =
-      !values.passwordEnabled &&
-      !values.emailOtpEnabled &&
-      !values.feishuEnabled &&
-      !values.dingtalkEnabled &&
-      !values.wecomEnabled;
-    if (noMethodLeft) {
+    if (!values.passwordEnabled && !values.feishuEnabled) {
       modal.info({
         title: t('loginHostsPage.lastMethodTitle'),
-        content: t('loginHostsPage.lastMethodDescription'),
+        content: '当前版本可用的登录方式是密码和飞书，请至少保留其中一种。',
         okText: t('loginHostsPage.lastMethodBack')
       });
       return;
@@ -151,35 +144,65 @@ function HostSettings({
     void performSave(values);
   };
 
-  function switchRow(name: HostSwitch, label: string) {
+  function switchRow(name: SupportedSwitch, label: string, hint?: ReactNode) {
+    const hintId = hint ? `login-host-${name}-hint` : undefined;
     return (
       <div key={name} className="login-hosts-switch-row">
-        <label htmlFor={`login-host-${name}`}>{label}</label>
+        <div className="login-hosts-switch-label">
+          <label htmlFor={`login-host-${name}`}>{label}</label>
+          {hint && <small id={hintId}>{hint}</small>}
+        </div>
         <Form.Item name={name} valuePropName="checked" noStyle>
           <Switch
             id={`login-host-${name}`}
             aria-label={label}
+            aria-describedby={hintId}
             disabled={name === 'isDefault' && savedHost.isDefault}
-            aria-describedby={
-              name === 'isDefault' && savedHost.isDefault ? 'login-host-current-default' : undefined
-            }
           />
         </Form.Item>
       </div>
     );
   }
 
+  function unsupportedRow(name: UnsupportedSwitch, label: string) {
+    const stored = savedHost[name];
+    return (
+      <div key={name} className="login-hosts-switch-row" data-unsupported>
+        <div className="login-hosts-switch-label">
+          <label htmlFor={`login-host-${name}`}>{label}</label>
+          <small id={`login-host-${name}-hint`}>
+            {stored
+              ? `${UNSUPPORTED_REASON}；已保存为开启，但登录页不会提供此方式。`
+              : UNSUPPORTED_REASON}
+          </small>
+        </div>
+        <Tooltip title={UNSUPPORTED_REASON}>
+          <span>
+            <Switch
+              id={`login-host-${name}`}
+              aria-label={label}
+              aria-describedby={`login-host-${name}-hint`}
+              checked={stored}
+              disabled
+            />
+          </span>
+        </Tooltip>
+      </div>
+    );
+  }
+
+  const mailStored = Boolean(
+    savedHost.smtpHost ||
+    savedHost.smtpUsername ||
+    savedHost.smtpFromAddress ||
+    savedHost.hasSmtpPassword
+  );
+
   return (
     <Drawer
       open
       onClose={requestClose}
       overlaySize="standard"
-      closable={false}
-      extra={
-        <Button color="primary" disabled={update.isPending} onClick={requestClose}>
-          {interfaceCopy('关闭')}
-        </Button>
-      }
       title={`${savedHost.displayName} · ${host.hostname}`}
       footer={
         <>
@@ -188,7 +211,7 @@ function HostSettings({
             <StatusNotice as="span" tone="info" role="status" className="login-hosts-hint">
               {dirty && t('loginHostsPage.pendingChanges')}
             </StatusNotice>
-            <Button color="primary" disabled={update.isPending} onClick={requestClose}>
+            <Button disabled={update.isPending} onClick={requestClose}>
               {t('loginHostDetailPage.cancel')}
             </Button>
             <SaveButton
@@ -210,159 +233,111 @@ function HostSettings({
         form={form}
         initialValues={hostToForm(host)}
         layout="vertical"
+        className="login-hosts-drawer-form"
         disabled={update.isPending}
         onValuesChange={() => setDirty(true)}
         onFinish={save}
         onFinishFailed={({ errorFields }) => {
           const field = errorFields[0]?.name[0] as keyof HostFormValues | undefined;
-          if (!field) return;
-          setTab(field.startsWith('smtp') ? 'mail' : 'basic');
-          setInvalidField(field);
+          if (field) form.scrollToField(field, { focus: true });
         }}
       >
-        <InlineTabs
-          activeKey={tab}
-          onChange={setTab}
-          items={[
-            {
-              key: 'basic',
-              label: t('loginHostsPage.basicTab'),
-              forceRender: true,
-              children: (
-                <>
-                  <Form.Item name="hostname" label={t('loginHostsPage.hostname')}>
-                    <Input readOnly />
-                  </Form.Item>
-                  <Form.Item
-                    name="displayName"
-                    label={t('loginHostsPage.displayName')}
-                    rules={[
-                      {
-                        required: true,
-                        whitespace: true,
-                        message: t('loginHostsPage.displayNameRequired')
-                      }
-                    ]}
-                  >
-                    <Input />
-                  </Form.Item>
-                  {switchRow('isDefault', t('loginHostsPage.setDefault'))}
-                  {savedHost.isDefault && (
-                    <small id="login-host-current-default" className="login-hosts-hint">
-                      {t('loginHostsPage.changeDefault')}
-                    </small>
-                  )}
-                  <h3 className="login-hosts-method-title">
-                    {t('loginHostDetailPage.methodsTitle')}
-                  </h3>
-                  {switchRow('passwordEnabled', t('loginHostsPage.methodPassword'))}
-                  {switchRow('emailOtpEnabled', t('loginHostsPage.methodEmailOtp'))}
-                  {switchRow('feishuEnabled', t('loginHostsPage.methodFeishu'))}
-                  {switchRow('dingtalkEnabled', t('loginHostsPage.methodDingtalk'))}
-                  {switchRow('wecomEnabled', t('loginHostsPage.methodWecom'))}
-                  <StatusNotice as="p" tone="info" className="login-hosts-notice">
-                    {t('loginHostsPage.methodAvailability')}
-                  </StatusNotice>
-                </>
-              )
-            },
-            {
-              key: 'mail',
-              label: t('loginHostsPage.mailTab'),
-              forceRender: true,
-              children: (
-                <>
-                  {emailEnabled && (
-                    <StatusNotice as="p" tone="info" className="login-hosts-notice">
-                      {t('loginHostsPage.mailNotice')}
-                    </StatusNotice>
-                  )}
-                  <Form.Item
-                    name="smtpHost"
-                    required={emailEnabled}
-                    label={t('loginHostDetailPage.smtpHost')}
-                    rules={[
-                      ({ getFieldValue }) => ({
-                        required: Boolean(getFieldValue('emailOtpEnabled')),
-                        whitespace: true,
-                        message: t('loginHostsPage.smtpHostRequired')
-                      })
-                    ]}
-                  >
-                    <Input autoComplete="off" placeholder="smtp.example.org" />
-                  </Form.Item>
-                  <Form.Item
-                    name="smtpPort"
-                    label={t('loginHostDetailPage.smtpPort')}
-                    rules={[
-                      {
-                        required: true,
-                        type: 'integer',
-                        min: 1,
-                        max: 65535,
-                        message: t('loginHostsPage.smtpPortInvalid')
-                      }
-                    ]}
-                  >
-                    <InputNumber className="login-hosts-port" min={1} max={65535} />
-                  </Form.Item>
-                  <Form.Item
-                    name="smtpUsername"
-                    label={t('loginHostDetailPage.smtpUsername')}
-                    extra={t('loginHostDetailPage.smtpUsernameHelp')}
-                  >
-                    <Input autoComplete="off" />
-                  </Form.Item>
-                  <Form.Item
-                    name="smtpPassword"
-                    label={
-                      savedHost.hasSmtpPassword
-                        ? `${t('loginHostDetailPage.smtpPassword')} · ${t('loginHostsPage.smtpPasswordSavedSuffix')}`
-                        : t('loginHostDetailPage.smtpPassword')
-                    }
-                    extra={
-                      savedHost.hasSmtpPassword
-                        ? undefined
-                        : t('loginHostDetailPage.smtpPasswordMissing')
-                    }
-                  >
-                    <Input.Password
-                      autoComplete="new-password"
-                      placeholder={
-                        savedHost.hasSmtpPassword
-                          ? t('loginHostsPage.smtpPasswordPlaceholder')
-                          : undefined
-                      }
-                    />
-                  </Form.Item>
-                  <Form.Item
-                    name="smtpFromAddress"
-                    required={emailEnabled}
-                    label={t('loginHostDetailPage.smtpFromAddress')}
-                    rules={[
-                      ({ getFieldValue }) => ({
-                        required: Boolean(getFieldValue('emailOtpEnabled')),
-                        whitespace: true,
-                        message: t('loginHostsPage.smtpFromRequired')
-                      }),
-                      {
-                        type: 'email',
-                        transform: (value: string) => value?.trim(),
-                        message: t('loginHostsPage.smtpFromInvalid')
-                      }
-                    ]}
-                  >
-                    <Input autoComplete="off" type="email" />
-                  </Form.Item>
-                  <Form.Item name="smtpFromName" label={t('loginHostDetailPage.smtpFromName')}>
-                    <Input />
-                  </Form.Item>
-                  {switchRow('smtpUseTls', t('loginHostDetailPage.smtpUseTls'))}
-                </>
-              )
-            }
-          ]}
-        />
+        <DetailSection title={t('loginHostsPage.basicTab')}>
+          <Form.Item name="hostname" label={t('loginHostsPage.hostname')}>
+            <Input readOnly />
+          </Form.Item>
+          <Form.Item
+            name="displayName"
+            label={t('loginHostsPage.displayName')}
+            rules={[
+              {
+                required: true,
+                whitespace: true,
+                message: t('loginHostsPage.displayNameRequired')
+              }
+            ]}
+          >
+            <Input />
+          </Form.Item>
+          {switchRow(
+            'isDefault',
+            t('loginHostsPage.setDefault'),
+            savedHost.isDefault
+              ? `${DEFAULT_MEANING}${t('loginHostsPage.changeDefault')}`
+              : DEFAULT_MEANING
+          )}
+        </DetailSection>
+        <DetailSection
+          title={t('loginHostDetailPage.methodsTitle')}
+          description="当前版本的登录页支持密码和飞书登录。"
+          extra={
+            onOpenOAuth && (
+              <Button type="link" size="small" onClick={() => onOpenOAuth(savedHost)}>
+                飞书应用配置
+              </Button>
+            )
+          }
+        >
+          <div className="login-hosts-switch-list">
+            {switchRow('passwordEnabled', t('loginHostsPage.methodPassword'))}
+            {switchRow(
+              'feishuEnabled',
+              t('loginHostsPage.methodFeishu'),
+              savedHost.feishuOAuthReady
+                ? '飞书应用已配置。'
+                : '还需在「第三方登录」中完成飞书应用配置，登录页才会显示飞书登录。'
+            )}
+            {unsupportedRow('emailOtpEnabled', t('loginHostsPage.methodEmailOtp'))}
+            {unsupportedRow('dingtalkEnabled', t('loginHostsPage.methodDingtalk'))}
+            {unsupportedRow('wecomEnabled', t('loginHostsPage.methodWecom'))}
+          </div>
+        </DetailSection>
+        {mailStored && (
+          <DetailSection
+            title={t('loginHostsPage.mailTab')}
+            description="邮箱验证码登录暂不支持，以下为已保存的设置，仅供查看。"
+          >
+            <FieldGrid
+              items={[
+                {
+                  key: 'host',
+                  label: t('loginHostDetailPage.smtpHost'),
+                  value: savedHost.smtpHost
+                },
+                {
+                  key: 'port',
+                  label: t('loginHostDetailPage.smtpPort'),
+                  value: String(savedHost.smtpPort)
+                },
+                {
+                  key: 'user',
+                  label: t('loginHostDetailPage.smtpUsername'),
+                  value: savedHost.smtpUsername
+                },
+                {
+                  key: 'password',
+                  label: t('loginHostDetailPage.smtpPassword'),
+                  value: savedHost.hasSmtpPassword ? '已保存' : '未保存'
+                },
+                {
+                  key: 'from',
+                  label: t('loginHostDetailPage.smtpFromAddress'),
+                  value: savedHost.smtpFromAddress
+                },
+                {
+                  key: 'name',
+                  label: t('loginHostDetailPage.smtpFromName'),
+                  value: savedHost.smtpFromName
+                },
+                {
+                  key: 'tls',
+                  label: t('loginHostDetailPage.smtpUseTls'),
+                  value: savedHost.smtpUseTls ? '开启' : '关闭'
+                }
+              ]}
+            />
+          </DetailSection>
+        )}
       </Form>
     </Drawer>
   );

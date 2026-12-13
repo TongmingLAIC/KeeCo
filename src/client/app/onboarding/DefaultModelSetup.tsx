@@ -21,7 +21,7 @@ import { PersonalWelcomeFlow } from './PersonalWelcomeFlow';
 
 function modelSource(model: AuthorizedModel) {
   const preset =
-    setupProviders.find((entry) => entry.id === model.catalogProviderId) ??
+    setupProviders().find((entry) => entry.id === model.catalogProviderId) ??
     matchSetupProvider(model.baseUrl);
   const origin = model.modelOrigin ?? (model.enterpriseProvided ? 'cloud-enterprise' : undefined);
   const originLabel =

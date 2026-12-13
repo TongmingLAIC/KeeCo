@@ -4,7 +4,7 @@ import {
   type SessionSummaryProvenance,
   type SessionSummarySource
 } from '@keeco/agent-protocol';
-import type { SessionItemView } from '@keeco/contracts';
+import { currentCapabilityId, type SessionItemView } from '@keeco/contracts';
 import type { ContextSection, ContextSnapshot } from './context.js';
 import { SessionError } from './domain.js';
 import { sessionItemEvidence } from './item-evidence.js';
@@ -13,30 +13,30 @@ const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 
 const codingTools = new Set([
-  'project.files.read',
-  'project.files.list',
-  'project.files.glob',
-  'project.files.search',
-  'project.files.write',
-  'project.files.edit',
-  'project.files.mkdir',
-  'project.files.remove',
-  'project.files.observe',
-  'project.files.move',
-  'project.files.copy',
-  'project.files.remove_node',
+  'workspace.files.read',
+  'workspace.files.list',
+  'workspace.files.glob',
+  'workspace.files.search',
+  'workspace.files.write',
+  'workspace.files.edit',
+  'workspace.files.mkdir',
+  'workspace.files.remove',
+  'workspace.files.observe',
+  'workspace.files.move',
+  'workspace.files.copy',
+  'workspace.files.remove_node',
   'project.process.review',
   'project.environment.review',
   'project.environment.prepare',
   'project.process.run',
-  'project.git.status',
-  'project.git.review',
-  'project.git.diff',
-  'project.git.log',
-  'project.git.commit',
-  'project.shell.run',
-  'project.shell.wait',
-  'project.shell.stop'
+  'git.status',
+  'git.review',
+  'git.diff',
+  'git.log',
+  'git.commit',
+  'shell.run',
+  'shell.wait',
+  'shell.stop'
 ]);
 
 /** A compactor needs to know which operations took place, without receiving historical
@@ -56,7 +56,7 @@ export function codingReceiptForCompaction(section: ContextSection): ContextSect
     !record(trace) ||
     trace.runId !== section.runId ||
     typeof trace.tool !== 'string' ||
-    !codingTools.has(trace.tool)
+    !codingTools.has(currentCapabilityId(trace.tool))
   )
     return section;
   return {

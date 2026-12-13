@@ -189,7 +189,7 @@ export interface UpdateGoalPatch {
 }
 
 /**
- * Goal persistence. Implemented by the same PgSessionStore /
+ * Goal persistence. Implemented by the same SqlSessionStore /
  * InMemorySessionStore that implements the session stores.
  */
 export interface SessionGoalStore {

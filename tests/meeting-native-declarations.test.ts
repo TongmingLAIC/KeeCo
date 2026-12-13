@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import {
   SqliteRunStore,
   PgMirroringSessionLedgerQueries,
@@ -20,17 +20,18 @@ import {
 } from '@keeco/execution-plane';
 import { SessionService } from '@keeco/plugins/sessions';
 import {
-  createSqliteMeetingStore,
   createMeetingService,
   createMeetingTaskPort,
   createSessionMeetingTaskTools,
   createSessionMeetingEvidenceReader,
   meetingToolContributions
 } from '@keeco/plugins/meeting';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
 import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src/harness/approval-core.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
+import { createSqliteMeetingStore } from './helpers/local-stores.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 it.each(['organizer', 'research'])(
   'checks original %s producer, Session admission, declaration, native dispatch and meeting policy',
@@ -50,6 +51,7 @@ it.each(['organizer', 'research'])(
         logging: { level: 'silent' }
       }),
       {
+        meetingOrganizeBatchMs: 0,
         admissionRuns: true,
         userTerminalHome: join(root, 'home'),
         hostKey: {
@@ -67,7 +69,7 @@ it.each(['organizer', 'research'])(
       const sessionQueries = new PgMirroringSessionLedgerQueries(db);
       const store = await SqliteRunStore.open(db, { sessions: sessionQueries });
       const proof = await (
-        await SqliteAuthorityCeilingSource.open(db)
+        await openSqliteAuthorityCeilingSource(db)
       ).ceiling({
         subject: { kind: 'local-owner', ownerId: owner.ownerId },
         workspaceId: 'personal'
@@ -133,7 +135,7 @@ it.each(['organizer', 'research'])(
           admission: original.admission,
           runs: () => store,
           workspaceId: 'personal',
-          ledger: () => new SqliteRunLedgerPort(db),
+          ledger: () => localRunLedger(db),
           ceiling: async () => ({ ...proof.facts })
         })
       });
@@ -227,7 +229,7 @@ it.each(['organizer', 'research'])(
         approvalMode: 'full_access',
         now: new Date()
       });
-      const ledger = new SqliteRunLedgerPort(db),
+      const ledger = localRunLedger(db),
         runtimeSessionId = newEntityId();
       expect(
         (
@@ -289,7 +291,9 @@ it.each(['organizer', 'research'])(
       const approve = createRunToolApprovalPolicyCore(
         store,
         { waiver: async () => null },
-        permissions
+        permissions,
+        undefined,
+        permissionControl
       );
       expect(
         await approve({

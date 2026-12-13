@@ -20,11 +20,13 @@ import {
   type AgentRunService,
   type ExecutionBinding,
   type ExecutionPrincipal,
+  type RunRecord,
   type RunSessionContext,
   type RunStore
 } from '@keeco/agent-runtime';
 import {
   SessionContextService,
+  answerContinuationOf,
   goalAdmissionFence,
   isGoalContinuationActor,
   SessionItemProjection,
@@ -398,6 +400,10 @@ export function createAgentRunSessionExecutionPort(options: {
   };
 }): SessionExecutionPort {
   const { runs, workspaceId, nativeTools } = options;
+  const hasUnconfirmedTaskEffects = async (prior: RunRecord, responseMode?: string) =>
+    responseMode !== 'respond' &&
+    prior.status === 'failed' &&
+    !(await options.messages?.recoverableEffects?.(prior.id));
   const scopedDocumentTools = (options.documentReferenceTools ?? []).filter((id) =>
     nativeTools.includes(id)
   );
@@ -590,7 +596,7 @@ export function createAgentRunSessionExecutionPort(options: {
           !options.session?.verifyDocumentReferences
         )
           return { ok: false, reason: 'document_selection_unavailable' };
-        if (input.agents?.length || input.agentId || plugins.length || input.connectors?.length)
+        if (input.agents?.length || plugins.length || input.connectors?.length)
           return { ok: false, reason: 'document_selection_requires_direct_session' };
         try {
           const validate = async () => {
@@ -777,6 +783,16 @@ export function createAgentRunSessionExecutionPort(options: {
           !(await options.runStore.revalidateSessionRun?.(target.id))?.ok
         )
           return { ok: false, reason: 'continuation_not_authorized' };
+        if (
+          input.actor.type === 'service' &&
+          input.actor.id === 'delegation' &&
+          (await hasUnconfirmedTaskEffects(
+            target,
+            (input.actor.authorityCeiling as { questionResponseMode?: string } | null)
+              ?.questionResponseMode
+          ))
+        )
+          return { ok: false, reason: 'unknown_side_effect' };
         // Continue under the original authenticated account, not the answerer's
         // credentials. The ledger run above has been revalidated; only recover
         // an omitted authentication reference, never overwrite a supplied one.
@@ -962,6 +978,9 @@ export function createAgentRunSessionExecutionPort(options: {
           ? {
               agentId: inherited.agent.agentId,
               installationId: inherited.agent.installationId,
+              ...(inherited.agent.capabilityPolicy === 'session'
+                ? { sessionCapabilities: true as const }
+                : {}),
               expected: inherited.agent
             }
           : undefined;
@@ -1030,6 +1049,8 @@ export function createAgentRunSessionExecutionPort(options: {
           }
         }
       }
+      if (documentReferences.length && agent && !agent.sessionCapabilities)
+        return { ok: false, reason: 'document_selection_requires_direct_session' };
       // G1: validate a multi-agent selection up front — every entry must
       // resolve for real or the refusal is honest and the draft stays usable
       // (S02). The mainline run itself stays GENERIC: each entry binds its
@@ -1135,7 +1156,7 @@ export function createAgentRunSessionExecutionPort(options: {
       const inheritedForExecution = queuedWithoutPlugins ? undefined : inherited;
       const ordinaryNative =
         !externalAgent &&
-        !agent &&
+        (!agent || agent.sessionCapabilities === true) &&
         !agentDebug &&
         !decision &&
         !serviceScope &&
@@ -1159,9 +1180,9 @@ export function createAgentRunSessionExecutionPort(options: {
         options.modelSelection &&
         !externalAgent &&
         !inherited &&
-        !agent &&
+        (!agent || agent.sessionCapabilities === true) &&
         !agentDebug &&
-        !isGoalContinuationActor(input.actor)
+        (!isGoalContinuationActor(input.actor) || agent?.sessionCapabilities)
       ) {
         const selected = await options.modelSelection.select(
           {
@@ -1198,10 +1219,10 @@ export function createAgentRunSessionExecutionPort(options: {
         !decision &&
         !serviceScope &&
         !inherited &&
-        !agent &&
+        (!agent || agent.sessionCapabilities === true) &&
         !agentDebug &&
         !documentReferences.length &&
-        !isGoalContinuationActor(input.actor)
+        (!isGoalContinuationActor(input.actor) || agent?.sessionCapabilities)
       ) {
         if (namedSkill && options.namedSkill) {
           try {
@@ -1253,7 +1274,7 @@ export function createAgentRunSessionExecutionPort(options: {
                     }
                   : inheritedForExecution && !freshAgent
                     ? { tools: inheritedForExecution.tools.map((t) => t.capability) }
-                    : agent || agentDebug
+                    : (agent && !agent.sessionCapabilities) || agentDebug
                       ? {}
                       : {
                           tools: documentReferences.length ? scopedDocumentTools : [...nativeTools]
@@ -1610,6 +1631,20 @@ export function createAgentRunSessionExecutionPort(options: {
             prior?.tenantId === scope.tenantId &&
             prior.input.sessionContext?.sessionId === session.id
           ) {
+            if (!recovery && (await hasUnconfirmedTaskEffects(prior, questionResponseMode))) {
+              const answer = answerContinuationOf(input.actor, accepted?.content);
+              return {
+                outcome: 'refused',
+                reason: 'unknown_side_effect',
+                ...(answer && {
+                  question: {
+                    questionId: answer.questionId,
+                    askedByRun: prior.id,
+                    sourceInputSeq: prior.input.sessionContext.sourceInputSeq
+                  }
+                })
+              };
+            }
             planRunIds.push(continuation);
             const previous = prior.input.sessionContext;
             if (

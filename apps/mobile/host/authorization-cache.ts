@@ -3,7 +3,7 @@
  *
  * M1 keeps a local default while the authority is unreachable. The cached
  * decisions themselves belong to identity: A02's frozen
- * `SqliteDeviceAuthorizationStore` seeds entries only from an eligible
+ * `DeviceAuthorizationStore` seeds entries only from an eligible
  * credential and replays them under a HARD deadline (H14 floored trust clock,
  * R06 explainable misses). This module is the host seam and nothing more — it
  * opens that store on the mobile owner driver and supplies the native crypto
@@ -29,7 +29,8 @@
 
 import {
   assertIdentityCryptoShape,
-  SqliteDeviceAuthorizationStore,
+  DeviceAuthorizationStore,
+  openSqliteDeviceAuthorizationStore,
   type DeviceAuthorizationPort,
   type IdentityCryptoPort
 } from '@keeco/identity';
@@ -46,7 +47,7 @@ export interface MobileAuthorizationCacheOptions {
 
 export interface MobileAuthorizationCache {
   /** The frozen store — the only authority for seed/lookup semantics. */
-  readonly store: SqliteDeviceAuthorizationStore;
+  readonly store: DeviceAuthorizationStore;
   /** The same object as its minimal port, for callers that only judge/read. */
   readonly port: DeviceAuthorizationPort;
 }
@@ -65,7 +66,7 @@ export async function openMobileAuthorizationCache(
     throw new TypeError('openMobileAuthorizationCache requires a native IdentityCryptoPort bridge');
   }
   assertIdentityCryptoShape(options.crypto);
-  const store = await SqliteDeviceAuthorizationStore.open(database, {
+  const store = await openSqliteDeviceAuthorizationStore(database, {
     crypto: options.crypto,
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(options.cacheTtlMs === undefined ? {} : { cacheTtlMs: options.cacheTtlMs })

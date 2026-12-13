@@ -32,13 +32,14 @@
 .office-zoom-control > .keeco-select {
   width: 112px;
 }
+/* Nested list levels step in by 1.5em per level; level 0 keeps the base 2em. */
 .office-word-block[data-list-label] {
-  padding-left: 2em;
+  padding-left: calc(2em + var(--list-level, 0) * 1.5em);
 }
 .office-word-block[data-list-label]::before {
   content: attr(data-list-label);
   position: absolute;
-  left: 0.5em;
+  left: calc(0.5em + var(--list-level, 0) * 1.5em);
   top: 0;
   line-height: inherit;
 }
@@ -90,7 +91,7 @@
   box-shadow: none;
 }
 .office-word-pages.is-continuous .office-word-paper + .office-word-paper {
-  border-top: 1px dashed var(--app-border-soft, #e3e7ed);
+  border-top: 1px dashed var(--keeco-color-split);
 }
 .office-word-pages.is-web .office-word-paper {
   max-width: 960px;
@@ -327,7 +328,7 @@
   display: grid;
   gap: 4px;
   padding-top: 8px;
-  border-top: 1px solid var(--app-border-soft, #e3e7ed);
+  border-top: 1px solid var(--keeco-color-split);
 }
 .office-ppt-table-row {
   display: flex;
@@ -481,7 +482,7 @@
   width: min(100%, 240px);
   box-sizing: border-box;
 }
-@media (min-width: 720px) {
+@media (min-width: 768px) {
   .office-outline-editor li:has(.office-template-preview) {
     grid-template-columns: minmax(0, 1fr) 240px;
     align-items: start;
@@ -626,7 +627,7 @@
 .office-slide-filmstrip > .office-ribbon-tabs {
   padding-inline: 4px;
 }
-@media (max-width: 560px) {
+@container workspace (max-width: 560px) {
   .office-suite-toolbar {
     padding-left: 4px;
     margin-left: 1px;
@@ -804,6 +805,11 @@
   pointer-events: auto;
   flex: 0 0 auto;
 }
+.office-pdf-rotate-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
 @container workspace (max-width: 560px) {
   .office-pdf-editor .office-pdf-command-label {
     display: none;
@@ -885,7 +891,7 @@
   place-items: center;
   overflow: hidden;
   min-height: 48px;
-  background: var(--keeco-color-bg-container, #fff);
+  background: var(--keeco-color-bg-container);
 }
 .office-pdf-thumbnail-frame canvas {
   display: block;

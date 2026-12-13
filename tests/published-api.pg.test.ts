@@ -1,4 +1,8 @@
-import { boundedTestDatabase } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { webCompositionPatches } from '../apps/api/src/web-composition-patches.js';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -8,7 +12,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
-import { ArtifactService, FsBlobStore, PgArtifactMetaStore } from '@keeco/artifacts';
+import { ArtifactService, FsBlobStore, SqlArtifactMetaStore } from '@keeco/artifacts';
 import { configSchema, loadConfig } from '@keeco/config';
 import {
   apiBundle,
@@ -16,11 +20,11 @@ import {
   cordisHost,
   executionCompositionScope,
   lockProfile,
-  PgCompositionPublicationStore,
+  SqlCompositionPublicationStore,
   platformBundle,
   resolveProfile
 } from '@keeco/plugins';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import { buildApp } from '../apps/api/src/app.js';
 import { stageFirstPartyApiPublication } from '../apps/api/src/stage-publication.js';
 
@@ -56,12 +60,14 @@ it.skipIf(!existsSync(resolve('.local/test-database.yaml')))(
     const pool = createPool(config.database!, () => undefined);
     let built: Awaited<ReturnType<typeof buildApp>> | null = null;
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const artifacts = new ArtifactService(
-        new PgArtifactMetaStore(pool),
+        new SqlArtifactMetaStore(postgresEngine(pool), postgresIsolatedEngine(pool)),
         new FsBlobStore(config.artifacts!.directory!)
       );
-      const publications = new PgCompositionPublicationStore(pool);
+      const publications = new SqlCompositionPublicationStore(
+        postgresEngine(pool, { detached: true })
+      );
       const profile = await stageFirstPartyApiPublication({
         config,
         artifacts,
@@ -240,7 +246,7 @@ it.skipIf(!existsSync(resolve('.local/test-database.yaml')))(
       }
     } finally {
       await built?.app.close();
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
       await rm(directory, { recursive: true, force: true });
     }

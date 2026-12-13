@@ -2,7 +2,7 @@ import { Service, type Context } from '@keeco/cordis';
 import type { PluginObject } from '@keeco/plugin-metadata';
 import { newEntityId } from '@keeco/ids';
 import { readResourceIdentity } from '@keeco/identity';
-import { PgProjects, canonicalJson } from '@keeco/session';
+import { pgProjects, canonicalJson, type SqlProjects } from '@keeco/session';
 import {
   intentSuggestionSchema,
   intentResolveSchema,
@@ -43,13 +43,13 @@ declare module '@keeco/cordis' {
 }
 export class IntentRouterService extends Service {
   private closed = false;
-  private readonly projects: PgProjects;
+  private readonly projects: SqlProjects;
   constructor(
     ctx: Context,
     private readonly pool: Pool
   ) {
     super(ctx, 'intentRouter');
-    this.projects = new PgProjects(pool);
+    this.projects = pgProjects(pool);
     ctx.effect(() => () => {
       this.closed = true;
     });

@@ -36,9 +36,29 @@ it('clears only selected scalar text formatting and restores inherited character
           align: 'center'
         }),
         runs: [
-          { text: 'A', format: expect.objectContaining({ bold: true, textColor: '#FF0000' }) },
-          { text: '😀B', format: {} },
-          { text: 'C', format: expect.objectContaining({ bold: true, textColor: '#FF0000' }) }
+          {
+            text: 'A',
+            format: expect.objectContaining({
+              bold: true,
+              textColor: '#FF0000',
+              highlight: 'yellow',
+              fontLatin: 'Arial',
+              noProof: true
+            })
+          },
+          // noProof is a proofing flag, not character formatting, so clearFormatting
+          // leaves it in place; the untouched runs keep it too.
+          { text: '😀B', format: { noProof: true } },
+          {
+            text: 'C',
+            format: expect.objectContaining({
+              bold: true,
+              textColor: '#FF0000',
+              highlight: 'yellow',
+              fontLatin: 'Arial',
+              noProof: true
+            })
+          }
         ]
       })
     ])
@@ -65,9 +85,10 @@ it('clears a whole paragraph, accepts an already clear range, and allows subsequ
       expect.objectContaining({
         blockId: 'p1',
         runs: [
-          { text: 'A', format: {} },
-          { text: '😀B', format: { italic: true } },
-          { text: 'C', format: {} }
+          // noProof survives clearFormatting (a proofing flag, not formatting).
+          { text: 'A', format: { noProof: true } },
+          { text: '😀B', format: { italic: true, noProof: true } },
+          { text: 'C', format: { noProof: true } }
         ]
       })
     ])

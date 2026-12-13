@@ -70,7 +70,7 @@ export function nativeCurrentRunContext(
               section.contentParts?.some((part) => part.type !== 'text' || part.source)
             ) ?? []
           ),
-          modelCatalogId: run.binding.model?.modelCatalogId ?? null,
+          model: run.binding.model ?? null,
           principal: (run.input.principal ?? null) as ExecutionPrincipal | null
         };
       };
@@ -81,11 +81,12 @@ export function nativeCurrentRunContext(
       // never blocks the projection. Failure omits the field; dispatch
       // re-checks the budget itself.
       const capacity =
-        capacityOf && sealed.modelCatalogId
+        capacityOf && sealed.model
           ? await resolveNativeCapacity(
               capacityOf,
               {
-                modelCatalogId: sealed.modelCatalogId,
+                identifier: sealed.model.identifier,
+                modelCatalogId: sealed.model.modelCatalogId ?? null,
                 principal: sealed.principal
                   ? { tenantId: sealed.principal.tenantId, userId: sealed.principal.subject.id }
                   : null

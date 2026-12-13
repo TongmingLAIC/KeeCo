@@ -31,4 +31,4 @@ spec:
     insert:
       - id: keeco-permission-control
         name: '@keeco/plugins/permission-control'
-  platforms: [windows, macos, linux, ios, android, web]
+  platforms: [windows, macos, linux, web]

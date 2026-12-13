@@ -110,3 +110,17 @@
   gap: var(--keeco-space-2);
   font-size: var(--keeco-font-caption);
 }
+
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .data-pro-detail-stack {
+    gap: var(--keeco-space-4);
+  }
+  /* Properties read as a name above its value. */
+  .data-pro-descriptions .ant-descriptions-item-container {
+    flex-direction: column;
+    gap: var(--keeco-space-1);
+  }
+  .data-pro-section .ant-pro-card-extra :is(button, a).keeco-button {
+    min-height: var(--keeco-touch-target);
+  }
+}

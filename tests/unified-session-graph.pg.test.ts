@@ -26,7 +26,7 @@ import { randomBytes } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import type { Pool } from 'pg';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import type {
   ControlEdge,
   NodeSpec,
@@ -43,7 +43,6 @@ import {
 } from '@keeco/agent-runtime/graph';
 import {
   PgSessionAdmission,
-  PgSessionStore,
   SessionDelegation,
   SessionItemProjection,
   SessionRunProjection,
@@ -51,8 +50,10 @@ import {
   validateDelegationResult,
   type SessionActorRef,
   type SessionDelegationLimits,
-  type SessionExecutionPort
+  type SessionExecutionPort,
+  PgSessionDelegationStore
 } from '@keeco/session';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 // ---- Compile-lane fixtures (same frozen producer as tests/graph-plan.test.ts) ----------
 
@@ -278,12 +279,12 @@ async function freshSchema(prefix: string): Promise<Pool> {
   const pool = createPool(database, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   return pool;
 }
 
@@ -380,14 +381,14 @@ class LedgerPort implements SessionExecutionPort {
 
 interface Ctx {
   pool: Pool;
-  store: PgSessionStore;
+  store: PgSessionDelegationStore;
   admission: PgSessionAdmission;
   service: SessionService;
   delegations: SessionDelegation;
 }
 
 function ctx(pool: Pool, limits?: Partial<SessionDelegationLimits>): Ctx {
-  const store = new PgSessionStore(pool);
+  const store = new PgSessionDelegationStore(pool);
   const admission = new PgSessionAdmission(pool);
   const execution = new LedgerPort(pool);
   const service = new SessionService({ store, admission, execution });

@@ -7,6 +7,7 @@ import {
   type RendererExitSnapshot
 } from '../apps/desktop/src/renderer-recovery.js';
 import { startupDiagnostic } from '../apps/desktop/src/startup-diagnostic.js';
+import { StartupLog } from '../apps/desktop/src/startup-log.js';
 
 describe('desktop renderer recovery', () => {
   it('backs off, escalates once and refuses a restart loop across processes', () => {
@@ -45,7 +46,33 @@ describe('desktop renderer recovery', () => {
     expect(startupDiagnostic('desktop_data_root_unwritable').action).toContain('权限');
     expect(startupDiagnostic('desktop_config_mismatch').action).toContain('端口');
     expect(JSON.stringify(startupDiagnostic('secret=/private/key'))).not.toContain('/private/key');
-    expect(startupDiagnostic('backend_start_timeout').action).toContain('不要删除');
+    expect(startupDiagnostic('backend_start_timeout').next).toBe('retry');
+    expect(startupDiagnostic('local_data_newer').next).toBe('install');
+    expect(startupDiagnostic('local_data_check_failed').next).toBe('copy');
+    expect(startupDiagnostic('internal_secret').code).toBe('desktop_start_failed');
+  });
+
+  it('preserves split UTF-8 output and masks common credentials in the local log viewer', () => {
+    const log = new StartupLog();
+    const bytes = Buffer.from('启动中断\n');
+    log.write(bytes.subarray(0, 2));
+    log.write(bytes.subarray(2));
+    log.write('path=/local/workspace/log.txt\nAuthorization: Bearer private-one\n');
+    log.write('password="private two"\n{"accessToken":"private three"}\n');
+    log.write('https://user:private-four@example.test');
+    const view = log.view(['/local/workspace']);
+    expect(view.text).toContain('启动中断\npath=…/log.txt');
+    expect(view.text).toContain('example.test');
+    expect(view.text).not.toMatch(/private|\/local\/|�/u);
+    expect(view.truncated).toBe(false);
+  });
+
+  it('keeps recent output when an attempt exceeds its log budget', () => {
+    const log = new StartupLog();
+    log.write('first event\n-----BEGIN PRIVATE KEY-----\n');
+    log.write(Buffer.alloc(1024 * 1024, 65));
+    log.write('\nprivate-tail\n-----END PRIVATE KEY-----\nlatest event');
+    expect(log.view([])).toEqual({ text: '[…]\nlatest event', truncated: true });
   });
 });
 

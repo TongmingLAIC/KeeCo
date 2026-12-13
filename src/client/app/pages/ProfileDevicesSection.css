@@ -195,6 +195,12 @@
 .profile-devices-page > .profile-main-column {
   grid-column: 2 / -1;
 }
+.profile-devices-view {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: var(--keeco-space-4);
+}
 .profile-devices-page.profile-center-page-embedded > .profile-main-column {
   grid-column: 1 / -1;
 }

@@ -8,7 +8,7 @@ import { newEntityId } from '@keeco/ids';
 import type { AuthorizationRequest, Decision } from '@keeco/contracts';
 import {
   AuthorizationPortService,
-  SqliteAuthorizationAuditStore,
+  openSqliteAuthorizationAuditStore,
   authorizationSnapshotDigest,
   validateAuthorizationEvidence,
   verifyAuthorizationBasisSnapshot,
@@ -39,7 +39,7 @@ async function storage() {
   const path = join(root, 'audit.sqlite');
   const db = await SqliteDatabase.open(path);
   databases.push(db);
-  return { path, db, store: await SqliteAuthorizationAuditStore.open(db) };
+  return { path, db, store: await openSqliteAuthorizationAuditStore(db) };
 }
 
 it('validates references strictly and rejects a mismatching domain snapshot', () => {
@@ -269,7 +269,7 @@ it('reopens allowed and refused evidence, isolates both owner keys, and preserve
   databases.splice(databases.indexOf(db), 1);
   const reopened = await SqliteDatabase.open(path);
   databases.push(reopened);
-  const reader = await SqliteAuthorizationAuditStore.open(reopened);
+  const reader = await openSqliteAuthorizationAuditStore(reopened);
   for (const decision of [allowed, denied]) {
     expect(await reader.readDecision(f.scope, decision.decisionId)).toMatchObject({
       effect: decision.effect,

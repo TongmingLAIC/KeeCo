@@ -28,14 +28,3 @@
 .decision-settings-row .keeco-select {
   flex: 0 0 180px;
 }
-@media (max-width: 600px) {
-  .decision-settings-row {
-    align-items: stretch;
-    flex-direction: column;
-    gap: 12px;
-  }
-  .decision-settings-row .keeco-select {
-    flex-basis: auto;
-    width: 100%;
-  }
-}

@@ -1,12 +1,21 @@
+import { useModelServiceCatalog } from '@keeco/shared/hooks/modelServices';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
 import { matchSetupProvider } from '@keeco/contracts/omniroute/match-setup-provider';
-import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ChevronRight, KeyRound, LayoutGrid, SlidersHorizontal } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  ArrowLeft,
+  ChevronRight,
+  ExternalLink,
+  KeyRound,
+  LayoutGrid,
+  SlidersHorizontal
+} from 'lucide-react';
 import { Button, Form, Input, UnifiedSearchInput } from '@keeco/components/basic';
 import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
 import { llmProviderLogoRecords, resolveModelProviderLogo } from '@keeco/shared/brandLogos';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { modelServiceLogo, modelServiceText } from '@keeco/shared/modelServicePresentation';
 import { setupProviders } from '@keeco/contracts/omniroute/setup-providers';
 import type { ProviderView } from '@keeco/shared/api';
 import './ProviderConnectionFields.css';
@@ -40,13 +49,10 @@ export function ModelSetupHeading({
 
 export function ProviderMark({ name, address }: { name: string; address?: string }) {
   const preset = matchSetupProvider(address);
-  const logos: Record<string, string> = {
-    'glm-cn': 'zhipu',
-    bigmodel: 'zhipu',
-    'alibaba-cn': 'bailian',
-    'volcengine-coding-plan': 'volcengine'
-  };
-  const logo = preset && llmProviderLogoRecords[logos[preset.id] ?? preset.id];
+  const logo = preset
+    ? (modelServiceLogo(preset.modelService.name, preset.presentation) ??
+      llmProviderLogoRecords[preset.modelService.name])
+    : undefined;
   return (
     <BrandLogoAvatar
       label={name}
@@ -55,15 +61,6 @@ export function ProviderMark({ name, address }: { name: string; address?: string
     />
   );
 }
-
-const featuredProviders = new Set([
-  'glm-cn',
-  'bigmodel',
-  'deepseek',
-  'alibaba-cn',
-  'volcengine-coding-plan',
-  'openai'
-]);
 
 export function ProviderDirectory({
   value,
@@ -78,21 +75,22 @@ export function ProviderDirectory({
   disabled?: boolean;
   onChange(id?: string): void;
 }) {
+  useModelServiceCatalog();
   const [search, setSearch] = useState('');
   const directory = useRef<HTMLElement>(null);
   const nextFocus = useRef<string | undefined>(undefined);
-  const preset = setupProviders.find((item) => item.id === value);
+  const preset = setupProviders().find((item) => item.id === value);
   const query = (sharedSearch ?? search).trim().toLowerCase();
   const choices = onOpenSettings
-    ? setupProviders.filter((item) => featuredProviders.has(item.id))
-    : setupProviders.filter((item) =>
+    ? setupProviders().filter((item) => item.presentation?.featured)
+    : setupProviders().filter((item) =>
         [
           item.id,
           item.label,
-          interfaceCopy(item.label),
+          modelServiceText(item.label, item.labels),
           item.baseUrl,
           item.protocol,
-          item.suggestedModel
+          item.suggestedModel ?? ''
         ].some((term) => term.toLowerCase().includes(query))
       );
 
@@ -186,7 +184,11 @@ export function ProviderDirectory({
             </span>
           )}
           <div>
-            <strong>{interfaceCopy(preset?.label ?? '自定义供应商')}</strong>
+            <strong>
+              {preset
+                ? modelServiceText(preset.label, preset.labels)
+                : interfaceCopy('自定义供应商')}
+            </strong>
             {preset && <small>{preset.baseUrl}</small>}
           </div>
           <Button
@@ -232,12 +234,12 @@ export function ProviderDirectory({
                 data-choice={item.id}
                 className="provider-directory-choice"
                 variant="outlined"
-                aria-label={interfaceCopy(item.label)}
+                aria-label={modelServiceText(item.label, item.labels)}
                 onClick={() => select(item.id)}
               >
                 <ProviderMark name={item.label} address={item.baseUrl} />
                 <span className="provider-directory-copy">
-                  <strong>{interfaceCopy(item.label)}</strong>
+                  <strong>{modelServiceText(item.label, item.labels)}</strong>
                   <small title={item.baseUrl}>{new URL(item.baseUrl).host}</small>
                 </span>
                 <ChevronRight size={15} className="provider-directory-arrow" aria-hidden />
@@ -265,16 +267,41 @@ export function changedConnectionEndpoint(saved?: string, current?: string) {
   }
 }
 
+/** A page a Model service declares; its host stays visible because the declaration chose it. */
+export function ProviderPageLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a className="provider-page-link" href={href} target="_blank" rel="noopener noreferrer">
+      {children}
+      <small>{new URL(href).host}</small>
+      <ExternalLink size={12} aria-hidden />
+    </a>
+  );
+}
+
+/** Declared help for a field, followed by the page it points to. */
+export function ProviderFieldHelp({ text, link }: { text?: string | undefined; link?: ReactNode }) {
+  if (!text && !link) return undefined;
+  return (
+    <span className="provider-field-help">
+      {text && <span>{text}</span>}
+      {link}
+    </span>
+  );
+}
+
 export function ProviderKeyField({
   saved,
   label = 'API Key',
   required = true,
-  placeholder = '粘贴 API Key'
+  placeholder = '粘贴 API Key',
+  help
 }: {
   saved?: Pick<ProviderView, 'baseUrl' | 'credentialStatus' | 'apiKeyPreview'>;
   label?: string;
   required?: boolean;
   placeholder?: string;
+  /** Where to obtain the key; shown while no saved-key notice applies. */
+  help?: ReactNode;
 }) {
   const form = Form.useFormInstance();
   const baseUrl = Form.useWatch('baseUrl', { form, preserve: true });
@@ -319,7 +346,9 @@ export function ProviderKeyField({
           </Button>
         ) : saved?.credentialStatus === 'unavailable' ? (
           interfaceCopy('无法读取已保存的密钥，请重新输入。')
-        ) : undefined
+        ) : (
+          help
+        )
       }
       rules={[
         {

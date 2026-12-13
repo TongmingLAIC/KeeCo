@@ -1,3 +1,4 @@
+import { postgresEngine } from '@keeco/storage';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -8,7 +9,6 @@ import {
   AgentLifecycleService,
   CandidateEvidenceService,
   InMemoryAgentPlatformStore,
-  PgAgentPlatformStore,
   decodeValidationEvidenceSnapshot,
   encodeValidationEvidenceSnapshot,
   newValidationEvidence,
@@ -17,7 +17,8 @@ import {
   type AgentPlatformStore,
   type EvidenceProducerIdentity,
   type RecordEvidenceCommand,
-  type ValidationFinding
+  type ValidationFinding,
+  SqlAgentPlatformStore
 } from '@keeco/agent-platform';
 
 /**
@@ -348,7 +349,9 @@ describePg('candidate evidence (PostgreSQL)', () => {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
     const pool = await openMigratedTestPool(fileConfig.database, cleanup);
-    const store = new PgAgentPlatformStore(pool);
+    const store = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+      personalDataOwner: 'accountId'
+    });
     return {
       authoring: new AgentAuthoringService(store),
       lifecycle: new AgentLifecycleService(store),

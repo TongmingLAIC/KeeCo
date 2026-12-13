@@ -1,0 +1,15 @@
+DROP TRIGGER plugin_component_admissions_audit ON plugin_standard_audits;
+DROP TRIGGER plugin_component_admissions_control ON plugin_standard_controls;
+DROP TRIGGER plugin_component_admissions_revision ON plugin_standard_revisions;
+DROP TRIGGER plugin_component_admissions_package ON plugin_packages;
+DROP TRIGGER plugin_component_admissions_installation ON plugin_installations;
+DROP FUNCTION plugin_component_admissions_follow();
+DROP FUNCTION plugin_refresh_component_admissions(text);
+DROP TABLE plugin_component_admissions;
+DROP TRIGGER plugin_standard_tenant_owner ON plugin_standard_revisions;
+DROP FUNCTION plugin_standard_tenant_owner();
+ALTER TABLE plugin_standard_tenants DROP COLUMN revision, DROP COLUMN owner_key;
+DROP INDEX plugin_standard_controls_phase;
+DROP TRIGGER plugin_standard_control_phase ON plugin_standard_controls;
+DROP FUNCTION plugin_standard_control_phase();
+ALTER TABLE plugin_standard_controls DROP COLUMN phase;

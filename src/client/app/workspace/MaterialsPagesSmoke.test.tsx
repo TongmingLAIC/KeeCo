@@ -19,7 +19,10 @@ vi.mock('../../shared/host/useHostFeature', () => ({ useHostFeature: vi.fn(() =>
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: vi.fn(() => ({ status: 'authenticated', user: { id: 'u1', tenantId: 't1' } }))
 }));
-vi.mock('@keeco/shared/auth/subject', () => ({ authSubjectId: vi.fn(() => 'u1') }));
+vi.mock('@keeco/shared/auth/subject', async (load) => ({
+  ...(await load<typeof import('@keeco/shared/auth/subject')>()),
+  authSubjectId: vi.fn(() => 'u1')
+}));
 vi.mock('@keeco/shared/api', async (load) => ({
   ...(await load<typeof import('@keeco/shared/api')>()),
   apiQuery: async () => ({ data: [], ancestors: [], hasMore: false, directoriesReady: true })

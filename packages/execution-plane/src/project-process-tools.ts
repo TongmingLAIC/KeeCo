@@ -1,5 +1,6 @@
 import { projectFilePathSchema, type ProjectExecutionQuery } from '@keeco/contracts';
-import type { ProjectCall, ProjectGitWorkbenchPort } from '@keeco/plugins/projects';
+import type { ProjectCall } from '@keeco/plugins/projects';
+import type { GitWorkbenchPort } from '@keeco/plugins/git';
 import type {
   ProjectWorkspaceManager,
   CommandOutcome,
@@ -29,7 +30,7 @@ export interface ProjectProcessToolsAccess {
 }
 
 export interface ProjectGitToolsAccess {
-  gitWorkbench: ProjectGitWorkbenchPort;
+  gitWorkbench: GitWorkbenchPort;
   gitStatus(input: ProjectCall): Promise<Record<string, unknown>>;
   gitDiff(
     input: ProjectCall & { path?: string; staged?: boolean }

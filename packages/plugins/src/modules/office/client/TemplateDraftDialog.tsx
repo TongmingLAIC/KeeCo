@@ -56,7 +56,9 @@ export function TemplateDraftDialog({
       last.hasMore ? offset + last.data.length : undefined
   });
   const items =
-    files.data?.pages.flatMap((page) => page.data).filter((file) => file.kind !== 'folder') ?? [];
+    files.data?.pages
+      .flatMap((page) => page.data)
+      .filter((file) => file.kind !== 'folder' && !file.localOnly) ?? [];
   function toggle(file: FileEntry) {
     setError('');
     setSelected((current) =>

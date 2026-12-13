@@ -71,6 +71,11 @@ export class DesktopCacheMaintenance {
   enforce(): Promise<CacheSnapshot> {
     return this.afterPending(async () => {
       const before = await this.measure();
+      if (
+        before.httpBytes <= HTTP_CACHE_BUDGET &&
+        (before.codeBytes === null || before.codeBytes <= CODE_CACHE_BUDGET)
+      )
+        return before;
       if (before.httpBytes > HTTP_CACHE_BUDGET) await this.port.clearCache();
       if (before.codeBytes !== null && before.codeBytes > CODE_CACHE_BUDGET)
         await this.port.clearCodeCaches({});

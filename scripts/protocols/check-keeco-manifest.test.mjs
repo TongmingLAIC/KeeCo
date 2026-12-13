@@ -23,6 +23,50 @@ test('independent skill and complete Feishu resource tree', () => {
   assert.deepEqual(checkManifest(encode(readSample().reverse())), checkManifest(sample));
 });
 
+test('validates the built-in Model services and their local references', () => {
+  const directory = new URL('../../packages/plugins/src/modules/model-services/', import.meta.url);
+  const readService = (name) => readFileSync(new URL(`${name}/keeco.yaml`, directory), 'utf8');
+  const zhipu = readService('zhipu');
+  assert.deepEqual(checkManifest(zhipu), { root: 'Model/keeco/zhipu', resources: 1 });
+  assert.deepEqual(checkManifest(readService('volcengine-ark')), {
+    root: 'Model/keeco/volcengine-ark',
+    resources: 1
+  });
+
+  function rejects(change, error) {
+    const model = parse(zhipu);
+    change(model.spec, model.spec.services.language.routes['glm-cn']);
+    assert.throws(() => checkManifest(encode([model])), error);
+  }
+  rejects((_, route) => (route.endpoint = 'missing'), /unknown endpoint missing/);
+  rejects((_, route) => (route.discovery.endpoint = 'missing'), /unknown endpoint missing/);
+  rejects((_, route) => (route.adapter = 'missing'), /adapter/);
+  rejects((spec) => delete spec.endpoints.standard.baseUrl, /baseUrl/);
+  rejects(
+    (spec) => (spec.endpoints.standard.credentialOptions = ['missing']),
+    /unknown credential missing/
+  );
+  rejects(
+    (spec) => (spec.endpoints.standard.baseUrl = 'https://provider.example/v1?key=secret'),
+    /endpoint URL without credentials, query or fragment/
+  );
+  rejects(
+    (spec) => (spec.endpoints.standard.aliases = ['https://other.example/v1']),
+    /aliases on the declared endpoint origin/
+  );
+  rejects((_, route) => (route.operations['model.language.generate'] = '^1.0.0'), /SemVer/);
+
+  const openai = parse(readService('openai'));
+  openai.spec.usageQueries['organization-language'].credential = 'api-key';
+  assert.throws(
+    () => checkManifest(encode([openai])),
+    /credential is not declared for the query endpoint/
+  );
+  const ark = parse(readService('volcengine-ark'));
+  ark.spec.modelQueries['base-models'].version = '^1.0.0';
+  assert.throws(() => checkManifest(encode([ark])), /SemVer operation version/);
+});
+
 test('namespaces scope resource identities, ownership and short references', () => {
   const root = {
     apiVersion: skill.apiVersion,
@@ -107,19 +151,23 @@ test('preserves ordered reference labels and accepts only navigable web URLs', (
 
 test('LinkeeMem dependencies select the actual version and its two named members', () => {
   const dir = new URL('../../packages/plugins/src/modules/memory/', import.meta.url);
-  const published = JSON.parse(readFileSync(new URL('plugin.json', dir), 'utf8'));
-  const servers = JSON.parse(readFileSync(new URL('mcp.json', dir), 'utf8')).mcpServers;
+  const published = parseManifest(readFileSync(new URL('keeco.yaml', dir), 'utf8'));
+  const root = published.resources.get(published.root);
+  const mcp = published.resources.get('Mcp/linkeemem');
+  const skill = published.resources.get('Skill/linkeemem');
   const resources = readSample();
   const dep = resources.find((r) => r.metadata.name === 'feishu').spec.dependencies.linkeemem;
   const uses = resources.find((r) => r.kind === 'Agent').spec.uses;
-  assert.equal(dep.package, published.name);
-  assert.ok(semver.satisfies(published.version, dep.version));
+  assert.equal(root.kind, 'Plugin');
+  assert.equal(dep.package, root.metadata.name);
+  assert.ok(semver.satisfies(root.metadata.version, dep.version));
   assert.ok(uses.mcps.includes('linkeemem'));
   assert.ok(uses.skills.includes('linkeemem'));
+  assert.equal(published.owners.get('Mcp/linkeemem'), published.root);
+  assert.equal(published.owners.get('Skill/linkeemem'), published.root);
+  const servers = JSON.parse(readFileSync(new URL(mcp.spec.path, dir), 'utf8')).mcpServers;
   assert.ok(Object.hasOwn(servers, 'linkeemem'));
-  const [, frontmatter] = readFileSync(new URL('skills/linkeemem/SKILL.md', dir), 'utf8').split(
-    '---'
-  );
+  const [, frontmatter] = readFileSync(new URL(skill.spec.path, dir), 'utf8').split('---');
   assert.equal(parse(frontmatter).name, 'linkeemem');
 });
 

@@ -4,7 +4,8 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
+import { migrateTestSchema } from './helpers/bounded-test-database.js';
 
 describe.skipIf(!existsSync('.local/test-database.yaml'))('CR02 actual process commit race', () => {
   it('a prepared loser cannot publish, retire the winner or alter the committed head', async () => {
@@ -36,7 +37,7 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))('CR02 actual process c
       throw new Error(`Worker timed out before ${type}`);
     };
     try {
-      await migrate(pool, resolve('migrations'), database.schema);
+      await migrateTestSchema(pool, database.schema);
       await pool.query(
         `INSERT INTO plugin_packages(id,tenant_id,source_namespace,package_key,version,digest,kind,trust)
         VALUES ('pkg','t','keeco','widget','1.0.0',$1,'tool','trusted')`,

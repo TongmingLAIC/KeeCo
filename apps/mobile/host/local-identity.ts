@@ -1,6 +1,7 @@
 /** Trusted mobile identity uses the same installation owner as desktop. */
 import {
-  SqliteLocalOwnerStore,
+  LocalOwnerStore,
+  openSqliteLocalOwnerStore,
   type IdentityCryptoPort,
   type OutboundCredentialSealer
 } from '@keeco/identity/portable';
@@ -21,9 +22,9 @@ export interface MobileLocalIdentityOptions extends MobileLocalIdentitySettings 
 export async function openMobileLocalIdentity(
   database: SqliteDriverPort,
   options: MobileLocalIdentityOptions
-): Promise<SqliteLocalOwnerStore> {
+): Promise<LocalOwnerStore> {
   assertSqliteDriverShape(database);
-  const store = await SqliteLocalOwnerStore.open(database, {
+  const store = await openSqliteLocalOwnerStore(database, {
     sessionTtlMs: options.sessionTtlMs,
     crypto: options.crypto,
     sealer: options.sealer,

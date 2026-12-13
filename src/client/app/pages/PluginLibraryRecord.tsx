@@ -12,11 +12,12 @@ import { catalogCopy, type CatalogCategory } from '../workspace/capabilitySectio
 import { PluginCatalogStatus, catalogStatus } from './PluginCatalogStatus';
 import { pluginMemberHref, registeredMcpHref } from './capabilities/capabilityNavigation';
 import { bundledCatalogDetail } from '../plugins/catalog/bundledDetail';
+import { ApplicationSurface } from '../plugins/runtime';
 import { ManagedPluginServicePanel } from './ManagedPluginServicePanel';
 import { PluginMcpAccessSummary } from './PluginMcpAccessSummary';
 import { PluginMcpSharing } from './PluginMcpSharing';
 import { useAuth } from '@keeco/shared/auth';
-import { authSubjectId } from '@keeco/shared/auth/subject';
+import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
 import { useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { MessageCircle, Settings2, Download, BookOpen } from 'lucide-react';
@@ -96,6 +97,9 @@ export function PluginLibraryRecord({
   const factsRef = useRef<HTMLElement>(null);
   const matching = installations.filter((row) => row.revision.digest === pkg.digest);
   const active = activePackageInstall(pkg, installations);
+  const launch = active && category === 'plugins' && (
+    <ApplicationSurface slot="plugin.launch" pluginPackage={pkg.packageKey} />
+  );
   const enabled = matching.find((row) =>
     ['active', 'partially_active'].includes(row.installation.observedState)
   );
@@ -114,7 +118,7 @@ export function PluginLibraryRecord({
     installed: !!(pkg.platformState || pkg.runtimeControl) || installations.length > 0,
     enabledId: enabled?.installation.id,
     active: pkg.runtimeControl?.active ?? (pkg.platformState === 'active' || !!active),
-    localOwner: user?.kind === 'local-owner',
+    localOwner: isLocalOwner(user),
     management,
     manageAccounts: accountManagement,
     onInstall,
@@ -388,7 +392,7 @@ export function PluginLibraryRecord({
           >
             {copy('管理共享')}
           </Link>
-          {user?.kind === 'local-owner' && matching.length === 1 && (
+          {isLocalOwner(user) && matching.length === 1 && (
             <PluginMcpSharing
               installationId={matching[0]!.installation.id}
               packageKey={pkg.packageKey}
@@ -523,6 +527,7 @@ export function PluginLibraryRecord({
             installations.length ? (
               <>
                 {builtinEnablement}
+                {launch}
                 {headerEnablement && (
                   <PluginEnableSwitch
                     row={headerEnablement}
@@ -537,27 +542,27 @@ export function PluginLibraryRecord({
                     {copy('管理')}
                   </Button>
                 )}
-                {category === 'plugins'
-                  ? moreActions
-                  : active &&
-                    examples[0] && (
-                      <Button
-                        type="primary"
-                        icon={<MessageCircle size={16} />}
-                        onClick={() => draft(examples[0]!)}
-                      >
-                        {copy('立即试用')}
-                      </Button>
-                    )}
               </>
             ) : (
-              <>
-                {builtinEnablement}
-                {!builtinEnablement && !detail.ownsLifecycle && !servicePanel && install}
-                {showMoreActions && moreActions}
-              </>
+              builtinEnablement
             )
           }
+          primaryAction={
+            installations.length
+              ? category !== 'plugins' &&
+                active &&
+                examples[0] && (
+                  <Button
+                    type="primary"
+                    icon={<MessageCircle size={16} />}
+                    onClick={() => draft(examples[0]!)}
+                  >
+                    {copy('立即试用')}
+                  </Button>
+                )
+              : !builtinEnablement && !detail.ownsLifecycle && !servicePanel && install
+          }
+          more={(installations.length ? category === 'plugins' : showMoreActions) && moreActions}
           sections={primarySections}
         >
           {!accessAfterEntry && connectionAndAccess}
@@ -599,20 +604,23 @@ export function PluginLibraryRecord({
         actions={
           <>
             {builtinEnablement}
+            {launch}
             <div className="plugin-header-install-slot" ref={setHeaderActions} />
             {category !== 'plugins' && (
               <Button variant="outlined" icon={<BookOpen size={16} />} onClick={onDetail}>
                 {copy('查看详情')}
               </Button>
             )}
-            {!builtinEnablement &&
-              !detail.ownsLifecycle &&
-              !servicePanel &&
-              !installations.length &&
-              install}
-            {showMoreActions && moreActions}
           </>
         }
+        primaryAction={
+          !builtinEnablement &&
+          !detail.ownsLifecycle &&
+          !servicePanel &&
+          !installations.length &&
+          install
+        }
+        more={showMoreActions && moreActions}
       >
         {detail.body}
         {managedService}

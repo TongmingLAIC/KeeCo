@@ -1,11 +1,12 @@
+import { postgresEngine } from '@keeco/storage';
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import {
-  PgAgentPlatformStore,
   WorkflowAuthoringService,
-  WorkflowLifecycleService
+  WorkflowLifecycleService,
+  SqlAgentPlatformStore
 } from '@keeco/agent-platform';
 import { accountWorld, accountCookie } from './helpers/account-world.js';
 import { definition, start, end, edge, literal } from './helpers/graph-driver-fixtures.js';
@@ -51,7 +52,9 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         return response.json();
       };
       const team = await request('/api/v1/team-spaces', { name: 'Workflow resources' }, 201);
-      const platform = new PgAgentPlatformStore(pool);
+      const platform = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+        personalDataOwner: 'accountId'
+      });
       const authoring = new WorkflowAuthoringService(platform);
       const lifecycle = new WorkflowLifecycleService(platform);
       const publish = async (tenantId: string, subjectId: string, name: string) => {

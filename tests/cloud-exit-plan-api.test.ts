@@ -4,12 +4,12 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { SqliteDatabase } from '@keeco/storage/local';
+import { resolvePersonalDataRoot, SqliteDatabase } from '@keeco/storage/local';
 import { cloudExitPlanResponseSchema } from '@keeco/contracts';
 import {
   CloudExitService,
-  SqliteHandoffStore,
-  SqliteSyncStateStore,
+  openSqliteHandoffStore,
+  openSqliteSyncStateStore,
   type ExitResourceInput,
   type HandoffRecord
 } from '@keeco/session';
@@ -103,11 +103,9 @@ describe('cloud-exit plan route', () => {
 
   beforeAll(async () => {
     directory = await mkdtemp(join(tmpdir(), 'keeco-cloud-exit-'));
-    database = await SqliteDatabase.open(join(directory, 'data', 'keeco.sqlite3'));
-    const syncState = new SqliteSyncStateStore(database);
-    await syncState.initialize();
-    const handoffs = new SqliteHandoffStore(database);
-    await handoffs.initialize();
+    database = await SqliteDatabase.open(resolvePersonalDataRoot(directory).databaseFile);
+    const syncState = await openSqliteSyncStateStore(database);
+    const handoffs = await openSqliteHandoffStore(database);
 
     facts = scriptedFacts();
     const service = new CloudExitService({ state: syncState, handoffs, facts });
@@ -238,7 +236,7 @@ describe('cloud-exit plan route', () => {
       { resourceKind: 'session', resourceId: 'ses-3', authority: 'cloud', governance: 'none' }
     ]);
     // The handoff store is seeded through its own create(), never faked.
-    const seeded = new SqliteHandoffStore(database);
+    const seeded = await openSqliteHandoffStore(database);
     await seeded.create(
       handoffRecord({
         transferId: 'tr-exit-sealed',
@@ -256,8 +254,7 @@ describe('cloud-exit plan route', () => {
   });
 
   it('lists unsettled intents as unsynced writes that block the exit', async () => {
-    const state = new SqliteSyncStateStore(database);
-    await state.initialize();
+    const state = await openSqliteSyncStateStore(database);
     facts.setResources([
       { resourceKind: 'artifact', resourceId: 'art-9', authority: 'local', governance: 'none' }
     ]);

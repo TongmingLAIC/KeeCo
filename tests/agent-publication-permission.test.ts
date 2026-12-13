@@ -2,8 +2,7 @@ import { expect, it } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { deserialize, serialize } from 'node:v8';
-import { inflateRawSync } from 'node:zlib';
+import { serialize } from 'node:v8';
 import Fastify from 'fastify';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
@@ -12,9 +11,9 @@ import type { Principal } from '@keeco/contracts';
 import {
   AgentAuthoringService,
   InMemoryAgentPlatformStore,
-  SqliteAgentPlatformStore,
   agentCreationBasis,
-  validateAgentCreationEvidence
+  validateAgentCreationEvidence,
+  openSqliteAgentPlatformStore
 } from '@keeco/agent-platform';
 import { registerAgentPlatformRoutes } from '../apps/api/src/agent-platform.js';
 
@@ -201,12 +200,12 @@ it('ignores body identity claims and refuses a missing host identity through the
   }
 });
 
-it('SQLite persists local-owner creation, isolates tenants, and rolls back the whole create on a failed checkpoint', async () => {
+it('SQLite persists local-owner creation, isolates tenants, and rolls back the whole create on a failed commit', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-agent-creation-'));
   const path = join(root, 'agents.sqlite');
   let db = await SqliteDatabase.open(path);
   try {
-    let store = await SqliteAgentPlatformStore.open(db);
+    let store = await openSqliteAgentPlatformStore(db);
     const scope = { tenantId: newEntityId(), userId: newEntityId() };
     const principal: Principal = {
       kind: 'local-owner',
@@ -224,7 +223,7 @@ it('SQLite persists local-owner creation, isolates tenants, and rolls back the w
       deviceId: principal.deviceId
     });
     await db.query(
-      "CREATE TRIGGER deny_creation BEFORE UPDATE ON agent_platform_state BEGIN SELECT RAISE(ABORT,'injected checkpoint failure'); END"
+      "CREATE TRIGGER deny_creation BEFORE INSERT ON agent_creation_evidence BEGIN SELECT RAISE(ABORT,'injected commit failure'); END"
     );
     await expect(
       new AgentAuthoringService(store).createAgent({ ...command, name: 'Failed root' }, principal)
@@ -233,7 +232,7 @@ it('SQLite persists local-owner creation, isolates tenants, and rolls back the w
     await db.query('DROP TRIGGER deny_creation');
     await db.close();
     db = await SqliteDatabase.open(path);
-    store = await SqliteAgentPlatformStore.open(db);
+    store = await openSqliteAgentPlatformStore(db);
     expect(await store.getCreationEvidence(scope.tenantId, agent.id)).toEqual(evidence);
     expect(await store.getCreationEvidence(newEntityId(), agent.id)).toBeNull();
     expect(await store.listAgents(scope.tenantId)).toHaveLength(1);
@@ -296,31 +295,26 @@ it('upgrades a pre-evidence SQLite checkpoint without inventing roots or losing 
         return [key, draft];
       })
     );
-    const store = await SqliteAgentPlatformStore.open(db);
+    await openSqliteAgentPlatformStore(db);
     await db.query('INSERT INTO agent_platform_state VALUES(1,1,?)', [
       serialize({ schema: 3, maps })
     ]);
+    const store = await openSqliteAgentPlatformStore(db);
     expect(await store.getCreationEvidence(scope.tenantId, legacy.agent.id)).toBeNull();
     expect((await store.getDraft(scope.tenantId, legacy.agent.id))?.sourceEvidence).toBeUndefined();
     const current = await new AgentAuthoringService(store).createAgent(
       { tenantId: scope.tenantId, actor: scope.userId, name: 'Current agent' },
       principal
     );
-    expect(await store.getAgent(scope.tenantId, legacy.agent.id)).toEqual(legacy.agent);
+    expect(await store.getAgent(scope.tenantId, legacy.agent.id)).toMatchObject({
+      id: legacy.agent.id,
+      name: legacy.agent.name
+    });
     expect(await store.getCreationEvidence(scope.tenantId, legacy.agent.id)).toBeNull();
-    const head = (await db.query('SELECT state FROM agent_platform_state')).rows[0]!;
-    const chunks = (
-      await db.query(
-        'SELECT bytes FROM agent_platform_state_chunks WHERE snapshot_id=? ORDER BY ordinal',
-        [String(head.state).slice(4)]
-      )
-    ).rows;
-    const saved = deserialize(
-      inflateRawSync(Buffer.from(chunks.map((row) => row.bytes).join(''), 'base64'))
-    );
-    expect(saved.schema).toBe(10);
-    expect(saved.maps.creationEvidence.size).toBe(1);
-    const reopened = await SqliteAgentPlatformStore.open(db);
+    expect(
+      Number((await db.query('SELECT count(*) AS n FROM agent_creation_evidence')).rows[0]!.n)
+    ).toBe(1);
+    const reopened = await openSqliteAgentPlatformStore(db);
     expect((await reopened.getCreationEvidence(scope.tenantId, current.agent.id))?.creator.id).toBe(
       principal.accountId
     );

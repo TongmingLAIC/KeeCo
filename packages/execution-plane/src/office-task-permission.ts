@@ -451,9 +451,7 @@ export class OfficeTaskPermissionEvidence {
     const principal = origin.input.principal!;
     const head = (
       await this.query(
-        this.sqlite
-          ? `SELECT version,content_digest FROM document_sync_heads WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3`
-          : `SELECT version,content_digest FROM document_revisions WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3 ORDER BY version DESC LIMIT 1`,
+        'SELECT version,content_digest FROM document_revisions WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3 ORDER BY version DESC LIMIT 1',
         [origin.tenantId, principal.subject.id, documentId]
       )
     ).rows[0];
@@ -470,9 +468,7 @@ export class OfficeTaskPermissionEvidence {
     if (!(await this.lineage(run)).length) return null;
     const row = (
       await this.query(
-        this.sqlite
-          ? 'SELECT version,content_digest,format,source_name FROM document_sync_heads WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3'
-          : 'SELECT version,content_digest,format,source_name FROM document_revisions WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3 ORDER BY version DESC LIMIT 1',
+        'SELECT version,content_digest,format,source_name FROM document_revisions WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3 ORDER BY version DESC LIMIT 1',
         [run.tenantId, run.input.principal!.subject.id, documentId]
       )
     ).rows[0];

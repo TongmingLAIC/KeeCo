@@ -729,6 +729,47 @@
   min-width: 156px;
   gap: 2px;
 }
+.office-ppt-theme-menu {
+  display: grid;
+  min-width: 220px;
+  max-height: min(420px, 60dvh);
+  overflow-y: auto;
+  gap: 4px;
+  padding: 4px;
+}
+.office-ppt-theme-group {
+  display: grid;
+  gap: 2px;
+}
+.office-ppt-theme-swatch {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  height: 30px;
+}
+.office-ppt-theme-swatch i,
+.office-ppt-theme-variant i {
+  width: 12px;
+  height: 12px;
+  border-radius: var(--keeco-radius-sm);
+}
+.office-ppt-theme-swatch > span {
+  margin-inline: 4px auto;
+}
+.office-ppt-theme-variants {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding-inline-start: 20px;
+}
+.office-ppt-theme-variant {
+  display: inline-flex;
+  gap: 2px;
+  height: 24px;
+  padding-inline: 4px;
+}
 .office-ppt-settings-menu .office-pending-command,
 .office-ppt-settings-menu .keeco-button {
   width: 100%;
@@ -1013,11 +1054,23 @@
 .office-ppt-fill-transparency,
 .office-ppt-line-transparency,
 .office-ppt-text-insets,
+.office-ppt-picture-adjust,
 .office-ppt-paragraph-spacing,
 .office-ppt-auto-fit {
   display: flex;
   flex-direction: column;
   gap: var(--keeco-space-2);
+}
+.office-ppt-picture-adjust-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--keeco-space-2);
+}
+.office-ppt-picture-adjust-error {
+  margin: 0;
+  color: var(--keeco-color-danger);
+  font-size: var(--keeco-font-caption);
 }
 .office-ppt-character-spacing-current,
 .office-ppt-line-spacing-current,

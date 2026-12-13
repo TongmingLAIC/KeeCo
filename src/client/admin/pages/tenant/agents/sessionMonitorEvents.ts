@@ -44,6 +44,7 @@ const names: Record<string, string> = {
   'task.handoff': '任务交接',
   'delegation.updated': '委派进度',
   'context.compacted': '上下文已整理',
+  'context.compaction': '上下文整理',
   'skill.applied': '载入技能',
   'plugin.applied': '载入插件',
   'knowledge.retrieved': '知识检索',

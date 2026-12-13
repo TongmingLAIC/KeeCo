@@ -1,4 +1,5 @@
-import { PgWorkflowExecutionStore } from '@keeco/execution-plane';
+import { SqlWorkflowExecutionStore } from '@keeco/execution-plane';
+import { postgresEngine } from '@keeco/storage';
 import type { Pool } from 'pg';
 import type { PgWorkflowRuntime } from '@keeco/execution-plane';
 import type { WorkflowRouteOptions } from './workflows.js';
@@ -10,7 +11,9 @@ export function pgWorkflowHost(options: {
   wake?: () => void;
 }): Pick<WorkflowRouteOptions, 'listApprovers' | 'executions'> {
   const runtime = options.runtime;
-  const executions = new PgWorkflowExecutionStore(options.pool);
+  const executions = new SqlWorkflowExecutionStore(
+    postgresEngine(options.pool, { detached: true })
+  );
   return {
     async listApprovers(actor) {
       const result = await options.pool.query<{ id: string; email: string; display_name: string }>(

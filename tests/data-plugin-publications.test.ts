@@ -14,7 +14,8 @@ import {
   exploreData,
   type DataInvocation,
   type VersionRef
-} from '../packages/plugins/src/modules/data/index.js';
+} from '@keeco/plugins/data';
+import { openUnifiedDataStore, openDataPublications } from './helpers/local-stores.js';
 
 let root: string,
   db: SqliteDatabase,
@@ -36,7 +37,7 @@ async function open() {
     if (!allowed || source.resource.kind !== 'keeco') throw new Error('source_denied');
     return join(root, source.resource.entityId);
   };
-  store = await UnifiedDataStore.open(
+  store = await openUnifiedDataStore(
     db,
     {
       read: async (_inv, source) => readFile(path(source), 'utf8'),
@@ -49,7 +50,7 @@ async function open() {
       }
     }
   );
-  publications = await DataPublications.open(db, store);
+  publications = await openDataPublications(db, store);
 }
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'keeco-data-publications-'));
@@ -1056,12 +1057,11 @@ it('freezes exact bytes, resumes across runs, verifies after source updates and 
 });
 
 it('exports through the artifact owner, restores an immutable build and refuses tampering and revoked access', async () => {
-  const { ArtifactService, SqliteArtifactMetaStore, FsBlobStore } =
+  const { ArtifactService, openSqliteArtifactMetaStore, FsBlobStore } =
     await import('@keeco/artifacts');
-  const metadata = new SqliteArtifactMetaStore(db);
-  await metadata.initialize();
+  const metadata = await openSqliteArtifactMetaStore(db);
   const artifacts = new ArtifactService(metadata, new FsBlobStore(join(root, 'artifacts')));
-  const withArchives = await DataPublications.open(db, store, {
+  const withArchives = await openDataPublications(db, store, {
     put: async (content, name, idempotencyKey) => {
       const { record } = await artifacts.put({
         tenantId: inv.subjectId,

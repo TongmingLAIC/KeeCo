@@ -16,15 +16,17 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import type { Pool } from 'pg';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { SessionAdvance, SessionScheduler, type RunFacts } from '@keeco/execution-plane';
 import {
   PgSessionAdmission,
-  PgSessionStore,
   SessionService,
   type SessionActorRef,
-  type SessionExecutionPort
+  type SessionExecutionPort,
+  pgSessionStore,
+  type SqlSessionStore
 } from '@keeco/session';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -41,12 +43,12 @@ async function freshSchema(prefix: string): Promise<Pool> {
   const pool = createPool(database, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   return pool;
 }
 
@@ -116,7 +118,7 @@ class LedgerBackedPort implements SessionExecutionPort {
 }
 
 interface Instances {
-  store: PgSessionStore;
+  store: SqlSessionStore;
   admission: PgSessionAdmission;
   service: SessionService;
   scheduler: SessionScheduler;
@@ -124,7 +126,7 @@ interface Instances {
 
 /** Build a fresh object graph over the same durable schema ("a restart"). */
 function buildInstances(pool: Pool): Instances {
-  const store = new PgSessionStore(pool);
+  const store = pgSessionStore(pool);
   const admission = new PgSessionAdmission(pool);
   const service = new SessionService({ store, admission, execution: new LedgerBackedPort(pool) });
   const scheduler = new SessionScheduler({

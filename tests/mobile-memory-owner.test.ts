@@ -148,13 +148,13 @@ it('uses the shared SQLite document owner, current identity and private-session 
         scopes: [{ ...scope, id: newEntityId() }]
       })
     ).toMatchObject({ ok: false, status: 403 });
-    await expect(
-      call('memory.recall.preview', {
+    expect(
+      await call('memory.recall.preview', {
         query: '查询',
         scopes: [scope],
         accountId: newEntityId()
       })
-    ).rejects.toMatchObject({ code: 'trusted_payload_invalid' });
+    ).toMatchObject({ ok: false, status: 400, code: 'memory_invalid' });
     const sessionId = newEntityId();
     await stores.sessions.createSession({
       tenantId: account.scope!.tenantId,
@@ -196,8 +196,14 @@ it('uses the shared SQLite document owner, current identity and private-session 
     await documentTransfer!();
     current = false;
     await expect(documentTransfer!()).rejects.toMatchObject({ code: 'memory_denied' });
-    expect(await call('memory.document.get', scope)).toMatchObject({ ok: false, status: 403 });
+    expect(await call('memory.document.get', scope)).toMatchObject({ ok: false, status: 401 });
     current = true;
+    expect(
+      await call('memory.document.forget', {
+        scope: { kind: 'project', id: newEntityId() },
+        commandId: 'project-forget'
+      })
+    ).toMatchObject({ ok: false, status: 400, code: 'memory_invalid' });
     await call('memory.document.forget', { scope, commandId: 'isolated-forget' });
     await expect(documentTransfer!()).rejects.toMatchObject({ code: 'memory_conflict' });
     await expect(historyTransfer!()).rejects.toMatchObject({ code: 'memory_conflict' });
@@ -207,8 +213,9 @@ it('uses the shared SQLite document owner, current identity and private-session 
     };
     expect(history.history).toHaveLength(2);
     expect(history.history.every((entry) => entry.erased && entry.memory.text === '')).toBe(true);
-    await expect(call('memory.scopes', { accountId: newEntityId() })).rejects.toMatchObject({
-      code: 'trusted_payload_invalid'
+    expect(await call('memory.scopes', { accountId: newEntityId() })).toMatchObject({
+      status: 400,
+      code: 'memory_invalid'
     });
     const largeText = '忆'.repeat(1_000_000);
     await call('memory.document.save', {

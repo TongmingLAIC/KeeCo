@@ -1,6 +1,11 @@
 import { Tooltip } from '@keeco/components/basic';
-import type { LightweightChartPoint } from './LightweightCharts';
-import { formatAxisValue, formatMetricValue, type AnalysisTrendMetric } from './analysisMetrics';
+import {
+  formatAxisValue,
+  formatMetricValue,
+  type AnalysisPoint,
+  type AnalysisTrendMetric
+} from './analysisMetrics';
+import './HomeUsageTrend.css';
 
 /** CSS plot preserves readable text at every viewport width. Values come from usage statistics. */
 export function HomeUsageTrend({
@@ -8,13 +13,14 @@ export function HomeUsageTrend({
   metric,
   interval
 }: {
-  data: LightweightChartPoint[];
+  data: AnalysisPoint[];
   metric: AnalysisTrendMetric;
   interval: 'hour' | 'day' | 'month';
 }) {
   const maximum = Math.max(0, ...data.map((point) => point.y));
   const magnitude = maximum > 0 ? 10 ** Math.floor(Math.log10(maximum)) : 1;
-  const rawStep = maximum / magnitude <= 2 ? magnitude / 2 : magnitude;
+  const ratio = maximum / magnitude;
+  const rawStep = ratio <= 2 ? magnitude / 2 : ratio <= 5 ? magnitude : magnitude * 2;
   const step = metric === 'requests' || metric === 'tokens' ? Math.max(1, rawStep) : rawStep;
   const tickCount = maximum > 0 ? Math.ceil(maximum / step) : 3;
   const ceiling = step * tickCount;

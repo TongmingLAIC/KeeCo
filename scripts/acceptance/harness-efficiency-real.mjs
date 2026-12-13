@@ -210,7 +210,7 @@ try {
       passed: false
     };
     report.results.push(result);
-    const [{ seq }] = await query('SELECT COALESCE(MAX(seq),0) AS seq FROM usage_events');
+    const earlier = new Set((await query('SELECT id FROM usage_events')).map(({ id }) => id));
     const wireStart = meter.calls.length;
     const previousRuns = new Set();
     const { sessionId } = await api('/api/v1/sessions', {
@@ -370,17 +370,18 @@ try {
       ? Math.round(firstAnswer - start)
       : null;
     result.elapsedMs = Math.round(performance.now() - start);
-    const rows = await query('SELECT record FROM usage_events WHERE seq>? ORDER BY seq', [seq]);
-    result.usage = rows.map(({ record }) => {
-      const u = JSON.parse(record);
-      return {
-        requestId: u.requestId,
+    const rows = await query(
+      'SELECT id,request_id,status,usage_detail,cost_decimal,currency FROM usage_events ORDER BY created_at,id'
+    );
+    result.usage = rows
+      .filter(({ id }) => !earlier.has(id))
+      .map((u) => ({
+        requestId: u.request_id,
         status: u.status,
-        usage: u.usage,
-        costDecimal: u.costDecimal,
+        usage: JSON.parse(u.usage_detail),
+        costDecimal: u.cost_decimal,
         currency: u.currency
-      };
-    });
+      }));
     result.providerCalls = meter.calls.slice(wireStart);
     result.efficiency = summarizeInference(result.providerCalls);
     result.tools = [];

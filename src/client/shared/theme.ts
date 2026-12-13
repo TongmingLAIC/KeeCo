@@ -742,6 +742,10 @@ function buildCssVars(
   const tagScale = grayscaleHex.test(normalizeCustomThemeColor(scales.primary.base))
     ? deriveSemanticScale(monochromeTagBase[resolvedMode], resolvedMode, surfaces)
     : scales.primary;
+  // In-progress status must read as a hue even when the accent is grayscale.
+  const progressScale = grayscaleHex.test(normalizeCustomThemeColor(scales.info.base))
+    ? deriveSemanticScale(monochromeTagBase[resolvedMode], resolvedMode, surfaces)
+    : scales.info;
 
   const softAlpha = resolvedMode === 'dark' ? 0.16 : 0.11;
   const accentAlpha = resolvedMode === 'dark' ? 0.2 : 0.13;
@@ -766,6 +770,10 @@ function buildCssVars(
     '--keeco-color-info-border': scales.info.border,
     '--keeco-color-info-on-soft': scales.info.onSoft,
     '--keeco-color-info-muted': scales.info.muted,
+    '--keeco-color-progress': progressScale.base,
+    '--keeco-color-progress-soft': progressScale.soft,
+    '--keeco-color-progress-border': progressScale.border,
+    '--keeco-color-progress-on-soft': progressScale.onSoft,
     '--keeco-color-success': scales.success.base,
     '--keeco-color-success-hover': scales.success.hover,
     '--keeco-color-success-active': scales.success.active,

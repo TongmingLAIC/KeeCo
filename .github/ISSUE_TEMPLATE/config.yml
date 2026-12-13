@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Issue classification / Issue 分类规范
-    url: https://github.com/TongmingLAIC/KeeCo/blob/dev/.github/ISSUE_LABELS.md
+    url: https://github.com/TongmingLAIC/KeeCo/blob/main/.github/ISSUE_LABELS.md
     about: Read the type, label, priority and triage rules. / 查看类型、标签、优先级和分诊规则。
   - name: Security reports / 安全问题
-    url: https://github.com/TongmingLAIC/KeeCo/blob/dev/SECURITY.md
+    url: https://github.com/TongmingLAIC/KeeCo/blob/main/SECURITY.md
     about: Report suspected vulnerabilities privately. / 请通过私密渠道报告疑似漏洞。

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { Context } from '@keeco/cordis';
-import { createGenuiPlugin, PgGenuiStore } from '@keeco/genui';
+import { createGenuiPlugin, SqlGenuiStore } from '@keeco/genui';
 // Disposable browser check for standard GenUI, forms, questions and approvals; no model calls.
 // Uses only the dedicated test DB, temporary schema/attachments/cookie. Ctrl+C cleans up.
 import { randomBytes } from 'node:crypto';
@@ -9,8 +9,8 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { configSchema, loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { createPool, migrate } from '@keeco/storage';
-import { PgSessionStore, SessionItemProjection } from '@keeco/session';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { pgSessionStore, SessionItemProjection } from '@keeco/session';
 import { buildApp } from '../../apps/api/dist/app.js';
 const port = 4324;
 const schema = `genui_browser_${randomBytes(8).toString('hex')}`;
@@ -69,7 +69,7 @@ try {
   const {
     rows: [user]
   } = await pool.query('SELECT id,tenant_id FROM identity_users WHERE email=$1', [email]);
-  const store = new PgSessionStore(pool);
+  const store = pgSessionStore(pool);
   const sessionId = newEntityId(),
     scope = { tenantId: user.tenant_id };
   await store.createSession({
@@ -123,7 +123,7 @@ try {
   ]);
   const surfaces = genuiContext.genui.bindSession({
     store,
-    surfaces: new PgGenuiStore(pool),
+    surfaces: new SqlGenuiStore(postgresEngine(pool, { detached: true })),
     handlers: new Map([['session.input', async () => ({ inputRef: newEntityId() })]])
   });
   const button = (id, text, variant = 'default', extra = {}) => [
@@ -324,7 +324,12 @@ try {
       /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
     );
     assert.equal(
-      (await new PgGenuiStore(pool).getSurface(scope, card.surfaceId)).components[0].query,
+      (
+        await new SqlGenuiStore(postgresEngine(pool, { detached: true })).getSurface(
+          scope,
+          card.surfaceId
+        )
+      ).components[0].query,
       '中文 & a=b'
     );
     for (const prefix of ['/api/v1/genui/surfaces/', '/api/v1/surfaces/']) {

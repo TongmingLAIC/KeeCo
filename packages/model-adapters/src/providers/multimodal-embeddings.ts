@@ -184,6 +184,33 @@ export function prepareMultimodalEmbeddingRequest(
       'Embedding task selection is not supported by this provider'
     );
   const items = multimodalEmbeddingItems(request.body);
+  if (upstream === 'ark.multimodal.embeddings') {
+    if (items.length !== 1)
+      return invalid('Ark returns one vector per request. Send one item or one fused group.');
+    if (request.body['task'] !== undefined)
+      return invalid('Ark does not implement the shared embedding task parameter');
+    const dimensions = request.body['dimensions'];
+    if (dimensions !== undefined && dimensions !== 1024 && dimensions !== 2048)
+      return invalid('Ark supports embedding dimensions 1024 and 2048');
+    const item = items[0]!;
+    const input = (item.type === 'multimodal' ? item.content : [item]).map((part) => {
+      if (part.type === 'text') return { type: 'text', text: part.text };
+      if ((part.type !== 'image' && part.type !== 'video') || part.source.type !== 'base64')
+        return invalid('Ark embeddings accept text, images and video');
+      const type = part.type === 'image' ? 'image_url' : 'video_url';
+      return { type, [type]: { url: `data:${part.source.media_type};base64,${part.source.data}` } };
+    });
+    return {
+      ...request,
+      protocol: upstream,
+      body: {
+        model,
+        input,
+        encoding_format: 'float',
+        ...(dimensions === undefined ? {} : { dimensions })
+      }
+    };
+  }
   const part = (item: EmbeddingContent): Record<string, unknown> => {
     if (item.type === 'text') return { text: item.text };
     if (item.source.type !== 'base64')
@@ -274,6 +301,16 @@ export function normalizeMultimodalEmbeddingResponse(
     throw new ProviderHttpError('provider_invalid_response', 502, 'Invalid embedding response');
   let data: unknown = body['data'];
   let usage: unknown = body['usage'];
+  if (upstream === 'ark.multimodal.embeddings') {
+    const vector = asRecord(data)?.['embedding'];
+    if (
+      !Array.isArray(vector) ||
+      !vector.length ||
+      !vector.every((value) => typeof value === 'number' && Number.isFinite(value))
+    )
+      throw new ProviderHttpError('provider_invalid_response', 502, 'Invalid Ark embedding');
+    data = [{ index: 0, embedding: vector }];
+  }
   if (upstream === 'gemini.embeddings') {
     const vectors = Array.isArray(body['embeddings']) ? body['embeddings'] : [body['embedding']];
     data = vectors.map((item, index) => ({ index, embedding: asRecord(item)?.['values'] }));

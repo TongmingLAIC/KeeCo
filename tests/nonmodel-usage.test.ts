@@ -1,5 +1,12 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { sqliteEngine } from '@keeco/storage/driver';
+import { SqliteDatabase } from '@keeco/storage/local';
 import {
+  SqlNonModelUsageLedger,
+  usageNonModelEventsTable,
   InMemoryUsageStore,
   UsageMeter,
   UsageOutboxFlusher,
@@ -467,5 +474,78 @@ describe('non-model metering assembly unit', () => {
     expect(() => new NonModelUsageMetering(ledger, { batchSize: 0 })).toThrow(
       'invalid usage outbox bounds'
     );
+  });
+});
+
+describe('non-model ledger over a storage engine', () => {
+  it('records, pages, totals and replays facts with the same identity rules', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'keeco-nonmodel-sql-'));
+    const db = await SqliteDatabase.open(join(directory, 'db.sqlite'));
+    try {
+      const engine = sqliteEngine(db);
+      for (const sql of engine.createTable(usageNonModelEventsTable)) await engine.query(sql);
+      const ledger = new SqlNonModelUsageLedger(engine);
+      const outcomes = await Promise.all(
+        Array.from({ length: 5 }, () => ledger.recordNonModel(fact({ sentBytes: 15 })))
+      );
+      expect(outcomes.filter((value) => value.outcome === 'recorded')).toHaveLength(1);
+      for (const change of [{ receivedBytes: 999 }, { id: 'another-event' }])
+        await expect(ledger.recordNonModel(fact(change))).rejects.toMatchObject({
+          code: 'identity_conflict'
+        });
+      for (let index = 0; index < 4; index++)
+        await ledger.recordNonModel(
+          fact({
+            id: `event-${index}`,
+            requestId: `request-${index}`,
+            status: 'failed',
+            receivedBytes: Number.MAX_SAFE_INTEGER,
+            subject: { kind: index === 3 ? 'user' : 'service', id: 'same' }
+          })
+        );
+      const first = await ledger.listNonModel('tenant', { limit: 3 });
+      expect(first.events.map((event) => event.id)).toEqual(['event', 'event-0', 'event-1']);
+      const rest = await ledger.listNonModel('tenant', { limit: 3, cursor: first.nextCursor! });
+      expect(rest.events.map((event) => event.id)).toEqual(['event-2', 'event-3']);
+      expect(rest.nextCursor).toBeNull();
+      expect(
+        (await ledger.listNonModel('tenant', { subject: { kind: 'user', id: 'same' } })).events
+      ).toHaveLength(1);
+      expect(await ledger.totalsNonModel('tenant', { action: 'fetch' })).toEqual({
+        events: '5',
+        requestCount: '10',
+        receivedBytes: String(4n * BigInt(Number.MAX_SAFE_INTEGER) + 123n),
+        knownSentBytes: '15',
+        unknownSentBytesEvents: '4',
+        byStatus: { succeeded: '1', failed: '4' },
+        billable: false
+      });
+
+      const outbox = ledger.nonModelOutbox();
+      const pending = fact({ id: 'pending', requestId: 'pending' });
+      expect(await outbox.accept(pending, at)).toEqual({ outcome: 'recorded', state: 'pending' });
+      const [old] = await outbox.claimDue(10, at, 10);
+      expect(old?.event).toEqual(pending);
+      expect(await outbox.claimDue(10, at, 10)).toEqual([]);
+      const later = '2026-09-19T05:00:00.011Z';
+      const [current] = await outbox.claimDue(10, later, 10);
+      await outbox.markFailed(old!.id, 1, 'record_failed', later, old!.leaseToken);
+      await outbox.markFailed(current!.id, 1, 'record_failed', later, current!.leaseToken);
+      const [next] = await outbox.claimDue(10, later, 10);
+      expect(next?.attempts).toBe(1);
+      await expect(outbox.markDelivered(next!.id, next!.leaseToken)).rejects.toMatchObject({
+        code: 'unavailable'
+      });
+      expect(await ledger.recordNonModel(pending)).toEqual({
+        outcome: 'duplicate',
+        state: 'recorded'
+      });
+      await outbox.markDelivered(next!.id, next!.leaseToken);
+      expect(await outbox.pendingCount()).toBe(0);
+      expect((await ledger.listNonModel('tenant')).events).toHaveLength(6);
+    } finally {
+      await db.close();
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });

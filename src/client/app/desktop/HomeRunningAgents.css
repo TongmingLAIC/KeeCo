@@ -1,0 +1,102 @@
+.home-agent-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  min-width: 0;
+}
+.home-agent-tile {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  min-width: 92px;
+  max-width: 144px;
+  cursor: pointer;
+}
+.home-agent-avatar {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+}
+.home-agent-avatar img {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+}
+.home-agent-count {
+  position: absolute;
+  top: -9px;
+  right: -12px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--keeco-radius-pill);
+  background: var(--sess-accent);
+  color: white;
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-strong);
+  outline: 2px solid var(--sess-surface);
+}
+.home-agent-name {
+  font-size: var(--keeco-font-caption);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.home-agent-popover {
+  padding: 12px 8px 8px;
+  color: var(--ant-color-text);
+}
+.home-agent-popover-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 8px;
+}
+.home-agent-popover-heading > span,
+.home-agent-scope,
+.home-agent-session-count {
+  font-size: var(--keeco-font-caption);
+  color: var(--ant-color-text-secondary);
+}
+.home-agent-scope {
+  margin: 6px 8px 12px;
+}
+.home-agent-session-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 300px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.home-agent-session-list :is(a, button) {
+  width: 100%;
+  text-align: start;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-decoration: none;
+}
+.home-agent-session-list :is(a, button) > span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.home-agent-session-list svg {
+  flex-shrink: 0;
+}
+
+.home-agent-scope-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
+  cursor: pointer;
+}

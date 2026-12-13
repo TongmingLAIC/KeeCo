@@ -11,6 +11,7 @@ import type { PeerConnectionsStatus, PeerGrantView } from '@keeco/contracts';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 import { setLocalPluginAvailability } from './helpers/local-application-permissions.js';
 import { expectedToolApprovals } from './fixtures/expected-tool-approvals.js';
+import { parseNativePeerToolJson } from './helpers/native-peer-tool.js';
 
 let root: string, a: Host, b: Host, pairingId: string, grant: PeerGrantView;
 type Host = Awaited<ReturnType<typeof host>>;
@@ -206,7 +207,7 @@ it('discovers, authorizes and consumes peer materials through real native runs; 
       let result = {} as Result;
       if (last) {
         try {
-          result = JSON.parse(last.content);
+          result = parseNativePeerToolJson(last);
         } catch {
           result = { text: last.content } as Result;
         }

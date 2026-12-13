@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { publishSkillThroughRoot } from './helpers/app-store-skill-route.js';
 it('publishes through the actual local host authenticated Skill publication route', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-store-skill-root-'));

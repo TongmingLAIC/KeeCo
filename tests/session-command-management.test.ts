@@ -1,7 +1,7 @@
 import { Context } from '@keeco/cordis';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
 import { newEntityId } from '@keeco/ids';
-import { SqliteStandardPluginStore, StandardPluginService } from '@keeco/plugin-platform';
+import { openSqliteStandardPluginStore, StandardPluginService } from '@keeco/plugin-platform';
 import { SqliteDatabase } from '@keeco/storage/local';
 import Fastify from 'fastify';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -20,7 +20,7 @@ it('uses unified management, preserves disabled state across restart and fences 
   let allowed = true;
   let commandRoot = new Context();
   let commands = new SessionCommandPlugins(commandRoot);
-  const store = await SqliteStandardPluginStore.open(db, async (tenantId) => ({
+  const store = await openSqliteStandardPluginStore(db, async (tenantId) => ({
     kind: 'enterprise',
     id: tenantId
   }));

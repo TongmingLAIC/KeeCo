@@ -1,6 +1,6 @@
 import {
-  SqliteAccountIdentityStore,
-  SqliteLocalOwnerStore,
+  openSqliteAccountIdentityStore,
+  openSqliteLocalOwnerStore,
   type SqliteOwnerDatabase
 } from '@keeco/identity';
 import { mobileTestSecrets } from './mobile-secrets.js';
@@ -12,7 +12,7 @@ export async function ensureTestLocalOwner(db: SqliteOwnerDatabase) {
 
 export async function openTestLocalOwner(db: SqliteOwnerDatabase) {
   const secrets = mobileTestSecrets(db.path);
-  const store = await SqliteLocalOwnerStore.open(db, {
+  const store = await openSqliteLocalOwnerStore(db, {
     deviceName: 'Isolated test host',
     sessionTtlMs: 60_000,
     sealer: {
@@ -26,7 +26,7 @@ export async function openTestLocalOwner(db: SqliteOwnerDatabase) {
 
 /** Seed the historical account before the real owner migration on an isolated database. */
 export async function seedLegacyLocalAccount(db: SqliteOwnerDatabase) {
-  const legacy = await SqliteAccountIdentityStore.open(db, {
+  const legacy = await openSqliteAccountIdentityStore(db, {
     sessionTtlMs: 60_000,
     rememberMeTtlMs: 60_000
   });

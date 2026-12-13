@@ -1,6 +1,6 @@
-import { readResourceIdentity } from '@keeco/identity';
+import type { ResourceIdentity, ResourceIdentitySource } from '@keeco/identity';
+import type { StorageEngine } from '@keeco/storage';
 import { isDeepStrictEqual } from 'node:util';
-import type { Pool } from 'pg';
 import type { AgentContextContributor } from '@keeco/agent-context';
 import {
   projectTaskContinuation,
@@ -15,10 +15,17 @@ export interface TaskContinuationAccess {
   resolveOwner(run: WorkingRunIdentity): Promise<string | null>;
 }
 type Source = Pick<RunStore, 'getWorkingIdentity' | 'getWorkingSnapshot' | 'revalidateSessionRun'>;
+/** The identity directory's current account and members for a principal. */
+export type ResourceIdentityReader = (
+  source: ResourceIdentitySource
+) => Promise<ResourceIdentity | null>;
 
 /** First personal closure: automation provenance is retained, and only sealed mainline continuations qualify. */
-export class PgPersonalTaskContinuationAccess implements TaskContinuationAccess {
-  constructor(private readonly pool: Pool) {}
+export class SqlPersonalTaskContinuationAccess implements TaskContinuationAccess {
+  constructor(
+    private readonly engine: StorageEngine,
+    private readonly readIdentity: ResourceIdentityReader
+  ) {}
   async resolveOwner(run: WorkingRunIdentity) {
     const principal = run.input.principal;
     const context = run.input.sessionContext;
@@ -37,15 +44,14 @@ export class PgPersonalTaskContinuationAccess implements TaskContinuationAccess 
     // Scheduled tasks now enter Session too. An initial automation run may
     // contribute only when the trusted entry's durable input actually owns it.
     if (principal.source === 'automation' && !context.continuationRunId) {
-      const admitted = await this.pool.query(
-        `SELECT 1 FROM session_inputs WHERE tenant_id=$1 AND session_id=$2
-         AND actor_type='service' AND actor_id='execution-entry' AND claim->>'claimedByRun'=$3`,
+      const admitted = await this.engine.query(
+        `SELECT 1 AS admitted FROM session_inputs WHERE tenant_id=? AND session_id=?
+         AND actor_type='service' AND actor_id='execution-entry' AND claimed_by_run=?`,
         [run.tenantId, context.sessionId, run.id]
       );
-      if (admitted.rowCount !== 1) return null;
+      if (admitted.rows.length !== 1) return null;
     }
-    const identity = await readResourceIdentity(
-      this.pool,
+    const identity = await this.readIdentity(
       principal.accountAuthentication
         ? { account: principal.accountAuthentication }
         : { user: { id: principal.subject.id, tenantId: principal.tenantId } }
@@ -57,29 +63,29 @@ export class PgPersonalTaskContinuationAccess implements TaskContinuationAccess 
       )
     )
       return null;
-    const result = await this.pool.query<{ account_id: string }>(
+    const result = await this.engine.query(
       `SELECT a.id AS account_id FROM identity_accounts a
        JOIN identity_account_memberships m ON m.account_id=a.id AND m.status='linked'
        JOIN identity_users u ON u.id=m.user_id AND u.tenant_id=m.tenant_id AND u.status='active'
        JOIN identity_tenants t ON t.id=u.tenant_id AND t.status='active' AND NOT t.sso_required
-       JOIN sessions s ON s.id=$3 AND s.tenant_id=t.id AND s.workspace_id=$4
+       JOIN sessions s ON s.id=? AND s.tenant_id=t.id AND s.workspace_id=?
          AND s.owner_type='human' AND s.owner_id=u.id AND s.lifecycle='open'
-       WHERE a.status='active' AND a.id=$6 AND t.id=$1 AND u.id=$2
+       WHERE a.status='active' AND a.id=? AND t.id=? AND u.id=?
        AND EXISTS (SELECT 1 FROM session_memberships sm WHERE sm.session_id=s.id AND sm.tenant_id=t.id
          AND sm.principal_type='human' AND sm.principal_id=u.id AND sm.role='owner' AND sm.status='active'
-         AND (sm.history_grant OR COALESCE(sm.history_from_input_seq,s.next_input_seq)<=$5))
+         AND (sm.history_grant OR COALESCE(sm.history_from_input_seq,s.next_input_seq)<=?))
        AND NOT EXISTS (SELECT 1 FROM session_memberships sm WHERE sm.session_id=s.id AND sm.status='active'
          AND (sm.principal_type<>'human' OR sm.principal_id<>u.id))`,
       [
-        run.tenantId,
-        principal.subject.id,
         context.sessionId,
         run.workspaceId,
-        context.sourceInputSeq,
-        identity.accountId
+        identity.accountId,
+        run.tenantId,
+        principal.subject.id,
+        context.sourceInputSeq
       ]
     );
-    return result.rows.length === 1 ? result.rows[0]!.account_id : null;
+    return result.rows.length === 1 ? String(result.rows[0]!['account_id']) : null;
   }
 }
 
@@ -183,9 +189,13 @@ export function taskContinuationContributor(options: {
     }
   };
 }
-export function createPgTaskContinuationContributor(pool: Pool, source: Source) {
+export function createTaskContinuationContributor(
+  engine: StorageEngine,
+  readIdentity: ResourceIdentityReader,
+  source: Source
+) {
   return taskContinuationContributor({
     source,
-    access: new PgPersonalTaskContinuationAccess(pool)
+    access: new SqlPersonalTaskContinuationAccess(engine, readIdentity)
   });
 }

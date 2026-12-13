@@ -4,7 +4,7 @@ import type { AgentContextService } from '@keeco/agent-context';
 import type { ModelClient } from '@keeco/agent-runtime';
 import type { GovernedRouteRegistration, RunBindingReader } from '@keeco/execution-plane';
 import type { RunLedgerPort } from '@keeco/harness';
-import type { PgModelCatalogStore } from '@keeco/model-gateway';
+import type { SqlModelCatalogStore } from '@keeco/model-gateway';
 import type { createPool } from '@keeco/storage';
 import {
   assembleGatewayKeys,
@@ -117,7 +117,7 @@ describe('createCatalogHotSwap', () => {
     const catalogStore = {
       listProviders:
         overrides.listProviders ?? (async (_tenantId: string, _filter: unknown) => [provider])
-    } as unknown as PgModelCatalogStore;
+    } as unknown as SqlModelCatalogStore;
     const deps = {
       tenantId: 'tenant-1',
       catalogStore,

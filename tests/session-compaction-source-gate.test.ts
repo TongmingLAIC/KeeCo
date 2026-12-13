@@ -84,7 +84,7 @@ describe('Session compaction original source authorization', () => {
             traceReference: receipt.sourceItemId,
             trace: {
               runId: 'run',
-              tool: 'project.files.read',
+              tool: 'workspace.files.read',
               result: { text: 'private source bytes' },
               invocation: { arguments: 'private path' }
             }
@@ -94,7 +94,7 @@ describe('Session compaction original source authorization', () => {
     };
     const call = vi.fn(async (args) => {
       const history = JSON.stringify(args.generate.transcript);
-      expect(history).toContain('project.files.read');
+      expect(history).toContain('workspace.files.read');
       expect(history).toContain('receiptItemId');
       expect(history).not.toMatch(/private source bytes|private path/);
       return { content: '历史有一次读取，请重读当前文件。', modelFingerprint: 'live' };

@@ -13,16 +13,12 @@ import {
 } from '@keeco/agent-runtime';
 import type { ExecutionCommand } from '@keeco/contracts';
 import { createAgentRunSessionExecutionPort, NativeAgentTools } from '@keeco/execution-plane';
-import {
-  SessionService,
-  SqliteAdmissionRunPort,
-  SqliteRunBindingPort,
-  SqliteSessionAdmission,
-  SqliteSessionStore
-} from '@keeco/session';
+import { SessionService, migrateSqliteSessions } from '@keeco/session';
 import type { MemoryCommands } from '@keeco/memory';
 import { wireProbeCommand } from './execution-binding/fixtures.js';
 import { evidenceFixture } from './fixtures/session-evidence.js';
+import { unmigratedSessionStore } from './helpers/unmigrated-session-store.js';
+import { localAdmissionRunPort, localSessionAdmission } from './helpers/local-stores.js';
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -36,7 +32,7 @@ async function openLedgers() {
   const runs = await SqliteRunStore.open(database, {
     sessions: new PgMirroringSessionLedgerQueries(database)
   });
-  const sessions = new SqliteSessionStore(database, new SqliteRunBindingPort(database));
+  const sessions = unmigratedSessionStore(database);
   const migrate = database.migrate.bind(database);
   const legacy = vi
     .spyOn(database, 'migrate')
@@ -44,7 +40,7 @@ async function openLedgers() {
       if (domain !== 'session-companion-run-retirement') await migrate(domain, version, steps);
     });
   try {
-    await sessions.initialize();
+    await migrateSqliteSessions(database);
   } finally {
     legacy.mockRestore();
   }
@@ -166,7 +162,7 @@ it('revokes legacy Run bindings at upgrade and cancels pending work through Sess
   await database.query(
     `INSERT INTO session_aliases (tenant_id, source_kind, source_id, session_id, created_at)
      VALUES (?, 'personal-companion', ?, ?, ?)`,
-    [tenantId, ownerId, sessionId, now.getTime()]
+    [tenantId, ownerId, sessionId, now.toISOString()]
   );
   const ceilings = [
     { companionPolicy: { accountId: ownerId, revision: 1 } },
@@ -194,8 +190,8 @@ it('revokes legacy Run bindings at upgrade and cancels pending work through Sess
         JSON.stringify(ceiling),
         'advance',
         '{}',
-        now.getTime(),
-        now.getTime()
+        now.toISOString(),
+        now.toISOString()
       ]
     );
   }
@@ -257,14 +253,14 @@ it('revokes legacy Run bindings at upgrade and cancels pending work through Sess
         await migrate(domain, version, steps);
     });
   try {
-    await sessions.initialize();
+    await migrateSqliteSessions(database);
   } finally {
     legacy.mockRestore();
   }
   await expect(runs.revalidateSessionRun('greeting')).resolves.toEqual({ ok: true });
 
-  await sessions.initialize();
-  await sessions.initialize();
+  await migrateSqliteSessions(database);
+  await migrateSqliteSessions(database);
   await expect(
     sessions.bindRun(
       { tenantId },
@@ -307,7 +303,7 @@ it('revokes legacy Run bindings at upgrade and cancels pending work through Sess
   });
   const service = new SessionService({
     store: sessions,
-    admission: new SqliteSessionAdmission(database, new SqliteAdmissionRunPort(database)),
+    admission: localSessionAdmission(database, localAdmissionRunPort(database)),
     execution: createAgentRunSessionExecutionPort({
       workspaceId,
       runStore: runs,
@@ -370,8 +366,8 @@ it('retires stamped delegations and fences attached and unattached children with
           entry.state === 'settled' ? '{"text":"keep result"}' : null,
           ownerId,
           JSON.stringify(entry.stamped ? { companionPolicy: { ownerId, revision: 1 } } : {}),
-          now.getTime(),
-          now.getTime()
+          now.toISOString(),
+          now.toISOString()
         ]
       );
       if (entry.state !== 'settled')
@@ -402,8 +398,8 @@ it('retires stamped delegations and fences attached and unattached children with
       );
     }
 
-    await sessions.initialize();
-    await sessions.initialize();
+    await migrateSqliteSessions(database);
+    await migrateSqliteSessions(database);
     for (const entry of cases) {
       const canceled = entry.stamped && entry.state !== 'settled';
       const { rows } = await database.query(
@@ -419,6 +415,13 @@ it('retires stamped delegations and fences attached and unattached children with
         task_prompt: 'keep prompt',
         released: entry.state === 'settled' ? null : Number(canceled)
       });
+      const stamps = await database.query(
+        `SELECT d.updated_at,r.released_at FROM session_delegations d
+         LEFT JOIN session_delegation_resources r ON r.delegation_id=d.id WHERE d.id=?`,
+        [entry.id]
+      );
+      for (const stamp of Object.values(stamps.rows[0]!))
+        if (stamp !== null) expect(stamp).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
       const child = await database.query('SELECT session_stop_epoch FROM agent_runs WHERE id=?', [
         entry.runId
       ]);

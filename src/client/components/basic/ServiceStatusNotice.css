@@ -1,0 +1,17 @@
+.service-status-notice {
+  position: fixed;
+  z-index: 2000;
+  inset-block-start: calc(var(--keeco-safe-top) + var(--keeco-space-3));
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  inline-size: max-content;
+  max-inline-size: calc(100vw - 2 * var(--keeco-space-4));
+  margin: 0;
+  align-items: center;
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-lg);
+  box-shadow: var(--keeco-shadow-popup);
+}
+[dir='rtl'] .service-status-notice {
+  transform: translateX(50%);
+}

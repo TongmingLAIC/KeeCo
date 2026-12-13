@@ -278,7 +278,7 @@ a.plugin-connect-account {
   color: var(--keeco-color-text-secondary);
 }
 
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .plugin-connection-controls .keeco-button,
   .plugin-access-summary > .keeco-button {
     min-height: calc(var(--keeco-space-8) + var(--keeco-space-2));

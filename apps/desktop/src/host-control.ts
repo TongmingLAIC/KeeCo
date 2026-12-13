@@ -32,6 +32,7 @@ export interface HostControlServerOptions {
   noncePath: string;
   vault: ControlVaultPort;
   files: ControlFileSelectionPort;
+  openManagedDocument?: import('@keeco/contracts').OpenDesktopManagedFile;
   nativeBrowser?: import('@keeco/contracts').NativeBrowserPort;
   chooseProject?: () => Promise<string | null>;
   resolveSystemProxy?: HostNetworkResolver;
@@ -172,6 +173,9 @@ export class HostControlServer {
         nonce,
         vault: this.options.vault,
         files: this.options.files,
+        ...(this.options.openManagedDocument
+          ? { openManagedDocument: this.options.openManagedDocument }
+          : {}),
         ...(this.options.resolveSystemProxy
           ? { resolveSystemProxy: this.options.resolveSystemProxy }
           : {}),

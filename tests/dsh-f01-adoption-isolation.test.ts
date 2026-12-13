@@ -9,7 +9,7 @@
  * - Capacity and transient failures leave the run to the next holder.
  *
  * The terminal projection (failUnrecoverableRun) is the one PgRunLedgerPort and
- * SqliteRunLedgerPort provide; the fixture ledger mirrors it here.
+ * LocalRunLedger provide; the fixture ledger mirrors it here.
  */
 import { afterEach, afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { HarnessGeneration, SessionClaimInput, SessionOwnershipRecord } from '@keeco/harness';

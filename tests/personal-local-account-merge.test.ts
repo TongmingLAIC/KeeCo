@@ -7,8 +7,8 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import {
   AccountMergeError,
-  SqliteAccountIdentityStore,
-  SqliteAccountMergeStore,
+  openSqliteAccountIdentityStore,
+  openSqliteAccountMergeStore,
   hashSessionToken,
   type AccountPrincipal,
   type SqliteOwnerDatabase,
@@ -96,7 +96,7 @@ async function seedAccount(db: SqliteOwnerDatabase, deviceKey: string) {
 async function openAuthority() {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-account-merge-'));
   const db = await SqliteDatabase.open(join(directory, 'keeco.sqlite3'));
-  const accounts = await SqliteAccountIdentityStore.open(db, {
+  const accounts = await openSqliteAccountIdentityStore(db, {
     sessionTtlMs: 10 * 60_000,
     rememberMeTtlMs: 60 * 60_000
   });
@@ -105,7 +105,7 @@ async function openAuthority() {
     const principal: AccountPrincipal | null = await accounts.resolve(token);
     return principal ? { accountId: principal.authentication.accountId } : null;
   };
-  const merges = await SqliteAccountMergeStore.open(db, resolver);
+  const merges = await openSqliteAccountMergeStore(db, resolver);
   return {
     db,
     accounts,

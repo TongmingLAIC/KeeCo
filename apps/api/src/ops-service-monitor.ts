@@ -12,7 +12,7 @@ import {
 } from 'node:os';
 import { promisify } from 'node:util';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { DatabaseMonitor } from './storage/database-monitor.js';
+import type { DatabaseMonitor } from '@keeco/storage';
 
 /** Real-time service catalog and metric sampling for the operations console.
  * Every value comes from a live source (os/process/SQL/Docker); unavailable

@@ -1,0 +1,28 @@
+ALTER TABLE session_items
+  DROP COLUMN needs_attention,
+  DROP COLUMN plugin_state,
+  DROP COLUMN approval_status,
+  DROP COLUMN item_status,
+  DROP COLUMN compacted,
+  DROP COLUMN source_input_seq,
+  DROP COLUMN answering_input_seq,
+  DROP COLUMN input_seq,
+  DROP COLUMN first_seq;
+ALTER TABLE session_events
+  DROP COLUMN has_decision,
+  DROP COLUMN process_revision,
+  DROP COLUMN process_generation,
+  DROP COLUMN process_sourced;
+ALTER TABLE session_inputs
+  DROP COLUMN discussion_review_input_id,
+  DROP COLUMN continuation_run_id,
+  DROP COLUMN adopted_by_run,
+  DROP COLUMN claimed_by_run,
+  DROP COLUMN debug_user_id,
+  DROP COLUMN debug_agent_id;
+DROP INDEX sessions_fork_source_idx;
+ALTER TABLE sessions
+  DROP COLUMN fork_source_session_id,
+  DROP COLUMN external_history;
+DROP FUNCTION keeco_session_json_text(jsonb);
+DROP FUNCTION keeco_session_json_integer(jsonb);

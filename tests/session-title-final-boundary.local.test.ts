@@ -2,8 +2,11 @@ import { sessionPluginHost } from './helpers/session-plugin-host.js';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SessionTitleGeneration, type SessionTitleSourceFact } from '@keeco/execution-plane';
-import { DEFAULT_SESSION_TITLE, SessionTitles, SqliteSessionStore } from '@keeco/plugins/sessions';
-import { unavailableSessionRunPorts } from '@keeco/plugins/composition';
+import {
+  DEFAULT_SESSION_TITLE,
+  SessionTitles,
+  openSqliteSessionStore
+} from '@keeco/plugins/sessions';
 import {
   createSessionTitleDispatchGuard,
   sessionTitlePublicationOf,
@@ -21,8 +24,7 @@ afterAll(() => fixture?.close());
 async function composition() {
   const { owner, database, permissions, setEnabled } = fixture;
   await setEnabled(true);
-  const store = new SqliteSessionStore(database, unavailableSessionRunPorts().binding);
-  await store.initialize();
+  const store = await openSqliteSessionStore(database);
   const now = () => new Date();
   const session = await store.createSession({
     sessionId: newEntityId(),

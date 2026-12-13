@@ -3,7 +3,7 @@
  * twin of tests/channel-conversations.test.ts plus the ledger-driven run
  * launcher that replaced the collaboration outer-run driver. One throwaway
  * schema per file with all migrations applied; the starter goes through the
- * REAL PgSessionStore/PgSessionAdmission/SessionService with a scripted
+ * REAL SqlSessionStore/PgSessionAdmission/SessionService with a scripted
  * ledger port that writes REAL agent_runs rows under the session-input
  * idempotency key (the seam production fills with the model-bound submit),
  * so the launcher's projections read the exact rows it will read in
@@ -24,18 +24,20 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import type { Pool } from 'pg';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { ChannelError } from '@keeco/channels';
 import type { RunCompletion, RunOutcome } from '@keeco/channels';
 import {
   PgSessionAdmission,
-  PgSessionStore,
   SessionService,
-  type SessionExecutionPort
+  type SessionExecutionPort,
+  pgSessionStore,
+  type SqlSessionStore
 } from '@keeco/session';
 import { SessionChannelConversationStarter } from '../apps/api/src/channel-conversations.js';
 import { SessionChannelRunLauncher } from '../apps/api/src/channel-launcher.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -56,12 +58,12 @@ async function freshSchema(): Promise<Pool> {
   const pool = createPool(database, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   return pool;
 }
 
@@ -146,12 +148,12 @@ interface Harness {
   pool: Pool;
   starter: SessionChannelConversationStarter;
   launcher: SessionChannelRunLauncher;
-  store: PgSessionStore;
+  store: SqlSessionStore;
 }
 
 async function harness(): Promise<Harness> {
   const pool = await freshSchema();
-  const store = new PgSessionStore(pool);
+  const store = pgSessionStore(pool);
   const admission = new PgSessionAdmission(pool);
   const sessions = new SessionService({
     store,

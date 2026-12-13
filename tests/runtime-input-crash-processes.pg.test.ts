@@ -4,13 +4,14 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import {
   AgentRunService,
   PgRunStore,
   LocalTrustedTarget,
   EchoModelAdapter
 } from '@keeco/agent-runtime';
+import { migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const databaseConfig = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
 describe.skipIf(!existsSync(databaseConfig))('CR01 independent process crash recovery', () => {
@@ -48,7 +49,7 @@ describe.skipIf(!existsSync(databaseConfig))('CR01 independent process crash rec
         throw new Error(`child timed out before ${type}`);
       };
       try {
-        await migrate(pool, resolve('migrations'), database.schema);
+        await migrateTestSchema(pool, database.schema);
         const service = new AgentRunService({
           store: new PgRunStore(pool),
           targets: [new LocalTrustedTarget(new EchoModelAdapter(), [])],

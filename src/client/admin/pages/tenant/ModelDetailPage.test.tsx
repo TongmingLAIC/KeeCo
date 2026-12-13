@@ -269,7 +269,7 @@ describe('ModelDetailPage', () => {
     expect(screen.getByRole('link', { name: '查看请求' }).getAttribute('href')).toBe(
       '/tenant/traces?tid=Tenant123456&model=model-1'
     );
-    expect(screen.getByRole('link', { name: '返回列表' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '返回模型列表' })).toBeTruthy();
 
     expect(
       screen.queryByText('协议路由', { selector: 'h2, .ant-pro-card-title, [class*="section"]' })
@@ -375,9 +375,9 @@ describe('ModelDetailPage', () => {
     );
     expect(screen.getByText('美元 USD · $ / 人民币 CNY · 元')).toBeTruthy();
     const values = new Map(
-      Array.from(container.querySelectorAll('.ant-descriptions-item'), (row) => [
-        row.querySelector('.ant-descriptions-item-label')?.textContent,
-        row.querySelector('.ant-descriptions-item-content')?.textContent
+      Array.from(container.querySelectorAll('.keeco-field'), (row) => [
+        row.querySelector('dt')?.textContent,
+        row.querySelector('dd')?.textContent
       ])
     );
     // 混合币种下各组价格仍带各自货币符号（$ / ￥）。

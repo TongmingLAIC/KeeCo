@@ -299,18 +299,18 @@ try {
   });
   let version;
   const operations = [
-    'project.files.list',
-    'project.files.read',
-    'project.files.edit',
+    'workspace.files.list',
+    'workspace.files.read',
+    'workspace.files.edit',
     'project.process.run',
-    'project.git.diff'
+    'git.diff'
   ];
   const task = await execute(
     host,
     [
       { id: 'tools.load', args: { names: operations } },
-      { id: 'project.files.list' },
-      { id: 'project.files.read', args: { path: 'sum.mjs' } },
+      { id: 'workspace.files.list' },
+      { id: 'workspace.files.read', args: { path: 'sum.mjs' } },
       {
         id: 'project.process.run',
         before: (body) => {
@@ -324,7 +324,7 @@ try {
         }
       },
       {
-        id: 'project.files.edit',
+        id: 'workspace.files.edit',
         before: (body) => {
           const failed = lastTool(body);
           assert.equal(failed.result?.exitCode, 1, JSON.stringify(failed));
@@ -346,7 +346,7 @@ try {
         }
       },
       {
-        id: 'project.git.diff',
+        id: 'git.diff',
         before: (body) => {
           const passed = lastTool(body);
           assert.equal(passed.result?.exitCode, 0, JSON.stringify(passed));
@@ -357,7 +357,7 @@ try {
         args: { path: 'sum.mjs' }
       },
       {
-        id: 'project.files.read',
+        id: 'workspace.files.read',
         before: (body) => {
           assert.ok(
             lastTool(body).patch.includes('+export const add = (a, b) => a + b;'),

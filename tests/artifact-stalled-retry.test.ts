@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
-import { ArtifactService, FsBlobStore, SqliteArtifactMetaStore } from '@keeco/artifacts';
+import { ArtifactService, FsBlobStore, openSqliteArtifactMetaStore } from '@keeco/artifacts';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { deferred } from './helpers/resource-deferred.js';
 
@@ -22,8 +22,7 @@ describe('stalled idempotent artifact retry', () => {
     const db = await SqliteDatabase.open(join(root, 'test.sqlite'));
     try {
       const owner = await ensureTestLocalOwner(db);
-      const meta = new SqliteArtifactMetaStore(db);
-      await meta.initialize();
+      const meta = await openSqliteArtifactMetaStore(db);
       const blobs = new FsBlobStore(join(root, 'blobs'));
       const service = new ArtifactService(meta, blobs);
       const bytes = Buffer.from('bundled plugin bytes');
@@ -76,8 +75,7 @@ describe('stalled idempotent artifact retry', () => {
     const db = await SqliteDatabase.open(join(root, 'test.sqlite'));
     try {
       const owner = await ensureTestLocalOwner(db);
-      const meta = new SqliteArtifactMetaStore(db);
-      await meta.initialize();
+      const meta = await openSqliteArtifactMetaStore(db);
       const service = new ArtifactService(meta, new FsBlobStore(join(root, 'blobs')));
       const bytes = Buffer.from('slow upload');
       const digest = `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
@@ -129,8 +127,7 @@ describe('stalled idempotent artifact retry', () => {
     const db = await SqliteDatabase.open(join(root, 'test.sqlite'));
     try {
       const owner = await ensureTestLocalOwner(db);
-      const meta = new SqliteArtifactMetaStore(db);
-      await meta.initialize();
+      const meta = await openSqliteArtifactMetaStore(db);
       const blobs = new FsBlobStore(join(root, 'blobs'));
       const service = new ArtifactService(meta, blobs);
       const bytes = Buffer.from('owner bytes');

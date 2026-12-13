@@ -1,6 +1,12 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { CapabilityPermissions, SYSTEM_PERMISSION_KEY } from '@keeco/execution-plane';
+import { RouteError } from '@keeco/contracts/host-route';
+import {
+  CapabilityPermissions,
+  permissionActivityRoute,
+  type PermissionActivityRouteContext
+} from '@keeco/execution-plane';
+import { mountHostRoutes } from './host-routes.js';
 
 /** User-owned management, independent of the selected enterprise page. */
 export function registerCapabilityPermissionRoutes(
@@ -25,26 +31,15 @@ export function registerCapabilityPermissionRoutes(
       .parse(request.query);
     return permissions.decisionHistory(source(request), before, sessionId);
   });
-  app.get('/api/v1/account/permission-activity', async (request) => {
-    const actor = source(request);
-    const query = z
-      .object({
-        executorKey: z.string().min(1).max(500).default('builtin:assistant'),
-        scope: z.literal('all').optional()
-      })
-      .parse(request.query);
-    const snapshot = await permissions.snapshot(
-      actor,
-      query.scope === 'all' ? SYSTEM_PERMISSION_KEY : query.executorKey
-    );
-    // Application settings are managed by their authoritative application detail.
-    // Historical execution/grant records remain available in this directory.
-    return {
-      ...snapshot,
-      capabilities: snapshot.capabilities.filter(
-        (item) => !permissions.applicationPolicyKey(item.id)
-      )
-    };
+  mountHostRoutes(app, [permissionActivityRoute], {
+    context: (request): PermissionActivityRouteContext => ({
+      permissions,
+      actor: () => source(request)
+    }),
+    invalid: () => new RouteError(400, 'invalid_permission_activity_request', '权限记录查询无效。'),
+    failure(error) {
+      throw error;
+    }
   });
   app.post('/api/v1/account/task-delegations/:id/revoke', async (request, reply) => {
     const input = z

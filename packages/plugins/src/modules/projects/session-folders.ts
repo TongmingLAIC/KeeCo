@@ -22,6 +22,13 @@ export async function initializeCodingRoots(db: SqliteDatabase) {
       root_id TEXT NOT NULL REFERENCES local_coding_roots(id))`
     }
   ]);
+  await db.migrate('session-granted-folders', 1, [
+    {
+      sql: `CREATE TABLE session_granted_folders(session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+      root_id TEXT NOT NULL REFERENCES local_coding_roots(id),
+      access TEXT NOT NULL CHECK(access IN ('read','write')), PRIMARY KEY(session_id,root_id))`
+    }
+  ]);
 }
 
 export class SessionFolders {
@@ -66,6 +73,70 @@ export class SessionFolders {
           revision: 1
         }
       : null;
+  }
+  /** Directories the owner granted to an open session of their own, besides its folder. */
+  async granted(actor: ProjectActor, owner: string, sessionId: string) {
+    const result = await this.db.query(
+      `SELECT r.id,r.path,r.device,r.inode,g.access FROM session_granted_folders g
+       JOIN local_coding_roots r ON r.id=g.root_id JOIN sessions s ON s.id=g.session_id
+       WHERE s.id=? AND s.tenant_id=? AND s.owner_type='human' AND s.owner_id=?
+       AND s.lifecycle='open' AND r.owner_id=? ORDER BY r.path`,
+      [sessionId, actor.tenantId, actor.userId, owner]
+    );
+    return result.rows.map((row) => ({
+      id: String(row.id),
+      path: String(row.path),
+      device: String(row.device),
+      inode: String(row.inode),
+      access: row.access === 'write' ? ('write' as const) : ('read' as const)
+    }));
+  }
+  async grant(
+    actor: ProjectActor,
+    owner: string,
+    sessionId: string,
+    folder: Folder,
+    access: 'read' | 'write'
+  ) {
+    const identity = [owner, folder.path, folder.device, folder.inode];
+    try {
+      await this.db.transaction([
+        {
+          sql: `SELECT 1 FROM sessions WHERE id=? AND tenant_id=? AND owner_type='human' AND owner_id=? AND lifecycle='open'`,
+          params: [sessionId, actor.tenantId, actor.userId],
+          expectRows: 1
+        },
+        {
+          sql: 'INSERT INTO local_coding_roots(id,owner_id,path,device,inode) VALUES(?,?,?,?,?) ON CONFLICT(owner_id,path,device,inode) DO NOTHING',
+          params: [newEntityId(), ...identity]
+        },
+        {
+          sql: `INSERT INTO session_granted_folders(session_id,root_id,access)
+            SELECT ?,id,? FROM local_coding_roots WHERE owner_id=? AND path=? AND device=? AND inode=?
+            ON CONFLICT(session_id,root_id) DO UPDATE SET access=excluded.access RETURNING session_id`,
+          params: [sessionId, access, ...identity],
+          expectRows: 1
+        }
+      ]);
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        'code' in error &&
+        error.code === 'sqlite_compare_and_swap_failed'
+      )
+        throw new ProjectError('project_conflict', '只能为自己的会话授权文件夹。');
+      throw error;
+    }
+    return this.granted(actor, owner, sessionId);
+  }
+  async revoke(actor: ProjectActor, owner: string, sessionId: string, rootId: string) {
+    await this.db.query(
+      `DELETE FROM session_granted_folders WHERE session_id=? AND root_id=?
+       AND root_id IN (SELECT id FROM local_coding_roots WHERE owner_id=?)
+       AND session_id IN (SELECT id FROM sessions WHERE tenant_id=? AND owner_type='human' AND owner_id=?)`,
+      [sessionId, rootId, owner, actor.tenantId, actor.userId]
+    );
+    return this.granted(actor, owner, sessionId);
   }
   async bind(actor: ProjectActor, owner: string, sessionId: string, folder: Folder) {
     const identity = [owner, folder.path, folder.device, folder.inode];

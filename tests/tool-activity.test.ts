@@ -36,13 +36,15 @@ const bind = (tool: Record<string, unknown>) =>
 describe('a tool states its own activity where it is defined', () => {
   it('reaches the capability description beside the side effect', () => {
     const native = new NativeAgentTools({ store: new InMemoryRunStore() });
-    expect(native.describeCapability('project.files.read')).toMatchObject({ activity: 'fileRead' });
-    expect(native.describeCapability('project.files.write')).toMatchObject({
+    expect(native.describeCapability('workspace.files.read')).toMatchObject({
+      activity: 'fileRead'
+    });
+    expect(native.describeCapability('workspace.files.write')).toMatchObject({
       activity: 'fileWrite'
     });
     expect(native.describeCapability('project.process.run')).toMatchObject({ activity: 'command' });
     // A tool that states none carries none; the host does not guess one from its id.
-    expect(native.describeCapability('project.files.mkdir')?.activity).toBeUndefined();
+    expect(native.describeCapability('workspace.files.mkdir')?.activity).toBeUndefined();
   });
 
   it('is sealed with the run and refused when it names no known activity', () => {
@@ -64,11 +66,11 @@ describe('a tool states its own activity where it is defined', () => {
     ).toMatchObject({ action: 'fileRead', target: 'src/a.ts' });
     // The declaration outranks what the id was once known to do.
     expect(
-      deriveSessionActivity({ tool: 'project.files.read', toolActivity: 'command' }).action
+      deriveSessionActivity({ tool: 'workspace.files.read', toolActivity: 'command' }).action
     ).toBe('command');
     // A value that is no activity is no declaration.
     expect(
-      deriveSessionActivity({ tool: 'project.files.read', toolActivity: 'teleport' }).action
+      deriveSessionActivity({ tool: 'workspace.files.read', toolActivity: 'teleport' }).action
     ).toBe('fileRead');
     expect(deriveSessionActivity({ tool: 'opaque.internal' }).action).toBe('tool');
   });

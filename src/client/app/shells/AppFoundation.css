@@ -45,9 +45,6 @@ body {
 .app-root {
   position: relative;
 }
-.app-root > .content-loading-boundary {
-  min-height: 100dvh;
-}
 
 .self-theme {
   min-height: 100vh;
@@ -1126,7 +1123,7 @@ body {
   min-height: calc(100dvh - var(--app-header-height));
 }
 
-@media (max-width: 768px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .app-site-shell:not(.app-header-shell) {
     --app-header-height: 134px;
   }
@@ -1261,21 +1258,5 @@ body {
     margin: 0 !important;
     font-size: 18px !important;
     line-height: 1.25 !important;
-  }
-}
-
-@media (max-width: 560px) {
-  .app-header-tool-label,
-  .app-header-user-meta {
-    display: none;
-  }
-
-  .app-header-tool {
-    width: 40px !important;
-    padding-inline: 0 !important;
-  }
-
-  .app-header-user-button {
-    width: 76px !important;
   }
 }

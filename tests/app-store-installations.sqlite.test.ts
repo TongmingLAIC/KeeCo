@@ -7,8 +7,8 @@ import { SqliteDatabase } from '@keeco/storage';
 import { isEntityId, newEntityId } from '@keeco/ids';
 import type { AppStoreManifest, AppStoreOwner, AppStorePlanInput } from '@keeco/contracts';
 import {
-  SqliteAppStoreCatalog,
-  SqliteAppStoreInstallations,
+  openSqliteAppStoreCatalog,
+  openSqliteAppStoreInstallations,
   type AppStoreCatalog,
   type AppStoreInstallations
 } from '@keeco/plugin-platform/resources';
@@ -30,8 +30,8 @@ describe('App Store installation lifecycle / isolated SQLite', () => {
     directory = await mkdtemp(join(tmpdir(), 'keeco-store-install-'));
     now = new Date('2026-10-31T08:00:00Z');
     db = await SqliteDatabase.open(join(directory, 'store.sqlite'));
-    catalog = await SqliteAppStoreCatalog.open(db);
-    store = await SqliteAppStoreInstallations.open(db, { now: () => now });
+    catalog = await openSqliteAppStoreCatalog(db);
+    store = await openSqliteAppStoreInstallations(db, { now: () => now });
   });
   afterEach(async () => {
     await db?.close();
@@ -97,7 +97,7 @@ describe('App Store installation lifecycle / isolated SQLite', () => {
     expect(isEntityId(first.installation.id) && isEntityId(first.operation.id)).toBe(true);
     await db.close();
     db = await SqliteDatabase.open(join(directory, 'store.sqlite'));
-    store = await SqliteAppStoreInstallations.open(db, { now: () => now });
+    store = await openSqliteAppStoreInstallations(db, { now: () => now });
     expect(await store.get(owner, first.installation.id)).toEqual(first.installation);
     expect(await store.getPlan(owner, plan.id)).toEqual(plan);
     expect(await store.commit(owner, plan.id, 'same-command')).toEqual(first);
@@ -217,7 +217,7 @@ describe('App Store installation lifecycle / isolated SQLite', () => {
     expect(await store.claimPreparation(1000, await testScope(store, owner))).toBeNull();
     await db.close();
     db = await SqliteDatabase.open(join(directory, 'store.sqlite'));
-    store = await SqliteAppStoreInstallations.open(db, { now: () => now });
+    store = await openSqliteAppStoreInstallations(db, { now: () => now });
     now = new Date(now.getTime() + 1001);
     const current = await store.claimPreparation(1000, await testScope(store, owner));
     expect(current?.id).toBe(stale?.id);
@@ -827,7 +827,7 @@ describe('App Store installation lifecycle / isolated SQLite', () => {
     const accepted = await store.commit(owner, plan.id, 'install');
     const claim = (await store.claimPreparation(1000, await testScope(store, owner)))!;
     let ticks = 0;
-    const crossing = await SqliteAppStoreInstallations.open(db, {
+    const crossing = await openSqliteAppStoreInstallations(db, {
       now: () => (++ticks === 1 ? now : new Date(now.getTime() + 1001))
     });
     expect(
@@ -951,7 +951,7 @@ describe('App Store installation lifecycle / isolated SQLite', () => {
     const { item, version } = await published();
     const plan = await store.createPlan(owner, input(item.id, version.id), testHost);
     const accepted = await store.commit(owner, plan.id, 'install');
-    const second = await SqliteAppStoreInstallations.open(db, { now: () => now });
+    const second = await openSqliteAppStoreInstallations(db, { now: () => now });
     const claims = await Promise.all([
       store.claimPreparation(30000, await testScope(store, owner)),
       second.claimPreparation(30000, await testScope(second, owner))
@@ -1008,7 +1008,7 @@ describe('App Store installation lifecycle / isolated SQLite', () => {
     const { item, version } = await published();
     const plan = await store.createPlan(owner, input(item.id, version.id), testHost);
     let ticks = 0;
-    const crossing = await SqliteAppStoreInstallations.open(db, {
+    const crossing = await openSqliteAppStoreInstallations(db, {
       now: () => (++ticks === 1 ? now : new Date(now.getTime() + 300001))
     });
     await expect(crossing.commit(owner, plan.id, 'late')).rejects.toMatchObject({

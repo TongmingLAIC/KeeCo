@@ -91,7 +91,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       const config = configSchema.parse({
         server: { port },
         personal: { dataRoot: root.data },
-        artifacts: { directory: root.objects },
+        artifacts: { directory: root.artifacts },
         identity: { mode: 'local-default', localOrigin: origin, cookieName },
         logging: { level: 'silent' }
       });

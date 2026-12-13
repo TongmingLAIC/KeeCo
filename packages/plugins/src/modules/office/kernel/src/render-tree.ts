@@ -92,11 +92,15 @@ export interface DisplayItem {
         insetR: number;
         insetB: number;
         autofitScale: number;
+        /** bodyPr@vert; when "vert" glyphs rotate 90° clockwise (vertical box). */
+        vert?: 'vert' | 'vert270' | 'eaVert' | undefined;
       }
     | undefined;
   table?: DisplayTable | undefined;
   imageUrl?: string | undefined;
   crop?: DisplayCrop | undefined;
+  /** Picture brightness/contrast adjustment (a:lum) as percent offsets. */
+  lum?: { brightness: number; contrast: number } | undefined;
   shadow?: { dx: number; dy: number; blur: number; color: string } | undefined;
   glow?: { blur: number; color: string } | undefined;
   softEdge?: number | undefined;
@@ -457,6 +461,18 @@ function srcRectOf(host: XmlElement): DisplayCrop | undefined {
   return crop;
 }
 
+/** a:blip/a:lum brightness and contrast, as percent offsets (OOXML 1/1000 of a
+ *  percent), when the picture carries a non-zero adjustment. */
+function lumOf(host: XmlElement): { brightness: number; contrast: number } | undefined {
+  const blip = elementsByNs(host, NS.drawing, 'blip')[0];
+  const lum = blip && directChildren(blip, NS.drawing, 'lum')[0];
+  if (!lum) return undefined;
+  const read = (name: string) => Math.round(Number(attr(lum, name) ?? '0') / 1000);
+  const brightness = read('bright'),
+    contrast = read('contrast');
+  return brightness || contrast ? { brightness, contrast } : undefined;
+}
+
 // a:prstDash values are multipliers of the line width in the schema; the
 // renderer only needs a stable, visible pattern, so each preset maps to a
 // fixed gap sequence expressed in user units.
@@ -729,7 +745,8 @@ function paragraphOf(
   chain: StyleChain,
   theme: ThemeContext,
   defaults: TextDefaults,
-  phType: string | undefined
+  phType: string | undefined,
+  slideNumber?: number
 ): DisplayParagraph {
   const pPr = directChildren(paragraph, NS.drawing, 'pPr')[0];
   const levelValue = pPr && attr(pPr, 'lvl') !== undefined ? Number(attr(pPr, 'lvl')) : 0;
@@ -783,6 +800,20 @@ function paragraphOf(
         base
       );
       resolved.text = '\n';
+      runs.push(resolved);
+      continue;
+    }
+    if (child.localName === 'fld') {
+      // A slide-number field (a:fld type="slidenum") shows the slide's position
+      // in the deck; other fields keep their cached text.
+      const resolved = runProperties(
+        directChildren(child, NS.drawing, 'rPr')[0] ?? defRPr,
+        theme,
+        base
+      );
+      const isSlideNumber = attr(child, 'type') === 'slidenum';
+      resolved.text =
+        isSlideNumber && slideNumber !== undefined ? String(slideNumber) : runText(child);
       runs.push(resolved);
       continue;
     }
@@ -1477,6 +1508,8 @@ interface SlideContext {
   masterPart?: string | undefined;
   theme: ThemeContext;
   tableStyles?: XmlElement | undefined;
+  /** One-based position of this slide in the deck; resolves slidenum fields. */
+  slideNumber?: number | undefined;
 }
 
 function themeForSlide(
@@ -1539,6 +1572,7 @@ function contextForSlide(model: DocumentModel, slideId: string, parts: PartMap):
     layoutPart,
     master,
     masterPart,
+    slideNumber: model.slides.findIndex((item) => item.slideId === slideId) + 1,
     theme: { scheme: {}, clrMap: {}, majorLatin: '', majorEa: '', minorLatin: '', minorEa: '' }
   };
   const styleRel = relsFor(parts, 'ppt/presentation.xml').find(
@@ -1764,7 +1798,8 @@ function parseTable(
                     ea: theme.minorEa,
                     color: rowColor
                   },
-                  undefined
+                  undefined,
+                  context.slideNumber
                 )
               )
             : []
@@ -1954,13 +1989,18 @@ function convertShape(
     const autofit = bodyPr && elementsByNs(bodyPr, NS.drawing, 'normAutofit')[0];
     const autofitScale = autofit ? Number(attr(autofit!, 'fontScale') ?? '100000') / 100000 : 1;
     const anchor = ((bodyPr && attr(bodyPr, 'anchor')) as 't' | 'ctr' | 'b' | undefined) ?? 't';
+    const vert = bodyPr && attr(bodyPr, 'vert');
     item.body = {
       anchor,
       insetL: px(Number((bodyPr && attr(bodyPr, 'lIns')) ?? '91440')),
       insetT: px(Number((bodyPr && attr(bodyPr, 'tIns')) ?? '45720')),
       insetR: px(Number((bodyPr && attr(bodyPr, 'rIns')) ?? '91440')),
       insetB: px(Number((bodyPr && attr(bodyPr, 'bIns')) ?? '45720')),
-      autofitScale
+      autofitScale,
+      vert:
+        vert && ['vert', 'vert270', 'eaVert'].includes(vert)
+          ? (vert as 'vert' | 'vert270' | 'eaVert')
+          : undefined
     };
     const textColor = styleRef.fontColor ?? `#${resolveSchemeSlot(theme, 'tx1') ?? '000000'}`;
     const defaults: TextDefaults = {
@@ -1970,7 +2010,7 @@ function convertShape(
       ea: TITLE_PH.has(ph?.type ?? '') ? theme.majorEa : theme.minorEa
     };
     item.paragraphs = directChildren(txBody, NS.drawing, 'p').map((node) => {
-      const paragraph = paragraphOf(node, chain, theme, defaults, ph?.type);
+      const paragraph = paragraphOf(node, chain, theme, defaults, ph?.type, context.slideNumber);
       let scalarOffset = 0;
       const softBreakOffsets: number[] = [];
       for (const child of node.children) {
@@ -2123,6 +2163,7 @@ function collectShapes(
         imageUrl: media.imageUrl,
         vectorSvg: media.vectorSvg,
         crop: srcRectOf(node),
+        lum: lumOf(node),
         missingMedia: media.imageUrl || media.vectorSvg ? undefined : true
       });
       return;

@@ -198,6 +198,7 @@ it('keeps the meeting action unavailable until the authenticated account project
     'composer.actions',
     'plugin.model',
     'plugin.settings',
+    'recording.companion',
     'recording.controls',
     'recording.transcript',
     'recording.workspace',

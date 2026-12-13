@@ -1,0 +1,53 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Model
+metadata:
+  namespace: keeco
+  name: deepseek
+  version: 0.1.0
+  title: 'DeepSeek'
+spec:
+  presentation: { featured: true }
+  credentials:
+    api-key: { label: API Key, secret: true }
+  endpoints:
+    deepseek:
+      title: 'DeepSeek'
+      baseUrl: https://api.deepseek.com
+      aliases: [https://api.deepseek.com/v1]
+      credentialOptions: [api-key]
+  services:
+    language:
+      routes:
+        deepseek:
+          endpoint: deepseek
+          protocol: openai.chat
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: openai.models }
+          setup:
+            order: 3
+            suggestedModel: 'deepseek-v4-flash'
+            models:
+              - { id: deepseek-v4-pro, tools: true, reasoning: true, contextLength: 1000000 }
+              - {
+                  id: deepseek-v4-flash,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1000000
+                }
+              - {
+                  id: deepseek-flash,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1000000
+                }
+          wire:
+            chatReasoningModels:
+              - deepseek-reasoner
+              - deepseek-flash
+              - deepseek-flash-1017
+              - deepseek-v4-flash
+              - deepseek-v4-flash-0731
+              - deepseek-v4-pro
+              - deepseek-v4-pro-0813

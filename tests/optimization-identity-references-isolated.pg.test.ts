@@ -3,10 +3,10 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool } from '@keeco/storage';
+import { createPool, postgresIsolatedEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
-  PgOptimizationStore,
+  SqlOptimizationStore,
   budgetSchema,
   type OptimizationJob
 } from '@keeco/optimization-runtime';
@@ -51,7 +51,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     try {
       await pool.query(`CREATE SCHEMA "${schema}"`);
       await pool.query(await readFile('migrations/0230_session_optimizations.sql', 'utf8'));
-      const store = new PgOptimizationStore(pool);
+      const store = new SqlOptimizationStore(postgresIsolatedEngine(pool));
       const existing = job(newEntityId(), newEntityId());
       await store.create(existing);
       await store.claimHoldout(existing);

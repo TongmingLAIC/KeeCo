@@ -3,6 +3,7 @@ import { toolFailureGuidance } from '@keeco/harness/runtime/tools';
 import type { AgentInputGuard } from '@keeco/agent-context';
 import {
   historyContentDigest,
+  nativeToolReceiptLocator,
   sessionToolEvidence,
   type RunStore,
   type RunToolEvidence
@@ -357,6 +358,16 @@ export function coreMemoryInputGuard(
           }
           throw new Error('core_memory_input_evidence_unavailable');
         }
+        const locator =
+          evidence.tool === 'memory.read' &&
+          evidence.result.encoding === 'stored-json' &&
+          evidence.callId === 'tool:' + call.id
+            ? nativeToolReceiptLocator(call.id)
+            : null;
+        const receiptContent =
+          locator && result.content.endsWith(locator)
+            ? result.content.slice(0, -locator.length)
+            : result.content;
         if (
           evidence.tool !== call.name ||
           !evidence.arguments ||
@@ -364,8 +375,8 @@ export function coreMemoryInputGuard(
             ? evidence.arguments.content === call.arguments
             : sameJson(evidence.arguments.content, call.arguments)) ||
           !(evidence.result.encoding === 'text'
-            ? evidence.result.content === result.content
-            : sameJson(evidence.result.content, result.content))
+            ? evidence.result.content === receiptContent
+            : sameJson(evidence.result.content, receiptContent))
         )
           throw new Error('core_memory_input_evidence_mismatch');
         if (evidence.tool === 'memory.read') await authorizeCurrent(evidence);

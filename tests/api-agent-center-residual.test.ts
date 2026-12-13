@@ -1,12 +1,16 @@
 import { randomBytes } from 'node:crypto';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { registerResidualRoutes } from '../apps/api/src/residual.js';
 import { registerLongtailRoutes } from '../apps/api/src/longtail.js';
 import { registerAgentCenterRoutes } from '../apps/api/src/agent-center.js';
@@ -43,7 +47,7 @@ describePg('agent-center residual + long-tail surface (PostgreSQL)', () => {
         await pool.end();
       }
     });
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
 
     const app: FastifyInstance = Fastify({ logger: false });
     app.decorateRequest('sessionPrincipal', null);

@@ -4,8 +4,7 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { LocalProjectFolders } from '@keeco/plugins/projects';
-import { SqliteProjects, SqliteSessionStore } from '@keeco/plugins/sessions';
-import { unavailableSessionRunPorts } from '@keeco/plugins/composition';
+import { openSqliteProjects, openSqliteSessionStore } from '@keeco/plugins/sessions';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
 const deferred = <T>() => {
@@ -25,9 +24,8 @@ async function world() {
   const db = await SqliteDatabase.open(join(data, 'test.db'));
   const owner = await ensureTestLocalOwner(db);
   const actor = { tenantId: owner.tenantId, userId: owner.userId };
-  const sessions = new SqliteSessionStore(db, unavailableSessionRunPorts().binding);
-  await sessions.initialize();
-  const projects = await SqliteProjects.open(db);
+  await openSqliteSessionStore(db);
+  const projects = await openSqliteProjects(db);
   const picked = deferred<string | null>();
   const entered = deferred<void>();
   const pick = vi.fn(async () => {

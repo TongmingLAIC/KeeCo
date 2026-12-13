@@ -1,20 +1,20 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   AccountIdentityService,
   IdentityService,
   LoginThrottle,
-  PgIdentityStore,
+  SqlIdentityStore,
   verifyPassword
 } from '@keeco/identity';
 import { registerFeishuOAuthRoutes } from '../apps/api/src/feishu-oauth.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const run = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 run('Feishu authorization bound to a browser and original subject', () => {
@@ -25,10 +25,10 @@ run('Feishu authorization bound to a browser and original subject', () => {
     const pool = createPool({ ...loaded.database, schema }, () => {});
     const app = Fastify();
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const tenantId = newEntityId();
       const identity = new IdentityService({
-        store: new PgIdentityStore(pool),
+        store: new SqlIdentityStore(postgresEngine(pool, { detached: true })),
         tenantId
       });
       const accounts = new AccountIdentityService(pool, {
@@ -313,7 +313,7 @@ run('Feishu authorization bound to a browser and original subject', () => {
     } finally {
       await app.close();
       try {
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
       }

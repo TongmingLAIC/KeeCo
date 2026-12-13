@@ -4,22 +4,19 @@ import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig, type DatabaseConfig } from '@keeco/config';
-import { createPool } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 // Pending A01 export requests (same note as the other personal-local
 // suites): deep-src imports until the sessions service index exports land.
+import { SqlDelegationInboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-store.js';
+import { SqlDelegationOutboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-store.js';
 import {
-  PgDelegationInboxStore,
+  DELEGATION_INBOX_PG_DDL,
   DELEGATION_PREPARATION_PG_DDL,
-  DELEGATION_INBOX_PG_DDL
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-pg.js';
-import {
-  PgDelegationOutboxStore,
-  DELEGATION_OUTBOX_PG_DDL
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-pg.js';
-import {
-  PgDelegationUsageStore,
+  DELEGATION_OUTBOX_PG_DDL,
+  DELEGATION_UNPRICED_CALLS_PG_DDL,
   DELEGATION_USAGE_PG_DDL
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-usage-pg.js';
+} from './helpers/delegation-pg-ddl.js';
+import { SqlDelegationUsageStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-usage-store.js';
 import { DelegationBudgetReconciler } from '../packages/plugins/src/modules/sessions/service/src/delegation-usage.js';
 import {
   delegationOrderDigest,
@@ -77,6 +74,7 @@ async function openStoreDatabase(): Promise<StoreDatabase> {
         await client.query(DELEGATION_PREPARATION_PG_DDL);
         await client.query(DELEGATION_OUTBOX_PG_DDL);
         await client.query(DELEGATION_USAGE_PG_DDL);
+        await client.query(DELEGATION_UNPRICED_CALLS_PG_DDL);
       } finally {
         client.release();
       }
@@ -116,16 +114,16 @@ const payload = (overrides: Partial<DelegationOrderPayload> = {}): DelegationOrd
 
 describePg('delegation inbox/outbox PG twins (exclusive schema)', () => {
   let database: StoreDatabase;
-  let inbox: PgDelegationInboxStore;
-  let outbox: PgDelegationOutboxStore;
-  let usage: PgDelegationUsageStore;
+  let inbox: SqlDelegationInboxStore;
+  let outbox: SqlDelegationOutboxStore;
+  let usage: SqlDelegationUsageStore;
 
   beforeEach(async () => {
     database = await openStoreDatabase();
     await database.applyDdl();
-    inbox = new PgDelegationInboxStore(database.pool);
-    outbox = new PgDelegationOutboxStore(database.pool);
-    usage = new PgDelegationUsageStore(database.pool);
+    inbox = new SqlDelegationInboxStore(postgresEngine(database.pool, { detached: true }));
+    outbox = new SqlDelegationOutboxStore(postgresEngine(database.pool, { detached: true }));
+    usage = new SqlDelegationUsageStore(postgresEngine(database.pool, { detached: true }));
     await inbox.initialize();
     await outbox.initialize();
     await usage.initialize();
@@ -138,12 +136,14 @@ describePg('delegation inbox/outbox PG twins (exclusive schema)', () => {
   it('initialize() is fail-closed before the DDL lands', async () => {
     const bare = await openStoreDatabase();
     try {
-      const bareInbox = new PgDelegationInboxStore(bare.pool);
-      const bareOutbox = new PgDelegationOutboxStore(bare.pool);
-      const bareUsage = new PgDelegationUsageStore(bare.pool);
-      await expect(bareInbox.initialize()).rejects.toThrow(/delegation inbox PG tables missing/);
-      await expect(bareOutbox.initialize()).rejects.toThrow(/delegation outbox PG tables missing/);
-      await expect(bareUsage.initialize()).rejects.toThrow(/delegation usage PG table missing/);
+      const bareInbox = new SqlDelegationInboxStore(postgresEngine(bare.pool, { detached: true }));
+      const bareOutbox = new SqlDelegationOutboxStore(
+        postgresEngine(bare.pool, { detached: true })
+      );
+      const bareUsage = new SqlDelegationUsageStore(postgresEngine(bare.pool, { detached: true }));
+      await expect(bareInbox.initialize()).rejects.toThrow(/delegation inbox tables missing/);
+      await expect(bareOutbox.initialize()).rejects.toThrow(/delegation outbox tables missing/);
+      await expect(bareUsage.initialize()).rejects.toThrow(/delegation usage tables missing/);
     } finally {
       await bare.close();
     }
@@ -157,7 +157,7 @@ describePg('delegation inbox/outbox PG twins (exclusive schema)', () => {
     try {
       await store.applyDdl();
       await store.pool.query('DROP TABLE delegation_inbox_renewals');
-      const probe = new PgDelegationInboxStore(store.pool);
+      const probe = new SqlDelegationInboxStore(postgresEngine(store.pool, { detached: true }));
       await expect(probe.initialize()).rejects.toThrow(/delegation_inbox_renewals/);
     } finally {
       await store.close();
@@ -654,7 +654,9 @@ describePg('delegation inbox/outbox PG twins (exclusive schema)', () => {
   });
 
   it('caps unresolved orders per tenant: the third fresh key pauses, then retries after drain (R13)', async () => {
-    const capped = new PgDelegationInboxStore(database.pool, { maxLiveOrders: 2 });
+    const capped = new SqlDelegationInboxStore(postgresEngine(database.pool, { detached: true }), {
+      maxLiveOrders: 2
+    });
     expect(
       (await capped.receiveOrder('tenant-a', identity(1, 'delegation:r13a'), payload(), T0)).outcome
     ).toBe('created');
@@ -686,7 +688,9 @@ describePg('delegation inbox/outbox PG twins (exclusive schema)', () => {
       (await capped.receiveOrder('tenant-a', identity(3, 'delegation:r13c'), payload(), T0)).outcome
     ).toBe('created');
     // The unconfigured twin stays unbounded (06a ruling).
-    const unbounded = new PgDelegationInboxStore(database.pool);
+    const unbounded = new SqlDelegationInboxStore(
+      postgresEngine(database.pool, { detached: true })
+    );
     for (let seq = 4; seq <= 6; seq += 1) {
       expect(
         (

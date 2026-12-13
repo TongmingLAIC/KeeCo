@@ -2,8 +2,9 @@ import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { describe, expect, it } from 'vitest';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 // WRITTEN, NOT RUN (未运行) — B06/V89 static PostgreSQL suite for migration
 // 0158 (`mcp_installed_approval_transport`): a stdio approval row carries the
@@ -70,7 +71,7 @@ describePg('migration 0158: mcp_installed_approval_transport (PostgreSQL)', () =
     const schema = `mcp_stdio_${randomBytes(8).toString('hex')}`;
     const pool = createPool({ ...loaded.database, schema }, () => undefined);
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       await pool.query("INSERT INTO mcp_installed_tenants (tenant_id) VALUES ('tenant-stdio')");
       // A pre-0158 HTTP row (no transport key) — the constraint's first arm.
       await insert(pool, { ...httpFacts });
@@ -89,7 +90,7 @@ describePg('migration 0158: mcp_installed_approval_transport (PostgreSQL)', () =
         executableId: 'mcp-fixture'
       });
     } finally {
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   });
@@ -100,7 +101,7 @@ describePg('migration 0158: mcp_installed_approval_transport (PostgreSQL)', () =
     const schema = `mcp_stdio_bad_${randomBytes(8).toString('hex')}`;
     const pool = createPool({ ...loaded.database, schema }, () => undefined);
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       await pool.query("INSERT INTO mcp_installed_tenants (tenant_id) VALUES ('tenant-stdio')");
       // transport kind must be stdio
       await expect(
@@ -130,7 +131,7 @@ describePg('migration 0158: mcp_installed_approval_transport (PostgreSQL)', () =
         )
       ).rejects.toThrow(/mcp_installed_approval_transport/);
     } finally {
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   });

@@ -7,38 +7,26 @@ import type {
   AuditEvent,
   AuditPort,
   AuthorizationOperation,
-  CredentialCodec,
   FetchResponse,
-  PolicyInput,
-  PolicyRecord,
-  PolicyStore,
+  ProviderKind,
+  ProviderStore,
   RatePort,
   SearchResponse,
-  TenantPolicy,
   UsagePort,
   WebSearchUsageStatus,
   WebSearchActor,
   WebSearchAuthorization
 } from './types.js';
-import { policyView, SECURITY_MODULES, WebSearchError } from './types.js';
-import { checkContent, cleanBody, normalizeHosts, parseTarget } from './security.js';
+import {
+  openNetwork,
+  TENANT_RATE_LIMIT_PER_MINUTE,
+  USER_RATE_LIMIT_PER_MINUTE,
+  WebSearchError
+} from './types.js';
+import { checkContent, cleanBody, parseTarget } from './security.js';
 import { DNSAddressResolver, SafeWebTransport, type NetworkObservation } from './network.js';
 import { parseSearchResults } from './providers.js';
 
-const hostList = z.array(z.string().max(253)).max(256);
-export const aclInputSchema = z.strictObject({
-  internetBlacklist: hostList.optional(),
-  internalWhitelist: hostList.optional()
-});
-export const policyInputSchema = aclInputSchema.extend({
-  providerKind: z.enum(['duckduckgo', 'serpapi', 'bing']).optional(),
-  providerEnabled: z.boolean().optional(),
-  providerApiKey: z.string().max(8192).optional(),
-  clearProviderApiKey: z.boolean().optional(),
-  userRateLimitPerMinute: z.number().int().min(0).max(1000000).optional(),
-  tenantRateLimitPerMinute: z.number().int().min(0).max(10000000).optional(),
-  siemWebhookUrl: z.string().max(8192).optional()
-});
 export const searchInputSchema = z.strictObject({
   query: z.string().trim().min(1).max(8192),
   maxResults: z.number().int().optional()
@@ -49,12 +37,15 @@ export const fetchInputSchema = z.strictObject({
 });
 
 export interface WebSearchOptions {
-  store: PolicyStore | null;
+  store: ProviderStore | null;
+  /** The deployment's search provider. */
+  provider?: ProviderKind;
+  /** Deployment-owned network exceptions; tenants have none. */
+  network?: ACLPolicy;
   authorization: WebSearchAuthorization | null;
   audit: AuditPort | null;
   rate: RatePort | null;
   usage: UsagePort | null;
-  credentials: CredentialCodec | null;
   /** Ownership transfers to this service; do not share a transport with unrelated services. */
   transport?: SafeWebTransport;
   /** Deployment-owned DNS servers; all resolved addresses still pass the transport ACL. */
@@ -63,10 +54,6 @@ export interface WebSearchOptions {
   proxyUrl?: string | undefined;
   proxyMode?: 'auto' | 'direct' | 'proxy' | undefined;
   noProxy?: string | undefined;
-  /** Authenticates the configured tenant notification destination, never a manufactured user. */
-  siemAuthorization?: {
-    authorize(tenantId: string, url: string, signal: AbortSignal): Promise<boolean>;
-  };
   maxConcurrent?: number;
   queueLimit?: number;
   timeoutMs?: number;
@@ -88,7 +75,6 @@ export class WebSearchService {
   private active = 0;
   private closed = false;
   private closing: Promise<void> | null = null;
-  private flushing = false;
   constructor(private readonly options: WebSearchOptions) {
     this.transport =
       options.transport ??
@@ -115,7 +101,7 @@ export class WebSearchService {
     )
       throw new Error('invalid WebSearch capacity');
   }
-  private store(): PolicyStore {
+  private store(): ProviderStore {
     if (!this.options.store) throw new WebSearchError('unavailable');
     return this.options.store;
   }
@@ -227,130 +213,6 @@ export class WebSearchService {
     this.closing = Promise.allSettled([this.transport.close(), ...this.jobs]).then(() => undefined);
     return this.closing;
   }
-  getPolicy(actor: WebSearchActor, signal?: AbortSignal): Promise<TenantPolicy> {
-    return this.run(async (active) => {
-      await this.authorize(actor, 'workspace.access', active);
-      const view = policyView(await this.store().read(actor.tenantId));
-      await this.authorize(actor, 'workspace.access', active);
-      return view;
-    }, signal);
-  }
-  getACL(actor: WebSearchActor, signal?: AbortSignal): Promise<ACLPolicy> {
-    return this.getPolicy(actor, signal).then(({ internetBlacklist, internalWhitelist }) => ({
-      internetBlacklist,
-      internalWhitelist
-    }));
-  }
-  overview(
-    actor: WebSearchActor,
-    signal?: AbortSignal
-  ): Promise<{ modules: typeof SECURITY_MODULES }> {
-    return this.run(async (active) => {
-      await this.authorize(actor, 'workspace.access', active);
-      if (!this.options.rate || !this.options.usage || !this.options.audit || !this.options.store)
-        throw new WebSearchError('unavailable');
-      return { modules: structuredClone(SECURITY_MODULES) };
-    }, signal);
-  }
-  putPolicy(
-    actor: WebSearchActor,
-    input: PolicyInput,
-    signal?: AbortSignal
-  ): Promise<TenantPolicy> {
-    return this.updatePolicy(actor, input, false, signal);
-  }
-  putACL(
-    actor: WebSearchActor,
-    input: Partial<ACLPolicy>,
-    signal?: AbortSignal
-  ): Promise<ACLPolicy> {
-    return this.updatePolicy(actor, input, true, signal).then(
-      ({ internetBlacklist, internalWhitelist }) => ({ internetBlacklist, internalWhitelist })
-    );
-  }
-  private updatePolicy(
-    actor: WebSearchActor,
-    input: PolicyInput,
-    aclOnly: boolean,
-    parent?: AbortSignal
-  ): Promise<TenantPolicy> {
-    return this.run(async (signal) => {
-      await this.authorize(actor, 'websearch.manage', signal);
-      const parsed = (aclOnly ? aclInputSchema : policyInputSchema).safeParse(input);
-      if (!parsed.success) throw new WebSearchError('invalid_request');
-      const update = policyInputSchema.parse(parsed.data);
-      return this.store().transaction(actor.tenantId, async (tx) => {
-        await this.authorize(actor, 'websearch.manage', signal);
-        const record = await tx.read();
-        record.internetBlacklist = normalizeHosts(update.internetBlacklist ?? []);
-        record.internalWhitelist = normalizeHosts(update.internalWhitelist ?? []);
-        if (!aclOnly) {
-          const kind = update.providerKind ?? 'duckduckgo';
-          if (kind !== 'duckduckgo' && kind !== 'serpapi' && kind !== 'bing')
-            throw new WebSearchError('invalid_request');
-          const provider = await this.store().provider(kind);
-          if (!provider) throw new WebSearchError('unavailable');
-          record.providerKind = kind;
-          record.providerEnabled = update.providerEnabled ?? record.providerEnabled;
-          if (update.userRateLimitPerMinute)
-            record.userRateLimitPerMinute = update.userRateLimitPerMinute;
-          if (update.tenantRateLimitPerMinute)
-            record.tenantRateLimitPerMinute = update.tenantRateLimitPerMinute;
-          const webhook = update.siemWebhookUrl?.trim() ?? '';
-          if (webhook) {
-            parseTarget(webhook);
-            if (
-              !this.options.siemAuthorization ||
-              !(await this.options.siemAuthorization.authorize(actor.tenantId, webhook, signal))
-            )
-              throw new WebSearchError('policy_denied', 'siem_destination_denied');
-          }
-          record.siemWebhookUrl = webhook;
-          const secret = update.providerApiKey?.trim() ?? '';
-          if (update.clearProviderApiKey) {
-            record.credentialRef = null;
-            record.credentialProvider = null;
-            record.providerCredentialPreview = '';
-          } else if (secret) {
-            if (!this.options.credentials) throw new WebSearchError('unavailable');
-            record.credentialRef = await this.options.credentials.seal(
-              {
-                tenantId: actor.tenantId,
-                provider: kind,
-                origin: parseTarget(provider.endpoint).origin
-              },
-              secret
-            );
-            record.credentialProvider = kind;
-            const chars = [...secret];
-            record.providerCredentialPreview =
-              chars.length <= 4
-                ? '*'.repeat(chars.length)
-                : chars.length <= 8
-                  ? `${chars.slice(0, 4).join('')}***`
-                  : `${chars.slice(0, 4).join('')}***${chars.slice(-4).join('')}`;
-          }
-        }
-        record.revision += 1;
-        await tx.save(record);
-        const view = policyView(record);
-        // Do not audit ciphertext, API key, URL query values or previews.
-        await this.audit().record(
-          this.event(actor, aclOnly ? 'websearch.acl.update' : 'websearch.policy.update', {
-            revision: record.revision,
-            providerKind: record.providerKind,
-            providerEnabled: record.providerEnabled,
-            blacklistCount: record.internetBlacklist.length,
-            whitelistCount: record.internalWhitelist.length,
-            hasProviderCredential: view.hasProviderCredential
-          }),
-          tx
-        );
-        await this.authorize(actor, 'websearch.manage', signal);
-        return view;
-      });
-    }, parent);
-  }
   search(
     actor: WebSearchActor,
     input: { query: string; maxResults?: number },
@@ -367,30 +229,14 @@ export class WebSearchService {
       actor,
       'search',
       query,
-      async (policy, current, active, observation) => {
-        if (!policy.providerEnabled)
-          throw new WebSearchError('upstream_error', 'provider_disabled');
-        const provider = await this.store().provider(policy.providerKind);
-        if (!provider || !provider.enabled) throw new WebSearchError('unavailable');
+      async (current, active, observation) => {
+        const provider = await this.store().provider(this.options.provider ?? 'duckduckgo');
+        if (!provider) throw new WebSearchError('unavailable');
+        if (!provider.enabled) throw new WebSearchError('upstream_error', 'provider_disabled');
         const url = parseTarget(provider.endpoint);
         if (url.search || url.hash) throw new WebSearchError('unavailable');
         url.searchParams.set('q', query);
-        let secret = '';
-        if (provider.kind === 'serpapi') {
-          if (
-            !this.options.credentials ||
-            !policy.credentialRef ||
-            policy.credentialProvider !== provider.kind
-          )
-            throw new WebSearchError('unavailable');
-          secret = await this.options.credentials.open(
-            { tenantId: actor.tenantId, provider: provider.kind, origin: url.origin },
-            policy.credentialRef
-          );
-          url.searchParams.set('api_key', secret);
-          url.searchParams.set('engine', 'google');
-          url.searchParams.set('num', String(max));
-        } else if (provider.kind === 'bing') {
+        if (provider.kind === 'bing') {
           url.searchParams.set('format', 'rss');
         } else {
           url.searchParams.set('format', 'json');
@@ -400,13 +246,7 @@ export class WebSearchService {
         const providerPolicy = async (): Promise<ACLPolicy> => {
           const latestProvider = await this.store().provider(provider.kind);
           const latest = await current();
-          if (
-            !latest.providerEnabled ||
-            latest.providerKind !== provider.kind ||
-            latest.credentialRef !== policy.credentialRef ||
-            !latestProvider?.enabled ||
-            latestProvider.endpoint !== provider.endpoint
-          )
+          if (!latestProvider?.enabled || latestProvider.endpoint !== provider.endpoint)
             throw new WebSearchError('policy_denied', 'provider_revoked');
           return latest;
         };
@@ -427,13 +267,7 @@ export class WebSearchService {
           result: {
             action: 'search' as const,
             query,
-            results: parseSearchResults(
-              provider.kind,
-              response.body,
-              query,
-              max,
-              secret ? [secret] : []
-            )
+            results: parseSearchResults(provider.kind, response.body, query, max)
           },
           truncated: false,
           revalidate: response.revalidate
@@ -457,7 +291,7 @@ export class WebSearchService {
       actor,
       'fetch',
       url,
-      async (_policy, current, active, observation) => {
+      async (current, active, observation) => {
         const response = await this.transport.request({
           tenantId: actor.tenantId,
           url,
@@ -499,8 +333,7 @@ export class WebSearchService {
     action: 'search' | 'fetch',
     outboundText: string,
     work: (
-      policy: PolicyRecord,
-      current: () => Promise<PolicyRecord>,
+      current: () => Promise<ACLPolicy>,
       signal: AbortSignal,
       observation: NetworkObservation
     ) => Promise<{ result: T; truncated: boolean; revalidate(): Promise<void> }>,
@@ -510,7 +343,6 @@ export class WebSearchService {
     const acceptedAt = performance.now();
     return this.run(async (signal) => {
       await this.authorize(actor, action, signal);
-      const policy = await this.store().read(actor.tenantId);
       const audit = this.audit();
       const usage = this.options.usage;
       const rate = this.options.rate;
@@ -523,8 +355,8 @@ export class WebSearchService {
       let failed: WebSearchError | null = null;
       try {
         for (const [subject, limit] of [
-          [`websearch:${actor.subject.kind}:${actor.subject.id}`, policy.userRateLimitPerMinute],
-          ['websearch:tenant', policy.tenantRateLimitPerMinute]
+          [`websearch:${actor.subject.kind}:${actor.subject.id}`, USER_RATE_LIMIT_PER_MINUTE],
+          ['websearch:tenant', TENANT_RATE_LIMIT_PER_MINUTE]
         ] as const) {
           const allowed = await rate
             .checkRequest({ tenantId: actor.tenantId, subject, limit, windowMs: 60000 })
@@ -538,11 +370,11 @@ export class WebSearchService {
         }
         signal.throwIfAborted();
         checkContent(outboundText);
-        const current = async (): Promise<PolicyRecord> => {
+        const current = async (): Promise<ACLPolicy> => {
           await this.authorize(actor, action, signal);
-          return this.store().read(actor.tenantId);
+          return this.options.network ? structuredClone(this.options.network) : openNetwork();
         };
-        const response = await work(policy, current, signal, observation);
+        const response = await work(current, signal, observation);
         truncated = response.truncated;
         verifyPublication = response.revalidate;
         await verifyPublication();
@@ -593,77 +425,10 @@ export class WebSearchService {
       await audit.record(
         this.event(actor, `websearch.${action}.${failed ? 'denied' : 'allowed'}`, payload, id)
       );
-      if (failed && policy.siemWebhookUrl)
-        await this.store().enqueue({ id, tenantId: actor.tenantId, payload, attempts: 0 });
       if (failed) throw failed;
       await verifyPublication?.();
       await this.authorize(actor, action, signal);
       return outcome as T;
     }, parent);
-  }
-  /** Durable at-least-once SIEM delivery; restart reuses outbox and revalidates the CURRENT endpoint. */
-  flushNotifications(signal?: AbortSignal): Promise<void> {
-    if (this.flushing) return Promise.resolve();
-    return this.run(async (active) => {
-      this.flushing = true;
-      try {
-        for (const event of await this.store().pending(16)) {
-          active.throwIfAborted();
-          let delivered = false;
-          try {
-            const record = await this.store().read(event.tenantId);
-            if (!record.siemWebhookUrl) {
-              delivered = true;
-            } else {
-              if (
-                !this.options.siemAuthorization ||
-                !(await this.options.siemAuthorization.authorize(
-                  event.tenantId,
-                  record.siemWebhookUrl,
-                  active
-                ))
-              )
-                throw new WebSearchError('policy_denied');
-              const result = await this.transport.request({
-                tenantId: event.tenantId,
-                url: record.siemWebhookUrl,
-                purpose: 'siem',
-                policy: async () => {
-                  const latest = await this.store().read(event.tenantId);
-                  if (
-                    latest.siemWebhookUrl !== record.siemWebhookUrl ||
-                    !this.options.siemAuthorization ||
-                    !(await this.options.siemAuthorization.authorize(
-                      event.tenantId,
-                      record.siemWebhookUrl,
-                      active
-                    ))
-                  )
-                    throw new WebSearchError('policy_denied');
-                  return latest;
-                },
-                signal: active,
-                limit: 65536,
-                allowTruncation: true,
-                method: 'POST',
-                body: JSON.stringify({
-                  source: 'tlaic.websearch',
-                  tenant_id: event.tenantId,
-                  event: 'websearch.denied',
-                  event_id: event.id,
-                  payload: event.payload
-                })
-              });
-              delivered = result.statusCode >= 200 && result.statusCode < 300;
-            }
-          } catch {
-            /* durable retry; endpoint and event payload never enter an error log */
-          }
-          await this.store().finish(event, delivered);
-        }
-      } finally {
-        this.flushing = false;
-      }
-    }, signal);
   }
 }

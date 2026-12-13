@@ -7,13 +7,13 @@ import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage/local';
 import {
-  dataGenerationPartsMigration,
   dataGenerationInsert,
   readDataGeneration
 } from '../packages/plugins/src/modules/data/generations.js';
 import { textDigest, type Representation } from '../packages/plugins/src/modules/data/store.js';
 import { encodeDataArchive } from '../packages/plugins/src/modules/data/archive.js';
 import { parseDataTables } from '../packages/plugins/src/modules/data/tables.js';
+import { dataGenerationColumnsMigration, dataGenerationPartsMigration } from '@keeco/local-schema';
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'keeco-generation-parts-'));
@@ -99,6 +99,7 @@ it('preserves exact legacy text, row values, locators and graph evidence across 
         preserveChildren: ['data_generation_content', 'data_generation_rows']
       }
     ]);
+    await db.migrate('generation-columns-check', 1, dataGenerationColumnsMigration);
     for (const expected of f.records) {
       expect(await readDataGeneration(db, owner.ownerId, expected.id)).toEqual(expected);
       const header = (await db.query('SELECT * FROM data_generations WHERE id=?', [expected.id]))

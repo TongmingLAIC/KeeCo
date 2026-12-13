@@ -181,7 +181,7 @@ it('groups adjacent named native lookups and line reads while keeping the follow
   const calls = ['glob', 'search', 'read', 'read'].map((name, i) => {
     const call = entry(String(i)) as Extract<TimelineEntry, { kind: 'item' }>;
     call.item.payload = {
-      tool: 'project.files.' + name,
+      tool: 'workspace.files.' + name,
       status: 'succeeded',
       toolDisplay: { provider: '项目', operation: name }
     };
@@ -231,7 +231,7 @@ it('uses the same summary across browser, project, and named plugin calls with h
         }
       }
     })),
-    { tool: 'project.files.read' },
+    { tool: 'workspace.files.read' },
     ...[1, 2].map(() => ({
       tool: 'klein.compile',
       toolDisplay: { provider: 'Klein', operation: '编译项目' }
@@ -259,7 +259,7 @@ it('groups Office and project calls by shared activity without counting a failur
     };
     return call;
   };
-  const read = fileOperation('project.files.read', 'fileRead');
+  const read = fileOperation('workspace.files.read', 'fileRead');
   const edit = fileOperation('office.transact', 'fileWrite');
   const render = fileOperation('office.render', 'fileRead');
   const failed = fileOperation('office.inspect', 'fileRead', 'failed');

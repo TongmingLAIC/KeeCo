@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
-import type { Pool, QueryResultRow } from 'pg';
+import type { EngineValue, StorageEngine } from '@keeco/storage/driver';
 import { z } from 'zod';
 import type { SideEffect } from '@keeco/contracts';
 import { sideEffectSchema } from '@keeco/contracts';
@@ -256,32 +256,23 @@ export class InMemoryImportStore implements ImportStore {
   }
 }
 
-interface ImportRow extends QueryResultRow {
-  id: string;
-  source: ImportSource;
-  name: string;
-  version: string;
-  manifest_digest: string;
-  status: ImportVerdict;
-  report: ImportReport;
-  created_at: Date;
-  updated_at: Date;
-}
+const COLUMNS =
+  'id, source, name, version, manifest_digest, status, report, created_at, updated_at';
 
-const toRecord = (row: ImportRow): ImportRecord => ({
-  id: row.id,
-  source: row.source,
-  name: row.name,
-  version: row.version,
-  manifestDigest: row.manifest_digest,
-  status: row.status,
-  report: row.report,
-  createdAt: row.created_at,
-  updatedAt: row.updated_at
+const toRecord = (row: Record<string, EngineValue>): ImportRecord => ({
+  id: String(row['id']),
+  source: row['source'] as ImportSource,
+  name: String(row['name']),
+  version: String(row['version']),
+  manifestDigest: String(row['manifest_digest']),
+  status: row['status'] as ImportVerdict,
+  report: JSON.parse(String(row['report'])) as ImportReport,
+  createdAt: new Date(String(row['created_at'])),
+  updatedAt: new Date(String(row['updated_at']))
 });
 
-export class PgImportStore implements ImportStore {
-  constructor(private readonly pool: Pool) {}
+export class SqlImportStore implements ImportStore {
+  constructor(private readonly engine: StorageEngine) {}
 
   async save(input: {
     id?: string;
@@ -290,40 +281,38 @@ export class PgImportStore implements ImportStore {
     report: ImportReport;
     now: Date;
   }): Promise<ImportRecord> {
-    const id = input.id ?? newEntityId();
-    const result = await this.pool.query<ImportRow>(
-      `INSERT INTO agent_import_records (id, source, name, version, manifest_digest, status, report, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $8)
+    const now = input.now.toISOString();
+    const { rows } = await this.engine.query(
+      `INSERT INTO agent_import_records (${COLUMNS})
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (source, name, version) DO UPDATE
          SET manifest_digest = EXCLUDED.manifest_digest, status = EXCLUDED.status,
              report = EXCLUDED.report, updated_at = EXCLUDED.updated_at
-       RETURNING *`,
+       RETURNING ${COLUMNS}`,
       [
-        id,
+        input.id ?? newEntityId(),
         input.manifest.source,
         input.manifest.name,
         input.manifest.version,
         input.digest,
         input.report.verdict,
         JSON.stringify(input.report),
-        input.now
+        now,
+        now
       ]
     );
-    return toRecord(result.rows[0]!);
+    return toRecord(rows[0]!);
   }
 
   async list(options: { limit: number; source?: ImportSource }): Promise<ImportRecord[]> {
-    const values: unknown[] = [options.limit];
-    let clause = '';
-    if (options.source) {
-      values.push(options.source);
-      clause = 'WHERE source = $2';
-    }
-    const result = await this.pool.query<ImportRow>(
-      `SELECT * FROM agent_import_records ${clause} ORDER BY created_at, id LIMIT $1`,
-      values
+    const source = options.source ?? null;
+    const { rows } = await this.engine.query(
+      `SELECT ${COLUMNS} FROM agent_import_records
+        WHERE (CAST(? AS TEXT) IS NULL OR source = ?)
+        ORDER BY created_at, id LIMIT ?`,
+      [source, source, options.limit]
     );
-    return result.rows.map(toRecord);
+    return rows.map(toRecord);
   }
 
   async get(key: {
@@ -333,18 +322,18 @@ export class PgImportStore implements ImportStore {
     version?: string;
   }): Promise<ImportRecord | null> {
     if (key.id) {
-      const result = await this.pool.query<ImportRow>(
-        'SELECT * FROM agent_import_records WHERE id = $1',
+      const { rows } = await this.engine.query(
+        `SELECT ${COLUMNS} FROM agent_import_records WHERE id = ?`,
         [key.id]
       );
-      return result.rows[0] ? toRecord(result.rows[0]) : null;
+      return rows[0] ? toRecord(rows[0]) : null;
     }
     if (key.source && key.name && key.version) {
-      const result = await this.pool.query<ImportRow>(
-        'SELECT * FROM agent_import_records WHERE source = $1 AND name = $2 AND version = $3',
+      const { rows } = await this.engine.query(
+        `SELECT ${COLUMNS} FROM agent_import_records WHERE source = ? AND name = ? AND version = ?`,
         [key.source, key.name, key.version]
       );
-      return result.rows[0] ? toRecord(result.rows[0]) : null;
+      return rows[0] ? toRecord(rows[0]) : null;
     }
     return null;
   }

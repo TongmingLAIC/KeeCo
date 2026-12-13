@@ -1,5 +1,5 @@
 import {
-  BigModelParameterError,
+  ProviderParameterRefusalError,
   classifyAbort,
   ProviderHttpError,
   ProviderOutputLimitError
@@ -202,7 +202,7 @@ export async function classifyHttpFailure(response: Response): Promise<ProviderH
           typeof error.message === 'string' &&
           /^\[1210\]\[API 调用参数有误，请检查文档。\]\[[-a-zA-Z0-9_]{1,128}\]$/.test(error.message)
         )
-          return new BigModelParameterError();
+          return new ProviderParameterRefusalError();
       }
       if (
         error &&

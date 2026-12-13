@@ -1,6 +1,11 @@
 import { skillAuthorityOf } from '@keeco/execution-plane';
 import { newEntityId } from '@keeco/ids';
-import { SkillImportService, SkillService, SqliteSkillStore, sha256Digest } from '@keeco/skills';
+import {
+  SkillImportService,
+  SkillService,
+  openSqliteSkillStore,
+  sha256Digest
+} from '@keeco/skills';
 import { SqliteDatabase } from '@keeco/storage';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -23,7 +28,7 @@ describe('skill import origin derivation', () => {
   beforeAll(async () => {
     directory = await mkdtemp(join(tmpdir(), 'keeco-skill-import-origin-'));
     db = await SqliteDatabase.open(join(directory, 'isolated.sqlite'));
-    service = new SkillService(await SqliteSkillStore.open(db));
+    service = new SkillService(await openSqliteSkillStore(db));
     app = Fastify();
     registerSkillRoutes(app, {
       service,

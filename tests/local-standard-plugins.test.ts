@@ -1,14 +1,16 @@
 import { buildBrowserClient } from './helpers/build-browser-client.js';
 import { configSchema } from '@keeco/config';
+import { standardMcpPluginKey } from '@keeco/protocol-mcp';
 import { randomBytes } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { loopbackPeer } from './fixtures/mcp-installed/helpers.js';
 import { expectedToolApprovals } from './fixtures/expected-tool-approvals.js';
+import { invokeNativePeerTool } from './helpers/native-peer-tool.js';
 
 let inspectedPage: import('playwright').Page | undefined;
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -795,13 +797,38 @@ it('uses the SQLite host allowlist and sealed environment for a real stdio MCP c
   expect(Number.isInteger(child) && child > 0 && child !== process.pid).toBe(true);
   expect(() => process.kill(child, 0)).toThrow();
   const catalog = await call('GET', '/api/v1/session-plugins');
-  expect(
-    catalog.items.find(
-      (item: { selection?: { installationId?: string } }) => item.selection?.installationId === id
-    )?.selection.operations
-  ).toEqual(
+  const installedSelection = catalog.items.find(
+    (item: { selection?: { installationId?: string } }) => item.selection?.installationId === id
+  )?.selection;
+  expect(installedSelection?.operations).toEqual(
     ['echo/a:b.c', 'confirm', 'progress', 'hang', 'error'].map((name) => 'mcp:stdio#' + name)
   );
+  const creator = catalog.items.find(
+    (item: { packageKey: string }) => item.packageKey === 'agent-creator'
+  );
+  const capability = 'agent_creator_catalog';
+  let catalogRunId = '';
+  await invokeNativePeerTool(
+    { runtime: host, headers, plugins: [{ ...creator.selection, operations: [capability] }] },
+    capability,
+    {},
+    (runId) => {
+      catalogRunId = runId;
+    }
+  );
+  const [receipt] = await host.runs!.store.listNativeToolResults!(catalogRunId, [capability]);
+  expect(receipt?.value).toMatchObject({
+    resources: {
+      execution: {
+        plugins: expect.arrayContaining([installedSelection]),
+        tools: expect.arrayContaining([
+          expect.objectContaining({
+            id: `plugin.${standardMcpPluginKey(imported.revision.packageKey, 'mcp:stdio')}`
+          })
+        ])
+      }
+    }
+  });
   await call('POST', '/api/v1/mcp/approvals/revoke', {
     installationId: id,
     componentId: 'mcp:stdio',

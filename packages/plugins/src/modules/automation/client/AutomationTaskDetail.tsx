@@ -1,11 +1,13 @@
 import { timezoneLabel } from './automationTimezones';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { presentKeeTaskRequirement } from '@keeco/plugins/kee/client/taskRequirement';
 import { Button, Modal, QueryState, SystemCard, Typography } from '@keeco/components/basic';
 import type { ApiError } from '@keeco/shared/api/errors';
 import { Pause, Play, ChevronRight, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  changeSourceLabel,
   formatScheduleCondition,
   type AutomationRunRecord,
   type AutomationTask
@@ -63,7 +65,9 @@ export function AutomationTaskDetail({
   const reviewed = confirmation?.task ?? task;
   const restoreBody =
     reviewed.frequency.kind === 'change'
-      ? interfaceCopy('将恢复对记忆变化的监听，检测到变化后按任务内容执行。已有运行记录会保留。')
+      ? interfaceCopy('恢复后，{{source}}有更新时会执行任务。已有运行记录会保留。', {
+          source: changeSourceLabel(reviewed.frequency.source)
+        })
       : interfaceCopy('将恢复至「{{v0}}」的触发，时区为 {{v1}}。恢复后将于下次执行时间开始执行。', {
           v0: formatScheduleCondition(reviewed.frequency),
           v1: timezoneLabel(
@@ -159,7 +163,7 @@ export function AutomationTaskDetail({
           </div>
         }
       >
-        <p className="automation-detail-prompt">{task.prompt}</p>
+        <p className="automation-detail-prompt">{presentKeeTaskRequirement(task.prompt)}</p>
         <dl className="automation-detail-fields">
           <div>
             <dt>{interfaceCopy(task.resources?.length ? '插件方案' : '执行智能体')}</dt>

@@ -3,17 +3,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { SqliteDatabase } from '@keeco/storage';
+import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 import {
   SqliteRunStore,
   buildExecutionBinding,
   type ExecutionPrincipal
 } from '@keeco/agent-runtime';
 import { toolReviewApprovalPrefix } from '@keeco/contracts';
-import { SqliteRunToolApprovalPort } from '@keeco/plugin-platform';
+import { SqlRunToolApprovalPort } from '@keeco/plugin-platform';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
-it('releases authorized reads and requires current review or consent for effectful operations in on_risk', async () => {
+it('lets only the live recheck, a current review or consent settle cards in on_risk', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-approval-mode-'));
   const db = await SqliteDatabase.open(join(directory, 'approvals.sqlite'));
   try {
@@ -67,7 +67,7 @@ it('releases authorized reads and requires current review or consent for effectf
       }),
       runId
     ]);
-    const approvals = new SqliteRunToolApprovalPort(db);
+    const approvals = new SqlRunToolApprovalPort(sqliteEngine(db));
     const base = {
       runId,
       runtimeSessionId: 'risk-session',
@@ -97,11 +97,20 @@ it('releases authorized reads and requires current review or consent for effectf
     const row = async (callId: string) =>
       (await approvals.listApprovals(runId)).find((record) => record.callId === callId)!;
     const change = { runId, principal, now: new Date() };
+    const refresh = (callId: string, revision: number) =>
+      approvals.decideApproval({
+        runId,
+        callId,
+        decision: 'approved',
+        requestDigest: base.argumentsDigest,
+        decidedBy: `policy:recheck:${revision}`,
+        now: new Date()
+      });
     await store.changeApprovalMode!({ ...change, mode: 'on_risk', expectedRevision: 1 });
-    expect(await row('read')).toMatchObject({
-      status: 'approved',
-      decidedBy: `policy:mode-change:${owner.userId}`
-    });
+    // The level change decides nothing; the live recheck releases the read.
+    expect(await row('read')).toMatchObject({ status: 'pending', decidedBy: null });
+    expect((await refresh('read', 2)).outcome).toBe('decided');
+    expect(await row('read')).toMatchObject({ status: 'approved', decidedBy: 'policy:recheck:2' });
     expect((await row('policy')).status).toBe('pending');
     expect((await row('policy')).explanation).toBe(base.explanation);
     expect((await row('policy')).decidedBy).toBeNull();
@@ -222,11 +231,21 @@ it('releases authorized reads and requires current review or consent for effectf
     await approvals.recordPendingApproval({ ...base, callId: 'later', policyRevision: 2 });
     expect((await row('later')).status).toBe('pending');
     await store.changeApprovalMode!({ ...change, mode: 'full_access', expectedRevision: 2 });
-    expect((await row('later')).decidedBy).toBe(`policy:mode-change:${owner.userId}`);
+    // Only the live recheck releases it under the new level.
+    expect((await row('later')).decidedBy).toBeNull();
+    expect((await refresh('later', 3)).outcome).toBe('decided');
     await store.changeApprovalMode!({ ...change, mode: 'on_risk', expectedRevision: 3 });
-    // An unstarted call needs a review for the new revision or a human decision.
-    expect(await row('later')).toMatchObject({ status: 'pending', decidedBy: null });
-    expect((await row('policy')).status).toBe('pending');
+    // A stricter level keeps the released card; a new ask under it needs a review or a person.
+    expect(await row('later')).toMatchObject({
+      status: 'approved',
+      decidedBy: 'policy:recheck:3'
+    });
+    expect(
+      await approvals.recordPendingApproval({ ...base, callId: 'later', policyRevision: 4 })
+    ).toMatchObject({ outcome: 'resumed', record: { status: 'pending', decidedBy: null } });
+    expect(
+      await approvals.recordPendingApproval({ ...base, callId: 'policy', policyRevision: 4 })
+    ).toMatchObject({ outcome: 'resumed', record: { status: 'pending', decidedBy: null } });
     expect((await row('explicit')).status).toBe('pending');
     // Recovering the exact call uses the current review. A mandatory requirement
     // introduced at the same revision cannot be answered by an earlier waiver.
@@ -251,15 +270,6 @@ it('releases authorized reads and requires current review or consent for effectf
         reason: 'mandatory-confirmation'
       })
     ).toMatchObject({ outcome: 'resumed', record: { status: 'pending', decidedBy: null } });
-    const refresh = (callId: string, revision: number) =>
-      approvals.decideApproval({
-        runId,
-        callId,
-        decision: 'approved',
-        requestDigest: base.argumentsDigest,
-        decidedBy: `policy:recheck:${revision}`,
-        now: new Date()
-      });
     expect((await refresh('policy', 4)).outcome).toBe('refused');
     expect((await refresh('delegation-required', 2)).outcome).toBe('refused');
     expect((await refresh('delegation-required', 4)).outcome).toBe('decided');

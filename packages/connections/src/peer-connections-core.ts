@@ -1,3 +1,4 @@
+import { agentGroupPage, groupPageRequest, readPeerAgentGroups } from './peer-agent-groups.js';
 import { selectPeerNetwork } from './peer-network-selection.js';
 import type { DeviceDiscoveryPort, HostNetworkPort } from './network-facilities.js';
 import type { PeerIcePolicy } from './peer-ice-policy.js';
@@ -35,12 +36,14 @@ import {
   PeerStatusResourceSchema,
   type HostNetworkAddress,
   type PeerConnectionsStatus,
+  type PeerResourceGrantsView,
+  type StarmapAgentGroup,
   type PeerNearbyIdentification
 } from '@keeco/contracts';
 import {
   PeerTrustError,
-  SqlitePeerAuthorizationStore,
-  type SqlitePeerTrustStore,
+  PeerAuthorizationStore,
+  type PeerTrustStore,
   type LocalPeerDevice,
   type PeerListenerSettings,
   type PeerCertificate,
@@ -108,6 +111,7 @@ export interface PeerSyncPort {
 export interface PeerSessionPort extends PeerTaskPort {
   readonly attachmentsAvailable?: boolean;
   readonly ownerAccessAvailable?: boolean;
+  readOwnerAccess?(pair: PeerPair, signal: AbortSignal): Promise<boolean>;
   validateScope(token: string, scope: NonNullable<PeerGrant['session']>): Promise<void>;
   local(token: string, action: string, input: unknown): Promise<unknown>;
 }
@@ -422,6 +426,14 @@ export class PeerConnectionsCore {
     }
   }
 
+  private agentGroups: ((deviceOwnerId: string) => Promise<StarmapAgentGroup[]>) | undefined;
+  attachAgentGroups(read: (deviceOwnerId: string) => Promise<StarmapAgentGroup[]>) {
+    if (this.agentGroups) throw new Error('peer_agent_groups_already_attached');
+    this.agentGroups = read;
+    return () => {
+      if (this.agentGroups === read) this.agentGroups = undefined;
+    };
+  }
   private sessionAccess: PeerSessionPort | undefined;
   attachSessions(port: PeerSessionPort) {
     if (this.sessionAccess) throw new Error('peer_sessions_already_attached');
@@ -460,7 +472,7 @@ export class PeerConnectionsCore {
       if (this.files === files) this.files = undefined;
     };
   }
-  readonly authorization: SqlitePeerAuthorizationStore;
+  readonly authorization: PeerAuthorizationStore;
   private listener: PeerTlsListener | undefined;
   private advertisement: { close(): Promise<void> } | undefined;
   private configured: { device: LocalPeerDevice; settings: PeerListenerSettings } | null = null;
@@ -470,6 +482,7 @@ export class PeerConnectionsCore {
   private renewingCertificate = false;
   private tail: Promise<unknown> = Promise.resolve();
   private readonly commands = new Set<Promise<unknown>>();
+  private readonly sessionHello = new Map<string, Promise<void>>();
   private readonly peerLimits = new Map<
     string,
     {
@@ -482,13 +495,13 @@ export class PeerConnectionsCore {
 
   constructor(
     private readonly platform: PeerPlatform,
-    readonly trust: SqlitePeerTrustStore,
+    readonly trust: PeerTrustStore,
     private readonly network: HostNetworkPort,
     private readonly publisher?: PeerAdvertisementPort,
     private readonly discovery?: DeviceDiscoveryPort,
     private readonly options: { clientOnly?: boolean } = {}
   ) {
-    this.authorization = new SqlitePeerAuthorizationStore(trust);
+    this.authorization = new PeerAuthorizationStore(trust);
     this.webRtc = platform.webRtc?.(() => {
       const settings = this.configured?.settings;
       if (!settings?.enabled) return null;
@@ -1029,12 +1042,15 @@ export class PeerConnectionsCore {
         return { ok: true };
       }
       case 'sessions-list':
+      case 'sessions-create':
       case 'sessions-request':
         if (!this.sessionAccess) throw new PeerTrustError('peer_sessions_unavailable', 503);
         return this.sessionAccess.local(token, action, input);
       case 'grant': {
         if (this.options.clientOnly) throw new PeerTrustError('peer_operation_unavailable', 409);
         const grant = parse(PeerGrantSchema, input);
+        if (grant.action === 'agent-groups.read' && !this.agentGroups)
+          throw new PeerTrustError('peer_operation_unavailable', 409);
         return this.authorization.approve(
           token,
           grant,
@@ -1063,6 +1079,24 @@ export class PeerConnectionsCore {
           throw new PeerTrustError('peer_not_authorized');
         return { label: pair.label };
       }
+      case 'agent-groups': {
+        const { pairingId } = parse(PeerLocalRefSchema, input);
+        const pair = await this.trust.owned(token, pairingId);
+        if (pair.state !== 'paired' || !pair.acknowledged || pair.revocationPending)
+          throw new PeerTrustError('peer_not_authorized');
+        const view = await readPeerAgentGroups(this, pair, AbortSignal.timeout(12000));
+        const live = await this.trust.owned(token, pairingId);
+        if (
+          live.state !== 'paired' ||
+          !live.acknowledged ||
+          live.revocationPending ||
+          live.peerFingerprint !== pair.peerFingerprint
+        )
+          throw new PeerTrustError('peer_not_authorized');
+        return view;
+      }
+      case 'resource-grants':
+        return this.readResourceGrants(token, parse(PeerLocalRefSchema, input).pairingId);
       case 'inspect': {
         const { pairingId } = parse(PeerLocalRefSchema, input);
         const pair = await this.trust.owned(token, pairingId);
@@ -1119,6 +1153,77 @@ export class PeerConnectionsCore {
       : null;
   }
 
+  async grantCapabilities(
+    pair: PeerPair,
+    actions: readonly PeerGrant['action'][],
+    signal: AbortSignal
+  ) {
+    const negotiate = (capabilities: PeerGrant['action'][]) =>
+      this.call(pair, '/v1/hello', { version: 1, capabilities }, undefined, false, signal);
+    const requested = actions.filter((action) => action !== 'device.status.read');
+    let response;
+    try {
+      response = await negotiate(requested);
+    } catch (error) {
+      // Older peers validate the capability list strictly.
+      if (!(
+        error instanceof PeerTrustError &&
+        error.code === 'peer_request_invalid' &&
+        requested.includes('agent-groups.read')
+      ))
+        throw error;
+      response = await negotiate(requested.filter((action) => action !== 'agent-groups.read'));
+    }
+    const hello = parse(PeerHelloSchema, response);
+    if (hello.deviceId !== pair.peerDeviceId)
+      throw new PeerTrustError('peer_response_invalid', 502);
+    return hello;
+  }
+
+  private async readResourceGrants(
+    token: string,
+    pairingId: string
+  ): Promise<PeerResourceGrantsView> {
+    const live = (pair: PeerPair) =>
+      pair.state === 'paired' && pair.acknowledged && !pair.revocationPending;
+    const pair = await this.trust.owned(token, pairingId);
+    if (!live(pair)) throw new PeerTrustError('peer_not_authorized');
+
+    const signal = AbortSignal.timeout(12000);
+    const actions = PeerGrantSchema.shape.action.options;
+    const hello = await this.grantCapabilities(pair, actions, signal);
+
+    const ownerSessions =
+      hello.capabilities.includes('session.access') &&
+      (await this.sessionAccess?.readOwnerAccess?.(pair, signal));
+    const grants: PeerResourceGrantsView['grants'] = [];
+    for (const action of actions) {
+      if (!hello.capabilities.includes(action)) continue;
+      const result = parse(
+        z.array(PeerGrantViewSchema).max(100),
+        await this.call(
+          pair,
+          '/v1/grants',
+          { version: 1, pairingId, action },
+          undefined,
+          false,
+          signal
+        )
+      );
+      if (result.some((grant) => grant.pairingId !== pairingId || grant.action !== action))
+        throw new PeerTrustError('peer_response_invalid', 502);
+      grants.push(...result);
+    }
+
+    const current = await this.trust.owned(token, pairingId);
+    if (!live(current) || current.peerFingerprint !== pair.peerFingerprint)
+      throw new PeerTrustError('peer_not_authorized');
+    return {
+      grants: grants.filter((grant) => !grant.revoked),
+      ...(ownerSessions ? { ownerSessions: true } : {})
+    };
+  }
+
   private async status(token: string): Promise<PeerConnectionsStatus> {
     const device = await this.trust.local(token);
     const now = await this.trust.time();
@@ -1134,6 +1239,9 @@ export class PeerConnectionsCore {
       );
     return {
       available: true,
+      ...(this.agentGroups && !this.options.clientOnly
+        ? { agentGroupDirectoryAvailable: true as const }
+        : {}),
       defaultDeviceLabel: this.platform.defaultDeviceLabel ?? '我的电脑',
       remoteAvailable: Boolean(this.alternate?.command),
       directAvailable: Boolean(this.webRtc),
@@ -1147,6 +1255,7 @@ export class PeerConnectionsCore {
           ? 'unavailable'
           : 'off',
       error: this.error,
+      observedAt: now,
       endpoint: this.endpoint(),
       settings: this.configured?.settings ?? null,
       device: device
@@ -1209,7 +1318,7 @@ export class PeerConnectionsCore {
     if (hello.deviceId !== pair.peerDeviceId || !hello.capabilities.includes('device.status.read'))
       throw new PeerTrustError('peer_capability_unavailable', 409);
     if (this.peerLimits.size >= 200) this.peerLimits.clear();
-    this.peerLimits.set(pair.id, hello.limits);
+    this.peerLimits.set(pair.id, { ...this.peerLimits.get(pair.id), ...hello.limits });
     return hello;
   }
 
@@ -1344,6 +1453,20 @@ export class PeerConnectionsCore {
       throw error;
     }
   }
+  private async negotiateSessionLimits(pair: PeerPair) {
+    const hello = parse(
+      PeerHelloSchema,
+      await this.call(pair, '/v1/hello', { version: 1, capabilities: ['session.access'] })
+    );
+    if (hello.deviceId !== pair.peerDeviceId || !hello.capabilities.includes('session.access'))
+      throw new PeerTrustError('peer_capability_unavailable', 409);
+    if (this.peerLimits.size >= 200) this.peerLimits.clear();
+    this.peerLimits.set(pair.id, {
+      ...this.peerLimits.get(pair.id),
+      ...hello.limits,
+      sessionResponseBytes: hello.limits.sessionResponseBytes ?? hello.limits.responseBytes
+    });
+  }
   private async callAttempt(
     pair: PeerPair,
     path: string,
@@ -1359,18 +1482,15 @@ export class PeerConnectionsCore {
     }
     const keys = await this.trust.key(pair.localDeviceId);
     if (path === '/v1/sessions/request' && !this.peerLimits.get(pair.id)?.sessionResponseBytes) {
-      const hello = parse(
-        PeerHelloSchema,
-        await this.call(pair, '/v1/hello', { version: 1, capabilities: ['session.access'] })
-      );
-      if (
-        hello.deviceId !== pair.peerDeviceId ||
-        !hello.capabilities.includes('session.access') ||
-        !hello.limits.sessionResponseBytes
-      )
-        throw new PeerTrustError('peer_capability_unavailable', 409);
-      if (this.peerLimits.size >= 200) this.peerLimits.clear();
-      this.peerLimits.set(pair.id, { ...this.peerLimits.get(pair.id), ...hello.limits });
+      const key = pair.id + ':' + pair.peerFingerprint;
+      let negotiation = this.sessionHello.get(key);
+      if (!negotiation) {
+        negotiation = this.negotiateSessionLimits(pair).finally(() =>
+          this.sessionHello.delete(key)
+        );
+        this.sessionHello.set(key, negotiation);
+      }
+      await negotiation;
     }
     if (
       path === '/v1/sessions/attachments' &&
@@ -1449,6 +1569,7 @@ export class PeerConnectionsCore {
           'peer_endpoint_unavailable',
           'peer_listener_required',
           'peer_interface_unavailable',
+          'peer_same_network_required',
           'peer_endpoint_outside_interface',
           'peer_tls_connection_failed',
           'peer_tls_identity_failed',
@@ -1462,7 +1583,9 @@ export class PeerConnectionsCore {
       const recovered =
         current.connectionPolicy?.mode === 'relay-only'
           ? null
-          : await this.rediscover(current, signal);
+          : current.endpoint && current.endpoint !== pair.endpoint
+            ? current
+            : await this.recoverEndpoint(current, signal);
       signal?.throwIfAborted();
       if (recovered?.endpoint) {
         const result = await this.platform.request({
@@ -1593,6 +1716,8 @@ export class PeerConnectionsCore {
   }
 
   private readonly discoveryAttempts = new Map<string, number>();
+  private readonly endpointRecoveries = new Map<string, Promise<PeerPair | null>>();
+  private readonly discoveryLifetime = new AbortController();
   private nearbyVerifyWork: Promise<unknown> | undefined;
   private nearbyVerifyAt: number | null = null;
   /** Read-only identification of discovery candidates. A candidate is only
@@ -1662,17 +1787,43 @@ export class PeerConnectionsCore {
       this.nearbyVerifyWork = undefined;
     }
   }
-  private async rediscover(pair: PeerPair, signal?: AbortSignal): Promise<PeerPair | null> {
-    if (!this.discovery || pair.state !== 'paired' || !this.configured || !this.listener)
+  private recoverEndpoint(pair: PeerPair, signal?: AbortSignal): Promise<PeerPair | null> {
+    signal?.throwIfAborted();
+    const pending = this.endpointRecoveries.get(pair.id);
+    if (pending) return pending;
+    // Simultaneous directory, history and event reads wait for the same pinned identity check.
+    const work = this.rediscover(pair, this.discoveryLifetime.signal).finally(() =>
+      this.endpointRecoveries.delete(pair.id)
+    );
+    this.endpointRecoveries.set(pair.id, work);
+    return work;
+  }
+  private async rediscover(pair: PeerPair, signal: AbortSignal): Promise<PeerPair | null> {
+    if (
+      !this.discovery ||
+      pair.state !== 'paired' ||
+      !this.configured?.settings.enabled ||
+      (!this.listener && !this.options.clientOnly)
+    )
       return null;
+    // A mobile reader has no listener and its Wi-Fi address can change between foreground visits.
+    const binding = this.options.clientOnly
+      ? selectPeerNetwork(
+          this.network.addresses().filter((address) => address.discoveryAvailable),
+          {
+            saved: this.configured.settings,
+            contains: this.platform.containsAddress
+          }
+        )
+      : this.configured.settings;
+    if (!binding) return null;
     const now = Date.now();
     for (const [id, time] of this.discoveryAttempts)
       if (time + 30000 <= now) this.discoveryAttempts.delete(id);
     if (this.discoveryAttempts.has(pair.id) || this.discoveryAttempts.size >= 200) return null;
     this.discoveryAttempts.set(pair.id, now);
-    const settings = this.configured.settings;
     const result = await this.discovery.scan(
-      { interfaceName: settings.interfaceName, address: settings.address },
+      { interfaceName: binding.interfaceName, address: binding.address },
       signal
     );
     const keys = await this.trust.key(pair.localDeviceId);
@@ -1887,6 +2038,7 @@ export class PeerConnectionsCore {
               ...(requested.capabilities ?? []).filter((capability) => {
                 if (capability === 'session.attachments')
                   return this.sessionAccess?.attachmentsAvailable === true;
+                if (capability === 'agent-groups.read') return Boolean(this.agentGroups);
                 if (capability === 'session.access') return Boolean(this.sessionAccess);
                 if (capability === 'resource.sync') return Boolean(this.syncResources);
                 if (capability === 'resource.handoff') return Boolean(this.handoffResources);
@@ -1937,6 +2089,26 @@ export class PeerConnectionsCore {
         const input = parse(PeerCredentialRequestSchema, body);
         return this.authorization.issue(deviceId, peer, input.pairingId, input.grantId);
       }
+      case '/v1/resources/groups': {
+        const input = parse(groupPageRequest, body);
+        const read = this.agentGroups;
+        if (!read) throw new PeerTrustError('peer_operation_unavailable', 404);
+        if (!token) throw new PeerTrustError('peer_use_credential_required', 401);
+        const authorize = () =>
+          this.authorization.authorize(
+            deviceId,
+            peer,
+            token,
+            input.resourceId,
+            'agent-groups.read'
+          );
+        await authorize();
+        const { device } = await this.trust.key(deviceId);
+        const page = agentGroupPage(await read(device.ownerId), input.cursor);
+        await authorize();
+        if (this.agentGroups !== read) throw new PeerTrustError('peer_operation_unavailable', 404);
+        return page;
+      }
       case '/v1/resources/status': {
         const input = parse(PeerResourceRequestSchema, body);
         if (!token) throw new PeerTrustError('peer_use_credential_required', 401);
@@ -1962,6 +2134,7 @@ export class PeerConnectionsCore {
   async close() {
     for (const stream of this.bootstrapStreams) stream.destroy();
     this.closed = true;
+    this.discoveryLifetime.abort();
     for (const stream of this.rtcStreams) stream.destroy();
     await this.webRtc?.close();
     await this.alternate?.close();

@@ -266,7 +266,8 @@ export class IdentityAuthorizationService {
    */
   private async resolveAnchor(
     subjectTenantId: string,
-    scope: AuthorizationScope
+    scope: AuthorizationScope,
+    tx?: DirectoryTx
   ): Promise<
     | { ok: true; anchor: string }
     | { ok: false; deny: AuthorizationDecision; error: RoleAdministrationError }
@@ -286,7 +287,7 @@ export class IdentityAuthorizationService {
       }
       return { ok: true, anchor: '' };
     }
-    const tenantStatus = await directory.getTenantStatus(subjectTenantId);
+    const tenantStatus = await directory.getTenantStatus(subjectTenantId, tx);
     if (tenantStatus === null) {
       return {
         ok: false,
@@ -653,7 +654,7 @@ export class IdentityAuthorizationService {
       if (!locked) {
         throw new RoleAdministrationError('unauthenticated', 'unauthenticated', 'Unknown actor');
       }
-      const access = await this.actorAccess(actor);
+      const access = await this.actorAccess(actor, tx);
       if (!access.permissions.includes(permission)) {
         throw new RoleAdministrationError('forbidden', 'forbidden', `${permission} is required`);
       }
@@ -743,27 +744,23 @@ export class IdentityAuthorizationService {
       return this.transactor.within(async (tx) => {
         // Serialize against concurrent changes to the ACTOR row: the lock
         // holds until commit, so the subject facts and the authority read
-        // below cannot be mooted by a racing suspension or revocation (PG:
-        // FOR UPDATE on the user row; memory: serialized transactor).
+        // below cannot be mooted by a racing suspension or revocation.
         const locked = await directory.lockGovernanceSubject(actor.userId, tx);
         if (!locked) {
           throw new RoleAdministrationError('unauthenticated', 'unauthenticated', 'Unknown actor');
         }
-        const subject = await this.users!.getUser(actor.userId);
+        const subject = await this.subjectFacts(actor.userId, tx);
         if (!subject) {
           throw new RoleAdministrationError('unauthenticated', 'unauthenticated', 'Unknown actor');
         }
-        if (
-          subject.status !== 'active' ||
-          !(await this.users!.isAccountSubjectActive(subject.id))
-        ) {
+        if (!subject.active) {
           throw new RoleAdministrationError('forbidden', 'subject_inactive', 'Actor is not active');
         }
         // The actor's anchor is a membership fact from the store, not a claim.
         if (subject.tenantId !== actor.tenantId) {
           throw new RoleAdministrationError('forbidden', 'scope_mismatch', 'Actor anchor mismatch');
         }
-        const tenantStatus = await directory.getTenantStatus(subject.tenantId);
+        const tenantStatus = await directory.getTenantStatus(subject.tenantId, tx);
         if (tenantStatus === null) {
           throw new RoleAdministrationError('forbidden', 'unknown_tenant', 'Tenant not found');
         }
@@ -789,11 +786,11 @@ export class IdentityAuthorizationService {
             'Role assignment would escalate privileges'
           );
         }
-        const target = await this.users!.getUser(userId);
+        const target = await this.subjectFacts(userId, tx);
         if (!target || target.tenantId !== tenantId) {
           throw new RoleAdministrationError('not_found', 'user_not_found', 'User not found');
         }
-        const roleEntries = await directory.getRolesByCodes(input.roles);
+        const roleEntries = await directory.getRolesByCodes(input.roles, tx);
         if (roleEntries.length !== input.roles.length) {
           throw new RoleAdministrationError('invalid', 'invalid_roles', 'Unknown role codes');
         }
@@ -833,7 +830,7 @@ export class IdentityAuthorizationService {
     tx: DirectoryTx,
     expectedAuthority: IdentityGovernanceAuthority | undefined
   ): Promise<void> {
-    const current = await this.actorAccess(actor);
+    const current = await this.actorAccess(actor, tx);
     const snapshot = (value: EffectiveAccess) => ({
       roles: [...value.roles].sort(),
       permissions: [...value.permissions].sort()
@@ -887,14 +884,13 @@ export class IdentityAuthorizationService {
    * active, sit on the anchor it claims, and its tenant must be registered
    * and not suspended (platform anchors have no tenant row by design).
    */
-  private async actorAccess(actor: AuthorizationActor): Promise<EffectiveAccess> {
+  private async actorAccess(actor: AuthorizationActor, tx?: DirectoryTx): Promise<EffectiveAccess> {
     const directory = this.requireDirectory();
-    if (!this.users) throw new AuthorizationUnavailableError();
-    const subject = await this.users.getUser(actor.userId);
+    const subject = await this.subjectFacts(actor.userId, tx);
     if (!subject) {
       throw new RoleAdministrationError('unauthenticated', 'unauthenticated', 'Unknown actor');
     }
-    if (subject.status !== 'active' || !(await this.users.isAccountSubjectActive(subject.id))) {
+    if (!subject.active) {
       throw new RoleAdministrationError('forbidden', 'subject_inactive', 'Actor is not active');
     }
     if (subject.tenantId !== actor.tenantId) {
@@ -906,12 +902,42 @@ export class IdentityAuthorizationService {
     const resolved =
       subject.tenantId === ''
         ? { ok: true as const, anchor: '' }
-        : await this.resolveAnchor(subject.tenantId, {
-            kind: 'tenant',
-            tenantId: subject.tenantId
-          });
+        : await this.resolveAnchor(
+            subject.tenantId,
+            { kind: 'tenant', tenantId: subject.tenantId },
+            tx
+          );
     if (!resolved.ok) throw resolved.error;
-    return directory.effectiveAccess(resolved.anchor, subject.id);
+    return directory.effectiveAccess(resolved.anchor, subject.id, tx);
+  }
+
+  /**
+   * Subject facts: active means an active user linked to an active account.
+   * Inside a directory transaction they are read through it, so they hold
+   * what the transaction locked; outside one, from the users store.
+   */
+  private async subjectFacts(
+    userId: string,
+    tx?: DirectoryTx
+  ): Promise<{ id: string; tenantId: string; active: boolean } | null> {
+    if (tx) {
+      const subject = await this.requireDirectory().governanceSubject(userId, tx);
+      return (
+        subject && {
+          id: subject.id,
+          tenantId: subject.tenantId,
+          active: subject.status === 'active' && subject.accountActive
+        }
+      );
+    }
+    if (!this.users) throw new AuthorizationUnavailableError();
+    const user = await this.users.getUser(userId);
+    if (!user) return null;
+    return {
+      id: user.id,
+      tenantId: user.tenantId,
+      active: user.status === 'active' && (await this.users.isAccountSubjectActive(user.id))
+    };
   }
 }
 

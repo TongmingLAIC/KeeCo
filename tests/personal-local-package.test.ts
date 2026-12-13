@@ -7,6 +7,9 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+// @ts-expect-error plain-JS release tooling
+import { MAX_STAGED_PATH_LENGTH, stagePlanViolations } from '../scripts/release/desktop-build.mjs';
+
 /**
  * H02 pre-flight (A05): the personal-local release package's dependency
  * closure, and the verifier that judges a staged artifact.
@@ -22,7 +25,10 @@ import { describe, expect, it } from 'vitest';
  *    would be a packaging defect);
  * 2. `verify-package.mjs` fails or blocks honestly against synthetic staged
  *    trees — a missing personal-local entry, a literal masterKey, and a
- *    `blocked` signature/update channel that never turns into `pass`.
+ *    `blocked` signature/update channel that never turns into `pass`;
+ * 3. the lockfile gives the scoped backend install no package through a
+ *    workspace `devDependencies` edge;
+ * 4. the stage plan refuses debug files, renderer sources and long paths.
  *
  * Run after `build:server`: `npm test -- tests/personal-local-package.test.ts`.
  */
@@ -107,6 +113,130 @@ describe.skipIf(!existsSync(entry))('H02: built personal-local entry closure', (
     // A host/dev package in the shipped closure would be staged into the
     // release: the packaged backend never needs Electron or a test runner.
     expect(names.filter((name) => HOST_ONLY.has(name))).toEqual([]);
+  });
+});
+
+interface LockEntry {
+  readonly link?: boolean;
+  readonly resolved?: string;
+  readonly dev?: boolean;
+  readonly dependencies?: Record<string, string>;
+  readonly optionalDependencies?: Record<string, string>;
+  readonly peerDependencies?: Record<string, string>;
+  readonly devDependencies?: Record<string, string>;
+}
+
+/**
+ * Lock locations `npm ci --workspace=apps/api --workspace=apps/cli` walks,
+ * each mapped to the location that reached it. npm follows a workspace's
+ * `devDependencies` when it selects the install set, and `--omit=dev` then
+ * drops only the entries the lock flags `dev`; an optional peer the lock
+ * resolves is an edge like any other.
+ */
+function scopedInstallWalk(
+  packages: Record<string, LockEntry>,
+  workspaceDevEdges: boolean
+): Map<string, string | null> {
+  const reachedFrom = new Map<string, string | null>([
+    ['apps/api', null],
+    ['apps/cli', null]
+  ]);
+  const queue = [...reachedFrom.keys()];
+  for (let location = queue.shift(); location !== undefined; location = queue.shift()) {
+    const entry = packages[location];
+    if (entry === undefined) throw new Error(`Lockfile has no entry for ${location}`);
+    const names = [
+      entry.dependencies,
+      entry.optionalDependencies,
+      entry.peerDependencies,
+      workspaceDevEdges && !location.includes('node_modules/') ? entry.devDependencies : undefined
+    ].flatMap((edges) => Object.keys(edges ?? {}));
+    for (const name of names) {
+      const ancestors = location.split('/').map((_, depth, parts) => parts.slice(0, depth + 1));
+      const installed = [...ancestors.reverse(), []]
+        .map((directory) => [...directory, 'node_modules', name].join('/'))
+        .find((candidate) => packages[candidate] !== undefined);
+      const entry = installed === undefined ? undefined : packages[installed];
+      if (installed === undefined || !entry) continue;
+      const target = entry.link ? entry.resolved : installed;
+      if (target === undefined || reachedFrom.has(target)) continue;
+      reachedFrom.set(target, location);
+      queue.push(target);
+    }
+  }
+  return reachedFrom;
+}
+
+describe('H02: scoped backend install', () => {
+  it('installs no package through a workspace devDependencies edge', async () => {
+    const { packages } = JSON.parse(await readFile(join(root, 'package-lock.json'), 'utf8')) as {
+      packages: Record<string, LockEntry>;
+    };
+    const production = scopedInstallWalk(packages, false);
+    expect(production.has('packages/plugins')).toBe(true);
+    const walked = scopedInstallWalk(packages, true);
+    const edges = new Set<string>();
+    for (const location of walked.keys()) {
+      if (packages[location]?.dev || production.has(location)) continue;
+      let reached = location;
+      let from = walked.get(reached);
+      while (typeof from === 'string' && !production.has(from)) {
+        reached = from;
+        from = walked.get(reached);
+      }
+      edges.add(`${String(from)} -> ${reached}`);
+    }
+    // Each listed edge ships its non-dev closure in the desktop backend:
+    // declare a renderer or build-only package on the workspace that bundles it.
+    expect([...edges]).toEqual([]);
+  });
+});
+
+describe('H02: stage plan budget', () => {
+  const plan = (backend: readonly string[], runtime: readonly string[] = ['bin/node']) => ({
+    runtime: { files: runtime.map((path) => ({ path })) },
+    backend: { files: backend.map((path) => ({ path })) }
+  });
+
+  it('accepts runtime code, workspace assets and renderer-named dependency paths', () => {
+    expect(
+      stagePlanViolations(
+        plan([
+          'apps/api/dist/local-entry.js',
+          'packages/plugins/dist/catalog/client/index.js',
+          'packages/plugins/src/modules/office/kernel/assets/themes/plain.pptx',
+          'node_modules/node-pty/prebuilds/win32-x64/pty.node',
+          'node_modules/undici/lib/web/fetch/client/index.js',
+          'vendor/example/dist/index.js.map',
+          `node_modules/${'a'.repeat(MAX_STAGED_PATH_LENGTH - 'node_modules/'.length)}`
+        ])
+      )
+    ).toEqual([]);
+  });
+
+  it('refuses dependency debug files, renderer sources and long paths', () => {
+    const long = `lib/${'a'.repeat(MAX_STAGED_PATH_LENGTH)}`;
+    expect(
+      stagePlanViolations(
+        plan(
+          [
+            'node_modules/zod/index.js.map',
+            'packages/artifacts/node_modules/@xmldom/xmldom/lib/index.d.ts.map',
+            'node_modules/node-pty/prebuilds/win32-x64/pty.pdb',
+            'packages/plugins/src/modules/office/client/assets/template-thumbnails/a.webp',
+            'packages/plugins/src/modules/feishu/src/client/Authorization.css'
+          ],
+          [long]
+        )
+      )
+    ).toEqual([
+      `runtime/${long}: longer than ${MAX_STAGED_PATH_LENGTH} characters`,
+      'backend/node_modules/zod/index.js.map: dependency debug file',
+      'backend/packages/artifacts/node_modules/@xmldom/xmldom/lib/index.d.ts.map: dependency debug file',
+      'backend/node_modules/node-pty/prebuilds/win32-x64/pty.pdb: dependency debug file',
+      'backend/packages/plugins/src/modules/office/client/assets/template-thumbnails/a.webp: renderer-only source',
+      'backend/packages/plugins/src/modules/feishu/src/client/Authorization.css: renderer-only source'
+    ]);
   });
 });
 

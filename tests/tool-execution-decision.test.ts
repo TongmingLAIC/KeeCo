@@ -17,6 +17,7 @@ import {
 } from '@keeco/harness/runtime/types';
 import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src/harness/approval-core.js';
 import type { ModelGenerateRequest, ModelResponse, RunRecord } from '@keeco/agent-runtime';
+import { permissionControl } from './helpers/permission-policy.js';
 
 const close: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -57,7 +58,7 @@ const invocation = {
   approvalRevision: 1,
   facts: {
     task: 'Continue compiling this project',
-    tool: 'project.files.glob',
+    tool: 'workspace.files.glob',
     arguments: { pattern: '**/*Controller.java' }
   }
 };
@@ -283,8 +284,8 @@ it.each(['tool failures', 'identical retries', 'scheduler fault'] as const)(
 );
 
 it.each([
-  ['project.files.delete', 'idempotent', 'allow'],
-  ['project.shell.run', 'external-unknown', 'ask']
+  ['workspace.files.remove', 'external-unknown', 'allow'],
+  ['shell.run', 'external-unknown', 'ask']
 ] as const)(
   'uses the actual review for %s instead of its operation label',
   async (capabilityId, sideEffect, choice) => {
@@ -297,7 +298,10 @@ it.each([
     } as RunRecord;
     const policy = createRunToolApprovalPolicyCore(
       { getRun: async () => run },
-      { waiver: async () => null }
+      { waiver: async () => null },
+      undefined,
+      undefined,
+      permissionControl
     );
     const review = vi.fn(async () => ({ choice, reason: 'Reviewed exact invocation.' }));
     expect(
@@ -334,13 +338,19 @@ it('does not permit a review to waive mandatory confirmation or survive a mode c
   const review = vi.fn(async () => ({ choice: 'allow' as const, reason: 'ok' }));
   const mandatory = createRunToolApprovalPolicyCore(
     { getRun: async () => run },
-    { waiver: async () => 'confirmation-required' }
+    { waiver: async () => 'confirmation-required' },
+    undefined,
+    undefined,
+    permissionControl
   );
   expect(await mandatory({ ...input, review })).toMatchObject({ kind: 'ask' });
   expect(review).not.toHaveBeenCalled();
   const policy = createRunToolApprovalPolicyCore(
     { getRun: async () => run },
-    { waiver: async () => null }
+    { waiver: async () => null },
+    undefined,
+    undefined,
+    permissionControl
   );
   expect(
     await policy({

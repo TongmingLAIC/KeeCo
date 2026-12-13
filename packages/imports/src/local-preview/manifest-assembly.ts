@@ -6,6 +6,11 @@ import {
   parseResourceIcon,
   pluginPackagePathSchema
 } from '@keeco/contracts';
+import {
+  AGENT_API_VERSION,
+  AGENT_KIND,
+  legacyAgentSpecSchema
+} from '@keeco/contracts/legacy-agent-spec';
 import { parseAgentSpec, parseWorkflowSpec } from '@keeco/contracts/graph-definition-parser';
 import { applyEntryPatches, type PatchOptions } from '@keeco/cordis-plugin-include/portable';
 import type { EntryOptions } from '@keeco/cordis-plugin-loader/config-data';
@@ -110,15 +115,31 @@ export function manifestUses(
   );
 }
 
+function parseAgentDefinition(value: unknown) {
+  const legacy = legacyAgentSpecSchema.safeParse(value);
+  if (!legacy.success) return parseAgentSpec(value);
+  const definition = legacy.data;
+  if (
+    definition.apiVersion !== AGENT_API_VERSION ||
+    definition.kind !== AGENT_KIND ||
+    definition.graph.nodes.length ||
+    definition.graph.controlEdges.length
+  )
+    throw Error('Invalid conversation Agent definition');
+  return definition;
+}
+
 function resourceAsset(resource: ManifestResource, pkg: ReturnType<typeof inventory>) {
   const name = resource.spec.sourceName ?? resource.metadata.name;
   const path = resource.spec.path!;
   switch (resource.kind) {
+    case 'Model':
+      return { kind: 'Model' as const };
     case 'Plugin':
       return { kind: 'Plugin' as const, contract: manifestContract(resource, pkg.json) };
     case 'Agent':
       if (!path) return { kind: 'Agent' as const, contract: manifestContract(resource, pkg.json) };
-      return { kind: 'Agent' as const, path, definition: parseAgentSpec(pkg.json(path)) };
+      return { kind: 'Agent' as const, path, definition: parseAgentDefinition(pkg.json(path)) };
     case 'Workflow':
       return { kind: 'Workflow' as const, path, definition: parseWorkflowSpec(pkg.json(path)) };
     case 'Skill':

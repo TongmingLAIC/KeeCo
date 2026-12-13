@@ -15,7 +15,8 @@ import {
   type AnalysisPlan,
   type VersionRef,
   type DataInvocation
-} from '../packages/plugins/src/modules/data/index.js';
+} from '@keeco/plugins/data';
+import { openUnifiedDataStore } from './helpers/local-stores.js';
 let root: string,
   db: SqliteDatabase,
   data: UnifiedDataStore,
@@ -43,7 +44,7 @@ beforeEach(async () => {
     ruleCitations: [],
     limitations: []
   };
-  data = await UnifiedDataStore.open(
+  data = await openUnifiedDataStore(
     db,
     { read: async (_inv, s) => reads.get(s.digest)! },
     {

@@ -5,7 +5,7 @@ import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src
 import { applicationDeclarationOf } from '../packages/execution-plane/dist/application-permission-port.js';
 import { newEntityId } from '@keeco/ids';
 import { openWarmPersonalLocal } from './helpers/warm-personal-local.js';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import { SqliteRunStore, buildExecutionBinding } from '@keeco/agent-runtime';
 import {
   CapabilityPermissions,
@@ -13,9 +13,10 @@ import {
   SqliteApplicationInvocation,
   createRunPrincipalReader
 } from '@keeco/execution-plane';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
 import { installFeishuTestSource } from './helpers/installed-feishu.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 it('persists a builtin application declaration only for the original live preparation and actual installed scope', async () => {
   // This dispatch protocol fixture controls reads explicitly. Keep periodic calendar
@@ -46,7 +47,7 @@ it('persists a builtin application declaration only for the original live prepar
     const writes = () => feishu.send.mock.calls.filter(([request]) => request.method !== 'GET');
     const store = await SqliteRunStore.open(db);
     const proof = await (
-      await SqliteAuthorityCeilingSource.open(db)
+      await openSqliteAuthorityCeilingSource(db)
     ).ceiling({
       subject: { kind: 'local-owner', ownerId: owner.ownerId },
       workspaceId: 'personal'
@@ -106,7 +107,7 @@ it('persists a builtin application declaration only for the original live prepar
     });
     // This protocol test drives dispatch directly, without Harness's heartbeat.
     // Keep its real writer lease long enough for several guarded source calls.
-    const ledger = new SqliteRunLedgerPort(db, { leaseMs: 180_000 }),
+    const ledger = localRunLedger(db, { leaseMs: 180_000 }),
       runtimeSessionId = newEntityId();
     expect(
       (
@@ -173,7 +174,9 @@ it('persists a builtin application declaration only for the original live prepar
     const approve = createRunToolApprovalPolicyCore(
       store,
       { waiver: async () => null },
-      permissions
+      permissions,
+      undefined,
+      permissionControl
     );
     expect(
       await approve({

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildCenterNavigation, buildTenantNavigation } from './navigation';
-import { buildAdminDocsHref, resolveAdminDocsHref } from './docsNavigation';
+import { buildAdminDocsHref } from './docsNavigation';
 
 describe('admin documentation navigation', () => {
   it('maps every center navigation item to its platform document', () => {
@@ -10,12 +10,8 @@ describe('admin documentation navigation', () => {
 
     expect(hrefs).toEqual({
       overview: '/docs/platform/workbench/overview',
-      risks: '/docs/platform/workbench/risks',
       instances: '/docs/platform/operations/instances',
       sandboxes: '/docs/platform/operations/sandboxes',
-      capacity: '/docs/platform/operations/capacity',
-      observability: '/docs/platform/operations/observability',
-      'runtime-events': '/docs/platform/operations/runtime-events',
       usage: '/docs/platform/governance/usage',
       tenants: '/docs/platform/workbench/workspaces',
       audit: '/docs/platform/security/audit',
@@ -41,25 +37,18 @@ describe('admin documentation navigation', () => {
       'session-monitor': '/docs/admin/agent-apps/agent-runtime-observability',
       plugins: '/docs/admin/agent-apps/plugins',
       skills: '/docs/admin/agent-apps/skills',
-      websearch: '/docs/admin/agent-apps/websearch',
       users: '/docs/admin/organization/users',
       'login-events': '/docs/admin/organization/login-events',
       teams: '/docs/admin/organization/teams',
       'enterprise-integration': '/docs/admin/organization/enterprise-auth',
       traces: '/docs/admin/ai-resources/traces',
+      'model-services': '/docs/admin/ai-resources/model-services',
       'speech-recognition': '/docs/admin/ai-resources/speech-recognition',
       'gateway-security': '/docs/admin/ai-resources/gateway-security',
       usage: '/docs/admin/governance/usage',
-      'default-password': '/docs/admin/organization/default-password',
       'exchange-rates': '/docs/admin/governance/exchange-rates',
       audit: '/docs/admin/security/audit',
-      risks: '/docs/admin/workbench/risks',
-      instances: '/docs/admin/operations/instances',
       'interaction-ops': '/docs/admin/operations/interaction-ops',
-      sandboxes: '/docs/admin/operations/sandboxes',
-      capacity: '/docs/admin/operations/capacity',
-      observability: '/docs/admin/operations/observability',
-      'runtime-events': '/docs/admin/operations/runtime-events',
       quotas: '/docs/admin/governance/quotas',
       'capability-policies': '/docs/admin/security/capability-policies',
       'computer-use-guide': '/docs/admin/operations/computer-use-guide',
@@ -72,11 +61,5 @@ describe('admin documentation navigation', () => {
         Object.entries(logicalHrefs).map(([key, href]) => [key, `${href}?tid=workspace-1`])
       )
     );
-  });
-
-  it('links the non-menu runtime policy page to its owned document', () => {
-    expect(
-      resolveAdminDocsHref('/tenant/runtime-policy', buildTenantNavigation('workspace-1')[0])
-    ).toBe('/docs/admin/operations/sandboxes?tid=workspace-1');
   });
 });

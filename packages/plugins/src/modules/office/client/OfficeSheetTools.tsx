@@ -34,6 +34,7 @@ import {
   sheetReferenceRange,
   sheetSortValues,
   sheetSplitValues,
+  sheetDedupeRows,
   type SheetDelimiter
 } from './officeSheetEditing';
 import type { OfficeSession } from './useOfficeSession';
@@ -44,6 +45,7 @@ import { OfficeSheetExtendedTools } from './OfficeSheetExtendedTools';
 import { OfficeSheetMenuButton } from './OfficeSheetMenuButton';
 import {
   officeSheetInsertItems,
+  officeSheetDeleteItems,
   officeSheetMenuLayout,
   officeSheetFormulaItems,
   officeSheetViewItems,
@@ -100,6 +102,12 @@ export function OfficeSheetTools({
   findAction,
   onDataValidation,
   onConditionalFormat,
+  onHyperlink,
+  onNameManager,
+  onCalcMode,
+  calcMode,
+  onQuickName,
+  onFunctionLibrary,
   onPrint
 }: {
   format?: XlsxCellFormat;
@@ -140,6 +148,18 @@ export function OfficeSheetTools({
   onDataValidation?: () => void;
   /** Open the conditional-format dialog for the current selection. */
   onConditionalFormat?: () => void;
+  /** Open the hyperlink dialog for one cell; absent keeps 链接 as a placeholder. */
+  onHyperlink?: (cell: string) => void;
+  /** Open the workbook name-manager dialog (公式 → 名称管理). */
+  onNameManager?: () => void;
+  /** Set the workbook calculation mode; absent keeps 计算选项 a placeholder. */
+  onCalcMode?: (mode: 'auto' | 'manual') => void;
+  /** Current calculation mode from the workbook, for the 计算选项 checkmark. */
+  calcMode?: 'auto' | 'manual';
+  /** Open the quick-name dialog to name the current selection (公式 → 快速创建). */
+  onQuickName?: () => void;
+  /** Open the function library (公式 → 函数库…); absent keeps it a placeholder. */
+  onFunctionLibrary?: () => void;
   /** Open the print preview; absent keeps 打印 as a roadmap placeholder. */
   onPrint?: () => void;
   session: OfficeSession;
@@ -352,6 +372,37 @@ export function OfficeSheetTools({
       commands: [{ type: 'insertColumns', sheetId: sheet.sheetId, atCol: at, count }]
     });
   };
+  const insertCellsDisabled = locked || !selected || !commands.includes('insertCells');
+  const insertCells = (shift: 'right' | 'down') => {
+    if (insertCellsDisabled || !selected) return;
+    void session.run('transact', {
+      commands: [{ type: 'insertCells', sheetId: sheet.sheetId, range: selected.address, shift }]
+    });
+  };
+  // A link lands on the active cell (the cell the menu was opened for); the
+  // command is available whenever the engine can write one and the cell is not
+  // locked. The menu shows 编辑链接 when that cell already carries one.
+  const linkDisabled = locked || !commands.includes('setHyperlink');
+  const linkCell = activeCell;
+  const linkCurrent = linkDisabled ? undefined : cells.get(linkCell)?.hyperlink;
+  const linkOption =
+    linkDisabled || !onHyperlink
+      ? undefined
+      : { edit: onHyperlink, cell: linkCell, current: linkCurrent };
+  const deleteRowsDisabled = locked || !selected || !commands.includes('deleteRows');
+  const deleteRows = ({ at, count }: { at: number; count: number }) => {
+    if (deleteRowsDisabled) return;
+    void session.run('transact', {
+      commands: [{ type: 'deleteRows', sheetId: sheet.sheetId, atRow: at, count }]
+    });
+  };
+  const deleteColumnsDisabled = locked || !selected || !commands.includes('deleteColumns');
+  const deleteColumns = ({ at, count }: { at: number; count: number }) => {
+    if (deleteColumnsDisabled) return;
+    void session.run('transact', {
+      commands: [{ type: 'deleteColumns', sheetId: sheet.sheetId, atCol: at, count }]
+    });
+  };
   const runResize = (kind: SheetResizeKind) => {
     if (!selected || resizeDisabled(kind)) return;
     if (kind === 'row' || kind === 'column') {
@@ -478,6 +529,24 @@ export function OfficeSheetTools({
     );
     if (!sorted) return;
     void session.run('transact', { commands: [sorted.command] });
+  };
+  const dedupeDisabled =
+    locked ||
+    !selected ||
+    sortUnloaded ||
+    selected.top === selected.bottom ||
+    !commands.includes('deleteRows');
+  const dedupe = () => {
+    if (!selected || dedupeDisabled) return;
+    const result = sheetDedupeRows(
+      cells,
+      sheet.sheetId,
+      selected.address,
+      sortHasHeader,
+      loadedRange
+    );
+    if (!result || !result.commands.length) return;
+    void session.run('transact', { commands: result.commands });
   };
   // A chart needs at least a 2×2 block: a category column plus one value column.
   const chartDisabled = Boolean(
@@ -722,7 +791,29 @@ export function OfficeSheetTools({
                 }
               }
             ]
-          : [])
+          : [
+              {
+                // The engine reserves the last row for totals, so it needs a
+                // header plus at least one data row above it.
+                key: 'table-style:totals',
+                label: interfaceCopy('创建带汇总行的表格'),
+                disabled: tableDisabled || !selected || selected.bottom - selected.top + 1 < 3,
+                onClick: () => {
+                  if (tableDisabled || !selected || selected.bottom - selected.top + 1 < 3) return;
+                  void session.run('transact', {
+                    commands: [
+                      {
+                        type: 'setTable',
+                        sheetId: sheet.sheetId,
+                        range: selected.address,
+                        styleName: SHEET_TABLE_STYLES[0],
+                        totalsRow: true
+                      }
+                    ]
+                  });
+                }
+              }
+            ])
       ]}
     />
   );
@@ -822,7 +913,18 @@ export function OfficeSheetTools({
                     ? undefined
                     : { showValues: chartShowValues, onToggleShowValues: setChartShowValues },
                   insertRowsDisabled ? undefined : insertRows,
-                  insertColumnsDisabled ? undefined : insertColumns
+                  insertColumnsDisabled ? undefined : insertColumns,
+                  linkOption,
+                  insertCellsDisabled ? undefined : insertCells
+                )
+              },
+              {
+                key: 'delete',
+                label: interfaceCopy('删除'),
+                children: officeSheetDeleteItems(
+                  range,
+                  deleteRowsDisabled ? undefined : deleteRows,
+                  deleteColumnsDisabled ? undefined : deleteColumns
                 )
               },
               {
@@ -861,6 +963,12 @@ export function OfficeSheetTools({
                     ]
                   },
                   {
+                    key: 'dedupe',
+                    label: interfaceCopy('删除重复项'),
+                    disabled: dedupeDisabled,
+                    onClick: dedupe
+                  },
+                  {
                     key: 'split',
                     label: interfaceCopy('分列'),
                     disabled: splitDisabled,
@@ -894,7 +1002,35 @@ export function OfficeSheetTools({
               {
                 key: 'formula',
                 label: interfaceCopy('公式'),
-                children: officeSheetFormulaItems(insertFunction, formulaDisabled)
+                children: officeSheetFormulaItems(
+                  insertFunction,
+                  formulaDisabled,
+                  onNameManager
+                    ? {
+                        open: onNameManager,
+                        disabled: locked || !commands.includes('setDefinedName')
+                      }
+                    : undefined,
+                  onCalcMode
+                    ? {
+                        current: calcMode ?? 'auto',
+                        set: onCalcMode,
+                        disabled: locked || !commands.includes('setCalcMode')
+                      }
+                    : undefined,
+                  onQuickName
+                    ? {
+                        open: onQuickName,
+                        disabled: locked || !selected || !commands.includes('setDefinedName')
+                      }
+                    : undefined,
+                  onFunctionLibrary
+                    ? {
+                        open: onFunctionLibrary,
+                        disabled: locked || !commands.includes('setCellFormula')
+                      }
+                    : undefined
+                )
               },
               {
                 key: 'view',
@@ -1552,6 +1688,8 @@ export function OfficeSheetTools({
           }
           insertRows={insertRowsDisabled ? undefined : insertRows}
           insertColumns={insertColumnsDisabled ? undefined : insertColumns}
+          link={linkOption}
+          insertCells={insertCellsDisabled ? undefined : insertCells}
         />
         {formatActions}
         {showExtended ? extended : null}
@@ -1701,13 +1839,17 @@ function OfficeSheetInsertMenu({
   insertChart,
   chartOptions,
   insertRows,
-  insertColumns
+  insertColumns,
+  link,
+  insertCells
 }: {
   range: string;
   insertChart?: (chartType: SheetChartType, showValues: boolean) => void;
   chartOptions?: { showValues: boolean; onToggleShowValues: (next: boolean) => void };
   insertRows?: (edit: { at: number; count: number }) => void;
   insertColumns?: (edit: { at: number; count: number }) => void;
+  link?: { edit: (cell: string) => void; cell?: string; current?: string };
+  insertCells?: (shift: 'right' | 'down') => void;
 }) {
   useInterfaceLanguage();
   const [open, setOpen] = useState(false);
@@ -1725,7 +1867,9 @@ function OfficeSheetInsertMenu({
           insertChart,
           chartOptions,
           insertRows,
-          insertColumns
+          insertColumns,
+          link,
+          insertCells
         ),
         triggerSubMenuAction: 'click',
         expandIcon: <ChevronRight size={12} aria-hidden />

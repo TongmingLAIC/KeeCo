@@ -15,7 +15,8 @@ import pluginClientPaths from './plugin-client-roots.cjs';
 //             whose path still cannot be folded are recorded in
 //             review.unresolvedCallSites instead of being dropped.
 //   node:     Fastify route registrations (app.get/post/…/route) in apps/api,
-//             plus '/api/…' literal anchors (WS path constants etc.).
+//             shared route definitions apps/api mounts (located at their
+//             definition), plus '/api/…' literal anchors (WS path constants).
 //   evidence: '/api/…' literals in tests/** — locators, never proof.
 //
 // Statuses are migration bookkeeping. A route existing, a 403/404, or a name
@@ -34,6 +35,7 @@ import {
   relPath,
   walkFiles
 } from './ast-imports.mjs';
+import { collectApiRoutes } from './api-routes.mjs';
 
 export const LEDGER_VERSION = 1;
 export const LEDGER_STATUSES = [
@@ -57,6 +59,8 @@ const FRONTEND_TREES = [
   'src/client/admin'
 ];
 const NODE_TREE = 'apps/api/src';
+// Where a node locator points: apps/api, or a shared route definition it mounts.
+const isNodeSource = (file) => file.startsWith('apps/api/') || file.startsWith('packages/');
 const TEST_TREE = 'tests';
 const CLIENT_TEST_NOISE =
   /(?:\/|^)(?:test|tests|testdata|__tests__)(?:\/|$)|\.test\.[cm]?[jt]sx?$|\.spec\.[cm]?[jt]sx?$/;
@@ -886,6 +890,22 @@ export async function discoverNodeRoutes(root) {
     };
     visit(sf);
   }
+  // Shared route definitions mounted from apps/api are located where they are
+  // defined, after the literal registrations so those keep their locators.
+  const shared = await collectApiRoutes(root);
+  for (const route of shared.routes) {
+    if (!route.definition || !route.file.startsWith(`${NODE_TREE}/`)) continue;
+    const normalized = normalizePath(route.path, []);
+    if (!normalized) continue;
+    routes.push({
+      file: route.definition.file,
+      line: route.definition.line,
+      method: route.method === '*' ? 'ALL' : route.method,
+      match: normalizeNodePath(normalized.match),
+      display: normalized.display,
+      websocket: false
+    });
+  }
   return { routes, literalAnchors };
 }
 
@@ -1389,11 +1409,11 @@ export async function validateLedger({ ledger, frontend, node, evidenceIndex, ro
         errors.push(
           `implementation-kind-missing: ${manual.key} accepted manual entry must declare implementationKind ${KIND_LIST}`
         );
-      else if (kind === 'deployment' && file.startsWith('apps/api/'))
+      else if (kind === 'deployment' && isNodeSource(file))
         errors.push(
           `implementation-kind-mismatch: ${manual.key} declares deployment but locator is ${file}`
         );
-      else if (kind !== 'deployment' && !file.startsWith('apps/api/'))
+      else if (kind !== 'deployment' && !isNodeSource(file))
         errors.push(
           `implementation-kind-mismatch: ${manual.key} declares ${kind} but locator is ${file || '(none)'}`
         );
@@ -1406,7 +1426,7 @@ export async function validateLedger({ ledger, frontend, node, evidenceIndex, ro
       errors.push(
         `implementation-kind-mismatch: ${manual.key} declares node-anchor for protocol ${JSON.stringify(manual.protocol ?? null)} — anchors back only ws/sse upgrade endpoints with a matching WS/GET method; string anchors never back HTTP routes`
       );
-    if (!file.startsWith('apps/api/')) continue;
+    if (!isNodeSource(file)) continue;
     const identityRoutes = node.routes.filter(
       (route) => routeMethodMatches(route, manual) && paramAwareEqual(route.match, manual.matchPath)
     );
@@ -1438,7 +1458,7 @@ export async function validateLedger({ ledger, frontend, node, evidenceIndex, ro
       );
     } else {
       errors.push(
-        `manual-implementation-unbacked: ${manual.key} claims apps/api implementation ${locator || '(none)'} but no discovered route registers ${manual.method} ${manual.matchPath} — a sibling method's registration or a surviving string is not this endpoint`
+        `manual-implementation-unbacked: ${manual.key} claims node implementation ${locator || '(none)'} but no discovered route registers ${manual.method} ${manual.matchPath} — a sibling method's registration or a surviving string is not this endpoint`
       );
     }
   }

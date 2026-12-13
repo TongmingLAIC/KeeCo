@@ -173,3 +173,22 @@ it('continues the most recently restarted numbered sequence', () => {
   );
   expect(listed.map((block) => block.list?.label)).toEqual(['1.', '2.', '1.', '2.']);
 });
+
+it('keeps reading order for paragraphs one batch inserts after the same heading', () => {
+  const outline = engine.apply(engine.create('大纲', 'blank').document, [
+    { type: 'insertParagraph', text: '第一节', style: 'Heading1' },
+    { type: 'insertParagraph', text: '第二节', style: 'Heading1' }
+  ]);
+  const heading = (engine.inspect(outline.document).metadata.blocks as Block[]).find(
+    (block) => block.text === '第一节'
+  )!.blockId;
+  const filled = engine.apply(outline.document, [
+    { type: 'insertParagraph', afterBlockId: heading, text: '甲' },
+    { type: 'insertParagraph', afterBlockId: heading, text: '乙' },
+    { type: 'insertParagraph', afterBlockId: heading, text: '丙' }
+  ]);
+  const texts = (engine.inspect(filled.document).metadata.blocks as Block[])
+    .map((block) => block.text)
+    .filter(Boolean);
+  expect(texts.slice(-5)).toEqual(['第一节', '甲', '乙', '丙', '第二节']);
+});

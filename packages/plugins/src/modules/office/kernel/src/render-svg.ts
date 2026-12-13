@@ -96,10 +96,15 @@ function croppedImage(
   clipId: string
 ): { def?: string; body: string } {
   const crop = item.crop ?? item.fill?.crop;
+  // a:lum bright/contrast are percent offsets; CSS brightness()/contrast() are
+  // multiplicative, so map 0..±100 onto 1.0..±1.0 around the identity.
+  const filter = item.lum
+    ? ` filter="brightness(${(1 + item.lum.brightness / 100).toFixed(3)}) contrast(${(1 + item.lum.contrast / 100).toFixed(3)})"`
+    : '';
   if (item.fill?.tile) return tiledImage(item, href, clipId.replace('crop', 'tile'));
   if (!crop) {
     return {
-      body: `<image href="${href}" x="${item.x}" y="${item.y}" width="${item.width}" height="${item.height}" preserveAspectRatio="none"/>`
+      body: `<image href="${href}" x="${item.x}" y="${item.y}" width="${item.width}" height="${item.height}" preserveAspectRatio="none"${filter}/>`
     };
   }
   const srcW = Math.max(0.01, 1 - crop.l - crop.r);
@@ -108,7 +113,7 @@ function croppedImage(
   const imgH = item.height / srcH;
   return {
     def: `<clipPath id="${clipId}"><rect x="${item.x}" y="${item.y}" width="${item.width}" height="${item.height}"/></clipPath>`,
-    body: `<image href="${href}" x="${(item.x - crop.l * imgW).toFixed(2)}" y="${(item.y - crop.t * imgH).toFixed(2)}" width="${imgW.toFixed(2)}" height="${imgH.toFixed(2)}" preserveAspectRatio="none" clip-path="url(#${clipId})"/>`
+    body: `<image href="${href}" x="${(item.x - crop.l * imgW).toFixed(2)}" y="${(item.y - crop.t * imgH).toFixed(2)}" width="${imgW.toFixed(2)}" height="${imgH.toFixed(2)}" preserveAspectRatio="none" clip-path="url(#${clipId})"${filter}/>`
   };
 }
 
@@ -548,16 +553,49 @@ export function renderSvg(list: DisplayList): string {
         ? `<path d="${item.shapePath}" transform="translate(${item.x},${item.y})" ${paint.attribute}${stroke}${arrowStart}${arrowEnd}${effect.attribute}/>`
         : `<rect x="${item.x}" y="${item.y}" width="${item.width}" height="${item.height}" ${paint.attribute}${stroke}${effect.attribute}/>`;
       if (item.paragraphs?.length && item.body) {
-        body += renderText(
-          item.paragraphs,
-          item.x + item.body.insetL,
-          item.y + item.body.insetT,
-          Math.max(4, item.width - item.body.insetL - item.body.insetR),
-          Math.max(4, item.height - item.body.insetT - item.body.insetB),
-          item.body.anchor,
-          item.body.autofitScale,
-          list.fonts
-        );
+        const innerW = Math.max(4, item.width - item.body.insetL - item.body.insetR);
+        const innerH = Math.max(4, item.height - item.body.insetT - item.body.insetB);
+        const left = item.x + item.body.insetL;
+        const top = item.y + item.body.insetT;
+        if (item.body.vert === 'vert' || item.body.vert === 'eaVert') {
+          // Vertical text rotates glyphs 90° clockwise. Lay the text out in a
+          // swapped box at the origin, then rotate it into the vertical frame:
+          // rotate(90) maps (px,py) -> (-py,px), so translate by (left+innerW, top)
+          // to land it exactly inside the box.
+          body += `<g transform="translate(${(left + innerW).toFixed(2)} ${top.toFixed(2)}) rotate(90)">${renderText(
+            item.paragraphs,
+            0,
+            0,
+            innerH,
+            innerW,
+            item.body.anchor,
+            item.body.autofitScale,
+            list.fonts
+          )}</g>`;
+        } else if (item.body.vert === 'vert270') {
+          // Counter-clockwise vertical text: rotate(-90) maps (px,py) -> (py,-px).
+          body += `<g transform="translate(${left.toFixed(2)} ${(top + innerH).toFixed(2)}) rotate(-90)">${renderText(
+            item.paragraphs,
+            0,
+            0,
+            innerH,
+            innerW,
+            item.body.anchor,
+            item.body.autofitScale,
+            list.fonts
+          )}</g>`;
+        } else {
+          body += renderText(
+            item.paragraphs,
+            left,
+            top,
+            innerW,
+            innerH,
+            item.body.anchor,
+            item.body.autofitScale,
+            list.fonts
+          );
+        }
       }
       return `${open}${body}</g>`;
     })

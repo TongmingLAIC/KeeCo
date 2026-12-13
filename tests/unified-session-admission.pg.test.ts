@@ -1,7 +1,7 @@
 /**
  * US03 (docs/runtime/UNIFIED-SESSION-CONTRACTS.md §4): PgSessionAdmission against
  * a throwaway schema with migration 0164 applied, sharing the pool with
- * PgSessionStore exactly like production wiring. The token-locked accept
+ * SqlSessionStore exactly like production wiring. The token-locked accept
  * transaction, dispositions decided against real agent_runs rows, the input
  * evidence state machine, queue claiming, and control idempotency.
  *
@@ -18,7 +18,12 @@ import { loadConfig } from '@keeco/config';
 import type { Pool } from 'pg';
 import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { PgSessionAdmission, PgSessionStore, SessionRunProjection } from '@keeco/session';
+import {
+  PgSessionAdmission,
+  SessionRunProjection,
+  pgSessionStore,
+  type SqlSessionStore
+} from '@keeco/session';
 import type { AcceptSubmissionInput, SessionActorRef } from '@keeco/session';
 
 const configPath = resolve('.local/test-database.yaml');
@@ -83,13 +88,13 @@ const digestOf = (value: unknown): string =>
 
 interface Ctx {
   pool: Pool;
-  store: PgSessionStore;
+  store: SqlSessionStore;
   admission: PgSessionAdmission;
 }
 
 async function ctx(): Promise<Ctx> {
   const pool = await freshSchema();
-  return { pool, store: new PgSessionStore(pool), admission: new PgSessionAdmission(pool) };
+  return { pool, store: pgSessionStore(pool), admission: new PgSessionAdmission(pool) };
 }
 
 async function newToken(c: Ctx): Promise<string> {
@@ -716,7 +721,7 @@ describePg('atomic debug admission capacity (PostgreSQL)', () => {
 describePg('reviewed plan admission', () => {
   it('fences source state under the PostgreSQL Session lock and replays a successful approval', async () => {
     const pool = await freshSchema('0202');
-    const c = { pool, store: new PgSessionStore(pool), admission: new PgSessionAdmission(pool) };
+    const c = { pool, store: pgSessionStore(pool), admission: new PgSessionAdmission(pool) };
     const first = await c.admission.accept(
       acceptInput(await newToken(c), {
         kind: 'context',

@@ -7,19 +7,28 @@ import {
   copyTextToClipboard,
   FilePicker,
   Button,
-  Empty,
-  Descriptions,
   InlineTabs,
   Form,
   Grid,
   Input,
   Modal,
   Select,
-  Table
+  Table,
+  Tag
 } from '@keeco/components/basic';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  Activity,
+  ChevronRight,
+  CircleAlert,
+  CircleX,
+  Layers,
+  Link2,
+  RotateCw
+} from 'lucide-react';
 import {
   ApiError,
   apiGet,
@@ -39,6 +48,12 @@ import {
   uploadReceipt
 } from './useManagedWorkflowRuns';
 import { ProPageContainer } from '@keeco/components/advanced';
+import { FieldGrid } from '@keeco/components/advanced/DetailLayout';
+import { PageActionsSlot, PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
+import { useWorkflows } from '@keeco/plugins/authoring/client/hooks/agentLifecycle';
+import { useCan } from '@keeco/shared/auth';
+import { useUsers } from '@keeco/shared/hooks';
+import { MetricCard, MetricGrid } from '@keeco/components/advanced/MetricCard';
 import {
   workflowExecutionStatusPresentation,
   workflowFailurePresentation
@@ -47,6 +62,8 @@ import { buildSessionTrace, type SessionTracePair } from './sessionTraceReading'
 import type { MonitorEvent } from './sessionMonitorEvents';
 import { useSessionMonitorRuns, type SessionMonitorRun } from './useSessionMonitorRuns';
 import { rebaseAdminHref, useAdminRouteQuery } from '../../../routing';
+import { RefreshControl, useDebouncedParam } from './monitorControls';
+import { workflowEditorPath } from './agentRoutes';
 import './AgentObservabilityPage.css';
 
 interface ResolutionFormValues {
@@ -74,6 +91,25 @@ interface RunRow {
   awaitsApproval?: boolean;
   awaitsAnswer?: boolean;
   workflow?: WorkflowExecutionView;
+}
+
+/** Resolves workflow and member names from lists the console already reads; ids stay as the fallback. */
+function useDisplayNames() {
+  const workflows = useWorkflows({ staleTime: 60_000 });
+  const canReadMembers = useCan('user.create');
+  const users = useUsers({ enabled: canReadMembers, staleTime: 60_000 });
+  return useMemo(() => {
+    const workflowNames = new Map(
+      (workflows.data ?? []).map((item) => [item.id, item.name.trim() || item.id])
+    );
+    const userNames = new Map(
+      (users.data ?? []).map((user) => [user.id, user.displayName || user.email || user.id])
+    );
+    return {
+      workflow: (id?: string | null) => (id ? (workflowNames.get(id) ?? id) : undefined),
+      user: (id?: string | null) => (id ? (userNames.get(id) ?? id) : undefined)
+    };
+  }, [users.data, workflows.data]);
 }
 
 const nativeStatuses: Record<string, string> = {
@@ -423,8 +459,9 @@ function UnknownEffectResolutionModal({
     }
   };
   const busy = resolutionMutation.isPending || uploading || observationQuery.isLoading;
+  const names = useDisplayNames();
   const context = selected
-    ? `${observationQuery.data?.execution.workflowId || '当前运行'} · ${operationName(observationQuery.data, selected)} · 第 ${selected.attemptNumber} 次尝试`
+    ? `${names.workflow(observationQuery.data?.execution.workflowId) || '当前运行'} · ${operationName(observationQuery.data, selected)} · 第 ${selected.attemptNumber} 次尝试`
     : '请选择待核验操作';
 
   return (
@@ -485,6 +522,7 @@ function UnknownEffectResolutionModal({
         {unknownEffects.length > 0 || effectId ? (
           <>
             <Form.Item
+              layout="vertical"
               label="待核验操作"
               required
               extra={unknownEffects.length > 1 ? '切换操作后重新填写结论、回执与依据。' : undefined}
@@ -511,14 +549,17 @@ function UnknownEffectResolutionModal({
               />
             ) : null}
             {candidate ? (
-              <dl className="execution-monitor-facts">
-                <dt>外部应用</dt>
-                <dd>{candidate.providerRef}</dd>
-                <dt>操作对象</dt>
-                <dd>
-                  {selected ? operationName(observationQuery.data, selected) : candidate.effectId}
-                </dd>
-              </dl>
+              <FieldGrid
+                items={[
+                  { label: '外部应用', value: candidate.providerRef },
+                  {
+                    label: '操作对象',
+                    value: selected
+                      ? operationName(observationQuery.data, selected)
+                      : candidate.effectId
+                  }
+                ]}
+              />
             ) : null}
             {effectId ? (
               <Form<ResolutionFormValues>
@@ -602,78 +643,113 @@ function UnknownEffectResolutionModal({
   );
 }
 
+function statusTagColor(label: string) {
+  if (label === '失败') return 'error';
+  if (label === '成功') return 'success';
+  if (label === '运行中') return 'processing';
+  if (['等待授权', '等待回答', '等待他人', '需要人工处理', '取消中'].includes(label))
+    return 'warning';
+  return 'default';
+}
+
+const statusGroups: Record<string, string[]> = {
+  queued: ['queued', 'pending'],
+  running: ['running', 'waiting', 'suspended'],
+  cancelling: ['cancelling', 'canceling'],
+  cancelled: ['cancelled', 'canceled']
+};
+
+function matchesStatus(status: string, filter: string) {
+  return !filter || (statusGroups[filter] ?? [filter]).includes(status);
+}
+
 function SavedAttestation({ id, effectId, back }: { id: string; effectId: string; back: string }) {
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
   const receipt = useSavedAttestation(id, effectId);
   const observation = useManagedWorkflowObservation(id, false);
+  const names = useDisplayNames();
   const error = receipt.error || observation.error;
+  const workflowName = names.workflow(observation.data?.execution.workflowId);
+  const header = (
+    <PageHeader
+      back={{ label: '返回运行详情', onBack: () => navigate({ pathname, search: back }) }}
+      title="核验记录"
+      description={workflowName ? `工作流运行 · ${workflowName}` : '工作流运行'}
+    />
+  );
   if (error)
     return (
-      <Alert
-        type="error"
-        title="核验记录读取失败"
-        description={error.message}
-        action={
-          <Button
-            onClick={() => {
-              void receipt.refetch();
-              void observation.refetch();
-            }}
-          >
-            重试
-          </Button>
-        }
-      />
+      <>
+        {header}
+        <PagePanel>
+          <ContentState
+            tone="error"
+            title="核验记录读取失败"
+            description={error.message}
+            actions={
+              <Button
+                onClick={() => {
+                  void receipt.refetch();
+                  void observation.refetch();
+                }}
+              >
+                重试
+              </Button>
+            }
+          />
+        </PagePanel>
+      </>
     );
   if (!receipt.data || !observation.data)
-    return <ContentState busy title={interfaceCopy('读取中')} />;
+    return (
+      <>
+        {header}
+        <PagePanel>
+          <ContentState busy title={interfaceCopy('读取中')} />
+        </PagePanel>
+      </>
+    );
   const { resolution, file } = receipt.data;
   const run = observation.data.execution;
   return (
     <>
-      <Alert
-        type="success"
-        title="核验结果已保存"
-        description="已记录结论和回执。本次核验不会重放操作或继续运行。"
-      />
-      <Descriptions
-        title="核验记录"
-        column={1}
-        size="small"
-        items={[
-          {
-            key: 'outcome',
-            label: '结论',
-            children: resolution.outcome === 'confirmed_applied' ? '已确认生效' : '已确认未生效'
-          },
-          { key: 'actor', label: '核验人', children: resolution.resolvedByUserId || '未返回' },
-          { key: 'time', label: '核验时间', children: formatFullDateTime(resolution.createdAt) },
-          {
-            key: 'receipt',
-            label: '回执',
-            children: file
-              ? file.name + (file.sizeBytes !== undefined ? ' · ' + fileSize(file.sizeBytes) : '')
-              : resolution.receiptRef
-          },
-          { key: 'reason', label: '依据', children: resolution.reason },
-          {
-            key: 'state',
-            label: '执行状态',
-            children: executionStateLabel(run.status)
-          },
-          {
-            key: 'cancel',
-            label: '取消状态',
-            children: cancelFact(run.status, run.cancelRequestedAt)
-          }
-        ]}
-      />
-      <Link to={back}>返回运行详情</Link>
-      <Descriptions
-        title="运行记录"
-        column={1}
-        size="small"
-        items={[{ key: 'id', label: '运行 ID', children: id }]}
-      />
+      {header}
+      <StatusNotice as="div" tone="success">
+        <span className="execution-monitor-saved">
+          <strong>核验结果已保存</strong>
+          <span>已记录结论和回执。本次核验不会重放操作或继续运行。</span>
+        </span>
+      </StatusNotice>
+      <PagePanel title="核验结论">
+        <FieldGrid
+          items={[
+            {
+              label: '结论',
+              value: resolution.outcome === 'confirmed_applied' ? '已确认生效' : '已确认未生效'
+            },
+            { label: '核验人', value: names.user(resolution.resolvedByUserId) || '未返回' },
+            { label: '核验时间', value: formatFullDateTime(resolution.createdAt) },
+            {
+              label: '回执',
+              value: file
+                ? file.name + (file.sizeBytes !== undefined ? ' · ' + fileSize(file.sizeBytes) : '')
+                : resolution.receiptRef
+            },
+            { label: '依据', value: resolution.reason, wide: true }
+          ]}
+        />
+      </PagePanel>
+      <PagePanel title="运行信息">
+        <FieldGrid
+          items={[
+            { label: '工作流', value: workflowName },
+            { label: '执行状态', value: executionStateLabel(run.status) },
+            { label: '取消状态', value: cancelFact(run.status, run.cancelRequestedAt) },
+            { label: '运行 ID', value: id, copy: true }
+          ]}
+        />
+      </PagePanel>
     </>
   );
 }
@@ -681,37 +757,63 @@ function SavedAttestation({ id, effectId, back }: { id: string; effectId: string
 function DetailHead({
   back,
   title,
+  status,
+  description,
   onRefresh,
+  refreshing,
   extra
 }: {
   back: string;
   title: string;
+  status?: string;
+  description?: ReactNode;
   onRefresh: () => void;
+  refreshing?: boolean;
   extra?: ReactNode;
 }) {
+  const navigate = useNavigate();
   const { pathname } = useLocation();
   const [notice, setNotice] = useState('');
   return (
-    <header className="execution-monitor-detail-head">
-      <Link to={{ pathname, search: back }}>返回运行列表</Link>
-      <h2>{title}</h2>
-      {extra}
-      <div className="execution-monitor-actions">
-        <Button
-          type="text"
-          onClick={async () => {
-            const copied = await copyTextToClipboard(window.location.href);
-            setNotice(copied ? '已复制链接' : '无法复制链接');
-          }}
-        >
-          复制链接
-        </Button>
-        <Button type="text" onClick={onRefresh}>
-          刷新
-        </Button>
-        {notice ? <span>{notice}</span> : null}
-      </div>
-    </header>
+    <PageHeader
+      back={{ label: '返回运行列表', onBack: () => navigate({ pathname, search: back }) }}
+      title={title}
+      meta={
+        status ? (
+          <Tag bordered={false} color={statusTagColor(status)}>
+            {status}
+          </Tag>
+        ) : undefined
+      }
+      description={description}
+      actions={
+        <>
+          {notice ? (
+            <span className="execution-monitor-copied" role="status">
+              {notice}
+            </span>
+          ) : null}
+          {extra}
+          <Button
+            type="text"
+            icon={<Link2 size={14} aria-hidden />}
+            onClick={async () => {
+              const copied = await copyTextToClipboard(window.location.href);
+              setNotice(copied ? '已复制链接' : '无法复制链接');
+            }}
+          >
+            复制链接
+          </Button>
+          <Button
+            icon={<RotateCw size={14} aria-hidden />}
+            loading={refreshing}
+            onClick={onRefresh}
+          >
+            刷新
+          </Button>
+        </>
+      }
+    />
   );
 }
 
@@ -796,24 +898,41 @@ function SessionFailureDetail({
         { query: { tenantId: tid }, signal }
       )
   });
-  if (runQuery.error)
+  const { search } = useLocation();
+  const navigate = useNavigate();
+  const here = search.replace(/^\?/, '');
+  const refresh = () => {
+    void runQuery.refetch();
+    if (run?.sessionId) void eventsQuery.refetch();
+  };
+  if (runQuery.error || runQuery.isLoading || !run)
     return (
-      <Alert
-        type="error"
-        title="运行记录读取失败"
-        description={runQuery.error.message}
-        action={<Button onClick={() => void runQuery.refetch()}>重试</Button>}
-      />
-    );
-  if (runQuery.isLoading) return <ContentState busy title={interfaceCopy('读取中')} />;
-  if (!run)
-    return (
-      <Alert
-        type="warning"
-        title="未找到这次运行"
-        description="它不在当前企业的已加载运行中。"
-        action={<Link to={back}>返回运行列表</Link>}
-      />
+      <>
+        <DetailHead
+          back={back}
+          title="会话运行"
+          onRefresh={refresh}
+          refreshing={runQuery.isFetching}
+        />
+        <PagePanel>
+          {runQuery.error ? (
+            <ContentState
+              tone="error"
+              title="运行记录读取失败"
+              description={runQuery.error.message}
+              actions={<Button onClick={() => void runQuery.refetch()}>重试</Button>}
+            />
+          ) : runQuery.isLoading ? (
+            <ContentState busy title={interfaceCopy('读取中')} />
+          ) : (
+            <ContentState
+              title="未找到这次运行"
+              description="它不在当前企业的运行记录中，可能已被清理或属于其他企业。"
+              actions={<Button onClick={() => navigate({ search: back })}>返回运行列表</Button>}
+            />
+          )}
+        </PagePanel>
+      </>
     );
   const status = nativeStatuses[run.status] ?? run.status;
   const row: RunRow = {
@@ -850,26 +969,28 @@ function SessionFailureDetail({
         item.status === 'succeeded'
     )
     .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))[0];
+  const settled = status === 'succeeded';
   return (
-    <div className="execution-monitor-form">
+    <>
       <DetailHead
         back={back}
         title={row.title}
-        onRefresh={() => {
-          void runQuery.refetch();
-          void eventsQuery.refetch();
-        }}
-      />
-      <p className="execution-monitor-meta">
-        {[
+        status={listStatus(row)}
+        description={[
           versionLine(row),
           row.ownerName || row.ownerEmail || '发起人未返回',
           started ? `${started.stamp} 开始` : '开始时间未返回',
           `历时 ${formatElapsed(elapsedMs(row))}`
         ].join(' · ')}
-      </p>
-      <div className={`execution-monitor-banner${status === 'failed' ? '' : ' is-warning'}`}>
-        <StateIcon tone={status === 'failed' ? 'error' : 'warning'} />
+        onRefresh={refresh}
+        refreshing={runQuery.isFetching || eventsQuery.isFetching}
+      />
+      <div
+        className={`execution-monitor-banner${
+          status === 'failed' ? '' : settled ? ' is-success' : ' is-warning'
+        }`}
+      >
+        <StateIcon tone={status === 'failed' ? 'error' : settled ? 'success' : 'warning'} />
         <div>
           <strong>
             {status === 'failed' && failure
@@ -881,57 +1002,85 @@ function SessionFailureDetail({
           <p>
             {status === 'failed'
               ? sessionFailureCopy(run.failureCode, pairs)
-              : activityLines(row).reason}
+              : row.awaitsApproval || row.awaitsAnswer
+                ? `${activityLines(row).reason}。授权与回答由会话发起人在会话中处理，可在会话过程中查看等待的工具授权。`
+                : activityLines(row).reason}
           </p>
         </div>
-        <Link state={{ monitorRunList: back.replace(/^\?/, '') }} to={sessionHref(row)}>
+        <Link
+          className="execution-monitor-go"
+          state={{ monitorRunList: here }}
+          to={sessionHref(row)}
+        >
           查看会话过程
+          <ChevronRight size={14} aria-hidden />
         </Link>
       </div>
       {later ? (
-        <StatusNotice as="p" tone="error" className="execution-monitor-note">
+        <StatusNotice as="p" tone="info" className="execution-monitor-note">
           同一会话
           {later.round ? `第 ${later.round} 轮` : '后续一轮'}已成功。当前仍为
           {row.round ? `第 ${row.round} 轮` : '这一轮'}的失败记录。
         </StatusNotice>
       ) : null}
-      <section className="execution-monitor-section">
-        <h3>执行证据</h3>
+      <PagePanel title="运行信息">
+        <FieldGrid
+          items={[
+            { label: '运行类型', value: versionLine(row) },
+            { label: '发起人', value: row.ownerName || row.ownerEmail || '未返回' },
+            { label: '开始时间', value: formatFullDateTime(run.createdAt) },
+            { label: '最近更新', value: formatFullDateTime(run.updatedAt) },
+            { label: '历时', value: formatElapsed(elapsedMs(row)) },
+            { label: '取消状态', value: cancelFact(status) },
+            failure && {
+              label: '失败原因',
+              value: `${failure.title}（${run.failureCode}）`
+            },
+            { label: '运行 ID', value: run.id, copy: true },
+            { label: '会话 ID', value: run.sessionId, copy: true }
+          ]}
+        />
+      </PagePanel>
+      <PagePanel
+        title="执行证据"
+        description="本轮运行中的模型请求、工具调用与等待，按发生顺序排列。"
+      >
         {eventsQuery.error ? (
-          <Alert
-            type="error"
+          <ContentState
+            tone="error"
             title="执行证据读取失败"
             description={eventsQuery.error.message}
-            action={<Button onClick={() => void eventsQuery.refetch()}>重试</Button>}
+            actions={<Button onClick={() => void eventsQuery.refetch()}>重试</Button>}
           />
         ) : eventsQuery.isLoading ? (
           <ContentState busy title={interfaceCopy('读取中')} />
         ) : pairs.length ? (
-          pairs.map((pair) => (
-            <EvidenceCard
-              key={pair.key}
-              tone={cardTone(pair.status ?? '')}
-              kind={pairKinds[pair.kind]}
-              title={pair.title}
-              status={pair.status}
-              meta={pair.at}
-              fields={pair.fields}
-            />
-          ))
+          <div className="execution-monitor-evidence">
+            {pairs.map((pair) => (
+              <EvidenceCard
+                key={pair.key}
+                tone={cardTone(pair.status ?? '')}
+                kind={pairKinds[pair.kind]}
+                title={pair.title}
+                status={pair.status}
+                meta={pair.at}
+                fields={pair.fields}
+              />
+            ))}
+          </div>
         ) : (
-          <Empty description="暂无本轮执行证据" />
+          <ContentState
+            title="暂无本轮执行证据"
+            description="本轮尚未产生模型请求或工具调用。"
+            actions={
+              <Link state={{ monitorRunList: here }} to={sessionHref(row)}>
+                查看会话过程
+              </Link>
+            }
+          />
         )}
-      </section>
-      <section className="execution-monitor-section">
-        <h3>运行记录</h3>
-        <dl className="execution-monitor-facts">
-          <dt>运行 ID</dt>
-          <dd>{run.id}</dd>
-          <dt>取消状态</dt>
-          <dd>{cancelFact(status)}</dd>
-        </dl>
-      </section>
-    </div>
+      </PagePanel>
+    </>
   );
 }
 
@@ -949,16 +1098,33 @@ function WorkflowFailureDetail({
   sessionHref: (row: Pick<RunRow, 'sessionId' | 'kind' | 'id'>) => string;
 }) {
   const observation = useManagedWorkflowObservation(id);
-  if (observation.error)
+  const names = useDisplayNames();
+  const { tid } = useAdminRouteQuery();
+  const { search, pathname } = useLocation();
+  const here = search.replace(/^\?/, '');
+  if (!observation.data)
     return (
-      <Alert
-        type="error"
-        title="运行证据读取失败"
-        description={observation.error.message}
-        action={<Button onClick={() => void observation.refetch()}>重试</Button>}
-      />
+      <>
+        <DetailHead
+          back={back}
+          title="工作流运行"
+          onRefresh={() => void observation.refetch()}
+          refreshing={observation.isFetching}
+        />
+        <PagePanel>
+          {observation.error ? (
+            <ContentState
+              tone="error"
+              title="运行证据读取失败"
+              description={observation.error.message}
+              actions={<Button onClick={() => void observation.refetch()}>重试</Button>}
+            />
+          ) : (
+            <ContentState busy title={interfaceCopy('读取中')} />
+          )}
+        </PagePanel>
+      </>
     );
-  if (!observation.data) return <ContentState busy title={interfaceCopy('读取中')} />;
   const { execution, effects = [] } = observation.data;
   const activity = presentWorkflowActivity(observation.data);
   const pending = effects.filter(pendingEffect);
@@ -970,7 +1136,7 @@ function WorkflowFailureDetail({
   const row: RunRow = {
     id: execution.id,
     kind: 'workflow',
-    title: execution.workflowId || execution.id,
+    title: names.workflow(execution.workflowId) || execution.id,
     status: execution.status,
     createdAt: execution.createdAt,
     updatedAt: execution.updatedAt,
@@ -991,44 +1157,71 @@ function WorkflowFailureDetail({
     execution.workflowId &&
     execution.status === 'running'
   );
+  const failed = execution.status === 'failed' || execution.status === 'dead_letter';
+  const tone =
+    external || cancelPending(row) || (!failed && row.attention)
+      ? 'warning'
+      : failed
+        ? 'error'
+        : execution.status === 'succeeded'
+          ? 'success'
+          : 'info';
   return (
-    <div className="execution-monitor-form">
+    <>
       <DetailHead
         back={back}
         title={row.title}
-        onRefresh={() => void observation.refetch()}
-        extra={
-          execution.sessionId ? (
-            <Link
-              state={{ monitorRunList: back.replace(/^\?/, '') }}
-              to={sessionHref({ ...row, kind: 'workflow' })}
-            >
-              查看会话过程
-            </Link>
-          ) : canContinue ? (
-            <Link
-              to={
-                '/market/workflow?' +
-                new URLSearchParams({ id: execution.workflowId!, execution: execution.id })
-              }
-            >
-              继续调试
-            </Link>
-          ) : null
-        }
-      />
-      <p className="execution-monitor-meta">
-        {[
+        status={external ? '失败' : listStatus(row)}
+        description={[
           versionLine(row),
           sourceLines(row)[0],
           started ? `${started.stamp} 开始` : '开始时间未返回',
           `历时 ${formatElapsed(elapsedMs(row))}`
         ].join(' · ')}
-      </p>
-      <div
-        className={`execution-monitor-banner${external || cancelPending(row) ? ' is-warning' : ''}`}
-      >
-        <StateIcon tone={external || cancelPending(row) ? 'warning' : 'error'} />
+        onRefresh={() => void observation.refetch()}
+        refreshing={observation.isFetching}
+        extra={
+          execution.sessionId ? (
+            <Link
+              className="execution-monitor-go"
+              state={{ monitorRunList: here }}
+              to={sessionHref({ ...row, kind: 'workflow' })}
+            >
+              查看会话过程
+              <ChevronRight size={14} aria-hidden />
+            </Link>
+          ) : canContinue ? (
+            <Link
+              className="execution-monitor-go"
+              to={rebaseAdminHref(
+                workflowEditorPath(tid, execution.workflowId!, {
+                  view: 'debug',
+                  execution: execution.id
+                }),
+                pathname
+              )}
+            >
+              继续调试
+              <ChevronRight size={14} aria-hidden />
+            </Link>
+          ) : null
+        }
+      />
+      {observation.error ? (
+        <StatusNotice
+          as="div"
+          tone="error"
+          actions={
+            <Button type="text" onClick={() => void observation.refetch()}>
+              重试
+            </Button>
+          }
+        >
+          刷新失败：{observation.error.message}。以下为上次成功读取的证据。
+        </StatusNotice>
+      ) : null}
+      <div className={`execution-monitor-banner is-${tone}`}>
+        <StateIcon tone={tone} />
         <div>
           <strong>
             {external
@@ -1048,23 +1241,36 @@ function WorkflowFailureDetail({
           </p>
         </div>
         {pending.length > 0 ? (
-          <Button type="text" onClick={() => onVerify(id)}>
+          <Button type="primary" onClick={() => onVerify(id)}>
             核验结果
           </Button>
         ) : null}
       </div>
-      {external ? (
-        <dl className="execution-monitor-facts">
-          <dt>执行版本</dt>
-          <dd>{versionLine(row)}</dd>
-          <dt>失败原因</dt>
-          <dd>{execution.failureCode || '未返回'}</dd>
-        </dl>
-      ) : null}
-      <section className="execution-monitor-section">
-        <h3>执行证据</h3>
+      <PagePanel title="运行信息">
+        <FieldGrid
+          items={[
+            { label: '执行版本', value: versionLine(row) },
+            { label: '触发方式', value: sourceLines(row)[0] },
+            { label: '开始时间', value: formatFullDateTime(execution.createdAt) },
+            { label: '最近更新', value: formatFullDateTime(execution.updatedAt) },
+            { label: '历时', value: formatElapsed(elapsedMs(row)) },
+            { label: '执行状态', value: executionStateLabel(execution.status) },
+            {
+              label: '取消状态',
+              value: cancelFact(execution.status, execution.cancelRequestedAt)
+            },
+            failure && {
+              label: '失败原因',
+              value: `${failure.title}（${execution.failureCode}）`
+            },
+            { label: '运行 ID', value: execution.id, copy: true },
+            execution.sessionId && { label: '会话 ID', value: execution.sessionId, copy: true }
+          ]}
+        />
+      </PagePanel>
+      <PagePanel title="执行证据" description="各节点与外部操作的执行结果，按执行顺序排列。">
         {activity.nodeRows.length || effects.length ? (
-          <>
+          <div className="execution-monitor-evidence">
             {activity.nodeRows.map((node) => {
               const effect = effectByNode.get(node.id);
               if (effect) usedEffects.add(effect.id);
@@ -1152,15 +1358,14 @@ function WorkflowFailureDetail({
                           { label: '依据', value: effect.attestation.reason },
                           {
                             label: '记录',
-                            value: `${effect.attestation.decidedBy} · ${formatFullDateTime(effect.attestation.decidedAt)}`
+                            value: `${names.user(effect.attestation.decidedBy)} · ${formatFullDateTime(effect.attestation.decidedAt)}`
                           }
                         ]
                       : []),
                     {
                       label: '核验边界',
                       value: '保存核验结果只更新证据，不自动重放写入或继续运行。'
-                    },
-                    ...(effect.attestation ? [{ label: '回执', value: '查看核验记录' }] : [])
+                    }
                   ]}
                 />
               ))}
@@ -1170,28 +1375,20 @@ function WorkflowFailureDetail({
                   .filter((effect) => effect.attestation)
                   .map((effect) => (
                     <Link key={effect.id} to={receiptLink(effect.id)}>
-                      查看核验记录
+                      查看核验记录 · {operationName(observation.data, effect)}
                     </Link>
                   ))}
               </div>
             ) : null}
-          </>
+          </div>
         ) : (
-          <Empty description="暂无执行证据" />
+          <ContentState
+            title="暂无执行证据"
+            description="运行开始执行节点后，节点结果和外部操作会显示在这里。"
+          />
         )}
-      </section>
-      <section className="execution-monitor-section">
-        <h3>运行记录</h3>
-        <dl className="execution-monitor-facts">
-          <dt>运行 ID</dt>
-          <dd>{execution.id}</dd>
-          <dt>执行状态</dt>
-          <dd>{executionStateLabel(execution.status)}</dd>
-          <dt>取消状态</dt>
-          <dd>{cancelFact(execution.status, execution.cancelRequestedAt)}</dd>
-        </dl>
-      </section>
-    </div>
+      </PagePanel>
+    </>
   );
 }
 
@@ -1199,6 +1396,7 @@ export default function AgentObservabilityPage() {
   const { tid } = useAdminRouteQuery();
   const compact = Grid.useBreakpoint().lg === false;
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const view = params.get('view') === 'attention' ? 'attention' : 'all';
   const search = params.get('q') ?? '';
@@ -1207,21 +1405,19 @@ export default function AgentObservabilityPage() {
   const statusFilter = params.get('status') ?? '';
   const sourceFilter = params.get('source') ?? '';
   const period = params.get('period') || '';
+  const page = Math.max(1, Number(params.get('page')) || 1);
   const cutoff =
     period === '24h' ? Date.now() - 86400000 : period === '7d' ? Date.now() - 7 * 86400000 : 0;
   const [paused, setPaused] = useState(false);
-  const [draft, setDraft] = useState({
-    q: search,
-    status: statusFilter,
-    source: sourceFilter,
-    period
-  });
+  const [manualRefresh, setManualRefresh] = useState(false);
   const workflow = useManagedWorkflowPages(!paused && !executionId && !runId);
   const native = useSessionMonitorRuns(tid, !paused && !executionId && !runId);
   const [resolutionExecutionId, setResolutionExecutionId] = useState<string>();
+  const names = useDisplayNames();
+  const fetching = Boolean(workflow.isFetching || native.isFetching);
   useEffect(() => {
-    setDraft({ q: search, status: statusFilter, source: sourceFilter, period });
-  }, [period, search, sourceFilter, statusFilter]);
+    if (!fetching) setManualRefresh(false);
+  }, [fetching]);
   const workflowRows: RunRow[] = (
     workflow.error instanceof ApiError && [401, 403].includes(workflow.error.status)
       ? []
@@ -1231,7 +1427,7 @@ export default function AgentObservabilityPage() {
     .map((item) => ({
       id: item.id,
       kind: 'workflow' as const,
-      title: item.workflowId || item.id,
+      title: names.workflow(item.workflowId) || item.id,
       status: item.status,
       createdAt: item.createdAt,
       updatedAt: item.updatedAt,
@@ -1275,42 +1471,55 @@ export default function AgentObservabilityPage() {
       awaitsAnswer: item.awaitsAnswer
     };
   });
-  const rows = [...workflowRows, ...sessionRows]
+  const loaded = [...workflowRows, ...sessionRows];
+  const keyword = search.trim().toLowerCase();
+  const filtered = Boolean(keyword || statusFilter || sourceFilter || period);
+  const rows = loaded
     .filter(
       (row) =>
         (view === 'all' || row.attention) &&
-        (!statusFilter || row.status === statusFilter) &&
+        matchesStatus(row.status, statusFilter) &&
         (!sourceFilter || row.kind === sourceFilter) &&
         (!cutoff || Date.parse(row.createdAt) >= cutoff) &&
         [row.id, row.title, row.sessionId, row.revision, row.ownerName, row.ownerEmail].some(
-          (value) => value?.toLowerCase().includes(search.trim().toLowerCase())
+          (value) => value?.toLowerCase().includes(keyword)
         )
     )
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id.localeCompare(a.id));
-  const update = (key: string, value: string) => {
-    const next = new URLSearchParams(params);
-    if (value && value !== 'all') next.set(key, value);
-    else next.delete(key);
-    setParams(next, { replace: key === 'q' });
+  const listLoading = workflow.isLoading || native.isLoading;
+  const moreAvailable = Boolean(native.hasNextPage || workflow.hasNextPage);
+  const counts = {
+    running: loaded.filter((row) => matchesStatus(row.status, 'running')).length,
+    attention: loaded.filter((row) => row.attention).length,
+    failed: loaded.filter((row) => row.status === 'failed').length
   };
-  const applyDraft = () => {
-    const next = new URLSearchParams(params);
-    const write = (key: string, value: string) => {
-      if (value.trim()) next.set(key, value.trim());
-      else next.delete(key);
-    };
-    write('q', draft.q);
-    write('status', draft.status);
-    write('source', draft.source);
-    write('period', draft.period);
-    setParams(next);
-  };
+  const update = (values: Record<string, string>) =>
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        for (const [key, value] of Object.entries(values)) {
+          if (value && value !== 'all') next.set(key, value);
+          else next.delete(key);
+        }
+        next.delete('page');
+        return next;
+      },
+      { replace: true }
+    );
+  const [query, setQuery] = useDebouncedParam(search, (q) => update({ q }));
+  const clearFilters = () => update({ q: '', status: '', source: '', period: '' });
   const listSearch = () => {
     const next = new URLSearchParams(params);
     next.delete('execution');
     next.delete('run');
     next.delete('receipt');
     return next.toString();
+  };
+  const listHref = (values: Record<string, string>) => {
+    const next = new URLSearchParams(listSearch());
+    for (const key of ['q', 'status', 'source', 'period', 'page', 'view']) next.delete(key);
+    for (const [key, value] of Object.entries(values)) next.set(key, value);
+    return pathname + '?' + next.toString();
   };
   const sessionHref = (row: Pick<RunRow, 'sessionId' | 'kind' | 'id'>) =>
     rebaseAdminHref(
@@ -1342,6 +1551,44 @@ export default function AgentObservabilityPage() {
     return next.toString();
   };
   const refreshedAt = Math.max(workflow.dataUpdatedAt ?? 0, native.dataUpdatedAt ?? 0);
+  const detailKey = executionId || runId || '';
+  const rootRef = useRef<HTMLDivElement>(null);
+  const scrollKey = `keeco.run-monitor.scroll:${tid}`;
+  const listRestored = useRef(false);
+  const showingDetail = useRef(Boolean(detailKey));
+  useLayoutEffect(() => {
+    showingDetail.current = Boolean(detailKey);
+    const scroller = rootRef.current?.closest('.console-page-scroll');
+    if (!(scroller instanceof HTMLElement)) return;
+    if (detailKey) {
+      listRestored.current = false;
+      scroller.scrollTop = 0;
+      return;
+    }
+    if (listRestored.current || listLoading) return;
+    listRestored.current = true;
+    let saved = 0;
+    try {
+      saved = Number(sessionStorage.getItem(scrollKey)) || 0;
+    } catch {
+      /* Optional UI persistence. */
+    }
+    scroller.scrollTop = saved;
+  }, [detailKey, listLoading, scrollKey]);
+  useEffect(() => {
+    const scroller = rootRef.current?.closest('.console-page-scroll');
+    if (!(scroller instanceof HTMLElement)) return;
+    const remember = () => {
+      if (showingDetail.current || !listRestored.current) return;
+      try {
+        sessionStorage.setItem(scrollKey, String(scroller.scrollTop));
+      } catch {
+        /* Optional UI persistence. */
+      }
+    };
+    scroller.addEventListener('scroll', remember, { passive: true });
+    return () => scroller.removeEventListener('scroll', remember);
+  }, [scrollKey]);
   const modal = resolutionExecutionId && (
     <UnknownEffectResolutionModal
       key={tid + resolutionExecutionId}
@@ -1385,80 +1632,139 @@ export default function AgentObservabilityPage() {
   if (detail)
     return (
       <ProPageContainer surface="admin">
-        <section className="execution-monitor-form">
+        <div ref={rootRef} className="execution-monitor">
           {detail}
           {modal}
-        </section>
+        </div>
       </ProPageContainer>
     );
   const rowTitle = (row: RunRow) => (
-    <Link to={{ pathname, search: openSearch(row) }}>{row.title}</Link>
+    <Link className="execution-monitor-title" to={{ pathname, search: openSearch(row) }}>
+      {row.title}
+    </Link>
   );
+  const statusTag = (row: RunRow) => {
+    const label = listStatus(row);
+    return (
+      <Tag bordered={false} color={statusTagColor(label)}>
+        {label}
+      </Tag>
+    );
+  };
+  const errors = [
+    { key: 'workflow', label: '工作流', source: workflow },
+    { key: 'session', label: '会话', source: native }
+  ].filter(({ source }) => source.error);
+  const scope = moreAvailable ? '已加载记录' : '全部记录';
   return (
     <ProPageContainer surface="admin">
-      <section className="execution-monitor-form">
-        <div className="execution-monitor-heading">
-          <h2>运行记录</h2>
-          <div className="execution-monitor-actions">
-            {refreshedAt > 0 ? (
-              <span>
-                更新于 {new Date(refreshedAt).toLocaleTimeString('zh-CN', { hour12: false })} ·{' '}
-                {zoneLabel()}
-              </span>
-            ) : null}
-            <Button type="text" onClick={() => setPaused(!paused)}>
-              {paused ? '恢复刷新' : '暂停刷新'}
-            </Button>
-            <Button
-              type="text"
-              onClick={() => {
+      <div ref={rootRef} className="execution-monitor">
+        <PageHeader
+          title="运行监控"
+          description="查看会话与工作流的运行状态，处理失败、等待授权与待核验的运行。"
+          actions={
+            <RefreshControl
+              seconds={5}
+              updatedAt={refreshedAt || undefined}
+              paused={paused}
+              failed={errors.length > 0}
+              refreshing={manualRefresh && fetching}
+              onTogglePause={() => setPaused(!paused)}
+              onRefresh={() => {
+                setManualRefresh(true);
                 void workflow.refetch();
                 void native.refetch();
               }}
-            >
-              刷新
-            </Button>
-          </div>
-        </div>
-        <InlineTabs
-          activeKey={view}
-          onChange={(value) => update('view', value)}
-          items={[
-            { key: 'all', label: '全部运行' },
-            { key: 'attention', label: '需要处理' }
-          ]}
-        />
-        <div className="execution-monitor-filters">
-          <label>
-            运行 / 会话
-            <Input
-              allowClear
-              aria-label="运行或会话"
-              placeholder="名称或运行、会话 ID"
-              value={draft.q}
-              onChange={(event) => setDraft({ ...draft, q: event.target.value })}
-              onPressEnter={applyDraft}
             />
-          </label>
-          <label>
-            类型
+          }
+        />
+        <MetricGrid label="运行概况">
+          <MetricCard
+            label={moreAvailable ? '已加载运行' : '全部运行'}
+            icon={Layers}
+            loading={listLoading}
+            value={loaded.length.toLocaleString()}
+            unit="次"
+            meta={`会话 ${sessionRows.length} · 工作流 ${workflowRows.length}${moreAvailable ? ' · 还有更早记录' : ''}`}
+            to={listHref({})}
+          />
+          <MetricCard
+            label="运行中"
+            icon={Activity}
+            tone="primary"
+            loading={listLoading}
+            value={counts.running.toLocaleString()}
+            unit="次"
+            meta={`${scope}中仍在执行或等待的运行`}
+            to={listHref({ status: 'running' })}
+          />
+          <MetricCard
+            label="需要处理"
+            icon={CircleAlert}
+            tone={counts.attention ? 'warning' : 'neutral'}
+            loading={listLoading}
+            value={counts.attention.toLocaleString()}
+            unit="次"
+            meta="失败、等待授权或回答、外部结果待核验"
+            to={listHref({ view: 'attention' })}
+          />
+          <MetricCard
+            label="失败"
+            icon={CircleX}
+            tone={counts.failed ? 'error' : 'neutral'}
+            loading={listLoading}
+            value={counts.failed.toLocaleString()}
+            unit="次"
+            meta={`${scope}中已失败的运行`}
+            to={listHref({ status: 'failed' })}
+          />
+        </MetricGrid>
+        <PagePanel flush aria-busy={listLoading} aria-label="运行记录">
+          <InlineTabs
+            className="execution-monitor-tabs"
+            activeKey={view}
+            onChange={(value) => update({ view: value })}
+            items={[
+              { key: 'all', label: '全部运行' },
+              {
+                key: 'attention',
+                label: (
+                  <span className="execution-monitor-tab">
+                    需要处理
+                    {counts.attention > 0 && (
+                      <span className="execution-monitor-tab-count">{counts.attention}</span>
+                    )}
+                  </span>
+                )
+              }
+            ]}
+          />
+          <div className="execution-monitor-filters">
+            <UnifiedSearchInput
+              className="execution-monitor-search"
+              aria-label="搜索运行或会话"
+              placeholder="搜索名称、发起人或运行、会话 ID"
+              value={query}
+              onChange={setQuery}
+            />
             <Select
+              className="execution-monitor-select"
               aria-label="类型"
-              value={draft.source}
-              onChange={(value) => setDraft({ ...draft, source: value })}
+              prefix="类型"
+              value={sourceFilter}
+              onChange={(source: string) => update({ source })}
               options={[
                 { value: '', label: '全部' },
                 { value: 'session', label: '会话' },
                 { value: 'workflow', label: '工作流' }
               ]}
             />
-          </label>
-          <label>
-            状态
             <Select
+              className="execution-monitor-select"
               aria-label="状态"
-              value={draft.status}
-              onChange={(value) => setDraft({ ...draft, status: value })}
+              prefix="状态"
+              value={statusFilter}
+              onChange={(status: string) => update({ status })}
               options={[
                 { value: '', label: '全部' },
                 { value: 'queued', label: '排队中' },
@@ -1470,180 +1776,226 @@ export default function AgentObservabilityPage() {
                 { value: 'dead_letter', label: '需要人工处理' }
               ]}
             />
-          </label>
-          <label>
-            时间
             <Select
-              aria-label="时间"
-              value={draft.period}
-              onChange={(value) => setDraft({ ...draft, period: value })}
+              className="execution-monitor-select"
+              data-size="wide"
+              aria-label="开始时间"
+              prefix="开始"
+              value={period}
+              onChange={(value: string) => update({ period: value })}
               options={[
-                { value: '', label: '全部' },
+                { value: '', label: '全部时间' },
                 { value: '24h', label: '最近 24 小时' },
                 { value: '7d', label: '最近 7 天' }
               ]}
             />
-          </label>
-          <Button type="primary" onClick={applyDraft}>
-            查询
-          </Button>
-        </div>
-        <div className="execution-monitor-count">
-          <span>已加载 {rows.length} 条</span>
-          <span>{paused ? '已暂停刷新' : '5 秒刷新'}</span>
-        </div>
-        {[
-          { key: 'workflow', label: '工作流', source: workflow },
-          { key: 'session', label: '会话', source: native }
-        ].map(
-          ({ key, label, source }) =>
-            source.error && (
-              <Alert
-                key={key}
-                type="error"
-                title={label + '运行读取失败'}
-                description={source.error.message}
-                action={
-                  <Button
-                    onClick={() =>
-                      void (source.isFetchNextPageError ? source.fetchNextPage() : source.refetch())
-                    }
-                  >
-                    重试
-                  </Button>
+            {filtered && (
+              <Button type="text" onClick={clearFilters}>
+                清除筛选
+              </Button>
+            )}
+            <PageActionsSlot />
+          </div>
+          {errors.map(({ key, label, source }) => (
+            <StatusNotice
+              key={key}
+              as="div"
+              tone="error"
+              className="execution-monitor-notice"
+              actions={
+                <Button
+                  type="text"
+                  onClick={() =>
+                    void (source.isFetchNextPageError ? source.fetchNextPage() : source.refetch())
+                  }
+                >
+                  重试
+                </Button>
+              }
+            >
+              {label + '运行读取失败'}：{source.error!.message}
+            </StatusNotice>
+          ))}
+          {!listLoading && rows.length === 0 ? (
+            errors.length > 0 && loaded.length === 0 ? (
+              <ContentState
+                title="当前没有可显示的运行"
+                description="运行记录读取失败，请按上方提示重试。"
+              />
+            ) : filtered ? (
+              <ContentState
+                title="没有匹配的运行"
+                description={
+                  moreAvailable
+                    ? '已加载记录中没有匹配项，可清除筛选或加载更早的记录。'
+                    : '调整或清除筛选条件后再查看。'
                 }
+                actions={<Button onClick={clearFilters}>清除筛选</Button>}
+              />
+            ) : view === 'attention' ? (
+              <ContentState
+                title="没有需要处理的运行"
+                description={
+                  moreAvailable
+                    ? '已加载记录中没有失败、等待或待核验的运行。'
+                    : '当前没有失败、等待或待核验的运行。'
+                }
+                actions={<Button onClick={() => update({ view: 'all' })}>查看全部运行</Button>}
+              />
+            ) : (
+              <ContentState
+                title="暂无运行记录"
+                description="成员发起会话或工作流开始执行后，运行会显示在这里。"
               />
             )
-        )}
-        <Table<RunRow>
-          rowKey={(row) => row.kind + ':' + row.id}
-          size="small"
-          dataSource={rows}
-          loading={workflow.isLoading || native.isLoading}
-          scroll={compact ? undefined : { x: 'max-content' }}
-          showHeader={!compact}
-          pagination={{ pageSize: 20, hideOnSinglePage: true }}
-          locale={{
-            emptyText:
-              workflow.error || native.error
-                ? '当前没有可显示的运行'
-                : view === 'attention'
-                  ? '已加载记录中没有需要处理的运行'
-                  : search
-                    ? '没有匹配的运行'
-                    : '暂无运行记录'
-          }}
-          columns={
-            compact
-              ? [
-                  {
-                    title: '运行',
-                    render: (_, row) => {
-                      const activity = activityLines(row);
-                      const started = dateParts(row.createdAt);
-                      return (
-                        <div className="execution-monitor-record">
-                          <div>
-                            {rowTitle(row)} · {versionLine(row)}
+          ) : (
+            <Table<RunRow>
+              rowKey={(row) => row.kind + ':' + row.id}
+              size="small"
+              dataSource={rows}
+              loading={listLoading}
+              scroll={compact ? undefined : { x: 'max-content' }}
+              showHeader={!compact}
+              rowClassName={() => 'execution-monitor-row'}
+              onRow={(row) => ({
+                onClick: (event) => {
+                  const target = event.target as HTMLElement | null;
+                  if (target?.closest('a,button')) return;
+                  navigate({ pathname, search: openSearch(row) });
+                }
+              })}
+              pagination={{
+                className: 'execution-monitor-pagination',
+                current: page,
+                pageSize: 20,
+                hideOnSinglePage: true,
+                showSizeChanger: false,
+                onChange: (next) =>
+                  setParams(
+                    (current) => {
+                      const q = new URLSearchParams(current);
+                      q.set('page', String(next));
+                      return q;
+                    },
+                    { replace: true }
+                  )
+              }}
+              columns={
+                compact
+                  ? [
+                      {
+                        title: '运行',
+                        render: (_, row) => {
+                          const activity = activityLines(row);
+                          const started = dateParts(row.createdAt);
+                          return (
+                            <div className="execution-monitor-record">
+                              <div>
+                                {rowTitle(row)} · {versionLine(row)}
+                              </div>
+                              <span>
+                                {statusTag(row)} {activity.node} · {activity.reason}
+                              </span>
+                              <span>
+                                {sourceLines(row).join(' · ')} · 历时{' '}
+                                {formatElapsed(elapsedMs(row))} {phaseNote(row)}
+                              </span>
+                              <span>
+                                {started ? started.stamp : '开始时间未返回'} · {timeNote(row)}
+                              </span>
+                            </div>
+                          );
+                        }
+                      }
+                    ]
+                  : [
+                      {
+                        title: '运行 / 版本',
+                        render: (_, row) => (
+                          <div className="execution-monitor-cell">
+                            {rowTitle(row)}
+                            <span className="execution-monitor-sub">{versionLine(row)}</span>
                           </div>
-                          <span>
-                            {listStatus(row)} · {activity.node} · {activity.reason}
-                          </span>
-                          <span>
-                            {sourceLines(row).join(' · ')} · 历时 {formatElapsed(elapsedMs(row))}{' '}
-                            {phaseNote(row)}
-                          </span>
-                          <span>
-                            {started ? started.stamp : '开始时间未返回'} · {timeNote(row)}
-                          </span>
-                        </div>
-                      );
-                    }
-                  }
-                ]
-              : [
-                  {
-                    title: '运行 / 版本',
-                    render: (_, row) => (
-                      <div className="execution-monitor-cell">
-                        {rowTitle(row)}
-                        <span className="execution-monitor-sub">{versionLine(row)}</span>
-                      </div>
-                    )
-                  },
-                  { title: '状态', render: (_, row) => listStatus(row) },
-                  {
-                    title: '当前节点 / 原因',
-                    render: (_, row) => {
-                      const activity = activityLines(row);
-                      return (
-                        <div className="execution-monitor-cell">
-                          <span>{activity.node}</span>
-                          <span className="execution-monitor-sub">{activity.reason}</span>
-                        </div>
-                      );
-                    }
-                  },
-                  {
-                    title: '发起来源',
-                    render: (_, row) => (
-                      <div className="execution-monitor-cell">
-                        {sourceLines(row).map((line) => (
-                          <span key={line}>{line}</span>
-                        ))}
-                      </div>
-                    )
-                  },
-                  {
-                    title: '开始 / 最近更新',
-                    render: (_, row) => {
-                      const started = dateParts(row.createdAt);
-                      return (
-                        <div className="execution-monitor-cell">
-                          <time>{started ? started.stamp : '未返回'}</time>
-                          <span className="execution-monitor-sub">{timeNote(row)}</span>
-                        </div>
-                      );
-                    }
-                  },
-                  {
-                    title: '历时',
-                    render: (_, row) => (
-                      <div className="execution-monitor-cell">
-                        <span>{formatElapsed(elapsedMs(row))}</span>
-                        <span className="execution-monitor-sub">{phaseNote(row)}</span>
-                      </div>
-                    )
-                  }
-                ]
-          }
-        />
-        {(native.hasNextPage || workflow.hasNextPage) && (
-          <Button
-            type="text"
-            loading={native.isFetchingNextPage || workflow.isFetchingNextPage}
-            onClick={() => {
-              if (native.hasNextPage) void native.fetchNextPage();
-              if (workflow.hasNextPage) void workflow.fetchNextPage();
-            }}
-          >
-            加载更多
-          </Button>
-        )}
-        {!workflow.isLoading &&
-        !native.isLoading &&
-        rows.length > 0 &&
-        rows.length <= 20 &&
-        !native.hasNextPage &&
-        !workflow.hasNextPage ? (
-          <p className="execution-monitor-note">
-            {view === 'attention'
-              ? '已显示当前查询中需要处理的全部记录'
-              : '已显示当前查询的全部记录'}
-          </p>
-        ) : null}
+                        )
+                      },
+                      { title: '状态', render: (_, row) => statusTag(row) },
+                      {
+                        title: '当前节点 / 原因',
+                        render: (_, row) => {
+                          const activity = activityLines(row);
+                          return (
+                            <div className="execution-monitor-cell">
+                              <span>{activity.node}</span>
+                              <span className="execution-monitor-sub">{activity.reason}</span>
+                            </div>
+                          );
+                        }
+                      },
+                      {
+                        title: '发起来源',
+                        render: (_, row) => (
+                          <div className="execution-monitor-cell">
+                            {sourceLines(row).map((line, index) => (
+                              <span
+                                key={line}
+                                className={index ? 'execution-monitor-sub' : undefined}
+                              >
+                                {line}
+                              </span>
+                            ))}
+                          </div>
+                        )
+                      },
+                      {
+                        title: `开始 / 最近更新（${zoneLabel()}）`,
+                        render: (_, row) => {
+                          const started = dateParts(row.createdAt);
+                          return (
+                            <div className="execution-monitor-cell">
+                              <time>{started ? started.stamp : '未返回'}</time>
+                              <span className="execution-monitor-sub">{timeNote(row)}</span>
+                            </div>
+                          );
+                        }
+                      },
+                      {
+                        title: '历时',
+                        render: (_, row) => (
+                          <div className="execution-monitor-cell">
+                            <span>{formatElapsed(elapsedMs(row))}</span>
+                            <span className="execution-monitor-sub">{phaseNote(row)}</span>
+                          </div>
+                        )
+                      }
+                    ]
+              }
+            />
+          )}
+          <footer className="execution-monitor-footer">
+            <span>
+              {listLoading
+                ? ''
+                : moreAvailable
+                  ? `已加载 ${loaded.length} 条，显示 ${rows.length} 条`
+                  : view === 'attention'
+                    ? `已显示当前查询中需要处理的全部 ${rows.length} 条记录`
+                    : `已显示当前查询的全部 ${rows.length} 条记录`}
+            </span>
+            {moreAvailable && (
+              <Button
+                loading={native.isFetchingNextPage || workflow.isFetchingNextPage}
+                onClick={() => {
+                  if (native.hasNextPage) void native.fetchNextPage();
+                  if (workflow.hasNextPage) void workflow.fetchNextPage();
+                }}
+              >
+                加载更多
+              </Button>
+            )}
+          </footer>
+        </PagePanel>
         {modal}
-      </section>
+      </div>
     </ProPageContainer>
   );
 }

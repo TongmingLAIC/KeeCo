@@ -17,6 +17,7 @@ import type {
   RenewOrderOutcome,
   TargetTransportResolver
 } from '@keeco/session';
+import type { DeviceAuthorizationPort, DeviceSubjectAuthorizer } from '@keeco/identity';
 
 /**
  * EC-06a remote-delegation transport (edge-cloud, interfaces.md §9.6): the
@@ -64,6 +65,39 @@ export interface DelegationTransportOptions {
    */
   readonly deviceSubjects?: {
     judge(input: { deviceKey: string; tenantId?: string }): Promise<DelegationDeviceSubjectVerdict>;
+  };
+}
+
+/**
+ * A device credential speaks for its owner's tenant. A tenant named by the request is judged
+ * as given, never swapped for the owner's; the directory is read only when the request names
+ * none, since a poll must still be answered with a tenant.
+ */
+export function delegationDeviceJudge(deps: {
+  devices: Pick<DeviceAuthorizationPort, 'resolveDevicePrincipal'>;
+  users: { getUser(id: string): Promise<{ tenantId: string } | null | undefined> };
+  subjects: Pick<DeviceSubjectAuthorizer, 'authorize'>;
+}): NonNullable<DelegationTransportOptions['deviceSubjects']> {
+  return {
+    judge: async ({ deviceKey, tenantId }) => {
+      const principal = await deps.devices.resolveDevicePrincipal({ deviceKey });
+      if (!principal) return { allowed: false, reason: 'unknown_credential' };
+      if (!principal.ownerUserId) return { allowed: false, reason: 'no_owner_user' };
+      let scopeTenantId = tenantId;
+      if (scopeTenantId === undefined) {
+        const owner = await deps.users.getUser(principal.ownerUserId);
+        if (!owner) return { allowed: false, reason: 'no_owner_user' };
+        scopeTenantId = owner.tenantId;
+      }
+      const decision = await deps.subjects.authorize({
+        deviceKey,
+        scope: { kind: 'tenant', tenantId: scopeTenantId },
+        permission: 'workspace.access'
+      });
+      return decision.allowed
+        ? { allowed: true, reason: 'allowed', tenantId: scopeTenantId }
+        : { allowed: false, reason: decision.reason };
+    }
   };
 }
 

@@ -615,7 +615,7 @@
   flex-wrap: wrap;
   border-block-start: 1px solid var(--keeco-color-split);
   padding: var(--keeco-space-4) var(--keeco-space-6)
-    max(var(--keeco-space-4), env(safe-area-inset-bottom));
+    max(var(--keeco-space-4), var(--keeco-safe-bottom));
 }
 .mcp-share-form > button {
   justify-self: end;
@@ -947,7 +947,7 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
   .mcp-service-drawer,
   .mcp-registration-drawer {
     --keeco-drawer-width: min(33.5rem, 100%);

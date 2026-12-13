@@ -4,13 +4,13 @@ import {
   type LocalManagementAuthentication,
   type ManagementPrincipal,
   type ManagementScope,
-  type SqliteLocalOwnerStore
+  type LocalOwnerStore
 } from '@keeco/identity';
 import { readSessionToken } from './session-auth.js';
 
 /** Adapts a verified host session to the common management boundary; no routes or SQL. */
 export function hostManagementAuthentication(
-  owners: SqliteLocalOwnerStore,
+  owners: LocalOwnerStore,
   cookieName: string,
   permitsScope?: (scope: ManagementScope) => Promise<boolean>
 ) {

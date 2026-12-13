@@ -1,9 +1,4 @@
-import {
-  DataPublications,
-  UnifiedDataStore,
-  exploreData,
-  type DataInvocation
-} from '@keeco/plugins/data';
+import { exploreData, type DataInvocation } from '@keeco/plugins/data';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -13,16 +8,18 @@ import { ComputeHost } from '@keeco/office';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import {
-  SqliteProjectFiles,
-  SqliteProjects,
-  SqliteProjectMaterials
+  sqliteProjectFiles,
+  sqliteProjects,
+  sqliteProjectMaterials
 } from '@keeco/plugins/sessions';
 import { pptxEngine, type OfficeHost } from '@keeco/plugins/documents';
 import { projectContextContributor } from '@keeco/execution-plane';
-import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
+import type { PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { localProjectContextSource } from '../apps/api/src/local-project-context.js';
 import { localDataProjectFiles } from '@keeco/plugins/data/host/project-files';
 import { validateRecordedDataSource } from '@keeco/plugins/data/host/source-consumption';
+import { openUnifiedDataStore, openDataPublications } from './helpers/local-stores.js';
 
 let runtime: PersonalLocalRuntime, root: string, folder: string;
 let selectedFolder: string;
@@ -37,7 +34,7 @@ const readSource = (id = sessionId, cached = false) =>
     port: {
       files: runtime.runtime.context.workspaceFiles,
       target: (who, session) =>
-        new SqliteProjectFiles(runtime.runtime.context.sqliteDatabase).target(who, session),
+        sqliteProjectFiles(runtime.runtime.context.sqliteDatabase).target(who, session),
       extract: (name, bytes, signal) =>
         runtime.runtime.context.office.extractFileText(name, bytes, signal),
       ...(cached
@@ -129,16 +126,20 @@ afterAll(async () => {
 it('supplies project context without inlining or reading the folder and keeps shared participants out', async () => {
   const db = runtime.runtime.context.sqliteDatabase;
   const source = localProjectContextSource({
-    projects: new SqliteProjects(db),
-    files: new SqliteProjectFiles(db),
-    materials: new SqliteProjectMaterials(db, runtime.runtime.context.document.store)
+    projects: sqliteProjects(db),
+    files: sqliteProjectFiles(db),
+    materials: sqliteProjectMaterials(db)
   });
   const context = await source(actor, sessionId);
   expect(context).toMatchObject({
     projectId,
     name: '外部交流',
     materials: [],
-    files: { storage: 'local-folder', folderRevision: 0 }
+    files: {
+      storage: 'local-folder',
+      folderRevision: 0,
+      instructions: expect.not.stringContaining('project.files.')
+    }
   });
   expect(JSON.stringify(context)).not.toContain(folder);
   expect(JSON.stringify(context)).not.toContain('首开.pptx');
@@ -510,14 +511,9 @@ it('reads a frozen project publication after editing without relaxing live sourc
     signal: new AbortController().signal
   };
   const db = runtime.runtime.context.sqliteDatabase;
-  const data = await UnifiedDataStore.open(
-    db,
-    project.resources,
-    {},
-    { authorize: async () => {} }
-  );
+  const data = await openUnifiedDataStore(db, project.resources, {}, { authorize: async () => {} });
   const stored = await data.store(invocation, original.source, 'document', null, path);
-  const publications = await DataPublications.open(db, data);
+  const publications = await openDataPublications(db, data);
   const prepared = (await publications.call(invocation, 'data.workspace.prepare', {
     generationIds: [stored.generationId]
   })) as { buildId: string };

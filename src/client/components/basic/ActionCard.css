@@ -80,7 +80,7 @@
   line-height: var(--keeco-leading-body);
   font-weight: var(--keeco-weight-strong);
 }
-@media (max-width: 600px) {
+@media (max-width: 767px) {
   .keeco-action-card.ant-btn {
     gap: var(--keeco-space-3);
     min-height: 176px;

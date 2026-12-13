@@ -209,6 +209,19 @@
 .plugin-directory > .keeco-list-toolbar {
   margin-bottom: var(--keeco-space-6);
 }
+.plugin-directory-search {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+}
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .plugin-directory > .keeco-list-toolbar[data-mobile-form] {
+    gap: var(--keeco-space-2);
+    padding-bottom: var(--keeco-space-2);
+    margin-bottom: var(--keeco-space-3);
+  }
+}
 .plugin-directory > .capability-list-section + .application-catalog-groups:not(:empty) {
   margin-block-start: var(--keeco-space-6);
 }
@@ -282,11 +295,9 @@
   background: var(--keeco-color-warning-soft);
   color: var(--keeco-color-warning-on-soft);
 }
-.plugin-record .plugin-detail-metadata .plugin-detail-facts,
 .plugin-library-page .plugin-scenario-examples {
   grid-template-columns: minmax(0, 1fr);
 }
-.plugin-record .plugin-detail-metadata h2,
 .plugin-record .plugin-setting-section h2,
 .plugin-settings-record .plugin-setting-section h2 {
   font-size: var(--keeco-font-section);
@@ -368,9 +379,6 @@
 }
 .plugin-record .plugin-detail-identity .plugin-publisher {
   font-size: var(--keeco-font-caption);
-}
-:is(.plugin-record, .plugin-settings-record) .plugin-detail-metadata .plugin-detail-facts {
-  grid-template-columns: minmax(0, 1fr);
 }
 .plugin-member-mark {
   display: grid;
@@ -466,30 +474,11 @@
   display: grid;
   gap: var(--keeco-space-5);
 }
-[data-account-page] .plugin-detail-metadata h2 {
-  margin: 0 0 var(--keeco-space-3);
-  font-size: var(--keeco-font-section);
-  font-weight: var(--keeco-weight-strong);
-}
-[data-account-page] .plugin-detail-metadata .plugin-detail-facts {
-  border: 1px solid var(--keeco-color-split);
-  border-radius: var(--keeco-radius-lg);
-}
-[data-account-page] .plugin-detail-facts > div + div {
-  border-top: 1px solid var(--keeco-color-split);
-}
 [data-account-page] .plugin-detail-metadata {
   margin-top: var(--keeco-space-6);
 }
-[data-account-page] .plugin-detail-metadata .plugin-detail-facts {
-  gap: 0;
-  padding-inline: var(--keeco-space-4);
-}
-[data-account-page] .plugin-detail-facts > div {
-  padding-block: var(--keeco-space-3);
-}
 
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   :is(.plugin-record, .plugin-settings-record) .plugin-detail-header {
     padding-block: var(--keeco-space-2) var(--keeco-space-3);
   }
@@ -512,22 +501,4 @@
   .plugin-detail-section:is([data-kind='skills'], [data-kind='workflows'], [data-kind='agents'])
   .capability-list[data-width='parent'] {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
-}
-.plugin-record .plugin-detail-metadata .plugin-detail-facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
-  gap: var(--keeco-space-4);
-  border: 0;
-  padding: 0;
-}
-.plugin-record .plugin-detail-metadata .plugin-detail-facts > div {
-  display: block;
-  padding: 0;
-  border: 0;
-}
-.plugin-record .plugin-detail-facts dd {
-  margin-top: var(--keeco-space-1);
-}
-.plugin-record .plugin-detail-facts > div:has(.plugin-detail-references) {
-  grid-column: 1 / -1;
 }

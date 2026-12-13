@@ -9,3 +9,4 @@ export * from '@keeco/memory';
 export * from './management.js';
 
 export * from './recall-preview.js';
+export * from './routes.js';

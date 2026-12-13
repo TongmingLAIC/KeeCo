@@ -1,10 +1,13 @@
 import { mobileCapabilityPayloads } from '@keeco/contracts/mobile-capability';
+import { RouteError } from '@keeco/contracts/host-route';
 import {
-  SYSTEM_PERMISSION_KEY,
-  type CapabilityPermissions
+  permissionActivityRoute,
+  type CapabilityPermissions,
+  type PermissionActivityRouteContext
 } from '@keeco/execution-plane/harness-portable';
 import type { TrustedEntryHandler } from './trusted-engine-core.js';
 import type { TrustedLocalOwnerView } from './trusted-entries.js';
+import { trustedRouteEntry } from './trusted-route-entry.js';
 
 /** Read the owner's authorization activity. The ABI never supplies an actor. */
 export function buildTrustedCapabilityEntries(
@@ -19,38 +22,41 @@ export function buildTrustedCapabilityEntries(
   };
   const actor = async () => {
     const owner = await resolveOwner();
-    if (!owner?.scope) throw new Error('local_owner_required');
+    if (!owner?.scope) throw new RouteError(401, 'authentication_required', '请重新打开 KeeCo。');
     return owner.scope.userId;
   };
-  return new Map(
+  const entries = new Map<string, TrustedEntryHandler>(
     Object.keys(mobileCapabilityPayloads).map((operation) => [
       operation,
-      async (raw) => {
+      async () => {
         try {
-          const source = await actor();
-          if (operation !== 'permission.activity.list') return retired;
-          const input = mobileCapabilityPayloads['permission.activity.list'].safeParse(raw);
-          if (!input.success)
-            return {
-              ok: false,
-              status: 400,
-              code: 'invalid_permission_activity_request',
-              message: '权限记录查询无效。'
-            };
-          return await permissions.snapshot(
-            source,
-            input.data.scope === 'all' ? SYSTEM_PERMISSION_KEY : input.data.executorKey
-          );
+          await actor();
+          return retired;
         } catch (error) {
-          const auth = error instanceof Error && error.message === 'local_owner_required';
-          return {
-            ok: false,
-            status: auth ? 401 : 409,
-            code: auth ? 'local_owner_required' : 'permission_activity_unavailable',
-            message: auth ? '请重新打开 KeeCo。' : '暂时无法读取权限记录。'
-          };
+          if (!(error instanceof RouteError)) throw error;
+          return { ok: false, status: error.status, code: error.code, message: error.message };
         }
       }
     ])
   );
+  entries.set(
+    permissionActivityRoute.operation,
+    trustedRouteEntry<PermissionActivityRouteContext>(permissionActivityRoute, {
+      payload: mobileCapabilityPayloads['permission.activity.list'],
+      invalid: {
+        ok: false,
+        status: 400,
+        code: 'invalid_permission_activity_request',
+        message: '权限记录查询无效。'
+      },
+      failure: () => ({
+        ok: false,
+        status: 409,
+        code: 'permission_activity_unavailable',
+        message: '暂时无法读取权限记录。'
+      }),
+      context: async () => ({ permissions, actor })
+    })
+  );
+  return entries;
 }

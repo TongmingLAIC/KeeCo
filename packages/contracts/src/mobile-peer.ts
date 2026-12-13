@@ -9,6 +9,7 @@ import {
   PeerDecisionSchema,
   PeerGrantSchema,
   PeerGrantRevokeSchema,
+  PeerSessionCreateInputSchema,
   PeerSessionRequestSchema,
   PeerSessionDirectoryInputSchema
 } from './peer-connections.js';
@@ -33,9 +34,9 @@ export const mobilePeerCommandSchema = z.discriminatedUnion('action', [
   ...(['preview', 'join'] as const).map((action) =>
     z.strictObject({ action: z.literal(action), input: PeerJoinSchema })
   ),
-  ...(['sync', 'revoke', 'inspect', 'check-connection'] as const).map((action) =>
-    z.strictObject({ action: z.literal(action), input: PeerLocalRefSchema })
-  ),
+  ...(
+    ['sync', 'revoke', 'inspect', 'check-connection', 'resource-grants', 'agent-groups'] as const
+  ).map((action) => z.strictObject({ action: z.literal(action), input: PeerLocalRefSchema })),
   z.strictObject({ action: z.literal('decide'), input: PeerDecisionSchema }),
   z.strictObject({ action: z.literal('nearby-verify'), input: PeerNearbyVerifySchema }),
   z.strictObject({ action: z.literal('discovery-scan'), input: DeviceDiscoveryScanSchema }),
@@ -45,5 +46,6 @@ export const mobilePeerCommandSchema = z.discriminatedUnion('action', [
     action: z.literal('sessions-list'),
     input: PeerSessionDirectoryInputSchema.optional()
   }),
+  z.strictObject({ action: z.literal('sessions-create'), input: PeerSessionCreateInputSchema }),
   z.strictObject({ action: z.literal('sessions-request'), input: PeerSessionRequestSchema })
 ]);

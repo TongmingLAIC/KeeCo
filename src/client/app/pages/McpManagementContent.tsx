@@ -1,6 +1,6 @@
 import type { McpManagementContentProps } from '@keeco/shared/pluginUI/catalogManagement';
 import { useAuth } from '@keeco/shared/auth';
-import { authSubjectId } from '@keeco/shared/auth/subject';
+import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
 import { ContentState } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { catalogConnectionPresentation } from '../plugins/catalog/managementContributions';
@@ -10,7 +10,7 @@ import { StandardPluginManagement } from './StandardPluginManagement';
 export default function McpManagementContent(props: McpManagementContentProps) {
   const { user } = useAuth();
   if (props.kind === 'sharing')
-    return user?.kind === 'local-owner' ? (
+    return isLocalOwner(user) ? (
       <PluginMcpSharing
         drawer
         packageKey={props.packageKey}

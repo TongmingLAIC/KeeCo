@@ -16,6 +16,8 @@ export type SessionLifecycle = 'open' | 'archived' | 'tombstoned';
 export interface SessionSummary {
   scheduledTask?: boolean;
   scheduledAt?: string;
+  scheduledTaskId?: string;
+  scheduledTaskName?: string;
   liveRun?: { runId: string; status: string } | null;
   externalAgent?: import('@keeco/contracts').NativeAgentSource;
   externalHistoryOnly?: boolean;
@@ -68,6 +70,7 @@ export interface SessionView {
   agentDraftTarget?: { agentId: string; version: number; tenantId: string };
   remoteAccess?: {
     deviceId: string;
+    viewerDeviceId?: string;
     label?: string;
     actions: (
       'read' | 'input.submit' | 'control.stop' | 'approval.respond' | 'attachment.submit'

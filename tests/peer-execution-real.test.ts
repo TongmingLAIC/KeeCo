@@ -60,9 +60,9 @@ it.skipIf(process.env.KEECO_REAL_PEER_EXECUTION !== '1')(
       const ids = [
         // Session-internal operations use their authoritative defaults and
         // cannot be granted through user capability settings.
-        'project.files.list',
-        'project.files.read',
-        'project.files.edit'
+        'workspace.files.list',
+        'workspace.files.read',
+        'workspace.files.edit'
       ];
       const selected = capabilities
         .json()
@@ -241,7 +241,7 @@ it.skipIf(process.env.KEECO_REAL_PEER_EXECUTION !== '1')(
           const callId = approval.callId ?? payload.callId;
           if (approvedCalls.has(callId)) continue;
           // Only approve the exact temporary result requested by this test.
-          expect(payload.tool).toBe('project.files.write');
+          expect(payload.tool).toBe('workspace.files.write');
           const detail =
             typeof payload.detail === 'string' ? JSON.parse(payload.detail) : payload.detail;
           const args =

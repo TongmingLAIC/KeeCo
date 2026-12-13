@@ -6,25 +6,13 @@ import {
   ChartCanvas as SharedChartCanvas,
   type EChartsCoreOption
 } from '@keeco/components/advanced/ChartCanvas';
-import { ActionSurface, Empty, Modal, Skeleton, Tooltip } from '@keeco/components/basic';
+import { ActionSurface, Empty, Modal, Skeleton, Tooltip, theme } from '@keeco/components/basic';
 import { Maximize2 } from 'lucide-react';
 import { useMemo } from 'react';
 import type {
   MetricDefinition,
   MetricsRangePoint
 } from '@keeco/shared/hooks/platformServiceMonitor';
-
-export const METRIC_COLORS = [
-  '#1677ff',
-  '#52c41a',
-  '#faad14',
-  '#722ed1',
-  '#13c2c2',
-  '#f5222d',
-  '#eb2f96',
-  '#2f54eb',
-  '#a0d911'
-];
 
 export function formatDuration(seconds: number): string {
   const total = Math.max(0, Math.floor(seconds));
@@ -97,7 +85,7 @@ function chartOption(
       axisLabel: { show: false },
       axisLine: { show: false },
       axisTick: { show: false },
-      splitLine: { lineStyle: { color: '#f0f0f0', width: 1 } }
+      splitLine: { lineStyle: { width: 1 } }
     },
     series: [
       {
@@ -105,19 +93,7 @@ function chartOption(
         data: points.map((point) => [point.t * 1000, point.v]),
         showSymbol: false,
         lineStyle: { color, width: 2 },
-        areaStyle: {
-          color: {
-            type: 'linear',
-            x: 0,
-            y: 0,
-            x2: 0,
-            y2: 1,
-            colorStops: [
-              { offset: 0, color: `${color}33` },
-              { offset: 1, color: `${color}08` }
-            ]
-          }
-        },
+        areaStyle: { color, opacity: 0.12 },
         smooth: true
       }
     ]
@@ -132,18 +108,16 @@ function formatClock(unixSeconds: number): string {
 
 function MetricCard({
   metric,
-  index,
   points,
   loading,
   onEnlarge
 }: {
   metric: MetricDefinition;
-  index: number;
   points: MetricsRangePoint[] | undefined;
   loading: boolean;
   onEnlarge: () => void;
 }) {
-  const color = METRIC_COLORS[index % METRIC_COLORS.length]!;
+  const color = theme.useToken().token.colorPrimary;
   const option = useMemo(
     () =>
       points && points.length > 0
@@ -154,29 +128,31 @@ function MetricCard({
   const average = windowAverage(points);
   return (
     <Tooltip title="点击放大查看">
-      <ActionSurface
-        className="services-monitor-card"
-        aria-label={`放大查看 ${metric.title}`}
-        onActivate={onEnlarge}
-      >
-        <div className="services-monitor-card-head">
-          <span className="services-monitor-card-title">{metric.title}</span>
-          <Maximize2 size={14} className="services-monitor-zoom" />
-        </div>
-        <div className="services-monitor-value">
-          {average === null ? '—' : formatMetricValue(average, metric.unit)}
-        </div>
-        <div className="services-monitor-sub">所选时段均值</div>
-        <div className="services-monitor-chart">
-          {loading && !points ? (
-            <Skeleton active paragraph={{ rows: 2 }} title={false} />
-          ) : option ? (
-            <SharedChartCanvas option={option} height={96} ariaLabel={metric.title} />
-          ) : (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="所选时间范围内没有采样" />
-          )}
-        </div>
-      </ActionSurface>
+      <div className="services-monitor-card">
+        <ActionSurface
+          className="services-monitor-action"
+          aria-label={`放大查看 ${metric.title}`}
+          onActivate={onEnlarge}
+        >
+          <div className="services-monitor-card-head">
+            <span className="services-monitor-card-title">{metric.title}</span>
+            <Maximize2 size={14} className="services-monitor-zoom" />
+          </div>
+          <div className="services-monitor-value">
+            {average === null ? '—' : formatMetricValue(average, metric.unit)}
+          </div>
+          <div className="services-monitor-sub">所选时段均值</div>
+          <div className="services-monitor-chart">
+            {loading && !points ? (
+              <Skeleton active paragraph={{ rows: 2 }} title={false} />
+            ) : option ? (
+              <SharedChartCanvas option={option} height={96} ariaLabel={metric.title} />
+            ) : (
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="所选时间范围内没有采样" />
+            )}
+          </div>
+        </ActionSurface>
+      </div>
     </Tooltip>
   );
 }
@@ -195,7 +171,7 @@ export function ChartModal({
   rangeLabel: string;
   onClose: () => void;
 }) {
-  const color = '#1677ff';
+  const color = theme.useToken().token.colorPrimary;
   const option = useMemo(
     () =>
       open && metric && points && points.length > 0
@@ -212,21 +188,19 @@ export function ChartModal({
       overlaySize="standard"
       onCancel={onClose}
       footer={null}
-      destroyOnClose
+      destroyOnHidden
     >
       <div className="services-monitor-modal-toolbar">
         <span className="services-modal-time">{rangeLabel}</span>
         {latestAt !== null && (
-          <span className="services-modal-time services-modal-time-custom">
-            最新采样 · {formatClock(latestAt)}
-          </span>
+          <span className="services-modal-time">最新采样 · {formatClock(latestAt)}</span>
         )}
       </div>
       <div className="services-monitor-modal-value">
         {latest === null ? '—' : formatMetricValue(latest, metric?.unit ?? 'count')}
       </div>
       {latest !== null && <div className="services-monitor-sub">最新采样</div>}
-      <div style={{ height: 320, marginTop: 12 }}>
+      <div className="services-monitor-modal-chart">
         {option ? (
           <SharedChartCanvas option={option} height={320} ariaLabel={metric?.title ?? ''} />
         ) : (
@@ -251,11 +225,10 @@ export function MetricCardGroup({
 }) {
   return (
     <div className="services-monitor-grid">
-      {metrics.map((metric, index) => (
+      {metrics.map((metric) => (
         <MetricCard
           key={metric.key}
           metric={metric}
-          index={index}
           points={series?.[metric.key]}
           loading={loading}
           onEnlarge={() => onEnlarge(metric)}

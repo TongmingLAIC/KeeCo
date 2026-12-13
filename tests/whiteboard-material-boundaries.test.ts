@@ -11,8 +11,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { ArtifactService, SqliteArtifactMetaStore, FsBlobStore } from '@keeco/artifacts';
-import { resolvePersonalDataRoot } from '@keeco/storage';
+import { ArtifactService, FsBlobStore, SqlArtifactMetaStore } from '@keeco/artifacts';
+import { resolvePersonalDataRoot, sqliteEngine } from '@keeco/storage';
 import {
   CapabilityPermissions,
   SqliteCapabilityPermissionStorage,
@@ -22,7 +22,7 @@ import { SqliteRunStore, PgMirroringSessionLedgerQueries } from '@keeco/agent-ru
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
 import { localWhiteboardAuthority } from '../apps/api/src/local-whiteboard-authority.js';
 import { localWhiteboardMaterial } from '../apps/api/src/local-whiteboard-material.js';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 it('fences late whiteboard artifact publication, retained multi-source reads and original scope expiry', async () => {
   const root = await mkdtemp(join(tmpdir(), 'whiteboard-material-fence-')),
@@ -78,7 +78,7 @@ it('fences late whiteboard artifact publication, retained multi-source reads and
         domain: 'whiteboard'
       })
     );
-    const meta = new SqliteArtifactMetaStore(db),
+    const meta = new SqlArtifactMetaStore(sqliteEngine(db)),
       blobs = new FsBlobStore(resolvePersonalDataRoot(join(root, 'data')).objectsDir),
       artifacts = new ArtifactService(meta, blobs),
       attachmentOwner = new DocumentHostAttachments(artifacts, meta);
@@ -136,7 +136,7 @@ it('fences late whiteboard artifact publication, retained multi-source reads and
     expect(
       (
         await db.query(
-          "SELECT id FROM artifacts WHERE idempotency_key LIKE 'whiteboard-image-v%' AND json_extract(record,'$.status')='available'"
+          "SELECT id FROM artifacts WHERE idempotency_key LIKE 'whiteboard-image-v%' AND status='available'"
         )
       ).rows
     ).toEqual([]);

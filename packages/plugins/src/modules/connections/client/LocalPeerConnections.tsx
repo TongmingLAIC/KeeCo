@@ -5,7 +5,15 @@ import {
   PluginConnectionSection,
   PluginConnectionMessage
 } from '@keeco/components/advanced/market/PluginAccountRow';
-import { Ellipsis, History, MonitorSmartphone, Settings2, Share2, Wifi } from 'lucide-react';
+import {
+  Activity,
+  Ellipsis,
+  History,
+  MonitorSmartphone,
+  Settings2,
+  Share2,
+  Wifi
+} from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
@@ -30,6 +38,7 @@ import { apiRequest } from '@keeco/shared/api/client';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import './LocalPeerConnections.css';
+import { ConnectionIdentity } from './ConnectionInvitation';
 import {
   pairingComplete,
   needsPairSync,
@@ -88,7 +97,12 @@ export function LocalPeerConnections({
   const [networkPairId, setNetworkPairId] = useState<string>();
   const [pairingId, setPairingId] = useState('');
   const [grantAction, setGrantAction] = useState<
-    'device.status.read' | 'task.execute' | 'resource.sync' | 'resource.handoff' | 'session.access'
+    | 'device.status.read'
+    | 'agent-groups.read'
+    | 'task.execute'
+    | 'resource.sync'
+    | 'resource.handoff'
+    | 'session.access'
   >('device.status.read');
   const [sessionActions, setSessionActions] = useState<
     ('read' | 'input.submit' | 'control.stop' | 'approval.respond' | 'attachment.submit')[]
@@ -256,7 +270,8 @@ export function LocalPeerConnections({
     );
   }
   const canGrant = (action: string) =>
-    !data.grantActions || data.grantActions.some((supported) => supported === action);
+    (action !== 'agent-groups.read' || data.agentGroupDirectoryAvailable) &&
+    (!data.grantActions || data.grantActions.some((supported) => supported === action));
   const listening = data.listener === 'listening';
   const stamp = (value: string) => new Date(value).toLocaleString();
   const change = (action: string, body: unknown) =>
@@ -349,6 +364,7 @@ export function LocalPeerConnections({
           {pair.state === 'pending' && (
             <PeerPairingStatus
               pair={pair}
+              localDeviceLabel={deviceLabel}
               busy={busy}
               ownerSessionAccessAvailable={data.ownerSessionAccessAvailable}
               onDecide={(approve, useOwnerSessions) =>
@@ -398,6 +414,7 @@ export function LocalPeerConnections({
                         { key: 'resource.sync', label: interfaceCopy('内容同步') },
                         { key: 'task.execute', label: interfaceCopy('任务执行') },
                         { key: 'resource.handoff', label: interfaceCopy('转移内容') },
+                        { key: 'agent-groups.read', label: interfaceCopy('读取本机智能体群目录') },
                         { key: 'device.status.read', label: interfaceCopy('查看设备状态') }
                       ].filter(
                         ({ key }) =>
@@ -434,6 +451,15 @@ export function LocalPeerConnections({
                     </Button>
                   </Dropdown>
                 )}
+                <Button
+                  variant="outlined"
+                  icon={<Activity size={16} aria-hidden />}
+                  loading={checks[pair.id]?.pending}
+                  disabled={busy || checks[pair.id]?.pending}
+                  onClick={() => void checkPair(pair.id)}
+                >
+                  {interfaceCopy(checks[pair.id]?.pending ? '正在检查…' : '检查连接')}
+                </Button>
                 <Dropdown
                   trigger={['click']}
                   menu={{
@@ -441,18 +467,16 @@ export function LocalPeerConnections({
                       ...(data.remoteAvailable
                         ? [{ key: 'network', label: interfaceCopy('跨网络连接') }]
                         : []),
-                      { key: 'check', label: interfaceCopy('检查连接') },
                       { key: 'disconnect', label: interfaceCopy('断开设备'), danger: true }
                     ],
                     onClick: ({ key }) => {
                       if (key === 'network') setNetworkPairId(pair.id);
                       else if (key === 'disconnect') open('revoke', pair.id);
-                      else void checkPair(pair.id);
                     }
                   }}
                 >
                   <IconButton
-                    label={interfaceCopy(checks[pair.id]?.pending ? '正在检查…' : '更多操作')}
+                    label={interfaceCopy('更多操作')}
                     icon={<Ellipsis size={18} />}
                     aria-haspopup="menu"
                     disabled={busy || checks[pair.id]?.pending}
@@ -518,7 +542,9 @@ export function LocalPeerConnections({
                         ? `${interfaceCopy('会话访问')} · ${grant.session?.sessionIds.length ?? 0} ${interfaceCopy('项')}`
                         : grant.action === 'resource.handoff'
                           ? `${interfaceCopy('转移内容')} · ${interfaceCopy(grant.handoff ? handoffKindLabels[grant.handoff.resourceKind] : '未知')} · ${grant.handoff?.resourceIds.length ?? 0} ${interfaceCopy('项')}`
-                          : interfaceCopy('查看设备状态')}
+                          : grant.action === 'agent-groups.read'
+                            ? interfaceCopy('读取本机智能体群目录')
+                            : interfaceCopy('查看设备状态')}
               </span>
               {grant.execution && (
                 <span>
@@ -569,6 +595,10 @@ export function LocalPeerConnections({
     </article>
   );
   const deviceLabel = data.device?.label || data.defaultDeviceLabel || interfaceCopy('本机设备');
+  const dialogDevice =
+    dialog === 'certificate'
+      ? deviceLabel
+      : data.pairs.find((pair) => pair.id === pairingId)?.label;
   return (
     <section className="local-peer" data-current-device={showCurrentDevice || undefined}>
       {showCurrentDevice && (
@@ -740,19 +770,30 @@ export function LocalPeerConnections({
         />
       )}
       <Modal
-        title={interfaceCopy(
-          dialog === 'grant'
-            ? '共享本机内容'
-            : dialog === 'certificate'
-              ? '重新签发设备证书'
-              : '断开设备'
-        )}
+        title={
+          <span className="connection-flow-title">
+            {interfaceCopy(
+              dialog === 'grant'
+                ? '共享本机内容'
+                : dialog === 'certificate'
+                  ? '重新签发设备证书'
+                  : '断开设备'
+            )}
+          </span>
+        }
         open={dialog !== null}
         overlaySize="compact"
         footer={null}
         onCancel={close}
       >
         <div className="local-peer-form">
+          {dialogDevice && (
+            <ConnectionIdentity
+              kind="device"
+              name={dialogDevice}
+              label={interfaceCopy(dialog === 'certificate' ? '本机' : '设备')}
+            />
+          )}
           {error && <Alert type="error" title={error} />}
           {dialog === 'certificate' && data.device && (
             <>
@@ -777,11 +818,6 @@ export function LocalPeerConnections({
           )}
           {dialog === 'grant' && (
             <>
-              <strong>
-                {interfaceCopy('共享给「{{name}}」', {
-                  name: data.pairs.find((p) => p.id === pairingId)?.label ?? ''
-                })}
-              </strong>
               <label>
                 {interfaceCopy('授权范围')}
                 <Select
@@ -799,6 +835,7 @@ export function LocalPeerConnections({
                     }
                   }}
                   options={[
+                    { value: 'agent-groups.read', label: interfaceCopy('读取本机智能体群目录') },
                     { value: 'device.status.read', label: interfaceCopy('查看设备状态') },
                     { value: 'task.execute', label: interfaceCopy('任务执行') },
                     { value: 'resource.sync', label: interfaceCopy('内容同步') },
@@ -1039,7 +1076,9 @@ export function LocalPeerConnections({
                               ? '内容同步'
                               : grantAction === 'task.execute'
                                 ? '任务执行'
-                                : '设备状态',
+                                : grantAction === 'agent-groups.read'
+                                  ? '读取本机智能体群目录'
+                                  : '设备状态',
                       ...(grantAction === 'session.access'
                         ? { session: { sessionIds: syncResources, actions: sessionActions } }
                         : {}),

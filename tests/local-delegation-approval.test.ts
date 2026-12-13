@@ -6,14 +6,17 @@ import { newEntityId } from '@keeco/ids';
 import { LocalTrustedTarget, type ExecutionPrincipal } from '@keeco/agent-runtime';
 import { InMemoryModelCatalogStore, ProviderCredentialResolver } from '@keeco/model-gateway';
 import { SecretsBox } from '@keeco/secrets';
-import { SqliteDocumentStore } from '@keeco/document';
 import {
+  callDecisionFrom,
   CapabilityPermissions,
   createPersonalLocalSubmissionResolver,
+  createSessionToolApprovalPolicy,
+  createRunToolApprovalPolicy,
   type CapabilityPermissionStorage
 } from '@keeco/execution-plane';
+import { officeUseAuthorizer } from '@keeco/plugins/documents';
 import { createLocalPlatformRuntime } from '../apps/api/src/runtime.js';
-import { createSqliteSessionApprovalPolicy } from '../apps/api/src/local-session-approval.js';
+import { sqliteEngine } from '@keeco/storage/driver';
 
 it('uses current capability authorization for direct local delegation, rechecks revocation and retains other approvals', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-local-delegation-approval-'));
@@ -105,16 +108,28 @@ it('uses current capability authorization for direct local delegation, rechecks 
       registered
     }
   ]);
-  let policy: ReturnType<typeof createSqliteSessionApprovalPolicy>;
+  let policy: ReturnType<typeof createSessionToolApprovalPolicy>;
   try {
     runtime = await createLocalPlatformRuntime({
       sqliteFilename: join(directory, 'owner.sqlite'),
       monitorCapacity: 100,
       admissionRuns: true,
       harnessExecution: true,
+      // The host bundle owner enables this row in the full personal host.
+      patches: [{ id: 'keeco-permission-control', disabled: false }],
       runScope: async () => scope,
       modelTarget: async () => target,
-      approvalPolicy: { waiver: (input) => policy.waiver(input) },
+      approvalPolicy: {
+        decide: (input) =>
+          callDecisionFrom(
+            createRunToolApprovalPolicy(
+              runtime!.context.personalLocalRuns!.store,
+              policy,
+              undefined,
+              runtime!.context.get('permissionControl')
+            )
+          ).decide(input)
+      },
       submissionResolver: async () =>
         createPersonalLocalSubmissionResolver({
           catalog: new InMemoryModelCatalogStore(),
@@ -125,14 +140,11 @@ it('uses current capability authorization for direct local delegation, rechecks 
         })
     });
     const { store } = runtime.context.personalLocalRuns!;
-    const documents = new SqliteDocumentStore(runtime.context.sqliteDatabase);
-    policy = createSqliteSessionApprovalPolicy(
-      runtime.context.sqliteDatabase,
-      store,
-      documents,
-      undefined,
+    policy = createSessionToolApprovalPolicy({
+      runs: store,
+      officeUse: officeUseAuthorizer(sqliteEngine(runtime.context.sqliteDatabase)),
       permissions
-    );
+    });
     const service = (await runtime.context.personalLocalRuns!.agent())!;
     const submit = async (mode: 'on_demand' | 'always_ask' = 'on_demand') => {
       const result = await service.submit(

@@ -1,5 +1,4 @@
 import { apiBaseUrl, apiQuery } from '@keeco/shared/api/client';
-import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { ApiError } from '@keeco/shared/api/errors';
 import { parsePluginLifecycle } from '@keeco/shared/api/pluginLifecycle';
 import { validGoalProgress } from '@keeco/plugins/sessions/client/api/collaborationGoalProgress';
@@ -44,6 +43,7 @@ import {
   type SendCollaborationMessageRequest,
   type PositionedConversationActivity
 } from '@keeco/shared/api/types/collaborationRuntime';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 
 const protocol = 'tlaic.collaboration-runtime.v1';
 
@@ -261,7 +261,7 @@ export class CollaborationRuntimeChannel {
     // Inside the native trusted container there is no collaboration server
     // behind this origin's WebSocket: opening it would only loop reconnects
     // against localhost. Refuse typed until a trusted stream source exists.
-    if (hasMobileNativeCarrier()) {
+    if (!hostCapability('realtimeCollaboration')) {
       this.setStatus('degraded');
       throw new ApiError(503, '手机端暂不支持实时协作。', {
         error: { code: 'mobile_native_unavailable' }

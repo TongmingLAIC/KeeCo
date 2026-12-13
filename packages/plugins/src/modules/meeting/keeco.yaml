@@ -6,23 +6,25 @@ metadata:
   icon: icon.svg
   documentation:
     - path: docs/overview.md
-      title: 会议使用说明
+      title: 友声使用说明
       i18n:
         en:
-          title: Using Meetings
-  title: 会议
-  description: 在共享会话里录音并转写会议，录音、转写和整理结果都保存在同一条会议记录中，参与者可以一起查看。转写完成后，可以用内置的四个技能逐项核对纪要，提炼会议中提出的需求，梳理问题的现象、原因证据和风险，以及提取行动项、负责人和期限。每项结论都对得上原始转写。
+          title: Using Yousheng
+  title: 友声
+  description: 友声在共享会话里持续聆听：边听边转写，并在转写旁随时回应一句——回答刚提出的问题，指出前后不一致的说法，提醒把承诺的负责人和期限当场确认。录音、转写、回应和整理结果保存在同一条记录中，参与者可以一起查看。结束后，可以用内置的四个技能逐项核对纪要，提炼需求，梳理问题的现象、原因证据和风险，以及提取行动项、负责人和期限。每项结论都对得上原始转写。
   purpose: tasks
   section: builtin
   i18n:
     en:
-      title: Meetings
-      description: Record and transcribe a meeting in a shared conversation; the recording, transcript and organized notes stay in one meeting record that everyone can open. After transcription, four bundled skills check the notes item by item against the transcript, extract the requirements raised, sort out issues with their symptoms, evidence and risks, and list action items with owners and deadlines. Every conclusion traces back to the transcript.
+      title: Yousheng
+      description: Yousheng keeps listening in a shared conversation. It transcribes as people speak and answers beside the transcript in a sentence or two - replying to a question that was just asked, pointing out statements that contradict each other, and reminding you to confirm the owner and deadline of a commitment on the spot. The recording, transcript, remarks and organized notes stay in one record that everyone can open. Afterwards, four bundled skills check the notes item by item against the transcript, extract the requirements raised, sort out issues with their symptoms, evidence and risks, and list action items with owners and deadlines. Every conclusion traces back to the transcript.
   tags:
     zh-CN:
+      - 实时聆听
       - 录音
       - 会议纪要
     en:
+      - Live listening
       - Recording
       - Meeting notes
 spec:

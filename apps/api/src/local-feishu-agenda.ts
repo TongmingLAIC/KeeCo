@@ -13,7 +13,7 @@ import type { AuthorizationPortService } from '@keeco/identity';
 import type { LocalPluginCredentialAuthority } from './plugin-credential-authority.js';
 import type {
   ExternalAppContainerUse,
-  SqliteExternalAppContainers
+  ExternalAppContainers
 } from './plugin-resource-external-containers.js';
 import { createAppStoreAgendaCalendars } from './installed-agenda-calendar-resources.js';
 
@@ -33,7 +33,7 @@ export function feishuAgendaCapabilities(manifest: AppStoreManifest): string[] {
 export async function localFeishuAgenda(options: {
   store: PluginResourceServices;
   credentials: LocalPluginCredentialAuthority;
-  containers(): SqliteExternalAppContainers | undefined;
+  containers(): ExternalAppContainers | undefined;
   runs: Pick<SqliteRunStore, 'getRun'>;
   invocation(): ConnectionInvocationService | null;
   authorization: Pick<AuthorizationPortService, 'authorize'>;

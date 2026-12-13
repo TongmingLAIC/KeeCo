@@ -1,55 +1,45 @@
-/* 列表头部（设计稿 154:810）：标题行 → 描述行 → 筛选行，节奏由共享 PageHeader /
-   ListToolbar 提供；此处仅把页头到筛选行的间距收窄到设计稿的 16px。 */
-.tenant-tags-page .tenant-tags-header {
-  margin-bottom: var(--keeco-space-4);
+.tenant-tags-stack,
+.tag-edit-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-5);
+  min-width: 0;
 }
 
-/* 引用统计不完整的提示横幅不在设计稿中，与下方页头保留 8px 空隙。 */
-.tenant-tags-usage-alert {
-  margin-bottom: var(--keeco-space-2);
+.tenant-tags-stack > .keeco-page-header,
+.tag-edit-page > .keeco-page-header {
+  margin-bottom: 0;
 }
 
-.tenant-tags-desc {
-  display: block;
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-caption);
-  line-height: var(--keeco-leading-caption);
-}
-
-.tenant-tags-toolbar .keeco-page-actions button {
-  flex: none;
-  white-space: nowrap;
-}
-
-/* 搜索框占满弹性宽度（设计稿 352px），下拉取固定宽度（192/160px）。 */
 .tenant-tags-search {
-  flex: 1 1 22rem;
-  min-width: 12rem;
-  max-width: 22rem;
+  flex: 0 1 calc(var(--keeco-space-12) * 6);
+  min-width: calc(var(--keeco-space-12) * 4);
 }
 
 .tenant-tags-filter-type {
-  width: 12rem;
+  width: calc(var(--keeco-space-12) * 4);
 }
 
 .tenant-tags-filter-status {
-  width: 10rem;
+  width: calc(var(--keeco-space-12) * 3);
+}
+
+.tenant-tags-usage-notice {
+  margin-bottom: var(--keeco-space-3);
 }
 
 @media (max-width: 767px) {
   .tenant-tags-search {
     flex-basis: 100%;
-    max-width: none;
+    min-width: 0;
   }
 
   .tenant-tags-filter-type,
   .tenant-tags-filter-status {
-    flex: 1 1 10rem;
-    width: auto;
+    width: 100%;
   }
 }
 
-/* 「列设置」弹层：标题 + 重置 + 垂直复选列表。 */
 .tenant-tags-column-settings {
   display: grid;
   gap: var(--keeco-space-2);
@@ -65,58 +55,18 @@
 .tenant-tags-column-settings-list {
   display: grid;
   gap: var(--keeco-space-1);
-  min-width: 10rem;
-}
-
-.tag-edit-page {
-  display: flex;
-  flex-direction: column;
-  gap: var(--keeco-space-4);
-}
-
-.tag-edit-header {
-  display: flex;
-  align-items: center;
-  gap: var(--keeco-space-3);
-  min-width: 0;
-}
-
-.tag-edit-title {
-  margin: 0;
-  min-width: 0;
-  color: var(--keeco-color-text-body);
-  font-size: var(--keeco-font-section);
-  font-weight: var(--keeco-weight-strong);
-  line-height: var(--keeco-leading-section);
-}
-
-.tag-edit-platform-badge {
-  margin-inline-start: auto;
-  flex: none;
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-caption);
-  line-height: var(--keeco-leading-caption);
-}
-
-.tag-edit-scope-hint {
-  display: block;
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-caption);
-  line-height: var(--keeco-leading-caption);
+  min-width: calc(var(--keeco-space-12) * 3);
 }
 
 .tag-edit-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, var(--keeco-width-side));
-  gap: var(--keeco-space-6);
+  gap: var(--keeco-space-5);
   align-items: start;
 }
 
-.tag-edit-main {
-  display: flex;
-  flex-direction: column;
-  gap: var(--keeco-space-4);
-  min-width: 0;
+.tag-edit-layout .keeco-panel + .keeco-panel {
+  margin-top: 0;
 }
 
 .tag-edit-form {
@@ -137,24 +87,12 @@
 .tag-edit-sidebar {
   position: sticky;
   top: var(--keeco-space-4);
-  min-width: 0;
 }
 
 .tag-edit-preview-card {
   display: grid;
   justify-items: start;
-  gap: var(--keeco-space-4);
-  padding: var(--keeco-space-6);
-  border-radius: var(--keeco-radius-md);
-  background: var(--keeco-color-bg-fill);
-}
-
-.tag-edit-preview-title {
-  margin: 0;
-  color: var(--keeco-color-text-body);
-  font-size: var(--keeco-font-section);
-  font-weight: var(--keeco-weight-strong);
-  line-height: var(--keeco-leading-section);
+  gap: var(--keeco-space-3);
 }
 
 .tag-edit-uuid {
@@ -179,10 +117,9 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--keeco-space-4);
-  margin-top: var(--keeco-space-4);
-  padding-block: var(--keeco-space-3);
-  background: var(--keeco-color-bg-container);
+  padding-block: var(--keeco-space-3) 0;
   border-top: 1px solid var(--keeco-color-split);
+  background: var(--keeco-color-bg-container);
 }
 
 .tag-edit-footer-status {
@@ -197,47 +134,20 @@
   gap: var(--keeco-space-3);
 }
 
-@media (max-width: 700px) {
-  .tag-edit-header {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .tag-edit-title {
-    font-size: var(--keeco-font-title);
-    line-height: var(--keeco-leading-title);
-  }
-
-  .tag-edit-platform-badge {
-    margin-inline-start: 0;
-  }
-
-  .tag-edit-layout {
-    grid-template-columns: 1fr;
-  }
-
+@media (max-width: 767px) {
+  .tag-edit-layout,
   .tag-edit-split {
     grid-template-columns: 1fr;
   }
 
   .tag-edit-sidebar {
     position: static;
-    order: 2;
-  }
-
-  .tag-edit-main {
-    order: 1;
-  }
-
-  .tag-edit-preview-card {
-    padding: 0;
-    background: transparent;
   }
 
   .tag-edit-footer {
     flex-direction: column;
     align-items: stretch;
-    padding-block-end: max(var(--keeco-space-3), env(safe-area-inset-bottom));
+    padding-block-end: max(var(--keeco-space-3), var(--keeco-safe-bottom));
   }
 
   .tag-edit-footer-actions {

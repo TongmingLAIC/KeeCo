@@ -1,18 +1,102 @@
 import { describe, expect, it } from 'vitest';
-import { reasoningProfile } from '../fixtures/model-parameters.js';
+import { definitionSchema } from '@keeco/automation/contracts';
+import type { AgentLifecycleService } from '@keeco/plugins/agents';
+import { newEntityId } from '@keeco/ids';
+import { NativeAutomationExecution } from '../../packages/execution-plane/src/automation.js';
+import { executionPreferenceProfile, reasoningProfile } from '../fixtures/model-parameters.js';
 import {
+  AGENT_IDS,
   bindingOf,
   claimRun,
   makeAuthority,
   MODEL_A,
   PRINCIPAL,
   refusalOf,
+  releaseView,
   SCOPE,
   submit,
   VIEW_A
 } from './fixtures.js';
 
 describe('parameter profile binding lifecycle', () => {
+  it.each([
+    { profile: reasoningProfile, speed: undefined },
+    { profile: executionPreferenceProfile, speed: 'fast' }
+  ])(
+    'prepares owner review with the authorized model profile $profile.revision',
+    async ({ profile, speed }) => {
+      const release = releaseView();
+      const fixture = makeAuthority({ release });
+      fixture.state.resolvedViews.set(MODEL_A, {
+        ...VIEW_A,
+        protocolCapabilities: { parameterProfile: profile }
+      });
+      const execution = new NativeAutomationExecution({
+        records: {
+          get: async () => null,
+          record: async () => {
+            throw new Error('Preparation must not create execution records');
+          }
+        },
+        sessionEntry: () => null,
+        deliveryContext: async () => '[]',
+        validateDelivery: async () => {},
+        ledger: fixture.store,
+        runs: fixture.service,
+        resolver: fixture.authority,
+        lifecycle: {
+          resolveInstalledConfig: async () => ({
+            ...release,
+            installation: { ...release.installation, agentId: AGENT_IDS.agentId },
+            canonicalSpec: { instructions: { system: '' } }
+          })
+        } as unknown as AgentLifecycleService,
+        workspaceId: SCOPE.workspaceId
+      });
+      const now = new Date().toISOString();
+      const prepared = await execution.prepare({
+        run: {
+          id: newEntityId(),
+          tenantId: SCOPE.tenantId,
+          ownerUserId: PRINCIPAL.subject.id,
+          taskId: newEntityId(),
+          status: 'pending',
+          scheduledAt: now,
+          startedAt: null,
+          finishedAt: null,
+          agentExecutionId: null,
+          reason: 'source_changed',
+          createdAt: now
+        },
+        input: definitionSchema.parse({
+          agentId: AGENT_IDS.agentId,
+          name: 'Owner review',
+          prompt: 'Summarize the supplied records.',
+          targetSessionId: newEntityId(),
+          deliveryPolicy: 'owner_review',
+          schedule: {
+            kind: 'change',
+            source: 'sessions.waiting@1',
+            resource: 'owner',
+            timezone: 'UTC'
+          }
+        }),
+        prepared: null,
+        fence: 'review',
+        attempts: 1
+      });
+      expect(prepared).toMatchObject({
+        submission: { tools: [] },
+        binding: {
+          tools: [],
+          model: { identifier: MODEL_A, parameterProfileRevision: profile.revision }
+        }
+      });
+      expect((prepared.submission as { speedPreference?: string }).speedPreference).toBe(speed);
+      expect(fixture.state.modelCalls).toEqual([]);
+    }
+  );
+
   it('refuses explicit neutral preferences without declared controls before creating a run', async () => {
     const fixture = makeAuthority();
     for (const preferences of [

@@ -69,7 +69,7 @@ it.each([false, true])(
         return {
           declarationBasis: 'static',
           dependencies: [
-            { capability: 'project.files.read', arguments: { path: 'reports/input.csv' } }
+            { capability: 'workspace.files.read', arguments: { path: 'reports/input.csv' } }
           ],
           sourceDigest: 'original-static',
           withRead: async (task) => task()
@@ -79,8 +79,8 @@ it.each([false, true])(
     try {
       await f.rootPermission('data', [f.capability], true);
       if (reprepared) {
-        const initial = await hostPluginBinding(f.host, 'projects');
-        expect((await restartHostPlugin(f.host, 'projects')).resourceId).not.toBe(
+        const initial = await hostPluginBinding(f.host, 'sessions');
+        expect((await restartHostPlugin(f.host, 'sessions')).resourceId).not.toBe(
           initial.resourceId
         );
       }
@@ -179,7 +179,7 @@ it.each(['null', 'broader', 'static', 'missing-declaration'] as const)(
         ...(mode === 'static' ? { declarationBasis: 'static' as const } : {}),
         dependencies: [
           {
-            capability: 'project.files.read',
+            capability: 'workspace.files.read',
             arguments: { path: mode === 'broader' ? 'reports/undeclared.csv' : 'reports/input.csv' }
           }
         ],
@@ -232,7 +232,9 @@ it('maintenance closes dependency permission and SQL before asynchronous selecto
     release = resolve;
   });
   const f = await maintenanceFixture(async () => ({
-    dependencies: [{ capability: 'project.files.read', arguments: { path: 'reports/input.csv' } }],
+    dependencies: [
+      { capability: 'workspace.files.read', arguments: { path: 'reports/input.csv' } }
+    ],
     sourceDigest: 'retained',
     withRead: async (task) => {
       const value = await task();
@@ -251,7 +253,7 @@ it('maintenance closes dependency permission and SQL before asynchronous selecto
             f.permissions.assertApplicationMaintenanceDependency(
               request,
               parent,
-              'project.files.read',
+              'workspace.files.read',
               { path: 'reports/input.csv' }
             )
           )

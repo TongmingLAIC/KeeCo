@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { isPrivateArtifactPathSegment } from '@keeco/contracts';
+import { utf8ByteLength } from '@keeco/contracts/utf8';
+import { validDocumentSourceName } from '@keeco/document/portable';
 export class FileError extends Error {
   constructor(
     readonly status: number,
@@ -14,11 +17,13 @@ export const filename = z
   .max(255)
   .refine(
     (value) =>
-      value !== '.' &&
-      value !== '..' &&
-      !/[/\\]/.test(value) &&
-      ![...value].some((c) => c.charCodeAt(0) <= 31)
+      validDocumentSourceName(value) &&
+      utf8ByteLength(value) <= 255 &&
+      !value.endsWith('.') &&
+      !isPrivateArtifactPathSegment(value) &&
+      !/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu.test(value)
   );
+const pathNameKey = (name: string) => name.normalize('NFC').toLowerCase();
 const source = z.object({
   kind: z.enum(['folder', 'document', 'attachment']),
   id: z.string().min(1).max(128)
@@ -59,19 +64,24 @@ export async function runFileOperationWithStore(
     const occupied = new Set(
       (await store.all(parentId))
         .filter((i) => i.id !== except?.id || i.kind !== except.kind)
-        .map((i) => i.name)
+        .map((i) => pathNameKey(i.name))
     );
-    if (!occupied.has(name)) return name;
+    if (!occupied.has(pathNameKey(name))) return name;
     if (!duplicate) throw new FileError(409, '此文件夹已存在同名项目');
     const dot = name.lastIndexOf('.');
     const extension = dot > 0 ? name.slice(dot) : '';
     for (let n = 1; n < 10000; n++) {
       const suffix = ` - 副本${n === 1 ? '' : ` (${n})`}`;
-      const ext = extension.length < 255 - suffix.length ? extension : '';
+      const budget = 255 - utf8ByteLength(suffix);
+      const ext = utf8ByteLength(extension) < budget ? extension : '';
       const stem = ext ? name.slice(0, dot) : name;
-      const cut = stem.slice(0, 255 - suffix.length - ext.length).replace(/[\uD800-\uDBFF]$/u, '');
+      let cut = '';
+      for (const char of stem) {
+        if (utf8ByteLength(cut + char + ext) > budget) break;
+        cut += char;
+      }
       const next = cut + suffix + ext;
-      if (!occupied.has(next)) return next;
+      if (!occupied.has(pathNameKey(next))) return next;
     }
     throw new FileError(409, '同名副本过多');
   }

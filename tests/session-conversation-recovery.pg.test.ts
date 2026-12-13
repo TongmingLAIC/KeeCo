@@ -1,12 +1,13 @@
 import { allowedSessionApplication } from './helpers/session-application.js';
 import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import Fastify from 'fastify';
 import { isEntityId } from '@keeco/ids';
+import Fastify from 'fastify';
 import {
   SessionContextService,
   SessionItemProjection,
   SessionRunProjection,
+  recoveryDedupeKey,
   type RecoverConversationCommand
 } from '@keeco/session';
 import { fixture, owner, scope } from './helpers/session-question-fixture.js';
@@ -95,6 +96,13 @@ for (const pg of [false, true]) {
       const before = await h.store.listEvents(scope, h.id(), { afterSeq: -1, limit: 1000 });
       const restored = await h.admission.recoverConversation(cmd);
       expect(isEntityId(restored.id)).toBe(true);
+      const restoredEvent = (
+        await h.store.listEvents(scope, h.id(), { afterSeq: -1, limit: 1000 })
+      ).events.find((event) => event.type === 'session.conversation_restored');
+      expect(restoredEvent).toMatchObject({
+        eventId: restored.id,
+        source: { kind: 'session-recovery', id: restored.id, eventId: recoveryDedupeKey(cmd) }
+      });
       expect(restored.draft.text).toBe('第二问');
       expect(await h.admission.recoverConversation(cmd)).toEqual(restored);
       expect(await h.texts()).toEqual(['第一问', '回答：第一问']);

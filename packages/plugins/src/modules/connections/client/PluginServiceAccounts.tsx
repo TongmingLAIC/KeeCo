@@ -14,7 +14,7 @@ import {
 import { FormActions } from '@keeco/components/basic/FormLayout';
 import { apiCommand, apiGet } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
-import { authSubjectId } from '@keeco/shared/auth/subject';
+import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useRef, useState } from 'react';
@@ -145,7 +145,7 @@ export function PluginServiceAccounts({
     );
   }
   function isOwner(connection: ManagedConnection) {
-    return user?.kind === 'local-owner'
+    return isLocalOwner(user)
       ? !!user.ownerId && connection.ownerId === user.ownerId
       : !!user?.accountId && connection.ownerAccountId === user.accountId;
   }

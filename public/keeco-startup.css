@@ -1,0 +1,39 @@
+.keeco-startup {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  color: #1b2331;
+  background: #f7f8fa;
+  color-scheme: light dark;
+}
+
+.keeco-startup-mark {
+  display: block;
+  width: 48px;
+  height: 48px;
+  mask: var(--keeco-startup-logo) center / 140% no-repeat;
+  background: currentColor;
+  opacity: 0.4;
+  forced-color-adjust: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  .keeco-startup {
+    color: #e6e8eb;
+    background: #0f1115;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .keeco-startup-mark {
+    animation: keeco-startup-breathe 2.8s ease-in-out 0.8s infinite;
+  }
+
+  @keyframes keeco-startup-breathe {
+    50% {
+      opacity: 0.56;
+    }
+  }
+}

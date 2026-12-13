@@ -200,7 +200,7 @@ const clone = <T>(value: T): T => structuredClone(value);
 /**
  * In-memory AcpProtocolStore: one serialized critical section per call, the
  * way one SQL transaction per call would behave. Test/local authority only —
- * never a multi-replica source of truth (use PgAcpProtocolStore).
+ * never a multi-replica source of truth (use SqlAcpProtocolStore).
  */
 export class InMemoryAcpProtocolStore implements AcpProtocolStore {
   private readonly configuration: AcpConfigurationEvent[] = [];

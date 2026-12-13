@@ -1,26 +1,29 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
   AccountIdentityService,
   LoginThrottle,
   IdentityAuthorizationService,
-  PgIdentityStore,
-  PgRoleDirectoryStore,
-  PgIdentityTransactor,
-  PgIdentityAuditWriter
+  SqlIdentityStore,
+  SqlRoleDirectoryStore,
+  SqlIdentityTransactor,
+  SqlIdentityAuditWriter
 } from '@keeco/identity';
 import {
   CapabilityPermissions,
   readEnterpriseCapabilityPolicyEvidence
 } from '@keeco/execution-plane';
 import { registerCapabilityPermissionRoutes } from '../apps/api/src/capability-permissions.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 async function world(capability = 'knowledge.search') {
   const config = await loadConfig('.local/test-database.yaml');
@@ -32,9 +35,9 @@ async function world(capability = 'knowledge.search') {
     rememberMeTtlMs: 600_000,
     throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 60_000 })
   });
-  const directory = new PgRoleDirectoryStore(pool);
+  const directory = new SqlRoleDirectoryStore(postgresEngine(pool, { detached: true }));
   const authorization = new IdentityAuthorizationService({
-    users: new PgIdentityStore(pool),
+    users: new SqlIdentityStore(postgresEngine(pool, { detached: true })),
     directory,
     transactor: null,
     audit: null
@@ -50,7 +53,7 @@ async function world(capability = 'knowledge.search') {
     await pool.end();
   };
   try {
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const { login } = await accounts.register({
       email: 'policy@example.test',
       password: 'Isolated-Policy-2026!',
@@ -146,7 +149,7 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
           "INSERT INTO identity_user_roles(user_id,role_id) SELECT $1,id FROM identity_roles WHERE code='api_admin'",
           [w.memberId]
         );
-        const directory = new PgRoleDirectoryStore(w.pool);
+        const directory = new SqlRoleDirectoryStore(postgresEngine(w.pool, { detached: true }));
         const before = await directory.effectiveAccess(w.tenantId, w.memberId);
         await w.pool
           .query(`CREATE FUNCTION change_policy_mapping() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
@@ -180,10 +183,10 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
       const governor = newEntityId(),
         account = newEntityId();
       const roles = new IdentityAuthorizationService({
-        users: new PgIdentityStore(w.pool),
-        directory: new PgRoleDirectoryStore(w.pool),
-        transactor: new PgIdentityTransactor(w.pool),
-        audit: new PgIdentityAuditWriter()
+        users: new SqlIdentityStore(postgresEngine(w.pool, { detached: true })),
+        directory: new SqlRoleDirectoryStore(postgresEngine(w.pool, { detached: true })),
+        transactor: new SqlIdentityTransactor(postgresEngine(w.pool, { detached: true })),
+        audit: new SqlIdentityAuditWriter()
       });
       try {
         await w.pool.query('INSERT INTO identity_accounts(id) VALUES($1)', [account]);

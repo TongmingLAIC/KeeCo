@@ -71,7 +71,7 @@ export interface RunExitFactsOptions {
   readonly runs: Pick<RunStore, 'countActiveRunsBySession'>;
   /** Unreleased delegation claims. Absent is the composer's assertion that no
    *  delegation substrate exists in this composition (so no claim-shaped work
-   *  can either) — a literal zero. A cloud composition whose PgSessionStore
+   *  can either) — a literal zero. A cloud composition whose PgSessionDelegationStore
    *  holds session_delegation_resources IS a substrate: wire it (the PG twin
    *  implements countActiveResourceClaims) instead of asserting absence. */
   readonly delegations?: {

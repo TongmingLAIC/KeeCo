@@ -36,6 +36,10 @@ import {
 } from './pluginInstallationActions';
 import { RevokeMcpApproval } from './RevokeMcpApproval';
 import './StandardPluginManagement.css';
+import {
+  confirmModelServiceRemoval,
+  reviewModelServiceEndpoints
+} from '../model-services/modelServiceReview';
 
 import type {
   ManagedMcpApproval as Approval,
@@ -159,6 +163,12 @@ export function StandardPluginManagement({
     removeLocalFiles = false
   ) => {
     if (busy || state.isError) return;
+    if (
+      (kind === 'disable' || kind === 'revoke') &&
+      row.installation.observedState !== 'installed_disabled' &&
+      !(await confirmModelServiceRemoval(row.revision.components))
+    )
+      return;
     setBusy(true);
     setError(null);
     try {
@@ -170,8 +180,14 @@ export function StandardPluginManagement({
         kind === 'enable' &&
         !row.codeApproved &&
         row.revision.components.some((component) =>
-          ['bundle-host', 'client-module'].includes(component.kind)
+          ['bundle-host', 'client-module', 'model-service'].includes(component.kind)
         );
+      if (
+        approveCode &&
+        row.revision.components.some(({ kind }) => kind === 'model-service') &&
+        !(await reviewModelServiceEndpoints(row.revision.components))
+      )
+        return;
       const path = `/api/v1/standard-plugins/installations/${row.installation.id}`;
       const updated = await apiCommand<Snapshot['installation']>(
         `${path}/${kind === 'reconnect' ? 'recover' : kind}`,

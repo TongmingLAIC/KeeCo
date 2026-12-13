@@ -120,6 +120,18 @@ export function artifactTypeLabel(kind: ArtifactKind): string {
   }[kind];
 }
 
+export function filePreviewKind(name: string, mediaType = '') {
+  if (mediaType.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|flac)$/i.test(name)) return 'audio';
+  if (mediaType.startsWith('video/') || /\.(mp4|webm|mov|m4v)$/i.test(name)) return 'video';
+  if (/\.(csv|tsv)$/i.test(name)) return 'table';
+  return artifactKind(name, mediaType);
+}
+
+export function filePreviewByteLimit(kind: ReturnType<typeof filePreviewKind>): number {
+  const text = ['html', 'markdown', 'text', 'table', 'svg'].includes(kind);
+  return (text ? 4 : kind === 'video' || kind === 'audio' ? 100 : 30) * 1024 * 1024;
+}
+
 /** Media type used to display image bytes; never derived from the content. */
 export function artifactImageType(name?: string, mediaType?: string): string {
   if (mediaType?.startsWith('image/')) return mediaType;

@@ -4,7 +4,9 @@ import { isRecordedMeetingTool } from '../meeting/tool-contract.js';
  * receipts cannot be treated as ordinary Run-scoped output. */
 export function toolEvidenceOwner(
   tool: string
-): 'run' | 'office' | 'memory' | 'meeting' | 'readback' {
+): 'run' | 'office' | 'memory' | 'meeting' | 'sessionResource' | 'readback' {
+  if (tool === 'session.resource.read' || tool === 'project.material.read')
+    return 'sessionResource';
   if (isRecordedOfficeUseTool(tool)) return 'office';
   if (tool === 'memory.read') return 'memory';
   if (isRecordedMeetingTool(tool)) return 'meeting';

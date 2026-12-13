@@ -4,10 +4,11 @@ import { tmpdir } from 'node:os';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import {
-  SqliteModelPublicationRevisionStore,
+  SqlModelPublicationRevisionStore,
   modelPublicationRevisionOf,
   type ModelPublicationRevision
 } from '@keeco/model-gateway';
+import { openSqliteModelPublicationRevisionStore } from './helpers/local-stores.js';
 
 /**
  * Desktop publication revisions. A revision row is written once and every
@@ -42,13 +43,12 @@ const revision = (tenantId = 'tenant-a'): ModelPublicationRevision =>
 
 let directory: string;
 let database: SqliteDatabase;
-let store: SqliteModelPublicationRevisionStore;
+let store: SqlModelPublicationRevisionStore;
 
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), 'keeco-model-revisions-'));
   database = await SqliteDatabase.open(join(directory, 'catalog.db'));
-  store = new SqliteModelPublicationRevisionStore(database);
-  await store.initialize();
+  store = await openSqliteModelPublicationRevisionStore(database);
 });
 
 afterEach(async () => {
@@ -167,7 +167,7 @@ describe('publication revisions', () => {
         captured.catalogId,
         '{not json'
       ]);
-      const legacyStore = new SqliteModelPublicationRevisionStore(legacy);
+      const legacyStore = await openSqliteModelPublicationRevisionStore(legacy);
       await expect(legacyStore.read('tenant-a', captured.revisionDigest)).rejects.toThrow(
         'Model publication revision integrity failure'
       );

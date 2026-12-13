@@ -604,7 +604,7 @@ try {
   await page.screenshot({ path: join(evidence, 'goal-mode-narrow.png'), animations: 'disabled' });
   await goalOption.click();
   await goalModeReady();
-  const cancelGoal = page.getByRole('button', { name: '取消设定目标', exact: true });
+  const cancelGoal = page.getByRole('button', { name: '移除指令 目标', exact: true });
   await cancelGoal.waitFor();
   await cancelGoal.click();
   await cancelGoal.waitFor({ state: 'hidden' });

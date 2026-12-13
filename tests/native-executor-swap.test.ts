@@ -47,6 +47,7 @@ import {
   fixtureResolver,
   invocationFor
 } from './fixtures/dsh-run-path/helpers.js';
+import { permissionControl, runApproval } from './helpers/permission-policy.js';
 
 const PRINCIPAL: ExecutionPrincipal = {
   tenantId: 'tenant',
@@ -72,7 +73,12 @@ function swapApprovals(
     throw new Error('Unexpected approval for explicitly authorized swap fixture');
   };
   return {
-    policy: createRunToolApprovalPolicy(runs, { waiver: async () => null }),
+    policy: createRunToolApprovalPolicy(
+      runs,
+      { waiver: async () => null },
+      undefined,
+      permissionControl
+    ),
     port: {
       recordPendingApproval: unexpectedAsk,
       awaitApproval: unexpectedAsk,
@@ -134,6 +140,7 @@ function makeOrdinaryLoop(script: {
   vi.spyOn(store, 'revalidateSessionRun').mockResolvedValue({ ok: true });
   const seen: ModelGenerateRequest[] = [];
   const service = new AgentRunService({
+    approvalPolicy: runApproval(store),
     store,
     scope: { tenantId: 'tenant', workspaceId: 'workspace' },
     authority: 'swap-ordinary',
@@ -704,6 +711,7 @@ describe('native executor swap within one Session (H-2/H-3)', () => {
   it('archives a divergent late receipt on a canceled run (H-3)', async () => {
     const store = new InMemoryRunStore();
     const service = new AgentRunService({
+      approvalPolicy: runApproval(store),
       store,
       scope: { tenantId: 'tenant', workspaceId: 'workspace' },
       authority: 'swap-ordinary',

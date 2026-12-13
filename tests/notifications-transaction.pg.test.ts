@@ -1,16 +1,19 @@
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, pgTransaction } from '@keeco/storage';
+import { createPool, pgTransaction, postgresEngine } from '@keeco/storage';
 import { AccountIdentityService, LoginThrottle } from '@keeco/identity';
 import {
   NotificationService,
-  PgNotificationStore,
+  SqlNotificationStore,
   type NotificationAdmission,
   type NotificationInvocation
 } from '@keeco/plugins/notifications';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -37,7 +40,7 @@ async function world(maxConnections: number) {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   const registered = await accounts.register({
     email: 'notification-transaction@example.test',
     password: 'Notification-Transaction-Isolated-2026',
@@ -81,7 +84,7 @@ async function world(maxConnections: number) {
       return result;
     });
   };
-  const store = new PgNotificationStore(pool);
+  const store = new SqlNotificationStore(postgresEngine(pool));
   const { service, producer } = NotificationService.managed(store, admission, async () => {});
   cleanup.push(async () => service.dispose());
   return {

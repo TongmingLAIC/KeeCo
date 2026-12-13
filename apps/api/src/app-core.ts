@@ -6,31 +6,22 @@ import {
 } from '@keeco/contracts/download-publisher';
 import { registerDevUiProxy, createUpgradeBridge } from './devUi.js';
 import { registerHtmlRenderer } from './html-renderer.js';
-import { registerDocumentation } from './documentation.js';
+import { registerDocumentationRedirects } from './documentation.js';
 import { isServicePath } from './ui.js';
 import { hasLocalWebsocketRoute } from './local-websocket.js';
 import Fastify, { LogController, type FastifyInstance, type FastifyReply } from 'fastify';
 import helmet from '@fastify/helmet';
-import { existsSync, createReadStream, statSync } from 'node:fs';
+import { existsSync, createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 import { newEntityId } from '@keeco/ids';
 import { SecretsError } from '@keeco/secrets';
 import type { LocalRuntimeStatus } from '@keeco/contracts';
 import { readSessionToken } from './session-auth.js';
 import { registerLocalHostAuth, type LocalBootstrapProofs } from './local-host-auth.js';
-import type { SqliteLocalOwnerStore } from '@keeco/identity';
-import { registerSessionRoutes, type SessionAuthorityCeilingProvider } from './sessions.js';
+import type { LocalOwnerStore } from '@keeco/identity';
 import { registerArtifactRoutes } from './artifacts.js';
 import { registerReportRoutes, type ReportReadPolicy } from './reports.js';
-import {
-  SessionService,
-  type SessionAdmissionStore,
-  type SessionExecutionPort,
-  type SessionStore,
-  type SessionTitles,
-  type SessionServiceOptions
-} from '@keeco/plugins/sessions';
-import { unavailableSessionRunPorts } from '@keeco/plugins/composition';
 
 /**
  * Shared HTTP base for the personal-local entrypoint (edge-cloud stage A,
@@ -63,11 +54,12 @@ export interface LocalHttpAppOptions {
   /** The single configured UI origin (loopback). */
   readonly origin: string;
   readonly callbackOrigins?: readonly { origin: string; path: string }[];
+  readonly initializeOwner?: (actor: LocalActor) => Promise<void>;
   readonly bootstrapProofs?: Pick<LocalBootstrapProofs, 'consume'>;
   readonly cookie: { name: string; secure: boolean };
   /** Live capability projection; closed over by GET /api/v1/system/local-runtime. */
   readonly status: () => LocalRuntimeStatus;
-  readonly owners: SqliteLocalOwnerStore;
+  readonly owners: LocalOwnerStore;
   /**
    * Lazy singleton actor: resolves the host's default {tenantId, userId} once
    * the default account exists (after first bootstrap); null before that.
@@ -81,7 +73,6 @@ export interface LocalHttpAppOptions {
    * a host without a built client reports honestly instead of guessing paths.
    */
   readonly staticRoot?: string;
-  readonly documentationDirectory?: string;
   readonly devUi?: { upstream: string; additionalOrigins: readonly string[] };
 }
 
@@ -151,6 +142,7 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
     ...(options.devUi ? { additionalOrigins: options.devUi.additionalOrigins } : {}),
     ...(options.bootstrapProofs ? { bootstrapProofs: options.bootstrapProofs } : {}),
     owners: options.owners,
+    ...(options.initializeOwner ? { initializeOwner: options.initializeOwner } : {}),
     cookie: options.cookie
   });
   app.addHook('onRequest', async (request, reply) => {
@@ -240,6 +232,14 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
     return payload;
   });
   app.setErrorHandler((error, request, reply) => {
+    if (error instanceof Error && error.message.includes('resident_session_protected'))
+      return reply.code(409).send({
+        error: {
+          code: 'resident_session_protected',
+          message: '常驻智能体的主会话不能归档、移入项目或添加成员。',
+          requestId: request.id
+        }
+      });
     if (error instanceof PluginUnavailableError)
       return reply.code(error.statusCode).send({
         error: { code: error.code, message: error.pluginPublicMessage, requestId: request.id }
@@ -344,12 +344,7 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
   // ---- UI static serving (zero-dependency: fs + an extension map) ----------
   let staticRoot: string | null = null;
   let indexHtml: string | null = null;
-  if (options.documentationDirectory) {
-    const directory = options.documentationDirectory;
-    app.register(async (docs) => {
-      await registerDocumentation(docs, directory, (request) => Boolean(request.localActor));
-    });
-  }
+  registerDocumentationRedirects(app);
   if (options.staticRoot && !options.devUi) {
     staticRoot = resolve(options.staticRoot);
     indexHtml = existsSync(join(staticRoot, 'index.html')) ? join(staticRoot, 'index.html') : null;
@@ -373,6 +368,7 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
     '.ico': 'image/x-icon',
     '.woff': 'font/woff',
     '.woff2': 'font/woff2',
+    '.wasm': 'application/wasm',
     '.map': 'application/json'
   };
   /**
@@ -382,7 +378,7 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
    * stay INSIDE the root; directories never list (a directory "falls back"
    * or 404s). Vite-hashed /assets/* are immutable; everything else revalidates.
    */
-  const serveStatic = (reply: FastifyReply, pathname: string, fallback: boolean): FastifyReply => {
+  const serveStatic = async (reply: FastifyReply, pathname: string, fallback: boolean) => {
     if (staticRoot === null || indexHtml === null) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Not found' } });
     }
@@ -391,10 +387,11 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
     if (candidate !== staticRoot && !candidate.startsWith(staticRoot + sep)) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Not found' } });
     }
-    let filePath: string | null = null;
-    const stats = existsSync(candidate) ? statSync(candidate) : null;
-    if (stats?.isFile()) filePath = candidate;
-    else if (fallback) filePath = indexHtml;
+    const stats = await stat(candidate).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return undefined;
+      throw error;
+    });
+    const filePath = stats?.isFile() ? candidate : fallback ? indexHtml : null;
     if (filePath === null) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Not found' } });
     }
@@ -406,6 +403,7 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
         ? 'public, max-age=31536000, immutable'
         : 'no-cache'
     );
+    if (reply.request.method === 'HEAD') return reply.send();
     return reply.send(createReadStream(filePath));
   };
   let uiBridge: ReturnType<typeof createUpgradeBridge> | undefined;
@@ -439,7 +437,7 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
   if (staticRoot !== null) {
     app.get('/*', (request, reply) => {
       const pathname = safeDecodePath(request.url);
-      // Unknown service paths, including documentation assets, keep their 404.
+      // Unknown service paths keep their 404.
       if (pathname === null || isServicePath(pathname)) {
         return reply.code(404).send({
           error: { code: 'NOT_FOUND', message: 'Route not found', requestId: request.id }
@@ -449,94 +447,6 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
     });
   }
   return app;
-}
-
-export interface LocalSessionRouteOptions {
-  readonly scenarioSkills?: import('./sessions.js').SessionRouteOptions['scenarioSkills'];
-  readonly onRoutesReady?: (options: import('./sessions.js').SessionRouteOptions) => void;
-  readonly commandPlugins?: import('./sessions.js').SessionRouteOptions['commandPlugins'];
-  readonly compactAutomatically?: import('./sessions.js').SessionRouteOptions['compactAutomatically'];
-  readonly context?: import('./sessions.js').SessionRouteOptions['context'];
-  readonly automationSessions?: import('./sessions.js').SessionRouteOptions['automationSessions'];
-  readonly nativeSources?: import('./sessions.js').SessionRouteOptions['nativeSources'];
-  readonly projects?: import('@keeco/plugins/sessions').ProjectRepository;
-  readonly store: SessionStore;
-  readonly admission: SessionAdmissionStore;
-  /** A1: the unavailable port (structured refusals). A2: the real ledger port. */
-  readonly execution?: SessionExecutionPort;
-  readonly workspaceId: string;
-  /** E-CEIL: typed ceiling facts provider; absent = hand-built ceiling. */
-  readonly authorityCeiling?: SessionAuthorityCeilingProvider;
-  /**
-   * A04 request 15c (A2 session execution lane, 2026-10-18): fired after a
-   * session input is durably accepted, so the composition's session loop
-   * claims it immediately instead of waiting its pump interval. The entry
-   * wires it to the loop's kick; absent keeps SessionService's own no-op —
-   * A1 hosts and the two existing test mounts are unchanged.
-   */
-  readonly kick?: () => void;
-  readonly titles?: SessionTitles;
-  readonly onInputAccepted?: SessionServiceOptions['onInputAccepted'];
-  /**
-   * Task8 §4: current Sessions application authorization. Absent keeps the
-   * original Session authority only (a composition that has not integrated
-   * the App Store policy); the desktop local entry passes the guard built
-   * from the live application policy.
-   */
-  readonly application?: import('./sessions.js').SessionRouteOptions['application'];
-}
-
-/**
- * Returns the mounted SessionService so the caller can hand the SAME service
- * instance to its session loop (A04 request 15c) — state lives in the stores,
- * but one instance means one kick seam and one draft TTL owner. Callers that
- * ignore the return keep working.
- */
-export function mountLocalSessionRoutes(
-  app: FastifyInstance,
-  options: LocalSessionRouteOptions
-): SessionService {
-  const execution = options.execution ?? unavailableSessionRunPorts().execution;
-  const service = new SessionService({
-    onDeliveryError: (error, input) =>
-      app.log.error({ err: error, ...input }, 'Session input delivery failed'),
-    store: options.store,
-    admission: options.admission,
-    execution,
-    ...(options.application ? { application: options.application } : {}),
-    ...(options.onInputAccepted ? { onInputAccepted: options.onInputAccepted } : {}),
-    ...(options.kick === undefined ? {} : { kick: options.kick }),
-    ...(options.commandPlugins
-      ? {
-          leadingCommands: (actor: { tenantId: string; userId: string }) =>
-            options.commandPlugins!.enabled({
-              tenantId: actor.tenantId,
-              subjectId: actor.userId,
-              subjectKind: 'user'
-            })
-        }
-      : {})
-  });
-  const routeOptions: import('./sessions.js').SessionRouteOptions = {
-    ...(options.scenarioSkills ? { scenarioSkills: options.scenarioSkills } : {}),
-    service,
-    store: options.store,
-    admission: options.admission,
-    workspaceId: options.workspaceId,
-    resolveActor: (request) => request.localActor,
-    ...(options.context ? { context: options.context } : {}),
-    ...(options.commandPlugins ? { commandPlugins: options.commandPlugins } : {}),
-    ...(options.compactAutomatically ? { compactAutomatically: options.compactAutomatically } : {}),
-    ...(options.titles ? { titles: options.titles } : {}),
-    ...(options.projects ? { projects: options.projects } : {}),
-    ...(options.automationSessions ? { automationSessions: options.automationSessions } : {}),
-    ...(options.nativeSources ? { nativeSources: options.nativeSources } : {}),
-    ...(options.authorityCeiling ? { authorityCeiling: options.authorityCeiling } : {}),
-    ...(options.application ? { application: options.application } : {})
-  };
-  registerSessionRoutes(app, routeOptions);
-  options.onRoutesReady?.(routeOptions);
-  return service;
 }
 
 export interface LocalArtifactRouteOptions {

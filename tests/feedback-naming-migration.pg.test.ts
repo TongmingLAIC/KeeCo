@@ -2,11 +2,11 @@ import { existsSync } from 'node:fs';
 import Fastify from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { migrate } from '@keeco/storage';
+import { migrate, postgresEngine } from '@keeco/storage';
 import { loadConfig } from '@keeco/config';
-import { PgSessionStore } from '@keeco/session';
+import { pgSessionStore } from '@keeco/session';
 import { openMigratedTestPool } from './helpers/bounded-test-database.js';
-import { feedbackTable } from '../apps/api/src/feedback-store.js';
+import { SqlReplyFeedbackStore, feedbackTable } from '../apps/api/src/feedback-store.js';
 import { registerResidualRoutes } from '../apps/api/src/residual.js';
 import { registerSessionFeedbackRoutes } from '../apps/api/src/session-feedback.js';
 
@@ -19,7 +19,7 @@ suite('feedback naming cutover (isolated PostgreSQL)', () => {
   it('preserves relation identity and every stored field, then reads and updates the same reply feedback', async () => {
     const { database } = await loadConfig('.local/test-database.yaml');
     const pool = await openMigratedTestPool(database!, cleanup, '0216');
-    const store = new PgSessionStore(pool);
+    const store = pgSessionStore(pool);
     const scope = { tenantId: 'tenant', workspaceId: 'workspace' };
     const sessionId = newEntityId();
     await store.createSession({
@@ -33,7 +33,11 @@ suite('feedback naming cutover (isolated PostgreSQL)', () => {
     const app = Fastify();
     const resolveActor = () => ({ tenantId: scope.tenantId, userId: 'owner' });
     registerResidualRoutes(app, { pool, resolveActor, authorize: async () => true });
-    registerSessionFeedbackRoutes(app, { pool, store, resolveActor });
+    registerSessionFeedbackRoutes(app, {
+      feedback: new SqlReplyFeedbackStore(postgresEngine(pool)),
+      store,
+      resolveActor
+    });
     try {
       const itemId = newEntityId();
       await store.foldItemEvent(scope, sessionId, {
@@ -68,12 +72,12 @@ suite('feedback naming cutover (isolated PostgreSQL)', () => {
       const before = (await pool.query('SELECT * FROM aaas_agent_requests ORDER BY id')).rows;
       const oid = (await pool.query("SELECT 'aaas_agent_requests'::regclass::oid AS oid")).rows[0]
         .oid;
-      expect(await feedbackTable(pool)).toBe('aaas_agent_requests');
+      expect(await feedbackTable(postgresEngine(pool))).toBe('aaas_agent_requests');
       const schema = (await pool.query('SELECT current_schema() AS name')).rows[0].name;
       expect(await migrate(pool, 'migrations', schema, { throughVersion: '0217' })).toEqual([
         '0217_feedback_records.sql'
       ]);
-      expect(await feedbackTable(pool)).toBe('feedback_records');
+      expect(await feedbackTable(postgresEngine(pool))).toBe('feedback_records');
       expect(
         (await pool.query("SELECT 'feedback_records'::regclass::oid AS oid")).rows[0].oid
       ).toBe(oid);

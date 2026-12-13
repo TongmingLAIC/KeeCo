@@ -52,11 +52,6 @@
   flex-direction: column;
   border-right: 1px solid var(--app-border-soft, #e5e9f0);
 }
-.workspace-git-navigation > .file-navigator {
-  flex: 1;
-  min-height: 0;
-}
-/* DSH changes view: file tree can move or hide while the diff keeps its width. */
 .workspace-git[data-tree='true'][data-tree-position='right'] {
   grid-template-columns: minmax(0, 1fr) minmax(140px, 28%);
 }
@@ -107,9 +102,6 @@
   --sess-muted: var(--app-text-secondary, #667085);
   --sess-text: var(--app-text, #243047);
   --sess-accent: var(--app-primary, #6250c9);
-}
-.files-workbench-with-navigation {
-  display: flex;
 }
 .files-workbench-content {
   position: relative;

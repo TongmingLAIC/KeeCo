@@ -14,10 +14,12 @@ import { capabilityHref, capabilityMarketPath } from './capabilities/capabilityN
 import { PluginAuthorizationList } from './PluginAuthorizationList';
 import { PluginLibraryPage } from './PluginLibraryPage';
 import { modelRoutingManagement } from '@keeco/plugins/model-routing/client';
+import { authSubjectId } from '@keeco/shared/auth/subject';
 
 const WorkflowLibraryPage = lazy(() =>
   import('./WorkflowLibraryPage').then((module) => ({ default: module.WorkflowLibraryPage }))
 );
+const ModelServiceCatalogPage = lazy(() => import('../model-services/ModelServiceCatalogPage'));
 const CreatorCenterPage = lazy(() =>
   import('./creator/CreatorCenterPage').then((module) => ({
     default: module.CreatorCenterPage
@@ -39,7 +41,7 @@ function CapabilityPageContent() {
   const { user, status } = useAuth();
   const location = useLocation();
   const [params] = useSearchParams();
-  const owner = user?.kind === 'local-owner' ? user.ownerId : user?.accountId;
+  const owner = authSubjectId(user);
   if (status !== 'authenticated' || !owner)
     return <ContentState layout="fill" title={copy('正在确认身份')} busy />;
 
@@ -62,6 +64,15 @@ function CapabilityPageContent() {
     !management && (memoryMarketRoute(location, params) ?? officeMarketRoute(location, params));
   if (pluginPage) return <CapabilitiesWorkspace>{pluginPage}</CapabilitiesWorkspace>;
   const category = capabilitySection(capabilityMarketPath(location.pathname))?.key;
+  if (category === 'models') {
+    return (
+      <CapabilitiesWorkspace>
+        <Suspense fallback={<ContentState layout="fill" busy title={copy('正在读取目录')} />}>
+          <ModelServiceCatalogPage key={JSON.stringify([owner, user?.tenantId])} />
+        </Suspense>
+      </CapabilitiesWorkspace>
+    );
+  }
   if (category === 'creator') {
     // The creator center is a workspace of its own and has no management view.
     if (management) return <Navigate replace to="/market/creator" />;

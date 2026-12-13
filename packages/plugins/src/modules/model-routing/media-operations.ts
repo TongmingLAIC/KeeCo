@@ -5,6 +5,7 @@ import {
   type ModelContentPart
 } from '@keeco/agent-runtime';
 import type { DocumentAttachments } from '@keeco/document';
+import { readPublicProviderOutput } from '@keeco/model-gateway';
 import type {
   ModelMediaReader,
   ModelOutputWriter,
@@ -13,6 +14,37 @@ import type {
 } from '@keeco/model-gateway';
 import type { NativeToolDispatchReference } from '@keeco/contracts';
 import { modelOperationIds } from './tool-contract.js';
+import { z } from 'zod';
+
+const arkAudioInputRoles = {
+  reference_audio: {
+    type: 'audio_url',
+    mime: /^audio\/(wav|x-wav|mpeg|mp3)$/,
+    maxBytes: 15_000_000
+  },
+  separate_audio: {
+    type: 'audio_url',
+    mime: /^audio\/(wav|x-wav|mpeg|mp3)$/,
+    maxBytes: 90_000_000
+  },
+  reference_image: {
+    type: 'image_url',
+    mime: /^image\/(jpeg|png|webp|bmp|tiff|gif|heic|heif)$/,
+    maxBytes: 10_000_000
+  }
+} as const;
+
+export const modelMediaFileFields = [
+  'file',
+  'image',
+  'image[]',
+  'mask',
+  'firstFrame',
+  'lastFrame',
+  'reference_audio',
+  'separate_audio',
+  'reference_image'
+] as const;
 
 export interface ModelMediaRequest {
   model: string;
@@ -21,17 +53,115 @@ export interface ModelMediaRequest {
     | 'openai.images.edits'
     | 'openai.images.variations'
     | 'openai.audio.speech'
+    | 'ark.audio.generations'
     | 'openai.audio.transcriptions'
     | 'openai.audio.translations'
     | 'video.generations'
     | 'cohere.rerank';
   parameters: Record<string, unknown>;
   files?: Array<{
-    field: 'file' | 'image' | 'image[]' | 'mask';
+    field: (typeof modelMediaFileFields)[number];
     attachmentId: string;
     digest: string;
     mediaType: string;
   }>;
+}
+
+const arkAudioMime: Readonly<Record<string, string>> = {
+  wav: 'audio/wav',
+  mp3: 'audio/mpeg',
+  pcm: 'audio/pcm',
+  ogg_opus: 'audio/ogg'
+};
+const arkSubtitleMime = { srt: 'application/x-subrip', jsonl: 'application/jsonl' } as const;
+const arkSubtitle = z
+  .array(z.object({ format: z.enum(['srt', 'jsonl']), url: z.string() }))
+  .max(2)
+  .default([]);
+const arkAudioOutput = z.object({
+  audios: z
+    .array(
+      z.object({ url: z.string(), description: z.string().optional(), type: z.string().optional() })
+    )
+    .min(1)
+    .max(6),
+  subtitles: arkSubtitle,
+  subtitles_source: arkSubtitle,
+  video_url: z.string().optional()
+});
+
+async function captureArkAudio(
+  result: Record<string, unknown>,
+  media: ModelContentPart[],
+  read: typeof readPublicProviderOutput,
+  signal?: AbortSignal
+): Promise<Record<string, unknown>> {
+  const parsed = arkAudioOutput.safeParse(result['content']);
+  if (!parsed.success) throw new Error('invalid_ark_audio_output');
+  const content = parsed.data;
+  let remaining = 96 * 1024 * 1024;
+  async function save(
+    url: string,
+    type: 'audio' | 'video' | 'file',
+    limit: number,
+    fallbackMime?: string,
+    name?: string
+  ) {
+    if (remaining <= 0) throw new Error('invalid_ark_audio_output');
+    const { bytes, mediaType } = await read(url, Math.min(remaining, limit), signal);
+    const mime =
+      type === 'file' || mediaType === 'application/octet-stream' ? fallbackMime : mediaType;
+    if (!bytes.length || !mime || (type !== 'file' && !mime.startsWith(`${type}/`)))
+      throw new Error('invalid_ark_audio_output');
+    remaining -= bytes.length;
+    const mediaIndex = media.length;
+    media.push({
+      type,
+      ...(name ? { name } : {}),
+      source: { kind: 'inline', data: Buffer.from(bytes).toString('base64'), mediaType: mime }
+    });
+    return mediaIndex;
+  }
+  const format = String(result['output_format'] ?? 'wav');
+  const audios = [];
+  for (const { url, ...metadata } of content.audios) {
+    const mediaIndex = await save(
+      url,
+      'audio',
+      32 * 1024 * 1024,
+      arkAudioMime[format],
+      arkAudioMime[format]
+        ? `audio-${audios.length + 1}.${format === 'ogg_opus' ? 'ogg' : format}`
+        : undefined
+    );
+    audios.push({ ...metadata, mediaIndex });
+  }
+  const outputs: Record<string, unknown> = { audios };
+  for (const field of ['subtitles', 'subtitles_source'] as const) {
+    if (!content[field].length) continue;
+    const subtitles = [];
+    for (const { url, format } of content[field]) {
+      const mediaIndex = await save(
+        url,
+        'file',
+        2 * 1024 * 1024,
+        arkSubtitleMime[format],
+        `${field}.${format}`
+      );
+      subtitles.push({ format, mediaIndex });
+    }
+    outputs[field] = subtitles;
+  }
+  if (content.video_url) {
+    const location = new URL(content.video_url).pathname.toLowerCase();
+    const mime = location.endsWith('.mp4')
+      ? 'video/mp4'
+      : location.endsWith('.mov')
+        ? 'video/quicktime'
+        : undefined;
+    outputs.video = { mediaIndex: await save(content.video_url, 'video', 64 * 1024 * 1024, mime) };
+  }
+  return { ...result, content: outputs };
 }
 
 /** Verify the sealed native dispatch before an attachment-backed model call. */
@@ -66,7 +196,8 @@ export function createModelMediaOperation(
   read: ModelMediaReader,
   write: ModelOutputWriter,
   validateInput?: (run: RunRecord, input: ModelMediaRequest) => Promise<void>,
-  video?: VideoGateway
+  video?: VideoGateway,
+  readOutput = readPublicProviderOutput
 ) {
   return async (
     run: RunRecord,
@@ -86,9 +217,9 @@ export function createModelMediaOperation(
     };
     if (input.protocol === 'video.generations') {
       if (!video) throw new Error('video_gateway_unavailable');
-      if (input.files?.length) throw new Error('video_inline_image_required');
       const { action, jobId, requestKey, ...parameters } = input.parameters;
       if (action === 'get' || action === 'cancel') {
+        if (input.files?.length) throw new Error('video_frame_roles_invalid');
         if (typeof jobId !== 'string') throw new Error('video_job_id_required');
         const current = await video.get(actor, jobId);
         if (current.model !== input.model && current.modelCatalogId !== input.model)
@@ -101,6 +232,13 @@ export function createModelMediaOperation(
         !/^[A-Za-z0-9_-]{1,64}$/.test(requestKey)
       )
         throw new Error('video_request_key_required');
+      for (const file of input.files ?? []) {
+        const field = file.field === 'firstFrame' ? 'image' : file.field;
+        if ((file.field !== 'firstFrame' && file.field !== 'lastFrame') || field in parameters)
+          throw new Error('video_frame_roles_invalid');
+        const source = await read(actor, { ...file, kind: 'attachment' }, signal);
+        parameters[field] = { type: 'base64', media_type: source.mediaType, data: source.data };
+      }
       signal?.throwIfAborted();
       await validateInput?.(run, input);
       return video.create(actor, { ...parameters, model: input.model }, `${run.id}:${requestKey}`);
@@ -112,19 +250,58 @@ export function createModelMediaOperation(
       'openai.audio.transcriptions',
       'openai.audio.translations'
     ].includes(input.protocol);
-    if (!multipart && input.files?.length)
+    const seedAudio = input.protocol === 'ark.audio.generations';
+    if (!multipart && !seedAudio && input.files?.length)
       throw new Error('model_operation_does_not_accept_multipart');
     let body: Record<string, unknown> | FormData = { ...input.parameters };
     const references = (input.files ?? []).map((file) => ({
       ...file,
       kind: 'attachment' as const
     }));
+    if (seedAudio) {
+      const { prompt, content, ...parameters } = body;
+      if (
+        (prompt !== undefined &&
+          (content !== undefined || typeof prompt !== 'string' || !prompt.trim())) ||
+        (content !== undefined && !Array.isArray(content)) ||
+        references.length > 6
+      )
+        throw new Error('invalid_ark_audio_input');
+      const parts = prompt === undefined ? [...(content ?? [])] : [{ type: 'text', text: prompt }];
+      let requestBytes = Buffer.byteLength(JSON.stringify(body));
+      for (const file of references) {
+        const role = file.field;
+        if (role !== 'reference_audio' && role !== 'separate_audio' && role !== 'reference_image')
+          throw new Error('invalid_ark_audio_attachment_role');
+        const spec = arkAudioInputRoles[role];
+        const source = await read(actor, file, signal);
+        const mime = source.mediaType.split(';')[0]!.trim().toLowerCase();
+        requestBytes += source.data.length;
+        if (
+          !spec.mime.test(mime) ||
+          Buffer.byteLength(source.data, 'base64') > spec.maxBytes ||
+          requestBytes > 120_000_000
+        )
+          throw new Error('invalid_ark_audio_attachment');
+        const mediaType =
+          mime === 'audio/x-wav' ? 'audio/wav' : mime === 'audio/mpeg' ? 'audio/mp3' : mime;
+        parts.push({
+          type: spec.type,
+          role,
+          [spec.type]: { url: `data:${mediaType};base64,${source.data}` }
+        });
+      }
+      if (!parts.length) throw new Error('invalid_ark_audio_input');
+      body = { ...parameters, content: parts };
+    }
     if (multipart) {
       const form = new FormData();
       for (const [key, value] of Object.entries(input.parameters))
         if (value !== undefined)
           form.append(key, typeof value === 'string' ? value : JSON.stringify(value));
       for (const file of references) {
+        if (!['file', 'image', 'image[]', 'mask'].includes(file.field))
+          throw new Error('model_multipart_attachment_role_invalid');
         const source = await read(actor, file, signal);
         const stored = await attachments.read(actor, file.attachmentId);
         form.append(
@@ -159,6 +336,10 @@ export function createModelMediaOperation(
       if (!value || typeof value !== 'object' || Array.isArray(value))
         throw new Error('invalid_model_operation_response');
       output = value as Record<string, unknown>;
+      if (seedAudio) {
+        await validateInput?.(run, input);
+        output = await captureArkAudio(output, media, readOutput, signal);
+      }
       if (input.protocol.startsWith('openai.images.') && Array.isArray(output['data'])) {
         output = {
           ...output,
@@ -185,6 +366,7 @@ export function createModelMediaOperation(
         };
       }
     } else {
+      if (seedAudio) throw new Error('invalid_ark_audio_output');
       const bytes = Buffer.from(await new Response(result.body).arrayBuffer());
       if (!bytes.length) throw new Error('empty_model_media_response');
       media.push({
@@ -194,6 +376,7 @@ export function createModelMediaOperation(
       output = { mediaType: mime, byteSize: bytes.length };
     }
     if (!media.length) return output;
+    if (seedAudio) await validateInput?.(run, input);
     const stored = await write(
       actor,
       { content: null, toolCalls: [], contentParts: media },

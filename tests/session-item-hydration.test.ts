@@ -4,7 +4,7 @@ import type { RunRecord } from '@keeco/agent-runtime';
 import type { SessionItemView } from '@keeco/contracts';
 import type { CallCorrelationRecord } from '@keeco/harness';
 import type { SessionInputRecord } from '@keeco/session';
-import type { SqliteAgentPlatformStore } from '@keeco/plugins/agents';
+import type { SqlAgentPlatformStore } from '@keeco/plugins/agents';
 import {
   hydrateSessionItems,
   localSessionAgentProfile
@@ -58,11 +58,59 @@ function sources() {
 }
 
 describe('Session item fact hydration', () => {
+  it('recovers the title of an older scheduler handoff only from its admitted input', async () => {
+    const text = '定时任务「到期跟进」已触发。现在执行这一次任务，按下列要求交付本期结果。';
+    const input = {
+      id: 'legacy-input',
+      tenantId: 'tenant',
+      sessionId: 'session',
+      actorType: 'service',
+      actorId: 'execution-entry',
+      authorityCeiling: { onBehalfOf: { source: 'automation' } },
+      content: { text }
+    } as SessionInputRecord;
+    const row = {
+      ...item('reply'),
+      kind: 'user_message' as const,
+      itemId: 'input:' + input.id,
+      payload: {}
+    };
+    const getInput = vi.fn(async () => input);
+    const read = async () =>
+      (await hydrateSessionItems(scope, [row], { ...sources(), admission: { getInput } }))[0]
+        ?.payload;
+    expect(await read()).toMatchObject({
+      origin: 'scheduled-task',
+      scheduledTask: { name: '到期跟进' },
+      text
+    });
+    getInput.mockResolvedValue({ ...input, authorityCeiling: {} });
+    expect(await read()).not.toHaveProperty('scheduledTask');
+    getInput.mockResolvedValue({ ...input, actorType: 'human' });
+    expect(await read()).not.toHaveProperty('scheduledTask');
+  });
+  it('marks historical scheduled replies from the bound run in the same session', async () => {
+    const reads = sources();
+    const scheduled = { ...run(), binding: { principal: { source: 'automation' } } } as RunRecord;
+    const reply = item('summary');
+    reads.runs.getRun.mockResolvedValue(scheduled);
+    expect((await hydrateSessionItems(scope, [reply], reads))[0]?.payload).toMatchObject({
+      automationReply: true
+    });
+    reads.runs.getRun.mockResolvedValue(run());
+    expect((await hydrateSessionItems(scope, [reply], reads))[0]?.payload).not.toHaveProperty(
+      'automationReply'
+    );
+    reads.runs.getRun.mockResolvedValue({ ...scheduled, tenantId: 'another-tenant' });
+    expect((await hydrateSessionItems(scope, [reply], reads))[0]?.payload).not.toHaveProperty(
+      'automationReply'
+    );
+  });
   it('recovers review for historical tools only from an admitted call in the same session', async () => {
     const reads = sources();
     const declaration = {
       id: 'declaration',
-      capability: 'project.files.read',
+      capability: 'workspace.files.read',
       destination: '本机项目与代码'
     };
     const correlation = {
@@ -152,7 +200,7 @@ describe('Session item fact hydration', () => {
       runRole: 'root',
       binding: { agent }
     } as RunRecord;
-    type Revision = NonNullable<Awaited<ReturnType<SqliteAgentPlatformStore['getRevision']>>>;
+    type Revision = NonNullable<Awaited<ReturnType<SqlAgentPlatformStore['getRevision']>>>;
     const revision = {
       id: 'revision',
       tenantId: 'tenant',

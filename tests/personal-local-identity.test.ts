@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
+import { sqliteEngine } from '@keeco/storage/driver';
 import {
   AccountIdentityError,
   DuplicateEmailError,
@@ -12,11 +13,11 @@ import {
   PersonalSpaceProvisionError,
   ROLE_DEFINITIONS,
   ROLE_PERMISSION_GRANTS,
-  SqliteAccountIdentityStore,
-  SqliteIdentityAuditWriter,
-  SqliteIdentityStore,
-  SqliteIdentityTransactor,
-  SqliteRoleDirectoryStore,
+  openSqliteAccountIdentityStore,
+  SqlIdentityAuditWriter,
+  openSqliteIdentityStore,
+  SqlIdentityTransactor,
+  SqlRoleDirectoryStore,
   hashSessionToken,
   verifyPersistentIdentityCapability,
   IDENTITY_SQLITE_SCHEMA_VERSION,
@@ -40,15 +41,15 @@ const metadata = (deviceKey?: string): AccountUseCaseMetadata => ({
 async function openAuthority() {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-local-identity-'));
   const db = await SqliteDatabase.open(join(directory, 'keeco.sqlite3'));
-  const accounts = await SqliteAccountIdentityStore.open(db, {
+  const accounts = await openSqliteAccountIdentityStore(db, {
     sessionTtlMs: 60_000,
     rememberMeTtlMs: 600_000
   });
   // A second domain consumer of the same owner: migrate must be idempotent.
-  const users = await SqliteIdentityStore.open(db);
-  const roleDirectory = new SqliteRoleDirectoryStore(db);
-  const transactor = new SqliteIdentityTransactor(db);
-  const audit = new SqliteIdentityAuditWriter();
+  const users = await openSqliteIdentityStore(db);
+  const roleDirectory = new SqlRoleDirectoryStore(sqliteEngine(db));
+  const transactor = new SqlIdentityTransactor(sqliteEngine(db));
+  const audit = new SqlIdentityAuditWriter();
   const cleanup = async () => {
     try {
       await db.close();
@@ -61,7 +62,10 @@ async function openAuthority() {
 
 const adminPermissions = ROLE_PERMISSION_GRANTS['tenant_admin'];
 if (!adminPermissions) throw new Error('Tenant administrator permissions are missing');
-const TENANT_ADMIN_PERMISSIONS = [...adminPermissions].sort();
+// A later identity migration retires websearch.manage from the seeded grants.
+const TENANT_ADMIN_PERMISSIONS = adminPermissions
+  .filter((code) => code !== 'websearch.manage')
+  .sort();
 
 describe('data: personal local identity catalog seeds', () => {
   it('seeds the full role/permission catalog deterministically', async () => {
@@ -212,7 +216,6 @@ describe('data: personal local identity store', () => {
         accountAuthentication: authentication
       });
       expect(user.roles).toEqual(['tenant_admin']);
-      // Same email again → duplicate, not a second personal space.
       await expect(
         ctx.users.createPersonalAccount({
           tenantId: newEntityId(),
@@ -223,7 +226,7 @@ describe('data: personal local identity store', () => {
           passwordHash: 'unusable:account',
           accountAuthentication: authentication
         })
-      ).rejects.toBeInstanceOf(DuplicateEmailError);
+      ).rejects.toMatchObject({ code: 'personal_space_exists' });
       // participation is not supported on this path.
       await expect(
         ctx.users.createPersonalAccount({
@@ -350,7 +353,7 @@ describe('data: personal local identity governance', () => {
     }
   });
 
-  it('commits staged audit with the mutation and nothing when the work throws', async () => {
+  it('commits audit with the mutation and nothing when the work throws', async () => {
     const ctx = await openAuthority();
     try {
       const login = await ctx.accounts.localDefault(metadata());
@@ -493,7 +496,7 @@ describe('data: personal local identity crash recovery (I18)', () => {
     const directory = await mkdtemp(join(tmpdir(), 'keeco-local-identity-restart-'));
     const path = join(directory, 'keeco.sqlite3');
     let db = await SqliteDatabase.open(path);
-    let accounts = await SqliteAccountIdentityStore.open(db, {
+    let accounts = await openSqliteAccountIdentityStore(db, {
       sessionTtlMs: 60_000,
       rememberMeTtlMs: 600_000
     });
@@ -503,7 +506,7 @@ describe('data: personal local identity crash recovery (I18)', () => {
     // Process death: close without ceremony, then a fresh process reopens.
     await db.close();
     db = await SqliteDatabase.open(path);
-    accounts = await SqliteAccountIdentityStore.open(db, {
+    accounts = await openSqliteAccountIdentityStore(db, {
       sessionTtlMs: 60_000,
       rememberMeTtlMs: 600_000
     });
@@ -678,7 +681,7 @@ describe('data: personal local identity persistent capability (startup gate)', (
     const path = join(directory, 'keeco.sqlite3');
     const db = await SqliteDatabase.open(path);
     try {
-      const accounts = await SqliteAccountIdentityStore.open(db, {
+      const accounts = await openSqliteAccountIdentityStore(db, {
         sessionTtlMs: 60_000,
         rememberMeTtlMs: 600_000
       });
@@ -692,6 +695,7 @@ describe('data: personal local identity persistent capability (startup gate)', (
         transaction: async () => {
           throw new Error('database is locked');
         },
+        transact: db.transact.bind(db),
         coordinate: db.coordinate.bind(db),
         migrate: db.migrate.bind(db)
       };
@@ -705,6 +709,7 @@ describe('data: personal local identity persistent capability (startup gate)', (
         path: db.path,
         query: db.query.bind(db),
         transaction: db.transaction.bind(db),
+        transact: db.transact.bind(db),
         coordinate: db.coordinate.bind(db),
         migrate: async () => {
           throw new Error('readonly media');

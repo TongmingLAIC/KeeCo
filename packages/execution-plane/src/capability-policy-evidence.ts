@@ -2,11 +2,12 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
 import { authorizationBasisRefSchema, type AuthorizationBasisRef } from '@keeco/contracts';
+import { postgresTransactionEngine } from '@keeco/storage';
 import {
   AccountParticipationService,
   IdentityAuthorizationService,
-  PgIdentityStore,
-  PgRoleDirectoryStore,
+  SqlIdentityStore,
+  SqlRoleDirectoryStore,
   authorizationSnapshotDigest,
   identityGovernanceAuthoritySchema,
   type IdentityAuthentication
@@ -96,9 +97,9 @@ export async function setEnterpriseCapabilityPolicy(
   const client = await permissions.pool.connect();
   const poolView = client as unknown as Pool;
   const participation = new AccountParticipationService(poolView);
-  const directory = new PgRoleDirectoryStore(poolView);
+  const directory = new SqlRoleDirectoryStore(postgresTransactionEngine(client));
   const authorization = new IdentityAuthorizationService({
-    users: new PgIdentityStore(poolView),
+    users: new SqlIdentityStore(postgresTransactionEngine(client)),
     directory,
     transactor: null,
     audit: null

@@ -26,5 +26,5 @@
   margin-inline: auto;
   padding: 12px
     max(4px, calc(var(--keeco-conversation-gutter, 24px) - var(--keeco-composer-inset, 16px)))
-    max(16px, env(safe-area-inset-bottom, 0px));
+    max(16px, var(--keeco-safe-bottom));
 }

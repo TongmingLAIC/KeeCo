@@ -23,8 +23,19 @@
 
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { cp, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  cp,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  writeFile
+} from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import { ModuleResolver, PackageStore, resolvePackageEntry } from '@keeco/harness';
 import {
@@ -82,6 +93,43 @@ interface StagedPackage {
  */
 function encodeSegment(name: string): string {
   return name.replace(/[^a-zA-Z0-9._-]/g, (ch) => `-z${ch.charCodeAt(0).toString(16)}-`);
+}
+
+const STAGE_OWNER = 'owner.json';
+
+function processGone(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ESRCH';
+  }
+}
+
+/**
+ * Removes the stages of processes that have ended. A stage is imported from
+ * for as long as its process lives, so only a stage whose owner ran on this
+ * machine and is gone is removed; one without an owner record is left alone.
+ */
+async function removeAbandonedStages(recoveryRoot: string): Promise<void> {
+  for (const name of await readdir(recoveryRoot).catch(() => [])) {
+    const stage = join(recoveryRoot, name);
+    try {
+      const owner = JSON.parse(await readFile(join(stage, STAGE_OWNER), 'utf8')) as {
+        host?: unknown;
+        pid?: unknown;
+      };
+      if (
+        owner.host === hostname() &&
+        Number.isSafeInteger(owner.pid) &&
+        owner.pid !== process.pid &&
+        processGone(owner.pid as number)
+      )
+        await rm(stage, { recursive: true, force: true });
+    } catch {
+      // Not a stage this process may judge.
+    }
+  }
 }
 
 const EXACT_VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
@@ -179,8 +227,13 @@ export class PublishedCodeRecovery {
 
   private async buildStage(stageRoot: string, markerText: string): Promise<void> {
     await mkdir(this.options.recoveryRoot, { recursive: true });
+    await removeAbandonedStages(this.options.recoveryRoot);
     const building = await mkdtemp(join(this.options.recoveryRoot, '.stage-'));
     try {
+      await writeFile(
+        join(building, STAGE_OWNER),
+        JSON.stringify({ host: hostname(), pid: process.pid })
+      );
       const nodeModules = join(building, 'node_modules');
       const ambient = new Map<string, string>();
       for (const pin of this.loadablePins) {

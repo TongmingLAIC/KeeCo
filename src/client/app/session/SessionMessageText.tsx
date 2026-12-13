@@ -19,6 +19,7 @@ import {
 import { useRemoteSession } from './SessionAccess';
 import { interfaceCopy as copy, useInterfaceLanguage } from '../../shared/interfaceCopy';
 import remarkGfm from 'remark-gfm';
+import { remarkAttentionSources } from '@keeco/shared/attentionSourceText';
 import { remarkMemberTables } from './remarkMemberTables';
 import { remarkLineBreakTags } from '@keeco/plugins/sessions/client/remarkLineBreakTags';
 import SessionCodeBlock from './SessionCodeBlock';
@@ -50,6 +51,7 @@ interface SessionMessageTextProps {
   projectFileAction?: ProjectFileAction | undefined;
   streaming?: boolean;
   sourceListCards?: boolean;
+  attentionSources?: boolean;
 }
 
 function sameStringArray(left?: readonly string[], right?: readonly string[]): boolean {
@@ -92,6 +94,7 @@ function SessionMessageText({
   downloadFile,
   finalAnswer = false,
   memberReport = false,
+  attentionSources = false,
   projectFileAction,
   sourceListCards = false,
   streaming = false
@@ -249,8 +252,10 @@ function SessionMessageText({
     },
     [deliveredFileIds]
   );
-  const remarkPlugins =
-    memberReport && !streaming ? REMARK_PLUGINS_MEMBER_REPORT : REMARK_PLUGINS_DEFAULT;
+  const remarkPlugins = useMemo(() => {
+    const base = memberReport && !streaming ? REMARK_PLUGINS_MEMBER_REPORT : REMARK_PLUGINS_DEFAULT;
+    return attentionSources ? [...base, remarkAttentionSources] : base;
+  }, [memberReport, streaming, attentionSources]);
   const splitStateRef = useRef<StreamingMarkdownSplitState | null>(null);
   if (!streaming) {
     splitStateRef.current = null;
@@ -295,6 +300,7 @@ export default memo(
     prev.text === next.text &&
     prev.finalAnswer === next.finalAnswer &&
     prev.memberReport === next.memberReport &&
+    prev.attentionSources === next.attentionSources &&
     prev.sourceListCards === next.sourceListCards &&
     prev.projectFileAction === next.projectFileAction &&
     prev.streaming === next.streaming &&

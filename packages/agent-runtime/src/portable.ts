@@ -13,8 +13,8 @@
  * Node defaults, so existing consumers are unchanged.
  *
  * Phase 5d: the barrel now mirrors the Node barrel's ENTIRE export surface
- * except the Node-only island — `store/pg*` (Postgres run store, mirroring
- * publications, working-checkpoint-pg), the OS-isolated execution hosts
+ * except the Node-only island — `store/pg*` (Postgres run store), the
+ * engine stores of publications and working checkpoints, the OS-isolated execution hosts
  * (`process-host`, `protocol-process`, `native-desktop-profile`,
  * `workspace-*`, `sandbox-policy`, `process-lifecycle`, `isolated`,
  * `opensandbox`) and the Node facility installer itself. Those modules import
@@ -27,11 +27,6 @@
  */
 export { SqliteRunStore } from './store/sqlite.js';
 export { RUN_STORE_SCHEMA_VERSION, runStoreMigrateStatements } from './store/sqlite-schema.js';
-export type {
-  SessionRunRevalidation,
-  SqliteSessionLedgerQueries
-} from './store/sqlite-session-ledger.js';
-export { PgMirroringSessionLedgerQueries } from './store/sqlite-session-ledger.js';
 export type { SqliteStoreDatabase, SqliteStoreSchemaDatabase } from './store/sqlite.js';
 export {
   setDefaultAgentRuntimeHash,
@@ -56,9 +51,10 @@ export * from './domain/toolInput.js';
 export * from './store/port.js';
 export type { ModelInputTransition } from './model-input-recovery.js';
 export * from './store/memory.js';
-export * from './store/session-authorization.js';
+export * from './store/session-ledger.js';
 export { authorizeMeetingResearch } from './store/meeting-research-authorization.js';
 export { releasedRunSql, sentNowInputSql } from './store/queue-position.js';
+export { blockingQuestionSql } from './store/blocking-question.js';
 export * from './execution/model.js';
 export * from './execution/model-origin.js';
 export * from './execution/tool-schema.js';

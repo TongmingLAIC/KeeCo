@@ -9,8 +9,8 @@ import type { AppStoreManifest, AppStoreOwner } from '@keeco/contracts';
 import {
   AppStoreError,
   AppStoreManagementService,
-  SqliteAppStoreCatalog,
-  SqliteAppStoreInstallations,
+  openSqliteAppStoreCatalog,
+  openSqliteAppStoreInstallations,
   type AppStoreCatalog,
   type AppStoreInstallations
 } from '@keeco/plugin-platform/resources';
@@ -42,8 +42,8 @@ for (const backend of ['sqlite', 'pg'] as const) {
       if (backend === 'sqlite') {
         const dir = await mkdtemp(join(tmpdir(), 'store-config-graph-'));
         const db = await SqliteDatabase.open(join(dir, 'store.sqlite'));
-        catalog = await SqliteAppStoreCatalog.open(db);
-        store = await SqliteAppStoreInstallations.open(db);
+        catalog = await openSqliteAppStoreCatalog(db);
+        store = await openSqliteAppStoreInstallations(db);
         counts = async () => (await db.query(sql)).rows;
         close = async () => {
           await db.close();

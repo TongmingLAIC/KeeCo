@@ -1,3 +1,4 @@
+import { migrateTestSchema, dropTestSchema } from './helpers/bounded-test-database.js';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readdir, symlink, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -5,10 +6,11 @@ import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgSkillStore, SkillService } from '@keeco/skills';
-import { PgTagStore } from '@keeco/tags';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { SqlSkillStore, SkillService } from '@keeco/skills';
+import { SqlTags } from '../apps/api/src/storage/tag-store.js';
 import { localizedAssetField } from '@keeco/contracts';
+import { SqlTagUsageReader } from '@keeco/tags';
 const configPath = resolve('.local/test-database.yaml');
 it.skipIf(!existsSync(configPath))(
   'migrates real-format asset rows with a recovery copy and retains translations in partial SQL edits',
@@ -32,8 +34,8 @@ it.skipIf(!existsSync(configPath))(
         'INSERT INTO skills(id,tenant_id,key,name,description,created_by) VALUES($1,$2,$3,$4::jsonb,$5::jsonb,$6)',
         [id, owner, 'read-files', JSON.stringify(oldName), JSON.stringify(oldDescription), actor]
       );
-      await migrate(pool, resolve('migrations'), schema);
-      const service = new SkillService(new PgSkillStore(pool));
+      await migrateTestSchema(pool, schema);
+      const service = new SkillService(new SqlSkillStore(postgresEngine(pool, { detached: true })));
       const migrated = await service.getSkill(owner, { id });
       expect(migrated).toMatchObject({
         id,
@@ -70,7 +72,10 @@ it.skipIf(!existsSync(configPath))(
         description: 'Description'
       });
       expect(localizedAssetField(updated, 'name', 'fr')).toBe('New name');
-      const tags = new PgTagStore(pool);
+      const tags = new SqlTags(
+        postgresEngine(pool, { detached: true }),
+        new SqlTagUsageReader(postgresEngine(pool, { detached: true }))
+      );
       const tag = await tags.create({
         label: 'files',
         description: 'Files',
@@ -93,7 +98,7 @@ it.skipIf(!existsSync(configPath))(
       expect(patched.label).toBe('files');
       expect(localizedAssetField(patched, 'label', 'ja')).toBe('File tag');
     } finally {
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
       await rm(directory, { recursive: true, force: true });
     }

@@ -1,5 +1,9 @@
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
 import { withPluginDeactivation } from '@keeco/shared/pluginUI/deactivation';
+import {
+  confirmModelServiceRemoval,
+  reviewModelServiceEndpoints
+} from '../model-services/modelServiceReview';
 
 /** The installation fields required to show and change the enable switch. */
 export type PluginInstallControl = {
@@ -13,7 +17,7 @@ export type PluginInstallControl = {
   revision: {
     digest: string;
     packageKey: string;
-    components?: { kind: string }[];
+    components?: { kind: string; descriptor?: Record<string, unknown> }[];
     hostRequirement?: string;
   };
 };
@@ -55,12 +59,20 @@ export async function loadStandardInstall(id: string) {
 }
 
 export async function setPluginEnabled(row: PluginInstallControl, enabled: boolean) {
+  const components = row.revision.components ?? [];
   const approveCode =
     enabled &&
     !row.codeApproved &&
-    (row.revision.components ?? []).some(
-      (component) => component.kind === 'bundle-host' || component.kind === 'client-module'
+    components.some((component) =>
+      ['bundle-host', 'client-module', 'model-service'].includes(component.kind)
     );
+  if (
+    approveCode &&
+    components.some(({ kind }) => kind === 'model-service') &&
+    !(await reviewModelServiceEndpoints(components))
+  )
+    return;
+  if (!enabled && !(await confirmModelServiceRemoval(components))) return;
   const digest = /^sha256:[a-f0-9]{64}$/.test(row.revision.digest)
     ? row.revision.digest
     : undefined;

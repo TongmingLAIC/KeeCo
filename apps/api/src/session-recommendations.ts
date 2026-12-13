@@ -1,8 +1,8 @@
-import type { FastifyInstance } from 'fastify';
-import type { Pool } from 'pg';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { StorageEngine } from '@keeco/storage';
 import { z } from 'zod';
 import { truncateText } from '@keeco/contracts/utf8';
-import { HighlightsError, type PgHighlights } from '@keeco/highlights';
+import { HighlightsError, type SqlHighlights } from '@keeco/highlights';
 import type { HighlightView } from '@keeco/contracts';
 
 export interface SessionRecommendation {
@@ -55,15 +55,37 @@ export function buildSessionRecommendations(
   return cards;
 }
 
+type Actor = { tenantId: string; userId: string };
+
+/** An active personal workspace: the user owns the active account it is linked to. */
+export function accountPersonalWorkspace(engine: StorageEngine) {
+  return async (actor: Actor) =>
+    (
+      await engine.query(
+        `SELECT 1 FROM identity_users u
+        JOIN identity_tenants t ON t.id=u.tenant_id AND t.status='active' AND NOT t.sso_required
+        JOIN identity_account_memberships m ON m.user_id=u.id AND m.status='linked'
+        JOIN identity_accounts a ON a.id=m.account_id AND a.status='active' AND a.owner_user_id=u.id
+        WHERE u.id=? AND u.tenant_id=? AND u.status='active'`,
+        [actor.userId, actor.tenantId]
+      )
+    ).rows.length > 0;
+}
+
 export function registerSessionRecommendationRoutes(
   app: FastifyInstance,
-  pool: Pool,
-  highlights: PgHighlights
+  options: {
+    engine: StorageEngine;
+    highlights: SqlHighlights;
+    resolveActor(request: FastifyRequest): Actor | null;
+    personal(actor: Actor): Promise<boolean>;
+  }
 ) {
+  const { engine, highlights } = options;
   app.get('/api/v1/session-recommendations', async (request, reply) => {
     reply.header('cache-control', 'private, no-store');
-    const user = request.sessionPrincipal?.user;
-    if (!user) return reply.code(401).send({ error: { code: 'authentication_required' } });
+    const actor = options.resolveActor(request);
+    if (!actor) return reply.code(401).send({ error: { code: 'authentication_required' } });
     const parsed = z
       .object({
         projectId: z.string().min(1).max(128).optional(),
@@ -71,48 +93,39 @@ export function registerSessionRecommendationRoutes(
       })
       .safeParse(request.query);
     if (!parsed.success) return reply.code(400).send({ error: { code: 'invalid_request' } });
-    const actor = { tenantId: user.tenantId, userId: user.id };
     try {
       let projectId = parsed.data.projectId;
       // Existing conversations must not receive another audience's personal shortcuts.
       if (parsed.data.sessionId) {
-        const own = await pool.query<{ project_id: string | null }>(
+        const own = await engine.query(
           `SELECT (SELECT project_id FROM project_sessions WHERE session_id=s.id LIMIT 1) AS project_id
-          FROM sessions s WHERE s.id=$1 AND s.tenant_id=$2
-          AND s.owner_type='human' AND s.owner_id=$3 AND s.lifecycle='open'
+          FROM sessions s WHERE s.id=? AND s.tenant_id=?
+          AND s.owner_type='human' AND s.owner_id=? AND s.lifecycle='open'
           AND NOT EXISTS(SELECT 1 FROM session_memberships m WHERE m.session_id=s.id AND m.status='active'
-            AND (m.principal_type<>'human' OR m.principal_id<>$3))`,
-          [parsed.data.sessionId, actor.tenantId, actor.userId]
+            AND (m.principal_type<>'human' OR m.principal_id<>?))`,
+          [parsed.data.sessionId, actor.tenantId, actor.userId, actor.userId]
         );
-        if (!own.rowCount) return { recommendations: [] };
-        const attached = own.rows[0]!.project_id ?? undefined;
+        if (!own.rows.length) return { recommendations: [] };
+        const attached = own.rows[0]!.project_id;
         if (projectId && projectId !== attached) return { recommendations: [] };
-        projectId = attached;
+        projectId = typeof attached === 'string' ? attached : undefined;
       }
       if (projectId) {
         const page = await highlights.listProject(actor, projectId, { limit: 40 });
         return { recommendations: buildSessionRecommendations(page.highlights) };
       }
-      const personal = await pool.query(
-        `SELECT 1 FROM identity_users u
-        JOIN identity_tenants t ON t.id=u.tenant_id AND t.status='active' AND NOT t.sso_required
-        JOIN identity_account_memberships m ON m.user_id=u.id AND m.status='linked'
-        JOIN identity_accounts a ON a.id=m.account_id AND a.status='active' AND a.owner_user_id=u.id
-        WHERE u.id=$1 AND u.tenant_id=$2 AND u.status='active'`,
-        [actor.userId, actor.tenantId]
-      );
-      if (!personal.rowCount) return { recommendations: [] };
+      if (!(await options.personal(actor))) return { recommendations: [] };
       const page = await highlights.listPersonal(actor, { limit: 40 });
       const privateSessions = new Set(
         (
-          await pool.query<{ id: string }>(
-            `SELECT s.id FROM sessions s WHERE s.tenant_id=$1 AND s.owner_type='human' AND s.owner_id=$2
+          await engine.query(
+            `SELECT s.id FROM sessions s WHERE s.tenant_id=? AND s.owner_type='human' AND s.owner_id=?
         AND s.lifecycle='open' AND NOT EXISTS(SELECT 1 FROM project_sessions ps WHERE ps.session_id=s.id)
         AND NOT EXISTS(SELECT 1 FROM session_memberships m WHERE m.session_id=s.id AND m.status='active'
-          AND (m.principal_type<>'human' OR m.principal_id<>$2))`,
-            [actor.tenantId, actor.userId]
+          AND (m.principal_type<>'human' OR m.principal_id<>?))`,
+            [actor.tenantId, actor.userId, actor.userId]
           )
-        ).rows.map((row) => row.id)
+        ).rows.map((row) => String(row.id))
       );
       // Personal launchers never copy organization/project content into an unrelated new task.
       const personalHighlights = page.highlights.filter(

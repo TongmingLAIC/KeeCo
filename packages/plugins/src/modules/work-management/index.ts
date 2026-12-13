@@ -6,4 +6,4 @@
 export * from './specs.js';
 export * from './service.js';
 
-export * from './sqlite.js';
+export * from './reader.js';

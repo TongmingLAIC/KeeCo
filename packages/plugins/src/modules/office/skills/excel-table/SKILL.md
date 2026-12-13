@@ -2,7 +2,7 @@
 name: excel-table
 description: 用公式和数字格式做数据表，只写入可填写区域，并用计算引擎核对结果。
 metadata:
-  version: 1.0.5
+  version: 1.0.6
 ---
 
 # Excel 数据表
@@ -23,6 +23,6 @@ metadata:
 4. 写入后 `inspect` 计算状态。能重算的结果与公式分开说明；未重算的公式不得说成已核对。
 5. 数字格式与原始资料的单位、小数和百分号一致。核对失败先改公式再报告完成。
 
-`transact.commands` 的数字写入为 `{type:"setTableCell",sheetId:"s1",cell:"B2",number:120}`，文本使用 `value:"收入"`，二者只能选一个；不传 valueType，不把数字放在 value 字段。公式使用 `{type:"setFormula",sheetId:"s1",cell:"B4",formula:"=B2-B3"}`。sheetId 必须取自 inspect。普通 `render` 传 documentId 和可选 target，不传 baseVersion/baseDigest；修正并检查后必须 export 实际文件。
+`transact.commands` 的数字写入为 `{type:"setTableCell",sheetId:"s1",cell:"B2",number:120}`，文本使用 `value:"收入"`，二者只能选一个；不传 valueType，不把数字放在 value 字段。公式使用 `{type:"setFormula",sheetId:"s1",cell:"B4",formula:"=B2-B3"}`。sheetId 必须取自 inspect。普通 `render` 传 documentId 和可选 target，不传 baseVersion/baseDigest；修正并检查后，用户要成品文件时再 export。
 
 命令形状见 `references/example-plan.json`。

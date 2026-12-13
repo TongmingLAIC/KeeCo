@@ -1,5 +1,6 @@
+import { postgresEngine } from '@keeco/storage';
 import type { Pool } from 'pg';
-import { PgAgentPlatformStore, WorkflowAuthoringService } from '@keeco/agent-platform';
+import { WorkflowAuthoringService, SqlAgentPlatformStore } from '@keeco/agent-platform';
 import { createAuthoringActorGate, type AuthoringIdentityPort } from '../authoring/gate.js';
 import type { BuiltinToolContribution } from '../types.js';
 import { workflowAuthoringTools } from './tools.js';
@@ -17,7 +18,9 @@ export function createWorkflowAuthoringTools(options: {
   pool: Pool;
   permissions: AuthoringIdentityPort;
 }): BuiltinToolContribution[] {
-  const store = new PgAgentPlatformStore(options.pool);
+  const store = new SqlAgentPlatformStore(postgresEngine(options.pool, { detached: true }), {
+    personalDataOwner: 'accountId'
+  });
   const workflows = new WorkflowAuthoringService(store);
   const actor = createAuthoringActorGate(options.pool, options.permissions);
   return workflowAuthoringTools({ workflows, actor });

@@ -5,13 +5,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, expect, it } from 'vitest';
 import { createServer } from 'node:http';
-import { SqliteDelegationOutboxStore, delegationOrderDigest } from '@keeco/session';
+import { SqlDelegationOutboxStore, delegationOrderDigest } from '@keeco/session';
 import { PeerTrustError } from '@keeco/identity';
 import { zipFromParts } from '@keeco/office-kernel';
 import { newEntityId } from '@keeco/ids';
+import { sqliteEngine } from '@keeco/storage';
 import { configSchema } from '@keeco/config';
 import type { PeerConnectionsStatus, PeerGrantView } from '@keeco/contracts';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
+import { parseNativePeerToolJson } from './helpers/native-peer-tool.js';
 
 let root: string, a: Host, b: Host, pairingId: string, grant: PeerGrantView;
 type Host = Awaited<ReturnType<typeof host>>;
@@ -234,7 +236,7 @@ it('delegates tools and fixed materials through native plugins with remote appro
       const last = body.messages.filter((m: { role: string }) => m.role === 'tool').at(-1);
       let result;
       try {
-        result = last ? JSON.parse(last.content) : null;
+        result = last ? parseNativePeerToolJson(last) : null;
       } catch {
         throw new Error(
           JSON.stringify({ sourceCalls, lastTool: last, error: 'tool_result_not_json' })
@@ -599,8 +601,8 @@ it('delegates tools and fixed materials through native plugins with remote appro
     expect(lastResult).toBeDefined();
     expect(taskCalls).toBe(3);
     const initiator = (await a.runtime.delegationInitiator!())!;
-    const orders = await new SqliteDelegationOutboxStore(
-      a.runtime.runtime.context.sqliteDatabase
+    const orders = await new SqlDelegationOutboxStore(
+      sqliteEngine(a.runtime.runtime.context.sqliteDatabase)
     ).listBySession(initiator.tenantId, accepted.sessionId);
     expect(orders).toHaveLength(1);
     const order = orders[0]!;

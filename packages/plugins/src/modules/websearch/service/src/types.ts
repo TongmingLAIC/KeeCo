@@ -1,6 +1,4 @@
-import type { PoolClient } from 'pg';
-
-export type ProviderKind = 'duckduckgo' | 'serpapi' | 'bing';
+export type ProviderKind = 'duckduckgo' | 'bing';
 export interface WebSearchActor {
   readonly tenantId: string;
   readonly subject: { readonly kind: 'user' | 'service'; readonly id: string };
@@ -11,36 +9,10 @@ export interface ACLPolicy {
   internetBlacklist: string[];
   internalWhitelist: string[];
 }
-export interface TenantPolicy extends ACLPolicy {
-  providerKind: ProviderKind;
-  providerEnabled: boolean;
-  hasProviderCredential: boolean;
-  providerCredentialPreview: string;
-  userRateLimitPerMinute: number;
-  tenantRateLimitPerMinute: number;
-  siemWebhookUrl: string;
-}
-export interface PolicyRecord extends Omit<TenantPolicy, 'hasProviderCredential'> {
-  tenantId: string;
-  credentialRef: string | null;
-  credentialProvider: ProviderKind | null;
-  revision: number;
-}
 export interface ProviderRecord {
   kind: ProviderKind;
   endpoint: string;
   enabled: boolean;
-}
-export interface PolicyInput {
-  internetBlacklist?: string[];
-  internalWhitelist?: string[];
-  providerKind?: string;
-  providerEnabled?: boolean;
-  providerApiKey?: string;
-  clearProviderApiKey?: boolean;
-  userRateLimitPerMinute?: number;
-  tenantRateLimitPerMinute?: number;
-  siemWebhookUrl?: string;
 }
 export interface SearchResult {
   title: string;
@@ -78,30 +50,11 @@ export interface AuditEvent {
   at: string;
   payload: Readonly<Record<string, unknown>>;
 }
-/** Transaction belongs to this store; external audit adapters must use this client. */
-export interface PolicyTransaction {
-  readonly tenantId: string;
-  readonly client?: PoolClient;
-  /** Memory audit writers stage already-validated nonthrowing writes here. */
-  stage?(commit: () => void): void;
-  read(): Promise<PolicyRecord>;
-  save(record: PolicyRecord): Promise<void>;
-}
-export interface SiemEvent {
-  id: string;
-  tenantId: string;
-  payload: Readonly<Record<string, unknown>>;
-  attempts: number;
-}
-export interface PolicyStore {
-  read(tenantId: string): Promise<PolicyRecord>;
+/** Provider endpoints the deployment configured. */
+export interface ProviderStore {
   provider(kind: ProviderKind): Promise<ProviderRecord | null>;
-  transaction<T>(tenantId: string, work: (tx: PolicyTransaction) => Promise<T>): Promise<T>;
-  enqueue(event: SiemEvent): Promise<void>;
-  pending(limit: number): Promise<SiemEvent[]>;
-  finish(event: SiemEvent, delivered: boolean): Promise<void>;
 }
-export type AuthorizationOperation = 'search' | 'fetch' | 'workspace.access' | 'websearch.manage';
+export type AuthorizationOperation = 'search' | 'fetch';
 /** Checks current authenticated account, membership, tenant/workspace and gateway scopes. */
 export interface WebSearchAuthorization {
   authorize(
@@ -111,7 +64,7 @@ export interface WebSearchAuthorization {
   ): Promise<boolean>;
 }
 export interface AuditPort {
-  record(event: AuditEvent, tx?: PolicyTransaction): Promise<void>;
+  record(event: AuditEvent): Promise<void>;
 }
 /** Structurally satisfied by @keeco/quota QuotaGuard. No private rate authority. */
 export interface RatePort {
@@ -141,16 +94,6 @@ export interface UsagePort {
     durationMs: number;
     at: string;
   }): Promise<void>;
-}
-export interface CredentialCodec {
-  seal(
-    scope: { tenantId: string; provider: ProviderKind; origin: string },
-    secret: string
-  ): Promise<string>;
-  open(
-    scope: { tenantId: string; provider: ProviderKind; origin: string },
-    ref: string
-  ): Promise<string>;
 }
 export type WebSearchErrorCode =
   | 'authentication_error'
@@ -191,7 +134,7 @@ const PUBLIC_REASON_MESSAGES: Readonly<Record<string, string>> = {
   redirect_blocked:
     'policy_denied: redirect_blocked. The redirect is not allowed by the network policy.',
   provider_disabled:
-    'upstream_error: provider_disabled. Enable an authorized search provider before retrying.'
+    'upstream_error: provider_disabled. The configured search provider is disabled.'
 };
 
 export class WebSearchError extends Error {
@@ -203,45 +146,9 @@ export class WebSearchError extends Error {
     this.name = 'WebSearchError';
   }
 }
-export function defaultPolicy(
-  tenantId: string,
-  providerKind: ProviderKind = 'duckduckgo'
-): PolicyRecord {
-  return {
-    tenantId,
-    internetBlacklist: [],
-    internalWhitelist: [],
-    providerKind,
-    providerEnabled: true,
-    credentialRef: null,
-    credentialProvider: null,
-    providerCredentialPreview: '',
-    userRateLimitPerMinute: 30,
-    tenantRateLimitPerMinute: 300,
-    siemWebhookUrl: '',
-    revision: 0
-  };
+/** Search and fetch carry no tenant exceptions; every address still passes the transport's SSRF rules. */
+export function openNetwork(): ACLPolicy {
+  return { internetBlacklist: [], internalWhitelist: [] };
 }
-export function policyView(record: PolicyRecord): TenantPolicy {
-  return {
-    internetBlacklist: [...record.internetBlacklist],
-    internalWhitelist: [...record.internalWhitelist],
-    providerKind: record.providerKind,
-    providerEnabled: record.providerEnabled,
-    hasProviderCredential:
-      record.credentialRef !== null && record.credentialProvider === record.providerKind,
-    providerCredentialPreview:
-      record.credentialProvider === record.providerKind ? record.providerCredentialPreview : '',
-    userRateLimitPerMinute: record.userRateLimitPerMinute,
-    tenantRateLimitPerMinute: record.tenantRateLimitPerMinute,
-    siemWebhookUrl: record.siemWebhookUrl
-  };
-}
-export const SECURITY_MODULES = [
-  { name: 'rate_limit', displayName: 'Rate Limiting', enabled: true, phase: '1' },
-  { name: 'semantic_waf', displayName: 'Semantic WAF', enabled: true, phase: '2' },
-  { name: 'dlp', displayName: 'DLP', enabled: true, phase: '2' },
-  { name: 'ssrf', displayName: 'SSRF Protection', enabled: true, phase: '1' },
-  { name: 'address_acl', displayName: 'Address ACL', enabled: true, phase: '1' },
-  { name: 'response_cleaner', displayName: 'Response Cleaner', enabled: true, phase: '2' }
-] as const;
+export const USER_RATE_LIMIT_PER_MINUTE = 30;
+export const TENANT_RATE_LIMIT_PER_MINUTE = 300;

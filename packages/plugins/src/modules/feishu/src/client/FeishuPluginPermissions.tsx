@@ -33,7 +33,7 @@ import {
   migrateLegacyConnection
 } from '@keeco/plugins/connections/client/connectionAttempt';
 import { useAuth } from '@keeco/shared/auth';
-import { authSubjectId } from '@keeco/shared/auth/subject';
+import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
 import { apiCommand, apiGet, apiRequest } from '@keeco/shared/api/client';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
@@ -217,11 +217,7 @@ function PersonalAccounts({ pkg, installationId, owner }: Props & { owner: strin
               .missing
           : [];
       let scopes = missingFor(value);
-      if (
-        (!group || scopes.length) &&
-        value.legacyConnectionId === id &&
-        user?.kind !== 'local-owner'
-      ) {
+      if ((!group || scopes.length) && value.legacyConnectionId === id && !isLocalOwner(user)) {
         await migrateLegacyConnection(id);
         value = await boundReport(id);
         scopes = missingFor(value);
@@ -237,7 +233,7 @@ function PersonalAccounts({ pkg, installationId, owner }: Props & { owner: strin
         group && value.account?.disabledModules?.includes(group.id)
           ? { enableModule: group.id }
           : {};
-      if (value.legacyConnectionId === id && user?.kind === 'local-owner') {
+      if (value.legacyConnectionId === id && isLocalOwner(user)) {
         const legacy = { id, label: value.account!.label, requestedScopes: scopes, ...restore };
         if (group) {
           const result = await apiCommand<{ authorizeUrl: string }>('/api/v1/connectors/feishu', {

@@ -1,3 +1,4 @@
+import type { EngineResult, EngineValue, StorageTransaction } from '@keeco/storage/driver';
 import { CredentialError, type CredentialKey } from './key.js';
 
 /**
@@ -27,44 +28,21 @@ export interface PreparedCredentialRecord {
   readonly sealedPayload: string;
 }
 
-/** Trusted SQL assertion on the credential transaction, after all domain/key writes.
- * Lock authority rows through COMMIT where concurrent writers must serialize.
- * Time-dependent predicates must use the database's wall clock, not transaction time. */
-export interface CredentialCommitCheck {
-  readonly sql: string;
-  readonly params: readonly (string | number | null)[];
-  readonly expectRows: number;
-}
-
-export function snapshotCredentialCommitCheck(check: CredentialCommitCheck) {
-  if (!Number.isSafeInteger(check.expectRows) || check.expectRows < 0 || !check.sql.trim())
-    throw new Error('credential_commit_guard_invalid');
-  return { sql: check.sql, params: [...check.params], expectRows: check.expectRows };
-}
-
-/** Host-only database reader, valid only while a credential mutation callback runs.
- * Domain owners can recheck their own rows without borrowing another connection.
- * SQL and parameters must come from the trusted store implementation. */
-export interface CredentialMutationReader {
-  /** Optional adapter capability. Registration is callback-scoped, snapshots the
-   * SQL/parameters, and checks on this same connection immediately before COMMIT.
-   * Consumers requiring it must reject unsupported adapters; a callback check
-   * is not a replacement for this final boundary. */
-  beforeCommit?(checks: readonly CredentialCommitCheck[]): void;
-  query(
-    sql: string,
-    params: readonly (string | number | null)[]
-  ): Promise<{
-    rows: Record<string, unknown>[];
-  }>;
+/** A record is read through this instead of the store's engine: an open transaction. */
+export interface CredentialReader {
+  query(sql: string, params?: readonly EngineValue[]): Promise<EngineResult>;
 }
 
 /**
  * Plugin-owned credential records. The payload is opaque JSON: the seam
  * stores and returns it, and only the owning plugin interprets the fields.
- * `modifyRecord` is the ordinary write. Returning undefined leaves the record
- * untouched. A prepared encrypted record can instead be published by a trusted
- * coordinator in the same transaction as its domain's version and lifecycle.
+ * A prepared encrypted record can be published by a trusted coordinator in
+ * the same transaction as its domain's version and lifecycle.
+ *
+ * Both writes return the stored payload, or the current one when the callback
+ * returns undefined and leaves the record untouched. Both reject
+ * `credential_conflict`, having written nothing, when the sealed record is no
+ * longer the one the callback was given.
  */
 export interface CredentialStore {
   prepareRecord(
@@ -75,16 +53,32 @@ export interface CredentialStore {
   readRecord(
     tenantId: string,
     key: CredentialKey,
-    reader?: CredentialMutationReader
+    reader?: CredentialReader
   ): Promise<unknown | undefined>;
   describeRecord(tenantId: string, key: CredentialKey): Promise<CredentialRecordInfo>;
   listRecords(tenantId: string): Promise<readonly CredentialRecordEntry[]>;
+  /**
+   * Holds the record against other `modifyRecord` calls for as long as
+   * `mutate` runs. `mutate` may be slow and may use any store, this one
+   * included for another key; what it writes elsewhere commits on its own.
+   */
   modifyRecord(
     tenantId: string,
     key: CredentialKey,
-    mutate: (
+    mutate: (current: unknown | undefined) => Promise<unknown | undefined> | unknown | undefined
+  ): Promise<unknown | undefined>;
+  /**
+   * One transaction over the record and everything `work` writes through
+   * `tx`: all of it commits, or none when `work` rejects. `work` does fast
+   * database work only and reaches the database through `tx` alone. A store
+   * without a database passes no `tx`.
+   */
+  transactRecord(
+    tenantId: string,
+    key: CredentialKey,
+    work: (
       current: unknown | undefined,
-      reader?: CredentialMutationReader
+      tx?: StorageTransaction
     ) => Promise<unknown | undefined> | unknown | undefined
   ): Promise<unknown | undefined>;
   deleteRecord(tenantId: string, key: CredentialKey): Promise<void>;

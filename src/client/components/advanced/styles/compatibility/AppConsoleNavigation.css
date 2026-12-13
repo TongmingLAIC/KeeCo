@@ -160,7 +160,7 @@
   box-shadow: inset 3px 0 0 var(--app-primary);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .app-header-topbar .app-header-account-guest {
     display: inline-flex;
   }

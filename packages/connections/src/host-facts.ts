@@ -30,6 +30,15 @@ export function createHostFactsPlugin(facts: HostFacts): Plugin.Object {
   };
 }
 
+/** The operating system this process runs on; every system other than macOS and Windows is served as Linux. */
+export function currentHostPlatform(): HostPlatform {
+  return process.platform === 'darwin'
+    ? 'darwin'
+    : process.platform === 'win32'
+      ? 'win32'
+      : 'linux';
+}
+
 /**
  * 桌面/移动宿主的事实（§4.5）：本机一次构造。平台/架构按进程事实，
  * CLI 记录由宿主探测后并入（无记录即未安装，认证方式如实不可用）。
@@ -42,9 +51,7 @@ export function personalHostFacts(
     confidentialAppStorage?: boolean;
   } = {}
 ): HostFacts {
-  const platform: HostPlatform =
-    options.platform ??
-    (process.platform === 'darwin' ? 'darwin' : process.platform === 'win32' ? 'win32' : 'linux');
+  const platform = options.platform ?? currentHostPlatform();
   return {
     profile,
     confidentialAppStorage: profile === 'desktop' && options.confidentialAppStorage === true,

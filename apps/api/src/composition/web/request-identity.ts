@@ -40,12 +40,10 @@ export interface TenantAuthorizationPort {
 }
 
 /**
- * Tenant-scoped permission judgment at the resource boundary (P01 round-23
- * 收编): the directory is the sole authority (D4) — one targeted authorize()
- * per request, per route, no ambient permission set on the principal.
- * FAIL-CLOSED: when the resource authorization plane is absent (no database
- * assembly), every judgment is false — no fallback to a local role set, no
- * second authority. The port is read through a getter because the plane is
+ * The directory is the sole authority: one targeted authorize() per request,
+ * no ambient permission set on the principal. Fails closed: without the
+ * resource authorization plane every judgment is false, with no fallback to a
+ * local role set. The port is read through a getter because the plane is
  * assembled after this checker.
  */
 export function createTenantPermissionChecker(
@@ -63,9 +61,7 @@ export function createTenantPermissionChecker(
   };
 }
 
-// 'model.manage' is held by exactly system_admin/tenant_admin/model_admin,
-// so the effective set is identical to the interim CATALOG_ADMIN_ROLES
-// mapping it replaced.
+// 'model.manage' is held by exactly system_admin, tenant_admin and model_admin.
 export function createCatalogAdminChecker(
   hasTenantPermission: (
     user: { id: string; tenantId: string },

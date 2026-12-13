@@ -1,6 +1,10 @@
-import { SessionDelivery, SqliteSessionStore, SqliteSessionResourceStore } from '@keeco/session';
+import {
+  SessionDelivery,
+  openSqliteSessionResourceStore,
+  openSqliteSessionStore
+} from '@keeco/session';
 import { SqliteDocumentStore, DocumentContentStore } from '@keeco/document';
-import { FsObjectStore } from '@keeco/storage';
+import { FsObjectStore, sqliteEngine } from '@keeco/storage';
 import { DocumentStoreRevisionSource } from '@keeco/execution-plane';
 import { localSessionDeliveryAccess } from '../apps/api/src/local-session-delivery-access.js';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -11,11 +15,12 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import {
   ArtifactService,
-  SqliteArtifactMetaStore,
-  SqliteArtifactReferenceIndex,
   FsBlobStore,
   MaterialTransfer,
-  ResumableMaterialTransfer
+  ResumableMaterialTransfer,
+  SqlArtifactMetaStore,
+  openSqliteArtifactReferenceIndex,
+  openSqliteArtifactMetaStore
 } from '@keeco/artifacts';
 import { documentDigest, type DocumentConsumerGuard } from '@keeco/document';
 import { LocalPeerSyncContent } from '../apps/api/src/local-peer-sync-content.js';
@@ -61,13 +66,11 @@ async function fixture() {
     await validate();
     return result;
   };
-  const meta = new SqliteArtifactMetaStore(db);
-  await meta.initialize();
+  const meta = await openSqliteArtifactMetaStore(db);
   const blobs = new FsBlobStore(join(root, 'objects'));
   let now = Date.now();
   const artifacts = new ArtifactService(meta, blobs, () => new Date(now));
-  const refs = new SqliteArtifactReferenceIndex(db);
-  await refs.initialize();
+  const refs = await openSqliteArtifactReferenceIndex(db);
   const policy = { review: async () => ({ allowed: true, disposition: 'fixed-copy' as const }) };
   const transfers = new ResumableMaterialTransfer(
     db,
@@ -241,7 +244,7 @@ it('holds export authorization at original artifact available commit and interru
     await f.restore();
     f.advance();
     const reopened = new ArtifactService(
-      new SqliteArtifactMetaStore(f.db),
+      new SqlArtifactMetaStore(sqliteEngine(f.db)),
       f.blobs,
       () => new Date(Date.now() + 30 * 60_000)
     );
@@ -268,12 +271,8 @@ it.each([
   async (point) => {
     const f = await fixture();
     try {
-      const sessions = new SqliteSessionStore(f.db, {
-        bindSessionRun: async () => ({ outcome: 'bound' as const })
-      });
-      await sessions.initialize();
-      const resources = new SqliteSessionResourceStore(f.db);
-      await resources.initialize();
+      const sessions = await openSqliteSessionStore(f.db);
+      const resources = await openSqliteSessionResourceStore(f.db);
       const documents = new SqliteDocumentStore(
         f.db,
         new DocumentContentStore(new FsObjectStore(join(f.root, 'document-objects')))
@@ -335,18 +334,17 @@ it.each([
       expect((await delivery.approve(scope, actor, manifestId)).outcome).toBe('approved');
       const gate = pause();
       const query = f.db.query.bind(f.db);
-      if (point !== 'allowed') {
+      if (point === 'member-before-receipt') {
+        const appendReceipt = resources.appendReceipt.bind(resources);
+        resources.appendReceipt = async (input) => {
+          await gate.wait();
+          return appendReceipt(input);
+        };
+      } else if (point !== 'allowed') {
         let paused = false;
         f.db.query = async (sql, params) => {
-          const atAvailable =
-            point.endsWith('available') &&
-            sql.startsWith('UPDATE artifacts SET') &&
-            params?.[0] === 'available';
-          const atReceipt =
-            point === 'member-before-receipt' &&
-            sql.includes('UPDATE session_delivery_manifests') &&
-            sql.includes('receipts=');
-          if (!paused && (atAvailable || atReceipt)) {
+          const atAvailable = sql.startsWith('UPDATE artifacts SET') && params?.[0] === 'available';
+          if (!paused && atAvailable) {
             paused = true;
             await gate.wait();
           }

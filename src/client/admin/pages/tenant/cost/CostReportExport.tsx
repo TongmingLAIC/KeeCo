@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, Modal, Select } from '@keeco/components/basic';
 import { downloadBlob } from '@keeco/components/advanced/usageInsightExportBuilders';
 import {
-  apiKeyUnavailable,
   fetchCostReport,
   moneyLabel,
   type CostGroup,
@@ -69,8 +68,7 @@ function reportSheets(report: CostReport, range: CostRange) {
     },
     group('趋势', '时间', report.trend),
     group('智能体分布', '智能体', report.byAgent),
-    group('模型用量', '模型', report.byModel),
-    { sheet: 'API Key 用量', data: [[apiKeyUnavailable]] }
+    group('模型用量', '模型', report.byModel)
   ];
 }
 
@@ -85,12 +83,6 @@ async function reportImage(sheets: ReturnType<typeof reportSheets>) {
     const heading = document.createElement('h2');
     heading.textContent = sheet.sheet;
     content.append(heading);
-    if (sheet.sheet === 'API Key 用量') {
-      const note = document.createElement('p');
-      note.textContent = apiKeyUnavailable;
-      content.append(note);
-      continue;
-    }
     const summary = sheet.sheet === '汇总';
     if (summary) {
       const meta = document.createElement('p');
@@ -223,9 +215,9 @@ export function CostReportExport({
           <CostRangeFields range={range} onChange={setRange} billing={billing} disabled={busy} />
           <dl className="keeco-cost-facts">
             <dt>包含内容</dt>
-            <dd>汇总、趋势、智能体、模型、API Key 分布</dd>
+            <dd>汇总、趋势、智能体分布、模型用量</dd>
           </dl>
-          <small>导出沿用当前企业和数据权限。{apiKeyUnavailable}</small>
+          <small>导出沿用当前企业和数据权限。</small>
         </div>
       )}
     </Modal>

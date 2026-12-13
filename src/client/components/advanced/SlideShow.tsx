@@ -1,10 +1,10 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { Button as ControlButton, CloseButton } from '@keeco/components/basic/Controls';
 import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, MessageSquareText, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, MessageSquareText } from 'lucide-react';
 import './SlideShow.css';
 
 export interface SlideShowSlide {
@@ -116,9 +116,7 @@ export function SlideShow<S extends SlideShowSlide>({
         <span>
           {index + 1} / {slides.length}
         </span>
-        <ControlButton htmlType="button" aria-label={interfaceCopy('退出放映')} onClick={onClose}>
-          <X size={20} />
-        </ControlButton>
+        <CloseButton label={interfaceCopy('退出放映')} iconSize={20} onClick={onClose} />
       </header>
       <main>
         {svg ? (

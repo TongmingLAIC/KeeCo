@@ -70,7 +70,34 @@ spec:
       hosts:
         - desktop
         - web
+    sessions.files.read:
+      order: 5
+      resourceType: sessions
+      title: 读取工作区文件
+      description: 读取、浏览和搜索当前会话获准访问的工作区文件。
+      group: 工作区文件
+      effect: none
+      hosts: [desktop, web]
+    sessions.files.write:
+      order: 6
+      resourceType: sessions
+      title: 修改工作区文件
+      description: 在当前会话获准访问的工作区创建、编辑或移除文件和目录。
+      group: 工作区文件
+      effect: external-unknown
+      hosts: [desktop, web]
   operations:
+    local.paths.search:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: 查找本机路径
+      description: 查找当前设备所有者主目录内允许检索的文件或目录名称。
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: sessions.files.read
     sessions.createDraft:
       kind: application
       entry: keeco-sessions
@@ -346,8 +373,8 @@ spec:
       activity: resourceRead
       entry: keeco-sessions
       version: 1.0.0
-      title: session.resource.read
-      description: session.resource.read
+      title: 读取参考资料
+      description: 读取会话已关联的资源版本或项目引用的固定资料版本。
       availability: host
       permissions:
         sessions:

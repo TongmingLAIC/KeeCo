@@ -21,7 +21,9 @@ import {
 
 async function openNodeDriver(): Promise<SqliteDriverHandle> {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-driver-conf-'));
-  const db = await SqliteDatabase.open(join(directory, 'keeco.sqlite3'));
+  const db = await SqliteDatabase.open(join(directory, 'keeco.sqlite3'), {
+    transactionIdleMs: 250
+  });
   // Compile-time structural proof: the Node transport satisfies the portable
   // port without an adapter — method bivariance accepts its mutable arrays
   // where the port declares readonly statement lists.
@@ -69,5 +71,46 @@ describe('data: sqlite driver conformance (Node owner transport)', () => {
         await handle.cleanup();
       }
     });
+  }
+});
+
+it('verifies commit guards inside an interactive transaction, at its start and at its commit', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-driver-guard-'));
+  const db = await SqliteDatabase.open(join(directory, 'keeco.sqlite3'));
+  try {
+    await db.transaction([
+      { sql: 'CREATE TABLE admission(active INTEGER NOT NULL)' },
+      { sql: 'INSERT INTO admission VALUES(1)' },
+      { sql: 'CREATE TABLE guarded_content(value TEXT)' }
+    ]);
+    const guards = [
+      {
+        sql: 'SELECT active FROM admission WHERE active=1',
+        expectRows: 1,
+        beforeCommit: true as const
+      }
+    ];
+    const write = (value: string, revoke = false) =>
+      db.withCommitGuard(guards, () =>
+        db.transact(async (tx) => {
+          await tx.run([{ sql: 'INSERT INTO guarded_content VALUES(?)', params: [value] }]);
+          if (revoke) await tx.run([{ sql: 'UPDATE admission SET active=0' }]);
+        })
+      );
+    await write('admitted');
+    await expect(write('revoked before commit', true)).rejects.toMatchObject({
+      code: 'sqlite_compare_and_swap_failed'
+    });
+    await db.query('UPDATE admission SET active=0');
+    await expect(write('refused at start')).rejects.toMatchObject({
+      code: 'sqlite_compare_and_swap_failed'
+    });
+    expect((await db.query('SELECT value FROM guarded_content')).rows).toEqual([
+      { value: 'admitted' }
+    ]);
+    expect((await db.query('SELECT active FROM admission')).rows).toEqual([{ active: 0 }]);
+  } finally {
+    await db.close();
+    await rm(directory, { recursive: true, force: true });
   }
 });

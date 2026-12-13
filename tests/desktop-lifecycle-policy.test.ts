@@ -85,7 +85,7 @@ async function withDesktopHost(
     requestSingleInstanceLock: () => true,
     getPath: () => root,
     getAppPath: () => desktopPath,
-    getLocale: () => 'en-US',
+    getPreferredSystemLanguages: () => ['en-US'],
     getVersion: () => '0.0.0-test',
     isHidden: () => appHidden,
     show: noop,
@@ -197,8 +197,9 @@ async function withDesktopHost(
     await import('../apps/desktop/src/main.js');
     await enteredMaintenance.promise;
     duringStartupMaintenance?.(powerMonitor);
-    releaseMaintenance.resolve();
     const updates = await ready.promise;
+    expect(windowUrl).toBe(`${origin}/`);
+    releaseMaintenance.resolve();
     await test({
       app,
       powerMonitor,

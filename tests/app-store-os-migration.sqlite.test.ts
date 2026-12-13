@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteAppStoreCatalog } from '@keeco/plugin-platform/resources';
+import { openSqliteAppStoreCatalog } from '@keeco/plugin-platform/resources';
 import { appStoreCatalogSchema } from '../packages/plugin-platform/dist/resources/sqlite-schema.js';
 
 it('forward-migrates populated legacy kinds without changing IDs, version bytes, foreign keys or immutable guards', async () => {
@@ -51,7 +51,7 @@ it('forward-migrates populated legacy kinds without changing IDs, version bytes,
     ]);
     const tables = ['store_items', 'store_versions', 'store_item_heads', 'retained_reference'];
     const before = await Promise.all(tables.map((table) => db.query(`SELECT * FROM ${table}`)));
-    let catalog = await SqliteAppStoreCatalog.open(db);
+    let catalog = await openSqliteAppStoreCatalog(db);
     expect(
       await Promise.all(
         tables.map((table) =>
@@ -77,7 +77,7 @@ it('forward-migrates populated legacy kinds without changing IDs, version bytes,
     expect(created.kind).toBe('os-app');
     await db.close();
     db = await SqliteDatabase.open(join(root, 'store.sqlite'));
-    catalog = await SqliteAppStoreCatalog.open(db);
+    catalog = await openSqliteAppStoreCatalog(db);
     expect((await catalog.getItem(owner, created.id))?.kind).toBe('os-app');
     expect(
       (await db.query('SELECT kind FROM plugin_resource_items WHERE id=?', [itemId])).rows[0]?.[

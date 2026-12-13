@@ -1,5 +1,9 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { AssetLocalization } from '@keeco/contracts';
+import {
+  readsModelDirectoryOnSelection,
+  requiresManualModelRegistration
+} from '@keeco/contracts/omniroute/model-service-setup';
 import { AssetLocalizationFields } from './AssetLocalizationFields';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import {
@@ -97,6 +101,7 @@ export interface ModelCatalogFormValues extends AssetLocalization {
 export interface ModelCatalogProviderOption {
   value: string;
   label: ReactNode;
+  baseUrl?: string;
   searchLabel?: string;
   searchText?: string;
 }
@@ -296,6 +301,24 @@ export function ModelCatalogForm<T extends object>({
   const modelSpecs = specsUnavailable ? [] : (modelSpecsQuery?.data ?? suppliedModelSpecs);
   const selectedModelSpecId = Form.useWatch('modelSpecId', { form: catalogForm, preserve: true });
   const selectedModelSpec = modelSpecs.find((spec) => spec.id === selectedModelSpecId);
+  const providerId = Form.useWatch('providerId', { form: catalogForm, preserve: true });
+  const providerBaseUrl = providerOptions.find((option) => option.value === providerId)?.baseUrl;
+  // A directory read only while configuring a connection cannot confirm an ID entered here.
+  const manualRegistration =
+    requiresManualModelRegistration(providerBaseUrl) ||
+    !readsModelDirectoryOnSelection(providerBaseUrl);
+  const upstreamModelField = (
+    <Form.Item
+      name="upstreamModelId"
+      noStyle
+      rules={[{ required: true, message: '请输入模型 ID' }]}
+    >
+      <Input
+        aria-label={upstreamModelIdLabel}
+        placeholder={manualRegistration ? undefined : upstreamModelIdPlaceholder}
+      />
+    </Form.Item>
+  );
 
   const handleModelSpecChange = (modelSpecId?: string) => {
     const spec = modelSpecs.find((item) => item.id === modelSpecId);
@@ -425,26 +448,23 @@ export function ModelCatalogForm<T extends object>({
               onChange={onProviderChange}
             />
           </Form.Item>
-          <Form.Item label={upstreamModelIdLabel} required>
-            <FieldActions
-              field={
-                <Form.Item
-                  name="upstreamModelId"
-                  noStyle
-                  rules={[{ required: true, message: '请输入模型 ID' }]}
-                >
-                  <Input
-                    aria-label={upstreamModelIdLabel}
-                    placeholder={upstreamModelIdPlaceholder}
-                  />
-                </Form.Item>
-              }
-              actions={
-                <Button loading={checkingModel} onClick={onCheckModel}>
-                  {interfaceCopy('验证')}
-                </Button>
-              }
-            />
+          <Form.Item
+            label={upstreamModelIdLabel}
+            required
+            extra={manualRegistration ? interfaceCopy('填写模型 ID 或推理接入点 ID。') : undefined}
+          >
+            {!manualRegistration && onCheckModel ? (
+              <FieldActions
+                field={upstreamModelField}
+                actions={
+                  <Button loading={checkingModel} onClick={onCheckModel}>
+                    {interfaceCopy('验证')}
+                  </Button>
+                }
+              />
+            ) : (
+              upstreamModelField
+            )}
           </Form.Item>
           <Form.Item
             label={interfaceCopy('上游模型名称')}

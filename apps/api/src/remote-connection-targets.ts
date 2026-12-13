@@ -2,7 +2,7 @@ import type { OwnerScopeRef } from '@keeco/contracts';
 import type {
   AccountConnection,
   OutboundCredentialPort,
-  SqliteAccountConnections
+  AccountConnections
 } from '@keeco/identity';
 import {
   remoteConnectionOrigin,
@@ -13,7 +13,7 @@ import {
 /** Resolves references against the device owner and its actual account links, never array order. */
 export function createRemoteConnectionTargets(options: {
   currentOwner: () => Promise<{ ownerId: string; tenantId: string; userId: string } | null>;
-  links: Pick<SqliteAccountConnections, 'list'>;
+  links: Pick<AccountConnections, 'list'>;
   trust: Pick<OutboundCredentialPort, 'outboundCredentialOf'>;
 }): Pick<HttpRemoteIndexOptions, 'targetFor' | 'linkIdsFor'> {
   const unavailable = (): RemoteCloudTarget => ({ linkId: null, origin: null, credential: null });

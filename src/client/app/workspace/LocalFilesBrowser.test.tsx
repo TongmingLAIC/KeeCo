@@ -22,12 +22,60 @@ function show(host: DesktopLocalFiles) {
   return render(
     <MemoryRouter>
       <LocalFoldersProvider host={host}>
-        <MaterialsNavigation current="local" />
+        <MaterialsNavigation area="files" current="local" />
         <LocalFilesBrowser />
       </LocalFoldersProvider>
     </MemoryRouter>
   );
 }
+
+async function directoryActions() {
+  fireEvent.click(screen.getByRole('button', { name: '文件操作' }));
+  return within(await screen.findByRole('menu'));
+}
+
+async function chooseFolderFromMenu() {
+  fireEvent.click((await directoryActions()).getByRole('menuitem', { name: '打开文件夹' }));
+}
+
+it('resolves absolute Windows addresses through the open folder handle', async () => {
+  const root = { token: 'selected', name: 'Application', trusted: false, path: 'D:\\Application' };
+  const host: DesktopLocalFiles = {
+    choose: vi.fn(async () => root),
+    list: vi.fn<DesktopLocalFiles['list']>(async (_token, parts) =>
+      parts.length
+        ? [{ name: 'notes.txt', kind: 'document' }]
+        : [{ name: 'KeeCo Files', kind: 'directory' }]
+    ),
+    setTrust: vi.fn(),
+    createFolder: vi.fn().mockResolvedValue(true),
+    open: vi.fn(),
+    close: vi.fn(async () => {})
+  };
+  show(host);
+  fireEvent.click(screen.getByRole('button', { name: '打开文件夹' }));
+  await screen.findByRole('button', { name: 'KeeCo Files' });
+  expect(screen.queryByRole('button', { name: '新建' })).toBeNull();
+  expect(screen.queryByRole('group', { name: '所选文件操作' })).toBeNull();
+  const address = () => screen.getByRole('button', { name: '输入文件夹路径' });
+  expect(address().textContent).toBe('D:\\Application');
+  const edit = () => fireEvent.click(address());
+  const submit = (value: string) => {
+    fireEvent.change(screen.getByRole('textbox', { name: '文件夹路径' }), { target: { value } });
+    fireEvent.click(screen.getByRole('button', { name: '打开' }));
+  };
+  edit();
+  submit('cd /d "d:\\application\\keeco files"');
+  await screen.findByRole('button', { name: 'notes.txt' });
+  expect(address().textContent).toBe('D:\\Application\\KeeCo Files');
+  expect(host.list).toHaveBeenLastCalledWith(root.token, ['KeeCo Files']);
+  vi.mocked(host.list).mockClear();
+  edit();
+  submit('D:\\Application\\..\\ApplicationOld');
+  await screen.findByText('请先用「打开文件夹」选择目标目录。');
+  expect(host.list).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'notes.txt' })).toBeTruthy();
+});
 
 it('previews host-authorized bytes without launching an application or importing a document', async () => {
   const host: DesktopLocalFiles = {
@@ -70,14 +118,12 @@ it('keeps the current directory on picker cancellation and releases its handle w
   fireEvent.click(await screen.findByRole('button', { name: 'Notes' }));
   expect(await screen.findByRole('button', { name: 'plan.txt' })).toBeTruthy();
   expect(host.list).toHaveBeenLastCalledWith(root.token, ['Notes']);
-  fireEvent.click(screen.getByRole('button', { name: '打开文件夹' }));
-  await waitFor(() =>
-    expect(
-      (screen.getByRole('button', { name: '信任此文件夹' }) as HTMLButtonElement).disabled
-    ).toBe(false)
-  );
-  fireEvent.click(screen.getByRole('button', { name: '信任此文件夹' }));
-  expect(await screen.findByRole('button', { name: '撤销信任' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '打开文件夹' })).toBeNull();
+  expect(screen.queryByRole('complementary', { name: '文件资源管理器' })).toBeNull();
+  await chooseFolderFromMenu();
+  await waitFor(() => expect(host.choose).toHaveBeenCalledTimes(2));
+  fireEvent.click((await directoryActions()).getByRole('menuitem', { name: '信任此文件夹' }));
+  await waitFor(() => expect(host.setTrust).toHaveBeenCalledWith(root.token, true));
   fireEvent.click(screen.getByRole('button', { name: 'plan.txt' }));
   expect(await screen.findByText('已用默认应用打开文件。')).toBeTruthy();
   expect(host.open).toHaveBeenCalledWith(root.token, ['Notes', 'plan.txt']);
@@ -107,28 +153,41 @@ it('shows the centered primary action, switches original roots at their last loc
     close: vi.fn<DesktopLocalFiles['close']>().mockResolvedValue(undefined)
   };
   const ui = show(host);
-  const choose = () => fireEvent.click(screen.getByRole('button', { name: '打开文件夹' }));
-  const rail = () => within(screen.getByRole('list', { name: '已打开的文件夹' }));
+  const sidebar = within(screen.getByRole('navigation', { name: '文件位置' }));
   const primary = screen.getByRole('button', { name: '打开文件夹' });
   expect(primary.closest('.content-state--fill')).toBeTruthy();
   expect(primary.className).toContain('variant-solid');
-  choose();
+  fireEvent.click(primary);
   fireEvent.click(await screen.findByRole('button', { name: 'Drafts' }));
   await screen.findByRole('button', { name: 'a-file.txt' });
-  choose();
+  await chooseFolderFromMenu();
   await screen.findByRole('button', { name: 'b-file.txt' });
-  fireEvent.click(rail().getByRole('button', { name: 'Design' }));
+  expect(sidebar.queryByText('Notes')).toBeNull();
+  const switchFolder = (await directoryActions()).getByRole('menuitem', {
+    name: /^已打开的文件夹/
+  });
+  fireEvent.mouseEnter(switchFolder);
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Design' }));
   await screen.findByRole('button', { name: 'a-file.txt' });
   expect(host.list).toHaveBeenLastCalledWith(a.token, ['Drafts']);
-  choose();
+  fireEvent.click(
+    within(screen.getByRole('navigation', { name: '文件夹路径' })).getByRole('button', {
+      name: '此电脑'
+    })
+  );
+  const root = within(screen.getByLabelText('此电脑文件区域'));
+  expect(root.getByRole('button', { name: 'Design' })).toBeTruthy();
+  expect(root.getByRole('button', { name: 'Notes' })).toBeTruthy();
+  expect(root.queryByRole('button', { name: 'a-file.txt' })).toBeNull();
+  await chooseFolderFromMenu();
+  await screen.findByRole('button', { name: 'a-file.txt' });
   await waitFor(() => expect(host.choose).toHaveBeenCalledTimes(3));
-  expect(rail().getAllByRole('button')).toHaveLength(2);
-  choose();
+  await chooseFolderFromMenu();
   await screen.findByRole('button', { name: 'c-file.txt' });
-  expect(screen.queryByRole('list', { name: '已打开的文件夹' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '关闭文件夹 C:\\' }));
+  const driveActions = await directoryActions();
+  expect(driveActions.queryByRole('menuitem', { name: /^已打开的文件夹/ })).toBeNull();
+  fireEvent.click(driveActions.getByRole('menuitem', { name: '关闭文件夹 C:\\' }));
   await screen.findByRole('button', { name: 'b-file.txt' });
-  expect(rail().getAllByRole('button')).toHaveLength(2);
   ui.unmount();
   expect(host.close.mock.calls.map(([token]) => token).sort()).toEqual(['a', 'b', 'c']);
 });
@@ -156,7 +215,7 @@ it('loads the next native page on demand', async () => {
   expect(screen.queryByRole('button', { name: '加载更多' })).toBeNull();
 });
 
-it('creates a folder from the tree in the chosen parent while the list stays at the root', async () => {
+it('creates a folder in the selected row without leaving the current directory', async () => {
   const host: DesktopLocalFiles = {
     choose: async () => ({ token: 'chosen', name: 'Docs', trusted: true }),
     list: async (_, parts) => (parts.length ? [] : [{ name: 'Notes', kind: 'directory' }]),
@@ -168,8 +227,7 @@ it('creates a folder from the tree in the chosen parent while the list stays at 
   };
   show(host);
   fireEvent.click(screen.getByRole('button', { name: '打开文件夹' }));
-  const tree = await screen.findByRole('tree', { name: 'Docs' });
-  fireEvent.contextMenu(await within(tree).findByRole('treeitem', { name: 'Notes' }));
+  fireEvent.contextMenu(await screen.findByRole('button', { name: 'Notes' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '新建文件夹' }));
   const modal = await screen.findByRole('dialog');
   expect(modal.textContent).toContain('Docs / Notes');
@@ -180,7 +238,7 @@ it('creates a folder from the tree in the chosen parent while the list stays at 
   );
 });
 
-it('returns from a nested tree preview to the original listing with the file still selected', async () => {
+it('returns from a nested file preview to its row in the original directory', async () => {
   const host: DesktopLocalFiles = {
     choose: async () => ({ token: 'picked', name: 'Docs', trusted: false }),
     list: async (_, parts) =>
@@ -202,14 +260,13 @@ it('returns from a nested tree preview to the original listing with the file sti
   };
   show(host);
   fireEvent.click(screen.getByRole('button', { name: '打开文件夹' }));
-  const tree = await screen.findByRole('tree', { name: 'Docs' });
-  fireEvent.click(await within(tree).findByText('Notes'));
-  fireEvent.click(await within(tree).findByText('draft.txt'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Notes' }));
+  const row = await screen.findByRole('button', { name: 'draft.txt' });
+  row.focus();
+  fireEvent.keyDown(row, { key: ' ' });
   await screen.findByText('nested draft');
   expect(host.read).toHaveBeenCalledWith('picked', ['Notes', 'draft.txt']);
   fireEvent.keyDown(screen.getByRole('region', { name: '预览' }), { key: 'Escape' });
-  expect(await screen.findByRole('button', { name: 'draft.txt' })).toBeTruthy();
-  expect(
-    within(tree).getByRole('treeitem', { name: 'draft.txt' }).getAttribute('aria-selected')
-  ).toBe('true');
+  expect(await screen.findByRole('button', { name: 'draft.txt' })).toBe(row);
+  expect(document.activeElement).toBe(row);
 });

@@ -6,14 +6,15 @@ import {
   type AccountMergePort,
   type AccountMergeProof
 } from './account-merge.js';
-import { SqliteAccountMergeStore } from './account-merge-sqlite.js';
+import { sqliteEngine } from '@keeco/storage/driver';
+import { openSqliteAccountMergeStore } from './account-merge-store.js';
 import {
-  SqliteAccountClaimWrites,
+  AccountClaimWrites,
   type AccountClaimWritePort,
   type ClaimedAccountImport
 } from './account-claim-writes.js';
 import type { AccountPrincipal } from './account-identity.js';
-import { SqliteAccountClaimProofs, type AccountClaimProofPort } from './sync-governance.js';
+import { openSqliteAccountClaimProofs, type AccountClaimProofPort } from './sync-governance.js';
 import type { SqliteOwnerDatabase } from './account-store-sqlite.js';
 
 // The import vocabulary (and its typed code union) lives with the write port;
@@ -26,7 +27,7 @@ export type { ClaimedAccountImport } from './account-claim-writes.js';
  * 冲突证明与撤销; EC-03b/EC-05c identity half).
  *
  * This is the ONE call a composition site (A01 route) makes for a claim: it
- * verifies the same-human proofs (SqliteAccountClaimProofs — live local proof
+ * verifies the same-human proofs (AccountClaimProofs — live local proof
  * + complete remote attestation), enforces claim sanity, and drives the
  * identity-side merge to the caller's chosen survivor — receipted, resumable,
  * idempotent on re-drive. Without this face every route would hand-assemble
@@ -101,13 +102,13 @@ export class AccountClaimAuthorizer {
     const now = deps.now ?? (() => new Date());
     const proofs =
       deps.proofs ??
-      (await SqliteAccountClaimProofs.open(db, {
+      (await openSqliteAccountClaimProofs(db, {
         accounts: deps.accounts,
         ...(deps.now ? { now: deps.now } : {})
       }));
     const merge =
       deps.merge ??
-      (await SqliteAccountMergeStore.open(
+      (await openSqliteAccountMergeStore(
         db,
         async (token: string) => {
           const principal: AccountPrincipal | null = await deps.accounts.resolve(token);
@@ -115,7 +116,8 @@ export class AccountClaimAuthorizer {
         },
         { ...(deps.now ? { now: deps.now } : {}) }
       ));
-    const writes = deps.writes ?? new SqliteAccountClaimWrites(db, now);
+    const writes =
+      deps.writes ?? new AccountClaimWrites(sqliteEngine(db), { now, claimImport: true });
     return new AccountClaimAuthorizer(proofs, merge, writes, now);
   }
 

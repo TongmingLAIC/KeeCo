@@ -20,7 +20,7 @@ import type { ExecutionBinding, ExecutionPrincipal } from '../execution/binding.
 import type {
   ApprovalDecisionInput,
   ApprovalDecisionResult,
-  ApprovalWaiver
+  CallVerdict
 } from '../domain/approval.js';
 import type { AcceptedRunHistory } from '../execution/history.js';
 import type { RunContextReference } from '../context.js';
@@ -153,8 +153,11 @@ export interface CreateCallInput {
   idempotencyKey: string;
   sideEffect: SideEffect;
   deadlineAt: Date | null;
-  /** Records an approvable call as approved by policy instead of pending. */
-  approvalWaiver?: ApprovalWaiver | null;
+  /**
+   * The permission policy's verdict for the call. Absent when nobody answered for it:
+   * the ledger then lets only a read through and refuses the rest with the reason.
+   */
+  approvalVerdict?: CallVerdict | null;
   /** A tool absent from the sealed run receives a terminal receipt without an attempt. */
   preDispatchError?: NonNullable<CallRecord['error']>;
   now: Date;
@@ -471,6 +474,11 @@ export interface RunStore {
   ): Promise<import('../tool-evidence.js').RunToolEvidence | null>;
   /** Only names returned by committed native tools.load discovery calls, newest first. */
   listNativeDiscoveredTools?(runId: string): Promise<string[]>;
+  /** Arguments of the successful native calls of these tools in every Run of the Run's Session. */
+  listSessionNativeToolCalls?(
+    runId: string,
+    tools: readonly string[]
+  ): Promise<Array<{ tool: string; arguments: Record<string, unknown> }>>;
   /** Read-only successful native dispatch receipts from the same Run ledger. */
   listNativeToolResults?(
     runId: string,
@@ -502,7 +510,7 @@ export interface RunStore {
     recheckApproval?: (
       run: RunRecord,
       call: CallRecord
-    ) => Promise<import('../domain/approval.js').ApprovalWaiver | null>;
+    ) => Promise<import('../domain/approval.js').CallVerdict | null>;
     selectTarget?: (info: { call: CallRecord; run: RunRecord }) => {
       id: string;
       kind: 'local-trusted' | 'sandbox' | 'remote-device';
@@ -591,10 +599,6 @@ export interface RunStore {
     now: Date;
     limit: number;
     canServeRun?: (run: RunRecord) => boolean;
-    recheckApproval?: (
-      run: RunRecord,
-      call: CallRecord
-    ) => Promise<import('../domain/approval.js').ApprovalWaiver | null>;
   }): Promise<RecoveryAction[]>;
 
   /**

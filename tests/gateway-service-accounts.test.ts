@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { MemoryDirectoryTx } from '@keeco/identity';
+import type { DirectoryTx } from '@keeco/identity';
 import {
   CURRENT_HASH_SCHEME,
   GatewayKeyError,
@@ -396,7 +396,10 @@ describe('audit and transaction discipline (memory)', () => {
   it('rejects null, undefined and foreign handles at every governed write port', async () => {
     const stack = makeStack();
     const bad: unknown[] = [null, undefined, {}, { gatewayKeyTx: 'forged' }];
-    const foreign = new MemoryDirectoryTx(() => {}); // identity subsystem handle
+    const foreign: DirectoryTx = {
+      directoryTx: 'identity-directory-tx',
+      storage: {} as DirectoryTx['storage']
+    }; // identity subsystem handle
     const iso = now().toISOString();
 
     for (const handle of [...bad, foreign]) {

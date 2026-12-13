@@ -1,0 +1,43 @@
+.keeco-mobile-action-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: none;
+  gap: var(--keeco-space-2);
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: calc(var(--keeco-mobile-bar-height) + var(--keeco-safe-bottom));
+  padding: var(--keeco-space-2) max(var(--keeco-space-4), var(--keeco-safe-right))
+    calc(var(--keeco-space-2) + var(--keeco-safe-bottom))
+    max(var(--keeco-space-4), var(--keeco-safe-left));
+  border-top: 1px solid var(--keeco-color-split);
+  background: var(--keeco-color-bg-container);
+}
+.keeco-mobile-action-bar[data-placement='inline'] {
+  position: sticky;
+  bottom: var(--keeco-keyboard-inset);
+  z-index: 1;
+}
+.keeco-mobile-action-bar-secondary,
+.keeco-mobile-action-bar-primary {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+}
+.keeco-mobile-action-bar-secondary {
+  margin-inline-end: auto;
+}
+.keeco-mobile-action-bar :is(button, a).keeco-button {
+  min-width: var(--keeco-touch-target);
+  min-height: var(--keeco-touch-target);
+}
+/* An action that renders nothing leaves no bar behind. */
+.keeco-mobile-action-bar:not(
+  :has(.keeco-mobile-action-bar-primary > *, .keeco-mobile-action-bar-secondary > *)
+) {
+  display: none;
+}
+.keeco-mobile-shell-action-bar:empty {
+  display: none;
+}

@@ -28,6 +28,8 @@ import { agentCreatorInput } from './input.js';
 import { creatorAgentSpec, type CreatorAgentContent, type CreatorAgentResources } from './spec.js';
 
 const contentSchema = agentCreatorInput.omit({ newSkills: true, examples: true });
+const missingModelMessage =
+  '草稿尚未绑定可发布的模型。请让助手用当前会话的目录模型修订草稿后再测试。若当前模型仅支持对话，请从模型目录选择可用模型。';
 type Authoring = {
   key: string;
   content: CreatorAgentContent;
@@ -159,10 +161,7 @@ export function createCreatorAgentDomain(options: CreatorAgentDomainOptions): Cr
       throw new CreatorError('creator_candidate_changed');
     const authoring = context(candidate.draft);
     if (!authoring.resources.model)
-      throw new CreatorError(
-        'creator_model_required',
-        '草稿已保留，请在当前会话选择可用模型后再测试。'
-      );
+      throw new CreatorError('creator_model_required', missingModelMessage);
     const spec = original(candidate.draft);
     if (creatorDigest(candidate.snapshot['spec']) !== creatorDigest(spec))
       throw new CreatorError('creator_candidate_changed');
@@ -393,10 +392,7 @@ export function createCreatorAgentDomain(options: CreatorAgentDomainOptions): Cr
     },
     async freeze({ actor, draft, dependencies }) {
       if (!context(draft).resources.model)
-        throw new CreatorError(
-          'creator_model_required',
-          '草稿已保留，请在当前会话选择可用模型后再测试。'
-        );
+        throw new CreatorError('creator_model_required', missingModelMessage);
       const current = await owned(actor, draft.entityId);
       const spec = original(draft);
       if (current.version !== draft.version || current.digest !== canonicalizeSpec(spec).digest)

@@ -4,11 +4,13 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { SqliteDatabase } from '@keeco/storage/local';
+import { resolvePersonalDataRoot, SqliteDatabase } from '@keeco/storage/local';
 import { delegationReceiveOrderResponseSchema } from '@keeco/contracts';
+import { sqliteEngine } from '@keeco/storage/driver';
 import {
   RemoteDelegationService,
-  SqliteDelegationInboxStore,
+  SqlDelegationInboxStore,
+  openSqliteDelegationInboxStore,
   type DelegationOrderIdentity,
   type DelegationOrderPayload,
   type RemoteDelegationExecutionPort
@@ -29,7 +31,7 @@ import type { FastifyInstance } from 'fastify';
  * WRITTEN, NOT RUN — executed in the unified verification phase.
  *
  * The route layer is tested over A04's REAL RemoteDelegationService and the
- * REAL durable SqliteDelegationInboxStore ('delegations' domain v1); only the
+ * REAL durable SqlDelegationInboxStore ('delegations' domain v1); only the
  * execution port is scripted — that is exactly the seam the host injects
  * (A04's AgentRun binding), so no facade behavior is faked. The H09 version
  * gate, R01 same-key replay, R07 divergent digest, R17 cancel barrier, R18
@@ -143,9 +145,8 @@ describe('delegation transport routes (target side)', () => {
 
   beforeAll(async () => {
     directory = await mkdtemp(join(tmpdir(), 'keeco-deleg-transport-'));
-    database = await SqliteDatabase.open(join(directory, 'data', 'keeco.sqlite3'));
-    const inbox = new SqliteDelegationInboxStore(database);
-    await inbox.initialize();
+    database = await SqliteDatabase.open(resolvePersonalDataRoot(directory).databaseFile);
+    const inbox = await openSqliteDelegationInboxStore(database);
     execution = scriptedExecution();
     currentTime = Date.now();
     service = new RemoteDelegationService({
@@ -284,7 +285,7 @@ describe('delegation transport routes (target side)', () => {
         payload: payload({ hardDeadline: currentTime - 1000 })
       })
     );
-    const inbox = new SqliteDelegationInboxStore(database);
+    const inbox = new SqlDelegationInboxStore(sqliteEngine(database));
     await inbox.collectRetained(TENANT, new Date(currentTime + 2000), 100);
     const response = await receive(
       order({ identity: { ...identity('order-stale', 1), initiatorScope: closedScope } })
@@ -484,11 +485,10 @@ describe('delegation transport bounded pause (R13, A04 round 16)', () => {
 
   beforeAll(async () => {
     directory = await mkdtemp(join(tmpdir(), 'keeco-deleg-pause-'));
-    database = await SqliteDatabase.open(join(directory, 'data', 'keeco.sqlite3'));
+    database = await SqliteDatabase.open(resolvePersonalDataRoot(directory).databaseFile);
     // THE capacity is the story: one live order — the store's construction
     // option, exactly as the host would configure a bounded queue.
-    const inbox = new SqliteDelegationInboxStore(database, { maxLiveOrders: 1 });
-    await inbox.initialize();
+    const inbox = await openSqliteDelegationInboxStore(database, { maxLiveOrders: 1 });
     execution = scriptedExecution();
     const frozen = Date.now();
     service = new RemoteDelegationService({
@@ -595,9 +595,8 @@ describe('delegation transport device-credential path (03b, §9.6 amendment)', (
 
   beforeAll(async () => {
     directory = await mkdtemp(join(tmpdir(), 'keeco-deleg-device-'));
-    database = await SqliteDatabase.open(join(directory, 'data', 'keeco.sqlite3'));
-    const inbox = new SqliteDelegationInboxStore(database);
-    await inbox.initialize();
+    database = await SqliteDatabase.open(resolvePersonalDataRoot(directory).databaseFile);
+    const inbox = await openSqliteDelegationInboxStore(database);
     execution = scriptedExecution();
     const service = new RemoteDelegationService({
       inbox,

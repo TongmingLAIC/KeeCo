@@ -9,7 +9,7 @@ import type {
   RepositoryCloneRecoveryReview,
   RepositoryCloneView
 } from '@keeco/contracts';
-import { ProjectError, type ProjectActor, type SqliteProjects } from '../sessions/index.js';
+import { ProjectError, type ProjectActor, type SqlProjects } from '../sessions/index.js';
 import type { LocalProjectFolders, LocalCloneDirectoryReceipt } from '../projects/local-folders.js';
 import {
   NativeRepositoryCloneRunner,
@@ -39,7 +39,7 @@ export class LocalRepositoryClones {
   >();
   constructor(
     private readonly db: SqliteDatabase,
-    private readonly projects: SqliteProjects,
+    private readonly projects: SqlProjects,
     private readonly folders: LocalProjectFolders,
     private readonly runner: RepositoryCloneRunner = new NativeRepositoryCloneRunner()
   ) {}
@@ -473,7 +473,7 @@ declare module '@keeco/cordis' {
 }
 export function createLocalRepositoryClonesPlugin(options: {
   db: SqliteDatabase;
-  projects: SqliteProjects;
+  projects: SqlProjects;
   folders: LocalProjectFolders;
   runner?: RepositoryCloneRunner;
 }): Plugin.Object {

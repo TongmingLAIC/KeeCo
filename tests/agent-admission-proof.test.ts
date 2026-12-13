@@ -1,7 +1,7 @@
 import { historicalAgentStore } from './helpers/historical-agent-store.js';
 import { boundedTestDatabase } from './helpers/bounded-test-database.js';
-import { SqliteDatabase } from '@keeco/storage';
-import { SqliteAgentPlatformStore } from '@keeco/agent-platform';
+import { SqliteDatabase, postgresEngine } from '@keeco/storage';
+import { SqlAgentPlatformStore, openSqliteAgentPlatformStore } from '@keeco/agent-platform';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { cp, mkdtemp, readdir, rm } from 'node:fs/promises';
@@ -17,7 +17,6 @@ import {
   NativeAgentBuildService,
   CandidateConfigurationService,
   InMemoryAgentPlatformStore,
-  PgAgentPlatformStore,
   admissionDigest,
   decisionDigest,
   releaseDigest,
@@ -314,10 +313,19 @@ async function database(directory = resolve('migrations')) {
   return { pool, schema };
 }
 pg('admission consumption (PostgreSQL)', () => {
-  contract(async () => new PgAgentPlatformStore((await database()).pool));
+  contract(
+    async () =>
+      new SqlAgentPlatformStore(postgresEngine((await database()).pool, { detached: true }), {
+        personalDataOwner: 'accountId'
+      })
+  );
   it('refuses a stored report snapshot changed after a real approval', async () => {
     const { pool } = await database();
-    const h = await seed(new PgAgentPlatformStore(pool));
+    const h = await seed(
+      new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+        personalDataOwner: 'accountId'
+      })
+    );
     const { decision } = await h.admission.requestAdmission(actor, h.target);
     await pool.query(
       "UPDATE agent_evidence SET snapshot=jsonb_set(snapshot,'{result}','\"failed\"') WHERE suite='policy'"
@@ -380,6 +388,6 @@ describe('SQLite native publication authority', () => {
         await rm(root, { recursive: true, force: true });
       }
     });
-    return SqliteAgentPlatformStore.open(db);
+    return openSqliteAgentPlatformStore(db);
   });
 });

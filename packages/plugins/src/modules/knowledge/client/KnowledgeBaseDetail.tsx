@@ -2,24 +2,21 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import './KnowledgeHubPage.css';
 import { MaterialDetailHeader } from '@keeco/components/advanced/resourceDocument/MaterialsCatalog';
-import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
+import { DocumentBrowser } from '@keeco/components/advanced/fileExplorer/DocumentBrowser';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { PrimaryActionButton } from '@keeco/components/basic/Controls';
 import {
   App as AntdApp,
   Button,
+  FilePicker,
   Input,
   InputNumber,
-  Popconfirm,
-  Progress,
   Skeleton,
-  Space,
-  Table,
   Tabs,
-  Tag,
-  Upload
+  Tag
 } from '@keeco/components/basic';
-import { Inbox, Pencil, Search, Trash2 } from 'lucide-react';
+import { Pencil, Search, Trash2, Upload } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type {
@@ -49,7 +46,6 @@ import {
   baseStatusLabels,
   baseStatusTagColors,
   documentStatusLabels,
-  documentStatusTagColors,
   documentTypeLabel,
   formatBytes,
   knowledgeKindLabel,
@@ -78,21 +74,22 @@ function DocumentsTab({
   scope,
   base,
   canManage,
-  documentId,
-  browseOnly = false
+  documentId
 }: {
   scope: KnowledgeScope;
   base: KnowledgeBase;
   canManage: boolean;
   documentId?: string;
-  browseOnly?: boolean;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  const { message } = AntdApp.useApp();
+  const { message, modal } = AntdApp.useApp();
   const upload = useUploadKnowledgeDocument(scope);
   const remove = useDeleteKnowledgeDocument(scope);
   const refresh = useRefreshKnowledgeDocument(scope);
+  const uploadPicker = useRef<HTMLInputElement>(null);
+  const [draggingFiles, setDraggingFiles] = useState(false);
+  const [uploadCount, setUploadCount] = useState(0);
   const [chunksDoc, setChunksDoc] = useState<KnowledgeDocument | null>(null);
   const openedSearchDocument = useRef<string | undefined>(undefined);
 
@@ -135,194 +132,172 @@ function DocumentsTab({
     return () => window.clearInterval(timer);
   }, [hasParsing, canManage]);
 
-  async function doUpload(file: File, onSuccess: () => void, onError: () => void) {
+  async function doUpload(file: File) {
+    setUploadCount((count) => count + 1);
     try {
       await upload.mutateAsync({ knowledgeBaseId: base.id, file });
-      message.success(`已上传「${file.name}」，处理完成后即可搜索`);
-      onSuccess();
+      message.success(interfaceCopy('已上传「{{v0}}」，处理完成后即可搜索', { v0: file.name }));
     } catch (error) {
-      message.error(error instanceof Error ? error.message : '上传失败');
-      onError();
+      message.error(error instanceof Error ? error.message : interfaceCopy('上传失败'));
+    } finally {
+      setUploadCount((count) => count - 1);
     }
   }
 
-  const columns = useMemo(
-    () => [
-      {
-        title: interfaceCopy('文件名'),
-        dataIndex: 'name',
-        key: 'name',
-        width: 240,
-        ellipsis: true,
-        render: (name: string, record: KnowledgeDocument) => (
-          <Button
-            type="text"
-            inline
-            className="knowledge-document-name"
-            onClick={() => setChunksDoc(record)}
-          >
-            <FileTypeIcon name={name} mediaType={record.mimeType} size={24} />
-            <span>{name}</span>
-          </Button>
-        )
-      },
-      {
-        title: interfaceCopy('类型'),
-        dataIndex: 'mimeType',
-        key: 'mimeType',
-        width: 100,
-        render: (value: string) => documentTypeLabel(value)
-      },
-      {
-        title: interfaceCopy('大小'),
-        dataIndex: 'sizeBytes',
-        key: 'sizeBytes',
-        width: 90,
-        render: (value: number) => formatBytes(value)
-      },
-      {
-        title: interfaceCopy('状态'),
-        dataIndex: 'status',
-        key: 'status',
-        width: 180,
-        render: (_: string, record: KnowledgeDocument) => (
-          <Space orientation="vertical" size={2}>
-            <Tag variant="filled" color={documentStatusTagColors[record.status]}>
-              {documentStatusLabels[record.status]}
-            </Tag>
-            {record.status === 'parsing' ? (
-              <Progress percent={record.parseProgress} size="small" />
-            ) : null}
-            {record.status === 'failed' && record.error ? (
-              <StatusNotice
-                as="span"
-                tone="error"
+  function uploadFiles(files: FileList | null) {
+    for (const file of Array.from(files ?? [])) {
+      if (file.size > maximumUploadBytes) {
+        message.error(interfaceCopy('「{{v0}}」超过 30MB 上限', { v0: file.name }));
+      } else if (
+        !allowedDocumentMimeTypes.includes(file.type.split(';', 1)[0]!.trim().toLowerCase())
+      ) {
+        message.error(interfaceCopy('「{{v0}}」的文件类型不受支持', { v0: file.name }));
+      } else {
+        void doUpload(file);
+      }
+    }
+  }
 
-                style={{ fontSize: 'calc(12px * var(--keeco-font-size-scale, 1))' }}
-              >
-                {record.error}
-              </StatusNotice>
-            ) : null}
-          </Space>
-        )
-      },
-      {
-        title: interfaceCopy('更新时间'),
-        dataIndex: 'updatedAt',
-        key: 'updatedAt',
-        width: 170,
-        render: (value: string) => formatFullDateTime(value)
-      },
-      {
-        title: interfaceCopy('操作'),
-        key: 'actions',
-        width: 120,
-        render: (_: unknown, record: KnowledgeDocument) => (
-          <Space size="small">
-            <Button
-              type="text"
-              color="primary"
-              variant="text"
-              size="small"
-              onClick={() => setChunksDoc(record)}
-            >
-              {interfaceCopy('查看内容')}
-            </Button>
-            {canManage ? (
-              <Popconfirm
-                title={interfaceCopy('删除文档')}
-                description={`「${record.name}」及其内容将从知识库中删除。`}
-                okText={interfaceCopy('删除')}
-                okButtonProps={{ danger: true }}
-                cancelText={interfaceCopy('取消')}
-                onConfirm={async () => {
-                  try {
-                    await remove.mutateAsync({ id: record.id, knowledgeBaseId: base.id });
-                    message.success('文档已删除');
-                  } catch (error) {
-                    message.error(error instanceof Error ? error.message : '删除失败');
-                  }
-                }}
-              >
-                <Button type="text" color="danger" variant="text" size="small">
-                  {interfaceCopy('删除')}
-                </Button>
-              </Popconfirm>
-            ) : null}
-          </Space>
+  function deleteDocument(document: KnowledgeDocument) {
+    modal.confirm({
+      title: interfaceCopy('删除文档'),
+      content: interfaceCopy('「{{v0}}」及其内容将从知识库中删除。', { v0: document.name }),
+      okText: interfaceCopy('删除'),
+      cancelText: interfaceCopy('取消'),
+      okButtonProps: { danger: true },
+      onOk: async () => {
+        try {
+          await remove.mutateAsync({ id: document.id, knowledgeBaseId: base.id });
+          message.success(interfaceCopy('文档已删除'));
+        } catch (error) {
+          message.error(error instanceof Error ? error.message : interfaceCopy('删除失败'));
+        }
+      }
+    });
+  }
+  const items = (documentsQuery.data ?? []).map((document) => {
+    const status = documentStatusLabels[document.status];
+    const detail =
+      document.status === 'parsing'
+        ? `${document.parseProgress}%`
+        : document.status === 'failed'
+          ? document.error
+          : undefined;
+    return {
+      id: document.id,
+      name: document.name,
+      mediaType: document.mimeType,
+      type: documentTypeLabel(document.mimeType),
+      secondaryText: [documentTypeLabel(document.mimeType), status, detail]
+        .filter(Boolean)
+        .join(' · '),
+      modified: formatFullDateTime(document.updatedAt),
+      size: formatBytes(document.sizeBytes),
+      document,
+      cells: {
+        status: (
+          <span className="knowledge-document-status" data-status={document.status} title={detail}>
+            {detail ? `${status} · ${detail}` : status}
+          </span>
         )
       }
-    ],
-    [base.id, canManage, remove, message, interfaceLanguage]
-  );
+    };
+  });
 
   return (
-    <Space orientation="vertical" size={16} style={{ width: '100%' }}>
-      {canManage ? (
-        <Upload.Dragger
-          accept={allowedDocumentMimeTypes.join(',')}
-          showUploadList={false}
+    <div
+      className="knowledge-documents"
+      onDragOver={(event) => {
+        if (!canManage || !event.dataTransfer.types.includes('Files')) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'copy';
+        setDraggingFiles(true);
+      }}
+      onDragLeave={(event) => {
+        if (!(
+          event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)
+        ))
+          setDraggingFiles(false);
+      }}
+      onDrop={(event) => {
+        if (!canManage || !event.dataTransfer.types.includes('Files')) return;
+        event.preventDefault();
+        setDraggingFiles(false);
+        uploadFiles(event.dataTransfer.files);
+      }}
+    >
+      {canManage && (
+        <FilePicker
+          hidden
+          ref={uploadPicker}
           multiple
-          customRequest={(options) => {
-            const { file, onSuccess, onError } = options;
-            void doUpload(
-              file as File,
-              () => onSuccess?.({}),
-              () => onError?.(new Error('upload failed'))
-            );
+          accept={allowedDocumentMimeTypes.join(',')}
+          onChange={(event) => {
+            uploadFiles(event.currentTarget.files);
+            event.currentTarget.value = '';
           }}
-          beforeUpload={(file) => {
-            if (file.size > maximumUploadBytes) {
-              message.error(`「${file.name}」超过 30MB 上限`);
-              return Upload.LIST_IGNORE;
+        />
+      )}
+      <DocumentBrowser
+        label={base.name}
+        root={{ name: interfaceCopy('文档') }}
+        items={items}
+        columns={['modified', 'type', 'size', 'status']}
+        columnLabels={{ status: interfaceCopy('状态') }}
+        onOpen={({ document }) => setChunksDoc(document)}
+        onPreview={({ document }) => setChunksDoc(document)}
+        onRefresh={documentsQuery.refetch}
+        loading={documentsQuery.isLoading}
+        error={documentsQuery.error?.message}
+        showItemCount={false}
+        emptyContent={
+          <ContentState
+            layout="fill"
+            title={interfaceCopy('暂无文档')}
+            description={
+              canManage &&
+              interfaceCopy(
+                '支持 TXT、Markdown、HTML、PDF、Word、Excel、PPT、JSON，单个文件不超过 30MB'
+              )
             }
-            return true;
-          }}
-        >
-          <p className="knowledge-upload-icon">
-            <Inbox size={28} />
-          </p>
-          <p className="knowledge-upload-hint">{interfaceCopy('点击或拖拽文件到此处上传')}</p>
-          <p className="knowledge-upload-sub">
-            {interfaceCopy(
-              '支持 TXT、Markdown、HTML、PDF、Word、Excel、PPT、JSON，单个文件不超过 30MB'
-            )}
-          </p>
-        </Upload.Dragger>
-      ) : null}
-      <QueryState
-        isLoading={documentsQuery.isLoading}
-        error={documentsQuery.error}
-        data={documentsQuery.data ?? []}
-        isEmpty={(data) => data.length === 0}
-        onRetry={() => documentsQuery.refetch()}
-        emptyDescription="暂无文档"
-      >
-        {(data) =>
-          browseOnly ? (
-            <ul className="knowledge-reading-list">
-              {data.map((doc) => (
-                <li key={doc.id}>
-                  <Button type="text" onClick={() => setChunksDoc(doc)}>
-                    <FileTypeIcon name={doc.name} mediaType={doc.mimeType} size={24} />
-                    {doc.name}
-                  </Button>
-                  <span>{documentStatusLabels[doc.status]}</span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <Table
-              rowKey="id"
-              size="small"
-              columns={columns}
-              dataSource={data}
-              scroll={{ x: 900 }}
-              pagination={data.length > 20 ? { pageSize: 20, showSizeChanger: false } : false}
-            />
+          />
+        }
+        primaryAction={
+          canManage && (
+            <PrimaryActionButton
+              icon={<Upload size={16} />}
+              loading={uploadCount > 0}
+              onClick={() => uploadPicker.current?.click()}
+            >
+              {interfaceCopy('上传文件')}
+            </PrimaryActionButton>
           )
         }
-      </QueryState>
+        onCommand={(command, item) => {
+          if (command !== 'delete' || !item || !canManage) return false;
+          deleteDocument(item.document);
+          return true;
+        }}
+        itemMenu={(item) =>
+          item && canManage
+            ? [
+                {
+                  key: 'delete',
+                  label: interfaceCopy('删除文档'),
+                  icon: <Trash2 size={16} />,
+                  danger: true,
+                  onClick: () => deleteDocument(item.document)
+                }
+              ]
+            : []
+        }
+      />
+      {canManage && draggingFiles && (
+        <div className="knowledge-document-drop" role="status">
+          <Upload size={20} aria-hidden />
+          {interfaceCopy('松开以上传文件')}
+        </div>
+      )}
       {chunksDoc ? (
         <KnowledgeChunksDrawer
           scope={scope}
@@ -332,7 +307,7 @@ function DocumentsTab({
           onClose={() => setChunksDoc(null)}
         />
       ) : null}
-    </Space>
+    </div>
   );
 }
 
@@ -716,13 +691,7 @@ export function KnowledgeBaseDetail({
       />
 
       {browseOnly ? (
-        <DocumentsTab
-          browseOnly
-          scope={scope}
-          base={base}
-          canManage={false}
-          documentId={documentId}
-        />
+        <DocumentsTab scope={scope} base={base} canManage={false} documentId={documentId} />
       ) : (
         <Tabs
           defaultActiveKey="documents"

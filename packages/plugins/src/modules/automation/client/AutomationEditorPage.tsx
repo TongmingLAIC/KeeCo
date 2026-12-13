@@ -32,9 +32,11 @@ import { useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSurfaceSignal } from '@keeco/shared/pluginUI/index';
 import { scopedMemoryApi } from '@keeco/plugins/memory/client/api/scopedMemory';
+import { keeTaskRequirementDraft } from '@keeco/plugins/kee/client/taskRequirement';
 import { useAgentCatalog } from '@keeco/plugins/agents/client/hooks/catalog';
 import { useSelfModels } from '@keeco/shared/hooks';
 import {
+  changeSourceLabel,
   defaultAutomationFrequency,
   normalizeClockTime,
   type AutomationFrequency,
@@ -106,7 +108,10 @@ export function AutomationEditorPage({
   const modelsQuery = useSelfModels();
   const source: AutomationSource = task?.source ?? initialValues.source ?? 'manual';
   const [name, setName] = useState(task?.name ?? initialValues.name ?? '');
-  const [prompt, setPrompt] = useState(task?.prompt ?? initialValues.prompt ?? '');
+  const [requirement] = useState(() =>
+    keeTaskRequirementDraft(task?.prompt ?? initialValues.prompt ?? '')
+  );
+  const [prompt, setPrompt] = useState(requirement.text);
   const [agentId, setAgentId] = useState(task?.agentId ?? initialValues.agentId);
   const [resources, setResources] = useState<AutomationResourceRef[]>(
     task?.resources ?? initialValues.resources ?? []
@@ -133,8 +138,9 @@ export function AutomationEditorPage({
   const [permission, setPermission] = useState<PermissionMode>(
     task?.permission ?? initialValues.permission ?? '请求批准'
   );
+  const originalFrequency = task?.frequency ?? initialValues.frequency;
   const [frequency, setFrequency] = useState<AutomationFrequency>(() => {
-    const initial = task?.frequency ?? initialValues.frequency ?? defaultAutomationFrequency();
+    const initial = originalFrequency ?? defaultAutomationFrequency();
     return { ...initial, timezone: initial.timezone || (task ? 'UTC' : defaultScheduleTimezone()) };
   });
   const zone = frequency.timezone ?? defaultScheduleTimezone();
@@ -152,7 +158,7 @@ export function AutomationEditorPage({
     frequency.kind === 'change' ? defaultAutomationFrequency() : frequency
   );
 
-  const lastMemoryFrequency = useRef<AutomationFrequency | undefined>(
+  const lastChangeFrequency = useRef<AutomationFrequency | undefined>(
     frequency.kind === 'change' ? frequency : undefined
   );
 
@@ -201,6 +207,7 @@ export function AutomationEditorPage({
     }
     if (!name.trim()) return setError('请输入自动化名称');
     if (!prompt.trim()) return setError('请输入任务内容');
+    const savedPrompt = requirement.toPrompt(prompt);
     if (
       frequency.kind === 'once' &&
       !canScheduleOnce(
@@ -212,7 +219,10 @@ export function AutomationEditorPage({
       return setError('单次执行时间必须晚于当前时间');
     }
 
-    if (frequency.kind === 'change' && !frequency.resource) return setError('请选择要关注的记忆');
+    if (frequency.kind === 'change' && !frequency.resource)
+      return setError(
+        frequency.source === 'memory.document@1' ? '请选择要关注的记忆' : '来源不可用'
+      );
     if (
       frequency.kind !== 'once' &&
       frequency.kind !== 'change' &&
@@ -240,7 +250,7 @@ export function AutomationEditorPage({
           ? Object.entries({
               projectId: projectId !== task.projectId,
               name: name.trim() !== task.name,
-              prompt: prompt.trim() !== task.prompt,
+              prompt: savedPrompt !== task.prompt,
               agentId: (selectedAgentId ?? '') !== (task.agentId ?? ''),
               resources: JSON.stringify(resources) !== JSON.stringify(task.resources ?? []),
               modelId: modelId !== task.modelId,
@@ -254,7 +264,7 @@ export function AutomationEditorPage({
           : undefined,
 
         name: name.trim(),
-        prompt: prompt.trim(),
+        prompt: savedPrompt,
         projectId,
         agentId: selectedAgentId,
         resources: resources.length ? resources : undefined,
@@ -364,19 +374,28 @@ export function AutomationEditorPage({
                 value={frequency.kind === 'change' ? 'change' : 'time'}
                 options={[
                   { value: 'time', label: interfaceCopy('按时间') },
-                  { value: 'change', label: interfaceCopy('记忆变化时') }
+                  {
+                    value: 'change',
+                    label: interfaceCopy(
+                      originalFrequency?.kind === 'change' &&
+                        originalFrequency.source !== 'memory.document@1'
+                        ? '来源变化时'
+                        : '记忆变化时'
+                    )
+                  }
                 ]}
                 onChange={(event) => {
                   if (event.target.value === 'time') {
-                    lastMemoryFrequency.current = frequency;
+                    lastChangeFrequency.current = frequency;
                     setFrequency({ ...lastTimedFrequency.current, timezone: zone });
                   } else {
                     lastTimedFrequency.current = frequency;
                     setFrequency({
-                      ...frequency,
-                      ...lastMemoryFrequency.current,
-                      kind: 'change',
-                      source: 'memory.document@1',
+                      ...(lastChangeFrequency.current ?? {
+                        kind: 'change',
+                        time: frequency.time,
+                        source: 'memory.document@1'
+                      }),
                       timezone: zone
                     });
                   }
@@ -598,9 +617,20 @@ function FrequencyEditor({
     queryKey: ['memory-scopes'],
     queryFn: ({ signal }) =>
       scopedMemoryApi.scopes({ signal: lifetime ? AbortSignal.any([signal, lifetime]) : signal }),
-    enabled: frequency.kind === 'change'
+    enabled: frequency.kind === 'change' && frequency.source === 'memory.document@1'
   });
-  if (frequency.kind === 'change')
+  if (frequency.kind === 'change' && frequency.source !== 'memory.document@1')
+    return (
+      <div className="automation-schedule-field">
+        <label htmlFor="automation-source">{interfaceCopy('来源')}</label>
+        <output id="automation-source">{changeSourceLabel(frequency.source)}</output>
+      </div>
+    );
+  if (frequency.kind === 'change') {
+    const options = (scopes.data ?? []).map(({ kind, id, label }) => ({
+      value: JSON.stringify({ kind, id }),
+      label
+    }));
     return (
       <div className="automation-schedule-field">
         <label htmlFor="automation-memory">{interfaceCopy('关注的记忆')}</label>
@@ -610,10 +640,10 @@ function FrequencyEditor({
           placeholder={interfaceCopy('选择记忆')}
           value={frequency.resource}
           loading={scopes.isLoading}
-          options={(scopes.data ?? []).map(({ kind, id, label }) => ({
-            value: JSON.stringify({ kind, id }),
-            label
-          }))}
+          options={options}
+          labelRender={({ label }) =>
+            label ?? interfaceCopy(scopes.isLoading ? '加载中' : '当前记忆范围不可用')
+          }
           onChange={(resource: string) =>
             onFrequencyChange({ ...frequency, source: 'memory.document@1', resource })
           }
@@ -623,6 +653,7 @@ function FrequencyEditor({
         )}
       </div>
     );
+  }
   if (frequency.kind === 'once') {
     let zone = frequency.timezone || 'UTC';
     try {

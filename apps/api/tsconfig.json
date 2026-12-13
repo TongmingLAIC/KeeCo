@@ -2,6 +2,7 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "composite": true,
+    "stripInternal": true,
     "rootDir": "src",
     "outDir": "dist"
   },
@@ -72,6 +73,9 @@
     },
     {
       "path": "../../packages/identity"
+    },
+    {
+      "path": "../../packages/local-schema"
     },
     {
       "path": "../../packages/ids"

@@ -113,23 +113,32 @@ function trialOutcome(result: ReturnType<typeof record>): Outcome {
   return outcome(verification, undefined, 'warning');
 }
 
+function rehearsalOutcome(result: ReturnType<typeof record>): Outcome {
+  if (result?.status === 'failed')
+    return outcome(['演练失败', 'Rehearsal failed'], undefined, 'error');
+  if (result?.status === 'rehearsed' && Array.isArray(result.steps) && result.steps.length) {
+    if (Array.isArray(result.missing) && result.missing.length)
+      return outcome(['演练需要补充输入', 'Rehearsal needs input'], undefined, 'warning');
+    return outcome(['演练完成', 'Rehearsal completed']);
+  }
+  return outcome(['演练结果待核对', 'Rehearsal result unverified'], undefined, 'warning');
+}
+
 /** Translate saved Klein receipts into standard activity data before the Session renders them. */
 export const readKleinSessionActivity: ReadRecordedToolActivity = (call) => {
   const trial = call.tool === 'klein.trial';
+  const rehearsal = call.tool === 'klein.rehearse';
   const workflow =
     call.operation === 'run_workflow' &&
     typeof call.tool === 'string' &&
     call.tool.startsWith('plugin.native-');
-  if (!trial && !workflow) return;
+  if (!trial && !rehearsal && !workflow) return;
   const envelope = record(call.output);
   const result = record(
     envelope?.isError === false ? envelope.value : envelope?.isError === true ? undefined : envelope
   );
-  const verdict = call.succeeded
-    ? trial
-      ? trialOutcome(result)
-      : workflowOutcome(result)
-    : undefined;
+  const readOutcome = rehearsal ? rehearsalOutcome : trial ? trialOutcome : workflowOutcome;
+  const verdict = call.succeeded ? readOutcome(result) : undefined;
   return {
     action: call.declared ?? 'tool',
     ...(verdict ? { outcome: verdict } : {}),

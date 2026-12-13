@@ -8,8 +8,7 @@ import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { copyTextToClipboard } from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import AccountQuotaSummary from '../components/AccountQuotaSummary';
-import ProfileDevicesSection from './ProfileDevicesSection';
-import ProfileDeviceConnections from './ProfileDeviceConnections';
+import { ProfileDevicesView } from './ProfileDevicesView';
 import ConnectionCardPage from './ConnectionCardPage';
 import { useAccountConnection } from './ProfileUnifiedConnection';
 import { Alert, App, Button, Skeleton } from '@keeco/components/basic';
@@ -77,8 +76,9 @@ import {
   AppUsageTrendChart
 } from './AppUsageCharts';
 import ProfileAPIKeysSection from './ProfileAPIKeysSection';
-import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { useAuth } from '@keeco/shared/auth';
+import { isLocalOwner } from '@keeco/shared/auth/subject';
 
 type IconComponent = ComponentType<{ size?: number; className?: string; 'aria-hidden'?: boolean }>;
 type ProfileSection =
@@ -202,19 +202,14 @@ export default function ProfilePage() {
   const signedIn = useSignedIn();
   const connection = useAccountConnection();
   const { user } = useAuth();
-  const localOwner = user?.kind === 'local-owner';
+  const localOwner = isLocalOwner(user);
   if (section === 'overview')
     return <ProfilePageLayout currentSection={section} sectionContent={<ConnectionCardPage />} />;
   if (signedIn && section === 'devices')
     return (
       <ProfilePageLayout
         currentSection={section}
-        sectionContent={
-          <>
-            <ProfileDeviceConnections />
-            {!localOwner && <ProfileDevicesSection />}
-          </>
-        }
+        sectionContent={<ProfileDevicesView local={localOwner} />}
       />
     );
   if (signedIn && !connection.data)
@@ -820,12 +815,7 @@ function ProfileAccountPage() {
           </section>
         );
       case 'devices':
-        return (
-          <>
-            <ProfileDeviceConnections />
-            <ProfileDevicesSection />
-          </>
-        );
+        return <ProfileDevicesView local={false} />;
       case 'api-keys':
         return <ProfileAPIKeysSection />;
       default:
@@ -958,7 +948,7 @@ function ProfilePageLayout({
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const embedded = useDesktopWindow()?.embedded === true;
-  const compact = useCompactViewport();
+  const compact = useMobileForm();
   const local = useAccountConnection().data?.mode === 'local';
   const settings = useSettingsLayout();
   if (settings) return <section className="profile-main-column">{sectionContent}</section>;

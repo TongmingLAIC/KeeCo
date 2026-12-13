@@ -2,12 +2,13 @@ import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import {
   AuthorityHandoffCoordinator,
-  SqliteHandoffStore,
-  SqliteSyncStateStore,
+  openSqliteHandoffStore,
+  openSqliteSyncStateStore,
+  type SqlSyncStateStore,
   buildManifest,
   type HandoffProof,
   type SyncScope
@@ -27,14 +28,13 @@ const scope: SyncScope = {
 
 let dir: string;
 let db: SqliteDatabase;
-let state: SqliteSyncStateStore;
+let state: SqlSyncStateStore;
 
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'keeco-sync-'));
   db = await SqliteDatabase.open(join(dir, 'sync.db'));
   await ensureTestLocalOwner(db);
-  state = new SqliteSyncStateStore(db);
-  await state.initialize();
+  state = await openSqliteSyncStateStore(db);
 });
 
 afterAll(async () => {
@@ -42,7 +42,7 @@ afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-describe('SqliteSyncStateStore', () => {
+describe('SqlSyncStateStore on SQLite', () => {
   it('commits cursors with compare-and-swap', async () => {
     const at = new Date('2026-10-17T00:00:00.000Z');
     expect(await state.commitCursor(scope, 'cp', null, 'cursor-1', at)).toBe('committed');
@@ -151,8 +151,7 @@ const drive = async (
 describe('AuthorityHandoffCoordinator', () => {
   it('persists the seal before proving it and activates the next epoch exactly once', async () => {
     const clock = new Clock();
-    const store = new SqliteHandoffStore(db);
-    await store.initialize();
+    const store = await openSqliteHandoffStore(db);
     const coordinator = new AuthorityHandoffCoordinator(store, {
       now: clock.now,
       preparedTtlMs: 60_000
@@ -173,7 +172,7 @@ describe('AuthorityHandoffCoordinator', () => {
   });
 
   it('recovers a committed seal whose proof write was interrupted', async () => {
-    const store = new SqliteHandoffStore(db);
+    const store = await openSqliteHandoffStore(db);
     const coordinator = new AuthorityHandoffCoordinator(store);
     const proof = await drive(coordinator, 'proof-crash', 'crash-A', 'crash-B', 'crash-doc');
     const record = (await store.read('proof-crash'))!;
@@ -181,7 +180,7 @@ describe('AuthorityHandoffCoordinator', () => {
       ...r,
       sealed: { ...r.sealed!, proofDigest: '' }
     }));
-    const recovered = await new AuthorityHandoffCoordinator(new SqliteHandoffStore(db)).proof(
+    const recovered = await new AuthorityHandoffCoordinator(await openSqliteHandoffStore(db)).proof(
       record.transferId
     );
     expect(recovered).toEqual(proof);
@@ -197,7 +196,7 @@ describe('AuthorityHandoffCoordinator', () => {
 
   it('refuses an expired prepared target without self-unsealing, then prepares forward', async () => {
     const clock = new Clock();
-    const store = new SqliteHandoffStore(db);
+    const store = await openSqliteHandoffStore(db);
     const coordinator = new AuthorityHandoffCoordinator(store, {
       now: clock.now,
       preparedTtlMs: 1_000
@@ -214,7 +213,7 @@ describe('AuthorityHandoffCoordinator', () => {
 
   it('cannot abort after sealing', async () => {
     const clock = new Clock();
-    const store = new SqliteHandoffStore(db);
+    const store = await openSqliteHandoffStore(db);
     const coordinator = new AuthorityHandoffCoordinator(store, { now: clock.now });
     await drive(coordinator, 'ab-abort', 'A3', 'B3', 's8');
     await expect(coordinator.abort('ab-abort', 'freeze timeout')).rejects.toMatchObject({
@@ -224,7 +223,7 @@ describe('AuthorityHandoffCoordinator', () => {
 
   it('reports a freeze timeout as visible but never as takeover authority', async () => {
     const clock = new Clock();
-    const store = new SqliteHandoffStore(db);
+    const store = await openSqliteHandoffStore(db);
     const coordinator = new AuthorityHandoffCoordinator(store, { now: clock.now });
     await coordinator.request({
       transferId: 'freeze-timeout',
@@ -246,7 +245,7 @@ describe('AuthorityHandoffCoordinator', () => {
 
   it('supersedes an earlier chain once the new target seals out of it (S18)', async () => {
     const clock = new Clock();
-    const store = new SqliteHandoffStore(db);
+    const store = await openSqliteHandoffStore(db);
     const coordinator = new AuthorityHandoffCoordinator(store, {
       now: clock.now,
       preparedTtlMs: 60_000
@@ -268,7 +267,7 @@ describe('AuthorityHandoffCoordinator', () => {
 
   it('does not take over a lost source and recovers only as an explicit new branch (S11)', async () => {
     const clock = new Clock();
-    const store = new SqliteHandoffStore(db);
+    const store = await openSqliteHandoffStore(db);
     const coordinator = new AuthorityHandoffCoordinator(store, {
       now: clock.now,
       preparedTtlMs: 60_000
@@ -324,11 +323,80 @@ describe('AuthorityHandoffCoordinator', () => {
 
   it('restoring a host after a sealed handoff is read-only', async () => {
     const clock = new Clock();
-    const store = new SqliteHandoffStore(db);
+    const store = await openSqliteHandoffStore(db);
     const coordinator = new AuthorityHandoffCoordinator(store, { now: clock.now });
     const proof = await drive(coordinator, 'ab-restore', 'A6', 'B6', 's10');
     expect(proof.transferId).toBe('ab-restore');
     const decision = await coordinator.inspectRestore('t1', 'session', 's10');
     expect(decision.mode).toBe('read-only');
   });
+});
+
+it('converts stored handoff instants to ISO text and keeps the one-live index', async () => {
+  const legacy = await SqliteDatabase.open(join(dir, 'legacy-handoffs.db'));
+  try {
+    const migrate = legacy.migrate.bind(legacy);
+    const beforeInstants = vi
+      .spyOn(legacy, 'migrate')
+      .mockImplementation(async (domain, version, steps, options) => {
+        if (domain !== 'sync-handoff-instants') await migrate(domain, version, steps, options);
+      });
+    try {
+      await openSqliteHandoffStore(legacy);
+    } finally {
+      beforeInstants.mockRestore();
+    }
+    const insert = `INSERT INTO sync_handoffs(transfer_id,tenant_id,resource_kind,resource_id,source_node,target_node,phase,revision,record,created_at,updated_at)
+      VALUES(?,'t1','session','s1','A','B',?,1,?,?,?)`;
+    await legacy.query(insert, [
+      'late',
+      'aborted',
+      '{"transferId":"late"}',
+      1_760_000_000_500,
+      1_760_000_000_900
+    ]);
+    await legacy.query(insert, [
+      'early',
+      'requested',
+      '{"transferId":"early"}',
+      1_760_000_000_001,
+      1_760_000_000_002
+    ]);
+
+    const store = await openSqliteHandoffStore(legacy);
+    await openSqliteHandoffStore(legacy);
+    expect(
+      (
+        await legacy.query(
+          'SELECT transfer_id,created_at,updated_at FROM sync_handoffs ORDER BY created_at'
+        )
+      ).rows
+    ).toEqual([
+      {
+        transfer_id: 'early',
+        created_at: '2025-10-09T08:53:20.001Z',
+        updated_at: '2025-10-09T08:53:20.002Z'
+      },
+      {
+        transfer_id: 'late',
+        created_at: '2025-10-09T08:53:20.500Z',
+        updated_at: '2025-10-09T08:53:20.900Z'
+      }
+    ]);
+    expect((await store.listByResource('t1', 'session', 's1')).map((r) => r.transferId)).toEqual([
+      'early',
+      'late'
+    ]);
+    await expect(
+      legacy.query(insert, [
+        'second',
+        'requested',
+        '{}',
+        '2026-01-01T00:00:00.000Z',
+        '2026-01-01T00:00:00.000Z'
+      ])
+    ).rejects.toThrow();
+  } finally {
+    await legacy.close();
+  }
 });

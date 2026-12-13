@@ -1,8 +1,9 @@
 import type { AppStoreInstallations } from '@keeco/plugin-platform/resources';
 import type { ApplicationInstallationPredicates } from '@keeco/execution-plane';
-import { SqliteRunToolApprovalPort } from '@keeco/plugin-platform';
+import { SqlRunToolApprovalPort } from '@keeco/plugin-platform';
 import { expect } from 'vitest';
 import type { PersonalLocalRuntime } from '../../apps/api/src/local-entry.js';
+import { sqliteEngine } from '@keeco/storage';
 
 /** Verify the owner’s current resource authority; only installed plugins can be toggled. */
 export async function setLocalPluginAvailability(
@@ -63,7 +64,7 @@ export async function approveLocalToolCall(
   runId: string,
   ...toolNames: string[]
 ) {
-  const port = new SqliteRunToolApprovalPort(host.runtime.context.sqliteDatabase);
+  const port = new SqlRunToolApprovalPort(sqliteEngine(host.runtime.context.sqliteDatabase));
   for (const pending of await port.listApprovals(runId)) {
     if (pending.status !== 'pending') continue;
     expect(toolNames).toContain(pending.toolName);
@@ -90,7 +91,7 @@ export function installationPredicates(
       !storage.useCommitGuards
     )
       throw new Error('application_installation_stale');
-    return storage.useCommitGuards(
+    const guards = await storage.useCommitGuards(
       record,
       {
         owner,
@@ -99,5 +100,11 @@ export function installationPredicates(
       },
       scope.revisionId
     );
+    return guards.map((guard) => ({
+      ...guard,
+      params: [...(guard.params ?? [])],
+      repeatableRead: true as const,
+      beforeCommit: true as const
+    }));
   };
 }

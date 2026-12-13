@@ -6,6 +6,7 @@ import {
   type AssetLocalization
 } from '@keeco/contracts';
 import { useTranslation } from 'react-i18next';
+import { useCallback } from 'react';
 
 export type AssetDisplayMetadata = Omit<
   AssetLocalization,
@@ -49,6 +50,9 @@ export function assetDisplayView<T extends DisplayAsset>(
 
 export function useAssetDisplay() {
   const { i18n } = useTranslation();
-  return <T extends DisplayAsset>(asset: T): AssetDisplayView<T> =>
-    assetDisplayView(asset, i18n.language);
+  const language = i18n.language;
+  return useCallback(
+    <T extends DisplayAsset>(asset: T) => assetDisplayView(asset, language),
+    [language]
+  );
 }

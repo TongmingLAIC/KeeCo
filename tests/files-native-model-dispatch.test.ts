@@ -47,7 +47,7 @@ it('binds an internal review to the pending SQLite decision and rechecks its ori
       step: 1,
       state: {
         invocation: { callId: 'list', approvalRevision: 0, authorityDigest: 'scope' },
-        facts: { tool: 'project.files.list', arguments: {} },
+        facts: { tool: 'workspace.files.list', arguments: {} },
         evidence: JSON.parse(JSON.stringify([original]))
       },
       candidates: choices

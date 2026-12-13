@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
+import { validateTrustedSettlement } from '../apps/mobile/src/trusted-abi.js';
 import type { PeerSessionDirectoryGroup } from '@keeco/contracts';
 import {
   mergeDirectoryGroups,
@@ -29,6 +30,40 @@ it('deduplicates alternate routes without inventing a union of grant permissions
   expect(result[0]!.sessions[0]!.actions).not.toContain('approval.respond');
   expect(reader.sessions).toHaveLength(1);
   expect(reader.sessions[0]!.actions).toEqual(['read', 'approval.respond']);
+});
+
+it('keeps a devices-only directory with overlapping routes valid on the native bridge', () => {
+  const lan: PeerSessionDirectoryGroup = {
+    deviceId,
+    pairingId: newEntityId(),
+    label: '工作电脑',
+    state: 'checking',
+    sessions: []
+  };
+  const cloud: PeerSessionDirectoryGroup = { ...lan, pairingId: '', label: 'connected.example' };
+  const groups = mergeDirectoryGroups([lan, cloud]);
+  expect(
+    validateTrustedSettlement({
+      kind: 'completion',
+      callId: 'directory',
+      ok: true,
+      result: { groups }
+    }).ok
+  ).toBe(true);
+  expect(groups).toStrictEqual([lan]);
+});
+
+it('keeps the owner route for creation when the first route only shares individual sessions', () => {
+  const shared = group(['read', 'input.submit']);
+  const owner = { ...group(['read']), canCreateSession: true };
+  const [merged] = mergeDirectoryGroups([shared, owner]);
+  expect(merged).toMatchObject({
+    pairingId: shared.pairingId,
+    canCreateSession: true,
+    createPairingId: owner.pairingId,
+    sessions: shared.sessions
+  });
+  expect(mergeDirectoryGroups([shared])[0]?.canCreateSession).toBeUndefined();
 });
 
 it('does not turn an unreadable route into an empty or complete directory', () => {

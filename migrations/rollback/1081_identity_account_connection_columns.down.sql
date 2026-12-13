@@ -1,0 +1,11 @@
+DROP INDEX host_account_link_instance;
+DROP INDEX host_account_link_origin;
+ALTER TABLE identity_account_connections
+  DROP COLUMN instance_id,
+  DROP COLUMN updated_at,
+  DROP COLUMN created_at,
+  DROP COLUMN revocation_secret,
+  DROP COLUMN base_url,
+  DROP COLUMN device_id,
+  DROP COLUMN remote_account_id,
+  DROP COLUMN owner_id;

@@ -10,15 +10,15 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { SecretsBox } from '@keeco/secrets';
 import { newEntityId } from '@keeco/ids';
 import {
-  PgModelCatalogStore,
   ProviderCredentialResolver,
   TenantScopeModelAccessPolicy,
   createNativeModelCall,
-  resolveAuthorizedModel
+  resolveAuthorizedModel,
+  SqlModelCatalogStore
 } from '@keeco/model-gateway';
 import pg from 'pg';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -464,7 +464,9 @@ try {
     dedicatedTestDatabase: testEndpoint.db,
     distinctDatabase: true
   };
-  const store = new PgModelCatalogStore(sourcePool),
+  const store = new SqlModelCatalogStore(postgresEngine(sourcePool, { detached: true }), {
+      preferences: { owner: 'account' }
+    }),
     policy = new TenantScopeModelAccessPolicy(store);
   for (const model of models) {
     const binding = await resolveAuthorizedModel(

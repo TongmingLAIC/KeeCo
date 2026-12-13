@@ -1,10 +1,20 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { useState } from 'react';
 import { Button, Drawer } from '@keeco/components/basic';
-import { copyTextToClipboard } from '@keeco/components/basic/copyText';
+import { DetailSection, DetailSummary, FieldGrid } from '@keeco/components/advanced/DetailLayout';
+import { ScrollText } from 'lucide-react';
 import type { AuditEntry } from '@keeco/shared/api';
 import { formatFullDateTime } from '@keeco/shared/domain';
-import { auditRecordTitle } from './auditDisplay';
+import {
+  auditDetailText,
+  auditRecordTitle,
+  auditResourceTypeLabel,
+  buildAuditActivitySummary
+} from './auditDisplay';
+
+function idField(key: string, label: string, value: string | undefined, fallback = '未记录') {
+  const exact = value?.trim();
+  return { key, label, value: exact || fallback, copy: Boolean(exact), wide: true };
+}
 
 export function AuditDetailDrawer({
   entry,
@@ -12,6 +22,7 @@ export function AuditDetailDrawer({
   timezone,
   onClose,
   onAction,
+  onTenant,
   onObject
 }: {
   entry?: AuditEntry;
@@ -19,33 +30,36 @@ export function AuditDetailDrawer({
   timezone: string;
   onClose: () => void;
   onAction: (action: string) => void;
+  onTenant: (tenantId: string) => void;
   onObject: (type: string, id: string) => void;
 }) {
-  const [copyNotice, setCopyNotice] = useState('');
-  const title = entry ? auditRecordTitle(entry.action) : '记录不存在或不可见';
-  const copy = async (label: string, value: string) => {
-    const ok = await copyTextToClipboard(value);
-    setCopyNotice(ok ? `${label}已复制` : '复制失败，请选择文本复制');
-  };
+  const summary = entry && buildAuditActivitySummary(entry);
+  const title = entry ? auditRecordTitle(entry.action) : '';
+  const content = entry && (entry.detail || Object.keys(entry.payload ?? {}).length > 0);
+  const objectType = entry?.resourceType?.trim();
+  const objectLabel = objectType
+    ? auditResourceTypeLabel(objectType) === '关联对象'
+      ? objectType
+      : auditResourceTypeLabel(objectType)
+    : '';
   return (
     <Drawer
       open={Boolean(entry) || missing}
       onClose={onClose}
-      title={title}
+      title="审计记录详情"
       overlaySize="standard"
-      closable={false}
       destroyOnHidden
-      extra={
-        <Button type="link" onClick={onClose}>
-          关闭
-        </Button>
-      }
       footer={
         entry ? (
           <div className="identity-audit-detail-footer">
             <Button variant="outlined" onClick={() => onAction(entry.action)}>
               筛选此动作
             </Button>
+            {entry.tenantId && (
+              <Button variant="outlined" onClick={() => onTenant(entry.tenantId!)}>
+                筛选此企业
+              </Button>
+            )}
             <Button
               variant="outlined"
               disabled={!entry.resourceId || !entry.resourceType}
@@ -60,53 +74,51 @@ export function AuditDetailDrawer({
         ) : undefined
       }
     >
-      {entry ? (
-        <div className="identity-audit-detail">
-          {title !== entry.action && <p className="identity-audit-detail-code">{entry.action}</p>}
-          <p>
-            {formatFullDateTime(entry.createdAt)} · {timezone}
-          </p>
-          <dl>
-            {(
-              [
-                ['记录 ID', entry.id, '未记录'],
-                ['企业 ID', entry.tenantId, '未关联企业'],
-                ['操作主体 ID', entry.actorId, '未记录'],
-                ['对象类型', entry.resourceType, '未记录'],
-                ['对象 ID', entry.resourceId, '未记录']
-              ] as const
-            ).map(([label, value, fallback]) => {
-              const exact = value?.trim();
-              return (
-                <div key={label}>
-                  <dt>{label}</dt>
-                  <dd>
-                    <span>{exact || fallback}</span>
-                    {exact && (
-                      <Button type="link" onClick={() => void copy(label, exact)}>
-                        复制
-                      </Button>
-                    )}
-                  </dd>
-                </div>
-              );
-            })}
-          </dl>
-          <StatusNotice
-            as="p"
-            tone={
-              copyNotice === '复制失败，请选择文本复制' ? 'info' : copyNotice ? 'success' : 'info'
-            }
-            className="identity-audit-copy-notice"
-            role="status"
-            aria-live="polite"
-          >
-            {copyNotice === '复制失败，请选择文本复制' ? copyNotice : copyNotice ? '已复制' : ''}
-          </StatusNotice>
-        </div>
+      {entry && summary ? (
+        <>
+          <DetailSummary
+            icon={<ScrollText size={18} />}
+            title={title}
+            subtitle={`${summary.domain} · ${formatFullDateTime(entry.createdAt)} · ${timezone}`}
+          />
+          <DetailSection title="操作">
+            <FieldGrid
+              items={[
+                { key: 'actor', label: '操作主体', value: entry.actorEmail || '未记录邮箱' },
+                {
+                  key: 'tenant',
+                  label: '企业',
+                  value: entry.tenantName || (entry.tenantId ? '名称未记录' : '未关联企业')
+                },
+                { key: 'object', label: '对象类型', value: objectLabel || '未记录' },
+                {
+                  key: 'action',
+                  label: '动作代码',
+                  value: entry.action,
+                  copy: title !== entry.action
+                }
+              ]}
+            />
+          </DetailSection>
+          {content && (
+            <DetailSection title="记录内容">
+              <pre className="identity-audit-payload">{auditDetailText(entry)}</pre>
+            </DetailSection>
+          )}
+          <DetailSection title="标识">
+            <FieldGrid
+              items={[
+                idField('id', '记录 ID', entry.id),
+                idField('tenantId', '企业 ID', entry.tenantId, '未关联企业'),
+                idField('actorId', '操作主体 ID', entry.actorId),
+                idField('resourceId', '对象 ID', entry.resourceId)
+              ]}
+            />
+          </DetailSection>
+        </>
       ) : (
         <StatusNotice as="div" tone="warning" className="identity-audit-missing" role="alert">
-          <p>无法读取这条记录。</p>
+          <p>记录不存在或不可见，无法读取这条记录。</p>
           <Button variant="outlined" onClick={onClose}>
             返回列表
           </Button>

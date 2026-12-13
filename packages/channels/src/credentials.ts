@@ -1,4 +1,4 @@
-import type { Pool, QueryResultRow } from 'pg';
+import type { StorageEngine } from '@keeco/storage/driver';
 import { ChannelError, type ChannelProvider } from './types.js';
 
 /**
@@ -46,48 +46,36 @@ export interface ChannelCredentialsReader {
   ): Promise<ChannelCredentialsView | null>;
 }
 
-interface CredentialsRow extends QueryResultRow {
-  tenant_id: string;
-  provider: string;
-  app_id: string;
-  app_secret: string;
-  verification_token: string;
-  bot_open_id: string;
-  encrypt_key: string;
-  group_mentions: boolean;
-  timestamp_window_sec: string | number;
-  agent_id: string | number;
-}
-
-export class PgChannelCredentialsReader implements ChannelCredentialsReader {
-  constructor(private readonly pool: Pool) {}
+export class SqlChannelCredentialsReader implements ChannelCredentialsReader {
+  constructor(private readonly engine: StorageEngine) {}
 
   async resolve(
     provider: ChannelProvider,
     scope?: ChannelCredentialScope
   ): Promise<ChannelCredentialsView | null> {
-    const result = await this.pool.query<CredentialsRow>(
+    const tenantId = scope?.tenantId ?? null;
+    const { rows } = await this.engine.query(
       `SELECT tenant_id, provider, app_id, app_secret, verification_token,
               bot_open_id, encrypt_key, group_mentions, timestamp_window_sec, agent_id
-         FROM channel_credentials WHERE provider = $1 AND ($2::text IS NULL OR tenant_id=$2) ORDER BY tenant_id`,
-      [provider, scope?.tenantId ?? null]
+         FROM channel_credentials WHERE provider = ? AND (CAST(? AS TEXT) IS NULL OR tenant_id = ?) ORDER BY tenant_id`,
+      [provider, tenantId, tenantId]
     );
-    if (result.rows.length === 0) return null;
-    if (result.rows.length > 1)
+    if (rows.length === 0) return null;
+    if (rows.length > 1)
       throw new ChannelError(
         'channel_event_credentials',
         'Channel credentials are ambiguous for this provider.'
       );
-    const row = result.rows[0]!;
+    const row = rows[0]!;
     return {
-      tenantId: row['tenant_id'],
+      tenantId: String(row['tenant_id']),
       provider: row['provider'] as ChannelProvider,
-      appId: row['app_id'],
-      appSecret: row['app_secret'],
-      verificationToken: row['verification_token'],
-      botOpenId: row['bot_open_id'],
-      encryptKey: row['encrypt_key'],
-      groupMentions: row['group_mentions'],
+      appId: String(row['app_id']),
+      appSecret: String(row['app_secret']),
+      verificationToken: String(row['verification_token']),
+      botOpenId: String(row['bot_open_id']),
+      encryptKey: String(row['encrypt_key']),
+      groupMentions: row['group_mentions'] === 1,
       timestampWindowSec: Number(row['timestamp_window_sec']),
       agentId: Number(row['agent_id'])
     };

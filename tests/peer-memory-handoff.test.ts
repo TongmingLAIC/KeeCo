@@ -5,10 +5,10 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteCoreMemory } from '@keeco/plugins/memory';
-import { SqliteHandoffStore } from '@keeco/session';
+import { openSqliteHandoffStore } from '@keeco/session';
 import type { ScopedMemoryActor } from '@keeco/execution-plane';
 import { LocalMemoryHandoff } from '../apps/api/src/local-memory-handoff.js';
+import { openSqliteCoreMemory } from './helpers/local-stores.js';
 
 it('moves complete memory versions under the original ID into an independently authorized empty scope', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-memory-handoff-'));
@@ -24,11 +24,10 @@ it('moves complete memory versions under the original ID into an independently a
       };
       const scope = { kind: 'personal' as const, id: owner.ownerId };
       const principal = { user: { id: owner.userId, tenantId: owner.tenantId } };
-      const core = await SqliteCoreMemory.open<ScopedMemoryActor>(db, async (actor) =>
+      const core = await openSqliteCoreMemory<ScopedMemoryActor>(db, async (actor) =>
         actor.user?.id === owner.userId ? [{ ...scope, label: 'Personal', writable: true }] : []
       );
-      const store = new SqliteHandoffStore(db);
-      await store.initialize();
+      const store = await openSqliteHandoffStore(db);
       const nodeId = newEntityId();
       const handoff = new LocalMemoryHandoff({
         store,

@@ -83,18 +83,18 @@ describe('localized asset presentation', () => {
     expect(
       presentCall({ ...payload, tool: 'project.files.list', toolDisplay: display }, 'zh-CN').label
     ).toBe('Project · 项目文件');
-    expect(presentCall({ tool: 'project.files.list', status: 'succeeded' }, 'en-US').label).toBe(
-      'Browse project files'
+    expect(presentCall({ tool: 'workspace.files.list', status: 'succeeded' }, 'en-US').label).toBe(
+      'Browse workspace files'
     );
-    expect(presentCall({ tool: 'project.files.list', status: 'succeeded' }, 'zh-CN').label).toBe(
-      '浏览项目文件'
+    expect(presentCall({ tool: 'workspace.files.list', status: 'succeeded' }, 'zh-CN').label).toBe(
+      '浏览工作区文件'
     );
     expect(
       presentCall(
-        { tool: 'project.files.list', toolDisplay: { ...display, unsupportedField: true } },
+        { tool: 'workspace.files.list', toolDisplay: { ...display, unsupportedField: true } },
         'en-US'
       ).label
-    ).toBe('Browse project files');
+    ).toBe('Browse workspace files');
   });
 });
 

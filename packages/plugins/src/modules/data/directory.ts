@@ -1,4 +1,3 @@
-import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import { isDeepStrictEqual } from 'node:util';
 import type { SqliteDatabase } from '@keeco/storage';
 import type { DataInvocation, VersionRef } from './contracts.js';
@@ -32,16 +31,6 @@ export {
 export const dataDirectoryDescription =
   '检查当前项目指定目录的新增、修改、删除与未变来源。默认 dryRun=true；recursive=true 才访问子目录。dryRun=false 接入变化文件、撤回已删除来源并准备冻结构建，另行 publish 才切换集合版本。不删除原文件，不接入不支持格式或越过授权目录；目录截断或变化时拒绝发布。';
 type Observed = { path: string; source: VersionRef; generationId: string };
-export async function initializeDataDirectory(db: SqliteDatabase) {
-  await db.migrate('data-directories', 1, [
-    {
-      sql: 'CREATE TABLE data_directories(account_id TEXT NOT NULL,installation_id TEXT NOT NULL,scope_id TEXT NOT NULL,project_id TEXT NOT NULL,path TEXT NOT NULL,recursive INTEGER NOT NULL,revision INTEGER NOT NULL,sources TEXT NOT NULL,PRIMARY KEY(account_id,installation_id,scope_id,project_id,path,recursive))'
-    }
-  ]);
-  await migrateLocalOwnerTables(db, 'data_directories', [
-    { table: 'data_directories', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
-  ]);
-}
 export async function syncDataDirectory(
   db: SqliteDatabase,
   data: UnifiedDataStore,
@@ -76,7 +65,6 @@ async function syncDirectoryInScope(
   const read = <T>(task: () => Promise<T>) =>
     withDataRead(data.authority, inv, () => observe(task));
   const target = await read(() => port.target());
-  await initializeDataDirectory(db);
   const scope = inv.collectionId ?? inv.sessionId ?? inv.operationId;
   const key = [
     inv.subjectId,
@@ -181,7 +169,7 @@ async function syncDirectoryInScope(
       inv,
       files.map((file) => file.source)
     );
-    const publications = await DataPublications.open(db, data);
+    const publications = new DataPublications(db, data);
     const build = (await publications.call(inv, 'data.workspace.prepare', {
       generationIds: selected.map((r) => r.id)
     })) as { buildId: string };

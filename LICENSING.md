@@ -4,120 +4,188 @@
 
 ## English
 
-### Open-source license
+### In short
 
-Except where a file or component specifies its own license, original code in KeeCo's core and KeeCo-developed plugins is licensed under the **GNU Affero General Public License, version 3 only** (`AGPL-3.0-only`). The full, unmodified license is in [LICENSE](LICENSE). This guide is explanatory and adds no terms or restrictions.
+KeeCo's own code is open source under the **GNU Affero General Public License, version 3 only** (`AGPL-3.0-only`). The complete text is in [LICENSE](LICENSE).
 
-AGPL permits noncommercial and commercial use, including charging for copies or services. You do not need to purchase a commercial license merely because you are a company or earn revenue.
+- **Using KeeCo is free**, for individuals and for organizations, including commercial use. Using it imposes no obligation.
+- **Obligations begin when you pass KeeCo to others, or let others use your modified version over a network.** You then give those recipients or users the source code of your version under the same license.
+- **If you cannot or do not want to do that**, you need a separate commercial license before you ship.
 
-The [safety and disclaimer notice](SAFETY.md#english) explains the license's warranty exclusions and liability limitations protecting project participants, including contributors, and gives general precautions. It adds no license restrictions or additional warranties and does not replace legally required privacy information or valid written agreements.
+This guide explains the license. It adds no terms and removes none; where the two differ, [LICENSE](LICENSE) governs.
 
-| Use                                                                              | License implications                                                                                                                                            |
-| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Run an unmodified copy                                                           | Permitted by the AGPL, including for business use.                                                                                                              |
-| Redistribute source or binaries, with or without changes                         | Follow applicable notice, licensing and Corresponding Source requirements in sections 4–6. Source obligations include required build and installation material. |
-| Modify KeeCo and let users interact with it remotely over a network              | Section 13 requires a prominent offer of the Corresponding Source of that version, available at no charge to those users.                                       |
-| Distribute a closed-source derivative, or withhold source where AGPL requires it | Obtain an appropriate separate license from the relevant rights holders before doing so.                                                                        |
+### What applies to you
 
-Precise obligations depend on the work and how it is used. An unrelated application is not automatically covered just because it communicates with KeeCo; whether software forms a combined or derivative work must be assessed for the actual integration. User documents and model outputs are not automatically AGPL-licensed merely because KeeCo processed them (section 2).
+| What you do                                                                                         | Permitted | What you must do                                                                                                                                                           |
+| --------------------------------------------------------------------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Use KeeCo yourself, for study, research or daily work                                               | Yes       | Nothing.                                                                                                                                                                   |
+| Run KeeCo inside your organization, unmodified                                                      | Yes       | Nothing.                                                                                                                                                                   |
+| Modify KeeCo and use the modified version only inside your organization                             | Yes       | Nothing toward the public. If staff reach the modified version over a network, the source of that version is offered to them.                                              |
+| Offer an **unmodified** KeeCo to outside users as a network service, free or paid                   | Yes       | Keep the existing license and copyright notices.                                                                                                                           |
+| Offer a **modified** KeeCo to outside users as a network service, free or paid                      | Yes       | Give every user a prominent way to download the complete source of the version you run, at no charge (section 13).                                                         |
+| Give KeeCo to someone else: an installer, an image, a preinstalled device, a delivery to a customer | Yes       | Provide the complete corresponding source under `AGPL-3.0-only`, keep the notices and state what you changed (sections 4–6). You may charge for the copy.                  |
+| Build KeeCo code into your own product and ship or host that product                                | Yes       | The combined product is released under `AGPL-3.0-only` as a whole, with its source.                                                                                        |
+| Do any of the above while keeping your version or product closed                                    | No        | Obtain a [commercial license](#commercial-licensing) first.                                                                                                                |
+| Call KeeCo from a separate program through its HTTP API, MCP, A2A or ACP                            | Yes       | Normally nothing for that program: a separate program that only exchanges data with KeeCo is not covered. Programs that copy KeeCo code or are built into it are covered.  |
+| Use the documents, code and other results KeeCo produces for you                                    | Yes       | Nothing under this license. Output is not AGPL-licensed merely because KeeCo processed it (section 2). The terms of your inputs, models and external services still apply. |
+
+Four points that are often misread:
+
+- **"Commercial use" is not the trigger.** Earning revenue with KeeCo does not by itself require a commercial license. What matters is whether you give others the source of what you distribute or host.
+- **Handing KeeCo to another legal entity is distribution.** This includes customers, partners, and parent, subsidiary or affiliated companies.
+- **Corresponding source means everything needed to build, install and run your version**, including build scripts and your modifications, not only the files you changed.
+- **`-only` means version 3 and no later version.** The appendix at the end of [LICENSE](LICENSE) contains the Free Software Foundation's sample wording "or any later version"; that sample is part of the standard text and is not KeeCo's choice.
+
+The license covers copyright and patents in the code. It grants no right to the KeeCo or Linkee names and logos. A modified version carries a notice that it was changed (section 5), so that it is not taken for the original.
 
 ### Plugins and extensions
 
-KeeCo provides much of its functionality through plugins. A plugin's author, copyright owner and license must be identified independently of where the plugin appears in the catalog.
+KeeCo provides much of its functionality through plugins. A plugin's license follows its code, not its place in the catalog.
 
-| Scope                                                     | Applicable terms                                                                                                                                                                       |
-| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| KeeCo core and KeeCo-developed plugins                    | Original code follows `AGPL-3.0-only`, unless a file or component states otherwise. Included upstream code retains its existing terms.                                                 |
-| Independent third-party plugins, skills and tool services | Developers or other rights holders retain copyright and choose and declare their licenses. Their terms govern permitted use, modification, redistribution and commercial arrangements. |
-| Third-party code incorporated into a plugin               | Preserve its copyright, license and NOTICE files; the plugin's declared license cannot remove those obligations.                                                                       |
-| User documents, task data and generated work              | Processing through KeeCo does not itself assign an AGPL license. Existing rights and applicable input, tool and service terms still matter.                                            |
+| Scope                                                     | Applicable terms                                                                                                                                           |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| KeeCo core and KeeCo-developed plugins                    | `AGPL-3.0-only` for original code, unless a file or component states otherwise.                                                                            |
+| Independent third-party plugins, skills and tool services | The developer keeps the copyright and chooses the license, open-source or proprietary. Their terms govern use, redistribution and commercial arrangements. |
+| Third-party code inside any plugin                        | Its original license, copyright notice and NOTICE file stay with it.                                                                                       |
 
-Catalog listing, installation or invocation does not transfer a plugin's copyright to KeeCo or, by itself, change its license. Independent third-party authors may offer open-source or proprietary plugins where their implementation and integration permit it. A plugin author should publish a license or explicit usage terms, identify upstream dependencies, and distinguish software licensing from model or service fees. A publicly accessible repository without a license does not automatically grant reuse rights.
+An independent plugin stays under its own license when it is written without KeeCo code and connects through the published plugin interfaces. A plugin that copies or modifies KeeCo code, or is combined with KeeCo into one program that is then distributed, falls under the AGPL together with KeeCo. Calling something a plugin, placing it in a separate package or choosing a transport does not settle this; the actual integration does. This guide grants no linking exception. See [AGPL section 5](https://www.gnu.org/licenses/agpl-3.0.en.html#section5) and the [GNU FAQ on plugins](https://www.gnu.org/licenses/gpl-faq.html#GPLPlugins).
 
-The AGPL still applies to code copied or modified from KeeCo and to combined works within its scope. Calling something a plugin, using a separate package, or choosing a transport does not by itself determine whether it is legally independent. If an integration forms a covered combined or derivative work, satisfy the applicable license conditions or obtain the necessary separate permission from the relevant rights holders. This guide does not grant a blanket linking exception. See [AGPL section 5](https://www.gnu.org/licenses/agpl-3.0.en.html#section5) and the [GNU FAQ on plugins](https://www.gnu.org/licenses/gpl-faq.html#GPLPlugins).
+Listing, installing or invoking a plugin does not transfer its copyright to KeeCo or change its license. A plugin author publishes a license or explicit usage terms; a public repository without a license grants no reuse rights.
 
-Runtime authorization is separate from licensing: a license does not grant access to a user's files, credentials or external accounts. KeeCo commercial agreements cover only the rights expressly included in them; third-party plugin licensing and support must be arranged with the relevant developer or rights holder.
+Software licensing is separate from runtime authorization. A license gives no access to a user's files, credentials or external accounts, and installing a plugin grants no rights to the models or services it calls.
 
 ### Commercial licensing
 
-If your planned distribution or service cannot meet AGPL obligations, open a [licensing inquiry](https://github.com/TongmingLAIC/KeeCo/issues/new?title=Commercial%20licensing%20inquiry) with a nonconfidential description and ask the maintainers to arrange private follow-up. Include the version, integration, distribution model and obligations for which you need alternative terms. Do not post private business material, personal contact details or credentials in a public issue.
+A commercial license is for uses that cannot meet the AGPL, typically:
 
-A commercial license requires a separate written agreement with the relevant rights holders or their authorized representative. An inquiry, payment discussion or README does not itself grant alternative rights. Scope, price, support and redistribution rights are agreed separately. Only code and rights the licensors control can be included; third-party and contributor rights must be accounted for.
+- distributing KeeCo, or a product containing KeeCo code, without releasing the source;
+- hosting a modified KeeCo for outside users without offering them its source;
+- shipping KeeCo under terms that add restrictions the AGPL does not allow.
 
-### Contributions and existing rights
+To ask for one, open a [licensing inquiry](https://github.com/TongmingLAIC/KeeCo/issues/new?template=licensing.yml). Describe the version, the integration and the distribution model in nonconfidential terms, and the maintainers arrange private follow-up. Keep business secrets, personal contact details and credentials out of the public issue.
 
-Contributors retain their copyright. New original contributions to AGPL-covered KeeCo core code and KeeCo-developed plugins are submitted under `AGPL-3.0-only`; changes to separately licensed components preserve their applicable terms. Contributing an independent third-party plugin or its catalog entry does not, by itself, transfer its copyright or relicense its implementation. See [CONTRIBUTING.md](CONTRIBUTING.md).
+A commercial license exists only as a written agreement signed by the relevant rights holders or their authorized representative. An inquiry or a discussion grants nothing. The agreement covers only code its licensors control; components under other licenses keep their own terms, and a third-party plugin is licensed by its own developer.
 
-A contribution alone does **not** transfer copyright or grant commercial relicensing permission. Additional permission needed for a commercial agreement must be obtained separately. This license selection does not retroactively relicense third-party code or contributions for which the project lacks the necessary permission, or withdraw rights already granted under earlier licenses.
+### Contributions
+
+Contributors keep their copyright. A new original contribution to KeeCo core or a KeeCo-developed plugin is submitted under `AGPL-3.0-only`; a change to a separately licensed component stays under that component's terms. Contributing an independent plugin or its catalog entry does not relicense the plugin.
+
+A contribution does **not** transfer copyright and does not, by itself, permit anyone to relicense it commercially. That permission is obtained separately from the contributor. The license choice does not relicense third-party code and does not withdraw rights granted under an earlier license. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ### Third-party components
 
-Keep existing copyright, LICENSE and NOTICE files. In particular, consult:
+Components that carry their own license keep it, and their copyright, LICENSE and NOTICE files stay in place when you redistribute KeeCo.
 
-- [Runtime provenance and notices](docs/runtime/THIRD-PARTY-NOTICES.md), including Cordis and DeepSeek Harness sources.
-- [Conversation renderer license](packages/dsh-conversation-core/LICENSE).
-- [LinkeeMem license](packages/linkeemem/LICENSE), [NOTICE](packages/linkeemem/NOTICE) and [PScript license](packages/linkeemem/PScript-LICENSE).
-- [Model adapter upstream notice](packages/model-adapters/upstream/LICENSE.omniroute).
-- Licenses shipped with other dependencies and vendored components.
+| Component                              | License                  | Where to read it                                                                                                             |
+| -------------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| Cordis, Cosmokit, Schemastery          | MIT                      | [Runtime provenance and notices](docs/runtime/THIRD-PARTY-NOTICES.md) and each package's `LICENSE`                           |
+| DeepSeek Harness conversation renderer | MIT                      | [packages/dsh-conversation-core/LICENSE](packages/dsh-conversation-core/LICENSE)                                             |
+| LinkeeMem                              | Apache-2.0, BSD-2-Clause | [LICENSE](packages/linkeemem/LICENSE) · [NOTICE](packages/linkeemem/NOTICE) · [PScript](packages/linkeemem/PScript-LICENSE)  |
+| OmniRoute model codecs                 | MIT                      | [packages/model-adapters/upstream/LICENSE.omniroute](packages/model-adapters/upstream/LICENSE.omniroute)                     |
+| ZCode tool-result views                | Apache-2.0               | [src/client/app/session/tool-presentation/LICENSE](src/client/app/session/tool-presentation/LICENSE)                         |
+| Molecule file explorer                 | MIT                      | [src/client/components/advanced/fileExplorer/molecule/LICENSE](src/client/components/advanced/fileExplorer/molecule/LICENSE) |
+| AppWeave                               | Mulan PSL v2             | [vendor/appweave/LICENSE](vendor/appweave/LICENSE)                                                                           |
+| Excalidraw                             | MIT                      | [public/licenses/excalidraw-0.18.1.txt](public/licenses/excalidraw-0.18.1.txt)                                               |
 
-These are navigation pointers, not a complete distribution inventory. A KeeCo commercial agreement cannot waive another rights holder's conditions. API providers and external services retain their own service terms.
+This table points to the components kept in the source tree. Packages installed from npm carry their licenses in their own directories. A KeeCo commercial agreement cannot waive another rights holder's conditions, and model providers and external services keep their own service terms.
 
-### Authoritative references
+### References
 
 - [GNU AGPL v3](https://www.gnu.org/licenses/agpl-3.0.html), especially sections 2, 4–6 and 13.
 - [FSF: The fundamentals of the AGPLv3](https://www.fsf.org/bulletin/2021/fall/the-fundamentals-of-the-agplv3).
-- The checked-in license text is reproduced from the [SPDX license-list-data copy](https://github.com/spdx/license-list-data/blob/main/text/AGPL-3.0-only.txt).
+- The checked-in license text reproduces the [SPDX license-list-data copy](https://github.com/spdx/license-list-data/blob/main/text/AGPL-3.0-only.txt).
+- Warranty exclusions and liability limits are explained in the [safety and disclaimer notice](SAFETY.md#english).
 
 ## 中文说明
 
-### 开源许可
+### 一句话说明
 
-除文件或组件另有声明外，KeeCo 核心及 KeeCo 自研插件的原创代码采用 **GNU Affero General Public License，仅第 3 版**，SPDX 标识为 `AGPL-3.0-only`。完整、未改写的协议见 [LICENSE](LICENSE)。本指南只作解释，不增加条款或限制。
+KeeCo 自有代码以 **GNU Affero General Public License 第 3 版**开源，且仅限第 3 版（SPDX 标识 `AGPL-3.0-only`）。协议全文见 [LICENSE](LICENSE)。
 
-AGPL 允许非商业和商业使用，包括收费分发或提供服务。不会仅因为使用者是企业，或获得收入，就要求购买商业授权。
+- **使用 KeeCo 免费**，个人和单位都一样，商业用途也包括在内。单纯使用不产生任何义务。
+- **把 KeeCo 交给别人，或让别人通过网络使用你修改过的版本时，义务才开始。** 这时你要按同一协议，把你这个版本的源码提供给接收方或使用者。
+- **做不到或不愿意这样做**，就需要在发布前另行取得商业授权。
 
-[安全与免责声明](SAFETY.md#中文说明)说明许可证对贡献者等项目参与者的担保排除与责任限制，并提供一般注意事项，不增加许可限制或额外担保，也不替代依法所需的隐私告知或有效书面约定。
+本说明只解释协议，不增加也不减少任何条款；两者不一致时，以 [LICENSE](LICENSE) 为准。
 
-| 使用方式                                       | 协议要求                                                                                  |
-| ---------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| 运行未修改版本                                 | AGPL 允许，包括商业用途。                                                                 |
-| 分发原版或修改后的源码、二进制程序             | 遵守第 4–6 条中适用的声明保留、许可和对应源码提供要求；对应源码包括必要的构建与安装材料。 |
-| 修改 KeeCo 后，通过网络让用户远程交互          | 第 13 条要求显著提供获取该版本对应源码的机会，并向这些用户免费提供源码访问。              |
-| 闭源分发衍生作品，或不愿履行适用的源码提供义务 | 应事先向相关权利人取得适当的独立授权。                                                    |
+### 你的情况适用什么
 
-具体义务取决于作品和使用方式。独立应用不会仅因与 KeeCo 通信就自动适用 AGPL；是否形成组合或衍生作品，需要根据实际集成方式判断。用户文档和模型输出不会仅因由 KeeCo 处理就自动采用 AGPL，见协议第 2 条。
+| 你要做的事                                                  | 是否允许 | 你需要做什么                                                                                                    |
+| ----------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------- |
+| 个人使用，用于学习、研究或日常工作                          | 允许     | 无需做任何事。                                                                                                  |
+| 在单位内部运行未修改的 KeeCo                                | 允许     | 无需做任何事。                                                                                                  |
+| 修改 KeeCo，修改版只在单位内部使用                          | 允许     | 无需对外公开。内部人员通过网络使用修改版时，向他们提供该版本的源码即可。                                        |
+| 把**未修改**的 KeeCo 作为网络服务提供给外部用户，免费或收费 | 允许     | 保留原有的许可与著作权声明。                                                                                    |
+| 把**修改过**的 KeeCo 作为网络服务提供给外部用户，免费或收费 | 允许     | 在显著位置向每位用户免费提供你所运行版本的完整源码下载方式（第 13 条）。                                        |
+| 把 KeeCo 交给他人：安装包、镜像、预装设备、向客户交付       | 允许     | 按 `AGPL-3.0-only` 提供完整的对应源码，保留声明，并标明你的修改（第 4–6 条）。可以对拷贝收费。                  |
+| 把 KeeCo 代码并入自己的产品，再分发或托管该产品             | 允许     | 整个产品连同源码以 `AGPL-3.0-only` 发布。                                                                       |
+| 做上述任何一件事，但不公开你的版本或产品的源码              | 不允许   | 先取得[商业授权](#商业授权)。                                                                                   |
+| 独立程序通过 HTTP API、MCP、A2A 或 ACP 调用 KeeCo           | 允许     | 该程序通常无需做任何事：只与 KeeCo 交换数据的独立程序不受协议约束。复制了 KeeCo 代码或与其构建为一体的除外。    |
+| 使用 KeeCo 为你生成的文档、代码和其他成果                   | 允许     | 本协议下无需做任何事。成果不会因为经 KeeCo 处理就适用 AGPL（第 2 条）。输入材料、模型和外部服务的条款仍然适用。 |
+
+四个容易误解的地方：
+
+- **是否"商用"不是判断标准。** 用 KeeCo 获得收入，本身不需要购买商业授权。关键在于你是否把所分发或托管版本的源码提供给对方。
+- **交给另一个法律主体就是分发。** 客户、合作方，以及母公司、子公司、关联公司都算。
+- **"对应源码"指构建、安装和运行你这个版本所需的全部内容**，包括构建脚本和你的修改，不只是你改动过的文件。
+- **`-only` 表示只适用第 3 版，不含后续版本。** [LICENSE](LICENSE) 末尾附录里有自由软件基金会的示例措辞"或任何后续版本"，那是标准文本的一部分，不是 KeeCo 的选择。
+
+协议授予的是代码的著作权和专利许可，不授予 KeeCo、灵玑名称和标识的使用权。修改版须带有已修改的声明（第 5 条），以免被当作原版。
 
 ### 插件与扩展
 
-KeeCo 的大量能力通过插件提供。插件的开发者、著作权人和许可证应独立声明，不能仅根据它在插件库中的位置判断。
+KeeCo 的大量能力通过插件提供。插件适用什么许可取决于它的代码，不取决于它在插件库中的位置。
 
-| 范围                             | 适用许可                                                                                   |
-| -------------------------------- | ------------------------------------------------------------------------------------------ |
-| KeeCo 核心与 KeeCo 自研插件      | 原创代码遵循 `AGPL-3.0-only`，文件或组件另有声明的除外；引入的上游代码保留原许可。         |
-| 独立第三方插件、Skill 与工具服务 | 著作权归开发者或其他权利人，由其自行选择并声明许可；使用、修改、分发与商业安排遵循其条款。 |
-| 插件中引用的第三方代码           | 保留原有著作权、许可证与 NOTICE；插件自己的许可声明不能免除这些义务。                      |
-| 用户文档、任务数据与生成成果     | 不会仅因经 KeeCo 处理就自动适用 AGPL；仍需考虑既有权利及输入、工具和服务条款。             |
+| 范围                             | 适用许可                                                                             |
+| -------------------------------- | ------------------------------------------------------------------------------------ |
+| KeeCo 核心与 KeeCo 自研插件      | 原创代码采用 `AGPL-3.0-only`，文件或组件另有声明的除外。                             |
+| 独立第三方插件、Skill 与工具服务 | 著作权归开发者，许可由其自行选择，可以开源也可以专有；使用、分发和商业安排按其条款。 |
+| 任何插件中包含的第三方代码       | 保留原有的许可证、著作权声明和 NOTICE 文件。                                         |
 
-上架、安装或调用插件，不会把插件著作权转移给 KeeCo，也不会单凭这些行为改变其许可。独立第三方开发者可以在其实现和集成方式允许的范围内提供开源或专有插件。发布时应提供许可证或明确的使用条款，标明上游依赖，并区分软件许可与模型、服务费用。公开代码仓库未声明许可证，不等于自动允许他人复用。
+不含 KeeCo 代码、通过公开的插件接口接入的独立插件，适用它自己的许可。复制或修改了 KeeCo 代码的插件，或与 KeeCo 合并为一个程序后再分发的插件，则与 KeeCo 一起适用 AGPL。名称叫"插件"、拆成独立的包或选择某种传输方式，都不能决定这一点，决定因素是实际的集成方式。本说明不授予链接例外。参见 [AGPL 第 5 条](https://www.gnu.org/licenses/agpl-3.0.en.html#section5)及 [GNU 插件问答](https://www.gnu.org/licenses/gpl-faq.html#GPLPlugins)。
 
-复制或修改 KeeCo 代码，以及形成 AGPL 覆盖的组合作品时，仍须履行相应义务。命名为“插件”、拆分为独立包或选择某种传输方式，本身不能决定法律上的独立性；若形成受约束的组合或衍生作品，须满足适用许可，或向相关权利人取得必要的独立授权。本说明不授予一概适用的链接例外。参见 [AGPL 第 5 条](https://www.gnu.org/licenses/agpl-3.0.en.html#section5)及 [GNU 插件问答](https://www.gnu.org/licenses/gpl-faq.html#GPLPlugins)。
+上架、安装或调用插件，不会把插件著作权转给 KeeCo，也不改变它的许可。插件作者应发布许可证或明确的使用条款；公开仓库没有声明许可证，不代表允许他人复用。
 
-运行授权与软件许可分别管理：软件许可不代表有权读取用户文件、凭据或外部账号。KeeCo 商业协议仅覆盖协议明确授予的权利，第三方插件的商业授权与支持应联系相应开发者或权利人。
+软件许可与运行授权是两回事。软件许可不代表有权读取用户的文件、凭据或外部账号，安装插件也不授予它所调用的模型或服务的使用权。
 
-### 商业授权联系流程
+### 商业授权
 
-如果计划中的分发或服务无法满足 AGPL 义务，请提交[商业授权咨询](https://github.com/TongmingLAIC/KeeCo/issues/new?title=Commercial%20licensing%20inquiry)，用不涉密的描述说明需求，并请维护者安排私下跟进。建议说明版本、集成方式、分发模式，以及希望通过独立条款解决的义务。不要在公开 Issue 中填写商业机密、个人联系方式或凭据。
+商业授权面向无法满足 AGPL 的用途，常见的有：
 
-商业授权须由相关权利人或其授权代表另行签署书面协议。提出咨询、讨论费用或阅读 README 都不代表已获得其他许可。范围、价格、支持和再分发权利另行约定；许可方只能授予其有权控制的代码和权利，并须处理第三方及贡献者权利。
+- 分发 KeeCo 或包含 KeeCo 代码的产品，但不公开源码；
+- 向外部用户托管修改过的 KeeCo，但不向他们提供源码；
+- 以附加了 AGPL 所不允许的限制的条款交付 KeeCo。
 
-### 贡献和既有权利
+如有需要，请提交[商业授权咨询](https://github.com/TongmingLAIC/KeeCo/issues/new?template=licensing.yml)，用不涉密的方式说明版本、集成方式和分发模式，维护者会安排私下跟进。不要在公开 Issue 中填写商业机密、个人联系方式或凭据。
 
-贡献者保留著作权。对 KeeCo 核心及自研插件中的 AGPL 代码提交新的原创贡献时，采用 `AGPL-3.0-only`；对单独许可组件的修改保留其适用条款。提交独立第三方插件或其目录条目，本身不代表转移其著作权或变更插件实现的许可。详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+商业授权只以相关权利人或其授权代表签署的书面协议为准，提出咨询或进行讨论不产生任何授权。协议只能覆盖许可方有权处置的代码；采用其他许可的组件继续适用各自条款，第三方插件由其开发者自行授权。
 
-提交贡献本身**不转让著作权，也不自动授权商业重新许可**。商业协议所需的额外许可须单独取得。本次协议选择不会追溯变更第三方代码或项目无权重新许可的贡献，也不会撤销此前已授予的许可权利。
+### 贡献
 
-### 第三方范围
+贡献者保留著作权。向 KeeCo 核心或自研插件提交的新的原创贡献采用 `AGPL-3.0-only`；对单独许可组件的修改继续适用该组件的条款。提交独立插件或其目录条目，不改变该插件的许可。
 
-保留已有的著作权声明、LICENSE 和 NOTICE。可通过英文部分的组件链接查阅运行时、会话渲染器、LinkeeMem、模型适配器及其他依赖的许可证。这些链接是导航，不是完整的分发组件清单。
+提交贡献**不转让著作权，本身也不允许任何人将其用于商业重新许可**，这项许可须另行向贡献者取得。本协议选择不改变第三方代码的许可，也不撤销此前已按其他许可授予的权利。详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
-KeeCo 的商业协议不能免除其他权利人的许可条件，模型供应商和外部服务继续适用各自条款。完整义务以 [LICENSE](LICENSE) 英文原文和实际签署的独立协议为准。
+### 第三方组件
+
+带有自己许可证的组件继续适用该许可证；再分发 KeeCo 时，保留其著作权声明、LICENSE 和 NOTICE 文件。
+
+| 组件                          | 许可证                   | 查阅位置                                                                                                                     |
+| ----------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| Cordis、Cosmokit、Schemastery | MIT                      | [运行时来源与声明](docs/runtime/THIRD-PARTY-NOTICES.md)及各包的 `LICENSE`                                                    |
+| DeepSeek Harness 会话渲染器   | MIT                      | [packages/dsh-conversation-core/LICENSE](packages/dsh-conversation-core/LICENSE)                                             |
+| LinkeeMem                     | Apache-2.0、BSD-2-Clause | [LICENSE](packages/linkeemem/LICENSE) · [NOTICE](packages/linkeemem/NOTICE) · [PScript](packages/linkeemem/PScript-LICENSE)  |
+| OmniRoute 模型编解码          | MIT                      | [packages/model-adapters/upstream/LICENSE.omniroute](packages/model-adapters/upstream/LICENSE.omniroute)                     |
+| ZCode 工具结果展示            | Apache-2.0               | [src/client/app/session/tool-presentation/LICENSE](src/client/app/session/tool-presentation/LICENSE)                         |
+| Molecule 文件浏览器           | MIT                      | [src/client/components/advanced/fileExplorer/molecule/LICENSE](src/client/components/advanced/fileExplorer/molecule/LICENSE) |
+| AppWeave                      | 木兰宽松许可证第 2 版    | [vendor/appweave/LICENSE](vendor/appweave/LICENSE)                                                                           |
+| Excalidraw                    | MIT                      | [public/licenses/excalidraw-0.18.1.txt](public/licenses/excalidraw-0.18.1.txt)                                               |
+
+上表列出保存在源码树中的组件。通过 npm 安装的依赖在各自目录中附带许可证。KeeCo 的商业协议不能免除其他权利人的许可条件，模型供应商和外部服务继续适用各自的服务条款。
+
+### 参考
+
+- [GNU AGPL v3](https://www.gnu.org/licenses/agpl-3.0.html)，重点是第 2、4–6 和 13 条。
+- [FSF：AGPLv3 基础说明](https://www.fsf.org/bulletin/2021/fall/the-fundamentals-of-the-agplv3)。
+- 仓库中的协议文本取自 [SPDX license-list-data](https://github.com/spdx/license-list-data/blob/main/text/AGPL-3.0-only.txt)。
+- 担保排除与责任限制见[安全与免责声明](SAFETY.md#中文说明)。

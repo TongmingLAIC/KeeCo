@@ -12,3 +12,9 @@ export const defaultFaviconUrl = `/favicon.ico?v=${faviconDigest}`;
 export const brandingAssetDefines = {
   'import.meta.env.VITE_DEFAULT_FAVICON_URL': JSON.stringify(defaultFaviconUrl)
 };
+
+export function startupStyles(): string {
+  const styles = readFileSync(new URL('../../public/keeco-startup.css', import.meta.url), 'utf8');
+  const logo = readFileSync(new URL('../../public/logo-mark.svg', import.meta.url), 'base64');
+  return `:root { --keeco-startup-logo: url(data:image/svg+xml;base64,${logo}); }\n${styles}`;
+}

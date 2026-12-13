@@ -40,6 +40,21 @@ it('closes on Escape and prints on Ctrl+P without editing the file', () => {
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
+it('skips slides hidden during a show, like PowerPoint print', async () => {
+  const renderSlide = vi.fn().mockResolvedValue(svg);
+  const hidden = [
+    { slideId: 'slide-1', elements: [] },
+    { slideId: 'slide-2', elements: [], hidden: true },
+    { slideId: 'slide-3', elements: [] }
+  ];
+  render(<OfficePptPrintPreview slides={hidden} renderSlide={renderSlide} onClose={vi.fn()} />);
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  expect(within(dialog).getByText('共 2 页')).toBeTruthy();
+  await waitFor(() => expect(dialog.querySelectorAll('img').length).toBe(2));
+  expect(renderSlide).toHaveBeenCalledTimes(2);
+  expect(renderSlide).not.toHaveBeenCalledWith('slide-2');
+});
+
 it('reports a slide that fails to render and can retry', async () => {
   const renderSlide = vi.fn().mockRejectedValueOnce(new Error('boom')).mockResolvedValue(svg);
   render(

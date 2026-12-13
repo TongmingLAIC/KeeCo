@@ -23,6 +23,8 @@ import type {
  * dependents to 'stale' — a re-check need, never a deletion.
  */
 
+type ResourceReader = SessionActorRef & { resourceAudience?: 'members' | 'editors' };
+
 export interface ResourceLinkInput {
   linkId?: string;
   relation: SessionResourceRelation;
@@ -138,7 +140,7 @@ export class SessionResources {
 
   async read(
     scope: SessionTenantScope,
-    actor: SessionActorRef,
+    actor: ResourceReader,
     sessionId: string,
     resourceId: string,
     versionRef: string
@@ -167,7 +169,7 @@ export class SessionResources {
 
   async describe(
     scope: SessionTenantScope,
-    actor: SessionActorRef,
+    actor: ResourceReader,
     sessionId: string,
     resourceId: string,
     versionRef: string
@@ -535,7 +537,7 @@ export class SessionResources {
 
   async list(
     scope: SessionTenantScope,
-    actor: SessionActorRef,
+    actor: ResourceReader,
     sessionId: string,
     filter?: { relation?: SessionResourceRelation; activeOnly?: boolean }
   ): Promise<SessionResourceLink[] | Extract<LinkResult, { outcome: 'refused' }>> {
@@ -544,8 +546,11 @@ export class SessionResources {
     const position = readingPositionOf(gate.session, gate.memberships, actor.type, actor.id);
     if (!position) return [];
     const links = await this.resources.listLinks(scope, sessionId, filter);
-    return links.filter((link) =>
-      contentVisible(position, link.audience, link.sourceInputSeq ?? null)
+    const ceiling = actor.resourceAudience && { ...position, audience: actor.resourceAudience };
+    return links.filter(
+      (link) =>
+        contentVisible(position, link.audience, link.sourceInputSeq ?? null) &&
+        (!ceiling || contentVisible(ceiling, link.audience, link.sourceInputSeq ?? null))
     );
   }
 

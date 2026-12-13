@@ -1,4 +1,4 @@
-import { PgDatabaseMonitor } from '../apps/api/src/storage/database-monitor-pg.js';
+import { PgDatabaseMonitor } from '@keeco/storage';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';

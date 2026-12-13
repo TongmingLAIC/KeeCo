@@ -1,11 +1,10 @@
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import Fastify from 'fastify';
 import { describe, it, expect } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import type { IdentityAuthentication } from '@keeco/identity';
 import { MonthlyBudgetService } from '@keeco/usage';
@@ -20,7 +19,7 @@ suite('account member quotas (isolated TEST)', () => {
     const pool = createPool({ ...config.database, schema }, () => {});
     const app = Fastify();
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const account = newEntityId(),
         owner = newEntityId(),
         member = newEntityId(),

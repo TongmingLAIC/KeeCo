@@ -1,258 +1,203 @@
-import {
-  receiptAmount,
-  resolveReceiptAttribution,
-  validateReservedReceipt,
-  formatPicos
-} from '@keeco/usage';
-import type { SqliteBudgetStorage } from './budget-store-sqlite.js';
-import { newEntityId } from '@keeco/ids';
+import { applyDomainMigrations, sqliteEngine } from '@keeco/storage/driver';
 import type { SqliteDatabase } from '@keeco/storage/local';
-import {
-  serializeOutboxEvent,
-  deserializeOutboxEvent,
-  summarize,
-  type UsageStore,
-  type UsageEventInput,
-  type UsageEventRecord,
-  type UsageRange,
-  type UsageOutboxStore,
-  type UsageOutboxEntry
-} from '@keeco/usage';
+import { SqlUsageStore, rebuildUsageRollups, type DirectProviderOwnership } from '@keeco/usage';
+import type { SqliteMonthlyBudget } from './budget-store-sqlite.js';
 
-/** Receipts keyed by the shared (tenant, request) billing identity. Only the
- * shared reconciliation rules can complete an uncertain reserved receipt. */
-export class SqliteUsageStore implements UsageStore {
-  private constructor(
-    readonly database: SqliteDatabase,
-    private readonly budget?: SqliteBudgetStorage
-  ) {}
-  static async open(database: SqliteDatabase, budget?: SqliteBudgetStorage) {
-    await database.migrate('usage-ledger', 1, [
-      {
-        sql: `CREATE TABLE usage_events(seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT NOT NULL UNIQUE,
+const field = (path: string) => `json_extract(record,'$.${path}')`;
+const count = (path: string) => `CAST(COALESCE(${field(path)},0) AS INTEGER)`;
+/** A JSON amount as 12-place text; a receipt with only micros is converted exactly. */
+const costDecimal = (() => {
+  const value = `CAST(${field('costDecimal')} AS TEXT)`;
+  const micros = `CAST(${field('costMicros')} AS INTEGER)`;
+  return `CASE WHEN ${field('costDecimal')} IS NOT NULL THEN
+      CASE WHEN instr(${value},'.')=0 THEN ${value}||'.000000000000'
+      ELSE substr(${value}||'000000000000',1,instr(${value},'.')+12) END
+    WHEN ${field('costMicros')} IS NOT NULL THEN
+      CASE WHEN ${micros}<0 THEN '-' ELSE '' END||(abs(${micros})/1000000)||'.'||
+      substr('000000'||(abs(${micros})%1000000),-6)||'000000'
+    END`;
+})();
+
+/** Each JSON receipt becomes the Web host's usage_events row, in place. */
+const relationalReceipts = [
+  {
+    sql: `CREATE TABLE usage_events_relational(id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,request_id TEXT NOT NULL,
+      subject_user_id TEXT,model_catalog_id TEXT,model_id TEXT NOT NULL,route_id TEXT,provider_id TEXT,protocol TEXT NOT NULL,
+      status TEXT NOT NULL,error_code TEXT,prompt_tokens INTEGER NOT NULL,completion_tokens INTEGER NOT NULL,
+      total_tokens INTEGER NOT NULL,cost_micros INTEGER,currency TEXT,created_at TEXT NOT NULL,cost_decimal TEXT,
+      usage_detail TEXT NOT NULL,account_id TEXT,funding_kind TEXT,funding_owner_id TEXT,billing_mode TEXT NOT NULL,
+      logical_request_id TEXT,attempt_index INTEGER,unit_usage TEXT,legacy_tenant_id TEXT,legacy_user_id TEXT,
+      legacy_instance_id TEXT,legacy_team_id TEXT,legacy_status_code INTEGER,legacy_error_reason TEXT,
+      legacy_cost_cents INTEGER,legacy_cost TEXT,legacy_application_id TEXT,legacy_app_kind TEXT,legacy_provider TEXT,
+      legacy_platform_model TEXT,legacy_upstream_model TEXT,legacy_operation TEXT,legacy_streaming INTEGER,
+      legacy_cached_tokens INTEGER,legacy_latency_ms INTEGER,legacy_idempotency_key TEXT,legacy_event_status TEXT,
+      legacy_has_usage INTEGER,legacy_attribution_agent_key TEXT,legacy_implicit_cache_hit_tokens INTEGER,
+      legacy_explicit_cache_read_tokens INTEGER,legacy_explicit_cache_create_5m_tokens INTEGER,
+      legacy_explicit_cache_create_1h_tokens INTEGER,legacy_client_id TEXT,legacy_client_kind TEXT,
+      legacy_client_label TEXT,legacy_agent_id TEXT,legacy_agent_name TEXT,legacy_model_name TEXT,legacy_client_app TEXT,
+      legacy_client_version TEXT,legacy_client_detection TEXT,legacy_cache_creation_tokens INTEGER,
+      legacy_reasoning_tokens INTEGER,legacy_output_image_tokens INTEGER,legacy_billing_status TEXT,
+      legacy_billing_error_code TEXT,legacy_provider_key TEXT,legacy_caller_type TEXT,legacy_quota_exempt INTEGER,
+      legacy_metered_usage TEXT,legacy_source_schema TEXT,legacy_event_id TEXT,legacy_model_catalog_id TEXT,
+      legacy_provider_id TEXT)`
+  },
+  {
+    sql: `INSERT INTO usage_events_relational(id,tenant_id,request_id,subject_user_id,model_catalog_id,model_id,route_id,
+      provider_id,protocol,status,error_code,prompt_tokens,completion_tokens,total_tokens,cost_micros,currency,created_at,
+      cost_decimal,usage_detail,account_id,funding_kind,funding_owner_id,billing_mode,logical_request_id,attempt_index,unit_usage)
+      SELECT id,tenant_id,request_id,${field('subjectUserId')},${field('modelCatalogId')},
+        COALESCE(${field('modelId')},''),${field('routeId')},${field('providerId')},COALESCE(${field('protocol')},''),
+        COALESCE(${field('status')},''),${field('errorCode')},${count('usage.promptTokens')},
+        ${count('usage.completionTokens')},${count('usage.totalTokens')},CAST(${field('costMicros')} AS INTEGER),
+        ${field('currency')},created_at,${costDecimal},COALESCE(${field('usage')},'{}'),${field('accountId')},
+        ${field('fundingSource.kind')},${field('fundingSource.ownerId')},COALESCE(${field('billingMode')},'legacy'),
+        ${field('logicalRequestId')},CAST(${field('attemptIndex')} AS INTEGER),${field('measurements')}
+      FROM usage_events`
+  },
+  { sql: 'DROP TABLE usage_events' },
+  { sql: 'ALTER TABLE usage_events_relational RENAME TO usage_events' },
+  {
+    sql: 'CREATE UNIQUE INDEX usage_events_request_idx ON usage_events (tenant_id, request_id)'
+  },
+  {
+    sql: 'CREATE INDEX usage_events_tenant_time_idx ON usage_events (tenant_id, created_at, id)'
+  }
+];
+
+export async function migrateSqliteUsageLedger(database: SqliteDatabase): Promise<void> {
+  await applyDomainMigrations(database, 'usage-ledger', [
+    {
+      version: 1,
+      statements: [
+        {
+          sql: `CREATE TABLE usage_events(seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT NOT NULL UNIQUE,
         tenant_id TEXT NOT NULL,request_id TEXT NOT NULL,created_at TEXT NOT NULL,record TEXT NOT NULL CHECK(json_valid(record)),UNIQUE(tenant_id,request_id))`
-      },
-      { sql: 'CREATE INDEX usage_events_tenant_time ON usage_events(tenant_id,created_at,seq)' },
-      {
-        sql: `CREATE TABLE usage_outbox(id TEXT PRIMARY KEY,event TEXT NOT NULL CHECK(json_valid(event)),attempts INTEGER NOT NULL DEFAULT 0,
+        },
+        { sql: 'CREATE INDEX usage_events_tenant_time ON usage_events(tenant_id,created_at,seq)' },
+        {
+          sql: `CREATE TABLE usage_outbox(id TEXT PRIMARY KEY,event TEXT NOT NULL CHECK(json_valid(event)),attempts INTEGER NOT NULL DEFAULT 0,
         last_error TEXT,next_attempt_at TEXT NOT NULL,created_at TEXT NOT NULL,lease_token TEXT)`
-      },
-      { sql: 'CREATE INDEX usage_outbox_due ON usage_outbox(next_attempt_at,id)' }
-    ]);
-    return new SqliteUsageStore(database, budget);
-  }
-  async record(input: UsageEventInput): Promise<{ outcome: 'recorded' | 'duplicate' }> {
-    if (this.budget)
-      return this.budget.transaction(input.tenantId, async (tx) => {
-        const reservation = tx.get(
-          'reservation',
-          JSON.stringify([input.tenantId, input.requestId])
-        );
-        const subject = (
-          await this.database.query(
-            `SELECT s.account_id,t.kind FROM billing_account_subjects s JOIN identity_tenants t ON t.id=s.tenant_id WHERE s.tenant_id=? AND s.user_id=?`,
-            [input.tenantId, input.subjectUserId ?? null]
-          )
-        ).rows[0];
-        const accountId = reservation?.account_id ?? (subject ? String(subject.account_id) : null);
-        const fundingKind =
-          reservation?.funding_kind ??
-          (subject ? (subject.kind === 'personal' ? 'account' : 'enterprise') : null);
-        const fundingOwner =
-          reservation?.funding_owner_id ??
-          (subject
-            ? subject.kind === 'personal'
-              ? String(subject.account_id)
-              : input.tenantId
-            : null);
-        let directProviderBelongsToSubject = false;
-        if (input.billingMode === 'provider-direct') {
-          const provider = (
-            await this.database.query(
-              "SELECT owner_user_id FROM model_catalog_entries WHERE entity='provider' AND id=? AND tenant_id=?",
-              [input.providerId ?? null, input.tenantId]
-            )
-          ).rows[0];
-          if (provider?.owner_user_id) {
-            const binding = (
-              await this.database.query(
-                'SELECT account_id FROM billing_account_subjects WHERE tenant_id=? AND user_id=?',
-                [input.tenantId, String(provider.owner_user_id)]
-              )
-            ).rows[0];
-            directProviderBelongsToSubject =
-              accountId !== null
-                ? binding?.account_id === accountId
-                : provider.owner_user_id === input.subjectUserId;
-          }
-        }
-        const attribution = resolveReceiptAttribution(input, {
-          reserved: !!reservation,
-          accountId,
-          fundingSource:
-            fundingKind && fundingOwner ? { kind: fundingKind, ownerId: fundingOwner } : null,
-          directProviderBelongsToSubject
-        });
-        const previousRow = (
-          await this.database.query(
-            'SELECT record,created_at FROM usage_events WHERE tenant_id=? AND request_id=?',
-            [input.tenantId, input.requestId]
-          )
-        ).rows[0];
-        const previous = previousRow ? decodeRecord(previousRow) : null;
-        if (reservation && previous) validateReservedReceipt(input, previous);
-        const amount = receiptAmount(input);
-        const replace = !!reservation && previous?.costDecimal == null && amount !== null;
-        const recorded = !previous || replace;
-        if (recorded) {
-          const event = {
-            ...input,
-            ...attribution,
-            id: previous?.id ?? input.id,
-            costDecimal: amount === null ? null : formatPicos(amount)
-          };
-          tx.statements.push({
-            sql: `INSERT INTO usage_events(id,tenant_id,request_id,created_at,record) VALUES(?,?,?,?,?)
-          ON CONFLICT(tenant_id,request_id) DO UPDATE SET record=excluded.record`,
-            params: [
-              event.id,
-              input.tenantId,
-              input.requestId,
-              previous?.createdAt ?? new Date().toISOString(),
-              JSON.stringify(serializeOutboxEvent(event))
-            ]
-          });
-        }
-        const receipt = recorded ? input : previous!;
-        await this.budget!.service.settleReceiptInTransaction(tx, {
-          tenantId: input.tenantId,
-          requestId: input.requestId,
-          userId: receipt.subjectUserId ?? null,
-          currency: receipt.currency ?? null,
-          tokens: BigInt(receipt.usage.totalTokens),
-          cost: receiptAmount(receipt) === null ? null : formatPicos(receiptAmount(receipt)!)
-        });
-        return { outcome: recorded ? 'recorded' : 'duplicate' };
-      });
-    const result = await this.database.query(
-      `INSERT INTO usage_events(id,tenant_id,request_id,created_at,record)
-      VALUES(?,?,?,?,?) ON CONFLICT(tenant_id,request_id) DO NOTHING`,
-      [
-        input.id,
-        input.tenantId,
-        input.requestId,
-        new Date().toISOString(),
-        JSON.stringify(serializeOutboxEvent(input))
+        },
+        { sql: 'CREATE INDEX usage_outbox_due ON usage_outbox(next_attempt_at,id)' }
       ]
-    );
-    return { outcome: result.changes ? 'recorded' : 'duplicate' };
-  }
-  /** A captured sequence bounds the population while new calls finish. Callers
-   * requiring a correction-consistent snapshot hold the budget transaction. */
-  async *scan(tenantId: string | null, range?: UsageRange): AsyncGenerator<UsageEventRecord> {
-    const high = Number(
-      (await this.database.query('SELECT coalesce(max(seq),0) AS n FROM usage_events')).rows[0]!.n
-    );
-    let after = 0;
-    for (;;) {
-      const rows = (
-        await this.database.query(
-          `SELECT seq,created_at,record FROM usage_events
-        WHERE seq>?1 AND seq<=?2 AND (?3 IS NULL OR tenant_id=?3)
-          AND (?4 IS NULL OR created_at>=?4) AND (?5 IS NULL OR created_at<?5) ORDER BY seq LIMIT 256`,
-          [after, high, tenantId, range?.from ?? null, range?.to ?? null]
-        )
-      ).rows;
-      if (!rows.length) return;
-      for (const row of rows) {
-        yield decodeRecord(row);
-      }
-      after = Number(rows.at(-1)!.seq);
+    },
+    { version: 2, statements: relationalReceipts, rebuild: true },
+    {
+      version: 3,
+      statements: [
+        { sql: 'ALTER TABLE usage_events ADD COLUMN rollup_revision INTEGER' },
+        ...['tenant_id', 'request_id', 'account_id', 'subject_user_id'].map((column) => ({
+          sql: `ALTER TABLE usage_outbox ADD COLUMN ${column} TEXT`
+        })),
+        {
+          sql: `UPDATE usage_outbox SET tenant_id=json_extract(event,'$.tenantId'),
+            request_id=json_extract(event,'$.requestId'),account_id=json_extract(event,'$.accountId'),
+            subject_user_id=json_extract(event,'$.subjectUserId')`
+        }
+      ]
     }
-  }
-  async list(tenantId: string, range?: UsageRange) {
-    const rows: UsageEventRecord[] = [];
-    for await (const row of this.scan(tenantId, range)) rows.push(row);
-    return rows;
-  }
-  async totals(tenantId: string, range?: UsageRange) {
-    return summarize(await this.list(tenantId, range));
+  ]);
+  await applyDomainMigrations(database, 'usage-rollup', [
+    { version: 1, statements: usageRollupTable.map((sql) => ({ sql })) }
+  ]);
+  const engine = sqliteEngine(database);
+  const empty = !(await engine.query('SELECT 1 FROM usage_rollups LIMIT 1')).rows.length;
+  if (empty && (await engine.query('SELECT 1 FROM usage_events LIMIT 1')).rows.length) {
+    const reservations = await settledReservations(database);
+    await engine.transact((tx) => rebuildUsageRollups(tx, reservations));
   }
 }
 
-export class SqliteUsageOutbox implements UsageOutboxStore {
-  constructor(private readonly database: SqliteDatabase) {}
-  async enqueue(event: UsageEventInput, now: string) {
-    await this.database.query(
-      'INSERT INTO usage_outbox(id,event,next_attempt_at,created_at) VALUES(?,?,?,?)',
-      [newEntityId(), JSON.stringify(serializeOutboxEvent(event)), now, now]
-    );
-  }
-  async claimDue(limit: number, now: string, leaseMs: number): Promise<UsageOutboxEntry[]> {
-    if (
-      !Number.isSafeInteger(limit) ||
-      limit < 1 ||
-      limit > 1000 ||
-      !Number.isSafeInteger(leaseMs) ||
-      leaseMs < 1
+/** SQLite's form of a declared decimal(38,12) column: canonical text and nothing else. */
+const money = (name: string) => {
+  const whole = `substr(${name}, 1, length(${name}) - 13)`;
+  const digits = `replace(${whole}, '-', '')`;
+  return `${name} TEXT NOT NULL CHECK (typeof(${name}) IN ('text', 'null') AND ${name} GLOB '*.${'[0-9]'.repeat(12)}' AND length(${digits}) BETWEEN 1 AND 26 AND ${digits} NOT GLOB '*[^0-9]*' AND ${digits} NOT GLOB '0?*' AND ${whole} IN (${digits}, '-' || ${digits}) AND ${name} <> '-0.000000000000')`;
+};
+
+const usageRollupTable = [
+  `CREATE TABLE usage_rollups (id TEXT PRIMARY KEY, ${[
+    'tenant_id',
+    'hour',
+    'subject_user_id',
+    'account_id',
+    'provider_id',
+    'model_catalog_id',
+    'model_id',
+    'agent_id',
+    'agent_name',
+    'status',
+    'operation',
+    'instance_id',
+    'application_id',
+    'team_id',
+    'currency'
+  ]
+    .map((name) => `${name} TEXT NOT NULL`)
+    .join(', ')}, ${[
+    'exempt',
+    'latency_bucket',
+    'request_count',
+    'prompt_tokens',
+    'completion_tokens',
+    'total_tokens',
+    'cached_tokens',
+    'implicit_cache_hit_tokens',
+    'explicit_cache_read_tokens',
+    'explicit_cache_create_tokens',
+    'unpriced_count',
+    'missing_usage_count',
+    'open_count'
+  ]
+    .map((name) => `${name} INTEGER NOT NULL`)
+    .join(
+      ', '
+    )}, ${money('cost_amount')}, ${money('open_amount')}, ${money('reserved_cost')}, last_at TEXT)`,
+  'CREATE INDEX usage_rollups_tenant_hour_idx ON usage_rollups (tenant_id, hour)'
+];
+
+/** Whether the budget's reservations, whose settled cost the rollup reads, are migrated here. */
+async function settledReservations(database: SqliteDatabase): Promise<boolean> {
+  return !!(
+    await database.query(
+      "SELECT 1 FROM pragma_table_info('monthly_quota_reservations') WHERE name='rollup_revision'"
     )
-      throw Error('invalid_usage_claim');
-    const lease = newEntityId();
-    const deadline = new Date(Date.parse(now) + leaseMs).toISOString();
-    const result = await this.database.transaction([
-      {
-        sql: `UPDATE usage_outbox SET next_attempt_at=?,lease_token=?
-      WHERE id IN(SELECT id FROM usage_outbox WHERE next_attempt_at<=? ORDER BY id LIMIT ?)
-      RETURNING id,event,attempts,last_error,next_attempt_at,created_at,lease_token`,
-        params: [deadline, lease, now, limit]
-      }
-    ]);
-    return result[0]!.rows.map((row) => ({
-      id: String(row.id),
-      event: deserializeOutboxEvent(JSON.parse(String(row.event))),
-      attempts: Number(row.attempts),
-      lastError: row.last_error as string | null,
-      nextAttemptAt: String(row.next_attempt_at),
-      createdAt: String(row.created_at),
-      leaseToken: String(row.lease_token)
-    }));
-  }
-  async markDelivered(id: string, leaseToken?: string) {
-    if (!leaseToken) throw Error('usage_outbox_lease_required');
-    await this.database.query('DELETE FROM usage_outbox WHERE id=? AND lease_token=?', [
-      id,
-      leaseToken
-    ]);
-  }
-  async markFailed(
-    id: string,
-    attempts: number,
-    error: string,
-    nextAttemptAt: string,
-    leaseToken?: string
-  ) {
-    if (!leaseToken) throw Error('usage_outbox_lease_required');
-    await this.database.query(
-      'UPDATE usage_outbox SET attempts=?,last_error=?,next_attempt_at=?,lease_token=NULL WHERE id=? AND lease_token=?',
-      [attempts, error, nextAttemptAt, id, leaseToken]
-    );
-  }
-  async pendingCount() {
-    return Number((await this.database.query('SELECT count(*) AS n FROM usage_outbox')).rows[0]!.n);
-  }
+  ).rows.length;
 }
 
-function decodeRecord(row: Record<string, unknown>): UsageEventRecord {
-  const event = deserializeOutboxEvent(JSON.parse(String(row.record)));
-  return {
-    ...event,
-    subjectUserId: event.subjectUserId ?? null,
-    modelCatalogId: event.modelCatalogId ?? null,
-    routeId: event.routeId ?? null,
-    providerId: event.providerId ?? null,
-    errorCode: event.errorCode ?? null,
-    costMicros: event.costMicros ?? null,
-    currency: event.currency ?? null,
-    createdAt: String(row.created_at)
-  };
+/**
+ * The desktop catalog records a provider's owner; a trusted local owner has
+ * no cloud account, so without one the owner must be the receipt's subject.
+ */
+const localDirectProvider: DirectProviderOwnership = async (tx, input, accountId) => {
+  const provider = (
+    await tx.query('SELECT owner_user_id FROM model_providers WHERE id=? AND tenant_id=?', [
+      input.providerId ?? null,
+      input.tenantId
+    ])
+  ).rows[0];
+  if (!provider?.['owner_user_id']) return false;
+  if (accountId === null) return provider['owner_user_id'] === input.subjectUserId;
+  const binding = (
+    await tx.query(
+      'SELECT account_id FROM billing_account_subjects WHERE tenant_id=? AND user_id=?',
+      [input.tenantId, String(provider['owner_user_id'])]
+    )
+  ).rows[0];
+  return binding?.['account_id'] === accountId;
+};
+
+/** The desktop host's usage ledger; with its budget, every receipt settles it. */
+export async function openSqliteUsageStore(
+  database: SqliteDatabase,
+  budget?: SqliteMonthlyBudget
+): Promise<SqlUsageStore> {
+  await migrateSqliteUsageLedger(database);
+  const reservations = await settledReservations(database);
+  return new SqlUsageStore(
+    sqliteEngine(database),
+    budget
+      ? { budget: budget.service, directProvider: localDirectProvider, reservations }
+      : { reservations }
+  );
 }

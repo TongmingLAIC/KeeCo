@@ -1,5 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { Dropdown, Select as AntSelect } from 'antd';
+import { Select as AntSelect } from 'antd';
+import { Dropdown } from './Dropdown';
 import { Button as TextButton } from './Controls';
 import { LayoutGrid, List, SlidersHorizontal } from 'lucide-react';
 import './CatalogViewControls.css';

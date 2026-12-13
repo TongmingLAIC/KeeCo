@@ -8,11 +8,7 @@ import { encodeBase64Text, decodeBase64Text } from '@keeco/contracts/base64';
 import type { Duplex } from 'node:stream';
 import type { TrustedSocketFacility } from '../src/trusted-socket.js';
 import type { PeerAlternateTransport } from '@keeco/connections/portable';
-import type {
-  OutboundCredentialPort,
-  PeerPair,
-  SqlitePeerTrustStore
-} from '@keeco/identity/portable';
+import type { OutboundCredentialPort, PeerPair, PeerTrustStore } from '@keeco/identity/portable';
 
 /** The minimal socket surface PeerRelayClient touches, over the native WSS
  * facility. Channel bytes are base64 frames bounded by the facility limits. */
@@ -249,10 +245,10 @@ export function mobileRelaySocketFactory(facility: TrustedSocketFacility): PeerR
 export interface MobileRelayDeps {
   peer: {
     trust: Pick<
-      SqlitePeerTrustStore,
+      PeerTrustStore,
       'session' | 'pairsForOwner' | 'remoteWindows' | 'time' | 'pair' | 'invitationForRetry'
     > &
-      Partial<Pick<SqlitePeerTrustStore, 'checkpointExpiries'>>;
+      Partial<Pick<PeerTrustStore, 'checkpointExpiries'>>;
     resolveInvitationCode(token: string, code: string, connectionId?: string): Promise<unknown>;
     sync(token: string, pairingId: string): Promise<unknown>;
   };

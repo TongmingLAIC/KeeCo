@@ -10,7 +10,7 @@
  * This module is the ONE semantic entry: the supported-dimension matrix, the
  * normalization/validation of a write payload, the canonical equality used
  * to decide whether a write is an effective change, and the decode of a
- * stored row. The PG store (`selection-authority-pg.ts`) owns SQL only; it
+ * stored row. The store (`selection-authority-store.ts`) owns SQL only; it
  * never re-declares the matrix or re-derives semantics.
  *
  * Three states, and the table stores exactly those three:
@@ -59,7 +59,7 @@ export interface SyncSelectionSupported {
  * own `supported` matrices — `session-domain.ts:102-105` (resourceId +
  * workspace) and `artifact-domain.ts:92-95`, `document-domain.ts:103-106`,
  * `model-domain.ts:92-95`, `memory-domain.ts:116-119` (resourceId only).
- * The PG store must consume THIS constant; a second copy would let a write
+ * The store must consume THIS constant; a second copy would let a write
  * succeed for a dimension its adapter then refuses to query.
  */
 export const SYNC_SELECTION_SUPPORTED: Readonly<Record<SyncResourceKind, SyncSelectionSupported>> =

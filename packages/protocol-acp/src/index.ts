@@ -9,5 +9,5 @@ export * from './transport.js';
 export * from './host.js';
 export * from './agent.js';
 export * from './client.js';
-export * from './pg.js';
 export * from './plugin.js';
+export * from './sql-store.js';

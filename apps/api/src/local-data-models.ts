@@ -1,5 +1,5 @@
 import { localUsageMeter, configureLocalUsageLookup } from './local-usage.js';
-import { SqliteModelGraphStore } from './storage/model-graph-store-sqlite.js';
+import { openSqliteModelGraphStore } from './storage/model-graph-store.js';
 import { newEntityId } from '@keeco/ids';
 import {
   compileModelParameters,
@@ -8,7 +8,7 @@ import {
 } from '@keeco/model-adapters/providers/parameters';
 
 import type { SqliteDatabase } from '@keeco/storage';
-import { QuotaGuard, SqliteBudgetReservations, type RateWindow } from '@keeco/quota';
+import { QuotaGuard, openSqliteBudgetReservations, type RateWindow } from '@keeco/quota';
 import { createGovernedNativeModelCall } from '@keeco/execution-plane';
 import {
   PersonalLocalModelAccessPolicy,
@@ -52,8 +52,7 @@ export function configureLocalModelTransport(db: SqliteDatabase, transport: type
 /** Local durable quota windows and usage traces for plugin-internal model calls.
  * The original gateway owns authorization, protocol, provider bounds and settlement. */
 export async function localModelGovernance(db: SqliteDatabase) {
-  const reservations = new SqliteBudgetReservations(db);
-  await reservations.initialize();
+  const reservations = await openSqliteBudgetReservations(db);
   await db.migrate('data-model-governance', 1, [
     {
       sql: 'CREATE TABLE data_model_windows(tenant_id TEXT NOT NULL,bucket TEXT NOT NULL,count INTEGER NOT NULL,reset_at INTEGER NOT NULL,PRIMARY KEY(tenant_id,bucket))'
@@ -125,7 +124,7 @@ export async function localDataGateway(
 ) {
   configureLocalUsageLookup(db, createProviderUsageLookup(store, credentials));
   return createGovernedNativeModelCall({
-    graphs: await SqliteModelGraphStore.open(db),
+    graphs: await openSqliteModelGraphStore(db),
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
     store,
     credentials,

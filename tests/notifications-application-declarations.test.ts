@@ -1,4 +1,4 @@
-import { NotificationService, SqliteNotificationStore } from '@keeco/plugins/notifications';
+import { NotificationService } from '@keeco/plugins/notifications';
 import { notificationTools } from '@keeco/plugins/notifications';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -9,7 +9,7 @@ import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src
 import { applicationDeclarationOf } from '../packages/execution-plane/dist/application-permission-port.js';
 import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import {
   SqliteRunStore,
   PgMirroringSessionLedgerQueries,
@@ -21,10 +21,12 @@ import {
   SqliteApplicationInvocation,
   createRunPrincipalReader
 } from '@keeco/execution-plane';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { hostPluginBinding, hostPluginScope, setHostPluginEnabled } from './helpers/host-plugin.js';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
+import { openSqliteNotificationStore } from './helpers/local-stores.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 it.each([false, true])(
   'validates genuine notifications tool consumers and native declarations with Session binding=%s',
@@ -60,7 +62,7 @@ it.each([false, true])(
       const sessionQueries = new PgMirroringSessionLedgerQueries(db);
       const store = await SqliteRunStore.open(db, { sessions: sessionQueries });
       const proof = await (
-        await SqliteAuthorityCeilingSource.open(db)
+        await openSqliteAuthorityCeilingSource(db)
       ).ceiling({
         subject: { kind: 'local-owner', ownerId: owner.ownerId },
         workspaceId: 'personal'
@@ -148,7 +150,7 @@ it.each([false, true])(
         approvalMode: 'full_access',
         now: new Date()
       });
-      const ledger = new SqliteRunLedgerPort(db),
+      const ledger = localRunLedger(db),
         runtimeSessionId = newEntityId();
       expect(
         (
@@ -223,7 +225,9 @@ it.each([false, true])(
       const approve = createRunToolApprovalPolicyCore(
         store,
         { waiver: async () => null },
-        permissions
+        permissions,
+        undefined,
+        permissionControl
       );
       expect(
         await approve({
@@ -414,7 +418,7 @@ it.each([false, true])(
         access.invocation
       );
       // Real isolated store fixture; production exposes no public creation endpoint.
-      const seed = new NotificationService(await SqliteNotificationStore.open(db));
+      const seed = new NotificationService(await openSqliteNotificationStore(db));
       const event = await seed.create({
         tenantId: owner.tenantId,
         userId: owner.userId,

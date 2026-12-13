@@ -18,7 +18,7 @@ import { randomBytes } from 'node:crypto';
 import { chmod, readFile, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { afterEach, describe, expect, it } from 'vitest';
 import { resolvePersonalDataRoot } from '@keeco/storage/local';
@@ -662,13 +662,13 @@ describe('desktop config bootstrap', () => {
     assert.equal(Buffer.byteLength(fallback.socketPath, 'utf8') <= 100, true);
   });
 
-  it('keeps its layout aligned with the frozen personal data-root contract', () => {
+  it('keeps its layout aligned with the personal data-root contract', () => {
     const root = join(tmpdir(), 'keeco-layout-alignment');
     const personal = resolvePersonalDataRoot(root);
     const layout = desktopLayout(root, process.platform, tmpdir());
     assert.equal(layout.root, personal.root);
-    assert.equal(layout.data, dirname(personal.databaseFile));
-    assert.equal(layout.objects, personal.objectsDir);
+    assert.equal(layout.data, join(root, 'data'));
+    assert.equal(layout.artifacts, personal.artifactsDir);
     assert.equal(layout.work, personal.workDir);
     assert.equal(layout.cache, personal.cacheDir);
     assert.equal(layout.backups, personal.backupsDir);

@@ -57,7 +57,7 @@
   flex-wrap: wrap;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   .generic-connection-code {
     font-size: var(--keeco-font-section);
     letter-spacing: 0.04em;

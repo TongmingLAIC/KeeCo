@@ -8,6 +8,7 @@ import {
 } from '../../components/advanced/resourceDocument/FileVisualPreview';
 import { FilePreviewDialog } from './FilePreviewDialog';
 import { FilePreviewContent } from './FilePreviewContent';
+import { MOBILE_FORM_QUERY } from '../../shared/hooks/useMobileForm';
 const pdfEngine = vi.hoisted(() => ({ getDocument: vi.fn(), destroy: vi.fn() }));
 vi.mock('pdfjs-dist/build/pdf.worker.min.mjs?url', () => ({ default: '/pdf.worker.test.mjs' }));
 vi.mock('pdfjs-dist', () => ({
@@ -224,7 +225,7 @@ it('uses a dismissible bottom drawer for phone attachment previews', () => {
   const match = window.matchMedia;
   vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
     ...match(query),
-    matches: query === '(max-width: 767px)'
+    matches: query === MOBILE_FORM_QUERY
   }));
   const close = vi.fn();
   render(

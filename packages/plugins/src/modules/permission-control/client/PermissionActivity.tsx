@@ -22,8 +22,8 @@ import { apiQuery, apiCommand } from '@keeco/shared/api/client';
 import { formatDateTime } from '@keeco/shared/dateTime';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useAuth } from '@keeco/shared/auth';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { authSubjectId } from '@keeco/shared/auth/subject';
-import { ArrowLeft } from 'lucide-react';
 
 export type OperationApproval = 'pending' | 'rejected' | 'allowed' | 'policy' | 'cancelled';
 export type OperationReason =
@@ -190,6 +190,7 @@ function capabilityTitle(
 export default function PermissionActivity(props: ActivitySource) {
   const { user } = useAuth();
   const subject = authSubjectId(user);
+  const back = usePermissionBack();
   return (
     <ProPageContainer
       className="permission-activity"
@@ -197,7 +198,7 @@ export default function PermissionActivity(props: ActivitySource) {
       breadcrumbRender={false}
       scrollable
     >
-      <PageHeader leading={<PermissionBack />} title={copy('权限许可')} />
+      <PageHeader back={back} title={copy('权限许可')} />
       {subject ? (
         <Activity key={subject} {...props} subject={subject} />
       ) : (
@@ -211,7 +212,7 @@ export default function PermissionActivity(props: ActivitySource) {
  * Returns the way the reader came: the conversation or plugin detail recorded by the link,
  * the previous page, or the catalog that lists the plugin when the page was opened directly.
  */
-function PermissionBack() {
+function usePermissionBack() {
   const location = useLocation();
   const navigate = useNavigate();
   const origin = location.state?.marketReturnTo;
@@ -222,22 +223,19 @@ function PermissionBack() {
     typeof origin?.pathname === 'string' &&
     !origin.pathname.includes('..') &&
     (origin.pathname.startsWith('/market/') || fromConversation);
-  return (
-    <Button
-      icon={<ArrowLeft size={17} />}
-      aria-label={copy(hasOrigin ? (fromConversation ? '返回会话' : '返回目录') : '返回')}
-      onClick={() => {
-        if (hasOrigin)
-          navigate(
-            { pathname: origin.pathname, search: origin.search },
-            { replace: true, state: origin.state }
-          );
-        // A page opened directly has nothing behind it in its own tab.
-        else if (location.key === 'default') navigate('/market/plugins', { replace: true });
-        else navigate(-1);
-      }}
-    />
-  );
+  return {
+    label: copy(hasOrigin ? (fromConversation ? '返回会话' : '返回目录') : '返回'),
+    onBack: () => {
+      if (hasOrigin)
+        navigate(
+          { pathname: origin.pathname, search: origin.search },
+          { replace: true, state: origin.state }
+        );
+      // A page opened directly has nothing behind it in its own tab.
+      else if (location.key === 'default') navigate('/market/plugins', { replace: true });
+      else navigate(-1);
+    }
+  };
 }
 
 function Activity({
@@ -247,6 +245,7 @@ function Activity({
   subject
 }: ActivitySource & { subject: string }) {
   const language = useInterfaceLanguage();
+  const mobile = useMobileForm();
   const [params, setParams] = useSearchParams();
   const requestedTab = params.get('tab');
   // A conversation link from the composer opens that conversation's records.
@@ -371,8 +370,22 @@ function Activity({
     [list.data, sessionFilter, titles]
   );
   const failed = journal.isError || operations.isError;
+  const tabs = (
+    <ViewTabs
+      id="permission-activity"
+      appearance="pills"
+      value={tab}
+      onChange={(next) => update({ tab: next })}
+      label={copy('视图')}
+      items={[
+        { key: 'grants', label: copy('生效中的授权') },
+        { key: 'records', label: copy('记录') }
+      ]}
+    />
+  );
   return (
     <>
+      {mobile && tabs}
       <ListToolbar
         actions={
           tab === 'records' && (
@@ -388,17 +401,7 @@ function Activity({
           )
         }
       >
-        <ViewTabs
-          id="permission-activity"
-          appearance="pills"
-          value={tab}
-          onChange={(next) => update({ tab: next })}
-          label={copy('视图')}
-          items={[
-            { key: 'grants', label: copy('生效中的授权') },
-            { key: 'records', label: copy('记录') }
-          ]}
-        />
+        {!mobile && tabs}
       </ListToolbar>
       <div
         role="tabpanel"

@@ -1,13 +1,13 @@
 /* Mobile is a full-page workspace: one navigation bar, one scroll owner,
    and a composer that participates in the remaining visual viewport. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .desktop-workspace {
     position: fixed;
     top: var(--mobile-viewport-top, 0px);
     left: 0;
     right: 0;
-    --mobile-top-inset: env(safe-area-inset-top, 0px);
-    --mobile-bottom-inset: env(safe-area-inset-bottom, 0px);
+    --mobile-top-inset: var(--keeco-safe-top);
+    --mobile-bottom-inset: var(--keeco-safe-bottom);
     height: var(--mobile-viewport-height, 100dvh);
     background: var(--app-surface, #fff);
   }
@@ -28,15 +28,15 @@
   --os-selection: var(--app-primary-soft, #f0edf9);
   --os-radius: 22px;
   min-height: 100%;
-  padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(88px + var(--keeco-safe-bottom));
   background: var(--app-bg, #f7f8fa);
 }
 .os-desktop.os-mobile::before {
   display: none;
 }
 .os-desktop.os-mobile .os-topbar {
-  padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 8px
-    max(16px, env(safe-area-inset-left));
+  padding: max(12px, var(--keeco-safe-top)) max(16px, var(--keeco-safe-right)) 8px
+    max(16px, var(--keeco-safe-left));
   gap: 8px;
   max-width: 640px;
 }
@@ -59,7 +59,7 @@
 }
 .os-desktop.os-mobile .os-desktop-content {
   max-width: 640px;
-  padding-inline: max(20px, env(safe-area-inset-left)) max(20px, env(safe-area-inset-right));
+  padding-inline: max(20px, var(--keeco-safe-left)) max(20px, var(--keeco-safe-right));
 }
 .os-desktop.os-mobile .os-desktop-grid {
   display: flex;
@@ -94,7 +94,7 @@
 .os-desktop.os-mobile .os-home-composer {
   margin: 0;
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   html .agent-home-composer textarea::placeholder {
     color: var(--app-muted, #787c85);
   }
@@ -191,7 +191,7 @@
 }
 .os-desktop.os-mobile .os-mobile-navigation {
   bottom: var(--mobile-keyboard-inset, 0px);
-  padding-inline: max(8px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-right));
+  padding-inline: max(8px, var(--keeco-safe-left)) max(8px, var(--keeco-safe-right));
   background: var(--os-surface);
   border-top: 1px solid var(--os-line);
   box-shadow: none;
@@ -201,7 +201,7 @@
   min-height: 48px;
   justify-content: center;
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .desktop-workspace .desktop-workspace-switchbar {
     display: none;
   }
@@ -209,7 +209,7 @@
     inset: var(--mobile-top-inset) 0 0;
     border: 0;
     border-radius: 0;
-    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+    padding-inline: var(--keeco-safe-left) var(--keeco-safe-right);
     padding-bottom: var(--mobile-bottom-inset);
     box-sizing: border-box;
     max-height: none;
@@ -270,9 +270,9 @@
   min-height: 0;
   overflow: hidden;
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   html .sess-composer-wrap {
-    padding: 8px 12px max(12px, env(safe-area-inset-bottom, 0px));
+    padding: 8px 12px max(12px, var(--keeco-safe-bottom));
   }
   html .sess-conversation:not([data-start='true']) > .sess-composer-wrap {
     max-height: 48%;
@@ -338,10 +338,10 @@
     display: none;
   }
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   html .workspace-applications-modal {
-    top: max(12px, env(safe-area-inset-top));
-    padding-bottom: max(12px, env(safe-area-inset-bottom));
+    top: max(12px, var(--keeco-safe-top));
+    padding-bottom: max(12px, var(--keeco-safe-bottom));
   }
   html .workspace-applications-modal .ant-modal-body {
     max-height: calc(var(--mobile-viewport-height, 100dvh) - 120px);
@@ -357,7 +357,7 @@
 }
 .os-desktop.os-mobile .os-search-backdrop {
   bottom: var(--mobile-keyboard-inset, 0px);
-  padding-top: max(12px, env(safe-area-inset-top));
+  padding-top: max(12px, var(--keeco-safe-top));
 }
 .os-desktop.os-mobile .os-search-panel {
   max-height: calc(var(--mobile-viewport-height, 100dvh) - 32px);
@@ -366,11 +366,11 @@
 .os-desktop.os-mobile .os-topbar-actions .os-account {
   color: var(--os-ink);
   background: var(--os-selection);
-  width: 36px;
-  height: 36px;
+  width: var(--keeco-touch-target);
+  height: var(--keeco-touch-target);
   margin-left: 4px;
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   html .sess-root {
     --sess-text: var(--app-text, #22252b);
     --sess-muted: var(--app-muted, #737981);
@@ -395,7 +395,7 @@
   border: 0;
   background: #11182730;
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   html .sess-history-search input {
     font-size: 16px;
   }
@@ -432,7 +432,7 @@ html.theme-dark .os-desktop.os-mobile .os-mobile-navigation {
 .os-desktop.os-mobile .os-mobile-navigation a[aria-current] {
   color: var(--os-accent);
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   html .sess-side {
     background: var(--sess-surface);
     color: var(--sess-text);

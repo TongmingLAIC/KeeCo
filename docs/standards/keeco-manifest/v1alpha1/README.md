@@ -8,7 +8,7 @@
 
 飞书正式发行包在 `spec.connections.feishu` 声明登录方式、认证端点和授权范围，在 `spec.operations` 声明各操作所需的身份和权限。构建器将其编译为宿主安装的 Bundle 1.1 契约。[飞书正式包清单](../../../../packages/plugins/src/modules/feishu/keeco.yaml)
 
-插件可用 `spec.platforms` 分别声明 `ios`、`android`、`windows`、`macos`、`linux`、`web`，例如 `platforms: [ios, android]`。相同实现可以同时声明多个平台，无需拆成多个插件。构建器把声明写入发行契约；受信宿主按实际系统筛选，再检查原生能力和授权。`plugin.package.json` 的 `desktop`、`mobile`、`web` 只选择运行时入口，不能替代系统支持声明。
+插件可用 `spec.platforms` 分别声明 `ios`、`android`、`windows`、`macos`、`linux`、`web`，例如 `platforms: [ios, android]`。相同实现可以同时声明多个平台，无需拆成多个插件。构建器把声明写入发行契约；受信宿主按实际系统筛选，再检查原生能力和授权。`plugin.package.json` 的 `desktop`、`mobile`、`web` 只选择运行时入口，不能替代系统支持声明。省略 `spec.platforms` 的插件只在桌面和 Web 宿主可用，移动端须显式声明 `ios` 或 `android`；`scripts/check-plugin-platforms.mjs` 检查随包插件的运行时入口和各宿主的加载名单与该声明一致。
 
 移动宿主只加载明确支持当前系统的 Bundle；未声明移动平台的插件不注册、不激活，也不列入可用目录。旧移动宿主未提供系统身份时，只允许同时声明 iOS 和 Android 的公共部分。旧桌面和 Web 包可保留原运行时声明；新增系统限制后按清单执行。系统支持不代表系统版本、设备硬件或权限已经满足，例如 Android 的照片保存仍需检查原生设施提供的操作。
 
@@ -36,9 +36,9 @@ Agent Plugins 的可移植单元是 Skill 和 MCP，适合独立分发。Cordis 
 | 字段                                      | 约定                                                                                                                             |
 | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `apiVersion`                              | 必填。本版本使用 `keeco.dev/v1alpha1`，表示资源所属的 API 组和结构版本。                                                         |
-| `kind`                                    | 必填。区分大小写，取 `Plugin`、`Agent`、`Skill`、`Mcp` 或 `Workflow`。                                                           |
+| `kind`                                    | 必填。区分大小写，取 `Plugin`、`Agent`、`Skill`、`Mcp`、`Workflow` 或 `Model`。                                                  |
 | `metadata.name`                           | 必填。使用 DNS 子域名格式。同一发行包、API 组和命名空间内，相同类型的资源名唯一，版本不参与区分。                                |
-| `metadata.version`                        | 根资源可填写整包的 SemVer 发行版本，如 `1.2.0`。其余文档共享这个版本。                                                           |
+| `metadata.version`                        | 根资源可填写整包的 SemVer 发行版本，如 `1.2.0`。其余文档共享这个版本。`Model` 必填。                                             |
 | `metadata.namespace`                      | 可选。取 1–63 个小写英文字母、数字或短横线，首尾为字母或数字。每份文档独立声明，省略时取 `default`。                             |
 | `metadata.title`、`metadata.description`  | 可选。默认展示名和简介。国际化文案使用相同的字段名。                                                                             |
 | `metadata.developer`、`metadata.source`   | 可选。插件和技能的开发者与来源。国际化文案使用相同的字段名。                                                                     |
@@ -46,7 +46,7 @@ Agent Plugins 的可移植单元是 Skill 和 MCP，适合独立分发。Cordis 
 | `metadata.icon`                           | 可选。资源自己的图标。支持包内图片路径、HTTP(S) 图片地址、内联 SVG 和 Base64 图片数据 URL。                                      |
 | `metadata.documentation`                  | 可选。按路径引用包内 Markdown 或 JSON 文件的有序列表，在详情页呈现正文。每项含 `path` 和可选 `title`；英文正文读取 `en/<path>`。 |
 | `metadata.purpose`、`metadata.section`    | 可选。分别指定资源用途和目录分区，取值见[作者指南](authoring.md#每个资源的-metadata)。                                           |
-| `metadata.i18n`、`metadata.tags`          | 五类资源各自填写翻译。标签按语言键列出字符串，数量和顺序由该资源在该语言下单独决定。                                             |
+| `metadata.i18n`、`metadata.tags`          | 各资源可分别填写翻译。标签按语言键列出字符串，数量和顺序由该资源在该语言下单独决定。                                             |
 | `metadata.annotations`、`metadata.labels` | 可选字符串映射。旧清单的 `keeco.dev/purpose` 和 `keeco.dev/section` 标签仍可使用，直接字段优先。                                 |
 | `spec`                                    | 描述作者交付的内容及所依赖的资源。Plugin 无配置时可省略；文件型资源必须填写 `spec.path`。                                        |
 
@@ -59,6 +59,7 @@ Agent Plugins 的可移植单元是 Skill 和 MCP，适合独立分发。Cordis 
 | Workflow | `path` 指向工作流图定义文件。工作流的执行顺序由图定义给出。                                                                                             |
 | Skill    | `path` 指向 `SKILL.md`。宿主负责发布的随包技能可用 `hostEntry` 指定所属 Cordis 入口。独立技能和普通随包技能由标准技能组件接管。`graph` 为后续版本预留。 |
 | Mcp      | `path` 指向包内的 `mcp.json`，按 `metadata.name` 选取其 `mcpServers` 映射中的服务。                                                                     |
+| Model    | `credentials` 和 `endpoints` 声明连接选项。`services` 按模态声明路由、上游协议、操作版本和模型发现方式。                                                |
 
 例如，将以下文件与 `SKILL.md` 放在同一目录，就完整描述了一个独立发布的技能。随包发布时使用同一份资源定义，所属 Plugin 在 `contains.skills` 中引用它。
 
@@ -70,6 +71,36 @@ metadata:
 spec:
   path: SKILL.md
 ```
+
+## 模型服务
+
+每份 `Model` 清单描述一个服务。`endpoints` 引用 `credentials` 中的具名选项，实际密钥由用户在宿主连接中提供。`credentials.kind` 缺省为 `api-key`，也可声明 `oauth2-access-token` 或 `access-key-pair`。`purpose` 缺省为 `inference`，管理用途填写 `administration`。当前推理连接接受 API Key，实际 HTTP 认证头由上游协议定义。
+
+内置模型服务随宿主构建注册。构建器校验固定 HTTPS 端点、同源 `aliases`、网关实现的协议和操作版本。运行时用规范化的源地址及完整路径匹配端点和显式别名。自定义连接继续使用用户配置的协议。启用 `setup` 的语言路由进入供应商列表，`setup.order` 决定顺序，`suggestedModel` 提供首次配置时的候选。 [内置清单](../../../../packages/plugins/src/modules/model-services/)
+
+「能力 → 模型服务」按服务展示登记的接入方式与能力，可直接添加连接和管理模型。「设置 → 模型」可管理这些连接、查看用量和选择默认模型。两处共用连接向导及模型资产。浏览器授权及密钥保存由宿主处理。 [模型服务目录](../../../../src/client/app/model-services/ModelServiceCatalogPage.tsx)
+
+各 `services.<modality>.routes` 声明端点、上游协议和操作版本。`discovery.mode` 使用 `list` 查询目录，或使用 `manual` 录入上游模型 ID。列表端点须同源且声明适用的凭据选项。目录协议包括单页的 `openai.models`、`ark.language-models`、使用 `after_id` 的 `anthropic.models` 和使用 `pageToken` 的 `gemini.models`。`ark.language-models` 从方舟目录发现 LLM 和 VLM。智谱 Coding Plan 的推理和目录各有登记端点。 [智谱清单](../../../../packages/plugins/src/modules/model-services/zhipu/keeco.yaml)
+
+`modelQueries` 和 `usageQueries` 分别声明服务的模型目录与用量接口。每项填写 `endpoint`、`credential`、`protocol` 和精确的 `version`。协议注册表定义固定端点、方法、认证、范围和分页。方舟基础模型目录用普通 API Key 查询可见版本，推理接入点查询声明了独立 IAM 凭据和签名。OpenRouter 的 `current-key` 返回当前 Key 的累计及按 UTC 周期报告的积分用量。OpenAI 与 Anthropic 的组织报告声明了管理密钥和各自的时间格式。 [方舟 Models API](https://console.volcengine.com/ark/region%3Acn-beijing/docs/models-api) · [方舟鉴权](https://console.volcengine.com/ark/region%3Acn-beijing/docs/base-url-and-authentication) · [OpenRouter Key API](https://openrouter.ai/docs/api/reference/limits) · [OpenAI Usage API](https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/usage/methods/completions) · [Anthropic Usage API](https://platform.claude.com/docs/en/manage-claude/usage-cost-api)
+
+`metadata.icon` 可填包内图片路径、内联 SVG 或 base64 图片，安装或构建时转为内联图片，不接受外部 URL。`metadata.i18n.<语言>.title`、`endpoints.<id>.i18n.<语言>.title` 和 `credentials.<id>.i18n.<语言>.label` 提供其他界面语言的服务名、接入方式名和凭据名。`presentation.mark` 引用宿主图标库，`presentation.featured` 让服务排在连接向导前列。
+
+`endpoints.<id>.connection` 声明连接向导的内容，由宿主的表单渲染，包内不含界面代码。`credentialUrl` 和 `documentationUrl` 是获取密钥和查看模型的 HTTPS 页面，链接旁显示其主机名。`credentialHelp`、`modelIdHelp` 和 `modelIdPlaceholder` 是密钥和模型 ID 字段的说明与占位文字，`i18n.<语言>` 提供这三项的其他语言版本。密钥字段以接入方式唯一的凭据命名，有多个可用凭据时逐一列出。登录授权和专用模型目录这类控件只有宿主内置的服务才能提供。 [连接表单](../../../../src/client/app/onboarding/ModelConnectionForm.tsx)
+
+路由的 `wire` 声明服务端偏离协议之处：`outputTokens` 指定输出上限字段，`chatReasoningModels`、`contentBlockToolHistoryModels`、`retryParameterRefusalModels` 列出需要相应处理的模型，`modelPrefix` 是服务端加在模型 ID 前的前缀。除 `retryParameterRefusalModels` 外只用于 `openai.chat` 路由。新的偏离方式要在 Schema、编译器和适配器中各加一项，清单不能声明宿主未实现的行为。 [编译器](../../../../packages/model-adapters/src/model-services/compile.ts) · [适配器](../../../../packages/model-adapters/src/providers/compatibility.ts)
+
+第三方 `Model` 包只能安装到组织。启用前须审核它的端点主机、凭据用途和连接向导会打开的网站，审批与包摘要绑定。已保存的连接记录服务的请求摘要，只涵盖地址、凭据、路由和查询；只改名称、说明、图标或版本号时，连接不会被标为已更新。组织管理员在「模型服务」统一启用或停用内置服务和已安装的插件；停用后，服务地址上的连接都不能使用，也不能另存为自定义连接。 [管理页](../../../../src/client/admin/pages/tenant/ModelServicesPage.tsx)
+
+对已授权的个人连接，`GET /api/self/v1/maas/providers/interfaces?id=<连接 ID>` 返回匹配结果、推理路由和查询可用状态。`configured` 表示宿主已接入且连接就绪，`declared` 表示只有接口定义。基础模型和 Key 用量分别通过 `GET /api/self/v1/maas/providers/models?id=<连接 ID>&query=base-models` 和 `GET /api/self/v1/maas/providers/usage?id=<连接 ID>&query=current-key` 查询。组织用量与方舟推理接入点查询目前为 `declared`。KeeCo 网关的逐次调用记录通过 `GET /api/self/v1/usage/history` 查询。 [注册表](../../../../packages/contracts/src/model-service-interfaces.ts)
+
+网关按当前模型授权解析连接和协议路由，使用宿主实现的适配器发送请求并记录用量。模型能力接口返回对应的服务、版本和操作声明，供模型管理和调用方查询。方舟的 `ark.video` 仅可绑定清单登记的端点，任务由宿主恢复和交付。通用插件安装器接受前述五类可组合安装资源。 [火山方舟清单](../../../../packages/plugins/src/modules/model-services/volcengine-ark/keeco.yaml)
+
+在桌面端的「模型服务」选择北京区的火山方舟通用 API 或个人 Coding Plan，可粘贴各自的 API Key。宿主能找到官方 `arkcli` 时，也可用「在浏览器登录方舟」，授权后选择配置并导入。KeeCo 将选中配置的 Key 保存为当前账号的连接凭据。通用连接的媒体和向量目录可将模型添加到已有连接。 [ArkCLI 身份与配置](https://console.volcengine.com/ark/region%3Acn-beijing/docs/auth-and-configuration)
+
+Seedance 通过 `video.generations` 提交 720p、4–15 秒的生成任务。`model.media` 用 `firstFrame` 和 `lastFrame` 文件角色传入已授权的附件，`returnLastFrame` 同时请求尾帧产物。网关按查询回执中的输出 Token 结算，视频和尾帧分别生成宿主产物。 [创建视频任务](https://console.volcengine.com/ark/region%3Acn-beijing/docs/create-video-generation-task-api) · [查询视频任务](https://console.volcengine.com/ark/region%3Acn-beijing/docs/get-video-generation-task-api)
+
+Seed-Audio 通过 `model.media` 的 `ark.audio.generations` 同步调用。音频与图片可使用已授权的附件，视频引用使用方舟接受的 URL。音轨和按需返回的字幕、配音视频进入会话附件，网关按 `usage.duration_ms` 记录音频秒数。方舟多模态向量使用 `model.embed` 的单项结构化输入，将文本、图像和视频合并为一个稠密向量。 [音频生成 API](https://console.volcengine.com/ark/region%3Acn-beijing/docs/generate-audio-api) · [多模态向量 API](https://console.volcengine.com/ark/region%3Acn-beijing/docs/multimodal-vectorization-api)
 
 ## 成员归属、使用和外部依赖
 

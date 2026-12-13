@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { SqliteAppStoreInstallations } from '@keeco/plugin-platform/resources';
+import { openSqliteAppStoreInstallations } from '@keeco/plugin-platform/resources';
 import type { ExecutionPrincipal, BoundTool } from '@keeco/agent-runtime';
 import { localResourceSourceBindings } from '../apps/api/src/plugin-resource-source-bindings.js';
 import { credentialConsumptionFixture } from './helpers/app-store-credential-consumption.js';
@@ -10,7 +10,7 @@ import { testReceipt } from './helpers/app-store-preparation.js';
 // protocol fixture; no provider transport or model is invoked by these tests.
 async function fixture() {
   const f = await credentialConsumptionFixture();
-  const installations = await SqliteAppStoreInstallations.open(f.db);
+  const installations = await openSqliteAppStoreInstallations(f.db);
   const target = {
     kind: 'local-device' as const,
     host: 'desktop' as const,

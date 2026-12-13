@@ -10,7 +10,7 @@ export type OfficeCatalogHistoryReader = (
   revisions?: ReadonlyMap<string, string>
 ) => Promise<unknown>;
 import type { RunHistorySource } from '@keeco/agent-runtime';
-import type { OfficeHistoryEntry, OfficeHistoryLedger } from './history-selection.js';
+import type { OfficeHistoryEntry, OfficeHistoryLedger } from './history.js';
 import type { OfficeHistoryAuthority } from './history-authority.js';
 import { sessionEvidenceMatchesReceipt } from '../../sessions/index.js';
 import { isOfficeHistoryTool } from './history-tools.js';
@@ -202,7 +202,7 @@ export async function officePreferenceHistoryProof(
           workspaceId: run.workspaceId
         }
       });
-      if (!scopes || scopes.length) throw new Error('office_preference_history_source_denied');
+      if (!scopes) throw new Error('office_preference_history_source_denied');
     }
   };
   await verify();

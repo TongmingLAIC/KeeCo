@@ -77,6 +77,7 @@ const num = (value: unknown): number => {
   if (value instanceof Date) return value.getTime();
   if (typeof value === 'number') return value;
   if (typeof value === 'bigint') return Number(value);
+  if (typeof value === 'string' && !/^\d+$/.test(value)) return Date.parse(value);
   return Number(value ?? 0);
 };
 const iso = (value: unknown): string => new Date(num(value)).toISOString();
@@ -110,7 +111,11 @@ export class SessionSyncDomain implements SyncDomainPort<SessionSyncItem> {
       this.selection
     );
     this.at = options.placeholder ?? ((index) => `$${index}`);
-    this.window = new SyncWatermarkWindow(options);
+    // `sessions.updated_at` is a timestamp on every host.
+    this.window = new SyncWatermarkWindow({
+      ...options,
+      timeParam: (epochMs) => new Date(epochMs).toISOString()
+    });
   }
 
   async snapshot(

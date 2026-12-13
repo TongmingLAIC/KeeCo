@@ -65,6 +65,9 @@ export interface HostBridge {
   readonly version: 1;
   getWindowActivity?(): Promise<{ visible: boolean; capturing: boolean }>;
   focusWindow?(): Promise<void>;
+  /** The listening companion drawn above other applications; `null` withdraws it. */
+  setCompanion?(snapshot: HostCompanionSnapshot | null): Promise<void>;
+  onCompanionIntent?(listener: (intent: HostCompanionIntent) => void): () => void;
   onWindowActivity?(
     listener: (state: { visible: boolean; capturing: boolean }) => void
   ): () => void;
@@ -102,6 +105,28 @@ export interface DesktopUpdateState {
 type HostCarrier = { keecoHost?: unknown };
 
 /** Reads the bridge only if it has the exact two functions we call. */
+export interface HostCompanionSnapshot {
+  state: string;
+  clock: string;
+  topic: string;
+  live: boolean;
+  quiet: boolean;
+  listening: boolean;
+  card: { id: string; kind: string; label: string; text: string; mutable: boolean } | null;
+  trail: { topic: string; summary: string; time: string; current: boolean }[];
+  entries: { id: string; label: string; question: string; text: string }[];
+  note: string;
+  allowance: string;
+  share: number;
+  asking: boolean;
+  askError: string;
+}
+export type HostCompanionIntent =
+  | { type: 'quiet'; value: boolean }
+  | { type: 'mute'; kind: string }
+  | { type: 'ask'; question: string }
+  | { type: 'mark' | 'end' | 'open' };
+
 export function readHostBridge(target: unknown = globalThis): HostBridge | null {
   if (target === null || typeof target !== 'object') return null;
   const candidate = (target as HostCarrier).keecoHost;

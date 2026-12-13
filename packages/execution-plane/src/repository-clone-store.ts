@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto';
-import type { Pool, PoolClient } from 'pg';
 import { newEntityId } from '@keeco/ids';
 import type { RemoteRepositoryView, RepositoryCloneView } from '@keeco/contracts';
+import type { EngineValue, StorageEngine, StorageTransaction } from '@keeco/storage';
 import {
   ProjectError,
-  projectOwnerAccount,
-  readOwnedProject,
-  type ProjectActor
+  isExpectationFailure,
+  type ProjectActor,
+  type ProjectOwner,
+  type ProjectOwners
 } from '@keeco/plugins/sessions';
 
 export interface RepositoryCloneAdmission {
@@ -19,25 +20,41 @@ export interface RepositoryCloneAdmission {
   /** Re-proves the live connection grant, never a credential or client-supplied proof. */
   validate(): Promise<void>;
 }
+
+/** Publishes the project and reads the connector authority inside the receipt's transaction. */
+export type RepositoryClonePublication = (
+  tx: StorageTransaction,
+  owner: ProjectOwner,
+  projectId: string
+) => Promise<void>;
+
 const active = new Set<RepositoryCloneView['status']>(['queued', 'running', 'canceling']);
 const lost = () =>
   new ProjectError('project_unavailable', '克隆执行归属已失效，请核对已有结果，不要重复克隆。');
 const denied = () => new ProjectError('project_denied', '克隆任务不存在或不可访问。');
+const text = (value: EngineValue | undefined) => (value == null ? null : String(value));
+const after = (instant: string, ms: number) => new Date(Date.parse(instant) + ms).toISOString();
 
-/** Shared ledger ownership. Expiry only records uncertainty; it never grants another executor a retry. */
-export class PgRepositoryCloneStore {
+/**
+ * Shared ledger ownership. Expiry only records uncertainty; it never grants
+ * another executor a retry. Every write to a job row is one statement or
+ * starts with a write to that row, so a writer that decides from it holds it.
+ */
+export class SqlRepositoryCloneStore {
   readonly ownerId = newEntityId();
   constructor(
-    private readonly pool: Pool,
+    private readonly engine: StorageEngine,
+    private readonly projects: ProjectOwners,
     private readonly leaseMs = 30_000
   ) {
     if (!Number.isInteger(leaseMs) || leaseMs < 1000 || leaseMs > 300_000)
       throw new Error('Invalid repository clone owner lease');
   }
-  private async account(actor: ProjectActor) {
-    const accountId = await projectOwnerAccount(this.pool, actor);
-    if (!accountId) throw denied();
-    return accountId;
+  /** The actor's account owner; a clone job belongs to an account. */
+  private async owner(actor: ProjectActor): Promise<ProjectOwner> {
+    const owner = await this.projects.ownership(actor);
+    if (owner?.kind !== 'account') throw denied();
+    return owner;
   }
   private projected(record: string, cancel: boolean): RepositoryCloneView {
     const view = JSON.parse(record) as RepositoryCloneView;
@@ -45,7 +62,7 @@ export class PgRepositoryCloneStore {
   }
   async claim(input: RepositoryCloneAdmission) {
     await input.validate();
-    if ((await this.account(input.actor)) !== input.accountId) throw denied();
+    if ((await this.owner(input.actor)).id !== input.accountId) throw denied();
     const digest = createHash('sha256')
       .update(
         JSON.stringify([
@@ -73,283 +90,347 @@ export class PgRepositoryCloneStore {
       createdAt: now,
       updatedAt: now
     };
-    const created = await this.pool.query(
-      `INSERT INTO repository_clone_jobs(id,tenant_id,user_id,account_id,connection_id,command_key,digest,
-        record,owner_id,lease_expires_at,project_id,repository)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,clock_timestamp()+($10 * interval '1 millisecond'),$11,$12)
-       ON CONFLICT(tenant_id,user_id,command_key) DO NOTHING RETURNING id`,
-      [
-        record.id,
-        input.actor.tenantId,
-        input.actor.userId,
-        input.accountId,
-        input.connectionId,
-        input.commandKey,
-        digest,
-        JSON.stringify(record),
-        this.ownerId,
-        this.leaseMs,
-        newEntityId(),
-        JSON.stringify(input.repository)
-      ]
+    const created = await this.engine.transact(async (tx) =>
+      tx.query(
+        `INSERT INTO repository_clone_jobs(id,tenant_id,user_id,account_id,connection_id,command_key,digest,
+          record,owner_id,lease_expires_at,project_id,repository)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+         ON CONFLICT(tenant_id,user_id,command_key) DO NOTHING RETURNING id`,
+        [
+          record.id,
+          input.actor.tenantId,
+          input.actor.userId,
+          input.accountId,
+          input.connectionId,
+          input.commandKey,
+          digest,
+          JSON.stringify(record),
+          this.ownerId,
+          after(await tx.now(), this.leaseMs),
+          newEntityId(),
+          JSON.stringify(input.repository)
+        ]
+      )
     );
     const row = (
-      await this.pool.query<{ id: string; digest: string; project_id: string }>(
-        `SELECT id,digest,project_id FROM repository_clone_jobs WHERE tenant_id=$1 AND user_id=$2 AND command_key=$3`,
+      await this.engine.query(
+        'SELECT id,digest,project_id FROM repository_clone_jobs WHERE tenant_id=? AND user_id=? AND command_key=?',
         [input.actor.tenantId, input.actor.userId, input.commandKey]
       )
     ).rows[0];
     if (!row) throw lost();
-    if (row.digest !== digest)
+    if (row['digest'] !== digest)
       throw new ProjectError('project_conflict', '克隆请求内容已变化，请保留原请求查询结果。');
     await input.validate();
     return {
-      created: created.rowCount === 1,
-      projectId: row.project_id,
-      record: await this.get(input.actor, row.id)
+      created: created.rows.length === 1,
+      projectId: String(row['project_id']),
+      record: await this.get(input.actor, String(row['id']))
     };
   }
   /** A replacement API may expose an expired job, but cannot declare its process stopped. */
   private async expire(actor: ProjectActor, accountId: string) {
-    await this.pool.query(
-      `UPDATE repository_clone_jobs SET terminal=TRUE, record=(record::jsonb || jsonb_build_object(
-        'status','interrupted','updatedAt',clock_timestamp(),
-        'error','执行实例已失联，结果尚未确认。请核对已保留内容；不会自动重复克隆。'))::text
-       WHERE tenant_id=$1 AND user_id=$2 AND account_id=$3 AND NOT terminal
-       AND lease_expires_at<=clock_timestamp()`,
-      [actor.tenantId, actor.userId, accountId]
-    );
+    const now = await this.engine.now();
+    const expired = (
+      await this.engine.query(
+        `SELECT id,record FROM repository_clone_jobs
+         WHERE tenant_id=? AND user_id=? AND account_id=? AND NOT terminal AND lease_expires_at<=?`,
+        [actor.tenantId, actor.userId, accountId, now]
+      )
+    ).rows;
+    for (const row of expired) {
+      const record = String(row['record']);
+      // Unchanged since it was read: a heartbeat or result write in between keeps the job.
+      await this.engine.query(
+        `UPDATE repository_clone_jobs SET terminal=TRUE,record=?
+         WHERE id=? AND NOT terminal AND lease_expires_at<=? AND record=?`,
+        [
+          JSON.stringify({
+            ...(JSON.parse(record) as RepositoryCloneView),
+            status: 'interrupted',
+            updatedAt: now,
+            error: '执行实例已失联，结果尚未确认。请核对已保留内容；不会自动重复克隆。'
+          }),
+          String(row['id']),
+          now,
+          record
+        ]
+      );
+    }
   }
   async list(actor: ProjectActor) {
-    const accountId = await this.account(actor);
+    const accountId = (await this.owner(actor)).id;
     await this.expire(actor, accountId);
     const rows = (
-      await this.pool.query<{ record: string; cancel_requested: boolean }>(
+      await this.engine.query(
         `SELECT record,cancel_requested FROM repository_clone_jobs
-       WHERE tenant_id=$1 AND user_id=$2 AND account_id=$3 ORDER BY id DESC LIMIT 50`,
+         WHERE tenant_id=? AND user_id=? AND account_id=? ORDER BY id DESC LIMIT 50`,
         [actor.tenantId, actor.userId, accountId]
       )
     ).rows;
-    await this.account(actor);
-    return rows.map((row) => this.projected(row.record, row.cancel_requested));
+    await this.owner(actor);
+    return rows.map((row) => this.projected(String(row['record']), row['cancel_requested'] === 1));
   }
   async get(actor: ProjectActor, id: string) {
-    const accountId = await this.account(actor);
+    const accountId = (await this.owner(actor)).id;
     await this.expire(actor, accountId);
     const row = (
-      await this.pool.query<{ record: string; cancel_requested: boolean }>(
+      await this.engine.query(
         `SELECT record,cancel_requested FROM repository_clone_jobs
-       WHERE id=$1 AND tenant_id=$2 AND user_id=$3 AND account_id=$4`,
+         WHERE id=? AND tenant_id=? AND user_id=? AND account_id=?`,
         [id, actor.tenantId, actor.userId, accountId]
       )
     ).rows[0];
     if (!row) throw denied();
-    await this.account(actor);
-    return this.projected(row.record, row.cancel_requested);
+    await this.owner(actor);
+    return this.projected(String(row['record']), row['cancel_requested'] === 1);
   }
   async cancel(actor: ProjectActor, id: string) {
     const record = await this.get(actor, id);
     if (active.has(record.status))
-      await this.pool.query(
+      await this.engine.query(
         `UPDATE repository_clone_jobs SET cancel_requested=TRUE
-       WHERE id=$1 AND tenant_id=$2 AND user_id=$3 AND NOT terminal`,
+         WHERE id=? AND tenant_id=? AND user_id=? AND NOT terminal`,
         [id, actor.tenantId, actor.userId]
       );
     return this.get(actor, id);
   }
+  /** Runs one write of this executor that changes nothing unless its lease is live at the database's clock. */
+  private leased(sql: string, params: (now: string) => EngineValue[]) {
+    return this.engine.transact(async (tx) => tx.query(sql, params(await tx.now())));
+  }
   /** Called only after the runner exits successfully and releases its containers. */
   async downloaded(id: string, identity: { dev: number; ino: number }) {
-    const result = await this.pool.query(
-      `UPDATE repository_clone_jobs SET download_identity=$3
-       WHERE id=$1 AND owner_id=$2 AND NOT terminal AND NOT cancel_requested
-       AND lease_expires_at>clock_timestamp() RETURNING id`,
-      [id, this.ownerId, JSON.stringify({ dev: identity.dev, ino: identity.ino })]
+    const result = await this.leased(
+      `UPDATE repository_clone_jobs SET download_identity=?
+       WHERE id=? AND owner_id=? AND NOT terminal AND NOT cancel_requested
+       AND lease_expires_at>? RETURNING id`,
+      (now) => [JSON.stringify({ dev: identity.dev, ino: identity.ino }), id, this.ownerId, now]
     );
-    if (result.rowCount !== 1) throw lost();
+    if (result.rows.length !== 1) throw lost();
   }
   async recoveryCandidate(actor: ProjectActor, id: string, connectionId: string) {
     await this.get(actor, id);
-    const accountId = await this.account(actor);
+    const accountId = (await this.owner(actor)).id;
     const row = (
-      await this.pool.query<{
-        record: string;
-        project_id: string;
-        repository: string | null;
-        download_identity: string | null;
-        terminal: boolean;
-      }>(
+      await this.engine.query(
         `SELECT record,project_id,repository,download_identity,terminal FROM repository_clone_jobs
-       WHERE id=$1 AND tenant_id=$2 AND user_id=$3 AND account_id=$4 AND connection_id=$5`,
+         WHERE id=? AND tenant_id=? AND user_id=? AND account_id=? AND connection_id=?`,
         [id, actor.tenantId, actor.userId, accountId, connectionId]
       )
     ).rows[0];
     if (!row) throw denied();
+    const repository = text(row['repository']);
+    const identity = text(row['download_identity']);
     return {
-      record: JSON.parse(row.record) as RepositoryCloneView,
-      projectId: row.project_id,
-      repository: row.repository ? (JSON.parse(row.repository) as RemoteRepositoryView) : null,
-      identity: row.download_identity
-        ? (JSON.parse(row.download_identity) as { dev: number; ino: number })
-        : null,
-      terminal: row.terminal
+      record: JSON.parse(String(row['record'])) as RepositoryCloneView,
+      projectId: String(row['project_id']),
+      repository: repository ? (JSON.parse(repository) as RemoteRepositoryView) : null,
+      identity: identity ? (JSON.parse(identity) as { dev: number; ino: number }) : null,
+      terminal: row['terminal'] === 1
     };
   }
-  /** The host holds the workspace lock and has reviewed the complete retained download.
-   * Never revive execution ownership or rerun download; publish and receipt commit together. */
+  /**
+   * Inside the receipt's transaction: the owner's identity rows and the
+   * published project are held to what the decision relied on, and the
+   * receipt changes only from the record that was read.
+   */
+  private async complete(
+    tx: StorageTransaction,
+    actor: ProjectActor,
+    owner: ProjectOwner,
+    projectId: string,
+    publication: RepositoryClonePublication,
+    missing: () => ProjectError
+  ) {
+    try {
+      await tx.guard(owner.guards);
+    } catch (error) {
+      if (isExpectationFailure(error)) throw denied();
+      throw error;
+    }
+    await publication(tx, owner, projectId);
+    try {
+      await tx.guard([
+        {
+          sql: `SELECT id FROM projects WHERE id=? AND tenant_id=? AND owner_user_id=? AND ${owner.column}=?`,
+          params: [projectId, actor.tenantId, actor.userId, owner.id],
+          expectRows: 1
+        }
+      ]);
+    } catch (error) {
+      if (isExpectationFailure(error)) throw missing();
+      throw error;
+    }
+  }
+  /**
+   * The host holds the workspace lock and has reviewed the complete retained
+   * download. Never revives execution ownership or reruns the download;
+   * `prepare` does the slow checks, then the project and its receipt commit
+   * together only while the job is still the one that was read.
+   */
   async publishRecovery(
     actor: ProjectActor,
     id: string,
     connectionId: string,
-    work: (db: PoolClient, projectId: string) => Promise<void>
+    prepare: () => Promise<void>,
+    publication: RepositoryClonePublication
   ) {
-    const db = await this.pool.connect();
-    try {
-      await db.query('BEGIN');
-      const accountId = await projectOwnerAccount(db, actor);
-      if (!accountId) throw denied();
-      const row = (
-        await db.query<{
-          record: string;
-          project_id: string;
-          terminal: boolean;
-          download_identity: string | null;
-          repository: string | null;
-        }>(
-          `SELECT record,project_id,terminal,download_identity,repository FROM repository_clone_jobs
-         WHERE id=$1 AND tenant_id=$2 AND user_id=$3 AND account_id=$4 AND connection_id=$5 FOR UPDATE`,
-          [id, actor.tenantId, actor.userId, accountId, connectionId]
+    const owner = await this.owner(actor);
+    const columns = 'record,project_id,terminal,download_identity,repository';
+    const where = 'id=? AND tenant_id=? AND user_id=? AND account_id=? AND connection_id=?';
+    const params = [id, actor.tenantId, actor.userId, owner.id, connectionId];
+    const read = (
+      await this.engine.query(`SELECT ${columns} FROM repository_clone_jobs WHERE ${where}`, params)
+    ).rows[0];
+    if (!read) throw denied();
+    const record = JSON.parse(String(read['record'])) as RepositoryCloneView;
+    const projectId = String(read['project_id']);
+    if (record.status === 'completed') {
+      const project = await this.engine.query(
+        `SELECT id FROM projects WHERE id=? AND tenant_id=? AND owner_user_id=? AND ${owner.column}=?`,
+        [projectId, actor.tenantId, actor.userId, owner.id]
+      );
+      if (!project.rows.length) throw lost();
+      return record;
+    }
+    if (
+      read['terminal'] !== 1 ||
+      !read['download_identity'] ||
+      !read['repository'] ||
+      !['failed', 'canceled', 'interrupted'].includes(record.status)
+    )
+      throw lost();
+    await prepare();
+    const complete: RepositoryCloneView = {
+      ...record,
+      status: 'completed',
+      phase: 'finished',
+      phasePercent: null,
+      projectId,
+      error: null,
+      updatedAt: new Date().toISOString()
+    };
+    await this.engine.transact(async (tx) => {
+      const held = (
+        await tx.query(
+          `UPDATE repository_clone_jobs SET record=record WHERE ${where} RETURNING ${columns}`,
+          params
         )
       ).rows[0];
-      if (!row) throw denied();
-      const record = JSON.parse(row.record) as RepositoryCloneView;
-      if (record.status === 'completed') {
-        if (!(await readOwnedProject(db, actor, row.project_id))) throw lost();
-        await db.query('COMMIT');
-        return record;
-      }
       if (
-        !row.terminal ||
-        !row.download_identity ||
-        !row.repository ||
-        !['failed', 'canceled', 'interrupted'].includes(record.status)
+        !held ||
+        held['record'] !== read['record'] ||
+        held['project_id'] !== read['project_id'] ||
+        held['terminal'] !== 1 ||
+        held['download_identity'] !== read['download_identity'] ||
+        held['repository'] !== read['repository']
       )
         throw lost();
-      await work(db, row.project_id);
-      if (
-        (await projectOwnerAccount(db, actor)) !== accountId ||
-        !(await readOwnedProject(db, actor, row.project_id))
-      )
-        throw denied();
-      const complete: RepositoryCloneView = {
-        ...record,
-        status: 'completed',
-        phase: 'finished',
-        phasePercent: null,
-        projectId: row.project_id,
-        error: null,
-        updatedAt: new Date().toISOString()
-      };
-      await db.query('UPDATE repository_clone_jobs SET record=$2 WHERE id=$1', [
-        id,
-        JSON.stringify(complete)
+      await this.complete(tx, actor, owner, projectId, publication, denied);
+      await tx.query('UPDATE repository_clone_jobs SET record=? WHERE id=?', [
+        JSON.stringify(complete),
+        id
       ]);
-      await db.query('COMMIT');
-      return complete;
-    } catch (error) {
-      await db.query('ROLLBACK').catch(() => {});
-      throw error;
-    } finally {
-      db.release();
-    }
+    });
+    return complete;
   }
   /** A failed renewal fences every later progress/result write by this executor. */
   async heartbeat(id: string) {
     const row = (
-      await this.pool.query<{ cancel_requested: boolean }>(
-        `UPDATE repository_clone_jobs SET lease_expires_at=clock_timestamp()+($3 * interval '1 millisecond')
-       WHERE id=$1 AND owner_id=$2 AND NOT terminal AND lease_expires_at>clock_timestamp()
-       RETURNING cancel_requested`,
-        [id, this.ownerId, this.leaseMs]
-      )
+      await this.engine.transact(async (tx) => {
+        const now = await tx.now();
+        return tx.query(
+          `UPDATE repository_clone_jobs SET lease_expires_at=?
+           WHERE id=? AND owner_id=? AND NOT terminal AND lease_expires_at>?
+           RETURNING cancel_requested`,
+          [after(now, this.leaseMs), id, this.ownerId, now]
+        );
+      })
     ).rows[0];
     if (!row) throw lost();
-    return { canceled: row.cancel_requested };
+    return { canceled: row['cancel_requested'] === 1 };
   }
-  /** Publish the project and its completed receipt in one database transaction.
-   * The caller has already prepared the private workspace for the reserved ID. */
-  async publish(
-    actor: ProjectActor,
-    id: string,
-    work: (db: PoolClient, projectId: string) => Promise<void>
-  ) {
-    const db = await this.pool.connect();
-    try {
-      await db.query('BEGIN');
-      const accountId = await projectOwnerAccount(db, actor);
-      if (!accountId) throw denied();
-      const row = (
-        await db.query<{
-          record: string;
-          project_id: string;
-          cancel_requested: boolean;
-        }>(
-          `SELECT record,project_id,cancel_requested FROM repository_clone_jobs
-         WHERE id=$1 AND owner_id=$2 AND tenant_id=$3 AND user_id=$4 AND account_id=$5
-         AND NOT terminal AND lease_expires_at>clock_timestamp() FOR UPDATE`,
-          [id, this.ownerId, actor.tenantId, actor.userId, accountId]
+  /**
+   * Publishes the project and its completed receipt in one transaction. The
+   * caller has prepared the private workspace for the reserved ID and done
+   * its slow checks; the receipt commits only under this executor's live
+   * lease, before any cancellation, from the record that was read.
+   */
+  async publish(actor: ProjectActor, id: string, publication: RepositoryClonePublication) {
+    const owner = await this.owner(actor);
+    const read = (
+      await this.engine.query(
+        `SELECT record,project_id,cancel_requested FROM repository_clone_jobs
+         WHERE id=? AND owner_id=? AND tenant_id=? AND user_id=? AND account_id=?
+         AND NOT terminal AND lease_expires_at>?`,
+        [id, this.ownerId, actor.tenantId, actor.userId, owner.id, await this.engine.now()]
+      )
+    ).rows[0];
+    if (!read) throw lost();
+    const canceled = () => new ProjectError('project_busy', '克隆已请求取消，未创建项目。');
+    if (read['cancel_requested'] === 1) throw canceled();
+    const record = JSON.parse(String(read['record'])) as RepositoryCloneView;
+    if (record.status !== 'running' || record.phase !== 'binding') throw lost();
+    const projectId = String(read['project_id']);
+    const complete: RepositoryCloneView = {
+      ...record,
+      status: 'completed',
+      phase: 'finished',
+      phasePercent: null,
+      projectId,
+      error: null,
+      updatedAt: new Date().toISOString()
+    };
+    await this.engine.transact(async (tx) => {
+      const held = (
+        await tx.query(
+          `UPDATE repository_clone_jobs SET record=record
+           WHERE id=? AND owner_id=? AND tenant_id=? AND user_id=? AND account_id=?
+           AND NOT terminal AND lease_expires_at>? RETURNING record,project_id,cancel_requested`,
+          [id, this.ownerId, actor.tenantId, actor.userId, owner.id, await tx.now()]
         )
       ).rows[0];
-      if (!row) throw lost();
-      if (row.cancel_requested)
-        throw new ProjectError('project_busy', '克隆已请求取消，未创建项目。');
-      const record = JSON.parse(row.record) as RepositoryCloneView;
-      if (record.status !== 'running' || record.phase !== 'binding') throw lost();
-      await work(db, row.project_id);
-      if ((await projectOwnerAccount(db, actor)) !== accountId) throw denied();
-      if (!(await readOwnedProject(db, actor, row.project_id)))
-        throw new ProjectError('project_unavailable', '项目尚未完成创建，不能确认克隆成功。');
-      const complete: RepositoryCloneView = {
-        ...record,
-        status: 'completed',
-        phase: 'finished',
-        phasePercent: null,
-        projectId: row.project_id,
-        error: null,
-        updatedAt: new Date().toISOString()
-      };
-      const updated = await db.query(
-        `UPDATE repository_clone_jobs SET record=$3,terminal=TRUE
-         WHERE id=$1 AND owner_id=$2 AND NOT terminal AND lease_expires_at>clock_timestamp()
-         RETURNING id`,
-        [id, this.ownerId, JSON.stringify(complete)]
+      if (!held || held['record'] !== read['record'] || held['project_id'] !== read['project_id'])
+        throw lost();
+      if (held['cancel_requested'] === 1) throw canceled();
+      await this.complete(
+        tx,
+        actor,
+        owner,
+        projectId,
+        publication,
+        () => new ProjectError('project_unavailable', '项目尚未完成创建，不能确认克隆成功。')
       );
-      if (updated.rowCount !== 1) throw lost();
-      await db.query('COMMIT');
-      return complete;
-    } catch (error) {
-      await db.query('ROLLBACK').catch(() => {});
-      throw error;
-    } finally {
-      db.release();
-    }
+      const updated = await tx.query(
+        `UPDATE repository_clone_jobs SET record=?,terminal=TRUE
+         WHERE id=? AND owner_id=? AND NOT terminal AND lease_expires_at>? RETURNING id`,
+        [JSON.stringify(complete), id, this.ownerId, await tx.now()]
+      );
+      if (updated.rows.length !== 1) throw lost();
+    });
+    return complete;
   }
   async save(record: RepositoryCloneView) {
     if (record.status === 'queued' || record.status === 'completed')
       throw new Error('Clone admission and publication require their owning transactions');
-    const result = await this.pool.query(
-      `UPDATE repository_clone_jobs SET record=$3,terminal=$4
-       WHERE id=$1 AND owner_id=$2 AND NOT terminal AND lease_expires_at>clock_timestamp()
-       AND (NOT cancel_requested OR $5) RETURNING id`,
-      [
+    const result = await this.leased(
+      `UPDATE repository_clone_jobs SET record=?,terminal=?
+       WHERE id=? AND owner_id=? AND NOT terminal AND lease_expires_at>?
+       AND (NOT cancel_requested OR ?=1) RETURNING id`,
+      (now) => [
+        JSON.stringify(record),
+        active.has(record.status) ? 0 : 1,
         record.id,
         this.ownerId,
-        JSON.stringify(record),
-        !active.has(record.status),
+        now,
         record.status === 'canceling' ||
-          record.status === 'canceled' ||
-          record.status === 'interrupted'
+        record.status === 'canceled' ||
+        record.status === 'interrupted'
+          ? 1
+          : 0
       ]
     );
-    if (result.rowCount !== 1) throw lost();
+    if (result.rows.length !== 1) throw lost();
   }
 }

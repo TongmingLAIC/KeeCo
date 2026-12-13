@@ -110,7 +110,7 @@
   color: var(--app-text-muted);
   padding-block: 24px;
 }
-@media (max-width: 480px) {
+@media (max-width: 767px) {
   .personal-model-list .personal-model-service-row {
     gap: 10px;
   }

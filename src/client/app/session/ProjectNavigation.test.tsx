@@ -30,7 +30,7 @@ vi.mock('./projectSessionQueries', () => ({
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ status: 'authenticated', user: { id: 'test', tenantId: 'test' } })
 }));
-vi.mock('../../shared/hooks/useCompactViewport', () => ({ useCompactViewport: () => false }));
+vi.mock('../../shared/hooks/useMobileForm', () => ({ useMobileForm: () => false }));
 
 /** This jsdom harness exposes no localStorage global; preferences read through a stub. */
 const storage = new Map<string, string>();

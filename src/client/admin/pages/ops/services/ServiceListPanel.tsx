@@ -9,7 +9,8 @@ import type {
 export const TYPE_LABELS: Record<string, string> = {
   node: '宿主节点',
   api: '应用进程',
-  postgres: 'PostgreSQL'
+  postgres: 'PostgreSQL',
+  container: '容器'
 };
 
 export const STATUS_LABELS: Record<ServiceCollectionStatus, string> = {
@@ -18,15 +19,11 @@ export const STATUS_LABELS: Record<ServiceCollectionStatus, string> = {
   error: '采集异常'
 };
 
-export const STATUS_COLORS: Record<ServiceCollectionStatus, string> = {
-  ok: 'var(--keeco-color-success, #52c41a)',
-  unknown: 'var(--keeco-color-text-quaternary, #bfbfbf)',
-  error: 'var(--keeco-color-error, #f5222d)'
+export const STATUS_TAG_COLORS: Record<ServiceCollectionStatus, 'success' | 'default' | 'error'> = {
+  ok: 'success',
+  unknown: 'default',
+  error: 'error'
 };
-
-function shortName(name: string): string {
-  return name.length > 18 ? `${name.slice(0, 15)}…` : name;
-}
 
 export function ServiceListPanel({
   services,
@@ -39,7 +36,6 @@ export function ServiceListPanel({
 }) {
   return (
     <div className="ops-services-list">
-      <div className="ops-services-list-title">服务</div>
       <div className="ops-services-list-body" aria-label="服务清单">
         {services.map((service) => {
           const selected = service.id === selectedId;
@@ -53,11 +49,12 @@ export function ServiceListPanel({
             >
               <span
                 className="ops-services-list-item-dot"
-                style={{ background: STATUS_COLORS[service.status] }}
+                data-status={service.status}
+                aria-hidden
               />
               <div className="ops-services-list-item-body">
                 <Tooltip title={service.name}>
-                  <span className="ops-services-list-item-id">{shortName(service.name)}</span>
+                  <span className="ops-services-list-item-id">{service.name}</span>
                 </Tooltip>
                 <div className="ops-services-list-item-meta">
                   {TYPE_LABELS[service.type] ?? service.type} · {STATUS_LABELS[service.status]}

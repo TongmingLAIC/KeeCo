@@ -138,7 +138,7 @@ try {
     await onboarding.getByRole('button', { name: '先看看工作台' }).click();
   await page.goto(origin + '/session/' + sessionId);
   const toggle = page.getByRole('switch', { name: '会后跟进' });
-  await page.getByRole('button', { name: '会议设置', exact: true }).click();
+  await page.getByRole('button', { name: '友声设置', exact: true }).click();
   await toggle.waitFor();
   assert.equal(await toggle.getAttribute('aria-checked'), 'false');
   const enabled = page.waitForResponse(
@@ -149,7 +149,7 @@ try {
   assert.equal((await enabled).status(), 200);
   assert.equal((await api(path)).meeting.research.enabled, true);
   await page.reload();
-  await page.getByRole('button', { name: '会议设置', exact: true }).click();
+  await page.getByRole('button', { name: '友声设置', exact: true }).click();
   await toggle.waitFor();
   assert.equal(await toggle.getAttribute('aria-checked'), 'true');
   report.checks.push('keyboard opt-in persists on the meeting owner and survives reload');
@@ -192,7 +192,7 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: join(evidence, 'home-narrow.png') });
   await page.goto(origin + '/session/' + sessionId);
-  await page.getByRole('button', { name: '会议设置', exact: true }).click();
+  await page.getByRole('button', { name: '友声设置', exact: true }).click();
   await toggle.waitFor();
   assert.equal(await toggle.getAttribute('aria-checked'), 'true');
   report.checks.push(

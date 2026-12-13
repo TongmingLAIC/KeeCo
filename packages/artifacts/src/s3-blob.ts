@@ -1,4 +1,4 @@
-import { DOMParser, onWarningStopParsing } from '@xmldom/xmldom';
+import { DOMParser } from '@xmldom/xmldom';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import type { ReadableStream } from 'node:stream/web';
@@ -551,10 +551,13 @@ async function confirmS3Result(
   const text = await response.text();
   if (!response.ok)
     throw new Error(`S3 ${operation} failed: ${parseS3ErrorCode(text)} (HTTP ${response.status})`);
-  const root = new DOMParser({ onError: onWarningStopParsing }).parseFromString(
-    text.trimStart(),
-    'application/xml'
-  ).documentElement;
+  const root = new DOMParser({
+    // `errorHandler` is supported by both the workspace's 0.8.x resolution and
+    // the artifacts package's 0.9.x dependency; throwing keeps malformed S3 XML fail-closed.
+    errorHandler: () => {
+      throw new Error('Malformed S3 XML response');
+    }
+  }).parseFromString(text.trimStart(), 'application/xml').documentElement;
   if (root?.localName === 'Error')
     throw new Error(`S3 ${operation} failed: ${parseS3ErrorCode(text)}`);
   if (

@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate, databaseStatus } from '@keeco/storage';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const filename = resolve('.local/test-database.yaml');
 it.skipIf(!existsSync(filename))(
@@ -83,14 +84,14 @@ it.skipIf(!existsSync(filename))(
       expect(await databaseStatus(scoped, schema)).toBe('migration-required');
       await migrate(scoped, resolve('migrations'), schema, { throughVersion: '0202' });
       expect(await databaseStatus(scoped, schema)).toBe('migration-required');
-      await migrate(scoped, resolve('migrations'), schema);
+      await migrateTestSchema(scoped, schema);
       expect(await databaseStatus(scoped, schema)).toBe('ready');
       await scoped.query('ALTER TABLE sessions RENAME TO missing_sessions');
       expect(await databaseStatus(scoped, schema)).toBe('migration-required');
     } finally {
       await scoped.end();
       try {
-        if (created) await admin.query(`DROP SCHEMA "${schema}" CASCADE`);
+        if (created) await dropTestSchema(admin, schema);
       } finally {
         await admin.end();
       }
@@ -147,7 +148,7 @@ it.skipIf(!existsSync(filename))(
       await expect(migrate(pool, directory, schema)).rejects.toThrow('differs');
     } finally {
       try {
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
         await rm(directory, { recursive: true });
@@ -226,7 +227,7 @@ it.skipIf(!existsSync(filename))(
           )
         ).rows.map((row) => row.table_name);
       const before = await publicTables();
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       // to_regclass omits the schema prefix for search_path members, so assert
       // existence rather than the formatted name.
       const ours = await pool.query<{ exists: boolean }>(

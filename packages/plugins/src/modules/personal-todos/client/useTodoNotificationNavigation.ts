@@ -1,12 +1,12 @@
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiCommand } from '@keeco/shared/api';
-import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 /** The native host consumes only a locally issued notification and rechecks the original todo owner. */
 export function useTodoNotificationNavigation() {
   const navigate = useNavigate();
   useEffect(() => {
-    if (!hasMobileNativeCarrier()) return;
+    if (!hostCapability('deviceActions')) return;
     let active = true,
       busy = false;
     const open = async () => {

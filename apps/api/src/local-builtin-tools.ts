@@ -1,5 +1,15 @@
-import { localSessionWorkspaceTargets } from './local-project-context.js';
-import type { ProjectApplicationGuard } from '@keeco/plugins/projects';
+import { localPathSearchTool } from '@keeco/plugins/workspace-files/local-path-search';
+import { projectFileNativeTools } from '@keeco/plugins/workspace-files';
+import { homedir, totalmem } from 'node:os';
+import {
+  localSessionWorkspaceTargets,
+  localWorkspaceTargetGuard,
+  type LocalWorkspaceTarget
+} from './local-project-context.js';
+import type {
+  ProjectApplicationGuard,
+  ProjectApplicationPermission
+} from '@keeco/plugins/projects';
 import type { SessionApplicationGuard } from './session-application-policy.js';
 import { createHash } from 'node:crypto';
 import { openLocalBrowserPages } from './local-browser-pages.js';
@@ -16,7 +26,11 @@ import type { configSchema } from '@keeco/config';
 type Config = z.infer<typeof configSchema>;
 import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
 import type { ArtifactService } from '@keeco/artifacts';
-import { SqliteDocumentStore, createDocumentPlugin } from '@keeco/document';
+import {
+  SqliteDocumentStore,
+  createDocumentContentStore,
+  createDocumentPlugin
+} from '@keeco/document';
 import {
   ProjectError,
   SqliteProjectFiles,
@@ -24,12 +38,15 @@ import {
   type ProjectFileStore
 } from '@keeco/plugins/sessions';
 import {
-  projectShellTools,
-  projectFileNativeTools,
   projectProcessNativeTools,
   projectEnvironmentNativeTools
 } from '@keeco/plugins/project-files';
-import { localPathSearchTool, projectContextTools, projectGitTools } from '@keeco/plugins/projects';
+import { gitTools } from '@keeco/plugins/git';
+import { shellTools } from '@keeco/plugins/shell';
+import { executionPolicy } from '@keeco/plugins/permission-control';
+import { HarnessError } from '@keeco/harness/runtime/types';
+import { localSessionScopes } from './local-session-scope.js';
+import { projectContextTools } from '@keeco/plugins/projects';
 import {
   defineBrowserUsePlugin,
   createBrowserUseCordisPlugin,
@@ -43,8 +60,11 @@ import {
 } from '@keeco/interaction-runtime';
 import {
   createProjectFileToolsAccess,
-  createProjectShellPlugin,
-  hasProjectShellSandbox,
+  createShellPlugin,
+  hasShellSandbox,
+  installedToolchains,
+  openSqliteSessionWorkspaces,
+  openSqliteExecutionGrants,
   createProjectToolsAccess,
   SqliteCapabilityPermissionStorage,
   type CapabilityPermissions
@@ -62,6 +82,12 @@ import {
 
 /** Local dependencies for the same builtin plugins. No managed-data fallback. */
 export async function mountLocalBuiltinTools(input: {
+  canSearchLocalPaths:
+    ((run: import('@keeco/agent-runtime').RunRecord) => Promise<boolean>) | undefined;
+  workspaceOf(
+    actor: { tenantId: string; userId: string },
+    sessionId: string
+  ): Promise<LocalWorkspaceTarget | null>;
   nativeBrowser?: import('@keeco/contracts').NativeBrowserPort;
   resolveSystemProxy?: import('@keeco/contracts').HostNetworkResolver;
   db: SqliteDatabase;
@@ -74,9 +100,13 @@ export async function mountLocalBuiltinTools(input: {
   artifacts: ArtifactService;
   config: Config;
   root: string;
+  documentVersionsRoot: string;
 }) {
   const { db, context, runs, permissions, artifacts, config, root } = input;
-  const documents = new SqliteDocumentStore(db);
+  const documents = new SqliteDocumentStore(
+    db,
+    createDocumentContentStore({ directory: input.documentVersionsRoot, s3: null })
+  );
   await documents.initialize();
   const documentFiber = context.plugin(createDocumentPlugin(documents));
   await documentFiber;
@@ -90,79 +120,95 @@ export async function mountLocalBuiltinTools(input: {
     return owner;
   };
   const hasLocalWriteEvidence = Boolean(context.get('workspaceFiles'));
-  const shellFiber =
-    localFolders && hasProjectShellSandbox()
-      ? context.plugin(
-          createProjectShellPlugin(
-            db,
-            {
-              proxyMode: config.websearch.proxyMode,
-              proxyUrl: config.websearch.proxyUrl,
-              noProxy: config.websearch.noProxy,
-              dnsServers: config.websearch.dnsServers,
-              ...(input.resolveSystemProxy
-                ? {
-                    systemProxy: async (url: string) =>
-                      (await input.resolveSystemProxy!(url)).proxyUrl
-                  }
-                : {})
-            },
-            async (capability, native) => {
-              const run = await runs.getRun(native.runId);
-              const intent = await runs.readNativeToolDispatch(native);
-              const principal = run?.input.principal;
-              const sessionId = run?.input.sessionContext?.sessionId;
-              if (
-                !run ||
-                principal?.subject.kind !== 'user' ||
-                !sessionId ||
-                !intent ||
-                intent.capabilityId !== capability ||
-                intent.capabilityVersion !== '1.0.0' ||
-                !native.callId.startsWith('tool:')
-              )
-                throw Error('project_shell_dispatch_invalid');
-              const args = intent.arguments;
-              const callId = native.callId.slice(5);
-              const actor = { tenantId: principal.tenantId, userId: principal.subject.id };
-              const target = await workspaceTarget(actor, sessionId);
-              const access = await localFolders.access(actor, target.projectId, 'projects.execute');
-              const validate = async () => {
-                if (!(await runs.revalidateSessionRun?.(run.id))?.ok)
-                  throw Error('session_authorization_revoked');
-                await permissions.assertCall(run, capability, args, callId);
-                const current = await workspaceTarget(actor, sessionId);
-                if (current.projectId !== target.projectId || current.lifecycle !== 'active')
-                  throw Error('project_shell_target_changed');
-                for (const permission of [
-                  'projects.files.read',
-                  'projects.files.write',
-                  'projects.git'
-                ] as const)
-                  await localFolders.assertApplicationPermission(actor, permission);
-                await access.validate();
-              };
-              return {
-                args,
-                scope: {
-                  actor,
-                  sessionId,
-                  projectId: target.projectId,
-                  runId: run.id,
-                  callId,
-                  root: access.path,
-                  folderRevision: access.revision,
-                  sourceDigest: async () =>
-                    (await workspaceFiles().snapshot(actor, target.projectId)).digest,
-                  validate
+  const sessionWorkspaces = await openSqliteSessionWorkspaces(db, root);
+  // Deletion has several entry points; reclaiming by state covers them all.
+  const reclaimWorkspaces = () => void sessionWorkspaces.reclaim().catch(() => {});
+  reclaimWorkspaces();
+  const workspaceReclaim = setInterval(reclaimWorkspaces, 3_600_000);
+  workspaceReclaim.unref();
+  const executionGrants = await openSqliteExecutionGrants(db);
+  const sessionScope = localSessionScopes({
+    localFolders,
+    workspaces: sessionWorkspaces,
+    target: workspaceTarget,
+    codingRoot,
+    sourceDigest: async (actor, id) => (await workspaceFiles().snapshot(actor, id)).digest
+  });
+  const shellFiber = hasShellSandbox()
+    ? context.plugin(
+        createShellPlugin(
+          db,
+          {
+            proxyMode: config.websearch.proxyMode,
+            proxyUrl: config.websearch.proxyUrl,
+            noProxy: config.websearch.noProxy,
+            dnsServers: config.websearch.dnsServers,
+            ...(input.resolveSystemProxy
+              ? {
+                  systemProxy: async (url: string) =>
+                    (await input.resolveSystemProxy!(url)).proxyUrl
                 }
-              };
-            }
-          )
+              : {})
+          },
+          async (capability, native) => {
+            const run = await runs.getRun(native.runId);
+            const intent = await runs.readNativeToolDispatch(native);
+            const principal = run?.input.principal;
+            const sessionId = run?.input.sessionContext?.sessionId;
+            if (
+              !run ||
+              principal?.subject.kind !== 'user' ||
+              !sessionId ||
+              !intent ||
+              intent.capabilityId !== capability ||
+              intent.capabilityVersion !== '1.0.0' ||
+              !native.callId.startsWith('tool:')
+            )
+              throw Error('shell_dispatch_invalid');
+            const args = intent.arguments;
+            const callId = native.callId.slice(5);
+            const actor = { tenantId: principal.tenantId, userId: principal.subject.id };
+            const { authorize, ...scope } = await sessionScope(actor, sessionId);
+            const validate = async () => {
+              if (!(await runs.revalidateSessionRun?.(run.id))?.ok)
+                throw Error('session_authorization_revoked');
+              await permissions.assertCall(run, capability, args, callId);
+              await authorize();
+              await scope.validate();
+            };
+            const call = { ...scope, actor, sessionId, runId: run.id, callId, validate };
+            if (capability !== 'shell.run') return { args, scope: call };
+            await validate();
+            const current = executionValueDigest([
+              scope.kind,
+              scope.id,
+              scope.root,
+              scope.revision,
+              scope.directories
+            ]);
+            const toolchains = await installedToolchains();
+            const verdict = await executionGrants.issue(
+              { runId: run.id, callId, scope: current },
+              (previous) =>
+                executionPolicy.decide({
+                  scope,
+                  httpsHosts: Array.isArray(args.httpsHosts)
+                    ? args.httpsHosts.filter((host) => typeof host === 'string')
+                    : undefined,
+                  continuity: { previous, current },
+                  toolchains,
+                  host: { home: homedir(), memoryBytes: totalmem() }
+                })
+            );
+            if (verdict.kind === 'refuse')
+              throw new HarnessError(verdict.reason, 'DISPATCH_REFUSED');
+            return { args, scope: { ...call, grant: verdict.grant } };
+          }
         )
-      : undefined;
+      )
+    : undefined;
   if (shellFiber) await shellFiber;
-  const shellTools = shellFiber ? projectShellTools(context.shell) : [];
+  const shellContributions = shellFiber ? shellTools(context.shell) : [];
   const environmentTools = context.get('workspaceEnvironments')
     ? projectEnvironmentNativeTools(() => {
         const workspaceEnvironments = context.get('workspaceEnvironments');
@@ -250,12 +296,13 @@ export async function mountLocalBuiltinTools(input: {
             run.tenantId !== actor.tenantId ||
             run.input.principal?.subject.kind !== 'user' ||
             run.input.principal.subject.id !== actor.userId ||
-            original?.capabilityId !== 'project.files.write' ||
+            (original?.capabilityId !== 'workspace.files.write' &&
+              original?.capabilityId !== 'project.files.write') ||
             executionValueDigest(original.arguments) !== executionValueDigest(args) ||
             !(await runs.revalidateSessionRun?.(run.id, sessionId))?.ok
           )
             throw new Error('project_write_dispatch_invalid');
-          await permissions.assertCall(run, 'project.files.write', args, native.callId.slice(5));
+          await permissions.assertCall(run, original.capabilityId, args, native.callId.slice(5));
           const current = await workspaceTarget(actor, sessionId);
           if (current.projectId !== projectId || current.lifecycle !== 'active')
             throw new Error('project_execution_target_changed');
@@ -294,6 +341,9 @@ export async function mountLocalBuiltinTools(input: {
           });
         });
       },
+      ...(localFolders
+        ? { sessionFolder: (actor, id) => localFolders.sessionFolder(actor, id) }
+        : {}),
       target: (actor, id) => workspaceTarget(actor, id)
     },
     input.projectApplication
@@ -349,10 +399,10 @@ export async function mountLocalBuiltinTools(input: {
                   kind: 'source-snapshot',
                   gitMetadataIncluded: false,
                   writesPersisted: false,
-                  note: 'This execution uses a disposable source snapshot, not the project repository; inspect status and result to determine whether the command actually ran. Git status/diff commands here cannot inspect the real repository. Discover project.git.diff and read its actual patch before claiming changes were reviewed; a file read or manual comparison does not replace that check. These read hints do not grant permission or execute another tool.',
+                  note: 'This execution uses a disposable source snapshot, not the project repository; inspect status and result to determine whether the command actually ran. Git status/diff commands here cannot inspect the real repository. Discover git.diff and read its actual patch before claiming changes were reviewed; a file read or manual comparison does not replace that check. These read hints do not grant permission or execute another tool.',
                   nextReads: [
-                    { tool: 'project.git.diff', arguments: { staged: false } },
-                    { tool: 'project.git.diff', arguments: { staged: true } }
+                    { tool: 'git.diff', arguments: { staged: false } },
+                    { tool: 'git.diff', arguments: { staged: true } }
                   ]
                 }
               };
@@ -361,82 +411,71 @@ export async function mountLocalBuiltinTools(input: {
         };
       })
     : [];
+  const gitRoot = async (...args: Parameters<typeof codingRoot>) => {
+    const id = await codingRoot(...args);
+    if (!id) throw new Error('请为当前会话选择一个 Git 仓库，或打开已关联本地仓库的项目。');
+    return id;
+  };
   const localGitTools = context.get('workspaceGit')
-    ? projectGitTools(() => {
+    ? gitTools(() => {
         const workspaceGit = context.get('workspaceGit');
         if (!workspaceGit) return {};
         return {
-          projectGit: {
+          git: {
             gitWorkbench: {
               async review(input) {
                 input.signal?.throwIfAborted();
-                const target = await workspaceTarget(input.actor, input.sessionId);
+                const rootId = await gitRoot(input.actor, input.sessionId);
                 switch (input.view) {
                   case 'index':
-                    return workspaceGit.indexReview(input.actor, target.projectId, input.signal);
+                    return workspaceGit.indexReview(input.actor, rootId, input.signal);
                   case 'commit':
-                    return workspaceGit.commitReview(input.actor, target.projectId, input.signal);
+                    return workspaceGit.commitReview(input.actor, rootId, input.signal);
                   case 'branches':
-                    return workspaceGit.branches(input.actor, target.projectId, input.signal);
+                    return workspaceGit.branches(input.actor, rootId, input.signal);
                   case 'operation':
-                    return workspaceGit.operationReview(
-                      input.actor,
-                      target.projectId,
-                      input.signal
-                    );
+                    return workspaceGit.operationReview(input.actor, rootId, input.signal);
                   case 'conflict':
-                    return workspaceGit.conflict(
-                      input.actor,
-                      target.projectId,
-                      input.path,
-                      input.signal
-                    );
+                    return workspaceGit.conflict(input.actor, rootId, input.path, input.signal);
                 }
               },
               async updateIndex({ actor, sessionId, signal, ...change }) {
-                const target = await workspaceTarget(actor, sessionId);
-                return workspaceGit.updateIndex(actor, target.projectId, change, signal);
+                const rootId = await gitRoot(actor, sessionId);
+                return workspaceGit.updateIndex(actor, rootId, change, signal);
               },
               async commitStaged({ actor, sessionId, signal, ...change }) {
-                const target = await workspaceTarget(actor, sessionId);
-                return workspaceGit.commit(actor, target.projectId, change, signal);
+                const rootId = await gitRoot(actor, sessionId);
+                return workspaceGit.commit(actor, rootId, change, signal);
               },
               async changeBranch({ actor, sessionId, signal, ...change }) {
-                const target = await workspaceTarget(actor, sessionId);
-                return workspaceGit.changeBranch(actor, target.projectId, change, signal);
+                const rootId = await gitRoot(actor, sessionId);
+                return workspaceGit.changeBranch(actor, rootId, change, signal);
               },
               async resolveConflict({ actor, sessionId, signal, ...change }) {
-                const target = await workspaceTarget(actor, sessionId);
-                return workspaceGit.resolveConflict(actor, target.projectId, change, signal);
+                const rootId = await gitRoot(actor, sessionId);
+                return workspaceGit.resolveConflict(actor, rootId, change, signal);
               },
               async operate({ actor, sessionId, signal, ...change }) {
-                const target = await workspaceTarget(actor, sessionId);
-                return workspaceGit.operate(actor, target.projectId, change, signal);
+                const rootId = await gitRoot(actor, sessionId);
+                return workspaceGit.operate(actor, rootId, change, signal);
               }
             },
             async gitStatus(input) {
               input.signal?.throwIfAborted();
-              const target = await workspaceTarget(input.actor, input.sessionId);
-              return (await workspaceGit.status(input.actor, target.projectId, input.signal))
-                .status;
+              const rootId = await gitRoot(input.actor, input.sessionId);
+              return (await workspaceGit.status(input.actor, rootId, input.signal)).status;
             },
             async gitDiff(input) {
               input.signal?.throwIfAborted();
-              const target = await workspaceTarget(input.actor, input.sessionId);
-              return workspaceGit.diff(
-                input.actor,
-                target.projectId,
-                input.path,
-                input.staged,
-                input.signal
-              );
+              const rootId = await gitRoot(input.actor, input.sessionId);
+              return workspaceGit.diff(input.actor, rootId, input.path, input.staged, input.signal);
             },
             async gitLog(input) {
               input.signal?.throwIfAborted();
-              const target = await workspaceTarget(input.actor, input.sessionId);
+              const rootId = await gitRoot(input.actor, input.sessionId);
               return workspaceGit.log(
                 input.actor,
-                target.projectId,
+                rootId,
                 input.limit ?? 20,
                 input.path,
                 input.signal
@@ -447,7 +486,7 @@ export async function mountLocalBuiltinTools(input: {
             }
           }
         };
-      }).filter((tool) => tool.id !== 'project.git.commit')
+      }).filter((tool) => tool.id !== 'git.commit')
     : [];
   const projects = createProjectToolsAccess(
     {
@@ -648,6 +687,37 @@ export async function mountLocalBuiltinTools(input: {
     ...(spec.activity ? { activity: spec.activity } : {}),
     run: async (args, run, signal, dispatch) => invoke(spec.id, args, run, signal, dispatch)
   }));
+  const workspaceTools = [...projectFileNativeTools(() => ({ projectFiles })), ...localGitTools];
+  const guardedWorkspaceTools = workspaceTools.map((tool): BuiltinToolContribution => ({
+    ...tool,
+    async run(args, run, signal, dispatch) {
+      const principal = run.input.principal;
+      const sessionId = run.input.sessionContext?.sessionId;
+      const native = dispatch?.native;
+      if (!sessionId || principal?.subject.kind !== 'user' || !native || native.runId !== run.id)
+        throw new Error('workspace_dispatch_invalid');
+      const declared = await runs.readNativeToolDispatch(native);
+      if (
+        declared?.capabilityId !== tool.id ||
+        executionValueDigest(declared.arguments) !==
+          executionValueDigest(dispatch.declaredArguments ?? args)
+      )
+        throw new Error('workspace_dispatch_invalid');
+      const actor = { tenantId: principal.tenantId, userId: principal.subject.id };
+      const workspace = await input.workspaceOf(actor, sessionId);
+      if (!workspace) throw new Error('workspace_folder_changed');
+      await permissions.assertCall(
+        run,
+        tool.id,
+        declared.arguments,
+        dispatch.callId,
+        undefined,
+        workspace
+      );
+      const guard = localWorkspaceTargetGuard(sessionId, workspace, Boolean(localFolders));
+      return db.withCommitGuard([guard], () => tool.run(args, run, signal, dispatch));
+    }
+  }));
   return {
     activeBrowsers,
     browserPages,
@@ -660,11 +730,19 @@ export async function mountLocalBuiltinTools(input: {
     projectFiles,
     projectFileTarget: files.target.bind(files),
     codingRoot,
-    async sessionFileScope(actor: { tenantId: string; userId: string }, sessionId: string) {
+    runsCommands: Boolean(shellFiber),
+    async sessionFileScope(
+      actor: { tenantId: string; userId: string },
+      sessionId: string,
+      permission: ProjectApplicationPermission,
+      peer: boolean
+    ) {
       try {
-        const target = await workspaceTarget(actor, sessionId);
+        const folder = await localFolders?.sessionFolder(actor, sessionId);
+        if (folder) return peer ? null : ('workspace' as const);
+        const target = await files.target(actor, sessionId);
         if (!target) return null;
-        await localFolders?.assertApplicationPermission(actor, 'projects.files.read');
+        await localFolders?.assertApplicationPermission(actor, permission);
         return 'workspace' as const;
       } catch (error) {
         if (!(error instanceof Error && error.message === 'project_session_required')) throw error;
@@ -672,26 +750,28 @@ export async function mountLocalBuiltinTools(input: {
       }
     },
 
-    revisionProjectFiles: {
+    workspaceSourceFiles: {
+      list: routedFiles.list,
       readBytes: async (...args: Parameters<typeof files.readBytes>) =>
         (await source(args[0], args[1])).readBytes(...args),
       sourcePath: async (...args: Parameters<typeof files.sourcePath>) =>
         (await source(args[0], args[1])).sourcePath(...args)
     },
     materials,
+    readProjectMaterial: projects.readMaterial,
     interactionStore,
     directory,
     tools: [
-      ...(localFolders ? [localPathSearchTool(localFolders)] : []),
-      ...projectFileNativeTools(() => ({ projectFiles })),
+      ...(localFolders ? [localPathSearchTool(localFolders, input.canSearchLocalPaths)] : []),
+      ...guardedWorkspaceTools,
       ...projectContextTools(() => ({ projects })),
-      ...localGitTools,
       ...codeProcessTools,
-      ...shellTools,
+      ...shellContributions,
       ...environmentTools,
       ...browserTools
     ],
     async close() {
+      clearInterval(workspaceReclaim);
       await browser.close();
       await browserFiber.dispose();
       await shellFiber?.dispose();

@@ -3,11 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage/local';
-import { SqliteModelCatalogStore } from '@keeco/model-gateway';
 import { newEntityId } from '@keeco/ids';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
-import { SqliteUsageStore } from '../apps/api/src/storage/usage-store-sqlite.js';
-import { SqliteUsageStatisticsStore } from '../apps/api/src/storage/usage-statistics-store-sqlite.js';
+import { openSqliteUsageStore } from '../apps/api/src/storage/usage-store-sqlite.js';
+import { SqlUsageStatisticsStore } from '../apps/api/src/storage/usage-statistics-store.js';
+import { localUsageStatisticsHost } from '../apps/api/src/storage/usage-statistics-hosts.js';
+import { openSqliteMonthlyBudget } from '../apps/api/src/storage/budget-store-sqlite.js';
+import { sqliteEngine } from '@keeco/storage';
 import { currencyTotals } from '../apps/api/src/usage-statistics-projection.js';
 
 it('projects an empty ledger distinctly from missing data and sums exact receipt currencies in one snapshot', async () => {
@@ -16,15 +18,19 @@ it('projects an empty ledger distinctly from missing data and sums exact receipt
   try {
     db = await SqliteDatabase.open(join(directory, 'db.sqlite'));
     const owner = await ensureTestLocalOwner(db);
-    const ledger = await SqliteUsageStore.open(db);
-    const stats = new SqliteUsageStatisticsStore(db);
+    const budget = await openSqliteMonthlyBudget(db);
+    const ledger = await openSqliteUsageStore(db);
+    const stats = new SqlUsageStatisticsStore(
+      sqliteEngine(db),
+      localUsageStatisticsHost(sqliteEngine(db), budget.service, async () => new Map())
+    );
     const range = {
       tenantId: owner.tenantId,
       from: '2000-01-01T00:00:00Z',
       to: '2100-01-01T00:00:00Z'
     };
     const wanted = new Set(['totals', 'by_user', 'by_agent', 'by_status', 'trend_basic']);
-    const empty = await stats.snapshot((v) => v.read(range, wanted, 'day', false), owner.tenantId);
+    const empty = await stats.snapshot((v) => v.read(range, wanted, 'day', false));
     expect(empty.breakdowns).toMatchObject({ user: [], agent: [], status: [] });
     const base = {
       tenantId: owner.tenantId,
@@ -61,7 +67,7 @@ it('projects an empty ledger distinctly from missing data and sums exact receipt
       requestId: newEntityId(),
       costDecimal: '999'
     });
-    const data = await stats.snapshot((v) => v.read(range, wanted, 'day', false), owner.tenantId);
+    const data = await stats.snapshot((v) => v.read(range, wanted, 'day', false));
     expect(data.totals).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -89,7 +95,6 @@ it('projects an empty ledger distinctly from missing data and sums exact receipt
       totalTokens: 40,
       unconvertedRequestCount: 1
     });
-    await new SqliteModelCatalogStore(db).initialize();
     await ledger.record({
       ...base,
       id: newEntityId(),
@@ -98,14 +103,12 @@ it('projects an empty ledger distinctly from missing data and sums exact receipt
       modelId: 'private-model',
       providerId: 'private-provider'
     });
-    const history = await stats.snapshot(
-      (v) =>
-        v.history(
-          owner.tenantId,
-          { userId: owner.userId },
-          { provider: '', model: 'storage-contract' }
-        ),
-      owner.tenantId
+    const history = await stats.snapshot((v) =>
+      v.history(
+        owner.tenantId,
+        { userId: owner.userId },
+        { provider: '', model: 'storage-contract' }
+      )
     );
     expect(history.rows).toHaveLength(4);
     expect(history.models).toEqual([{ value: 'storage-contract', label: 'storage-contract' }]);
@@ -113,7 +116,7 @@ it('projects an empty ledger distinctly from missing data and sums exact receipt
     expect(history.rows).toContainEqual(
       expect.objectContaining({
         currency: 'USD',
-        costDecimal: '1',
+        costDecimal: '1.000000000000',
         status: 'succeeded',
         promptTokens: 4,
         completionTokens: 6,

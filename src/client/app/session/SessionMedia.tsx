@@ -15,6 +15,7 @@ import { mobileDeviceCapabilities, performMobileDeviceAction } from '../../share
 import { useRemoteSession } from './SessionAccess';
 import { createRemoteSessionAttachments } from './remoteSessionAttachments';
 import './sessionMedia.css';
+import { hostCapability } from '../../shared/host/hostCapabilities';
 
 export interface DeliveryMedia extends Partial<PluginDeliveryAttachment> {
   artifactId: string;
@@ -147,7 +148,7 @@ export function PhotoSave({ id, children }: { id: string; children?: ReactNode }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
-    if (!hasMobileNativeCarrier()) return;
+    if (!hostCapability('deviceActions')) return;
     const controller = new AbortController();
     void mobileDeviceCapabilities(controller.signal)
       .then((actions) => {

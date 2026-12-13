@@ -23,7 +23,7 @@ import type {
   SessionView
 } from './types';
 
-export type SessionConnectionState = 'connecting' | 'live' | 'offline' | 'revoked';
+export type SessionConnectionState = 'connecting' | 'live' | 'reconnecting' | 'offline' | 'revoked';
 
 /** Droppable streaming buffer for one item; committed items correct it. */
 export interface SessionPreviewState {
@@ -236,6 +236,11 @@ export function sessionViewReducer(
         session.controlRevision,
         state.control?.sessionId === session.id ? state.control.controlRevision : 0
       );
+      // An authorized remote snapshot confirms reachability independently of its event tail.
+      let connection = state.connection;
+      if (session.remoteAccess) {
+        if (connection === 'offline' || connection === 'revoked') connection = 'connecting';
+      } else if (connection !== 'offline') connection = 'live';
       return {
         ...initialSessionViewState,
         status: 'ready',
@@ -278,8 +283,7 @@ export function sessionViewReducer(
               )
             : {},
         policyRevision: detail.session.policyRevision,
-        // A snapshot can succeed while the event stream is still disconnected.
-        connection: state.connection === 'offline' ? 'offline' : 'live',
+        connection,
         needsResync: state.session?.id === detail.session.id && state.eventHead > detail.eventHead,
         itemsBehind: state.session?.id === detail.session.id && state.eventHead > detail.eventHead,
         resyncReason: undefined
@@ -352,7 +356,7 @@ export function sessionViewReducer(
               ...state,
               connection: action.value,
               previews:
-                action.value === 'offline'
+                action.value === 'offline' || action.value === 'reconnecting'
                   ? Object.fromEntries(
                       Object.entries(state.previews).filter(
                         ([, preview]) => preview.modelRetry === undefined

@@ -35,7 +35,7 @@
  * executor all require a Node-compatible device runtime.
  */
 
-import type { IdentityCryptoPort, SqliteLocalOwnerStore } from '@keeco/identity';
+import type { IdentityCryptoPort, LocalOwnerStore } from '@keeco/identity';
 import type { SqliteDriverPort } from '@keeco/storage/driver';
 
 import {
@@ -157,7 +157,7 @@ export interface MobileM0App extends MobileAppBase {
 export interface MobileM1App extends MobileAppBase {
   readonly tier: 'M1';
   readonly host: MobileLocalHost;
-  readonly identity: SqliteLocalOwnerStore;
+  readonly identity: LocalOwnerStore;
   readonly authorizationCache: MobileAuthorizationCache;
   readonly secureStorage: MobileSecureStorage;
   readonly drafts: MobileDrafts;
@@ -167,7 +167,7 @@ export interface MobileM1App extends MobileAppBase {
 export interface MobileM2App extends MobileAppBase {
   readonly tier: 'M2';
   readonly host: MobileLocalHost;
-  readonly identity: SqliteLocalOwnerStore;
+  readonly identity: LocalOwnerStore;
   readonly authorizationCache: MobileAuthorizationCache;
   readonly secureStorage: MobileSecureStorage;
   readonly drafts: MobileDrafts;
@@ -309,7 +309,10 @@ export async function openMobileApp(options: MobileAppOptions): Promise<MobileAp
       ...(makeId === undefined ? {} : { makeId }),
       ...(intervalMs === undefined ? {} : { intervalMs }),
       ...(onError === undefined ? {} : { onError }),
-      ...(unref === undefined ? {} : { unref })
+      ...(unref === undefined ? {} : { unref }),
+      ...(options.execution.approvalPolicy
+        ? { approvalPolicy: options.execution.approvalPolicy }
+        : {})
     });
     if (autoStart !== false) execution.start();
   } catch (error) {

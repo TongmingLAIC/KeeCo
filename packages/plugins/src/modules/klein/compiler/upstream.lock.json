@@ -1,39 +1,19 @@
 {
-  "repository": "https://github.com/TongmingLAIC/MCPWorkflow",
-  "branch": "master",
-  "commit": "067338b22df9fc050026ebf14635f1027204d60a",
+  "repository": "https://github.com/TongmingLAIC/Klein",
+  "branch": "main",
+  "commit": "27b081d367f0d4629f3996dc436953ad644c7141",
   "compiler": "compiler/build-runtime.mjs",
   "adaptation": "adaptation/run.mjs",
+  "instructions": "adaptation/instructions.md",
   "runtimeFiles": {
-    "engine.mjs": "cff1d44e7d3aec44e3e7e276fa407fb51f7657682f53adebab6a497c12d41269",
-    "browser.mjs": "0442d9938fa65b3c7141c3023a3232fe680d2f4f2fc24916dd36f3861eb6cc9e",
+    "engine.mjs": "730033f6c19de5a7ae54c5a16b851a9dd6b6310877d496f3503b3497ec08c851",
+    "browser.mjs": "8a1a1d5af396e743fdb5878b38878e037197e2e0d0ace310eabd149b1d1ea09c",
     "control.js": "33cf69215ee33a86e2595b0160df37293e286a523ac354b5777035694ee4ec7c",
-    "contract.mjs": "d7a5103577da661ffcfa407fbb1d8eecc19edce41bebd0009255c96ab73ffc7a",
-    "form-data.mjs": "6d43b1b70fac38ddad819ce8ee185277382c5b674b71e8a855a57045b800caa4",
+    "contract.mjs": "35292f0518cd9e4684f7954e7fdf3566a5b1417690ff345bd2da94705b6bc44c",
+    "form-data.mjs": "bcf99c893933a1b3dbe9ce6a0153af4f4980a3dd177bfd6c267de79d09db8b86",
     "package.mjs": "16a7c7f9c0f6278e140f7728d56e05a6f6040ee62dc283f90c424ff4a8f541e0",
-    "response.mjs": "cc4175a36bf1bbd525f6cff35ee212fb4112dfaeb8cf0050d2e45dcc2e224d94",
+    "response.mjs": "0995e3401c510c9fec680d3362d048669e72f145f24ad92c64e114d832006460",
     "state-store.mjs": "8d4932be2462e44af10be83f832214e3c754685e72d0fa06ee264d7411df2703"
   },
-  "compilerSha256": "ae9abdbdd2519d52631dc48ff5e68f06134501d68d589f444778dd0521374006",
-  "previousBundles": {
-    "6be276225febe482a996a973d06e0bf0dcaf1fe0": {
-      "runtimeFiles": {
-        "engine.mjs": "615e04a496a3391bcf75903c401180dcc22e7c19758e687ebe08a496be8729d6",
-        "browser.mjs": "8a3b31e5cb0ff78afe50d355d812f2adc6415a28ef1f1d0734869b2ed2164ab5",
-        "control.js": "7e3fc0a099d18bf9ce68f25807d9a1e73eb158a3dd410aa36462f955b3bb1b98",
-        "contract.mjs": "cbb533c2972ad65c19af5618f289661c67655e65df6a9331d96371c848658239",
-        "form-data.mjs": "6d43b1b70fac38ddad819ce8ee185277382c5b674b71e8a855a57045b800caa4",
-        "package.mjs": "16a7c7f9c0f6278e140f7728d56e05a6f6040ee62dc283f90c424ff4a8f541e0",
-        "response.mjs": "f02eed9ec796adf48aa49cb89bf25c492f88e485da80b203d313df7259d86bdc",
-        "state-store.mjs": "8d4932be2462e44af10be83f832214e3c754685e72d0fa06ee264d7411df2703"
-      },
-      "compilerSha256": "178e5cc1f14bb21e61fbca36630325012f1f9b6774f2af20365d50a15eebadd5",
-      "adapterFiles": {
-        "index.mjs": "6ee84bb660cd5e0d3e79bd4877f09aae57338e240cfee2fa3cdeacbb73239738",
-        "runtime/driver.mjs": "80c69fc332f9991b1026ac56a4acf4c0bbd695a6d9585c3c5dd2e313ae4be331",
-        "skills/use-compiled-plugin/SKILL.md": "a309c58811113fbf1058433c86bb246642a65c8eb20f1b4a9eb400a369a250be"
-      }
-    }
-  },
-  "previousSkillHashes": ["a309c58811113fbf1058433c86bb246642a65c8eb20f1b4a9eb400a369a250be"]
+  "compilerSha256": "eec1914da6b42ec3231ad2c1b4baf219a9377a025b8c6f6ae26ac40188765e9c"
 }

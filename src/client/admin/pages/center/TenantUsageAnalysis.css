@@ -1,0 +1,90 @@
+.platform-tenant-usage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-5);
+  min-width: 0;
+}
+.platform-tenant-usage > .keeco-page-header {
+  margin-bottom: 0;
+}
+.platform-tenant-usage .keeco-panel + .keeco-panel {
+  margin-top: 0;
+}
+.platform-tenant-usage-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-2);
+}
+.platform-tenant-usage-filters input[type='month'] {
+  width: calc(var(--keeco-space-12) * 4);
+}
+.platform-tenant-usage-tenant {
+  width: calc(var(--keeco-space-12) * 4);
+}
+.platform-tenant-usage-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  margin: 0;
+}
+.platform-tenant-usage-trend .keeco-panel-body {
+  display: grid;
+  gap: var(--keeco-space-4);
+}
+.platform-tenant-usage-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--keeco-space-5);
+  min-width: 0;
+}
+.platform-tenant-usage-link {
+  color: var(--keeco-color-text-heading);
+}
+.platform-tenant-usage-link:hover,
+.platform-tenant-usage-link:focus-visible {
+  color: var(--keeco-color-primary);
+  text-decoration: underline;
+}
+.platform-tenant-usage-models {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.platform-tenant-usage-models li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--keeco-space-1) var(--keeco-space-3);
+  padding-block: var(--keeco-space-3);
+  border-bottom: 1px solid var(--keeco-color-split);
+  overflow-wrap: anywhere;
+}
+.platform-tenant-usage-models li:last-child {
+  border-bottom: 0;
+}
+.platform-tenant-usage-models span {
+  color: var(--keeco-color-text-heading);
+}
+.platform-tenant-usage-models small {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+.platform-tenant-usage-empty {
+  margin: 0;
+  padding: var(--keeco-space-6) 0;
+  color: var(--keeco-color-text-secondary);
+  text-align: center;
+}
+
+@container admin-content (max-width: 767px) {
+  .platform-tenant-usage-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .platform-tenant-usage-filters,
+  .platform-tenant-usage-tenant {
+    width: 100%;
+  }
+}

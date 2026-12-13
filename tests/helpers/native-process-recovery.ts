@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import {
   AgentRunService,
   LocalTrustedTarget,
@@ -23,6 +23,8 @@ import { SessionSeq } from '@keeco/harness/runtime/session';
 import { createUserMessage } from '@keeco/harness/runtime/types';
 import { nativeToolRecoveryPlan } from '../../packages/execution-plane/src/harness/native-tool-recovery.js';
 import type { NativeProcessScenario } from '../fixtures/native-process-recovery.js';
+import { dropTestSchema, migrateTestSchema } from './bounded-test-database.js';
+import { runApproval } from './permission-policy.js';
 
 const configPath = resolve(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml');
 type Message = {
@@ -62,7 +64,7 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
         const loaded = await loadConfig(configPath);
         if (!loaded.database) throw new Error('Integration database is not configured');
         pool = createPool({ ...loaded.database, schema, maxConnections: 3 }, () => undefined);
-        await migrate(pool, resolve('migrations'), schema);
+        await migrateTestSchema(pool, schema);
         await pool.query(
           `CREATE TABLE native_crash_effects(id bigserial PRIMARY KEY,run_id text NOT NULL,pid integer NOT NULL,kind text NOT NULL,body jsonb NOT NULL)`
         );
@@ -86,7 +88,7 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
         );
       });
       afterAll(async () => {
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
         await pool.end();
       });
 
@@ -214,7 +216,7 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
               mode === 'child-wait'
                 ? ('agent.executePlan' as const)
                 : mode === 'allow'
-                  ? ('project.files.write' as const)
+                  ? ('workspace.files.write' as const)
                   : ('memory.write' as const);
             const budget = { maxCalls: 8, maxAttemptsPerCall: 1, runDeadlineMs: 120000 };
             const binding = buildExecutionBinding({
@@ -617,6 +619,7 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
           'recovers a committed write with no acknowledgement after SIGKILL and lease takeover at %s',
           async (boundary) => {
             const service = new AgentRunService({
+              approvalPolicy: runApproval(store),
               store,
               targets: [
                 new LocalTrustedTarget(
@@ -737,6 +740,7 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
           'preserves queued followup consumption after SIGKILL around a truncated response %s',
           async (boundary) => {
             const service = new AgentRunService({
+              approvalPolicy: runApproval(store),
               store,
               targets: [
                 new LocalTrustedTarget(
@@ -865,6 +869,7 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
           'recovers from an actual SIGKILL at %s',
           async (mode) => {
             const service = new AgentRunService({
+              approvalPolicy: runApproval(store),
               store,
               targets: [
                 new LocalTrustedTarget(
@@ -1437,6 +1442,7 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
           'coordinates a committed response and a new correction: %s',
           async (mode) => {
             const service = new AgentRunService({
+              approvalPolicy: runApproval(store),
               store,
               targets: [
                 new LocalTrustedTarget(new ScriptedModelAdapter([]), builtinTestCapabilities())
@@ -1609,6 +1615,7 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
           'continues a mixed tool batch after SIGKILL: %s',
           async (mode) => {
             const service = new AgentRunService({
+              approvalPolicy: runApproval(store),
               store,
               targets: [
                 new LocalTrustedTarget(new ScriptedModelAdapter([]), builtinTestCapabilities())

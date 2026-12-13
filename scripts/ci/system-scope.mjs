@@ -44,8 +44,7 @@ export function classifyPaths(paths) {
 export function isDocumentationPath(path) {
   return (
     /^(?:README|CONTRIBUTING|SECURITY|CODE_OF_CONDUCT|CHANGELOG)(?:\.[a-z-]+)?\.md$/i.test(path) ||
-    /^docs\/.*\.mdx?$/.test(path) ||
-    /^src\/documentation\/content\/.*\.mdx?$/.test(path)
+    /^docs\/.*\.mdx?$/.test(path)
   );
 }
 
@@ -53,7 +52,7 @@ function pathScope(path) {
   if (path.includes('..') || path.includes('\\') || path.startsWith('/')) return 'system';
   if (isPluginPath(path)) return 'plugins';
   if (isDocumentationPath(path)) return 'docs';
-  // Shared API/auth/host code, components reused by docs, entry configuration,
+  // Shared API/auth/host code, entry configuration,
   // dependencies and unknown extensions keep the full gate in this first tier.
   if (/auth|permission|identity|credential|security|api-?key|token/i.test(path)) return 'system';
   if (/(?:^|\/)(?:[^/]*\.config\.[^/]+|tsconfig[^/]*|package[^/]*|\.env[^/]*)$/.test(path))
@@ -115,14 +114,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     { fetchMissingBase: true }
   );
   console.log(`Verification scope: ${scope}`);
-  const { backendMatrix, buildTargets, scopePolicy } = await import('./impact.mjs');
+  const { backendMatrix, scopePolicy } = await import('./impact.mjs');
   const policy = scopePolicy(scope);
   appendFileSync(
     process.env.GITHUB_OUTPUT,
     [
       `scope=${scope}`,
       `backend-matrix=${JSON.stringify({ include: backendMatrix(scope) })}`,
-      `build-targets=${JSON.stringify(buildTargets(scope))}`,
       ...Object.entries(policy).map(([name, enabled]) => `${name}=${enabled}`)
     ].join('\n') + '\n'
   );

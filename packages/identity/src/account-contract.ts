@@ -52,6 +52,7 @@ export interface AccountPrincipal {
   displayName: string;
   session: {
     id: string;
+    deviceId?: string;
     createdAt: string;
     expiresAt: string;
     rememberMe: boolean;

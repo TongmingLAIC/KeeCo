@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 import { localizedText, type AssetText, type SessionItemView } from '@keeco/contracts';
 import type { SessionTenantScope } from '@keeco/plugins/sessions';
-import type { SqliteAgentPlatformStore } from '@keeco/plugins/agents';
+import type { SqlAgentPlatformStore } from '@keeco/plugins/agents';
 import type { RunRecord } from '@keeco/agent-runtime';
 import { hydrateSessionItems, type HydrationSources } from '@keeco/execution-plane';
 export { hydrateSessionItems } from '@keeco/execution-plane';
@@ -15,7 +15,7 @@ type LegacyMessageCall = Awaited<ReturnType<HydrationSources['runs']['listCalls'
 /** Resolve the public name of the revision that executed, including after a later rename. */
 export async function localSessionAgentProfile(
   run: RunRecord,
-  store?: Pick<SqliteAgentPlatformStore, 'getRevision'>
+  store?: Pick<SqlAgentPlatformStore, 'getRevision'>
 ) {
   const agent = run.binding?.agent;
   if (!agent) return null;
@@ -36,7 +36,7 @@ export async function hydratePgSessionItems(
   pool: Pool,
   scope: SessionTenantScope,
   items: SessionItemView[],
-  sources: Pick<HydrationSources, 'admission' | 'resources' | 'questions'>
+  sources: Pick<HydrationSources, 'admission' | 'resources' | 'questions' | 'senderDevice'>
 ): Promise<SessionItemView[]> {
   const requested = items.flatMap((item) => {
     const payload = item.payload as Record<string, unknown> | null;
@@ -75,7 +75,10 @@ export async function hydratePgSessionItems(
       }
     >(
       `SELECT r.id, r.tenant_id AS "tenantId", r.session_id AS "sessionId", r.run_role AS "runRole", r.output, r.status, r.failure,
-       jsonb_build_object('graph', r.binding->'graph' IS NOT NULL AND r.binding->'graph' <> 'null'::jsonb) AS binding,
+       jsonb_build_object(
+         'graph', r.binding->'graph' IS NOT NULL AND r.binding->'graph' <> 'null'::jsonb,
+         'principal', jsonb_build_object('source', r.binding#>>'{principal,source}')
+       ) AS binding,
        CASE WHEN r.binding#>>'{agent,agentId}' IS NOT NULL THEN jsonb_build_object(
          'agentId', r.binding#>>'{agent,agentId}',
          'revisionId', r.binding#>>'{agent,revisionId}',

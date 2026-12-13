@@ -1,9 +1,10 @@
 import { randomBytes } from 'node:crypto';
+import { postgresEngine } from '@keeco/storage';
 import { existsSync } from 'node:fs';
 import { afterEach, expect, it } from 'vitest';
 import { isEntityId, newEntityId } from '@keeco/ids';
 import type { InvocationContext } from '@keeco/agent-protocol';
-import { PgAppStoreCatalog } from '@keeco/plugin-platform/resources';
+import { SqlAppStoreCatalog } from '@keeco/plugin-platform/resources';
 import { accountCookie, accountWorld } from './helpers/account-world.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -129,7 +130,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
     await Promise.all(pending);
     // Shipped plugins no longer create duplicate resource-catalog entries on login.
     // Create an actual account-owned resource to verify its identity and access.
-    const item = await new PgAppStoreCatalog(world.pool).createItem(
+    const item = await new SqlAppStoreCatalog(postgresEngine(world.pool)).createItem(
       { kind: 'account', id: accountId },
       {
         kind: 'skill',

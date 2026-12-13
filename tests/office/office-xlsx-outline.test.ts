@@ -40,6 +40,8 @@ test('groups a row range by writing outlineLevel and raising the sheet summary l
   ]);
   const xml = sheetXml(saved.document);
   expect(xml).toMatch(/<sheetFormatPr[^>]*outlineLevelRow="1"/);
+  // CT_SheetFormatProperties requires defaultRowHeight alongside the level.
+  expect(xml).toMatch(/<sheetFormatPr[^>]*defaultRowHeight="15"/);
   // Existing rows 2 and 3 gain the outline level; row 1 stays ungrouped.
   expect(xml).toMatch(/<row r="2"[^>]*outlineLevel="1"/);
   expect(xml).toMatch(/<row r="3"[^>]*outlineLevel="1"/);

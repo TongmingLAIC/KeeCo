@@ -5,6 +5,7 @@ import { Building2, ChevronRight, MonitorSmartphone } from 'lucide-react';
 import { useAuth } from '@keeco/shared/auth';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import './ProfileConnectionsSection.css';
+import { isLocalOwner } from '@keeco/shared/auth/subject';
 
 export function nativeLinkSettings(key: 'enterprise-link' | 'device-link') {
   return '/settings/capabilities/plugins?plugin=' + encodeURIComponent('@keeco/plugins/' + key);
@@ -40,6 +41,7 @@ export default function ProfileDeviceConnections() {
     if (!params.has('connect')) return;
     const next = new URLSearchParams(params);
     next.delete('connect');
+    if (next.get('view') === 'topology') next.delete('view');
     setParams(next, { replace: true, state: location.state });
   }, [params, setParams, location.state]);
   return (
@@ -47,7 +49,7 @@ export default function ProfileDeviceConnections() {
       className="connection-sources profile-device-connections"
       aria-label={copy('设备连接')}
     >
-      {user?.kind === 'local-owner' ? (
+      {isLocalOwner(user) ? (
         <LocalPeerConnections
           connectOnOpen={connectOnOpen}
           showCurrentDevice
@@ -66,7 +68,7 @@ export default function ProfileDeviceConnections() {
           icon={<MonitorSmartphone size={20} />}
         />
       )}
-      {user?.kind === 'local-owner' && (
+      {isLocalOwner(user) && (
         <ConnectionShortcut
           plugin="enterprise-link"
           label={copy('KeeCo 企业连接')}

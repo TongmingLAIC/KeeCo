@@ -4,7 +4,8 @@ import type { MonitorSnapshot, RuntimeEvent } from '@keeco/contracts';
 import {
   buildSystemStatus,
   recordSystemSurfaceWarnings,
-  registerSystemSurfaceRoutes,
+  registerMonitorStream,
+  registerSystemStatusSurface,
   type SystemSurfaceDeps,
   type SystemSurfaceMonitor
 } from '../apps/api/src/composition/web/system-surface.js';
@@ -163,19 +164,19 @@ describe('buildSystemStatus', () => {
   });
 });
 
-describe('registerSystemSurfaceRoutes', () => {
+describe('system status and monitor stream routes', () => {
   async function surface(ready: () => boolean) {
     const app = Fastify({ logger: false });
     const monitor = fakeMonitor();
     const streams = new Set<() => void>();
-    registerSystemSurfaceRoutes(app, {
+    registerSystemStatusSurface(app, {
       status: () =>
         buildSystemStatus(
           deps({ database: async () => (ready() ? 'ready' : 'unavailable'), hasPool: true })
         ),
-      monitor,
-      streams
+      monitor
     });
+    registerMonitorStream(app, { monitor, streams });
     return { app, monitor, streams };
   }
 

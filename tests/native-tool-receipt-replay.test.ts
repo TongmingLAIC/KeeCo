@@ -3,7 +3,7 @@ import { migrateToolDisplay } from '@keeco/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
-import { shellRunSchema } from '../packages/plugins/src/modules/project-files/shell-tools.js';
+import { shellRunSchema } from '../packages/plugins/src/modules/shell/tools.js';
 import {
   AgentRunBridge,
   HarnessBootstrap,
@@ -181,7 +181,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
           agent: null,
           model: null,
           skills: [],
-          tools: ['project.shell.run', 'agent.finish'].map((capability) => ({
+          tools: ['shell.run', 'agent.finish'].map((capability) => ({
             capability,
             capabilityVersion: '1.0.0',
             plugin: null,
@@ -197,7 +197,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
         store: { getRun: async () => current } as never,
         contributions: [
           {
-            id: 'project.shell.run',
+            id: 'shell.run',
             description: 'Shell parameter validation fixture',
             // Also cover refinements that JSON Schema cannot express: they must
             // retain a known failed receipt, never an unknown external effect.
@@ -205,12 +205,8 @@ describe('native tools use durable intent and receipt under the held writer', ()
               validation === 'exported-schema'
                 ? shellRunSchema
                 : z
-                    .strictObject({
-                      projectId: z.uuidv7().optional(),
-                      folderRevision: z.number(),
-                      script: z.string()
-                    })
-                    .refine((input) => !!input.projectId, 'Supply the project root.'),
+                    .strictObject({ script: z.string(), cwd: z.string().optional() })
+                    .refine((input) => !input.cwd?.startsWith('..'), 'Stay inside the scope.'),
             sideEffect: 'external-unknown',
             run: handler
           }
@@ -249,8 +245,11 @@ describe('native tools use durable intent and receipt under the held writer', ()
         });
       };
       try {
-        const args = { folderRevision: 1, script: 'printf done' };
-        const failure = await invoke('invalid', 'project.shell.run', args);
+        const args =
+          validation === 'exported-schema'
+            ? { script: 'printf done', projectId: newEntityId() }
+            : { script: 'printf done', cwd: '../outside' };
+        const failure = await invoke('invalid', 'shell.run', args);
         expect(failure).toMatchObject({
           isError: true,
           error: {
@@ -261,10 +260,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
         expect(
           h.ledger.correlationsOf(current.id).find((call) => call.callId === 'tool:invalid')
         ).toMatchObject({ dispatchState: 'completed', receipt: { outcome: 'failed' } });
-        const corrected = await invoke('corrected', 'project.shell.run', {
-          ...args,
-          projectId: newEntityId()
-        });
+        const corrected = await invoke('corrected', 'shell.run', { script: args.script });
         expect(corrected, JSON.stringify(corrected)).toMatchObject({
           isError: false,
           value: { status: 'completed', exitCode: 0 }
@@ -415,7 +411,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
     const refused = { isError: true, error: { info: { code: 'finalization_batch_invalid' } } };
     try {
       const mixed = call('mixed', 'agent.finish');
-      await model([mixed, call('work', 'project.files.read')]);
+      await model([mixed, call('work', 'workspace.files.read')]);
       expect(await execute(mixed)).toMatchObject(refused);
       expect(await execute(mixed)).toMatchObject(refused);
       expect(finishes).toBe(0);
@@ -462,8 +458,8 @@ describe('native tools use durable intent and receipt under the held writer', ()
       },
       {
         ...definition(async () => ({ text: 'source' }), 'none'),
-        name: 'project.files.read',
-        executionPin: { capability: 'project.files.read' }
+        name: 'workspace.files.read',
+        executionPin: { capability: 'workspace.files.read' }
       },
       {
         ...definition(
@@ -508,7 +504,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
       expect(await reminder()).toEqual([]);
       await round('model-1', [
         { id: 'plan-1', name: 'agent.plan', arguments: JSON.stringify({ steps }) },
-        { id: 'read-1', name: 'project.files.read', arguments: '{}' }
+        { id: 'read-1', name: 'workspace.files.read', arguments: '{}' }
       ]);
       expect(await reminder()).toEqual([
         expect.objectContaining({
@@ -611,7 +607,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
         ...definition(
           async () => ({
             toolDiscovery: 'catalog-v2',
-            loadedTools: ['project.files.read', 'unbound.tool']
+            loadedTools: ['workspace.files.read', 'unbound.tool']
           }),
           'none'
         ),
@@ -620,13 +616,13 @@ describe('native tools use durable intent and receipt under the held writer', ()
       },
       {
         ...definition(async () => ({}), 'none'),
-        name: 'project.files.read',
-        executionPin: { capability: 'project.files.read' }
+        name: 'workspace.files.read',
+        executionPin: { capability: 'workspace.files.read' }
       },
       {
         ...definition(async () => ({})),
-        name: 'project.files.write',
-        executionPin: { capability: 'project.files.write' }
+        name: 'workspace.files.write',
+        executionPin: { capability: 'workspace.files.write' }
       }
     ]);
     const prompt = h.run.agent.ctx.systemPrompt;
@@ -642,8 +638,8 @@ describe('native tools use durable intent and receipt under the held writer', ()
       });
       const after = await prompt.assemble(assembleContextFor(h.run.agent));
       expect(after.tools.map((tool) => tool.name).sort()).toEqual([
-        'project.files.read',
-        'tools.load'
+        'tools.load',
+        'workspace.files.read'
       ]);
       const restored = new NativeToolVisibility();
       restored.restore(h.ledger.correlationsOf('tool-run'), String(h.run.agent.id));
@@ -652,7 +648,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
           .project(h.tools.schemas())
           .map((tool) => tool.name)
           .sort()
-      ).toEqual(['project.files.read', 'tools.load']);
+      ).toEqual(['tools.load', 'workspace.files.read']);
     } finally {
       await h.close();
     }
@@ -665,13 +661,13 @@ describe('native tools use durable intent and receipt under the held writer', ()
       const h = await fixture(mode, [
         {
           ...definition(read, 'none'),
-          name: 'project.files.read',
-          executionPin: { capability: 'project.files.read' }
+          name: 'workspace.files.read',
+          executionPin: { capability: 'workspace.files.read' }
         },
         {
           ...definition(write),
           name: 'agent.plan',
-          executionPin: { capability: 'project.files.write' }
+          executionPin: { capability: 'workspace.files.write' }
         }
       ]);
       const execute = (name: string) =>
@@ -683,7 +679,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
           signal: new AbortController().signal
         });
       try {
-        expect((await execute('project.files.read')).isError).toBe(false);
+        expect((await execute('workspace.files.read')).isError).toBe(false);
         const denied = await execute('agent.plan');
         expect(denied.isError).toBe(true);
         expect(write).not.toHaveBeenCalled();
@@ -1058,33 +1054,108 @@ describe('native tools use durable intent and receipt under the held writer', ()
     }
   });
 
-  it('keeps an uncertain external effect unresolved and never repeats it', async () => {
-    const h = await fixture();
-    let effects = 0;
-    h.tools.register(
-      definition(async () => {
-        effects += 1;
-        throw new Error('connection lost after effect');
-      }, 'external-unknown')
-    );
-    const call = {
-      callId: 'unknown-call' as never,
-      name: 'write.document',
-      arguments: { text: 'original' },
-      agent: h.run.agent,
-      signal: new AbortController().signal
-    };
-    try {
-      expect((await h.tools.execute(call)).isError).toBe(true);
-      expect(h.ledger.correlationsOf('tool-run')[0]).toMatchObject({
-        dispatchState: 'external-unknown'
-      });
-      expect((await h.tools.execute(call)).isError).toBe(true);
-      expect(effects).toBe(1);
-    } finally {
-      await h.close();
+  it.each([
+    {
+      kind: 'a failure the tool reported itself',
+      fail: () => new Error('model fixture-image not found'),
+      dispatchState: 'completed',
+      outcome: 'failed'
+    },
+    {
+      kind: 'an unknown effect the tool declared',
+      fail: () => new HarnessError('connection lost after effect', 'EXTERNAL_UNKNOWN'),
+      dispatchState: 'external-unknown',
+      outcome: 'external-unknown'
     }
-  });
+  ])(
+    'records $kind of an external-effect tool as $outcome and never repeats the call',
+    async ({ fail, dispatchState, outcome }) => {
+      const h = await fixture();
+      let effects = 0;
+      h.tools.register(
+        definition(async () => {
+          effects += 1;
+          throw fail();
+        }, 'external-unknown')
+      );
+      const call = {
+        callId: 'uncertain-call' as never,
+        name: 'write.document',
+        arguments: { text: 'original' },
+        agent: h.run.agent,
+        signal: new AbortController().signal
+      };
+      try {
+        const first = await h.tools.execute(call);
+        expect(first.isError).toBe(true);
+        expect(h.ledger.correlationsOf('tool-run')[0]).toMatchObject({
+          dispatchState,
+          receipt: { outcome }
+        });
+        expect(first.isError ? first.error.info?.code : undefined).toBe(
+          outcome === 'external-unknown' ? 'EXTERNAL_UNKNOWN' : undefined
+        );
+        const replay = await h.tools.execute(call);
+        expect(replay.isError).toBe(true);
+        if (outcome === 'failed') expect(replay).toEqual(first);
+        expect(effects).toBe(1);
+      } finally {
+        await h.close();
+      }
+    }
+  );
+
+  it.each([
+    {
+      sideEffect: 'external-unknown' as const,
+      dispatchState: 'external-unknown',
+      outcome: 'external-unknown'
+    },
+    { sideEffect: 'idempotent' as const, dispatchState: 'completed', outcome: 'cancelled' }
+  ])(
+    'records a $sideEffect tool aborted after its body started as $outcome',
+    async ({ sideEffect, dispatchState, outcome }) => {
+      const h = await fixture();
+      const controller = new AbortController();
+      let started!: () => void;
+      const began = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      let effects = 0;
+      h.tools.register(
+        definition(async (_args, context) => {
+          effects += 1;
+          started();
+          await new Promise<void>((_resolve, reject) => {
+            context.signal.addEventListener('abort', () => reject(new Error('write interrupted')), {
+              once: true
+            });
+          });
+          return {};
+        }, sideEffect)
+      );
+      try {
+        const pending = h.tools.execute({
+          callId: 'aborted-call' as never,
+          name: 'write.document',
+          arguments: { text: 'original' },
+          agent: h.run.agent,
+          signal: controller.signal
+        });
+        await began;
+        controller.abort();
+        expect((await pending).isError).toBe(true);
+        expect(h.ledger.correlationsOf('tool-run')[0]).toMatchObject({
+          dispatchState,
+          receipt: { outcome }
+        });
+        expect(effects).toBe(1);
+      } finally {
+        controller.abort();
+        await h.close();
+      }
+    }
+  );
 
   it('never borrows a new writer fence when the old holder completes late', async () => {
     const h = await fixture();
@@ -1216,7 +1287,7 @@ it('passes the original durable writer fence to native target handlers without b
 });
 
 it.each([
-  ['project.files.write', true],
+  ['workspace.files.write', true],
   ['memory.write', true],
   ['memory.write', false]
 ] as const)(

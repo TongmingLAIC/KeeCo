@@ -45,10 +45,7 @@ export function localFileMetadataBatch(options: {
             await options.db.withCommitGuard(
               result.map((item) => ({
                 sql: `SELECT 1 FROM artifacts WHERE tenant_id=? AND id=?
-                AND json_extract(record,'$.createdBy')=?
-                AND json_extract(record,'$.status')='available'
-                AND json_extract(record,'$.mediaType')=?
-                AND json_extract(record,'$.digest') IN (?,?)`,
+                AND created_by=? AND status='available' AND media_type=? AND digest IN (?,?)`,
                 params: [
                   scope.tenantId,
                   item.artifactId,

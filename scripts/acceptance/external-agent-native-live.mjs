@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { acceptanceHostCookie } from './desktop-owner.mjs';
 import { DatabaseSync } from 'node:sqlite';
-import { join } from 'node:path';
+import { resolvePersonalDataRoot } from '@keeco/storage/dataroot';
 import { readFile, writeFile } from 'node:fs/promises';
 const evidence = '.local/external-agent-setup-live';
 const { origin, dataRoot } = JSON.parse(await readFile(`${evidence}/host.json`, 'utf8'));
@@ -60,7 +60,9 @@ try {
       }
       task.status = run?.status;
       task.error = run?.error;
-      const db = new DatabaseSync(join(dataRoot, 'data/keeco.sqlite3'), { readOnly: true });
+      const db = new DatabaseSync(resolvePersonalDataRoot(dataRoot).databaseFile, {
+        readOnly: true
+      });
       const receipt = db
         .prepare(
           'SELECT state,output FROM external_agent_calls WHERE provider=? ORDER BY rowid DESC LIMIT 1'

@@ -1,3 +1,9 @@
+import { peerSessionActivities, peerSessionOverview } from './peer-session-overview.js';
+import {
+  registerSessionSurfaceRoutes,
+  type SessionSurfaceRouteOptions
+} from './session-surfaces.js';
+import type { ProjectApplicationGuard } from '@keeco/plugins/projects';
 import { PeerSessionAttachments } from './peer-session-attachments.js';
 import {
   sessionApplicationFailureOf,
@@ -5,10 +11,14 @@ import {
 } from './session-application-policy.js';
 import { peerSessionActions } from './peer-session-permissions.js';
 import type { DocumentHostAttachments } from './document-attachments.js';
-import type { PeerSessionAttachmentOperation } from '@keeco/contracts';
+import {
+  PeerSessionCreateResultSchema,
+  type PeerSessionAttachmentOperation
+} from '@keeco/contracts';
 import { registerSessionQuestionRoutes } from './session-members.js';
 import { registerRunRoutes, type RunRoutesOptions } from './runs.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { createHash } from 'node:crypto';
 import Fastify from 'fastify';
 import {
   PeerSessions,
@@ -30,10 +40,20 @@ import {
 } from '@keeco/session';
 import { registerSessionRoutes, type SessionRouteOptions } from './sessions.js';
 import { registerSessionEventRoutes, type SessionEventRouteOptions } from './session-events.js';
+import { SESSION_PROJECT_FILE_PREFIX } from '@keeco/contracts';
+import type { PeerSessionProjectFiles } from './peer-session-project-files.js';
 
 /** Private invocation of the original route handlers. No socket, cookies or arbitrary routing. */
 export async function localPeerSessions(deps: {
   peer: PeerConnectionsCore;
+  projectApplication?: ProjectApplicationGuard;
+  projectFiles?: PeerSessionProjectFiles;
+  resources?: SessionSurfaceRouteOptions['resources'];
+  withFileRead<T>(
+    actor: { tenantId: string; userId: string },
+    read: () => Promise<T>,
+    validate: () => Promise<void>
+  ): Promise<T>;
   attachments?: DocumentHostAttachments;
   clouds?: ConnectedPeerSessions;
   db: SessionSqliteDatabase;
@@ -48,7 +68,8 @@ export async function localPeerSessions(deps: {
 }) {
   type Invocation = {
     actor: { tenantId: string; userId: string };
-    binding: PeerSessionBinding;
+    binding?: PeerSessionBinding;
+    resourceAudience?: 'members' | 'editors';
     authority: Awaited<ReturnType<typeof deps.authority>>;
   };
   const current = new AsyncLocalStorage<Invocation>();
@@ -71,8 +92,42 @@ export async function localPeerSessions(deps: {
           message: 'authority facts unresolved'
         }
     },
-    requestEvidence: () => ({ peerAccess: current.getStore()!.binding })
+    requestEvidence: () => {
+      const binding = current.getStore()?.binding;
+      return binding ? { peerAccess: binding } : {};
+    }
   });
+  const resources = deps.resources;
+  if (resources)
+    registerSessionSurfaceRoutes(app, {
+      resources,
+      workspaceId: routes.workspaceId,
+      resolveActor: () => current.getStore()?.actor ?? null,
+      peerResourceRead: {
+        ...(deps.projectFiles ? { projectFiles: deps.projectFiles } : {}),
+        audience: () => current.getStore()?.resourceAudience,
+        withAccess(resourceId, read) {
+          const invocation = current.getStore();
+          if (!invocation?.binding || !routes.application)
+            throw new PeerTrustError('peer_not_authorized');
+          const { actor, binding } = invocation;
+          return routes.application.withPermissions(actor, ['sessions.read'], () =>
+            resourceId &&
+            !resourceId.startsWith('document:') &&
+            !resourceId.startsWith(SESSION_PROJECT_FILE_PREFIX)
+              ? deps.withFileRead(actor, read, () =>
+                  resources.assertAccess(
+                    actor,
+                    { type: 'human', id: actor.userId },
+                    binding.sessionId,
+                    'session.read'
+                  )
+                )
+              : read()
+          );
+        }
+      }
+    });
   registerSessionEventRoutes(app, {
     store: routes.store as typeof routes.store & SessionProjectionStore,
     reader: new SessionEventReader({ store: routes.store }),
@@ -88,14 +143,15 @@ export async function localPeerSessions(deps: {
       ...deps.runs,
       bindInteractions: !(deps.runs.genui || deps.runs.interactionOwner),
       principalOf: () => {
-        const owner = current.getStore()?.actor;
-        return owner
+        const invocation = current.getStore();
+        const owner = invocation?.actor;
+        return owner && invocation.binding
           ? {
               tenantId: owner.tenantId,
               workspaceId: routes.workspaceId,
               subject: { kind: 'user', id: owner.userId },
               source: 'peer-device',
-              peerAccess: current.getStore()!.binding,
+              peerAccess: invocation.binding,
               delegatedBy: null
             }
           : null;
@@ -114,7 +170,7 @@ export async function localPeerSessions(deps: {
     const configured = await deps.peer.trust.configured();
     if (!configured || configured.device.ownerId !== value.ownerId)
       throw new PeerTrustError('peer_local_auth_required', 401);
-    return value;
+    return { ...value, ownerId: value.ownerId };
   };
   const accountActions = async (
     owner: Awaited<ReturnType<typeof actor>>,
@@ -128,15 +184,68 @@ export async function localPeerSessions(deps: {
     );
     return role ? peerSessionActions(role, native, Boolean(attachments)) : [];
   };
+  const application = routes.application;
   const peer = new PeerSessions(
     deps.peer,
     {
       attachmentsAvailable: Boolean(attachments),
       account: {
-        async list(cursor) {
+        async create(pair, commandKey) {
           const owner = await actor();
-          if (!routes.application) throw new SessionApplicationUnavailable();
-          return routes.application.withPermissions(owner, ['sessions.read'], async () => {
+          if (!application || !deps.db.withCommitGuard)
+            throw new PeerTrustError('peer_operation_unavailable', 503);
+          const authority = await deps.authority(owner.ownerId);
+          if (!authority.ok) throw new PeerTrustError('peer_not_authorized');
+          const guard = {
+            sql: `SELECT p.id FROM identity_peer_pairings p
+              JOIN identity_peer_devices d ON d.id=p.local_device_id
+              JOIN host_owners h ON h.owner_id=d.owner_id
+              JOIN identity_users u ON u.id=h.owner_user_id AND u.tenant_id=h.tenant_id AND u.status='active'
+              WHERE p.id=? AND p.local_device_id=? AND p.peer_device_id=? AND p.peer_fingerprint=?
+              AND p.state='paired' AND p.acknowledged=1 AND p.revocation_pending=0 AND p.use_owner_sessions=1
+              AND h.owner_id=? AND h.tenant_id=? AND h.owner_user_id=?`,
+            params: [
+              pair.id,
+              pair.localDeviceId,
+              pair.peerDeviceId,
+              pair.peerFingerprint,
+              owner.ownerId,
+              owner.tenantId,
+              owner.userId
+            ],
+            expectRows: 1
+          };
+          const command = createHash('sha256')
+            .update(JSON.stringify([pair.id, pair.peerDeviceId, commandKey]))
+            .digest('hex');
+          try {
+            return await deps.db.withCommitGuard([guard], () =>
+              application.withPermissions(owner, ['sessions.read'], () =>
+                current.run({ actor: owner, authority }, async () => {
+                  const response = await app.inject({
+                    method: 'POST',
+                    url: '/api/v1/sessions',
+                    payload: { commandKey: 'peer-create:' + command, title: '新的会话' }
+                  });
+                  if (response.statusCode !== 201)
+                    throw new PeerTrustError(
+                      response.json().error?.code ?? 'peer_service_unavailable',
+                      response.statusCode
+                    );
+                  return PeerSessionCreateResultSchema.parse(response.json());
+                })
+              )
+            );
+          } catch (error) {
+            const denied = sessionApplicationFailureOf(error);
+            if (denied) throw new PeerTrustError(denied.code, denied.status);
+            throw error;
+          }
+        },
+        async list(cursor, includeContext, includeCreate) {
+          const owner = await actor();
+          if (!application) throw new SessionApplicationUnavailable();
+          return application.withPermissions(owner, ['sessions.read'], async () => {
             const page = await routes.store.listSessions(
               { tenantId: owner.tenantId, workspaceId: routes.workspaceId },
               owner.userId,
@@ -146,16 +255,42 @@ export async function localPeerSessions(deps: {
             const native = ids.length
               ? await routes.nativeSources?.sources(owner, 'session', ids)
               : undefined;
+            const projectApplication = deps.projectApplication;
+            const overview = includeContext
+              ? await peerSessionOverview(
+                  routes,
+                  deps.events,
+                  owner,
+                  page.sessions,
+                  projectApplication
+                    ? (read) => projectApplication.withPermissions(owner, ['projects.read'], read)
+                    : undefined
+                )
+              : {};
             const sessions = await Promise.all(
               page.sessions.map(async (session) => ({
                 id: session.id,
                 title: session.title,
                 lifecycle: session.lifecycle,
                 updatedAt: session.updatedAt.toISOString(),
+                ...overview[session.id],
                 actions: await accountActions(owner, session.id, Boolean(native?.[session.id]))
               }))
             );
+            let canCreateSession = false;
+            if (includeCreate) {
+              try {
+                canCreateSession = await application.withPermissions(
+                  owner,
+                  ['sessions.create'],
+                  async () => true
+                );
+              } catch (error) {
+                if (!sessionApplicationFailureOf(error)) throw error;
+              }
+            }
             return {
+              ...(includeCreate ? { canCreateSession } : {}),
               sessions: sessions.filter((session) => session.actions.includes('read')),
               nextCursor: page.nextCursor
             };
@@ -201,7 +336,7 @@ export async function localPeerSessions(deps: {
             throw new PeerTrustError('peer_resource_denied');
         }
       },
-      async request(request, binding) {
+      async request(request, binding, includeActivity, resourceAudience) {
         return drafts.guard(binding, peerSessionOperation(request), async () => {
           const owner = await actor();
           const accountAccess = binding.grantId === binding.pairingId;
@@ -306,13 +441,16 @@ export async function localPeerSessions(deps: {
           const query = { ...request.query };
           if (request.method === 'GET' && !request.path.includes('session-submissions'))
             query.limit = String(Math.min(200, Math.max(1, Number(query.limit) || 100)));
-          const authority = await deps.authority(owner.ownerId!);
+          const authority = await deps.authority(owner.ownerId);
           if (!authority.ok) throw new PeerTrustError('peer_not_authorized');
           const response = await current.run(
-            { actor: owner, binding, authority },
+            { actor: owner, binding, authority, ...(resourceAudience ? { resourceAudience } : {}) },
             async () =>
               await app.inject({
                 method: request.method,
+                ...(request.method === 'POST' && request.path === '/api/v1/session-inputs'
+                  ? { headers: { prefer: 'respond-async' } }
+                  : {}),
                 url:
                   request.path +
                   (Object.keys(query).length ? '?' + new URLSearchParams(query).toString() : ''),
@@ -325,6 +463,14 @@ export async function localPeerSessions(deps: {
             request.path === `/api/v1/sessions/${request.sessionId}` &&
             Array.isArray(result.inputs)
           ) {
+            if (includeActivity && routes.application) {
+              const activity = await routes.application.withPermissions(
+                owner,
+                ['sessions.read'],
+                () => peerSessionActivities(routes, deps.events, owner, [request.sessionId])
+              );
+              result.peerActivity = activity[request.sessionId]?.liveRun;
+            }
             const ownInputs = new Set(
               (
                 await deps.db.query(

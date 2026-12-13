@@ -8,6 +8,7 @@ import {
 } from '@keeco/plugins/office/host/history';
 import type { Pool } from 'pg';
 import { authorizeOfficeUse } from '@keeco/plugins/documents';
+import { postgresEngine } from '@keeco/storage';
 import type { SessionEvidenceReader } from './session-evidence.js';
 import { sessionResultHistoryStrategy } from './session-result-history.js';
 export * from '@keeco/plugins/office/host/history';
@@ -18,7 +19,7 @@ export function officeEvidenceAuthorizer(
   documents: Parameters<typeof createOfficeEvidenceAuthorizer>[0],
   authorize: Parameters<typeof createOfficeEvidenceAuthorizer>[1] = (invocation) => {
     if (!pool) throw new Error('office_history_authority_unavailable');
-    return authorizeOfficeUse(pool, invocation);
+    return authorizeOfficeUse(postgresEngine(pool, { detached: true }), invocation);
   },
   ...ports: [
     Parameters<typeof createOfficeEvidenceAuthorizer>[2]?,

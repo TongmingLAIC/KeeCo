@@ -9,10 +9,7 @@ export {
 } from './executor.js';
 
 export { officeOperationActivities } from './session-activity.js';
-export {
-  createSqliteOfficeUseTool,
-  createSqliteOfficeUseAuthorizer
-} from './session-tool-sqlite.js';
+export { createLocalOfficeUseTool, officeUseAuthorizer } from './session-tool-local.js';
 export { authorizeOfficeUse } from './session-tool.js';
 export { verifySessionDocumentReferences } from './document-reference.js';
 export { OFFICE_USE_CAPABILITY } from '@keeco/office/task-policy';

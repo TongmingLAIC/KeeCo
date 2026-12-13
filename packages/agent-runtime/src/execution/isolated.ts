@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { type ChildProcess } from 'node:child_process';
 import { newEntityId } from '@keeco/ids';
 import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Readable } from 'node:stream';
 import type { ExecutionCommand, ExecutionReceipt } from '@keeco/contracts';
-import { clip, terminateProcessGroup } from './process-lifecycle.js';
+import { clip, spawnOwned, terminateProcessGroup } from './process-lifecycle.js';
 import {
   macosSystemReadRoots,
   mergeDenyRead,
@@ -455,13 +455,12 @@ export class IsolatedProcessTarget implements ExecutionTarget {
     profilePath?: string | null;
   }): HostSession {
     const argv = this.spawnArgv(setup.scratchDir, setup.profilePath ?? null, setup.tools);
-    const child = spawn(argv[0]!, argv.slice(1), {
+    // Own process group on POSIX so tree termination reaches grandchildren.
+    const child = spawnOwned(argv, {
       stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
       // Scrubbed: the isolated host gets no credentials and no configuration.
       // Under OS isolation the only value is the writable scratch directory.
-      env: setup.scratchDir ? { TMPDIR: setup.scratchDir, HOME: setup.scratchDir } : {},
-      // Own process group on POSIX so tree termination reaches grandchildren.
-      detached: process.platform !== 'win32'
+      env: setup.scratchDir ? { TMPDIR: setup.scratchDir, HOME: setup.scratchDir } : {}
     });
     const session: HostSession = {
       child,

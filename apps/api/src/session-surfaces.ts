@@ -10,14 +10,27 @@
  * timer-based auto-success and no fake receipt here.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { type SessionContentRelation, type SessionResourceRelation } from '@keeco/contracts';
+import {
+  SESSION_PROJECT_FILE_PREFIX,
+  type SessionContentRelation,
+  type SessionResourceRelation
+} from '@keeco/contracts';
 import type { SessionActorRef, SessionDelivery, SessionResources } from '@keeco/plugins/sessions';
 import { z } from 'zod';
+import { PeerSessionResourceContent } from './peer-session-resource-content.js';
+import type { PeerSessionProjectFiles } from './peer-session-project-files.js';
+import { projectApplicationFailureOf } from './project-application-policy.js';
 
 export interface SessionSurfaceRouteOptions {
   resources: SessionResources;
+  projectFiles?: PeerSessionProjectFiles;
   /** Absent when no artifact authority is configured: delivery routes are not registered. */
   delivery?: SessionDelivery;
+  peerResourceRead?: {
+    projectFiles?: PeerSessionProjectFiles;
+    audience(): 'members' | 'editors' | undefined;
+    withAccess?<T>(resourceId: string | undefined, read: () => Promise<T>): Promise<T>;
+  };
   workspaceId: string;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
   readOffice?: (request: {
@@ -73,10 +86,22 @@ export function registerSessionSurfaceRoutes(
 ): void {
   const { resources, delivery, workspaceId, resolveActor } = options;
 
-  const actorOf = (request: FastifyRequest): SessionActorRef | null => {
+  const peerContent = options.peerResourceRead && new PeerSessionResourceContent();
+  const projectFiles = options.projectFiles ?? options.peerResourceRead?.projectFiles;
+  const sourceOf = (resourceId: string) =>
+    resourceId.startsWith(SESSION_PROJECT_FILE_PREFIX) ? projectFiles : resources;
+  if (peerContent) app.addHook('onClose', async () => peerContent.clear());
+  const withRead = <T>(resourceId: string | undefined, read: () => Promise<T>) =>
+    options.peerResourceRead?.withAccess
+      ? options.peerResourceRead.withAccess(resourceId, read)
+      : read();
+  type ResourceReader = SessionActorRef & { resourceAudience?: 'members' | 'editors' };
+  const actorOf = (request: FastifyRequest): ResourceReader | null => {
     const principal = resolveActor(request);
     if (!principal) return null;
+    const resourceAudience = options.peerResourceRead?.audience();
     return {
+      ...(resourceAudience ? { resourceAudience } : {}),
       type: 'human',
       id: principal.userId,
       authorityCeiling: {
@@ -98,7 +123,7 @@ export function registerSessionSurfaceRoutes(
   const requireActor = (
     request: FastifyRequest,
     reply: FastifyReply
-  ): SessionActorRef | RouteFailure => {
+  ): ResourceReader | RouteFailure => {
     const actor = actorOf(request);
     if (!actor) {
       reply.code(401).send({
@@ -187,7 +212,9 @@ export function registerSessionSurfaceRoutes(
       filter.relation = query['relation'] as SessionResourceRelation;
     }
     if (query['activeOnly'] === '1' || query['activeOnly'] === 'true') filter.activeOnly = true;
-    const result = await resources.list({ tenantId: tenantOf(actor) }, actor, sessionId, filter);
+    const result = await withRead(undefined, () =>
+      resources.list({ tenantId: tenantOf(actor) }, actor, sessionId, filter)
+    );
     if (!Array.isArray(result)) {
       return sendError(request, reply, {
         status: result.code === 'session_not_found' ? 404 : 403,
@@ -195,7 +222,27 @@ export function registerSessionSurfaceRoutes(
         message: result.message
       });
     }
-    return reply.send({ links: result });
+    if (!projectFiles || filter.relation !== 'artifact_delivery' || !filter.activeOnly)
+      return reply.send({ links: result });
+    try {
+      const projectLinks = await withRead(SESSION_PROJECT_FILE_PREFIX, () =>
+        projectFiles.list({ tenantId: tenantOf(actor) }, actor, sessionId)
+      );
+      return reply
+        .header('Cache-Control', 'private, no-store')
+        .send({ links: [...result, ...projectLinks] });
+    } catch (error) {
+      const failure = projectApplicationFailureOf(error);
+      const status = failure?.status ?? (error as { statusCode?: number })?.statusCode;
+      if (status === 403 || status === 404) return reply.send({ links: result });
+      if (status === 503)
+        return sendError(request, reply, {
+          status,
+          code: 'project_files_unavailable',
+          message: '项目文件暂时不可读取，请重试。'
+        });
+      throw error;
+    }
   });
 
   app.get('/api/v1/sessions/:sessionId/resource-description', async (request, reply) => {
@@ -209,12 +256,18 @@ export function registerSessionSurfaceRoutes(
         code: 'invalid_request',
         message: '请选择固定资源版本。'
       });
-    const description = await resources.describe(
-      { tenantId: tenantOf(actor) },
-      actor,
-      sessionId,
-      query['resourceId'],
-      query['versionRef']
+    const resourceId = query['resourceId'],
+      versionRef = query['versionRef'];
+    const description = await withRead(resourceId, () =>
+      Promise.resolve(
+        sourceOf(resourceId)?.describe(
+          { tenantId: tenantOf(actor) },
+          actor,
+          sessionId,
+          resourceId,
+          versionRef
+        )
+      )
     );
     if (!description)
       return sendError(request, reply, {
@@ -309,13 +362,29 @@ export function registerSessionSurfaceRoutes(
         code: 'invalid_request',
         message: '请选择固定资源版本。'
       });
-    const content = await resources.read(
+    const resourceId = query['resourceId'],
+      versionRef = query['versionRef'];
+    const args: Parameters<SessionResources['read']> = [
       { tenantId: tenantOf(actor) },
       actor,
       sessionId,
-      query['resourceId'],
-      query['versionRef']
-    );
+      resourceId,
+      versionRef
+    ];
+    if (peerContent) {
+      const source = sourceOf(resourceId);
+      const chunk =
+        source &&
+        (await withRead(resourceId, () => peerContent.read(source, args, query['offset'])));
+      if (!chunk)
+        return sendError(request, reply, {
+          status: 404,
+          code: 'resource_not_found',
+          message: '资源版本不存在或不可读。'
+        });
+      return reply.header('Cache-Control', 'private, no-store').send(chunk);
+    }
+    const content = await sourceOf(resourceId)?.read(...args);
     if (!content)
       return sendError(request, reply, {
         status: 404,

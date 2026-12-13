@@ -287,6 +287,41 @@ describe('unified session view store', () => {
     ).toBe('revoked');
   });
 
+  it('restores remote reachability after a snapshot and restores live updates on an empty poll', () => {
+    const snapshot = detail([]);
+    snapshot.session.remoteAccess = { deviceId: 'desktop', actions: ['read'] };
+    const loaded = {
+      type: 'detailLoaded' as const,
+      detail: snapshot,
+      items: [item('saved', 'user_message', {})]
+    };
+    const failed = reduce([loaded, { type: 'loadFailed', message: '设备暂时不可用' }]);
+    expect(failed.connection).toBe('offline');
+    const reachable = sessionViewReducer(failed, loaded);
+    expect(reachable.connection).toBe('connecting');
+    expect(reachable.error).toBeUndefined();
+    expect(reachable.items.saved).toBeTruthy();
+    const interrupted = sessionViewReducer(reachable, {
+      type: 'connection',
+      value: 'reconnecting'
+    });
+    expect(sessionViewReducer(interrupted, loaded).connection).toBe('reconnecting');
+    const restored = sessionViewReducer(interrupted, {
+      type: 'envelope',
+      envelope: {
+        kind: 'events',
+        page: {
+          events: [],
+          cursor: 'current',
+          resyncRequired: false,
+          policyRevision: snapshot.session.policyRevision
+        }
+      }
+    });
+    expect(restored.connection).toBe('live');
+    expect(restored.cursor).toBe('current');
+  });
+
   it('retains all authoritative items in order without text-based deduplication', () => {
     const entries = [
       item('message:r1:c2', 'agent_message', {

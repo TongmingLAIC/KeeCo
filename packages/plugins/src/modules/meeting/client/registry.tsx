@@ -53,7 +53,7 @@ export class MeetingUIRegistry extends Service {
     let suspensions = 0;
     const leases = new Set<(beforeDeactivate?: boolean) => Promise<void>>();
     const assertActive = () => {
-      if (!active || suspensions) throw new Error('会议插件暂不可用，请稍后重试。');
+      if (!active || suspensions) throw new Error('友声暂不可用，请稍后重试。');
     };
     const binding: MeetingUIBinding = Object.freeze({
       ...contribution,
@@ -112,7 +112,7 @@ export class MeetingUIRegistry extends Service {
     });
   }
   resolve(): MeetingUIBinding {
-    if (!this.entry) throw new Error('会议插件暂不可用，请稍后重试。');
+    if (!this.entry) throw new Error('友声暂不可用，请稍后重试。');
     this.entry.assertActive();
     return this.entry;
   }

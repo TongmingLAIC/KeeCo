@@ -6,6 +6,7 @@ import {
   type SteerSupplementPart
 } from '../domain/driver.js';
 import type { CreateCallInput, RunStore } from '../store/port.js';
+import type { CallVerdict } from '../domain/approval.js';
 import {
   GraphDriver,
   type GraphNodeRequest,
@@ -106,6 +107,13 @@ export class GraphRunDriver {
         input: Readonly<Record<string, unknown>>,
         run: RunRecord
       ) => CreateCallInput['sideEffect'];
+      /** The permission policy's answer for a tool call, taken before the call is recorded. */
+      decideApproval?: (
+        run: RunRecord,
+        capabilityId: string,
+        input: Readonly<Record<string, unknown>>,
+        sideEffect: CreateCallInput['sideEffect']
+      ) => Promise<CallVerdict>;
     }
   ) {}
 
@@ -568,11 +576,24 @@ export class GraphRunDriver {
           timeoutAt?.getTime() ?? Infinity
         )
       );
+      const sideEffect =
+        this.options.classifyEffect?.(prepared.capabilityId, prepared.input, run) ??
+        prepared.sideEffect;
+      // The ledger records a verdict and never derives one, here as in every other loop.
+      // A call nobody answered for is refused there unless it is a read.
+      const answer =
+        prepared.kind === 'tool' && this.options.decideApproval && !prepared.approvalVerdict
+          ? await this.options.decideApproval(
+              run,
+              prepared.capabilityId,
+              prepared.input,
+              sideEffect
+            )
+          : undefined;
       intents.push({
         ...prepared,
-        sideEffect:
-          this.options.classifyEffect?.(prepared.capabilityId, prepared.input, run) ??
-          prepared.sideEffect,
+        sideEffect,
+        ...(answer ? { approvalVerdict: answer } : {}),
         deadlineAt,
         callId: makeId('call'),
         runId,

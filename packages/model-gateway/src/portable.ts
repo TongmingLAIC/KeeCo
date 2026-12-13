@@ -1,24 +1,20 @@
 /**
- * Portable subpath entry (`@keeco/model-gateway/portable`, phase 5b
- * 2026-10-23).
- *
- * The personal model-settings slice a non-Node trusted runtime (the mobile
- * trusted-engine bundle) may load: the SAME `SqliteModelCatalogStore`
- * (providers/models/routes + catalog defaults owner) and the SAME
- * `SqliteClaimPreferencePort` (account-keyed default-model preference) the
- * desktop composition uses. No `pg`, no Node builtins in this closure — the
- * store was already Node-free; only the entry and its export wiring are new.
- * The Node barrel (`.`) keeps exporting the same objects unchanged.
+ * Portable subpath entry (`@keeco/model-gateway/portable`): the personal
+ * model-settings slice a non-Node trusted runtime (the mobile trusted-engine
+ * bundle) may load, with the same catalog store the desktop composition uses.
+ * No `pg` and no Node builtins in this closure.
  */
-export { SqliteModelCatalogStore, catalogRowDeleted } from './catalog/sqlite.js';
-export type {
-  CatalogSqlValue,
-  CatalogSqlStatement,
-  CatalogSqlResult,
-  CatalogSqlDatabase,
-  CatalogOwnerResolver
+export {
+  SqlModelCatalogStore,
+  modelCatalogLabels,
+  type CatalogOwnerResolver,
+  type ModelPreferencePartition
+} from './catalog/sql-store.js';
+export {
+  openSqliteModelCatalogStore,
+  migrateSqliteModelCatalog,
+  type SqliteCatalogDatabase
 } from './catalog/sqlite.js';
-export { SqliteClaimPreferencePort } from './catalog/account-preferences.js';
 export type { ClaimPreferenceFact, ClaimPreferencePort } from './catalog/account-preferences.js';
 
 // R1 round: the catalog APPLICATION SERVICE itself is portable — its Node
@@ -74,6 +70,21 @@ export type { ContextBudgetPolicy } from './context-budget.js';
 export { ProviderCredentialResolver } from './credentials.js';
 export type { SealedCredentialBox } from './credentials.js';
 export { modelCheckRequest, modelCheckResult } from './model-readiness.js';
+export { modelCheckRoute, type ModelCheckRouteContext } from './model-check-route.js';
+export {
+  authorizedModelRoutes,
+  availableModelsRoute,
+  createOwnModelRoute,
+  createOwnProviderRoute,
+  defaultModelRoute,
+  discoverOwnProviderModelsRoute,
+  listOwnModelsRoute,
+  listOwnProvidersRoute,
+  saveDefaultModelRoute,
+  updateOwnModelRoute,
+  updateOwnProviderRoute,
+  type ModelCatalogRouteContext
+} from './model-catalog-routes.js';
 export { CatalogError } from './catalog/types.js';
 export { ProviderProbe } from './discovery.js';
 export type {

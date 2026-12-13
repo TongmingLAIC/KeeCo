@@ -1,8 +1,12 @@
+import type { ReactElement } from 'react';
 import type { ExecutionPluginCatalogItemView } from '@keeco/shared/api';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PluginDetailPanel } from './PluginDetailDrawer';
 afterEach(cleanup);
+
+const rendered = (node: ReactElement) => render(node, { wrapper: MemoryRouter });
 const plugin: ExecutionPluginCatalogItemView = {
   id: 'search',
   name: '资料检索',
@@ -21,7 +25,7 @@ const plugin: ExecutionPluginCatalogItemView = {
 describe('runtime plugin detail after legacy store removal', () => {
   it('shows configuration status and opens installed plugins without discarding the current session', () => {
     const close = vi.fn();
-    render(<PluginDetailPanel plugin={plugin} onClose={close} />);
+    rendered(<PluginDetailPanel plugin={plugin} onClose={close} />);
     expect(screen.getByText('未配置')).toBeTruthy();
     expect(screen.getByRole('link', { name: '已安装插件' }).getAttribute('href')).toBe(
       '/market/plugins?view=installed'
@@ -31,7 +35,7 @@ describe('runtime plugin detail after legacy store removal', () => {
     expect(close).toHaveBeenCalledOnce();
   });
   it('retains a read-only record of the executed plugin', () => {
-    render(<PluginDetailPanel plugin={plugin} onClose={vi.fn()} executionRecord />);
+    rendered(<PluginDetailPanel plugin={plugin} onClose={vi.fn()} executionRecord />);
     expect(screen.getByText('本轮装载的能力')).toBeTruthy();
     expect(screen.queryByRole('link', { name: '已安装插件' })).toBeNull();
   });

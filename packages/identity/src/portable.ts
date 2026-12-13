@@ -13,9 +13,12 @@
  * explicitly.
  */
 export {
-  SqliteAccountIdentityStore,
+  SqlAccountIdentityStore,
+  openSqliteAccountIdentityStore,
+  type AccountIdentityStoreOptions
+} from './account-store-sql.js';
+export {
   isUniqueViolation,
-  type SqliteAccountStoreOptions,
   type SqliteOwnerDatabase,
   type SqliteOwnerResult,
   type SqliteOwnerStatement
@@ -56,7 +59,7 @@ export {
   type IdentitySqliteStatement
 } from './sqlite-schema.js';
 // Phase 5d enterprise lane: the account-connection link owner (the same
-// SqliteAccountConnections the desktop local host composes, over the SAME
+// AccountConnections the desktop local host composes, over the SAME
 // identity migrations — the account_connections/audit tables ship in the
 // schema the mobile identity store already applies) and the SQLite device
 // trust store whose outbound-credential face backs LocalConnectedModels. The
@@ -64,8 +67,16 @@ export {
 // facility to the same OutboundCredentialSealer contract); this package owns
 // no key material. Every module here is Node-free (device-trust.js's only pg
 // adjacency is a TYPE import from login-devices.js, erased at compile).
-export { SqliteAccountConnections, type AccountConnection } from './account-connections-sqlite.js';
-export { SqliteDeviceTrustStore, type SqliteDeviceTrustOptions } from './device-trust-sqlite.js';
+export {
+  AccountConnections,
+  openSqliteAccountConnections,
+  type AccountConnection
+} from './account-connections.js';
+export {
+  DeviceTrustStore,
+  openSqliteDeviceTrustStore,
+  type DeviceTrustOptions
+} from './device-trust-store.js';
 export {
   DeviceTrustError,
   PAIRING_PURPOSES,
@@ -83,9 +94,9 @@ export {
 
 // LAN trust and finite grants use the same host crypto and sealed credential owner.
 export * from './peer-trust.js';
-export { SqlitePeerTrustStore } from './peer-trust-sqlite.js';
-export { SqlitePeerAuthorizationStore } from './peer-authorization-sqlite.js';
-export { SqliteAuthorityCeilingSource } from './authority-ceiling.js';
+export { PeerTrustStore, openSqlitePeerTrustStore } from './peer-trust-store.js';
+export { PeerAuthorizationStore } from './peer-authorization-store.js';
+export { AuthorityCeilingSource, openSqliteAuthorityCeilingSource } from './authority-ceiling.js';
 export * from './local-owner-store.js';
 export * from './local-owner-migration.js';
 

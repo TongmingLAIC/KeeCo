@@ -7,10 +7,10 @@ import { SystemPrompt } from '@keeco/harness/runtime/context';
 import { ToolRuntime } from '@keeco/harness/runtime/tools';
 import { Context } from '@keeco/cordis';
 import { configSchema } from '@keeco/config';
-import { createPool, pgExecutor } from '@keeco/storage';
+import { createPool, pgExecutor, postgresEngine } from '@keeco/storage';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { composeExecutionWorker } from '@keeco/execution-plane';
-import { PgRunLedgerPort, PgRunToolApprovalPort } from '@keeco/plugin-platform';
+import { PgRunLedgerPort, SqlRunToolApprovalPort } from '@keeco/plugin-platform';
 import { officeRegistration } from '@keeco/plugins';
 import { buildApp } from '../../apps/api/dist/app.js';
 
@@ -126,7 +126,7 @@ try {
   }
   const run = await store.getRun(runId);
   const execution = new Context();
-  const approvals = new PgRunToolApprovalPort(pool);
+  const approvals = new SqlRunToolApprovalPort(postgresEngine(pool));
   if (takeover) {
     const argumentsJson = JSON.stringify(call.args);
     const approval = await approvals.recordPendingApproval({

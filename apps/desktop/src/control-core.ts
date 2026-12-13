@@ -51,6 +51,7 @@ export interface HostControlSessionOptions {
   nonce: string;
   vault: ControlVaultPort;
   files: ControlFileSelectionPort;
+  openManagedDocument?: import('@keeco/contracts').OpenDesktopManagedFile;
   nativeBrowser?: import('@keeco/contracts').NativeBrowserPort;
   chooseProject?: () => Promise<string | null>;
   resolveSystemProxy?: HostNetworkResolver;
@@ -214,6 +215,30 @@ export class HostControlSession {
           return await this.handleVaultRemove(envelope);
         case 'file.resolve':
           return this.handleFileResolve(envelope);
+        case 'file.openManaged': {
+          const { parts, reveal } = envelope.body;
+          if (
+            !this.options.openManagedDocument ||
+            !Array.isArray(parts) ||
+            parts.length < 1 ||
+            parts.length > 33 ||
+            !parts.every(
+              (part): part is string => typeof part === 'string' && part.length <= 255
+            ) ||
+            typeof reveal !== 'boolean'
+          )
+            return {
+              reply: this.error(
+                envelope.id,
+                'managed_file_unavailable',
+                'File could not be opened.'
+              ),
+              close: false
+            };
+          return this.ok(envelope.id, {
+            result: await this.options.openManagedDocument(parts, reveal)
+          });
+        }
         case 'project.choose':
           if (!this.options.chooseProject)
             return {

@@ -1,9 +1,10 @@
 import type { Pool } from 'pg';
 import type { RunRecord } from '@keeco/agent-runtime';
+import { postgresEngine } from '@keeco/storage';
 import {
   IdentityAuthorizationService,
-  PgIdentityStore,
-  PgRoleDirectoryStore,
+  SqlIdentityStore,
+  SqlRoleDirectoryStore,
   type IdentityAuthentication
 } from '@keeco/identity';
 import { permissionSource } from '@keeco/plugin-permissions';
@@ -43,8 +44,8 @@ export function createAuthoringActorGate(
   permissions: AuthoringIdentityPort
 ): AuthoringActorGate {
   const authorization = new IdentityAuthorizationService({
-    users: new PgIdentityStore(pool),
-    directory: new PgRoleDirectoryStore(pool),
+    users: new SqlIdentityStore(postgresEngine(pool, { detached: true })),
+    directory: new SqlRoleDirectoryStore(postgresEngine(pool, { detached: true })),
     transactor: null,
     audit: null
   });

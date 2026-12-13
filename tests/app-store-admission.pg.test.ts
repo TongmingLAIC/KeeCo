@@ -1,7 +1,8 @@
 import { beforeEach, afterEach, it, expect } from 'vitest';
+import { postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { appStoreManifestV1Schema } from '@keeco/contracts';
-import { AppStoreManagementService, PgAppStoreCatalog } from '@keeco/plugin-platform/resources';
+import { AppStoreManagementService, SqlAppStoreCatalog } from '@keeco/plugin-platform/resources';
 import { isolatedAppStorePg } from './helpers/app-store-pg.js';
 import { publishFixtureVersion } from './helpers/app-store-admission.js';
 let fixture: Awaited<ReturnType<typeof isolatedAppStorePg>>, service: AppStoreManagementService;
@@ -32,7 +33,7 @@ it('retains exact proof through a new connection and fences concurrent withdrawa
   const { item, version } = await draft();
   await publishFixtureVersion(fixture.catalog, owner, item.id, version.id, 0);
   const evidence = await service.admission(owner, item.id, 1),
-    peer = new PgAppStoreCatalog(fixture.peer);
+    peer = new SqlAppStoreCatalog(postgresEngine(fixture.peer));
   expect(await peer.getAdmission(owner, item.id, 1)).toEqual(evidence);
   const outcomes = await Promise.allSettled([
     publishFixtureVersion(fixture.catalog, owner, item.id, version.id, 1),

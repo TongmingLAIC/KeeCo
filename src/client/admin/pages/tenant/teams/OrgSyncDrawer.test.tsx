@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
 import { App } from 'antd';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OrgSyncDrawer } from './OrgSyncDrawer';
 import { ApiError } from '@keeco/shared/api/errors';
@@ -9,9 +10,8 @@ import { ApiError } from '@keeco/shared/api/errors';
 const orgState = vi.hoisted(() => ({
   previewArgs: [] as Array<Record<string, unknown>>,
   applyArgs: [] as Array<Record<string, unknown>>,
-  importArgs: [] as Array<Record<string, unknown>>,
   applyError: null as unknown,
-  templateDownloads: 0
+  settings: null as Array<Record<string, unknown>> | null
 }));
 
 vi.mock('react-i18next', () => ({
@@ -25,19 +25,16 @@ vi.mock('@keeco/shared/auth', () => ({
 vi.mock('@keeco/shared/api', async () => ({
   ...(await import('@keeco/shared/api/errors')),
   apiOrgValidationIssues: () => [],
-  localizedApiErrorMessage: (_error: unknown, _t: unknown, fallback: string) => fallback,
-  identityGovernanceApi: {
-    downloadOrgImportTemplate: async () => {
-      orgState.templateDownloads += 1;
-    }
-  }
+  localizedApiErrorMessage: (_error: unknown, _t: unknown, fallback: string) => fallback
 }));
 
 vi.mock('@keeco/shared/hooks', () => ({
   useEnterpriseAuthSettings: () => ({
     isLoading: false,
     error: null,
-    data: [{ provider: 'feishu', orgSyncProvider: 'feishu', enabled: true, corpId: 'cli_a1b2c3' }]
+    data: orgState.settings ?? [
+      { provider: 'feishu', orgSyncProvider: 'feishu', enabled: true, corpId: 'cli_a1b2c3' }
+    ]
   }),
   useTeams: () => ({
     isLoading: false,
@@ -67,13 +64,6 @@ vi.mock('@keeco/shared/hooks', () => ({
       if (orgState.applyError) throw orgState.applyError;
       return { mode: 'apply', summary: {} };
     }
-  }),
-  useImportOrgWorkbook: () => ({
-    isPending: false,
-    mutateAsync: async (args: Record<string, unknown>) => {
-      orgState.importArgs.push(args);
-      return { mode: 'apply', summary: {} };
-    }
   })
 }));
 
@@ -87,8 +77,7 @@ afterEach(() => {
   cleanup();
   orgState.previewArgs = [];
   orgState.applyArgs = [];
-  orgState.importArgs = [];
-  orgState.templateDownloads = 0;
+  orgState.settings = null;
   orgState.applyError = null;
 });
 
@@ -120,6 +109,7 @@ describe('OrgSyncDrawer target team', () => {
         targetTeamId: 'team-dev'
       })
     );
+    expect(await screen.findByRole('button', { name: '完成' })).toBeTruthy();
   });
 
   it.each(['replacement_preview_changed', 'replacement_preview_required', 'snapshot_conflict'])(
@@ -177,22 +167,32 @@ describe('OrgSyncDrawer target team', () => {
     expect(orgState.applyArgs[1]).toEqual(orgState.applyArgs[0]);
   });
 
-  it('offers the import template download inside the Excel drop area', async () => {
+  it('lists Excel import and DingTalk as unavailable sources', () => {
     renderDrawer();
+    const sources = screen.getByRole('list', { name: '同步来源' });
+    expect(within(sources).getByText('飞书通讯录')).toBeTruthy();
+    expect(within(sources).getAllByText('暂不可用')).toHaveLength(2);
+    expect(screen.queryByText('settings.enterprise.orgExcelDrop')).toBeNull();
+  });
 
-    fireEvent.click(screen.getByText('settings.enterprise.orgSourceExcel'));
-    await screen.findByText('settings.enterprise.orgExcelDrop');
-
-    fireEvent.click(screen.getByText('settings.enterprise.orgExcelTemplate'));
-    await waitFor(() => expect(orgState.templateDownloads).toBe(1));
+  it('points to the Feishu binding when no working source is configured', () => {
+    orgState.settings = [
+      { provider: 'dingtalk', orgSyncProvider: 'dingtalk', enabled: true, corpId: 'ding' }
+    ];
+    renderDrawer();
+    expect(screen.getByText('没有可用的同步来源')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '在企业集成中配置飞书' })).toBeTruthy();
+    expect(screen.queryByText('settings.enterprise.orgPreview')).toBeNull();
   });
 });
 
 function renderDrawer() {
   return render(
-    <App>
-      <OrgSyncDrawer open onClose={() => undefined} onApplied={() => undefined} />
-    </App>
+    <MemoryRouter initialEntries={['/tenant/teams?tid=tenant-a&section=sync']}>
+      <App>
+        <OrgSyncDrawer open onClose={() => undefined} onApplied={() => undefined} />
+      </App>
+    </MemoryRouter>
   );
 }
 

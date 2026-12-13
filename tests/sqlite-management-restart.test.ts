@@ -6,22 +6,22 @@ import { expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage/local';
 import { newEntityId } from '@keeco/ids';
 import type { Asset } from '@keeco/branding';
-import { SqliteLoginHostStore } from '../apps/api/src/storage/login-host-store-sqlite.js';
-import { SqliteBranding } from '../apps/api/src/storage/branding-store-sqlite.js';
+import { openSqliteLoginHostStore } from '../apps/api/src/storage/login-host-store.js';
+import { openSqliteBranding } from '../apps/api/src/storage/branding-store.js';
 
 it('reopens migrations, retains OAuth host identity and atomically publishes large branding assets', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-management-restart-'));
   let db: SqliteDatabase | undefined;
   try {
     db = await SqliteDatabase.open(join(directory, 'data.sqlite'));
-    let hosts = await SqliteLoginHostStore.open(db);
+    let hosts = await openSqliteLoginHostStore(db);
     const original = newEntityId(),
       replacement = newEntityId();
     await hosts.within((tx) =>
       tx.insert({ id: original, hostname: 'local.example', is_default: true })
     );
     expect(await hosts.resolveOAuthHostAlias('local')).toBe(original);
-    let branding = await SqliteBranding.open(db);
+    let branding = await openSqliteBranding(db);
     const content = new Uint8Array(3 * 1024 * 1024).fill(42);
     const asset: Asset = {
       slot: 'login_background',
@@ -97,8 +97,8 @@ it('reopens migrations, retains OAuth host identity and atomically publishes lar
     });
     await db.close();
     db = await SqliteDatabase.open(join(directory, 'data.sqlite'));
-    hosts = await SqliteLoginHostStore.open(db);
-    branding = await SqliteBranding.open(db);
+    hosts = await openSqliteLoginHostStore(db);
+    branding = await openSqliteBranding(db);
     expect(await hosts.resolveOAuthHostAlias('local')).toBe(original);
     expect((await hosts.list()).find((row) => row.is_default)?.id).toBe(replacement);
     expect(
@@ -106,10 +106,7 @@ it('reopens migrations, retains OAuth host identity and atomically publishes lar
         .update((await branding.getAsset(original, 'login_background')).content)
         .digest('hex')
     ).toBe(asset.sha256);
-    expect(
-      (await db.query('SELECT COUNT(DISTINCT snapshot_id) AS n FROM branding_asset_chunks')).rows[0]
-        ?.n
-    ).toBe(1);
+    expect((await branding.getAsset(original, 'login_background')).revision).toBe(1);
   } finally {
     await db?.close();
     await rm(directory, { recursive: true, force: true });

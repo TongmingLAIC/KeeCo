@@ -1,5 +1,4 @@
 import type { Pool, PoolClient } from 'pg';
-import { newEntityId } from '@keeco/ids';
 import { hashSessionToken } from './store.js';
 
 // Neutral declarations (mobile shared-portability slice): the error class,
@@ -27,40 +26,6 @@ async function recognizePrimary(client: PoolClient, accountId: string, deviceId:
   );
   if (placeholders.rowCount)
     await client.query('UPDATE identity_login_devices SET is_primary=true WHERE id=$1', [deviceId]);
-}
-
-/** Caller holds the account row lock. Both legacy and independent login use this. */
-export async function bindLoginDevice(
-  client: PoolClient,
-  accountId: string,
-  metadata: LoginDeviceMetadata
-): Promise<string> {
-  const keyHash = metadata.deviceKey ? hashSessionToken(metadata.deviceKey) : null;
-  const existing = keyHash
-    ? (
-        await client.query<{ id: string; blocked_at: Date | null }>(
-          'SELECT id,blocked_at FROM identity_login_devices WHERE account_id=$1 AND key_hash=$2',
-          [accountId, keyHash]
-        )
-      ).rows[0]
-    : null;
-  if (existing?.blocked_at) throw new LoginDeviceError('DEVICE_BLOCKED');
-  if (existing) {
-    await client.query(
-      'UPDATE identity_login_devices SET last_ip=$2,user_agent=$3,last_login_at=now(),last_seen_at=now() WHERE id=$1',
-      [existing.id, metadata.ip, metadata.userAgent?.slice(0, 1024) ?? null]
-    );
-    await recognizePrimary(client, accountId, existing.id);
-    return existing.id;
-  }
-  const id = newEntityId();
-  await client.query(
-    `INSERT INTO identity_login_devices(id,account_id,key_hash,user_agent,first_ip,last_ip,is_primary)
-    VALUES($1,$2,$3,$4,$5,$5,NOT EXISTS(SELECT 1 FROM identity_login_devices WHERE account_id=$2))`,
-    [id, accountId, keyHash, metadata.userAgent?.slice(0, 1024) ?? null, metadata.ip]
-  );
-  await recognizePrimary(client, accountId, id);
-  return id;
 }
 
 /**

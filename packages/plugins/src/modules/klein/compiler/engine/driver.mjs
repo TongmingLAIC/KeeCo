@@ -91,8 +91,9 @@ export async function openWorkflow(page, evidenceDir, bundle, initialCheck) {
     },
     async evaluate(script, arg) {
       await check();
-      if (arg?.request?.path && new URL(arg.request.path, origin).origin !== origin)
-        throw Error('ORIGIN_CHANGED');
+      for (const path of [arg?.request?.path, arg?.path])
+        if (typeof path === 'string' && new URL(path, origin).origin !== origin)
+          throw Error('ORIGIN_CHANGED');
       if (script?.name === 'formOperation' && arg?.operation === 'arm') {
         armedForms.add(arg.binding.form);
         if (arg.binding.driver === 'ajax-button') armedTriggers.add(arg.binding.submitter);
@@ -156,14 +157,21 @@ export async function openWorkflow(page, evidenceDir, bundle, initialCheck) {
           ({ owner, origin, forms, triggers }) => {
             if (globalThis.location.origin !== origin) return;
             if (globalThis.__graphOwner !== owner) return;
+            for (const selector of triggers)
+              for (const element of globalThis.document.querySelectorAll(selector)) {
+                element.removeEventListener('click', element.__graphClickListener, true);
+                delete element.__graphClickListener;
+              }
             for (const selector of forms)
               for (const element of globalThis.document.querySelectorAll(selector)) {
                 element.removeEventListener('submit', element.__graphListener, true);
                 delete element.__graphListener;
-              }
-            for (const selector of triggers)
-              for (const element of globalThis.document.querySelectorAll(selector)) {
-                element.removeEventListener('click', element.__graphClickListener, true);
+                // A native form also listens for clicks on the whole document.
+                globalThis.document.removeEventListener(
+                  'click',
+                  element.__graphClickListener,
+                  true
+                );
                 delete element.__graphClickListener;
               }
             globalThis.__externalControl?.({ human: true, automation: false, state: 'RELEASED' });
@@ -189,11 +197,16 @@ export async function openWorkflow(page, evidenceDir, bundle, initialCheck) {
   }
   return {
     dispose,
+    get node() {
+      return runtime.current?.id ?? null;
+    },
     requestTakeover() {
       takeoverRequested = true;
       deliverTakeover();
     },
-    async advance({ action, input }, assertCurrent) {
+    // A rehearsal hands over before the first write, and nobody takes the form.
+    async advance({ action, input, rehearse }, assertCurrent) {
+      if (rehearse) takeoverRequested = true;
       check = async () => {
         await assertCurrent();
         deliverTakeover();
@@ -203,7 +216,7 @@ export async function openWorkflow(page, evidenceDir, bundle, initialCheck) {
         action === 'resume'
           ? await runtime.handBack(runtime.handoff.id, runtime.version)
           : await runtime.start(input ?? {});
-      if (state.state === 'WAITING_USER') await runtime.accept(state.handoff.id);
+      if (state.state === 'WAITING_USER' && !rehearse) await runtime.accept(state.handoff.id);
       return {
         status: state.state === 'WAITING_USER' ? 'waiting_user' : 'completed',
         workflowId: state.workflow_id,

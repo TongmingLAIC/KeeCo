@@ -38,9 +38,17 @@ export type SqliteOwnerErrorCode =
   | 'sqlite_compare_and_swap_failed'
   /** An enlisted host lifetime was revoked before the worker commit boundary. */
   | 'sqlite_lifecycle_revoked'
+  /** A command was issued on the driver from inside its own open transaction's work. */
+  | 'sqlite_transaction_reentered'
+  /** An open transaction issued no command for the idle bound and was rolled back. */
+  | 'sqlite_transaction_idle'
+  /** A transaction handle was used after its transaction ended. */
+  | 'sqlite_transaction_ended'
   | 'sqlite_migration_checksum_mismatch'
   | 'sqlite_domain_schema_newer_than_runtime'
   | 'sqlite_domain_migration_gap'
+  /** A rebuild migration step left a foreign key violation; the step was rolled back. */
+  | 'sqlite_migration_foreign_key_violation'
   | 'sqlite_script_parameters_forbidden'
   /** A read row holds an INTEGER outside the JS safe-integer range (R22):
    *  returned lossy by default — the owner rejects instead of corrupting. */
@@ -69,9 +77,13 @@ const CODES: readonly SqliteOwnerErrorCode[] = [
   'sqlite_result_limit',
   'sqlite_compare_and_swap_failed',
   'sqlite_lifecycle_revoked',
+  'sqlite_transaction_reentered',
+  'sqlite_transaction_idle',
+  'sqlite_transaction_ended',
   'sqlite_migration_checksum_mismatch',
   'sqlite_domain_schema_newer_than_runtime',
   'sqlite_domain_migration_gap',
+  'sqlite_migration_foreign_key_violation',
   'sqlite_script_parameters_forbidden',
   'sqlite_integer_out_of_range',
   'sqlite_dependents_not_drained',

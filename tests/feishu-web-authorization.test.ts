@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os';
 import Fastify from 'fastify';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage/local';
-import { SqliteCredentialStore } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { ConnectionsService, setConnectionModuleAccess } from '@keeco/connections';
 import {
@@ -15,6 +14,7 @@ import {
   createFeishuCalendarConnector
 } from '@keeco/plugins/feishu';
 import { mountFeishuConnection } from '../apps/api/src/feishu-connection.js';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 const clean: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -25,7 +25,7 @@ async function world() {
   clean.push(() => rm(root, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
   clean.push(() => db.close());
-  const store = await SqliteCredentialStore.open(
+  const store = await openSqliteCredentialStore(
     db,
     new SecretsBox({ masterKey: generateMasterKey() })
   );

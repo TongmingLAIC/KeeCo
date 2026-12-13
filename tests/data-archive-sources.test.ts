@@ -1,13 +1,6 @@
-import { ArtifactService, FsBlobStore, SqliteArtifactMetaStore } from '@keeco/artifacts';
+import { ArtifactService, FsBlobStore, openSqliteArtifactMetaStore } from '@keeco/artifacts';
 import { newEntityId } from '@keeco/ids';
-import {
-  DataPublications,
-  UnifiedDataStore,
-  encodeDataArchive,
-  initializeDataCollections,
-  textDigest,
-  type DataInvocation
-} from '@keeco/plugins/data';
+import { encodeDataArchive, textDigest, type DataInvocation } from '@keeco/plugins/data';
 import { dataArchiveSource, localDataArchives } from '@keeco/plugins/data/host/archives';
 import { DataSourceConsumption } from '@keeco/plugins/data/host/source-consumption';
 import { SqliteDatabase } from '@keeco/storage';
@@ -17,6 +10,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
+import { openUnifiedDataStore, openDataPublications } from './helpers/local-stores.js';
+import { applyDataSchema } from '@keeco/local-schema';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -28,8 +23,7 @@ async function world(content = '{"format":"keeco-data-bundle","version":1,"sourc
   const db = await SqliteDatabase.open(join(root, 'data.sqlite'));
   cleanup.push(() => db.close());
   await ensureTestLocalOwner(db);
-  const metadata = new SqliteArtifactMetaStore(db);
-  await metadata.initialize();
+  const metadata = await openSqliteArtifactMetaStore(db);
   const artifacts = new ArtifactService(metadata, new FsBlobStore(join(root, 'blobs')));
   const actor = { tenantId: newEntityId(), userId: newEntityId() };
   const saved = await artifacts.put({
@@ -135,15 +129,15 @@ it.each(['deleted', 'creator', 'digest'] as const)(
           await outside.runInAsyncScope(async () => {
             if (change === 'deleted') await w.artifacts.remove(w.actor.tenantId, w.artifactId);
             else if (change === 'creator')
-              await w.db.query(
-                "UPDATE artifacts SET record=json_set(record,'$.createdBy',?) WHERE id=?",
-                [newEntityId(), w.artifactId]
-              );
+              await w.db.query('UPDATE artifacts SET created_by=? WHERE id=?', [
+                newEntityId(),
+                w.artifactId
+              ]);
             else
-              await w.db.query(
-                "UPDATE artifacts SET record=json_set(record,'$.digest',?) WHERE id=?",
-                ['sha256:' + '0'.repeat(64), w.artifactId]
-              );
+              await w.db.query('UPDATE artifacts SET digest=? WHERE id=?', [
+                'sha256:' + '0'.repeat(64),
+                w.artifactId
+              ]);
           });
         })
       ).rejects.toThrow();
@@ -184,7 +178,7 @@ it('rolls back a consuming SQL transaction when its original archive is revoked 
   await w.db.query('CREATE TABLE archive_selection_probe(value TEXT)');
   await w.db
     .query(`CREATE TEMP TRIGGER revoke_archive_after_write AFTER INSERT ON archive_selection_probe BEGIN
-    UPDATE artifacts SET status='deleted', record=json_set(record,'$.status','deleted') WHERE id='${w.artifactId}'; END`);
+    UPDATE artifacts SET status='deleted' WHERE id='${w.artifactId}'; END`);
   await expect(
     selected.withRead(() =>
       w.db.query("INSERT INTO archive_selection_probe VALUES('should rollback')")
@@ -259,7 +253,7 @@ it('keeps original archive cancellation and expires callback SQL before tail aut
 
 it('checks the original collection before archive selection and during consumption, then recovers', async () => {
   const w = await world();
-  await initializeDataCollections(w.db);
+  await applyDataSchema(w.db);
   const collectionId = newEntityId();
   const request = { ...w.inv, collectionId };
   await expect(
@@ -344,7 +338,7 @@ it('rejects authorization and actor changes after reading real artifact bytes', 
 it('restores an empty real archive into a frozen build while retaining its source for later revocation', async () => {
   const w = await world();
   const consumed = new DataSourceConsumption(w.owner);
-  const store = await UnifiedDataStore.open(
+  const store = await openUnifiedDataStore(
     w.db,
     consumed.resources,
     {},
@@ -354,7 +348,7 @@ it('restores an empty real archive into a frozen build while retaining its sourc
       }
     }
   );
-  const publications = await DataPublications.open(w.db, store, {
+  const publications = await openDataPublications(w.db, store, {
     put: async () => {
       throw new Error('unexpected export');
     },

@@ -7,9 +7,9 @@ import { join, resolve } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { PgRunStore } from '@keeco/agent-runtime';
-import { createPool } from '@keeco/storage';
-import { PgSessionStore } from '@keeco/plugins/sessions';
-import { createPgMeetingStore } from '@keeco/plugins/meeting';
+import { createPool, postgresEngine } from '@keeco/storage';
+import { pgSessionStore } from '@keeco/plugins/sessions';
+import { createMeetingStore } from '@keeco/plugins/meeting';
 import { accountWorld, accountCookie } from './helpers/account-world.js';
 import {
   meetingModelReply,
@@ -141,7 +141,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       world.config.runtime.authority
     );
     cleanup.push(() => sessionPool.end());
-    await new PgSessionStore(sessionPool).createSession({
+    await pgSessionStore(sessionPool).createSession({
       sessionId,
       tenantId: me.tenantId,
       workspaceId: world.config.runtime.workspaceId,
@@ -159,7 +159,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
     ])
       expect((await post(path, payload)).statusCode).toBe(200);
     const organizerSessionId = newEntityId();
-    await new PgSessionStore(sessionPool).createSession({
+    await pgSessionStore(sessionPool).createSession({
       sessionId: organizerSessionId,
       tenantId: me.tenantId,
       workspaceId: world.config.runtime.workspaceId,
@@ -190,7 +190,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
     await world.app.close();
     // Simulate a final revision committed just before process loss; there is no
     // follow-up token/input yet. Only the independent worker can prepare/admit it.
-    const store = createPgMeetingStore(world.pool);
+    const store = createMeetingStore(postgresEngine(world.pool), { failAbandonedAnalysis: true });
     await store.coordinate(sessionId, async (tx) => {
       const row = (await tx.read(sessionId))!;
       await tx.save(row.subjectId, {

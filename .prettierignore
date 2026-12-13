@@ -18,6 +18,7 @@ docs/site/content
 # 2026-10-18 (A05 gate-scope request): format checking covers the
 # deliverable tree only.
 .worktree
+.claude/worktrees
 # Scoped upstream stylesheet; regenerate instead of hand-formatting.
 src/client/shared/ui/resourceDocument/upstream.generated.css
 # Byte-pinned protocol fixtures: sha256-locked in sources.lock.json, never reformat

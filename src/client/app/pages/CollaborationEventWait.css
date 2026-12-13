@@ -96,7 +96,7 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
-@media (max-width: 600px) {
+@media (max-width: 767px) {
   .collaboration-event-wait-actions {
     flex-basis: 100%;
     padding-left: 26px;

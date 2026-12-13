@@ -8,13 +8,13 @@ import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { FsBlobStore } from '@keeco/artifacts';
-import type { ArtifactService, SqliteArtifactMetaStore } from '@keeco/artifacts/portable';
+import type { ArtifactService, openSqliteArtifactMetaStore } from '@keeco/artifacts/portable';
 import type { PortableDocumentHostAttachments } from '@keeco/execution-plane/portable';
 
 it('uses the same attachment authority without Node globals, preserving owner, immutable identity and restart reads', async () => {
   const bundle = await build({
     stdin: {
-      contents: `export { ArtifactService, SqliteArtifactMetaStore } from '@keeco/artifacts/portable';
+      contents: `export { ArtifactService, openSqliteArtifactMetaStore } from '@keeco/artifacts/portable';
       export { PortableDocumentHostAttachments } from './packages/execution-plane/src/document-attachment-owner.ts';`,
       resolveDir: resolve('.')
     },
@@ -36,7 +36,7 @@ it('uses the same attachment authority without Node globals, preserving owner, i
     AbortSignal
   }) as {
     ArtifactService: typeof ArtifactService;
-    SqliteArtifactMetaStore: typeof SqliteArtifactMetaStore;
+    openSqliteArtifactMetaStore: typeof openSqliteArtifactMetaStore;
     PortableDocumentHostAttachments: typeof PortableDocumentHostAttachments;
   };
   const root = await mkdtemp(join(tmpdir(), 'keeco-portable-attachments-'));
@@ -46,8 +46,7 @@ it('uses the same attachment authority without Node globals, preserving owner, i
   try {
     db = await SqliteDatabase.open(join(root, 'owner.sqlite3'));
     const compose = async (database: SqliteDatabase) => {
-      const meta = new constructors.SqliteArtifactMetaStore(database);
-      await meta.initialize();
+      const meta = await constructors.openSqliteArtifactMetaStore(database);
       return new constructors.PortableDocumentHostAttachments(
         new constructors.ArtifactService(meta, new FsBlobStore(join(root, 'bytes'))),
         meta

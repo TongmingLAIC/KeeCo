@@ -414,7 +414,10 @@ export interface OfficeTemplateSummary extends OfficeTemplateSource {
   manifestStatus: 'pending' | 'confirmed';
   tenantId: string;
   revisionNumber: number;
+  updatedAt?: string;
+  sizeBytes?: number;
   description?: string;
+  localPath?: string;
   tags?: string[];
   /** Inspected structure and any confirmed or shipped page purposes. */
   manifest?: unknown;
@@ -3967,6 +3970,29 @@ function capabilitiesView(format?: OfficeFormat): Record<string, unknown> {
               commands: Object.keys(COMMAND_REGISTRY),
               commandSchemas: COMMAND_REGISTRY,
               themes: DECK_THEMES,
+              // Structural themes the rearrangeTheme command swaps in; each
+              // carries its color variants so the client needs no local table.
+              rearrangeThemes: Object.fromEntries(
+                (Object.keys(OFFICE_THEMES) as Array<keyof typeof OFFICE_THEMES>).map((id) => {
+                  const spec = OFFICE_THEMES[id];
+                  return [
+                    id,
+                    {
+                      name: spec.name,
+                      ink: spec.ink,
+                      paper: spec.paper,
+                      accent: spec.accent,
+                      variants: OFFICE_THEME_VARIANTS[id].map((item) => ({
+                        id: item.id,
+                        name: item.name,
+                        ink: item.ink,
+                        paper: item.paper,
+                        accent: item.accent
+                      }))
+                    }
+                  ];
+                })
+              ),
               layouts: SLIDE_LAYOUTS
             }
           : {}),

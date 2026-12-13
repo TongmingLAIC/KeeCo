@@ -11,6 +11,7 @@ import {
   memoryOwnsCatalogLifecycle
 } from '@keeco/plugins/memory/client/catalogDetail';
 import { officeCatalogDetail } from '@keeco/plugins/office/client/catalogDetail';
+import { starmapCatalogDetail } from '@keeco/plugins/starmap/client';
 import { permissionCatalogDetail } from '@keeco/plugins/permission-control/client';
 import { creationCatalogDetail } from '@keeco/plugins/authoring/client/creation';
 import { modelRoutingCatalogDetail } from '@keeco/plugins/model-routing/client';
@@ -38,7 +39,9 @@ const providers = [
   communityCatalogDetail,
   // The hosted memory server and its authorized connections are managed from this detail view.
   memoryCatalogDetail,
-  officeCatalogDetail
+  officeCatalogDetail,
+  // The detail page needs the interactive topology and connection controls from the active plugin.
+  starmapCatalogDetail
 ];
 export function bundledCatalogDetail(context: CatalogDetailContext): CatalogDetailContribution {
   for (const provide of providers) {

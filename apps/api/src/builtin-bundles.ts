@@ -27,11 +27,13 @@ export function restoreLocalBundleResources(
 }
 
 export {
+  hostRosters,
   readHostBundle,
   HostBundleOwner,
   hostBundleInstallKey,
   hostBundleRestoreFilter,
   isHostBundleInstallation,
+  hostOperatingSystem,
   initializeHostBundle,
   runtimeHostFamily,
   supportsHostPlatform,

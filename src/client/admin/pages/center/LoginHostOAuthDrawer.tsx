@@ -1,20 +1,9 @@
 import { useManagementDraft } from '@keeco/shared/auth/managementDrafts';
-import { copyTextToClipboard } from '@keeco/components/basic';
 import { SaveButton } from '@keeco/components/basic/Controls';
-import {
-  App,
-  Button,
-  Drawer,
-  Form,
-  FormFull,
-  FormSection,
-  Input,
-  QueryState,
-  Space,
-  Switch,
-  Typography
-} from '@keeco/components/basic';
-import { Save } from 'lucide-react';
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { App, Button, Drawer, Form, QueryState, Tag } from '@keeco/components/basic';
+import { DetailSection, FieldGrid } from '@keeco/components/advanced/DetailLayout';
+import { SettingsTabs } from '@keeco/components/advanced/SettingsTabs';
 import {
   forwardRef,
   useEffect,
@@ -25,32 +14,25 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { HostOAuthProvider, LoginHost } from '@keeco/shared/api';
-import { ApiError, loginHostsApi } from '@keeco/shared/api';
+import { ApiError } from '@keeco/shared/api';
 import { useLoginHostOAuth, useUpdateLoginHostOAuth } from '@keeco/shared/hooks';
-import { SettingsTabs } from '@keeco/components/advanced/SettingsTabs';
-import { buildFeishuEventCallbackUrl, isHostOAuthCallbackUrl, providerLabel } from './hostOAuth';
+import { providerLabel } from './hostOAuth';
 import { FeishuHostOAuthFields } from './FeishuHostOAuthFields';
+import { UNSUPPORTED_REASON } from './loginHostForm';
 import {
-  buildHostOAuthUpdateRequest,
+  buildFeishuOAuthUpdateRequest,
   hostOAuthSettingsToForm,
   type HostOAuthFormValues
 } from './hostOAuthForm';
 import './FeishuOAuthPage.css';
 
-const { Text } = Typography;
-
-interface SectionSaveHandle {
-  isDirty: () => boolean;
-  isSaving: () => boolean;
+interface FeishuSaveHandle {
   save: () => Promise<void>;
 }
 
-const OAUTH_PROVIDERS: HostOAuthProvider[] = ['feishu', 'dingtalk', 'wecom'];
-
 /**
- * Third-party login configuration for one login host: a provider selector plus
- * that provider's credentials form. Opened from the host list row; `host`
- * doubles as the open flag (null = closed).
+ * Third-party login settings for one login host. Only Feishu login is wired to the
+ * login flow; DingTalk and WeCom show their stored settings read-only.
  */
 export function LoginHostOAuthDrawer({
   host,
@@ -61,48 +43,41 @@ export function LoginHostOAuthDrawer({
 }) {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
-  const [activeProvider, setActiveProvider] = useState<HostOAuthProvider>('feishu');
-  const [dirtyProviders, setDirtyProviders] = useState<Partial<Record<HostOAuthProvider, boolean>>>(
-    {}
-  );
-  const [savingAll, setSavingAll] = useState(false);
-  const oauthRefs = useRef<Partial<Record<HostOAuthProvider, SectionSaveHandle | null>>>({});
-
+  const [provider, setProvider] = useState<HostOAuthProvider>('feishu');
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const feishu = useRef<FeishuSaveHandle | null>(null);
   const open = Boolean(host);
 
   useEffect(() => {
-    setDirtyProviders({});
-    if (!host) return;
-    for (const provider of OAUTH_PROVIDERS) {
-      if (!isLoginMethodEnabled(host, provider)) oauthRefs.current[provider] = null;
-    }
-  }, [host]);
+    setDirty(false);
+    setProvider('feishu');
+  }, [host?.id]);
 
-  const anyOauthDirty = OAUTH_PROVIDERS.some((provider) => dirtyProviders[provider]);
+  useManagementDraft(open && dirty, saving);
 
-  useManagementDraft(open && anyOauthDirty, savingAll);
-  const saveAll = async () => {
-    setSavingAll(true);
+  const save = async () => {
+    if (!feishu.current) return;
+    setSaving(true);
     try {
-      for (const provider of OAUTH_PROVIDERS) {
-        const section = oauthRefs.current[provider];
-        if (section?.isDirty()) {
-          await section.save();
-        }
-      }
+      await feishu.current.save();
       message.success(t('loginHostDetailPage.saveSuccess'));
     } catch (reason) {
-      if (isFormValidationError(reason)) return;
+      if (isFormValidationError(reason)) {
+        setProvider('feishu');
+        return;
+      }
       message.error(
         reason instanceof ApiError ? reason.message : t('loginHostDetailPage.saveError')
       );
     } finally {
-      setSavingAll(false);
+      setSaving(false);
     }
   };
 
   const requestClose = () => {
-    if (!anyOauthDirty) {
+    if (saving) return;
+    if (!dirty) {
       onClose();
       return;
     }
@@ -120,82 +95,64 @@ export function LoginHostOAuthDrawer({
     <Drawer
       open={open}
       onClose={requestClose}
-      overlaySize="wide"
+      overlaySize="form"
+      destroyOnHidden
       title={host ? `${host.displayName} · ${t('loginHostsPage.oauthTitle')}` : ''}
       footer={
-        <Space style={{ display: 'flex', justifyContent: 'flex-end' }}>
-          <Button onClick={requestClose}>{t('loginHostDetailPage.cancel')}</Button>
+        <div className="login-hosts-footer">
+          <StatusNotice as="span" tone="info" role="status" className="login-hosts-hint">
+            {dirty && t('loginHostsPage.pendingChanges')}
+          </StatusNotice>
+          <Button disabled={saving} onClick={requestClose}>
+            {t('loginHostDetailPage.cancel')}
+          </Button>
           <SaveButton
             variant="solid"
-            icon={<Save size={16} />}
-            loading={savingAll}
-            disabled={!anyOauthDirty}
-            onClick={() => void saveAll()}
+            icon={null}
+            loading={saving}
+            disabled={!dirty}
+            onClick={() => void save()}
           >
             {t('loginHostDetailPage.save')}
           </SaveButton>
-        </Space>
+        </div>
       }
     >
       {host ? (
         <SettingsTabs
-          activeKey={activeProvider}
-          onChange={(key) => setActiveProvider(key as HostOAuthProvider)}
-          items={OAUTH_PROVIDERS.map((provider) => {
-            const loginMethodEnabled = isLoginMethodEnabled(host, provider);
-            return {
-              key: provider,
-              label: providerLabel(t, provider),
-              children:
-                loginMethodEnabled || provider === 'feishu' ? (
-                  <HostOAuthSectionForm
-                    key={`${host.id}:${provider}`}
-                    hostId={host.id}
-                    hostname={host.hostname}
-                    provider={provider}
-                    ref={(handle) => {
-                      oauthRefs.current[provider] = handle;
-                    }}
-                    onDirtyChange={(dirty) =>
-                      setDirtyProviders((previous) => ({ ...previous, [provider]: dirty }))
-                    }
-                  />
-                ) : (
-                  <Text type="secondary">
-                    {t('loginHostDetailPage.oauthDisabledHint', {
-                      provider: providerLabel(t, provider)
-                    })}
-                  </Text>
-                )
-            };
-          })}
+          activeKey={provider}
+          onChange={(key) => setProvider(key as HostOAuthProvider)}
+          items={(['feishu', 'dingtalk', 'wecom'] as const).map((item) => ({
+            key: item,
+            label: providerLabel(t, item),
+            forceRender: item === 'feishu',
+            children:
+              item === 'feishu' ? (
+                <FeishuOAuthForm
+                  key={host.id}
+                  hostId={host.id}
+                  ref={feishu}
+                  onDirtyChange={setDirty}
+                />
+              ) : (
+                <UnsupportedProvider hostId={host.id} provider={item} />
+              )
+          }))}
         />
       ) : null}
     </Drawer>
   );
 }
 
-const HostOAuthSectionForm = forwardRef(function HostOAuthSectionForm(
-  {
-    hostId,
-    hostname,
-    provider,
-    onDirtyChange
-  }: {
-    hostId: string;
-    hostname: string;
-    provider: HostOAuthProvider;
-    onDirtyChange: (dirty: boolean) => void;
-  },
-  ref: ForwardedRef<SectionSaveHandle>
+const FeishuOAuthForm = forwardRef(function FeishuOAuthForm(
+  { hostId, onDirtyChange }: { hostId: string; onDirtyChange: (dirty: boolean) => void },
+  ref: ForwardedRef<FeishuSaveHandle>
 ) {
   const { t } = useTranslation();
-  const { message } = App.useApp();
   const [form] = Form.useForm<HostOAuthFormValues>();
   const [dirty, setDirty] = useState(false);
-  const enabled = Form.useWatch('enabled', form);
-  const query = useLoginHostOAuth(hostId, provider);
-  const update = useUpdateLoginHostOAuth(hostId, provider);
+  const query = useLoginHostOAuth(hostId, 'feishu');
+  const update = useUpdateLoginHostOAuth(hostId, 'feishu');
 
   useEffect(() => {
     if (!query.data || dirty) return;
@@ -205,48 +162,18 @@ const HostOAuthSectionForm = forwardRef(function HostOAuthSectionForm(
   useImperativeHandle(
     ref,
     () => ({
-      isDirty: () => dirty,
-      isSaving: () => update.isPending,
       save: async () => {
         if (!query.data) return;
-        // Config fields unmount while the provider is disabled; merge the
-        // preserved store so their saved values pass through untouched.
+        // The callback field unmounts while login is off; merge the store so it passes through.
         const values = { ...form.getFieldsValue(true), ...(await form.validateFields()) };
-        const saved = await update.mutateAsync(
-          buildHostOAuthUpdateRequest(provider, values, query.data)
-        );
+        const saved = await update.mutateAsync(buildFeishuOAuthUpdateRequest(values, query.data));
         form.setFieldsValue(hostOAuthSettingsToForm(saved));
         setDirty(false);
         onDirtyChange(false);
       }
     }),
-    [dirty, form, onDirtyChange, provider, query.data, update]
+    [form, onDirtyChange, query.data, update]
   );
-
-  const eventCallbackUrl = buildFeishuEventCallbackUrl(hostname);
-  const [botLink, setBotLink] = useState<string>('');
-  const [botLinkLoading, setBotLinkLoading] = useState(false);
-
-  const copyText = async (text: string, successKey: string) => {
-    try {
-      if (!(await copyTextToClipboard(text))) throw new Error('复制失败');
-      message.success(t(successKey));
-    } catch {
-      message.error(t('loginHostDetailPage.channelCallbackCopyFailed'));
-    }
-  };
-
-  const loadBotLink = async () => {
-    setBotLinkLoading(true);
-    try {
-      const result = await loginHostsApi.feishuBotLink();
-      setBotLink(result.link);
-    } catch {
-      message.error(t('loginHostDetailPage.botShareLinkFailed'));
-    } finally {
-      setBotLinkLoading(false);
-    }
-  };
 
   return (
     <QueryState
@@ -261,153 +188,104 @@ const HostOAuthSectionForm = forwardRef(function HostOAuthSectionForm(
         <Form<HostOAuthFormValues>
           form={form}
           layout="vertical"
+          initialValues={hostOAuthSettingsToForm(settings)}
           onValuesChange={() => {
             setDirty(true);
             onDirtyChange(true);
           }}
         >
-          {provider === 'feishu' ? (
-            <FeishuHostOAuthFields
-              botLink={botLink}
-              botLinkLoading={botLinkLoading}
-              eventCallbackUrl={eventCallbackUrl}
-              form={form}
-              onCopyBotLink={() => void copyText(botLink, 'loginHostDetailPage.botShareLinkCopied')}
-              onCopyEventCallback={() =>
-                void copyText(eventCallbackUrl, 'loginHostDetailPage.channelCallbackCopied')
-              }
-              onLoadBotLink={() => void loadBotLink()}
-              settings={settings}
-            />
-          ) : (
-            <>
-              <FormSection columns={3}>
-                <Form.Item
-                  name="enabled"
-                  label={t('loginHostDetailPage.oauthEnable')}
-                  valuePropName="checked"
-                >
-                  <Switch
-                    checkedChildren={t('settings.common.enabled')}
-                    unCheckedChildren={t('settings.common.disabled')}
-                  />
-                </Form.Item>
-              </FormSection>
-
-              {enabled ? (
-                <>
-                  <FormSection columns={3}>
-                    <Form.Item
-                      name="clientId"
-                      label={t('feishuOAuthPage.clientId')}
-                      rules={[
-                        {
-                          required: true,
-                          message: t('feishuOAuthPage.clientIdRequired')
-                        }
-                      ]}
-                    >
-                      <Input autoComplete="off" />
-                    </Form.Item>
-                    <Form.Item
-                      name="clientSecret"
-                      label={t('feishuOAuthPage.clientSecret')}
-                      extra={
-                        settings.hasClientSecret
-                          ? t('feishuOAuthPage.secretSaved', {
-                              preview:
-                                settings.clientSecretPreview || t('settings.common.configured')
-                            })
-                          : t('feishuOAuthPage.secretMissing')
-                      }
-                      rules={[
-                        {
-                          required: !settings.hasClientSecret,
-                          message: t('feishuOAuthPage.clientSecretRequired')
-                        }
-                      ]}
-                    >
-                      <Input.Password autoComplete="new-password" />
-                    </Form.Item>
-                    <FormFull>
-                      <Form.Item
-                        name="redirectUri"
-                        label={t('feishuOAuthPage.redirectUri')}
-                        rules={[
-                          { required: true, message: t('feishuOAuthPage.redirectUriRequired') },
-                          {
-                            validator: async (_, value) => {
-                              if (!String(value ?? '').trim()) return;
-                              if (!isHostOAuthCallbackUrl(provider, String(value))) {
-                                throw new Error(
-                                  t('loginHostDetailPage.oauthCallbackInvalid', { provider })
-                                );
-                              }
-                            }
-                          }
-                        ]}
-                      >
-                        <Input
-                          placeholder={`https://your-domain/auth/callback?provider=${provider}`}
-                        />
-                      </Form.Item>
-                    </FormFull>
-                  </FormSection>
-
-                  {provider === 'wecom' ? (
-                    <FormSection columns={3}>
-                      <Form.Item
-                        name="authUrl"
-                        label={t('settings.enterprise.authUrl')}
-                        rules={[
-                          {
-                            required: true,
-                            message: t('loginHostDetailPage.wecomEndpointRequired')
-                          }
-                        ]}
-                      >
-                        <Input placeholder="https://open.weixin.qq.com/connect/oauth2/authorize" />
-                      </Form.Item>
-                      <Form.Item
-                        name="tokenUrl"
-                        label={t('settings.enterprise.tokenUrl')}
-                        rules={[
-                          {
-                            required: true,
-                            message: t('loginHostDetailPage.wecomEndpointRequired')
-                          }
-                        ]}
-                      >
-                        <Input placeholder="https://qyapi.weixin.qq.com/cgi-bin/gettoken" />
-                      </Form.Item>
-                      <Form.Item
-                        name="userInfoUrl"
-                        label={t('settings.enterprise.userInfoUrl')}
-                        rules={[
-                          {
-                            required: true,
-                            message: t('loginHostDetailPage.wecomEndpointRequired')
-                          }
-                        ]}
-                      >
-                        <Input placeholder="https://qyapi.weixin.qq.com/cgi-bin/user/get" />
-                      </Form.Item>
-                    </FormSection>
-                  ) : null}
-                </>
-              ) : null}
-            </>
-          )}
+          <FeishuHostOAuthFields form={form} settings={settings} />
         </Form>
       )}
     </QueryState>
   );
 });
 
-function isLoginMethodEnabled(host: LoginHost, provider: HostOAuthProvider): boolean {
-  if (provider === 'feishu') return host.feishuEnabled;
-  if (provider === 'dingtalk') return host.dingtalkEnabled;
-  return host.wecomEnabled;
+function UnsupportedProvider({
+  hostId,
+  provider
+}: {
+  hostId: string;
+  provider: Exclude<HostOAuthProvider, 'feishu'>;
+}) {
+  const { t } = useTranslation();
+  const query = useLoginHostOAuth(hostId, provider);
+  const name = providerLabel(t, provider);
+  return (
+    <QueryState
+      isLoading={query.isLoading}
+      error={query.error}
+      data={query.data}
+      isEmpty={() => false}
+      onRetry={() => void query.refetch()}
+      errorMessage={t('loginHostDetailPage.oauthLoadError')}
+    >
+      {(settings) => {
+        const stored = Boolean(settings.clientId || settings.hasClientSecret || settings.enabled);
+        return (
+          <div className="feishu-setup-flow">
+            <DetailSection
+              title={`${name}登录`}
+              description={`登录页不提供${name}登录，以下设置不会生效。`}
+              extra={
+                <Tag variant="filled" color="default">
+                  {UNSUPPORTED_REASON}
+                </Tag>
+              }
+            >
+              {stored ? (
+                <FieldGrid
+                  items={[
+                    {
+                      key: 'enabled',
+                      label: '已保存的开关',
+                      value: settings.enabled ? '开启（未生效）' : '关闭'
+                    },
+                    {
+                      key: 'client',
+                      label: t('feishuOAuthPage.clientId'),
+                      value: settings.clientId
+                    },
+                    {
+                      key: 'secret',
+                      label: t('feishuOAuthPage.clientSecret'),
+                      value: settings.hasClientSecret ? '已保存' : '未保存'
+                    },
+                    {
+                      key: 'redirect',
+                      label: t('feishuOAuthPage.redirectUri'),
+                      value: settings.redirectUri,
+                      wide: true
+                    },
+                    provider === 'wecom' && {
+                      key: 'auth',
+                      label: t('settings.enterprise.authUrl'),
+                      value: settings.authUrl,
+                      wide: true
+                    },
+                    provider === 'wecom' && {
+                      key: 'token',
+                      label: t('settings.enterprise.tokenUrl'),
+                      value: settings.tokenUrl,
+                      wide: true
+                    },
+                    provider === 'wecom' && {
+                      key: 'user',
+                      label: t('settings.enterprise.userInfoUrl'),
+                      value: settings.userInfoUrl,
+                      wide: true
+                    }
+                  ]}
+                />
+              ) : (
+                <p className="feishu-setup-muted">没有已保存的{name}登录设置。</p>
+              )}
+            </DetailSection>
+          </div>
+        );
+      }}
+    </QueryState>
+  );
 }
 
 function isFormValidationError(reason: unknown): boolean {

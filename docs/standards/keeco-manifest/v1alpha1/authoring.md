@@ -130,7 +130,7 @@ spec:
 
 ### Agent · 定义一个智能体
 
-图形智能体用 `spec.path` 指向本包的 Agent 图定义 JSON，其 `apiVersion` 为 `agent.tlaic.io/v1alpha1`。原生 Agent 默认归入智能体分类。宿主原生智能体直接在 `spec.operations` 声明操作，使用与 Plugin 相同的 Cordis 装配和权限字段。组合智能体可省略图路径，用 `contains` 或 `uses` 描述它的组成。`uses` 可选，列出智能体要使用的资源。独立发布为根资源时，还可以声明 `dependencies`。
+`spec.path` 指向本包的 Agent 定义 JSON，其 `apiVersion` 为 `agent.tlaic.io/v1alpha1`。对话型智能体可以省略 `graph`。对话型发布配置可用 `capabilityPolicy: session` 采用当前会话中已获授权的能力，能力在使用时经过宿主核验。原生 Agent 默认归入智能体分类。宿主原生智能体直接在 `spec.operations` 声明操作，使用与 Plugin 相同的 Cordis 装配和权限字段。组合智能体可省略图路径，用 `contains` 或 `uses` 描述它的组成。`uses` 可选，列出智能体要使用的资源。独立发布为根资源时，还可以声明 `dependencies`。
 
 ```yaml
 apiVersion: keeco.dev/v1alpha1

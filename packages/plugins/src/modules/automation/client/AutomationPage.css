@@ -87,6 +87,12 @@
 .automation-table thead th:last-child {
   width: 28px;
 }
+.automation-task-table thead th:nth-child(4) {
+  width: 16%;
+}
+.automation-task-table thead th:nth-child(5) {
+  width: 10%;
+}
 .automation-run-table thead th:nth-child(3) {
   width: 12%;
 }
@@ -114,6 +120,20 @@
   content: '';
   position: absolute;
   inset: 0;
+}
+.automation-source-link {
+  position: relative;
+  z-index: 1;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+}
+.automation-source-link:hover,
+.automation-source-link:focus-visible {
+  color: var(--keeco-color-text-heading);
+}
+.automation-task-table time {
+  font-variant-numeric: tabular-nums;
 }
 .automation-table small {
   display: block;
@@ -455,7 +475,7 @@
   border-top: 1px solid var(--automation-line);
 }
 
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .automation-header {
     min-height: 62px;
   }

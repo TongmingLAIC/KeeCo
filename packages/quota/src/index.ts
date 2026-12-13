@@ -225,9 +225,14 @@ export class QuotaGuard {
   }
 }
 
-export { createPgRateWindows } from './pg.js';
+export { createSqlRateWindows } from './rate-windows.js';
 import { MemoryBudgetReservations } from './reservations.js';
-export { MemoryBudgetReservations, PgBudgetReservations } from './reservations.js';
+export {
+  MemoryBudgetReservations,
+  SqlBudgetReservations,
+  openSqliteBudgetReservations,
+  resourceBudgetReservationsTable
+} from './reservations.js';
 export type {
   BudgetReservation,
   BudgetUsage,
@@ -235,4 +240,3 @@ export type {
   BudgetReservationMaintenance,
   PendingBudgetReservation
 } from './reservations.js';
-export { SqliteBudgetReservations } from './sqlite-reservations.js';

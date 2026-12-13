@@ -1,12 +1,12 @@
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { resolve, join } from 'node:path';
+import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { buildApp } from '../apps/api/src/app.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -31,7 +31,7 @@ async function appWithIdentity(maxAttempts = 3): Promise<FastifyInstance> {
       await rm(directory, { recursive: true, force: true });
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   const built = await buildApp(
     configSchema.parse({
       database,

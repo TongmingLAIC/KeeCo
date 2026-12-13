@@ -23,11 +23,8 @@ import type {
 import { leaseGrantableResource, settleAdmissible, tombstoneBlocks } from './store.js';
 
 /**
- * Shared interaction transition rules. The volatile adapter uses this state
- * directly; SQLite rehydrates a transaction working copy and atomically
- * commits the resulting state before returning any authority decision.
- * Provider I/O is outside this object. This state alone is not durable and
- * cannot prove exclusivity between separate database owners.
+ * The volatile interaction store of one process. It is not durable and
+ * cannot prove exclusivity between processes.
  */
 export class InteractionState implements InteractionStore {
   private readonly resources = new Map<string, ResourceRecord>();
@@ -42,57 +39,6 @@ export class InteractionState implements InteractionStore {
     string,
     { sessionId: string; resourceId: string; ownerSubjectId: string; associatedAt: string }
   >();
-  private queueSeq = 0;
-  /** A transaction working copy; durable adapters persist this before returning. */
-  exportState(): string {
-    return JSON.stringify(
-      {
-        schemaVersion: 2,
-        resources: [...this.resources],
-        activations: [...this.activations],
-        leases: [...this.leases],
-        operations: [...this.operations],
-        tombstones: this.tombstones,
-        events: [...this.events],
-        annotations: [...this.annotations],
-        deliveries: [...this.deliveries],
-        sessionLinks: [...this.sessionLinks],
-        queueSeq: this.queueSeq
-      },
-      (_key, value: unknown) => (typeof value === 'bigint' ? value.toString() : value)
-    );
-  }
-  importState(serialized: string): void {
-    const s = JSON.parse(serialized) as {
-      schemaVersion: number;
-      resources: [string, ResourceRecord][];
-      activations: [string, ActivationRecord][];
-      leases: [string, LeaseRecord][];
-      operations: [string, OperationRecord][];
-      tombstones: TombstoneRecord[];
-      events: [string, ResourceEventRow[]][];
-      annotations: [string, TargetAnnotationRecord][];
-      deliveries: [string, DeliveryRecord][];
-      sessionLinks: [
-        string,
-        { sessionId: string; resourceId: string; ownerSubjectId: string; associatedAt: string }
-      ][];
-      queueSeq: number;
-    };
-    if (s.schemaVersion !== 2) throw new Error('interaction_snapshot_version_unsupported');
-    for (const [k, v] of s.resources) this.resources.set(k, { ...v, fence: BigInt(v.fence) });
-    for (const [k, v] of s.activations) this.activations.set(k, v);
-    for (const [k, v] of s.leases) this.leases.set(k, { ...v, fence: BigInt(v.fence) });
-    for (const [k, v] of s.operations) this.operations.set(k, { ...v, fence: BigInt(v.fence) });
-    this.tombstones.push(
-      ...s.tombstones.map((v) => ({ ...v, resourceFence: BigInt(v.resourceFence) }))
-    );
-    for (const [k, v] of s.events) this.events.set(k, v);
-    for (const [k, v] of s.annotations) this.annotations.set(k, v);
-    for (const [k, v] of s.deliveries) this.deliveries.set(k, v);
-    for (const [k, v] of s.sessionLinks) this.sessionLinks.set(k, v);
-    this.queueSeq = s.queueSeq;
-  }
   private mutex: Promise<unknown> = Promise.resolve();
 
   private serialize<T>(critical: () => T): Promise<T> {
@@ -569,7 +515,6 @@ export class InteractionState implements InteractionStore {
       );
       if (tombstoneBlocks(tombstones, lease, input.operationId))
         return { outcome: 'refused', reason: 'tombstoned' as const };
-      this.queueSeq += 1;
       const record: OperationRecord = {
         id: input.operationId,
         authorityDomain: input.authorityDomain,
@@ -604,8 +549,7 @@ export class InteractionState implements InteractionStore {
         .filter(
           (operation) => operation.resourceId === resourceId && operation.state === 'accepted'
         )
-        // FIFO: enqueuedAt + id tiebreak (queue_seq is a pg artifact; both
-        // stores must dispatch in insertion order)
+        // FIFO: enqueuedAt + id tiebreak
         .sort((a, b) => {
           const byTime = Date.parse(a.enqueuedAt) - Date.parse(b.enqueuedAt);
           return byTime !== 0 ? byTime : a.id.localeCompare(b.id);

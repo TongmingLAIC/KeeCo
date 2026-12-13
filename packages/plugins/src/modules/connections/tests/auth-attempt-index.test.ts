@@ -5,17 +5,16 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage/local';
-import { SqliteConnectionCoreStore } from '@keeco/connections';
+import { type SqlConnectionCoreStore, openSqliteConnectionCoreStore } from '@keeco/connections';
 
 let dir: string;
 let db: SqliteDatabase;
-let store: SqliteConnectionCoreStore;
+let store: SqlConnectionCoreStore;
 
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'keeco-conn-auth-idx-'));
   db = await SqliteDatabase.open(join(dir, 'core.sqlite'));
-  store = new SqliteConnectionCoreStore(db);
-  await store.migrate();
+  store = await openSqliteConnectionCoreStore(db);
 });
 
 afterAll(async () => {
@@ -27,8 +26,6 @@ describe('connection_auth_attempts status/created index', () => {
   it('serializes concurrent upgrades from connections-core v9', async () => {
     const upgradeDb = await SqliteDatabase.open(join(dir, 'upgrade.sqlite'));
     try {
-      const storeA = new SqliteConnectionCoreStore(upgradeDb);
-      const storeB = new SqliteConnectionCoreStore(upgradeDb);
       const migrate = upgradeDb.migrate.bind(upgradeDb);
       const previousSchema = vi
         .spyOn(upgradeDb, 'migrate')
@@ -36,7 +33,7 @@ describe('connection_auth_attempts status/created index', () => {
           if (domain !== 'connections-core' || version <= 9) await migrate(domain, version, steps);
         });
       try {
-        await storeA.migrate();
+        await openSqliteConnectionCoreStore(upgradeDb);
       } finally {
         previousSchema.mockRestore();
       }
@@ -47,7 +44,7 @@ describe('connection_auth_attempts status/created index', () => {
       ]);
       const second = new AsyncLocalStorage<boolean>();
       const query = upgradeDb.query.bind(upgradeDb);
-      const first = storeA.migrate();
+      const first = openSqliteConnectionCoreStore(upgradeDb);
       const delayedRead = vi.spyOn(upgradeDb, 'query').mockImplementation(async (sql, params) => {
         const result = await query(sql, params);
         // Without an initializer lock, B reads v9 but tries to reapply it after A commits v10.
@@ -56,7 +53,10 @@ describe('connection_auth_attempts status/created index', () => {
         return result;
       });
       try {
-        await Promise.all([first, second.run(true, () => storeB.migrate())]);
+        await Promise.all([
+          first,
+          second.run(true, () => openSqliteConnectionCoreStore(upgradeDb))
+        ]);
       } finally {
         delayedRead.mockRestore();
       }

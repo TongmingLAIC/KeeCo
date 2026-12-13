@@ -2,12 +2,15 @@ import { sha256BytesHex } from '@keeco/contracts/sha256';
 import {
   ArtifactService,
   blobKeyForDigest,
-  SqliteArtifactMetaStore,
+  openSqliteArtifactMetaStore,
   type ArtifactBlobStore,
   type ByteReadContext
 } from '@keeco/artifacts/portable';
 import type { SqliteDriverPort } from '@keeco/storage/driver';
-type BundleDatabase = Pick<SqliteDriverPort, 'query' | 'transaction' | 'coordinate' | 'migrate'>;
+type BundleDatabase = Pick<
+  SqliteDriverPort,
+  'query' | 'transaction' | 'transact' | 'coordinate' | 'migrate'
+>;
 
 /** Small shipped Bundle assets use the same ArtifactService and metadata owner.
  * SQLite stores their immutable bytes even on identity hosts without a file port. */
@@ -146,8 +149,7 @@ export class BundleArtifactBlobs implements ArtifactBlobStore {
 }
 
 export async function openBundleArtifacts(db: BundleDatabase) {
-  const meta = new SqliteArtifactMetaStore(db);
-  await meta.initialize();
+  const meta = await openSqliteArtifactMetaStore(db);
   return new ArtifactService(meta, await BundleArtifactBlobs.open(db));
 }
 

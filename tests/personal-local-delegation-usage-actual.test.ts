@@ -4,9 +4,12 @@ import { tmpdir } from 'node:os';
 import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { MemoryBudgetReservations } from '../packages/quota/src/reservations.js';
-import { SqliteDelegationInboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-sqlite.js';
-import { SqliteDelegationOutboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-sqlite.js';
-import { SqliteDelegationUsageStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-usage.js';
+import { openSqliteDelegationInboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-store.js';
+import { openSqliteDelegationOutboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-store.js';
+import {
+  openSqliteDelegationUsageStore,
+  type SqlDelegationUsageStore
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-usage-store.js';
 import {
   createDelegationActualBillRecorder,
   modelBillMicrosToCents,
@@ -31,7 +34,7 @@ const T0 = new Date('2026-10-18T04:00:00.000Z');
 describe('execution: personal local delegation actual bills (R21 model usage → reservation true-up)', () => {
   let directory: string;
   let database: SqliteDatabase;
-  let usage: SqliteDelegationUsageStore;
+  let usage: SqlDelegationUsageStore;
 
   const pricing = (micros: bigint | null): DelegationModelBillPort => ({
     costMicrosFor: async () => micros
@@ -46,11 +49,9 @@ describe('execution: personal local delegation actual bills (R21 model usage →
     directory = await mkdtemp(join(tmpdir(), 'keeco-delegation-usage-actual-'));
     database = await SqliteDatabase.open(join(directory, 'bills.db'));
     // 'delegations' domain chain: v1 inbox → v2 outbox → v3 usage.
-    const inbox = new SqliteDelegationInboxStore(database);
-    await inbox.initialize();
-    await new SqliteDelegationOutboxStore(database).initialize();
-    usage = new SqliteDelegationUsageStore(database);
-    await usage.initialize();
+    await openSqliteDelegationInboxStore(database);
+    await openSqliteDelegationOutboxStore(database);
+    usage = await openSqliteDelegationUsageStore(database);
   });
 
   afterEach(async () => {

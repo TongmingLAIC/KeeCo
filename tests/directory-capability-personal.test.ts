@@ -10,7 +10,7 @@ import {
   CapabilityPermissions,
   enterpriseCapabilityProvided
 } from '@keeco/execution-plane';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import {
   directoryCapabilityDefinitions,
   personalContactCapabilityDefinitions
@@ -75,7 +75,7 @@ it.each(directoryCapabilityDefinitions.map((definition) => definition.id))(
 
 it('offers personal directory operations without turning full access into undeclared use', async () => {
   const proof = await (
-    await SqliteAuthorityCeilingSource.open(db)
+    await openSqliteAuthorityCeilingSource(db)
   ).ceiling({
     subject: { kind: 'local-owner', ownerId: owner.ownerId },
     workspaceId: 'personal'

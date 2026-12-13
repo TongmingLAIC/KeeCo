@@ -34,7 +34,8 @@ import { useSidebarDragSource } from './sidebarDrag';
 /** One menu for project children, recent history and search results. */
 export function SessionProjectMenu({
   session,
-  children
+  children,
+  alwaysShowActions = false
 }: {
   session: {
     id: string;
@@ -43,6 +44,7 @@ export function SessionProjectMenu({
     projectId?: string | null;
   };
   children: ReactNode;
+  alwaysShowActions?: boolean;
 }) {
   useInterfaceLanguage();
   const [menuOpen, setMenuOpen] = useState<'context' | 'button' | false>(false);
@@ -140,6 +142,7 @@ export function SessionProjectMenu({
         >
           {children}
           <Dropdown
+            autoFocus={alwaysShowActions}
             trigger={['click']}
             placement="bottomRight"
             open={menuOpen === 'button'}
@@ -147,7 +150,7 @@ export function SessionProjectMenu({
             menu={menu}
           >
             <SidebarIconButton
-              reveal
+              reveal={!alwaysShowActions}
               htmlType="button"
               className="sess-icon-button sess-history-more"
               aria-label={interfaceCopy('{{v0}} 的更多操作', {

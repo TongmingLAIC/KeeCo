@@ -22,8 +22,8 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '@keeco/shared/api/client';
 import { useHostFeature } from '@keeco/shared/host/useHostFeature';
-import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import './ProfileDevicesSection.css';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 
 type Device = {
   id: string;
@@ -64,7 +64,7 @@ function DeviceIcon({ kind, size = 24 }: { kind: Device['kind']; size?: number }
   return <Icon size={size} strokeWidth={1.5} aria-hidden />;
 }
 export default function ProfileDevicesSection() {
-  if (hasMobileNativeCarrier()) return null;
+  if (!hostCapability('loginDevices')) return null;
   return <AccountLoginDevices />;
 }
 

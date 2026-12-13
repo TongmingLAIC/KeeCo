@@ -66,10 +66,10 @@ export async function inspectCapabilitySearchCatalog() {
       ['查阅已经创建的文档', ['office.inspect']],
       ['Click a button in a web form', ['browser.act']],
       ['访问指定网址', ['browser.open']],
-      ['read source file', ['project.files.read']],
-      ['search project code', ['project.files.search']],
-      ['edit project file', ['project.files.edit']],
-      ['list directory contents', ['project.files.list']],
+      ['read source file', ['workspace.files.read']],
+      ['search project code', ['workspace.files.search']],
+      ['edit project file', ['workspace.files.edit']],
+      ['list directory contents', ['workspace.files.list']],
       ['设置每天早上的自动提醒', ['automation.create']],
       ['read my notifications', ['notifications.read']]
     ];

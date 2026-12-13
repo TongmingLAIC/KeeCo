@@ -207,17 +207,6 @@ spec:
         projects:
           resourceType: projects
           action: projects.git
-    local.paths.search:
-      kind: session
-      entry: keeco-projects
-      version: 1.0.0
-      title: local.paths.search
-      description: local.paths.search
-      availability: host
-      permissions:
-        projects:
-          resourceType: projects
-          action: local.paths.search
     project.search:
       kind: session
       entry: keeco-projects
@@ -317,18 +306,6 @@ spec:
         projects:
           resourceType: projects
           action: project.materials.remove
-    project.material.read:
-      kind: session
-      activity: resourceRead
-      entry: keeco-projects
-      version: 1.0.0
-      title: project.material.read
-      description: project.material.read
-      availability: host
-      permissions:
-        projects:
-          resourceType: projects
-          action: project.material.read
     project.sessions.search:
       kind: session
       activity: resourceRead
@@ -341,116 +318,3 @@ spec:
         projects:
           resourceType: projects
           action: project.sessions.search
-    project.git.status:
-      kind: session
-      activity: resourceRead
-      entry: keeco-projects
-      version: 1.0.0
-      title: project.git.status
-      description: project.git.status
-      availability: host
-      permissions:
-        projects:
-          resourceType: projects
-          action: project.git.status
-    project.git.diff:
-      kind: session
-      activity: resourceRead
-      entry: keeco-projects
-      version: 1.0.0
-      title: project.git.diff
-      description: project.git.diff
-      availability: host
-      permissions:
-        projects:
-          resourceType: projects
-          action: project.git.diff
-    project.git.log:
-      kind: session
-      activity: resourceRead
-      entry: keeco-projects
-      version: 1.0.0
-      title: project.git.log
-      description: project.git.log
-      availability: host
-      permissions:
-        projects:
-          resourceType: projects
-          action: project.git.log
-    project.git.commit:
-      kind: session
-      entry: keeco-projects
-      version: 1.0.0
-      title: project.git.commit
-      description: project.git.commit
-      availability: host
-      permissions:
-        projects:
-          resourceType: projects
-          action: project.git.commit
-    project.git.review:
-      kind: session
-      entry: keeco-projects
-      version: 1.0.0
-      title: project.git.review
-      description: project.git.review
-      availability: host
-      permissions:
-        projects:
-          resourceType: projects
-          action: project.git.review
-    project.git.index_update:
-      kind: session
-      entry: keeco-projects
-      version: 1.0.0
-      title: project.git.index_update
-      description: project.git.index_update
-      availability: host
-      permissions:
-        projects:
-          resourceType: projects
-          action: project.git.index_update
-    project.git.commit_staged:
-      kind: session
-      entry: keeco-projects
-      version: 1.0.0
-      title: project.git.commit_staged
-      description: project.git.commit_staged
-      availability: host
-      permissions:
-        projects:
-          resourceType: projects
-          action: project.git.commit_staged
-    project.git.branch_change:
-      kind: session
-      entry: keeco-projects
-      version: 1.0.0
-      title: project.git.branch_change
-      description: project.git.branch_change
-      availability: host
-      permissions:
-        projects:
-          resourceType: projects
-          action: project.git.branch_change
-    project.git.conflict_resolve:
-      kind: session
-      entry: keeco-projects
-      version: 1.0.0
-      title: project.git.conflict_resolve
-      description: project.git.conflict_resolve
-      availability: host
-      permissions:
-        projects:
-          resourceType: projects
-          action: project.git.conflict_resolve
-    project.git.operation:
-      kind: session
-      entry: keeco-projects
-      version: 1.0.0
-      title: project.git.operation
-      description: project.git.operation
-      availability: host
-      permissions:
-        projects:
-          resourceType: projects
-          action: project.git.operation

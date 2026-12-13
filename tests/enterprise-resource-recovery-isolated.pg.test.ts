@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { setTimeout as delay } from 'node:timers/promises';
 import { newEntityId } from '@keeco/ids';
-import { PgProjectFiles, PgProjects } from '@keeco/session';
+import { pgProjectFiles, pgProjects } from '@keeco/session';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
 import { bindResourceRun } from './helpers/bound-resource-run.js';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
@@ -50,10 +50,10 @@ it('withdraws the enterprise membership from a bound Run across restart while th
     await w.pool.query(
       `INSERT INTO capability_enterprise_policies
          (tenant_id,capability,allow_use,allow_delegation,allow_persistent,require_confirmation,updated_by)
-       VALUES($1,'project.files.write',true,true,false,true,$2),($1,'memory.write',true,true,false,true,$2)`,
+       VALUES($1,'workspace.files.write',true,true,false,true,$2),($1,'memory.write',true,true,false,true,$2)`,
       [member.tenantId, member.userId]
     );
-    const projects = new PgProjects(w.pool);
+    const projects = pgProjects(w.pool);
     const orgProject = await projects.create(member, {
       name: 'Organization project',
       description: '',
@@ -65,16 +65,16 @@ it('withdraws the enterprise membership from a bound Run across restart while th
       commandKey: 'own'
     });
     const org = await bindResourceRun(w, member, account, orgProject.id, [
-      'project.files.write',
+      'workspace.files.write',
       'memory.write'
     ]);
     const own = await bindResourceRun(w, personal, account, ownProject.id, [
-      'project.files.write',
+      'workspace.files.write',
       'memory.write'
     ]);
     const write = (resource: typeof org, expectedVersion: number, content: string) =>
       resource.dispatch(
-        'project.files.write',
+        'workspace.files.write',
         { path: 'report.txt', expectedVersion, content },
         true
       );
@@ -118,7 +118,7 @@ it('withdraws the enterprise membership from a bound Run across restart while th
     // Hold the project row until we can observe both database waiters. The file
     // writer must hold the membership while the exit request waits behind it.
     const locker = await w.pool.connect();
-    const files = new PgProjectFiles(w.pool);
+    const files = pgProjectFiles(w.pool);
     let leaving: ReturnType<typeof post>;
     let writing: ReturnType<typeof files.write> | undefined;
     try {
@@ -178,7 +178,7 @@ it('withdraws the enterprise membership from a bound Run across restart while th
         ).rows
       ).toEqual([{ body: projectMemory.text, revision: readable.json().revision }]);
       await expect(
-        new PgProjectFiles(w.pool).write(member, orgProject.id, {
+        pgProjectFiles(w.pool).write(member, orgProject.id, {
           path: 'report.txt',
           expectedVersion: 1,
           content: 'After departure'
@@ -299,12 +299,12 @@ it('keeps removed team Runs revoked after the same member rejoins, including Run
       accountId: guest.accountId,
       sessionId: String(session.id)
     };
-    const project = await new PgProjects(w.pool).create(member, {
+    const project = await pgProjects(w.pool).create(member, {
       name: 'Team project',
       description: '',
       commandKey: 'team'
     });
-    const bind = () => bindResourceRun(w, member, proof, project.id, ['project.files.write']);
+    const bind = () => bindResourceRun(w, member, proof, project.id, ['workspace.files.write']);
     const sealed = await bind();
     const historical = await bind();
     await w.pool.query("UPDATE agent_runs SET input=input-'enterpriseMembership' WHERE id=$1", [

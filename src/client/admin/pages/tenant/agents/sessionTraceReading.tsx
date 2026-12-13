@@ -1,5 +1,5 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { Button } from '@keeco/components/basic';
+import { Button, Tag } from '@keeco/components/basic';
 import { formatFullDateTime } from '@keeco/shared/domain';
 import { presentMonitorEvent, states, type MonitorEvent } from './sessionMonitorEvents';
 
@@ -240,6 +240,22 @@ export function buildSessionTrace(
   return { runs, loose, requests, requestCount, usageKnown, tokenTotal };
 }
 
+const kindLabels: Record<SessionTracePair['kind'], string> = {
+  model: '模型',
+  tool: '工具',
+  user: '用户',
+  agent: '子智能体',
+  record: '记录'
+};
+
+function statusColor(label: string) {
+  if (/失败|拒绝|中断|撤销|过期/.test(label)) return 'error';
+  if (/等待|需要|尚未确认|取消中|未知|不确定/.test(label)) return 'warning';
+  if (/执行中|排队/.test(label)) return 'processing';
+  if (/成功|完成|已授权|已记录/.test(label)) return 'success';
+  return 'default';
+}
+
 function TracePairView({
   pair,
   onAuthorization
@@ -250,19 +266,13 @@ function TracePairView({
   return (
     <article className="session-trace-pair" id={pair.anchor} data-kind={pair.kind}>
       <div className="session-trace-process">
-        <span>
-          {pair.kind === 'model'
-            ? '模型'
-            : pair.kind === 'tool'
-              ? '工具'
-              : pair.kind === 'user'
-                ? '用户'
-                : pair.kind === 'agent'
-                  ? '子智能体'
-                  : '记录'}
-        </span>
+        <span className="session-trace-kind">{kindLabels[pair.kind]}</span>
         <strong>{pair.title}</strong>
-        {pair.status && <span>{pair.status}</span>}
+        {pair.status && (
+          <Tag bordered={false} color={statusColor(pair.status)}>
+            {pair.status}
+          </Tag>
+        )}
         {pair.at && <time>{pair.at}</time>}
       </div>
       <div className="session-trace-content">
@@ -326,19 +336,17 @@ export function SessionTraceReading({
               {refreshError}。重试读取；刷新只读取记录，不重新执行模型或工具。
             </span>
           </p>
-          {onRetry && (
-            <Button type="text" onClick={onRetry}>
-              重试读取
-            </Button>
-          )}
+          {onRetry && <Button onClick={onRetry}>重试读取</Button>}
         </StatusNotice>
       )}
       {trace.requests.length > 0 && (
-        <div className="session-trace-toolbar">
+        <nav className="session-trace-toolbar" aria-label="跳转到模型请求">
+          <span>跳转到</span>
           {trace.requests.map((request) => (
             <Button
               key={request.anchor}
               type="text"
+              size="small"
               onClick={() =>
                 document.getElementById(request.anchor)?.scrollIntoView({ block: 'start' })
               }
@@ -346,7 +354,7 @@ export function SessionTraceReading({
               {request.label}
             </Button>
           ))}
-        </div>
+        </nav>
       )}
       <div className="session-trace-scroll">
         {canceling && (
@@ -367,7 +375,11 @@ export function SessionTraceReading({
           <section key={run.key} aria-label={run.label}>
             <header className="session-trace-run">
               <strong>{run.label}</strong>
-              {run.status && <span>{states[run.status] ?? run.status}</span>}
+              {run.status && (
+                <Tag bordered={false} color={statusColor(states[run.status] ?? run.status)}>
+                  {states[run.status] ?? run.status}
+                </Tag>
+              )}
               <span>{[run.at, `${run.requestCount} 个模型请求`].filter(Boolean).join(' · ')}</span>
             </header>
             {run.pairs.map((pair) => (

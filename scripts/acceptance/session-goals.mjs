@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { SqliteBudgetReservations } from '@keeco/quota';
+import { openSqliteBudgetReservations } from '@keeco/quota';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
 
 const root = await mkdtemp(join(tmpdir(), 'keeco-goal-controls-'));
@@ -98,7 +98,7 @@ try {
     },
     201
   );
-  const ledger = new SqliteBudgetReservations(host.runtime.context.sqliteDatabase);
+  const ledger = await openSqliteBudgetReservations(host.runtime.context.sqliteDatabase);
   const budget = {
     tenantId: created.goal.tenantId,
     bucket: `goal:${created.goal.id}:tokens`,

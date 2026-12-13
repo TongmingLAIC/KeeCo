@@ -31,7 +31,6 @@
     "apps/api/src/plugin-upload.ts": "packages/plugins/src/composition/plugin-upload.ts",
     "apps/api/src/skill-library-content.ts": "packages/plugins/src/modules/skills/library-content.ts",
     "apps/api/src/whiteboard-render.ts": "packages/plugins/src/modules/whiteboard/host/render.ts",
-    "packages/execution-plane/src/office-history-selection.ts": "packages/plugins/src/modules/office/host/history-selection.ts",
     "packages/execution-plane/src/office-history-tools.ts": "packages/plugins/src/modules/office/host/history-tools.ts",
     "packages/execution-plane/src/office-preference-history.ts": "packages/plugins/src/modules/office/host/preference-history.ts"
   }

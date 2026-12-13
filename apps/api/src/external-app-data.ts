@@ -1,10 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import {
-  credentialKey,
-  type CredentialStore,
-  type CredentialMutationReader
-} from '@keeco/credentials';
+import { credentialKey, type CredentialStore, type CredentialReader } from '@keeco/credentials';
 
 const bindingSchema = z.strictObject({
   installationId: z.uuidv7(),
@@ -32,40 +28,36 @@ export function externalAppResourceHash(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }
 
-/** Ciphertext only. The host supplies its existing SQLite/PG/object-storage
- * adapter. No installation, identity, permission or content authority lives here. */
+/** Ciphertext only. No installation, identity, permission or content authority
+ * lives here. A call given a reader runs on that open transaction alone. */
 export interface ExternalAppDataStorage {
   /** Optional maintenance port. Scan uses stable composite-key ordering. Replace
    * compares the exact observed ciphertext and fails rather than losing a write. */
   scan?(
     installationId: string,
     after: ExternalAppDataPosition | undefined,
-    reader?: CredentialMutationReader
+    reader?: CredentialReader
   ): Promise<ExternalAppDataRow[]>;
   replace?(
     installationId: string,
     row: ExternalAppDataRow,
     sealed: string,
-    reader?: CredentialMutationReader
+    reader?: CredentialReader
   ): Promise<void>;
   read(
     installationId: string,
     partition: string,
     resourceKey: string,
-    reader?: CredentialMutationReader
+    reader?: CredentialReader
   ): Promise<string | null>;
   write(
     installationId: string,
     partition: string,
     resourceKey: string,
     sealed: string,
-    reader?: CredentialMutationReader
+    reader?: CredentialReader
   ): Promise<void>;
-  clear(
-    installationId: string,
-    partition?: string,
-    reader?: CredentialMutationReader
-  ): Promise<void>;
+  clear(installationId: string, partition?: string, reader?: CredentialReader): Promise<void>;
 }
 
 /** Bound by the trusted composition root to the current actor. Must verify the
@@ -76,18 +68,17 @@ export type ExternalAppDataAuthorize = (
   binding: ExternalAppDataBinding,
   action: ExternalAppDataAction,
   scope: { partition: string; resourceKey?: string },
-  reader?: CredentialMutationReader
+  reader?: CredentialReader
 ) => Promise<void>;
 
-/** Required final authority fence: SQLite assemblies use the existing worker
- * commit predicates; PG assemblies lock/check authority through the supplied
- * credential transaction reader. Never acquire a second pool connection from
- * this callback. The fence must remain effective through the actual commit. */
+/** Required final authority fence, effective through the actual commit. Given
+ * a reader, it checks and holds authority through that reader alone: the open
+ * transaction that commits the key record and the ciphertext together. */
 export type ExternalAppDataCommitGuard = <T>(
   binding: ExternalAppDataBinding,
   action: 'provision' | 'destroy' | 'write' | 'clear-private' | 'rotate',
   scope: { partition: string; resourceKey?: string },
-  reader: CredentialMutationReader | undefined,
+  reader: CredentialReader | undefined,
   task: () => Promise<T>
 ) => Promise<T>;
 
@@ -308,7 +299,7 @@ export class ExternalAppData {
     // resource/egress decision while a credential lock is pending.
     const data = Buffer.from(bytes);
     try {
-      await this.credentials.modifyRecord(
+      await this.credentials.transactRecord(
         binding.tenantId,
         this.address(binding),
         async (current, reader) => {
@@ -359,7 +350,7 @@ export class ExternalAppData {
     this.validateScope(partition, resourceKey);
     let plaintext: Uint8Array | null = null;
     try {
-      await this.credentials.modifyRecord(
+      await this.credentials.transactRecord(
         binding.tenantId,
         this.address(binding),
         async (current, reader) => {
@@ -395,7 +386,7 @@ export class ExternalAppData {
           return undefined;
         }
       );
-      // The credential transaction itself may yield at commit time.
+      // The transaction may yield at commit time.
       await this.authorize(binding, 'read', { partition, resourceKey });
       const current = recordOf(
         await this.credentials.readRecord(binding.tenantId, this.address(binding)),
@@ -421,9 +412,9 @@ export class ExternalAppData {
   }
 
   /** Management-only maintenance. Publish both keys before replacing any row;
-   * interrupted SQLite writes remain readable and a retry resumes the same key.
-   * Scanning restarts at the beginning, so no independent progress authority is
-   * needed. Old v1 records require original names solely to authenticate old AAD.
+   * an interrupted pass leaves every row readable and a retry resumes the same
+   * key. Scanning restarts at the beginning, so no independent progress
+   * authority is needed. Old v1 records require original names solely to authenticate old AAD.
    * Returning complete concerns live rows only, never retained backup erasure. */
   async rotate(
     input: ExternalAppDataBinding,
@@ -442,19 +433,18 @@ export class ExternalAppData {
       if (legacy.has(locator)) throw new Error('external_app_data_legacy_resources_invalid');
       legacy.set(locator, entry.resourceKey);
     }
-    const mutate = (
-      task: (current: unknown, reader?: CredentialMutationReader) => Promise<unknown>
-    ) =>
-      // Outer guard must encompass the final credential write on SQLite. PG
-      // adapters defer row locks to the inner callback's transaction reader.
+    const mutate = (task: (current: unknown, reader?: CredentialReader) => Promise<unknown>) =>
       this.withCommit(binding, 'rotate', { partition: '' }, undefined, () =>
-        this.credentials.modifyRecord(binding.tenantId, this.address(binding), (current, reader) =>
-          this.withCommit(binding, 'rotate', { partition: '' }, reader, async () => {
-            await this.authorize(binding, 'rotate', { partition: '' }, reader);
-            const next = await task(current, reader);
-            await this.authorize(binding, 'rotate', { partition: '' }, reader);
-            return next;
-          })
+        this.credentials.transactRecord(
+          binding.tenantId,
+          this.address(binding),
+          (current, reader) =>
+            this.withCommit(binding, 'rotate', { partition: '' }, reader, async () => {
+              await this.authorize(binding, 'rotate', { partition: '' }, reader);
+              const next = await task(current, reader);
+              await this.authorize(binding, 'rotate', { partition: '' }, reader);
+              return next;
+            })
         )
       );
     const prepared = recordOf(
@@ -480,17 +470,26 @@ export class ExternalAppData {
     );
     if (prepared.state !== 'active') throw new Error('external_app_data_revoked');
     let reencrypted = 0;
-    await mutate(async (current, reader) => {
-      const record = recordOf(current, binding);
-      const key = keyOf(record);
-      try {
-        if (record.state !== 'active' || record.key !== prepared.key)
-          throw new Error('external_app_data_rotation_superseded');
-        if (record.version !== 2 || !record.rotation) return undefined;
-        const target = fingerprint(key);
-        let after: ExternalAppDataPosition | undefined;
-        for (;;) {
-          const rows = await scan(binding.installationId, after, reader);
+    let after: ExternalAppDataPosition | undefined;
+    // One transaction per page. Every write since the first step seals with the
+    // new key, so a pass that reaches the end leaves no row under the old one.
+    for (let last = false; !last;) {
+      let replaced = 0;
+      let reached = after;
+      await mutate(async (current, reader) => {
+        replaced = 0;
+        reached = after;
+        const record = recordOf(current, binding);
+        const key = keyOf(record);
+        try {
+          if (record.state !== 'active' || record.key !== prepared.key)
+            throw new Error('external_app_data_rotation_superseded');
+          if (record.version !== 2 || !record.rotation) {
+            last = true;
+            return undefined;
+          }
+          const target = fingerprint(key);
+          const rows = await scan(binding.installationId, reached, reader);
           if (rows.length > EXTERNAL_APP_DATA_PAGE_SIZE)
             throw new Error('external_app_data_scan_invalid');
           await this.authorize(binding, 'rotate', { partition: '' }, reader);
@@ -498,13 +497,13 @@ export class ExternalAppData {
             partitionSchema.parse(row.partition);
             if (
               !/^[a-f0-9]{64}$/.test(row.resourceHash) ||
-              (after &&
-                (row.partition < after.partition ||
-                  (row.partition === after.partition && row.resourceHash <= after.resourceHash)))
+              (reached &&
+                (row.partition < reached.partition ||
+                  (row.partition === reached.partition &&
+                    row.resourceHash <= reached.resourceHash)))
             )
               throw new Error('external_app_data_scan_invalid');
-            // The credential lock spans the scan and replacements. CAS additionally
-            // protects against adapters writing outside that owner contract.
+            // The compare-and-set refuses a row another writer replaced meanwhile.
             const opened = unseal(
               binding,
               row.partition,
@@ -521,28 +520,31 @@ export class ExternalAppData {
                   seal(binding, row.partition, row.resourceHash, key, opened.bytes),
                   reader
                 );
-                reencrypted++;
+                replaced++;
               }
             } finally {
               opened.bytes.fill(0);
             }
             await this.authorize(binding, 'rotate', { partition: '' }, reader);
-            after = { partition: row.partition, resourceHash: row.resourceHash };
+            reached = { partition: row.partition, resourceHash: row.resourceHash };
           }
-          if (rows.length < EXTERNAL_APP_DATA_PAGE_SIZE) break;
+          if (rows.length === EXTERNAL_APP_DATA_PAGE_SIZE) return undefined;
+          last = true;
+          return { version: 2, state: 'active', binding, key: record.key };
+        } finally {
+          key.fill(0);
         }
-        return { version: 2, state: 'active', binding, key: record.key };
-      } finally {
-        key.fill(0);
-      }
-    });
+      });
+      reencrypted += replaced;
+      after = reached;
+    }
     return { complete: true, reencrypted };
   }
 
   async clearPrivatePartition(input: ExternalAppDataBinding, partition: string): Promise<void> {
     const binding = bindingSchema.parse(input);
     z.uuidv7().parse(partition);
-    await this.credentials.modifyRecord(
+    await this.credentials.transactRecord(
       binding.tenantId,
       this.address(binding),
       async (current, reader) => {
@@ -556,9 +558,8 @@ export class ExternalAppData {
     );
   }
 
-  /** Key creation/removal changes recoverability. Keep SQLite predicates around
-   * the actual credential commit, and PG checks/locks on the same transaction
-   * reader. Authorization inside the mutation alone does not fence its commit. */
+  /** Key creation/removal changes recoverability. Authorization inside the
+   * mutation alone does not fence its commit: both guards enclose it. */
   private mutateKey(
     binding: ExternalAppDataBinding,
     action: 'provision' | 'destroy',
@@ -566,7 +567,7 @@ export class ExternalAppData {
   ): Promise<unknown> {
     const scope = { partition: '' };
     return this.withCommit(binding, action, scope, undefined, () =>
-      this.credentials.modifyRecord(binding.tenantId, this.address(binding), (current, reader) =>
+      this.credentials.transactRecord(binding.tenantId, this.address(binding), (current, reader) =>
         this.withCommit(binding, action, scope, reader, async () => {
           await this.authorize(binding, action, scope, reader);
           const next = await mutate(current);

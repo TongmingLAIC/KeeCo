@@ -1,4 +1,3 @@
-import type { PoolClient } from 'pg';
 import type { AgentCreationEvidence } from './creation-evidence.js';
 import type { AgentDerivationSource } from './source-evidence.js';
 import type { AgentServiceLicense, AgentServiceLicenseRevocation } from './service-license.js';
@@ -76,8 +75,12 @@ export interface AuthoringListOptions {
 export type WorkflowListOptions = AuthoringListOptions;
 
 export interface AgentPlatformStore {
-  /** Trusted source consumption only; absent adapters cannot issue guarded preparation receipts. */
-  withReadCommitGuard?<T>(task: () => Promise<T>): Promise<T>;
+  /**
+   * Trusted source consumption only: every commit `task` makes takes effect only
+   * while the tenant's Agent state is still as it was when the guard began.
+   * Absent adapters cannot issue guarded preparation receipts.
+   */
+  readonly withReadCommitGuard?: <T>(tenantId: string, task: () => Promise<T>) => Promise<T>;
   insertServiceLicense(record: AgentServiceLicense): Promise<AgentServiceLicense>;
   replaceServiceLicense(
     record: AgentServiceLicense,
@@ -106,11 +109,7 @@ export interface AgentPlatformStore {
   findAgentByIdempotencyKey(tenantId: string, key: string): Promise<AgentRecord | null>;
   listAgents(tenantId: string, options?: AuthoringListOptions): Promise<AgentRecord[]>;
 
-  getDraft(
-    tenantId: string,
-    agentId: string,
-    options?: { client: PoolClient; lock: 'share' }
-  ): Promise<AgentDraftRecord | null>;
+  getDraft(tenantId: string, agentId: string): Promise<AgentDraftRecord | null>;
   /** Throws agent_version_conflict when expectedVersion no longer matches. */
   saveDraft(
     draft: AgentDraftRecord,
@@ -241,11 +240,7 @@ export interface AgentPlatformStore {
   listWorkflows(tenantId: string, options?: WorkflowListOptions): Promise<WorkflowRecord[]>;
   saveWorkflow(workflow: WorkflowRecord, expectedVersion: number): Promise<void>;
 
-  getWorkflowDraft(
-    tenantId: string,
-    workflowId: string,
-    options?: { client: PoolClient; lock: 'share' }
-  ): Promise<WorkflowDraftRecord | null>;
+  getWorkflowDraft(tenantId: string, workflowId: string): Promise<WorkflowDraftRecord | null>;
   saveWorkflowDraft(draft: WorkflowDraftRecord, expectedVersion: number): Promise<void>;
 
   getWorkflowEditorDocument(

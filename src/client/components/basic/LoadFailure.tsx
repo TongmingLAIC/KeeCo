@@ -2,8 +2,11 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
+  useRef,
   useState,
   type ReactNode
 } from 'react';
@@ -12,6 +15,7 @@ import { X } from 'lucide-react';
 import { Button, IconButton } from './Controls';
 import { StatusNotice } from './StatusNotice';
 import { Disclosure } from './Disclosure';
+import { onServiceRecovered, useServiceUnavailable } from '../../shared/api/serviceAvailability';
 
 type Retry = () => unknown;
 type Failure = {
@@ -51,9 +55,11 @@ export function LoadFailureScope({
         return next;
       });
   }, []);
+  const unavailable = useServiceUnavailable();
+  useRetryOnRecovery(failures);
   return (
     <FailureContext.Provider value={register}>
-      {visible && failures.size > 0 && (
+      {visible && !unavailable && failures.size > 0 && (
         <FailureNotice
           failures={failures}
           summary={summary}
@@ -81,10 +87,37 @@ export function LoadFailure({
     () => register?.(id, { title, description, onRetry, isFetching, primary, retryLabel, action }),
     [register, id, title, description, onRetry, isFetching, primary, retryLabel, action]
   );
-  return register ? null : (
-    <FailureNotice
-      failures={new Map([[id, { title, description, onRetry, isFetching, retryLabel, action }]])}
-    />
+  const unavailable = useServiceUnavailable();
+  const own = useMemo(
+    () => new Map([[id, { title, description, onRetry, isFetching, retryLabel, action }]]),
+    [id, title, description, onRetry, isFetching, retryLabel, action]
+  );
+  useRetryOnRecovery(register ? undefined : own);
+  return register || unavailable ? null : <FailureNotice failures={own} />;
+}
+
+export function useInLoadFailureScope(): boolean {
+  return useContext(FailureContext) !== null;
+}
+
+/** The shell reports the outage once; the reads it interrupted run again when it ends. */
+function useRetryOnRecovery(failures: Map<string, Failure> | undefined) {
+  const current = useRef(failures);
+  useEffect(() => {
+    current.current = failures;
+  });
+  useEffect(
+    () =>
+      onServiceRecovered(() => {
+        const retries = new Set<Retry>();
+        for (const failure of current.current?.values() ?? [])
+          if (failure.onRetry && !failure.isFetching) retries.add(failure.onRetry);
+        for (const retry of retries)
+          void Promise.resolve()
+            .then(retry)
+            .catch(() => {});
+      }),
+    []
   );
 }
 

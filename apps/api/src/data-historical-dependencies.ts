@@ -1,3 +1,4 @@
+import { sessionSourceFiles } from '@keeco/plugins/data/host/project-files';
 import { isBindingIntact, type RunRecord, type RunToolEvidence } from '@keeco/agent-runtime';
 import { sameLocalOwnerExecutionAuthority } from '@keeco/contracts';
 import {
@@ -240,9 +241,11 @@ async function selectRetainedDataDependencies(
     const files = options.projectFiles;
     if (projectSources.length && !files)
       throw new Error('application_dependency_source_unavailable');
-    const projectId = projectSources.length
-      ? (await observed(() => files!.target(actorRef, sessionId))).projectId
+    const target = projectSources.length
+      ? await observed(() => files!.target(actorRef, sessionId))
       : undefined;
+    const projectId = target?.projectId;
+    const sources = files && sessionSourceFiles(files, sessionId);
     const selected: { fileId: string; path: string }[] = [];
     for (const ref of projectSources) {
       if (ref.resource.kind !== 'keeco')
@@ -250,7 +253,7 @@ async function selectRetainedDataDependencies(
       const fileId = ref.resource.entityId;
       selected.push({
         fileId,
-        path: await observed(() => files!.files.sourcePath(actorRef, projectId!, fileId))
+        path: await observed(() => sources!.sourcePath(actorRef, projectId!, fileId))
       });
     }
     const staticDependencies = applicationCallDependencies(tool, args);
@@ -259,7 +262,7 @@ async function selectRetainedDataDependencies(
         [
           ...staticDependencies,
           ...selected.map(({ path }) => ({
-            capability: 'project.files.read',
+            capability: 'workspace.files.read',
             arguments: { path }
           }))
         ].map((dependency) => [permissionDigest(dependency), dependency])
@@ -270,15 +273,14 @@ async function selectRetainedDataDependencies(
       permissionDigest(dependencies) === permissionDigest(staticDependencies);
     const validatePaths = async () => {
       await validate();
-      if (
-        projectId &&
-        (await observed(() => files!.target(actorRef, sessionId))).projectId !== projectId
-      )
-        throw new Error('application_dependency_source_changed');
+      if (target) {
+        const current = await observed(() => files!.target(actorRef, sessionId));
+        if (current.projectId !== target.projectId || current.revision !== target.revision)
+          throw new Error('application_dependency_source_changed');
+      }
       for (const row of selected) {
         if (
-          (await observed(() => files!.files.sourcePath(actorRef, projectId!, row.fileId))) !==
-          row.path
+          (await observed(() => sources!.sourcePath(actorRef, projectId!, row.fileId))) !== row.path
         )
           throw new Error('application_dependency_source_changed');
       }
@@ -305,8 +307,8 @@ async function selectRetainedDataDependencies(
                 return value;
               })
             );
-          return dependencies.length && options.withProjectRead
-            ? options.withProjectRead(actorRef, consume)
+          return dependencies.length && files?.withWorkspaceRead
+            ? files.withWorkspaceRead(actorRef, sessionId, projectId, consume)
             : consume();
         })
     };

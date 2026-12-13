@@ -9,7 +9,7 @@ import { canonicalRoleList, type InMemoryIdentityStore } from '@keeco/identity';
  * The injection seam in buildApp is split: `options.identity` replaces the
  * AUTHENTICATION plane (sessions, logins — the injected memory service),
  * while the AUTHORIZATION plane always reads PostgreSQL (the hoisted
- * PgIdentityStore + PgRoleDirectoryStore). A user that exists only in the
+ * SqlIdentityStore + SqlRoleDirectoryStore). A user that exists only in the
  * memory store is unknown_subject to every directory judgment — the 403s
  * behind the catalog-admin collection attempt.
  *

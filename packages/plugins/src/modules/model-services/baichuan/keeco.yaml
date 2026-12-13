@@ -1,0 +1,33 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Model
+metadata:
+  namespace: keeco
+  name: baichuan
+  version: 0.1.0
+  title: '百川智能'
+  i18n: { en-US: { title: Baichuan AI } }
+spec:
+  credentials:
+    api-key: { label: API Key, secret: true }
+  endpoints:
+    baichuan:
+      title: '百川智能'
+      i18n: { en-US: { title: Baichuan AI } }
+      baseUrl: https://api.baichuan-ai.com/v1
+      credentialOptions: [api-key]
+  services:
+    language:
+      routes:
+        baichuan:
+          endpoint: baichuan
+          protocol: openai.chat
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: openai.models }
+          setup:
+            order: 15
+            suggestedModel: 'Baichuan4-Turbo'
+            models:
+              - { id: Baichuan4-Turbo, contextLength: 32768 }
+              - { id: Baichuan4-Air, contextLength: 32768 }
+              - { id: Baichuan3-Turbo, contextLength: 32768 }
+              - { id: Baichuan3-Turbo-128k, contextLength: 131072 }

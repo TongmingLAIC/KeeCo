@@ -1,4 +1,4 @@
-import { projectFilePathSchema } from '@keeco/contracts';
+import { currentCapabilityId, projectFilePathSchema } from '@keeco/contracts';
 import {
   callFileCategory,
   decodeCallValue,
@@ -24,17 +24,20 @@ export interface CallFile {
 }
 
 export interface SavedProjectFile {
+  itemId: string;
   path: string;
   version: number;
   digest: string;
 }
 
 /** Recognize the project file owner's mutation receipt, including native envelopes. */
-export function savedProjectFile(payload: unknown): SavedProjectFile | undefined {
+export function savedProjectFile(item: SessionItemView): SavedProjectFile | undefined {
+  const payload = item.payload;
   const data = record(payload);
   if (data?.externalActivity) return;
-  const tool = data?.tool ?? data?.title;
-  if (tool !== 'project.files.write' && tool !== 'project.files.edit') return;
+  const identity = data?.tool ?? data?.title;
+  const tool = typeof identity === 'string' ? currentCapabilityId(identity) : undefined;
+  if (tool !== 'workspace.files.write' && tool !== 'workspace.files.edit') return;
   const call = presentCall(payload);
   if (call.identity !== tool || call.status !== 'succeeded' || call.error) return;
   const file = record(record(call.callResult)?.file);
@@ -50,7 +53,7 @@ export function savedProjectFile(payload: unknown): SavedProjectFile | undefined
     !/^(?:sha256:)?[a-f0-9]{64}$/.test(digest)
   )
     return;
-  return { path, version, digest };
+  return { itemId: item.itemId, path, version, digest };
 }
 
 function string(value: unknown): string | undefined {
@@ -91,10 +94,10 @@ export function callFile(
   if (
     ['succeeded', 'completed'].includes(view.status) &&
     fields?.isError !== true &&
-    (['project.files.write', 'project.files.edit', 'project.files.remove'].includes(
+    (['workspace.files.write', 'workspace.files.edit', 'workspace.files.remove'].includes(
       view.identity
     ) ||
-      (view.identity === 'project.files.remove_node' && result?.kind === 'file'))
+      (view.identity === 'workspace.files.remove_node' && result?.kind === 'file'))
   ) {
     projectChangePath = projectFilePathSchema.safeParse(
       record(result?.file)?.path ?? result?.path ?? args?.path
@@ -107,7 +110,7 @@ export function callFile(
       ? string(view.activity?.target)
       : undefined);
   const projectReadPath =
-    view.identity === 'project.files.read' &&
+    view.identity === 'workspace.files.read' &&
     ['succeeded', 'completed'].includes(view.status) &&
     fields?.isError !== true
       ? projectFilePathSchema.safeParse(path).data

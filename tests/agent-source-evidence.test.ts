@@ -6,8 +6,8 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import {
   InMemoryAgentPlatformStore,
-  SqliteAgentPlatformStore,
-  ConstructionService
+  ConstructionService,
+  openSqliteAgentPlatformStore
 } from '@keeco/agent-platform';
 import { agentSourceContract, seedAgentSource } from './helpers/agent-source-evidence.js';
 
@@ -24,7 +24,7 @@ describe('source evidence in isolated SQLite', () => {
     cleanup.push(() => rm(root, { recursive: true, force: true }));
     const db = await SqliteDatabase.open(join(root, 'data.sqlite'));
     cleanup.push(() => db.close());
-    return SqliteAgentPlatformStore.open(db);
+    return openSqliteAgentPlatformStore(db);
   });
 });
 
@@ -34,12 +34,12 @@ it('reopens exact source history and rejects corrupted persisted evidence', asyn
   const path = join(root, 'data.sqlite');
   let db = await SqliteDatabase.open(path);
   cleanup.push(() => db.close());
-  let store = await SqliteAgentPlatformStore.open(db);
+  let store = await openSqliteAgentPlatformStore(db);
   const { agent, scope } = await seedAgentSource(store);
   const before = (await store.getDraft(scope.tenantId, agent.id))!;
   await db.close();
   db = await SqliteDatabase.open(path);
-  store = await SqliteAgentPlatformStore.open(db);
+  store = await openSqliteAgentPlatformStore(db);
   expect(await store.getDraft(scope.tenantId, agent.id)).toEqual(before);
   expect(await store.getDraft(newEntityId(), agent.id)).toBeNull();
   const state = new InMemoryAgentPlatformStore();

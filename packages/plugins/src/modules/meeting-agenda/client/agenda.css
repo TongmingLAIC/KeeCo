@@ -225,14 +225,6 @@ a.meeting-agenda-recover {
   min-width: 0;
   max-width: 100%;
 }
-@media (max-width: 600px) {
-  .meeting-agenda-page:not(.meeting-agenda-embedded) {
-    padding: 16px;
-  }
-  .meeting-agenda-grid {
-    gap: 12px;
-  }
-}
 
 .meeting-agenda-row {
   display: grid;

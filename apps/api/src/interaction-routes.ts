@@ -7,6 +7,7 @@
  * not exist yet — nothing here pretends they do.
  */
 
+import { requestOwner } from './host.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
@@ -210,10 +211,7 @@ export function registerInteractionRoutes(app: FastifyInstance, options: Interac
       // never the legacy user id. A session without one (trusted-local, or
       // a compat subject whose account cannot be resolved) refuses
       // explicitly with 403; it does not fall back to user.id.
-      const subjectId =
-        request.localActor?.ownerId ??
-        request.accountPrincipal?.authentication.accountId ??
-        request.sessionPrincipal?.accountId;
+      const subjectId = requestOwner(request)?.id;
       if (!subjectId)
         throw new AccountResolutionRequiredError(
           '会话未能解析到权威账号（accountId），交互资源面拒绝访问。'

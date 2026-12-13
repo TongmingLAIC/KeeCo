@@ -1,6 +1,6 @@
 import type { CallCorrelationRecord } from '@keeco/harness';
 import type { SessionStore } from '@keeco/plugins/sessions';
-import type { Pool } from 'pg';
+import type { EngineValue, StorageEngine } from '@keeco/storage/driver';
 import {
   isRoutineLookup,
   readNativeFinalization,
@@ -15,10 +15,8 @@ import { creatorModelReceipt } from '@keeco/plugins/authoring';
  * A model dispatch owns its reply. Run settlement never replaces it with
  * the last reply of a different dispatch in the same execution.
  *
- * Host-neutral: all dialect-specific reads live behind
- * `SessionMessageEvidenceSource`. `PgSessionModelMessages` is the cloud
- * wrapper; the desktop composes the same class with a SQLite evidence
- * source and the same `RunLedgerPort`.
+ * Host-neutral: every host reads its ledger through
+ * `SessionMessageEvidenceSource` over its engine and its `RunLedgerPort`.
  */
 
 /** One legacy `agent_calls` row, in the shape the message readers expect. */
@@ -63,9 +61,49 @@ export interface SessionMessageEvidenceSource {
   terminalModelCalls(runId: string): Promise<SessionMessageLegacyCall[]>;
 }
 
-/** Postgres `agent_runs` / `agent_calls` — the cloud evidence source. */
-export class PgSessionMessageEvidenceSource implements SessionMessageEvidenceSource {
-  constructor(private readonly pool: Pool) {}
+const LEGACY_CALL_COLUMNS =
+  'id, run_id, kind, status, result, error, input, capability_id, created_at, updated_at';
+
+const parseJson = (value: EngineValue | undefined): unknown => {
+  if (typeof value !== 'string') return null;
+  try {
+    return JSON.parse(value) as unknown;
+  } catch {
+    return null;
+  }
+};
+
+/** Tool inputs carry only their call identity; the arguments stay in the ledger. */
+const legacyCall = (
+  row: Record<string, EngineValue>
+): SessionMessageLegacyCall & { runId: string } => {
+  const kind = String(row['kind']) as CallRecord['kind'];
+  const input = parseJson(row['input']) as Record<string, unknown> | null;
+  return {
+    id: String(row['id']),
+    runId: String(row['run_id']),
+    kind,
+    status: String(row['status']) as CallRecord['status'],
+    result: parseJson(row['result']) as CallRecord['result'],
+    error: parseJson(row['error']) as CallRecord['error'],
+    input:
+      kind === 'tool'
+        ? {
+            toolCallId: input?.['toolCallId'] ?? null,
+            rawArguments: input?.['rawArguments'] ?? null
+          }
+        : {},
+    capabilityId: String(row['capability_id']),
+    createdAt: new Date(String(row['created_at'])),
+    updatedAt: new Date(String(row['updated_at']))
+  };
+};
+
+const placeholders = (count: number) => Array.from({ length: count }, () => '?').join(',');
+
+/** `agent_runs` / `agent_calls` evidence on any host's engine. */
+export class SqlSessionMessageEvidenceSource implements SessionMessageEvidenceSource {
+  constructor(private readonly engine: Pick<StorageEngine, 'query'>) {}
 
   async boundRunIds(
     scope: { tenantId: string },
@@ -73,44 +111,42 @@ export class PgSessionMessageEvidenceSource implements SessionMessageEvidenceSou
     runIds: readonly string[]
   ): Promise<string[]> {
     if (!runIds.length) return [];
-    const bound = await this.pool.query<{ id: string }>(
-      "SELECT id FROM agent_runs WHERE id=ANY($1::text[]) AND tenant_id=$2 AND session_id=$3 AND run_role<>'child'",
-      [[...new Set(runIds)], scope.tenantId, sessionId]
+    const ids = [...new Set(runIds)];
+    const bound = await this.engine.query(
+      `SELECT id FROM agent_runs WHERE tenant_id=? AND session_id=? AND run_role<>'child'
+       AND id IN (${placeholders(ids.length)})`,
+      [scope.tenantId, sessionId, ...ids]
     );
-    return bound.rows.map((row) => row.id);
+    return bound.rows.map((row) => String(row['id']));
   }
 
   async loadLegacyCalls(
     runId: string,
     callIds?: readonly string[]
   ): Promise<SessionMessageLegacyCall[]> {
-    const result = await this.pool.query<SessionMessageLegacyCall>(
-      `SELECT id, kind, status, result, error,
-       CASE WHEN kind='tool' THEN jsonb_build_object(
-         'toolCallId', input->'toolCallId', 'rawArguments', input->'rawArguments'
-       ) ELSE '{}'::jsonb END AS input,
-       capability_id AS "capabilityId", created_at AS "createdAt", updated_at AS "updatedAt"
-       FROM agent_calls WHERE run_id=$1${callIds === undefined ? '' : ' AND id = ANY($2::text[])'}`,
-      callIds === undefined ? [runId] : [runId, [...callIds]]
+    if (callIds?.length === 0) return [];
+    const result = await this.engine.query(
+      `SELECT ${LEGACY_CALL_COLUMNS} FROM agent_calls WHERE run_id=?${
+        callIds === undefined ? '' : ` AND id IN (${placeholders(callIds.length)})`
+      } ORDER BY created_at, id`,
+      [runId, ...(callIds ?? [])]
     );
-    return result.rows;
+    return result.rows.map(legacyCall);
   }
 
   async loadLegacyCallsBatch(
     pairs: readonly { runId: string; callId: string }[]
   ): Promise<SessionMessageLegacyCall[]> {
     if (!pairs.length) return [];
-    const result = await this.pool.query<SessionMessageLegacyCall & { runId: string }>(
-      `SELECT c.run_id AS "runId", c.id, c.kind, c.status, c.result, c.error,
-        CASE WHEN c.kind='tool' THEN jsonb_build_object(
-          'toolCallId', c.input->'toolCallId', 'rawArguments', c.input->'rawArguments'
-        ) ELSE '{}'::jsonb END AS input,
-        c.capability_id AS "capabilityId", c.created_at AS "createdAt", c.updated_at AS "updatedAt"
-       FROM unnest($1::text[], $2::text[]) AS requested(run_id, call_id)
-       JOIN agent_calls c ON c.run_id=requested.run_id AND c.id=requested.call_id`,
-      [pairs.map((pair) => pair.runId), pairs.map((pair) => pair.callId)]
+    const requested = new Set(pairs.map((pair) => JSON.stringify([pair.runId, pair.callId])));
+    const ids = [...new Set(pairs.map((pair) => pair.callId))];
+    const result = await this.engine.query(
+      `SELECT ${LEGACY_CALL_COLUMNS} FROM agent_calls WHERE id IN (${placeholders(ids.length)})`,
+      ids
     );
-    return result.rows;
+    return result.rows
+      .map(legacyCall)
+      .filter((call) => requested.has(JSON.stringify([call.runId, call.id])));
   }
 
   async runsAwaitingProjection(
@@ -119,61 +155,43 @@ export class PgSessionMessageEvidenceSource implements SessionMessageEvidenceSou
     afterId: string,
     limit: number
   ): Promise<SessionMessageRunCandidate[]> {
-    const page = await this.pool.query<{
-      id: string;
-      run_role: string;
-      source_input_seq: number | null;
-      answering_input_seq: number | null;
-    }>(
-      `SELECT r.id, r.run_role,
-         r.input->'sessionContext'->'sourceInputSeq' AS source_input_seq,
-         r.input->'sessionContext'->'answeringInputSeq' AS answering_input_seq
+    const page = await this.engine.query(
+      `SELECT r.id, r.run_role, r.source_input_seq, r.answering_input_seq
        FROM agent_runs r
-       WHERE r.tenant_id=$1 AND r.session_id=$2 AND r.id>$3 AND r.run_role<>'child'
+       WHERE r.tenant_id=? AND r.session_id=? AND r.id>? AND r.run_role<>'child'
        AND (EXISTS (SELECT 1 FROM agent_call_correlations c WHERE c.run_id=r.id
-         AND c.dispatch_state='completed'
-         AND ((c.kind='model' AND (COALESCE(c.receipt->'result'->>'text','')<>'' OR EXISTS (
-           SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(c.receipt->'blocks')='array'
-             THEN c.receipt->'blocks' ELSE '[]'::jsonb END) b
-           WHERE (b->>'type'='text' OR (b->>'type'='reasoning' AND b->'publicSummary'='true'::jsonb))
-             AND COALESCE(b->>'text','')<>'')))
-           OR (c.kind='tool' AND c.intent->'executionPin'->>'capability'='agent.finish'
-             AND c.receipt->>'outcome'='succeeded'
-             AND c.receipt->'result'->'isError'='false'::jsonb
-             AND c.receipt->'result'->'concludesTurn'='true'::jsonb
-             AND c.receipt->'result'->'value'->>'status' IN ('completed','blocked')
-             AND COALESCE(c.receipt->'result'->'value'->>'summary','')<>''))
+         AND c.dispatch_state='completed' AND c.reply_visible
          AND NOT EXISTS (SELECT 1 FROM session_events e WHERE e.session_id=r.session_id
            AND e.source_kind='run' AND e.source_id=r.id
            AND e.source_event_id='message:' || r.id || ':' || c.call_id || ':receipt'))
        OR EXISTS (SELECT 1 FROM agent_calls c WHERE c.run_id=r.id AND c.kind='model'
-         AND c.status IN ('succeeded','failed','canceled')
-         AND (COALESCE(c.result->>'content','')<>'' OR
-           (jsonb_typeof(c.result->'reasoningSummary')='string' AND c.result->>'reasoningSummary'<>''))
+         AND c.status IN ('succeeded','failed','canceled') AND c.reply_visible
          AND NOT EXISTS (SELECT 1 FROM session_events e WHERE e.session_id=r.session_id
            AND e.source_kind='run' AND e.source_id=r.id
            AND e.source_event_id='message:' || r.id || ':' || c.id || ':receipt')))
-       ORDER BY r.id LIMIT $4`,
+       ORDER BY r.id LIMIT ?`,
       [scope.tenantId, sessionId, afterId, limit]
     );
     return page.rows.map((row) => ({
-      runId: row.id,
-      runRole: row.run_role,
-      ...(typeof row.source_input_seq === 'number' ? { sourceInputSeq: row.source_input_seq } : {}),
-      ...(typeof row.answering_input_seq === 'number'
-        ? { answeringInputSeq: row.answering_input_seq }
+      runId: String(row['id']),
+      runRole: String(row['run_role']),
+      ...(typeof row['source_input_seq'] === 'number'
+        ? { sourceInputSeq: row['source_input_seq'] }
+        : {}),
+      ...(typeof row['answering_input_seq'] === 'number'
+        ? { answeringInputSeq: row['answering_input_seq'] }
         : {})
     }));
   }
 
   async terminalModelCalls(runId: string): Promise<SessionMessageLegacyCall[]> {
-    const legacy = await this.pool.query<SessionMessageLegacyCall>(
-      `SELECT id, kind, status, result, error, created_at AS "createdAt", updated_at AS "updatedAt"
-       FROM agent_calls WHERE run_id=$1 AND kind='model' AND status IN ('succeeded','failed','canceled')
+    const legacy = await this.engine.query(
+      `SELECT ${LEGACY_CALL_COLUMNS} FROM agent_calls
+       WHERE run_id=? AND kind='model' AND status IN ('succeeded','failed','canceled')
        ORDER BY created_at, id`,
       [runId]
     );
-    return legacy.rows;
+    return legacy.rows.map(legacyCall);
   }
 }
 
@@ -419,20 +437,6 @@ export class SessionModelMessages {
       if (page.length < 100) break;
       afterId = page[page.length - 1]!.runId;
     }
-  }
-}
-
-/** Compatibility wrapper for existing cloud composition (same behavior as before). */
-export class PgSessionModelMessages extends SessionModelMessages {
-  constructor(
-    pool: Pool,
-    ledger: Pick<
-      import('@keeco/harness').RunLedgerPort,
-      'loadCorrelations' | 'loadCorrelationsBatch'
-    >,
-    store: SessionStore
-  ) {
-    super(new PgSessionMessageEvidenceSource(pool), ledger, store);
   }
 }
 

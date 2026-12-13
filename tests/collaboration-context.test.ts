@@ -5,7 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import {
   AgentRunService,
   EchoModelAdapter,
@@ -26,6 +30,7 @@ import {
   type CollaborationStore,
   type OuterRunRecord
 } from './helpers/retired-collaboration/index.js';
+import { runApproval } from './helpers/permission-policy.js';
 
 const scope = { tenantId: 'context-tenant', workspaceId: 'default' };
 const principal: ExecutionPrincipal = {
@@ -68,6 +73,7 @@ for (const backend of ['memory', 'pg'] as const) {
       context = new CollaborationContextService(store);
       const echo = new EchoModelAdapter();
       runs = new AgentRunService({
+        approvalPolicy: runApproval(ledger),
         store: ledger,
         scope,
         authority: 'context-test',
@@ -137,7 +143,7 @@ for (const backend of ['memory', 'pg'] as const) {
           () => {}
         );
         databases.push({ pool: runtimePool, schema: runtimeSchema });
-        await migrate(runtimePool, resolve('migrations'), runtimeSchema);
+        await migrateTestSchema(runtimePool, runtimeSchema);
         ledger = new PgRunStore(runtimePool);
         store = new PgCollaborationStore(pool);
       } else {
@@ -282,6 +288,7 @@ for (const backend of ['memory', 'pg'] as const) {
         ).rejects.toThrow();
       }
       const missing = new AgentRunService({
+        approvalPolicy: runApproval(ledger),
         store: ledger,
         scope,
         authority: 'unwired',

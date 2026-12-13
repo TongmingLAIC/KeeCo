@@ -1,12 +1,13 @@
+import { migrateTestSchema, dropTestSchema } from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgAkoStore, AkoService } from '@keeco/skills';
-import { PgSkillStore, SkillService, sha256Digest } from '@keeco/skills';
+import { createPool, postgresEngine } from '@keeco/storage';
+import { SqlAkoStore, AkoService } from '@keeco/skills';
+import { SqlSkillStore, SkillService, sha256Digest } from '@keeco/skills';
 
 const configPath = resolve('.local/test-database.yaml');
 const schema = `ako_test_${randomBytes(6).toString('hex')}`;
@@ -19,7 +20,7 @@ describe.runIf(existsSync(configPath))('AKO PostgreSQL evidence', () => {
     const config = await loadConfig(configPath);
     if (!config.database) throw new Error('Integration database is not configured');
     pool = createPool({ ...config.database, schema }, () => {});
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     await pool.query(`INSERT INTO identity_tenants (id, name, status) VALUES ($1, $2, $3)`, [
       actor.tenantId,
       'AKO test',
@@ -29,12 +30,12 @@ describe.runIf(existsSync(configPath))('AKO PostgreSQL evidence', () => {
 
   afterAll(async () => {
     if (!pool) return;
-    await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+    await dropTestSchema(pool, schema);
     await pool.end();
   }, 30_000);
 
   it('persists immutable suites, candidates and paired evaluation evidence', async () => {
-    const skills = new SkillService(new PgSkillStore(pool));
+    const skills = new SkillService(new SqlSkillStore(postgresEngine(pool, { detached: true })));
     const skill = await skills.createSkill({
       tenantId: actor.tenantId,
       key: 'pg_ako',
@@ -53,7 +54,7 @@ describe.runIf(existsSync(configPath))('AKO PostgreSQL evidence', () => {
       }
     });
     const ako = new AkoService({
-      store: new PgAkoStore(pool),
+      store: new SqlAkoStore(postgresEngine(pool, { detached: true })),
       skills,
       authorizeUpgradeDecision: async () => true,
       executor: {
@@ -124,6 +125,25 @@ describe.runIf(existsSync(configPath))('AKO PostgreSQL evidence', () => {
     expect((await skills.getSkill(actor.tenantId, { id: skill.id })).latestRevisionId).toBe(
       published.revisionId
     );
+    // A writer that sets only the body still keeps the compared columns in step.
+    await pool.query(
+      `UPDATE skill_upgrade_requests SET body=jsonb_set(body,'{promotionClaimId}','"legacy"')
+       WHERE tenant_id=$1 AND id=$2`,
+      [actor.tenantId, approval.id]
+    );
+    expect(
+      (
+        await pool.query(
+          'SELECT promotion_claim_id FROM skill_upgrade_requests WHERE tenant_id=$1 AND id=$2',
+          [actor.tenantId, approval.id]
+        )
+      ).rows[0]
+    ).toEqual({ promotion_claim_id: 'legacy' });
+    expect(
+      (await new SqlAkoStore(postgresEngine(pool)).listSuites(actor.tenantId, actor.userId)).map(
+        (row) => row.id
+      )
+    ).toEqual([suite.id]);
     await expect(
       ako.getSuite({ tenantId: 'other', userId: 'bob' }, suite.id)
     ).rejects.toMatchObject({ code: 'ako_suite_not_found' });

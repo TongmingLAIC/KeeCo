@@ -4,7 +4,9 @@ import { pluginReferencesSchema, type PluginReference } from '@keeco/contracts';
 import { ChevronLeft, FileText, Settings2 } from 'lucide-react';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { MarketDetailBack } from './MarketDetailBack';
+import { MobileActionBar } from '../../mobile/MobileActionBar';
+import { MobileChromeScope, useMobilePageChrome } from '../../mobile/MobileShell';
+import { useMarketDetailBack } from './MarketDetailBack';
 import './PluginDetailLayout.css';
 
 import type { PluginDetailSection } from '@keeco/shared/pluginUI/catalogDetail';
@@ -86,12 +88,16 @@ export function CapabilityRecordHeader({
         {icon}
       </div>
       <div className="plugin-detail-identity">
-        <div className="plugin-detail-title">
-          <Heading ref={headingRef} tabIndex={-1}>
-            {name}
-          </Heading>
-          {titleTags}
-        </div>
+        {(name || titleTags) && (
+          <div className="plugin-detail-title">
+            {name && (
+              <Heading ref={headingRef} tabIndex={-1}>
+                {name}
+              </Heading>
+            )}
+            {titleTags}
+          </div>
+        )}
         {(publisher || description || status) && (
           <div className="plugin-detail-summary">
             {publisher && <span className="plugin-publisher">{publisher}</span>}
@@ -105,8 +111,46 @@ export function CapabilityRecordHeader({
   );
 }
 
-/** A continuous product document with a separate, retained management view. */
-export function PluginDetailLayout({
+type PluginDetailLayoutProps = {
+  name: string;
+  titleTags?: ReactNode;
+  publisher?: ReactNode;
+  description?: string;
+  icon: ReactNode;
+  onBack?: () => void;
+  backLabel?: string;
+  actions?: ReactNode;
+  /** The object's single primary action: last in the header, or the mobile bottom action area. */
+  primaryAction?: ReactNode;
+  /** A compact "more" control: last in the header, or the mobile top bar. */
+  more?: ReactNode;
+  factsHeading?: string;
+  factsRef?: Ref<HTMLElement>;
+  facts?: { label: string; value: ReactNode }[];
+  references?: PluginReference[] | undefined;
+  sections?: PluginDetailSection[];
+  management?: ReactNode;
+  showcase?: ReactNode;
+  status?: ReactNode;
+  resourceKind?: 'plugin' | 'skill' | 'agent' | 'mcp' | 'model';
+  backInlineLabel?: string;
+  children?: ReactNode;
+};
+
+/**
+ * A continuous product document with a separate, retained management view.
+ * In the mobile shell its way back and "more" join the top bar and its primary
+ * action the bottom action area.
+ */
+export function PluginDetailLayout(props: PluginDetailLayoutProps) {
+  return (
+    <MobileChromeScope>
+      <PluginDetailDocument {...props} />
+    </MobileChromeScope>
+  );
+}
+
+function PluginDetailDocument({
   name,
   titleTags,
   publisher,
@@ -115,6 +159,8 @@ export function PluginDetailLayout({
   onBack,
   backLabel,
   actions,
+  primaryAction,
+  more,
   facts = [],
   references,
   factsHeading,
@@ -126,32 +172,13 @@ export function PluginDetailLayout({
   resourceKind = 'plugin',
   backInlineLabel,
   children
-}: {
-  name: string;
-  titleTags?: ReactNode;
-  publisher?: ReactNode;
-  description?: string;
-  icon: ReactNode;
-  onBack?: () => void;
-  backLabel?: string;
-  actions?: ReactNode;
-  factsHeading?: string;
-  factsRef?: Ref<HTMLElement>;
-  facts?: { label: string; value: ReactNode }[];
-  references?: PluginReference[] | undefined;
-  sections?: PluginDetailSection[];
-  management?: ReactNode;
-  showcase?: ReactNode;
-  status?: ReactNode;
-  resourceKind?: 'plugin' | 'skill' | 'agent' | 'mcp';
-  backInlineLabel?: string;
-  children?: ReactNode;
-}) {
+}: PluginDetailLayoutProps) {
   const language = useInterfaceLanguage();
   const labels = {
     plugin: ['插件详情', '插件详情正文'],
     skill: ['技能详情', '技能详情正文'],
     mcp: ['MCP 服务', 'MCP 服务详情'],
+    model: ['模型服务详情', '模型服务详情正文'],
     agent: ['智能体详情', '智能体详情正文']
   } as const;
   const [detailTitle, bodyTitle] = labels[resourceKind];
@@ -166,6 +193,7 @@ export function PluginDetailLayout({
   const [visited, setVisited] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
+  const mobileTitle = useRef<HTMLSpanElement>(null);
   const changed = useRef(false);
   const positions = useRef({ detail: 0, management: 0 });
   function scroller() {
@@ -187,29 +215,58 @@ export function PluginDetailLayout({
     if (backInlineLabel === undefined) return;
     const scroller = root.current?.closest('.capabilities-content');
     if (scroller) scroller.scrollTop = 0;
-    title.current?.focus({ preventScroll: true });
+    (mobileTitle.current ?? title.current)?.focus({ preventScroll: true });
   }, [name, backInlineLabel]);
   useLayoutEffect(() => {
     if (!changed.current) return;
     changed.current = false;
     const element = scroller();
     if (element) element.scrollTop = positions.current[managing ? 'management' : 'detail'];
-    title.current?.focus({ preventScroll: true });
+    (mobileTitle.current ?? title.current)?.focus({ preventScroll: true });
   }, [managing]);
-  const back = managing ? (
+  const catalogBack = useMarketDetailBack(onBack, backLabel);
+  const { hoisted, chrome } = useMobilePageChrome({
+    title: (
+      <span tabIndex={-1} ref={mobileTitle}>
+        {managing ? interfaceCopy('管理') : name}
+      </span>
+    ),
+    back: managing
+      ? { onBack: () => switchView(false), label: interfaceCopy(detailTitle) }
+      : onBack
+        ? catalogBack
+        : undefined,
+    actions: more
+  });
+  const back = hoisted ? null : managing ? (
     <IconButton
       label={interfaceCopy(detailTitle)}
       icon={<ChevronLeft size={20} aria-hidden />}
       onClick={() => switchView(false)}
     />
   ) : onBack ? (
-    <MarketDetailBack placement="heading" onBack={onBack} label={backLabel} />
+    <IconButton
+      label={catalogBack.label}
+      icon={<ChevronLeft size={20} aria-hidden />}
+      onClick={catalogBack.onBack}
+    />
   ) : null;
+  const docked = hoisted && primaryAction;
+  const trailing = (
+    <>
+      {actions}
+      {!docked && primaryAction}
+      {!hoisted && more}
+    </>
+  );
+  const hasTrailing = Boolean(actions || (!docked && primaryAction) || (!hoisted && more));
   return (
     <div className="plugin-detail-document" ref={root}>
+      {chrome}
+      {docked && <MobileActionBar primary={primaryAction} />}
       <CapabilityRecordHeader
         back={back ? <div className="plugin-detail-return">{back}</div> : undefined}
-        name={name}
+        name={hoisted && !managing ? '' : name}
         icon={icon}
         titleTags={titleTags}
         publisher={publisher}
@@ -217,7 +274,7 @@ export function PluginDetailLayout({
         status={status}
         headingRef={title}
         actions={
-          management || actions ? (
+          management || hasTrailing ? (
             <>
               {management && !managing && (
                 <Button
@@ -228,22 +285,24 @@ export function PluginDetailLayout({
                   {interfaceCopy('管理')}
                 </Button>
               )}
-              {actions}
+              {trailing}
             </>
           ) : undefined
         }
       />
 
-      {children}
+      <MobileChromeScope>{children}</MobileChromeScope>
       <div
         hidden={managing}
         className="plugin-detail-reading"
         aria-label={interfaceCopy(bodyTitle)}
       >
-        {showcase}
-        {sections.map((section) => (
-          <PluginDetailSectionView key={section.key} section={section} />
-        ))}
+        <MobileChromeScope>
+          {showcase}
+          {sections.map((section) => (
+            <PluginDetailSectionView key={section.key} section={section} />
+          ))}
+        </MobileChromeScope>
         {(about || facts.length > 0 || !!links?.length) && (
           <footer
             className="plugin-detail-metadata"
@@ -285,7 +344,7 @@ export function PluginDetailLayout({
       </div>
       {visited && (
         <div hidden={!managing} className="plugin-detail-management">
-          {management}
+          <MobileChromeScope>{management}</MobileChromeScope>
         </div>
       )}
     </div>

@@ -6,7 +6,7 @@ import type { Context, Plugin } from '@keeco/cordis';
 import type { SqliteDatabase } from '@keeco/storage/local';
 import { ConnectorInvokeError } from '@keeco/connections';
 import { type RepositoryPushHost, type RepositoryPushSource } from '@keeco/repository-hosting';
-import { ProjectError, type SqliteProjects } from '../sessions/index.js';
+import { ProjectError, type SqlProjects } from '../sessions/index.js';
 import type { LocalProjectFolders } from '../projects/local-folders.js';
 import { RepositoryPush, type RepositoryPushTransport } from './repository-push.js';
 import {
@@ -34,7 +34,7 @@ export class LocalRepositoryPushes implements RepositoryPushHost {
   private readonly store: RepositoryPushStore;
   constructor(
     private readonly db: SqliteDatabase,
-    private readonly projects: SqliteProjects,
+    private readonly projects: SqlProjects,
     private readonly folders: LocalProjectFolders,
     private readonly transport: RepositoryPushTransportFactory = (input) =>
       NativeRepositoryPushTransport.open(input)
@@ -304,7 +304,7 @@ declare module '@keeco/cordis' {
 }
 export function createLocalRepositoryPushesPlugin(options: {
   db: SqliteDatabase;
-  projects: SqliteProjects;
+  projects: SqlProjects;
   folders: LocalProjectFolders;
   transport?: RepositoryPushTransportFactory;
 }): Plugin.Object {

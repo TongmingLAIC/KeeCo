@@ -5,10 +5,10 @@ import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
-import { PgIdentityStore, hashPassword } from '@keeco/identity';
+import { SqlIdentityStore, hashPassword } from '@keeco/identity';
 import { buildApp } from '../../apps/api/dist/app.js';
 
 const { TextEncoder, Response, Headers } = globalThis;
@@ -79,7 +79,7 @@ try {
     ).rows[0].n;
   const legacy = async (email, otherTenant = tenantId) => {
     const userId = newEntityId();
-    await new PgIdentityStore(pool).createUser({
+    await new SqlIdentityStore(postgresEngine(pool, { detached: true })).createUser({
       id: userId,
       tenantId: otherTenant,
       email,

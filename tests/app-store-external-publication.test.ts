@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { expect } from 'vitest';
 import * as store from '@keeco/plugin-platform/resources';
 import { SqliteDatabase } from '@keeco/storage';
-import { ArtifactService, SqliteArtifactMetaStore, FsBlobStore } from '@keeco/artifacts';
+import { ArtifactService, FsBlobStore, openSqliteArtifactMetaStore } from '@keeco/artifacts';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { newEntityId } from '@keeco/ids';
 
@@ -15,10 +15,9 @@ it('publishes only after a persisted real scan, protects quarantine bytes and re
   const db = await SqliteDatabase.open(join(root, 'store.sqlite'));
   let service: store.ExternalPublicationService | undefined;
   try {
-    const catalog = await store.SqliteAppStoreCatalog.open(db);
-    const state = await store.SqliteExternalPublicationStore.open(db);
-    const meta = new SqliteArtifactMetaStore(db);
-    await meta.initialize();
+    const catalog = await store.openSqliteAppStoreCatalog(db);
+    const state = await store.openSqliteExternalPublicationStore(db);
+    const meta = await openSqliteArtifactMetaStore(db);
     const artifacts = new ArtifactService(
       meta,
       new FsBlobStore(join(root, 'bytes')),

@@ -1,4 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
+import { fragmentPeerSessionRead, PEER_RESOURCE_CHUNK_BYTES } from '@keeco/contracts';
+import { createHash } from 'node:crypto';
 const command = vi.hoisted(() => vi.fn());
 vi.mock('../../shared/api', async () => ({
   ...(await vi.importActual<typeof import('../../shared/api')>('../../shared/api')),
@@ -110,6 +112,77 @@ it('delivers authorized live text and reasoning separately from durable events',
   expect(envelopes.map((e) => e.kind)).toEqual(['events', 'preview', 'preview']);
   expect(command.mock.calls[0]?.[1].query).toEqual({ from: 'head', previewSeq: '0' });
 });
+it('keeps the cursor and grant while shrinking a rejected page, then reuses the smaller limit', async () => {
+  const api = createRemoteSessionApi(target);
+  const page = { items: [{ itemId: 'saved' }], through: 15, hasMore: true };
+  command.mockImplementation(async (_endpoint, request) => {
+    if (Number(request.query.limit) > 5) throw new ApiError(413, 'page too large');
+    return { status: 200, body: page };
+  });
+  for (const after of [10, 15])
+    expect(await api.getSessionItems(target.sessionId, { after, limit: 20 })).toEqual(page);
+  expect(command.mock.calls.map(([, req]) => [req.query.after, req.query.limit])).toEqual([
+    ['10', '20'],
+    ['10', '10'],
+    ['10', '5'],
+    ['15', '5']
+  ]);
+  expect(
+    command.mock.calls.every(
+      ([, req]) => req.pairingId === target.pairingId && req.grantId === target.grantId
+    )
+  ).toBe(true);
+});
+
+it('reassembles a single authorized row and stops when a subsequent fragment loses access', async () => {
+  const api = createRemoteSessionApi(target);
+  const page = {
+    items: [{ itemId: 'long', payload: { text: '会话'.repeat(40000) } }],
+    through: 20
+  };
+  let revoked = false;
+  command.mockImplementation(async (_endpoint, req) => {
+    if (!req.readFragment) return { status: 413, body: { code: 'peer_response_too_large' } };
+    if (revoked && req.readFragment.offset > 0) throw new ApiError(403, '授权已撤销');
+    return fragmentPeerSessionRead(req.readFragment, { status: 200, body: page });
+  });
+  expect(await api.getSessionItems(target.sessionId, { after: 10, limit: 1 })).toEqual(page);
+  revoked = true;
+  await expect(
+    api.getSessionItems(target.sessionId, { after: 10, limit: 1 })
+  ).rejects.toMatchObject({ status: 403 });
+});
+
+it('explains legacy size limits and never replays a remote command after a 413', async () => {
+  const api = createRemoteSessionApi(target);
+  command.mockImplementation(async (_endpoint, req) => {
+    if (req.readFragment) throw new ApiError(400, 'invalid', { code: 'peer_request_invalid' });
+    throw new ApiError(413, 'too large');
+  });
+  await expect(api.getSessionItems(target.sessionId, { limit: 1 })).rejects.toMatchObject({
+    status: 413,
+    message: expect.stringContaining('读取上限')
+  });
+  command.mockClear();
+  await expect(api.createSessionDraft()).rejects.toMatchObject({ status: 413 });
+  expect(command).toHaveBeenCalledTimes(1);
+});
+
+it('bounds a tunneled read even when the native transport never completes', async () => {
+  vi.useFakeTimers();
+  try {
+    command.mockImplementation(() => new Promise(() => {}));
+    const failed = expect(
+      createRemoteSessionApi(target).getSessionDetail(target.sessionId)
+    ).rejects.toMatchObject({ status: 408 });
+    const signal = command.mock.calls[0]![2].signal;
+    await vi.advanceTimersByTimeAsync(30_001);
+    await failed;
+    expect(signal.aborted).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
 it('keeps sustained preview polling below the peer request budget', async () => {
   vi.useFakeTimers();
   const abort = new AbortController();
@@ -192,4 +265,130 @@ it('refuses remote connection choices without falling back to the local authorit
     })
   ).rejects.toMatchObject({ status: 403 });
   expect(command).not.toHaveBeenCalled();
+});
+
+it('reads a delivered markdown file from the bound device in verified byte ranges', async () => {
+  const bytes = Buffer.from('# 电脑端设计稿\n' + '手机可回读。'.repeat(2600), 'utf8');
+  const digest = 'sha256:' + createHash('sha256').update(bytes).digest('hex');
+  const api = createRemoteSessionApi(target);
+  const offsets: number[] = [];
+  command.mockImplementation(async (_path, request) => {
+    expect(request).toMatchObject({
+      sessionId: target.sessionId,
+      pairingId: target.pairingId,
+      grantId: target.grantId,
+      targetDeviceId: target.deviceId,
+      method: 'GET'
+    });
+    const offset = Number(request.query.offset);
+    offsets.push(offset);
+    expect(request.query).toEqual({
+      resourceId: 'artifact-file',
+      versionRef: 'rev-3',
+      offset: String(offset)
+    });
+    return {
+      status: 200,
+      body: {
+        digest,
+        total: bytes.length,
+        offset,
+        mediaType: 'text/markdown',
+        data: bytes.subarray(offset, offset + 32768).toString('base64')
+      }
+    };
+  });
+  expect(await api.readSessionResourceText(target.sessionId, 'artifact-file', 'rev-3')).toBe(
+    bytes.toString('utf8')
+  );
+  expect(offsets).toEqual([0, 32768]);
+  command.mockResolvedValue({
+    status: 200,
+    body: {
+      offset: 0,
+      total: 1,
+      digest,
+      data: 'YQ==',
+      mediaType: 'text/markdown'
+    }
+  });
+  await expect(
+    api.readSessionResourceText(target.sessionId, 'artifact-file', 'rev-3')
+  ).rejects.toThrow('校验失败');
+});
+
+it('previews a 12 MiB presentation and a 3 MiB UTF-16 text from the selected device', async () => {
+  const api = createRemoteSessionApi(target);
+  const serve = (bytes: Buffer, name: string, mediaType: string) => {
+    const digest = 'sha256:' + createHash('sha256').update(bytes).digest('hex');
+    command.mockImplementation(async (_path, request) => {
+      const offset = Number(request.query.offset);
+      return {
+        status: 200,
+        body: {
+          name,
+          mediaType,
+          offset,
+          total: bytes.length,
+          digest,
+          data: bytes.subarray(offset, offset + PEER_RESOURCE_CHUNK_BYTES).toString('base64')
+        }
+      };
+    });
+  };
+  const pptx = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+  serve(Buffer.alloc(12 * 1024 * 1024, 7), 'review.pptx', pptx);
+  const presentation = await api.readSessionResourceBlob(target.sessionId, 'slides', 'v1', pptx);
+  expect(presentation.type).toBe(pptx);
+  expect(presentation.size).toBe(12 * 1024 * 1024);
+
+  const note = '设'.repeat(1536 * 1024);
+  serve(Buffer.from('\ufeff' + note, 'utf16le'), 'note.md', 'text/markdown');
+  expect(await api.readSessionResourceText(target.sessionId, 'note', 'v3')).toBe(note);
+});
+
+it.each([
+  ['report.pdf', 'application/pdf', 30, 'blob'],
+  ['diagram.svg', 'image/svg+xml', 4, 'blob'],
+  ['notes.md', 'text/markdown', 4, 'text']
+])(
+  'stops after the first chunk for a %s exceeding its preview limit',
+  async (name, mediaType, limit, mode) => {
+    const api = createRemoteSessionApi(target);
+    command.mockResolvedValue({
+      status: 200,
+      body: {
+        name,
+        mediaType,
+        total: Number(limit) * 1024 * 1024 + 1,
+        offset: 0,
+        digest: 'sha256:' + '0'.repeat(64),
+        data: Buffer.alloc(PEER_RESOURCE_CHUNK_BYTES).toString('base64')
+      }
+    });
+    const read =
+      mode === 'text'
+        ? api.readSessionResourceText(target.sessionId, 'file', 'v1')
+        : api.readSessionResourceBlob(target.sessionId, 'file', 'v1', String(mediaType));
+    await expect(read).rejects.toThrow('文件超过当前预览大小限制');
+    expect(command).toHaveBeenCalledTimes(1);
+  }
+);
+
+it('keeps the delivery directory, descriptions, and a revoked file in the remote session scope', async () => {
+  const api = createRemoteSessionApi(target);
+  command
+    .mockResolvedValueOnce({ status: 200, body: { links: [] } })
+    .mockResolvedValueOnce({ status: 403, body: { error: { message: '此文件已撤销' } } });
+  await expect(api.listSessionDeliveries(target.sessionId)).resolves.toEqual({ links: [] });
+  expect(command.mock.calls[0]?.[1]).toMatchObject({
+    method: 'GET',
+    targetDeviceId: target.deviceId,
+    path: `/api/v1/sessions/${target.sessionId}/resource-links`,
+    query: { relation: 'artifact_delivery', activeOnly: 'true' }
+  });
+  await expect(
+    api.describeSessionResource(target.sessionId, 'artifact-file', 'rev-3')
+  ).rejects.toMatchObject({ status: 403 });
+  expect(command).toHaveBeenCalledTimes(2);
 });

@@ -3,24 +3,25 @@ import {
   Alert,
   App,
   Button,
+  ContentState,
   Drawer,
   Form,
   FormActions,
   Select,
   Space,
-  Tabs,
   Tag,
-  TreeSelect,
-  Upload
+  TreeSelect
 } from '@keeco/components/basic';
-import { Cloud, FileSpreadsheet, FileUp } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { DetailSection } from '@keeco/components/advanced/DetailLayout';
+import { Cloud, FileSpreadsheet, Network } from 'lucide-react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { rebaseAdminHref, tenantRoute, useAdminRouteQuery } from '../../../routing';
 import {
   ApiError,
   apiOrgValidationIssues,
   apiProblemCode,
-  identityGovernanceApi,
   localizedApiErrorMessage,
   type EnterpriseAuthSettings,
   type OrgProblemIssue,
@@ -32,14 +33,18 @@ import { useCan } from '@keeco/shared/auth';
 import {
   useApplyOrgSync,
   useEnterpriseAuthSettings,
-  useImportOrgWorkbook,
   usePreviewOrgSync,
   useTeams
 } from '@keeco/shared/hooks';
 import { buildTeamTree, type TeamTreeNode } from '@keeco/shared/domain';
 
-type OnlineSyncProvider = NonNullable<EnterpriseAuthSettings['orgSyncProvider']>;
-type OrgSource = 'online' | 'excel';
+/** Only the Feishu directory reader is composed on the server; other sources answer 501/503. */
+const SYNC_PROVIDER = 'feishu';
+
+const isFeishuReady = (settings: EnterpriseAuthSettings[]) =>
+  settings.some(
+    (item) => item.orgSyncProvider === SYNC_PROVIDER && item.enabled && item.corpId?.trim()
+  );
 
 interface TargetTeamOption {
   value: string;
@@ -54,7 +59,7 @@ interface OrgSyncPreview {
 
 /**
  * 组织同步抽屉：供团队与成员页使用。
- * 来源（在线渠道 / Excel）→ 预览差异 → 执行同步，执行成功后由调用方刷新团队与成员。
+ * 飞书通讯录 → 预览差异 → 执行同步，执行成功后由调用方刷新团队与成员。
  */
 export function OrgSyncDrawer({
   open,
@@ -66,16 +71,24 @@ export function OrgSyncDrawer({
   onApplied: () => void;
 }) {
   const { t } = useTranslation();
+  const { tid } = useAdminRouteQuery();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
 
   const canManage = useCan('user.create');
   const settingsQuery = useEnterpriseAuthSettings({ enabled: open });
   const teamsQuery = useTeams({ enabled: open });
 
   const settings: EnterpriseAuthSettings[] = settingsQuery.data ?? [];
-  const onlineProviders = settings.flatMap((item) =>
-    item.orgSyncProvider && item.enabled && item.corpId?.trim() ? [item.orgSyncProvider] : []
-  );
-  const hasOnlineProvider = onlineProviders.length > 0;
+  const feishuReady = isFeishuReady(settings);
+  const loading = settingsQuery.isLoading || teamsQuery.isLoading;
+  const configureFeishu = () =>
+    navigate(
+      rebaseAdminHref(
+        tenantRoute(tid, 'enterprise-integration', { section: 'identity', provider: 'feishu' }),
+        pathname
+      )
+    );
 
   return (
     <Drawer
@@ -86,10 +99,10 @@ export function OrgSyncDrawer({
       destroyOnHidden
     >
       {settingsQuery.isError || teamsQuery.isError ? (
-        <Alert
-          type="error"
-          title="同步来源或团队加载失败"
-          action={
+        <ContentState
+          tone="error"
+          title="同步来源或团队读取失败"
+          actions={
             <Button
               onClick={() => {
                 void settingsQuery.refetch();
@@ -101,49 +114,118 @@ export function OrgSyncDrawer({
           }
         />
       ) : (
-        <OrgSyncForm
-          onlineProviders={onlineProviders}
-          hasOnlineProvider={hasOnlineProvider}
-          canManage={canManage}
-          loading={settingsQuery.isLoading}
-          teams={teamsQuery.data ?? []}
-          onApplied={onApplied}
-        />
+        <div className="org-sync-body">
+          <SyncSources feishuReady={feishuReady} loading={loading} />
+          {loading ? null : feishuReady ? (
+            <OrgSyncForm
+              canManage={canManage}
+              teams={teamsQuery.data ?? []}
+              onApplied={onApplied}
+              onClose={onClose}
+            />
+          ) : (
+            <ContentState
+              icon={<Network size={32} aria-hidden />}
+              title="没有可用的同步来源"
+              description="启用飞书企业绑定并填写企业标识后，即可在这里预览并同步飞书通讯录。"
+              actions={
+                canManage && (
+                  <Button type="primary" onClick={configureFeishu}>
+                    在企业集成中配置飞书
+                  </Button>
+                )
+              }
+            />
+          )}
+        </div>
       )}
     </Drawer>
   );
 }
 
+function SyncSources({ feishuReady, loading }: { feishuReady: boolean; loading: boolean }) {
+  const rows: Array<{
+    key: string;
+    icon: ReactNode;
+    name: string;
+    status: ReactNode;
+    detail: string;
+  }> = [
+    {
+      key: 'feishu',
+      icon: <Cloud size={16} aria-hidden />,
+      name: '飞书通讯录',
+      status: loading ? null : (
+        <Tag bordered={false} color={feishuReady ? 'success' : 'default'}>
+          {feishuReady ? '可用' : '未配置'}
+        </Tag>
+      ),
+      detail: feishuReady ? '按飞书部门与成员在线同步。' : '需要先在企业集成中启用飞书企业绑定。'
+    },
+    {
+      key: 'dingtalk',
+      icon: <Cloud size={16} aria-hidden />,
+      name: '钉钉通讯录',
+      status: (
+        <Tag bordered={false} color="default">
+          暂不可用
+        </Tag>
+      ),
+      detail: '当前部署未接入钉钉通讯录读取，无法预览或同步。'
+    },
+    {
+      key: 'excel',
+      icon: <FileSpreadsheet size={16} aria-hidden />,
+      name: 'Excel 导入',
+      status: (
+        <Tag bordered={false} color="default">
+          暂不可用
+        </Tag>
+      ),
+      detail: '当前部署未开放工作簿导入。'
+    }
+  ];
+  return (
+    <DetailSection title="同步来源">
+      <ul className="org-sync-sources" aria-label="同步来源">
+        {rows.map((row) => (
+          <li key={row.key} data-disabled={row.key !== 'feishu' || !feishuReady || undefined}>
+            <span className="org-sync-source-icon">{row.icon}</span>
+            <span className="org-sync-source-text">
+              <strong>{row.name}</strong>
+              <small>{row.detail}</small>
+            </span>
+            {row.status}
+          </li>
+        ))}
+      </ul>
+    </DetailSection>
+  );
+}
+
 function OrgSyncForm({
-  onlineProviders,
-  hasOnlineProvider,
   canManage,
-  loading,
   teams,
-  onApplied
+  onApplied,
+  onClose
 }: {
-  onlineProviders: OnlineSyncProvider[];
-  hasOnlineProvider: boolean;
   canManage: boolean;
-  loading: boolean;
   teams: TeamGovernanceNode[];
   onApplied: () => void;
+  onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const [applied, setApplied] = useState<OrgSyncResult | null>(null);
   const { message, modal } = App.useApp();
-  const [source, setSource] = useState<OrgSource>('online');
-  const [provider, setProvider] = useState<OnlineSyncProvider | undefined>();
+  const provider = SYNC_PROVIDER;
   const [strategy, setStrategy] = useState<OrgSyncStrategy>('merge');
   const [targetTeamId, setTargetTeamId] = useState('');
-  const [file, setFile] = useState<File>();
   const [preview, setPreview] = useState<OrgSyncPreview | null>(null);
   const [issues, setIssues] = useState<OrgProblemIssue[]>([]);
-  const [downloading, setDownloading] = useState(false);
   const previewOrg = usePreviewOrgSync();
   const applyOrg = useApplyOrgSync();
-  const importOrg = useImportOrgWorkbook();
 
-  const pageDraft = useManagementFormDraft(true, applyOrg.isPending || importOrg.isPending);
+  const pageDraft = useManagementFormDraft(true, applyOrg.isPending);
   const targetOptions = useMemo(() => {
     const toOption = (node: TeamTreeNode): TargetTeamOption => ({
       value: node.id,
@@ -156,56 +238,18 @@ function OrgSyncForm({
     ];
   }, [teams, t]);
 
-  useEffect(() => {
-    setProvider((current) =>
-      current && onlineProviders.includes(current) ? current : onlineProviders[0]
-    );
-  }, [onlineProviders]);
-
-  useEffect(() => {
-    if (source === 'online' && !hasOnlineProvider && !loading) setSource('excel');
-  }, [source, hasOnlineProvider, loading]);
-
   const resetResult = () => {
     pageDraft.changed();
     setPreview(null);
+    setApplied(null);
     setIssues([]);
-  };
-
-  const handleDownloadTemplate = async () => {
-    try {
-      setDownloading(true);
-      await identityGovernanceApi.downloadOrgImportTemplate();
-    } catch {
-      message.error(t('settings.enterprise.orgSyncFailed'));
-    } finally {
-      setDownloading(false);
-    }
   };
 
   const handlePreview = async () => {
     try {
-      if (source === 'online') {
-        if (!provider) return;
-        const result = await previewOrg.mutateAsync({ provider, strategy, targetTeamId });
-        setIssues([]);
-        setPreview({ digest: result.snapshotDigest ?? '', summary: result.summary });
-      } else {
-        if (!file) {
-          message.warning(t('settings.enterprise.orgExcelFileRequired'));
-          return;
-        }
-        const result = await importOrg.mutateAsync({
-          file,
-          apply: false,
-          strategy,
-          confirmReplace: false,
-          snapshotDigest: '',
-          targetTeamId
-        });
-        setIssues([]);
-        setPreview({ digest: result.snapshotDigest ?? '', summary: result.summary });
-      }
+      const result = await previewOrg.mutateAsync({ provider, strategy, targetTeamId });
+      setIssues([]);
+      setPreview({ digest: result.snapshotDigest ?? '', summary: result.summary });
     } catch (error) {
       setPreview(null);
       setIssues(apiOrgValidationIssues(error));
@@ -214,33 +258,18 @@ function OrgSyncForm({
   };
 
   const handleApply = async () => {
-    const run = async (): Promise<OrgSyncResult | undefined> => {
-      if (source === 'online') {
-        if (!provider) return undefined;
-        return applyOrg.mutateAsync({
+    const execute = async () => {
+      try {
+        const result = await applyOrg.mutateAsync({
           provider,
           strategy,
           confirmReplace: strategy === 'replace',
           snapshotDigest: preview?.digest ?? '',
           targetTeamId
         });
-      }
-      if (!file) return undefined;
-      return importOrg.mutateAsync({
-        file,
-        apply: true,
-        strategy,
-        confirmReplace: strategy === 'replace',
-        snapshotDigest: preview?.digest ?? '',
-        targetTeamId
-      });
-    };
-    const execute = async () => {
-      try {
-        const result = await run();
-        if (!result) return;
         setPreview(null);
         setIssues([]);
+        setApplied(result);
         message.success(formatOrgSummary(t, result));
         pageDraft.saved(onApplied);
       } catch (error) {
@@ -263,11 +292,7 @@ function OrgSyncForm({
     if (strategy === 'replace') {
       modal.confirm({
         title: t('settings.enterprise.orgReplaceConfirmTitle'),
-        content: t(
-          source === 'online'
-            ? 'settings.enterprise.orgOnlineReplaceConfirmDesc'
-            : 'settings.enterprise.orgReplaceConfirmDesc'
-        ),
+        content: t('settings.enterprise.orgOnlineReplaceConfirmDesc'),
         okText: t('settings.enterprise.orgApply'),
         okButtonProps: { danger: true },
         onOk: execute
@@ -277,119 +302,12 @@ function OrgSyncForm({
     await execute();
   };
 
-  const previewDisabled =
-    !canManage ||
-    loading ||
-    (source === 'online' && (!hasOnlineProvider || !provider)) ||
-    (source === 'excel' && !file) ||
-    previewOrg.isPending ||
-    importOrg.isPending;
-  const applyDisabled = !canManage || !preview || applyOrg.isPending || importOrg.isPending;
+  const previewDisabled = !canManage || previewOrg.isPending;
+  const applyDisabled = !canManage || !preview || applyOrg.isPending;
 
   return (
-    <Space direction="vertical" size={16} style={{ display: 'flex' }}>
-      {!loading && !hasOnlineProvider ? (
-        <Alert type="info" showIcon title={t('settings.enterprise.orgSyncNoProvider')} />
-      ) : null}
-      <Form layout="vertical" disabled={!canManage}>
-        <Tabs
-          activeKey={source}
-          onChange={(key) => {
-            setSource(key as OrgSource);
-            resetResult();
-          }}
-          items={[
-            {
-              key: 'online',
-              label: (
-                <Space size={6}>
-                  <Cloud size={14} aria-hidden />
-                  {t('settings.enterprise.orgSourceOnline')}
-                </Space>
-              ),
-              disabled: !hasOnlineProvider,
-              children: (
-                <Form.Item
-                  label={t('settings.enterprise.orgSyncProvider')}
-                  extra={t('settings.enterprise.orgOnlineHint')}
-                >
-                  <Select<OnlineSyncProvider>
-                    aria-label={t('settings.enterprise.orgSyncProvider')}
-                    value={provider}
-                    onChange={(value) => {
-                      setProvider(value);
-                      resetResult();
-                    }}
-                    loading={loading}
-                    options={onlineProviders.map((candidate) => ({
-                      value: candidate,
-                      label: t(`settings.enterprise.providers.${candidate}.short`)
-                    }))}
-                  />
-                </Form.Item>
-              )
-            },
-            {
-              key: 'excel',
-              label: (
-                <Space size={6}>
-                  <FileSpreadsheet size={14} aria-hidden />
-                  {t('settings.enterprise.orgSourceExcel')}
-                </Space>
-              ),
-              children: (
-                <Form.Item
-                  label={t('settings.enterprise.orgFileLabel')}
-                  extra={
-                    <>
-                      {t('settings.enterprise.orgExcelFormat')}{' '}
-                      <Button
-                        type="link"
-                        size="small"
-                        loading={downloading}
-                        onClick={() => void handleDownloadTemplate()}
-                      >
-                        {t('settings.enterprise.orgExcelTemplate')}
-                      </Button>
-                    </>
-                  }
-                >
-                  <Space direction="vertical" size={8} style={{ display: 'flex' }}>
-                    <Upload.Dragger
-                      className="org-excel-upload"
-                      accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                      maxCount={1}
-                      showUploadList={false}
-                      disabled={!canManage}
-                      beforeUpload={(uploaded) => {
-                        setFile(uploaded);
-                        resetResult();
-                        return false;
-                      }}
-                    >
-                      <p className="ant-upload-drag-icon">
-                        <FileUp size={26} aria-hidden />
-                      </p>
-                      <p className="ant-upload-text">{t('settings.enterprise.orgExcelDrop')}</p>
-                    </Upload.Dragger>
-                    {file ? (
-                      <Tag
-                        closable
-                        onClose={(event) => {
-                          event.preventDefault();
-                          setFile(undefined);
-                          resetResult();
-                        }}
-                      >
-                        {file.name}
-                      </Tag>
-                    ) : null}
-                  </Space>
-                </Form.Item>
-              )
-            }
-          ]}
-        />
+    <DetailSection title="同步范围">
+      <Form layout="vertical" disabled={!canManage} className="org-sync-form">
         <Form.Item
           label={t('settings.enterprise.orgTargetLabel')}
           extra={t('settings.enterprise.orgTargetHint')}
@@ -411,11 +329,7 @@ function OrgSyncForm({
         </Form.Item>
         <Form.Item
           label={t('settings.enterprise.orgStrategyLabel')}
-          extra={t(
-            source === 'online'
-              ? 'settings.enterprise.orgOnlineStrategyHint'
-              : 'settings.enterprise.orgStrategyHint'
-          )}
+          extra={t('settings.enterprise.orgOnlineStrategyHint')}
         >
           <Select<OrgSyncStrategy>
             aria-label={t('settings.enterprise.orgStrategyLabel')}
@@ -444,6 +358,15 @@ function OrgSyncForm({
           {t('settings.enterprise.orgApply')}
         </Button>
       </FormActions>
+      {applied ? (
+        <Alert
+          type="success"
+          showIcon
+          title={formatOrgSummary(t, applied)}
+          description={<PreviewSummary summary={applied.summary} />}
+          action={<Button onClick={onClose}>完成</Button>}
+        />
+      ) : null}
       {preview ? (
         <Alert
           type="success"
@@ -466,7 +389,7 @@ function OrgSyncForm({
           }
         />
       ) : null}
-    </Space>
+    </DetailSection>
   );
 }
 
@@ -492,7 +415,7 @@ function PreviewSummary({ summary }: { summary: OrgSyncResult['summary'] }) {
   return (
     <Space size={[8, 8]} wrap>
       {changed.map(([key, value]) => (
-        <Tag key={key} color="green">
+        <Tag key={key} bordered={false} color="success">
           {t(`settings.enterprise.${key}`)} +{value}
         </Tag>
       ))}

@@ -57,12 +57,12 @@ export function codingApprovalAllowed(
       (command === JSON.stringify(scope.testCommand) || command === '["git","diff"]')
     );
   }
-  if (capability === 'project.files.edit' || capability === 'project.files.write') {
+  if (capability === 'workspace.files.edit' || capability === 'workspace.files.write') {
     return (
       typeof args.path === 'string' &&
       scope.mutablePaths.includes(args.path) &&
       keysWithin(
-        capability === 'project.files.edit'
+        capability === 'workspace.files.edit'
           ? ['path', 'expectedVersion', 'oldString', 'newString', 'replaceAll']
           : ['path', 'expectedVersion', 'content']
       )

@@ -1,4 +1,4 @@
-import { PgDatabaseMonitor } from '../apps/api/src/storage/database-monitor-pg.js';
+import { PgDatabaseMonitor } from '@keeco/storage';
 import Fastify from 'fastify';
 import type { Pool } from 'pg';
 import { expect, it, vi } from 'vitest';

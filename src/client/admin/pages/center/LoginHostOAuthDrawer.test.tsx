@@ -9,7 +9,6 @@ const { settings, save } = vi.hoisted(() => ({
     provider: 'feishu',
     enabled: false,
     messagingEnabled: false,
-    messagingReady: false,
     hasClientSecret: false,
     hasEventVerificationToken: false,
     hasEventEncryptKey: false
@@ -70,4 +69,17 @@ it('enables save on the first change and protects it when closing', async () => 
     'draft-app'
   );
   expect(save).not.toHaveBeenCalled();
+});
+
+it('shows DingTalk and WeCom as unsupported without editable fields', async () => {
+  render(
+    <ComponentsProvider theme={{ token: { motion: false } }}>
+      <App>
+        <LoginHostOAuthDrawer host={host} onClose={vi.fn()} />
+      </App>
+    </ComponentsProvider>
+  );
+  fireEvent.click(screen.getByRole('tab', { name: '钉钉' }));
+  await screen.findByText('登录页不提供钉钉登录，以下设置不会生效。');
+  expect(screen.getAllByText('当前版本暂不支持').length).toBeGreaterThan(0);
 });

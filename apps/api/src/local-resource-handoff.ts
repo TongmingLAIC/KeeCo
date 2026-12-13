@@ -24,7 +24,10 @@ const fail = (message: string): never => {
 export type HandoffActor = { tenantId: string; userId: string };
 export interface ResourceHandoffPort {
   assertQuiescent?(actor: HandoffActor, id: string): Promise<void>;
-  bindAccess(check: (actor: HandoffActor, id: string, write: boolean) => Promise<void>): void;
+  bindAccess(
+    check: (actor: HandoffActor, id: string, write: boolean) => Promise<void>,
+    involved?: (actor: HandoffActor, ids: readonly string[]) => Promise<ReadonlySet<string>>
+  ): void;
   coordinate<T>(actor: HandoffActor, id: string, work: () => Promise<T>): Promise<T>;
   snapshot(actor: HandoffActor, id: string, expectedDigest?: string): Promise<string>;
   assertVacant(actor: HandoffActor, id: string): Promise<void>;
@@ -63,25 +66,28 @@ export class LocalResourceHandoff {
     const resources = deps.resources;
 
     this.resources = resources;
-    resources.bindAccess(async (actor, id, write) => {
-      const rows = await deps.store.localResource(actor.tenantId, actor.userId, deps.kind, id);
-      for (const { record, owner } of rows) {
-        if (owner.role === 'source' && write && frozen.has(record.phase))
-          fail('Resource authority is frozen or sealed');
-        if (
-          owner.role === 'target' &&
-          record.phase !== 'aborted' &&
-          (!['target-active', 'completed'].includes(record.phase) || record.supersededBy)
-        )
-          fail('Resource authority is not active here');
-      }
-      // Historical HTTP handoff records also fence the original owner, even without a new peer binding.
-      if (write)
-        for (const r of await deps.store.listByResource(actor.tenantId, deps.kind, id)) {
-          if (r.source.nodeId === deps.nodeId() && frozen.has(r.phase))
+    resources.bindAccess(
+      async (actor, id, write) => {
+        const rows = await deps.store.localResource(actor.tenantId, actor.userId, deps.kind, id);
+        for (const { record, owner } of rows) {
+          if (owner.role === 'source' && write && frozen.has(record.phase))
             fail('Resource authority is frozen or sealed');
+          if (
+            owner.role === 'target' &&
+            record.phase !== 'aborted' &&
+            (!['target-active', 'completed'].includes(record.phase) || record.supersededBy)
+          )
+            fail('Resource authority is not active here');
         }
-    });
+        // Historical HTTP handoff records also fence the original owner, even without a new peer binding.
+        if (write)
+          for (const r of await deps.store.listByResource(actor.tenantId, deps.kind, id)) {
+            if (r.source.nodeId === deps.nodeId() && frozen.has(r.phase))
+              fail('Resource authority is frozen or sealed');
+          }
+      },
+      (actor, ids) => deps.store.localResourceIds(actor.tenantId, actor.userId, deps.kind, ids)
+    );
     deps.store.bindResourceOwner(
       {
         coordinate: async (record, work) => {

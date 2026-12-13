@@ -31,7 +31,7 @@ import { newEntityId } from '@keeco/ids';
 //      宿主由脚本显式关闭）。
 //
 // 边界（如实记录，不装作已覆盖）：
-//   - 端点注册/撤销走 PgEnterpriseAttachEndpointStore（路由同款真实存储与
+//   - 端点注册/撤销走 SqlEnterpriseAttachEndpointStore（路由同款真实存储与
 //     表），不走 HTTP 管理面——该面要求 org-tenant 会话主体，当前会话层不
 //     铸造（enterprise-attach.pg.test.ts 已在路由层用直连主体覆盖该面）。
 //   - 成员退出/重入是 identity 真表的 SQL 变更（无产品 HTTP 面存在）。
@@ -53,9 +53,9 @@ import { randomBytes } from 'node:crypto';
 import { WebSocket } from 'ws';
 import { chromium } from 'playwright';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgIdentityStore, hashPassword } from '@keeco/identity';
-import { PgEnterpriseAttachEndpointStore } from '@keeco/interaction-runtime';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { SqlIdentityStore, hashPassword } from '@keeco/identity';
+import { SqlEnterpriseAttachEndpointStore } from '@keeco/interaction-runtime';
 import { buildApp } from '../../apps/api/dist/app.js';
 
 // ---- args / names --------------------------------------------------------------
@@ -843,7 +843,7 @@ try {
   // pattern: createUser anchors the org tenants, then memberships re-point).
   const openerEmail = 'brv-owner@example.test';
   const openerCookie = await http.register(openerEmail, 'Brv-owner-123456', '撤销验收');
-  const identities = new PgIdentityStore(pool);
+  const identities = new SqlIdentityStore(postgresEngine(pool, { detached: true }));
   const passwordHash = await hashPassword('brv-org-password-123');
   await identities.createUser({
     id: ORG_ADMIN,
@@ -885,7 +885,9 @@ try {
      WHERE id=(SELECT tenant_id FROM identity_users WHERE email=$1)`,
     [openerEmail]
   );
-  const attachStore = new PgEnterpriseAttachEndpointStore(pool);
+  const attachStore = new SqlEnterpriseAttachEndpointStore(
+    postgresEngine(pool, { detached: true })
+  );
   const endpointA = await attachStore.register({
     tenantId: ORG_A,
     ref: REF_A,
@@ -1492,7 +1494,7 @@ try {
   );
 
   boundaries.push(
-    '端点注册/撤销经真实 PgEnterpriseAttachEndpointStore 与表（与路由同款）；HTTP 管理面需 org-tenant 会话主体，当前会话层不铸造，路由面由 enterprise-attach.pg.test.ts 覆盖'
+    '端点注册/撤销经真实 SqlEnterpriseAttachEndpointStore 与表（与路由同款）；HTTP 管理面需 org-tenant 会话主体，当前会话层不铸造，路由面由 enterprise-attach.pg.test.ts 覆盖'
   );
   boundaries.push(
     '成员退出/重入为 identity 真表 SQL 变更（无产品 HTTP 面存在）；enterpriseContextsOfAccount 的真实读取即被测真值'

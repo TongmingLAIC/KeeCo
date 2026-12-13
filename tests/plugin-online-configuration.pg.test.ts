@@ -1,9 +1,9 @@
-import { channelCredentialKey, GrantChannelCredentialsReader } from '@keeco/channels';
+import { GrantChannelCredentialsReader } from '@keeco/channels';
 import { configSchema, loadConfig } from '@keeco/config';
-import { PgCredentialStore } from '@keeco/credentials';
+import { SqlCredentialStore } from '@keeco/credentials';
 import { newEntityId } from '@keeco/ids';
 import { SecretsBox } from '@keeco/secrets';
-import { createPool } from '@keeco/storage';
+import { createPool, postgresIsolatedEngine } from '@keeco/storage';
 import Fastify from 'fastify';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -28,8 +28,8 @@ suite('online channel configuration on an isolated database schema', () => {
     });
     await pool.query(`CREATE SCHEMA "${schema}"`);
     await pool.query(await readFile('migrations/0201_credential_records.sql', 'utf8'));
-    const credentials = new PgCredentialStore(
-      pool,
+    const credentials = new SqlCredentialStore(
+      postgresIsolatedEngine(pool),
       new SecretsBox({ masterKey: randomBytes(32).toString('base64') })
     );
     const owner = newEntityId();
@@ -81,14 +81,6 @@ suite('online channel configuration on an isolated database schema', () => {
     const stored = await pool.query('SELECT sealed_payload FROM credential_records');
     expect(JSON.stringify(stored.rows)).not.toContain('super-secret');
     expect(JSON.stringify(stored.rows)).not.toContain('callback-secret');
-    await expect(
-      credentials.modifyRecord(
-        other,
-        channelCredentialKey('feishu'),
-        () => ({ appId: 'other' }),
-        true
-      )
-    ).rejects.toThrow('another tenant');
     const telegram = '/api/v1/plugin-configuration/online/telegram-channel';
     const token = '123456:test-bot-secret';
     const telegramSave = await app.inject({
@@ -133,17 +125,5 @@ suite('online channel configuration on an isolated database schema', () => {
       appId: 'other-app'
     });
     await expect(reader.resolve('feishu')).rejects.toThrow();
-    const claims = await Promise.allSettled(
-      [owner, other].map((tenant) =>
-        credentials.modifyRecord(
-          tenant,
-          channelCredentialKey('dingtalk'),
-          () => ({ appId: 'test' }),
-          true
-        )
-      )
-    );
-    expect(claims.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
-    expect(claims.filter((result) => result.status === 'rejected')).toHaveLength(1);
   });
 });

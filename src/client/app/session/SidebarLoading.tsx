@@ -14,12 +14,10 @@ const SidebarLoadingContext = createContext<(() => () => void) | null>(null);
 export function SidebarLoadingScope({
   children,
   overlay = false,
-  showNotice = true,
   onPendingChange
 }: {
   children: ReactNode;
   overlay?: boolean;
-  showNotice?: boolean;
   onPendingChange?: (pending: boolean) => void;
 }) {
   const [pending, setPending] = useState(0);
@@ -33,7 +31,7 @@ export function SidebarLoadingScope({
 
   return (
     <SidebarLoadingContext.Provider value={register}>
-      {busy && showNotice && <LoadingNotice label={interfaceCopy('读取中…')} overlay={overlay} />}
+      {busy && <LoadingNotice label={interfaceCopy('读取中…')} overlay={overlay} />}
       {children}
     </SidebarLoadingContext.Provider>
   );

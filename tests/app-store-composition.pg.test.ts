@@ -1,4 +1,5 @@
-import { PgAppStoreCatalog } from '@keeco/plugin-platform/resources';
+import { SqlAppStoreCatalog } from '@keeco/plugin-platform/resources';
+import { postgresEngine } from '@keeco/storage';
 import { expect, it } from 'vitest';
 import { newEntityId, isEntityId } from '@keeco/ids';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
@@ -50,7 +51,7 @@ it('uses real account and management sessions with live enterprise membership an
         alice.accountId
       ])
     ).rows;
-    const catalog = new PgAppStoreCatalog(world.pool);
+    const catalog = new SqlAppStoreCatalog(postgresEngine(world.pool));
     const item = await catalog.createItem({ kind: 'account', id: alice.accountId }, input);
     const own = await world.app.inject({
       url: `${path}/${item.id}`,

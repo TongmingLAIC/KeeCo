@@ -1,11 +1,22 @@
 import { expectedToolApprovals } from '../fixtures/expected-tool-approvals.js';
 import { createServer } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
-import { SqliteAdmissionRunPort } from '@keeco/session';
 import { expect } from 'vitest';
 import type { PersonalLocalRuntime } from '../../apps/api/src/local-entry.js';
+import { applicationPolicyCapability } from '@keeco/execution-plane';
+import { localAdmissionRunPort } from './local-stores.js';
 
 let fixtureSequence = 0;
+
+export { nativeToolResultJson as withoutToolReceipt } from '../../scripts/acceptance/native-tool-result.mjs';
+
+export function parseNativePeerToolJson(message: { content: string; tool_call_id: string }) {
+  const receipt = 'Receipt callId: ' + JSON.stringify(message.tool_call_id);
+  const content = message.content.endsWith(receipt)
+    ? message.content.slice(0, -receipt.length)
+    : message.content;
+  return JSON.parse(content);
+}
 
 /** Isolated model fixture; the original native Run discovers and invokes the real plugin. */
 export async function invokeNativePeerTool(
@@ -14,6 +25,7 @@ export async function invokeNativePeerTool(
     headers: Record<string, string>;
     projectId?: string;
     sessionId?: string;
+    approvalMode?: import('@keeco/contracts').ToolApprovalMode;
     plugins?: import('@keeco/contracts').SessionPluginSelection[];
     installationId?: string;
   },
@@ -61,8 +73,7 @@ export async function invokeNativePeerTool(
           args = { pairingId: scope.pairingId, grantId: scope.grantId };
         } else {
           try {
-            // The host appends a receipt locator after the tool value; parse the value only.
-            result = JSON.parse(String(last.content).replace(/Receipt callId: "[^"]*"$/, ''));
+            result = parseNativePeerToolJson(last);
           } catch {
             // Complete the model turn before reporting a tool refusal to the caller.
             toolFailure = new Error(lastTool + ': ' + String(last.content));
@@ -159,11 +170,12 @@ export async function invokeNativePeerTool(
         ...(await call('GET', `/api/v1/plugins/installations/${host.installationId}/permissions`))
           .capabilities
       );
-    const allowed = capabilities.filter((c: { id: string }) =>
-      ['tools.load', ...names].includes(c.id)
-    );
-    expect(allowed).toHaveLength(names.length + 1);
-    for (const capability of allowed) expect(capability.registered, capability.id).toBe(true);
+    for (const id of ['tools.load', ...names]) {
+      const listed = (key: string) => capabilities.find((c: { id: string }) => c.id === key);
+      const capability =
+        listed(id) ?? (host.installationId && listed(applicationPolicyCapability(id)));
+      expect(capability?.registered, id).toBe(true);
+    }
     const draft = await call('POST', '/api/v1/session-drafts', {}, 201);
     const accepted = await call(
       'POST',
@@ -179,7 +191,7 @@ export async function invokeNativePeerTool(
         kind: 'advance',
         text: '执行已授权的设备操作',
         attachmentVersionIds: [...attachmentVersionIds],
-        executionOptions: { taskMode: 'execute' }
+        executionOptions: { taskMode: 'execute', approvalMode: host.approvalMode }
       },
       [200, 202]
     );
@@ -187,7 +199,7 @@ export async function invokeNativePeerTool(
     const owner = await host.runtime.owners.current();
     if (!owner) throw new Error('Native fixture requires a local owner');
     const db = host.runtime.runtime.context.sqliteDatabase;
-    const admission = new SqliteAdmissionRunPort(db);
+    const admission = localAdmissionRunPort(db);
     let status: string | undefined;
     let runId: string | undefined;
     const deadline = Date.now() + 45000;

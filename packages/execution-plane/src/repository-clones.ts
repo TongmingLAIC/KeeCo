@@ -1,7 +1,8 @@
 import { lstat, mkdir, realpath } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
-import type { Pool, PoolClient } from 'pg';
+import type { Pool } from 'pg';
+import { postgresEngine, type StorageTransaction } from '@keeco/storage';
 import {
   projectCreateSchema,
   type RemoteRepositoryView,
@@ -10,12 +11,52 @@ import {
 } from '@keeco/contracts';
 import type { ConnectorAuthorityReader, ConnectorInvokeContext } from '@keeco/connections';
 import type { RepositoryCloneRunner } from '@keeco/plugins/project-files';
-import { createImportedProject, ProjectError, type ProjectActor } from '@keeco/plugins/sessions';
+import {
+  createImportedProject,
+  pgProjects,
+  ProjectError,
+  type ProjectActor
+} from '@keeco/plugins/sessions';
 import { ContainerRepositoryCloneRunner } from './repository-clone-runtime.js';
-import { PgRepositoryCloneStore } from './repository-clone-store.js';
+import { SqlRepositoryCloneStore } from './repository-clone-store.js';
 import { readRepositoryCloneImport } from './repository-clone-import.js';
 import { projectWorkspaceDirectory } from './project-workspace.js';
 import { acquireProjectWorkspaceLock } from './project-workspace-lock.js';
+
+/**
+ * The connector authority as the publishing transaction reads it: the
+ * credential record is held until it commits, and the account is resolved
+ * from the same identity rows the project owner's guards hold.
+ */
+export function repositoryCloneAuthorityReader(
+  tx: StorageTransaction,
+  credentials: {
+    holdRecord(
+      tenantId: string,
+      key: Parameters<ConnectorAuthorityReader['readRecord']>[1],
+      tx: StorageTransaction
+    ): Promise<unknown>;
+  }
+): ConnectorAuthorityReader {
+  return {
+    database: tx,
+    resolveAccountId: async (tenantId, userId) => {
+      const row = (
+        await tx.query(
+          `SELECT a.id FROM identity_accounts a
+           JOIN identity_account_memberships m ON m.account_id=a.id AND m.status='linked'
+           JOIN identity_users u ON u.id=m.user_id AND u.tenant_id=m.tenant_id AND u.status='active'
+           LEFT JOIN identity_tenants t ON t.id=u.tenant_id
+           WHERE u.id=? AND u.tenant_id=? AND a.status='active'
+           AND (u.tenant_id='' OR (t.status='active' AND NOT t.sso_required))`,
+          [userId, tenantId]
+        )
+      ).rows[0];
+      return row ? String(row['id']) : null;
+    },
+    readRecord: (tenantId, key) => credentials.holdRecord(tenantId, key, tx)
+  };
+}
 
 export interface ProjectRepositoryCloneStart {
   name: string;
@@ -32,7 +73,7 @@ export class ProjectRepositoryClones {
   private readonly lifetime = new AbortController();
   private readonly jobs = new Map<string, Promise<void>>();
   private readonly admissions = new Set<Promise<RepositoryCloneView>>();
-  readonly store: PgRepositoryCloneStore;
+  readonly store: SqlRepositoryCloneStore;
   private readonly recoveries = new Set<Promise<unknown>>();
   constructor(
     private readonly pool: Pool,
@@ -40,10 +81,13 @@ export class ProjectRepositoryClones {
       directory: string;
       image?: string;
       runner?: RepositoryCloneRunner;
-      authorityReader: (db: PoolClient) => ConnectorAuthorityReader;
+      authorityReader: (tx: StorageTransaction) => ConnectorAuthorityReader;
     }
   ) {
-    this.store = new PgRepositoryCloneStore(pool);
+    this.store = new SqlRepositoryCloneStore(
+      postgresEngine(pool, { detached: true }),
+      pgProjects(pool)
+    );
   }
   list(actor: ProjectActor) {
     return this.store.list(actor);
@@ -65,7 +109,7 @@ export class ProjectRepositoryClones {
     return this.withRecovery(
       id,
       authority,
-      async ({ candidate, review, snapshot, validate, actor, directory, signal }) => {
+      async ({ candidate, review, snapshot, validate, authorize, actor, directory, signal }) => {
         if (candidate.record.status === 'completed') return candidate.record;
         if (!snapshot || !candidate.repository || !review.revision)
           throw new ProjectError(
@@ -80,10 +124,22 @@ export class ProjectRepositoryClones {
             actor,
             id,
             authority.connectionId,
-            async (db, reservedId) => {
-              const reader = this.options.authorityReader(db);
-              await validate(reader);
-              await createImportedProject(db, actor, {
+            async () => {
+              await validate();
+              if (
+                cloneSnapshotRevision(id, await readRepositoryCloneImport(directory, signal)) !==
+                expectedRevision
+              )
+                throw new ProjectError(
+                  'project_conflict',
+                  '下载内容在恢复期间发生变化，请重新核对。'
+                );
+              await validate();
+            },
+            async (tx, owner, reservedId) => {
+              const reader = this.options.authorityReader(tx);
+              await authorize(reader);
+              await createImportedProject(tx, owner, actor, {
                 id: reservedId,
                 name: candidate.record.destination,
                 description: repository.description,
@@ -98,16 +154,7 @@ export class ProjectRepositoryClones {
                 },
                 snapshot
               });
-              await validate(reader);
-              if (
-                cloneSnapshotRevision(id, await readRepositoryCloneImport(directory, signal)) !==
-                expectedRevision
-              )
-                throw new ProjectError(
-                  'project_conflict',
-                  '下载内容在恢复期间发生变化，请重新核对。'
-                );
-              await validate(reader);
+              await authorize(reader);
             }
           );
         } catch (error) {
@@ -123,10 +170,12 @@ export class ProjectRepositoryClones {
     id: string,
     authority: ProjectRepositoryCloneStart['authority'],
     work: (input: {
-      candidate: Awaited<ReturnType<PgRepositoryCloneStore['recoveryCandidate']>>;
+      candidate: Awaited<ReturnType<SqlRepositoryCloneStore['recoveryCandidate']>>;
       review: RepositoryCloneRecoveryReview;
       snapshot: Awaited<ReturnType<typeof readRepositoryCloneImport>> | null;
-      validate(reader?: ConnectorAuthorityReader): Promise<void>;
+      validate(): Promise<void>;
+      /** The connector authority alone, for the publishing transaction. */
+      authorize(reader: ConnectorAuthorityReader): Promise<void>;
       actor: ProjectActor;
       directory: string;
       signal: AbortSignal;
@@ -160,8 +209,8 @@ export class ProjectRepositoryClones {
           actor.tenantId,
           candidate.projectId
         );
-        const validate = async (reader?: ConnectorAuthorityReader) => {
-          await guard(reader);
+        const validate = async () => {
+          await guard();
           const current = await lstat(directory);
           if (
             !candidate.identity ||
@@ -207,7 +256,16 @@ export class ProjectRepositoryClones {
           }
         }
         await guard();
-        return await work({ candidate, review, snapshot, validate, actor, directory, signal });
+        return await work({
+          candidate,
+          review,
+          snapshot,
+          validate,
+          authorize: guard,
+          actor,
+          directory,
+          signal
+        });
       } finally {
         await lock.release();
       }
@@ -380,10 +438,10 @@ export class ProjectRepositoryClones {
       await monitorWork;
       await heartbeat();
       await validate();
-      await this.store.publish(actor, record.id, async (db, reservedId) => {
-        const reader = this.options.authorityReader(db);
+      await this.store.publish(actor, record.id, async (tx, owner, reservedId) => {
+        const reader = this.options.authorityReader(tx);
         await guard(reader);
-        await createImportedProject(db, actor, {
+        await createImportedProject(tx, owner, actor, {
           id: reservedId,
           name: input.name,
           description: input.repository.description,
@@ -398,7 +456,7 @@ export class ProjectRepositoryClones {
           },
           snapshot
         });
-        await validate(reader);
+        await guard(reader);
       });
     } catch (error) {
       await writes.catch(() => {});

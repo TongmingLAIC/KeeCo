@@ -24,7 +24,7 @@
     "runtime": {
       "schemaVersion": 1,
       "bundle": {
-        "platforms": ["desktop", "mobile", "web"],
+        "platforms": ["desktop", "web"],
         "patch": ["keeco.v1alpha1.generated.patch.json"],
         "entry": "./model-routing"
       }

@@ -105,7 +105,7 @@ async function field(name: string) {
 
 it('keeps every basic field and the save actions available in the narrow layout', () => {
   const css = readFileSync(join(process.cwd(), 'admin/pages/center/BrandingPage.css'), 'utf8');
-  expect(css).toContain('@media (max-width: 720px)');
+  expect(css).toContain('@container branding-page (max-width: 720px)');
   expect(css).toContain('grid-template-columns: minmax(0, 1fr)');
   expect(css).not.toContain('display: none');
 });

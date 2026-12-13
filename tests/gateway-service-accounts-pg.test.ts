@@ -6,14 +6,14 @@ import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig, type DatabaseConfig } from '@keeco/config';
-import { createPool } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { migrateBaselineBefore, migrationFile } from './helpers/migration-baseline.js';
 import {
   IdentityAuthorizationService,
-  PgIdentityAuditWriter,
-  PgIdentityTransactor,
-  PgRoleDirectoryStore,
-  PgServiceAccountStore,
+  SqlIdentityAuditWriter,
+  SqlIdentityTransactor,
+  SqlRoleDirectoryStore,
+  SqlServiceAccountStore,
   ServiceAccountService,
   type AuthorizationActor
 } from '@keeco/identity';
@@ -22,10 +22,10 @@ import {
   GatewayKeyError,
   GatewayKeyService,
   GovernedGatewayKeyService,
-  PgGatewayApiKeyStore,
-  PgGatewayKeyAuditWriter,
-  PgGatewayKeyTransactor,
-  PgGovernedKeyStore,
+  SqlGatewayApiKeyStore,
+  SqlGatewayKeyAuditWriter,
+  SqlGatewayKeyTransactor,
+  SqlGovernedKeyStore,
   hashGatewayToken,
   legacyHmacB64,
   legacySha256Hex,
@@ -41,9 +41,9 @@ import { createIdentityPermissionPort } from '../apps/api/src/identity-authoriza
  *
  * Order of proof: real migrations/ baseline → P01b-schema.sql (candidate,
  * applied exactly once — it is not idempotent) → P01c-schema.sql (candidate,
- * unnumbered). Then the real PG stacks: PgServiceAccountStore over the
- * owner-joined SQL, PgGovernedKeyStore/PgGatewayKeyTransactor over the
- * governed writer SQL, PgGatewayApiKeyStore over the multi-scheme lookup,
+ * unnumbered). Then the real PG stacks: SqlServiceAccountStore over the
+ * owner-joined SQL, SqlGovernedKeyStore/SqlGatewayKeyTransactor over the
+ * governed writer SQL, SqlGatewayApiKeyStore over the multi-scheme lookup,
  * with identity_audit_log as the one audit table. Everything lives in a
  * throwaway p01c_<hex> schema dropped afterwards.
  */
@@ -60,13 +60,13 @@ const PEPPER = randomBytes(32);
 interface World {
   pool: Pool;
   accounts: ServiceAccountService;
-  accountStore: PgServiceAccountStore;
+  accountStore: SqlServiceAccountStore;
   keys: GatewayKeyService;
-  governedStore: PgGovernedKeyStore;
+  governedStore: SqlGovernedKeyStore;
   governed: GovernedGatewayKeyService;
 }
 
-function isAccountActiveReader(store: PgServiceAccountStore) {
+function isAccountActiveReader(store: SqlServiceAccountStore) {
   return {
     isAccountActive: async (tenantId: string, serviceAccountId: string) =>
       (await store.get(tenantId, serviceAccountId))?.status === 'active'
@@ -134,15 +134,17 @@ describePg('P01c PostgreSQL service-account rehearsal', () => {
         client.release();
       }
 
-      const identityTransactor = new PgIdentityTransactor(pool);
-      const identityAudit = new PgIdentityAuditWriter();
+      const identityTransactor = new SqlIdentityTransactor(
+        postgresEngine(pool, { detached: true })
+      );
+      const identityAudit = new SqlIdentityAuditWriter();
       const authorization = new IdentityAuthorizationService({
         users,
-        directory: new PgRoleDirectoryStore(pool),
+        directory: new SqlRoleDirectoryStore(postgresEngine(pool, { detached: true })),
         transactor: identityTransactor,
         audit: identityAudit
       });
-      const accountStore = new PgServiceAccountStore(pool);
+      const accountStore = new SqlServiceAccountStore(postgresEngine(pool, { detached: true }));
       const accounts = new ServiceAccountService({
         store: accountStore,
         authorization,
@@ -151,14 +153,14 @@ describePg('P01c PostgreSQL service-account rehearsal', () => {
         now: () => FIXED_NOW
       });
 
-      const keysStore = new PgGatewayApiKeyStore(pool);
-      const governedStore = new PgGovernedKeyStore(pool);
+      const keysStore = new SqlGatewayApiKeyStore(postgresEngine(pool, { detached: true }));
+      const governedStore = new SqlGovernedKeyStore(postgresEngine(pool, { detached: true }));
       const governed = new GovernedGatewayKeyService({
         store: governedStore,
         accounts: accounts.authority,
         permissions: createIdentityPermissionPort(authorization),
-        transactor: new PgGatewayKeyTransactor(pool),
-        audit: new PgGatewayKeyAuditWriter(),
+        transactor: new SqlGatewayKeyTransactor(postgresEngine(pool, { detached: true })),
+        audit: new SqlGatewayKeyAuditWriter(),
         now: () => FIXED_NOW
       });
       world = {
@@ -215,7 +217,10 @@ describePg('P01c PostgreSQL service-account rehearsal', () => {
       `INSERT INTO gateway_api_keys (id, tenant_id, name, token_preview, token_hash)
        VALUES ('gk_p09', '${TENANT}', 'p09-personal', 'lkdg_old…abcd', 'v2:pre-p01c')`
     );
-    const view = await new PgGatewayApiKeyStore(pool).findById(TENANT, 'gk_p09');
+    const view = await new SqlGatewayApiKeyStore(postgresEngine(pool, { detached: true })).findById(
+      TENANT,
+      'gk_p09'
+    );
     expect(view).toMatchObject({
       id: 'gk_p09',
       purpose: 'general',
@@ -287,10 +292,13 @@ describePg('P01c PostgreSQL service-account rehearsal', () => {
     await expect(keys.verify(rotated.token)).resolves.toMatchObject({ id: rotated.key.id });
 
     // Past the deadline: the old token is rejected distinctly, then swept.
-    const laterKeys = new GatewayKeyService(new PgGatewayApiKeyStore(pool), {
-      now: () => LATER,
-      accounts: isAccountActiveReader(accountStore)
-    });
+    const laterKeys = new GatewayKeyService(
+      new SqlGatewayApiKeyStore(postgresEngine(pool, { detached: true })),
+      {
+        now: () => LATER,
+        accounts: isAccountActiveReader(accountStore)
+      }
+    );
     await expect(laterKeys.verify(token)).rejects.toSatisfy(keyError('gateway_key_rotation_due'));
     expect(await governedStore.revokeDueRotations(LATER.toISOString())).toBeGreaterThanOrEqual(1);
     await expect(laterKeys.verify(token)).rejects.toSatisfy(keyError('gateway_key_revoked'));
@@ -360,7 +368,7 @@ describePg('P01c PostgreSQL service-account rehearsal', () => {
 
   it('authenticates imported legacy rows by declared scheme and CAS-upgrades them', async () => {
     const { pool } = world!;
-    const keysStore = new PgGatewayApiKeyStore(pool);
+    const keysStore = new SqlGatewayApiKeyStore(postgresEngine(pool, { detached: true }));
     const v1Token = `sk-tl-${randomBytes(24).toString('base64url')}`;
     await pool.query(
       `INSERT INTO gateway_api_keys
@@ -404,15 +412,15 @@ describePg('P01c PostgreSQL service-account rehearsal', () => {
     );
     const authorization = new IdentityAuthorizationService({
       users: new HistoricalIdentityStore(pool),
-      directory: new PgRoleDirectoryStore(pool),
-      transactor: new PgIdentityTransactor(pool),
-      audit: new PgIdentityAuditWriter()
+      directory: new SqlRoleDirectoryStore(postgresEngine(pool, { detached: true })),
+      transactor: new SqlIdentityTransactor(postgresEngine(pool, { detached: true })),
+      audit: new SqlIdentityAuditWriter()
     });
     const failing = new GovernedGatewayKeyService({
       store: governedStore,
       accounts: accounts.authority,
       permissions: createIdentityPermissionPort(authorization),
-      transactor: new PgGatewayKeyTransactor(pool),
+      transactor: new SqlGatewayKeyTransactor(postgresEngine(pool, { detached: true })),
       audit: {
         record: async () => {
           throw new Error('audit down');
@@ -543,10 +551,13 @@ describePg('P01c PostgreSQL service-account rehearsal', () => {
 
     // The hand-over survives past the overlap deadline (the held row is read
     // raw) — that is exactly when a still-pending run must move on.
-    const laterKeys = new GatewayKeyService(new PgGatewayApiKeyStore(pool), {
-      now: () => LATER,
-      accounts: isAccountActiveReader(accountStore)
-    });
+    const laterKeys = new GatewayKeyService(
+      new SqlGatewayApiKeyStore(postgresEngine(pool, { detached: true })),
+      {
+        now: () => LATER,
+        accounts: isAccountActiveReader(accountStore)
+      }
+    );
     await expect(
       laterKeys.verifyRotationLink({
         tenantId: TENANT,
@@ -566,7 +577,9 @@ describePg('P01c PostgreSQL service-account rehearsal', () => {
       serviceAccountId: accountId,
       name: 'wide'
     });
-    const marked = await new PgGatewayKeyTransactor(pool).within((tx) =>
+    const marked = await new SqlGatewayKeyTransactor(
+      postgresEngine(pool, { detached: true })
+    ).within((tx) =>
       governedStore.markRotationDue(
         TENANT,
         accountId,

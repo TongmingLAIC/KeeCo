@@ -19,11 +19,11 @@ import {
   generatePeerCertificate
 } from '@keeco/connections';
 import {
-  SqliteAccountConnections,
-  SqliteDeviceTrustStore,
-  SqliteLocalOwnerStore,
-  SqlitePeerAuthorizationStore,
-  SqlitePeerTrustStore,
+  openSqliteAccountConnections,
+  openSqliteDeviceTrustStore,
+  openSqliteLocalOwnerStore,
+  PeerAuthorizationStore,
+  openSqlitePeerTrustStore,
   type PeerCertificate
 } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
@@ -34,7 +34,7 @@ import {
   SessionEventReader,
   SessionItemProjection,
   SessionPreviewHub,
-  SqliteDelegationInboxStore,
+  openSqliteDelegationInboxStore,
   createMemorySessionCore,
   delegationMaterialsDigest,
   delegationOrderDigest,
@@ -73,16 +73,16 @@ describe('Phase 2 SQLite trust and idle runtime loops', () => {
       historical: async () => null
     });
     const sealer = new SecretsAccessOutboundSealer(secrets);
-    const accounts = await SqliteLocalOwnerStore.open(db, {
+    const accounts = await openSqliteLocalOwnerStore(db, {
       sessionTtlMs: 86400000,
       deviceName: 'local',
       sealer
     });
     await accounts.bootstrap({ ip: '127.0.0.1', userAgent: 'test' });
-    const credentials = await SqliteDeviceTrustStore.open(db, { outboundSealer: sealer });
-    const links = new SqliteAccountConnections(db, sealer);
+    const credentials = await openSqliteDeviceTrustStore(db, { outboundSealer: sealer });
+    const links = openSqliteAccountConnections(db, sealer);
     const clock = Date.now();
-    const trust = await SqlitePeerTrustStore.open(db, sealer, () => new Date(clock), {
+    const trust = await openSqlitePeerTrustStore(db, sealer, () => new Date(clock), {
       sha256Hex: (text) => createHash('sha256').update(text).digest('hex'),
       randomUrlSafeToken: () => randomBytes(32).toString('base64url')
     });
@@ -119,15 +119,15 @@ describe('Phase 2 SQLite trust and idle runtime loops', () => {
       historical: async () => null
     });
     const sealer = new SecretsAccessOutboundSealer(secrets);
-    const accounts = await SqliteLocalOwnerStore.open(db, {
+    const accounts = await openSqliteLocalOwnerStore(db, {
       sessionTtlMs: 86400000,
       deviceName: 'local',
       sealer
     });
     await accounts.bootstrap({ ip: '127.0.0.1', userAgent: 'test' });
-    const credentials = await SqliteDeviceTrustStore.open(db, { outboundSealer: sealer });
-    const links = new SqliteAccountConnections(db, sealer);
-    const trust = await SqlitePeerTrustStore.open(db, sealer, () => new Date(), {
+    const credentials = await openSqliteDeviceTrustStore(db, { outboundSealer: sealer });
+    const links = openSqliteAccountConnections(db, sealer);
+    const trust = await openSqlitePeerTrustStore(db, sealer, () => new Date(), {
       sha256Hex: (text) => createHash('sha256').update(text).digest('hex'),
       randomUrlSafeToken: () => randomBytes(32).toString('base64url')
     });
@@ -253,7 +253,7 @@ describe('Phase 2 SQLite trust and idle runtime loops', () => {
     await reading;
   });
 
-  it('keeps SqlitePeerTrustStore.time() read-only while advancing identity_trust_clock inside writes', async () => {
+  it('keeps PeerTrustStore.time() read-only while advancing identity_trust_clock inside writes', async () => {
     const { db } = await tempDb('trust-clock.sqlite');
     const key = randomBytes(32);
     const secrets = new SecretsAccess({
@@ -262,14 +262,14 @@ describe('Phase 2 SQLite trust and idle runtime loops', () => {
       historical: async () => null
     });
     const sealer = new SecretsAccessOutboundSealer(secrets);
-    const accounts = await SqliteLocalOwnerStore.open(db, {
+    const accounts = await openSqliteLocalOwnerStore(db, {
       sessionTtlMs: 86400000,
       deviceName: 'local',
       sealer
     });
     const booted = await accounts.bootstrap({ ip: '127.0.0.1', userAgent: 'test' });
     let clock = Date.parse('2026-10-17T10:00:00.000Z');
-    const trust = await SqlitePeerTrustStore.open(db, sealer, () => new Date(clock), {
+    const trust = await openSqlitePeerTrustStore(db, sealer, () => new Date(clock), {
       sha256Hex: (text) => createHash('sha256').update(text).digest('hex'),
       randomUrlSafeToken: () => randomBytes(32).toString('base64url')
     });
@@ -311,20 +311,20 @@ describe('Phase 2 SQLite trust and idle runtime loops', () => {
     });
     const sealer = new SecretsAccessOutboundSealer(secrets);
     let clock = Date.parse(initialIso);
-    const accounts = await SqliteLocalOwnerStore.open(db, {
+    const accounts = await openSqliteLocalOwnerStore(db, {
       sessionTtlMs: 86_400_000,
       deviceName: 'local',
       sealer,
       now: () => new Date(clock)
     });
     const boot = await accounts.bootstrap({ ip: '127.0.0.1', userAgent: 'test' });
-    const credentials = await SqliteDeviceTrustStore.open(db, { outboundSealer: sealer });
-    const links = new SqliteAccountConnections(db, sealer);
-    const trust = await SqlitePeerTrustStore.open(db, sealer, () => new Date(clock), {
+    const credentials = await openSqliteDeviceTrustStore(db, { outboundSealer: sealer });
+    const links = openSqliteAccountConnections(db, sealer);
+    const trust = await openSqlitePeerTrustStore(db, sealer, () => new Date(clock), {
       sha256Hex: (text) => createHash('sha256').update(text).digest('hex'),
       randomUrlSafeToken: () => randomBytes(32).toString('base64url')
     });
-    const auth = new SqlitePeerAuthorizationStore(trust);
+    const auth = new PeerAuthorizationStore(trust);
     const local = await trust.ensureLocal(boot.token, 'Device A', (id) =>
       generatePeerCertificate(id)
     );
@@ -428,8 +428,7 @@ describe('Phase 2 SQLite trust and idle runtime loops', () => {
     const pair = await h.pairPeer();
     const peer = peerService(h);
     await peer.ensureIdentity(h.boot.token);
-    const inbox = new SqliteDelegationInboxStore(h.db, { maxLiveOrders: 1 });
-    await inbox.initialize();
+    const inbox = await openSqliteDelegationInboxStore(h.db, { maxLiveOrders: 1 });
     const runs = new InMemoryRunStore();
     const actor = {
       ownerId: h.boot.owner.ownerId,
@@ -1257,7 +1256,7 @@ describe('Phase 2 SQLite trust and idle runtime loops', () => {
       'peer_pair_not_pending'
     );
 
-    // 4. SqlitePeerAuthorizationStore: permitsSession, visible, authorize post-audit
+    // 4. PeerAuthorizationStore: permitsSession, visible, authorize post-audit
     h.setClock(T0 + 45 * 60_000);
     const invPaired = await h.trust.invite(h.boot.token, 'https://127.0.0.1:4443');
     const pairPairedId = newEntityId();
@@ -1831,7 +1830,7 @@ describe('Phase 2 SQLite trust and idle runtime loops', () => {
   it('samples trust time at relay interval entry before a dirty hostDevice rollback', async () => {
     const h = await openPeerTrustHarness();
     const pair = await h.receivePair();
-    const links = new SqliteAccountConnections(h.db, h.sealer);
+    const links = openSqliteAccountConnections(h.db, h.sealer);
     const relay = new LocalPeerRelay({
       peer: peerService(h),
       links,
@@ -1859,7 +1858,7 @@ describe('Phase 2 SQLite trust and idle runtime loops', () => {
 
   it('checkpoints expired outbound credentials when outboundCredentialOf rejects at deadline', async () => {
     const h = await openPeerTrustHarness('2026-10-17T10:00:00.000Z');
-    const credentials = await SqliteDeviceTrustStore.open(h.db, {
+    const credentials = await openSqliteDeviceTrustStore(h.db, {
       outboundSealer: h.sealer,
       now: () => new Date(h.getClock())
     });
@@ -1881,7 +1880,7 @@ describe('Phase 2 SQLite trust and idle runtime loops', () => {
 
     // Roll back the wall clock and reopen with a fresh trust-clock handle: persisted floor still rejects.
     const reopenedClock = Date.parse('2026-10-17T10:01:00.000Z');
-    const reopened = await SqliteDeviceTrustStore.open(h.db, {
+    const reopened = await openSqliteDeviceTrustStore(h.db, {
       outboundSealer: h.sealer,
       now: () => new Date(reopenedClock)
     });
@@ -1932,7 +1931,7 @@ describe('Phase 2 SQLite trust and idle runtime loops', () => {
     });
     const sync = new LocalPeerSync({
       peer,
-      replicas: { database: h.db } as never,
+      replicas: { engine: h.db } as never,
       content: {} as never,
       actor: async () => ({
         ownerId: h.boot.owner.ownerId,
@@ -2067,7 +2066,7 @@ describe('Phase 2 SQLite trust and idle runtime loops', () => {
           throw new Error(`unexpected ${path}`);
         }
       } as never,
-      replicas: { database: h.db } as never,
+      replicas: { engine: h.db } as never,
       content: {} as never,
       actor: async () => ({
         ownerId: h.boot.owner.ownerId,

@@ -4,10 +4,10 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import {
   InMemoryUsageStore,
-  PgUsageStore,
+  WebUsageLedger,
   UsageMeter,
   computeCostMicros,
   formatMicros,
@@ -15,6 +15,7 @@ import {
   type UsageEventInput,
   type UsageStore
 } from '@keeco/usage';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 /**
  * P09 batch 1: usage metering contract. The same suite runs over the
@@ -213,7 +214,7 @@ if (existsSync(databaseConfig)) {
   afterEach(async () => {
     for (const [pool, schema] of pools) {
       try {
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
         pools.delete(pool);
@@ -226,7 +227,7 @@ if (existsSync(databaseConfig)) {
     const schema = `usage_test_${randomBytes(8).toString('hex')}`;
     const pool = createPool({ ...config.database, schema }, () => {});
     pools.set(pool, schema);
-    await migrate(pool, resolve('migrations'), schema);
-    return new PgUsageStore(pool);
+    await migrateTestSchema(pool, schema);
+    return new WebUsageLedger(pool);
   });
 }

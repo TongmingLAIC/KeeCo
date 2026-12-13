@@ -1,4 +1,8 @@
 import { App as AntdApp } from 'antd';
+import type { SessionTaskMode } from '@keeco/contracts';
+import { ComposerCommandCatalog } from '@keeco/components/advanced/ComposerCommandCatalog';
+import { goalCommandDefinition } from '@keeco/plugins/command-goal';
+import { planCommandDefinition } from '@keeco/plugins/command-plan';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -65,6 +69,51 @@ function Harness({
   );
 }
 describe('selected session command toolbar', () => {
+  it('shows the selected goal or plan below the input and preserves the draft on removal', () => {
+    const submit = vi.fn();
+    function TaskModeHarness() {
+      const [value, setValue] = useState('');
+      const [mode, setMode] = useState<SessionTaskMode | 'goal'>('execute');
+      return (
+        <AntdApp>
+          <ComposerCommandCatalog commands={[goalCommandDefinition, planCommandDefinition]}>
+            <SessionComposerInput
+              value={value}
+              onValueChange={setValue}
+              onSubmit={submit}
+              taskMode={{
+                value: mode === 'goal' ? 'execute' : mode,
+                onChange: setMode,
+                goal: { active: mode === 'goal', onSelect: () => setMode('goal') }
+              }}
+            />
+          </ComposerCommandCatalog>
+        </AntdApp>
+      );
+    }
+
+    render(<TaskModeHarness />);
+    const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: '/goal' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    const goal = screen.getByRole('button', { name: '移除指令 目标' });
+    expect(goal.closest('.agent-composer__toolbar')).toBeTruthy();
+    expect(input.value).toBe('');
+
+    fireEvent.change(input, { target: { value: '保留草稿' } });
+    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    fireEvent.click(screen.getByRole('option', { name: /^计划/ }));
+    expect(screen.queryByRole('button', { name: '移除指令 目标' })).toBeNull();
+    const plan = screen.getByRole('button', { name: '移除指令 计划' });
+    expect(plan.closest('.agent-composer__toolbar')).toBeTruthy();
+    expect(document.activeElement).toBe(input);
+
+    fireEvent.click(plan);
+    expect(screen.queryByRole('button', { name: '移除指令 计划' })).toBeNull();
+    expect(input.value).toBe('保留草稿');
+    expect(submit).not.toHaveBeenCalled();
+  });
+
   it.each(commands)(
     'shows $id in the toolbar while submitting the canonical command',
     (command) => {

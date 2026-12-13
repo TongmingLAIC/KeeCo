@@ -4,9 +4,9 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { loadConfig, configSchema } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { AccountIdentityService, LoginThrottle, PgIdentityStore } from '@keeco/identity';
+import { AccountIdentityService, LoginThrottle, SqlIdentityStore } from '@keeco/identity';
 import { buildApp } from '../../apps/api/dist/app.js';
 import { linkFeishuMember } from '../maintenance/link-feishu-member.mjs';
 
@@ -23,7 +23,7 @@ try {
   const tenantId = newEntityId(),
     memberId = newEntityId(),
     teamId = newEntityId();
-  await new PgIdentityStore(pool).createUser({
+  await new SqlIdentityStore(postgresEngine(pool, { detached: true })).createUser({
     id: memberId,
     tenantId,
     email: 'member@example.test',

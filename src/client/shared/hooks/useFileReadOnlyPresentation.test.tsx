@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { useFileReadOnlyPresentation } from './useFileReadOnlyPresentation';
 
 const state = vi.hoisted(() => ({ compact: false, native: false }));
-vi.mock('./useCompactViewport', () => ({ useCompactViewport: () => state.compact }));
+vi.mock('./useMobileForm', () => ({ useMobileForm: () => state.compact }));
 vi.mock('../api/mobileNativeTransport', () => ({ hasMobileNativeCarrier: () => state.native }));
 afterEach(() => {
   cleanup();

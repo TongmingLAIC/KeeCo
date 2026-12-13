@@ -88,9 +88,8 @@ export interface DelegationPendingReservation {
 
 /**
  * Structural over A03's BudgetReservationStore + BudgetReservationMaintenance
- * — implemented today by MemoryBudgetReservations, PgBudgetReservations and
- * the SQLite reservations twin; any divergence is a mailbox item, not a
- * second ledger.
+ * — implemented today by MemoryBudgetReservations and SqlBudgetReservations;
+ * any divergence is a mailbox item, not a second ledger.
  */
 export interface DelegationBudgetLedgerPort {
   /** Idempotent by id: same shape replays, divergent shape throws, false =

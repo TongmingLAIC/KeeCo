@@ -12,7 +12,7 @@ import type { SqliteDatabase } from '@keeco/storage';
 import type { ArtifactService } from '@keeco/artifacts';
 import type { ModelCatalogStore } from '@keeco/model-gateway';
 import {
-  SqliteModelPublicationRevisionStore,
+  SqlModelPublicationRevisionStore,
   PersonalLocalModelAccessPolicy,
   resolveAuthorizedModelById,
   resolveDefaultModelIdentifier
@@ -22,18 +22,17 @@ import {
   createCreatorRegistryPlugin,
   CreatorRegistry,
   CreatorError,
-  type CreatorPin
+  type CreatorPin,
+  SqlCreatorStore
 } from '@keeco/creator-runtime';
 import {
   createOptimizationRegistryPlugin,
   OptimizationRegistry,
-  OptimizationError
+  OptimizationError,
+  SqlOptimizationStore
 } from '@keeco/optimization-runtime';
 import { createAgentOptimizerPlugin, agentOptimizerContribution } from '@keeco/agent-optimizer';
 import { createSkillOptimizerPlugin, skillOptimizerContribution } from '@keeco/skill-optimizer';
-import { SqliteOptimizationStore } from './local-optimization-store.js';
-import { SqliteAkoStore } from './local-ako-store.js';
-import { registerSessionOptimizationRoutes } from './session-optimizations.js';
 import {
   createAgentCreatorPlugin,
   agentCreatorContribution,
@@ -55,13 +54,12 @@ import {
   createPersonalCreatorServices,
   createPersonalOptimizationServices,
   combineDevelopmentServices,
-  type createGovernedAdHocModelCall
+  type createGovernedAdHocModelCall,
+  SqlCreatorTestLedger
 } from '@keeco/execution-plane';
 import type { openLocalAgents } from './local-agents.js';
 import type { openLocalSkills } from './local-skills.js';
-import { SqliteSkillPublicationStore } from '@keeco/plugins/skills';
-import { SqliteCreatorStore, SqliteCreatorTestLedger } from './local-creator-store.js';
-import { registerSessionCreatorRoutes } from './session-creators.js';
+import { SqlSkillPublicationStore, type AkoService, type SqlAkoStore } from '@keeco/plugins/skills';
 import { workflowAuthoringTools } from '@keeco/plugins/workflows';
 import type {
   Composition,
@@ -89,8 +87,17 @@ import {
 } from './keeco-creation-templates.js';
 import { workflowEditingCatalog } from '@keeco/plugins/agents';
 import { isConnectedModel, type LocalConnectedModels } from './local-connected-models.js';
+import type { ProductDomains } from './shared-domains.js';
+import {
+  applyCreatorSchema,
+  applyModelPublicationRevisionSchema,
+  applyOptimizationSchema,
+  applySkillPublicationSchema
+} from '@keeco/local-schema';
+import { sqliteEngine } from '@keeco/storage/driver';
 
 export async function openLocalAuthoring(options: {
+  product: Pick<ProductDomains, 'sessionCreator' | 'sessionOptimization'>;
   composition: Composition;
   controls: RuntimePluginControls;
   publishCreationTools(tools: ReturnType<typeof ownKeeCoCreationTools>): void;
@@ -115,6 +122,7 @@ export async function openLocalAuthoring(options: {
   creationProofActive?: Parameters<typeof createPersonalCreatorServices>[0]['creationProofActive'];
   creation?: Parameters<typeof createCreatorNativeTools>[0]['creation'];
   modelCall: ReturnType<typeof createGovernedAdHocModelCall>;
+  ako: { store: SqlAkoStore; service: AkoService };
   creationWorkspace?: {
     workspaceId: string;
     connectedModels: Pick<LocalConnectedModels, 'completeText'>;
@@ -539,10 +547,15 @@ export async function openLocalAuthoring(options: {
   }, 2000);
   warmup.unref();
   app.addHook('onClose', () => clearInterval(warmup));
-  const jobs = await SqliteCreatorStore.open(db);
-  const models = new SqliteModelPublicationRevisionStore(db);
-  await models.initialize();
-  const publications = await SqliteSkillPublicationStore.open(db);
+  await applyCreatorSchema(db);
+  await applyModelPublicationRevisionSchema(db);
+  await applySkillPublicationSchema(db);
+  await applyOptimizationSchema(db);
+  const engine = sqliteEngine(db);
+  const jobs = new SqlCreatorStore(engine);
+  const tests = new SqlCreatorTestLedger(engine);
+  const models = new SqlModelPublicationRevisionStore(engine);
+  const publications = new SqlSkillPublicationStore(engine);
   const authorizeExecution: AuthoringExecutionPort['validate'] = async (actor) => {
     if (!(await canAuthor(actor))) throw new CreatorError('creator_unauthorized');
     const session = await options.sessions.getSession(actor, actor.sessionId);
@@ -650,7 +663,7 @@ export async function openLocalAuthoring(options: {
       models,
       skills: publications,
       jobs,
-      tests: new SqliteCreatorTestLedger(db),
+      tests,
       canAuthor,
       selectedModel: async (tenantId, runId) => {
         const row = (
@@ -687,7 +700,7 @@ export async function openLocalAuthoring(options: {
       return (await (await archiveFor(actor)).optimization.load(pin)).contribution;
     })
   );
-  const ako = await SqliteAkoStore.open(db);
+  const ako = options.ako.store;
   const optimization = createPersonalOptimizationServices({
     execution,
     ...(options.sandbox
@@ -711,12 +724,13 @@ export async function openLocalAuthoring(options: {
     modelPolicy: new PersonalLocalModelAccessPolicy(options.catalog, async (p) => [p]),
     modelCall: options.modelCall,
     skills: options.skills.service,
+    ako: options.ako.service,
     storage: {
       sessions: options.sessions,
       agents: options.agents.store,
       models,
       skills: publications,
-      jobs: await SqliteOptimizationStore.open(db),
+      jobs: new SqlOptimizationStore(engine),
       ako,
       canAuthor,
       selectedModel: async (tenantId, runId) => {
@@ -743,12 +757,11 @@ export async function openLocalAuthoring(options: {
       }
     }
   });
-  registerSessionCreatorRoutes(app, {
+  options.product.sessionCreator({
     registry,
     service: host.service,
     authorizeCommands: host.authorizeActor,
     hasOtherInteraction: host.hasOtherInteraction,
-    resolveActor: (req) => req.localActor ?? null,
     additionalCommands: () =>
       optimizers.list().map((s) => ({
         id: s.command,
@@ -766,9 +779,8 @@ export async function openLocalAuthoring(options: {
         })
       }))
   });
-  registerSessionOptimizationRoutes(app, {
+  options.product.sessionOptimization({
     host: optimization,
-    resolveActor: (req) => req.localActor ?? null,
     hasOtherInteraction: host.hasOtherInteraction
   });
   const workflowTools = workflowAuthoringTools({

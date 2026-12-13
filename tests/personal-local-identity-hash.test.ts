@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { SqliteDatabase } from '@keeco/storage';
 import {
   IdentityCryptoError,
-  SqliteDeviceAuthorizationStore,
+  openSqliteDeviceAuthorizationStore,
   assertIdentityCryptoShape,
   hashSessionToken,
   identityCryptoConformanceChecks,
@@ -101,7 +101,7 @@ describe('data: device authorization resolves through the injected capability', 
       // Open FIRST: the store's open() is what applies the identity domain
       // migrations; seeding a fresh owner database before it found no
       // identity_accounts table (T1259 E-IDH ordering defect).
-      const viaInjection = await SqliteDeviceAuthorizationStore.open(owner.db, {
+      const viaInjection = await openSqliteDeviceAuthorizationStore(owner.db, {
         crypto: fixedHashCrypto
       });
       await seedFixedHashCredential(owner.db);
@@ -114,7 +114,7 @@ describe('data: device authorization resolves through the injected capability', 
 
       // Same database, default (real) hash: the row seeded under the fake
       // hash is invisible — the capability, not the store, decides the lookup.
-      const viaDefault = await SqliteDeviceAuthorizationStore.open(owner.db);
+      const viaDefault = await openSqliteDeviceAuthorizationStore(owner.db);
       expect(await viaDefault.resolveDevicePrincipal({ deviceKey: 'presented-key' })).toBeNull();
     } finally {
       await owner.cleanup();
@@ -125,7 +125,7 @@ describe('data: device authorization resolves through the injected capability', 
     const owner = await openTempOwner();
     setDefaultIdentityCrypto(undefined);
     try {
-      const store = await SqliteDeviceAuthorizationStore.open(owner.db);
+      const store = await openSqliteDeviceAuthorizationStore(owner.db);
       let caught: unknown;
       try {
         await store.resolveDevicePrincipal({ deviceKey: 'presented-key' });

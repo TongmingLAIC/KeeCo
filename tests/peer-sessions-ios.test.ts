@@ -180,9 +180,9 @@ it.skipIf(!process.env.KEECO_IOS_PEER_SIMULATOR && !process.env.KEECO_IOS_PEER_D
           'agent.result',
           'agent.plan',
           'agent.finish',
-          'project.files.list',
-          'project.files.read',
-          'project.files.edit'
+          'workspace.files.list',
+          'workspace.files.read',
+          'workspace.files.edit'
         ];
         const selected = capabilities.filter((item: { id: string }) => ids.includes(item.id));
         expect(selected).toHaveLength(ids.length);

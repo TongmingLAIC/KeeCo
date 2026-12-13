@@ -1,12 +1,12 @@
-import { boundedTestDatabase } from './helpers/bounded-test-database.js';
+import { boundedTestDatabase, migrateTestSchema } from './helpers/bounded-test-database.js';
 import { createServer } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { it, expect, vi } from 'vitest';
 import { loadConfig, configSchema } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { decodeTraceArchiveAsync } from '@keeco/traces';
 import { buildApp } from '../apps/api/dist/app.js';
@@ -45,7 +45,7 @@ it('the actual API timer archives multiple tenants through HTTP object storage a
     return original(callback, ms, ...args);
   }) as typeof setInterval);
   try {
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('missing fixture address');

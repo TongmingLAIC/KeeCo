@@ -10,7 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { chromium } from 'playwright';
 import { generatePeerCertificate, PeerConnectionsCore, nodePeerPlatform } from '@keeco/connections';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteLocalOwnerStore, SqlitePeerTrustStore } from '@keeco/identity';
+import { openSqliteLocalOwnerStore, openSqlitePeerTrustStore } from '@keeco/identity';
 import { SecretsAccess } from '@keeco/secrets';
 import { SecretsAccessOutboundSealer } from '../../apps/api/dist/outbound-enrollment.js';
 import {
@@ -56,13 +56,13 @@ async function host(label) {
       historical: async () => null
     })
   );
-  const owners = await SqliteLocalOwnerStore.open(db, {
+  const owners = await openSqliteLocalOwnerStore(db, {
     sessionTtlMs: 86400000,
     deviceName: label,
     sealer
   });
   const { token } = await owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated-qr' });
-  const trust = await SqlitePeerTrustStore.open(db, sealer);
+  const trust = await openSqlitePeerTrustStore(db, sealer);
   const service = new PeerConnectionsCore(nodePeerPlatform, trust, {
     addresses: () => [
       {

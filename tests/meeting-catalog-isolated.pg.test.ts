@@ -3,10 +3,10 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { emptyMeetingDraft, meetingDigestSchema, type SessionMeeting } from '@keeco/contracts';
-import { createPgMeetingStore } from '@keeco/plugins/meeting';
+import { createMeetingStore } from '@keeco/plugins/meeting';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 
 it.skipIf(!existsSync('.local/test-database.yaml'))(
@@ -22,7 +22,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         'CREATE TABLE session_meetings(session_id text PRIMARY KEY, account_id text NOT NULL, body jsonb NOT NULL)'
       );
       const accountId = newEntityId();
-      const store = createPgMeetingStore(pool);
+      const store = createMeetingStore(postgresEngine(pool), { failAbandonedAnalysis: true });
       const record = (createdAt: string): SessionMeeting => ({
         ...emptyMeetingDraft(),
         id: newEntityId(),
@@ -63,6 +63,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         JSON.stringify(january)
       ]);
       await pool.query(await readFile('migrations/0330_meeting_append_parts.sql', 'utf8'));
+      await pool.query(await readFile('migrations/0520_session_meeting_columns.sql', 'utf8'));
       expect((await store.read(january.sessionId))?.meeting.sources).toEqual(january.sources);
       expect((await store.read(january.sessionId))?.meeting.revisions).toEqual(january.revisions);
       january.sources.push({ position: 2, elapsedMs: 2, text: 'Appended persistence fixture' });

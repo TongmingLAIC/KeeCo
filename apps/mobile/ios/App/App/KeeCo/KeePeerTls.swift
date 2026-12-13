@@ -440,7 +440,7 @@ final class KeePeerTls {
     connection.send(content: wire, completion: .contentProcessed { [weak self] _ in self?.end(id) })
   }
 
-  private struct Message { let status: Int; let path: String; let token: String?; let body: Data }
+  struct Message { let status: Int; let path: String; let token: String?; let body: Data }
   private func receive(_ connection: NWConnection, id: Int, limit: Int, incoming: Bool, bytes: Data = Data(), completion: @escaping (Result<Message, Error>) -> Void) {
     guard connections[id] != nil else { return }
     connection.receive(minimumIncompleteLength: 1, maximumLength: 16384) { [weak self] data, _, done, error in
@@ -454,7 +454,7 @@ final class KeePeerTls {
       } catch { completion(.failure(error)) }
     }
   }
-  private func parse(_ data: Data, limit: Int, incoming: Bool) throws -> Message? {
+  func parse(_ data: Data, limit: Int, incoming: Bool) throws -> Message? {
     guard let separator = data.range(of: Data("\r\n\r\n".utf8)) else {
       if data.count > 8192 { throw Refusal(code: "peer_request_invalid", status: 400) }; return nil
     }
@@ -482,7 +482,8 @@ final class KeePeerTls {
       var offset = 0, decoded = Data()
       while true {
         guard let end = raw.range(of: Data("\r\n".utf8), in: offset..<raw.count) else { return nil }
-        guard let size = String(data: raw[offset..<end.lowerBound], encoding: .ascii), size.count <= 8, matches(size, "^[0-9A-Fa-f]+$"), let count = Int(size, radix: 16), decoded.count + count <= limit else { throw Refusal(code: "peer_response_invalid", status: 502) }
+        guard let size = String(data: raw[offset..<end.lowerBound], encoding: .ascii), size.count <= 8, matches(size, "^[0-9A-Fa-f]+$"), let count = Int(size, radix: 16) else { throw Refusal(code: "peer_response_invalid", status: 502) }
+        guard count <= limit - decoded.count else { throw Refusal(code: "peer_response_too_large", status: 413) }
         offset = end.upperBound
         guard raw.count >= offset + count + 2 else { return nil }
         guard raw[offset + count] == 13, raw[offset + count + 1] == 10 else { throw Refusal(code: "peer_response_invalid", status: 502) }

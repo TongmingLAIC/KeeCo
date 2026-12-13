@@ -1,0 +1,30 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Model
+metadata:
+  namespace: keeco
+  name: openrouter
+  version: 0.1.0
+  title: OpenRouter
+spec:
+  credentials:
+    api-key: { label: OpenRouter API Key, secret: true }
+  endpoints:
+    default:
+      title: OpenRouter
+      baseUrl: https://openrouter.ai/api/v1
+      credentialOptions: [api-key]
+  usageQueries:
+    current-key:
+      endpoint: default
+      credential: api-key
+      protocol: openrouter.key
+      version: 1.0.0
+  services:
+    language:
+      routes:
+        openrouter:
+          endpoint: default
+          protocol: openai.chat
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: openai.models }
+          setup: { order: 26 }

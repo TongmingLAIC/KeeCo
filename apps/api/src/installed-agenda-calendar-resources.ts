@@ -10,11 +10,11 @@ import type {
   ExternalAppContainerUse,
   ExternalAppContainerData,
   InstalledCalendarSelection,
-  SqliteExternalAppContainers
+  ExternalAppContainers
 } from './plugin-resource-external-containers.js';
 
 export interface AppStoreAgendaCalendarsOptions {
-  containers(): SqliteExternalAppContainers | undefined;
+  containers(): ExternalAppContainers | undefined;
   /** Original sealed Run references for agents; current admitted references for
    * a new human/background invocation. Never accept a caller-supplied pin. */
   uses(
@@ -40,7 +40,7 @@ export function createAppStoreAgendaCalendars(options: AppStoreAgendaCalendarsOp
   type Entry = { use: ExternalAppContainerUse; source: InstalledCalendarSelection };
   type Snapshot = {
     ownerId: string;
-    containers: SqliteExternalAppContainers;
+    containers: ExternalAppContainers;
     entries: Entry[];
     uses: readonly ExternalAppContainerUse[];
     verify(): void;

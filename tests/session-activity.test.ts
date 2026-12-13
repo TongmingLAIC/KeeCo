@@ -54,7 +54,7 @@ describe('server-owned activity facts', () => {
       ['read', 'fileRead']
     ]) {
       const activity = deriveSessionActivity({
-        tool: 'project.files.' + tool,
+        tool: 'workspace.files.' + tool,
         detail: {
           parameters: {
             prefix: 'src',

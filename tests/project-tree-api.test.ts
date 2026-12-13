@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 it('uses the same conditional tree API for real directories and persisted project files, including restart', async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-tree-api-')));

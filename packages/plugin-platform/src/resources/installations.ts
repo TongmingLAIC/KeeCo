@@ -33,7 +33,7 @@ export interface AppStoreInstallations {
     expected: AppStoreInstallation,
     scope: AppStorePreparationScope,
     revisionId?: string
-  ): Promise<import('@keeco/storage').SqliteStatement[]>;
+  ): Promise<import('@keeco/storage/driver').EngineStatement[]>;
 
   withUseCommitGuard?<T>(
     expected: AppStoreInstallation,

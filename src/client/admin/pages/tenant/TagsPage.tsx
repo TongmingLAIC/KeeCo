@@ -10,29 +10,39 @@ import {
   AssetTranslationField
 } from '@keeco/components/advanced/LocalizedTextInput';
 import {
-  Alert,
   App,
   Button,
   Checkbox,
+  ContentState,
   CopyableText,
   Form,
   GlobalTag,
-  Grid,
   InlineTabs,
   Input,
   Popover,
   Select,
   Space,
+  Tag,
   Typography,
   UnifiedSearchInput
 } from '@keeco/components/basic';
 import { type ProColumns } from '@keeco/components/advanced/ProControls';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FocusEvent,
+  type ReactNode
+} from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   DataProTable,
   ListToolbar,
   PageHeader,
+  PagePanel,
   ProPageContainer
 } from '@keeco/components/advanced';
 import { TableActionGroup, useRemoteTableState } from '@keeco/components';
@@ -224,11 +234,8 @@ export function nextSimilarLabel(label: string, existingLabels: string[]) {
 }
 
 export default function TagsPage() {
-  const screens = Grid.useBreakpoint();
-  const narrow = screens.md === false;
   const { message } = App.useApp();
 
-  const [keywordDraft, setKeywordDraft] = useState('');
   const [hiddenColumns, setHiddenColumns] = useState<string[]>(readHiddenTagColumns);
   const [tableState, setTableState] = useRemoteTableState({ defaultPageSize: 10 });
   const [searchParams, setSearchParams] = useSearchParams();
@@ -257,9 +264,18 @@ export default function TagsPage() {
         ? (searchParams.get('status') as GlobalTagStatus)
         : 'all'
   };
-  useEffect(() => {
-    setKeywordDraft(filters.keyword ?? '');
-  }, [filters.keyword]);
+  // The search applies after a pause in typing; a URL change from elsewhere replaces the draft.
+  const urlKeyword = filters.keyword ?? '';
+  const [keywordDraft, setKeywordDraft] = useState(urlKeyword);
+  const [seenKeyword, setSeenKeyword] = useState(urlKeyword);
+  const [appliedKeyword, setAppliedKeyword] = useState(urlKeyword);
+  if (seenKeyword !== urlKeyword) {
+    setSeenKeyword(urlKeyword);
+    if (urlKeyword !== appliedKeyword) {
+      setAppliedKeyword(urlKeyword);
+      setKeywordDraft(urlKeyword);
+    }
+  }
 
   const tableParams = useMemo(
     () => ({
@@ -333,20 +349,31 @@ export default function TagsPage() {
   const source = detail.data?.data.find((row) => row.id === sourceId);
   const usagePartial = Boolean(tagsQuery.data?.usageUnavailable?.length);
 
-  // 筛选写入 URL：下拉即时生效，搜索框回车/查询按钮生效（与 tenant/models 一致）。
-  const applyTagQuery = (patch: Partial<Record<'q' | 'type' | 'status', string | undefined>>) => {
-    const next = new URLSearchParams(searchParams);
-    for (const key of ['q', 'type', 'status'] as const) {
-      if (!(key in patch)) continue;
-      const value = patch[key]?.trim();
-      if (value && value !== 'all') next.set(key, value);
-      else next.delete(key);
-    }
-    next.delete('page');
-    setSearchParams(next, { replace: true });
-  };
+  const applyTagQuery = useCallback(
+    (patch: Partial<Record<'q' | 'type' | 'status', string | undefined>>) => {
+      if ('q' in patch) setAppliedKeyword(patch.q?.trim() ?? '');
+      const next = new URLSearchParams(searchParams);
+      for (const key of ['q', 'type', 'status'] as const) {
+        if (!(key in patch)) continue;
+        const value = patch[key]?.trim();
+        if (value && value !== 'all') next.set(key, value);
+        else next.delete(key);
+      }
+      next.delete('page');
+      if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace: true });
+    },
+    [searchParams, setSearchParams]
+  );
+
+  useEffect(() => {
+    if (keywordDraft.trim() === urlKeyword) return;
+    const timer = window.setTimeout(() => applyTagQuery({ q: keywordDraft }), 300);
+    return () => window.clearTimeout(timer);
+  }, [applyTagQuery, keywordDraft, urlKeyword]);
 
   const resetTagFilters = () => {
+    setKeywordDraft('');
+    setAppliedKeyword('');
     const next = new URLSearchParams(searchParams);
     for (const key of ['q', 'type', 'status', 'page', 'sort', 'order']) next.delete(key);
     setSearchParams(next, { replace: true });
@@ -465,7 +492,11 @@ export default function TagsPage() {
       key: 'status',
       search: false,
       width: 90,
-      render: (_dom, record) => (record.status === 'active' ? '启用' : '停用')
+      render: (_dom, record) => (
+        <Tag color={record.status === 'active' ? 'success' : 'default'} bordered={false}>
+          {record.status === 'active' ? '启用' : '停用'}
+        </Tag>
+      )
     },
     {
       title: '更新时间',
@@ -535,27 +566,29 @@ export default function TagsPage() {
     }
   ];
 
-  // 判断是否进入编辑视图
   const isEditView = Boolean(editId);
+  const editState = (title: string, tone: 'neutral' | 'warning' | 'error', actions: ReactNode) => (
+    <ProPageContainer surface="admin" className="tenant-tags-page">
+      <div className="tenant-tags-stack">
+        <PageHeader title="标签详情" back={{ label: '返回标签列表', onBack: closeEdit }} />
+        <PagePanel>
+          <ContentState tone={tone} title={title} busy={tone === 'neutral'} actions={actions} />
+        </PagePanel>
+      </div>
+    </ProPageContainer>
+  );
 
   if (isEditView) {
-    // 确定编辑数据来源
     if (denied || (!tagsQuery.data && (tagsQuery.isLoading || tagsQuery.error))) {
-      return (
-        <ProPageContainer surface="admin">
-          <Alert
-            type={tagsQuery.error ? 'error' : 'info'}
-            title={
-              denied ? '无权访问标签目录' : tagsQuery.error ? '读取标签权限失败' : '正在读取标签'
-            }
-            action={
-              <Space>
-                <Button onClick={closeEdit}>返回标签列表</Button>
-                {tagsQuery.error && <Button onClick={() => void tagsQuery.refetch()}>重试</Button>}
-              </Space>
-            }
-          />
-        </ProPageContainer>
+      return editState(
+        denied ? '无权访问标签目录' : tagsQuery.error ? '读取标签权限失败' : '正在读取标签',
+        tagsQuery.error ? 'error' : 'neutral',
+        <>
+          <Button onClick={closeEdit}>返回标签列表</Button>
+          {tagsQuery.error && !denied && (
+            <Button onClick={() => void tagsQuery.refetch()}>重试</Button>
+          )}
+        </>
       );
     }
     if (
@@ -563,52 +596,26 @@ export default function TagsPage() {
       (sourceId && !source) ||
       [401, 403].includes(detail.error?.status ?? 0)
     ) {
-      return (
-        <ProPageContainer surface="admin">
-          <Alert
-            type={detail.isLoading ? 'info' : 'warning'}
-            showIcon
-            title={
-              !canManage && editId === 'new'
-                ? '需要平台目录管理权限'
-                : detail.isLoading
-                  ? '正在读取标签'
-                  : detail.error
-                    ? '读取标签失败'
-                    : '标签不存在'
-            }
-            action={
-              <Space>
-                <Button onClick={closeEdit}>返回标签列表</Button>
-                {sourceId && !detail.isLoading && (canManage || editId !== 'new') && (
-                  <Button onClick={() => void detail.refetch()}>重试</Button>
-                )}
-              </Space>
-            }
-          />
-        </ProPageContainer>
+      return editState(
+        !canManage && editId === 'new'
+          ? '需要平台目录管理权限'
+          : detail.isLoading
+            ? '正在读取标签'
+            : detail.error
+              ? '读取标签失败'
+              : '标签不存在',
+        detail.isLoading ? 'neutral' : 'warning',
+        <>
+          <Button onClick={closeEdit}>返回标签列表</Button>
+          {sourceId && !detail.isLoading && (canManage || editId !== 'new') && (
+            <Button onClick={() => void detail.refetch()}>重试</Button>
+          )}
+        </>
       );
     }
     const sourceTag = editId !== 'new' ? source : null;
     return (
       <ProPageContainer surface="admin" className="tenant-tags-page">
-        {(tagsQuery.error || detail.error) && (
-          <Alert
-            type="warning"
-            showIcon
-            title="重新读取标签失败"
-            action={
-              <Button
-                onClick={() => {
-                  void tagsQuery.refetch();
-                  if (sourceId) void detail.refetch();
-                }}
-              >
-                重试
-              </Button>
-            }
-          />
-        )}
         <TagEditView
           readOnly={!canManage}
           key={`${editId}:${sourceId}`}
@@ -617,7 +624,27 @@ export default function TagsPage() {
           editingTag={sourceTag ?? null}
           templateTag={editId === 'new' ? (source ?? null) : null}
           existingLabels={rows.map((r) => r.label)}
-          narrow={narrow}
+          readFailure={
+            tagsQuery.error || detail.error ? (
+              <StatusNotice
+                tone="warning"
+                role="alert"
+                actions={
+                  <Button
+                    size="small"
+                    onClick={() => {
+                      void tagsQuery.refetch();
+                      if (sourceId) void detail.refetch();
+                    }}
+                  >
+                    重试
+                  </Button>
+                }
+              >
+                重新读取标签失败，当前显示上次读取的内容。
+              </StatusNotice>
+            ) : null
+          }
           onSave={async (payload) => {
             if (editId !== 'new' && (!sourceTag || sourceTag.id !== editId)) {
               throw new Error('标签信息已变更，请重新读取');
@@ -641,24 +668,20 @@ export default function TagsPage() {
 
   return (
     <ProPageContainer surface="admin" className="tenant-tags-page">
-      {usagePartial && (
-        <Alert
-          type="warning"
-          showIcon
-          className="tenant-tags-usage-alert"
-          title="部分引用来源暂不可用，仅显示已知引用。"
-        />
-      )}
-      {/* 设计稿 154:810：首行标题 + 刷新/新增标签；次行描述；再次筛选与列设置 */}
-      <PageHeader
-        className="tenant-tags-header"
-        title="平台共享标签"
-        actions={
-          <>
-            <Button variant="outlined" onClick={() => void tagsQuery.refetch()}>
+      <div className="tenant-tags-stack">
+        <PageHeader
+          title="全局标签"
+          actions={
+            <Button
+              variant="outlined"
+              loading={tagsQuery.isFetching && !tagsQuery.isLoading}
+              onClick={() => void tagsQuery.refetch()}
+            >
               刷新
             </Button>
-            {canManage && (
+          }
+          primaryAction={
+            canManage && (
               <Button
                 type="primary"
                 aria-label="新增标签"
@@ -667,138 +690,191 @@ export default function TagsPage() {
               >
                 新增标签
               </Button>
-            )}
-          </>
-        }
-      >
-        <Text type="secondary" className="tenant-tags-desc">
-          修改会影响各处引用，不受当前企业筛选限制。
-        </Text>
-      </PageHeader>
-      <ListToolbar
-        className="tenant-tags-toolbar"
-        actions={
-          <Popover
-            trigger="click"
-            placement="bottomRight"
-            content={
-              <div className="tenant-tags-column-settings">
-                <div className="tenant-tags-column-settings-head">
-                  <span>列展示</span>
-                  <Button
-                    type="link"
-                    size="small"
-                    disabled={hiddenColumns.length === 0}
-                    onClick={() => setHiddenColumns([])}
+            )
+          }
+        />
+        <PagePanel
+          title="标签目录"
+          description="平台共享的分类标签，只用于标注和筛选模型与智能体，不改变它们的行为；不受当前企业筛选限制。"
+        >
+          {denied ? (
+            <ContentState
+              tone="warning"
+              title="无权访问标签目录"
+              description="需要工作区访问权限，请联系企业管理员。"
+              actions={<Button onClick={() => void tagsQuery.refetch()}>重试</Button>}
+            />
+          ) : (
+            <>
+              <ListToolbar
+                className="tenant-tags-toolbar"
+                actions={
+                  <Popover
+                    trigger="click"
+                    placement="bottomRight"
+                    content={
+                      <div className="tenant-tags-column-settings">
+                        <div className="tenant-tags-column-settings-head">
+                          <span>列展示</span>
+                          <Button
+                            type="link"
+                            size="small"
+                            disabled={hiddenColumns.length === 0}
+                            onClick={() => setHiddenColumns([])}
+                          >
+                            重置
+                          </Button>
+                        </div>
+                        <div
+                          className="tenant-tags-column-settings-list"
+                          role="group"
+                          aria-label="列展示"
+                        >
+                          {TAG_COLUMN_SETTINGS.map((column) => (
+                            <Checkbox
+                              key={column.key}
+                              checked={!hiddenColumns.includes(column.key)}
+                              onChange={(event) =>
+                                toggleTagColumn(column.key, event.target.checked)
+                              }
+                            >
+                              {column.title}
+                            </Checkbox>
+                          ))}
+                        </div>
+                      </div>
+                    }
                   >
-                    重置
-                  </Button>
-                </div>
-                <div className="tenant-tags-column-settings-list" role="group" aria-label="列展示">
-                  {TAG_COLUMN_SETTINGS.map((column) => (
-                    <Checkbox
-                      key={column.key}
-                      checked={!hiddenColumns.includes(column.key)}
-                      onChange={(event) => toggleTagColumn(column.key, event.target.checked)}
-                    >
-                      {column.title}
-                    </Checkbox>
-                  ))}
-                </div>
-              </div>
-            }
-          >
-            <Button type="link">列设置</Button>
-          </Popover>
-        }
-      >
-        <UnifiedSearchInput
-          className="tenant-tags-search"
-          placeholder="标签名称、徽标或描述"
-          value={keywordDraft}
-          onChange={(keyword) => {
-            setKeywordDraft(keyword);
-            // 清空输入即回到全部列表；输入中的草稿不触发请求。
-            if (!keyword && tableState.search) applyTagQuery({ q: undefined });
-          }}
-          onSearch={(keyword) => applyTagQuery({ q: keyword })}
-        />
-        <Select
-          className="tenant-tags-filter tenant-tags-filter-type"
-          aria-label="类型"
-          value={filters.type}
-          options={tagTypeFilterOptions}
-          onChange={(value) => applyTagQuery({ type: value === 'all' ? undefined : value })}
-        />
-        <Select
-          className="tenant-tags-filter tenant-tags-filter-status"
-          aria-label="状态"
-          value={filters.status}
-          options={tagStatusFilterOptions}
-          onChange={(value) => applyTagQuery({ status: value === 'all' ? undefined : value })}
-        />
-        <Button variant="outlined" onClick={() => applyTagQuery({ q: keywordDraft })}>
-          查询
-        </Button>
-        <Button type="link" disabled={!filtersActive} onClick={resetTagFilters}>
-          重置
-        </Button>
-      </ListToolbar>
-      <DataProTable<GlobalTagView>
-        rowKey="id"
-        className="tenant-tags-table"
-        columns={canManage ? columns : columns.filter((column) => column.key !== 'actions')}
-        dataSource={rows}
-        loading={tagsQuery.isLoading}
-        columnsState={{
-          value: columnsMap,
-          persistenceKey: TAG_COLUMNS_STORAGE_KEY,
-          persistenceType: 'localStorage'
-        }}
-        search={false}
-        options={false}
-        toolBarRender={false}
-        loadError={
-          tagsQuery.error
-            ? {
-                message: '标签列表加载失败',
-                onRetry: () => {
-                  void tagsQuery.refetch();
+                    <Button type="text">列设置</Button>
+                  </Popover>
                 }
-              }
-            : null
-        }
-        pagination={{
-          current: tagsQuery.data?.pagination?.current ?? tableState.page,
-          pageSize: tagsQuery.data?.pagination?.pageSize ?? tableState.pageSize,
-          total
-        }}
-        onChange={(pagination, _filters, sorter) => {
-          const activeSorter = Array.isArray(sorter) ? sorter.find((item) => item.order) : sorter;
-          const field = activeSorter?.field;
-          const sort =
-            typeof activeSorter?.columnKey === 'string'
-              ? activeSorter.columnKey
-              : typeof field === 'string'
-                ? field
-                : undefined;
-          const order =
-            activeSorter?.order === 'ascend'
-              ? 'asc'
-              : activeSorter?.order === 'descend'
-                ? 'desc'
-                : undefined;
-          setTableState({
-            page: pagination.current ?? tableState.page,
-            pageSize: pagination.pageSize ?? tableState.pageSize,
-            sort,
-            order
-          });
-        }}
-        locale={{
-          emptyText: '暂无标签，请新增标签或调整筛选条件'
-        }}
-      />
+              >
+                <UnifiedSearchInput
+                  className="tenant-tags-search"
+                  aria-label="搜索标签"
+                  placeholder="标签名称、徽标或描述"
+                  value={keywordDraft}
+                  onChange={setKeywordDraft}
+                  onSearch={(keyword) => applyTagQuery({ q: keyword })}
+                />
+                <Select
+                  className="tenant-tags-filter tenant-tags-filter-type"
+                  aria-label="类型"
+                  value={filters.type}
+                  options={tagTypeFilterOptions}
+                  onChange={(value) => applyTagQuery({ type: value === 'all' ? undefined : value })}
+                />
+                <Select
+                  className="tenant-tags-filter tenant-tags-filter-status"
+                  aria-label="状态"
+                  value={filters.status}
+                  options={tagStatusFilterOptions}
+                  onChange={(value) =>
+                    applyTagQuery({ status: value === 'all' ? undefined : value })
+                  }
+                />
+                {filtersActive && (
+                  <Button type="text" onClick={resetTagFilters}>
+                    清除筛选
+                  </Button>
+                )}
+              </ListToolbar>
+              {usagePartial && (
+                <StatusNotice tone="warning" className="tenant-tags-usage-notice">
+                  部分引用来源暂不可用，使用情况仅统计已知引用。
+                </StatusNotice>
+              )}
+              <DataProTable<GlobalTagView>
+                rowKey="id"
+                className="tenant-tags-table"
+                columns={canManage ? columns : columns.filter((column) => column.key !== 'actions')}
+                onRow={(record) => ({
+                  onClick: (event) => {
+                    if ((event.target as HTMLElement).closest('button, a, [role="menuitem"]'))
+                      return;
+                    openEdit(record);
+                  },
+                  style: { cursor: 'pointer' }
+                })}
+                dataSource={rows}
+                loading={tagsQuery.isLoading}
+                cardBordered={false}
+                columnsState={{
+                  value: columnsMap,
+                  persistenceKey: TAG_COLUMNS_STORAGE_KEY,
+                  persistenceType: 'localStorage'
+                }}
+                search={false}
+                options={false}
+                toolBarRender={false}
+                loadError={
+                  tagsQuery.error
+                    ? {
+                        message: '标签列表加载失败',
+                        onRetry: () => {
+                          void tagsQuery.refetch();
+                        }
+                      }
+                    : null
+                }
+                pagination={{
+                  current: tagsQuery.data?.pagination?.current ?? tableState.page,
+                  pageSize: tagsQuery.data?.pagination?.pageSize ?? tableState.pageSize,
+                  total
+                }}
+                onChange={(pagination, _filters, sorter) => {
+                  const activeSorter = Array.isArray(sorter)
+                    ? sorter.find((item) => item.order)
+                    : sorter;
+                  const field = activeSorter?.field;
+                  const sort =
+                    typeof activeSorter?.columnKey === 'string'
+                      ? activeSorter.columnKey
+                      : typeof field === 'string'
+                        ? field
+                        : undefined;
+                  const order =
+                    activeSorter?.order === 'ascend'
+                      ? 'asc'
+                      : activeSorter?.order === 'descend'
+                        ? 'desc'
+                        : undefined;
+                  setTableState({
+                    page: pagination.current ?? tableState.page,
+                    pageSize: pagination.pageSize ?? tableState.pageSize,
+                    sort,
+                    order
+                  });
+                }}
+                locale={{
+                  emptyText:
+                    tagsQuery.isLoading || tagsQuery.error ? (
+                      ''
+                    ) : filtersActive ? (
+                      <ContentState
+                        title="没有符合条件的标签"
+                        description="调整搜索词或筛选条件后再试。"
+                        actions={<Button onClick={resetTagFilters}>清除筛选</Button>}
+                      />
+                    ) : (
+                      <ContentState
+                        title="还没有标签"
+                        description="新增标签后，可在模型与智能体配置中选用。"
+                        actions={
+                          canManage ? (
+                            <Button type="primary" onClick={openCreate}>
+                              新增标签
+                            </Button>
+                          ) : undefined
+                        }
+                      />
+                    )
+                }}
+              />
+            </>
+          )}
+        </PagePanel>
+      </div>
     </ProPageContainer>
   );
 }
@@ -811,18 +887,18 @@ function TagEditView({
   templateTag,
   usagePartial,
   existingLabels,
-  narrow,
+  readFailure,
   onSave,
   onCancel,
   savePending
 }: {
+  readFailure: ReactNode;
   readOnly: boolean;
   editId: string;
   editingTag: GlobalTagView | null;
   templateTag: GlobalTagView | null;
   usagePartial: boolean;
   existingLabels: string[];
-  narrow: boolean;
   onSave: (payload: CreateGlobalTagRequest) => Promise<void>;
   onCancel: () => void;
   savePending: boolean;
@@ -840,7 +916,7 @@ function TagEditView({
   const submitting = useRef(false);
   const appliedDraft = useRef('');
   const hydrating = useRef(false);
-  const backRef = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
 
   const watchedColorTheme = Form.useWatch('colorTheme', form) || 'system';
   const watchedColorHex = Form.useWatch('colorHex', form) || '';
@@ -917,7 +993,7 @@ function TagEditView({
 
   useEffect(() => {
     if (readOnly) {
-      backRef.current?.focus();
+      pageRef.current?.querySelector<HTMLElement>('[aria-label="返回标签列表"]')?.focus();
       return;
     }
     document.querySelector<HTMLElement>('#tag-edit-form input')?.focus();
@@ -989,44 +1065,46 @@ function TagEditView({
     : (editingTag?.label ?? '编辑标签');
 
   return (
-    <div className="tag-edit-page">
-      <div className="tag-edit-header">
-        <Button
-          ref={backRef}
-          className="tag-edit-back"
-          aria-label="返回标签列表"
-          disabled={savePending}
-          onClick={requestClose}
-        >
-          {narrow ? '返回' : '返回标签列表'}
-        </Button>
-        <h1 className="tag-edit-title">{pageTitle}</h1>
-        <span className="tag-edit-platform-badge">平台共享</span>
-      </div>
+    <div className="tag-edit-page" ref={pageRef}>
+      <PageHeader
+        title={pageTitle}
+        back={{ label: '返回标签列表', onBack: requestClose }}
+        meta={<Tag bordered={false}>平台共享</Tag>}
+      />
 
-      <Text type="secondary" className="tag-edit-scope-hint">
-        {isNew && templateTag
-          ? `来源：${templateTag.label}。保存后创建新标签，不复制原标签的引用关系。`
-          : readOnly
-            ? '当前管理权限仅允许查看标签。'
-            : isNew
-              ? '创建后可供有权限的业务配置选择。'
-              : '修改将应用到当前标签的各处引用。'}
-      </Text>
-
+      {readFailure}
       {saveError && (
-        <Alert
-          type="error"
-          showIcon
-          title={resultUnknown ? '保存结果待核对' : '标签保存失败'}
-          description={saveError}
-          action={resultUnknown && <Button onClick={onCancel}>返回目录核对</Button>}
-        />
+        <StatusNotice
+          tone="error"
+          role="alert"
+          actions={
+            resultUnknown && (
+              <Button size="small" onClick={onCancel}>
+                返回目录核对
+              </Button>
+            )
+          }
+        >
+          {resultUnknown ? '保存结果待核对：' : '标签保存失败：'}
+          <span>{saveError}</span>
+        </StatusNotice>
       )}
 
       <div className="tag-edit-layout">
-        {/* 主编辑区 */}
-        <div className="tag-edit-main" onFocus={revealFocusedField}>
+        <PagePanel
+          title="标签设置"
+          description={
+            isNew && templateTag
+              ? `来源：${templateTag.label}。保存后创建新标签，不复制原标签的引用关系。`
+              : readOnly
+                ? '当前管理权限仅允许查看标签。'
+                : isNew
+                  ? '标签只用于标注和筛选模型与智能体，不改变它们的行为。'
+                  : '标签只用于标注和筛选；名称与样式的修改会同步到各处引用的标签展示。'
+          }
+          className="tag-edit-main"
+          onFocus={revealFocusedField}
+        >
           <InlineTabs
             activeKey={activeTab}
             onChange={selectTab}
@@ -1123,7 +1201,7 @@ function TagEditView({
                 <Input maxLength={8000} size="large" enterKeyHint="done" />
               </Form.Item>
 
-              <Form.Item label="状态" name="status">
+              <Form.Item label="状态" name="status" extra="停用后不再出现在标签选择中。">
                 <Select
                   size="large"
                   options={[
@@ -1168,12 +1246,31 @@ function TagEditView({
               </>
             )}
           </Form>
-        </div>
+          {!readOnly && (
+            <div className="tag-edit-footer">
+              <StatusNotice as="p" tone="info" className="tag-edit-footer-status" role="status">
+                {isDirty ? '有未保存修改' : '没有未保存的修改'}
+              </StatusNotice>
+              <div className="tag-edit-footer-actions">
+                <Button htmlType="button" onClick={requestClose} disabled={savePending}>
+                  取消
+                </Button>
+                <Button
+                  type="primary"
+                  htmlType="button"
+                  disabled={resultUnknown || (!isNew && !isDirty)}
+                  loading={savePending}
+                  onClick={() => void submitTag()}
+                >
+                  {isNew ? '创建标签' : '保存修改'}
+                </Button>
+              </div>
+            </div>
+          )}
+        </PagePanel>
 
-        {/* 右侧预览侧栏 */}
-        <aside className="tag-edit-sidebar">
+        <PagePanel title="预览" className="tag-edit-sidebar">
           <div className="tag-edit-preview-card">
-            <h2 className="tag-edit-preview-title">预览</h2>
             <div>
               <GlobalTag tag={previewTag} />
             </div>
@@ -1201,31 +1298,8 @@ function TagEditView({
               </>
             )}
           </div>
-        </aside>
+        </PagePanel>
       </div>
-
-      {/* 底部操作栏 */}
-      {!readOnly && (
-        <div className="tag-edit-footer">
-          <StatusNotice as="p" tone="info" className="tag-edit-footer-status" role="status">
-            {isDirty ? '有未保存修改' : '没有未保存的修改'}
-          </StatusNotice>
-          <div className="tag-edit-footer-actions">
-            <Button htmlType="button" onClick={requestClose} disabled={savePending}>
-              取消
-            </Button>
-            <Button
-              type="primary"
-              htmlType="button"
-              disabled={resultUnknown || (!isNew && !isDirty)}
-              loading={savePending}
-              onClick={() => void submitTag()}
-            >
-              {isNew ? '创建标签' : '保存修改'}
-            </Button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

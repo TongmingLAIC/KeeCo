@@ -1,7 +1,6 @@
 import { useManagementDraft, useManagementTabDraft } from '@keeco/shared/auth/managementDrafts';
 import { useEffect, useRef, useState } from 'react';
 import {
-  Alert,
   App,
   Button,
   Form,
@@ -10,9 +9,11 @@ import {
   Input,
   InputNumber,
   QueryState,
-  Select
+  Select,
+  Tag
 } from '@keeco/components/basic';
-import { PageHeader } from '@keeco/components/advanced/PageSkeletons';
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { ProPageContainer } from '@keeco/components/advanced';
 import { useGatewaySecurityPolicy, useUpdateGatewaySecurityPolicy } from '@keeco/shared/hooks';
 import type {
@@ -20,6 +21,7 @@ import type {
   UpdateGatewaySecurityPolicyRequest
 } from '@keeco/shared/api';
 import './GovernanceForms.css';
+import './GatewaySecurityPolicyPage.css';
 
 type Fields = Omit<GatewaySecurityPolicyView, 'tenantId'>;
 type RuleField = 'dlpRules' | 'wafRules';
@@ -32,27 +34,34 @@ function Toggle({
   onChange,
   yes,
   no,
-  id
+  id,
+  disabled,
+  onDisabled
 }: {
   value?: boolean;
   onChange?: (next: boolean) => void;
   yes?: string;
   no?: string;
   id?: string;
+  disabled?: boolean;
+  /** Keeps the option visible but unselectable. */
+  onDisabled?: boolean;
 }) {
+  const options = (
+    yes && no
+      ? [
+          { value: 'on', label: yes },
+          { value: 'off', label: no }
+        ]
+      : enabledOptions
+  ).map((option) => (option.value === 'on' && onDisabled ? { ...option, disabled: true } : option));
   return (
     <Select
       id={id}
       value={value ? 'on' : 'off'}
+      disabled={disabled}
       onChange={(next) => onChange?.(next === 'on')}
-      options={
-        yes && no
-          ? [
-              { value: 'on', label: yes },
-              { value: 'off', label: no }
-            ]
-          : enabledOptions
-      }
+      options={options}
     />
   );
 }
@@ -179,6 +188,13 @@ function PolicyEditor({
     setChanges(patch);
     setError('');
   };
+  const discard = () => {
+    form.resetFields();
+    form.setFieldsValue(baseline);
+    tabDraft.write(undefined);
+    setChanges({});
+    setError('');
+  };
   const save = async () => {
     if (!dirty || update.isPending) return;
     try {
@@ -202,71 +218,113 @@ function PolicyEditor({
   );
   return (
     <ProPageContainer surface="admin">
-      <PageHeader
-        title="网关安全策略"
-        actions={
-          <>
-            <Button
-              type="link"
-              loading={refreshing}
-              disabled={dirty || update.isPending}
-              onClick={refresh}
+      <div className="gateway-security-page">
+        <PageHeader
+          title="网关安全策略"
+          description="为企业经模型网关的所有请求统一设置提示词注入、工具调用与内容检查。"
+          meta={
+            dirty ? (
+              <Tag color="warning" bordered={false}>
+                有未保存的修改
+              </Tag>
+            ) : undefined
+          }
+          actions={
+            dirty ? (
+              <Button disabled={update.isPending} onClick={discard}>
+                放弃修改
+              </Button>
+            ) : (
+              <Button loading={refreshing} disabled={update.isPending} onClick={refresh}>
+                刷新
+              </Button>
+            )
+          }
+          primaryAction={screens.md && saveButton}
+        />
+        {readError && (
+          <StatusNotice
+            tone="warning"
+            role="alert"
+            actions={
+              <Button size="small" loading={refreshing} disabled={dirty} onClick={refresh}>
+                重试
+              </Button>
+            }
+          >
+            刷新失败，当前显示上次读取的策略。
+          </StatusNotice>
+        )}
+        {error && (
+          <StatusNotice tone="error" role="alert">
+            保存失败：{error}
+          </StatusNotice>
+        )}
+        <Form
+          form={form}
+          requiredMark={false}
+          layout="vertical"
+          initialValues={{ ...baseline, ...changes }}
+          disabled={update.isPending}
+          onValuesChange={(_, all: Fields) => changed(all)}
+          className="gateway-security-form"
+        >
+          <PagePanel
+            title="请求规则"
+            description="作用于每个推理请求的提示词、工具调用与请求体大小。"
+          >
+            <Form.Item label="系统提示词" name="systemPrompt" extra="将前置注入到推理请求。">
+              <Input.TextArea rows={6} maxLength={65536} />
+            </Form.Item>
+            <Form.Item label="允许工具调用" name="allowTools">
+              <Toggle yes="允许" no="禁止" />
+            </Form.Item>
+            <Form.Item
+              label="最大请求体（字节）"
+              name="maxBodyBytes"
+              rules={[{ required: true, type: 'integer', min: 0, max: 134217728 }]}
+              extra="0 使用平台默认上限 128 MiB（134,217,728 字节）。模型上下文仍受 Token 上限约束。"
             >
-              刷新
-            </Button>
-            {screens.md && saveButton}
-          </>
-        }
-      />
-      {readError && <Alert showIcon type="warning" title="刷新失败，保留上次读取的策略" />}
-      {error && <Alert showIcon type="error" title={error} />}
-      <Form
-        form={form}
-        requiredMark={false}
-        layout="vertical"
-        initialValues={{ ...baseline, ...changes }}
-        disabled={update.isPending}
-        onValuesChange={(_, all: Fields) => changed(all)}
-        className="keeco-policy-form"
-      >
-        <section>
-          <h2>请求规则</h2>
-          <Form.Item label="系统提示词" name="systemPrompt" extra="将前置注入到推理请求。">
-            <Input.TextArea rows={6} maxLength={65536} />
-          </Form.Item>
-          <Form.Item label="允许工具调用" name="allowTools">
-            <Toggle yes="允许" no="禁止" />
-          </Form.Item>
-          <Form.Item
-            label="最大请求体（字节）"
-            name="maxBodyBytes"
-            rules={[{ required: true, type: 'integer', min: 0, max: 134217728 }]}
-            extra="0 使用平台默认上限 128 MiB（134,217,728 字节）。模型上下文仍受 Token 上限约束。"
-          >
-            <InputNumber className="keeco-policy-number" min={0} max={134217728} precision={0} />
-          </Form.Item>
-        </section>
-        <section>
-          <h2>内容检查</h2>
-          <Form.Item label="DLP 扫描" name="dlpEnabled">
-            <Toggle />
-          </Form.Item>
-          {dlp && <RuleFields name="dlpRules" label="DLP" />}
-          <Form.Item label="WAF 语义拦截" name="wafEnabled">
-            <Toggle />
-          </Form.Item>
-          {waf && <RuleFields name="wafRules" label="WAF" />}
-          <h2>客户端证书</h2>
-          <Form.Item
-            label="要求客户端 mTLS"
-            name="clientMtlsRequired"
-            extra="启用后，除 Bearer 凭证外，还必须提供已注册的客户端证书。"
-          >
-            <Toggle yes="要求" no="不要求" />
-          </Form.Item>
-        </section>
-      </Form>
-      {!screens.md && <FormActions>{saveButton}</FormActions>}
+              <InputNumber className="keeco-policy-number" min={0} max={134217728} precision={0} />
+            </Form.Item>
+          </PagePanel>
+          <PagePanel title="内容检查" description="按规则检查经网关的请求内容。">
+            <Form.Item label="DLP 扫描" name="dlpEnabled">
+              <Toggle />
+            </Form.Item>
+            {dlp && <RuleFields name="dlpRules" label="DLP" />}
+            <Form.Item label="WAF 语义拦截" name="wafEnabled">
+              <Toggle />
+            </Form.Item>
+            {waf && <RuleFields name="wafRules" label="WAF" />}
+          </PagePanel>
+          <PagePanel title="客户端证书">
+            {baseline.clientMtlsRequired && (
+              <StatusNotice tone="warning" role="alert" className="gateway-security-mtls-notice">
+                当前要求客户端
+                mTLS，但网关不校验客户端证书，所有经网关的模型调用都会被拒绝。请改为「不要求」并保存。
+              </StatusNotice>
+            )}
+            <Form.Item
+              label="要求客户端 mTLS"
+              name="clientMtlsRequired"
+              extra="此部署的网关不终止客户端证书 TLS，无法校验客户端证书，因此不能启用此项。"
+            >
+              <Toggle yes="要求" no="不要求" disabled={!baseline.clientMtlsRequired} onDisabled />
+            </Form.Item>
+          </PagePanel>
+        </Form>
+        {!screens.md && (
+          <FormActions>
+            {dirty && (
+              <Button disabled={update.isPending} onClick={discard}>
+                放弃修改
+              </Button>
+            )}
+            {saveButton}
+          </FormActions>
+        )}
+      </div>
     </ProPageContainer>
   );
 }

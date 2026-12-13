@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { SqliteDatabase, SqliteOwnerError } from '@keeco/storage';
 import {
   DeviceTrustError,
-  SqliteAccountIdentityStore,
-  SqliteDeviceTrustStore
+  openSqliteAccountIdentityStore,
+  openSqliteDeviceTrustStore
 } from '@keeco/identity';
 
 /**
@@ -161,11 +161,11 @@ describe('data: personal local recovery verified backups', () => {
       // Real TTLs, not `{}`: session material is derived from
       // `now.getTime() + sessionTtlMs`, and an absent TTL yields NaN ⇒
       // toISOString() throws 'Invalid time value' inside prepareSession.
-      const accounts = await SqliteAccountIdentityStore.open(db, {
+      const accounts = await openSqliteAccountIdentityStore(db, {
         sessionTtlMs: 60_000,
         rememberMeTtlMs: 600_000
       });
-      const trust = await SqliteDeviceTrustStore.open(db, {});
+      const trust = await openSqliteDeviceTrustStore(db, {});
       const login = await accounts.localDefault({
         ip: '127.0.0.1',
         userAgent: 'keeco-recovery-test',
@@ -190,11 +190,11 @@ describe('data: personal local recovery verified backups', () => {
       // directory / restore drill — the I05 scenario rows).
       const restored = await SqliteDatabase.open(backupPath);
       try {
-        const restoredAccounts = await SqliteAccountIdentityStore.open(restored, {
+        const restoredAccounts = await openSqliteAccountIdentityStore(restored, {
           sessionTtlMs: 60_000,
           rememberMeTtlMs: 600_000
         });
-        const restoredTrust = await SqliteDeviceTrustStore.open(restored, {});
+        const restoredTrust = await openSqliteDeviceTrustStore(restored, {});
         // (a) Data recovers by scope: the ORIGINAL session token keeps naming
         // its principal — possession of original key material still works.
         const resolved = await restoredAccounts.resolve(login.login.token);

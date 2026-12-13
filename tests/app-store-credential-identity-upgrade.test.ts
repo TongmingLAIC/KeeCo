@@ -1,3 +1,4 @@
+import { postgresEngine } from '@keeco/storage';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -5,8 +6,8 @@ import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import {
-  SqliteAppStoreCredentialReferences,
-  PgAppStoreCredentialReferences
+  openSqliteAppStoreCredentialReferences,
+  AppStoreCredentialReferences
 } from '@keeco/plugin-platform/resources';
 import { sqliteCredentialReferenceSchema } from '../packages/plugin-platform/src/resources/credential-reference-schema.js';
 import { isolatedAppStorePg } from './helpers/app-store-pg.js';
@@ -54,8 +55,8 @@ for (const engine of ['sqlite', 'postgres'] as const)
           });
         });
       const store = db
-        ? await SqliteAppStoreCredentialReferences.open(db)
-        : new PgAppStoreCredentialReferences(pg!.pool);
+        ? await openSqliteAppStoreCredentialReferences(db)
+        : new AppStoreCredentialReferences(postgresEngine(pg!.pool));
       const input = {
         owner,
         tenantId,
@@ -88,7 +89,7 @@ for (const engine of ['sqlite', 'postgres'] as const)
       await store.revoke(owner, id);
       expect((await store.get(owner, id))?.revokedAt).not.toBeNull();
       if (db)
-        expect(await (await SqliteAppStoreCredentialReferences.open(db)).get(owner, id)).toEqual(
+        expect(await (await openSqliteAppStoreCredentialReferences(db)).get(owner, id)).toEqual(
           await store.get(owner, id)
         );
     } finally {

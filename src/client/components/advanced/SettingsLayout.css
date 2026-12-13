@@ -31,9 +31,6 @@
 .settings-layout-sidebar[hidden] {
   display: none;
 }
-.settings-layout-mobile-picker {
-  display: none;
-}
 .settings-layout-sidebar > nav {
   min-height: 0;
   overflow: auto;
@@ -276,113 +273,76 @@
   background: transparent;
   box-shadow: none;
 }
-@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
-  .settings-layout {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-  .settings-layout-sidebar {
-    grid-row: 2;
-    padding: 6px max(var(--keeco-space-2), env(safe-area-inset-right))
-      max(6px, env(safe-area-inset-bottom)) max(var(--keeco-space-2), env(safe-area-inset-left));
-    gap: 0;
-    border-right: 0;
-    border-top: 1px solid var(--keeco-color-split);
-  }
-  .settings-layout[data-compact-navigation='bottom'] {
-    grid-template-rows: minmax(0, 1fr) auto;
-  }
-  .settings-layout[data-compact-navigation='bottom'] .settings-layout-panel {
-    grid-row: 1;
-  }
-  .settings-layout-sidebar > :not(nav),
-  .settings-layout[data-compact-navigation='select'] .settings-layout-sidebar {
-    display: none;
-  }
-  .settings-layout-mobile-picker {
-    display: block;
-    min-width: 0;
-    padding: var(--keeco-space-2) 18px;
-    border-bottom: 1px solid var(--keeco-color-split);
-  }
-  .settings-layout-mobile-picker .ant-select {
-    width: 100%;
-    min-height: 44px;
-  }
-  .settings-layout-sidebar > nav {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
-    min-width: 0;
-  }
-  .settings-layout-group {
-    display: contents;
-  }
-  .settings-layout-group h2 {
-    display: none;
-  }
-  .settings-layout-group a {
-    flex-direction: column;
-    justify-content: center;
-    gap: 2px;
-    min-width: 0;
-    min-height: 56px;
-    padding: var(--keeco-space-1) 2px;
-    font-size: var(--keeco-font-caption);
-    line-height: 1.4;
-    text-align: center;
-    overflow-wrap: anywhere;
-  }
-  .settings-layout-nav-label {
-    max-width: 100%;
-  }
-  .settings-layout-panel {
-    scrollbar-gutter: auto;
-  }
-  .settings-layout-heading {
-    margin-bottom: var(--keeco-space-5);
-  }
+/* Compact viewports show one level at a time: the group list, then the pushed panel. */
+.settings-layout[data-mobile-level] {
+  display: flex;
+  flex-direction: column;
 }
-
-@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
-  .settings-layout[data-mobile-directory] {
-    grid-template-rows: minmax(0, 1fr);
-  }
-  .settings-layout[data-mobile-directory]
-    > :is(.settings-layout-sidebar, .settings-layout-mobile-picker) {
-    display: none;
-  }
-  .settings-layout[data-mobile-directory] > .settings-layout-panel {
-    grid-row: 1;
-    overscroll-behavior: contain;
-  }
-  .settings-layout[data-mobile-directory] .settings-layout-panel-inner {
-    padding-top: var(--keeco-space-3);
-  }
-  .settings-layout[data-mobile-directory]
-    .app-settings-page
-    .keeco-appearance-row-panel:not(.keeco-appearance-mode-panel)
-    > .keeco-settings-row {
-    grid-template-columns: minmax(88px, 0.8fr) minmax(0, 1.2fr);
-    align-items: center;
-    gap: 12px;
-  }
-  .settings-layout[data-mobile-directory] .keeco-appearance-theme-card {
-    min-height: 72px;
-    padding: 12px 8px;
-    gap: 8px;
-    border-radius: 12px;
-  }
-  .settings-layout[data-mobile-directory] .keeco-appearance-selected-check {
-    top: 4px;
-    right: 4px;
-    width: 16px;
-    height: 16px;
-  }
-  .settings-layout[data-mobile-directory] .keeco-settings-row-control > .ant-select {
-    width: 100%;
-    min-width: 0;
-  }
+.settings-layout-index {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  padding: var(--keeco-space-4) max(var(--keeco-page-padding), var(--keeco-safe-right))
+    calc(var(--keeco-space-4) + var(--keeco-safe-bottom))
+    max(var(--keeco-page-padding), var(--keeco-safe-left));
+}
+.settings-layout-index .settings-layout-group a {
+  min-height: calc(var(--keeco-space-12) + var(--keeco-space-2));
+  padding-inline: 0;
+  border-bottom: 1px solid var(--keeco-color-split);
+  border-radius: 0;
+}
+.settings-layout-index .settings-layout-group a:hover {
+  background: transparent;
+}
+.settings-layout-index .settings-layout-group a:active {
+  color: var(--keeco-color-primary);
+}
+.settings-layout-index .settings-layout-group h2 {
+  padding-inline: 0;
+}
+.settings-layout-index .settings-layout-nav-label {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.settings-layout-index .settings-layout-group a > svg {
+  flex: none;
+  color: var(--keeco-color-text-secondary);
+}
+.settings-layout[data-mobile-level] > .settings-layout-panel {
+  flex: 1;
+  scrollbar-gutter: auto;
+  overscroll-behavior: contain;
+}
+.settings-layout[data-mobile-level] .settings-layout-panel-inner {
+  padding-top: var(--keeco-space-3);
+}
+.settings-layout[data-mobile-level]
+  .app-settings-page
+  .keeco-appearance-row-panel:not(.keeco-appearance-mode-panel)
+  > .keeco-settings-row {
+  grid-template-columns: minmax(88px, 0.8fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: 12px;
+}
+.settings-layout[data-mobile-level] .keeco-appearance-theme-card {
+  min-height: 72px;
+  padding: 12px 8px;
+  gap: 8px;
+  border-radius: 12px;
+}
+.settings-layout[data-mobile-level] .keeco-appearance-selected-check {
+  top: 4px;
+  right: 4px;
+  width: 16px;
+  height: 16px;
+}
+.settings-layout[data-mobile-level] .keeco-settings-row-control > .ant-select {
+  width: 100%;
+  min-width: 0;
 }
 
 .settings-layout-heading .keeco-page-header-main {

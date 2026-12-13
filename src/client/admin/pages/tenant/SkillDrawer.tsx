@@ -1,14 +1,16 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
-  Alert,
   App,
   Button,
   Input,
   ListItemButton,
   Modal,
   QueryState,
-  Select
+  Select,
+  Tag
 } from '@keeco/components/basic';
+import { PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
+import { FieldGrid } from '@keeco/components/advanced/DetailLayout';
 import { tenantSkillsApi } from '@keeco/plugins/skills/client/api/endpoints';
 import {
   useRevokeTenantSkillRevision,
@@ -30,7 +32,13 @@ import { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import remarkGfm from 'remark-gfm';
-import { skillFiles, skillOrigins, skillSourceOwner, skillStates } from './skillCatalog';
+import {
+  skillFiles,
+  skillOrigins,
+  skillSourceOwner,
+  skillStates,
+  skillStatusColor
+} from './skillCatalog';
 
 export default function SkillDetail({ skillId, onBack }: { skillId: string; onBack: () => void }) {
   const display = useAssetDisplay();
@@ -39,34 +47,26 @@ export default function SkillDetail({ skillId, onBack }: { skillId: string; onBa
     queryFn: () => tenantSkillsApi.getSkill(skillId),
     select: display
   });
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    heading.current?.focus({ preventScroll: true });
-  }, [skillId]);
+  if (query.data) return <SkillContent skill={query.data} onBack={onBack} />;
   return (
     <>
-      <header className="keeco-skill-header">
-        <Button color="primary" onClick={onBack}>
-          返回技能列表
-        </Button>
-        <h1 tabIndex={-1} ref={heading}>
-          {query.data?.name ?? '技能详情'}
-        </h1>
-      </header>
-      <QueryState
-        isLoading={query.isLoading}
-        error={query.error}
-        data={query.data}
-        isEmpty={() => false}
-        onRetry={() => query.refetch()}
-      >
-        {(skill) => <SkillContent skill={skill} />}
-      </QueryState>
+      <PageHeader title="技能详情" back={{ label: '返回技能列表', onBack }} />
+      <PagePanel>
+        <QueryState
+          isLoading={query.isLoading}
+          error={query.error}
+          data={query.data}
+          isEmpty={() => false}
+          onRetry={() => query.refetch()}
+        >
+          {() => null}
+        </QueryState>
+      </PagePanel>
     </>
   );
 }
 
-function SkillContent({ skill }: { skill: TenantSkillView }) {
+function SkillContent({ skill, onBack }: { skill: TenantSkillView; onBack: () => void }) {
   const { message } = App.useApp();
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
@@ -93,6 +93,10 @@ function SkillContent({ skill }: { skill: TenantSkillView }) {
   const latest = !pinned || pinned === skill.latestRevisionId;
   const owner = skillSourceOwner(skill);
   const timestamp = latest ? skill.updatedAt : current?.createdAt;
+  const heading = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+  }, [skill.id]);
   function select(key: 'revision' | 'file', value?: string) {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
@@ -118,101 +122,171 @@ function SkillContent({ skill }: { skill: TenantSkillView }) {
       void message.error(error instanceof Error ? error.message : '停用失败，请重试');
     }
   }
+  const state = current?.revoked ? 'revoked' : current?.status;
   return (
     <>
-      <div className="keeco-skill-actions keeco-skill-detail-actions">
-        <Button color="primary" loading={refreshing} onClick={() => void refresh()}>
-          刷新
-        </Button>
-        {skill.canManage && (
-          <>
-            {current && (
-              <Button
-                variant="outlined"
-                danger
-                disabled={current.revoked}
-                onClick={() => {
-                  setReason('');
-                  setCustomReason('');
-                  setRevoking(current);
-                }}
-              >
-                停用此版本
+      <div ref={heading} tabIndex={-1} className="keeco-skill-heading">
+        <PageHeader
+          title={skill.name}
+          back={{ label: '返回技能列表', onBack }}
+          meta={
+            <>
+              {skill.status === 'archived' && (
+                <Tag bordered={false} color="default">
+                  已归档
+                </Tag>
+              )}
+              {state && (
+                <Tag bordered={false} color={skillStatusColor[state] ?? 'default'}>
+                  {skillStates[state]}
+                </Tag>
+              )}
+              {skill.canManage === false && (
+                <Tag bordered={false} color="default">
+                  只读
+                </Tag>
+              )}
+            </>
+          }
+          actions={
+            <>
+              <Button loading={refreshing} onClick={() => void refresh()}>
+                刷新
               </Button>
-            )}
-            <Button
-              type="primary"
-              disabled={skill.status !== 'active' || !latest}
-              onClick={() => setEditorOpen(true)}
-            >
-              编辑内容
-            </Button>
-          </>
-        )}
-      </div>
-      <div className="keeco-skill-meta">
-        {skill.status === 'archived' && <span>已归档</span>}
-        {current && <span>{current.revoked ? '已停用' : skillStates[current.status]}</span>}
-        {versions.length > 1 ? (
-          <Select
-            aria-label="内容版本"
-            size="small"
-            variant="borderless"
-            value={id}
-            options={versions.map((r) => ({ value: r.id, label: '内容版本 ' + r.revisionNumber }))}
-            onChange={(value) =>
-              select('revision', value === skill.latestRevisionId ? undefined : value)
-            }
-          />
-        ) : (
-          current && <span>内容版本 {current.revisionNumber}</span>
-        )}
-        <span>
-          {skillOrigins[skill.origin ?? 'unrecorded']}
-          {owner && ' · ' + owner}
-        </span>
-        {skill.canManage === false && <span>只读</span>}
-        <time dateTime={timestamp} title={formatFullDateTime(timestamp)}>
-          {latest ? '更新于' : '版本创建于'} {formatActivityDateTime(timestamp)}
-        </time>
-      </div>
-      {history.error && (
-        <Alert
-          type="error"
-          title="版本列表读取失败"
-          action={<Button onClick={() => void history.refetch()}>重试</Button>}
+              {skill.canManage && current && (
+                <Button
+                  danger
+                  disabled={current.revoked}
+                  onClick={() => {
+                    setReason('');
+                    setCustomReason('');
+                    setRevoking(current);
+                  }}
+                >
+                  停用此版本
+                </Button>
+              )}
+            </>
+          }
+          primaryAction={
+            skill.canManage && (
+              <Button
+                type="primary"
+                disabled={skill.status !== 'active' || !latest}
+                title={
+                  skill.status !== 'active'
+                    ? '已归档的技能不能编辑'
+                    : !latest
+                      ? '切换到最新版本后才能编辑'
+                      : undefined
+                }
+                onClick={() => setEditorOpen(true)}
+              >
+                编辑内容
+              </Button>
+            )
+          }
         />
-      )}
-      <QueryState
-        isLoading={revision.isLoading || (!!pinned && history.isLoading)}
-        error={revision.error}
-        data={current}
-        isEmpty={() => false}
-        emptyDescription={pinned ? '此技能中没有该版本' : '该技能还没有正文'}
-        emptyActions={pinned && <Button onClick={() => select('revision')}>查看最新版本</Button>}
-        onRetry={() => revision.refetch()}
-      >
-        {(data) =>
-          data.revoked ? (
-            <Alert type="warning" title="此版本已停用" />
-          ) : data.manifest ? (
-            <SkillReader
-              key={data.id}
-              revisionId={data.id}
-              manifest={data.manifest}
-              filePath={params.get('file')}
-              selectFile={(path) => select('file', path)}
+      </div>
+      <PagePanel title="技能信息" extra={skill.canManage && <SkillProfileEditor skill={skill} />}>
+        <FieldGrid
+          items={[
+            { label: '简介', value: skill.description, wide: true },
+            {
+              label: '来源',
+              value: skillOrigins[skill.origin ?? 'unrecorded'] + (owner ? ' · ' + owner : '')
+            },
+            {
+              label: latest ? '更新时间' : '版本创建时间',
+              value: timestamp && (
+                <time dateTime={timestamp} title={formatFullDateTime(timestamp)}>
+                  {formatActivityDateTime(timestamp)}
+                </time>
+              )
+            },
+            {
+              label: '管理权限',
+              value: skill.canManage === false ? '只读' : skill.canManage ? '可管理' : ''
+            },
+            { label: '技能标识', value: skill.key, copy: true }
+          ]}
+        />
+      </PagePanel>
+      <PagePanel
+        title="正文"
+        extra={
+          versions.length > 1 ? (
+            <Select
+              aria-label="内容版本"
+              className="keeco-skill-version"
+              value={id}
+              options={versions.map((r) => ({
+                value: r.id,
+                label:
+                  '内容版本 ' +
+                  r.revisionNumber +
+                  (r.id === skill.latestRevisionId ? '（最新）' : '')
+              }))}
+              onChange={(value) =>
+                select('revision', value === skill.latestRevisionId ? undefined : value)
+              }
             />
           ) : (
-            <Alert type="info" title="当前版本尚无可读正文" />
+            current && (
+              <span className="keeco-skill-version-label">内容版本 {current.revisionNumber}</span>
+            )
           )
         }
-      </QueryState>
-      {skill.canManage && (
-        <footer>
-          <SkillProfileEditor skill={skill} />
-        </footer>
-      )}
+      >
+        {history.error && (
+          <StatusNotice as="div" tone="error" role="alert">
+            版本列表读取失败
+            <Button type="link" onClick={() => void history.refetch()}>
+              重试
+            </Button>
+          </StatusNotice>
+        )}
+        <QueryState
+          isLoading={revision.isLoading || (!!pinned && history.isLoading)}
+          error={revision.error}
+          data={current}
+          isEmpty={() => false}
+          emptyDescription={pinned ? '此技能中没有该版本' : '该技能还没有正文'}
+          emptyActions={
+            pinned ? (
+              <Button onClick={() => select('revision')}>查看最新版本</Button>
+            ) : (
+              skill.canManage &&
+              skill.status === 'active' && (
+                <Button type="primary" onClick={() => setEditorOpen(true)}>
+                  编写正文
+                </Button>
+              )
+            )
+          }
+          onRetry={() => revision.refetch()}
+        >
+          {(data) =>
+            data.revoked ? (
+              <StatusNotice as="p" tone="warning">
+                此版本已停用，新的运行无法选用它。
+              </StatusNotice>
+            ) : data.manifest ? (
+              <SkillReader
+                key={data.id}
+                revisionId={data.id}
+                manifest={data.manifest}
+                filePath={params.get('file')}
+                selectFile={(path) => select('file', path)}
+              />
+            ) : (
+              <StatusNotice as="p" tone="neutral">
+                当前版本尚无可读正文
+              </StatusNotice>
+            )
+          }
+        </QueryState>
+      </PagePanel>
       <SkillRevisionEditorModal
         skill={skill}
         open={editorOpen}

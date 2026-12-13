@@ -614,7 +614,7 @@
 .plugin-detail-drawer .plugin-detail-overview {
   border-inline-end: 0;
 }
-@media (max-width: 800px) {
+@media (max-width: 767px) {
   .plugin-combination-workspace {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
@@ -647,7 +647,7 @@
     font-size: 20px;
   }
 }
-@media (max-width: 600px) {
+@media (max-width: 767px) {
   .collaboration-plugin-modal__body {
     height: auto;
     max-height: calc(100dvh - 126px);
@@ -951,7 +951,7 @@
 .plugin-combination-modal .plugin-combination-list.is-market .lk-card-arrow {
   display: none;
 }
-@media (max-width: 600px) {
+@media (max-width: 767px) {
   .plugin-combination-directory-heading {
     gap: 18px;
     margin-inline: 16px;

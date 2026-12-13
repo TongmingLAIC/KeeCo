@@ -8,7 +8,7 @@ import type { DeviceAuthorizationPrincipal } from './device-authorization.js';
  * §4.1/§7.5）。
  *
  * 云端设备通道上的请求带 `Authorization: Bearer <deviceKey>`；本 facet
- * 把凭据交给设备信任权威（Web：`deviceRegistry` 背后的 PgDeviceTrustStore；
+ * 把凭据交给设备信任权威（Web：`deviceRegistry` 背后的 DeviceTrustStore；
  * 设备端：`deviceTrust`）核验，得到的是"这台设备代表哪个账号"的事实。
  * 未知、封禁、过期或已退役的凭据一律解析不出主体（I07：主体永远来自
  * 凭据核验，不来自自报的设备/账号 id），后续授权失败关闭。
@@ -17,7 +17,7 @@ import type { DeviceAuthorizationPrincipal } from './device-authorization.js';
  * `view` 如实抛错，`/api/v1/me` 由组合根只对前两种主体开放。
  */
 
-/** 设备凭据核验端口（结构化最小面；PgDeviceTrustStore 等实现满足）。 */
+/** 设备凭据核验端口（结构化最小面；DeviceTrustStore 等实现满足）。 */
 export interface DeviceCredentialAuthority {
   resolveDevicePrincipal(input: {
     deviceKey: string;

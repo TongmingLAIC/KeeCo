@@ -11,14 +11,13 @@ import { App, Button, Tooltip } from '@keeco/components/basic';
 import {
   Hand,
   Maximize2,
+  Minimize2,
+  Minus,
   MousePointer2,
   PanelLeftOpen,
   Plus,
   Scan,
-  Unlink2,
-  X,
-  ZoomIn,
-  ZoomOut
+  Unlink2
 } from 'lucide-react';
 import {
   createContext,
@@ -848,10 +847,12 @@ function CanvasControl({
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   return (
-    <Tooltip title={label} placement="left">
+    <Tooltip title={label} placement="top">
       <span className="agent-workbench-tool-button">
         <Button
-          type={active ? 'primary' : 'text'}
+          type="text"
+          color={active ? 'primary' : undefined}
+          variant={active ? 'filled' : undefined}
           size="small"
           icon={icon}
           aria-label={label}
@@ -866,24 +867,6 @@ function CanvasControl({
         />
       </span>
     </Tooltip>
-  );
-}
-
-export function WorkflowCanvasFitButton() {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  const context = useClientContext();
-  const tools = usePlaygroundTools({ minZoom: 0.1, maxZoom: 2 });
-  return (
-    <Button
-      type="text"
-      onClick={() => {
-        tools.fitView(false);
-        context.document.linesManager.forceUpdate();
-      }}
-    >
-      {interfaceCopy('适应画布')}
-    </Button>
   );
 }
 
@@ -947,7 +930,7 @@ function CanvasToolbar({
       <FloatingControlGroup>
         <CanvasControl
           label={interfaceCopy('选择节点')}
-          icon={<MousePointer2 size={16} />}
+          icon={<MousePointer2 size={16} aria-hidden />}
           active={interactiveType === InteractiveType.PAD}
           onClick={() => {
             tools.setInteractiveType(InteractiveType.PAD);
@@ -956,7 +939,7 @@ function CanvasToolbar({
         />
         <CanvasControl
           label={interfaceCopy('拖拽画布')}
-          icon={<Hand size={16} />}
+          icon={<Hand size={16} aria-hidden />}
           active={interactiveType === InteractiveType.MOUSE}
           onClick={() => {
             tools.setInteractiveType(InteractiveType.MOUSE);
@@ -967,23 +950,36 @@ function CanvasToolbar({
       <FloatingControlDivider />
       <FloatingControlGroup>
         <CanvasControl
-          label={interfaceCopy('放大画布（当前 {{v0}}%）', { v0: zoomPercent })}
-          icon={<ZoomIn size={16} />}
-          onClick={() => runViewportCommand(() => tools.zoomin(false))}
-        />
-        <CanvasControl
           label={interfaceCopy('缩小画布（当前 {{v0}}%）', { v0: zoomPercent })}
-          icon={<ZoomOut size={16} />}
+          icon={<Minus size={16} aria-hidden />}
           onClick={() => runViewportCommand(() => tools.zoomout(false))}
         />
+        <span className="workflow-canvas-zoom" aria-hidden>
+          {zoomPercent}%
+        </span>
+        <CanvasControl
+          label={interfaceCopy('放大画布（当前 {{v0}}%）', { v0: zoomPercent })}
+          icon={<Plus size={16} aria-hidden />}
+          onClick={() => runViewportCommand(() => tools.zoomin(false))}
+        />
+      </FloatingControlGroup>
+      <FloatingControlDivider />
+      <FloatingControlGroup>
         <CanvasControl
           label={interfaceCopy('适应画布内容')}
-          icon={<Scan size={16} />}
-          onClick={() => runViewportCommand(() => tools.fitView(false))}
+          icon={<Scan size={16} aria-hidden />}
+          onClick={() =>
+            runViewportCommand(() => {
+              tools.fitView(false);
+              context.document.linesManager.forceUpdate();
+            })
+          }
         />
         <CanvasControl
           label={fullscreen ? interfaceCopy('退出全屏（Esc）') : interfaceCopy('全屏编辑')}
-          icon={fullscreen ? <X size={16} /> : <Maximize2 size={16} />}
+          icon={
+            fullscreen ? <Minimize2 size={16} aria-hidden /> : <Maximize2 size={16} aria-hidden />
+          }
           active={fullscreen}
           onClick={() => void toggleFullscreen()}
         />
@@ -2123,7 +2119,13 @@ export function WorkflowCanvas({
    */
   const editorProps = useMemo<FreeLayoutProps>(
     () => ({
-      background: true,
+      background: {
+        gridSize: 24,
+        dotSize: 1,
+        dotColor: 'none',
+        dotFillColor: 'var(--keeco-color-text-tertiary)',
+        dotOpacity: 0.34
+      },
       readonly: false,
       initialData: initialDataRef.current as FreeLayoutProps['initialData'],
       nodeRegistries: flowgramNodeRegistries,
@@ -2426,9 +2428,12 @@ export function WorkflowCanvas({
                               <FreeLayoutEditorProvider ref={ref} {...editorProps}>
                                 <div className="workflow-console-canvas-frame">
                                   {commandBar ? (
-                                    <div className="workflow-console-canvas-commands">
+                                    <div
+                                      className="workflow-console-canvas-commands"
+                                      role="group"
+                                      aria-label={interfaceCopy('编辑')}
+                                    >
                                       {commandBar}
-                                      <WorkflowCanvasFitButton />
                                     </div>
                                   ) : null}
                                   <div

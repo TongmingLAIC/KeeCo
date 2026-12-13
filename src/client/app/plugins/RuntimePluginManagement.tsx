@@ -11,7 +11,6 @@ import {
   type RuntimePluginView
 } from '@keeco/shared/api/runtimePlugins';
 import { ApiError } from '@keeco/shared/api/errors';
-import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { useAuth } from '@keeco/shared/auth';
 import { ManagementCredentialBoundary } from '@keeco/components/advanced/auth/ManagementCredentialBoundary';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -20,6 +19,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import './RuntimePluginManagement.css';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
+import { HostCapabilityUnavailable } from '@keeco/components/advanced/HostCapabilityUnavailable';
 
 export const runtimePluginStatusLabels = {
   enabled: '已启用',
@@ -34,7 +35,7 @@ export function useRuntimePluginControls(authorized = false, live = false) {
   return useQuery({
     queryKey: [...runtimePluginControlsKey, authSubjectId(user), user?.tenantId, authorized],
     queryFn: async ({ signal }) => {
-      if (hasMobileNativeCarrier()) return null;
+      if (!hostCapability('managedPlugins')) return null;
       try {
         return await runtimePluginsApi.list(signal);
       } catch (error) {
@@ -78,7 +79,11 @@ export function RuntimePluginManagement({
       }
     >
       {authorized ? (
-        <ManagementCredentialBoundary scope="platform">
+        <ManagementCredentialBoundary
+          scope="platform"
+          inlinePrompt
+          onCancel={() => setAuthorized(false)}
+        >
           <ManagementContent authorized busy={busy} setBusy={setBusy} pluginKey={pluginKey} />
         </ManagementCredentialBoundary>
       ) : (
@@ -149,6 +154,8 @@ function ManagementContent({
     }
   };
   const status = runtimePluginStatusLabels;
+  if (!hostCapability('managedPlugins'))
+    return <HostCapabilityUnavailable capability="managedPlugins" />;
   return (
     <div className="runtime-plugin-management">
       {query.isPending ? <ContentState busy title={interfaceCopy('正在读取插件状态')} /> : null}

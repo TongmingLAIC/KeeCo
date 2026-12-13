@@ -6,7 +6,7 @@ import {
   OutboundDispatcher,
   OutboundRunCompletion,
   OutboundService,
-  PgOutboundStore,
+  SqlOutboundStore,
   channelRegistryPlugin,
   createCredentialBackedChannelPlugin,
   decodeChannelPayload,
@@ -56,7 +56,7 @@ import {
 } from '@keeco/plugins/feishu/channels';
 import Fastify from 'fastify';
 import { createHmac } from 'node:crypto';
-import type { Pool } from 'pg';
+import type { StorageEngine } from '@keeco/storage';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { registerChannelRoutes } from '../apps/api/src/channels.js';
 
@@ -543,17 +543,21 @@ describe('durable structured channel content', () => {
   });
 
   it('writes provider receipts under the same attempt fence as sent state', async () => {
-    const query = vi.fn(async (_sql: string, _params: unknown[]) => ({ rows: [] }));
-    const store = new PgOutboundStore({ query } as unknown as Pool);
+    const query = vi.fn(async (_sql: string, _params?: readonly unknown[]) => ({
+      rows: [],
+      changes: 0
+    }));
+    const store = new SqlOutboundStore({ executionScope: null, query } as unknown as StorageEngine);
     await store.markSent('outbox-1', new Date(0), 2, { messageIds: ['om_1'] });
-    expect(query.mock.calls[0]?.[0]).toContain('provider_message_ids=$6::jsonb');
+    expect(query.mock.calls[0]?.[0]).toContain("state='delivering'");
+    expect(query.mock.calls[0]?.[0]).toContain('attempt_count=?');
     expect(query.mock.calls[0]?.[1]).toEqual([
+      new Date(0).toISOString(),
+      new Date(0).toISOString(),
+      '["om_1"]',
       'outbox-1',
-      new Date(0),
-      'sent',
-      'delivering',
       2,
-      '["om_1"]'
+      2
     ]);
   });
 });

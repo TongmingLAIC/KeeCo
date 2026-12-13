@@ -1,6 +1,6 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useQuery, useMutation } from '@tanstack/react-query';
-import { Alert, App, Button, Space, Table, Typography } from '@keeco/components/basic';
+import { Alert, App, Button, Space, Table, Tag } from '@keeco/components/basic';
 import { apiQuery, apiCommand, apiResponse, apiErrorFromResponse } from '@keeco/shared/api/client';
 
 type VideoJob = {
@@ -25,6 +25,11 @@ const labels: Record<string, string> = {
   cancelled: '已取消',
   outcome_unknown: '提交结果待核对'
 };
+const statusColors: Record<string, string> = {
+  succeeded: 'success',
+  failed: 'error',
+  outcome_unknown: 'warning'
+};
 const failures: Record<string, string> = {
   video_poll_expired: '上游超过 72 小时未确认结果，请核对供应商任务；预留额度仍保留。',
   video_submission_unknown: '提交结果不明，请核对供应商任务，避免重复生成。',
@@ -35,7 +40,7 @@ const failures: Record<string, string> = {
   video_recovery_retry: '任务恢复处理中，系统将继续重试。'
 };
 export function ModelVideoJobs({ modelId }: { modelId: string }) {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const path = `/api/v1/models/${encodeURIComponent(modelId)}/video-jobs`;
   const query = useQuery({
     queryKey: ['model-video-jobs', modelId],
@@ -44,7 +49,10 @@ export function ModelVideoJobs({ modelId }: { modelId: string }) {
   });
   const cancel = useMutation({
     mutationFn: (id: string) => apiCommand(`${path}/${encodeURIComponent(id)}/cancel`, {}),
-    onSuccess: () => query.refetch(),
+    onSuccess: () => {
+      message.success('已提交取消请求');
+      void query.refetch();
+    },
     onError: () => message.error('未能提交取消请求，请重试。')
   });
   const download = useMutation({
@@ -62,7 +70,7 @@ export function ModelVideoJobs({ modelId }: { modelId: string }) {
   });
   return (
     <Space orientation="vertical" style={{ width: '100%' }}>
-      <Button onClick={() => void query.refetch()} loading={query.isFetching}>
+      <Button variant="outlined" onClick={() => void query.refetch()} loading={query.isFetching}>
         刷新
       </Button>
       {query.isError && (
@@ -90,10 +98,10 @@ export function ModelVideoJobs({ modelId }: { modelId: string }) {
             title: '状态',
             render: (_, job) => (
               <Space orientation="vertical">
-                <Typography.Text>
+                <Tag bordered={false} color={statusColors[job.status] ?? 'default'}>
                   {labels[job.status] ?? job.status}
                   {job.cancelRequested && job.status !== 'cancelled' ? ' · 已请求取消' : ''}
-                </Typography.Text>
+                </Tag>
                 {job.errorCode && (
                   <StatusNotice as="span" tone="info">
                     {failures[job.errorCode] ?? '任务需要核对，请查看请求记录。'}
@@ -134,7 +142,16 @@ export function ModelVideoJobs({ modelId }: { modelId: string }) {
                 <Button
                   disabled={job.cancelRequested}
                   loading={cancel.isPending && cancel.variables === job.id}
-                  onClick={() => cancel.mutate(job.id)}
+                  onClick={() =>
+                    modal.confirm({
+                      title: '取消这个视频任务？',
+                      content: '取消请求提交后无法撤回，供应商确认后任务停止。',
+                      okText: '取消任务',
+                      okButtonProps: { danger: true },
+                      cancelText: '保留任务',
+                      onOk: () => cancel.mutate(job.id)
+                    })
+                  }
                 >
                   {job.cancelRequested ? '等待取消确认' : '取消任务'}
                 </Button>

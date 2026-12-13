@@ -255,7 +255,7 @@
   content: '';
 }
 
-@media (max-width: 600px) {
+@media (max-width: 767px) {
   .collaboration-event-row,
   .collaboration-process-line .collaboration-process-text.collaboration-event-row {
     gap: 6px;

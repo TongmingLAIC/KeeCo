@@ -38,6 +38,17 @@ it('retains an authenticated default choice across a theme-selection turn withou
   expect(f.authorize).toHaveBeenCalledWith(expect.objectContaining({ runId: 'previous' }));
 });
 
+it('retains a default choice when the current turn carries a document selection', async () => {
+  const f = await fixture();
+  f.authorize.mockImplementation(async ({ runId }: { runId: string }) =>
+    runId === 'current'
+      ? [{ documentId: 'document', version: 2, digest: 'a'.repeat(64), format: 'docx' }]
+      : []
+  );
+  const proof = await officePreferenceHistoryProof(f.run, f.entry, f.history, f.authorize);
+  await proof!();
+});
+
 it.each([
   { tool: 'office.use', args: {} },
   { tool: 'office.use', args: { format: 'docx' } },

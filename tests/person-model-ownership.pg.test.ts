@@ -1,11 +1,15 @@
-import { boundedTestDatabase } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { buildApp } from '../apps/api/src/app.js';
 
 const databaseConfig = resolve('.local/test-database.yaml');
@@ -21,7 +25,7 @@ describePg('personal model ownership through authenticated application (PostgreS
     const pool = createPool(database, () => {});
     let app: FastifyInstance | undefined;
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const config = configSchema.parse({
         database,
         logging: { level: 'silent' },
@@ -134,7 +138,7 @@ describePg('personal model ownership through authenticated application (PostgreS
         await app?.close();
       } finally {
         try {
-          await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+          await dropTestSchema(pool, schema);
         } finally {
           await pool.end();
         }

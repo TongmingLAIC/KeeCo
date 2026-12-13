@@ -169,7 +169,7 @@
   margin-block-start: var(--keeco-space-4);
 }
 
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .permission-records,
   .permission-records tbody {
     display: block;

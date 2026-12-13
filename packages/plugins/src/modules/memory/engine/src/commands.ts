@@ -1,4 +1,4 @@
-import type { MemoryScope } from '@keeco/contracts';
+import type { MemoryEntryChange, MemoryScope } from '@keeco/contracts';
 import type { ResourceMemoryRequest } from './materials.js';
 
 /**
@@ -15,6 +15,7 @@ export interface MemoryWriteTarget {
   /** Optional optimistic lock; external writers must supply the revision they read. */
   readonly expectedRevision?: number;
   readonly forget: boolean;
+  readonly entry?: MemoryEntryChange;
 }
 
 /** Host-resolved write destinations, including empty Markdown documents. */

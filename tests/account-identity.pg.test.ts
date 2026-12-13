@@ -1,5 +1,9 @@
 import { managementCookie } from './helpers/account-world.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { newEntityId } from '@keeco/ids';
 import { pbkdf2Sync, randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
@@ -8,14 +12,14 @@ import { resolve } from 'node:path';
 import { Context } from '@keeco/cordis';
 import { afterEach, describe, expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   createAccountIdentityPlugin,
   hashPassword,
   hashSessionToken,
   LoginThrottle,
   newSessionToken,
-  PgIdentityStore
+  SqlIdentityStore
 } from '@keeco/identity';
 import { buildApp } from '../apps/api/src/app.js';
 
@@ -51,7 +55,7 @@ async function world() {
       rmSync(directory, { recursive: true, force: true });
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   const { app } = await buildApp(
     configSchema.parse({
       database,
@@ -77,7 +81,14 @@ async function world() {
     expect(response.statusCode, response.body).toBe(201);
     return cookieOf(response);
   };
-  return { pool, app, cookieName, register, login, store: new PgIdentityStore(pool) };
+  return {
+    pool,
+    app,
+    cookieName,
+    register,
+    login,
+    store: new SqlIdentityStore(postgresEngine(pool, { detached: true }))
+  };
 }
 
 describePg('account credentials independent of personal spaces', () => {

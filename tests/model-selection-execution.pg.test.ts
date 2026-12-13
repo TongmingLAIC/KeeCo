@@ -1,17 +1,21 @@
 import { cordisOfficeMount } from './helpers/cordis-office-mount.js';
 import { createModelProviderFetch } from '@keeco/model-gateway';
 import { Context } from '@keeco/cordis';
-import { boundedTestDatabase } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { reasoningProfile } from './fixtures/model-parameters.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { composeExecutionWorker } from '@keeco/execution-plane';
 import { buildApp } from '../apps/api/src/app.js';
@@ -71,7 +75,7 @@ describePg('authorized model selection through production assemblies', () => {
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;
     let worker: Awaited<ReturnType<typeof composeExecutionWorker>> | undefined;
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const config = configSchema.parse({
         database,
         artifacts: { directory: artifactRoot },
@@ -371,7 +375,7 @@ describePg('authorized model selection through production assemblies', () => {
       await worker?.close();
       await api?.app.close();
       await new Promise<void>((done) => provider.close(() => done()));
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
       await rm(artifactRoot, { recursive: true, force: true });
     }

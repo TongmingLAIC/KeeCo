@@ -1,11 +1,11 @@
 import { SecretsBox } from '@keeco/secrets';
 import { Buffer } from 'node:buffer';
 import {
-  PgModelCatalogStore,
   ProviderCredentialResolver,
   TenantScopeModelAccessPolicy,
   createNativeModelCall,
-  resolveAuthorizedModel
+  resolveAuthorizedModel,
+  SqlModelCatalogStore
 } from '@keeco/model-gateway';
 import { createSessionHighlightsAnalyzer } from '../../apps/api/dist/highlights-analyzer.js';
 // Isolated Highlights browser fixture. Never writes the daily database.
@@ -15,9 +15,9 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { configSchema, loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { createPool, migrate } from '@keeco/storage';
-import { PgProjects, PgSessionStore } from '@keeco/session';
-import { PgHighlights, HighlightsDiscovery } from '@keeco/highlights';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { pgProjects, pgSessionStore } from '@keeco/session';
+import { SqlHighlights, HighlightsDiscovery } from '@keeco/highlights';
 import { buildApp } from '../../apps/api/dist/app.js';
 const realIndex = process.argv.indexOf('--real-model');
 const realModel = realIndex < 0 ? null : process.argv[realIndex + 1];
@@ -57,7 +57,9 @@ try {
     const source = await loadConfig('config/local.yaml');
     sourcePool = createPool({ ...source.database, maxConnections: 1 }, () => {});
     await sourcePool.query('BEGIN READ ONLY');
-    const store = new PgModelCatalogStore(sourcePool),
+    const store = new SqlModelCatalogStore(postgresEngine(sourcePool, { detached: true }), {
+        preferences: { owner: 'account' }
+      }),
       policy = new TenantScopeModelAccessPolicy(store),
       principal = { tenantId: 'local', userId: newEntityId() };
     const binding = await resolveAuthorizedModel(
@@ -139,12 +141,12 @@ try {
   const user = (await pool.query('SELECT id,tenant_id FROM identity_users WHERE email=$1', [email]))
     .rows[0];
   const actor = { userId: user.id, tenantId: user.tenant_id };
-  const project = await new PgProjects(pool).create(actor, {
+  const project = await pgProjects(pool).create(actor, {
     name: '产品发布计划',
     description: '重点验收：决策、记忆、授权和引用。',
     commandKey: 'seed-project'
   });
-  const store = new PgSessionStore(pool),
+  const store = pgSessionStore(pool),
     sessionId = newEntityId();
   await store.createSession({
     sessionId,
@@ -155,7 +157,7 @@ try {
     title: '发布范围与验证方式',
     now: new Date()
   });
-  await new PgProjects(pool).assign(actor, sessionId, project.id, 0);
+  await pgProjects(pool).assign(actor, sessionId, project.id, 0);
   const texts = [
     ['user_message', '我们决定先完成个人使用闭环，再扩大到企业协作。验收必须使用独立测试数据库。'],
     ['agent_message', '形成的原则是：重点应保存形成过程和来源，系统可以发现，只有人能取消。'],
@@ -175,7 +177,9 @@ try {
     `INSERT INTO agent_runs(id,tenant_id,workspace_id,authority,idempotency_key,idempotency_digest,status,input,budget,usage,lease_generation,barrier,driver_state,created_at,updated_at,session_id) VALUES($1,$2,$3,'test',$1,'digest','settled','{"modelId":"fixture-model"}','{}','{}',0,'{}','{}',now(),now(),$4)`,
     [runId, actor.tenantId, config.runtime.workspaceId, sessionId]
   );
-  const highlights = new PgHighlights(pool);
+  const highlights = new SqlHighlights(postgresEngine(pool, { detached: true }), {
+    owner: 'account'
+  });
   await highlights.create(actor, {
     scope: { kind: 'session', sessionId },
     type: 'quote',

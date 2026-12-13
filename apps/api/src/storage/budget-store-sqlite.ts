@@ -1,534 +1,264 @@
-import { applyDomainMigrations } from '@keeco/storage/driver';
-import type { SqliteDatabase, SqliteStatement } from '@keeco/storage/local';
 import {
-  MonthlyBudgetEngine,
-  MonthlyBudgetError,
-  decimalToPicos,
-  formatPicos,
-  deserializeOutboxEvent,
-  type BudgetStorage,
-  type BudgetOperation,
-  type BudgetRow
-} from '@keeco/usage';
+  applyDomainMigrations,
+  sqliteEngine,
+  type StorageTransaction
+} from '@keeco/storage/driver';
+import type { SqliteDatabase } from '@keeco/storage/local';
+import { MonthlyBudgetEngine, SqlBudgetStorage } from '@keeco/usage';
+import { migrateSqliteUsageLedger } from './usage-store-sqlite.js';
 
-type Entity = 'tenant' | 'period' | 'policy' | 'reservation' | 'team' | 'member' | 'rate';
-export class SqliteBudgetTransaction {
-  active = true;
-  readonly dirty = new Map<string, { entity: Entity; key: string; record: BudgetRow }>();
-  readonly statements: SqliteStatement[] = [];
-  readonly removed = new Map<string, { entity: Entity; key: string }>();
-  constructor(
-    readonly database: SqliteDatabase,
-    readonly tenantId: string,
-    readonly rows: Map<string, { entity: Entity; key: string; record: BudgetRow }>
-  ) {}
-  key(entity: Entity, key: string) {
-    return JSON.stringify([entity, key]);
-  }
-  get(entity: Entity, key: string) {
-    return this.rows.get(this.key(entity, key))?.record;
-  }
-  list(entity: Entity) {
-    return Array.from(this.rows.values())
-      .filter((r) => r.entity === entity)
-      .map((r) => r.record);
-  }
-  delete(entity: Entity, key: string) {
-    const identity = this.key(entity, key);
-    this.rows.delete(identity);
-    this.dirty.delete(identity);
-    this.removed.set(identity, { entity, key });
-  }
-  save(entity: Entity, key: string, record: BudgetRow) {
-    const entry = { entity, key, record };
-    const identity = this.key(entity, key);
-    this.removed.delete(identity);
-    this.rows.set(identity, entry);
-    this.dirty.set(identity, entry);
-    return record;
-  }
+/** SQLite's form of a declared decimal(38,12) column: canonical text and nothing else. */
+const money = (name: string, nullable = false) => {
+  const whole = `substr(${name}, 1, length(${name}) - 13)`;
+  const digits = `replace(${whole}, '-', '')`;
+  return `${name} TEXT CHECK (typeof(${name}) IN ('text', 'null') AND ${name} GLOB '*.${'[0-9]'.repeat(12)}' AND length(${digits}) BETWEEN 1 AND 26 AND ${digits} NOT GLOB '*[^0-9]*' AND ${digits} NOT GLOB '0?*' AND ${whole} IN (${digits}, '-' || ${digits}) AND ${name} <> '-0.000000000000')${nullable ? '' : ' NOT NULL'}`;
+};
+const field = (path: string) => `json_extract(record,'$.${path}')`;
+const text = (path: string, fallback = "''") => `COALESCE(${field(path)},${fallback})`;
+const integer = (path: string) => `CAST(COALESCE(${field(path)},0) AS INTEGER)`;
+const flag = (path: string) => `CASE WHEN COALESCE(${field(path)},0) THEN 1 ELSE 0 END`;
+const stamp = (path: string) =>
+  `COALESCE(${field(path)},${field('created_at')},'1970-01-01T00:00:00.000Z')`;
+/** A JSON amount as canonical 12-place text; the JSON ledger wrote `0` for zero. */
+const amount = (path: string) => {
+  const value = `CAST(COALESCE(${field(path)},'0') AS TEXT)`;
+  return `CASE WHEN instr(${value},'.')=0 THEN ${value}||'.000000000000' ELSE substr(${value}||'000000000000',1,instr(${value},'.')+12) END`;
+};
+const optionalAmount = (path: string) =>
+  `CASE WHEN ${field(path)} IS NULL THEN NULL ELSE ${amount(path)} END`;
+const copy = (table: string, entity: string, columns: Record<string, string>) => ({
+  sql: `INSERT INTO ${table}(${Object.keys(columns).join(',')}) SELECT ${Object.values(columns).join(',')} FROM monthly_budget_records WHERE entity='${entity}'`
+});
+
+/** The relational ledger the Web host's migrations also create, filled from the JSON records. */
+const relationalLedger = [
+  {
+    sql: `CREATE TABLE tenant_quotas (tenant_id TEXT PRIMARY KEY, max_users INTEGER NOT NULL, max_instances INTEGER NOT NULL, max_running_instances INTEGER NOT NULL, billing_cycle_day INTEGER NOT NULL, monthly_token_limit INTEGER NOT NULL, monthly_cost_limit_cents INTEGER NOT NULL, member_monthly_token_limit INTEGER NOT NULL, member_monthly_cost_limit_cents INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, ${money('monthly_cost_limit')}, ${money('member_monthly_cost_limit')})`
+  },
+  {
+    sql: `CREATE TABLE teams (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, parent_team_id TEXT, status TEXT NOT NULL, deleted INTEGER NOT NULL, monthly_token_limit INTEGER NOT NULL, ${money('monthly_cost_limit')}, member_monthly_token_limit INTEGER NOT NULL, ${money('member_monthly_cost_limit')}, retired_name_owner TEXT)`
+  },
+  { sql: 'CREATE INDEX teams_tenant ON teams(tenant_id)' },
+  {
+    sql: 'CREATE TABLE team_members (team_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, added_by TEXT NOT NULL, added_at TEXT NOT NULL, is_primary INTEGER NOT NULL, UNIQUE (team_id, user_id))'
+  },
+  { sql: 'CREATE INDEX team_members_user ON team_members(user_id)' },
+  {
+    sql: `CREATE TABLE monthly_quota_policies (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, subject_type TEXT NOT NULL, subject_id TEXT NOT NULL, token_limit INTEGER NOT NULL, ${money('cost_limit')}, warning_levels TEXT NOT NULL, overage_policy TEXT NOT NULL, temporary_allowance_tokens INTEGER NOT NULL, ${money('temporary_allowance_cost')}, status TEXT NOT NULL, updated_by TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE (tenant_id, subject_type, subject_id))`
+  },
+  {
+    sql: `CREATE TABLE monthly_quotas (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, subject_type TEXT NOT NULL, subject_id TEXT NOT NULL, month TEXT NOT NULL, token_limit INTEGER NOT NULL, ${money('cost_limit')}, used_tokens INTEGER NOT NULL, ${money('used_cost')}, reserved_tokens INTEGER NOT NULL, ${money('reserved_cost')}, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE (tenant_id, subject_type, subject_id, month))`
+  },
+  {
+    sql: `CREATE TABLE monthly_quota_reservations (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, request_id TEXT NOT NULL, state TEXT NOT NULL, currency TEXT NOT NULL, ${money('exchange_rate')}, estimated_tokens INTEGER NOT NULL, ${money('estimated_cost')}, actual_tokens INTEGER, ${money('actual_cost', true)}, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, pricing_snapshot TEXT, model_catalog_id TEXT, dispatch_state TEXT NOT NULL, reconciliation_context TEXT, upstream_request_id TEXT, recovery_receipt TEXT, reconciliation_state TEXT NOT NULL, reconciliation_attempts INTEGER NOT NULL, reconciliation_next_at TEXT NOT NULL, reconciliation_lease TEXT, reconciliation_lease_until TEXT, reconciliation_error TEXT, reconciled_at TEXT, account_id TEXT, funding_kind TEXT, funding_owner_id TEXT, UNIQUE (tenant_id, request_id))`
+  },
+  {
+    sql: 'CREATE INDEX monthly_quota_reservations_due ON monthly_quota_reservations(reconciliation_next_at, id)'
+  },
+  {
+    sql: 'CREATE TABLE monthly_quota_reservation_subjects (reservation_id TEXT NOT NULL, quota_id TEXT NOT NULL, UNIQUE (reservation_id, quota_id))'
+  },
+  {
+    sql: `CREATE TABLE billing_currency_rates (base_currency TEXT NOT NULL, quote_currency TEXT NOT NULL, rate_date TEXT CHECK (typeof(rate_date) IN ('text', 'null') AND rate_date >= '0001-01-01' AND date(rate_date) IS rate_date) NOT NULL, ${money('rate')}, source TEXT NOT NULL, UNIQUE (base_currency, quote_currency, rate_date))`
+  },
+  copy('tenant_quotas', 'tenant', {
+    tenant_id: 'key',
+    max_users: integer('max_users'),
+    max_instances: integer('max_instances'),
+    max_running_instances: integer('max_running_instances'),
+    billing_cycle_day: `CAST(COALESCE(${field('billing_cycle_day')},1) AS INTEGER)`,
+    monthly_token_limit: integer('monthly_token_limit'),
+    monthly_cost_limit_cents: integer('monthly_cost_limit_cents'),
+    member_monthly_token_limit: integer('member_monthly_token_limit'),
+    member_monthly_cost_limit_cents: integer('member_monthly_cost_limit_cents'),
+    created_at: stamp('created_at'),
+    updated_at: stamp('updated_at'),
+    monthly_cost_limit: amount('monthly_cost_limit'),
+    member_monthly_cost_limit: amount('member_monthly_cost_limit')
+  }),
+  copy('teams', 'team', {
+    id: 'key',
+    tenant_id: text('tenant_id'),
+    name: text('name'),
+    description: text('description'),
+    created_by: text('created_by'),
+    created_at: stamp('created_at'),
+    updated_at: stamp('updated_at'),
+    parent_team_id: field('parent_team_id'),
+    status: text('status', "'active'"),
+    deleted: flag('deleted'),
+    monthly_token_limit: integer('monthly_token_limit'),
+    monthly_cost_limit: amount('monthly_cost_limit'),
+    member_monthly_token_limit: integer('member_monthly_token_limit'),
+    member_monthly_cost_limit: amount('member_monthly_cost_limit')
+  }),
+  copy('team_members', 'member', {
+    team_id: text('team_id'),
+    user_id: text('user_id'),
+    role: text('role', "'member'"),
+    added_by: text('added_by'),
+    added_at: stamp('created_at'),
+    is_primary: flag('is_primary')
+  }),
+  copy('monthly_quota_policies', 'policy', {
+    id: text('id'),
+    tenant_id: text('tenant_id'),
+    subject_type: text('subject_type'),
+    subject_id: text('subject_id'),
+    token_limit: integer('token_limit'),
+    cost_limit: amount('cost_limit'),
+    warning_levels: text('warning_thresholds', "'[80,90,100]'"),
+    overage_policy: text('overage_policy', "'block'"),
+    temporary_allowance_tokens: integer('temporary_allowance_tokens'),
+    temporary_allowance_cost: amount('temporary_allowance_cost'),
+    status: text('status', "'active'"),
+    updated_by: field('updated_by'),
+    created_at: stamp('created_at'),
+    updated_at: stamp('updated_at')
+  }),
+  copy('monthly_quotas', 'period', {
+    id: text('id'),
+    tenant_id: text('tenant_id'),
+    subject_type: text('subject_type'),
+    subject_id: text('subject_id'),
+    month: text('month'),
+    token_limit: integer('token_limit'),
+    cost_limit: amount('cost_limit'),
+    used_tokens: integer('used_tokens'),
+    used_cost: amount('used_cost'),
+    reserved_tokens: integer('reserved_tokens'),
+    reserved_cost: amount('reserved_cost'),
+    created_at: stamp('created_at'),
+    updated_at: stamp('updated_at')
+  }),
+  copy('monthly_quota_reservations', 'reservation', {
+    id: text('id'),
+    tenant_id: text('tenant_id'),
+    user_id: text('user_id'),
+    request_id: text('request_id'),
+    state: text('state'),
+    currency: text('currency'),
+    exchange_rate: amount('exchange_rate'),
+    estimated_tokens: integer('estimated_tokens'),
+    estimated_cost: amount('estimated_cost'),
+    actual_tokens: `CAST(${field('actual_tokens')} AS INTEGER)`,
+    actual_cost: optionalAmount('actual_cost'),
+    created_at: stamp('created_at'),
+    updated_at: stamp('updated_at'),
+    pricing_snapshot: field('pricing_snapshot'),
+    model_catalog_id: field('model_catalog_id'),
+    dispatch_state: text('dispatch_state', "'untracked'"),
+    reconciliation_context: field('reconciliation_context'),
+    upstream_request_id: field('upstream_request_id'),
+    recovery_receipt: field('recovery_receipt'),
+    reconciliation_state: text('reconciliation_state', "'pending'"),
+    reconciliation_attempts: integer('reconciliation_attempts'),
+    reconciliation_next_at: stamp('reconciliation_next_at'),
+    reconciliation_lease: field('reconciliation_lease'),
+    reconciliation_lease_until: field('reconciliation_lease_until'),
+    reconciliation_error: field('reconciliation_error'),
+    reconciled_at: field('reconciled_at'),
+    account_id: field('account_id'),
+    funding_kind: field('funding_kind'),
+    funding_owner_id: field('funding_owner_id')
+  }),
+  {
+    sql: `INSERT OR IGNORE INTO monthly_quota_reservation_subjects(reservation_id,quota_id)
+      SELECT ${field('id')},q.value FROM monthly_budget_records,json_each(record,'$.quota_ids') q WHERE entity='reservation'`
+  },
+  copy('billing_currency_rates', 'rate', {
+    base_currency: text('base_currency'),
+    quote_currency: text('quote_currency'),
+    rate_date: text('rate_date'),
+    rate: amount('rate'),
+    source: text('source')
+  }),
+  { sql: 'DROP TABLE monthly_budget_records' },
+  { sql: 'DROP TABLE monthly_budget_revision' }
+];
+
+export interface SqliteMonthlyBudget {
+  readonly storage: SqlBudgetStorage;
+  readonly service: MonthlyBudgetEngine<StorageTransaction>;
 }
 
-/** One SQLite owner serializes budget admission, settlement and policy changes.
- * Decimal arithmetic happens in the shared engine or bigint adapter updates;
- * no monetary values pass through SQLite REAL. */
-export class SqliteBudgetStorage implements BudgetStorage<SqliteBudgetTransaction> {
-  readonly service: MonthlyBudgetEngine<SqliteBudgetTransaction>;
-  private constructor(readonly database: SqliteDatabase) {
-    this.service = new MonthlyBudgetEngine(this);
-  }
-  static async open(database: SqliteDatabase) {
-    await applyDomainMigrations(database, 'monthly-budget', [
-      {
-        version: 1,
-        statements: [
-          {
-            sql: `CREATE TABLE monthly_budget_records(entity TEXT NOT NULL,key TEXT NOT NULL,tenant_id TEXT NOT NULL,record TEXT NOT NULL CHECK(json_valid(record)),PRIMARY KEY(entity,key))`
-          },
-          {
-            sql: 'CREATE INDEX monthly_budget_records_tenant ON monthly_budget_records(tenant_id,entity,key)'
-          },
-          {
-            sql: 'CREATE TABLE monthly_budget_revision(singleton INTEGER PRIMARY KEY CHECK(singleton=1),revision INTEGER NOT NULL)'
-          },
-          { sql: 'INSERT INTO monthly_budget_revision VALUES(1,0)' },
-          {
-            sql: 'CREATE TABLE billing_account_subjects(tenant_id TEXT NOT NULL,user_id TEXT NOT NULL,account_id TEXT NOT NULL,PRIMARY KEY(tenant_id,user_id))'
-          },
-          {
-            sql: 'INSERT INTO billing_account_subjects SELECT tenant_id,user_id,account_id FROM identity_account_memberships'
-          }
-        ]
-      },
-      {
-        version: 2,
-        statements: [
-          {
-            sql: `CREATE TRIGGER billing_account_subject_link AFTER INSERT ON identity_account_memberships BEGIN
+/** The desktop host's budget ledger; it creates the schema the Web host's migrations create. */
+export async function openSqliteMonthlyBudget(
+  database: SqliteDatabase,
+  now?: () => Date
+): Promise<SqliteMonthlyBudget> {
+  await applyDomainMigrations(database, 'monthly-budget', [
+    {
+      version: 1,
+      statements: [
+        {
+          sql: `CREATE TABLE monthly_budget_records(entity TEXT NOT NULL,key TEXT NOT NULL,tenant_id TEXT NOT NULL,record TEXT NOT NULL CHECK(json_valid(record)),PRIMARY KEY(entity,key))`
+        },
+        {
+          sql: 'CREATE INDEX monthly_budget_records_tenant ON monthly_budget_records(tenant_id,entity,key)'
+        },
+        {
+          sql: 'CREATE TABLE monthly_budget_revision(singleton INTEGER PRIMARY KEY CHECK(singleton=1),revision INTEGER NOT NULL)'
+        },
+        { sql: 'INSERT INTO monthly_budget_revision VALUES(1,0)' },
+        {
+          sql: 'CREATE TABLE billing_account_subjects(tenant_id TEXT NOT NULL,user_id TEXT NOT NULL,account_id TEXT NOT NULL,PRIMARY KEY(tenant_id,user_id))'
+        },
+        {
+          sql: 'INSERT INTO billing_account_subjects SELECT tenant_id,user_id,account_id FROM identity_account_memberships'
+        }
+      ]
+    },
+    {
+      version: 2,
+      statements: [
+        {
+          sql: `CREATE TRIGGER billing_account_subject_link AFTER INSERT ON identity_account_memberships BEGIN
         INSERT OR IGNORE INTO billing_account_subjects(tenant_id,user_id,account_id)
         SELECT NEW.tenant_id,NEW.user_id,NEW.account_id FROM identity_users u JOIN identity_tenants t ON t.id=u.tenant_id
         WHERE u.id=NEW.user_id AND u.tenant_id=NEW.tenant_id;
       END`
-          },
-          {
-            sql: `CREATE TRIGGER billing_account_user_link AFTER INSERT ON identity_users BEGIN
+        },
+        {
+          sql: `CREATE TRIGGER billing_account_user_link AFTER INSERT ON identity_users BEGIN
         INSERT OR IGNORE INTO billing_account_subjects(tenant_id,user_id,account_id)
         SELECT NEW.tenant_id,NEW.id,m.account_id FROM identity_account_memberships m JOIN identity_tenants t ON t.id=m.tenant_id
         WHERE m.user_id=NEW.id AND m.tenant_id=NEW.tenant_id;
       END`
-          },
-          {
-            sql: `INSERT OR IGNORE INTO billing_account_subjects(tenant_id,user_id,account_id)
+        },
+        {
+          sql: `INSERT OR IGNORE INTO billing_account_subjects(tenant_id,user_id,account_id)
         SELECT m.tenant_id,m.user_id,m.account_id FROM identity_account_memberships m
         JOIN identity_users u ON u.id=m.user_id AND u.tenant_id=m.tenant_id`
-          },
-          {
-            sql: `UPDATE monthly_budget_records SET record=json_insert(record,
+        },
+        {
+          sql: `UPDATE monthly_budget_records SET record=json_insert(record,
         '$.dispatch_state','untracked','$.reconciliation_state','pending','$.reconciliation_attempts',0,
         '$.reconciliation_next_at',json_extract(record,'$.created_at')) WHERE entity='reservation'`
-          }
-        ]
-      }
-    ]);
-    return new SqliteBudgetStorage(database);
-  }
-  private assert(tx: SqliteBudgetTransaction) {
-    if (!tx.active || tx.database !== this.database)
-      throw Error('foreign_or_closed_budget_transaction');
-  }
-  async transaction<T>(
-    tenantId: string,
-    work: (tx: SqliteBudgetTransaction) => Promise<T>
-  ): Promise<T> {
-    return this.database.coordinate('monthly-budget', async () => {
-      const version = Number(
-        (
-          await this.database.query(
-            'SELECT revision FROM monthly_budget_revision WHERE singleton=1'
-          )
-        ).rows[0]!.revision
-      );
-      const rows = new Map<string, { entity: Entity; key: string; record: BudgetRow }>();
-      let after = '';
-      for (;;) {
-        const page = (
-          await this.database.query(
-            `SELECT entity,key,record,entity||char(0)||key AS cursor FROM monthly_budget_records
-        WHERE (tenant_id=? OR tenant_id='' OR ?='*') AND entity||char(0)||key>? ORDER BY entity,key LIMIT 256`,
-            [tenantId, tenantId, after]
-          )
-        ).rows;
-        if (!page.length) break;
-        for (const row of page)
-          rows.set(JSON.stringify([row.entity, row.key]), {
-            entity: row.entity as Entity,
-            key: String(row.key),
-            record: JSON.parse(String(row.record))
-          });
-        after = String(page.at(-1)!.cursor);
-      }
-      const tx = new SqliteBudgetTransaction(this.database, tenantId, rows);
-      try {
-        const result = await work(tx);
-        if (tx.dirty.size || tx.statements.length || tx.removed.size)
-          await this.database.transaction([
-            {
-              sql: 'UPDATE monthly_budget_revision SET revision=revision+1 WHERE singleton=1 AND revision=?',
-              params: [version],
-              expectRows: 1
-            },
-            ...Array.from(tx.dirty.values(), (entry) => ({
-              sql: `INSERT INTO monthly_budget_records(entity,key,tenant_id,record) VALUES(?,?,?,?) ON CONFLICT(entity,key) DO UPDATE SET record=excluded.record`,
-              params: [
-                entry.entity,
-                entry.key,
-                String(entry.record.tenant_id ?? ''),
-                JSON.stringify(entry.record)
-              ]
-            })),
-            ...Array.from(tx.removed.values(), (entry) => ({
-              sql: 'DELETE FROM monthly_budget_records WHERE entity=? AND key=?',
-              params: [entry.entity, entry.key]
-            })),
-            ...tx.statements
-          ]);
-        return result;
-      } finally {
-        tx.active = false;
-      }
-    });
-  }
-  private async records(entity: Entity, key: string) {
-    const row = (
-      await this.database.query(
-        'SELECT record FROM monthly_budget_records WHERE entity=? AND key=?',
-        [entity, key]
-      )
-    ).rows[0];
-    return row ? (JSON.parse(String(row.record)) as BudgetRow) : undefined;
-  }
-  async attribution(tx: SqliteBudgetTransaction, tenantId: string, userId: string) {
-    this.assert(tx);
-    const row = (
-      await this.database.query(
-        `SELECT m.account_id,s.account_id AS historical_account,t.kind
-      FROM identity_account_memberships m JOIN identity_accounts a ON a.id=m.account_id AND a.status='active'
-      JOIN identity_users u ON u.id=m.user_id AND u.tenant_id=m.tenant_id AND u.status='active'
-      JOIN identity_tenants t ON t.id=m.tenant_id AND t.status='active'
-      LEFT JOIN billing_account_subjects s ON s.user_id=m.user_id AND s.tenant_id=m.tenant_id
-      WHERE m.user_id=? AND m.tenant_id=? AND m.status='linked'`,
-        [userId, tenantId]
-      )
-    ).rows[0];
-    if (!row) throw new MonthlyBudgetError('billing_subject_unavailable', 403);
-    if (row.historical_account !== row.account_id)
-      throw new MonthlyBudgetError('billing_account_attribution_conflict', 409);
-    return {
-      accountId: String(row.account_id),
-      fundingSource: {
-        kind: row.kind === 'personal' ? ('account' as const) : ('enterprise' as const),
-        ownerId: row.kind === 'personal' ? String(row.account_id) : tenantId
-      }
-    };
-  }
-  async accountPolicy(tx: SqliteBudgetTransaction, tenantId: string, accountId: string) {
-    this.assert(tx);
-    const own = tx.get('policy', JSON.stringify([tenantId, 'account', accountId]));
-    if (own) return own;
-    const users = new Set(
-      (
-        await this.database.query(
-          'SELECT user_id FROM billing_account_subjects WHERE tenant_id=? AND account_id=?',
-          [tenantId, accountId]
-        )
-      ).rows.map((r) => String(r.user_id))
-    );
-    const rows = tx
-      .list('policy')
-      .filter((r) => r.subject_type === 'user' && users.has(r.subject_id))
-      .sort((a, b) => String(a.id).localeCompare(String(b.id)));
-    const fields = [
-      'token_limit',
-      'cost_limit',
-      'temporary_allowance_tokens',
-      'temporary_allowance_cost',
-      'overage_policy',
-      'status',
-      'warning_thresholds'
-    ];
-    if (
-      rows.some((r) =>
-        fields.some((field) => JSON.stringify(r[field]) !== JSON.stringify(rows[0]![field]))
-      )
-    )
-      throw new MonthlyBudgetError('billing_legacy_policy_conflict', 409);
-    return rows[0];
-  }
-  async accountRows(
-    tx: SqliteBudgetTransaction,
-    tenantId: string,
-    accountId: string,
-    month: string
-  ) {
-    this.assert(tx);
-    const users = new Set(
-      (
-        await this.database.query(
-          'SELECT user_id FROM billing_account_subjects WHERE tenant_id=? AND account_id=?',
-          [tenantId, accountId]
-        )
-      ).rows.map((r) => String(r.user_id))
-    );
-    return tx
-      .list('period')
-      .filter(
-        (r) =>
-          r.month === month &&
-          ((r.subject_type === 'account' && r.subject_id === accountId) ||
-            (r.subject_type === 'user' && users.has(r.subject_id)))
-      )
-      .sort(
-        (a, b) =>
-          String(a.subject_type).localeCompare(String(b.subject_type)) ||
-          String(a.id).localeCompare(String(b.id))
-      );
-  }
-  async execute(
-    tx: SqliteBudgetTransaction | null,
-    operation: BudgetOperation,
-    values: unknown[]
-  ): Promise<{ rows: BudgetRow[]; rowCount: number | null }> {
-    const [a, b, c, d, e, f, g, h, i, j, k, l, m] = values;
-    const result = (...rows: (BudgetRow | undefined)[]) => ({
-      rows: rows.filter((row): row is BudgetRow => !!row),
-      rowCount: rows.filter(Boolean).length
-    });
-    const requestKey = (tenant: unknown, request: unknown) => JSON.stringify([tenant, request]);
-    if (!tx) {
-      if (operation === 'hasTenantPolicy') return result(await this.records('tenant', String(a)));
-      if (operation === 'isMigratedTenant') return result(); // This adapter never imports the PostgreSQL legacy schema.
-      if (operation === 'receiptPricing')
-        return result(await this.records('reservation', requestKey(a, b)));
-      throw Error('budget_transaction_required');
-    }
-    this.assert(tx);
-    const reservationById = (id: unknown) => tx.list('reservation').find((row) => row.id === id);
-    const saveReservation = (row: BudgetRow) =>
-      tx.save('reservation', requestKey(row.tenant_id, row.request_id), row);
-    const savePeriod = (row: BudgetRow) =>
-      tx.save(
-        'period',
-        JSON.stringify([row.tenant_id, row.subject_type, row.subject_id, row.month]),
-        row
-      );
-    const now = new Date().toISOString();
-    switch (operation) {
-      case 'lockTenant':
-        if (a !== tx.tenantId) throw Error('budget_tenant_scope_mismatch');
-        return result();
-      case 'tenantPolicy':
-        return result(tx.get('tenant', String(a)));
-      case 'teamAncestors': {
-        const teams = tx.list('team').filter((t) => !t.deleted && t.status === 'active');
-        const leaves = tx
-          .list('member')
-          .filter((member) => member.user_id === a && member.is_primary);
-        const chain: BudgetRow[] = [];
-        for (const member of leaves) {
-          let team = teams.find((t) => t.id === member.team_id);
-          const path: string[] = [];
-          while (team && path.length <= 64 && !path.includes(team.id)) {
-            path.push(team.id);
-            chain.push({ ...team, depth: path.length - 1, path: [...path] });
-            team = teams.find((t) => t.id === team!.parent_team_id);
-          }
         }
-        return result(
-          ...chain.sort((x, y) => x.depth - y.depth || String(x.id).localeCompare(String(y.id)))
-        );
-      }
-      case 'activeMembers': {
-        const rows = (
-          await this.database.query(
-            `SELECT u.id FROM identity_users u JOIN identity_account_memberships m ON m.user_id=u.id AND m.tenant_id=u.tenant_id AND m.status='linked' WHERE u.tenant_id=? AND u.status='active'`,
-            [String(a)]
-          )
-        ).rows;
-        return result(
-          ...rows.filter((row) => b == null || (b as string[]).includes(String(row.id)))
-        );
-      }
-      case 'hasReservation':
-      case 'reservationForRequest':
-      case 'reservationIdentity':
-        return result(tx.get('reservation', requestKey(a, b)));
-      case 'dispatchState':
-      case 'reservationById':
-        return result(reservationById(b));
-      case 'exchangeRate': {
-        const date = new Date(new Date(b as string | Date).getTime() + 8 * 3_600_000)
-          .toISOString()
-          .slice(0, 10);
-        return result(
-          tx
-            .list('rate')
-            .filter(
-              (r) => r.base_currency === a && r.quote_currency === 'CNY' && r.rate_date <= date
-            )
-            .sort((x, y) => String(y.rate_date).localeCompare(String(x.rate_date)))[0]
-        );
-      }
-      case 'insertReservation':
-        return result(
-          saveReservation({
-            id: a,
-            tenant_id: b,
-            user_id: c,
-            request_id: d,
-            state: 'reserved',
-            currency: e,
-            exchange_rate: f,
-            estimated_tokens: g,
-            estimated_cost: h,
-            pricing_snapshot: i ? JSON.parse(String(i)) : null,
-            model_catalog_id: j,
-            account_id: k,
-            funding_kind: l,
-            funding_owner_id: m,
-            quota_ids: [],
-            dispatch_state: 'untracked',
-            reconciliation_context: null,
-            upstream_request_id: null,
-            recovery_receipt: null,
-            reconciliation_state: 'pending',
-            reconciliation_attempts: 0,
-            reconciliation_next_at: new Date(Date.now() + 900_000).toISOString(),
-            reconciliation_lease: null,
-            reconciliation_lease_until: null,
-            reconciliation_error: null,
-            reconciled_at: null,
-            created_at: now,
-            updated_at: now
-          })
-        );
-      case 'subjectPolicy':
-        return result(tx.get('policy', JSON.stringify([a, b, c])));
-      case 'savePeriodLimits':
-      case 'ensurePeriod': {
-        const key = JSON.stringify([b, c, d, e]);
-        let row = tx.get('period', key);
-        if (!row)
-          row = {
-            id: a,
-            tenant_id: b,
-            subject_type: c,
-            subject_id: d,
-            month: e,
-            token_limit: f,
-            cost_limit: g,
-            used_tokens: '0',
-            used_cost: '0',
-            reserved_tokens: '0',
-            reserved_cost: '0',
-            created_at: now,
-            updated_at: now
-          };
-        else if (operation === 'savePeriodLimits')
-          row = { ...row, token_limit: f, cost_limit: g, updated_at: now };
-        return result(savePeriod(row));
-      }
-      case 'periodForSubject':
-        return result(tx.get('period', JSON.stringify([a, b, c, d])));
-      case 'reservePeriod': {
-        const row = tx.list('period').find((r) => r.id === a);
-        if (!row) throw Error('budget_period_missing');
-        return result(
-          savePeriod({
-            ...row,
-            reserved_tokens: (BigInt(row.reserved_tokens) + BigInt(String(b))).toString(),
-            reserved_cost: formatPicos(
-              decimalToPicos(row.reserved_cost) + decimalToPicos(String(c))
-            ),
-            updated_at: now
-          })
-        );
-      }
-      case 'linkReservation': {
-        const row = reservationById(a);
-        if (!row) throw Error('budget_reservation_missing');
-        return result(saveReservation({ ...row, quota_ids: [...row.quota_ids, b] }));
-      }
-      case 'reservationPeriods': {
-        const row = reservationById(a);
-        return result(...tx.list('period').filter((period) => row?.quota_ids.includes(period.id)));
-      }
-      case 'extendReservation': {
-        const row = reservationById(a);
-        if (!row) throw Error('budget_reservation_missing');
-        return result(
-          saveReservation({
-            ...row,
-            estimated_tokens: b,
-            estimated_cost: c,
-            updated_at: now,
-            reconciliation_next_at: new Date(Date.now() + 900_000).toISOString()
-          })
-        );
-      }
-      case 'prepareReconciliation': {
-        const row = reservationById(a);
-        if (!row) throw Error('budget_reservation_missing');
-        return result(
-          saveReservation({
-            ...row,
-            dispatch_state: 'prepared',
-            reconciliation_context: JSON.parse(String(b))
-          })
-        );
-      }
-      case 'receiptForRequest':
-      case 'receiptExempt': {
-        const row = (
-          await this.database.query(
-            'SELECT record FROM usage_events WHERE tenant_id=? AND request_id=?',
-            [String(a), String(b)]
-          )
-        ).rows[0];
-        if (!row) return result();
-        const event = deserializeOutboxEvent(JSON.parse(String(row.record)));
-        return result({
-          cost_decimal: event.costDecimal ?? null,
-          model_catalog_id: event.modelCatalogId ?? null,
-          subject_user_id: event.subjectUserId ?? null,
-          currency: event.currency ?? null,
-          total_tokens: event.usage.totalTokens,
-          exempt: false
-        });
-      }
-      case 'markReleased':
-      case 'markUncertain':
-      case 'finishSettlement':
-      case 'finishRelease': {
-        const row = reservationById(a);
-        if (!row) throw Error('budget_reservation_missing');
-        return result(
-          saveReservation({
-            ...row,
-            state:
-              operation === 'markUncertain'
-                ? 'uncertain'
-                : operation === 'finishSettlement'
-                  ? 'settled'
-                  : 'released',
-            ...(operation === 'finishSettlement' ? { actual_tokens: b, actual_cost: c } : {}),
-            ...(operation.startsWith('finish')
-              ? { reconciliation_state: 'done', reconciled_at: now, reconciliation_error: null }
-              : {}),
-            updated_at: now
-          })
-        );
-      }
-      case 'settlePeriods':
-      case 'releasePeriods': {
-        const row = reservationById(a);
-        if (!row) throw Error('budget_reservation_missing');
-        for (const period of tx.list('period').filter((r) => row.quota_ids.includes(r.id)))
-          savePeriod({
-            ...period,
-            reserved_tokens: (BigInt(period.reserved_tokens) - BigInt(String(b))).toString(),
-            reserved_cost: formatPicos(
-              decimalToPicos(period.reserved_cost) - decimalToPicos(String(c))
-            ),
-            used_tokens: (BigInt(period.used_tokens) + BigInt(String(d ?? 0))).toString(),
-            used_cost: formatPicos(
-              decimalToPicos(period.used_cost) + decimalToPicos(String(e ?? 0))
-            ),
-            updated_at: now
-          });
-        return result();
-      }
-      default:
-        throw Error('unsupported_budget_operation:' + operation);
+      ]
+    },
+    { version: 3, statements: relationalLedger },
+    {
+      version: 4,
+      statements: [
+        {
+          sql: 'ALTER TABLE monthly_quota_reservations ADD COLUMN rollup_revision INTEGER NOT NULL DEFAULT 0'
+        }
+      ]
+    },
+    {
+      // Derived as on PostgreSQL; no store ever wrote the plain column.
+      version: 5,
+      statements: [
+        { sql: 'ALTER TABLE teams DROP COLUMN retired_name_owner' },
+        {
+          sql: 'ALTER TABLE teams ADD COLUMN retired_name_owner TEXT GENERATED ALWAYS AS (CASE WHEN deleted THEN id END) VIRTUAL'
+        }
+      ]
     }
-  }
+  ]);
+  await migrateSqliteUsageLedger(database);
+  const storage = new SqlBudgetStorage(sqliteEngine(database));
+  return { storage, service: new MonthlyBudgetEngine(storage, now) };
 }

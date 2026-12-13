@@ -6,7 +6,7 @@ import { expect, it, vi } from 'vitest';
 import { SessionGoalContinuation } from '@keeco/session';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { setHostPluginEnabled, hostPluginBinding } from './helpers/host-plugin.js';
 
 it('recovers a delegated calendar watch on the desktop host and fences duplicate and stopped observations', async () => {

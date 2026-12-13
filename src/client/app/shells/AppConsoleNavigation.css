@@ -353,65 +353,7 @@
   min-width: 0;
 }
 
-@media (max-width: 1023px) {
-  .app-console-shell.app-site-shell {
-    --app-header-height: 116px;
-  }
-
-  .app-console-topbar.app-site-header {
-    grid-template-columns: minmax(0, 1fr) auto;
-    height: auto;
-    min-height: var(--app-header-height);
-    gap: 10px 12px;
-    padding: 10px var(--app-page-padding-x, 16px);
-  }
-
-  .app-mobile-brand {
-    display: grid;
-    max-width: min(100%, 300px);
-  }
-
-  .app-mobile-nav {
-    display: flex;
-    grid-column: 1 / -1;
-    min-width: 0;
-    gap: 8px;
-    padding: 4px 0;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .app-mobile-nav::-webkit-scrollbar {
-    display: none;
-  }
-
-  .app-mobile-nav-link {
-    display: inline-flex;
-    flex: 0 0 auto;
-    align-items: center;
-    justify-content: center;
-    height: 34px;
-    gap: 6px;
-    padding: 0 11px;
-    color: var(--app-text);
-    font-size: var(--keeco-font-body);
-    font-weight: var(--keeco-weight-regular);
-    text-decoration: none;
-    white-space: nowrap;
-    background: var(--app-surface);
-    border: 1px solid var(--app-border-soft);
-    border-radius: 8px;
-  }
-
-  .app-mobile-nav-link-active,
-  .app-mobile-nav-link:hover {
-    color: var(--app-console-blue);
-    background: var(--app-primary-soft);
-    border-color: color-mix(in srgb, var(--app-primary) 18%, var(--app-border-soft));
-  }
-}
-
-@media (max-width: 760px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .app-console-shell.app-site-shell {
     --app-header-height: 156px;
   }
@@ -712,7 +654,7 @@
   backdrop-filter: none;
 }
 
-@media (min-width: 721px) {
+@media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
   .app-header-shell.app-site-shell-deck-home {
     position: relative;
   }
@@ -1015,7 +957,7 @@
   --app-header-height: 0px;
 }
 
-@media (min-width: 721px) {
+@media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
   .app-site-shell-with-sidebar:not(.app-header-shell-docs) {
     --app-header-height: 0px;
   }
@@ -1031,7 +973,7 @@
   }
 }
 
-@media (min-width: 721px) {
+@media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
   .app-site-shell-with-sidebar .app-header-user-button {
     display: none;
   }
@@ -1224,7 +1166,7 @@
   overscroll-behavior: auto;
 }
 
-@media (min-width: 901px) {
+@media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
   .app-header-shell.app-site-shell {
     height: 100dvh;
     min-height: 100dvh;
@@ -1294,18 +1236,6 @@
 }
 
 /* Market is a single-column Pro page; do not reserve left/right rails. */
-@media (min-width: 1281px) {
-  .self-theme .market-page {
-    grid-template-columns: none;
-  }
-}
-
-@media (min-width: 901px) and (max-width: 1280px) {
-  .self-theme .market-page {
-    grid-template-columns: none;
-  }
-}
-
 .app-header-shell .market-page {
   gap: 0;
   padding: var(--app-page-padding-y) var(--app-page-padding-x);
@@ -1494,68 +1424,6 @@
   font-weight: var(--keeco-weight-regular);
 }
 
-@media (max-width: 900px) {
-  .app-header-shell .market-page {
-    gap: 12px;
-    /* Equal inline inset — match header / page token so cards are not left/right skewed. */
-    padding-block: 12px;
-    padding-inline: var(--app-page-padding-x, 16px);
-  }
-
-  .app-header-shell .market-main,
-  .app-header-shell .market-right-rail {
-    padding-block: 0;
-  }
-
-  .self-theme .market-left-rail {
-    gap: 8px;
-    padding: 0;
-    background: transparent;
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-  }
-
-  .self-theme .market-left-rail .market-rail-section {
-    display: flex;
-    padding: 0;
-    overflow-x: auto;
-    border-bottom: 0;
-    scrollbar-width: none;
-  }
-
-  .self-theme .market-left-rail .market-rail-section::-webkit-scrollbar {
-    display: none;
-  }
-
-  .self-theme .market-left-rail .market-rail-section > strong {
-    display: none;
-  }
-
-  .self-theme .market-left-rail .market-rail-list {
-    display: flex;
-    gap: 8px;
-  }
-
-  .self-theme .market-left-rail .market-filter-button {
-    flex: 0 0 auto;
-    grid-template-columns: 24px max-content;
-    justify-content: start;
-    justify-items: start;
-    width: auto;
-    min-width: max-content;
-    min-height: 36px;
-    padding: 5px 10px;
-    text-align: left;
-    white-space: nowrap;
-  }
-
-  .self-theme .market-left-rail .market-filter-icon {
-    width: 24px;
-    height: 24px;
-  }
-}
-
 .app-mobile-nav-panel {
   display: flex;
   flex-direction: column;
@@ -1595,52 +1463,7 @@
   margin-inline-start: auto;
 }
 
-@media (max-width: 1200px) {
-  .app-header-shell.app-site-shell.app-header-shell-docs {
-    --app-header-height: 108px !important;
-  }
-
-  .app-header-topbar.app-header-topbar-docs {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: 56px 40px;
-    height: 108px;
-    min-height: 108px;
-    max-height: none;
-    padding-bottom: 12px;
-  }
-
-  .app-header-topbar.app-header-topbar-docs .app-site-header-main {
-    grid-column: 1;
-    grid-row: 1;
-    height: 56px;
-  }
-
-  .app-header-topbar.app-header-topbar-docs .app-site-actions {
-    grid-column: 2;
-    grid-row: 1;
-    height: 56px;
-  }
-
-  .app-header-topbar.app-header-topbar-docs .app-site-nav-desktop {
-    display: none;
-  }
-
-  .app-header-topbar.app-header-topbar-docs .app-header-doc-search-slot {
-    display: flex;
-    grid-column: 1 / -1;
-    grid-row: 2;
-    width: 100%;
-    height: 40px;
-    padding: 0;
-  }
-
-  .app-header-topbar.app-header-topbar-docs .app-header-doc-search {
-    width: 100%;
-    max-width: none;
-  }
-}
-
-@media (max-width: 992px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .app-header-shell.app-site-shell {
     --app-header-height: 56px !important;
   }
@@ -1768,7 +1591,7 @@
   }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   /* Deck home only shows the nav toggle. Overlay it instead of reserving a header row. */
   .app-header-shell.app-site-shell.app-site-shell-deck-home {
     position: relative;
@@ -1809,7 +1632,7 @@
   }
 }
 
-@media (min-width: 721px) {
+@media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
   .app-site-shell-with-sidebar:not(.app-header-shell-docs) > .app-site-header {
     display: none !important;
   }

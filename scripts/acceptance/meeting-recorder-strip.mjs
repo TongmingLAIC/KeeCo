@@ -143,8 +143,8 @@ try {
   if (await onboarding.isVisible()) await onboarding.click();
   await page.goto(origin + '/session/' + sessionId);
   const strip = page.getByRole('region', { name: '会议录音', exact: true });
-  const settings = strip.getByRole('button', { name: '会议设置', exact: true });
-  const dialog = page.getByRole('dialog', { name: '会议设置', exact: true });
+  const settings = strip.getByRole('button', { name: '友声设置', exact: true });
+  const dialog = page.getByRole('dialog', { name: '友声设置', exact: true });
   const toggle = dialog.getByRole('switch', { name: '会后跟进', exact: true });
   const openSettings = async () => {
     await settings.focus();
@@ -162,7 +162,7 @@ try {
     assert.equal(await settings.evaluate((el) => document.activeElement === el), true);
   };
   await strip.waitFor();
-  assert.equal(await page.getByRole('region', { name: '会议实时转写', exact: true }).count(), 0);
+  assert.equal(await page.getByRole('region', { name: '实时转写与友声', exact: true }).count(), 0);
   assert.equal(await strip.getByRole('switch').count(), 0);
   assert.equal(await strip.getByRole('combobox').count(), 0);
   for (const width of [1440, 390]) {
@@ -170,7 +170,10 @@ try {
     await strip.getByRole('button', { name: /继续录音|重试录音/, exact: true }).click();
     await strip.getByRole('button', { name: '重试录音', exact: true }).waitFor();
     assert.equal(await strip.getByRole('alert').count(), 1);
-    assert.equal(await page.getByRole('region', { name: '会议实时转写', exact: true }).count(), 0);
+    assert.equal(
+      await page.getByRole('region', { name: '实时转写与友声', exact: true }).count(),
+      0
+    );
     assert.equal((await api(path)).meeting.status, 'interrupted');
     assert.equal((await api(path)).meeting.sources.length, 0);
     await until(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

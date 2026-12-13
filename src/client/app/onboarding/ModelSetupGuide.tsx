@@ -9,11 +9,12 @@ import {
   dismissStartupSetup,
   startupSetupDismissed
 } from './modelReadiness';
+import { authSubjectId } from '@keeco/shared/auth/subject';
 export { ModelSetupWizard } from './ModelConnectionForm';
 
 export default function ModelSetupGuide() {
   const { user, status } = useAuth();
-  const subjectKey = user?.kind === 'local-owner' ? user.ownerId : user?.accountId;
+  const subjectKey = authSubjectId(user);
   const matches = useMatches();
   const location = useLocation();
   const [params, setParams] = useSearchParams();

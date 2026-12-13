@@ -1,14 +1,10 @@
 import { expect } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { credentialKey, type CredentialStore } from '@keeco/credentials';
-import {
-  ConnectionsService,
-  type PgConnectionCoreStore,
-  type SqliteConnectionCoreStore
-} from '@keeco/connections';
+import { ConnectionsService, type SqlConnectionCoreStore } from '@keeco/connections';
 
 export async function assertLegacyMigrationContract(input: {
-  core: PgConnectionCoreStore | SqliteConnectionCoreStore;
+  core: SqlConnectionCoreStore;
   credentials: CredentialStore;
   query(
     sql: string,

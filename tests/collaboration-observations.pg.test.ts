@@ -1,8 +1,12 @@
 import { createModelProviderFetch } from '@keeco/model-gateway';
-import { boundedTestDatabase } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import Fastify from 'fastify';
 import { MonitorService } from '@keeco/monitor';
-import { PgSessionStore } from '@keeco/session';
+import { pgSessionStore } from '@keeco/session';
 import { compatPrincipal } from './helpers/compat-principal.js';
 import { CollaborationCompat } from './helpers/retired-api/collaboration-compat.js';
 import { registerCollaborationLegacyRoutes } from './helpers/retired-api/collaboration-legacy.js';
@@ -12,7 +16,6 @@ import { randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import {
@@ -20,7 +23,7 @@ import {
   PgCollaborationStore
 } from './helpers/retired-collaboration/index.js';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { PgRunStore } from '@keeco/agent-runtime';
 import {
   PgCollaborationObservations,
@@ -60,7 +63,7 @@ describePg('collaboration observations from production execution ledgers', () =>
       });
       const observations = new PgCollaborationObservations(pool);
       const compat = new CollaborationCompat({
-        store: new PgSessionStore(pool),
+        store: pgSessionStore(pool),
         pool,
         observations
       });
@@ -97,7 +100,7 @@ describePg('collaboration observations from production execution ledgers', () =>
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;
     let worker: Awaited<ReturnType<typeof composeExecutionWorker>> | undefined;
     try {
-      await migrate(current, resolve('migrations'), schema);
+      await migrateTestSchema(current, schema);
       api = await buildApp(config, {
         modelProviderFetch: createModelProviderFetch({ allowPrivate: true })
       });
@@ -729,7 +732,7 @@ describePg('collaboration observations from production execution ledgers', () =>
       await api?.app.close();
       await new Promise<void>((done) => provider.close(() => done()));
       await historicalTables.close();
-      await current.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(current, schema);
       await current.end();
     }
   }, 45_000);

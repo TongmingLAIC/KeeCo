@@ -3,7 +3,7 @@ import { composeProfile, type CompositionPatch } from './compose.js';
 import type { CompositionEntry } from './profiles/index.js';
 import { createCompositionRevision } from './preset.js';
 
-function canonical(value: unknown, ancestors = new Set<object>()): unknown {
+export function canonical(value: unknown, ancestors = new Set<object>()): unknown {
   if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
   if (typeof value === 'number' && Number.isFinite(value)) return value;
   if (typeof value !== 'object') throw new Error('Composition profile requires JSON-like values');

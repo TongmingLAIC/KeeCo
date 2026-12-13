@@ -1,76 +1,62 @@
-import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import {
   Activity,
+  AppWindow,
+  ArrowLeftRight,
   AudioLines,
   Bot,
-  Brush,
   Boxes,
   Building2,
-  Gauge,
+  Cable,
+  ChartColumn,
+  Container,
   FileSearch,
-  KeyRound,
-  RefreshCcw,
-  GitBranch,
   Globe2,
+  LayoutDashboard,
+  LockKeyhole,
   LogIn,
-  Network,
-  PlugZap,
+  MessagesSquare,
+  MonitorCog,
+  MonitorSmartphone,
+  MousePointerClick,
+  Palette,
+  Puzzle,
+  QrCode,
+  Radar,
   Route,
+  ScrollText,
+  Settings,
+  Server,
   ShieldCheck,
+  Sparkles,
   Tags,
   UserRoundCog,
-  WalletCards
+  UsersRound,
+  WalletCards,
+  Workflow
 } from 'lucide-react';
 import type { ComponentType } from 'react';
 import type { Permission } from '@keeco/shared/auth';
 import { canonicalAdminPathname, tenantRoute } from './routing';
-import { restoredManagementCapabilities } from '../shared/menu/restoredCapabilities';
-
-function restoredNavigation(
-  view: AdminNavigationView,
-  tenantId = ''
-): AdminNavigationItemDefinition[] {
-  return restoredManagementCapabilities
-    .filter((item) => item.scope === (view === 'center' ? 'platform' : 'tenant'))
-    .map((item) => ({
-      key: item.key,
-      view,
-      group: item.group,
-      icon:
-        item.group === 'operations'
-          ? Activity
-          : item.group === 'cost-governance'
-            ? WalletCards
-            : Gauge,
-      i18nKey: `nav.${view}.${item.key}`,
-      fallbackLabel: item.name,
-      to:
-        view === 'center'
-          ? item.path
-            ? `/center/${item.path}`
-            : '/center'
-          : tenantRoute(tenantId, item.path),
-      requiredAnyPermissions: item.permissions
-    }));
-}
 
 export type AdminNavigationView = 'center' | 'tenant';
 
 export type AdminNavigationGroupKey =
   | 'workbench'
   | 'ai-resources'
-  | 'public-infrastructure'
   | 'agent-apps'
   | 'organization'
+  | 'devices'
   | 'operations'
   | 'cost-governance'
   | 'security-audit'
-  | 'platform-settings';
+  | 'platform-settings'
+  | 'tenant-settings';
 
 export interface AdminNavigationGroup {
   key: AdminNavigationGroupKey;
   i18nKey: string;
   label: string;
+  icon: ComponentType<{ size?: number; className?: string }>;
 }
 
 export interface AdminNavigationItemDefinition {
@@ -84,32 +70,59 @@ export interface AdminNavigationItemDefinition {
   requiredAnyPermissions?: Permission[];
 }
 
+/** Menu order: top-level entries first, then each group. A group with one visible entry shows it flat. */
 export const adminNavigationGroups: AdminNavigationGroup[] = [
-  { key: 'workbench', i18nKey: 'nav.groups.workbench', label: '运营工作台' },
-  { key: 'ai-resources', i18nKey: 'nav.groups.aiResources', label: 'AI 资源供给' },
+  { key: 'workbench', i18nKey: 'nav.groups.workbench', label: '首页', icon: LayoutDashboard },
+  { key: 'ai-resources', i18nKey: 'nav.groups.aiResources', label: '模型与供应商', icon: Boxes },
+  { key: 'agent-apps', i18nKey: 'nav.groups.agentApps', label: '智能体与应用', icon: Bot },
+  { key: 'organization', i18nKey: 'nav.groups.organization', label: '组织与访问', icon: Building2 },
+  { key: 'devices', i18nKey: 'nav.groups.devices', label: '设备与终端', icon: MonitorCog },
+  { key: 'operations', i18nKey: 'nav.groups.operations', label: '运行与运维', icon: Activity },
   {
-    key: 'public-infrastructure',
-    i18nKey: 'nav.groups.publicInfrastructure',
-    label: '公共基础设施'
+    key: 'cost-governance',
+    i18nKey: 'nav.groups.costGovernance',
+    label: '用量与成本',
+    icon: WalletCards
   },
-  { key: 'agent-apps', i18nKey: 'nav.groups.agentApps', label: '智能体和应用' },
-  { key: 'organization', i18nKey: 'nav.groups.organization', label: '组织与访问' },
-  { key: 'operations', i18nKey: 'nav.groups.operations', label: '运行与运维' },
-  { key: 'cost-governance', i18nKey: 'nav.groups.costGovernance', label: '成本与治理' },
-  { key: 'security-audit', i18nKey: 'nav.groups.securityAudit', label: '安全与审计' },
-  { key: 'platform-settings', i18nKey: 'nav.groups.platformSettings', label: '平台设置' }
+  {
+    key: 'security-audit',
+    i18nKey: 'nav.groups.securityAudit',
+    label: '安全与审计',
+    icon: ShieldCheck
+  },
+  {
+    key: 'platform-settings',
+    i18nKey: 'nav.groups.platformSettings',
+    label: '平台设置',
+    icon: Settings
+  },
+  {
+    key: 'tenant-settings',
+    i18nKey: 'nav.groups.tenantSettings',
+    label: '企业设置',
+    icon: Settings
+  }
 ];
 
 export function buildCenterNavigation(): AdminNavigationItemDefinition[] {
   return [
-    ...restoredNavigation('center'),
+    {
+      key: 'overview',
+      view: 'center',
+      group: 'workbench',
+      icon: LayoutDashboard,
+      i18nKey: 'nav.center.overview',
+      fallbackLabel: '首页',
+      to: '/center',
+      requiredAnyPermissions: ['tenant.manage']
+    },
     {
       key: 'tenants',
       view: 'center',
       group: 'workbench',
       icon: Building2,
       i18nKey: 'nav.center.tenants',
-      fallbackLabel: '租户 / 工作区',
+      fallbackLabel: '企业',
       to: '/center/workspaces',
       requiredAnyPermissions: ['tenant.manage']
     },
@@ -119,17 +132,47 @@ export function buildCenterNavigation(): AdminNavigationItemDefinition[] {
       group: 'ai-resources',
       icon: Boxes,
       i18nKey: 'nav.center.modelSpecs',
-      fallbackLabel: '标准模型资产',
+      fallbackLabel: '模型规格',
       to: '/center/model-specs',
       requiredAnyPermissions: ['platform.catalog.manage']
+    },
+    {
+      key: 'instances',
+      view: 'center',
+      group: 'operations',
+      icon: Server,
+      i18nKey: 'nav.center.instances',
+      fallbackLabel: '服务实例',
+      to: '/center/instances',
+      requiredAnyPermissions: ['tenant.manage']
+    },
+    {
+      key: 'sandboxes',
+      view: 'center',
+      group: 'operations',
+      icon: Container,
+      i18nKey: 'nav.center.sandboxes',
+      fallbackLabel: '隔离环境',
+      to: '/center/sandboxes',
+      requiredAnyPermissions: ['tenant.manage']
+    },
+    {
+      key: 'usage',
+      view: 'center',
+      group: 'cost-governance',
+      icon: ChartColumn,
+      i18nKey: 'nav.center.usage',
+      fallbackLabel: '用量分析',
+      to: '/center/usage',
+      requiredAnyPermissions: ['tenant.manage']
     },
     {
       key: 'audit',
       view: 'center',
       group: 'security-audit',
-      icon: ShieldCheck,
+      icon: ScrollText,
       i18nKey: 'nav.center.audit',
-      fallbackLabel: '平台审计',
+      fallbackLabel: '审计日志',
       to: '/center/audit',
       requiredAnyPermissions: ['platform.audit.view']
     },
@@ -139,7 +182,7 @@ export function buildCenterNavigation(): AdminNavigationItemDefinition[] {
       group: 'platform-settings',
       icon: Globe2,
       i18nKey: 'nav.center.loginHosts',
-      fallbackLabel: '域名与准入',
+      fallbackLabel: '域名与登录',
       to: '/center/login-hosts',
       requiredAnyPermissions: ['tenant.manage']
     },
@@ -147,9 +190,9 @@ export function buildCenterNavigation(): AdminNavigationItemDefinition[] {
       key: 'branding',
       view: 'center',
       group: 'platform-settings',
-      icon: Brush,
+      icon: Palette,
       i18nKey: 'nav.center.branding',
-      fallbackLabel: '网站外观设置',
+      fallbackLabel: '网站外观',
       to: '/center/branding',
       requiredAnyPermissions: ['tenant.manage']
     }
@@ -161,46 +204,22 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
     tenantRoute(tenantId, suffix, values);
 
   return [
-    ...restoredNavigation('tenant', tenantId),
-    {
-      // WP12 步骤 5：交互资源运维面（权限归属/健康/容量/错误）。
-      key: 'interaction-ops',
-      view: 'tenant',
-      group: 'operations',
-      icon: Globe2,
-      i18nKey: 'nav.tenant.interactionOps',
-      fallbackLabel: '浏览器与桌面',
-      to: path('interaction-ops'),
-      requiredAnyPermissions: ['sandbox.read']
-    },
-    {
-      // Computer Use 权限引导（2026-10-17 slice ①）：驱动 pin + macOS TCC
-      // 活探测 + 分步授权指引；与运维面同门（sandbox.read）。
-      key: 'computer-use-guide',
-      view: 'tenant',
-      group: 'operations',
-      icon: Globe2,
-      i18nKey: 'nav.tenant.computerUseGuide',
-      fallbackLabel: '电脑操作权限',
-      to: path('computer-use-guide'),
-      requiredAnyPermissions: ['sandbox.read']
-    },
     {
       key: 'overview',
       view: 'tenant',
       group: 'workbench',
-      icon: Gauge,
+      icon: LayoutDashboard,
       i18nKey: 'nav.tenant.overview',
-      fallbackLabel: '总览驾驶舱',
+      fallbackLabel: '首页',
       to: path()
     },
     {
       key: 'endpoints',
       view: 'tenant',
       group: 'ai-resources',
-      icon: Network,
+      icon: Server,
       i18nKey: 'nav.tenant.endpoints',
-      fallbackLabel: 'API 网关路由',
+      fallbackLabel: '供应商',
       to: path('endpoints')
     },
     {
@@ -209,171 +228,18 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       group: 'ai-resources',
       icon: Boxes,
       i18nKey: 'nav.tenant.models',
-      fallbackLabel: '模型目录',
+      fallbackLabel: '模型',
       to: path('models')
     },
     {
-      key: 'tags',
-      view: 'tenant',
-      group: 'public-infrastructure',
-      icon: Tags,
-      i18nKey: 'nav.tenant.tags',
-      fallbackLabel: '全局标签',
-      to: path('tags')
-    },
-    {
-      key: 'agent-center',
-      view: 'tenant',
-      group: 'agent-apps',
-      icon: Bot,
-      i18nKey: 'nav.tenant.agentCenter',
-      fallbackLabel: '智能体管理',
-      to: path('agent')
-    },
-    {
-      key: 'workflows',
-      view: 'tenant',
-      group: 'agent-apps',
-      icon: GitBranch,
-      i18nKey: 'nav.tenant.workflows',
-      fallbackLabel: '工作流管理',
-      to: path('workflows')
-    },
-    {
-      key: 'session-monitor',
-      view: 'tenant',
-      group: 'agent-apps',
-      icon: Activity,
-      i18nKey: 'nav.tenant.sessionMonitor',
-      fallbackLabel: '会话监控',
-      to: path('session-monitor')
-    },
-    {
-      key: 'agent-runtime-observability',
-      view: 'tenant',
-      group: 'agent-apps',
-      icon: Activity,
-      i18nKey: 'nav.tenant.agentRuntimeObservability',
-      fallbackLabel: '运行监控',
-      to: path('agent/observability')
-    },
-    {
-      key: 'plugins',
-      view: 'tenant',
-      group: 'agent-apps',
-      icon: spectrumIcons.plugin,
-      i18nKey: 'nav.tenant.plugins',
-      fallbackLabel: '插件治理',
-      to: path('plugins')
-    },
-    {
-      key: 'skills',
-      view: 'tenant',
-      group: 'agent-apps',
-      icon: spectrumIcons.skill,
-      i18nKey: 'nav.tenant.skills',
-      fallbackLabel: '技能管理',
-      to: path('skills')
-    },
-    {
-      key: 'websearch',
-      view: 'tenant',
-      group: 'agent-apps',
-      icon: Globe2,
-      i18nKey: 'nav.tenant.websearch',
-      fallbackLabel: 'WebSearch 策略',
-      to: path('websearch')
-    },
-    {
-      key: 'users',
-      view: 'tenant',
-      group: 'organization',
-      icon: UserRoundCog,
-      i18nKey: 'nav.tenant.users',
-      fallbackLabel: '用户管理',
-      to: path('users'),
-      requiredAnyPermissions: ['user.create']
-    },
-    {
-      key: 'login-events',
-      view: 'tenant',
-      group: 'organization',
-      icon: LogIn,
-      i18nKey: 'nav.tenant.loginEvents',
-      fallbackLabel: '登录记录',
-      to: path('login-events'),
-      requiredAnyPermissions: ['user.create', 'audit.view']
-    },
-    {
-      key: 'default-password',
-      view: 'tenant',
-      group: 'organization',
-      icon: KeyRound,
-      i18nKey: 'nav.tenant.defaultPassword',
-      fallbackLabel: '默认初始密码',
-      to: path('default-password'),
-      requiredAnyPermissions: ['user.create']
-    },
-    {
-      key: 'teams',
-      view: 'tenant',
-      group: 'organization',
-      icon: Building2,
-      i18nKey: 'nav.tenant.teams',
-      fallbackLabel: '团队与成员',
-      to: path('teams')
-    },
-    {
-      key: 'enterprise-integration',
-      view: 'tenant',
-      group: 'organization',
-      icon: PlugZap,
-      i18nKey: 'nav.tenant.enterpriseIntegration',
-      fallbackLabel: '企业集成',
-      // Channel binding + org directory sync + login email domains.
-      // Real SSO/OAuth login config is platform-side (login hosts).
-      to: path('enterprise-integration')
-    },
-    {
-      // 企业浏览器 attach 端点（WP12 步骤 1，A23 企业 overlay）：成员发现，
-      // 写操作由服务端 tenant_admin 门（403 如实呈现）。
-      key: 'interaction-endpoints',
-      view: 'tenant',
-      group: 'organization',
-      icon: PlugZap,
-      i18nKey: 'nav.tenant.interactionEndpoints',
-      fallbackLabel: '企业浏览器端点',
-      to: path('interaction-endpoints')
-    },
-    {
-      // 企业共享设备（A23 设备 overlay）：公司节点对全体 LIVE 成员可用。
-      key: 'interaction-devices',
-      view: 'tenant',
-      group: 'organization',
-      icon: PlugZap,
-      i18nKey: 'nav.tenant.interactionDevices',
-      fallbackLabel: '企业共享设备',
-      to: path('interaction-devices')
-    },
-    {
-      // 节点配对引导（slice ③，WP10 §14）：属主签发一次性配对码 + 节点
-      // 台账/凭据撤销。账号级操作（无租户管理员门）。
-      key: 'node-pairing',
-      view: 'tenant',
-      group: 'organization',
-      icon: PlugZap,
-      i18nKey: 'nav.tenant.nodePairing',
-      fallbackLabel: '节点配对',
-      to: path('node-pairing')
-    },
-    {
-      key: 'gateway-security',
+      key: 'model-services',
       view: 'tenant',
       group: 'ai-resources',
-      icon: ShieldCheck,
-      i18nKey: 'nav.tenant.gatewaySecurity',
-      fallbackLabel: '网关安全策略',
-      to: path('gateway-security')
+      icon: Boxes,
+      i18nKey: 'nav.tenant.modelServices',
+      fallbackLabel: '模型服务',
+      to: path('model-services'),
+      requiredAnyPermissions: ['api.manage']
     },
     {
       key: 'traces',
@@ -383,6 +249,16 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       i18nKey: 'nav.tenant.traces',
       fallbackLabel: '模型请求',
       to: path('traces')
+    },
+    {
+      key: 'gateway-security',
+      view: 'tenant',
+      group: 'ai-resources',
+      icon: ShieldCheck,
+      i18nKey: 'nav.tenant.gatewaySecurity',
+      fallbackLabel: '网关安全',
+      to: path('gateway-security'),
+      requiredAnyPermissions: ['api.manage']
     },
     {
       key: 'speech-recognition',
@@ -395,22 +271,164 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       requiredAnyPermissions: ['model.manage']
     },
     {
+      key: 'agent-center',
+      view: 'tenant',
+      group: 'agent-apps',
+      icon: Bot,
+      i18nKey: 'nav.tenant.agentCenter',
+      fallbackLabel: '智能体',
+      to: path('agent')
+    },
+    {
+      key: 'workflows',
+      view: 'tenant',
+      group: 'agent-apps',
+      icon: Workflow,
+      i18nKey: 'nav.tenant.workflows',
+      fallbackLabel: '工作流',
+      to: path('workflows')
+    },
+    {
+      key: 'agent-runtime-observability',
+      view: 'tenant',
+      group: 'agent-apps',
+      icon: Radar,
+      i18nKey: 'nav.tenant.agentRuntimeObservability',
+      fallbackLabel: '运行监控',
+      to: path('agent/observability')
+    },
+    {
+      key: 'session-monitor',
+      view: 'tenant',
+      group: 'agent-apps',
+      icon: MessagesSquare,
+      i18nKey: 'nav.tenant.sessionMonitor',
+      fallbackLabel: '会话监控',
+      to: path('session-monitor')
+    },
+    {
+      key: 'plugins',
+      view: 'tenant',
+      group: 'agent-apps',
+      icon: Puzzle,
+      i18nKey: 'nav.tenant.plugins',
+      fallbackLabel: '插件',
+      to: path('plugins')
+    },
+    {
+      key: 'skills',
+      view: 'tenant',
+      group: 'agent-apps',
+      icon: Sparkles,
+      i18nKey: 'nav.tenant.skills',
+      fallbackLabel: '技能',
+      to: path('skills')
+    },
+    {
+      key: 'users',
+      view: 'tenant',
+      group: 'organization',
+      icon: UserRoundCog,
+      i18nKey: 'nav.tenant.users',
+      fallbackLabel: '成员',
+      to: path('users'),
+      requiredAnyPermissions: ['user.create']
+    },
+    {
+      key: 'teams',
+      view: 'tenant',
+      group: 'organization',
+      icon: UsersRound,
+      i18nKey: 'nav.tenant.teams',
+      fallbackLabel: '团队',
+      to: path('teams')
+    },
+    {
+      key: 'login-events',
+      view: 'tenant',
+      group: 'organization',
+      icon: LogIn,
+      i18nKey: 'nav.tenant.loginEvents',
+      fallbackLabel: '登录记录',
+      to: path('login-events'),
+      requiredAnyPermissions: ['user.create', 'audit.view']
+    },
+    {
+      key: 'interaction-ops',
+      view: 'tenant',
+      group: 'devices',
+      icon: MonitorCog,
+      i18nKey: 'nav.tenant.interactionOps',
+      fallbackLabel: '浏览器与桌面',
+      to: path('interaction-ops'),
+      requiredAnyPermissions: ['sandbox.read']
+    },
+    {
+      // Members discover endpoints; registration and revocation are gated by the server (403 shown as is).
+      key: 'interaction-endpoints',
+      view: 'tenant',
+      group: 'devices',
+      icon: AppWindow,
+      i18nKey: 'nav.tenant.interactionEndpoints',
+      fallbackLabel: '浏览器端点',
+      to: path('interaction-endpoints')
+    },
+    {
+      key: 'interaction-devices',
+      view: 'tenant',
+      group: 'devices',
+      icon: MonitorSmartphone,
+      i18nKey: 'nav.tenant.interactionDevices',
+      fallbackLabel: '共享设备',
+      to: path('interaction-devices')
+    },
+    {
+      // Account-level: the owner issues pairing codes, so there is no tenant administrator gate.
+      key: 'node-pairing',
+      view: 'tenant',
+      group: 'devices',
+      icon: QrCode,
+      i18nKey: 'nav.tenant.nodePairing',
+      fallbackLabel: '节点配对',
+      to: path('node-pairing')
+    },
+    {
+      key: 'computer-use-guide',
+      view: 'tenant',
+      group: 'devices',
+      icon: MousePointerClick,
+      i18nKey: 'nav.tenant.computerUseGuide',
+      fallbackLabel: '电脑操作',
+      to: path('computer-use-guide'),
+      requiredAnyPermissions: ['sandbox.read']
+    },
+    {
       key: 'usage',
       view: 'tenant',
       group: 'cost-governance',
-      icon: WalletCards,
+      icon: ChartColumn,
       i18nKey: 'nav.tenant.usage',
       fallbackLabel: '用量分析',
       requiredAnyPermissions: ['usage.viewAll'],
       to: path('usage')
     },
     {
+      key: 'quotas',
+      view: 'tenant',
+      group: 'cost-governance',
+      icon: WalletCards,
+      i18nKey: 'nav.tenant.quotas',
+      fallbackLabel: '预算与配额',
+      requiredAnyPermissions: ['quota.manage'],
+      to: path('quotas')
+    },
+    {
       key: 'exchange-rates',
       view: 'tenant',
       group: 'cost-governance',
-      icon: RefreshCcw,
+      icon: ArrowLeftRight,
       i18nKey: 'nav.tenant.exchangeRates',
-      fallbackLabel: '汇率管理',
+      fallbackLabel: '汇率',
       requiredAnyPermissions: ['usage.viewAll'],
       to: path('exchange-rates')
     },
@@ -418,9 +436,9 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       key: 'capability-policies',
       view: 'tenant',
       group: 'security-audit',
-      icon: ShieldCheck,
+      icon: LockKeyhole,
       i18nKey: 'nav.tenant.capabilityPolicies',
-      fallbackLabel: '智能体授权策略',
+      fallbackLabel: '能力策略',
       to: path('capability-policies'),
       requiredAnyPermissions: ['capability.policy.manage']
     },
@@ -430,9 +448,28 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       group: 'security-audit',
       icon: FileSearch,
       i18nKey: 'nav.tenant.audit',
-      fallbackLabel: '操作审计',
+      fallbackLabel: '审计日志',
       to: path('audit'),
       requiredAnyPermissions: ['audit.view']
+    },
+    {
+      // Channel binding, directory sync and login email domains; sign-in itself is configured on the platform.
+      key: 'enterprise-integration',
+      view: 'tenant',
+      group: 'tenant-settings',
+      icon: Cable,
+      i18nKey: 'nav.tenant.enterpriseIntegration',
+      fallbackLabel: '企业集成',
+      to: path('enterprise-integration')
+    },
+    {
+      key: 'tags',
+      view: 'tenant',
+      group: 'tenant-settings',
+      icon: Tags,
+      i18nKey: 'nav.tenant.tags',
+      fallbackLabel: '标签',
+      to: path('tags')
     }
   ];
 }

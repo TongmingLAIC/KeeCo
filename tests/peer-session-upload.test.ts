@@ -6,7 +6,7 @@ import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
 import { DocumentHostAttachments } from '@keeco/execution-plane';
-import { SqliteSessionResourceStore } from '@keeco/session';
+import { openSqliteSessionResourceStore } from '@keeco/session';
 import { createIsolatedPeerHost } from './helpers/peer-host.js';
 import { hostPluginBinding, setHostPluginEnabled } from './helpers/host-plugin.js';
 
@@ -334,8 +334,7 @@ it('uploads through TLS into the session owner and refuses cross-session, altere
     expect(
       originalInputs.some((row) => String(row.attachment_version_ids).includes(attachment.id))
     ).toBe(true);
-    const resources = new SqliteSessionResourceStore(db);
-    await resources.initialize();
+    const resources = await openSqliteSessionResourceStore(db);
     const linkId = newEntityId();
     await resources.insertLink(owner, {
       sessionId,

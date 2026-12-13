@@ -1,10 +1,8 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
-import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
+import { DocumentBrowser } from '@keeco/components/advanced/fileExplorer/DocumentBrowser';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
-import { Button, Modal, UnifiedSearchInput } from '@keeco/components/basic';
-import { ArrowLeft, ChevronRight } from 'lucide-react';
+import { Button, Modal } from '@keeco/components/basic';
 import { readFileDirectory, type FileEntry, type FileList } from './FileEntries';
 import './OpenDocumentDialog.css';
 
@@ -56,6 +54,7 @@ export function OpenDocumentDialog({
     return () => controller.abort();
   }, [folderId, offset, retry]);
   const navigate = (id: string) => {
+    if (id === folderId || openingRef.current) return;
     setFolderId(id);
     setOffset(0);
     setDirectory(undefined);
@@ -104,109 +103,56 @@ export function OpenDocumentDialog({
       destroyOnHidden
     >
       <div className="open-document-picker" aria-busy={loading || opening}>
-        <nav className="open-document-path" aria-label={interfaceCopy('选择文档的位置')}>
-          {folderId ? (
-            <Button
-              type="text"
-              aria-label={interfaceCopy('返回上级文件夹')}
-              disabled={opening}
-              onClick={() => navigate(ancestors.at(-2)?.id ?? '')}
-            >
-              <ArrowLeft size={16} />
-            </Button>
-          ) : null}
-          <Button
-            type="text"
-            disabled={opening || !folderId}
-            aria-current={!folderId ? 'location' : undefined}
-            onClick={() => navigate('')}
-          >
-            {interfaceCopy('会话产物')}
-          </Button>
-          {ancestors.map((part, index) => (
-            <span key={part.id}>
-              <ChevronRight size={12} aria-hidden />
+        <div className="open-document-browser" inert={opening}>
+          <DocumentBrowser
+            label={interfaceCopy('产物')}
+            path={ancestors}
+            items={items.map((entry) => ({
+              id: `${entry.kind}:${entry.id}`,
+              name: entry.name,
+              mediaType: entry.mediaType,
+              folder: entry.kind === 'folder',
+              type: interfaceCopy(
+                entry.kind === 'folder' ? '文件夹' : entry.kind === 'document' ? '文档' : '附件'
+              ),
+              entry
+            }))}
+            onNavigate={navigate}
+            onOpen={(item) => {
+              if (!loading) void open(item.entry);
+            }}
+            directorySearch={{ value: query, change: setQuery }}
+            onRefresh={() => {
+              setOffset(0);
+              setRetry((value) => value + 1);
+            }}
+            rememberScroll={false}
+            loading={loading}
+            error={error?.message}
+            errorAction={
               <Button
-                type="text"
-                disabled={opening || part.id === folderId}
-                aria-current={index === ancestors.length - 1 ? 'location' : undefined}
-                onClick={() => navigate(part.id)}
-              >
-                {part.name}
-              </Button>
-            </span>
-          ))}
-        </nav>
-        <UnifiedSearchInput
-          autoFocus
-          aria-label={interfaceCopy('筛选当前文件夹')}
-          placeholder={interfaceCopy('按名称筛选当前文件夹')}
-          value={query}
-          disabled={opening}
-          onChange={setQuery}
-          allowClear
-        />
-        {error ? (
-          <StatusNotice as="div" tone="error" role="alert" className="open-document-notice">
-            {error.message}
-            {!opening ? (
-              <Button
-                type="text"
                 onClick={() =>
-                  error.entry ? void open(error.entry) : setRetry((value) => value + 1)
+                  error?.entry ? void open(error.entry) : setRetry((value) => value + 1)
                 }
               >
                 {interfaceCopy('重试')}
               </Button>
-            ) : null}
-          </StatusNotice>
-        ) : null}
-        <ul className="open-document-list" aria-label={interfaceCopy('可打开的文档')}>
-          {items.map((entry) => (
-            <li key={`${entry.kind}:${entry.id}`}>
-              <Button
-                type="text"
-                disabled={opening || loading}
-                onClick={() => void open(entry)}
-                title={entry.name}
-              >
-                <FileTypeIcon
-                  name={entry.name}
-                  mediaType={entry.mediaType}
-                  folder={entry.kind === 'folder'}
-                  size={24}
-                />
-                <span className="open-document-name">{entry.name}</span>
-                <span className="open-document-kind">
-                  {entry.kind === 'folder'
-                    ? interfaceCopy('文件夹')
-                    : entry.kind === 'document'
-                      ? interfaceCopy('文档')
-                      : interfaceCopy('附件')}
-                </span>
-              </Button>
-            </li>
-          ))}
-        </ul>
-        {loading ? (
-          <ContentState busy title={interfaceCopy('正在加载…')} />
-        ) : !items.length && !error ? (
-          <StatusNotice as="p" tone={query ? 'neutral' : 'info'} className="open-document-notice">
-            {query
-              ? interfaceCopy('当前已加载的文件中没有匹配项')
-              : interfaceCopy('这里还没有文件')}
-          </StatusNotice>
-        ) : null}
-        {directory?.hasMore ? (
-          <Button
-            type="text"
-            disabled={loading || opening || Boolean(error && !error.entry)}
-            onClick={() => setOffset((value) => value + 100)}
-          >
-            {interfaceCopy('加载更多文件')}
-          </Button>
-        ) : null}
-        {opening ? <ContentState busy title={interfaceCopy('正在打开文档…')} /> : null}
+            }
+            emptyText={interfaceCopy(query ? '当前已加载的文件中没有匹配项' : '这里还没有文件')}
+            footer={
+              directory?.hasMore && (
+                <Button
+                  type="text"
+                  disabled={loading || Boolean(error && !error.entry)}
+                  onClick={() => setOffset((value) => value + 100)}
+                >
+                  {interfaceCopy('加载更多文件')}
+                </Button>
+              )
+            }
+          />
+        </div>
+        {opening && <ContentState busy title={interfaceCopy('正在打开文档…')} />}
       </div>
     </Modal>
   );

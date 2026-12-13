@@ -4,7 +4,7 @@
   min-height: 28px;
 }
 
-@media (max-width: 600px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .message-file-group-actions button {
     min-height: 36px;
   }

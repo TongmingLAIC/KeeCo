@@ -18,11 +18,10 @@ export function localPeerMemorySync(options: {
     query: async (sql: string, params: readonly (string | number | null)[]) => {
       if (!sql.includes('FROM memory_records')) return options.query(sql, params);
       const current = await actor();
-      // The SQLite owner stores the exact same record in facts; do not revive a former memory service.
+      // The local owner's records carry no tenant of their own; the sync window compares epoch milliseconds.
       const projection = `WITH peer_memory_projection AS (SELECT id, ? AS tenant_id, scope_kind, scope_id,
-        json_extract(facts,'$.title') AS title, revision,
-        json_extract(facts,'$.enabled') AS enabled, json_extract(facts,'$.deleted') AS deleted,
-        CAST(ROUND(unixepoch(json_extract(facts,'$.updatedAt'),'subsec')*1000) AS INTEGER) AS updated_at
+        title, revision, enabled, deleted,
+        CAST(ROUND(unixepoch(updated_at,'subsec')*1000) AS INTEGER) AS updated_at
         FROM memory_records) `;
       return options.query(
         projection + sql.replaceAll('FROM memory_records', 'FROM peer_memory_projection'),

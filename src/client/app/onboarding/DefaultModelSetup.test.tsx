@@ -150,7 +150,7 @@ it('checks and saves the authorized catalog id from one row and retries a failed
   ]);
 });
 
-it('selects directly on the settings page and omits unspecified provider metadata', async () => {
+it('offers personal and enterprise models directly in default model settings', async () => {
   vi.mocked(selfModelsApi.listExecution).mockResolvedValue({
     data: [
       {
@@ -161,6 +161,14 @@ it('selects directly on the settings page and omits unspecified provider metadat
         modelTypes: ['text'],
         nativeProtocols: ['openai.chat'],
         protocolCapabilities: { 'openai.chat': { inputModalities: ['text', 'image'] } }
+      } as AuthorizedModel,
+      {
+        id: 'enterprise-model-fixture',
+        modelId: 'enterprise-model',
+        displayName: '企业测试模型',
+        modelOrigin: 'cloud-enterprise',
+        modelTypes: ['text'],
+        nativeProtocols: ['openai.chat']
       } as AuthorizedModel
     ]
   });
@@ -176,6 +184,8 @@ it('selects directly on the settings page and omits unspecified provider metadat
   expect(row.closest('li')?.querySelector('.default-model-metadata')).toBeNull();
   expect(screen.queryByText('文本输入')).toBeNull();
   expect(screen.queryByText('图片理解')).toBeNull();
+  expect(screen.getByRole('button', { name: '将 企业测试模型 设为默认' })).toBeTruthy();
+  expect(screen.getByText('云端企业模型')).toBeTruthy();
   expect(row).toBeTruthy();
   expect(screen.queryByRole('dialog')).toBeNull();
 });

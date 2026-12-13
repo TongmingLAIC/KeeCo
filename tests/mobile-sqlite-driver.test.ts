@@ -8,6 +8,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import {
   sqliteDriverConformanceChecks,
+  sqliteEngine,
+  storageEngineConformanceChecks,
   type SqliteDriverHandle,
   type SqliteDriverPort
 } from '@keeco/storage';
@@ -23,7 +25,7 @@ import { NodeSqliteBinding } from './helpers/mobile-sqlite-binding.js';
  * The bridge is the host-side implementation of A02's frozen
  * `SqliteDriverPort`; the assertions below are:
  *
- * 1. the SAME 13-check conformance suite A02 pins the desktop Node authority
+ * 1. the SAME conformance suite A02 pins the desktop Node authority
  *    against, run against the mobile bridge over a host binding;
  * 2. digest parity with `node:crypto` (the desktop transport's checksum) so
  *    migration bookkeeping means the same thing on both hosts;
@@ -99,13 +101,63 @@ it('admits a full legal memory revision transaction but rejects requests above t
 describe('data: mobile sqlite driver conformance', () => {
   for (const check of sqliteDriverConformanceChecks()) {
     it(`${check.group}: ${check.name}`, async () => {
-      const handle = await openMobileDriver();
+      const handle = await openMobileDriver({ transactionIdleMs: 250 });
       try {
         await check.run(handle.driver);
       } finally {
         await handle.cleanup();
       }
     });
+  }
+});
+
+describe('data: mobile storage engine contract', () => {
+  for (const check of storageEngineConformanceChecks()) {
+    it(check.name, async () => {
+      const handle = await openMobileDriver({
+        transactionIdleMs: 250,
+        createAsyncContext: <T>() => new AsyncLocalStorage<T>()
+      });
+      try {
+        await check.run(sqliteEngine(handle.driver));
+      } finally {
+        await handle.cleanup();
+      }
+    });
+  }
+});
+
+it('verifies commit guards inside an interactive transaction, at its start and at its commit', async () => {
+  const handle = await openMobileDriver({
+    createAsyncContext: <T>() => new AsyncLocalStorage<T>()
+  });
+  const db = handle.driver;
+  try {
+    await db.transaction([
+      { sql: 'CREATE TABLE admission(active INTEGER NOT NULL)' },
+      { sql: 'INSERT INTO admission VALUES(1)' },
+      { sql: 'CREATE TABLE guarded_content(value TEXT)' }
+    ]);
+    const guards = [{ sql: 'SELECT active FROM admission WHERE active=1', expectRows: 1 }];
+    const write = (value: string, revoke = false) =>
+      db.withCommitGuard(guards, () =>
+        db.transact(async (tx) => {
+          await tx.run([{ sql: 'INSERT INTO guarded_content VALUES(?)', params: [value] }]);
+          if (revoke) await tx.run([{ sql: 'UPDATE admission SET active=0' }]);
+        })
+      );
+    await write('admitted');
+    expect(await errorCode(() => write('revoked before commit', true))).toBe(
+      'sqlite_compare_and_swap_failed'
+    );
+    await db.query('UPDATE admission SET active=0');
+    expect(await errorCode(() => write('refused at start'))).toBe('sqlite_compare_and_swap_failed');
+    expect((await db.query('SELECT value FROM guarded_content')).rows).toEqual([
+      { value: 'admitted' }
+    ]);
+    expect((await db.query('SELECT active FROM admission')).rows).toEqual([{ active: 0 }]);
+  } finally {
+    await handle.cleanup();
   }
 });
 

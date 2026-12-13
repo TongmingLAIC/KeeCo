@@ -8,7 +8,7 @@ import {
   ArtifactService,
   InMemoryArtifactMetaStore,
   InMemoryBlobStore,
-  SqliteArtifactMetaStore
+  openSqliteArtifactMetaStore
 } from '@keeco/artifacts';
 
 it.each(['memory', 'sqlite'] as const)(
@@ -22,8 +22,7 @@ it.each(['memory', 'sqlite'] as const)(
           ? new InMemoryArtifactMetaStore()
           : await (async () => {
               db = await SqliteDatabase.open(join(directory, 'test.sqlite'));
-              const store = new SqliteArtifactMetaStore(db);
-              await store.initialize();
+              const store = await openSqliteArtifactMetaStore(db);
               return store;
             })();
       const service = new ArtifactService(meta, new InMemoryBlobStore());

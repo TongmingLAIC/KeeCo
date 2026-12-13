@@ -7,9 +7,10 @@ import { bindingOf, makeAuthority, submit } from './execution-binding/fixtures.j
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
-import { StandardPluginService, SqliteStandardPluginStore } from '@keeco/plugin-platform';
+import { StandardPluginService, openSqliteStandardPluginStore } from '@keeco/plugin-platform';
 import { parseAgentPluginPackage, toStandardPackageSupply, PLUGIN_SCHEMA } from '@keeco/imports';
 import { createLocalSkillServices } from '../apps/api/src/local-skills.js';
+import { openSqliteStandardSkillOwnerStore } from '../apps/api/src/standard-skill-owner-store.js';
 
 it('persists standard Skill ownership and fences admission while sealed SQLite runs drain', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-skill-owner-'));
@@ -28,7 +29,7 @@ it('persists standard Skill ownership and fences admission while sealed SQLite r
     let mayInvoke = true;
     const setup = async () =>
       new StandardPluginService(
-        await SqliteStandardPluginStore.open(db, async (tenantId) => ({
+        await openSqliteStandardPluginStore(db, async (tenantId) => ({
           kind: 'enterprise',
           id: tenantId
         })),
@@ -173,6 +174,63 @@ it('persists standard Skill ownership and fences admission while sealed SQLite r
       (await skills.service.getRevision(actor.tenantId, acquisition.resourceId!)).revoked
     ).toBe(true);
     await expect(skills.owner.acquire(context)).rejects.toThrow('released');
+  } finally {
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('keeps legacy owner rows and stamps their lifecycle times when the table converges', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-skill-owner-legacy-'));
+  const agentRuns =
+    'CREATE TABLE agent_runs(id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,status TEXT NOT NULL,binding TEXT)';
+  const current = await SqliteDatabase.open(join(root, 'current.sqlite'));
+  await current.query(agentRuns);
+  await openSqliteStandardSkillOwnerStore(current);
+  const recorded = (
+    await current.query(
+      "SELECT version,checksum FROM keeco_domain_migrations WHERE domain='standard-skill-owners' AND version<3"
+    )
+  ).rows;
+  await current.close();
+  const path = join(root, 'legacy.sqlite');
+  let db = await SqliteDatabase.open(path);
+  try {
+    await db.query(agentRuns);
+    // The release before convergence: domain version 2, no lifecycle times.
+    await db.query(
+      `CREATE TABLE standard_skill_owners(tenant_id TEXT NOT NULL,acquisition_key TEXT NOT NULL,installation_id TEXT NOT NULL,
+        fingerprint TEXT NOT NULL,skill_key TEXT NOT NULL,skill_id TEXT,revision_id TEXT,manifest_digest TEXT,publication_digest TEXT,
+        state TEXT NOT NULL,PRIMARY KEY(tenant_id,acquisition_key),UNIQUE(tenant_id,skill_key))`
+    );
+    for (const row of recorded)
+      await db.query(
+        "INSERT INTO keeco_domain_migrations(domain,version,checksum) VALUES('standard-skill-owners',?,?)",
+        [row['version']!, row['checksum']!]
+      );
+    await db.query(
+      "INSERT INTO keeco_schema_versions(domain,version) VALUES('standard-skill-owners',2)"
+    );
+    await db.query(
+      "INSERT INTO standard_skill_owners VALUES('tenant','released','installation','fingerprint','old','skill','revision',NULL,'digest','released'),('tenant','active','installation','fingerprint','new','skill','current',NULL,'digest','active')"
+    );
+    for (const _open of ['upgraded', 'reopened']) {
+      const store = await openSqliteStandardSkillOwnerStore(db);
+      const rows = (
+        await db.query(
+          'SELECT acquisition_key,state,acquired_at,released_at FROM standard_skill_owners ORDER BY acquisition_key'
+        )
+      ).rows;
+      expect(rows.map((row) => [row['acquisition_key'], row['state']])).toEqual([
+        ['active', 'active'],
+        ['released', 'released']
+      ]);
+      expect(rows[0]!['released_at']).toBeNull();
+      expect(String(rows[1]!['released_at'])).toMatch(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/);
+      expect(await store.publicationOf('tenant', 'active')).toBe('digest');
+      await db.close();
+      db = await SqliteDatabase.open(path);
+    }
   } finally {
     await db.close();
     await rm(root, { recursive: true, force: true });

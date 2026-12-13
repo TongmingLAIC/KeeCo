@@ -23,6 +23,9 @@
       "path": "../../packages/identity"
     },
     {
+      "path": "../../packages/local-schema"
+    },
+    {
       "path": "../../packages/plugin-platform"
     },
     {

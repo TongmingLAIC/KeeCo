@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { SqliteAutomationStore } from '@keeco/automation';
+import { openSqliteAutomationStore } from '@keeco/automation';
 
 for (const cascade of [false, true])
   it(`preserves cursor facts while upgrading known automation v1 (cascade=${cascade})`, async () => {
@@ -40,8 +40,8 @@ for (const cascade of [false, true])
           "SELECT checksum FROM keeco_domain_migrations WHERE domain='automation-changes' AND version=1"
         )
       ).rows[0]?.checksum;
-      await SqliteAutomationStore.open(db);
-      await SqliteAutomationStore.open(db);
+      await openSqliteAutomationStore(db);
+      await openSqliteAutomationStore(db);
       expect((await db.query('SELECT * FROM automation_change_cursors')).rows).toEqual([
         { task_id: id, definition_digest: 'digest', cursor: 'cursor' }
       ]);

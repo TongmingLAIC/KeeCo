@@ -14,9 +14,10 @@ const hash = (s) => createHash('sha256').update(s).digest('hex');
 // Reviewed references. Unknown occurrences fail closed; prose and old migration
 // evidence are deliberately not rewritten. Keep this list reviewable.
 export const rules = {
-  account_capability_setting_events: { account_id: true },
-  account_capability_settings: { account_id: true },
+  account_capability_setting_events: { owner_id: true },
+  account_capability_settings: { owner_id: true },
   billing_account_subjects: { account_id: true },
+  capability_authorization_records: { owner_id: true },
   highlights: { scope_id: true },
   identity_account_credentials: { account_id: true },
   identity_account_memberships: { account_id: true },

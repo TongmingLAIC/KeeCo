@@ -313,11 +313,10 @@ export async function initializeHostBundle(
   const scopeKind = options.scopeKind ?? 'user';
   const scopeId = scopeKind === 'user' ? actor.subjectId : null;
   const hostInstallKey = hostBundleInstallKey(bundle.supply.packageKey, scopeKind);
-  const installations = (await service.listInstallations(actor, 'bundle-host')).filter(
-    (row) =>
-      storedBuiltinPackageName(row.revision.packageKey) === bundle.supply.packageKey &&
-      row.installation.scopeKind === scopeKind &&
-      row.installation.scopeId === scopeId
+  const installations = (
+    await service.listInstallations(actor, 'bundle-host', bundle.supply.packageKey)
+  ).filter(
+    (row) => row.installation.scopeKind === scopeKind && row.installation.scopeId === scopeId
   );
   const installed =
     installations.find((row) => row.installation.observedState !== 'tombstoned') ??
@@ -359,9 +358,7 @@ export async function initializeHostBundle(
       installed.revision.digest !== bundle.supply.digest
     ) {
       // Keep imported installations under manual lifecycle control even when a package name matches.
-      const versions = (await service.listRevisions(actor)).filter(
-        (revision) => revision.packageKey === bundle.supply.packageKey
-      );
+      const versions = await service.listRevisions(actor, bundle.supply.packageKey);
       const matching = versions.find((revision) => revision.digest === bundle.supply.digest);
       const shipped =
         matching && (matching.manifestIndex || !hasManifest)
@@ -397,14 +394,7 @@ export async function initializeHostBundle(
   // history. Name the observed head so a rebuilt bundle supersedes it instead of
   // colliding with the "head changed" guard, and scope the key to that head so a
   // repeat request stays idempotent.
-  const head =
-    (
-      await service
-        .listRevisions(actor)
-        .then((revisions) =>
-          revisions.filter((revision) => revision.packageKey === bundle.supply.packageKey)
-        )
-    )[0]?.digest ?? null;
+  const head = (await service.listRevisions(actor, bundle.supply.packageKey))[0]?.digest ?? null;
   const revision = await service.importPackage(
     actor,
     bundle.supply,

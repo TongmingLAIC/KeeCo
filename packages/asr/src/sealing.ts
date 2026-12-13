@@ -20,7 +20,7 @@ export function sealAsrConfig(
 }
 
 export function openAsrConfig(
-  cipher: AsrCredentialCipher,
+  cipher: Pick<AsrCredentialCipher, 'open'>,
   sealed: Readonly<Record<string, string>>
 ): Record<string, string> {
   const config: Record<string, string> = {};

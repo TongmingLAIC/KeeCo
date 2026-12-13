@@ -21,12 +21,13 @@ import {
 } from './run-compaction.js';
 import type { StreamResult } from './native-model-receipt.js';
 
-/** This marker is written only after a typed provider rejection, with no
- * observed output, has been durably settled by the native dispatch owner. */
+/** This marker is written only after a typed rejection of the whole request,
+ * with no observed output, has been durably settled by the native dispatch
+ * owner: a provider's context refusal (400, 403) or a transport's size refusal (413). */
 export interface NativeContextOverflow {
   version: 'native-context-overflow-v1';
   requestDigest: string;
-  status: 400 | 403;
+  status: 400 | 403 | 413;
 }
 
 export function confirmedContextOverflow(call: CallCorrelationRecord, digest: string): boolean {
@@ -49,7 +50,7 @@ export function confirmedContextOverflow(call: CallCorrelationRecord, digest: st
     !result.media?.length &&
     result.contextOverflow?.version === 'native-context-overflow-v1' &&
     result.contextOverflow.requestDigest === digest &&
-    [400, 403].includes(result.contextOverflow.status)
+    [400, 403, 413].includes(result.contextOverflow.status)
   );
 }
 

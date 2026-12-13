@@ -1,5 +1,6 @@
 import type { Context, Fiber } from '@keeco/cordis';
 import type { Pool } from 'pg';
+import { postgresEngine } from '@keeco/storage';
 import type { KnowledgeService } from '@keeco/knowledge';
 import type { CapabilityPermissionPort } from '@keeco/plugin-permissions';
 import type { BuiltinToolContribution } from '../modules/types.js';
@@ -41,7 +42,7 @@ export async function mountBusinessCapabilities(options: {
     if (options.knowledge) {
       const fiber = await mount(
         knowledgeRegistration({
-          pool: options.pool,
+          engine: postgresEngine(options.pool, { detached: true }),
           permissions: options.permissions,
           service: options.knowledge,
           ...(options.onPollError ? { onPollError: options.onPollError } : {})

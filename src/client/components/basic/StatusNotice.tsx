@@ -2,6 +2,7 @@ import { Children, type HTMLAttributes, type ReactNode } from 'react';
 import { CircleAlert, CircleCheck, Inbox, Info, TriangleAlert } from 'lucide-react';
 import './StatusNotice.css';
 import { LoadingLogo } from './LoadingLogo';
+import { isReportedOutageText, useServiceUnavailable } from '../../shared/api/serviceAvailability';
 
 export type NoticeTone = 'error' | 'warning' | 'info' | 'success' | 'neutral' | 'loading';
 
@@ -42,6 +43,13 @@ export function StatusNotice({
   /** Overlay feedback is anchored to the owning pane and takes no layout space. */
   placement?: 'inline' | 'overlay';
 }) {
+  // The shell already states an outage; a notice that only repeats it stays out of the way.
+  const repeated =
+    useServiceUnavailable() &&
+    (tone === 'error' || tone === 'warning') &&
+    !actions &&
+    isReportedOutageText(children);
+  if (repeated) return null;
   const inline = Tag === 'span' || Tag === 'small' || Tag === 'strong';
   const Body = Tag === 'div' || Tag === 'section' ? 'div' : 'span';
   const populated =

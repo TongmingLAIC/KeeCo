@@ -1,4 +1,3 @@
-import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import { z } from 'zod';
 import type { SqliteDatabase } from '@keeco/storage';
 
@@ -10,18 +9,7 @@ export type DataSettings = z.infer<typeof dataSettingsSchema>;
 
 /** Account-owned defaults. Execution bindings capture a copy at admission. */
 export class DataSettingsStore {
-  private constructor(private readonly db: SqliteDatabase) {}
-  static async open(db: SqliteDatabase) {
-    await db.migrate('data-settings', 1, [
-      {
-        sql: 'CREATE TABLE data_settings(account_id TEXT PRIMARY KEY,embedding_model_id TEXT,revision INTEGER NOT NULL)'
-      }
-    ]);
-    await migrateLocalOwnerTables(db, 'data_settings', [
-      { table: 'data_settings', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
-    ]);
-    return new DataSettingsStore(db);
-  }
+  constructor(private readonly db: SqliteDatabase) {}
   async read(subjectId: string): Promise<DataSettings> {
     const row = (
       await this.db.query(

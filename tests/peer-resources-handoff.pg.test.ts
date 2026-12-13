@@ -2,9 +2,10 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { ArtifactService, PgArtifactMetaStore, FsBlobStore } from '@keeco/artifacts';
+import { ArtifactService, FsBlobStore, SqlArtifactMetaStore } from '@keeco/artifacts';
+import { postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import { PgCoreMemoryProvider } from '@keeco/execution-plane';
-import { PgHandoffStore } from '@keeco/session';
+import { SqlHandoffStore } from '@keeco/session';
 import { LocalArtifactHandoff } from '../apps/api/src/local-artifact-handoff.js';
 import { LocalMemoryHandoff } from '../apps/api/src/local-memory-handoff.js';
 import { pgResourceHost } from './helpers/pg-resource-host.js';
@@ -17,7 +18,7 @@ it('moves original artifact and memory IDs between independently registered clou
     const boot = async (name: string) => {
       const host = await pgResourceHost();
       hosts.push(host);
-      const store = new PgHandoffStore(host.pool);
+      const store = new SqlHandoffStore(postgresEngine(host.pool), { owner: 'account' });
       const governance = {
         verify: async ({ tenantId }: { tenantId: string }) => ({
           allowed: tenantId === host.owner.tenantId,
@@ -25,7 +26,7 @@ it('moves original artifact and memory IDs between independently registered clou
         })
       };
       const artifacts = new ArtifactService(
-        new PgArtifactMetaStore(host.pool),
+        new SqlArtifactMetaStore(postgresEngine(host.pool), postgresIsolatedEngine(host.pool)),
         new FsBlobStore(join(root, name))
       );
       const artifactHandoff = new LocalArtifactHandoff({

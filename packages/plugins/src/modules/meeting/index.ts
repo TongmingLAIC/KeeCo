@@ -13,8 +13,14 @@ import {
 export * from './service.js';
 export { isMeetingContextSection } from './context-source.js';
 export * from './store.js';
-export { createSqliteMeetingStore } from './sqlite.js';
-export { createPgMeetingStore } from './pg.js';
+export { interruptLocalMeetings } from './local-recovery.js';
+export {
+  createMeetingStore,
+  meetingResearchDueAt,
+  sessionMeetingRevisionsTable,
+  sessionMeetingSourcesTable,
+  type MeetingStoreOptions
+} from './sql-store.js';
 
 declare module '@keeco/cordis' {
   interface Context {

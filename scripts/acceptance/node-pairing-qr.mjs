@@ -111,7 +111,7 @@ await setupI18n('zh-CN');
 const tenant=${JSON.stringify(tenant)};
 function Fixture(){
   return <ComponentsProvider><App>
-    <ManagementToolbarContext.Provider value={{name:'星河科技',busy:false,error:'',leave:async()=>{}}}>
+    <ManagementToolbarContext.Provider value={{name:'星河科技',busy:false,chooseScope:()=>{}}}>
       <ManagementScopeContext.Provider value={{tenantId:tenant,hasEnterprise:true}}>
         <MemoryRouter initialEntries={['/console/interaction-endpoints?tid='+tenant]}>
           <div style={{container:'admin-content / inline-size',width:'100%',minHeight:'100vh',padding:16,boxSizing:'border-box'}}>

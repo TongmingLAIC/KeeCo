@@ -8,12 +8,12 @@ import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import {
-  SqliteAgentPlatformStore,
   WorkflowAuthoringService,
   WorkflowDebugService,
-  WorkflowLifecycleService
+  WorkflowLifecycleService,
+  openSqliteAgentPlatformStore
 } from '@keeco/agent-platform';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { workflowDigest } from '../packages/execution-plane/src/harness/workflow-interactions.js';
 import {
   baseNode,
@@ -94,7 +94,7 @@ it('personal-local host runs and resumes workflow approvals through its existing
       cookie: `isolated_workflow_host=${boot.token}`
     };
     const actor = { tenantId: boot.owner.tenantId, userId: boot.owner.userId };
-    const platform = await SqliteAgentPlatformStore.open(host.runtime.context.sqliteDatabase);
+    const platform = await openSqliteAgentPlatformStore(host.runtime.context.sqliteDatabase);
     const authoring = new WorkflowAuthoringService(platform);
     const debug = new WorkflowDebugService(platform);
     const { workflow } = await authoring.createWorkflow({
@@ -226,7 +226,7 @@ it('personal-local host runs and resumes workflow approvals through its existing
       )
     ).toBe(true);
 
-    const freshPlatform = await SqliteAgentPlatformStore.open(host.runtime.context.sqliteDatabase);
+    const freshPlatform = await openSqliteAgentPlatformStore(host.runtime.context.sqliteDatabase);
     const lifecycle = new WorkflowLifecycleService(freshPlatform);
     const { candidate } = await lifecycle.createCandidate({
       tenantId: actor.tenantId,

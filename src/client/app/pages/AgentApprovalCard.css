@@ -133,7 +133,7 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
-@media (max-width: 600px) {
+@media (max-width: 767px) {
   .agent-approval-card {
     padding: 16px;
   }

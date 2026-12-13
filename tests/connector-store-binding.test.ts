@@ -18,15 +18,15 @@ import {
   modelFacingToolSchema,
   type BoundConnectorTool
 } from '@keeco/agent-runtime';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { ConnectorToolTarget, createConnectorRunAuthority } from '@keeco/execution-plane';
 import {
   ConnectionInvocationService,
   ConnectionInvokeError,
   ConnectorRegistry,
-  SqliteConnectionCoreStore,
+  openSqliteConnectionCoreStore,
   EgressService
 } from '@keeco/connections';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 
 // Isolated real SQLite Run/dispatch/connection ledgers and original invocation/authorization services.
 // The deterministic connector tests authorization and protocol only; no model or network call occurs.
@@ -57,8 +57,7 @@ async function fixture(
   await db.query(
     'CREATE TABLE session_aliases (session_id TEXT NOT NULL,source_kind TEXT NOT NULL)'
   );
-  const core = new SqliteConnectionCoreStore(db);
-  await core.migrate();
+  const core = await openSqliteConnectionCoreStore(db);
   const principal = {
     tenantId: newEntityId(),
     workspaceId: 'personal',
@@ -157,7 +156,7 @@ async function fixture(
     executionKind: 'harness',
     now: new Date()
   });
-  const ledger = new SqliteRunLedgerPort(db),
+  const ledger = localRunLedger(db),
     runtimeSessionId = newEntityId();
   expect(
     (

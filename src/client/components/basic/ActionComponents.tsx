@@ -1,7 +1,8 @@
 import { StatusNotice } from './StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { ButtonProps, MenuProps } from 'antd';
-import { Dropdown, Space, Tooltip } from 'antd';
+import { Space, Tooltip } from 'antd';
+import { Dropdown } from './Dropdown';
 import { Button } from './Controls';
 import { MoreHorizontal } from 'lucide-react';
 import type { MouseEvent, ReactNode } from 'react';

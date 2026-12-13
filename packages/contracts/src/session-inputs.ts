@@ -7,6 +7,11 @@ import { sessionPluginSelectionSchema } from './session-plugins.js';
 import { sessionConnectorSelectionSchema } from './session-connectors.js';
 import { productSessionIdSchema, sessionRunRefSchema } from './session.js';
 
+export interface SessionSenderDevice {
+  id: string;
+  label: string;
+}
+
 export const sessionDiscussionReferenceSchema = z.strictObject({
   kind: z.enum(['reply', 'correction', 'review']),
   inputId: z.uuidv7()

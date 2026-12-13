@@ -6,8 +6,8 @@ import { FileOpenProvider, fileEntryKey } from '../../shared/pluginUI/fileNaviga
 import { filePreviewPresentation } from './FilePreviewContent';
 import { PersonalFilesBrowser } from './PersonalFilesBrowser';
 import type { FileEntry } from './FileEntries';
-const read = vi.hoisted(() => vi.fn());
-vi.mock('@keeco/shared/api', () => ({ apiQuery: read, apiRequest: vi.fn() }));
+const { read, request } = vi.hoisted(() => ({ read: vi.fn(), request: vi.fn() }));
+vi.mock('@keeco/shared/api', () => ({ apiQuery: read, apiRequest: request }));
 vi.mock('../session/sessionApi', () => ({ listSessions: async () => ({ sessions: [] }) }));
 vi.mock('@keeco/shared/auth', () => ({ useAuth: () => ({ user: null }) }));
 const entry: FileEntry = {
@@ -23,6 +23,7 @@ const entry: FileEntry = {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
 });
 
 it('opens a file from the existing personal filesystem through the host, preserving its canonical identity', async () => {
@@ -41,6 +42,68 @@ it('opens a file from the existing personal filesystem through the host, preserv
   await waitFor(() => expect(open).toHaveBeenCalledExactlyOnceWith(entry));
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(read).toHaveBeenCalledTimes(1);
+});
+
+it('opens and reveals a catalog attachment through the desktop host', async () => {
+  vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
+  const attachment: FileEntry = {
+    ...entry,
+    id: 'attachment-id',
+    kind: 'attachment',
+    name: 'export.pdf'
+  };
+  request.mockResolvedValue({ result: 'revealed' });
+  read.mockResolvedValue({
+    directoriesReady: true,
+    nativeOpen: true,
+    ancestors: [],
+    hasMore: false,
+    data: [attachment]
+  });
+  render(
+    <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}>
+        <PersonalFilesBrowser compact />
+      </QueryClientProvider>
+    </MemoryRouter>
+  );
+  const file = await screen.findByRole('button', { name: /export.pdf/ });
+  fireEvent.contextMenu(file);
+  fireEvent.click(await screen.findByRole('menuitem', { name: '在系统文件管理器中显示' }));
+  expect(request).toHaveBeenLastCalledWith('/api/v1/files/open-native', {
+    body: { kind: 'attachment', id: attachment.id, reveal: true }
+  });
+  fireEvent.contextMenu(file);
+  fireEvent.click(await screen.findByRole('menuitem', { name: '用本机应用打开' }));
+  expect(request).toHaveBeenLastCalledWith('/api/v1/files/open-native', {
+    body: { kind: 'attachment', id: attachment.id, reveal: false }
+  });
+});
+
+it('refreshes the open artifact directory after the local index changes', async () => {
+  let version = 'before';
+  read.mockImplementation(async (url: string) => {
+    if (url === '/api/v1/files/version') return { version };
+    return {
+      directoriesReady: true,
+      syncVersion: version,
+      ancestors: [],
+      hasMore: false,
+      data: [version === 'before' ? entry : { ...entry, name: 'Finder 已改名.md' }]
+    };
+  });
+  render(
+    <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}>
+        <PersonalFilesBrowser compact />
+      </QueryClientProvider>
+    </MemoryRouter>
+  );
+  expect(await screen.findByRole('button', { name: /方案.md/ })).toBeTruthy();
+  version = 'after';
+  fireEvent.focus(window);
+  expect(await screen.findByRole('button', { name: /Finder 已改名.md/ })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /方案.md/ })).toBeNull();
 });
 
 it('uses one identity for a document across Files and conversation while keeping attachments distinct', () => {

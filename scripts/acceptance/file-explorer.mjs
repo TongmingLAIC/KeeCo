@@ -126,7 +126,7 @@ try {
   const planning = await op({ action: 'create-folder', parentId: null, name: '产品策划' });
   const proposal = await op({ action: 'create-folder', parentId: planning.id, name: '方案与预算' });
   const archive = await op({ action: 'create-folder', parentId: null, name: '归档' });
-  await op({ action: 'create-file', parentId: proposal.id, name: '会议记录.md' });
+  await op({ action: 'create-file', parentId: null, name: '会议记录.md' });
   for (const [format, title] of [
     ['docx', '产品方案'],
     ['xlsx', '预算测算'],
@@ -167,44 +167,56 @@ try {
   });
   page.on('pageerror', (error) => errors.push(error.stack || String(error)));
   await page.goto(`${origin}/files`, { waitUntil: 'domcontentloaded' });
-  const tree = page.getByRole('tree', { name: '会话产物' });
-  await tree.getByText('产品策划', { exact: true }).click();
-  await tree.getByText('方案与预算', { exact: true }).click();
-  await tree.getByText('产品方案.docx', { exact: true }).click();
-  await tree.press('Space');
+  const files = page.getByRole('list', { name: '文件列表' });
+  const file = (name) => files.getByRole('button', { name, exact: true });
+  const artifactsTab = page.getByRole('tab', { name: '产物', exact: true });
+  const breadcrumbs = page.getByRole('navigation', { name: '文件夹路径' });
+  const openProposal = async (list) => {
+    await list.getByRole('button', { name: '产品策划', exact: true }).click();
+    await list.getByRole('button', { name: '方案与预算', exact: true }).click();
+  };
+  await openProposal(files);
+  assert.equal(await page.getByRole('complementary', { name: '文件资源管理器' }).count(), 0);
+  await file('产品方案.docx').click();
   await page.getByRole('tab', { name: '产品方案.docx', exact: true }).waitFor();
   await page.locator('.office-word-pages:visible').waitFor();
   await page.locator('.office-word-pages:visible').getByText('产品方案', { exact: true }).waitFor();
-  assert.ok(await tree.isVisible());
+  await page.screenshot({ path: join(evidence, 'office-editor.png') });
+  await artifactsTab.click();
   assert.equal(
-    await tree.getByRole('treeitem', { name: '方案与预算' }).getAttribute('aria-expanded'),
-    'true'
+    await breadcrumbs
+      .getByRole('button', { name: '方案与预算', exact: true })
+      .getAttribute('aria-current'),
+    'page'
   );
-  await page.screenshot({ path: join(evidence, 'office-directory-and-editor.png') });
   report.checks.push(
-    'nested folders stay visible while a real Word document opens in the shared editor'
+    'a real Word document opens from the file list and its tab returns to the same folder'
   );
-  await tree.getByText('预算测算.xlsx', { exact: true }).click();
-  await tree.press('Space');
+  await file('预算测算.xlsx').click();
   await page.getByRole('tab', { name: '预算测算.xlsx', exact: true }).waitFor();
-  await tree.focus();
-  await tree.press('F2');
-  await page.getByRole('textbox', { name: '文件名称' }).fill('预算测算-修订.xlsx');
-  await page.getByRole('button', { name: '确定', exact: true }).click();
-  await tree.getByText('预算测算-修订.xlsx', { exact: true }).waitFor();
-  await page.getByRole('tab', { name: '预算测算-修订.xlsx', exact: true }).waitFor();
+  await page.locator('.office-sheet-tabs:visible').first().waitFor();
+  await artifactsTab.click();
+  await files.getByRole('checkbox', { name: '选择 预算测算.xlsx' }).check();
+  await file('预算测算.xlsx').press('F2');
+  const renameDialog = page.getByRole('dialog', { name: '重命名' });
+  await renameDialog.getByRole('textbox', { name: '名称' }).fill('预算测算-修订.xlsx');
+  await renameDialog.getByRole('button', { name: /保\s*存/ }).click();
+  await file('预算测算-修订.xlsx').waitFor();
+  await page.getByRole('tab', { name: '预算测算-修订.xlsx', exact: true }).click();
   await page.locator('.office-sheet-tabs:visible').first().waitFor();
   await page.screenshot({
     path: join(evidence, 'office-tabs-renamed.png'),
     animations: 'disabled'
   });
   report.checks.push(
-    'F2 rename updates the authoritative file, tree and existing editor tab without changing identity'
+    'F2 rename updates the authoritative file and existing editor tab from the list'
   );
-  await tree.getByText('产品方案.docx', { exact: true }).click({ button: 'right' });
+  await artifactsTab.click();
+  await file('产品方案.docx').click({ button: 'right' });
   await page.getByRole('menuitem', { name: '复制', exact: true }).click();
-  await tree.getByText('归档', { exact: true }).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: '粘贴', exact: true }).click();
+  await breadcrumbs.getByRole('button', { name: '产物', exact: true }).click();
+  await file('归档').click();
+  await page.getByRole('button', { name: '粘贴', exact: true }).click();
   await page.waitForFunction(async (id) => {
     const response = await fetch(`/api/v1/files?parentId=${id}`);
     return (await response.json()).data.some((entry) => entry.name === '产品方案.docx');
@@ -212,9 +224,8 @@ try {
   report.checks.push(
     'file context menus target the selected file and persist a copy into the chosen folder'
   );
-  await tree
-    .getByRole('treeitem', { name: '会议记录.md' })
-    .dragTo(tree.getByRole('treeitem', { name: '归档' }));
+  await breadcrumbs.getByRole('button', { name: '产物', exact: true }).click();
+  await file('会议记录.md').dragTo(file('归档'));
   await page.waitForFunction(async (id) => {
     const response = await fetch(`/api/v1/files?parentId=${id}`);
     return (await response.json()).data.some((entry) => entry.name === '会议记录.md');
@@ -222,44 +233,19 @@ try {
   report.checks.push(
     'dragging a file into another folder persists the move through the file catalog'
   );
-  await page.getByRole('tab', { name: '产品方案.docx', exact: true }).click();
-  await page.waitForFunction(
-    () =>
-      globalThis.document
-        .querySelector('[aria-label="会话产物"] [role="treeitem"][aria-label="产品方案.docx"]')
-        ?.getAttribute('aria-selected') === 'true'
-  );
-  const splitter = page.getByRole('separator', { name: '调整文件树宽度' });
-  await splitter.focus();
-  await splitter.press('ArrowRight');
-  assert.equal(await splitter.getAttribute('aria-valuenow'), '276');
-  report.checks.push(
-    'active editor reveals its tree entry and the directory width supports keyboard resizing'
-  );
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: '浏览文件', exact: true }).click();
-  await page.getByRole('dialog').getByRole('tree', { name: '会话产物' }).waitFor();
-  await page.getByRole('dialog').getByRole('treeitem', { name: '产品方案.docx' }).waitFor();
+  await openProposal(files);
+  await file('产品方案.docx').waitFor();
   assert.ok(
     await page.evaluate(
       () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth + 1
     )
   );
-  await page.waitForFunction(() => {
-    const dialog = globalThis.document.querySelector('[role=dialog]');
-    if (!dialog) return false;
-    const box = dialog.getBoundingClientRect();
-    return box.x >= 0 && box.x + box.width <= globalThis.innerWidth + 1;
-  });
   await page.screenshot({
-    path: join(evidence, 'mobile-file-navigation.png'),
+    path: join(evidence, 'mobile-file-list.png'),
     animations: 'disabled'
   });
-  report.checks.push(
-    'compact screen retains an accessible file navigation drawer without horizontal overflow'
-  );
-  await page.getByRole('dialog').getByText('项目汇报.pptx', { exact: true }).click();
-  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  report.checks.push('compact screen navigates nested folders without horizontal overflow');
   const phoneContext = await browser.newContext({
     viewport: { width: 390, height: 844 },
     isMobile: true,
@@ -268,19 +254,12 @@ try {
   });
   const phone = await phoneContext.newPage();
   phone.on('pageerror', (error) => errors.push(error.stack || String(error)));
-  await phone.goto(origin + '/files', { waitUntil: 'networkidle' });
-  await phone.getByRole('button', { name: '浏览文件', exact: true }).click();
-  const phoneFiles = phone.getByRole('dialog');
-  assert.equal(
-    await phoneFiles.getByRole('button', { name: '新建文本文件', exact: true }).count(),
-    0
-  );
-  assert.equal(
-    await phoneFiles.getByRole('button', { name: '新建文件夹', exact: true }).count(),
-    0
-  );
-  await phoneFiles.getByText('产品方案.docx', { exact: true }).click();
-  await phoneFiles.waitFor({ state: 'hidden' });
+  await phone.goto(origin + '/files', { waitUntil: 'domcontentloaded' });
+  const phoneFiles = phone.getByRole('list', { name: '文件列表' });
+  await openProposal(phoneFiles);
+  await phoneFiles.getByRole('button', { name: '产品方案.docx', exact: true }).waitFor();
+  assert.equal(await phone.getByRole('button', { name: '新建', exact: true }).count(), 0);
+  await phoneFiles.getByRole('button', { name: '产品方案.docx', exact: true }).click();
   const reader = phone.locator('.office-readonly-preview:visible');
   await reader.getByText('只读', { exact: true }).waitFor();
   await reader.locator('.office-readonly-content').waitFor();

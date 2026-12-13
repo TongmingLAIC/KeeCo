@@ -32,7 +32,6 @@ deploy/*
 !vendor/svgr-plugin-svgo-8.1.0-keeco.1/dist
 # The sealed AppWeave engine stack ships with the desktop backend only (vendor/appweave/PROVENANCE.md).
 vendor/appweave/*.tar.gz
-**/.docusaurus
 **/.git
 **/.local
 **/.DS_Store
@@ -64,6 +63,5 @@ apps/mobile/dist-ui
 apps/mobile/dist-trusted
 apps/desktop/release
 apps/desktop/staging
-src/documentation/build
 public/ui
 public/.ui-*

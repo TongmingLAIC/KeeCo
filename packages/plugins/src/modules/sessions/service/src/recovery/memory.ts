@@ -5,6 +5,7 @@ import {
   assertRecoveryVersion,
   planConversationRecovery,
   recoveryCommandKey,
+  recoveryDedupeKey,
   type RecoverConversationCommand,
   type RecoveryReceipt
 } from './model.js';
@@ -91,7 +92,7 @@ export function recoverConversationMemory(
       seq: session.nextEventSeq++,
       eventId: receipt.id,
       schemaVersion: 1,
-      source: { kind: 'session-recovery', id: receipt.id, eventId: receipt.id },
+      source: { kind: 'session-recovery', id: receipt.id, eventId: recoveryDedupeKey(command) },
       actor: { type: 'human', id: command.actorId },
       type: 'session.conversation_restored',
       audience: 'owner',

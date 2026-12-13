@@ -20,8 +20,8 @@ const state = vi.hoisted(() => ({
   status: 'authenticated',
   connection: vi.fn()
 }));
-vi.mock('../../shared/hooks/useCompactViewport', () => ({
-  useCompactViewport: () => state.compact
+vi.mock('../../shared/hooks/useMobileForm', () => ({
+  useMobileForm: () => state.compact
 }));
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({

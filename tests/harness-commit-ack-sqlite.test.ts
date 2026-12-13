@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteSessionPersistence } from '@keeco/plugin-platform';
+import { SqlSessionPersistence, exclusiveFileSessionPersistence } from '@keeco/plugin-platform';
 import {
   SESSION_FORMAT_VERSION,
   SessionId,
@@ -19,7 +19,10 @@ it('replays only identical committed SQLite log events after acknowledgement los
   const database = await SqliteDatabase.open(join(directory, 'isolated.db'));
   const context = new Context();
   try {
-    const persistence = new SqliteSessionPersistence(context, database);
+    const persistence = new SqlSessionPersistence(
+      context,
+      exclusiveFileSessionPersistence(database)
+    );
     await persistence.initialize();
     const id = SessionId(newEntityId());
     const handle = await persistence.create({
@@ -53,7 +56,10 @@ it('replays only identical committed SQLite log events after acknowledgement los
     await expect(handle.append([{ ...events[0]!, time: 99 }])).rejects.toThrow(
       'session_append_replay_conflict'
     );
-    await database.query('UPDATE runtime_sessions SET writer=? WHERE id=?', [newEntityId(), id]);
+    await database.query(
+      'UPDATE agent_session_logs SET writer_fence=? WHERE runtime_session_id=?',
+      [newEntityId(), id]
+    );
     await expect(handle.append(events)).rejects.toBeInstanceOf(SessionOwnershipLostError);
     expect((await handle.read()).events).toEqual(events);
     await handle.close();

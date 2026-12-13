@@ -282,7 +282,9 @@ it('lets a custom service choose its interface format', async () => {
 const listedOrder = () =>
   [...document.querySelectorAll('.self-model-choice strong')].map((node) => node.textContent);
 const chooseType = async (label: string) => {
-  fireEvent.mouseDown(screen.getByRole('combobox', { name: '类型' }));
+  const type = screen.getByRole('combobox', { name: '类型' });
+  fireEvent.mouseDown(type);
+  fireEvent.change(type, { target: { value: label } });
   fireEvent.click(await screen.findByText(label));
 };
 

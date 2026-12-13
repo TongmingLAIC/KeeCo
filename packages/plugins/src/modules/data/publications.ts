@@ -1,4 +1,3 @@
-import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
 import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
@@ -326,7 +325,7 @@ async function selectRetainedSources(
 
 /** Publication metadata references existing immutable generations; source bytes are not duplicated. */
 export class DataPublications {
-  private constructor(
+  constructor(
     private readonly db: SqliteDatabase,
     private readonly data: UnifiedDataStore,
     private readonly archives?: DataArchiveOwner
@@ -595,45 +594,6 @@ export class DataPublications {
         );
       }
     });
-  }
-  static async open(db: SqliteDatabase, data: UnifiedDataStore, archives?: DataArchiveOwner) {
-    await db.migrate('data-publications', 1, [
-      {
-        sql: "CREATE TABLE data_publication_heads(account_id TEXT NOT NULL,installation_id TEXT NOT NULL,scope_id TEXT NOT NULL,revision_id TEXT,epoch INTEGER NOT NULL DEFAULT 0,retention TEXT NOT NULL DEFAULT 'latest',keep_last INTEGER NOT NULL DEFAULT 10,PRIMARY KEY(account_id,installation_id,scope_id))"
-      },
-      {
-        sql: 'CREATE TABLE data_publications(id TEXT PRIMARY KEY,account_id TEXT NOT NULL,installation_id TEXT NOT NULL,scope_id TEXT NOT NULL,manifest TEXT,created_at INTEGER NOT NULL,protected INTEGER NOT NULL DEFAULT 0)'
-      },
-      {
-        sql: 'CREATE TABLE data_publication_builds(id TEXT PRIMARY KEY,account_id TEXT NOT NULL,installation_id TEXT NOT NULL,scope_id TEXT NOT NULL,run_id TEXT NOT NULL,sources TEXT NOT NULL,parent TEXT,epoch INTEGER NOT NULL,published_id TEXT)'
-      },
-      {
-        sql: 'CREATE TABLE data_publication_readers(id TEXT PRIMARY KEY,account_id TEXT NOT NULL,installation_id TEXT NOT NULL,scope_id TEXT NOT NULL,run_id TEXT NOT NULL,revision_id TEXT NOT NULL,expires_at INTEGER NOT NULL)'
-      },
-      {
-        sql: 'CREATE INDEX data_publication_scope ON data_publications(account_id,installation_id,scope_id,created_at)'
-      },
-      {
-        sql: 'CREATE INDEX data_publication_leases ON data_publication_readers(revision_id,expires_at)'
-      }
-    ]);
-    await db.migrate('data-build-lifecycle', 1, [
-      {
-        sql: "ALTER TABLE data_publication_builds ADD COLUMN state TEXT NOT NULL DEFAULT 'prepared'"
-      },
-      { sql: 'ALTER TABLE data_publication_builds ADD COLUMN frozen_digest TEXT' },
-      {
-        sql: 'CREATE TABLE data_publication_exports(id TEXT PRIMARY KEY,account_id TEXT NOT NULL,installation_id TEXT NOT NULL,scope_id TEXT NOT NULL,revision_id TEXT NOT NULL,artifact_id TEXT NOT NULL,digest TEXT NOT NULL)'
-      }
-    ]);
-    await migrateLocalOwnerTables(db, 'data_publications', [
-      { table: 'data_publication_heads', legacyColumn: 'account_id', ownerColumn: 'owner_id' },
-      { table: 'data_publications', legacyColumn: 'account_id', ownerColumn: 'owner_id' },
-      { table: 'data_publication_builds', legacyColumn: 'account_id', ownerColumn: 'owner_id' },
-      { table: 'data_publication_readers', legacyColumn: 'account_id', ownerColumn: 'owner_id' },
-      { table: 'data_publication_exports', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
-    ]);
-    return new DataPublications(db, data, archives);
   }
   private async authorize(inv: DataInvocation, write = false) {
     inv.signal.throwIfAborted();

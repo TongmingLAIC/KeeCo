@@ -7,7 +7,7 @@
   width: min(100%, var(--keeco-width-page));
   min-height: 100%;
   margin: 0 auto;
-  padding: var(--keeco-space-6);
+  padding: var(--keeco-page-padding);
 }
 .app-notifications-header {
   display: flex;
@@ -25,64 +25,168 @@
   line-height: var(--keeco-leading-title);
   font-weight: var(--keeco-weight-medium);
 }
-.app-notifications-header > span,
-.app-notifications-actions small {
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-caption);
-  line-height: var(--keeco-leading-caption);
-}
+.app-notifications-results,
 .app-notifications-list {
   display: grid;
-}
-.app-notifications-row {
-  display: grid;
-  grid-template-columns: var(--keeco-space-2) minmax(0, 1fr);
-  align-items: baseline;
-  gap: var(--keeco-space-2) var(--keeco-space-3);
-  padding: var(--keeco-space-3) 0;
-  border-bottom: 1px solid var(--keeco-color-split);
-}
-.app-notifications-row:last-child {
-  border-bottom: 0;
-}
-.app-notifications-row > :not(.app-notifications-dot) {
-  grid-column: 2;
+  gap: var(--keeco-space-3);
   min-width: 0;
+}
+.app-notifications-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.app-notification-card {
+  --notification-inset: clamp(var(--keeco-space-3), 4cqi, var(--keeco-space-5));
+  --notification-action-height: var(--keeco-space-8);
+  --notification-icon-surface: var(--keeco-color-info-soft);
+  --notification-icon-color: var(--keeco-color-info-on-soft);
+  display: grid;
+  gap: var(--keeco-space-3);
+  min-width: 0;
+  padding: var(--keeco-space-4) var(--notification-inset);
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-container);
+}
+.app-notification-card[data-read='false'] {
+  border-color: var(--keeco-color-border);
+}
+.app-notification-card[data-level='success'] {
+  --notification-icon-surface: var(--keeco-color-success-soft);
+  --notification-icon-color: var(--keeco-color-success-on-soft);
+}
+.app-notification-card[data-level='warning'] {
+  --notification-icon-surface: var(--keeco-color-warning-soft);
+  --notification-icon-color: var(--keeco-color-warning-on-soft);
+}
+.app-notification-card[data-level='error'] {
+  --notification-icon-surface: var(--keeco-color-error-soft);
+  --notification-icon-color: var(--keeco-color-error-on-soft);
+}
+.app-notification-card-content {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--keeco-space-3);
+}
+.app-notification-card-icon {
+  display: grid;
+  place-items: center;
+  inline-size: calc(var(--keeco-space-8) + var(--keeco-space-2));
+  aspect-ratio: 1;
+  border-radius: var(--keeco-radius-md);
+  background: var(--notification-icon-surface);
+  color: color-mix(in srgb, var(--notification-icon-color) 72%, var(--keeco-color-text-heading));
+}
+.app-notification-card-icon .state-icon {
+  color: inherit;
+}
+.app-notification-card-message {
+  min-width: 0;
+  align-self: center;
   overflow-wrap: anywhere;
 }
-.app-notifications-row > strong {
+.app-notification-card-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--keeco-space-2);
+}
+.app-notification-card .app-notification-card-title {
+  min-width: 0;
+  margin: 0;
   color: var(--keeco-color-text-heading);
-  font-size: var(--keeco-font-body);
-  line-height: var(--keeco-leading-body);
+  font-size: var(--keeco-font-content);
+  line-height: var(--keeco-leading-section);
+  font-weight: var(--keeco-weight-strong);
+}
+.app-notification-card-unread {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-1);
+  flex: none;
+  padding: 2px var(--keeco-space-2);
+  border-radius: var(--keeco-radius-pill);
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
   font-weight: var(--keeco-weight-medium);
 }
-.app-notifications-row > span:not(.app-notifications-dot) {
+.app-notification-card-unread::before {
+  content: '';
+  inline-size: var(--keeco-space-1);
+  block-size: var(--keeco-space-1);
+  border-radius: var(--keeco-radius-round);
+  background: currentColor;
+}
+.app-notification-card-body {
+  max-inline-size: 75ch;
+  margin: var(--keeco-space-1) 0 0;
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-body);
   line-height: var(--keeco-leading-body);
+  white-space: pre-wrap;
 }
-.app-notifications-row > .app-notifications-action-error {
-  color: var(--keeco-color-error);
-}
-.app-notifications-actions {
+.app-notification-card-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
+  gap: var(--keeco-space-2) var(--keeco-space-3);
+}
+.app-notification-card-time {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-1);
+  min-width: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+  font-variant-numeric: tabular-nums;
+}
+.app-notification-card-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   gap: var(--keeco-space-2);
+  min-width: 0;
+  min-height: var(--notification-action-height);
+  max-width: 100%;
+  margin-inline-start: auto;
+  padding: var(--keeco-space-1) var(--keeco-space-3);
+  border: 1px solid var(--keeco-color-primary);
+  border-radius: var(--keeco-radius-md);
+  color: var(--keeco-color-primary-on-soft);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-control);
+  font-weight: var(--keeco-weight-medium);
+  overflow-wrap: anywhere;
+  text-decoration: none;
 }
-.app-notifications-dot {
-  width: var(--keeco-space-2);
-  height: var(--keeco-space-2);
-  background: var(--keeco-color-primary);
-  border-radius: var(--keeco-radius-round);
+.app-notification-card :is(.app-notification-card-link, .app-notification-card-time) svg {
+  flex: none;
 }
-.app-notifications-dot.is-warning {
-  background: var(--keeco-color-warning);
+.app-notification-card-link:hover {
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary-on-soft);
 }
-.app-notifications-dot.is-error {
-  background: var(--keeco-color-error);
+.app-notification-card-link:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: 2px;
 }
 
-.app-notifications-row[data-read='true'] .app-notifications-dot {
-  visibility: hidden;
+@media (max-width: 767px), (pointer: coarse) {
+  .app-notification-card {
+    --notification-action-height: calc(var(--keeco-space-8) + var(--keeco-space-2));
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .app-notification-card {
+    transition: border-color 160ms ease-out;
+  }
+  .app-notification-card-link {
+    transition: background-color 160ms ease-out;
+  }
 }

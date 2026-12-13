@@ -52,23 +52,25 @@ export function StandaloneSkillRecord({
         }
         facts={pkg.originalVersion ? [{ label: copy('版本'), value: pkg.originalVersion }] : []}
         actions={
-          installation && onEnable ? (
+          installation &&
+          onEnable && (
             <PluginEnableSwitch
               row={describeInstall(installation, pkg.hostRequirement)}
               name={row.name}
               busy={busy}
               onChange={onEnable}
             />
-          ) : (
-            !installationId && (
-              <Button type="primary" disabled={busy} onClick={onInstall}>
-                {copy('安装')}
-              </Button>
-            )
+          )
+        }
+        primaryAction={
+          !(installation && onEnable) &&
+          !installationId && (
+            <Button type="primary" disabled={busy} onClick={onInstall}>
+              {copy('安装')}
+            </Button>
           )
         }
       >
-        <PluginMemberContent member={member} pkg={pkg} kind="skill" />
         {installationId && (
           <StandardPluginManagement
             packageKey={pkg.packageKey}
@@ -78,6 +80,7 @@ export function StandaloneSkillRecord({
             hideToggle={!!installation && !!onEnable}
           />
         )}
+        <PluginMemberContent member={member} pkg={pkg} kind="skill" />
       </PluginDetailLayout>
     </div>
   );

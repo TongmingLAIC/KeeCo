@@ -60,68 +60,58 @@ const copy: Record<string, readonly [string, string]> = {
     '整理文件与目录',
     '创建、复制、移动、重命名或删除个人资料中的文件和目录。删除目录会同时移除其中的内容。'
   ],
-  'project.files.list': [
-    '浏览项目文件',
-    '列出当前项目的文件列表与目录结构，逐层浏览目录，找到需要读取的文件。'
+  'workspace.files.list': [
+    '浏览工作区文件',
+    '列出当前工作区的文件列表与目录结构，逐层浏览目录，找到需要读取的文件。'
   ],
   'local.paths.search': [
     '查找本机路径',
     '按名称查找当前桌面用户主目录内的文件和文件夹，返回匹配的路径。'
   ],
-  'project.files.read': ['读取项目文件', '读取当前项目内有权访问的文件内容。'],
-  'project.files.glob': ['按模式查找项目文件', '按文件名或相对路径模式查找当前项目中的文件。'],
-  'project.files.search': ['搜索项目内容', '按关键词查找项目中的文件和内容。'],
-  'project.files.observe': [
-    '检查项目目录版本',
+  'workspace.files.read': ['读取工作区文件', '读取当前工作区内有权访问的文件内容。'],
+  'workspace.files.glob': [
+    '按模式查找工作区文件',
+    '按文件名或相对路径模式查找当前工作区中的文件。'
+  ],
+  'workspace.files.search': ['搜索工作区内容', '按关键词查找工作区中的文件和内容。'],
+  'workspace.files.observe': [
+    '检查工作区目录版本',
     '读取文件或目录的当前版本，用于条件移动、复制和删除。'
   ],
-  'project.files.mkdir': ['新建项目文件夹', '在当前项目中创建空文件夹，不覆盖已有路径。'],
-  'project.files.move': [
-    '移动项目文件与目录',
-    '移动或重命名当前项目文件和目录，遵守源版本和目标冲突检查。'
+  'workspace.files.mkdir': ['新建工作区文件夹', '在当前工作区中创建空文件夹，不覆盖已有路径。'],
+  'workspace.files.move': [
+    '移动工作区文件与目录',
+    '移动或重命名当前工作区文件和目录，遵守源版本和目标冲突检查。'
   ],
-  'project.files.copy': ['复制项目文件与目录', '复制已保存内容及空目录，保留原文件，不覆盖目标。'],
-  'project.shell.run': [
-    '执行本机项目脚本',
-    '在绑定的项目目录执行脚本并保存改动，可申请 HTTPS 访问。'
+  'workspace.files.copy': [
+    '复制工作区文件与目录',
+    '复制已保存内容及空目录，保留原文件，不覆盖目标。'
   ],
-  'project.shell.wait': ['读取项目命令输出', '读取当前项目命令的输出和退出状态。'],
-  'project.shell.stop': ['停止项目命令', '停止项目会话中正在运行的脚本。'],
+  'shell.run': ['执行本机脚本', '在当前会话的工作范围内执行脚本并保存改动，可申请 HTTPS 访问。'],
+  'shell.wait': ['读取命令输出', '读取当前会话命令的输出和退出状态。'],
+  'shell.stop': ['停止命令', '停止当前会话中正在运行的脚本。'],
   'project.process.review': [
     '查看项目执行记录',
     '读取命令结果、源码依据和同步状态，不启动或重放命令。'
   ],
-  'project.files.remove_node': [
-    '删除项目文件与目录',
+  'workspace.files.remove_node': [
+    '删除工作区文件与目录',
     '删除指定文件或整个目录及其中内容，遵守源版本与任务确认约束。'
   ],
-  'project.files.remove': [
-    '删除项目文件',
-    '移除指定项目文件；实际执行仍受文件权限和任务确认约束。'
+  'workspace.files.remove': [
+    '删除工作区文件',
+    '移除指定工作区文件；实际执行仍受文件权限和任务确认约束。'
   ],
-  'project.git.commit': ['提交项目代码', '将选定的代码变更保存为一次版本提交。'],
-  'project.git.review': [
-    '检查 Git 操作',
-    '读取暂存区、提交范围、分支、冲突或进行中操作的最新状态。'
-  ],
-  'project.git.index_update': ['调整暂存区', '按已核对的版本暂存或取消暂存指定文件。'],
-  'project.git.commit_staged': [
-    '提交已暂存内容',
-    '按已核对的暂存范围和身份创建提交，不自动暂存或推送。'
-  ],
-  'project.git.branch_change': [
-    '创建与切换分支',
-    '按已核对的状态创建或切换本地分支，保留未提交修改。'
-  ],
-  'project.git.conflict_resolve': ['确认冲突处理', '核对已保存文件并将指定冲突标记为解决。'],
-  'project.git.operation': [
-    '继续或取消 Git 操作',
-    '按最新状态继续或明确取消合并、变基等进行中的操作。'
-  ],
-  'project.git.diff': ['查看代码变更', '比较文件修改前后的差异。'],
-  'project.git.log': ['查看提交历史', '查阅项目的版本提交记录。'],
-  'project.git.status': ['查看代码状态', '了解项目中已修改、已暂存和未跟踪的文件。'],
-  'project.material.read': ['读取项目资料', '查阅当前任务有权使用的项目参考资料。'],
+  'git.commit': ['提交代码', '将选定的代码变更保存为一次版本提交。'],
+  'git.review': ['检查 Git 操作', '读取暂存区、提交范围、分支、冲突或进行中操作的最新状态。'],
+  'git.index_update': ['调整暂存区', '按已核对的版本暂存或取消暂存指定文件。'],
+  'git.commit_staged': ['提交已暂存内容', '按已核对的暂存范围和身份创建提交，不自动暂存或推送。'],
+  'git.branch_change': ['创建与切换分支', '按已核对的状态创建或切换本地分支，保留未提交修改。'],
+  'git.conflict_resolve': ['确认冲突处理', '核对已保存文件并将指定冲突标记为解决。'],
+  'git.operation': ['继续或取消 Git 操作', '按最新状态继续或明确取消合并、变基等进行中的操作。'],
+  'git.diff': ['查看代码变更', '比较文件修改前后的差异。'],
+  'git.log': ['查看提交历史', '查阅当前仓库的版本提交记录。'],
+  'git.status': ['查看代码状态', '了解当前仓库中已修改、已暂存和未跟踪的文件。'],
   'project.sessions.search': ['查找项目会话', '在有权访问的项目范围内查找相关会话。'],
   'memory.read': ['读取已保存的记忆', '查找当前有权使用的记忆，结合已有信息提供帮助。'],
   'memory.write': ['保存与更新记忆', '将适合保留的信息写入记忆，供后续有权访问的任务使用。'],
@@ -220,41 +210,39 @@ const english: Record<string, readonly [string, string]> = {
     'Organize files',
     'Create, copy, move, rename or delete personal files and folders.'
   ],
-  'project.files.list': [
-    'Browse project files',
-    'List the current project files and directory structure before selecting files to read.'
+  'workspace.files.list': [
+    'Browse workspace files',
+    'List the current workspace files and directory structure before selecting files to read.'
   ],
   'local.paths.search': [
     'Find local paths',
     'Find files and folders by name under the desktop user’s home.'
   ],
-  'project.files.read': ['Read a project file', 'Read an authorized file in the current project.'],
-  'project.files.glob': [
-    'Find project files by pattern',
-    'Match file names or path patterns in the current project.'
+  'workspace.files.read': [
+    'Read a workspace file',
+    'Read an authorized file in the current workspace.'
   ],
-  'project.files.search': ['Search project content', 'Find project files and content by keyword.'],
-  'project.files.observe': [
-    'Inspect project path version',
+  'workspace.files.glob': [
+    'Find workspace files by pattern',
+    'Match file names or path patterns in the current workspace.'
+  ],
+  'workspace.files.search': [
+    'Search workspace content',
+    'Find workspace files and content by keyword.'
+  ],
+  'workspace.files.observe': [
+    'Inspect workspace path version',
     'Read the current path version for conditional file operations.'
   ],
-  'project.files.mkdir': [
-    'Create a project folder',
-    'Create an empty project folder without overwriting existing paths.'
+  'workspace.files.mkdir': [
+    'Create a workspace folder',
+    'Create an empty workspace folder without overwriting existing paths.'
   ],
-  'project.files.move': [
-    'Move project files',
-    'Move or rename authorized project files and folders.'
+  'workspace.files.move': [
+    'Move workspace files',
+    'Move or rename authorized workspace files and folders.'
   ],
-  'project.files.copy': ['Copy project files', 'Copy authorized project files and folders.'],
-  'project.files.delete': [
-    'Delete project files',
-    'Delete authorized project files or folders subject to execution checks.'
-  ],
-  'project.material.read': [
-    'Read project materials',
-    'Read reference materials authorized for the current task.'
-  ],
+  'workspace.files.copy': ['Copy workspace files', 'Copy authorized workspace files and folders.'],
   'project.sessions.search': [
     'Find project conversations',
     'Search conversations in authorized projects.'
@@ -315,58 +303,55 @@ Object.assign(english, {
     'Organize the conversation title',
     'Generate a concise title without replacing an explicitly chosen title.'
   ],
-  'project.shell.run': [
-    'Run a project script',
-    'Run a shell script in the local project folder and persist its changes.'
+  'shell.run': [
+    'Run a local script',
+    'Run a shell script in the scope of the session and persist its changes.'
   ],
-  'project.shell.wait': [
-    'Read project command output',
-    'Check the current output and exit status.'
-  ],
-  'project.shell.stop': ['Stop project command', 'Stop a running project script.'],
+  'shell.wait': ['Read command output', 'Check the current output and exit status.'],
+  'shell.stop': ['Stop command', 'Stop a running script in this session.'],
   'project.process.review': [
     'Read project execution records',
     'Read command results, source evidence and synchronization state without replaying commands.'
   ],
-  'project.files.remove_node': [
-    'Delete project files and folders',
+  'workspace.files.remove_node': [
+    'Delete workspace files and folders',
     'Delete a file or folder tree under version and confirmation checks.'
   ],
-  'project.files.remove': [
-    'Delete a project file',
+  'workspace.files.remove': [
+    'Delete a workspace file',
     'Remove an authorized file subject to task confirmation requirements.'
   ],
-  'project.git.commit': [
+  'git.commit': [
     'Commit project changes',
     'Save selected code changes in a version control commit.'
   ],
-  'project.git.review': [
+  'git.review': [
     'Inspect Git operations',
     'Read staging, branches, conflicts and operations in progress.'
   ],
-  'project.git.index_update': [
+  'git.index_update': [
     'Update the staging area',
     'Stage or unstage specified files using verified versions.'
   ],
-  'project.git.commit_staged': [
+  'git.commit_staged': [
     'Commit staged changes',
     'Commit the verified staging area without automatically staging or pushing.'
   ],
-  'project.git.branch_change': [
+  'git.branch_change': [
     'Create or switch branches',
     'Create or switch a local branch while preserving uncommitted changes.'
   ],
-  'project.git.conflict_resolve': [
+  'git.conflict_resolve': [
     'Confirm conflict resolution',
     'Verify saved files and mark specified conflicts as resolved.'
   ],
-  'project.git.operation': [
+  'git.operation': [
     'Continue or abort a Git operation',
     'Continue or explicitly abort a merge or rebase using current state.'
   ],
-  'project.git.diff': ['Read code changes', 'Compare files before and after edits.'],
-  'project.git.log': ['Read commit history', 'Read the project’s version control history.'],
-  'project.git.status': ['Read Git status', 'Inspect modified, staged and untracked files.'],
+  'git.diff': ['Read code changes', 'Compare files before and after edits.'],
+  'git.log': ['Read commit history', 'Read the current repository’s commit history.'],
+  'git.status': ['Read Git status', 'Inspect modified, staged and untracked files.'],
   'office.capabilities': [
     'Inspect document capabilities',
     'Read supported formats and editing operations.'
@@ -746,8 +731,10 @@ export function capabilityDisplay(
   const providerEnglish: Record<string, string> = {
     会话与任务协作: 'Sessions and tasks',
     会话管理: 'Sessions',
+    工作区文件: 'Workspace files',
     项目文件: 'Project files',
     项目管理: 'Projects',
+    命令执行: 'Command execution',
     计算机: 'Computer',
     浏览器: 'Browser',
     办公文档: 'Office documents',

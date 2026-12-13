@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId, isEntityId } from '@keeco/ids';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { hostPluginBinding } from './helpers/host-plugin.js';
 
 it('composes plugin resources over the host database, authenticates its owner and survives shutdown/restart', async () => {

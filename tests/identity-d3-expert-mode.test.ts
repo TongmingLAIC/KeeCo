@@ -1,16 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   IdentityAuthorizationService,
-  InMemoryIdentityAuditLog,
-  InMemoryIdentityStore,
-  InMemoryRoleDirectoryStore,
-  MemoryIdentityTransactor,
   PERMISSION_DEFINITIONS,
   isInfrastructurePermission,
   permissionDomain,
   type AuthorizationActor
 } from '@keeco/identity';
 import { configSchema } from '@keeco/config';
+import { openIdentityDirectory } from './helpers/identity-directory.js';
 
 /**
  * RBAC 目标模型阶段 2（docs/plans/2026-09-20-identity-rbac-target-design.md）：
@@ -26,6 +23,10 @@ import { configSchema } from '@keeco/config';
 
 const TENANT = 'tenant-1';
 const FIXED_NOW = new Date('2026-09-22T00:00:00Z');
+// A later identity migration retires websearch.manage from the seeded catalog.
+const LIVE_DEFINITIONS = PERMISSION_DEFINITIONS.filter(
+  (definition) => definition.code !== 'websearch.manage'
+);
 
 /** The 12 infrastructure codes hidden from tenant catalog views (pin). */
 const INFRA_CODES = [
@@ -43,35 +44,28 @@ const INFRA_CODES = [
   'platform.catalog.manage'
 ];
 
-function makeStack(customRolesEnabled = false) {
-  const users = new InMemoryIdentityStore();
-  const directory = new InMemoryRoleDirectoryStore(users, () => FIXED_NOW);
-  const transactor = new MemoryIdentityTransactor();
-  const audit = new InMemoryIdentityAuditLog();
+const opened: { close(): Promise<void> }[] = [];
+afterEach(async () => {
+  for (const directory of opened.splice(0)) await directory.close();
+});
+
+async function makeStack(customRolesEnabled = false) {
+  const identity = await openIdentityDirectory({ now: () => FIXED_NOW });
+  opened.push(identity);
   const service = new IdentityAuthorizationService({
-    users,
-    directory,
-    transactor,
-    audit,
+    users: identity.users,
+    directory: identity.directory,
+    transactor: identity.transactor,
+    audit: identity.audit,
     customRolesEnabled,
     now: () => FIXED_NOW
   });
   return {
-    users,
-    directory,
-    transactor,
-    audit,
+    directory: identity.directory,
     service,
+    auditEntries: () => identity.auditEntries(),
     async seedUser(id: string, roles: readonly string[], tenantId = TENANT) {
-      if (tenantId !== '') directory.defineTenantStatus(tenantId, 'active');
-      await users.createUser({
-        id,
-        tenantId,
-        email: `${id}@example.com`,
-        displayName: id,
-        roles: [...roles],
-        passwordHash: 'test-hash'
-      });
+      await identity.seedUser({ id, tenantId, roles });
       return id;
     }
   };
@@ -99,10 +93,10 @@ describe('D3 permission-domain presentation layering', () => {
   });
 
   it('hides infrastructure codes from tenant catalog views; judgment is unchanged', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('admin', ['tenant_admin']);
     const catalog = await stack.service.listPermissionCatalog(actorOf('admin'));
-    expect(catalog).toHaveLength(PERMISSION_DEFINITIONS.length - INFRA_CODES.length);
+    expect(catalog).toHaveLength(LIVE_DEFINITIONS.length - INFRA_CODES.length);
     expect(catalog.some((entry) => isInfrastructurePermission(entry.code))).toBe(false);
     expect(catalog.some((entry) => entry.code === 'workspace.access')).toBe(true);
 
@@ -118,10 +112,10 @@ describe('D3 permission-domain presentation layering', () => {
   });
 
   it('platform principals still see the full catalog including the infrastructure tier', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('sysop', ['system_admin'], '');
     const catalog = await stack.service.listPermissionCatalog(actorOf('sysop', ''));
-    expect(catalog).toHaveLength(PERMISSION_DEFINITIONS.length);
+    expect(catalog).toHaveLength(LIVE_DEFINITIONS.length);
     const codes = catalog.map((entry) => entry.code);
     for (const code of INFRA_CODES) expect(codes).toContain(code);
   });
@@ -131,7 +125,7 @@ describe('D3 permission-domain presentation layering', () => {
     // service-level contract above is the enforcement point. This pin locks
     // the end-to-end expectation the legacy page relies on: tenant viewers
     // get a catalog free of sandbox.*/agent.runtime.*/platform.* rows.
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('dana', ['team_owner']);
     const catalog = await stack.service.listPermissionCatalog(actorOf('dana'));
     expect(catalog.map((entry) => entry.code.split('.')[0])).not.toContain('sandbox');
@@ -142,7 +136,7 @@ describe('D3 permission-domain presentation layering', () => {
 
 describe('L2 tenant custom roles — expert-mode switch (default off)', () => {
   it('freezes custom role definition and assignment commands before asynchronous governance', async () => {
-    const stack = makeStack(true);
+    const stack = await makeStack(true);
     await stack.seedUser('admin', ['tenant_admin']);
     await stack.seedUser('matt', ['member']);
     await stack.seedUser('other', ['member']);
@@ -169,8 +163,9 @@ describe('L2 tenant custom roles — expert-mode switch (default off)', () => {
       'model_admin'
     ]);
     expect((await stack.directory.effectiveAccess(TENANT, 'other')).roles).toEqual(['member']);
-    expect(stack.audit.entries[0]?.payload).toMatchObject({ permissionTemplate: 'model_admin' });
-    expect(stack.audit.entries[1]?.payload).toMatchObject({ userId: 'matt' });
+    const entries = await stack.auditEntries();
+    expect(entries[0]?.payload).toMatchObject({ permissionTemplate: 'model_admin' });
+    expect(entries[1]?.payload).toMatchObject({ userId: 'matt' });
   });
 
   it('config defaults customRoles.enabled to false and validates the flag', () => {
@@ -183,7 +178,7 @@ describe('L2 tenant custom roles — expert-mode switch (default off)', () => {
   });
 
   it('refuses define and assign with custom_roles_disabled when the switch is off', async () => {
-    const stack = makeStack(false); // the default — no flag passed means off
+    const stack = await makeStack(false); // the default — no flag passed means off
     await stack.seedUser('admin', ['tenant_admin']);
     await expect(
       stack.service.defineTenantRole({
@@ -202,11 +197,11 @@ describe('L2 tenant custom roles — expert-mode switch (default off)', () => {
       })
     ).rejects.toMatchObject({ kind: 'forbidden', code: 'custom_roles_disabled' });
     // Off means ZERO side effects: no audit record, no directory mutation.
-    expect(stack.audit.entries).toHaveLength(0);
+    expect(await stack.auditEntries()).toHaveLength(0);
   });
 
   it('defines and assigns through the governance pipeline when enabled (atomic audit)', async () => {
-    const stack = makeStack(true);
+    const stack = await makeStack(true);
     await stack.seedUser('admin', ['tenant_admin']);
     await stack.seedUser('matt', ['member']);
     await stack.service.defineTenantRole({
@@ -227,18 +222,19 @@ describe('L2 tenant custom roles — expert-mode switch (default off)', () => {
     expect(access.roles).toContain('model_admin');
     expect(access.roles).toContain('member');
     // Both mutations carry their audit records on the same transaction.
-    expect(stack.audit.entries.map((entry) => entry.action)).toEqual([
+    const entries = await stack.auditEntries();
+    expect(entries.map((entry) => entry.action)).toEqual([
       'identity.tenant_role.define',
       'identity.tenant_role.assign'
     ]);
-    expect(stack.audit.entries[0]?.payload).toMatchObject({
+    expect(entries[0]?.payload).toMatchObject({
       name: 'Model Steward',
       permissionTemplate: 'model_admin'
     });
   });
 
   it('rejects platform actors, under-privileged actors and invalid templates when enabled', async () => {
-    const stack = makeStack(true);
+    const stack = await makeStack(true);
     await stack.seedUser('sysop', ['system_admin'], '');
     await stack.seedUser('admin', ['tenant_admin']);
     await stack.seedUser('matt', ['member']);
@@ -273,6 +269,6 @@ describe('L2 tenant custom roles — expert-mode switch (default off)', () => {
       })
     ).rejects.toMatchObject({ kind: 'invalid', code: 'invalid_roles' });
 
-    expect(stack.audit.entries).toHaveLength(0);
+    expect(await stack.auditEntries()).toHaveLength(0);
   });
 });

@@ -1,15 +1,15 @@
 import {
   ArtifactService,
   FsBlobStore,
-  PgArtifactMetaStore,
   S3ArtifactBlobStore,
+  SqlArtifactMetaStore,
   type ArtifactReferenceRetainer
 } from '@keeco/artifacts';
 import type { AppConfig } from '@keeco/config';
-import { PgVideoJobStore } from '@keeco/model-gateway';
+import { SqlVideoJobStore } from '@keeco/model-gateway';
 import { pgPluginArtifactRetainer } from '@keeco/plugin-platform';
 import { officeTemplateBytesRetained } from '@keeco/plugins/documents';
-import type { createPool } from '@keeco/storage';
+import { postgresEngine, postgresIsolatedEngine, type createPool } from '@keeco/storage';
 
 type Pool = ReturnType<typeof createPool>;
 
@@ -25,8 +25,8 @@ export interface ArtifactAssemblyDeps {
 }
 
 export interface ArtifactAssembly {
-  readonly videoJobs: PgVideoJobStore | null;
-  readonly artifactMeta: PgArtifactMetaStore | null;
+  readonly videoJobs: SqlVideoJobStore | null;
+  readonly artifactMeta: SqlArtifactMetaStore | null;
   readonly blobStore: FsBlobStore | S3ArtifactBlobStore | null;
   readonly artifacts: ArtifactService | null;
 }
@@ -42,8 +42,15 @@ export interface ArtifactAssembly {
  */
 export function assembleArtifactStorage(deps: ArtifactAssemblyDeps): ArtifactAssembly {
   const { pool, config } = deps;
-  const videoJobs = pool ? new PgVideoJobStore(pool) : null;
-  const artifactMeta = pool && config.artifacts ? new PgArtifactMetaStore(pool) : null;
+  const videoJobs = pool
+    ? new SqlVideoJobStore(postgresEngine(pool, { detached: true }), async (fact) =>
+        artifactMeta ? artifactMeta.publicationOwners(fact) : []
+      )
+    : null;
+  const artifactMeta =
+    pool && config.artifacts
+      ? new SqlArtifactMetaStore(postgresEngine(pool), postgresIsolatedEngine(pool))
+      : null;
   const blobStore =
     config.artifacts === null
       ? null

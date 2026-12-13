@@ -1,10 +1,13 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { RouteError } from '@keeco/contracts/host-route';
 import {
-  NotificationError,
-  type Notification,
+  listNotificationsRoute,
+  markNotificationReadRoute,
   type NotificationInvocation,
+  type NotificationRouteContext,
   type NotificationService
 } from '@keeco/plugins/notifications';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { mountHostRoutes } from './host-routes.js';
 
 /**
  * Notification REST surface, ported from the legacy Go
@@ -26,56 +29,16 @@ export interface NotificationRouteOptions {
   hasPushAccountSession?: (request: FastifyRequest) => boolean;
 }
 
-const ERROR_STATUS: Record<string, number> = {
-  notification_invalid: 400,
-  notification_not_found: 404,
-  notification_unavailable: 503
-};
-
-function fail(
-  reply: FastifyReply,
-  request: FastifyRequest,
-  status: number,
-  code: string,
-  message: string
-): FastifyReply {
-  return reply.code(status).send({ error: { code, message, requestId: request.id } });
-}
-
-function toWire(notification: Notification) {
-  return {
-    id: notification.id,
-    tenantId: notification.tenantId,
-    userId: notification.userId,
-    title: notification.title,
-    body: notification.body,
-    level: notification.level,
-    actionLabel: notification.actionLabel,
-    actionRoute: notification.actionRoute,
-    ...(notification.readAt === null ? {} : { readAt: notification.readAt.toISOString() }),
-    createdAt: notification.createdAt.toISOString(),
-    updatedAt: notification.updatedAt.toISOString()
-  };
-}
-
-function sendError(error: unknown, request: FastifyRequest, reply: FastifyReply): void {
-  if (error instanceof Error && 'statusCode' in error && typeof error.statusCode === 'number') {
-    fail(
-      reply,
-      request,
+function failure(error: unknown): RouteError {
+  if (error instanceof Error && 'statusCode' in error && typeof error.statusCode === 'number')
+    return new RouteError(
       error.statusCode,
       'notification_access_denied',
       'notificationPublicMessage' in error && typeof error.notificationPublicMessage === 'string'
         ? error.notificationPublicMessage
         : '通知操作未获授权或状态已变化，请重试。'
     );
-    return;
-  }
-  if (error instanceof NotificationError) {
-    fail(reply, request, ERROR_STATUS[error.code] ?? 500, error.code, error.message);
-    return;
-  }
-  fail(reply, request, 503, 'notification_unavailable', 'Notification service is unavailable.');
+  return new RouteError(503, 'notification_unavailable', 'Notification service is unavailable.');
 }
 
 export function registerNotificationRoutes(
@@ -110,44 +73,31 @@ export function registerNotificationRoutes(
       throw Object.assign(new Error('notification_invocation_required'), { statusCode: 403 });
     return service.forInvocation(invocation);
   };
-  for (const path of ['/api/v1/notifications', '/api/self/v1/notifications'])
-    app.get(path, async (request, reply) => {
-      reply.header('cache-control', 'private, no-store');
-      const actor = resolveActor(request);
-      if (!actor) return fail(reply, request, 401, 'authentication_required', '请先验证账号身份。');
-      const raw = (request.query as { limit?: string }).limit;
-      // Legacy strconv.Atoi: unparsable limits fall back to the default page.
-      const parsed = raw === undefined ? 0 : Number.parseInt(raw, 10);
-      const limit = Number.isNaN(parsed) ? 0 : parsed;
-      try {
-        const result = await withPolicy(request, 'notifications.read', () =>
-          consumer(request).list(actor.tenantId, actor.userId, limit)
-        );
-        return reply.send({ data: result.data.map(toWire), unreadCount: result.unreadCount });
-      } catch (error) {
-        return sendError(error, request, reply);
-      }
-    });
-
-  for (const path of ['/api/v1/notifications/:id/read', '/api/self/v1/notifications/read/update'])
-    app.post(path, async (request, reply) => {
-      reply.header('cache-control', 'private, no-store');
-      const actor = resolveActor(request);
-      if (!actor) return fail(reply, request, 401, 'authentication_required', '请先验证账号身份。');
-      const id =
-        (request.params as { id?: string }).id ?? (request.query as { id?: string }).id ?? '';
-      try {
-        const notification = await withPolicy(request, 'notifications.markRead', () =>
-          consumer(request).markRead(actor.tenantId, actor.userId, id)
-        );
-        // The legacy URL intentionally returns less data: writing read state never grants body access.
-        return reply.send({
-          id: notification.id,
-          readAt: notification.readAt?.toISOString() ?? null,
-          updatedAt: notification.updatedAt.toISOString()
-        });
-      } catch (error) {
-        return sendError(error, request, reply);
-      }
-    });
+  mountHostRoutes(
+    app,
+    [
+      listNotificationsRoute,
+      { ...listNotificationsRoute, path: '/api/self/v1/notifications' },
+      markNotificationReadRoute,
+      { ...markNotificationReadRoute, path: '/api/self/v1/notifications/read/update' }
+    ],
+    {
+      context(request): NotificationRouteContext {
+        const actor = resolveActor(request);
+        if (!actor) throw new RouteError(401, 'authentication_required', '请先验证账号身份。');
+        return {
+          list: (limit) =>
+            withPolicy(request, 'notifications.read', () =>
+              consumer(request).list(actor.tenantId, actor.userId, limit)
+            ),
+          markRead: (id) =>
+            withPolicy(request, 'notifications.markRead', () =>
+              consumer(request).markRead(actor.tenantId, actor.userId, id)
+            )
+        };
+      },
+      invalid: () => new RouteError(400, 'notification_invalid', 'notifications: invalid request'),
+      failure
+    }
+  );
 }

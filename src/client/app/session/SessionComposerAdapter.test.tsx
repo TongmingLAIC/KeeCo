@@ -49,10 +49,10 @@ import type { UseSessionViewResult } from './useSessionView';
 const externalCatalog = vi.hoisted(() => ({
   agents: [] as import('@keeco/contracts').ExternalAgentAvailability[]
 }));
-/** Mutable compact-viewport flag behind the useCompactViewport mock. */
+/** Mutable compact-viewport flag behind the useMobileForm mock. */
 const viewport = vi.hoisted(() => ({ compact: false }));
-vi.mock('../../shared/hooks/useCompactViewport', () => ({
-  useCompactViewport: () => viewport.compact
+vi.mock('../../shared/hooks/useMobileForm', () => ({
+  useMobileForm: () => viewport.compact
 }));
 const mobileMediaPicker = vi.hoisted(() => ({ error: '', busy: false }));
 vi.mock('./useMobileMediaPicker', () => ({

@@ -4,7 +4,6 @@ import type { WhiteboardStore } from './store.js';
 export * from './model.js';
 export * from './service.js';
 export * from './store.js';
-export { createPgWhiteboardStore } from './store-pg.js';
 export * from './tools.js';
 declare module '@keeco/cordis' {
   interface Context {

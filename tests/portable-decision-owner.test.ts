@@ -7,13 +7,15 @@ import { build } from 'esbuild';
 import { expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
-import type { SqliteHumanDecisions } from '@keeco/plugin-platform/portable';
+import type { HumanDecisions } from '@keeco/plugin-platform/portable';
+import type { sqliteEngine } from '@keeco/storage/driver';
 import { trustedAliases } from '../apps/mobile/scripts/trusted-aliases.mjs';
 
 it('loads the same human decision and approval owners without Node or a runtime host', async () => {
   const bundle = await build({
     stdin: {
-      contents: `export { SqliteHumanDecisions, SqliteRunToolApprovalPort } from '@keeco/plugin-platform/portable';
+      contents: `export { HumanDecisions, SqlRunToolApprovalPort } from '@keeco/plugin-platform/portable';
+        export { sqliteEngine } from '@keeco/storage/driver';
         export { decisionRequestDigest } from '@keeco/harness/portable';`,
       resolveDir: resolve('.')
     },
@@ -43,7 +45,8 @@ it('loads the same human decision and approval owners without Node or a runtime 
     setTimeout,
     clearTimeout
   }) as {
-    SqliteHumanDecisions: typeof SqliteHumanDecisions;
+    HumanDecisions: typeof HumanDecisions;
+    sqliteEngine: typeof sqliteEngine;
     decisionRequestDigest(request: unknown, binding: unknown): string;
   };
   // Historical Node SHA-256 identity must remain byte-identical after the extraction.
@@ -84,7 +87,13 @@ it('loads the same human decision and approval owners without Node or a runtime 
   const db = await SqliteDatabase.open(join(root, 'owner.sqlite3'));
   try {
     const owner = await ensureTestLocalOwner(db);
-    const decisions = new owners.SqliteHumanDecisions(db, { getRun: async () => null });
+    const decisions = new owners.HumanDecisions(
+      owners.sqliteEngine(db),
+      { getRun: async () => null },
+      undefined,
+      'local-owner',
+      db
+    );
     await decisions.initialize();
     expect(await decisions.readAccountPreferences(owner)).toEqual({
       completion: 'automatic',

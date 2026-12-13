@@ -7,7 +7,9 @@ import {
 } from '@keeco/session';
 import { SessionService } from '../packages/plugins/src/modules/sessions/service/src/service.js';
 
-function fixture(execution?: ConstructorParameters<typeof SessionService>[0]['execution']) {
+type Options = ConstructorParameters<typeof SessionService>[0];
+
+function fixture(execution?: Options['execution'], defaultAgent?: Options['defaultAgent']) {
   const core = createMemorySessionCore();
   const store = new InMemorySessionStore(core);
   const admission = new InMemorySessionAdmission(core);
@@ -19,6 +21,7 @@ function fixture(execution?: ConstructorParameters<typeof SessionService>[0]['ex
   const service = new SessionService({
     store,
     admission,
+    ...(defaultAgent ? { defaultAgent } : {}),
     application: {
       async withPermissions(principal, required, task) {
         principals.push(principal.userId);
@@ -175,4 +178,57 @@ it('uses the trusted represented human for a service submission and rejects miss
       }
     )
   ).rejects.toThrow('会话权限主体缺失');
+});
+
+it('pins a server-supplied executor in admission and preserves explicit selections and replay', async () => {
+  const home = newEntityId();
+  const selected = { agentId: newEntityId(), agentInstallationId: newEntityId() };
+  let lookedUp = 0;
+  const requests: Parameters<Options['execution']['preflight']>[0][] = [];
+  const f = fixture(
+    {
+      preflight: async (request) => {
+        requests.push(request);
+        return { ok: true };
+      },
+      submitRun: async () => ({ outcome: 'deferred', reason: 'session_busy' }),
+      cancelRun: async () => true
+    },
+    async (_tenantId, sessionId) => {
+      lookedUp++;
+      return sessionId === home ? selected : null;
+    }
+  );
+  await f.store.createSession({
+    ...f.scope,
+    ownerId: f.userId,
+    ownerType: 'human',
+    now: new Date(),
+    title: 'Main session',
+    sessionId: home
+  });
+  const first = await f.service.createDraft(f.scope.tenantId, f.actor);
+  const body = {
+    sessionId: home,
+    submissionToken: first.submissionToken,
+    kind: 'advance' as const,
+    text: 'Hello'
+  };
+  expect(await f.service.submit(f.scope, f.actor, body)).toMatchObject({ ok: true });
+  expect(await f.service.submit(f.scope, f.actor, body)).toMatchObject({
+    ok: true,
+    replayed: true
+  });
+  const second = await f.service.createDraft(f.scope.tenantId, f.actor);
+  const other = newEntityId();
+  expect(
+    await f.service.submit(f.scope, f.actor, {
+      ...body,
+      submissionToken: second.submissionToken,
+      agentId: other
+    })
+  ).toMatchObject({ ok: true });
+  expect(lookedUp).toBe(1);
+  expect(requests).toMatchObject([selected, { agentId: other }]);
+  expect(requests[1]?.agentInstallationId).toBeUndefined();
 });

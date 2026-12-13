@@ -8,14 +8,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteAutomationStore } from '@keeco/automation';
+import { openSqliteAutomationStore } from '@keeco/automation';
 import { newEntityId } from '@keeco/ids';
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'keeco-automation-edit-'));
   const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
   let now = new Date('2026-10-01T00:00:00Z');
-  const store = await SqliteAutomationStore.open(db, { now: () => now });
+  const store = await openSqliteAutomationStore(db, { now: () => now });
   return {
     root,
     db,

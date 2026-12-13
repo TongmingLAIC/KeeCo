@@ -15,12 +15,12 @@ import { parseArgs } from 'node:util';
 import { chromium } from 'playwright';
 import { unzipSync, strFromU8 } from 'fflate';
 import { configSchema } from '@keeco/config';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { sessionModelMessageItemId } from '@keeco/execution-plane';
 import '../../packages/plugins/src/modules/office/service/src/node-platform.ts';
 import { startPersonalLocal } from '../../apps/api/src/local-entry.ts';
 import { allocateLoopbackPort } from '../../apps/desktop/src/config-bootstrap.ts';
 import { openConnectedCodingModel } from './connected-coding-model.ts';
+import { localRunLedger } from '../../apps/api/src/local-run-ledger.ts';
 
 const { values } = parseArgs({
   options: {
@@ -356,7 +356,7 @@ try {
     assert(original);
     assert.equal(String(original.seq), event.seq);
   }
-  const ledger = new SqliteRunLedgerPort(host.runtime.context.sqliteDatabase);
+  const ledger = localRunLedger(host.runtime.context.sqliteDatabase);
   const calls = [];
   for (const runId of seenRuns) {
     const run = await host.runs.store.getRun(runId);

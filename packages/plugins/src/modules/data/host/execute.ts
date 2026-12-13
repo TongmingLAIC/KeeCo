@@ -269,8 +269,8 @@ export async function executeDataTool(context: DataToolExecution) {
         return {
           status: 'needs_input',
           message: hasProject
-            ? '当前聊天没有上传附件。若文件属于当前项目，请先调用 project.files.list 查找，再用 projectPath 接入本地文件夹中的文件；这不表示项目没有文件。'
-            : '当前聊天没有上传附件，也没有可用的关联项目。不要调用项目文件工具。若任务不依赖已有资料，请直接继续；需要特定资料时再请用户提供。'
+            ? '当前聊天没有上传附件。若文件位于当前工作区，请先调用 workspace.files.list 查找，再用 projectPath 接入该文件。'
+            : '当前聊天没有上传附件，也没有可用的工作区。需要特定资料时，可请用户提供附件或选择工作目录。'
         };
       }
       const selected = [];
@@ -338,15 +338,17 @@ export async function executeDataTool(context: DataToolExecution) {
   if (Object.hasOwn(dataGraphSchemas, input.tool))
     return mutateDataGraph(data, inv, input.tool as DataGraphTool, args);
   if (['data.index', 'data.index.status', 'data.index.remove'].includes(input.tool))
-    return (await storage.semanticIndex()).call(
-      data,
-      data.models,
-      inv,
-      input.tool as 'data.index' | 'data.index.status' | 'data.index.remove',
-      args
-    );
+    return storage
+      .semanticIndex()
+      .call(
+        data,
+        data.models,
+        inv,
+        input.tool as 'data.index' | 'data.index.status' | 'data.index.remove',
+        args
+      );
   if (Object.hasOwn(dataPublicationSchemas, input.tool)) {
-    const publications = await storage.publications({
+    const publications = storage.publications({
       put: async (content, name, idempotencyKey) => {
         await validate();
         const saved = await withSourceAccess(() =>
@@ -374,7 +376,7 @@ export async function executeDataTool(context: DataToolExecution) {
     return publications.call(publicationInvocation, input.tool as DataPublicationTool, args);
   }
   if ('readId' in args && typeof args.readId === 'string') {
-    const publications = await storage.publications();
+    const publications = storage.publications();
     const reader = await publications.reader(publicationInvocation, args.readId);
     return {
       readId: args.readId,
@@ -383,9 +385,9 @@ export async function executeDataTool(context: DataToolExecution) {
         input.tool === 'data.query'
           ? await analyzeData({ ...reader.view, models: data.models }, publicationInvocation, args)
           : input.tool === 'data.search.semantic'
-            ? await (
-                await storage.semanticIndex()
-              ).call(reader.view, data.models, publicationInvocation, input.tool, args)
+            ? await storage
+                .semanticIndex()
+                .call(reader.view, data.models, publicationInvocation, input.tool, args)
             : input.tool === 'data.sql'
               ? await queryDataSql(reader.view, publicationInvocation, args)
               : await exploreData(
@@ -396,10 +398,10 @@ export async function executeDataTool(context: DataToolExecution) {
                 )
     };
   }
-  await (await storage.publications()).assertLiveReadAllowed(publicationInvocation);
+  await storage.publications().assertLiveReadAllowed(publicationInvocation);
   if (input.tool === 'data.query') return analyzeData(data, inv, args);
   if (input.tool === 'data.sql') return queryDataSql(data, inv, args);
   if (input.tool === 'data.search.semantic')
-    return (await storage.semanticIndex()).call(data, data.models, inv, input.tool, args);
+    return storage.semanticIndex().call(data, data.models, inv, input.tool, args);
   return exploreData(data, inv, input.tool as DataExplorationTool, args);
 }

@@ -4,15 +4,15 @@ import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import {
-  SqliteAgentPlatformStore,
   AgentAuthoringService,
   AgentAdmissionService,
   AgentLifecycleService,
   NativeAgentBuildService,
-  CandidateConfigurationService
+  CandidateConfigurationService,
+  openSqliteAgentPlatformStore
 } from '@keeco/agent-platform';
 import { newEntityId } from '@keeco/ids';
-import { SqliteAppStoreCatalog } from '@keeco/plugin-platform/resources';
+import { openSqliteAppStoreCatalog } from '@keeco/plugin-platform/resources';
 import { AgentPublicationSource } from '@keeco/plugins/composition';
 import { seedAgentSource } from './helpers/agent-source-evidence.js';
 
@@ -26,9 +26,9 @@ async function fixture() {
   const path = join(root, 'isolated.sqlite');
   const db = await SqliteDatabase.open(path);
   cleanup.push(() => db.close());
-  const store = await SqliteAgentPlatformStore.open(db);
+  const store = await openSqliteAgentPlatformStore(db);
   const seeded = await seedAgentSource(store);
-  const writer = await SqliteAgentPlatformStore.open(db);
+  const writer = await openSqliteAgentPlatformStore(db);
   await db.query('CREATE TABLE test_consumer_receipts(value TEXT NOT NULL)');
   return {
     ...seeded,
@@ -36,7 +36,7 @@ async function fixture() {
     store,
     async publish() {
       const owner = { kind: 'account' as const, id: seeded.scope.userId };
-      const catalog = await SqliteAppStoreCatalog.open(db);
+      const catalog = await openSqliteAppStoreCatalog(db);
       const source = new AgentPublicationSource(catalog, store, {
         authorize: async () => true,
         owner: async (creation) => creation.creator
@@ -101,8 +101,10 @@ async function fixture() {
 
 it('retains the original Agent source through a consumer receipt without creating an installation', async () => {
   const w = await fixture();
-  await w.store.withReadCommitGuard(async () => {
-    expect(await w.store.getAgent(w.scope.tenantId, w.agent.id)).toEqual(w.agent);
+  const agent = await w.store.getAgent(w.scope.tenantId, w.agent.id);
+  expect(agent).toMatchObject({ id: w.agent.id, name: w.agent.name });
+  await w.store.withReadCommitGuard!(w.scope.tenantId, async () => {
+    expect(await w.store.getAgent(w.scope.tenantId, w.agent.id)).toEqual(agent);
     await w.db.query("INSERT INTO test_consumer_receipts VALUES ('accepted')");
   });
   expect((await w.db.query('SELECT * FROM test_consumer_receipts')).rows).toEqual([
@@ -162,7 +164,7 @@ it.each(['read', 'receipt'] as const)(
       change = resolve;
     }).then(() => w.change());
     await expect(
-      w.store.withReadCommitGuard(async () => {
+      w.store.withReadCommitGuard!(w.scope.tenantId, async () => {
         const original = await w.store.getDraft(w.scope.tenantId, w.agent.id);
         change();
         await changed;
@@ -180,15 +182,19 @@ it.each(['read', 'receipt'] as const)(
 
 it('rejects a source change in the consumer transaction and rolls its receipt back', async () => {
   const w = await fixture();
-  const before = (await w.db.query('SELECT revision FROM agent_platform_state')).rows;
+  const revision = 'SELECT revision FROM agent_publication_revisions WHERE tenant_id=?';
+  const before = (await w.db.query(revision, [w.scope.tenantId])).rows;
   await expect(
-    w.store.withReadCommitGuard(() =>
+    w.store.withReadCommitGuard!(w.scope.tenantId, () =>
       w.db.transaction([
         { sql: "INSERT INTO test_consumer_receipts VALUES ('stale')" },
-        { sql: 'UPDATE agent_platform_state SET revision=revision+1 WHERE singleton=1' }
+        {
+          sql: 'UPDATE agent_publication_revisions SET revision=revision+1 WHERE tenant_id=?',
+          params: [w.scope.tenantId]
+        }
       ])
     )
   ).rejects.toMatchObject({ code: 'sqlite_compare_and_swap_failed' });
   expect((await w.db.query('SELECT * FROM test_consumer_receipts')).rows).toEqual([]);
-  expect((await w.db.query('SELECT revision FROM agent_platform_state')).rows).toEqual(before);
+  expect((await w.db.query(revision, [w.scope.tenantId])).rows).toEqual(before);
 });

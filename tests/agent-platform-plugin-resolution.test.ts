@@ -1,14 +1,15 @@
+import { postgresEngine } from '@keeco/storage';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { openMigratedTestPool } from './helpers/bounded-test-database.js';
+import { openThrowawaySqliteAgentPlatform } from './helpers/sqlite-agent-platform.js';
 import {
   AgentAuthoringService,
   AgentLifecycleService,
   CandidatePluginResolutionService,
   InMemoryAgentPlatformStore,
-  PgAgentPlatformStore,
   assertProviderGate,
   newPluginDefinition,
   newPluginProviderRevision,
@@ -20,7 +21,8 @@ import {
   type PackageProviderSource,
   type PluginDefinitionRecord,
   type PluginProviderRevisionRecord,
-  type PluginResolutionRecord
+  type PluginResolutionRecord,
+  SqlAgentPlatformStore
 } from '@keeco/agent-platform';
 
 /**
@@ -763,6 +765,16 @@ contractSuite('memory', () => {
   });
 });
 
+contractSuite('sqlite', async () => {
+  const store = await openThrowawaySqliteAgentPlatform(cleanup);
+  return {
+    authoring: new AgentAuthoringService(store),
+    lifecycle: new AgentLifecycleService(store),
+    store,
+    makeResolutions: (options) => new CandidatePluginResolutionService(store, options)
+  };
+});
+
 describe('plugin resolution domain gates', () => {
   it('assertProviderGate rejects revocation, drift and contraction', () => {
     const def = definition();
@@ -911,7 +923,9 @@ describePg('candidate plugin resolution (PostgreSQL)', () => {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
     const pool = await openMigratedTestPool(fileConfig.database, cleanup);
-    const store = new PgAgentPlatformStore(pool);
+    const store = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+      personalDataOwner: 'accountId'
+    });
     return {
       authoring: new AgentAuthoringService(store),
       lifecycle: new AgentLifecycleService(store),
@@ -939,32 +953,47 @@ describePg('candidate plugin resolution (PostgreSQL)', () => {
   });
 
   it('rolls back the complete set when a later snapshot integrity check fails', async () => {
-    const h = await makePg();
-    const { candidate, definition: def, provider } = await seededTwoBindings(h);
-    const makeResolution = (id: string, bindingId: string, operation: string) =>
-      newPluginResolution({
-        id,
-        candidate: {
-          tenantId: candidate.tenantId,
-          agentId: candidate.agentId,
-          id: candidate.id,
-          candidateDigest: candidate.candidateDigest
-        },
-        dependency: { id: 'web-search', kind: 'plugin', revisionDigest: def.revisionDigest },
-        binding: { id: bindingId, pluginDependencyId: 'web-search', operations: [operation] },
-        definition: def,
-        provider,
-        actor: 'author-1',
-        now: NOW
-      });
-    const first = makeResolution('resolution-first', 'binding-search', 'search');
-    const second = makeResolution('resolution-second', 'binding-fetch', 'fetch');
-    await expect(
-      h.store.createOrGetPluginResolutionsBatch([
-        first,
-        { ...second, providerRevisionId: 'missing-provider' }
-      ])
-    ).rejects.toMatchObject({ code: 'plugin_definition_mismatch' });
-    expect(await h.store.listPluginResolutions('t1', candidate.id)).toEqual([]);
+    await expectBatchRollback(await makePg());
   });
 });
+
+describe('candidate plugin resolution (SQLite)', () => {
+  it('rolls back the complete set when a later snapshot integrity check fails', async () => {
+    const store = await openThrowawaySqliteAgentPlatform(cleanup);
+    await expectBatchRollback({
+      authoring: new AgentAuthoringService(store),
+      lifecycle: new AgentLifecycleService(store),
+      store,
+      makeResolutions: (options) => new CandidatePluginResolutionService(store, options)
+    });
+  });
+});
+
+async function expectBatchRollback(h: Harness) {
+  const { candidate, definition: def, provider } = await seededTwoBindings(h);
+  const makeResolution = (id: string, bindingId: string, operation: string) =>
+    newPluginResolution({
+      id,
+      candidate: {
+        tenantId: candidate.tenantId,
+        agentId: candidate.agentId,
+        id: candidate.id,
+        candidateDigest: candidate.candidateDigest
+      },
+      dependency: { id: 'web-search', kind: 'plugin', revisionDigest: def.revisionDigest },
+      binding: { id: bindingId, pluginDependencyId: 'web-search', operations: [operation] },
+      definition: def,
+      provider,
+      actor: 'author-1',
+      now: NOW
+    });
+  const first = makeResolution('resolution-first', 'binding-search', 'search');
+  const second = makeResolution('resolution-second', 'binding-fetch', 'fetch');
+  await expect(
+    h.store.createOrGetPluginResolutionsBatch([
+      first,
+      { ...second, providerRevisionId: 'missing-provider' }
+    ])
+  ).rejects.toMatchObject({ code: 'plugin_definition_mismatch' });
+  expect(await h.store.listPluginResolutions('t1', candidate.id)).toEqual([]);
+}

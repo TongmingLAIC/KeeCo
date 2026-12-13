@@ -3,14 +3,16 @@ import { randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
+import {
+  DELEGATION_INBOX_PG_DDL,
+  DELEGATION_PREPARATION_PG_DDL
+} from './helpers/delegation-pg-ddl.js';
 import {
   AuthorityHandoffCoordinator,
-  DELEGATION_PREPARATION_PG_DDL,
-  DELEGATION_INBOX_PG_DDL,
   DelegationBudgetUnavailableError,
-  PgDelegationInboxStore,
-  PgHandoffStore,
+  SqlDelegationInboxStore,
+  SqlHandoffStore,
   RemoteDelegationService,
   buildManifest,
   storeDerivedSelf,
@@ -55,6 +57,15 @@ CREATE TABLE sync_handoffs (
   updated_at TIMESTAMPTZ NOT NULL
 );
 CREATE INDEX sync_handoffs_resource_idx ON sync_handoffs(tenant_id, resource_kind, resource_id, created_at);
+CREATE TABLE sync_handoff_local_owners (
+  transfer_id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  pairing_id TEXT NOT NULL,
+  grant_id TEXT NOT NULL,
+  role TEXT NOT NULL
+);
 `;
 
 let schema: string | undefined;
@@ -162,9 +173,9 @@ async function chain(
 
 suite('cloud delegation fence pair over PG sync_handoffs (R49)', () => {
   it('durably rejects a sealed-out session on the cloud before recover() (P1)', async () => {
-    const inbox = new PgDelegationInboxStore(db());
+    const inbox = new SqlDelegationInboxStore(postgresEngine(db(), { detached: true }));
     await inbox.initialize();
-    const handoffs = new PgHandoffStore(db());
+    const handoffs = new SqlHandoffStore(postgresEngine(db()), { owner: 'account' });
     const coordinator = new AuthorityHandoffCoordinator(handoffs, { now: () => new Date() });
     const exec = executionMock();
 
@@ -223,9 +234,9 @@ suite('cloud delegation fence pair over PG sync_handoffs (R49)', () => {
   });
 
   it('admits an inbound-activated session from the derived belief; static epoch 0 is epoch_behind (P2)', async () => {
-    const inbox = new PgDelegationInboxStore(db());
+    const inbox = new SqlDelegationInboxStore(postgresEngine(db(), { detached: true }));
     await inbox.initialize();
-    const handoffs = new PgHandoffStore(db());
+    const handoffs = new SqlHandoffStore(postgresEngine(db()), { owner: 'account' });
     const coordinator = new AuthorityHandoffCoordinator(handoffs, { now: () => new Date() });
     const exec = executionMock();
 
@@ -282,9 +293,9 @@ suite('cloud delegation fence pair over PG sync_handoffs (R49)', () => {
   });
 
   it('an unreadable handoff store is never a guess: the row stays received (P3)', async () => {
-    const inbox = new PgDelegationInboxStore(db());
+    const inbox = new SqlDelegationInboxStore(postgresEngine(db(), { detached: true }));
     await inbox.initialize();
-    const handoffs = new PgHandoffStore(db());
+    const handoffs = new SqlHandoffStore(postgresEngine(db()), { owner: 'account' });
     const exec = executionMock();
     const service = new RemoteDelegationService({
       inbox,

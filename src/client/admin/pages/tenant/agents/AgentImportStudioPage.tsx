@@ -1,21 +1,32 @@
 import { useManagementFormDraft } from '@keeco/shared/auth/managementDrafts';
 import { ContentState } from '@keeco/components/basic/ContentState';
-import { PrimaryActionButton } from '@keeco/components/basic';
-import { Alert, App, Button, Form, Input, Radio, Space, Typography } from '@keeco/components/basic';
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { App, Button, Form, Input, Radio, Tag } from '@keeco/components/basic';
+import { DetailSection, FieldGrid } from '@keeco/components/advanced/DetailLayout';
+import { PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { agentLifecycleApi } from '@keeco/plugins/authoring/client/api/agentLifecycle';
 import { createClientIdempotencyKey } from '@keeco/shared/api';
+import type {
+  AgentConstructionSource,
+  ConstructionRun,
+  ConstructionRunStatus
+} from '@keeco/shared/api/types/agentLifecycle';
 import {
+  useAgent,
+  useAgentConstructionRun,
+  useAgentConstructionRuns,
   useCreateAgent,
   useStartAgentConstruction
 } from '@keeco/plugins/authoring/client/hooks/agentLifecycle';
 import { ProPageContainer } from '@keeco/components/advanced';
 import { buildAgentKey } from '@keeco/plugins/authoring/client/agentWorkflow/authoringIdentity';
+import { formatActivityDateTime } from '@keeco/shared/format';
 import { agentImportStudioPath, agentLibraryPath, agentStudioPath } from './agentRoutes';
 import { createInitialAgentSpec } from '@keeco/plugins/authoring/client/agentWorkflow/model/agentDraftFactory';
 import './agentImportStudio.css';
-import { useAdminRouteQuery } from '../../../routing';
+import { rebaseAdminHref, tenantRoute, useAdminRouteQuery } from '../../../routing';
 
 type ImportStudioKind = 'git' | 'source';
 
@@ -26,6 +37,29 @@ interface ImportStudioValues {
   buildPlan?: 'none' | 'dockerfile' | 'buildpacks';
 }
 
+const RUN_STATUS: Record<ConstructionRunStatus, { label: string; color: string }> = {
+  accepted: { label: '等待处理', color: 'processing' },
+  fetching: { label: '正在获取代码', color: 'processing' },
+  parsing: { label: '正在读取内容', color: 'processing' },
+  converting: { label: '正在转换工作流', color: 'processing' },
+  resolving_dependencies: { label: '正在准备依赖', color: 'processing' },
+  building_artifacts: { label: '正在构建执行环境', color: 'processing' },
+  validating: { label: '正在进行安全检查', color: 'processing' },
+  candidate_ready: { label: '等待验证', color: 'processing' },
+  succeeded: { label: '导入完成', color: 'success' },
+  needs_resolution: { label: '需要确认', color: 'warning' },
+  blocked: { label: '未通过安全策略', color: 'error' },
+  cancelled: { label: '已取消', color: 'default' },
+  failed_permanent: { label: '导入失败', color: 'error' }
+};
+const TERMINAL = new Set<ConstructionRunStatus>([
+  'succeeded',
+  'needs_resolution',
+  'blocked',
+  'cancelled',
+  'failed_permanent'
+]);
+
 function createGitAgentSpec(name: string, repositoryUrl: string) {
   return createInitialAgentSpec({
     key: buildAgentKey(name),
@@ -35,121 +69,346 @@ function createGitAgentSpec(name: string, repositoryUrl: string) {
   });
 }
 
-function GitImportStudioPage() {
+function gitSource(values: ImportStudioValues): AgentConstructionSource {
+  return {
+    kind: 'git',
+    version: 'git/v2',
+    git: {
+      repositoryUrl: values.repositoryUrl?.trim() ?? '',
+      commitSha: values.commitSha?.trim() ?? '',
+      ...(values.buildPlan && values.buildPlan !== 'none'
+        ? {
+            buildPlan: {
+              kind: values.buildPlan,
+              descriptorPath: values.buildPlan === 'dockerfile' ? 'Dockerfile' : 'project.toml'
+            }
+          }
+        : {})
+    }
+  };
+}
+
+function useLibraryHref() {
   const { tid: tenantId } = useAdminRouteQuery();
-  const navigate = useNavigate();
-  const [, setSearchParams] = useSearchParams();
+  const { pathname } = useLocation();
+  return rebaseAdminHref(agentLibraryPath(tenantId), pathname);
+}
+
+function GitImportForm({
+  agentId,
+  onStarted,
+  onCancel
+}: {
+  /** Set when importing another commit for an existing Git agent. */
+  agentId?: string;
+  onStarted: (agentId: string, runId: string) => void;
+  onCancel: () => void;
+}) {
   const { message } = App.useApp();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const createAgent = useCreateAgent();
   const startConstruction = useStartAgentConstruction();
-
   const pageDraft = useManagementFormDraft(true, pending);
+
   async function submit(values: ImportStudioValues) {
-    const name = values.name.trim();
     setPending(true);
     setError(undefined);
     try {
-      const repositoryUrl = values.repositoryUrl?.trim() ?? '';
-      const agent = await createAgent.mutateAsync({
-        name,
-        spec: createGitAgentSpec(name, repositoryUrl)
-      });
-      const draft = await agentLifecycleApi.getDraft(agent.id);
+      const targetId =
+        agentId ??
+        (
+          await createAgent.mutateAsync({
+            name: values.name.trim(),
+            spec: createGitAgentSpec(values.name.trim(), values.repositoryUrl?.trim() ?? '')
+          })
+        ).id;
+      const draft = await agentLifecycleApi.getDraft(targetId);
       const run = await startConstruction.mutateAsync({
-        agentId: agent.id,
+        agentId: targetId,
         body: {
           expectedDraftVersion: draft.version,
           idempotencyKey: createClientIdempotencyKey('git-construction'),
-          source: {
-            kind: 'git',
-            version: 'git/v2',
-            git: {
-              repositoryUrl,
-              commitSha: values.commitSha?.trim() ?? '',
-              ...(values.buildPlan && values.buildPlan !== 'none'
-                ? {
-                    buildPlan: {
-                      kind: values.buildPlan,
-                      descriptorPath:
-                        values.buildPlan === 'dockerfile' ? 'Dockerfile' : 'project.toml'
-                    }
-                  }
-                : {})
-            }
-          }
+          source: gitSource(values)
         }
       });
-      pageDraft.saved(() => setSearchParams({ id: agent.id, run: run.id }, { replace: true }));
-      void message.success('Git 接入任务已创建');
+      pageDraft.saved(() => onStarted(targetId, run.id));
+      void message.success('导入任务已开始');
     } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : '创建 Git 接入任务失败');
+      setError(submitError instanceof Error ? submitError.message : '导入任务未能开始，请重试');
     } finally {
       setPending(false);
     }
   }
 
   return (
-    <ProPageContainer surface="admin" className="agent-import-studio-page">
-      <section className="agent-git-import-form" aria-label="从 Git 仓库导入">
-        <Typography.Title level={5}>从 Git 仓库导入</Typography.Title>
-        <Form<ImportStudioValues>
-          onValuesChange={pageDraft.changed}
-          layout="vertical"
-          onFinish={(values) => void submit(values)}
+    <Form<ImportStudioValues>
+      className="agent-git-import-form"
+      onValuesChange={pageDraft.changed}
+      layout="vertical"
+      disabled={pending}
+      onFinish={(values) => void submit(values)}
+    >
+      {!agentId && (
+        <Form.Item
+          name="name"
+          label="智能体名称"
+          rules={[{ required: true, whitespace: true, message: '请输入智能体名称' }]}
         >
-          <Form.Item
-            name="name"
-            label="智能体名称"
-            rules={[{ required: true, whitespace: true, message: '请输入智能体名称' }]}
-          >
-            <Input maxLength={100} showCount />
-          </Form.Item>
-          <Form.Item
-            name="repositoryUrl"
-            label="Git 仓库"
-            rules={[{ required: true, type: 'url', message: '请输入完整仓库地址' }]}
-          >
-            <Input placeholder="https://git.example.com/team/agent.git" />
-          </Form.Item>
-          <Form.Item
-            name="commitSha"
-            label="Commit SHA"
-            rules={[
-              {
-                required: true,
-                pattern: /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/,
-                message: '请输入完整 Commit SHA'
-              }
-            ]}
-          >
-            <Input placeholder="固定的 40 或 64 位 Commit SHA" />
-          </Form.Item>
-          <Form.Item name="buildPlan" label="构建方式" initialValue="none">
-            <Radio.Group
-              options={[
-                { label: '仅导入工作流', value: 'none' },
-                { label: 'Dockerfile', value: 'dockerfile' },
-                { label: '自动识别', value: 'buildpacks' }
-              ]}
+          <Input maxLength={100} showCount />
+        </Form.Item>
+      )}
+      <Form.Item
+        name="repositoryUrl"
+        label="Git 仓库"
+        rules={[{ required: true, type: 'url', message: '请输入完整仓库地址' }]}
+      >
+        <Input placeholder="https://git.example.com/team/agent.git" />
+      </Form.Item>
+      <Form.Item
+        name="commitSha"
+        label="Commit SHA"
+        extra="导入固定在这个提交，仓库之后的更新不会自动生效。"
+        rules={[
+          {
+            required: true,
+            pattern: /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/,
+            message: '请输入完整的 40 或 64 位 Commit SHA'
+          }
+        ]}
+      >
+        <Input placeholder="固定的 40 或 64 位 Commit SHA" />
+      </Form.Item>
+      <Form.Item name="buildPlan" label="构建方式" initialValue="none">
+        <Radio.Group
+          options={[
+            { label: '仅导入工作流', value: 'none' },
+            { label: 'Dockerfile', value: 'dockerfile' },
+            { label: '自动识别', value: 'buildpacks' }
+          ]}
+        />
+      </Form.Item>
+      {error ? (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      ) : null}
+      <div className="agent-git-import-actions">
+        <Button type="text" disabled={pending} onClick={onCancel}>
+          取消
+        </Button>
+        <Button type="primary" htmlType="submit" loading={pending}>
+          {agentId ? '导入此提交' : '开始导入'}
+        </Button>
+      </div>
+    </Form>
+  );
+}
+
+function GitImportStudioPage() {
+  const { tid: tenantId } = useAdminRouteQuery();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const libraryHref = useLibraryHref();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const agentId = searchParams.get('id')?.trim() || undefined;
+  const runId = searchParams.get('run')?.trim() || undefined;
+
+  const showRun = (id: string, run: string) =>
+    setSearchParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.set('id', id);
+        next.set('run', run);
+        return next;
+      },
+      { replace: true }
+    );
+
+  if (agentId) {
+    return <GitImportRecord key={agentId} agentId={agentId} runId={runId} onStarted={showRun} />;
+  }
+
+  return (
+    <ProPageContainer surface="admin">
+      <div className="governance-page">
+        <PageHeader
+          title="从 Git 仓库导入"
+          description="平台按固定提交拉取仓库，生成智能体草稿并完成安全检查。"
+          back={{ label: '返回智能体管理', onBack: () => navigate(libraryHref) }}
+        />
+        <PagePanel
+          title="仓库信息"
+          description="平台按固定提交拉取仓库，生成智能体草稿并完成安全检查。"
+        >
+          <GitImportForm onStarted={showRun} onCancel={() => navigate(libraryHref)} />
+        </PagePanel>
+        <p className="agent-import-alternative">
+          不需要导入代码？
+          <Link to={rebaseAdminHref(agentStudioPath(tenantId), pathname)}>从空白开始配置</Link>
+        </p>
+      </div>
+    </ProPageContainer>
+  );
+}
+
+function latestRun(runs: ConstructionRun[] | undefined) {
+  return runs?.toSorted((left, right) => right.createdAt.localeCompare(left.createdAt))[0];
+}
+
+function GitImportRecord({
+  agentId,
+  runId,
+  onStarted
+}: {
+  agentId: string;
+  runId?: string;
+  onStarted: (agentId: string, runId: string) => void;
+}) {
+  const { tid: tenantId } = useAdminRouteQuery();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const libraryHref = useLibraryHref();
+  const [reimporting, setReimporting] = useState(false);
+  const agentQuery = useAgent(agentId);
+  const runQuery = useAgentConstructionRun(agentId, runId);
+  const runsQuery = useAgentConstructionRuns(agentId, 'git', { enabled: !runId });
+  const run = runId ? runQuery.data : latestRun(runsQuery.data);
+  const runRead = runId ? runQuery : runsQuery;
+  const name = agentQuery.data ? String(agentQuery.data.name).trim() || agentId : '';
+  const status = run ? RUN_STATUS[run.status] : undefined;
+  const running = run ? !TERMINAL.has(run.status) : false;
+  const grantHref = rebaseAdminHref(tenantRoute(tenantId, 'agent', { grant: agentId }), pathname);
+
+  return (
+    <ProPageContainer surface="admin">
+      <div className="governance-page">
+        <PageHeader
+          title={name || 'Git 导入'}
+          meta={
+            status && (
+              <Tag color={status.color} bordered={false}>
+                {status.label}
+              </Tag>
+            )
+          }
+          description="Git 仓库导入的智能体按固定提交构建，导入新的提交会生成新的草稿。"
+          back={{ label: '返回智能体管理', onBack: () => navigate(libraryHref) }}
+          actions={
+            <>
+              <Link className="agent-import-link" to={grantHref}>
+                管理授权
+              </Link>
+              <Button
+                loading={runRead.isFetching}
+                onClick={() => void Promise.all([agentQuery.refetch(), runRead.refetch()])}
+              >
+                刷新
+              </Button>
+            </>
+          }
+          primaryAction={
+            !reimporting && (
+              <Button type="primary" onClick={() => setReimporting(true)}>
+                导入新的提交
+              </Button>
+            )
+          }
+        />
+        {reimporting && (
+          <PagePanel title="导入新的提交">
+            <GitImportForm
+              agentId={agentId}
+              onStarted={(id, next) => {
+                setReimporting(false);
+                onStarted(id, next);
+              }}
+              onCancel={() => setReimporting(false)}
             />
-          </Form.Item>
-          {error ? <Alert showIcon type="error" title={error} /> : null}
-          <Space className="agent-git-import-actions">
-            <Button
-              type="text"
-              disabled={pending}
-              onClick={() => navigate(agentLibraryPath(tenantId))}
-            >
-              返回
-            </Button>
-            <PrimaryActionButton htmlType="submit" loading={pending}>
-              开始导入
-            </PrimaryActionButton>
-          </Space>
-        </Form>
-      </section>
+          </PagePanel>
+        )}
+        <PagePanel
+          title="最近一次导入"
+          description="导入按固定提交构建，导入新的提交会生成新的草稿。"
+          aria-busy={runRead.isLoading}
+        >
+          {agentQuery.error ? (
+            <ContentState
+              tone="error"
+              title="无法读取这个智能体"
+              description={agentQuery.error.message || undefined}
+              actions={<Button onClick={() => navigate(libraryHref)}>返回智能体管理</Button>}
+            />
+          ) : runRead.isLoading ? (
+            <ContentState busy title="正在读取导入记录" />
+          ) : runRead.error ? (
+            <ContentState
+              tone="error"
+              title="导入记录读取失败"
+              description={runRead.error.message || undefined}
+              actions={<Button onClick={() => void runRead.refetch()}>重试</Button>}
+            />
+          ) : !run ? (
+            <ContentState
+              title="还没有导入记录"
+              description="导入一个固定提交后，这里会显示进度和检查结果。"
+              actions={
+                <Button type="primary" onClick={() => setReimporting(true)}>
+                  导入提交
+                </Button>
+              }
+            />
+          ) : (
+            <div className="agent-import-run">
+              {run.status === 'succeeded' && (
+                <StatusNotice as="div" tone="success" role="status" className="agent-import-notice">
+                  导入完成。发布后可在智能体管理中为成员授权使用。
+                </StatusNotice>
+              )}
+              <DetailSection title="导入进度">
+                <FieldGrid
+                  items={[
+                    {
+                      label: '状态',
+                      value: (
+                        <>
+                          {status?.label}
+                          {running && <span className="agent-import-hint">（自动刷新）</span>}
+                        </>
+                      )
+                    },
+                    { label: '开始时间', value: formatActivityDateTime(run.createdAt) },
+                    { label: '最近更新', value: formatActivityDateTime(run.updatedAt) },
+                    { label: '导入记录', value: run.id, copy: true }
+                  ]}
+                />
+              </DetailSection>
+              {run.resolutionItems.length > 0 && (
+                <DetailSection title="需要确认的事项">
+                  <ul className="agent-import-list" aria-label="需要确认的事项">
+                    {run.resolutionItems.map((item) => (
+                      <li key={item.code + item.path}>
+                        {item.message}
+                        <small>{item.path}</small>
+                      </li>
+                    ))}
+                  </ul>
+                </DetailSection>
+              )}
+              {run.diagnosticCodes.length > 0 && (
+                <DetailSection title="诊断代码">
+                  <p className="agent-import-text">{run.diagnosticCodes.join('、')}</p>
+                </DetailSection>
+              )}
+              <DetailSection title="构建日志">
+                <p className="agent-import-text">
+                  构建日志在此部署中不可用。导入进度、需要确认的事项和诊断代码以上方记录为准。
+                </p>
+              </DetailSection>
+            </div>
+          )}
+        </PagePanel>
+      </div>
     </ProPageContainer>
   );
 }
@@ -161,30 +420,39 @@ export default function AgentImportStudioPage({ kind }: { kind: ImportStudioKind
 
 function SourceImportUnavailable() {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const { tid: tenantId } = useAdminRouteQuery();
+  const href = (path: string) => rebaseAdminHref(path, pathname);
   return (
-    <ProPageContainer surface="admin" workspace>
-      <ContentState
-        layout="fill"
-        title="源代码包导入尚未开放"
-        description="可从空白配置开始，或使用 Git 仓库导入。"
-        actions={
-          <Space>
-            <Button type="text" onClick={() => navigate(agentLibraryPath(tenantId))}>
-              返回智能体管理
-            </Button>
-            <Button
-              variant="outlined"
-              onClick={() => navigate(agentImportStudioPath(tenantId, 'git'))}
-            >
-              Git 仓库导入
-            </Button>
-            <Button type="primary" onClick={() => navigate(agentStudioPath(tenantId))}>
-              从空白配置开始
-            </Button>
-          </Space>
-        }
-      />
+    <ProPageContainer surface="admin">
+      <div className="governance-page">
+        <PageHeader
+          title="从源代码导入"
+          back={{
+            label: '返回智能体管理',
+            onBack: () => navigate(href(agentLibraryPath(tenantId)))
+          }}
+        />
+        <PagePanel>
+          <ContentState
+            title="源代码包导入尚未开放"
+            description="可从空白配置开始，或使用 Git 仓库导入。"
+            actions={
+              <>
+                <Button
+                  variant="outlined"
+                  onClick={() => navigate(href(agentImportStudioPath(tenantId, 'git')))}
+                >
+                  Git 仓库导入
+                </Button>
+                <Button type="primary" onClick={() => navigate(href(agentStudioPath(tenantId)))}>
+                  从空白配置开始
+                </Button>
+              </>
+            }
+          />
+        </PagePanel>
+      </div>
     </ProPageContainer>
   );
 }

@@ -3,13 +3,15 @@ import { existsSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import type { RemoteRepositoryView } from '@keeco/contracts';
-import { PgRepositoryCloneStore, type RepositoryCloneAdmission } from '@keeco/execution-plane';
+import { SqlRepositoryCloneStore, type RepositoryCloneAdmission } from '@keeco/execution-plane';
+import { postgresEngine } from '@keeco/storage';
 import {
   createImportedProject,
-  PgProjectFiles,
-  PgProjects,
+  pgProjectFiles,
+  pgProjects,
   projectOwnerAccount,
   type ProjectActor,
+  type ProjectOwner,
   type ProjectTreeTransfer
 } from '@keeco/plugins/sessions';
 import { accountWorld } from './helpers/account-world.js';
@@ -37,9 +39,14 @@ testPg(
       };
       const actor = await register('clone-owner@example.test');
       const other = await register('clone-other@example.test');
-      const accountId = (await projectOwnerAccount(world.pool, actor))!;
-      const first = new PgRepositoryCloneStore(world.pool);
-      const second = new PgRepositoryCloneStore(world.pool);
+      const accountId = (await projectOwnerAccount(pgProjects(world.pool), actor))!;
+      const store = () =>
+        new SqlRepositoryCloneStore(
+          postgresEngine(world.pool, { detached: true }),
+          pgProjects(world.pool)
+        );
+      const first = store();
+      const second = store();
       const repository: RemoteRepositoryView = {
         provider: 'github',
         externalId: '42',
@@ -71,7 +78,7 @@ testPg(
       const observer = owner === first ? second : first;
       const claimed = claims.find((claim) => claim.created)!;
       expect(claimed.projectId).not.toBe(claimed.record.id);
-      expect((await new PgProjects(world.pool).list(actor)).projects).toEqual([]);
+      expect((await pgProjects(world.pool).list(actor)).projects).toEqual([]);
       expect(await observer.list(other)).toEqual([]);
       await expect(observer.get(other, claimed.record.id)).rejects.toMatchObject({
         code: 'project_denied'
@@ -103,12 +110,13 @@ testPg(
         ]
       };
       const publish = (
-        db: Parameters<typeof createImportedProject>[0],
+        tx: Parameters<typeof createImportedProject>[0],
+        projectOwner: ProjectOwner,
         projectId: string,
         files = snapshot,
         commandKey = input.commandKey
       ) =>
-        createImportedProject(db, actor, {
+        createImportedProject(tx, projectOwner, actor, {
           id: projectId,
           name: input.name,
           description: repository.description,
@@ -130,15 +138,15 @@ testPg(
       const gate = new Promise<void>((resolve) => {
         release = resolve;
       });
-      const publishing = owner.publish(actor, claimed.record.id, async (db, projectId) => {
-        await publish(db, projectId);
+      const publishing = owner.publish(actor, claimed.record.id, async (tx, holder, projectId) => {
+        await publish(tx, holder, projectId);
         entered();
         await gate;
       });
       try {
         await Promise.race([started, publishing]);
-        expect((await new PgProjects(world.pool).list(actor)).projects).toEqual([]);
-        expect((await new PgProjects(world.pool).list(other)).projects).toEqual([]);
+        expect((await pgProjects(world.pool).list(actor)).projects).toEqual([]);
+        expect((await pgProjects(world.pool).list(other)).projects).toEqual([]);
       } finally {
         release();
       }
@@ -146,9 +154,9 @@ testPg(
       expect(completed).toMatchObject({ status: 'completed', projectId: claimed.projectId });
       expect((await observer.get(actor, claimed.record.id)).status).toBe('completed');
       expect((await observer.cancel(actor, claimed.record.id)).status).toBe('completed');
-      const projects = await new PgProjects(world.pool).list(actor);
+      const projects = await pgProjects(world.pool).list(actor);
       expect(projects.projects.map((project) => project.id)).toEqual([claimed.projectId]);
-      const files = new PgProjectFiles(world.pool);
+      const files = pgProjectFiles(world.pool);
       expect(
         (await files.list(actor, claimed.projectId)).entries.map((entry) => entry.name).sort()
       ).toEqual(['empty', 'image.bin', 'src']);
@@ -207,12 +215,12 @@ testPg(
         ]
       };
       await expect(
-        first.publish(actor, failed.record.id, async (db, id) => {
-          await publish(db, id, invalid, 'failed-import-command');
+        first.publish(actor, failed.record.id, async (tx, holder, id) => {
+          await publish(tx, holder, id, invalid, 'failed-import-command');
         })
       ).rejects.toMatchObject({ code: 'project_file_too_large' });
       expect((await first.get(actor, failed.record.id)).status).toBe('running');
-      expect((await new PgProjects(world.pool).list(actor)).projects).toHaveLength(1);
+      expect((await pgProjects(world.pool).list(actor)).projects).toHaveLength(1);
       expect(
         (
           await world.pool.query('SELECT id FROM project_files WHERE project_id=$1', [

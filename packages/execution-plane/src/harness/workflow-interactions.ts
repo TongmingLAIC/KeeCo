@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { GraphWaitInteractions } from './graph-waits.js';
 import type { Pool } from 'pg';
-import { PgWorkflowInteractionStore } from './workflow-interactions-pg.js';
+import { postgresEngine } from '@keeco/storage';
+import { SqlWorkflowInteractionStore } from './workflow-interactions-sql.js';
 import type {
   WorkflowInteractionStore,
   WorkflowExecutionAttention,
@@ -505,6 +506,6 @@ export class StoredWorkflowInteractions {
 /** Existing PostgreSQL composition entry; the domain behavior above is storage-neutral. */
 export class WorkflowInteractions extends StoredWorkflowInteractions {
   constructor(pool: Pool, now?: () => Date) {
-    super(new PgWorkflowInteractionStore(pool), now);
+    super(new SqlWorkflowInteractionStore(postgresEngine(pool, { detached: true })), now);
   }
 }

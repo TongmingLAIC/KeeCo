@@ -7,7 +7,7 @@
   gap: 3px;
   min-height: 40px;
 }
-@media (max-width: 600px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .collaboration-event-wait-actions button {
     min-height: 44px;
   }

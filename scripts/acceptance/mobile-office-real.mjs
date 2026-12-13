@@ -190,12 +190,12 @@ ${material}`;
     if (
       !lifecycleChecked &&
       pendingModelCall >= 0 &&
-      binding.execute('SELECT document_id FROM local_document_states', []).rows.length > 0
+      binding.execute('SELECT DISTINCT document_id FROM document_revisions', []).rows.length > 0
     ) {
       lifecycleChecked = true;
       await lifecycle.suspend();
       const committed = binding.execute(
-        'SELECT document_id,revision FROM local_document_states ORDER BY document_id',
+        'SELECT document_id,MAX(version) AS revision FROM document_revisions GROUP BY document_id ORDER BY document_id',
         []
       ).rows;
       report.office.background = {
@@ -208,7 +208,7 @@ ${material}`;
       signal?.throwIfAborted();
       assert.deepEqual(
         binding.execute(
-          'SELECT document_id,revision FROM local_document_states ORDER BY document_id',
+          'SELECT document_id,MAX(version) AS revision FROM document_revisions GROUP BY document_id ORDER BY document_id',
           []
         ).rows,
         committed
@@ -231,7 +231,7 @@ ${material}`;
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
   assert.equal(settled?.payload.status, 'succeeded', JSON.stringify(settled));
-  const rows = binding.execute('SELECT document_id FROM local_document_states', []).rows;
+  const rows = binding.execute('SELECT DISTINCT document_id FROM document_revisions', []).rows;
   for (const row of rows) {
     const document = await invoke('office.read', {
       operation: 'inspect',

@@ -9,8 +9,8 @@ import { SyncError } from './types.js';
  *
  * Composition:
  *   new SyncService({
- *     state: cloud ? new PgSyncStateStore(pool) : new SqliteSyncStateStore(db),
- *     handoff: cloud ? new PgHandoffStore(pool) : new SqliteHandoffStore(db),
+ *     state: cloud ? new SqlSyncStateStore(engine) : await openSqliteSyncStateStore(db),
+ *     handoff: cloud ? new SqlHandoffStore(engine, { owner: 'account' }) : await openSqliteHandoffStore(db),
  *     domains: {
  *       session: new SessionSyncDomain(query, { placeholder }),
  *       artifact: new ArtifactSyncDomain(query, { placeholder }),

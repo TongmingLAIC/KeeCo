@@ -18,13 +18,13 @@ export function localSessionDeliveryAccess(
         params: [scope.tenantId, manifest.sessionId, actor.id]
       },
       {
-        sql: "SELECT json_array(session_id,items,targets,approved_by,source_input_seq,answering_input_seq,execution_scope) AS fact FROM session_delivery_manifests WHERE tenant_id=? AND id=? AND execution_scope='local'",
+        sql: 'SELECT json_array(session_id,items,targets,approved_by,source_input_seq,answering_input_seq,execution_scope) AS fact FROM session_delivery_manifests WHERE tenant_id=? AND id=? AND execution_scope IS NULL',
         params: [scope.tenantId, manifest.manifestId]
       },
       ...manifest.items
         .filter((item) => item.resourceId.startsWith('document:'))
         .map((item) => ({
-          sql: "SELECT r.value AS fact FROM local_document_states d,json_each(d.state,'$.revisions') s,json_each(s.value,'$[1]') r WHERE d.tenant_id=? AND d.owner_user_id=? AND d.document_id=? AND json_extract(r.value,'$[0]')=?",
+          sql: 'SELECT json_array(version,content_digest,format,source_name) AS fact FROM document_revisions WHERE tenant_id=? AND owner_user_id=? AND document_id=? AND version=?',
           params: [
             scope.tenantId,
             actor.id,

@@ -5,9 +5,9 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { createPool, FsObjectStore } from '@keeco/storage';
-import { DocumentContentStore, PgDocumentStore, documentDigest } from '@keeco/document';
-import { PgDocumentRevisionSource } from '@keeco/execution-plane';
+import { createPool, FsObjectStore, postgresEngine } from '@keeco/storage';
+import { DocumentContentStore, SqlDocumentStore, documentDigest } from '@keeco/document';
+import { SqlDocumentRevisionSource } from '@keeco/execution-plane';
 
 it('stores PG document files outside SQL, migrates legacy bytea recoverably and preserves proposal/handoff bytes', async () => {
   const config = await loadConfig('.local/test-database.yaml');
@@ -30,10 +30,11 @@ it('stores PG document files outside SQL, migrates legacy bytea recoverably and 
       '0274_sync_authority.sql',
       '0320_resource_handoff_owners.sql',
       '0337_document_content_references.sql',
-      '0338_document_reference_capacity.sql'
+      '0338_document_reference_capacity.sql',
+      '0890_document_content_bytes.sql'
     ])
       await pool.query(await readFile(`migrations/${name}`, 'utf8'));
-    const store = new PgDocumentStore(pool, files);
+    const store = new SqlDocumentStore(postgresEngine(pool), files);
     await store.commitBatch(actor, id, {
       expectedVersion: 0,
       revision: { id, version: 1, content: bytes, digest, format: 'text', sourceName: 'large.txt' },
@@ -50,13 +51,13 @@ it('stores PG document files outside SQL, migrates legacy bytea recoverably and 
     expect(JSON.stringify(row).length).toBeLessThan(512);
     expect(
       (
-        await new PgDocumentStore(
-          pool,
+        await new SqlDocumentStore(
+          postgresEngine(pool),
           new DocumentContentStore(new FsObjectStore(root))
         ).readDocument(actor, id, 1)
       ).content
     ).toEqual(bytes);
-    const source = new PgDocumentRevisionSource(pool, files);
+    const source = new SqlDocumentRevisionSource(postgresEngine(pool, { detached: true }), files);
     const query = {
       tenantId: actor.tenantId,
       ownerUserId: actor.userId,

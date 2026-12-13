@@ -11,13 +11,12 @@ import {
   type AppStoreOwner
 } from '@keeco/contracts';
 import {
-  SqliteAppStoreCatalog,
-  SqliteAppStoreInstallations,
-  PgAppStoreInstallations,
+  openSqliteAppStoreCatalog,
+  openSqliteAppStoreInstallations,
   type AppStoreCatalog,
   type AppStoreInstallations
 } from '@keeco/plugin-platform/resources';
-import { isolatedAppStorePg } from './helpers/app-store-pg.js';
+import { isolatedAppStorePg, pgAppStoreInstallations } from './helpers/app-store-pg.js';
 import { testHost, testScope, testReceipt } from './helpers/app-store-preparation.js';
 import { preparationReceipt } from '../packages/plugin-platform/dist/resources/preparation-binding.js';
 
@@ -60,13 +59,13 @@ async function fixture(backend: 'sqlite' | 'pg') {
       );
     };
     reopen = async () => {
-      store = new PgAppStoreInstallations(f.peer, f.options);
+      store = pgAppStoreInstallations(f.peer, f.options);
     };
   } else {
     const root = await mkdtemp(join(tmpdir(), 'composition-receipt-'));
     let db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
-    catalog = await SqliteAppStoreCatalog.open(db);
-    store = await SqliteAppStoreInstallations.open(db);
+    catalog = await openSqliteAppStoreCatalog(db);
+    store = await openSqliteAppStoreInstallations(db);
     saveRetainedOperation = async (operation) => {
       await db.query(
         'UPDATE plugin_resource_install_operations SET record_json=?,event_id=? WHERE id=?',
@@ -76,8 +75,8 @@ async function fixture(backend: 'sqlite' | 'pg') {
     reopen = async () => {
       await db.close();
       db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
-      catalog = await SqliteAppStoreCatalog.open(db);
-      store = await SqliteAppStoreInstallations.open(db);
+      catalog = await openSqliteAppStoreCatalog(db);
+      store = await openSqliteAppStoreInstallations(db);
     };
     close = async () => {
       await db.close();

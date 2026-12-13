@@ -8,7 +8,7 @@
   > .sess-browser-activity-row {
   padding-right: 30px;
 }
-@media (hover: none), (max-width: 720px) {
+@media (hover: none), (max-width: 767px) {
   .keeco-sidebar-row > .sess-browser-activity-row,
   .keeco-sidebar-row:is(:hover, :focus-within, :has([aria-expanded='true']))
     > .sess-browser-activity-row {

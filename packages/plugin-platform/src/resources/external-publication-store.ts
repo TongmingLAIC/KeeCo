@@ -1,3 +1,14 @@
+import {
+  StorageEngineError,
+  sqliteCommitFence,
+  sqliteEngine,
+  type CommitFence,
+  type EngineStatement,
+  type EngineValue,
+  type StorageEngine
+} from '@keeco/storage/driver';
+import { migratePluginResources } from './plugin-resource-migrations.js';
+import type { AppStoreDatabase } from './portable-database.js';
 import { newEntityId } from '@keeco/ids';
 import {
   appStoreExternalPublicationQuerySchema,
@@ -29,20 +40,9 @@ export interface ExternalStoredFile {
   artifactId: string;
   upload: ExternalUploadGeneration;
 }
-export interface ExternalPublicationDatabase {
-  query(sql: string, params?: (string | number | null)[]): Promise<Record<string, unknown>[]>;
-  write(
-    statements: { sql: string; params?: (string | number | null)[]; expectRows?: number }[]
-  ): Promise<void>;
-  coordinate<T>(key: string, work: () => Promise<T>): Promise<T>;
-  guard<T>(
-    id: string,
-    generation: number,
-    attemptId: string | null,
-    now: number,
-    work: () => Promise<T>
-  ): Promise<T>;
-}
+const expectationFailed = (error: unknown) =>
+  error instanceof StorageEngineError && error.code === 'engine_expectation_failed';
+
 const jobOf = (row: Record<string, unknown>): ExternalPublicationJob => ({
   definition: JSON.parse(String(row.definition_json)),
   state: JSON.parse(String(row.state_json)),
@@ -51,7 +51,30 @@ const jobOf = (row: Record<string, unknown>): ExternalPublicationJob => ({
 
 /** Durable producer authority. DB coordination never spans scanning or artifact uploads. */
 export class ExternalPublicationStore implements ArtifactReferenceRetainer {
-  constructor(protected readonly database: ExternalPublicationDatabase) {}
+  private readonly database: {
+    query(sql: string, params?: EngineValue[]): Promise<Record<string, unknown>[]>;
+    write(statements: EngineStatement[]): Promise<void>;
+    coordinate<T>(key: string, work: () => Promise<T>): Promise<T>;
+  };
+  /** `fence` is the host's commit fence over the job row a producer holds. */
+  constructor(
+    engine: StorageEngine,
+    private readonly fence: CommitFence
+  ) {
+    this.database = {
+      query: async (sql, params) => (await engine.query(sql, params)).rows,
+      // Only a failed write predicate is a domain conflict.
+      write: async (statements) => {
+        try {
+          await engine.transaction(statements);
+        } catch (error) {
+          if (expectationFailed(error)) throw new AppStoreError('app_store_revision_conflict');
+          throw error;
+        }
+      },
+      coordinate: (key, work) => engine.coordinate(key, work)
+    };
+  }
   coordinate<T>(key: string, work: () => Promise<T>) {
     return this.database.coordinate(key, work);
   }
@@ -371,14 +394,36 @@ export class ExternalPublicationStore implements ArtifactReferenceRetainer {
       });
     });
   }
+  /** What `work` commits takes effect only while `job` still holds its unexpired, unrevoked lease. */
   guard<T>(job: ExternalPublicationJob, work: () => Promise<T>): Promise<T> {
-    return this.database.guard(
-      job.definition.id,
-      job.state.generation,
-      job.state.attemptId,
-      Date.now(),
-      work
-    );
+    const id = job.definition.id;
+    return this.database.coordinate(`external-job:${id}`, async () => {
+      let held = false;
+      try {
+        return await this.fence(
+          [
+            {
+              sql: "SELECT id FROM plugin_resource_external_jobs WHERE id=? AND generation=? AND (attempt_id=? OR (attempt_id IS NULL AND CAST(? AS TEXT) IS NULL)) AND lease_until>? AND revoked_at IS NULL AND status IN ('awaiting-upload','scanning','publishing')",
+              params: [
+                id,
+                job.state.generation,
+                job.state.attemptId,
+                job.state.attemptId,
+                Date.now()
+              ],
+              expectRows: 1
+            }
+          ],
+          () => {
+            held = true;
+            return work();
+          }
+        );
+      } catch (error) {
+        if (!held && expectationFailed(error)) throw new AppStoreError('app_store_operation_stale');
+        throw error;
+      }
+    });
   }
   async renew(job: ExternalPublicationJob, now = Date.now()): Promise<boolean> {
     try {
@@ -481,4 +526,12 @@ export class ExternalPublicationStore implements ArtifactReferenceRetainer {
         }
       : null;
   }
+}
+
+/** A SQLite host creates its resource schema when it opens; the Web host's comes from `migrations/`. */
+export async function openSqliteExternalPublicationStore(
+  db: AppStoreDatabase & Required<Pick<AppStoreDatabase, 'withCommitGuard'>>
+): Promise<ExternalPublicationStore> {
+  await migratePluginResources(db);
+  return new ExternalPublicationStore(sqliteEngine(db), sqliteCommitFence(db));
 }

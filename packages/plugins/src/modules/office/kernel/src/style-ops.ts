@@ -1482,7 +1482,7 @@ export function applyInsertShapes(
   const fragment =
     command.type === 'insertDrawing'
       ? drawingXml(command.layers, id, model.pageWidthEmu, model.pageHeightEmu)
-      : `<p:sp xmlns:p="${NS.presentation}" xmlns:a="${NS.drawing}"><p:nvSpPr><p:cNvPr id="${id}" name="Text ${id}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${command.xEmu}" y="${command.yEmu}"/><a:ext cx="${command.cxEmu}" cy="${command.cyEmu}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0"/><a:lstStyle/>${command.text
+      : `<p:sp xmlns:p="${NS.presentation}" xmlns:a="${NS.drawing}"><p:nvSpPr><p:cNvPr id="${id}" name="Text ${id}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${command.xEmu}" y="${command.yEmu}"/><a:ext cx="${command.cxEmu}" cy="${command.cyEmu}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0"${command.direction ? ` vert="${command.direction}"` : ''}/><a:lstStyle/>${command.text
           .split('\n')
           .map(
             (text) =>

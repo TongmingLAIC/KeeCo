@@ -143,7 +143,7 @@
   flex-wrap: wrap;
   margin-top: var(--keeco-space-4);
 }
-@media (max-width: 560px) {
+@media (max-width: 767px) {
   .device-authorization-page {
     padding: 22px 16px;
   }

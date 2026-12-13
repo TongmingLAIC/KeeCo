@@ -104,7 +104,7 @@ it('submits the meeting through ordinary admission and reads its real run status
     'meeting.notes.update'
   ];
   expect(
-    meetingServiceToolScope(submission, [...discovery, 'office.use', 'project.files.read'])
+    meetingServiceToolScope(submission, [...discovery, 'office.use', 'workspace.files.read'])
   ).toEqual({ kind: 'restricted', tools: discovery });
   expect(meetingServiceToolScope({ ...submission, sessionId: 'other-session' }, discovery)).toEqual(
     { kind: 'refused', reason: 'meeting_organization_authorization_invalid' }

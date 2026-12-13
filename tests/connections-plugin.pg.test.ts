@@ -4,10 +4,10 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool } from '@keeco/storage';
+import { createPool, postgresIsolatedEngine } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { newEntityId } from '@keeco/ids';
-import { PgCredentialStore, credentialKey } from '@keeco/credentials';
+import { SqlCredentialStore, credentialKey } from '@keeco/credentials';
 import { ConnectionsService, createInMemoryTestConnector } from '@keeco/connections';
 
 const endpoint = (connection: string) => {
@@ -35,7 +35,7 @@ suite('connections over the encrypted credential store (isolated PostgreSQL)', (
       accountId = newEntityId();
     const box = new SecretsBox({ masterKey: generateMasterKey() });
     const handle = createInMemoryTestConnector();
-    const store = new PgCredentialStore(pool, box);
+    const store = new SqlCredentialStore(postgresIsolatedEngine(pool), box);
     const options = { store, adapters: [handle.adapter], resolveAccountId: async () => accountId };
     const first = new ConnectionsService(options);
     const restarted = new ConnectionsService(options);

@@ -5,6 +5,7 @@ import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport'
 import { audioRecordingMimeType } from '@keeco/components/advanced/audioRecordingFormat';
 import { SegmentedAudioRecorder, type AudioCheckpoint } from './segmentedAudioRecorder';
 import type { CaptureInterruptionReason } from '@keeco/contracts';
+import { SilenceGate } from './silenceGate';
 // Keep the worklet on the page origin under script-src 'self'. Small assets must
 // not be inlined as data: URLs, which the production CSP also rejects.
 import captureWorkletURL from './asrCapture.worklet.js?url&no-inline';
@@ -26,6 +27,8 @@ export interface StreamingSpeechCaptureOptions {
   /** Meetings keep recording while a transient speech transport reconnects. */
   reconnectSpeech?: boolean;
   asrModelId?: string | undefined;
+  /** Withhold sustained silence from the recognizer; the local recording is unaffected. */
+  gateSilence?: boolean;
   /** Keep a local WebM/Opus copy while sending PCM frames to ASR. */
   recordAudio?: boolean;
   /** Meeting mode must not silently degrade to transcript-only capture. */
@@ -123,6 +126,12 @@ export class StreamingSpeechCapture {
   private speechGap = false;
   private reconnectStartedAtMs: number | undefined;
   private interruptionAtMs: number | undefined;
+  private gate: SilenceGate | null = null;
+
+  /** Audio sent to the recognizer and silence withheld from it, when gating is on. */
+  get recognizedAudio(): { sentMs: number; skippedMs: number } | null {
+    return this.gate && { sentMs: this.gate.sentMs, skippedMs: this.gate.skippedMs };
+  }
 
   /** Monotonic origin shared with audio checkpoints; excludes permission/connection wait. */
   get startedAtPerformance(): number | null {
@@ -147,6 +156,7 @@ export class StreamingSpeechCapture {
     this.speechGap = false;
     this.reconnectStartedAtMs = undefined;
     this.interruptionAtMs = undefined;
+    this.gate = this.options.gateSilence ? new SilenceGate() : null;
     this.handlers.onSpeechStatus?.('');
     this.interruption = undefined;
     this.stopping = null;
@@ -222,7 +232,9 @@ export class StreamingSpeechCapture {
       sink.gain.value = 0;
       node.port.onmessage = (event: MessageEvent<unknown>) => {
         const frame = event.data;
-        if (frame instanceof Int16Array || frame instanceof ArrayBuffer) {
+        if (frame instanceof Int16Array && this.gate) {
+          for (const kept of this.gate.push(frame)) this.sendAudio(kept);
+        } else if (frame instanceof Int16Array || frame instanceof ArrayBuffer) {
           this.sendAudio(frame);
         } else if (
           frame &&

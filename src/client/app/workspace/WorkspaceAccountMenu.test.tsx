@@ -29,7 +29,11 @@ afterEach(() => vi.unstubAllGlobals());
 function Location() {
   const location = useLocation();
   return (
-    <output aria-label="当前位置" data-return={location.state?.settingsReturnTo}>
+    <output
+      aria-label="当前位置"
+      data-search={location.search}
+      data-return={location.state?.settingsReturnTo}
+    >
       {location.pathname}
     </output>
   );
@@ -194,6 +198,38 @@ it('recovers a failed management lookup without granting access from account rol
   expect(screen.queryByRole('menuitem', { name: '平台管理' })).toBeNull();
   fireEvent.click(retry);
   expect(await screen.findByRole('menuitem', { name: '平台管理' })).toBeTruthy();
+});
+
+it('chooses among enterprises over the originating workspace before navigating', async () => {
+  state.user = { ...state.user!, managementAvailable: true };
+  vi.mocked(apiRequest).mockResolvedValue({
+    active: null,
+    scopes: [
+      { tenantId: 'first', userId: 'one', name: '研发团队', roles: ['tenant_admin'] },
+      { tenantId: 'second', userId: 'two', name: '设计团队', roles: ['tenant_admin'] }
+    ]
+  });
+  show();
+  const trigger = screen.getByRole('button', { name: '应用菜单' });
+  async function enterConsole() {
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByRole('menuitem', { name: '控制台' }));
+    return screen.findByRole('dialog', { name: '进入企业管理' });
+  }
+  await enterConsole();
+  expect(screen.getByLabelText('当前位置').textContent).toBe('/files');
+  fireEvent.keyDown(screen.getByRole('button', { name: '取消' }), { key: 'Escape' });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+  expect(screen.getByLabelText('当前位置').getAttribute('data-search')).toBe('?q=doc');
+  const dialog = await enterConsole();
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '管理范围' }));
+  fireEvent.click(await screen.findByText('设计团队'));
+  fireEvent.click(screen.getByRole('button', { name: '进入管理' }));
+  expect(screen.getByLabelText('当前位置').textContent).toBe('/console');
+  expect(screen.getByLabelText('当前位置').getAttribute('data-search')).toBe('?tid=second');
+  expect(dialog.isConnected).toBe(false);
+  expect(vi.mocked(apiRequest).mock.calls.every(([, options]) => !options?.method)).toBe(true);
 });
 
 it('keeps a refused navigation in place and preserves the file location when settings opens', async () => {

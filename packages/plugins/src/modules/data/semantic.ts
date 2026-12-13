@@ -1,5 +1,3 @@
-import { initializeDataChunkSchema } from './owner-schema.js';
-import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import { z } from 'zod';
 import type { SqliteDatabase } from '@keeco/storage';
 import type { DataInvocation } from './contracts.js';
@@ -57,14 +55,7 @@ export function dataCosine(left: number[], right: number[]) {
   );
 }
 export class DataSemanticIndex {
-  private constructor(private readonly db: SqliteDatabase) {}
-  static async open(db: SqliteDatabase) {
-    await initializeDataChunkSchema(db);
-    await migrateLocalOwnerTables(db, 'data_vectors', [
-      { table: 'data_chunk_vectors', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
-    ]);
-    return new DataSemanticIndex(db);
-  }
+  constructor(private readonly db: SqliteDatabase) {}
   async call(
     view: DataReadView,
     models: DataModels,

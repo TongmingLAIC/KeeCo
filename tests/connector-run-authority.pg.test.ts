@@ -1,14 +1,17 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { PgRunStore, buildExecutionBinding, type ExecutionPrincipal } from '@keeco/agent-runtime';
 import { createConnectorRunAuthority } from '@keeco/execution-plane';
 import type { AuthorizationRequest, OperationManifest } from '@keeco/contracts';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
 const test = existsSync(configPath) ? it : it.skip;
@@ -21,7 +24,7 @@ test('restores connector delegation from PostgreSQL through a separate connectio
   const pool = createPool(database, () => {});
   const reader = createPool(database, () => {});
   try {
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const store = new PgRunStore(pool);
     const principal: ExecutionPrincipal = {
       tenantId: newEntityId(),

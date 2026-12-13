@@ -68,10 +68,9 @@ it('keeps inbound/outbound sharing separate and scopes connection checks to thei
     expect(a.getByText('共享给此设备')).toBeTruthy();
     expect(a.getByText('未允许此设备访问本机内容')).toBeTruthy();
     expect(b.getByText('此设备尚未向本机共享会话')).toBeTruthy();
-    fireEvent.click(a.getByRole('button', { name: '更多操作' }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: '检查连接' }));
+    fireEvent.click(a.getByRole('button', { name: '检查连接' }));
     expect(a.getByRole('button', { name: '正在检查…' }).hasAttribute('disabled')).toBe(true);
-    expect(b.getByRole('button', { name: '更多操作' }).hasAttribute('disabled')).toBe(false);
+    expect(b.getByRole('button', { name: '检查连接' }).hasAttribute('disabled')).toBe(false);
     await act(async () => {
       fail(new Error('电脑无法连接'));
     });

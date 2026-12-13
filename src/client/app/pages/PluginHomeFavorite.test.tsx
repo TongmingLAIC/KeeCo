@@ -257,6 +257,73 @@ it('shows catalog summary and tags for a plugin remembered by its short key', as
   expect(card.textContent).toContain('网页自动化');
 });
 
+it.each(['unused', 'catalog', 'composer'])(
+  'hides the bundled creator shortcuts and keeps the recorded KeeCo Creation action (%s)',
+  async (action) => {
+    const items = [
+      ['agent-creator', '智能体创建', 'agent_creator_catalog'],
+      ['skill-creator', '技能创建', 'skill_creator_catalog'],
+      ['keeco-creation', 'KeeCo 创作', 'creation.catalog']
+    ].map(([packageKey, name, operation]) => {
+      const cordis = { sourceNamespace: 'bundled', packageKey };
+      return {
+        packageKey,
+        name,
+        selectable: true,
+        cordisDocument: { product: { ...cordis, name } },
+        selection: { cordis, operations: [operation] }
+      };
+    });
+    const creation = {
+      key: 'keeco-creation',
+      packageKey: '@keeco/plugins/authoring',
+      platformState: 'active',
+      name: 'KeeCo 创作'
+    };
+    apiGet.mockImplementation(async (path) =>
+      path === '/api/v1/session-plugins' ? { items } : { packages: [], platformPlugins: [creation] }
+    );
+    localStorage.setItem(
+      recentScope!,
+      JSON.stringify([
+        { kind: 'plugin', packageKey: 'skill-creator' },
+        { kind: 'agent', id: 'assistant', name: '我的助手', entry: 'card' },
+        { kind: 'plugin', packageKey: 'agent-creator' },
+        ...(action === 'unused' ? [] : [{ kind: 'plugin', packageKey: 'keeco-creation' }])
+      ])
+    );
+    const select = vi.fn();
+    const mention = {
+      id: 'cordis:bundled:keeco-creation',
+      packageKey: creation.key,
+      name: creation.name,
+      description: '',
+      onSelect: select
+    };
+    renderHome(
+      <HomeWelcome
+        pluginMentions={{ options: action === 'composer' ? [mention] : [], loading: false }}
+      />
+    );
+    const recent = within(await screen.findByRole('region', { name: '最近常用' }));
+    expect(recent.getByRole('link', { name: '我的助手' }).getAttribute('href')).toBe(
+      '/agent-cards/assistant'
+    );
+    expect(recent.queryByRole('link', { name: '技能创建' })).toBeNull();
+    expect(recent.queryByRole('link', { name: '智能体创建' })).toBeNull();
+    if (action === 'composer') {
+      fireEvent.click(recent.getByRole('button', { name: creation.name }));
+      expect(select).toHaveBeenCalledOnce();
+    } else if (action === 'catalog') {
+      expect(recent.getByRole('link', { name: 'KeeCo 创作' }).getAttribute('href')).toBe(
+        '/market/plugins?plugin=%40keeco%2Fplugins%2Fauthoring'
+      );
+    } else {
+      expect(recent.queryByText(creation.name)).toBeNull();
+    }
+  }
+);
+
 it('waits for the current execution catalog and drops a shortcut tied to a removed installation', async () => {
   localStorage.setItem(
     recentScope!,

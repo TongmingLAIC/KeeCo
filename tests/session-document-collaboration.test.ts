@@ -1,10 +1,9 @@
-import type { Pool } from 'pg';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ExecutionCommand, SessionDocumentReference } from '@keeco/contracts';
 import { ComputeHost, OfficeService } from '@keeco/office';
 import { InMemoryDocumentStore } from '@keeco/document';
 import { createAgentRunSessionExecutionPort } from '@keeco/execution-plane';
-import { createOfficeUseTarget } from '@keeco/plugins/documents';
+import { createOfficeUseTarget, type OfficeUseDatabase } from '@keeco/plugins/documents';
 import { AgentRunService, InMemoryRunStore } from '@keeco/agent-runtime';
 import { verifySessionDocumentReferences } from '@keeco/plugins/documents';
 import { PDFDocument, PDFHexString, PDFName } from 'pdf-lib';
@@ -74,9 +73,12 @@ async function fixture(pdfSource?: Uint8Array) {
     annotations: []
   };
   const target = createOfficeUseTarget({
-    pool: {
-      query: vi.fn(async () => ({ rowCount: 1, rows: [{ document_references: [reference] }] }))
-    } as unknown as Pool,
+    engine: {
+      query: vi.fn(async () => ({
+        rowCount: 1,
+        rows: [{ ceiling: JSON.stringify({ documentReferences: [reference] }) }]
+      }))
+    } as unknown as OfficeUseDatabase,
     invoke: async (context, operation, body, key, report) => {
       try {
         return await service.invokeWithContext(context, operation, body, key);

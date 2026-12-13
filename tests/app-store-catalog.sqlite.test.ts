@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { isEntityId, newEntityId } from '@keeco/ids';
 import { appStoreKinds, type AppStoreOwner, type AppStoreVersionInput } from '@keeco/contracts';
-import { SqliteAppStoreCatalog, type AppStoreCatalog } from '@keeco/plugin-platform/resources';
+import { openSqliteAppStoreCatalog, type AppStoreCatalog } from '@keeco/plugin-platform/resources';
 
 describe('App Store catalog authority / isolated SQLite', () => {
   let directory: string;
@@ -41,7 +41,7 @@ describe('App Store catalog authority / isolated SQLite', () => {
   beforeEach(async () => {
     directory = await mkdtemp(join(tmpdir(), 'keeco-app-store-'));
     db = await SqliteDatabase.open(join(directory, 'catalog.sqlite'));
-    catalog = await SqliteAppStoreCatalog.open(db);
+    catalog = await openSqliteAppStoreCatalog(db);
   });
   afterEach(async () => {
     await db?.close();
@@ -60,7 +60,7 @@ describe('App Store catalog authority / isolated SQLite', () => {
     const published = await catalog.publish(owner, item.id, version.id, 0);
     await db.close();
     db = await SqliteDatabase.open(join(directory, 'catalog.sqlite'));
-    catalog = await SqliteAppStoreCatalog.open(db);
+    catalog = await openSqliteAppStoreCatalog(db);
     expect(await catalog.getItem(owner, item.id)).toEqual(published);
     expect(await catalog.getVersion(owner, item.id, version.id)).toEqual(version);
     expect(await catalog.listItems(owner, 'external-app')).toHaveLength(1);
@@ -253,7 +253,7 @@ describe('App Store catalog authority / isolated SQLite', () => {
     await db.close();
 
     db = await SqliteDatabase.open(join(directory, 'catalog.sqlite'));
-    catalog = await SqliteAppStoreCatalog.open(db);
+    catalog = await openSqliteAppStoreCatalog(db);
     const items = await catalog.listItems(owner);
     expect(items).toHaveLength(1);
     const published = items[0]!.head.versionId!;

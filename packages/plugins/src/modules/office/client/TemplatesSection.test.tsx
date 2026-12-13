@@ -4,8 +4,10 @@ import { resolve } from 'node:path';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { FileSystemToolbarContext } from '@keeco/components/advanced/fileExplorer/FileSystemToolbarContext';
 import { OfficeTemplateLibraryPreview, TemplatesSection } from './TemplatesSection';
 import { homeRecentScope } from '@keeco/shared/systemAppearance/homeRecentUsage';
+import { LOCAL_TEMPLATES_CHANGED } from '@keeco/shared/host/localResourceEvents';
 
 const invokeOffice = vi.hoisted(() => vi.fn());
 const openOfficePreview = vi.hoisted(() => vi.fn(async () => false));
@@ -743,9 +745,8 @@ it('shows an empty catalog and a missing catalog as different states', async () 
     </MemoryRouter>
   );
   expect((await screen.findByText('没有模板')).closest('.content-state--fill')).toBeTruthy();
-  expect(
-    screen.getByRole('button', { name: '上传模板' }).closest('.content-state--fill')
-  ).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '新建' }));
+  expect(await screen.findByRole('menuitem', { name: '上传模板' })).toBeTruthy();
   unmount();
   invokeOffice.mockRejectedValueOnce(new Error('Office 插件未启用'));
   render(
@@ -754,6 +755,79 @@ it('shows an empty catalog and a missing catalog as different states', async () 
     </MemoryRouter>
   );
   expect((await screen.findByRole('alert')).textContent).toContain('Office 插件未启用');
+});
+
+it('browses template folders and returns from a template to its folder in Files', async () => {
+  invokeOffice.mockImplementation(async (operation: string) => ({
+    templates:
+      operation === 'listtemplates'
+        ? [
+            theme,
+            { ...theme, templateId: 'notice', name: '通知', kind: 'template', format: 'docx' }
+          ]
+        : []
+  }));
+  const toolbar = render(<div aria-label="文件工具栏" />).getByLabelText('文件工具栏');
+  render(
+    <MemoryRouter initialEntries={['/files?section=templates']}>
+      <FileSystemToolbarContext.Provider value={toolbar}>
+        <TemplatesSection />
+      </FileSystemToolbarContext.Provider>
+    </MemoryRouter>
+  );
+  await screen.findByRole('button', { name: '内容模板' });
+  const commands = within(toolbar);
+  expect(commands.getByRole('button', { name: '新建' })).toBeTruthy();
+  expect(commands.queryByRole('group', { name: '所选文件操作' })).toBeNull();
+  expect(commands.getByRole('combobox', { name: '排序方式' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('checkbox', { name: '全选' }));
+  expect(screen.getByRole('checkbox', { name: '选择 内容模板' })).toHaveProperty('checked', true);
+  expect(commands.queryByRole('button', { name: '上传模板' })).toBeNull();
+  expect(commands.queryByRole('button', { name: '品牌' })).toBeNull();
+  fireEvent.click(commands.getByRole('button', { name: '文件操作' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '品牌' }));
+  await screen.findByText('暂无品牌');
+  fireEvent.click(screen.getByRole('button', { name: '返回文件列表' }));
+  const area = within(await screen.findByLabelText('模板文件区域'));
+  await area.findByRole('button', { name: '内容模板' });
+  fireEvent.click(commands.getByRole('button', { name: '输入文件夹路径' }));
+  const address = commands.getByRole('textbox', { name: '文件夹路径' });
+  fireEvent.change(address, { target: { value: 'cd /主题' } });
+  fireEvent.submit(address.closest('form')!);
+  fireEvent.click(await area.findByRole('button', { name: '商务汇报' }));
+  const preview = within(await screen.findByRole('region', { name: '预览' }));
+  expect(preview.getByRole('heading', { name: '商务汇报' })).toBeTruthy();
+  fireEvent.click(preview.getByRole('button', { name: '返回文件列表' }));
+  const row = within(screen.getByLabelText('模板文件区域')).getByRole('button', {
+    name: '商务汇报'
+  });
+  expect(document.activeElement).toBe(row);
+  fireEvent.click(commands.getByRole('button', { name: '上级文件夹' }));
+  expect(
+    within(screen.getByLabelText('模板文件区域')).getByRole('button', { name: '主题' })
+  ).toBeTruthy();
+});
+
+it('shows nested disk folders and refreshes the current template directory after a rename', async () => {
+  let current = { ...theme, name: '会议提纲', localPath: '报告/每周/会议提纲.pptx' };
+  invokeOffice.mockImplementation(async (operation: string) => ({
+    templates: operation === 'listtemplates' ? [current] : []
+  }));
+  render(
+    <MemoryRouter
+      initialEntries={[
+        '/files?section=templates&templateFolder=' + encodeURIComponent('disk:报告/每周')
+      ]}
+    >
+      <TemplatesSection />
+    </MemoryRouter>
+  );
+  const area = within(await screen.findByLabelText('模板文件区域'));
+  expect(await area.findByRole('button', { name: '会议提纲' })).toBeTruthy();
+  current = { ...current, name: '会议纪要', localPath: '报告/每周/会议纪要.pptx' };
+  fireEvent(window, new Event(LOCAL_TEMPLATES_CHANGED));
+  expect(await screen.findByRole('button', { name: '会议纪要' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '会议提纲' })).toBeNull();
 });
 
 it('uploads a personal template and opens it', async () => {

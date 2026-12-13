@@ -97,24 +97,77 @@ const TARGET_PROVIDER_SELECT = `id, tenant_id, provider_key, name, base_url, cre
   ${numericText('rpm_limit')}, ${numericText('tpm_limit')}, status, owner_user_id, deleted,
   ${tsUtc('created_at')}, ${tsUtc('updated_at')}`;
 
-const TARGET_MODEL_COLUMNS = `id, tenant_id, provider_id, owner_user_id, model_id, legacy_model_ids,
+const TARGET_MODEL_COLUMNS = `id, tenant_id, provider_id, owner_user_id, model_id,
   upstream_model_id, upstream_model_name, base_model_name, name, model_vendor,
-  model_types, model_features, protocol_capabilities, web_search_enabled, context_length,
+  protocol_capabilities, web_search_enabled, context_length,
   max_output_tokens, model_source, pricing, status, deleted, created_at, updated_at`;
 
-const TARGET_MODEL_SELECT = `id, tenant_id, provider_id, owner_user_id, model_id, legacy_model_ids,
+function modelList(targetSchema: string, field: string, column: string): string {
+  return `COALESCE((SELECT array_agg(l.value ORDER BY l.position)
+    FROM ${qualifyTable(targetSchema, 'model_list_values')} l
+    WHERE l.model_id = m.id AND l.field = '${field}'), '{}'::text[]) AS ${column}`;
+}
+
+function targetModels(targetSchema: string): string {
+  return `SELECT id, tenant_id, provider_id, owner_user_id, model_id,
+  ${modelList(targetSchema, 'legacy_model_id', 'legacy_model_ids')},
   upstream_model_id, upstream_model_name, base_model_name, name #>> '{}' AS display_name, model_vendor,
-  model_types, model_features, ${jsonbText('protocol_capabilities')}, web_search_enabled,
+  ${modelList(targetSchema, 'model_type', 'model_types')},
+  ${modelList(targetSchema, 'model_feature', 'model_features')},
+  ${jsonbText('protocol_capabilities')}, web_search_enabled,
   ${numericText('context_length')}, ${numericText('max_output_tokens')}, model_source,
-  ${jsonbText('pricing')}, status, deleted, ${tsUtc('created_at')}, ${tsUtc('updated_at')}`;
+  ${jsonbText('pricing')}, status, deleted, ${tsUtc('created_at')}, ${tsUtc('updated_at')}
+  FROM ${qualifyTable(targetSchema, 'models')} m ORDER BY id`;
+}
 
 const TARGET_ROUTE_COLUMNS = `id, tenant_id, model_catalog_id, provider_id, upstream_model_id,
-  priority, weight, compliance_tags, protocol_capabilities, protocol, status, route_kind,
+  priority, weight, protocol_capabilities, protocol, status, route_kind,
   deleted, created_at, updated_at`;
 
-const TARGET_ROUTE_SELECT = `id, tenant_id, model_catalog_id, provider_id, upstream_model_id,
-  priority, weight, compliance_tags, ${jsonbText('protocol_capabilities')}, protocol, status, route_kind,
-  deleted, ${tsUtc('created_at')}, ${tsUtc('updated_at')}`;
+function targetRoutes(targetSchema: string): string {
+  return `SELECT id, tenant_id, model_catalog_id, provider_id, upstream_model_id, priority, weight,
+  COALESCE((SELECT array_agg(t.tag ORDER BY t.position)
+    FROM ${qualifyTable(targetSchema, 'model_route_compliance_tags')} t
+    WHERE t.route_id = r.id), '{}'::text[]) AS compliance_tags,
+  ${jsonbText('protocol_capabilities')}, protocol, status, route_kind,
+  deleted, ${tsUtc('created_at')}, ${tsUtc('updated_at')}
+  FROM ${qualifyTable(targetSchema, 'model_routes')} r ORDER BY id`;
+}
+
+/** Stores a model's legacy ids, types and features as its list rows. */
+export async function insertModelLists(
+  client: Pick<PoolClient, 'query'>,
+  table: string,
+  model: {
+    readonly id: string;
+    readonly legacy_model_ids: readonly string[];
+    readonly model_types: readonly string[];
+    readonly model_features: readonly string[];
+  }
+): Promise<void> {
+  await client.query(
+    `INSERT INTO ${table} (model_id, field, position, value)
+     SELECT $1, list.field, item.ordinality - 1, item.value
+       FROM (VALUES ('legacy_model_id', $2::text[]), ('model_type', $3::text[]),
+         ('model_feature', $4::text[])) AS list(field, items)
+      CROSS JOIN LATERAL unnest(list.items) WITH ORDINALITY AS item(value, ordinality)`,
+    [model.id, model.legacy_model_ids, model.model_types, model.model_features]
+  );
+}
+
+/** Stores a route's compliance tags as its tag rows. */
+export async function insertRouteTags(
+  client: Pick<PoolClient, 'query'>,
+  table: string,
+  route: { readonly id: string; readonly compliance_tags: readonly string[] }
+): Promise<void> {
+  await client.query(
+    `INSERT INTO ${table} (route_id, position, tag)
+     SELECT $1, item.ordinality - 1, item.value
+       FROM unnest($2::text[]) WITH ORDINALITY AS item(value, ordinality)`,
+    [route.id, route.compliance_tags]
+  );
+}
 
 const GRANT_TARGET_SELECT = `id, tenant_id, model_catalog_id, scope, subject_id, status, deleted,
   ${tsUtc('created_at')}`;
@@ -207,12 +260,8 @@ export class PgLegacyImportStore implements LegacyImportStore {
     const providers = await this.pool.query(
       `SELECT ${TARGET_PROVIDER_SELECT} FROM ${qualifyTable(targetSchema, 'model_providers')} ORDER BY id`
     );
-    const models = await this.pool.query(
-      `SELECT ${TARGET_MODEL_SELECT} FROM ${qualifyTable(targetSchema, 'models')} ORDER BY id`
-    );
-    const routes = await this.pool.query(
-      `SELECT ${TARGET_ROUTE_SELECT} FROM ${qualifyTable(targetSchema, 'model_routes')} ORDER BY id`
-    );
+    const models = await this.pool.query(targetModels(targetSchema));
+    const routes = await this.pool.query(targetRoutes(targetSchema));
     const grants = await this.pool.query(
       `SELECT ${GRANT_TARGET_SELECT} FROM ${qualifyTable(targetSchema, 'model_grants')} ORDER BY id`
     );
@@ -392,12 +441,8 @@ export class PgLegacyImportStore implements LegacyImportStore {
     const providers = await client.query(
       `SELECT ${TARGET_PROVIDER_SELECT} FROM ${qualifyTable(targetSchema, 'model_providers')} ORDER BY id`
     );
-    const models = await client.query(
-      `SELECT ${TARGET_MODEL_SELECT} FROM ${qualifyTable(targetSchema, 'models')} ORDER BY id`
-    );
-    const routes = await client.query(
-      `SELECT ${TARGET_ROUTE_SELECT} FROM ${qualifyTable(targetSchema, 'model_routes')} ORDER BY id`
-    );
+    const models = await client.query(targetModels(targetSchema));
+    const routes = await client.query(targetRoutes(targetSchema));
     const grants = await client.query(
       `SELECT ${GRANT_TARGET_SELECT} FROM ${qualifyTable(targetSchema, 'model_grants')} ORDER BY id`
     );
@@ -479,25 +524,23 @@ export class PgLegacyImportStore implements LegacyImportStore {
     checkpoints: LegacyImportCheckpoint[]
   ): Promise<void> {
     const table = qualifyTable(plan.targetSchema, 'models');
+    const lists = qualifyTable(plan.targetSchema, 'model_list_values');
     for (const row of plan.selected.models) {
       if (inventory.models.has(row.id)) continue;
       await client.query(
         `INSERT INTO ${table} (${TARGET_MODEL_COLUMNS})
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15,$16::bigint,$17,$18,$19::jsonb,$20,false,$21::timestamptz,$22::timestamptz)`,
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13::bigint,$14,$15,$16::jsonb,$17,false,$18::timestamptz,$19::timestamptz)`,
         [
           row.id,
           row.tenant_id,
           row.provider_id,
           row.owner_user_id,
           row.model_id,
-          row.legacy_model_ids,
           row.upstream_model_id,
           row.upstream_model_name,
           row.base_model_name,
           JSON.stringify(row.display_name),
           row.model_vendor,
-          row.model_types,
-          row.model_features,
           jsonParam(row.protocol_capabilities, `models.${row.id}.protocol_capabilities`),
           row.web_search_enabled,
           row.context_length,
@@ -509,6 +552,7 @@ export class PgLegacyImportStore implements LegacyImportStore {
           row.updated_at
         ]
       );
+      await insertModelLists(client, lists, row);
     }
     await this.recordCheckpoint(
       client,
@@ -527,11 +571,12 @@ export class PgLegacyImportStore implements LegacyImportStore {
     checkpoints: LegacyImportCheckpoint[]
   ): Promise<void> {
     const table = qualifyTable(plan.targetSchema, 'model_routes');
+    const tags = qualifyTable(plan.targetSchema, 'model_route_compliance_tags');
     for (const row of plan.selected.routes) {
       if (inventory.routes.has(row.id)) continue;
       await client.query(
         `INSERT INTO ${table} (${TARGET_ROUTE_COLUMNS})
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12,false,$13::timestamptz,$14::timestamptz)`,
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,false,$12::timestamptz,$13::timestamptz)`,
         [
           row.id,
           row.tenant_id,
@@ -540,7 +585,6 @@ export class PgLegacyImportStore implements LegacyImportStore {
           row.upstream_model_id,
           row.priority,
           row.weight,
-          row.compliance_tags,
           jsonParam(row.protocol_capabilities, `model_routes.${row.id}.protocol_capabilities`),
           row.protocol,
           row.status,
@@ -549,6 +593,7 @@ export class PgLegacyImportStore implements LegacyImportStore {
           row.updated_at
         ]
       );
+      await insertRouteTags(client, tags, row);
     }
     await this.recordCheckpoint(
       client,

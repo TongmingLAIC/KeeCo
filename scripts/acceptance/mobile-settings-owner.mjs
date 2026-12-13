@@ -80,7 +80,7 @@ try {
     for (const name of ['我的账号', '账号', '账号与设备'])
       assert.equal(await page.getByText(name, { exact: true }).count(), 0, name);
     assert.equal(await page.getByRole('button', { name: '登录 KeeCo', exact: true }).count(), 0);
-    assert.equal(await page.locator('.mobile-settings-identity').count(), 0);
+    assert.equal(await page.locator('.settings-identity').count(), 0);
   };
   for (const width of [390, 320, 1440]) {
     await page.setViewportSize({ width, height: 900 });

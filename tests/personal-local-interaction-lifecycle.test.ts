@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import WebSocket from 'ws';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 // Both owner bootstraps mount the real plugin catalog before opening their sockets.
 it('rejects unowned upgrades and closes a local host with active interaction sockets', async () => {

@@ -1,4 +1,4 @@
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 /**
  * F01.5: the startup adoption scan's SELECT semantics on REAL
  * PostgreSQL. WRITTEN, NOT RUN — executed in the unified verification phase
@@ -21,7 +21,7 @@ import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import {
   AgentRunService,
   LocalTrustedTarget,
@@ -99,7 +99,7 @@ describe.skipIf(!existsSync(configPath))('F01.5 startup adoption scan (PostgreSQ
     const loaded = await loadConfig(configPath);
     if (!loaded.database) throw new Error('Integration database is not configured');
     pool = createPool({ ...loaded.database, schema, maxConnections: 3 }, () => undefined);
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     store = new PgRunStore(pool);
     // The synthetic seals below must reference real publication rows —
     // migration 0131 put an FK on agent_runs.composition_publication_id, and

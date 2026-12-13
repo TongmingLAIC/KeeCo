@@ -1,12 +1,13 @@
 /** Actual Web composition, isolated PG/account/cookie/attachments and shared UI.
  * Feishu HTTP protocol is controlled; no real provider or model calls. */
 import assert from 'node:assert/strict';
+import { postgresIsolatedEngine } from '@keeco/storage';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { newEntityId } from '@keeco/ids';
-import { credentialKey, PgCredentialStore } from '@keeco/credentials';
-import { PgConnectionCoreStore } from '@keeco/connections';
+import { credentialKey, SqlCredentialStore } from '@keeco/credentials';
+import { SqlConnectionCoreStore } from '@keeco/connections';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { accountCookie, accountWorld } from '../../tests/helpers/account-world.js';
 
@@ -47,8 +48,11 @@ try {
   const userId = await world.accounts.ensureOwnerContext(account.principal.authentication);
   const user = await world.store.getUser(userId);
   assert.ok(user);
-  const credentials = new PgCredentialStore(world.pool, new SecretsBox({ masterKey }));
-  const core = new PgConnectionCoreStore(world.pool, world.config.database!.schema);
+  const credentials = new SqlCredentialStore(
+    postgresIsolatedEngine(world.pool),
+    new SecretsBox({ masterKey })
+  );
+  const core = new SqlConnectionCoreStore(postgresIsolatedEngine(world.pool));
   const id = newEntityId();
   const key = credentialKey('connection', id);
   const legacy = {

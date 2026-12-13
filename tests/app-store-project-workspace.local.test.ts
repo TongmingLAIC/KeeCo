@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, it, vi } from 'vitest';
 import { configSchema } from '@keeco/config';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 it('preserves original Git and file authority across revoke, restart and restoration', async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-project-workspace-policy-')));

@@ -1,14 +1,17 @@
 import { createModelProviderFetch } from '@keeco/model-gateway';
-import { boundedTestDatabase } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { Context } from '@keeco/cordis';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { PgRunStore } from '@keeco/agent-runtime';
 import {
   CollaborationService,
@@ -63,7 +66,7 @@ describePg('archived preferences with the current execution worker', () => {
     let worker: Awaited<ReturnType<typeof composeExecutionWorker>> | undefined;
     let socket: WebSocket | undefined;
     try {
-      await migrate(current, resolve('migrations'), schema);
+      await migrateTestSchema(current, schema);
       const config = configSchema.parse({
         database,
         logging: { level: 'silent' },
@@ -389,7 +392,7 @@ describePg('archived preferences with the current execution worker', () => {
       await api?.app.close();
       await new Promise<void>((done) => provider.close(() => done()));
       await history.close();
-      await current.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(current, schema);
       await current.end();
     }
   }, 30_000);

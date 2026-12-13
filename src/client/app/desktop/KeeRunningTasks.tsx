@@ -1,0 +1,45 @@
+import { useId } from 'react';
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
+import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { HomeRunningAgents, HomeRunningAgentScope } from './HomeRunningAgents';
+import type { useRunningAgents } from './useRunningAgents';
+import './KeeRunningTasks.css';
+
+export default function KeeRunningTasks({
+  running,
+  count
+}: {
+  running: ReturnType<typeof useRunningAgents>;
+  count: number;
+}) {
+  useInterfaceLanguage();
+  const heading = useId();
+  const snapshot = !running.isError ? running.data : undefined;
+
+  return (
+    <section className="kee-running-tasks" aria-labelledby={heading}>
+      <div className="kee-running-tasks-header">
+        <h2 id={heading}>{copy('正在运行')}</h2>
+        <span className="kee-running-tasks-summary" role="status">
+          {count > 0 && copy('{{count}} 项任务正在运行', { count })}
+        </span>
+        {snapshot && <HomeRunningAgentScope originalApps={snapshot.originalApps} />}
+      </div>
+      {running.isError ? (
+        <LoadFailure
+          title={copy('执行状态读取失败')}
+          onRetry={running.refetch}
+          isFetching={running.isFetching}
+        />
+      ) : running.isPending ? (
+        <p role="status" className="kee-running-tasks-state">
+          {copy('正在读取执行状态')}
+        </p>
+      ) : snapshot?.agents.length ? (
+        <HomeRunningAgents agents={snapshot.agents} inline />
+      ) : (
+        <p className="kee-running-tasks-state">{copy('暂无正在运行的任务')}</p>
+      )}
+    </section>
+  );
+}

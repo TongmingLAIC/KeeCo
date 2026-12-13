@@ -151,6 +151,12 @@ button.leading {
   }
 }
 
+@media (hover: none) {
+  .trailing {
+    opacity: 1;
+  }
+}
+
 .trailingOpen {
   opacity: 1;
 }

@@ -6,8 +6,9 @@ import {
   DevicePrincipalFacet,
   IdentityService,
   LoginThrottle,
-  PgIdentityStore,
+  SqlIdentityStore,
   createCompositePrincipalPlugin,
+  purgePersonalHostData,
   type DeviceCredentialAuthority
 } from '@keeco/identity';
 import {
@@ -15,7 +16,7 @@ import {
   teamSpacesRegistration,
   type Composition
 } from '@keeco/plugins';
-import type { createPool } from '@keeco/storage';
+import { postgresEngine, type createPool } from '@keeco/storage';
 import { createSessionGuard, readSessionToken, type SessionGuard } from '../../session-auth.js';
 
 type Pool = ReturnType<typeof createPool>;
@@ -30,7 +31,7 @@ export interface IdentityAssemblyDeps {
 }
 
 export interface IdentityAssembly {
-  readonly identityStore: PgIdentityStore | null;
+  readonly identityStore: SqlIdentityStore | null;
   readonly accountIdentityFiber: Fiber | null;
   readonly teamSpaceFiber: Fiber | null;
   readonly identity: IdentityService | null;
@@ -96,7 +97,11 @@ export async function loadAccountMemberships(
  */
 export async function assembleIdentity(deps: IdentityAssemblyDeps): Promise<IdentityAssembly> {
   const { pool, config, composition, context } = deps;
-  const identityStore = pool ? new PgIdentityStore(pool) : null;
+  const identityStore = pool
+    ? new SqlIdentityStore(postgresEngine(pool, { detached: true }), {
+        purgeHost: purgePersonalHostData
+      })
+    : null;
   const identity =
     deps.identityOverride ??
     (identityStore

@@ -69,11 +69,7 @@ createRoot(document.getElementById('root')!).render(
   >
     <App>
       <div
-        className={
-          location.search.includes('session')
-            ? 'sess-collaboration'
-            : 'files-workbench files-workbench-with-navigation'
-        }
+        className={location.search.includes('session') ? 'sess-collaboration' : 'files-workbench'}
         style={
           location.search.includes('session')
             ? { height: '100%', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 45%)' }

@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { PgRunStore } from '@keeco/agent-runtime';
-import { PgHumanDecisions } from '@keeco/plugin-platform';
+import { HumanDecisions } from '@keeco/plugin-platform';
+import { postgresEngine } from '@keeco/storage';
 import { AGENT_COMPLETION_DECISION } from '@keeco/harness';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 
@@ -24,8 +25,8 @@ it('shares historical preferences and durable decision authority across PostgreS
     ).rows[0]!;
     const actor = { accountId, userId: String(owner.id), tenantId: String(owner.tenant_id) };
     const store = new PgRunStore(world.pool);
-    const first = new PgHumanDecisions(world.pool, store);
-    const second = new PgHumanDecisions(world.pool, store);
+    const first = new HumanDecisions(postgresEngine(world.pool), store, undefined, 'account');
+    const second = new HumanDecisions(postgresEngine(world.pool), store, undefined, 'account');
     expect(
       (
         await world.app.inject({

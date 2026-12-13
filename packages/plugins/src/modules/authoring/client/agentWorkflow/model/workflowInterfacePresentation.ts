@@ -1,4 +1,5 @@
 import type { WorkflowSpec } from '@keeco/plugins/agents/client/lifecycle';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { Workflow } from '@keeco/shared/api/types/workflow';
 import { presentWorkflowReleaseStatus } from './workflowListPresentation';
 
@@ -9,7 +10,7 @@ const SCHEMA_TYPE_LABELS: Record<string, string> = {
   boolean: '布尔',
   object: '对象',
   array: '列表',
-  null: '空'
+  null: '空值'
 };
 
 const TRIGGER_LABELS: Record<string, string> = {
@@ -32,28 +33,29 @@ function schemaForReference(spec: WorkflowSpec, schemaRef: string) {
 function schemaTypeLabel(schema: { type: string; items?: { type: string } }): string {
   if (schema.type === 'array') {
     const item = schema.items ? SCHEMA_TYPE_LABELS[schema.items.type] : undefined;
-    return item ? `${item}列表` : '列表';
+    return item ? interfaceCopy('{{v0}}列表', { v0: interfaceCopy(item) }) : interfaceCopy('列表');
   }
-  return SCHEMA_TYPE_LABELS[schema.type] ?? schema.type;
+  const label = SCHEMA_TYPE_LABELS[schema.type];
+  return label ? interfaceCopy(label) : schema.type;
 }
 
-export function presentWorkflowSchemaFields(spec: WorkflowSpec, schemaRef: string): string[] {
+export function presentWorkflowSchemaFields(spec: WorkflowSpec, schemaRef: string) {
   const schema = schemaForReference(spec, schemaRef);
-  if (!schema) return ['尚未定义'];
+  if (!schema) return interfaceCopy('尚未定义');
   if (schema.type !== 'object' || schema.properties.length === 0) {
-    return [schemaTypeLabel(schema)];
+    return schemaTypeLabel(schema);
   }
-  return schema.properties.map((property) => {
-    const required = schema.required.includes(property.name);
-    const type = schemaTypeLabel(property.schema);
-    return required ? `${property.name} · ${type} · 必填` : `${property.name} · ${type}`;
-  });
+  return schema.properties.map((property) => ({
+    name: property.name,
+    type: schemaTypeLabel(property.schema),
+    required: schema.required.includes(property.name)
+  }));
 }
 
 export function presentWorkflowTriggers(spec: WorkflowSpec): string[] {
-  if (spec.triggerContract.triggers.length === 0) return ['尚未配置'];
+  if (spec.triggerContract.triggers.length === 0) return [interfaceCopy('尚未配置')];
   return spec.triggerContract.triggers.map((trigger) => {
-    const label = TRIGGER_LABELS[trigger.kind] ?? trigger.kind;
+    const label = interfaceCopy(TRIGGER_LABELS[trigger.kind] ?? trigger.kind);
     if (trigger.kind === 'http') return `${label} · ${trigger.http.method} ${trigger.http.path}`;
     if (trigger.kind === 'schedule') return `${label} · ${trigger.schedule.cron}`;
     return label;
@@ -70,19 +72,21 @@ export function presentWorkflowCanvasMeta(input: {
   const scope = input.scopeName?.trim();
   const check =
     input.authoredNodeCount === 0
-      ? '尚未编排'
+      ? interfaceCopy('尚未编排')
       : input.issueCount > 0
-        ? `${input.issueCount} 项待处理`
-        : '检查通过';
+        ? interfaceCopy('{{v0}} 项待处理', { v0: input.issueCount })
+        : interfaceCopy('检查通过');
   const release =
     !input.releaseStatus || input.releaseStatus === 'not_released'
       ? '尚未发布'
       : presentWorkflowReleaseStatus(input.releaseStatus).label;
   return [
-    scope ? `${scope}资源` : undefined,
-    input.draftVersion != null ? `草稿修订 ${input.draftVersion}` : undefined,
+    scope ? interfaceCopy('{{scope}}资源', { scope }) : undefined,
+    input.draftVersion != null
+      ? interfaceCopy('草稿修订 {{version}}', { version: input.draftVersion })
+      : undefined,
     check,
-    release
+    interfaceCopy(release)
   ]
     .filter((part) => part)
     .join(' · ');

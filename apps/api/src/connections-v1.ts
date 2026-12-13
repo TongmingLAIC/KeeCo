@@ -180,7 +180,7 @@ function authMethodErrorStatus(error: AuthMethodError): number {
   if (error.code.startsWith('token_exchange_http_')) return 502;
   // 提供方拒绝（device_access_denied / oauth_* 等）。
   if (error.code.startsWith('device_') || error.code.startsWith('oauth_')) return 403;
-  return 409;
+  return 400;
 }
 
 const INVOKE_ERROR_STATUS: Record<string, number> = {
@@ -211,9 +211,8 @@ function sendError(reply: FastifyReply, status: number, code: string, message: s
   return reply.code(status).send({ error: { code, message } });
 }
 
-/** 认证方式内部失败必须映射成可操作的错误，不能冒泡成通用 500。 */
 function sendAuthMethodError(reply: FastifyReply, error: AuthMethodError) {
-  return sendError(reply, error.retryable ? 503 : 400, error.code, error.message);
+  return sendError(reply, authMethodErrorStatus(error), error.code, error.message);
 }
 
 export function registerConnectionsV1Routes(
@@ -352,11 +351,9 @@ export function registerConnectionsV1Routes(
       return await auth.view(begun.attemptId, context.scope);
     } catch (error) {
       if (error instanceof ConnectionManagementError) return sendManagementError(reply, error);
-      if (error instanceof AuthMethodError)
-        return sendError(reply, authMethodErrorStatus(error), error.code, error.message);
+      if (error instanceof AuthMethodError) return sendAuthMethodError(reply, error);
       if (error instanceof ConnectionAuthError)
         return sendError(reply, authErrorStatus(error), error.code, error.message);
-      if (error instanceof AuthMethodError) return sendAuthMethodError(reply, error);
       throw error;
     }
   });
@@ -378,11 +375,9 @@ export function registerConnectionsV1Routes(
       return await auth.view(id, context.scope);
     } catch (error) {
       if (error instanceof ConnectionManagementError) return sendManagementError(reply, error);
-      if (error instanceof AuthMethodError)
-        return sendError(reply, authMethodErrorStatus(error), error.code, error.message);
+      if (error instanceof AuthMethodError) return sendAuthMethodError(reply, error);
       if (error instanceof ConnectionAuthError)
         return sendError(reply, authErrorStatus(error), error.code, error.message);
-      if (error instanceof AuthMethodError) return sendAuthMethodError(reply, error);
       throw error;
     }
   });
@@ -411,11 +406,9 @@ export function registerConnectionsV1Routes(
       return await auth.view(id, context.scope);
     } catch (error) {
       if (error instanceof ConnectionManagementError) return sendManagementError(reply, error);
-      if (error instanceof AuthMethodError)
-        return sendError(reply, authMethodErrorStatus(error), error.code, error.message);
+      if (error instanceof AuthMethodError) return sendAuthMethodError(reply, error);
       if (error instanceof ConnectionAuthError)
         return sendError(reply, authErrorStatus(error), error.code, error.message);
-      if (error instanceof AuthMethodError) return sendAuthMethodError(reply, error);
       throw error;
     }
   });
@@ -437,11 +430,9 @@ export function registerConnectionsV1Routes(
       return { canceled: true };
     } catch (error) {
       if (error instanceof ConnectionManagementError) return sendManagementError(reply, error);
-      if (error instanceof AuthMethodError)
-        return sendError(reply, authMethodErrorStatus(error), error.code, error.message);
+      if (error instanceof AuthMethodError) return sendAuthMethodError(reply, error);
       if (error instanceof ConnectionAuthError)
         return sendError(reply, authErrorStatus(error), error.code, error.message);
-      if (error instanceof AuthMethodError) return sendAuthMethodError(reply, error);
       throw error;
     }
   });

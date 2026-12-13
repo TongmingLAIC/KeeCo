@@ -35,6 +35,7 @@ export {
   measureAssembly,
   nativeReferenceRequest,
   nativeSessionHistoryContext,
+  contextInputCapacity,
   resolveNativeCapacity,
   type NativeCapacityResolver,
   type NativeSessionHistoryContext,
@@ -181,7 +182,6 @@ export {
   GraphSessionCompositions,
   type GraphSessionCompositionPort
 } from './session-plugins.js';
-export { createSqliteLedgerNativeRunResolver } from './native-tool-bridge.js';
 
 export {
   GraphWaitInteractions,

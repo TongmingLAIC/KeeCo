@@ -1,4 +1,3 @@
-import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 /** Structural delivery contract; it does not claim to verify answer semantics. */
 export function dataAnswerReferences(value: unknown): string[] {
   if (!value || typeof value !== 'object') return [];
@@ -37,18 +36,7 @@ import type { SqliteDatabase } from '@keeco/storage';
 
 /** Delivery constraints belong to the durable run ledger, not a renderer or plugin lifetime. */
 export class DataAnswerLedger {
-  private constructor(private readonly db: SqliteDatabase) {}
-  static async open(db: SqliteDatabase) {
-    await db.migrate('data-answer-delivery', 1, [
-      {
-        sql: 'CREATE TABLE data_answer_delivery(run_id TEXT PRIMARY KEY REFERENCES agent_runs(id) ON DELETE CASCADE, account_id TEXT NOT NULL, binding_id TEXT NOT NULL, source_references TEXT NOT NULL)'
-      }
-    ]);
-    await migrateLocalOwnerTables(db, 'data_delivery', [
-      { table: 'data_answer_delivery', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
-    ]);
-    return new DataAnswerLedger(db);
-  }
+  constructor(private readonly db: SqliteDatabase) {}
   async record(subjectId: string, runId: string, bindingId: string, result: unknown) {
     const references = dataAnswerReferences(result);
     if (!references.length) return;

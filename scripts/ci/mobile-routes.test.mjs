@@ -1,0 +1,215 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { runMobileRouteCheck } from '../check-mobile-routes.mjs';
+import { collectApiRoutes } from '../lib/api-routes.mjs';
+import { extractMobileRoutes, regexPaths } from '../lib/mobile-routes.mjs';
+import { parseSource } from '../lib/ast-imports.mjs';
+
+const TRANSPORT = 'src/client/shared/api/mobileNativeTransport.ts';
+
+function fixture(t, files) {
+  const root = mkdtempSync(join(tmpdir(), 'keeco-mobile-routes-test-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const [file, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), content);
+  }
+  return root;
+}
+
+const keys = (routes) => routes.map((route) => `${route.method} ${route.path}`).sort();
+
+test('backend routes resolve through constants, loops, helpers, imports and prefixes', async (t) => {
+  const root = fixture(t, {
+    'apps/api/src/paths.ts': `export const STREAM_PATH = '/api/v1/stream';\n`,
+    'apps/api/src/routes.ts': `
+      import { STREAM_PATH } from './paths.js';
+      export function registerThingRoutes(app, base) {
+        const root = '/api/v1/things';
+        app.get(root, async () => []);
+        for (const action of ['enable', 'disable'] as const)
+          app.post(\`\${root}/:id/\${action}\`, async () => ({}));
+        const observed = (suffix, handler) => app.get(base + suffix, handler);
+        observed('/status', async () => ({}));
+        app.get(STREAM_PATH, { websocket: true }, () => {});
+        app.register(async (scope) => {
+          scope.route({ method: ['PUT', 'PATCH'], url: '/items/:id', handler: async () => ({}) });
+        }, { prefix: '/host/v1' });
+        const cache = new Map();
+        cache.get('/not-a-route', 1);
+        void client.post('/api/v1/outbound', { body: true });
+      }`,
+    'apps/api/src/app.ts': `
+      import { registerThingRoutes } from './routes.js';
+      export function build(app) { registerThingRoutes(app, '/api/v1/observed'); }`
+  });
+  const { routes, unresolved } = await collectApiRoutes(root);
+  assert.deepEqual(unresolved, []);
+  assert.deepEqual(keys(routes), [
+    'GET /api/v1/observed/status',
+    'GET /api/v1/stream',
+    'GET /api/v1/things',
+    'PATCH /host/v1/items/:id',
+    'POST /api/v1/things/:id/disable',
+    'POST /api/v1/things/:id/enable',
+    'PUT /host/v1/items/:id'
+  ]);
+  const status = routes.find((route) => route.path === '/api/v1/observed/status');
+  assert.equal(status.enclosingFunction, 'observed');
+  assert.equal(status.topLevelDeclaration, 'registerThingRoutes');
+  assert.equal(status.file, 'apps/api/src/routes.ts');
+});
+
+test('a backend path that is not static is reported, not dropped', async (t) => {
+  const root = fixture(t, {
+    'apps/api/src/routes.ts': `export function register(app, config) { app.get(config.path(), async () => 1); }`
+  });
+  const { routes, unresolved } = await collectApiRoutes(root);
+  assert.deepEqual(routes, []);
+  assert.equal(unresolved.length, 1);
+  assert.equal(unresolved[0].line, 1);
+});
+
+test('path regular expressions expand to every accepted path', () => {
+  assert.deepEqual(
+    regexPaths(
+      String.raw`^\/api\/v1\/sessions\/([^/]+)\/human-decisions(?:\/(preferences)|\/([^/]+)\/answer)?$`
+    ).sort(),
+    [
+      '/api/v1/sessions/:/human-decisions',
+      '/api/v1/sessions/:/human-decisions/:/answer',
+      '/api/v1/sessions/:/human-decisions/preferences'
+    ]
+  );
+  assert.equal(regexPaths(String.raw`^\/api\/v1\/files\/.*$`), null);
+  assert.equal(regexPaths(String.raw`\/api\/v1\/files`), null);
+});
+
+test('mobile matchers are read with the method their condition requires', () => {
+  const source = `
+    function dispatch(method, barePath) {
+      const route = method + ' ' + barePath;
+      if (route === 'GET /api/v1/files') return 1;
+      if (barePath === '/api/v1/meetings' && method === 'GET') return 2;
+      if (method === 'POST' && barePath.startsWith('/api/v1/lan/')) return 3;
+      const project = /^\\/api\\/v1\\/projects\\/([^/]+)(\\/sessions)?$/u.exec(barePath);
+      const segments = barePath.split('/').filter(Boolean);
+      if (
+        (method === 'GET' || method === 'POST') &&
+        segments.length === 5 &&
+        segments[0] === 'api' &&
+        segments[1] === 'v1' &&
+        segments[2] === 'sessions' &&
+        (segments[4] === 'items' || segments[4] === 'events')
+      ) {
+        if (segments[4] === 'items') return 4;
+        return 5;
+      }
+      return project;
+    }`;
+  const { served, unrecognized } = extractMobileRoutes(parseSource('t.ts', source), 't.ts');
+  assert.deepEqual(unrecognized, []);
+  assert.deepEqual(
+    served
+      .map(
+        (matcher) =>
+          `${matcher.methods?.join('|') ?? 'ANY'} ${
+            matcher.kind === 'prefix' ? `${matcher.prefix}*` : `/${matcher.segments.join('/')}`
+          }`
+      )
+      .sort(),
+    [
+      'ANY /api/v1/projects/:',
+      'ANY /api/v1/projects/:/sessions',
+      'GET /api/v1/files',
+      'GET /api/v1/meetings',
+      'GET|POST /api/v1/sessions/:/events',
+      'GET|POST /api/v1/sessions/:/items',
+      'POST /api/v1/lan/*'
+    ]
+  );
+});
+
+test('a matcher the extractor cannot read is surfaced', () => {
+  const source = `
+    function dispatch(barePath) {
+      const segments = barePath.split('/');
+      if (segments[2] === 'sessions') return 1;
+      if (/^\\/api\\/v1\\/files\\/\\d+$/u.test(barePath)) return 2;
+      return ['/api/v1/known'].includes(barePath);
+    }`;
+  const { served, unrecognized } = extractMobileRoutes(parseSource('t.ts', source), 't.ts');
+  assert.deepEqual(served, []);
+  assert.deepEqual(
+    unrecognized.map((entry) => entry.line),
+    [4, 5, 6]
+  );
+});
+
+test('the check fails on a matcher whose backend route is gone or changed method', async (t) => {
+  const backend = (path) => `
+    export function registerRoutes(app) {
+      app.get('/api/v1/sessions/:sessionId', async () => ({}));
+      app.post('${path}', async () => ({}));
+    }`;
+  const transport = `
+    export function dispatch(method: string, barePath: string) {
+      const route = method + ' ' + barePath;
+      if (route === 'POST /api/v1/session-inputs') return 1;
+      if (route === 'POST /api/v1/sessions/current') return 2;
+      return null;
+    }`;
+  const current = fixture(t, {
+    'apps/api/src/routes.ts': backend('/api/v1/session-inputs'),
+    [TRANSPORT]: transport
+  });
+  assert.deepEqual((await runMobileRouteCheck(current, { unbacked: {} })).failures, [
+    `${TRANSPORT}:5: the mobile transport answers POST /api/v1/sessions/current, but the backend registers that path only for GET; update the matcher to the current route, remove it, or record in UNBACKED why no backend route exists`
+  ]);
+
+  const renamed = fixture(t, {
+    'apps/api/src/routes.ts': backend('/api/v1/session-submissions'),
+    [TRANSPORT]: transport.replace(`if (route === 'POST /api/v1/sessions/current') return 2;`, '')
+  });
+  assert.deepEqual((await runMobileRouteCheck(renamed, { unbacked: {} })).failures, [
+    `${TRANSPORT}:4: the mobile transport answers POST /api/v1/session-inputs, but no backend route has that path; update the matcher to the current route, remove it, or record in UNBACKED why no backend route exists`
+  ]);
+});
+
+test('a catch-all backend route satisfies no matcher, and unbacked matchers are listed', async (t) => {
+  const root = fixture(t, {
+    'apps/api/src/routes.ts': `
+      export function registerRoutes(app) {
+        app.get('/*', async () => 'index.html');
+        app.post('/*', async () => 'proxy');
+        app.get('/api/v1/files', async () => []);
+      }`,
+    [TRANSPORT]: `
+      export function dispatch(method: string, barePath: string) {
+        if (barePath === '/api/v1/account/preferences') return 1;
+        if (barePath === '/api/v1/reminders/open' && method === 'POST') return 2;
+        return null;
+      }`
+  });
+  const stale = (path) =>
+    `the mobile transport answers ${path}, but no backend route has that path; update the matcher to the current route, remove it, or record in UNBACKED why no backend route exists`;
+  assert.deepEqual((await runMobileRouteCheck(root, { unbacked: {} })).failures, [
+    `${TRANSPORT}:3: ${stale('ANY /api/v1/account/preferences')}`,
+    `${TRANSPORT}:4: ${stale('POST /api/v1/reminders/open')}`
+  ]);
+  const unbacked = {
+    'ANY /api/v1/account/preferences': 'bridge only',
+    'POST /api/v1/reminders/open': 'native only'
+  };
+  assert.deepEqual((await runMobileRouteCheck(root, { unbacked })).failures, []);
+  assert.deepEqual(
+    (await runMobileRouteCheck(root, { unbacked: { ...unbacked, 'GET /api/v1/files': 'gone' } }))
+      .failures,
+    [
+      'UNBACKED lists GET /api/v1/files, which now has a backend route or no longer has a matcher; remove the entry'
+    ]
+  );
+});

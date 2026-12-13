@@ -281,6 +281,15 @@ public final class KeeCoHostPlugin: CAPPlugin, CAPBridgedPlugin {
         deadline = 35_000
       case "account.resources":
         deadline = 130_000
+      case "peer.command":
+        let command = envelopeObject["payload"] as? [String: Any]
+        let input = command?["input"] as? [String: Any]
+        let body = input?["body"] as? [String: Any]
+        let sendsInput = command?["action"] as? String == "sessions-request"
+          && input?["method"] as? String == "POST"
+          && input?["path"] as? String == "/api/v1/session-inputs"
+          && (body?["submissionToken"] as? String)?.isEmpty == false
+        deadline = sendsInput ? 130_000 : KeeTrustedRuntime.invokeDeadlineMs
       default:
         deadline = KeeTrustedRuntime.invokeDeadlineMs
       }

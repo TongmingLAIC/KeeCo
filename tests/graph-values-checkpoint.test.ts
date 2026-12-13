@@ -1,9 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { InMemoryRunStore, PgRunStore, type RunStore } from '@keeco/agent-runtime';
 import {
   GRAPH_VALUE_CODEC_VERSION,
@@ -12,6 +11,7 @@ import {
   parseGraphValue,
   type GraphValue
 } from '@keeco/agent-runtime/graph';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -82,12 +82,12 @@ describe('graph values in existing Run checkpoints', () => {
       const pool = createPool(database, () => {});
       cleanup.push(async () => {
         try {
-          await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+          await dropTestSchema(pool, schema);
         } finally {
           await pool.end();
         }
       });
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       await contract(new PgRunStore(pool), async () => {
         const fresh = createPool(database, () => {});
         cleanup.push(() => fresh.end());

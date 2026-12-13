@@ -32,13 +32,13 @@ export function attentionSql(dialect: 'pg' | 'sqlite', alias: string): string {
 }
 
 /** Unprojected events and active runs remain candidates until their durable facts are folded. */
-export function attentionSessionsSql(dialect: 'pg' | 'sqlite', includeRunning = true): string {
+export function attentionSessionsSql(includeRunning = true): string {
   return `s.lifecycle='open' AND (
     EXISTS (SELECT 1 FROM session_items ai WHERE ai.session_id=s.id AND ai.tenant_id=s.tenant_id
-      AND ${attentionSql(dialect, 'ai')})
+      AND ai.needs_attention)
     OR EXISTS (SELECT 1 FROM session_events ae WHERE ae.session_id=s.id AND ae.item_id IS NOT NULL
       AND (ae.type IN ('question.asked','question.answered','call.updated','decision.requested','decision.recorded')
-        OR ${dialect === 'pg' ? "ae.payload->'decision' IS NOT NULL" : "json_extract(ae.payload,'$.decision') IS NOT NULL"})
+        OR ae.has_decision)
       AND ae.seq > COALESCE((SELECT durable_offset FROM session_projection_offsets ao
         WHERE ao.session_id=s.id AND ao.source_kind='session' AND ao.source_event_id='log'
           AND ao.projection_kind='items'), -1))

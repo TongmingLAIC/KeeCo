@@ -1,10 +1,12 @@
-import type { SqliteDriverStatement, SqliteDriverValue } from './driver.js';
+import type { SqliteDriverStatement, SqliteDriverValue, SqliteMigrationOptions } from './driver.js';
 import { SqliteOwnerError } from './sqlite-errors.js';
 
 /** One numbered migration step a domain applies through the driver. */
 export interface DomainMigrationStep {
   readonly version: number;
   readonly statements: readonly SqliteDriverStatement[];
+  /** See `SqliteMigrationOptions.rebuild`. */
+  readonly rebuild?: true;
 }
 
 /**
@@ -23,7 +25,8 @@ export interface DomainMigrationDatabase {
   migrate(
     domain: string,
     version: number,
-    statements: readonly SqliteDriverStatement[]
+    statements: readonly SqliteDriverStatement[],
+    options?: SqliteMigrationOptions
   ): Promise<void>;
 }
 
@@ -43,7 +46,9 @@ export async function applyDomainMigrations(
   const latest = ordered.at(-1);
   for (const step of ordered) {
     if (step.version >= current || step === latest) {
-      await database.migrate(domain, step.version, [...step.statements]);
+      if (step.rebuild)
+        await database.migrate(domain, step.version, [...step.statements], { rebuild: true });
+      else await database.migrate(domain, step.version, [...step.statements]);
     }
   }
 }

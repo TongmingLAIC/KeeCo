@@ -19,7 +19,7 @@ import { MonitorService } from '@keeco/monitor';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
-import { PgSessionStore } from '@keeco/session';
+import { pgSessionStore, type SqlSessionStore } from '@keeco/session';
 import { CollaborationCompat } from './helpers/retired-api/collaboration-compat.js';
 import { registerCollaborationLegacyRoutes } from './helpers/retired-api/collaboration-legacy.js';
 
@@ -36,7 +36,7 @@ const OWNER = 'usr-legacy-owner';
 
 interface Harness {
   pool: Pool;
-  store: PgSessionStore;
+  store: SqlSessionStore;
   compat: CollaborationCompat;
   app: FastifyInstance;
 }
@@ -55,7 +55,7 @@ async function harness(): Promise<Harness> {
   });
   // Replay the historical contract before migration 0203 archives its tables and aliases.
   await migrate(pool, resolve('migrations'), schema, { throughVersion: '0202' });
-  const store = new PgSessionStore(pool);
+  const store = pgSessionStore(pool);
   const compat = new CollaborationCompat({ store, pool });
   const app = Fastify({ logger: false });
   app.addHook('onRequest', async (request) => {

@@ -32,12 +32,13 @@ it('follows the authenticated project identity and retains an authorized pinned 
   };
   let text = 'B,46,50';
   let id = fileId;
+  const target = vi.fn(async () => ({ projectId, revision: 1 }));
   const allows = vi.fn(async () => true);
   const options = {
     runs: {
       listNativeToolResults: async () => [
         {
-          tool: 'project.files.read',
+          tool: 'workspace.files.read',
           callId: 'read',
           arguments: { path },
           value: receipt,
@@ -48,7 +49,7 @@ it('follows the authenticated project identity and retains an authorized pinned 
     },
     permissions: { assertCall: async () => ({}), allows },
     projects: {
-      target: async () => ({ projectId }),
+      target,
       files: {
         sourcePath: async () => path,
         readBytes: async () => ({
@@ -68,6 +69,10 @@ it('follows the authenticated project identity and retains an authorized pinned 
   await expect(read(run, source)).rejects.toThrow('身份已变化');
   id = fileId;
   text = 'unreleased';
+  target
+    .mockResolvedValueOnce({ projectId, revision: 1 })
+    .mockResolvedValueOnce({ projectId, revision: 2 });
+  await expect(read(run, source)).rejects.toThrow('协作项目已变化');
   allows.mockResolvedValue(false);
   await expect(read(run, source)).rejects.toThrow('读取权限');
 });

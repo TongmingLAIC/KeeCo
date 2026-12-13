@@ -1,12 +1,15 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import Fastify from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
-import { createPool, migrate } from '@keeco/storage';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
+import { createPool } from '@keeco/storage';
 import { registerWorkflowRoutes } from '../apps/api/src/workflows.js';
 import { pgWorkflowHost } from '../apps/api/src/workflow-host-pg.js';
 import {
@@ -34,7 +37,7 @@ afterEach(async () => {
         await dropTestSchema(pool, schema);
         await pool.end();
       });
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const ownTenant = newEntityId(),
         foreignTenant = newEntityId(),
         caller = newEntityId();

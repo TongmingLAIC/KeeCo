@@ -15,6 +15,14 @@ export const skillStates = {
   archived: '已归档'
 };
 
+export const skillStatusColor: Record<string, string> = {
+  ready: 'success',
+  needs_resolution: 'warning',
+  not_created: 'default',
+  revoked: 'error',
+  archived: 'default'
+};
+
 export function skillRevisionStatus(skill: TenantSkillView) {
   if (skill.latestRevisionRevoked) return 'revoked';
   return skill.latestRevisionStatus ?? 'not_created';

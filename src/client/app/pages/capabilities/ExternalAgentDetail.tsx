@@ -191,18 +191,21 @@ export function ExternalAgentDetail({
                 </Button>
               </>
             ) : (
-              <>
-                <Button variant="outlined" icon={<Settings size={16} />} onClick={onManage}>
-                  {copy('管理')}
-                </Button>
-                {agent.available && !checking && !error && (
-                  <Button type="primary" icon={<MessageCircle size={16} />} onClick={onStart}>
-                    {copy('立即试用')}
-                  </Button>
-                )}
-              </>
+              <Button variant="outlined" icon={<Settings size={16} />} onClick={onManage}>
+                {copy('管理')}
+              </Button>
             )}
           </>
+        }
+        primaryAction={
+          !management &&
+          agent.available &&
+          !checking &&
+          !error && (
+            <Button type="primary" icon={<MessageCircle size={16} />} onClick={onStart}>
+              {copy('立即试用')}
+            </Button>
+          )
         }
         sections={sections}
         factsHeading={copy('关于')}

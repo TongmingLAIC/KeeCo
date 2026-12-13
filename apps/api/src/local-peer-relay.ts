@@ -10,7 +10,7 @@ import {
   type AccountConnection,
   type OutboundCredentialPort,
   type PeerPair,
-  type SqliteAccountConnections
+  type AccountConnections
 } from '@keeco/identity';
 import { verifyConnectionInstance } from '@keeco/execution-plane/portable';
 import {
@@ -29,7 +29,7 @@ import type { SqliteDatabase } from '@keeco/storage';
 
 type ConnectivityDependencies = {
   peer: PeerConnectionsService;
-  links: SqliteAccountConnections;
+  links: AccountConnections;
   credentials: OutboundCredentialPort;
   database?: Pick<SqliteDatabase, 'writeRevision'>;
 };

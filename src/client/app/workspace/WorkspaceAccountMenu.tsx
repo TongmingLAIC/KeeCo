@@ -14,13 +14,14 @@ import { useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { useAppNotifications } from '@keeco/shared/hooks';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useManagementScopes } from '../../shared/auth/useManagementScopes';
 import { useHostFeature } from '../../shared/host/useHostFeature';
-import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
-import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { useWorkspaceManagementEntry } from './useWorkspaceManagementEntry';
+import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { WorkspaceApplicationMenu } from './WorkspaceApplicationMenu';
 import { workspaceRailTooltipProps } from './workspaceRailTooltip';
 import './WorkspaceAccountMenu.css';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
+import { isLocalOwner } from '@keeco/shared/auth/subject';
 
 export function WorkspaceAccountMenu({
   rail = false,
@@ -30,7 +31,7 @@ export function WorkspaceAccountMenu({
   beforeNavigate?: () => boolean;
 }) {
   const Trigger = rail ? SidebarRailButton : Button;
-  const compact = useCompactViewport();
+  const compact = useMobileForm();
   useInterfaceLanguage();
   const { user, status, logout } = useAuth();
   const { requestLogin } = useAuthChallenge();
@@ -43,8 +44,8 @@ export function WorkspaceAccountMenu({
   const menu = useRef<HTMLDivElement>(null);
   const id = useId();
   const signedIn = status === 'authenticated';
-  const localOwner = user?.kind === 'local-owner';
-  const management = useManagementScopes(user);
+  const localOwner = isLocalOwner(user);
+  const management = useWorkspaceManagementEntry(user, trigger);
   const hasConsole = management.scopes.some((scope) => Boolean(scope.tenantId));
   const hasPlatform = management.scopes.some((scope) => !scope.tenantId);
   const menuLabel = interfaceCopy('应用菜单');
@@ -89,7 +90,7 @@ export function WorkspaceAccountMenu({
     </Trigger>
   );
 
-  return (
+  const accountMenu = (
     <Popover
       open={open}
       onOpenChange={setOpen}
@@ -161,7 +162,7 @@ export function WorkspaceAccountMenu({
             <span>{interfaceCopy('设置')}</span>
           </SidebarLink>
           {hasConsole && (
-            <SidebarLink kind="menu" to="/console" role="menuitem">
+            <SidebarLink kind="menu" to="/console" onClick={management.open} role="menuitem">
               <NavigationIcon name="console" active={isCurrent('/console')} />
               <span>{interfaceCopy('控制台')}</span>
             </SidebarLink>
@@ -189,7 +190,7 @@ export function WorkspaceAccountMenu({
               <span className="workspace-account-unread-label">{interfaceCopy('未读')}</span>
             )}
           </SidebarLink>
-          {open && !hasMobileNativeCarrier() && <WorkspaceApplicationMenu />}
+          {open && hostCapability('applicationDownloads') && <WorkspaceApplicationMenu />}
           <SidebarLink kind="menu" to="/docs/app/" reloadDocument role="menuitem">
             <NavigationIcon name="help" />
             <span>{interfaceCopy('帮助')}</span>
@@ -238,5 +239,11 @@ export function WorkspaceAccountMenu({
         menuTrigger
       )}
     </Popover>
+  );
+  return (
+    <>
+      {accountMenu}
+      {management.prompt}
+    </>
   );
 }

@@ -1,31 +1,34 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import type { Principal } from '@keeco/contracts';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresIsolatedEngine, postgresEngine } from '@keeco/storage';
 import {
   AccountIdentityService,
   LoginThrottle,
-  PgIdentityStore,
+  SqlIdentityStore,
   readResourceUserAccount
 } from '@keeco/identity';
 import {
   ConnectionsHost,
-  PgConnectionCoreStore,
+  SqlConnectionCoreStore,
   EgressService,
   createHttpRequestConnector
 } from '@keeco/connections';
-import { PgCredentialStore } from '@keeco/credentials';
+import { SqlCredentialStore } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   httpRequestProviderDefinition,
   httpRequestConnectorDefinition
 } from './helpers/http-request-connector.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
 (existsSync(configPath) ? it : it.skip)(
@@ -45,7 +48,7 @@ const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-databa
     });
     const context = new Context();
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const registered = await accounts.register({
         email: 'migration-owner@example.test',
         password: 'Isolated-Password-123!',
@@ -54,7 +57,9 @@ const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-databa
       });
       const authentication = registered.login.principal.authentication;
       const userId = await accounts.ensureOwnerContext(authentication);
-      const user = await new PgIdentityStore(pool).getUser(userId);
+      const user = await new SqlIdentityStore(postgresEngine(pool, { detached: true })).getUser(
+        userId
+      );
       if (!user) throw new Error('Expected registered owner');
       const scope = { tenantId: user.tenantId, userId };
       const principal: Principal = {
@@ -88,10 +93,13 @@ const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-databa
       const bothEntered = new Promise<void>((resolve) => {
         release = resolve;
       });
-      const core = new PgConnectionCoreStore(pool, schema);
+      const core = new SqlConnectionCoreStore(postgresIsolatedEngine(pool));
       const host = new ConnectionsHost(context, {
         coreStore: core,
-        store: new PgCredentialStore(pool, new SecretsBox({ masterKey: generateMasterKey() })),
+        store: new SqlCredentialStore(
+          postgresIsolatedEngine(pool),
+          new SecretsBox({ masterKey: generateMasterKey() })
+        ),
         egress: new EgressService(context),
         adapters: [createHttpRequestConnector()],
         resolveAccountId: async (tenantId, id, reader) => {

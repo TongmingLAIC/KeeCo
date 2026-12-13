@@ -1,31 +1,26 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import type { DesktopLocalEntry, DesktopLocalFilePage } from '@keeco/contracts';
-import {
-  Button,
-  ContentState,
-  IconButton,
-  Modal,
-  Input,
-  PrimaryActionButton,
-  Select
-} from '@keeco/components/basic';
-import { ListToolbar, PageHeader } from '@keeco/components/advanced/PageSkeletons';
+import { Button, Modal, Input, PrimaryActionButton, type MenuProps } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { formatByteSize } from '../../shared/domain/artifactPayload';
-import { interfaceLocale } from '@keeco/shared/interfaceLocale';
-import { useCompactViewport } from '@keeco/shared/hooks/useCompactViewport';
-import { FileNavigationRail } from '@keeco/components/advanced/fileExplorer/FileNavigationRail';
 import {
-  FileNavigator,
-  type ExplorerEntry
-} from '@keeco/components/advanced/fileExplorer/FileNavigator';
-import { FolderOpen, FolderPlus, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FileSystemExplorer } from './FileSystemExplorer';
+  compareFileOrder,
+  formatFileSize,
+  formatMaterialTime,
+  type FileOrder
+} from '@keeco/shared/domain/fileMetadata';
+import { DocumentBrowser } from '@keeco/components/advanced/fileExplorer/DocumentBrowser';
+import { FileSystemToolbarSelect } from '@keeco/components/advanced/fileExplorer/FileSystemToolbarSelect';
+import { FolderOpen, FolderPlus, ShieldCheck, ShieldOff, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { FileSystemCreateMenu } from './FileSystemExplorer';
 import { FileVisualPreview } from '@keeco/components/advanced/resourceDocument/FileVisualPreview';
-import { MaterialPreviewLayout } from '@keeco/components/advanced/resourceDocument/MaterialPreviewLayout';
 import { MaterialDetailHeader } from './MaterialsCatalog';
 import { folderShortcutLabel, useLocalFolders } from './LocalFolders';
+import {
+  absoluteDirectoryAddress,
+  directoryAddressParts,
+  directoryAddressPath
+} from '@keeco/components/advanced/fileExplorer/directoryAddress';
 
 function failure(reason: unknown) {
   const message = reason instanceof Error ? reason.message : '';
@@ -44,26 +39,11 @@ function failure(reason: unknown) {
   );
 }
 
-interface LocalTreeEntry extends ExplorerEntry {
-  parts: string[];
-  kind: DesktopLocalEntry['kind'];
-}
-function treeEntry(parts: string[], entry: DesktopLocalEntry): LocalTreeEntry {
-  const path = [...parts, entry.name];
-  return {
-    ...entry,
-    key: JSON.stringify(path),
-    parts: path,
-    pathLabel: path.join(' / '),
-    folder: entry.kind === 'directory'
-  };
-}
 export function LocalFilesBrowser() {
-  const workspace = useLocalFolders()!;
-  const { selected: folder, host, shortcuts } = workspace;
+  const workspace = useLocalFolders();
+  const { selected: folder, host, shortcuts = [] } = workspace ?? {};
   const token = folder?.token;
   const parts = folder?.parts;
-  const compact = useCompactViewport();
   const [directory, setDirectory] = useState<{
     token: string;
     parts: string[];
@@ -73,22 +53,17 @@ export function LocalFilesBrowser() {
   }>();
   const [revision, setRevision] = useState(0);
   const [limit, setLimit] = useState(200);
+  const [sort, setSort] = useState<FileOrder>('name');
+  const [fileType, setFileType] = useState<'all' | 'document' | 'file'>('all');
   const [message, setMessage] = useState<{
     token?: string | undefined;
     text: string;
     error?: boolean;
   }>();
   const [pending, setPending] = useState(false);
-  const [preview, setPreview] = useState<{
-    token: string;
-    parts: string[];
-    origin: string[];
-    name: string;
-    open: boolean;
-  }>();
-  const selectedFile = preview?.token === token && preview?.origin === parts ? preview : undefined;
-  const visiblePreview = selectedFile?.open ? selectedFile : undefined;
-  const closePreview = () => setPreview((current) => current && { ...current, open: false });
+  const [preview, setPreview] = useState<{ token: string; parts: string[]; name: string }>();
+  const visiblePreview = preview?.token === token && preview?.parts === parts ? preview : undefined;
+  const closePreview = () => setPreview(undefined);
   const readPreview = useCallback(
     async (signal: AbortSignal) => {
       if (!host?.read || !visiblePreview) throw new Error(interfaceCopy('文件暂时无法读取'));
@@ -109,61 +84,30 @@ export function LocalFilesBrowser() {
   );
   const [creating, setCreating] = useState<{ token: string; parts: string[]; origin: string[] }>();
   const [folderName, setFolderName] = useState('');
-  // The list and tree share the host's directory snapshots, including native page cursors.
-  const pages = useMemo(
-    () => new Map<string, Promise<DesktopLocalFilePage>>(),
-    [host, token, revision]
-  );
   const readPage = useCallback(
-    (location: string[], cursor?: DesktopLocalFilePage['next']) => {
-      const key = JSON.stringify([location, cursor ?? null]);
-      const previous = pages.get(key);
-      if (previous) return previous;
-      const request = (async (): Promise<DesktopLocalFilePage> => {
-        if (!host || !token) return { entries: [], next: null };
-        if (host.listPage)
-          return host.listPage(token, location, ...(cursor ? ([cursor] as const) : []));
-        const entries = await host.list(token, location);
-        const names = new Intl.Collator(undefined, { numeric: true });
-        return {
-          entries: [...entries].sort(
-            (a, b) =>
-              Number(b.kind === 'directory') - Number(a.kind === 'directory') ||
-              names.compare(a.name, b.name)
-          ),
-          next: null
-        };
-      })().catch((error) => {
-        pages.delete(key);
-        throw error;
-      });
-      pages.set(key, request);
-      return request;
+    async (
+      location: string[],
+      cursor?: DesktopLocalFilePage['next']
+    ): Promise<DesktopLocalFilePage> => {
+      if (!host || !token) return { entries: [], next: null };
+      if (host.listPage)
+        return host.listPage(token, location, ...(cursor ? ([cursor] as const) : []));
+      const entries = await host.list(token, location);
+      const names = new Intl.Collator(undefined, { numeric: true });
+      return {
+        entries: [...entries].sort(
+          (a, b) =>
+            Number(b.kind === 'directory') - Number(a.kind === 'directory') ||
+            names.compare(a.name, b.name)
+        ),
+        next: null
+      };
     },
-    [host, token, pages]
-  );
-  const loadTree = useCallback(
-    async (parent: LocalTreeEntry | null, signal: AbortSignal) => {
-      const location = parent?.parts ?? [];
-      const entries: LocalTreeEntry[] = [];
-      let cursor: DesktopLocalFilePage['next'] = null;
-      do {
-        signal.throwIfAborted();
-        const page = await readPage(location, cursor);
-        signal.throwIfAborted();
-        for (const entry of page.entries)
-          if (entry.kind !== 'link') entries.push(treeEntry(location, entry));
-        if (page.next && cursor && page.next.offset <= cursor.offset)
-          throw new Error(interfaceCopy('目录读取失败'));
-        cursor = page.next;
-      } while (cursor);
-      return { entries };
-    },
-    [readPage]
+    [host, token]
   );
   const acting = useRef(false);
   const listing = directory?.token === token && directory?.parts === parts ? directory : undefined;
-  const busy = pending || workspace.choosing;
+  const busy = pending || Boolean(workspace?.choosing);
 
   useEffect(() => {
     if (!host || !token || !parts) return;
@@ -181,7 +125,7 @@ export function LocalFilesBrowser() {
     return () => {
       active = false;
     };
-  }, [host, token, parts, readPage]);
+  }, [host, token, parts, readPage, revision]);
 
   async function run(work: () => Promise<void>) {
     if (acting.current) return;
@@ -198,39 +142,155 @@ export function LocalFilesBrowser() {
     }
   }
 
-  const choose = () => void run(workspace.choose);
+  const choose = () => {
+    if (workspace) void run(workspace.choose);
+  };
   const text = message?.token === token ? message : undefined;
-  if (!folder || !host)
+  const rootLabel = interfaceCopy('此电脑');
+  const openFolder = {
+    key: 'open-local-folder',
+    label: interfaceCopy('打开文件夹'),
+    icon: <FolderOpen size={16} />,
+    disabled: busy,
+    onClick: choose
+  };
+  if (!workspace || !folder || !host)
     return (
-      <ContentState
-        layout="fill"
-        title={interfaceCopy('本机文件')}
-        description={
-          text?.error ? (
-            <StatusNotice as="span" tone="error" role="alert">
+      <DocumentBrowser
+        presentation="workbench"
+        label={rootLabel}
+        locationPicker
+        items={shortcuts.map((root) => ({
+          id: root.token,
+          name: folderShortcutLabel(root, shortcuts),
+          folder: true,
+          type: interfaceCopy('文件夹')
+        }))}
+        onNavigate={() => workspace?.select(null)}
+        onOpen={(item) => workspace?.select(item.id)}
+        directoryMenu={host && shortcuts.length ? [openFolder] : undefined}
+        notice={
+          text?.error && (
+            <StatusNotice tone="error" role="alert">
               {text.text}
             </StatusNotice>
-          ) : (
-            interfaceCopy('选择此电脑上的文件夹以浏览其中的文件。')
           )
         }
-        actions={
-          <PrimaryActionButton
-            icon={<FolderOpen size={18} aria-hidden />}
-            disabled={busy}
-            onClick={choose}
-          >
-            {interfaceCopy('打开文件夹')}
-          </PrimaryActionButton>
+        rememberScroll={false}
+        emptyText={
+          host
+            ? interfaceCopy('选择此电脑上的文件夹以浏览其中的文件。')
+            : interfaceCopy('请在 Mac 或 Windows 桌面版中打开本机文件。')
+        }
+        emptyActions={
+          host &&
+          shortcuts.length === 0 && (
+            <PrimaryActionButton
+              icon={<FolderOpen size={18} aria-hidden />}
+              disabled={busy}
+              onClick={choose}
+            >
+              {interfaceCopy('打开文件夹')}
+            </PrimaryActionButton>
+          )
         }
       />
     );
 
   const navigate = (next: string[]) => workspace.update(folder.token, { parts: next });
+  const folderAddress = folder.path ?? folder.name;
+  const separator = /^[a-z]:|^\\\\/i.test(folderAddress) ? '\\' : '/';
+  const currentAddress = [
+    folder.parts.length && folderAddress.endsWith(separator)
+      ? folderAddress.slice(0, -1)
+      : folderAddress,
+    ...folder.parts
+  ].join(separator);
+  const navigateAddress = async (value: string, signal: AbortSignal) => {
+    const path = directoryAddressPath(value);
+    if (!path) throw new Error(interfaceCopy('输入文件夹路径'));
+    const absolute = absoluteDirectoryAddress(path);
+    let root = folder;
+    let next: string[];
+    if (absolute) {
+      const windows = /^[a-z]:|^\/\//i.test(absolute);
+      const compare = (part: string) => (windows ? part.toLowerCase() : part);
+      const match = shortcuts
+        .flatMap((candidate) => {
+          const name = candidate.path ?? (candidate.isVolumeRoot ? candidate.name : '');
+          const base = absoluteDirectoryAddress(name.replaceAll('\\', '/'))?.replace(/\/$/, '');
+          if (
+            base === undefined ||
+            !(
+              compare(absolute) === compare(base) ||
+              compare(absolute).startsWith(compare(base + '/'))
+            )
+          )
+            return [];
+          return [{ candidate, base }];
+        })
+        .sort((left, right) => right.base.length - left.base.length)[0];
+      if (!match) throw new Error(interfaceCopy('请先用「打开文件夹」选择目标目录。'));
+      root = match.candidate;
+      next = directoryAddressParts(absolute.slice(match.base.length));
+    } else if (path === folder.name || path.startsWith(folder.name + '/')) {
+      next = directoryAddressParts(path.slice(folder.name.length));
+    } else {
+      next = directoryAddressParts(path, folder.parts);
+    }
+
+    try {
+      if (/^[a-z]:|^\\\\/i.test(root.path ?? root.name)) {
+        const canonical: string[] = [];
+        for (const part of next) {
+          signal.throwIfAborted();
+          const entries = await host.list(root.token, canonical);
+          const directories = entries.filter((entry) => entry.kind === 'directory');
+          const match =
+            directories.find((entry) => entry.name === part) ??
+            directories.find((entry) => entry.name.toLowerCase() === part.toLowerCase());
+          if (!match) throw new Error('local_folder_missing');
+          canonical.push(match.name);
+        }
+        next = canonical;
+      }
+      signal.throwIfAborted();
+      await host.list(root.token, next);
+    } catch (reason) {
+      signal.throwIfAborted();
+      throw new Error(failure(reason), { cause: reason });
+    }
+    signal.throwIfAborted();
+    setPreview(undefined);
+    workspace.update(root.token, { parts: next });
+    workspace.select(root.token);
+  };
   const entries = listing?.entries ?? [];
-  const openSystem = (name: string, parent = folder.parts) =>
+  const complete = Boolean(listing && !listing.next && !listing.error);
+  const availableOrders: FileOrder[] = ['name'];
+  if (complete && entries.some((entry) => entry.modifiedAt)) availableOrders.push('modified');
+  if (complete && entries.some((entry) => entry.sizeBytes !== undefined))
+    availableOrders.push('size');
+  const currentSort = availableOrders.includes(sort) ? sort : 'name';
+  const currentType = complete ? fileType : 'all';
+  const compare = compareFileOrder(currentSort);
+  const visibleEntries = complete
+    ? entries
+        .filter(
+          (entry) =>
+            currentType === 'all' ||
+            entry.kind === 'directory' ||
+            (currentType === 'document') === (entry.kind === 'document')
+        )
+        .toSorted(
+          (left, right) =>
+            Number(right.kind === 'directory') - Number(left.kind === 'directory') ||
+            compare(left, right)
+        )
+    : entries;
+  const openSystem = (name: string) =>
     void run(async () => {
-      const result = await host.open(folder.token, [...parent, name]);
+      const result = await host.open(folder.token, [...folder.parts, name]);
       setMessage({
         token,
         text: interfaceCopy(
@@ -238,168 +298,103 @@ export function LocalFilesBrowser() {
         )
       });
     });
-  const treeParts = selectedFile?.parts ?? folder.parts;
-  const folderPath = treeParts.map((name, index) =>
-    treeEntry(treeParts.slice(0, index), { name, kind: 'directory' })
-  );
-  const previewFile = (name: string, parent = folder.parts) =>
-    setPreview({ token: folder.token, parts: parent, origin: folder.parts, name, open: true });
-  const openTreeFile = (entry: LocalTreeEntry) => {
-    const parent = entry.parts.slice(0, -1);
-    if (host.read) previewFile(entry.name, parent);
-    else
-      void run(async () => {
-        await host.open(folder.token, entry.parts);
-      });
-  };
+  const previewFile = (name: string) =>
+    setPreview({ token: folder.token, parts: folder.parts, name });
   const startCreate = (target: string[]) => {
     setMessage(undefined);
     setFolderName('');
     setCreating({ token: folder.token, parts: target, origin: folder.parts });
   };
-  const creatingHere =
-    creating?.token === folder.token && creating.origin === folder.parts && folder.trusted;
-  return (
-    <>
-      <PageHeader
-        title={interfaceCopy('本机文件')}
-        actions={
-          <>
-            <Button
-              variant="outlined"
-              icon={<FolderOpen size={16} aria-hidden />}
-              disabled={busy}
-              onClick={choose}
-            >
-              {interfaceCopy('打开文件夹')}
-            </Button>
-            <IconButton
-              label={interfaceCopy('关闭文件夹 {{v0}}', { v0: folder.name })}
-              icon={<X size={16} aria-hidden />}
-              disabled={busy}
-              onClick={() => void run(() => workspace.close(folder.token))}
-            />
-          </>
-        }
-      />
-      <ListToolbar>
-        {compact && shortcuts.length > 1 && (
-          <Select
-            aria-label={interfaceCopy('已打开的文件夹')}
-            value={folder.token}
-            onChange={workspace.select}
-            options={shortcuts.map((item) => ({
-              value: item.token,
-              label: folderShortcutLabel(item, shortcuts)
-            }))}
-          />
-        )}
-        <span>{interfaceCopy(folder.trusted ? '已信任此文件夹' : '仅浏览')}</span>
-        {host.supportsDocumentOpen !== false && (
-          <Button
-            variant="outlined"
-            disabled={busy}
-            onClick={() =>
+  const otherFolders = shortcuts.filter((root) => root.token !== folder.token);
+  const directoryMenu: MenuProps['items'] = [
+    openFolder,
+    ...(otherFolders.length
+      ? [
+          {
+            key: 'local-folders',
+            label: interfaceCopy('已打开的文件夹'),
+            icon: <FolderOpen size={16} />,
+            children: otherFolders.map((root) => ({
+              key: root.token,
+              label: folderShortcutLabel(root, shortcuts),
+              onClick: () => {
+                setPreview(undefined);
+                workspace.select(root.token);
+              }
+            }))
+          }
+        ]
+      : []),
+    ...(host.revealFolder
+      ? [
+          {
+            key: 'local-reveal',
+            label: interfaceCopy('在系统中定位文件夹'),
+            icon: <FolderOpen size={16} />,
+            disabled: busy,
+            onClick: () => void run(() => host.revealFolder!(folder.token, folder.parts))
+          }
+        ]
+      : []),
+    ...(host.supportsDocumentOpen !== false
+      ? [
+          {
+            key: 'local-trust',
+            label: interfaceCopy(folder.trusted ? '撤销信任' : '信任此文件夹'),
+            icon: folder.trusted ? <ShieldOff size={16} /> : <ShieldCheck size={16} />,
+            disabled: busy,
+            onClick: () =>
               void run(async () => {
                 const result = await host.setTrust(folder.token, !folder.trusted);
                 workspace.update(result.token, { trusted: result.trusted });
               })
-            }
-          >
-            {interfaceCopy(folder.trusted ? '撤销信任' : '信任此文件夹')}
-          </Button>
-        )}
-      </ListToolbar>
-      {text && !text.error && <p role="status">{text.text}</p>}
-      <div className="file-directory-workspace">
-        <FileNavigationRail key={folder.token}>
-          <FileNavigator
-            browseOnClick
-            rootLabel={folder.name}
-            onRoot={() => {
-              setPreview(undefined);
-              navigate([]);
-            }}
-            dismissOnFolder
-            label={folder.name}
-            load={loadTree}
-            revision={revision}
-            selectedKey={
-              selectedFile
-                ? JSON.stringify([...selectedFile.parts, selectedFile.name])
-                : folderPath.at(-1)?.key
-            }
-            reveal={selectedFile ? folderPath : folderPath.slice(0, -1)}
-            menu={(entry) => {
-              if (entry && !entry.folder)
-                return [
-                  {
-                    key: 'system-open',
-                    label: interfaceCopy('在系统中打开'),
-                    onClick: () => openSystem(entry.name, entry.parts.slice(0, -1))
-                  }
-                ];
-              const target = entry?.parts ?? [];
-              return [
-                ...(host.createFolder && folder.trusted
-                  ? [
-                      {
-                        key: 'create-folder',
-                        label: interfaceCopy('新建文件夹'),
-                        onClick: () => startCreate(target)
-                      }
-                    ]
-                  : []),
-                ...(host.revealFolder
-                  ? [
-                      {
-                        key: 'reveal',
-                        label: interfaceCopy('在系统中定位文件夹'),
-                        onClick: () => void run(() => host.revealFolder!(folder.token, target))
-                      }
-                    ]
-                  : [])
-              ];
-            }}
-            onFolder={(entry) => {
-              setPreview(undefined);
-              navigate(entry.parts);
-            }}
-            onOpen={openTreeFile}
-          />
-        </FileNavigationRail>
-        <MaterialPreviewLayout
-          replaceList
-          previewKey={
-            visiblePreview &&
-            JSON.stringify([visiblePreview.token, ...visiblePreview.parts, visiblePreview.name])
           }
-          onReturn={closePreview}
-          preview={
-            visiblePreview && (
+        ]
+      : []),
+    {
+      key: 'local-close',
+      label: interfaceCopy('关闭文件夹 {{v0}}', { v0: folder.name }),
+      icon: <X size={16} />,
+      disabled: busy,
+      onClick: () => void run(() => workspace.close(folder.token))
+    }
+  ];
+  const creatingHere =
+    creating?.token === folder.token && creating.origin === folder.parts && folder.trusted;
+  const resultNotice = text && (
+    <StatusNotice tone={text.error ? 'error' : 'success'} role={text.error ? 'alert' : 'status'}>
+      {text.text}
+    </StatusNotice>
+  );
+  const previewKey = JSON.stringify([folder.token, folder.parts, visiblePreview?.name]);
+  return (
+    <>
+      <DocumentBrowser
+        presentation="workbench"
+        key={folder.token}
+        label={rootLabel}
+        addressValue={currentAddress}
+        onNavigateAddress={navigateAddress}
+        preview={
+          visiblePreview && {
+            key: previewKey,
+            onReturn: closePreview,
+            content: (
               <>
                 <MaterialDetailHeader
                   title={visiblePreview.name}
-                  backLabel={interfaceCopy('返回文件列表')}
                   onBack={closePreview}
                   meta={[folder.name, ...visiblePreview.parts].join(' / ')}
                   actions={
-                    <Button onClick={() => openSystem(visiblePreview.name, visiblePreview.parts)}>
+                    <Button onClick={() => openSystem(visiblePreview.name)}>
                       {interfaceCopy('在系统中打开')}
                     </Button>
                   }
                 />
+                {resultNotice}
                 <FileVisualPreview
-                  key={JSON.stringify([
-                    visiblePreview.token,
-                    visiblePreview.parts,
-                    visiblePreview.name
-                  ])}
-                  sourceKey={JSON.stringify([
-                    visiblePreview.token,
-                    visiblePreview.parts,
-                    visiblePreview.name
-                  ])}
+                  key={previewKey}
+                  sourceKey={previewKey}
                   name={visiblePreview.name}
                   mediaType=""
                   loadBlob={readPreview}
@@ -407,115 +402,151 @@ export function LocalFilesBrowser() {
               </>
             )
           }
-        >
-          <FileSystemExplorer
-            key={folder.token}
-            browse
-            label={folder.name}
-            items={(host.listPage ? entries : entries.slice(0, limit)).map((entry) => ({
-              ...entry,
-              id: entry.name,
-              folder: entry.kind === 'directory',
-              canPreview: entry.kind !== 'link',
-              size: entry.sizeBytes === undefined ? undefined : formatByteSize(entry.sizeBytes),
-              modified: entry.modifiedAt
-                ? new Date(entry.modifiedAt).toLocaleString(interfaceLocale(), {
-                    dateStyle: 'short',
-                    timeStyle: 'short'
-                  })
-                : undefined,
-              type: interfaceCopy(
-                entry.kind === 'directory'
-                  ? '文件夹'
-                  : entry.kind === 'link'
-                    ? '符号链接'
-                    : entry.kind === 'document'
-                      ? '文档'
-                      : '文件'
-              )
-            }))}
-            toolbar={
-              <>
-                {host.createFolder && folder.trusted && (
-                  <Button
-                    disabled={busy}
-                    icon={<FolderPlus size={16} />}
-                    onClick={() => startCreate(folder.parts)}
-                  >
-                    {interfaceCopy('新建文件夹')}
-                  </Button>
-                )}
-                {host.revealFolder && (
-                  <Button
-                    onClick={() => void run(() => host.revealFolder!(folder.token, folder.parts))}
-                  >
-                    {interfaceCopy('在系统中定位文件夹')}
-                  </Button>
-                )}
-              </>
-            }
-            columns={
-              entries.some((entry) => entry.modifiedAt) ? ['type', 'modified', 'size'] : ['type']
-            }
-            columnLabels={{ type: interfaceCopy('类型') }}
-            path={folder.parts.map((name, index) => ({ id: String(index + 1), name }))}
-            onNavigate={(id) => navigate(folder.parts.slice(0, Number(id)))}
-            onOpen={(item) => {
-              const next = [...folder.parts, item.name];
-              if (item.kind === 'directory') navigate(next);
-              else if (host.read && item.kind !== 'link') previewFile(item.name);
-              else openSystem(item.name);
-            }}
-            onPreview={host.read ? (item) => previewFile(item.name) : undefined}
-            itemMenu={(item) =>
-              item && !item.folder
-                ? [
-                    {
-                      key: 'system-open',
-                      label: interfaceCopy('在系统中打开'),
-                      onClick: () => openSystem(item.name)
-                    }
-                  ]
-                : []
-            }
-            loading={!listing}
-            error={listing?.error ?? (text?.error ? text.text : '')}
-            onRefresh={() => setRevision((value) => value + 1)}
-            rememberScroll={false}
-            showItemCount={false}
-            centerEmpty
-            emptyText={interfaceCopy('此文件夹为空')}
-            footer={
-              ((!host.listPage && limit < entries.length) || listing?.next) && (
-                <Button
-                  disabled={busy}
-                  onClick={() => {
-                    if (!listing?.next || !host.listPage) {
-                      setLimit(limit + 200);
-                      return;
-                    }
-                    const cursor = listing.next;
-                    void run(async () => {
-                      const page = await readPage(folder.parts, cursor);
-                      setDirectory((current) =>
-                        current === listing
-                          ? {
-                              ...listing,
-                              entries: [...listing.entries, ...page.entries],
-                              next: page.next
-                            }
-                          : current
-                      );
-                    });
-                  }}
-                >
-                  {interfaceCopy('加载更多')}
-                </Button>
-              )
-            }
+        }
+        items={(host.listPage ? visibleEntries : visibleEntries.slice(0, limit)).map((entry) => ({
+          ...entry,
+          id: entry.name,
+          folder: entry.kind === 'directory',
+          canPreview: entry.kind !== 'link',
+          size: entry.sizeBytes === undefined ? undefined : formatFileSize(entry.sizeBytes),
+          modified: entry.modifiedAt ? formatMaterialTime(entry.modifiedAt) : undefined,
+          type: interfaceCopy(
+            entry.kind === 'directory'
+              ? '文件夹'
+              : entry.kind === 'link'
+                ? '符号链接'
+                : entry.kind === 'document'
+                  ? '文档'
+                  : '文件'
+          )
+        }))}
+        sort={{
+          value: currentSort,
+          onChange: setSort,
+          available: availableOrders,
+          disabled: availableOrders.length < 2
+        }}
+        typeFilter={
+          <FileSystemToolbarSelect
+            label={interfaceCopy('文件类型')}
+            value={currentType}
+            onChange={setFileType}
+            disabled={!complete || entries.length === 0}
+            options={[
+              { value: 'all', label: interfaceCopy('全部类型') },
+              { value: 'document', label: interfaceCopy('文档') },
+              { value: 'file', label: interfaceCopy('其他文件') }
+            ]}
           />
-        </MaterialPreviewLayout>
-      </div>
+        }
+        directoryMenu={directoryMenu}
+        renderCreateMenu={
+          host.createFolder && folder.trusted
+            ? () => (
+                <FileSystemCreateMenu
+                  disabled={busy}
+                  items={[
+                    {
+                      key: 'create-local-folder',
+                      label: interfaceCopy('新建文件夹'),
+                      icon: <FolderPlus size={16} />,
+                      onClick: () => startCreate(folder.parts)
+                    }
+                  ]}
+                />
+              )
+            : undefined
+        }
+        path={[
+          { id: '0', name: folder.name },
+          ...folder.parts.map((name, index) => ({ id: String(index + 1), name }))
+        ]}
+        onNavigate={(id) => {
+          if (id === '') {
+            setPreview(undefined);
+            workspace.select(null);
+          } else {
+            navigate(folder.parts.slice(0, Number(id)));
+          }
+        }}
+        onOpen={(item) => {
+          const next = [...folder.parts, item.name];
+          if (item.kind === 'directory') navigate(next);
+          else if (host.read && item.kind !== 'link') previewFile(item.name);
+          else openSystem(item.name);
+        }}
+        onPreview={host.read ? (item) => previewFile(item.name) : undefined}
+        itemMenu={(item) => {
+          if (!item) return [];
+          if (!item.folder) {
+            return [
+              {
+                key: 'system-open',
+                label: interfaceCopy('在系统中打开'),
+                disabled: busy,
+                onClick: () => openSystem(item.name)
+              }
+            ];
+          }
+          const target = [...folder.parts, item.name];
+          return [
+            ...(host.createFolder && folder.trusted
+              ? [
+                  {
+                    key: 'create-folder',
+                    label: interfaceCopy('新建文件夹'),
+                    disabled: busy,
+                    onClick: () => startCreate(target)
+                  }
+                ]
+              : []),
+            ...(host.revealFolder
+              ? [
+                  {
+                    key: 'reveal',
+                    label: interfaceCopy('在系统中定位文件夹'),
+                    disabled: busy,
+                    onClick: () => void run(() => host.revealFolder!(folder.token, target))
+                  }
+                ]
+              : [])
+          ];
+        }}
+        loading={!listing}
+        error={listing?.error}
+        notice={resultNotice}
+        onRefresh={() => setRevision((value) => value + 1)}
+        rememberScroll={false}
+        emptyText={interfaceCopy('此文件夹为空')}
+        footer={
+          ((!host.listPage && limit < visibleEntries.length) || listing?.next) && (
+            <Button
+              disabled={busy}
+              onClick={() => {
+                if (!listing?.next || !host.listPage) {
+                  setLimit(limit + 200);
+                  return;
+                }
+                const cursor = listing.next;
+                void run(async () => {
+                  const page = await readPage(folder.parts, cursor);
+                  setDirectory((current) =>
+                    current === listing
+                      ? {
+                          ...listing,
+                          entries: [...listing.entries, ...page.entries],
+                          next: page.next
+                        }
+                      : current
+                  );
+                });
+              }}
+            >
+              {interfaceCopy('加载更多')}
+            </Button>
+          )
+        }
+      />
       <Modal
         open={creatingHere}
         title={interfaceCopy('新建文件夹')}

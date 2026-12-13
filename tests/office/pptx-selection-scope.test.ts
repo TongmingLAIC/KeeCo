@@ -103,6 +103,11 @@ it('requires a slide or whole document to create a sibling and allows row edits 
     expect(scopesAuthorize([elementScope], 'deck', operation, [copy])).toBe(false);
     expect(scopesAuthorize([slideScope], 'deck', operation, [copy])).toBe(true);
     expect(scopesAuthorize([deckScope], 'deck', operation, [copy])).toBe(true);
+    const lum = { type: 'setPictureLum', elementId: 'shape', brightness: 10, contrast: -5 };
+    expect(scopesAuthorize([elementScope], 'deck', operation, [lum])).toBe(true);
+    expect(
+      scopesAuthorize([elementScope], 'deck', operation, [{ ...lum, elementId: 'other' }])
+    ).toBe(false);
     for (const type of ['insertTableRow', 'deleteTableRow']) {
       const row = { type, elementId: 'shape', row: 0 };
       expect(scopesAuthorize([elementScope], 'deck', operation, [row])).toBe(true);

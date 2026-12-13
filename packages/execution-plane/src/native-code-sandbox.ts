@@ -1,48 +1,25 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createWriteStream, existsSync } from 'node:fs';
-import { mkdtemp, realpath, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, mkdir, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { tmpdir, totalmem } from 'node:os';
 import { pipeline } from 'node:stream/promises';
 import { Readable } from 'node:stream';
 import type { CodeSandboxPort } from '@keeco/plugins/project-files';
+import { executionPolicy } from '@keeco/plugins/permission-control';
 import { snapshotLines, SNAPSHOT_BOOTSTRAP } from './local-snapshot-sandbox.js';
 import { buildCommandEnv, OutputCollector, validateCommandArgv } from './project-workspace.js';
+import { hasShellSandbox, runShell, superviseSandbox } from './shell-sandbox.js';
 import {
-  hasProjectShellSandbox,
-  runProjectShell,
-  superviseSandbox
-} from './project-shell-sandbox.js';
-import type {
-  LocalSandboxReadiness,
-  LocalSandboxReadinessOwner
+  unavailable,
+  type LocalSandboxReadiness,
+  type LocalSandboxReadinessOwner
 } from './local-sandbox-readiness.js';
 import { npmDependencyPolicy, validateSandboxDependencies } from './project-npm-dependencies.js';
 
-// Node 24's Darwin libuv uses fork/exec for a child with an explicit uid.
-// This also covers node:test and npm's internal sync and async calls. The OS
-// continues to deny setsid/setpgid/posix_spawn even if the program drops this preload.
-const nodeForkSupport = `
-for (const [binding, method] of [
-  [process.binding('process_wrap').Process.prototype, 'spawn'],
-  [process.binding('spawn_sync'), 'spawn']
-]) {
-  const spawn = binding[method];
-  binding[method] = function(...args) {
-    // Newer Node 24 releases pass async spawn fields positionally (uid is field 6).
-    if (typeof args[0] === 'string') {
-      if (args[6] == null || args[6] === -1) args[6] = process.getuid();
-    } else {
-      const options = args[0];
-      if (options.uid == null || options.uid === -1) options.uid = process.getuid();
-    }
-    return Reflect.apply(spawn, this, args);
-  };
-}
-`;
 export const hasNativeCodeSandbox = () =>
-  hasProjectShellSandbox() || (process.platform === 'linux' && existsSync('/usr/bin/bwrap'));
+  hasShellSandbox() || (process.platform === 'linux' && existsSync('/usr/bin/bwrap'));
 
 export function createNativeCodeSandbox(): CodeSandboxPort & {
   readiness: LocalSandboxReadinessOwner;
@@ -53,7 +30,10 @@ export function createNativeCodeSandbox(): CodeSandboxPort & {
   const image =
     backend + '-' + process.platform + '-' + process.arch + '-node-' + process.versions.node;
   const lifetime = new AbortController();
-  let cached: LocalSandboxReadiness = {
+  const unsupported = ['darwin', 'linux'].includes(process.platform)
+    ? undefined
+    : unavailable('native_unsupported');
+  let cached: LocalSandboxReadiness = unsupported ?? {
     ready: false,
     code: 'checking',
     message: '正在检查原生代码沙箱。'
@@ -63,6 +43,7 @@ export function createNativeCodeSandbox(): CodeSandboxPort & {
   const inspect = async (): Promise<LocalSandboxReadiness> => {
     if (lifetime.signal.aborted)
       return { ready: false, code: 'closed', message: '原生代码沙箱已关闭。' };
+    if (unsupported) return unsupported;
     try {
       if (
         !hasNativeCodeSandbox() ||
@@ -127,8 +108,7 @@ export function createNativeCodeSandbox(): CodeSandboxPort & {
         await validateSandboxDependencies(input.directory, input.dependencies, input.signal, true);
       const owner = await realpath(await mkdtemp(join(tmpdir(), 'keeco-native-snapshot-')));
       const workspace = join(owner, 'work'),
-        sourceFile = join(owner, 'source'),
-        preload = join(owner, 'fork.cjs');
+        sourceFile = join(owner, 'source');
       const stdout = new OutputCollector(48_000, 16_000),
         stderr = new OutputCollector(48_000, 16_000);
       const output = (stream: 'stdout' | 'stderr', bytes: Buffer) =>
@@ -144,9 +124,8 @@ export function createNativeCodeSandbox(): CodeSandboxPort & {
         const args = ['-e', SNAPSHOT_BOOTSTRAP, '--', input.cwd, ...command.argv];
         let exit;
         if (darwin) {
-          await writeFile(preload, nodeForkSupport, { mode: 0o400, flag: 'wx' });
-          exit = await runProjectShell(
-            workspace,
+          exit = await runShell(
+            executionPolicy.isolated(workspace, totalmem()),
             { script: '', timeoutMs: input.timeoutMs },
             input.signal,
             async () => {},
@@ -155,7 +134,6 @@ export function createNativeCodeSandbox(): CodeSandboxPort & {
             {
               owner,
               sourceFile,
-              preload,
               argv: [node, ...args],
               ...(input.expectedSourceDigest ? { digest: input.expectedSourceDigest } : {})
             }
@@ -226,7 +204,8 @@ export function createNativeCodeSandbox(): CodeSandboxPort & {
             input.timeoutMs,
             input.signal,
             output,
-            [owner]
+            [owner],
+            executionPolicy.isolated(workspace, totalmem()).limits
           );
         }
         return {

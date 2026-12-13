@@ -1,14 +1,9 @@
 import { ModelUsageHistory } from './ModelUsageHistory';
-import { Modal, UnifiedSearchInput } from '@keeco/components/basic';
-import { useEffect, useRef, useState } from 'react';
-import { SlidersHorizontal } from 'lucide-react';
-import {
-  ProviderDirectory,
-  ProviderMark
-} from '@keeco/components/advanced/ProviderConnectionFields';
+import { UnifiedSearchInput } from '@keeco/components/basic';
+import { useRef, useState } from 'react';
+import { ProviderDirectory } from '@keeco/components/advanced/ProviderConnectionFields';
 import { DefaultModelSetup } from '../onboarding/DefaultModelSetup';
-import { ModelSetupWizard } from '../onboarding/ModelConnectionForm';
-import { setupProviders } from '@keeco/contracts/omniroute/setup-providers';
+import { ModelServiceConnectionDialog } from '../model-services/ModelServiceConnectionDialog';
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import type { SelfMaasProviderView } from '@keeco/shared/api';
@@ -16,10 +11,9 @@ import { useSelfMaasModels } from '@keeco/shared/hooks';
 import { SelfModelDialog } from '../pages/SelfModelDialog';
 import { startupModelKey } from '../onboarding/modelReadiness';
 import { ViewTabs } from '@keeco/components/basic/ViewTabs';
-import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 import { useAuth } from '@keeco/shared/auth';
-import { authSubjectId } from '@keeco/shared/auth/subject';
+import { authSubjectId, authSubjectKind } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PersonalModelSettings } from '../pages/PersonalModelSettings';
 import { modelRoutingManagement } from '@keeco/plugins/model-routing/client';
@@ -97,17 +91,12 @@ export default function ModelSettingsPage() {
         {active === 'services' && (
           <ProviderSettingsConnection
             choice={connect ?? 'directory'}
-            active
             fromSetup={fromSetup}
             openConnection={openConnection}
             onSaved={(defaultSaved) => {
               if (defaultSaved && subjectId) {
                 void queryClient.invalidateQueries({
-                  queryKey: [
-                    user?.kind === 'local-owner' ? 'local-owner' : 'account',
-                    subjectId,
-                    'default-model'
-                  ]
+                  queryKey: [authSubjectKind(user), subjectId, 'default-model']
                 });
                 void queryClient.invalidateQueries({ queryKey: startupModelKey(subjectId) });
               }
@@ -134,32 +123,15 @@ export default function ModelSettingsPage() {
 
 function ProviderSettingsConnection({
   choice,
-  active,
   fromSetup,
   openConnection,
   onSaved
 }: {
   choice: string;
-  active: boolean;
   fromSetup: boolean;
   openConnection(choice?: string): void;
   onSaved(defaultSaved: boolean): void;
 }) {
-  const preset = setupProviders.find((entry) => entry.id === choice);
-  const custom = choice === 'custom';
-  const title = interfaceCopy(preset?.label ?? '自定义供应商');
-  const [busy, setBusy] = useState(false);
-  const foreground = useDesktopWindow()?.foreground !== false;
-  const [visibleChoice, setVisibleChoice] = useState<string>();
-  useEffect(() => {
-    if (!active || !foreground || (!custom && !preset)) return;
-    // A restored workspace surface must be visible before its dialog claims focus.
-    const frame = requestAnimationFrame(() => setVisibleChoice(choice));
-    return () => {
-      cancelAnimationFrame(frame);
-      setVisibleChoice(undefined);
-    };
-  }, [active, foreground, choice, custom, preset]);
   const [search, setSearch] = useState('');
   const [addingTo, setAddingTo] = useState<SelfMaasProviderView>();
   // The dialog needs the service's registered models to mark the ones already added.
@@ -182,57 +154,23 @@ function ProviderSettingsConnection({
         <h2>{interfaceCopy('供应商目录')}</h2>
         <ProviderDirectory sharedSearch={search} onChange={openConnection} />
       </section>
-      {active && foreground && visibleChoice === choice && (custom || preset) && (
-        <Modal
-          // Kept mounted but hidden while the model dialog is open, so a connection form
-          // the person is still filling in is not lost.
-          open={!addingTo}
-          className="model-settings-dialog"
-          classNames={{ body: 'model-settings-dialog-body' }}
-          overlaySize="form"
-          footer={null}
-          keyboard={!busy}
-          closable={!busy}
-          mask={{ closable: false }}
-          onCancel={() => {
-            if (busy) return;
-            openConnection('directory');
-            requestAnimationFrame(() => {
-              const section = services.current;
-              const button =
-                section?.querySelector<HTMLElement>(`[data-choice="${choice}"]`) ??
-                section?.querySelector<HTMLElement>('input');
-              button?.focus();
-            });
-          }}
-          title={
-            <span className="model-settings-dialog-title">
-              {preset ? (
-                <ProviderMark name={preset.label} address={preset.baseUrl} />
-              ) : (
-                <SlidersHorizontal size={21} aria-hidden />
-              )}
-              <span>
-                {title}
-                {preset && <small>{new URL(preset.baseUrl).host}</small>}
-              </span>
-            </span>
-          }
-        >
-          <ModelSetupWizard
-            key={choice}
-            embedded
-            manage
-            fixedChoice={choice}
-            chatSetup={fromSetup}
-            storageKey="model-service-settings"
-            onClose={() => openConnection('directory')}
-            onBusyChange={setBusy}
-            onConnected={onSaved}
-            onAddModel={setAddingTo}
-          />
-        </Modal>
-      )}
+      <ModelServiceConnectionDialog
+        choice={choice}
+        chatSetup={fromSetup}
+        onConnected={onSaved}
+        onClose={() => {
+          openConnection('directory');
+          requestAnimationFrame(() => {
+            const section = services.current;
+            const trigger =
+              section?.querySelector<HTMLElement>(`[data-choice="${choice}"]`) ??
+              section?.querySelector<HTMLElement>('input');
+            trigger?.focus();
+          });
+        }}
+        hidden={Boolean(addingTo)}
+        onAddModel={setAddingTo}
+      />
       {addingTo && (
         <SelfModelDialog
           provider={addingTo}

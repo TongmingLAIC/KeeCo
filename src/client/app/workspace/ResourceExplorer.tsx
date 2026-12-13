@@ -1,7 +1,7 @@
 import { useMaterialHistory } from './MaterialsNavigation';
 import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 import { Select, Tabs } from '@keeco/components/basic';
-import { useCompactViewport } from '@keeco/shared/hooks/useCompactViewport';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { WindowToolbar } from '@keeco/components/advanced/WindowToolbar';
@@ -54,7 +54,7 @@ export function ResourceExplorer<T extends string>({
 }) {
   useInterfaceLanguage();
   const settings = useSettingsLayout();
-  const compactViewport = useCompactViewport();
+  const compactViewport = useMobileForm();
   const materials =
     Boolean(useMaterialHistory()) &&
     !compact &&

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { gatewaySecurityPolicySchema } from '@keeco/model-gateway';
 import {
   gatewayTtsSynthesize,
   rejectionReason,
@@ -294,7 +295,9 @@ describe('gateway TTS protocol binding', () => {
         ],
         getProvider: async () => ({ ...provider, credentialRef: 'sealed' }),
         getRoute: async () => null,
-        listGrants: async () => []
+        listGrants: async () => [],
+        // Resolution reads the content policy; an empty one imposes no restriction.
+        getSecurityPolicy: async () => gatewaySecurityPolicySchema.parse({})
       },
       credentials: { resolve: () => 'sk-live-secret-0123456789abcdef' },
       principal: { tenantId: provider.tenantId, userId: 'owner' }

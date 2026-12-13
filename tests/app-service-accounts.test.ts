@@ -1,12 +1,7 @@
 import Fastify from 'fastify';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   IdentityAuthorizationService,
-  InMemoryIdentityAuditLog,
-  InMemoryIdentityStore,
-  InMemoryRoleDirectoryStore,
-  InMemoryServiceAccountStore,
-  MemoryIdentityTransactor,
   ServiceAccountService,
   type AuthorizationActor
 } from '@keeco/identity';
@@ -20,10 +15,11 @@ import {
 } from '@keeco/model-gateway';
 import { createIdentityPermissionPort } from '../apps/api/src/identity-authorization.js';
 import { registerServiceAccountRoutes } from '../apps/api/src/service-accounts.js';
+import { openIdentityDirectory, type IdentityDirectory } from './helpers/identity-directory.js';
 
 /**
- * P01c C5: the six legacy tenant service-account routes over the REAL C1/C2
- * services (memory backends), asserting the legacy wire contract — paths,
+ * The six legacy tenant service-account routes over the real services (a
+ * throwaway SQLite identity directory, memory gateway keys), asserting the legacy wire contract — paths,
  * status codes, problem codes and DTO field names — including the legacy
  * Go-marshaled overview metric keys (Key/Label/Value/Detail/Tone) and the
  * governed-key scope jsonb expanding back to the legacy arrays.
@@ -44,11 +40,15 @@ const upsertBody = {
   ipAllowlist: []
 };
 
-function makeWorld() {
-  const users = new InMemoryIdentityStore();
-  const directory = new InMemoryRoleDirectoryStore(users, () => FIXED_NOW);
-  const transactor = new MemoryIdentityTransactor();
-  const audit = new InMemoryIdentityAuditLog();
+const opened: IdentityDirectory[] = [];
+afterEach(async () => {
+  await Promise.all(opened.splice(0).map((directory) => directory.close()));
+});
+
+async function makeWorld() {
+  const h = await openIdentityDirectory({ now: () => FIXED_NOW });
+  opened.push(h);
+  const { users, directory, transactor, audit } = h;
   const service = new IdentityAuthorizationService({
     users,
     directory,
@@ -56,25 +56,10 @@ function makeWorld() {
     audit,
     now: () => FIXED_NOW
   });
-  directory.defineTenantStatus(TENANT, 'active');
-  users.createUser({
-    id: 'manager',
-    tenantId: TENANT,
-    email: 'manager@example.com',
-    displayName: 'Manager',
-    roles: ['api_admin'],
-    passwordHash: 'test-hash'
-  });
-  users.createUser({
-    id: 'plain',
-    tenantId: TENANT,
-    email: 'plain@example.com',
-    displayName: 'Plain',
-    roles: ['member'],
-    passwordHash: 'test-hash'
-  });
+  await h.seedUser({ id: 'manager', tenantId: TENANT, roles: ['api_admin'] });
+  await h.seedUser({ id: 'plain', tenantId: TENANT, roles: ['member'] });
 
-  const accountStore = new InMemoryServiceAccountStore(users);
+  const accountStore = h.serviceAccounts;
   const accounts = new ServiceAccountService({
     store: accountStore,
     authorization: service,
@@ -105,7 +90,7 @@ function makeWorld() {
 }
 
 function makeApp(
-  world: ReturnType<typeof makeWorld>,
+  world: Awaited<ReturnType<typeof makeWorld>>,
   actor: AuthorizationActor | null
 ): ReturnType<typeof Fastify> {
   const app = Fastify();
@@ -148,7 +133,7 @@ async function createGovernedKey(
 
 describe('service-account routes: gates', () => {
   it('answers 401 authentication_required without a principal and 403 api_manage_required for a member', async () => {
-    const world = makeWorld();
+    const world = await makeWorld();
     for (const [actor, status, code] of [
       [null, 401, 'authentication_required'],
       [PLAIN, 403, 'api_manage_required']
@@ -176,7 +161,7 @@ describe('service-account routes: gates', () => {
 
 describe('service-account routes: account contract', () => {
   it('creates with the legacy DTO, defaults the owner to the manager, and ignores body tenant', async () => {
-    const app = makeApp(makeWorld(), MANAGER);
+    const app = makeApp(await makeWorld(), MANAGER);
     try {
       const account = await createAccount(app, { ...upsertBody, tenantId: 'attacker-tenant' });
       expect(account).toMatchObject({
@@ -198,7 +183,7 @@ describe('service-account routes: account contract', () => {
   });
 
   it('updates by ?id= with 200 and maps unknown ids to 404 gateway_api_key_not_found', async () => {
-    const app = makeApp(makeWorld(), MANAGER);
+    const app = makeApp(await makeWorld(), MANAGER);
     try {
       const account = await createAccount(app);
       const updated = await app.inject({
@@ -232,7 +217,7 @@ describe('service-account routes: account contract', () => {
 
 describe('service-account routes: governed key contract', () => {
   it('mints a subset key with 201 {key, token} that authenticates immediately', async () => {
-    const world = makeWorld();
+    const world = await makeWorld();
     const app = makeApp(world, MANAGER);
     try {
       const account = await createAccount(app);
@@ -262,7 +247,7 @@ describe('service-account routes: governed key contract', () => {
   });
 
   it('rejects scope supersets with 403 gateway_api_key_forbidden and unknown accounts with 404', async () => {
-    const app = makeApp(makeWorld(), MANAGER);
+    const app = makeApp(await makeWorld(), MANAGER);
     try {
       const account = await createAccount(app);
       const forbidden = await app.inject({
@@ -286,7 +271,7 @@ describe('service-account routes: governed key contract', () => {
   });
 
   it('rotates with a 2h overlap: both tokens valid, >720h rejected before lookup', async () => {
-    const world = makeWorld();
+    const world = await makeWorld();
     const app = makeApp(world, MANAGER);
     try {
       const account = await createAccount(app);
@@ -328,7 +313,7 @@ describe('service-account routes: governed key contract', () => {
   });
 
   it('deletes with 200 and the revoked key stops authenticating; repeat is 404', async () => {
-    const world = makeWorld();
+    const world = await makeWorld();
     const app = makeApp(world, MANAGER);
     try {
       const account = await createAccount(app);
@@ -356,7 +341,7 @@ describe('service-account routes: governed key contract', () => {
 
 describe('service-account routes: governance view', () => {
   it('returns real counts and the exact legacy DTO shape', async () => {
-    const world = makeWorld();
+    const world = await makeWorld();
     const app = makeApp(world, MANAGER);
     try {
       const account = await createAccount(app);

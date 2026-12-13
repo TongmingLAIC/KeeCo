@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import type { PgMatterHistoryStore } from './pg.js';
+import type { MatterHistoryStore } from './sql-store.js';
 
 import { effectiveMatterFacts, type MatterFact } from './facts.js';
 
@@ -49,7 +49,7 @@ function wellFormed(value: string): boolean {
 }
 
 export class MatterHistoryReader {
-  constructor(private readonly store: PgMatterHistoryStore) {}
+  constructor(private readonly store: MatterHistoryStore) {}
   async goalBindings(actor: MatterActor, matterId: string) {
     actor = validActor(actor);
     matterId = matterId.trim();

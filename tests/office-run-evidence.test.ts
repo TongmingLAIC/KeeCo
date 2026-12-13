@@ -32,7 +32,7 @@ async function fixture() {
   };
   const query = vi.fn(async () => ({
     rowCount: 1,
-    rows: [{ document_references: null as unknown }]
+    rows: [{ ceiling: null as unknown }]
   }));
   const metadata = {
     actor: { tenantId: run.tenantId, userId: 'owner' },
@@ -148,11 +148,17 @@ describe('current Run Office evidence source authority', () => {
         annotations: []
       }
     ];
-    f.query.mockResolvedValueOnce({ rowCount: 1, rows: [{ document_references: restricted }] });
+    f.query.mockResolvedValueOnce({
+      rowCount: 1,
+      rows: [{ ceiling: JSON.stringify({ documentReferences: restricted }) }]
+    });
     await expect(f.owner.authorize(f.run, f.evidence)).rejects.toThrow('unsupported');
     expect(f.documents.readRevisionMetadata).not.toHaveBeenCalled();
     f.runs.readToolEvidence.mockImplementationOnce(async () => {
-      f.query.mockResolvedValue({ rowCount: 1, rows: [{ document_references: restricted }] });
+      f.query.mockResolvedValue({
+        rowCount: 1,
+        rows: [{ ceiling: JSON.stringify({ documentReferences: restricted }) }]
+      });
       return f.evidence;
     });
     await expect(f.owner.authorize(f.run, f.evidence)).rejects.toThrow('unsupported');

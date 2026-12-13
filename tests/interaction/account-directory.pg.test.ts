@@ -1,12 +1,13 @@
+import { migrateTestSchema } from '../helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import type { Pool } from 'pg';
 import { newEntityId } from '@keeco/ids';
-import { AccountParticipationService, PgIdentityStore, hashPassword } from '@keeco/identity';
+import { AccountParticipationService, SqlIdentityStore, hashPassword } from '@keeco/identity';
 
 /**
  * PG truth for the interaction account directory (AGENTS.md accountId 边界,
@@ -28,7 +29,7 @@ afterAll(async () => {
 async function freshSchema(): Promise<{
   pool: Pool;
   directory: AccountParticipationService;
-  identities: PgIdentityStore;
+  identities: SqlIdentityStore;
   userA: { id: string; account: string };
   userB: { id: string; account: string };
 }> {
@@ -38,8 +39,8 @@ async function freshSchema(): Promise<{
   const database = { ...loaded.database, schema };
   const pool = createPool(database, () => {});
   pools.push(pool);
-  await migrate(pool, resolve('migrations'), schema);
-  const identities = new PgIdentityStore(pool);
+  await migrateTestSchema(pool, schema);
+  const identities = new SqlIdentityStore(postgresEngine(pool, { detached: true }));
 
   const userAId = `owner-${randomBytes(4).toString('hex')}`;
   const userBId = `member-${randomBytes(4).toString('hex')}`;

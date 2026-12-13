@@ -74,10 +74,9 @@ CREATE TABLE model_providers (
   created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL);
 CREATE TABLE models (
   id text PRIMARY KEY, tenant_id text NOT NULL, provider_id text NOT NULL,
-  owner_user_id text, model_id text NOT NULL, legacy_model_ids text[] NOT NULL DEFAULT '{}',
+  owner_user_id text, model_id text NOT NULL,
   upstream_model_id text NOT NULL, upstream_model_name text, base_model_name text,
   name jsonb NOT NULL CHECK (jsonb_typeof(name)='string'), model_vendor text,
-  model_types text[] NOT NULL DEFAULT '{}', model_features text[] NOT NULL DEFAULT '{}',
   protocol_capabilities jsonb, web_search_enabled boolean NOT NULL DEFAULT false,
   context_length bigint, max_output_tokens integer, model_source text, pricing jsonb,
   status text NOT NULL, deleted boolean NOT NULL DEFAULT false,
@@ -86,10 +85,16 @@ CREATE TABLE model_routes (
   id text PRIMARY KEY, tenant_id text NOT NULL, model_catalog_id text NOT NULL,
   provider_id text NOT NULL, upstream_model_id text NOT NULL,
   priority integer NOT NULL DEFAULT 100, weight integer NOT NULL DEFAULT 100,
-  compliance_tags text[] NOT NULL DEFAULT '{}', protocol_capabilities jsonb,
+  protocol_capabilities jsonb,
   protocol text NOT NULL DEFAULT 'openai.chat', status text NOT NULL DEFAULT 'enabled',
   route_kind text NOT NULL, deleted boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL);
+CREATE TABLE model_list_values (
+  model_id text NOT NULL REFERENCES models(id) ON DELETE CASCADE, field text NOT NULL,
+  position bigint NOT NULL, value text NOT NULL, UNIQUE (model_id, field, position));
+CREATE TABLE model_route_compliance_tags (
+  route_id text NOT NULL REFERENCES model_routes(id) ON DELETE CASCADE,
+  position bigint NOT NULL, tag text NOT NULL, UNIQUE (route_id, position));
 CREATE TABLE model_grants (
   id text PRIMARY KEY, tenant_id text NOT NULL, model_catalog_id text NOT NULL,
   scope text NOT NULL, subject_id text NOT NULL, status text NOT NULL DEFAULT 'active',

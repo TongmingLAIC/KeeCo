@@ -1,6 +1,6 @@
 import {
   DataPublications,
-  SqliteDataRepository,
+  selectDataGraphSources,
   withDataCollectionScope,
   versionRefSchema,
   type DataInvocation,
@@ -170,11 +170,7 @@ export async function validateRecordedDataSource(
           : 'revisionIds' in retention
             ? await DataPublications.selectRevisionSetSources(db, invocation, retention.revisionIds)
             : 'graphGenerationId' in retention
-              ? await SqliteDataRepository.selectGraphSources(
-                  db,
-                  invocation,
-                  retention.graphGenerationId
-                )
+              ? await selectDataGraphSources(db, invocation, retention.graphGenerationId)
               : await DataPublications.selectRevisionSources(db, invocation, retention.revisionId);
     if ('buildId' in retention && retention.preparation) {
       const proof = retention.preparation;

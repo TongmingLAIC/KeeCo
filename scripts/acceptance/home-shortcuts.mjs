@@ -112,7 +112,7 @@ try {
   await page.screenshot({ path: join(evidence, 'default-desktop.png') });
   report.checks.push('default home displays welcome without app content or shortcuts');
   await page.goto(origin + '/settings?section=appearance');
-  await choose('首页布局', '资料');
+  await choose('首页布局', '文件');
   await choose('首页布局', '日程');
   await choose('首页布局', '待办');
   await choose('首页布局', '自动化任务概览');
@@ -128,7 +128,7 @@ try {
     await shortcuts.getByRole('link', { name: '日程', exact: true }).getAttribute('href'),
     '/session/agenda'
   );
-  await shortcuts.getByRole('link', { name: '资料', exact: true }).focus();
+  await shortcuts.getByRole('link', { name: '文件', exact: true }).focus();
   await page.keyboard.press('Enter');
   await page.waitForURL(origin + '/files');
   await openHome();

@@ -55,7 +55,9 @@ export default function ProcessDisclosure({
     if (entry === answer) return true;
     if (entry.kind !== 'item') return false;
     if (entry.memberArrival) return true;
-    if (record(entry.item.payload)?.lastEventType === 'model.routing.applied') return true;
+    const eventType = record(entry.item.payload)?.lastEventType;
+    if (eventType === 'model.routing.applied' || eventType === 'question.follow_up_refused')
+      return true;
     if (process?.outcome === 'failed' && ['agent_message', 'plan'].includes(entry.item.kind))
       return true;
     if (entry.item.process?.status === 'waiting') return true;

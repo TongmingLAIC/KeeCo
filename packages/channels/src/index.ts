@@ -6,7 +6,7 @@ export * from './completion.js';
 export * from './registry.js';
 export * from './inbound.js';
 export { InMemoryOutboundStore, InMemoryRunCompletionRouteStore } from './memory.js';
-export { PgOutboundStore, PgRunCompletionRouteStore } from './pg.js';
+export { SqlOutboundStore, SqlRunCompletionRouteStore } from './sql-store.js';
 export * from './credentials.js';
 export * from './credential-grant.js';
 export * from './credential-source.js';

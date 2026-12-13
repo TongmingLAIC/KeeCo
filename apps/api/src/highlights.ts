@@ -13,8 +13,8 @@ import { createHighlightSchema, editHighlightSchema } from '@keeco/contracts';
 import {
   HighlightsDiscovery,
   HighlightsError,
-  type HighlightsRepository,
-  type HighlightActor
+  type HighlightActor,
+  type SqlHighlights
 } from '@keeco/highlights';
 
 const listQueryHttpSchema = z.object({
@@ -40,7 +40,7 @@ const listQueryHttpSchema = z.object({
 });
 
 export interface HighlightsRouteOptions {
-  service: HighlightsRepository;
+  service: SqlHighlights;
   memoryScopes?: (request: FastifyRequest) => Promise<{ kind: string; id: string }[]>;
   discovery: HighlightsDiscovery | null;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;

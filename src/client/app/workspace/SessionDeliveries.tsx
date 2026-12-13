@@ -123,7 +123,7 @@ export function ResultPreview({ row, onBack }: { row: Result; onBack: () => void
     <>
       <MaterialDetailHeader
         title={result.data?.name || row.name}
-        backLabel={interfaceCopy('返回会话产物')}
+        backLabel={interfaceCopy('返回产物')}
         onBack={onBack}
         meta={row.source}
         actions={

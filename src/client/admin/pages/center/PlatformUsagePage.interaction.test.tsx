@@ -104,9 +104,9 @@ describe('PlatformUsagePage view switching', () => {
     renderPage(
       '/center/usage?metric=tokens&group=byTenant&period=month&date=2026-10-31&currency=USD'
     );
-    await screen.findByRole('button', { name: /Token 用量/ });
+    await screen.findByRole('tab', { name: 'Token 用量' });
 
-    fireEvent.click(screen.getByRole('button', { name: /费用/ }));
+    fireEvent.click(screen.getByRole('tab', { name: '费用' }));
 
     await waitFor(() => {
       const search = new URLSearchParams(currentSearch);
@@ -124,7 +124,7 @@ describe('PlatformUsagePage view switching', () => {
     renderPage('/center/usage?metric=tokens');
     await screen.findByText('示例企业');
 
-    fireEvent.click(screen.getByRole('button', { name: /请求数/ }));
+    fireEvent.click(screen.getByRole('tab', { name: '请求数' }));
 
     await waitFor(() => {
       const search = new URLSearchParams(currentSearch);
@@ -132,13 +132,13 @@ describe('PlatformUsagePage view switching', () => {
       expect(search.get('group')).toBeNull();
     });
     await screen.findByText('未归属 API Key');
-    expect(screen.getByText('计量记录未提供 API Key 归因')).toBeTruthy();
+    expect(screen.getByText(/计量记录未提供 API Key 归因/)).toBeTruthy();
   });
 
-  it('opens the cache breakdown from the Token metric card', async () => {
+  it('opens the cache breakdown from the Token trend', async () => {
     usage.current.data = sampleData();
     renderPage('/center/usage?metric=tokens');
-    await screen.findByRole('button', { name: /Token 用量/ });
+    await screen.findByRole('tab', { name: 'Token 用量' });
 
     fireEvent.click(screen.getByRole('button', { name: '缓存明细' }));
 
@@ -154,5 +154,13 @@ describe('PlatformUsagePage view switching', () => {
     fireEvent.click(retry);
     await waitFor(() => expect(usage.current.refetch).toHaveBeenCalled());
     expect(screen.getByText('平台用量读取失败')).toBeTruthy();
+  });
+
+  it('links each enterprise in the distribution to its record', async () => {
+    usage.current.data = sampleData();
+    renderPage('/center/usage?metric=tokens&group=byTenant');
+    expect((await screen.findByRole('link', { name: '示例企业' })).getAttribute('href')).toBe(
+      '/center/workspaces?detail=tenant-1'
+    );
   });
 });

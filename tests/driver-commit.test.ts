@@ -1,9 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import {
   InMemoryRunStore,
   PgRunStore,
@@ -21,6 +20,8 @@ import {
   type CommitDriverInput,
   type RunStore
 } from '@keeco/agent-runtime';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import { runApproval } from './helpers/permission-policy.js';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -61,12 +62,12 @@ for (const backend of ['memory', 'pg'] as const) {
         const pool = createPool(database, () => {});
         cleanup.push(async () => {
           try {
-            await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+            await dropTestSchema(pool, schema);
           } finally {
             await pool.end();
           }
         });
-        await migrate(pool, resolve('migrations'), schema);
+        await migrateTestSchema(pool, schema);
         const fresh = createPool(database, () => {});
         cleanup.push(() => fresh.end());
         store = new PgRunStore(pool);
@@ -105,6 +106,8 @@ for (const backend of ['memory', 'pg'] as const) {
         input: { text: id },
         idempotencyKey: id,
         sideEffect: 'idempotent',
+        // The policy asks for this write; the commit must persist the ask with the call.
+        approvalVerdict: { kind: 'ask', reason: 'operation-confirmation' },
         deadlineAt: null
       };
     }
@@ -142,6 +145,7 @@ for (const backend of ['memory', 'pg'] as const) {
       model: ModelClient = new EchoModelAdapter()
     ) {
       return new AgentRunService({
+        approvalPolicy: runApproval(store),
         store,
         authority: 'test',
         scope: principal,
@@ -569,6 +573,8 @@ for (const backend of ['memory', 'pg'] as const) {
         now,
         capabilityId: 'test.echo',
         sideEffect: 'none',
+        // A read nobody asked about: it was dispatchable from the start.
+        approvalVerdict: null,
         idempotencyKey: `legacy:tool:g1:${state.iteration}:tc1`,
         input: prepareToolInput(state.pendingTools[0]!, state.iteration).input
       });

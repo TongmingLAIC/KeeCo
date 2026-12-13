@@ -1,0 +1,70 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Model
+metadata:
+  namespace: keeco
+  name: sophnet
+  version: 0.1.0
+  title: 'SophNet'
+spec:
+  credentials:
+    api-key: { label: API Key, secret: true }
+  endpoints:
+    api:
+      baseUrl: https://api.sophnet.com/v1
+      credentialOptions: [api-key]
+    open-apis:
+      baseUrl: https://www.sophnet.com/api/open-apis/v1
+      credentialOptions: [api-key]
+    usage:
+      baseUrl: https://www.sophnet.com/api/open-apis
+      credentialOptions: [api-key]
+  requestUsage:
+    endpoint: usage
+    credential: api-key
+    protocol: sophnet.request-usage
+    version: 1.0.0
+  services:
+    language:
+      routes:
+        chat:
+          endpoint: api
+          protocol: openai.chat
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: openai.models }
+          wire:
+            modelPrefix: sophnet/
+            chatReasoningModels:
+              - deepseek-reasoner
+              - deepseek-flash
+              - deepseek-flash-1017
+              - deepseek-v4-flash
+              - deepseek-v4-flash-0731
+              - deepseek-v4-pro
+              - deepseek-v4-pro-0813
+            contentBlockToolHistoryModels:
+              - claude-fable-5
+              - claude-opus-4-6
+              - claude-opus-4-7
+              - claude-opus-4-8
+              - claude-sonnet-4-6
+        open-apis-chat:
+          endpoint: open-apis
+          protocol: openai.chat
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: openai.models }
+          wire:
+            modelPrefix: sophnet/
+            chatReasoningModels:
+              - deepseek-reasoner
+              - deepseek-flash
+              - deepseek-flash-1017
+              - deepseek-v4-flash
+              - deepseek-v4-flash-0731
+              - deepseek-v4-pro
+              - deepseek-v4-pro-0813
+            contentBlockToolHistoryModels:
+              - claude-fable-5
+              - claude-opus-4-6
+              - claude-opus-4-7
+              - claude-opus-4-8
+              - claude-sonnet-4-6

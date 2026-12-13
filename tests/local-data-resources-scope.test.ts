@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDocumentStore } from '@keeco/document';
-import { ArtifactService, FsBlobStore, SqliteArtifactMetaStore } from '@keeco/artifacts';
+import { ArtifactService, FsBlobStore, openSqliteArtifactMetaStore } from '@keeco/artifacts';
 import { DocumentHostAttachments } from '@keeco/execution-plane';
 import type { DataInvocation, VersionRef } from '@keeco/plugins/data';
 import { SqliteFileCatalog } from '../packages/files/src/sqlite.js';
@@ -33,8 +33,7 @@ async function world(
   const actor = { tenantId: owner.tenantId, userId: owner.userId };
   const documents = new SqliteDocumentStore(db);
   await documents.initialize();
-  const meta = new SqliteArtifactMetaStore(db);
-  await meta.initialize();
+  const meta = await openSqliteArtifactMetaStore(db);
   const artifacts = new ArtifactService(meta, new FsBlobStore(join(root, 'blobs')));
   const attachments = new DocumentHostAttachments(artifacts, meta);
   const catalog = await SqliteFileCatalog.open(db, documents);

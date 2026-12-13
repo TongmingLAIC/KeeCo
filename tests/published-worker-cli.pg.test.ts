@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { ArtifactService, FsBlobStore, PgArtifactMetaStore } from '@keeco/artifacts';
+import { ArtifactService, FsBlobStore, SqlArtifactMetaStore } from '@keeco/artifacts';
 import { PgRunStore } from '@keeco/agent-runtime';
 import {
   compositionArtifactVerifier,
@@ -14,12 +14,13 @@ import {
   executionCompositionScope,
   firstPartyClosure,
   lockProfile,
-  PgCompositionPublicationStore,
+  SqlCompositionPublicationStore,
   resolveProfile,
   workerCapabilityBundle
 } from '@keeco/plugins';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import { trustedWorkerModules } from '../apps/cli/src/trusted-worker-modules.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 /** B01 test seam: minimal config for the module table; no runtime reads. */
 function configOfWorkerTest() {
@@ -61,12 +62,14 @@ it.skipIf(!existsSync(configPath))(
       runtime: { ...loaded.runtime, workerId: `published-cli-${randomUUID()}`, leaseTtlMs: 1_000 }
     };
     const pool = createPool(config.database, () => undefined);
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const artifacts = new ArtifactService(
-      new PgArtifactMetaStore(pool),
+      new SqlArtifactMetaStore(postgresEngine(pool), postgresIsolatedEngine(pool)),
       new FsBlobStore(config.artifacts.directory)
     );
-    const publications = new PgCompositionPublicationStore(pool);
+    const publications = new SqlCompositionPublicationStore(
+      postgresEngine(pool, { detached: true })
+    );
     const module = (
       await trustedWorkerModules({
         config: configOfWorkerTest(),
@@ -385,7 +388,7 @@ it.skipIf(!existsSync(configPath))(
       }
       if (apiOwner && (await publications.beginRelease(apiOwner, new Date())))
         await publications.released(apiOwner, new Date());
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
       await rm(directory, { recursive: true, force: true });
     }

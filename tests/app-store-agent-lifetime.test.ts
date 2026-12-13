@@ -5,7 +5,7 @@ import { expect, it } from 'vitest';
 import type { FastifyRequest } from 'fastify';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
-import { SqliteAgentPlatformStore, AgentLifecycleService } from '@keeco/agent-platform';
+import { AgentLifecycleService, openSqliteAgentPlatformStore } from '@keeco/agent-platform';
 import {
   AgentPublicationSource,
   pluginResourceRegistration,
@@ -24,7 +24,7 @@ it('does not publish through captured objects after their Cordis provider is dis
     await composition.mount(sqliteOwnerRegistration(join(root, 'isolated.sqlite')));
     const fiber = await composition.mount(pluginResourceRegistration({ sqlite: true }));
     const services = context.pluginResources;
-    const store = await SqliteAgentPlatformStore.open(context.sqliteDatabase);
+    const store = await openSqliteAgentPlatformStore(context.sqliteDatabase);
     const source = new AgentPublicationSource(services.catalog, store, {
       authorize: async () => false,
       owner: async () => null

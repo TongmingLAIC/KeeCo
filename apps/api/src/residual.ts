@@ -12,6 +12,7 @@ import { MonthlyBudgetService, MonthlyBudgetError } from '@keeco/usage';
 import { z } from 'zod';
 import { REPLY_FEEDBACK_SOURCE } from './session-feedback.js';
 import { feedbackTable } from './feedback-store.js';
+import { postgresEngine } from '@keeco/storage';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
 import { CHANNEL_BINDING_CODE_TTL_MS, ChannelBindingError } from '@keeco/identity';
@@ -209,7 +210,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
       });
     }
     const id = newEntityId();
-    const table = await feedbackTable(pool);
+    const table = await feedbackTable(postgresEngine(pool));
     const row = (
       await pool.query<QueryResultRow>(
         `INSERT INTO ${table}

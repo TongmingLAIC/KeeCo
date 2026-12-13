@@ -12,7 +12,15 @@ import { useMeetingUIBinding } from './runtime';
 import type { MeetingUIBinding } from './registry';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SessionMeeting, MeetingSource, MeetingCaptureIssue } from '@keeco/contracts';
-import { mergeMeetingSnapshot, type MeetingSnapshot } from '@keeco/contracts';
+import {
+  DEFAULT_MEETING_LIVE,
+  meetingLiveSchema,
+  mergeMeetingSnapshot,
+  type MeetingLive,
+  type MeetingWhisper,
+  type MeetingWhisperKind,
+  type MeetingSnapshot
+} from '@keeco/contracts';
 import { apiCommand, apiQuery, uploadMeetingAudio } from '@keeco/shared/api';
 import { fetchSpeechModels } from '@keeco/plugins/speech/client/api/asrStream';
 import { type SpeechModelChoice } from '@keeco/shared/api/types/asrStream';
@@ -136,6 +144,23 @@ export function useUnifiedMeeting(
       saved === 'microphone' || !systemAudioAvailable ? 'microphone' : 'system-and-microphone'
     );
   }, [audioSourceKey, audioDefaultKey, systemAudioAvailable]);
+  const liveKey = `keeco.meeting.live.${subjectId}`;
+  const gateSilenceKey = `keeco.meeting.gate-silence.${subjectId}`;
+  const [liveChoice, setLiveChoice] = useState<MeetingLive>(DEFAULT_MEETING_LIVE);
+  const [gateSilence, setGateSilenceState] = useState(true);
+  const [recognizedAudio, setRecognizedAudio] = useState<{
+    sentMs: number;
+    skippedMs: number;
+  } | null>(null);
+  useEffect(() => {
+    try {
+      const saved = meetingLiveSchema.safeParse(JSON.parse(localStorage.getItem(liveKey) ?? '{}'));
+      setLiveChoice(saved.success ? saved.data : DEFAULT_MEETING_LIVE);
+      setGateSilenceState(localStorage.getItem(gateSilenceKey) !== 'off');
+    } catch {
+      setLiveChoice(DEFAULT_MEETING_LIVE);
+    }
+  }, [liveKey, gateSilenceKey]);
   const persistChoices = (values: [string, string | null][]) => {
     if (!subjectId || !sessionId) return;
     for (const [key, value] of values) unsavedSettings.current.set(key, value);
@@ -333,6 +358,68 @@ export function useUnifiedMeeting(
     accept(meeting);
     return meeting;
   };
+  const liveSettings = record?.live ?? liveChoice;
+  const setLive = (next: MeetingLive) => {
+    setLiveChoice(next);
+    persistChoices([[liveKey, JSON.stringify(next)]]);
+    if (ref.current)
+      void command({ action: 'live', live: next }).catch(() => {
+        if (current()) setSettingsError('回应设置未保存到这场记录，请重试。');
+      });
+  };
+  /** Hear less of one kind of remark for the rest of this meeting. */
+  const muteKind = (kind: MeetingWhisperKind) =>
+    setLive({ ...liveSettings, muted: [...new Set([...(liveSettings.muted ?? []), kind])] });
+  // The level to return to is kept beside the choice, so quiet survives a reload.
+  const quietKey = `keeco.meeting.quiet.${subjectId}`;
+  const quiet = liveSettings.level === 'off';
+  const setQuiet = (value: boolean) => {
+    if (value === quiet) return;
+    if (value) {
+      persistChoices([[quietKey, liveSettings.level]]);
+      setLive({ ...liveSettings, level: 'off' });
+    } else {
+      const saved = localStorage.getItem(quietKey);
+      setLive({
+        ...liveSettings,
+        level: saved === 'quiet' || saved === 'active' ? saved : 'balanced'
+      });
+    }
+  };
+  const mark = () => command({ action: 'mark', elapsedMs: Math.round(elapsed) });
+  const [asking, setAsking] = useState(false);
+  const [askError, setAskError] = useState('');
+  const ask = async (question: string) => {
+    setAsking(true);
+    setAskError('');
+    try {
+      await command({ action: 'ask', question });
+    } catch (cause) {
+      if (current()) setAskError(cause instanceof Error ? cause.message : '提问失败，请重试。');
+      throw cause;
+    } finally {
+      if (current()) setAsking(false);
+    }
+  };
+  const setGateSilence = (enabled: boolean) => {
+    if (working.current || live.current) return;
+    setGateSilenceState(enabled);
+    persistChoices([[gateSilenceKey, enabled ? 'on' : 'off']]);
+  };
+  const [models, setModelsState] = useState<readonly { id: string; label: string }[]>([]);
+  const setModels = useCallback(
+    (next: readonly { id: string; label: string }[]) => setModelsState(next),
+    []
+  );
+  const addToDraft = useRef<((text: string) => void) | undefined>(undefined);
+  const setDraft = useCallback((add: (text: string) => void) => {
+    addToDraft.current = add;
+  }, []);
+  /** Puts a follow-up on a remark into the composer; the ordinary chat path answers it. */
+  const followUp = (whisper: MeetingWhisper) =>
+    addToDraft.current?.(
+      `关于刚才的发言（原文第 ${whisper.sources.join('、')} 句）：${whisper.text}\n请结合这场记录的原文进一步查证，并说明依据。`
+    );
   const chain = useRef<Promise<void>>(Promise.resolve());
   async function flush() {
     const run = chain.current
@@ -832,7 +919,7 @@ export function useUnifiedMeeting(
           durationMs: latest.meeting.durationMs
         });
       }
-      const value = await command({ action: 'start' });
+      const value = await command({ action: 'start', live: liveChoice });
       setAnalysisError('');
       if (!current()) return;
       ownedCapture = value.captureId;
@@ -847,6 +934,8 @@ export function useUnifiedMeeting(
       const captureId = value.captureId;
       const audioOffset = value.durationMs;
       let position = value.sources.length;
+      const audioInput = preparedAudio;
+      setRecognizedAudio(null);
       owner = new MeetingTranscriptionController(
         {
           onAudioCheckpoint: async (checkpoint) => {
@@ -873,12 +962,15 @@ export function useUnifiedMeeting(
           onFlush: () => undefined,
           onStable: (text, duration) => {
             if (!current()) return;
+            const speaker = audioInput?.takeSpeaker?.();
             pending.current.push({
               position: ++position,
               captureId,
               elapsedMs: Math.round(offset.current + duration),
+              ...(speaker ? { speaker } : {}),
               text
             });
+            setRecognizedAudio(owner?.recognizedAudio ?? null);
             try {
               localStorage.setItem(cacheKey, JSON.stringify(pending.current));
             } catch {
@@ -896,7 +988,8 @@ export function useUnifiedMeeting(
           }
         },
         selectedTranscriptionModel,
-        preparedAudio
+        preparedAudio,
+        gateSilence
       );
       preparedAudio = undefined;
       capture.current = owner;
@@ -1057,6 +1150,22 @@ export function useUnifiedMeeting(
     setTranscriptionModel,
     audioSource,
     setAudioSource,
+    live: liveSettings,
+    setLive,
+    models,
+    setModels,
+    setDraft,
+    followUp,
+    muteKind,
+    quiet,
+    setQuiet,
+    mark,
+    ask,
+    asking,
+    askError,
+    gateSilence,
+    setGateSilence,
+    recognizedAudio,
     systemAudioAvailable,
     speechModelsError,
     settingsError,

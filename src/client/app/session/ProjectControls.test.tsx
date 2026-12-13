@@ -42,6 +42,7 @@ afterEach(cleanup);
 it('keeps project creation in the selector menu without projects', async () => {
   render(<ProjectPicker projectId={null} onSelect={vi.fn()} />);
   const picker = screen.getByRole('button', { name: '选择项目' });
+  expect(api.list).not.toHaveBeenCalled();
   expect(picker.classList.contains('ant-btn-variant-text')).toBe(true);
   expect(screen.queryByRole('button', { name: '新建项目' })).toBeNull();
   fireEvent.click(picker);
@@ -49,7 +50,9 @@ it('keeps project creation in the selector menu without projects', async () => {
   expect(menuAction.classList.contains('ant-btn-variant-text')).toBe(true);
   fireEvent.click(menuAction);
   const addFolder = await screen.findByRole('button', { name: '添加文件夹' });
-  expect(addFolder.classList.contains('ant-btn-variant-outlined')).toBe(true);
+  expect(addFolder.classList.contains('ant-btn-variant-text')).toBe(true);
+  const appearance = screen.getByRole('button', { name: '选择项目图标和颜色' });
+  expect(appearance.classList.contains('ant-btn-variant-text')).toBe(true);
   const submit = screen.getByRole('button', { name: '创建并使用' });
   expect(submit.classList.contains('ant-btn-variant-solid')).toBe(true);
 });
@@ -253,7 +256,7 @@ it('updates folder-derived names but preserves names edited by the user', async 
   await waitFor(() => expect(screen.queryByRole('button', { name: '正在选择…' })).toBeNull());
   expect(screen.getByText('/code/third')).toBeTruthy();
   const changeFolder = screen.getByRole('button', { name: '更换文件夹' });
-  expect(changeFolder.classList.contains('ant-btn-variant-outlined')).toBe(true);
+  expect(changeFolder.classList.contains('ant-btn-variant-text')).toBe(true);
   const clearFolder = screen.getByRole('button', { name: '清除文件夹选择' });
   expect(clearFolder.classList.contains('ant-btn-variant-text')).toBe(true);
   fireEvent.click(clearFolder);

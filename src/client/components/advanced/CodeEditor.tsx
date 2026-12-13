@@ -5,9 +5,8 @@ import { lazy } from 'react';
 import { ContentLoadingBoundary } from '../basic/ContentLoadingBoundary';
 import { theme } from '../basic';
 import { useThemeRevision } from '../basic/useThemeRevision';
-import { installMonacoWorkers } from './monacoWorkers';
 
-// Every embedded code editor uses the installed runtime, including offline pages.
+// The engine is one lazy module, so a host that ships another engine replaces only it.
 const Editor = lazy(() => import('./CodeEditorRuntime'));
 export type { BeforeMount, OnMount, EditorProps } from '@monaco-editor/react';
 export interface CodeEditorProps extends Omit<EditorProps, 'theme' | 'options'> {
@@ -38,10 +37,7 @@ export default function CodeEditor({
           loading={loading}
           {...props}
           theme={dark ? 'vs-dark' : 'vs'}
-          beforeMount={(runtime) => {
-            installMonacoWorkers(runtime);
-            beforeMount?.(runtime);
-          }}
+          beforeMount={beforeMount}
           options={{
             automaticLayout: true,
             minimap: { enabled: false },

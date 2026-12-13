@@ -1,45 +1,41 @@
 import type { SessionSqliteDatabase, SessionSqlStatement } from './sqlite.js';
 import { applyDomainMigrations } from '@keeco/storage/driver';
-export interface SessionPeerBinding {
-  pairingId: string;
-  grantId: string;
-  revision: number;
-  deviceId: string;
-  sessionId: string;
-}
+import { peerAccessHold, type SessionPeerBinding } from './peer-access.js';
+
+export type { SessionPeerBinding } from './peer-access.js';
 /** Scope an original draft credential, not a second submission/retry ledger. */
 export class SqliteSessionPeerAccess {
   constructor(private readonly db: SessionSqliteDatabase) {}
-  static commitGuard(binding: SessionPeerBinding, action: string): SessionSqlStatement {
-    if (binding.grantId === binding.pairingId)
-      return {
-        sql: `SELECT 1 FROM identity_peer_pairings
-          WHERE id=? AND peer_device_id=? AND state='paired' AND acknowledged=1
-            AND revocation_pending=0 AND use_owner_sessions=1 AND ?=1`,
-        params: [binding.pairingId, binding.deviceId, binding.revision],
-        expectRows: 1
-      };
-    return {
-      sql: `SELECT g.id FROM identity_peer_grants g JOIN identity_peer_pairings p ON p.id=g.pairing_id
-        WHERE g.id=? AND g.revision=? AND p.id=? AND p.peer_device_id=? AND p.state='paired'
-          AND g.revoked_at IS NULL AND g.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')
-          AND g.action='session.access'
-          AND EXISTS(SELECT 1 FROM json_each(g.scope_json,'$.session.sessionIds') WHERE value=?)
-          AND EXISTS(SELECT 1 FROM json_each(g.scope_json,'$.session.actions') WHERE value=?)`,
-      params: [
-        binding.grantId,
-        binding.revision,
-        binding.pairingId,
-        binding.deviceId,
-        binding.sessionId,
-        action
-      ],
-      expectRows: 1
-    };
-  }
+  /**
+   * Runs `work` with the peer device's access for `action` re-checked by every
+   * statement it issues on this database, and its expiry by the database clock.
+   */
   async guard<T>(binding: SessionPeerBinding, action: string, work: () => Promise<T>): Promise<T> {
     if (!this.db.withCommitGuard) throw new Error('peer_commit_guard_unavailable');
-    return this.db.withCommitGuard([SqliteSessionPeerAccess.commitGuard(binding, action)], work);
+    const hold = await peerAccessHold(
+      {
+        query: async (sql, params) => ({
+          rows: (await this.db.query(sql, params ? [...params] : [])).rows,
+          changes: 0
+        }),
+        now: async () => new Date().toISOString()
+      },
+      binding,
+      action
+    );
+    if (!hold) throw new Error('peer_session_authorization_revoked');
+    const guards: SessionSqlStatement[] = hold.guards.map((guard) => ({
+      sql: guard.sql,
+      params: [...(guard.params ?? [])],
+      expectRows: guard.expectRows
+    }));
+    if (hold.expiresAt !== null)
+      guards.push({
+        sql: "SELECT 1 WHERE julianday(?) > julianday('now')",
+        params: [hold.expiresAt],
+        expectRows: 1
+      });
+    return this.db.withCommitGuard(guards, work);
   }
   async initialize() {
     await this.db.migrate('session-peer-draft-binding', 1, [

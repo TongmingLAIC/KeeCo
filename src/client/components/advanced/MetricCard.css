@@ -1,0 +1,146 @@
+.keeco-metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--keeco-space-12) * 4)), 1fr));
+  gap: var(--keeco-space-4);
+  min-width: 0;
+}
+.keeco-metric-card {
+  --metric-tone: var(--keeco-color-text-secondary);
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+  padding: var(--keeco-space-4) var(--keeco-space-5);
+  box-sizing: border-box;
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-container);
+  color: var(--keeco-color-text-body);
+  text-decoration: none;
+}
+.keeco-metric-card[data-tone='primary'] {
+  --metric-tone: var(--keeco-color-primary);
+}
+.keeco-metric-card[data-tone='success'] {
+  --metric-tone: var(--keeco-color-success);
+}
+.keeco-metric-card[data-tone='warning'] {
+  --metric-tone: var(--keeco-color-warning);
+}
+.keeco-metric-card[data-tone='error'] {
+  --metric-tone: var(--keeco-color-error);
+}
+a.keeco-metric-card {
+  transition:
+    border-color var(--keeco-motion-fast) var(--keeco-ease-standard),
+    box-shadow var(--keeco-motion-base) var(--keeco-ease-standard),
+    transform var(--keeco-motion-base) var(--keeco-ease-standard);
+}
+a.keeco-metric-card:hover {
+  border-color: var(--keeco-color-border);
+  color: var(--keeco-color-text-body);
+  box-shadow: var(--keeco-shadow-card);
+  transform: translateY(calc(var(--keeco-motion-rise) / -3));
+}
+a.keeco-metric-card:active {
+  transform: none;
+}
+.keeco-metric-go {
+  transition:
+    color var(--keeco-motion-fast) var(--keeco-ease-standard),
+    transform var(--keeco-motion-fast) var(--keeco-ease-standard);
+}
+a.keeco-metric-card:hover .keeco-metric-go {
+  color: var(--keeco-color-text-secondary);
+  transform: translateX(calc(var(--keeco-motion-rise) / 3));
+}
+a.keeco-metric-card:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: 2px;
+}
+.keeco-metric-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+}
+.keeco-metric-label {
+  overflow: hidden;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.keeco-metric-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: calc(var(--keeco-space-6) + var(--keeco-space-1));
+  height: calc(var(--keeco-space-6) + var(--keeco-space-1));
+  border-radius: var(--keeco-radius-md);
+  color: var(--metric-tone);
+  background: color-mix(in srgb, var(--metric-tone) 10%, var(--keeco-color-bg-container));
+}
+.keeco-metric-value {
+  display: flex;
+  align-items: baseline;
+  gap: var(--keeco-space-1);
+  min-width: 0;
+  min-height: var(--keeco-leading-display);
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-display);
+  line-height: var(--keeco-leading-display);
+}
+.keeco-metric-value strong {
+  overflow: hidden;
+  font-weight: var(--keeco-weight-strong);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.keeco-metric-unit {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+}
+.keeco-metric-placeholder {
+  display: block;
+  width: 40%;
+  height: var(--keeco-leading-body);
+  border-radius: var(--keeco-radius-sm);
+  background: var(--keeco-color-bg-fill);
+}
+.keeco-metric-meta {
+  overflow: hidden;
+  color: var(--keeco-color-text-tertiary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.keeco-metric-go {
+  position: absolute;
+  inset-block-end: var(--keeco-space-4);
+  inset-inline-end: var(--keeco-space-4);
+  color: var(--keeco-color-text-tertiary);
+}
+@media (max-width: 767px) {
+  .keeco-metric-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--keeco-space-3);
+  }
+  .keeco-metric-card {
+    padding: var(--keeco-space-3) var(--keeco-space-4);
+  }
+  .keeco-metric-icon,
+  .keeco-metric-go {
+    display: none;
+  }
+  .keeco-metric-value {
+    font-size: var(--keeco-font-title);
+    line-height: var(--keeco-leading-title);
+    min-height: var(--keeco-leading-title);
+  }
+}

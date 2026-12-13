@@ -5,19 +5,10 @@ import type {
 } from './hub-contracts.js';
 import type { HubAcquisitionPatch, HubUseFactFilter, SkillHubStore } from './hub-store.js';
 
-/** Single-node twin of {@link PgSkillHubStore} for no-database setups. */
+/** Single-node twin of {@link SqlSkillHubStore} for no-database setups. */
 export class InMemorySkillHubStore implements SkillHubStore {
   private readonly acquisitions = new Map<string, HubAcquisitionRecord>();
   private readonly useFacts = new Map<string, HubSkillUseFacts>();
-
-  constructor(snapshot?: { acquisitions: HubAcquisitionRecord[]; useFacts: HubSkillUseFacts[] }) {
-    for (const row of snapshot?.acquisitions ?? []) this.acquisitions.set(row.id, row);
-    for (const row of snapshot?.useFacts ?? []) this.useFacts.set(row.id, row);
-  }
-
-  snapshot() {
-    return { acquisitions: [...this.acquisitions.values()], useFacts: [...this.useFacts.values()] };
-  }
 
   private applyPatch(
     record: HubAcquisitionRecord,

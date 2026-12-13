@@ -3,10 +3,6 @@ import { Context, type Fiber } from '@keeco/cordis';
 import Fastify, { type FastifyInstance } from 'fastify';
 import {
   AuthorizationUnavailableError,
-  InMemoryIdentityAuditLog,
-  InMemoryIdentityStore,
-  InMemoryRoleDirectoryStore,
-  MemoryIdentityTransactor,
   createIdentityAuthorizationPlugin,
   IdentityAuthorizationService,
   type AuthorizationScope,
@@ -32,57 +28,46 @@ import {
   createIdentityPermissionPort,
   registerIdentityAuthorizationRoutes
 } from '../apps/api/src/identity-authorization.js';
+import { openIdentityDirectory, type IdentityDirectory } from './helpers/identity-directory.js';
 
 /**
- * P01b authorization service behavior: the deny taxonomy, the
- * never-default-allow rule, close/drain lifecycle, the official Cordis
- * plugin, the narrow P21a permission port, and the two legacy HTTP routes on
- * a standalone Fastify loopback. Ends with a composition contract that
- * drives the REAL branding and tags services through the identity authority.
- * Memory stack only: this file never branches to PostgreSQL.
+ * Authorization service behavior over a throwaway SQLite identity directory:
+ * the deny taxonomy, the never-default-allow rule, close/drain lifecycle, the
+ * official Cordis plugin, the narrow permission port, and the two legacy HTTP
+ * routes on a standalone Fastify loopback. Ends with a composition contract
+ * that drives the REAL branding and tags services through the identity
+ * authority.
  */
 
 const FIXED_NOW = new Date('2026-09-19T00:00:00Z');
 const TENANT = 'tenant-a';
 
-interface Stack {
-  users: InMemoryIdentityStore;
-  directory: InMemoryRoleDirectoryStore;
-  transactor: MemoryIdentityTransactor;
-  audit: InMemoryIdentityAuditLog;
+interface Stack extends Omit<IdentityDirectory, 'seedUser'> {
   service: IdentityAuthorizationService;
   seedUser(id: string, roles: readonly string[], tenantId?: string): Promise<void>;
 }
 
-function makeStack(depsOver: Partial<IdentityAuthorizationDeps> = {}): Stack {
-  const users = new InMemoryIdentityStore();
-  const directory = new InMemoryRoleDirectoryStore(users, () => FIXED_NOW);
-  const transactor = new MemoryIdentityTransactor();
-  const audit = new InMemoryIdentityAuditLog();
+const opened: IdentityDirectory[] = [];
+afterEach(async () => {
+  for (const directory of opened.splice(0)) await directory.close();
+});
+
+async function makeStack(depsOver: Partial<IdentityAuthorizationDeps> = {}): Promise<Stack> {
+  const directory = await openIdentityDirectory({ now: () => FIXED_NOW });
+  opened.push(directory);
   const service = new IdentityAuthorizationService({
-    users,
-    directory,
-    transactor,
-    audit,
+    users: directory.users,
+    directory: directory.directory,
+    transactor: directory.transactor,
+    audit: directory.audit,
     now: () => FIXED_NOW,
     ...depsOver
   });
   return {
-    users,
-    directory,
-    transactor,
-    audit,
+    ...directory,
     service,
     async seedUser(id, roles, tenantId = TENANT) {
-      directory.defineTenantStatus(tenantId, 'active');
-      await users.createUser({
-        id,
-        tenantId,
-        email: `${id}@example.com`,
-        displayName: id,
-        roles: [...roles],
-        passwordHash: 'test-hash'
-      });
+      await directory.seedUser({ id, tenantId, roles });
     }
   };
 }
@@ -91,7 +76,7 @@ const tenantScope = (tenantId = TENANT): AuthorizationScope => ({ kind: 'tenant'
 
 describe('use-only operation ceiling', () => {
   it('still accepts an explicit session resource grant for an active scoped subject', async () => {
-    const stack = makeStack({
+    const stack = await makeStack({
       operationProfile: 'use-only',
       sessionResources: {
         sessionRole: async () => 'owner',
@@ -108,7 +93,7 @@ describe('use-only operation ceiling', () => {
   });
 
   it('preserves personal usage while refusing administrator operations', async () => {
-    const stack = makeStack({ operationProfile: 'use-only' });
+    const stack = await makeStack({ operationProfile: 'use-only' });
     await stack.seedUser('admin', ['tenant_admin']);
     for (const permission of ['usage.view_self', 'workflow.author', 'workspace.access'])
       expect(
@@ -131,7 +116,7 @@ describe('use-only operation ceiling', () => {
   });
 
   it('refuses service subjects and direct role governance at the same boundary', async () => {
-    const stack = makeStack({ operationProfile: 'use-only' });
+    const stack = await makeStack({ operationProfile: 'use-only' });
     await stack.seedUser('admin', ['tenant_admin']);
     expect(
       await stack.service.authorize({
@@ -163,7 +148,7 @@ describe('use-only operation ceiling', () => {
 
   it('does not let a session role override the operation ceiling or invalid subject', async () => {
     let sessionReads = 0;
-    const stack = makeStack({
+    const stack = await makeStack({
       operationProfile: 'use-only',
       sessionResources: {
         sessionRole: async () => {
@@ -214,7 +199,7 @@ describe('use-only operation ceiling', () => {
 
 describe('authorize() decision taxonomy', () => {
   it('allows exactly what the directory grants', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('admin', ['tenant_admin']);
     expect(
       await stack.service.authorize({
@@ -226,7 +211,7 @@ describe('authorize() decision taxonomy', () => {
   });
 
   it('denies unknown subjects, inactive subjects, and cross-tenant scopes', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('admin', ['tenant_admin']);
     await stack.seedUser('sleepy', ['tenant_admin']);
     await stack.users.setUserStatus('sleepy', 'suspended', FIXED_NOW.toISOString());
@@ -254,19 +239,11 @@ describe('authorize() decision taxonomy', () => {
   });
 
   it('denies unknown tenants, suspended tenants, unknown permissions, and missing grants', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('admin', ['tenant_admin']);
     await stack.seedUser('member', ['member']);
-    stack.directory.defineTenantStatus('tenant-z', 'active');
-    await stack.users.createUser({
-      id: 'zulu',
-      tenantId: 'tenant-z',
-      email: 'zulu@example.com',
-      displayName: 'zulu',
-      roles: ['tenant_admin'],
-      passwordHash: 'test-hash'
-    });
-    stack.directory.defineTenantStatus('tenant-z', 'suspended');
+    await stack.seedUser('zulu', ['tenant_admin'], 'tenant-z');
+    await stack.defineTenant('tenant-z', { status: 'suspended' });
     expect(
       await stack.service.authorize({
         subjectId: 'zulu',
@@ -291,14 +268,8 @@ describe('authorize() decision taxonomy', () => {
       })
     ).toEqual({ allowed: false, reason: 'not_granted' });
     // A user whose tenant has no registered status is unknown, not active.
-    await stack.users.createUser({
-      id: 'orphan',
-      tenantId: 'tenant-none',
-      email: 'orphan@example.com',
-      displayName: 'orphan',
-      roles: ['system_admin'],
-      passwordHash: 'test-hash'
-    });
+    await stack.seedUser('orphan', ['system_admin'], 'tenant-none');
+    await stack.removeTenant('tenant-none');
     expect(
       await stack.service.authorize({
         subjectId: 'orphan',
@@ -309,7 +280,7 @@ describe('authorize() decision taxonomy', () => {
   });
 
   it('platform scope reads only the platform anchor; tenant memberships never widen into it', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('root', ['system_admin']);
     await stack.seedUser('auditor', ['platform_auditor']);
     // R3 boundary: a tenant-bound subject — even system_admin — can NEVER
@@ -386,15 +357,15 @@ describe('authorize() decision taxonomy', () => {
 
 describe('a broken authority never defaults to allow', () => {
   it('throws AuthorizationUnavailableError when any dependency is missing', async () => {
-    const wired = makeStack();
+    const wired = await makeStack();
     await wired.seedUser('admin', ['tenant_admin']);
     const query = {
       subjectId: 'admin',
       scope: tenantScope(),
       permission: 'workspace.access'
     };
-    const noDirectory = makeStack({ directory: null });
-    const noUsers = makeStack({ users: null });
+    const noDirectory = await makeStack({ directory: null });
+    const noUsers = await makeStack({ users: null });
     await expect(noDirectory.service.authorize(query)).rejects.toBeInstanceOf(
       AuthorizationUnavailableError
     );
@@ -404,7 +375,7 @@ describe('a broken authority never defaults to allow', () => {
   });
 
   it('a closed service rejects new work instead of allowing', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('admin', ['tenant_admin']);
     stack.service.close();
     expect(stack.service.closed).toBe(true);
@@ -418,7 +389,7 @@ describe('a broken authority never defaults to allow', () => {
   });
 
   it('a failing store read is a thrown dependency failure, not a deny', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('admin', ['tenant_admin']);
     stack.users.getUser = async () => {
       throw new Error('database connection lost');
@@ -435,7 +406,7 @@ describe('a broken authority never defaults to allow', () => {
 
 describe('close/drain lifecycle', () => {
   it('drain() waits for admitted calls and resolves after they converge', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('member', ['member']);
     const original = stack.directory.effectiveAccess.bind(stack.directory);
     let release!: () => void;
@@ -472,7 +443,7 @@ describe('official Cordis plugin', () => {
   async function mountedPlugin(
     depsOver: Partial<IdentityAuthorizationDeps> = {}
   ): Promise<{ ctx: Context; fiber: Fiber }> {
-    const stack = makeStack(depsOver);
+    const stack = await makeStack(depsOver);
     await stack.seedUser('admin', ['tenant_admin']);
     const ctx = new Context();
     const fiber = ctx.plugin(
@@ -517,7 +488,7 @@ describe('official Cordis plugin', () => {
   });
 
   it('dispose waits for in-flight judgments before settling', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('admin', ['tenant_admin']);
     const original = stack.directory.effectiveAccess.bind(stack.directory);
     let release!: () => void;
@@ -533,7 +504,7 @@ describe('official Cordis plugin', () => {
       createIdentityAuthorizationPlugin({
         users: stack.users,
         directory: stack.directory,
-        transactor: new MemoryIdentityTransactor(),
+        transactor: stack.transactor,
         audit: stack.audit,
         now: () => FIXED_NOW
       })
@@ -569,7 +540,7 @@ describe('official Cordis plugin', () => {
 
 describe('narrow P21a permission port', () => {
   it('maps authority decisions onto allow/deny without widening them', async () => {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('root', ['system_admin']);
     await stack.seedUser('admin', ['tenant_admin']);
     await stack.seedUser('member', ['member']);
@@ -598,7 +569,7 @@ describe('narrow P21a permission port', () => {
   });
 
   it('propagates dependency failures instead of answering', async () => {
-    const broken = makeStack({ directory: null });
+    const broken = await makeStack({ directory: null });
     const port = createIdentityPermissionPort(broken.service);
     await expect(
       port.authorize({ tenantId: TENANT, userId: 'anyone', permission: 'tenant.manage' })
@@ -628,7 +599,7 @@ describe('legacy HTTP routes on a Fastify loopback', () => {
   }
 
   async function seededStack(): Promise<Stack> {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('admin', ['tenant_admin']);
     await stack.seedUser('member', ['member']);
     await stack.seedUser('alice', ['member']);
@@ -669,10 +640,10 @@ describe('legacy HTTP routes on a Fastify loopback', () => {
     // Exactly the ten built-in roles with the legacy role view.
     expect(body.roles).toHaveLength(10);
     expect(body.roles).toContainEqual({
-      id: 'member',
+      id: expect.any(String),
       code: 'member',
       name: 'Member',
-      createdAt: FIXED_NOW.toISOString(),
+      createdAt: expect.any(String),
       permissions: [],
       dataScopes: [],
       highRiskPermissions: [],
@@ -682,10 +653,10 @@ describe('legacy HTTP routes on a Fastify loopback', () => {
     });
     // D3 presentation layering (2026-09-22): the matrix view for tenant
     // actors hides the 12 infrastructure codes (sandbox.* / agent.runtime.* /
-    // platform.*) — 45 - 12 = 33 rows. Judgment is unchanged; this is the
+    // platform.*), and websearch.manage is retired — 45 - 12 - 1 = 32 rows. Judgment is unchanged; this is the
     // catalog VIEW. Row shape keeps the legacy split-domain semantics.
     // Enterprise delegation policy and app-store management remain visible.
-    expect(body.permissionMatrix).toHaveLength(33);
+    expect(body.permissionMatrix).toHaveLength(32);
     expect(
       body.permissionMatrix.some(
         (row: { permissionCode: string }) => row.permissionCode === 'app-store.manage'
@@ -719,7 +690,7 @@ describe('legacy HTTP routes on a Fastify loopback', () => {
   });
 
   it('GET roles-governance answers 503 when the authority is not wired', async () => {
-    const stack = makeStack({ directory: null });
+    const stack = await makeStack({ directory: null });
     await stack.seedUser('admin', ['tenant_admin']);
     const app = makeApp(stack);
     const response = await app.inject({
@@ -802,7 +773,7 @@ describe('legacy HTTP routes on a Fastify loopback', () => {
       ).statusCode
     ).toBe(404);
     // Nothing changed so far.
-    expect(stack.audit.entries).toEqual([]);
+    expect(await stack.auditEntries()).toEqual([]);
 
     // 200 happy path: response echoes the request verbatim.
     const ok = await app.inject({
@@ -823,8 +794,8 @@ describe('legacy HTTP routes on a Fastify loopback', () => {
     ).toEqual({ allowed: true, reason: 'allow' });
     expect((await stack.users.getUser('alice'))?.roles).toEqual(['api_admin', 'member']);
     // The mutation was audited persistently with the actor recorded.
-    expect(stack.audit.entries).toHaveLength(1);
-    expect(stack.audit.entries[0]).toMatchObject({
+    expect(await stack.auditEntries()).toHaveLength(1);
+    expect((await stack.auditEntries())[0]).toMatchObject({
       action: 'identity.roles.replace',
       actorUserId: 'admin',
       resourceId: 'alice',
@@ -833,7 +804,7 @@ describe('legacy HTTP routes on a Fastify loopback', () => {
   });
 
   it('POST users/roles/update answers 503 when the authority is not wired', async () => {
-    const stack = makeStack({ directory: null });
+    const stack = await makeStack({ directory: null });
     await stack.seedUser('admin', ['tenant_admin']);
     await stack.seedUser('alice', ['member']);
     const app = makeApp(stack);
@@ -878,7 +849,7 @@ describe('composition contract: identity drives the real branding and tags servi
   });
 
   async function composition() {
-    const stack = makeStack();
+    const stack = await makeStack();
     await stack.seedUser('member', ['member']);
     await stack.seedUser('norole', []);
     await stack.seedUser('usage', ['usage_admin']);

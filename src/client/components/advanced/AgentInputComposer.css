@@ -148,7 +148,7 @@
   border-top-right-radius: var(--keeco-composer-radius, 20px);
 }
 
-@media (max-width: 640px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .agent-input-composer-attached {
     margin-inline: 8px;
   }
@@ -2240,7 +2240,7 @@
   }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .agent-home-permission-label,
   .agent-home-permission .lucide-chevron-down,
   .agent-home-model-config-name,
@@ -2306,12 +2306,12 @@
 }
 
 /* Portalled preferences stay above the keyboard and within narrow viewports. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   html :is(.agent-home-model-popover-shell, .agent-home-permission-popover).ant-popover {
     position: fixed;
-    inset: auto max(12px, env(safe-area-inset-right))
-      calc(var(--mobile-keyboard-inset, 0px) + max(12px, env(safe-area-inset-bottom)))
-      max(12px, env(safe-area-inset-left)) !important;
+    inset: auto max(12px, var(--keeco-safe-right))
+      calc(var(--mobile-keyboard-inset, 0px) + max(12px, var(--keeco-safe-bottom)))
+      max(12px, var(--keeco-safe-left)) !important;
     width: auto;
     max-width: 560px;
     margin-inline: auto;
@@ -2321,8 +2321,8 @@
     :is(.agent-home-model-popover-shell, .agent-home-permission-popover).ant-popover
     .ant-popover-container {
     max-height: calc(
-      var(--mobile-viewport-height, 100dvh) - 32px - env(safe-area-inset-top) -
-        env(safe-area-inset-bottom)
+      var(--mobile-viewport-height, 100dvh) - 32px - var(--keeco-safe-top) -
+        var(--keeco-safe-bottom)
     );
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -2342,9 +2342,9 @@
   }
   html .agent-home-composer-palette {
     position: fixed;
-    inset: auto max(12px, env(safe-area-inset-right))
-      calc(var(--mobile-keyboard-inset, 0px) + max(12px, env(safe-area-inset-bottom)))
-      max(12px, env(safe-area-inset-left));
+    inset: auto max(12px, var(--keeco-safe-right))
+      calc(var(--mobile-keyboard-inset, 0px) + max(12px, var(--keeco-safe-bottom)))
+      max(12px, var(--keeco-safe-left));
     z-index: 999;
     width: auto;
     max-width: 560px;
@@ -2409,6 +2409,16 @@
 .agent-home-command-selection:hover .agent-home-command-selection-remove,
 .agent-home-command-selection:focus-visible .agent-home-command-selection-remove {
   opacity: 1;
+}
+
+.agent-home-task-mode-selection {
+  min-height: var(--keeco-space-8);
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-secondary);
+}
+.agent-home-task-mode-selection:hover:not(:disabled) {
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary-on-soft);
 }
 
 /* Mobile rests on one line and opens an editing surface on focus. */
@@ -2483,6 +2493,20 @@
   > .agent-composer__actions:last-child {
   grid-column: 3;
 }
+/* A narrow host panel can ask for the text on its own row above the actions. */
+@container style(--agent-composer-mobile-stack: 1) {
+  .agent-input-composer[data-mobile] .agent-composer__text-surface {
+    grid-column: 1 / -1;
+  }
+  .agent-input-composer[data-mobile]
+    .agent-home-composer
+    :is(textarea.agent-composer__input, .agent-composer__tag-mirror) {
+    padding-inline: var(--keeco-space-3);
+  }
+  .agent-input-composer[data-mobile] .agent-home-composer-actions > .agent-composer__actions {
+    grid-row: 4;
+  }
+}
 .agent-input-composer[data-mobile]
   .agent-home-composer-actions
   :is(.agent-home-circle-action, .agent-home-send, .keeco-icon-button) {
@@ -2505,6 +2529,9 @@
 .agent-home-mobile-options button {
   min-width: 44px;
   min-height: 44px;
+}
+.agent-home-mobile-options .agent-home-task-mode-selection {
+  order: -3;
 }
 .agent-home-mobile-options .agent-home-model-config-name {
   display: inline;

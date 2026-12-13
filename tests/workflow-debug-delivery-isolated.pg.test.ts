@@ -1,25 +1,28 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import Fastify from 'fastify';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { PgRunStore } from '@keeco/agent-runtime';
-import { PgModelCatalogStore } from '@keeco/model-gateway';
 import { PgWorkflowRuntime } from '@keeco/execution-plane';
 import {
-  PgAgentPlatformStore,
   WorkflowAuthoringService,
   WorkflowLifecycleService,
   WorkflowDebugService,
-  WorkflowAuthorizationModeController
+  WorkflowAuthorizationModeController,
+  SqlAgentPlatformStore
 } from '@keeco/agent-platform';
 import { registerWorkflowRoutes } from '../apps/api/src/workflows.js';
 import { pgWorkflowHost } from '../apps/api/src/workflow-host-pg.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { definition, start, end, edge, ref } from './helpers/graph-driver-fixtures.js';
+import { SqlModelCatalogStore } from '@keeco/model-gateway';
 
 (existsSync('.local/test-database.yaml') ? it : it.skip)(
   'debug HTTP retries converge after real graph admission; conflicting input is refused',
@@ -30,14 +33,18 @@ import { definition, start, end, edge, ref } from './helpers/graph-driver-fixtur
     const pool = createPool(boundedTestDatabase(config.database, schema), () => {});
     const app = Fastify();
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const actor = { tenantId: newEntityId(), userId: newEntityId(), admin: false };
-      const store = new PgAgentPlatformStore(pool);
+      const store = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+        personalDataOwner: 'accountId'
+      });
       const authoring = new WorkflowAuthoringService(store);
       const debug = new WorkflowDebugService(store);
       const runtime = new PgWorkflowRuntime({
         pool,
-        models: new PgModelCatalogStore(pool),
+        models: new SqlModelCatalogStore(postgresEngine(pool, { detached: true }), {
+          preferences: { owner: 'account' }
+        }),
         runs: new PgRunStore(pool),
         workerId: 'delivery-check',
         workspaceId: newEntityId()

@@ -73,7 +73,11 @@ describe('operation search', () => {
     expect(Array.isArray(loadedTools) && loadedTools[0]).toBe(recall.id);
     expect(loadedTools).not.toContain(unbound.id);
     expect(loadedTools).not.toContain('mcp.opaque.save');
-    expect(filterDiscoverable).toHaveBeenCalledWith(run, expect.arrayContaining([recall.id]));
+    expect(filterDiscoverable).toHaveBeenCalledWith(
+      run,
+      expect.arrayContaining([recall.id]),
+      expect.any(Map)
+    );
   });
 
   it('ranks a declared purpose above an incidental translated action', () => {
@@ -180,7 +184,11 @@ describe('tools.load authorization', () => {
       );
 
     expect(await invoke([first.operation])).toMatchObject({ loadedTools: [first.id] });
-    expect(filterDiscoverable).toHaveBeenLastCalledWith(expect.anything(), [first.id]);
+    expect(filterDiscoverable).toHaveBeenLastCalledWith(
+      expect.anything(),
+      [first.id],
+      expect.any(Map)
+    );
     await expect(invoke([first.operation], [first, second])).rejects.toThrow(
       'ambiguous short name'
     );

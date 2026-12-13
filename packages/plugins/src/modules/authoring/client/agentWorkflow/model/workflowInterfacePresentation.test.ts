@@ -14,10 +14,10 @@ describe('workflowInterfacePresentation', () => {
       goal: '基于文档回答问题',
       sandbox: false
     });
-    expect(presentWorkflowSchemaFields(spec, spec.interface.inputSchemaRef).length).toBeGreaterThan(
-      0
-    );
-    expect(presentWorkflowSchemaFields(spec, '#/schemas/Missing')).toEqual(['尚未定义']);
+    expect(presentWorkflowSchemaFields(spec, spec.interface.inputSchemaRef)).toEqual([
+      { name: 'question', type: '文本', required: true }
+    ]);
+    expect(presentWorkflowSchemaFields(spec, '#/schemas/Missing')).toBe('尚未定义');
     expect(presentWorkflowTriggers(spec)[0]).toBeTruthy();
   });
 

@@ -1,6 +1,6 @@
-import { createPool } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { HarnessBootstrap, AgentRunOrchestrator } from '@keeco/execution-plane';
-import { PgRunLedgerPort, createPgSessionPersistencePlugin } from '@keeco/plugin-platform';
+import { PgRunLedgerPort, createSessionPersistencePlugin } from '@keeco/plugin-platform';
 import { fixtureResolver, invocationFor } from '../dsh-run-path/helpers.ts';
 const input = await new Promise((done) => {
   process.once('message', done);
@@ -11,7 +11,10 @@ const bootstrap = new HarnessBootstrap({ role: 'api', ownerId: `input-worker:${p
 const ledger = new PgRunLedgerPort(pool);
 const orchestrator = new AgentRunOrchestrator({ bootstrap, ledger });
 try {
-  const plugin = createPgSessionPersistencePlugin({ pool });
+  const plugin = createSessionPersistencePlugin({
+    engine: postgresEngine(pool, { detached: true }),
+    ownership: 'mapping-lease'
+  });
   const generation = await bootstrap.mount({
     role: 'api',
     ownerId: `input-worker:${process.pid}`,

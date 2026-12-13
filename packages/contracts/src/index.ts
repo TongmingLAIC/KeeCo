@@ -1,5 +1,18 @@
 import { z } from 'zod';
 export * from './context-statistics.js';
+export type {
+  AutomationSignalReader,
+  ContentTrust,
+  OwnerAutomationSignal,
+  OwnerSignalSource,
+  ScheduledTaskHandoff
+} from './automation-signals.js';
+export {
+  automationSignalSourceLabel,
+  automationSignalSourceLabels,
+  lowestTrust,
+  recordTrust
+} from './automation-signals.js';
 export * from './mcp-profile.js';
 export * from './plugin-resources.js';
 export * from './retired-application.js';
@@ -9,6 +22,7 @@ export * from './resource-icon.js';
 export * from './plugin-delivery.js';
 export * from './plugin-definition.js';
 export * from './capability-origin.js';
+export * from './recorded-capability.js';
 export type {
   NativeToolDispatchReference,
   NativeToolPreparationReference
@@ -565,6 +579,9 @@ export * from './project-environments.js';
 export * from './host-network.js';
 export * from './device-discovery.js';
 export * from './peer-connections.js';
+export * from './peer-session-fragments.js';
+export * from './peer-session-resource.js';
+export * from './starmap-agent-groups.js';
 export * from './peer-session-attachments.js';
 
 export * from './system-calendar.js';
@@ -576,12 +593,14 @@ export * from './user-terminal.js';
 export * from './peer-files.js';
 export * from './memory-call-record.js';
 export * from './personal-todos.js';
+export * from './owner-items.js';
 
 export * from './running-agents.js';
 
 export * from './session-import.js';
 
 export type * from './desktop-local-files.js';
+export { isPrivateArtifactPathSegment } from './desktop-local-files.js';
 export * from './connection-code.js';
 export * from './agent-card-link.js';
 export * from './linkee-community.js';

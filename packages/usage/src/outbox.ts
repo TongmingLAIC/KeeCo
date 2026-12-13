@@ -25,9 +25,8 @@ export interface UsageOutboxEntry<Event = UsageEventInput> {
 
 /**
  * Outbox persistence port. `claimDue` must be safe under concurrent
- * flushers (the PG implementation uses SELECT ... FOR UPDATE SKIP LOCKED);
- * a claimed entry is excluded from other claims until `markDelivered` or
- * `markFailed` settles it.
+ * flushers: a claimed entry is excluded from other claims until
+ * `markDelivered` or `markFailed` settles it or its lease runs out.
  */
 export interface UsageOutboxStore<Event = UsageEventInput> {
   enqueue(event: Event, now: string): Promise<void>;

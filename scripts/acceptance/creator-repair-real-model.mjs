@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { loadConfig } from '@keeco/config';
-import { createPool } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { SecretsBox } from '@keeco/secrets';
 import { newEntityId } from '@keeco/ids';
 import { isProviderHttpError } from '@keeco/model-adapters';
@@ -19,12 +19,12 @@ import { OptimizationRegistry } from '@keeco/optimization-runtime';
 import { agentOptimizerContribution } from '@keeco/agent-optimizer';
 import { skillOptimizerContribution } from '@keeco/skill-optimizer';
 import {
-  PgModelCatalogStore,
   ProviderCredentialResolver,
   TenantScopeModelAccessPolicy,
   resolveAuthorizedModel,
   createBoundModelClient,
-  validateAuthorizedModelBinding
+  validateAuthorizedModelBinding,
+  SqlModelCatalogStore
 } from '@keeco/model-gateway';
 import { createCreatorCandidateTests } from '../../packages/execution-plane/dist/creator-candidate-tests.js';
 if (!process.argv.includes('--execute')) {
@@ -53,7 +53,9 @@ const report = {
 };
 try {
   await pool.query('BEGIN READ ONLY');
-  const store = new PgModelCatalogStore(pool),
+  const store = new SqlModelCatalogStore(postgresEngine(pool, { detached: true }), {
+      preferences: { owner: 'account' }
+    }),
     policy = new TenantScopeModelAccessPolicy(store);
   const binding = await resolveAuthorizedModel(store, policy, sourceActor, identifier);
   if (binding.provider.spendLimitMicros !== null)

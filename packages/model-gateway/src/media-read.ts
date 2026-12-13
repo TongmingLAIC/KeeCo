@@ -1,7 +1,7 @@
 import { ProviderHttpError } from '@keeco/model-adapters';
 
 /** Caller supplies a public-network-only transport. Provider credentials never accompany media URLs. */
-export async function readEmbeddingMedia(
+export async function readProviderMedia(
   fetchMedia: typeof fetch,
   url: string,
   limit: number,
@@ -17,7 +17,7 @@ export async function readEmbeddingMedia(
     new ProviderHttpError(
       'provider_invalid_response',
       400,
-      'Embedding media could not be read within its limits'
+      'Provider media could not be read within its limits'
     );
   if (!response.ok || !reader) {
     await reader?.cancel();

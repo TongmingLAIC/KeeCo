@@ -308,12 +308,14 @@ export function PluginSurface({
   slot,
   id,
   unavailableTitle,
+  unavailableManagementHref,
   loadingScope,
   ...props
 }: SurfaceProps & {
   slot: string;
   id?: string;
   unavailableTitle?: string;
+  unavailableManagementHref?: string;
   loadingScope?: 'initial' | 'module';
 }) {
   const layout: SurfaceLayout =
@@ -350,9 +352,8 @@ export function PluginSurface({
   if (!bindings.length) {
     if (!id) return null;
     const message = interfaceCopy('插件已停用或暂不可用');
-    const manage = availability?.managementHref && (
-      <a href={availability.managementHref}>{interfaceCopy('插件管理')}</a>
-    );
+    const manageHref = unavailableManagementHref ?? availability?.managementHref;
+    const manage = manageHref && <a href={manageHref}>{interfaceCopy('插件管理')}</a>;
     return unavailableTitle ? (
       <ContentState layout="fill" title={unavailableTitle} description={message} actions={manage} />
     ) : (

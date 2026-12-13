@@ -7,7 +7,8 @@ import { ApiError, type ModelSpecView } from '../../shared/api';
 import type {
   ModelCatalogFormProps,
   ModelCatalogFormSection,
-  ModelCatalogFormValues
+  ModelCatalogFormValues,
+  ModelCatalogProviderOption
 } from './ModelCatalogForm';
 import { defaultModelCatalogPriceTierValue, ModelCatalogForm } from './ModelCatalogForm';
 
@@ -35,12 +36,16 @@ function Fixture({
   modelSpecs = [modelSpec],
   modelSpecsQuery,
   selectedModelSpecId,
-  sections
+  sections,
+  provider,
+  onCheckModel
 }: {
   modelSpecs?: ModelSpecView[];
   modelSpecsQuery?: ModelCatalogFormProps<ModelCatalogFormValues>['modelSpecsQuery'];
   selectedModelSpecId?: string;
   sections?: readonly ModelCatalogFormSection[];
+  provider?: ModelCatalogProviderOption;
+  onCheckModel?: () => void;
 }) {
   const [form] = Form.useForm<ModelCatalogFormValues>();
   const queryClient = new QueryClient({
@@ -50,10 +55,11 @@ function Fixture({
   useEffect(() => {
     form.setFieldsValue({
       modelSpecId: selectedModelSpecId,
+      providerId: provider?.value,
       priceUnit: 'cny_1k',
       priceTiers: [defaultModelCatalogPriceTierValue()]
     });
-  }, [form, selectedModelSpecId]);
+  }, [form, provider?.value, selectedModelSpecId]);
 
   return (
     <QueryClientProvider client={queryClient}>
@@ -61,7 +67,8 @@ function Fixture({
         <AntApp>
           <ModelCatalogForm
             form={form}
-            providerOptions={[]}
+            providerOptions={provider ? [provider] : []}
+            onCheckModel={onCheckModel}
             modelSpecs={modelSpecs}
             {...(modelSpecsQuery ? { modelSpecsQuery } : {})}
             priceMode="tiers"
@@ -152,9 +159,9 @@ describe('ModelCatalogForm standard layout', () => {
   it('requires an asset and keeps channel and segmented-price configuration', () => {
     render(<Fixture />);
 
-    expect(screen.getByText('标准模型资产', { selector: '.ant-divider-inner-text' })).toBeTruthy();
-    expect(screen.getByText('渠道模型', { selector: '.ant-divider-inner-text' })).toBeTruthy();
-    expect(screen.getByText('分段价格', { selector: '.ant-divider-inner-text' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '标准模型资产' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '渠道模型' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '分段价格' })).toBeTruthy();
     expect(screen.getByLabelText('标准模型资产')).toBeTruthy();
     expect(screen.queryByText('协议配置')).toBeNull();
     expect(screen.queryByText('初始开通协议')).toBeNull();
@@ -166,6 +173,24 @@ describe('ModelCatalogForm standard layout', () => {
     expect(screen.getByText('缓存计费')).toBeTruthy();
     expect(screen.queryByRole('table')).toBeNull();
     expect(screen.getByLabelText('允许模型原生联网搜索')).toBeTruthy();
+  });
+
+  it('uses the manual model ID field for Ark in the shared catalog form', async () => {
+    render(
+      <Fixture
+        sections={['channel']}
+        provider={{
+          value: 'ark',
+          label: '火山方舟通用 API',
+          baseUrl: 'https://ark.cn-beijing.volces.com/api/v3'
+        }}
+        onCheckModel={vi.fn()}
+      />
+    );
+
+    expect(await screen.findByText('填写模型 ID 或推理接入点 ID。')).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: '上游模型 ID' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '验证' })).toBeNull();
   });
 
   it('inherits media pricing fields from the asset during a pricing-only edit', async () => {

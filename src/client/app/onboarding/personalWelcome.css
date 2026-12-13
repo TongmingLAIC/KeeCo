@@ -158,7 +158,7 @@
   margin-top: -12px;
 }
 
-@media (max-width: 600px) {
+@media (max-width: 767px) {
   .personal-welcome {
     padding: var(--keeco-space-5) 0 0;
   }

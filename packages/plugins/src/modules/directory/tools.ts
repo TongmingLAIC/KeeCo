@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { postgresEngine } from '@keeco/storage';
 import { authorizeContexts } from '@keeco/plugin-permissions/context';
 import type { CapabilityPermissionPort } from '@keeco/plugin-permissions';
 import type { BuiltinToolContribution } from '../types.js';
@@ -28,7 +29,7 @@ export function directoryTools(options: DirectoryToolsOptions): BuiltinToolContr
     async run(raw, run, signal, dispatch) {
       signal?.throwIfAborted();
       const { contexts, shared, revalidate } = await authorizeContexts({
-        pool,
+        engine: postgresEngine(pool, { detached: true }),
         permissions,
         run,
         capability: definition.id,

@@ -1,4 +1,5 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { useMobilePageChrome } from '@keeco/components/mobile/MobileShell';
 import './MemoryDocument.css';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -93,8 +94,20 @@ export function MemoryDocument({
   const Title = onBack ? 'h1' : 'h2';
   const titleRef = useRef<HTMLHeadingElement>(null);
   const standalone = Boolean(onBack);
+  const mobileTitle = useRef<HTMLSpanElement>(null);
+  const { hoisted, chrome } = useMobilePageChrome(
+    {
+      title: (
+        <span ref={mobileTitle} tabIndex={-1}>
+          {ownerLabel ?? label}
+        </span>
+      ),
+      back: onBack ? { onBack, label: interfaceCopy('返回列表') } : undefined
+    },
+    standalone
+  );
   useEffect(() => {
-    if (standalone) titleRef.current?.focus({ preventScroll: true });
+    if (standalone) (mobileTitle.current ?? titleRef.current)?.focus({ preventScroll: true });
   }, [standalone]);
   useEffect(() => {
     let current = true;
@@ -162,8 +175,9 @@ export function MemoryDocument({
       className={`memory-section memory-document${standalone ? ' is-standalone' : ''}`}
       aria-label={label}
     >
+      {chrome}
       <header className="memory-heading">
-        {onBack && (
+        {!hoisted && onBack && (
           <IconButton
             label={interfaceCopy('返回列表')}
             icon={<ChevronLeft size={20} />}
@@ -171,9 +185,11 @@ export function MemoryDocument({
           />
         )}
         <div className="memory-heading-copy">
-          <Title ref={titleRef} tabIndex={onBack ? -1 : undefined}>
-            {ownerLabel ?? label}
-          </Title>
+          {!hoisted && (
+            <Title ref={titleRef} tabIndex={onBack ? -1 : undefined}>
+              {ownerLabel ?? label}
+            </Title>
+          )}
           <p className="memory-muted">
             <ScopeGlyph size={16} aria-hidden />
             {[

@@ -20,6 +20,7 @@ import {
 } from '@keeco/components/basic';
 import type { LanguageProtocol } from '@keeco/contracts/language-protocol';
 import { matchSetupProvider } from '@keeco/contracts/omniroute/match-setup-provider';
+import { requiresManualModelRegistration } from '@keeco/contracts/omniroute/model-service-setup';
 import { providerCatalogModel } from '@keeco/contracts/provider-catalog-model';
 import { sha256Hex } from '@keeco/contracts/sha256';
 import {
@@ -59,6 +60,7 @@ import {
   type RecommendedModelConfig
 } from '@keeco/shared/selfModelRecommendation';
 import './ProviderModelDialog.css';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 
 interface SelfModelValues {
   upstreamModelId?: string;
@@ -122,7 +124,6 @@ export function ProviderModelDialog({
   onEditConnection?(): void;
 }) {
   useInterfaceLanguage();
-  const manualOnly = !discover;
   const queryClient = useQueryClient();
   const [form] = Form.useForm<SelfModelValues>();
   const [kind, setKind] = useState<ModelProtocol | 'chat'>('chat');
@@ -159,11 +160,13 @@ export function ProviderModelDialog({
   const configurable = editing ? modelLanguageProtocol(editing) !== undefined : kind === 'chat';
   const speechSynthesis = kind === SPEECH_SYNTHESIS_PROTOCOL;
   // Volcengine has no model-list endpoint: its ids are typed in by hand. That is
-  // a property of the protocol, not a problem with the connection, so it shows
-  // neither a warning nor the discovery tools.
-  const discoveryUnsupported = isVolcengineSpeechProtocol(route);
-  const discoverable =
-    provider.status === 'active' && provider.credentialStatus === 'ok' && !discoveryUnsupported;
+  // a property of the protocol rather than of the connection, so it also hides
+  // the discovery section and its connection warning.
+  const manualOnly =
+    isVolcengineSpeechProtocol(route) ||
+    !discover ||
+    requiresManualModelRegistration(provider.baseUrl, configurable ? protocol : undefined);
+  const discoverable = provider.status === 'active' && provider.credentialStatus === 'ok';
   const discovery = useQuery({
     queryKey: [scope, 'model-discovery', provider.id, provider.updatedAt, route],
     queryFn: discover
@@ -408,7 +411,7 @@ export function ProviderModelDialog({
                   .filter(
                     (item) =>
                       scope === 'enterprise' ||
-                      !hasMobileNativeCarrier() ||
+                      hostCapability('modelOperations') ||
                       item.protocol === 'dashscope.asr.realtime'
                   )
                   .map((item) => ({ value: item.protocol, label: interfaceCopy(item.label) }))
@@ -444,7 +447,7 @@ export function ProviderModelDialog({
             />
           </Form.Item>
         )}
-        {!editing && !manualOnly && !discoveryUnsupported && (
+        {!editing && !manualOnly && (
           <FormSection title={interfaceCopy('从服务获取')}>
             <FormFull>
               {!discoverable ? (
@@ -558,9 +561,7 @@ export function ProviderModelDialog({
           </FormSection>
         )}
         <FormSection
-          title={
-            editing || manualOnly || discoveryUnsupported ? undefined : interfaceCopy('手动添加')
-          }
+          title={editing || manualOnly ? undefined : interfaceCopy('手动添加')}
         >
           <FormFull>
             <Form.Item

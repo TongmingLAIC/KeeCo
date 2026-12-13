@@ -1,18 +1,22 @@
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { loadConfig, configSchema } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
-import { PgRunToolApprovalPort } from '@keeco/plugin-platform';
+import { SqlRunToolApprovalPort } from '@keeco/plugin-platform';
 import { CapabilityPermissions, permissionDigest } from '@keeco/execution-plane';
 import { OfficeTaskPermissionEvidence } from '../packages/execution-plane/dist/office-task-permission.js';
 import { buildApp } from '../apps/api/src/app.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 const test = existsSync('.local/test-database.yaml') ? it : it.skip;
 test.each(['pptx', 'docx', 'xlsx', 'markdown', 'text', 'code'] as const)(
@@ -26,7 +30,7 @@ test.each(['pptx', 'docx', 'xlsx', 'markdown', 'text', 'code'] as const)(
     const pool = createPool(database, () => {});
     let host: Awaited<ReturnType<typeof buildApp>> | undefined;
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       host = await buildApp(
         configSchema.parse({
           database,
@@ -105,7 +109,7 @@ test.each(['pptx', 'docx', 'xlsx', 'markdown', 'text', 'code'] as const)(
       );
       const run = (await runs.getRun(runId))!;
       const args = { arguments: { format, title: 'Isolated PPT' } };
-      const approvals = new PgRunToolApprovalPort(pool);
+      const approvals = new SqlRunToolApprovalPort(postgresEngine(pool));
       await approvals.recordPendingApproval({
         runId,
         runtimeSessionId: sessionId,

@@ -1,8 +1,9 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { LoadingLogo } from './LoadingLogo';
 // eslint-disable-next-line no-restricted-imports -- The shared Button adapts Ant Design here.
 import { Button as AntButton, Input, type ButtonProps } from 'antd';
-import { Check, Copy, Save } from 'lucide-react';
+import { Check, Copy, Save, X } from 'lucide-react';
 import {
   createContext,
   forwardRef,
@@ -151,6 +152,26 @@ export const IconButton = forwardRef<HTMLButtonElement | HTMLAnchorElement, Icon
     );
   }
 );
+
+export function CloseButton({
+  label,
+  iconSize = 18,
+  className,
+  ...props
+}: Pick<ButtonProps, 'className' | 'onClick' | 'title'> & { label: string; iconSize?: number }) {
+  const mobile = useMobileForm();
+  return (
+    <Button
+      {...props}
+      htmlType="button"
+      type={mobile ? 'text' : undefined}
+      aria-label={label}
+      className={['keeco-close-button', className].filter(Boolean).join(' ')}
+    >
+      <X size={mobile ? 20 : iconSize} aria-hidden />
+    </Button>
+  );
+}
 
 export interface CopyButtonProps extends Omit<ButtonProps, 'onClick'> {
   value: string;

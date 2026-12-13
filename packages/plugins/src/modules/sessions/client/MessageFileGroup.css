@@ -1,6 +1,7 @@
 @import './styles/MessageFileGroup.css';
 
 .message-file-group {
+  container: message-file-group / inline-size;
   display: grid;
   gap: 0;
   width: min(100%, 42rem);
@@ -104,7 +105,7 @@
   border-top: 1px solid var(--app-border-soft, #e8ebf0);
 }
 
-@media (max-width: 600px) {
+@container message-file-group (max-width: 600px) {
   .message-file-group-list li {
     grid-template-columns: 28px minmax(0, 1fr) auto;
     padding-inline: 9px;

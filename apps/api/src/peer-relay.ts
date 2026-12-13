@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer } from 'ws';
-import type { PgDeviceAccess } from '@keeco/identity';
+import type { DeviceAccess } from '@keeco/identity';
 import {
   PeerRelayHub,
   PEER_RELAY_PATH,
@@ -20,7 +20,7 @@ export function isPeerRelayPath(path: string): boolean {
 /** Isolated bounded WS receiver; original cloud device credentials authorize every connection. */
 export function registerPeerRelayRoutes(
   app: FastifyInstance,
-  access: PgDeviceAccess,
+  access: DeviceAccess,
   stunServers: string[] = [],
   iceServers: PeerRelayIceServer[] = []
 ) {

@@ -10,23 +10,18 @@ import type { ArtifactRecord } from '@keeco/artifacts';
 import { FORMATS } from '@keeco/plugins/documents';
 import type { SessionResources, SessionStore } from '@keeco/plugins/sessions';
 import type { CallCorrelationRecord } from '@keeco/harness';
-import type { Pool } from 'pg';
 import {
   DocumentStoreRevisionSource,
-  PgSessionArtifacts,
-  PgSessionModelMessages,
-  PgSessionResourceAuthority,
   SessionArtifacts,
   SessionModelMessages,
   SessionResourceArtifactRetainer,
   SessionResourceAuthority,
-  SqliteOfficeCallEvidenceSource,
+  SqlOfficeCallEvidenceSource,
   projectLegacySessionModelMessage,
   projectSessionModelMessage,
   readLegacySessionModelMessage,
   readSessionModelMessage,
   type DocumentRevisionSource,
-  type EvidenceSqlite,
   type OfficeCallEvidence,
   type OfficeCallEvidenceSource,
   type SessionMessageEvidenceSource,
@@ -420,7 +415,7 @@ describe('DocumentStoreRevisionSource', () => {
       digest: hex('f'),
       recordedAt: new Date(0),
       contentLength: 1,
-      format: 'docx',
+      format: 'docx' as const,
       sourceName: 'notes.docx'
     };
     const store = {
@@ -845,7 +840,18 @@ describe('SessionModelMessages (neutral ledger port)', () => {
   });
 });
 
-describe('SqliteOfficeCallEvidenceSource (desktop ledger)', () => {
+const evidenceTables =
+  (...present: string[]) =>
+  async (table: string) =>
+    present.includes(table) ? [{ name: 'id', native: 'text', nullable: false }] : [];
+const allEvidenceTables = evidenceTables(
+  'agent_runs',
+  'agent_calls',
+  'agent_call_correlations',
+  'session_resource_links'
+);
+
+describe('SqlOfficeCallEvidenceSource', () => {
   const call = officeCall();
 
   it.each(['office.use', 'office.create'])(
@@ -857,9 +863,10 @@ describe('SqliteOfficeCallEvidenceSource (desktop ledger)', () => {
         schemaDigest: 'sha256:' + hex('a'),
         arguments: capability === 'office.use' ? { operation: 'create' } : {}
       };
+      const nativeId = 'native:run-1:call-1';
       const native = {
-        id: 'native:run-1:call-1',
         run_id: 'run-1',
+        call_id: 'call-1',
         binding: JSON.stringify(seal),
         intent: JSON.stringify(intent),
         source_input_seq: 3,
@@ -870,19 +877,12 @@ describe('SqliteOfficeCallEvidenceSource (desktop ledger)', () => {
         })
       };
       let row = native;
-      const source = new SqliteOfficeCallEvidenceSource({
+      const source = new SqlOfficeCallEvidenceSource({
         query: async (sql) => ({
-          rows: sql.includes('sqlite_master')
-            ? [
-                'agent_runs',
-                'agent_calls',
-                'agent_call_correlations',
-                'session_resource_links'
-              ].map((name) => ({ name }))
-            : sql.includes('FROM agent_call_correlations')
-              ? [row]
-              : []
-        })
+          rows: sql.includes('FROM agent_call_correlations') ? [row] : [],
+          changes: 0
+        }),
+        describe: allEvidenceTables
       });
       const { calls, resources } = linkRecorder();
       const artifacts = new SessionArtifacts(resources, authorize(), source);
@@ -917,7 +917,7 @@ describe('SqliteOfficeCallEvidenceSource (desktop ledger)', () => {
           capabilityIds: [capability],
           operations: ['create']
         });
-        expect(page[0]?.id).toBe(native.id);
+        expect(page[0]?.id).toBe(nativeId);
         expect(page[0]?.capabilityVersion).toBeNull();
       }
     }
@@ -925,13 +925,13 @@ describe('SqliteOfficeCallEvidenceSource (desktop ledger)', () => {
 
   it('returns no evidence before either owner has created its tables', async () => {
     const queries: string[] = [];
-    const sqlite: EvidenceSqlite = {
+    const source = new SqlOfficeCallEvidenceSource({
       query: async (sql) => {
         queries.push(sql);
-        return { rows: [{ name: 'agent_runs' }, { name: 'agent_calls' }] };
-      }
-    };
-    const source = new SqliteOfficeCallEvidenceSource(sqlite);
+        return { rows: [], changes: 0 };
+      },
+      describe: evidenceTables('agent_runs', 'agent_calls')
+    });
     expect(
       await source.listSucceededCalls({ tenantId: TENANT }, SESSION, {
         afterId: '',
@@ -941,23 +941,16 @@ describe('SqliteOfficeCallEvidenceSource (desktop ledger)', () => {
       })
     ).toEqual([]);
     // A missing links table means the reconciler must not invent links either.
-    expect(queries).toHaveLength(1);
-    expect(queries[0]).toContain('sqlite_master');
+    expect(queries).toEqual([]);
   });
 
   it('maps rows and passes the scope, cursor and capability filters through', async () => {
-    const seen: { sql: string; params?: Array<string | number | null> }[] = [];
-    const sqlite: EvidenceSqlite = {
+    const seen: { sql: string; params?: unknown[] }[] = [];
+    const source = new SqlOfficeCallEvidenceSource({
+      describe: allEvidenceTables,
       query: async (sql, params) => {
         seen.push(params ? { sql, params: [...params] } : { sql });
-        if (sql.includes('sqlite_master'))
-          return {
-            rows: [
-              { name: 'agent_runs' },
-              { name: 'agent_calls' },
-              { name: 'session_resource_links' }
-            ]
-          };
+        if (sql.includes('FROM agent_call_correlations')) return { rows: [], changes: 0 };
         return {
           rows: [
             {
@@ -971,11 +964,11 @@ describe('SqliteOfficeCallEvidenceSource (desktop ledger)', () => {
               answering_input_seq: 2.5,
               result: JSON.stringify({ documentId: 'doc-1' })
             }
-          ]
+          ],
+          changes: 0
         };
       }
-    };
-    const source = new SqliteOfficeCallEvidenceSource(sqlite);
+    });
     const rows = await source.listSucceededCalls({ tenantId: TENANT }, SESSION, {
       afterId: 'call-0',
       limit: 50,
@@ -996,50 +989,7 @@ describe('SqliteOfficeCallEvidenceSource (desktop ledger)', () => {
       }
     ]);
     expect(seen).toHaveLength(2);
-    // tenant, session, cursor, capabilities…, operations…, tenant, session, limit
-    expect(seen[1]!.params?.slice(0, 3)).toEqual([TENANT, SESSION, 'call-0']);
-    expect(seen[1]!.params?.slice(3, 5)).toEqual(['office.use', 'plugin.keeco-office']);
-    expect(seen[1]!.params?.at(-1)).toBe(50);
-  });
-});
-
-describe('PG compatibility wrappers (same behavior, no fork)', () => {
-  it('extends the neutral classes instead of reimplementing them', () => {
-    expect(Object.getPrototypeOf(PgSessionArtifacts)).toBe(SessionArtifacts);
-    expect(Object.getPrototypeOf(PgSessionModelMessages)).toBe(SessionModelMessages);
-    expect(Object.getPrototypeOf(PgSessionResourceAuthority)).toBe(SessionResourceAuthority);
-  });
-
-  it('keeps the cloud artifact authority wired through the artifact source', async () => {
-    // The constructor only captures ports; the artifact path never touches PG.
-    const wrapper = new PgSessionResourceAuthority(
-      {} as Pool,
-      {
-        get: async () => ({
-          id: 'artifact-1',
-          tenantId: TENANT,
-          name: 'a.txt',
-          mediaType: 'text/plain',
-          sizeBytes: 1,
-          digest: `sha256:${hex('c')}`,
-          status: 'available',
-          failureReason: null,
-          blobKey: null,
-          createdBy: 'owner-1',
-          createdAt,
-          updatedAt,
-          deletedAt: null
-        })
-      } as never
-    );
-    expect(wrapper).toBeInstanceOf(SessionResourceAuthority);
-    expect(
-      await wrapper.describe({
-        tenantId: TENANT,
-        actor: human,
-        resourceId: 'artifact-1',
-        versionRef: 'v1'
-      })
-    ).toMatchObject({ digest: `sha256:${hex('c')}`, contentLength: 1 });
+    for (const { params } of seen)
+      expect(params).toEqual([TENANT, SESSION, 'call-0', 'office.use', 'plugin.keeco-office', 50]);
   });
 });

@@ -257,6 +257,7 @@ const BRIDGE_DOMAIN_OPERATIONS: readonly string[] = [
   'account.connection.connect',
   'account.connection.revoke',
   'account.resources',
+  'starmap.groups',
   'agent.catalog'
 ];
 

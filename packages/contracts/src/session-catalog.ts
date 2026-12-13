@@ -39,7 +39,7 @@ export interface SessionCatalogItem {
     | { tool: 'catalog.consult' }
     | { tool: 'skill.read'; name: string }
     | { tool: 'tools.load'; names: string[] }
-    | { tool: 'project.files.read'; arguments: { path: string; expectedVersion: number } }
+    | { tool: 'workspace.files.read'; arguments: { path: string; expectedVersion: number } }
     | undefined;
   additionalUses?: { tool: 'tools.load'; names: string[] }[];
   providerKey?: string;

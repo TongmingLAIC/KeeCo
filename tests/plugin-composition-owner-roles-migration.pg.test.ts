@@ -3,8 +3,8 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { PgCompositionPublicationStore } from '@keeco/plugins';
-import { createPool, migrate } from '@keeco/storage';
+import { SqlCompositionPublicationStore } from '@keeco/plugins';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 
 const configPath = resolve('.local/test-database.yaml');
 
@@ -47,14 +47,14 @@ it.skipIf(!existsSync(configPath))(
         fence: 1,
         leaseExpiresAt: stored.rows[0]!.lease_expires_at
       };
-      const store = new PgCompositionPublicationStore(pool);
+      const store = new SqlCompositionPublicationStore(postgresEngine(pool, { detached: true }));
       expect(await store.isReady(claim, new Date())).toBe(true);
       expect(await store.isReady({ ...claim, role: 'api' }, new Date())).toBe(false);
       expect(await store.beginRelease(claim, new Date())).toBe(true);
       expect(await store.released(claim, new Date())).toBe(true);
       await expect(
         store.claim(scope, publicationId, ownerId, new Date(), 60_000, 'api')
-      ).rejects.toThrow('still holds resources');
+      ).rejects.toThrow('role cannot change');
     } finally {
       await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
       await pool.end();

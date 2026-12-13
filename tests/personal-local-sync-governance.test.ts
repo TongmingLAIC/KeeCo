@@ -5,14 +5,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
+import { sqliteEngine } from '@keeco/storage/driver';
 import {
-  SqliteAccountClaimProofs,
-  SqliteAccountIdentityStore,
-  SqliteCatalogOwnerResolver,
-  SqliteHandoffGovernance,
-  SqliteIdentityAuditWriter,
-  SqliteIdentityTransactor,
-  SqliteMaterialPolicy,
+  openSqliteAccountClaimProofs,
+  openSqliteAccountIdentityStore,
+  openSqliteCatalogOwnerResolver,
+  openSqliteHandoffGovernance,
+  openSqliteMaterialPolicy,
+  SqlIdentityAuditWriter,
+  SqlIdentityTransactor,
   type AccountUseCaseMetadata
 } from '@keeco/identity';
 
@@ -37,15 +38,15 @@ async function openAuthority() {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-sync-governance-'));
   const db = await SqliteDatabase.open(join(directory, 'keeco.sqlite3'));
   let clock = new Date('2026-10-17T10:00:00.000Z');
-  const accounts = await SqliteAccountIdentityStore.open(db, {
+  const accounts = await openSqliteAccountIdentityStore(db, {
     sessionTtlMs: 30 * 60_000,
     rememberMeTtlMs: 30 * 60_000,
     now: () => clock
   });
-  const resolver = await SqliteCatalogOwnerResolver.open(db);
-  const governance = await SqliteHandoffGovernance.open(db);
-  const material = await SqliteMaterialPolicy.open(db, { now: () => clock });
-  const claimProofs = await SqliteAccountClaimProofs.open(db, {
+  const resolver = await openSqliteCatalogOwnerResolver(db);
+  const governance = await openSqliteHandoffGovernance(db);
+  const material = await openSqliteMaterialPolicy(db, { now: () => clock });
+  const claimProofs = await openSqliteAccountClaimProofs(db, {
     accounts,
     now: () => clock
   });
@@ -408,8 +409,8 @@ describe('data: personal local governance under revocation and forged payloads (
 
       // The freeze lives in the sync plane, never here: the revocation write
       // goes through the ordinary governance path and commits.
-      const transactor = new SqliteIdentityTransactor(ctx.db);
-      const audit = new SqliteIdentityAuditWriter();
+      const transactor = new SqlIdentityTransactor(sqliteEngine(ctx.db));
+      const audit = new SqlIdentityAuditWriter();
       const actor = String(
         (
           await ctx.db.query('SELECT owner_user_id FROM identity_accounts WHERE id=?', [

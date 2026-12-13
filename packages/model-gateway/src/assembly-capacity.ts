@@ -23,11 +23,11 @@ export interface AssemblyModelCapacityDeps {
 export function createAssemblyModelCapacity(
   deps: AssemblyModelCapacityDeps
 ): (input: {
-  modelCatalogId: string;
+  modelCatalogId: string | null;
   principal: ModelPrincipal | null;
 }) => Promise<ContextModelCapacity | null> {
   return async ({ modelCatalogId, principal }) => {
-    if (!principal) return null;
+    if (!principal || !modelCatalogId) return null;
     const binding = await resolveAuthorizedModelById(
       deps.store,
       deps.policy,

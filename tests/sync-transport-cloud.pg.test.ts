@@ -5,12 +5,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   AccountClaimExecutor,
-  PgAccountClaimStore,
-  PgHandoffStore,
-  PgSyncStateStore,
+  AccountClaimStore,
+  SqlHandoffStore,
+  SqlSyncStateStore,
   SyncAccountClaimPort,
   buildManifest,
   createSyncRuntime,
@@ -103,12 +103,23 @@ CREATE TABLE sync_handoffs (
   updated_at TIMESTAMPTZ NOT NULL
 );
 CREATE INDEX sync_handoffs_resource_idx ON sync_handoffs(tenant_id, resource_kind, resource_id, created_at);
+CREATE TABLE sync_handoff_local_owners (
+  transfer_id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  pairing_id TEXT NOT NULL,
+  grant_id TEXT NOT NULL,
+  role TEXT NOT NULL
+);
 CREATE TABLE account_claim_plans (
   plan_id TEXT PRIMARY KEY,
   tenant_id TEXT NOT NULL,
   digest TEXT NOT NULL,
   record JSONB NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL
+  created_at TIMESTAMPTZ NOT NULL,
+  from_account_id TEXT,
+  to_account_id TEXT
 );
 CREATE TABLE account_claim_receipts (
   plan_id TEXT NOT NULL,
@@ -156,9 +167,9 @@ beforeAll(async () => {
   // Exactly the composition-root shape (app.ts cloud block), minus the
   // domain tables: an empty map is a legal host configuration.
   const domains: Partial<Record<SyncResourceKind, SyncDomainPort>> = {};
-  const state = new PgSyncStateStore(pool);
-  const handoffs = new PgHandoffStore(pool);
-  const claims = new PgAccountClaimStore(pool);
+  const state = new SqlSyncStateStore(postgresEngine(pool, { detached: true }));
+  const handoffs = new SqlHandoffStore(postgresEngine(pool), { owner: 'account' });
+  const claims = new AccountClaimStore(postgresEngine(pool, { detached: true }));
   const runtime = createSyncRuntime({ state, handoff: handoffs, domains });
 
   app = Fastify({ logger: false });

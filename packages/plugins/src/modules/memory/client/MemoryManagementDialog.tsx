@@ -23,7 +23,7 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
 import { useAuth } from '@keeco/shared/auth';
-import { authSubjectId } from '@keeco/shared/auth/subject';
+import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { McpManagementContentContext } from '@keeco/shared/pluginUI/catalogManagement';
 import { linkeeMemConnection, memoryManagement, type MemoryLibraryRegistration } from '../public';
@@ -152,7 +152,7 @@ function MemoryConnectionList({
 }) {
   const { user } = useAuth();
   const owner = authSubjectId(user);
-  const local = user?.kind === 'local-owner';
+  const local = isLocalOwner(user);
   const { libraries } = useMemoryLibraries();
   const connections = libraries.data?.connections?.filter((row) => !row.hostedMemory) ?? [];
   const [discover, setDiscover] = useState(discoverInitially && local);

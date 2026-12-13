@@ -18,6 +18,7 @@ import {
 import { InMemoryCredentialStore } from '@keeco/credentials';
 import { ConnectorToolTarget, resolveSessionConnectors } from '@keeco/execution-plane';
 import type { ExecutionReceipt, RepositoryProvider } from '@keeco/contracts';
+import { runApproval } from './helpers/permission-policy.js';
 
 for (const provider of ['github', 'gitee'] as const) {
   it.each([
@@ -165,6 +166,7 @@ for (const provider of ['github', 'gitee'] as const) {
           resolveSessionConnectors(() => connections, subject, selections)
       });
       const service = new AgentRunService({
+        approvalPolicy: runApproval(store),
         store,
         scope: principal,
         authority: 'repository-receipt-test',

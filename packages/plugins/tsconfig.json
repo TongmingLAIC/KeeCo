@@ -59,6 +59,9 @@
       "path": "../identity"
     },
     {
+      "path": "../local-schema"
+    },
+    {
       "path": "./src/modules/sessions/intent-router"
     },
     {

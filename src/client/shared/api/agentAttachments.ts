@@ -1,5 +1,6 @@
 import { apiErrorFromResponse, apiQuery, apiRequest, apiResponse } from './client';
 import type { AgentAttachmentTextWindow, AgentAttachmentView } from './types';
+import type { FileEntry } from './types/files';
 
 export function uploadAgentAttachment(file: File): Promise<AgentAttachmentView> {
   const form = new FormData();
@@ -63,6 +64,26 @@ export async function readAgentAttachmentBlob(
     query: { attachmentId },
     signal
   });
+  return readAttachmentResponse(response, maxBytes);
+}
+
+export async function readCatalogAttachmentBlob(
+  entry: Pick<FileEntry, 'id' | 'localFile'>,
+  signal?: AbortSignal,
+  maxBytes?: number
+) {
+  if (!entry.localFile) return readAgentAttachmentBlob(entry.id, signal, maxBytes);
+  return readAttachmentResponse(
+    await apiResponse('/api/v1/files/local-content', {
+      method: 'GET',
+      query: { id: entry.id },
+      signal
+    }),
+    maxBytes
+  );
+}
+
+async function readAttachmentResponse(response: Response, maxBytes?: number) {
   if (!response.ok) throw await apiErrorFromResponse(response);
   if (!maxBytes) return response.blob();
   if (Number(response.headers.get('content-length')) > maxBytes) {
@@ -100,6 +121,17 @@ export async function downloadAgentAttachment(
   signal?.throwIfAborted();
   const filename = name ?? (await getAgentAttachment(attachmentId, signal)).name;
   const blob = await readAgentAttachmentBlob(attachmentId, signal);
+  saveAttachment(blob, filename, signal);
+}
+
+export async function downloadCatalogAttachment(
+  entry: Pick<FileEntry, 'id' | 'localFile' | 'name'>,
+  signal?: AbortSignal
+) {
+  saveAttachment(await readCatalogAttachmentBlob(entry, signal), entry.name, signal);
+}
+
+function saveAttachment(blob: Blob, filename: string, signal?: AbortSignal) {
   signal?.throwIfAborted();
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');

@@ -6,14 +6,14 @@ import { spawn } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { acquireRuntimeAdmission } from '@keeco/storage';
+import { acquireRuntimeAdmission, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { PgRunStore } from '@keeco/agent-runtime';
-import { PgSessionStore } from '@keeco/plugins/sessions';
+import { pgSessionStore } from '@keeco/plugins/sessions';
 import {
-  PgAgentPlatformStore,
   WorkflowAuthoringService,
-  WorkflowLifecycleService
+  WorkflowLifecycleService,
+  SqlAgentPlatformStore
 } from '@keeco/plugins/agents';
 import { workflowDigest } from '../../packages/execution-plane/src/harness/workflow-interactions.ts';
 import { accountWorld, accountCookie } from '../../tests/helpers/account-world.ts';
@@ -156,7 +156,9 @@ try {
     edge('approval', 'timeout-end', 'timeout'),
     edge('model', 'end')
   ];
-  const platform = new PgAgentPlatformStore(world.pool);
+  const platform = new SqlAgentPlatformStore(postgresEngine(world.pool, { detached: true }), {
+    personalDataOwner: 'accountId'
+  });
   const authoring = new WorkflowAuthoringService(platform),
     lifecycle = new WorkflowLifecycleService(platform);
   const { workflow } = await authoring.createWorkflow({
@@ -265,7 +267,7 @@ try {
   assert.equal(finished.agent_run_id, firstRow.agent_run_id);
   assert.equal(finished.runtime_revision_id, published.runtimeRevision.id);
   assert(JSON.stringify(finished.output).includes('391'));
-  const sessionStore = new PgSessionStore(world.pool);
+  const sessionStore = pgSessionStore(world.pool);
   const session = await sessionStore.getSession({ tenantId: actor.tenantId }, detail.sessionId);
   assert.equal(session.mainRunId, firstRow.agent_run_id);
   const calls = await new PgRunStore(world.pool).listCalls(firstRow.agent_run_id);

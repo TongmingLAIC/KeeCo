@@ -1,13 +1,12 @@
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { setImmediate } from 'node:timers';
-import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { AgentContextService, agentContextConfigSchema } from '@keeco/agent-context';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import {
   AgentRunService,
   InMemoryRunStore,
@@ -56,6 +55,7 @@ import {
   start,
   transform
 } from './helpers/graph-driver-fixtures.js';
+import { runApproval } from './helpers/permission-policy.js';
 
 const now = new Date('2026-09-23T00:00:00Z');
 const principal: ExecutionPrincipal = {
@@ -118,7 +118,7 @@ for (const backend of ['memory', 'pg'] as const) {
           await pool.end();
         }
       });
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const other = createPool(database, () => {});
       cleanup.push(() => other.end());
       store = new PgRunStore(pool);
@@ -172,6 +172,7 @@ for (const backend of ['memory', 'pg'] as const) {
       observations?: ServiceObservation[]
     ) {
       return new AgentRunService({
+        approvalPolicy: runApproval(targetStore),
         store: targetStore,
         scope: principal,
         authority: 'fixture',

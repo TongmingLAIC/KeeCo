@@ -6,10 +6,8 @@ import { tmpdir } from 'node:os';
 import { afterEach, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteProjects } from '@keeco/session';
-import { SqliteSessionStore } from '@keeco/plugins/sessions';
-import { unavailableSessionRunPorts } from '@keeco/plugins/composition';
-import { SqliteCoreMemory } from '@keeco/plugins/memory';
+import { openSqliteProjects } from '@keeco/session';
+import { openSqliteSessionStore } from '@keeco/plugins/sessions';
 import { openLocalMemoryOwner } from '@keeco/execution-plane/memory-portable';
 import {
   CapabilityPermissions,
@@ -29,6 +27,7 @@ import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 import { createLocalMemoryMaintenanceAuthorizer } from '../apps/api/src/local-memory-maintenance-evidence.js';
 import { withDataMaintenanceEvidence } from '../apps/api/src/local-data-history-evidence.js';
+import { openSqliteCoreMemory } from './helpers/local-stores.js';
 
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -43,8 +42,7 @@ async function world(outerData: boolean) {
   cleanups.push(() => db.close());
   const owner = await ensureTestLocalOwner(db);
   const f = await evidenceFixture();
-  const store = new SqliteSessionStore(db, unavailableSessionRunPorts().binding);
-  await store.initialize();
+  const store = await openSqliteSessionStore(db);
   const sessionId = newEntityId(),
     runId = newEntityId();
   await store.createSession({
@@ -77,9 +75,9 @@ async function world(outerData: boolean) {
   const permissions = new CapabilityPermissions(
     await SqliteCapabilityPermissionStorage.open(db, ledger)
   );
-  const projects = await SqliteProjects.open(db);
+  const projects = await openSqliteProjects(db);
   const memory = await openLocalMemoryOwner({
-    openStore: (authority) => SqliteCoreMemory.open(db, authority),
+    openStore: (authority) => openSqliteCoreMemory(db, authority),
     runs: ledger,
     sessions: store,
     permissions,

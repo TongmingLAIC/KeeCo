@@ -37,7 +37,7 @@ import './UserTaskDefaultsSettings.css';
 import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
 import { DesktopUpdateButton } from '../components/DesktopUpdateButton';
 import { readHostBridge } from '../../shared/host/hostBridge';
-import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 
 const permissionOptions = agentPermissionOptions.map((option) => ({
   value: option.value,
@@ -112,7 +112,7 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
   const { status, user } = useAuth();
   const signedIn = status === 'authenticated';
   const localPerformanceAvailable = useHostFeature('localPerformance');
-  const nativeMobile = hasMobileNativeCarrier();
+  const nativeMobile = !hostCapability('fullSettings');
   const [appendMode, setAppendMode] = useMessageAppendMode(user?.id);
   const {
     themeMode,
@@ -374,7 +374,7 @@ function AboutSettingsPanel() {
         <img className="about-settings-logo" src={logoMarkUrl} alt="" />
         <div className="about-settings-name">
           <strong>KeeCo</strong>
-          <span>{interfaceCopy('桌面与网页端的个人智能体应用')}</span>
+          <span>{interfaceCopy('灵玑原生的开源智能体基础框架')}</span>
         </div>
       </div>
       <section className="about-settings-update" aria-label={interfaceCopy('关于 KeeCo')}>

@@ -27,7 +27,8 @@ export function applyOutputAllowance(
   options: {
     explicit?: number | undefined;
     capacity?: number | null | undefined;
-    baseUrl?: string;
+    /** The output field a route declares its server reads, when it differs from the protocol's. */
+    outputTokens?: 'max_tokens' | 'max_completion_tokens' | undefined;
   } = {}
 ): Record<string, unknown> {
   const { explicit, capacity } = options;
@@ -55,14 +56,12 @@ export function applyOutputAllowance(
     (body.max_tokens !== undefined || body.max_completion_tokens !== undefined)
   )
     return body;
-  const officialOpenAi =
-    protocol === 'openai.chat' &&
-    options.baseUrl !== undefined &&
-    URL.parse(options.baseUrl)?.origin === 'https://api.openai.com';
+  const declaredCompletionField =
+    protocol === 'openai.chat' && options.outputTokens === 'max_completion_tokens';
   const field =
     protocol === 'openai.responses'
       ? 'max_output_tokens'
-      : (chat && body.max_completion_tokens !== undefined) || officialOpenAi
+      : (chat && body.max_completion_tokens !== undefined) || declaredCompletionField
         ? 'max_completion_tokens'
         : 'max_tokens';
   if (explicit === undefined && body[field] !== undefined) return body;

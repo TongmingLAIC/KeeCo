@@ -9,14 +9,13 @@ import type {
 /**
  * Service-account persistence port. Same discipline as the role directory:
  * mutations run ONLY inside a caller transaction (an authority write that can
- * half-commit on a bare pool is not an authority), reads accept one
- * optionally so governance can re-read inside the locked transaction.
+ * half-commit outside one is not an authority), reads accept one optionally
+ * so governance can re-read inside the locked transaction.
  *
- * Owner validation is the STORE's job exactly like the legacy SQL: an
- * INSERT..SELECT (create) or UPDATE..FROM (update) that joins identity_users
- * on `tenant_id = account tenant AND id = owner AND status = 'active'`. A
- * blank owner input MUST be resolved to the acting user by the SERVICE
- * before the store is called; the store never invents an owner.
+ * Owner validation is the STORE's job: a write lands only while the owner is
+ * an active user of the account's tenant. A blank owner input MUST be
+ * resolved to the acting user by the SERVICE before the store is called; the
+ * store never invents an owner.
  */
 export interface ServiceAccountStore {
   create(input: ServiceAccountWriteInput, tx: DirectoryTx): Promise<ServiceAccountRecord>;

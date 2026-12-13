@@ -1,136 +1,20 @@
-.tenant-access-list-page {
+.keeco-member-list .org-list-row {
+  grid-template-columns:
+    minmax(0, 1.3fr) calc(var(--keeco-space-12) * 2) minmax(0, 1.2fr) minmax(0, 1fr)
+    calc(var(--keeco-space-12) * 2) var(--keeco-space-4);
+}
+
+.keeco-member-inline-form {
   display: flex;
-  flex-direction: column;
-  gap: var(--keeco-space-4);
-  min-width: 0;
-}
-
-.tenant-access-list-content {
-  display: flex;
-  flex-direction: column;
-  gap: var(--keeco-space-4);
-  min-width: 0;
-}
-.tenant-access-list-content > p {
-  margin: 0;
-}
-.tenant-access-list-page .keeco-page-header {
-  margin-bottom: 0;
-}
-
-.keeco-member-cell {
-  display: grid;
-  justify-items: start;
-  min-width: 0;
-  gap: var(--keeco-space-1);
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-
-.keeco-member-cell > span:not(:first-child) {
-  color: var(--keeco-color-text-secondary);
-}
-
-.keeco-member-roles {
-  min-width: min(100%, var(--keeco-width-side));
-}
-
-.keeco-member-filter {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--keeco-space-4);
-}
-
-.keeco-member-filter > * {
-  margin-block-end: 0;
-}
-
-.keeco-member-filter > :not(:last-child) {
-  flex: 1 1 min(100%, var(--keeco-width-side));
-}
-
-.keeco-member-filter-actions {
-  margin-inline-start: auto;
-}
-
-.keeco-member-context {
-  margin: 0;
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-label);
-  line-height: var(--keeco-leading-label);
-}
-
-.keeco-member-records {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  min-width: 0;
-}
-
-.keeco-member-records > li {
-  min-width: 0;
-  border-block-end: 1px solid var(--keeco-color-split);
-}
-
-.keeco-member-record > span:not(:first-child) {
-  color: var(--keeco-color-text-secondary);
-}
-
-.keeco-member-pagination {
-  display: flex;
-  flex-wrap: wrap;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--keeco-space-2);
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-label);
-  line-height: var(--keeco-leading-label);
+  max-width: var(--keeco-width-form);
 }
-
-.keeco-member-pagination > span {
-  margin-inline-end: auto;
-}
-
-.keeco-member-properties {
-  display: flex;
-  flex-direction: column;
-  gap: var(--keeco-space-4);
-  width: 100%;
-  margin: 0;
-}
-
-.keeco-member-property {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--keeco-space-6);
-  min-width: 0;
-}
-
-.keeco-member-account {
-  align-items: center;
-}
-
-.keeco-member-property dt {
-  flex: 0 0 calc(var(--keeco-space-12) * 3);
-  width: calc(var(--keeco-space-12) * 3);
-  margin: 0;
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-label);
-  font-weight: var(--keeco-weight-regular);
-  line-height: var(--keeco-leading-label);
-}
-
-.keeco-member-property dd {
-  flex: 1 1 auto;
-  min-width: 0;
-  margin: 0;
-  color: var(--keeco-color-text-body);
-  font-size: var(--keeco-font-body);
-  font-weight: var(--keeco-weight-regular);
-  line-height: var(--keeco-leading-body);
-  overflow-wrap: anywhere;
+.keeco-member-roles,
+.keeco-member-team-select {
+  flex: 1 1 var(--keeco-width-side);
+  min-width: min(100%, var(--keeco-width-side));
 }
 
 .keeco-member-account-line {
@@ -142,49 +26,7 @@
 }
 
 .keeco-member-account-value {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   overflow-wrap: anywhere;
-}
-
-.keeco-member-section {
-  margin: 0;
-  color: var(--keeco-color-text-body);
-  font-size: var(--keeco-font-section);
-  font-weight: var(--keeco-weight-strong);
-  line-height: var(--keeco-leading-section);
-}
-
-.keeco-member-divider {
-  width: 100%;
-  height: 0;
-  margin: 0;
-  border: 0;
-  border-block-start: 1px solid var(--keeco-color-split);
-}
-
-.keeco-member-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--keeco-space-4);
-}
-
-@media (max-width: 767px) {
-  .keeco-member-filter {
-    display: grid;
-    align-items: end;
-  }
-
-  .keeco-member-property,
-  .keeco-member-account {
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--keeco-space-1);
-  }
-
-  .keeco-member-property dt {
-    flex-basis: auto;
-    width: auto;
-  }
 }

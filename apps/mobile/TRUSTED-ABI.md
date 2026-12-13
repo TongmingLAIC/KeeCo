@@ -349,7 +349,7 @@ typed/redacted; there is no fallback identity and no replacement.
 **Owner-user view (phase 5a, 2026-10-23).** Since the shared-UI chat slice
 the account result additionally carries `ownerUser`: the account's OWNER USER
 row read through the identity authority itself
-(`SqliteAccountIdentityStore.ownerUser` → `identity_accounts.owner_user_id`
+(`SqlAccountIdentityStore.ownerUser` → `identity_accounts.owner_user_id`
 → `identity_users`), i.e. `{ userId, tenantId, email, displayName, status,
 roles }` exactly as the bootstrap's own role projection persisted it (for the
 local default: `active` and `['tenant_admin']`). This is how the shared UI's
@@ -364,7 +364,7 @@ consumers reading only `accountId`/`displayName` keep working.
 `account.connection.*` and `account.resources` entries require the AAD
 secrets face (§2): these entries are the SAME account-connection owners the
 desktop local host composes — `SqliteDeviceTrustStore` (outbound credentials,
-sealed AUTHENTICATED against their row) + `SqliteAccountConnections` (links,
+sealed AUTHENTICATED against their row) + `AccountConnections` (links,
 sealed revocation proofs) + the SHARED device-authorization core
 (`createDeviceAuthorizationFlow`), all on the ONE driver identity claimed.
 There is deliberately no second connection authority and no plaintext

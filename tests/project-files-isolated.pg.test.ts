@@ -1,4 +1,4 @@
-import { PgProjectFiles } from '@keeco/session';
+import { pgProjectFiles } from '@keeco/session';
 import { checkProjectFileStore } from './helpers/project-file-store-contract.js';
 import { checkSharedProjectFile } from '../scripts/acceptance/project-file-contract.mjs';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
@@ -7,9 +7,10 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadConfig, configSchema } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { createProjectFileToolsAccess, pgProjectFileToolStorage } from '@keeco/execution-plane';
 import { buildApp } from '../apps/api/src/app.js';
+import { migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 describePg('project file workspace: conditional writes, search and tool access', () => {
@@ -24,7 +25,7 @@ describePg('project file workspace: conditional writes, search and tool access',
     const pool = createPool(database, () => {});
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       api = await buildApp(
         configSchema.parse({
           database,
@@ -424,7 +425,7 @@ describePg('project file workspace: conditional writes, search and tool access',
       // Tools: session-scoped access, honest conflicts, no cross-identity reach.
       const tools = createProjectFileToolsAccess(pgProjectFileToolStorage(pool));
       await checkProjectFileStore(
-        new PgProjectFiles(pool),
+        pgProjectFiles(pool),
         tools,
         owner.actor,
         project.id,

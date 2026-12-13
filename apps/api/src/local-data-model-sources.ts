@@ -1,4 +1,8 @@
-import type { RunStore, RunToolEvidence } from '@keeco/agent-runtime';
+import {
+  withoutNativeToolReceipt,
+  type RunStore,
+  type RunToolEvidence
+} from '@keeco/agent-runtime';
 import {
   dataChatSchemas,
   versionRefSchema,
@@ -218,7 +222,7 @@ export function createLocalDataModelSourceValidator<Run extends { id: string }>(
           declaration.args !== receipt.arguments.content
         )
           throw invalid();
-        const value: unknown = JSON.parse(text),
+        const value: unknown = JSON.parse(withoutNativeToolReceipt(receipt, callId, text)),
           original: unknown = JSON.parse(receipt.result.content);
         if (
           !record(value) ||

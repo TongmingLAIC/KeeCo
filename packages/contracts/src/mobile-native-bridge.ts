@@ -1,5 +1,6 @@
 import { isDeviceSetupProtocol, isSetupLanguageProtocol } from './language-protocol.js';
 import { mobilePluginPayloads, type MobilePluginOperation } from './mobile-plugins.js';
+import { starmapGroupCommandSchema } from './starmap-agent-groups.js';
 export { mobilePluginPayloads } from './mobile-plugins.js';
 import {
   mobilePersonalPayloads,
@@ -18,6 +19,12 @@ import { mobileFilesPayloads, type MobileFilesOperation } from './mobile-files.j
 export { mobileFilesPayloads } from './mobile-files.js';
 import { mobileDevicePayloads, type MobileDeviceOperation } from './mobile-device.js';
 import { z } from 'zod';
+
+export const mobileSessionListSchema = z.strictObject({
+  cursor: z.string().min(1).max(512).nullish(),
+  limit: z.number().int().min(1).max(100).nullish(),
+  runningOnly: z.boolean().nullish()
+});
 
 export const mobileSessionCreateSchema = z
   .strictObject({
@@ -222,7 +229,7 @@ export type MobileHostCapability = MobileNativeCapabilityName;
  * v1.23 adds native file directory and entry reads.
  */
 export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MAJOR = 1;
-export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR = 23;
+export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR = 24;
 
 /**
  * The decision window BOTH sides of the hardware-BACK adapter share: the
@@ -407,6 +414,7 @@ export const MOBILE_NATIVE_OPERATIONS = [
   'model.default.get',
   'model.default.save',
   'agent.catalog',
+  'starmap.groups',
   'account.connection.list',
   'account.connection.authorization.start',
   'account.connection.authorization.status',
@@ -1041,6 +1049,14 @@ export function validateMobileNativeOperationPayload(
           nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid meeting request')
         );
   }
+  if (operation === 'starmap.groups') {
+    const parsed = starmapGroupCommandSchema.safeParse(payload);
+    return parsed.success
+      ? { ok: true, value: parsed.data }
+      : invalidDetail(
+          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid agent group command')
+        );
+  }
   if (operation === 'peer.command') {
     const parsed = mobilePeerCommandSchema.safeParse(payload);
     return parsed.success
@@ -1185,39 +1201,9 @@ export function validateMobileNativeOperationPayload(
     return { ok: true, value: payload };
   }
   if (operation === 'session.list') {
-    // v1.5 paging lane: the shared listSessions client follows `nextCursor`
-    // through this payload; without it the bridge would freeze the wire to a
-    // forever-repeated first page. NULL EQUALS ABSENT for both fields.
-    if (payload === null) return { ok: true, value: null };
-    const keys = Object.keys(payload);
-    if (keys.some((key) => key !== 'cursor' && key !== 'limit')) {
+    if (!mobileSessionListSchema.safeParse(payload ?? {}).success) {
       return invalidDetail(
-        nativeBridgeFailure(
-          'mobile_bridge_malformed_envelope',
-          'session.list accepts only cursor and limit'
-        )
-      );
-    }
-    const cursor = payload['cursor'];
-    if (cursor !== undefined && cursor !== null && !isBoundedString(cursor, 1, 512)) {
-      return invalidDetail(
-        nativeBridgeFailure(
-          'mobile_bridge_malformed_envelope',
-          'session.list cursor must be a bounded non-empty string'
-        )
-      );
-    }
-    const limit = payload['limit'];
-    if (
-      limit !== undefined &&
-      limit !== null &&
-      (!Number.isSafeInteger(limit) || (limit as number) < 1 || (limit as number) > 100)
-    ) {
-      return invalidDetail(
-        nativeBridgeFailure(
-          'mobile_bridge_malformed_envelope',
-          'session.list limit must be an integer between 1 and 100'
-        )
+        nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid session.list query')
       );
     }
     return { ok: true, value: payload };

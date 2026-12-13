@@ -26,10 +26,6 @@
   border-radius: var(--keeco-radius-md);
   text-align: start;
 }
-.console-sidebar[data-collapsed='true'] .console-sidebar-collapse {
-  justify-content: center;
-  padding-inline: 0;
-}
 .console-search-icon:hover,
 .console-search-icon:focus-visible,
 .console-sidebar-collapse:hover,

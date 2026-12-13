@@ -1,156 +1,205 @@
+.execution-monitor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-5);
+  min-width: 0;
+}
+.execution-monitor > .keeco-page-header {
+  margin-bottom: 0;
+}
+.execution-monitor .keeco-panel + .keeco-panel {
+  margin-top: 0;
+}
+
 .execution-monitor-form,
 .execution-monitor-cell,
-.execution-monitor-evidence,
-.execution-monitor-card-main,
-.execution-monitor-filters label {
+.execution-monitor-card-main {
   display: grid;
   min-width: 0;
   gap: var(--keeco-space-1);
   overflow-wrap: anywhere;
 }
-
 .execution-monitor-form {
   grid-template-columns: minmax(0, 1fr);
   gap: var(--keeco-space-4);
 }
+.execution-monitor-meta,
+.execution-monitor-sub,
+.execution-monitor-note,
+.execution-monitor-copied {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+}
 
-.execution-monitor-heading,
-.execution-monitor-detail-head,
-.execution-monitor-count,
-.execution-monitor-actions {
+.execution-monitor-tabs {
+  padding: var(--keeco-space-2) var(--keeco-space-5) 0;
+}
+.execution-monitor-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+}
+.execution-monitor-tab-count {
+  min-width: var(--keeco-space-5);
+  padding: 0 var(--keeco-space-2);
+  border-radius: var(--keeco-radius-pill);
+  background: var(--keeco-color-warning-soft);
+  color: var(--keeco-color-warning);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.execution-monitor-filters {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+  padding: 0 var(--keeco-space-5) var(--keeco-space-3);
+}
+.execution-monitor-search {
+  flex: 1 1 calc(var(--keeco-space-12) * 4);
+  max-width: calc(var(--keeco-space-12) * 7);
+}
+.execution-monitor-select {
+  flex: none;
+  width: calc(var(--keeco-space-12) * 3);
+}
+.execution-monitor-select[data-size='wide'] {
+  width: calc(var(--keeco-space-12) * 3 + var(--keeco-space-4));
+}
+.execution-monitor-notice {
+  margin: 0 var(--keeco-space-5) var(--keeco-space-3);
+}
+.execution-monitor-row {
+  cursor: pointer;
+}
+.execution-monitor-title {
+  font-weight: var(--keeco-weight-medium);
+}
+.execution-monitor-cell {
+  max-width: var(--keeco-width-side);
+  white-space: normal;
+}
+.execution-monitor-cell time {
+  font-variant-numeric: tabular-nums;
+}
+.execution-monitor-record {
+  display: grid;
+  justify-items: start;
+  gap: var(--keeco-space-2);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.execution-monitor-pagination {
+  padding-inline: var(--keeco-space-5);
+}
+.execution-monitor-footer {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--keeco-space-3);
+  min-height: var(--keeco-space-8);
+  padding: var(--keeco-space-3) var(--keeco-space-5) var(--keeco-space-4);
+  border-top: 1px solid var(--keeco-color-split);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+}
+
+.execution-monitor-go {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-1);
+  font-weight: var(--keeco-weight-medium);
+  white-space: nowrap;
+}
+.execution-monitor-saved {
+  display: grid;
+  gap: var(--keeco-space-1);
+}
+.execution-monitor-banner {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--keeco-space-3);
+  align-items: start;
+  min-width: 0;
+  padding: var(--keeco-space-4) var(--keeco-space-5);
+  border: 1px solid var(--keeco-color-split);
+  border-inline-start: var(--keeco-space-1) solid var(--keeco-color-error);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-container);
+}
+.execution-monitor-banner.is-warning {
+  border-inline-start-color: var(--keeco-color-warning);
+}
+.execution-monitor-banner.is-success {
+  border-inline-start-color: var(--keeco-color-success);
+}
+.execution-monitor-banner.is-info {
+  border-inline-start-color: var(--keeco-color-info);
+}
+.execution-monitor-banner p {
+  margin: var(--keeco-space-1) 0 0;
+  color: var(--keeco-color-text-secondary);
+}
+.execution-monitor-banner > :last-child:not(div) {
+  align-self: center;
+}
+
+.execution-monitor-evidence {
+  display: grid;
+  gap: var(--keeco-space-3);
   min-width: 0;
 }
-
-.execution-monitor-actions,
-.execution-monitor-count {
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-label);
-}
-
-.execution-monitor-heading h2,
-.execution-monitor-detail-head h2,
-.execution-monitor-form h2 {
-  margin: 0;
-  font-size: var(--keeco-font-title);
-  font-weight: var(--keeco-weight-strong);
-  line-height: 1.4;
-}
-
-.execution-monitor-detail-head h2 {
-  flex: 1;
-}
-
-.execution-monitor-filters {
-  display: grid;
-  grid-template-columns: minmax(12rem, 1.6fr) repeat(3, minmax(8rem, 1fr)) auto;
-  align-items: end;
-  gap: var(--keeco-space-3);
-}
-
-.execution-monitor-filters label {
-  gap: var(--keeco-space-2);
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-label);
-}
-
-.execution-monitor-sub,
-.execution-monitor-meta,
-.execution-monitor-note {
-  margin: 0;
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-label);
-}
-
-.execution-monitor-banner,
 .execution-monitor-card {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(10rem, 16rem) minmax(0, 1fr);
   gap: var(--keeco-space-4);
   align-items: start;
   min-width: 0;
   padding: var(--keeco-space-4);
-  background: var(--keeco-color-bg-fill);
-  border-inline-start: 2px solid var(--keeco-color-error);
-}
-
-.execution-monitor-banner.is-warning {
-  border-inline-start-color: var(--keeco-color-warning);
-}
-
-.execution-monitor-banner.is-success {
-  border-inline-start-color: var(--keeco-color-success);
-}
-
-.execution-monitor-banner p,
-.execution-monitor-card p {
-  margin: var(--keeco-space-1) 0 0;
-}
-
-.execution-monitor-card {
-  grid-template-columns: minmax(10rem, 16rem) minmax(0, 1fr);
-  border-inline-start: 0;
   border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-fill);
 }
-
 .execution-monitor-card.is-success {
   background: var(--keeco-color-success-soft);
 }
-
 .execution-monitor-card.is-warning {
   background: var(--keeco-color-warning-soft);
 }
-
 .execution-monitor-card.is-error {
   background: var(--keeco-color-error-soft);
 }
-
 .execution-monitor-card.is-info {
   background: var(--keeco-color-info-soft);
 }
-
-.execution-monitor-facts {
-  display: grid;
-  grid-template-columns: 6rem minmax(0, 1fr);
-  gap: var(--keeco-space-2) var(--keeco-space-4);
-  margin: 0;
+.execution-monitor-card-main > span {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
 }
-
 .execution-monitor-card dl {
   display: grid;
   gap: var(--keeco-space-3);
   margin: 0;
 }
-
 .execution-monitor-card dl > div {
   display: grid;
   gap: var(--keeco-space-1);
 }
-
-.execution-monitor-facts dt,
 .execution-monitor-card dt {
   color: var(--keeco-color-text-secondary);
 }
-
-.execution-monitor-facts dd,
 .execution-monitor-card dd {
   margin: 0;
 }
-
-.execution-monitor-section {
-  display: grid;
+.execution-monitor-actions {
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--keeco-space-3);
 }
-
-.execution-monitor-section h3 {
-  margin: 0;
-  font-size: var(--keeco-font-section);
-  font-weight: var(--keeco-weight-medium);
-}
-
 .execution-monitor-receipt {
   display: flex;
   align-items: center;
@@ -162,43 +211,16 @@
   border-radius: var(--keeco-radius-md);
 }
 
-.execution-monitor-cell {
-  max-width: var(--keeco-width-side);
-  white-space: normal;
-}
-
-.execution-monitor-record {
-  display: grid;
-  justify-items: start;
-  gap: var(--keeco-space-2);
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-
-@media (max-width: 64rem) {
-  .execution-monitor-filters,
-  .execution-monitor-banner,
+@media (max-width: 767px) {
   .execution-monitor-card,
-  .execution-monitor-facts {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .execution-monitor-heading,
-  .execution-monitor-detail-head,
-  .execution-monitor-receipt {
-    align-items: stretch;
-    flex-direction: column;
-  }
-}
-
-.execution-monitor-banner {
-  grid-template-columns: auto minmax(0, 1fr) auto;
-}
-@media (max-width: 640px) {
   .execution-monitor-banner {
     grid-template-columns: auto minmax(0, 1fr);
   }
   .execution-monitor-banner > :last-child:not(div) {
     grid-column: 2;
+  }
+  .execution-monitor-receipt {
+    align-items: stretch;
+    flex-direction: column;
   }
 }

@@ -1,26 +1,19 @@
 import { CalendarDays } from 'lucide-react';
 import { ManagementRangePreset } from '@keeco/components/advanced/ManagementShellButton';
-import { Button, DatePicker } from '@keeco/components/basic';
+import { DatePicker } from '@keeco/components/basic';
 import { useTranslation } from 'react-i18next';
 import type { UsageBillingPeriod } from '@keeco/shared/api';
 import {
   billingPeriodRange,
   type AnalysisRangeValue,
-  type AnalysisTimePreset,
   getRecentDays,
   getTimeDistance,
   isRecentDays,
   matchTimePreset
 } from './analysisTimeRange';
+import './analysis.css';
 
 const { RangePicker } = DatePicker;
-
-const presetLabels: Array<{ key: AnalysisTimePreset; labelKey: string }> = [
-  { key: 'today', labelKey: 'common.dateRangeToday' },
-  { key: 'week', labelKey: 'common.dateRangeWeek' },
-  { key: 'month', labelKey: 'common.dateRangeMonth' },
-  { key: 'year', labelKey: 'common.dateRangeYear' }
-];
 
 /** Page-level range control — owns metrics for the whole analysis dashboard. */
 export function AnalysisRangeToolbar({
@@ -29,44 +22,44 @@ export function AnalysisRangeToolbar({
   billingPeriod,
   billingActive = false,
   onBillingSelect,
-  presentation = 'default'
+  billing = true
 }: {
   range: AnalysisRangeValue;
   onRangeChange: (range: AnalysisRangeValue) => void;
   billingPeriod?: UsageBillingPeriod;
   billingActive?: boolean;
   onBillingSelect?: (range: AnalysisRangeValue) => void;
-  presentation?: 'default' | 'home';
+  /** `false` where the scope has no billing period, such as the whole platform. */
+  billing?: boolean;
 }) {
   const { t, i18n } = useTranslation();
-  const activePreset = billingActive ? null : matchTimePreset(range);
   const billingRange = billingPeriodRange(billingPeriod);
-
-  if (presentation === 'home') {
-    const recentActive = !billingActive && isRecentDays(range, 7);
-    const monthActive = !billingActive && !recentActive && activePreset === 'month';
-    return (
-      <div className="analysis-range-toolbar analysis-range-toolbar-home" key={i18n.language}>
-        <div className="analysis-range-presets">
-          <ManagementRangePreset
-            active={monthActive}
-            onClick={() => onRangeChange(getTimeDistance('month'))}
-          >
-            {t('common.dateRangeMonth')}
-          </ManagementRangePreset>
-          <ManagementRangePreset
-            active={recentActive}
-            onClick={() => onRangeChange(getRecentDays(7))}
-          >
-            {t('common.dateRangeRecent7')}
-          </ManagementRangePreset>
+  const recentActive = !billingActive && isRecentDays(range, 7);
+  const monthActive = !billingActive && !recentActive && matchTimePreset(range) === 'month';
+  const thisYear = range[0].isSame(range[1], 'year') && range[0].isSame(new Date(), 'year');
+  return (
+    <div className="analysis-range-toolbar" key={i18n.language}>
+      <div className="analysis-range-presets" role="group" aria-label="日期范围">
+        <ManagementRangePreset
+          active={recentActive}
+          onClick={() => onRangeChange(getRecentDays(7))}
+        >
+          {t('common.dateRangeRecent7')}
+        </ManagementRangePreset>
+        <ManagementRangePreset
+          active={monthActive}
+          onClick={() => onRangeChange(getTimeDistance('month'))}
+        >
+          {t('common.dateRangeMonth')}
+        </ManagementRangePreset>
+        {billing && (
           <ManagementRangePreset
             active={billingActive}
             disabled={!billingRange || !onBillingSelect}
             title={
               billingRange
                 ? `${billingRange[0].format('YYYY-MM-DD')} ～ ${billingRange[1].format('YYYY-MM-DD')}`
-                : undefined
+                : '读取用量后可选择本账期'
             }
             onClick={() => {
               if (billingRange && onBillingSelect) onBillingSelect(billingRange);
@@ -74,55 +67,19 @@ export function AnalysisRangeToolbar({
           >
             {t('common.dateRangeBillingPeriod')}
           </ManagementRangePreset>
-        </div>
-        <RangePicker
-          className="analysis-range-picker keeco-compact-range-picker"
-          prefix={<CalendarDays size={16} aria-hidden />}
-          suffixIcon={null}
-          value={range}
-          allowClear={false}
-          variant="borderless"
-          format="MM/DD"
-          separator=" — "
-          onChange={(values) => {
-            if (values?.[0] && values?.[1]) {
-              onRangeChange([values[0].startOf('day'), values[1].endOf('day')]);
-            }
-          }}
-        />
-      </div>
-    );
-  }
-
-  return (
-    <div className="analysis-range-toolbar" key={i18n.language}>
-      <div className="analysis-range-presets">
-        {presetLabels.map((preset) => (
-          <Button
-            key={preset.key}
-            type="text"
-            className={activePreset === preset.key ? 'analysis-range-preset-active' : undefined}
-            onClick={() => onRangeChange(getTimeDistance(preset.key))}
-          >
-            {t(preset.labelKey)}
-          </Button>
-        ))}
-        {billingRange && onBillingSelect ? (
-          <Button
-            type="text"
-            className={billingActive ? 'analysis-range-preset-active' : undefined}
-            title={`${billingRange[0].format('YYYY-MM-DD')} ～ ${billingRange[1].format('YYYY-MM-DD')}`}
-            onClick={() => onBillingSelect(billingRange)}
-          >
-            {t('common.dateRangeBilling')}
-          </Button>
-        ) : null}
+        )}
       </div>
       <RangePicker
-        className="analysis-range-picker"
+        aria-label="自定义日期范围"
+        className="analysis-range-picker keeco-compact-range-picker"
+        data-full-dates={thisYear ? undefined : true}
+        prefix={<CalendarDays size={16} aria-hidden />}
+        suffixIcon={null}
         value={range}
         allowClear={false}
-        variant="filled"
+        variant="borderless"
+        format={thisYear ? 'MM/DD' : 'YYYY/MM/DD'}
+        separator=" — "
         onChange={(values) => {
           if (values?.[0] && values?.[1]) {
             onRangeChange([values[0].startOf('day'), values[1].endOf('day')]);

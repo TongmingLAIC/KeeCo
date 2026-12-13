@@ -11,8 +11,9 @@ import type { SqliteDriverPort, SqliteDriverStatement } from './driver.js';
  * this module (hosts map checks to their test runner; vitest usage below).
  *
  * Every check is independent: it uses its own table/domain name and leaves
- * no state another check reads. One driver handle per check is the intended
- * cadence:
+ * no state another check reads. Open the driver with a short transaction idle
+ * bound: the checks that prove a stalled transaction is ended wait for it.
+ * One driver handle per check is the intended cadence:
  *
  * ```ts
  * import { sqliteDriverConformanceChecks } from '@keeco/storage';
@@ -176,6 +177,191 @@ export function sqliteDriverConformanceChecks(): SqliteDriverConformanceCheck[] 
       }
     },
     {
+      group: 'interactive',
+      name: 'reads its own writes and commits when the work resolves',
+      async run(driver) {
+        await driver.transaction([table('conf_tx_commit')]);
+        const seen = await driver.transact(async (tx) => {
+          await tx.run([{ sql: "INSERT INTO conf_tx_commit(id,n) VALUES ('a',1)" }]);
+          const [read] = await tx.run([{ sql: "SELECT n FROM conf_tx_commit WHERE id='a'" }]);
+          await tx.run([
+            {
+              sql: 'UPDATE conf_tx_commit SET n=? WHERE id=?',
+              params: [Number(read!.rows[0]?.['n']) + 1, 'a']
+            }
+          ]);
+          return read!.rows[0]?.['n'];
+        });
+        if (seen !== 1) throw new Error('the transaction did not read its own write');
+        const stored = (await driver.query("SELECT n FROM conf_tx_commit WHERE id='a'")).rows[0];
+        if (stored?.['n'] !== 2) throw new Error('the transaction did not commit');
+      }
+    },
+    {
+      group: 'interactive',
+      name: 'rolls back when the work rejects and passes the rejection on unchanged',
+      async run(driver) {
+        await driver.transaction([table('conf_tx_rollback')]);
+        const failure = new Error('work failed');
+        let caught: unknown;
+        try {
+          await driver.transact(async (tx) => {
+            await tx.run([{ sql: "INSERT INTO conf_tx_rollback(id,n) VALUES ('a',1)" }]);
+            throw failure;
+          });
+        } catch (error) {
+          caught = error;
+        }
+        if (caught !== failure) throw new Error('the rejection of the work was replaced');
+        const count = (await driver.query('SELECT count(*) AS n FROM conf_tx_rollback')).rows[0];
+        if (count?.['n'] !== 0) throw new Error('a rejected transaction left a write behind');
+      }
+    },
+    {
+      group: 'interactive',
+      name: 'leaves the transaction open after a failed statement or guard',
+      async run(driver) {
+        await driver.transaction([table('conf_tx_guard')]);
+        await driver.transact(async (tx) => {
+          await rejects(
+            () =>
+              tx.run([
+                { sql: "INSERT INTO conf_tx_guard(id,n) VALUES ('a',1)" },
+                { sql: "UPDATE conf_tx_guard SET n=2 WHERE id='missing'", expectRows: 1 }
+              ]),
+            'sqlite_compare_and_swap_failed'
+          );
+          await rejects(() => tx.run([{ sql: 'INSERT INTO conf_tx_guard(id,n) VALUES (not sql' }]));
+          await tx.run([{ sql: "INSERT INTO conf_tx_guard(id,n) VALUES ('b',2)" }]);
+        });
+        const count = (await driver.query('SELECT count(*) AS n FROM conf_tx_guard')).rows[0];
+        if (count?.['n'] !== 2) throw new Error('statements before a failure were not kept');
+      }
+    },
+    {
+      group: 'interactive',
+      name: 'holds the connection: outside commands run after the transaction, in order',
+      async run(driver) {
+        await driver.transaction([table('conf_tx_hold')]);
+        const order: string[] = [];
+        let started!: () => void;
+        const begun = new Promise<void>((resolve) => (started = resolve));
+        const transaction = driver.transact(async (tx) => {
+          await tx.run([{ sql: "INSERT INTO conf_tx_hold(id,n) VALUES ('a',1)" }]);
+          started();
+          for (let step = 0; step < 5; step += 1) await tx.run([{ sql: 'SELECT 1 AS n' }]);
+          await tx.run([{ sql: "INSERT INTO conf_tx_hold(id,n) VALUES ('b',2)" }]);
+          order.push('transaction');
+        });
+        await begun;
+        const read = driver.query('SELECT count(*) AS n FROM conf_tx_hold').then((result) => {
+          order.push('read');
+          return result.rows[0]?.['n'];
+        });
+        const write = driver
+          .transaction([{ sql: "INSERT INTO conf_tx_hold(id,n) VALUES ('c',3)" }])
+          .then(() => order.push('write'));
+        await Promise.all([transaction, write]);
+        if ((await read) !== 2) throw new Error('an outside read ran inside the transaction');
+        if (order.join() !== 'transaction,read,write')
+          throw new Error(`outside commands did not wait in order: ${order.join()}`);
+      }
+    },
+    {
+      group: 'interactive',
+      name: 'serializes concurrent transactions without a lost update',
+      async run(driver) {
+        await driver.transaction([
+          table('conf_tx_counter'),
+          { sql: "INSERT INTO conf_tx_counter(id,n) VALUES ('a',0)" }
+        ]);
+        const increment = () =>
+          driver.transact(async (tx) => {
+            const [read] = await tx.run([{ sql: "SELECT n FROM conf_tx_counter WHERE id='a'" }]);
+            await tx.run([
+              {
+                sql: "UPDATE conf_tx_counter SET n=? WHERE id='a'",
+                params: [Number(read!.rows[0]?.['n']) + 1]
+              }
+            ]);
+          });
+        await Promise.all(Array.from({ length: 8 }, increment));
+        const stored = (await driver.query("SELECT n FROM conf_tx_counter WHERE id='a'")).rows[0];
+        if (stored?.['n'] !== 8) throw new Error(`lost updates: counted ${stored?.['n']} of 8`);
+      }
+    },
+    {
+      group: 'interactive',
+      name: 'ends a transaction whose work awaits the driver itself, typed and rolled back',
+      async run(driver) {
+        await driver.transaction([table('conf_tx_reentry')]);
+        const code = await rejects(() =>
+          driver.transact(async (tx) => {
+            await tx.run([{ sql: "INSERT INTO conf_tx_reentry(id,n) VALUES ('a',1)" }]);
+            await driver.query('SELECT 1 AS n');
+          })
+        );
+        if (code !== 'sqlite_transaction_reentered' && code !== 'sqlite_transaction_idle')
+          throw new Error(`expected a transaction misuse code, driver rejected with ${code}`);
+        const count = (await driver.query('SELECT count(*) AS n FROM conf_tx_reentry')).rows[0];
+        if (count?.['n'] !== 0) throw new Error('the ended transaction left a write behind');
+      }
+    },
+    {
+      group: 'interactive',
+      name: 'rolls back a transaction that issues no command for the idle bound',
+      async run(driver) {
+        await driver.transaction([table('conf_tx_idle')]);
+        let resume!: () => void;
+        const stalled = new Promise<void>((resolve) => (resume = resolve));
+        let late: Promise<string> | undefined;
+        await rejects(
+          () =>
+            driver.transact(async (tx) => {
+              await tx.run([{ sql: "INSERT INTO conf_tx_idle(id,n) VALUES ('a',1)" }]);
+              await stalled;
+              late = rejects(() => tx.run([{ sql: 'SELECT 1 AS n' }]), 'sqlite_transaction_ended');
+            }),
+          'sqlite_transaction_idle'
+        );
+        const count = (await driver.query('SELECT count(*) AS n FROM conf_tx_idle')).rows[0];
+        if (count?.['n'] !== 0) throw new Error('the idle transaction left a write behind');
+        resume();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        if (!late) throw new Error('the stalled work never resumed');
+        await late;
+      }
+    },
+    {
+      group: 'interactive',
+      name: 'a close requested during a transaction waits for it to commit',
+      async run(driver) {
+        await driver.transaction([table('conf_tx_close')]);
+        const order: string[] = [];
+        let started!: () => void;
+        const begun = new Promise<void>((resolve) => (started = resolve));
+        const transaction = driver
+          .transact(async (tx) => {
+            await tx.run([{ sql: "INSERT INTO conf_tx_close(id,n) VALUES ('a',1)" }]);
+            started();
+            for (let step = 0; step < 5; step += 1) await tx.run([{ sql: 'SELECT 1 AS n' }]);
+            return (await tx.run([{ sql: 'SELECT count(*) AS n FROM conf_tx_close' }]))[0]!
+              .rows[0]?.['n'];
+          })
+          .then((count) => {
+            order.push('committed');
+            return count;
+          });
+        await begun;
+        const closed = driver.close().then(() => order.push('closed'));
+        if ((await transaction) !== 1) throw new Error('the transaction lost its write');
+        await closed;
+        if (order.join() !== 'committed,closed')
+          throw new Error(`close did not wait for the transaction: ${order.join()}`);
+        await rejects(() => driver.transact(async () => undefined), 'sqlite_owner_closed');
+      }
+    },
+    {
       group: 'coordination',
       name: 'serializes work under one coordinate key with no overlap',
       async run(driver) {
@@ -214,6 +400,42 @@ export function sqliteDriverConformanceChecks(): SqliteDriverConformanceCheck[] 
         if (kept !== 1) {
           throw new Error('coordinate rolled back committed work — it must not be a transaction');
         }
+      }
+    },
+    {
+      group: 'coordination',
+      name: 'tryCoordinate takes a key only while nobody holds it, and never waits',
+      async run(driver) {
+        let release!: () => void;
+        const released = new Promise<void>((resolve) => (release = resolve));
+        let enter!: () => void;
+        const entered = new Promise<void>((resolve) => (enter = resolve));
+        const holder = driver.coordinate('conf-try', async () => {
+          enter();
+          await released;
+        });
+        let ran = false;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        let attempt: unknown;
+        try {
+          await entered;
+          attempt = await Promise.race([
+            driver.tryCoordinate('conf-try', async () => {
+              ran = true;
+            }),
+            new Promise((resolve) => (timer = setTimeout(() => resolve('waited'), 1000)))
+          ]);
+        } finally {
+          clearTimeout(timer);
+          release();
+        }
+        await holder;
+        if (attempt === 'waited') throw new Error('tryCoordinate waited for the holder');
+        if ((attempt as { held?: unknown }).held !== false || ran)
+          throw new Error('tryCoordinate ran work under a held key');
+        const free = await driver.tryCoordinate('conf-try', async () => 'value');
+        if (!free.held || free.value !== 'value')
+          throw new Error('tryCoordinate refused a key nobody holds');
       }
     },
     {
@@ -268,6 +490,135 @@ export function sqliteDriverConformanceChecks(): SqliteDriverConformanceCheck[] 
           () => driver.migrate('conf_newer', 1, [table('conf_newer_t')]),
           'sqlite_domain_schema_newer_than_runtime'
         );
+      }
+    },
+    {
+      group: 'migrations',
+      name: 'a rebuild step keeps cascading children and other tables’ triggers working',
+      async run(driver) {
+        await driver.migrate('conf_rebuild', 1, [
+          { sql: 'CREATE TABLE conf_rb_parent(id TEXT PRIMARY KEY, n INTEGER)' },
+          {
+            sql: 'CREATE TABLE conf_rb_cascade(id TEXT PRIMARY KEY, parent TEXT REFERENCES conf_rb_parent(id) ON DELETE CASCADE)'
+          },
+          {
+            sql: 'CREATE TABLE conf_rb_nullable(id TEXT PRIMARY KEY, parent TEXT REFERENCES conf_rb_parent(id) ON DELETE SET NULL)'
+          },
+          { sql: 'CREATE TABLE conf_rb_events(id TEXT PRIMARY KEY)' },
+          {
+            sql: `CREATE TRIGGER conf_rb_event AFTER INSERT ON conf_rb_events BEGIN
+              INSERT INTO conf_rb_parent(id, n) VALUES (NEW.id, 0); END`
+          },
+          { sql: "INSERT INTO conf_rb_parent(id, n) VALUES ('p', 1)" },
+          { sql: "INSERT INTO conf_rb_cascade(id, parent) VALUES ('c', 'p')" },
+          { sql: "INSERT INTO conf_rb_nullable(id, parent) VALUES ('s', 'p')" }
+        ]);
+        await driver.migrate(
+          'conf_rebuild',
+          2,
+          [
+            {
+              sql: "CREATE TABLE conf_rb_parent_next(id TEXT PRIMARY KEY, n INTEGER NOT NULL, label TEXT NOT NULL DEFAULT '')"
+            },
+            { sql: 'INSERT INTO conf_rb_parent_next(id, n) SELECT id, n FROM conf_rb_parent' },
+            { sql: 'DROP TABLE conf_rb_parent' },
+            { sql: 'ALTER TABLE conf_rb_parent_next RENAME TO conf_rb_parent' }
+          ],
+          { rebuild: true }
+        );
+        const children = (
+          await driver.query(
+            "SELECT (SELECT count(*) FROM conf_rb_cascade WHERE parent='p') AS cascade, (SELECT parent FROM conf_rb_nullable WHERE id='s') AS nullable"
+          )
+        ).rows[0];
+        if (children?.['cascade'] !== 1 || children?.['nullable'] !== 'p')
+          throw new Error(`the rebuild changed child rows: ${JSON.stringify(children)}`);
+        await driver.transaction([{ sql: "INSERT INTO conf_rb_events(id) VALUES ('e')" }]);
+        const fired = (await driver.query("SELECT label FROM conf_rb_parent WHERE id='e'")).rows[0];
+        if (fired?.['label'] !== '') throw new Error('a trigger lost the rebuilt table');
+        await rejects(() =>
+          driver.transaction([
+            { sql: "INSERT INTO conf_rb_cascade(id, parent) VALUES ('orphan', 'missing')" }
+          ])
+        );
+        await driver.transaction([{ sql: "DELETE FROM conf_rb_parent WHERE id='p'" }]);
+        const after = (
+          await driver.query(
+            "SELECT (SELECT count(*) FROM conf_rb_cascade) AS cascade, (SELECT parent FROM conf_rb_nullable WHERE id='s') AS nullable"
+          )
+        ).rows[0];
+        if (after?.['cascade'] !== 0 || after?.['nullable'] !== null)
+          throw new Error('children no longer follow the rebuilt parent');
+      }
+    },
+    {
+      group: 'migrations',
+      name: 'a rebuild step that leaves a foreign key violation rolls back',
+      async run(driver) {
+        await driver.migrate('conf_rebuild_violation', 1, [
+          { sql: 'CREATE TABLE conf_rbv_parent(id TEXT PRIMARY KEY)' },
+          {
+            sql: 'CREATE TABLE conf_rbv_child(id TEXT PRIMARY KEY, parent TEXT REFERENCES conf_rbv_parent(id))'
+          },
+          { sql: "INSERT INTO conf_rbv_parent(id) VALUES ('kept'), ('lost')" },
+          { sql: "INSERT INTO conf_rbv_child(id, parent) VALUES ('c', 'lost')" }
+        ]);
+        await rejects(
+          () =>
+            driver.migrate(
+              'conf_rebuild_violation',
+              2,
+              [
+                { sql: 'CREATE TABLE conf_rbv_parent_next(id TEXT PRIMARY KEY, n INTEGER)' },
+                {
+                  sql: "INSERT INTO conf_rbv_parent_next(id) SELECT id FROM conf_rbv_parent WHERE id='kept'"
+                },
+                { sql: 'DROP TABLE conf_rbv_parent' },
+                { sql: 'ALTER TABLE conf_rbv_parent_next RENAME TO conf_rbv_parent' }
+              ],
+              { rebuild: true }
+            ),
+          'sqlite_migration_foreign_key_violation'
+        );
+        const state = (
+          await driver.query(
+            `SELECT (SELECT version FROM keeco_schema_versions WHERE domain='conf_rebuild_violation') AS version,
+              (SELECT count(*) FROM conf_rbv_parent) AS parents,
+              (SELECT count(*) FROM pragma_table_info('conf_rbv_parent')) AS columns,
+              (SELECT count(*) FROM sqlite_master WHERE name='conf_rbv_parent_next') AS leftovers`
+          )
+        ).rows[0];
+        if (
+          state?.['version'] !== 1 ||
+          state?.['parents'] !== 2 ||
+          state?.['columns'] !== 1 ||
+          state?.['leftovers'] !== 0
+        )
+          throw new Error(`the failed rebuild changed the database: ${JSON.stringify(state)}`);
+        await rejects(() =>
+          driver.transaction([{ sql: "DELETE FROM conf_rbv_parent WHERE id='lost'" }])
+        );
+      }
+    },
+    {
+      group: 'migrations',
+      name: 'a step without the rebuild option runs with foreign keys enforced',
+      async run(driver) {
+        await rejects(() =>
+          driver.migrate('conf_enforced', 1, [
+            { sql: 'CREATE TABLE conf_enf_parent(id TEXT PRIMARY KEY)' },
+            {
+              sql: 'CREATE TABLE conf_enf_child(id TEXT PRIMARY KEY, parent TEXT REFERENCES conf_enf_parent(id))'
+            },
+            { sql: "INSERT INTO conf_enf_child(id, parent) VALUES ('c', 'missing')" }
+          ])
+        );
+        const recorded = (
+          await driver.query(
+            "SELECT count(*) AS n FROM keeco_schema_versions WHERE domain='conf_enforced'"
+          )
+        ).rows[0]?.['n'];
+        if (recorded !== 0) throw new Error('a violating step was recorded');
       }
     },
     {

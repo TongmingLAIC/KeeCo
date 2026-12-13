@@ -36,7 +36,7 @@ a.sess-tool-provider:focus-visible {
   color: inherit;
   text-decoration-color: var(--keeco-color-primary, #3265df);
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   a.sess-tool-provider {
     min-height: 40px;
   }

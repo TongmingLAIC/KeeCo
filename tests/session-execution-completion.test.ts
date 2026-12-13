@@ -13,6 +13,7 @@ import {
   proposedPlan,
   nextDriverAction
 } from '@keeco/agent-runtime';
+import { runApproval } from './helpers/permission-policy.js';
 
 const plan = (status: string) => ({
   content: null,
@@ -175,6 +176,7 @@ describe('execution completion follows committed plans', () => {
       { content: 'The file has been verified.', toolCalls: [] }
     ]);
     const service = new AgentRunService({
+      approvalPolicy: runApproval(store),
       store,
       scope: { tenantId: 'local', workspaceId: 'default' },
       authority: 'test',
@@ -367,6 +369,7 @@ describe('durable completion and transient recovery', () => {
       );
       const options = {
         store,
+        approvalPolicy: runApproval(store),
         targets: [target],
         scope: { tenantId: 'local', workspaceId: 'default' },
         authority: 'test',
@@ -427,6 +430,7 @@ describe('durable completion and transient recovery', () => {
   it.each([400, 401, 403])('does not retry permanent HTTP %s', async (status) => {
     const store = new InMemoryRunStore();
     const service = new AgentRunService({
+      approvalPolicy: runApproval(store),
       store,
       authority: 'test',
       scope: { tenantId: 'local', workspaceId: 'default' },

@@ -1,24 +1,39 @@
-import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { StateIcon } from '@keeco/components/basic/StatusNotice';
 import { withHostFeature } from '@keeco/components/advanced/HostFeatureBoundary';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useTranslation } from 'react-i18next';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { WindowToolbar } from '@keeco/components/advanced/WindowToolbar';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import { Alert, Button, ContentState } from '@keeco/components/basic';
 import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
-import { useRef, useState } from 'react';
-import { useNavigate, useSearchParams, Link } from 'react-router-dom';
-import type { AppNotificationView } from '@keeco/shared/api';
+import { ArrowRight, Clock3 } from 'lucide-react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import type { AppNotificationReadReceipt, AppNotificationView } from '@keeco/shared/api';
 import { useAppNotifications, useMarkAppNotificationRead } from '@keeco/shared/hooks';
 import { useSignedIn } from '@keeco/shared/auth/useSignedIn';
 import './NotificationsPage.css';
 
+const levelLabels = {
+  info: '信息',
+  success: '成功',
+  warning: '警告',
+  error: '错误'
+} satisfies Record<AppNotificationView['level'], string>;
+
+function subscribeToVisibility(change: () => void) {
+  document.addEventListener('visibilitychange', change);
+  return () => document.removeEventListener('visibilitychange', change);
+}
+
+function documentIsVisible() {
+  return document.visibilityState === 'visible';
+}
+
 function NotificationsPage() {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  useTranslation();
-  const embedded = useDesktopWindow()?.embedded;
+  useInterfaceLanguage();
+  const host = useDesktopWindow();
+  const visible = useSyncExternalStore(subscribeToVisibility, documentIsVisible, () => false);
   const settingsLayout = useSettingsLayout();
   const signedIn = useSignedIn();
   const [params] = useSearchParams(),
@@ -27,29 +42,11 @@ function NotificationsPage() {
     { limit: 20, ...(connectionId ? { connectionId } : {}) },
     { enabled: signedIn, retry: false }
   );
-  const markRead = useMarkAppNotificationRead(undefined, connectionId);
-  const navigate = useNavigate();
+  const { mutateAsync: markRead } = useMarkAppNotificationRead(
+    { networkMode: 'always' },
+    connectionId
+  );
   const items = notifications.data?.data ?? [];
-  const [joiningId, setJoiningId] = useState<string>();
-  const acting = useRef(false);
-  const [actionError, setActionError] = useState<string>();
-
-  async function handleMarkRead(item: AppNotificationView) {
-    if (acting.current) return;
-    acting.current = true;
-    setActionError(undefined);
-    setJoiningId(item.id);
-    try {
-      if (!item.readAt) {
-        await markRead.mutateAsync(item.id);
-      }
-    } catch {
-      setActionError(item.id);
-    } finally {
-      acting.current = false;
-      setJoiningId(undefined);
-    }
-  }
 
   return (
     <main
@@ -57,10 +54,10 @@ function NotificationsPage() {
       data-control="notifications"
       aria-label={interfaceCopy('通知中心')}
     >
-      {((!embedded && !settingsLayout) || connectionId) && (
+      {((!host?.embedded && !settingsLayout) || connectionId) && (
         <WindowToolbar as="header" className="app-notifications-header">
           <div>
-            {!embedded && !settingsLayout && (
+            {!host?.embedded && !settingsLayout && (
               <h1>{connectionId ? '账号待办通知' : interfaceCopy('通知中心')}</h1>
             )}
           </div>
@@ -76,12 +73,10 @@ function NotificationsPage() {
         items={items}
         loading={notifications.isLoading || notifications.isFetching}
         error={Boolean(notifications.error)}
-        joiningId={joiningId}
-        actionError={actionError}
         onRetry={() => void notifications.refetch()}
         connectionId={connectionId}
-        onAction={(route) => void navigate(route)}
-        onMarkRead={(item) => void handleMarkRead(item)}
+        canMarkRead={visible && host?.foreground !== false}
+        onMarkRead={markRead}
       />
     </main>
   );
@@ -92,26 +87,20 @@ function NotificationList({
   items,
   loading,
   error,
-  joiningId,
-  actionError,
   onRetry,
   connectionId,
-  onAction,
+  canMarkRead,
   onMarkRead
 }: {
   signedIn: boolean;
   items: AppNotificationView[];
   loading: boolean;
   error: boolean;
-  joiningId?: string;
-  actionError?: string;
   onRetry: () => void;
   connectionId?: string;
-  onAction: (route: string) => void;
-  onMarkRead: (item: AppNotificationView) => void;
+  canMarkRead: boolean;
+  onMarkRead: (id: string) => Promise<AppNotificationReadReceipt>;
 }) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
   if (!signedIn)
     return (
       <ContentState
@@ -144,7 +133,7 @@ function NotificationList({
       />
     );
   return (
-    <div className="app-notifications-list" aria-busy={loading}>
+    <div className="app-notifications-results" aria-busy={loading}>
       {error ? (
         <Alert
           type="error"
@@ -156,44 +145,117 @@ function NotificationList({
           }
         />
       ) : null}
-      {items.map((item) => {
-        const route = notificationRoute(item.actionRoute, connectionId);
-        return (
-          <article className="app-notifications-row" key={item.id} data-read={Boolean(item.readAt)}>
-            <span className={`app-notifications-dot is-${item.level}`} aria-hidden="true" />
-            <strong>{item.title}</strong>
-            {item.body ? <span>{item.body}</span> : null}
-            <div className="app-notifications-actions">
-              <small>{formatShortDateTime(item.createdAt)}</small>
-              {item.actionLabel && route ? (
-                <Button size="small" type="link" onClick={() => onAction(route)}>
-                  {item.actionLabel}
-                </Button>
-              ) : null}
-              <Button
-                size="small"
-                type="text"
-                loading={joiningId === item.id}
-                disabled={Boolean(item.readAt || (joiningId && joiningId !== item.id))}
-                onClick={() => onMarkRead(item)}
-              >
-                {interfaceCopy(item.readAt ? '已读' : '标记已读')}
-              </Button>
-            </div>
-            {actionError === item.id ? (
-              <StatusNotice
-                as="span"
-                tone="error"
-                className="app-notifications-action-error"
-                role="alert"
-              >
-                {interfaceCopy('标记已读失败，请重试')}
-              </StatusNotice>
-            ) : null}
-          </article>
-        );
-      })}
+      <ul className="app-notifications-list" role="list">
+        {items.map((item) => (
+          <NotificationCard
+            key={item.id}
+            item={item}
+            route={item.actionLabel ? notificationRoute(item.actionRoute, connectionId) : undefined}
+            canMarkRead={canMarkRead}
+            onMarkRead={onMarkRead}
+          />
+        ))}
+      </ul>
     </div>
+  );
+}
+
+function NotificationCard({
+  item,
+  route,
+  canMarkRead,
+  onMarkRead
+}: {
+  item: AppNotificationView;
+  route?: string;
+  canMarkRead: boolean;
+  onMarkRead: (id: string) => Promise<AppNotificationReadReceipt>;
+}) {
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const requested = useRef(false);
+  const [readSaved, setReadSaved] = useState(false);
+  const read = Boolean(item.readAt) || readSaved;
+  const id = item.id;
+  const createdAt = item.createdAt ? new Date(item.createdAt) : undefined;
+
+  useEffect(() => {
+    const title = titleRef.current;
+    if (!title || !canMarkRead || read || typeof IntersectionObserver === 'undefined') return;
+
+    // A long notification may span several screens when its title is already visible.
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (
+          !entry?.isIntersecting ||
+          entry.intersectionRatio < 1 ||
+          !documentIsVisible() ||
+          requested.current
+        )
+          return;
+
+        requested.current = true;
+        void onMarkRead(id).then(
+          (receipt) => {
+            if (receipt.readAt) setReadSaved(true);
+            else requested.current = false;
+          },
+          () => {
+            requested.current = false;
+          }
+        );
+      },
+      { threshold: 1 }
+    );
+    const recheckAfterReconnect = () => {
+      if (requested.current) return;
+      observer.unobserve(title);
+      observer.observe(title);
+    };
+    observer.observe(title);
+    window.addEventListener('online', recheckAfterReconnect);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('online', recheckAfterReconnect);
+    };
+  }, [canMarkRead, id, onMarkRead, read]);
+
+  return (
+    <li className="app-notification-card" data-level={item.level} data-read={read}>
+      <div className="app-notification-card-content">
+        <span
+          className="app-notification-card-icon"
+          role="img"
+          aria-label={interfaceCopy(levelLabels[item.level] ?? '信息')}
+        >
+          <StateIcon tone={item.level} size={20} />
+        </span>
+        <div className="app-notification-card-message">
+          <div className="app-notification-card-heading">
+            <h2 ref={titleRef} className="app-notification-card-title">
+              {item.title}
+            </h2>
+            {!read && <span className="app-notification-card-unread">{interfaceCopy('未读')}</span>}
+          </div>
+          {item.body && <p className="app-notification-card-body">{item.body}</p>}
+        </div>
+      </div>
+      <div className="app-notification-card-meta">
+        <div className="app-notification-card-time">
+          <Clock3 size={14} aria-hidden="true" />
+          {createdAt && Number.isFinite(createdAt.getTime()) ? (
+            <time dateTime={createdAt.toISOString()}>{formatShortDateTime(createdAt)}</time>
+          ) : (
+            <span>{interfaceCopy('暂无记录')}</span>
+          )}
+        </div>
+        {route && (
+          <Link className="app-notification-card-link" to={route}>
+            {item.actionLabel}
+            <ArrowRight size={16} aria-hidden="true" />
+          </Link>
+        )}
+      </div>
+    </li>
   );
 }
 
@@ -205,17 +267,19 @@ function notificationRoute(route: string, connectionId?: string): string | undef
     [...route].some((character) => character.charCodeAt(0) <= 32)
   )
     return;
-  if (!connectionId) return route;
   const target = new URL(route, window.location.origin);
-  if (target.pathname !== '/' || target.searchParams.get('homeView') !== 'todos') return;
-  target.searchParams.set('todoConnectionId', connectionId);
+  if (connectionId) {
+    if (target.pathname !== '/' || target.searchParams.get('homeView') !== 'todos') return;
+    target.searchParams.set('todoConnectionId', connectionId);
+  } else if (/^\/automations\/[^/]+$/.test(target.pathname)) {
+    target.searchParams.set('returnTo', '/notifications');
+  } else {
+    return route;
+  }
   return target.pathname + target.search + target.hash;
 }
 
-function formatShortDateTime(value: string | undefined): string {
-  if (!value) return '暂无记录';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '暂无记录';
+function formatShortDateTime(date: Date): string {
   return new Intl.DateTimeFormat(interfaceLocale(), {
     month: '2-digit',
     day: '2-digit',

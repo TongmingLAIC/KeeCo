@@ -1,0 +1,520 @@
+import { messagingApplications } from '@keeco/plugins/composition/messaging-applications';
+import {
+  AgentSessionDebugAuthority,
+  PgWorkflowRuntime,
+  assertExecutableGraphPlan,
+  graphRuntimeRequirements,
+  type SandboxLaneFacts,
+  type SandboxLaneResolver
+} from '@keeco/execution-plane';
+import { SessionAgentProviders } from '@keeco/plugins/agents';
+import { SessionSkillProviders } from '@keeco/plugins/skills';
+import { CordisNativeManagement } from '../cordis-native-management.js';
+import { installedSkillCatalog } from '../installed-skill-catalog.js';
+import { PluginUnavailableError } from '../plugin-errors.js';
+import {
+  createSessionCatalog,
+  registeredSessionDelegates,
+  type SessionCatalogActor,
+  type SessionCatalogStore
+} from '../session-catalog.js';
+import { installedSessionSkillProvider } from '../session-skill-providers.js';
+import { modelPublicationResolver, skillPublicationResolver } from '@keeco/execution-plane';
+import { pgPluginPlatformStore } from '@keeco/plugin-platform';
+import { postgresEngine } from '@keeco/storage';
+import { createHarnessTextToolInvoker } from '../harness-text-invoker.js';
+import { SqlCompositionPublicationStore, executionCompositionScope } from '@keeco/plugins';
+import {
+  AgentAdmissionService,
+  CandidateConfigurationService,
+  CandidateEvidenceService,
+  CandidatePluginResolutionService,
+  ConstructionService,
+  InProcessConstructionCoordinator,
+  InstallationConfigurationService,
+  WorkflowAuthoringService,
+  WorkflowDebugService,
+  WorkflowLifecycleService
+} from '@keeco/plugins/agents';
+import { FirstPartyOfficeCatalog } from '@keeco/plugins/office/host/catalog';
+import { bundledPluginCatalog } from '../bundled-plugin-catalog.js';
+import { unavailableBundledChannels } from '../bundled-plugin-readiness.js';
+import { CordisNativeCatalog, nativeTextExecutor } from '../cordis-native-text.js';
+import { cordisPluginCatalog } from '../cordis-plugin-catalog.js';
+import { withSessionExecutions } from '../cordis-plugin-views.js';
+import type { ChannelsAndDocumentsScope } from './channels-documents.js';
+
+/** Declared by a later part; read only once that part has run. */
+type Later = {
+  targets: import('@keeco/agent-runtime').ExecutionTarget[];
+  workflowAgentPins: import('@keeco/agent-runtime').AgentPinAuthority | null;
+};
+
+/** @internal */
+export async function composeSessionCatalog(d: ChannelsAndDocumentsScope) {
+  const {
+    agentLifecycle,
+    agentPlatform,
+    agentPlatformStore,
+    authorizeAgentAuthoring,
+    authorizeSkill,
+    captureAccountPlugin,
+    catalogStore,
+    channelCredentialsReader,
+    commandPlugins,
+    composition,
+    config,
+    hasTenantPermission,
+    installationLifecycle,
+    installedCatalogOptions,
+    localTrustedExecutors,
+    modelPublicationRevisions,
+    monitor,
+    options,
+    pluginPlatform,
+    pool,
+    runtime,
+    skillPublications,
+    skills,
+    standardPlugins,
+    startupCleanup
+  } = d;
+  const later = d as unknown as Later;
+  // Reconcile every persisted active row against this process's actual owner.
+  // A stale row without executable code or a live Cordis Fiber becomes failed.
+  // HarnessInstallationService owns all executable installations. The legacy
+  // activator is intentionally absent; startup reconciliation above restores them.
+
+  const stopHarnessMaintenance = installationLifecycle?.service.startMaintenance(() => {
+    monitor.record({
+      layer: 'L4',
+      level: 'error',
+      component: 'plugin-platform',
+      name: 'harness.reconcile_failed',
+      message: 'Installation reconciliation failed; waiting for the next pass'
+    });
+  });
+  if (stopHarnessMaintenance) startupCleanup.borrow('harness-maintenance', stopHarnessMaintenance);
+  let pluginOwnerTick: ReturnType<typeof setInterval> | null = null;
+  let pluginOwnerWork: Promise<void> | null = null;
+  if (pluginPlatform) {
+    let reconciling = false;
+    pluginOwnerTick = setInterval(() => {
+      if (reconciling) return;
+      reconciling = true;
+      pluginOwnerWork = (async () => {
+        await pluginPlatform.renewOwners();
+        await pluginPlatform.reconcileReleases();
+      })()
+        .catch(() => {
+          monitor.record({
+            layer: 'L3',
+            level: 'error',
+            component: 'plugin-platform',
+            name: 'owner.reconcile_failed',
+            message: 'Plugin owner reconciliation failed'
+          });
+        })
+        .finally(() => {
+          reconciling = false;
+          pluginOwnerWork = null;
+        });
+    }, 10_000);
+    pluginOwnerTick.unref();
+    startupCleanup.borrow('plugin-owner-tick', async () => {
+      clearInterval(pluginOwnerTick!);
+      await pluginOwnerWork;
+    });
+  }
+  let standardTransitionTick: ReturnType<typeof setInterval> | null = null;
+  let standardTransitionWork: Promise<void> | null = null;
+  let reconcileStandardTransitions: (() => void) | null = null;
+  if (standardPlugins) {
+    reconcileStandardTransitions = () => {
+      if (standardTransitionWork) return;
+      standardTransitionWork = standardPlugins
+        .reconcileTransitions()
+        .then((result) => {
+          for (const failure of result.failed)
+            monitor.record({
+              layer: 'L3',
+              level: 'error',
+              component: 'plugin-platform',
+              name: 'standard.transition_reconcile_failed',
+              message: `${failure.installationId} (tenant ${failure.tenantId}): ${failure.message}`
+            });
+        })
+        .catch(() => {
+          monitor.record({
+            layer: 'L3',
+            level: 'warn',
+            component: 'plugin-platform',
+            name: 'standard.transition_reconcile_unavailable',
+            message: 'Standard transition reconciliation is waiting for the database'
+          });
+        })
+        .finally(() => {
+          standardTransitionWork = null;
+        });
+    };
+    standardTransitionTick = setInterval(reconcileStandardTransitions, 10_000);
+    standardTransitionTick.unref();
+    startupCleanup.borrow('standard-transition-tick', async () => {
+      clearInterval(standardTransitionTick!);
+      await standardTransitionWork;
+    });
+  }
+  const readCordisCatalog = async (actor: { tenantId: string; userId: string }) => {
+    if (standardPlugins)
+      await commandPlugins.list({
+        tenantId: actor.tenantId,
+        subjectId: actor.userId,
+        subjectKind: 'user'
+      });
+    if (!pool) throw new Error('cordis_plugin_catalog_unavailable');
+    const unavailable =
+      channelCredentialsReader && !options.channelAdapters
+        ? await unavailableBundledChannels(channelCredentialsReader, actor.tenantId).catch(
+            () =>
+              new Set(
+                messagingApplications
+                  .filter((application) => application.requiredForAvailability)
+                  .flatMap((application) => application.catalogKeys)
+              )
+          )
+        : new Set<string>();
+    const release = actor.tenantId === config.runtime.tenantId ? d.publishedMarketRelease : null;
+    let platform = bundledPluginCatalog(composition.snapshot());
+    if (release) {
+      const scope = executionCompositionScope(config.runtime.tenantId, config.runtime.workspaceId);
+      const head = await new SqlCompositionPublicationStore(
+        postgresEngine(pool!, { detached: true })
+      ).head(scope);
+      const owner = await d.publishedAdmission?.ownerFor(scope, release.profile.publicationId);
+      platform = bundledPluginCatalog(composition.snapshot(), new Set(), {
+        ...release,
+        ready: head.publicationId === release.profile.publicationId && !!owner
+      });
+    }
+    const documents = await cordisPluginCatalog({
+      tenantId: actor.tenantId,
+      processTenantId: config.runtime.tenantId,
+      platform,
+      bootstrap: runtime.harness,
+      store: installationLifecycle?.store ?? pgPluginPlatformStore(pool!),
+      pool: pool!,
+      configurationRequired: unavailable
+    });
+    const views = agentPluginCatalog
+      ? await agentPluginCatalog.listPlugins(
+          {
+            tenantId: actor.tenantId,
+            userId: actor.userId,
+            workspaceIds: [config.runtime.workspaceId],
+            includeAllScopes: false
+          },
+          200
+        )
+      : [];
+    const capabilities = documents
+      .flatMap((document) => document.sessionModule?.capabilities ?? [])
+      .flatMap((id) => {
+        const capability = later.targets
+          .map((target) => target.describeCapability?.(id))
+          .find(Boolean);
+        return capability ? [capability] : [];
+      });
+    return [
+      ...withSessionExecutions(documents, views, capabilities),
+      ...(d.standardMcpSession ? await d.standardMcpSession.catalog(actor) : []),
+      ...(d.bundleSession ? await d.bundleSession.catalog(actor) : [])
+    ];
+  };
+  Object.defineProperty(d, 'readCordisCatalog', {
+    value: readCordisCatalog,
+    enumerable: true,
+    configurable: true,
+    writable: true
+  });
+  let prepareInstalledSkillCatalog: ((tenantId: string) => Promise<void>) | undefined;
+  const installedForCatalog = async (actor: SessionCatalogActor) => {
+    if (!skills || !(await authorizeSkill(actor, 'workspace.access')))
+      throw new Error('skill_catalog_unavailable');
+    await prepareInstalledSkillCatalog?.(actor.tenantId);
+    const auth = actor.authentication;
+    return installedSkillCatalog(
+      installedCatalogOptions,
+      actor,
+      auth ? { owner: { kind: 'account', id: auth.accountId }, authentication: auth } : null,
+      await authorizeSkill(actor, 'plugin.read')
+    );
+  };
+  await runtime.context.plugin({
+    name: 'session-capability-providers',
+    apply(ctx) {
+      new SessionSkillProviders(ctx);
+      new SessionAgentProviders(ctx);
+      ctx.sessionSkills.registerProvider(
+        'installed',
+        installedSessionSkillProvider(installedForCatalog, () => skills)
+      );
+    }
+  });
+  const sessionSkills = runtime.context.sessionSkills;
+  const sessionCatalogStore: SessionCatalogStore = async (actor) => {
+    const service = runtime.context.get('pluginResources')?.management;
+    return service && actor.authentication
+      ? { service, owner: { kind: 'account', id: actor.authentication.accountId } }
+      : null;
+  };
+  const sessionDelegates = registeredSessionDelegates(
+    runtime.context.sessionAgents,
+    (actor) => sessionSkills.list(actor),
+    () =>
+      agentPlatform && agentLifecycle
+        ? { authoring: agentPlatform, lifecycle: agentLifecycle }
+        : null,
+    { store: sessionCatalogStore, pins: () => later.workflowAgentPins }
+  );
+  const sessionCatalog = createSessionCatalog({
+    allowed: (actor) =>
+      hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, 'workspace.access'),
+    plugins: readCordisCatalog,
+    skills: (actor) => sessionSkills.list(actor),
+    agents: () =>
+      agentPlatform && agentLifecycle
+        ? { authoring: agentPlatform, lifecycle: agentLifecycle }
+        : null,
+    store: sessionCatalogStore,
+    community: async (actor) => {
+      if (!standardPlugins || !runtime.context.get('linkeeCommunity')) return null;
+      try {
+        await captureAccountPlugin('linkee-community', actor);
+      } catch (error) {
+        if (error instanceof PluginUnavailableError) return null;
+        throw error;
+      }
+      await standardPlugins.assertAction(
+        { tenantId: actor.tenantId, subjectId: actor.userId, subjectKind: 'user' },
+        'read'
+      );
+      return runtime.context.linkeeCommunity;
+    }
+  });
+  const officePluginCatalog =
+    pluginPlatform && d.officeRuntime
+      ? new FirstPartyOfficeCatalog(
+          pluginPlatform,
+          d.officeRuntime.executor,
+          null,
+          () => d.officeHost !== null && !d.officeHost.released
+        )
+      : null;
+  const nativeTextOptions =
+    installationLifecycle && pool
+      ? { lifecycle: installationLifecycle, bootstrap: runtime.harness, pool }
+      : null;
+  Object.defineProperty(d, 'nativeTextOptions', {
+    value: nativeTextOptions,
+    enumerable: true,
+    configurable: true,
+    writable: true
+  });
+  const nativeManagement =
+    nativeTextOptions && pluginPlatform
+      ? new CordisNativeManagement(nativeTextOptions, pluginPlatform)
+      : null;
+  // The first-party text tool: exact compiled pure operation, dispatched
+  // through the same plugin-tool route as Office with package identity,
+  // trust and live generation verified per call (never a second engine).
+  const textToolInvoker = nativeTextOptions
+    ? createHarnessTextToolInvoker({
+        lifecycle: nativeTextOptions.lifecycle,
+        bootstrap: nativeTextOptions.bootstrap,
+        pool: nativeTextOptions.pool,
+        authorize: async (tenantId, userId) =>
+          hasTenantPermission({ id: userId, tenantId }, 'workspace.access')
+      })
+    : null;
+  const agentPluginCatalog = nativeTextOptions
+    ? new CordisNativeCatalog(nativeTextOptions, officePluginCatalog, d.bundleSession)
+    : officePluginCatalog;
+  if (nativeTextOptions) localTrustedExecutors.push(nativeTextExecutor(nativeTextOptions));
+  const candidatePluginResolutions = agentPlatformStore
+    ? new CandidatePluginResolutionService(agentPlatformStore, {
+        packageSources: agentPluginCatalog,
+        binder: agentPluginCatalog
+      })
+    : null;
+  // Model pins resolve against durable non-secret snapshots and live access.
+  // Skill pins prove exact revisions and bytes; Agent dependencies still refuse.
+  const candidateConfigurations = agentPlatformStore
+    ? new CandidateConfigurationService(agentPlatformStore, {
+        models: modelPublicationRevisions
+          ? modelPublicationResolver(modelPublicationRevisions)
+          : null,
+        dependencies: skillPublications
+          ? skillPublicationResolver(skillPublications, (actor) =>
+              authorizeSkill(actor, 'workspace.access')
+            )
+          : null
+      })
+    : null;
+  // Historical evidence is readable; only the server admission controller
+  // produces the checks consumed by the public admission operation.
+  const candidateEvidence = agentPlatformStore
+    ? new CandidateEvidenceService(agentPlatformStore)
+    : null;
+  // T5: sandbox lane facts, resolved lazily. The isolated-sandbox target is
+  // composed further below (after this point), so every early consumer — the
+  // admission check, the debug authority, the binding authorities — reads
+  // this ref at call time. Null until the lane exists, null forever when no
+  // sandbox is configured: both mean sandbox-pinned specs refuse.
+  const sandboxLaneRef: { current: SandboxLaneFacts | null } = { current: null };
+  const sandboxLane: SandboxLaneResolver = () => sandboxLaneRef.current;
+  const agentAdmission =
+    agentPlatformStore && candidateConfigurations
+      ? new AgentAdmissionService(
+          agentPlatformStore,
+          candidateConfigurations,
+          authorizeAgentAuthoring,
+          undefined,
+          pool && catalogStore
+            ? (plan) => {
+                assertExecutableGraphPlan(plan);
+                graphRuntimeRequirements(plan.definition.executionRequirements, sandboxLane);
+              }
+            : undefined
+        )
+      : null;
+  // Installation desired configuration (P12c batch 6 b-4e): no external port —
+  // manifest decoding is local, so the service is always constructible when a
+  // store exists.
+  const installationConfiguration = agentPlatformStore
+    ? new InstallationConfigurationService(agentPlatformStore)
+    : null;
+  const workflowAuthoring = agentPlatformStore
+    ? new WorkflowAuthoringService(agentPlatformStore)
+    : null;
+  const workflowLifecycle = agentPlatformStore
+    ? new WorkflowLifecycleService(agentPlatformStore)
+    : null;
+  const workflowDebug = agentPlatformStore ? new WorkflowDebugService(agentPlatformStore) : null;
+  // T4: the workflow admission port for debug snapshots (§5.1.3 接纳时固定
+  // 工作流配置). The workflow runtime is composed much later (the
+  // workflow-runs plugin below), so the port resolves lazily; without a
+  // workflow lane the ref stays null and the debug authority refuses
+  // bound-workflow agents — fail closed, the same rule as every other
+  // capability the composition cannot honor.
+  const workflowRuntimeRef: { current: PgWorkflowRuntime | null } = { current: null };
+  const agentSessionDebug =
+    agentPlatformStore && modelPublicationRevisions
+      ? new AgentSessionDebugAuthority({
+          store: agentPlatformStore,
+          models: modelPublicationRevisions,
+          ...(skillPublications ? { skills: skillPublications } : {}),
+          ...(candidatePluginResolutions ? { pluginResolutions: candidatePluginResolutions } : {}),
+          sandbox: sandboxLane,
+          workflows: {
+            admitLatestProduction: (actor, workflowId) => {
+              const runtime = workflowRuntimeRef.current;
+              if (!runtime) throw new Error('工作流执行服务不可用，无法调试此智能体');
+              return runtime.admitProduction(actor.tenantId, workflowId);
+            },
+            verifyPinned: async (actor, pin) => {
+              const runtime = workflowRuntimeRef.current;
+              if (!runtime) throw new Error('工作流执行服务不可用，无法调试此智能体');
+              // §5.1.5 版本固定不豁免撤销检查: resolve by the EXACT sealed
+              // revision — the authority fails when it was revoked or no
+              // longer exists — then require every sealed digest to still
+              // match. A republication is a NEW revision and never rewrites
+              // this pin (§6.2).
+              const admitted = await runtime.admitProductionRevision(
+                actor.tenantId,
+                pin.runtimeRevisionId
+              );
+              if (
+                admitted.workflowId !== pin.workflowId ||
+                admitted.runtimeRevisionId !== pin.runtimeRevisionId ||
+                admitted.runtimeRevisionDigest !== pin.runtimeRevisionDigest ||
+                admitted.workflowPlanDigest !== pin.workflowPlanDigest
+              )
+                throw new Error('调试快照固定的工作流版本与当前授权不一致');
+            }
+          }
+        })
+      : null;
+
+  // Agent construction / build plane (P12c batch 6): durable run rows with an
+  // in-process coordinator; no build sandbox adapter in this profile, so
+  // artifact builds fail bounded (artifact_build_unavailable + retry).
+  const agentConstruction = agentPlatformStore
+    ? new ConstructionService(agentPlatformStore, {
+        coordinator: new InProcessConstructionCoordinator()
+      })
+    : null;
+  return {
+    stopHarnessMaintenance,
+    get pluginOwnerTick() {
+      return pluginOwnerTick;
+    },
+    set pluginOwnerTick(value) {
+      pluginOwnerTick = value;
+    },
+    get pluginOwnerWork() {
+      return pluginOwnerWork;
+    },
+    set pluginOwnerWork(value) {
+      pluginOwnerWork = value;
+    },
+    get standardTransitionTick() {
+      return standardTransitionTick;
+    },
+    set standardTransitionTick(value) {
+      standardTransitionTick = value;
+    },
+    get standardTransitionWork() {
+      return standardTransitionWork;
+    },
+    set standardTransitionWork(value) {
+      standardTransitionWork = value;
+    },
+    get reconcileStandardTransitions() {
+      return reconcileStandardTransitions;
+    },
+    set reconcileStandardTransitions(value) {
+      reconcileStandardTransitions = value;
+    },
+    readCordisCatalog,
+    get prepareInstalledSkillCatalog() {
+      return prepareInstalledSkillCatalog;
+    },
+    set prepareInstalledSkillCatalog(value) {
+      prepareInstalledSkillCatalog = value;
+    },
+    sessionSkills,
+    sessionDelegates,
+    sessionCatalog,
+    nativeTextOptions,
+    nativeManagement,
+    textToolInvoker,
+    agentPluginCatalog,
+    candidatePluginResolutions,
+    candidateConfigurations,
+    candidateEvidence,
+    sandboxLaneRef,
+    sandboxLane,
+    agentAdmission,
+    installationConfiguration,
+    workflowAuthoring,
+    workflowLifecycle,
+    workflowDebug,
+    workflowRuntimeRef,
+    agentSessionDebug,
+    agentConstruction
+  };
+}
+
+/** @internal */
+export type SessionCatalogScope = ChannelsAndDocumentsScope &
+  Awaited<ReturnType<typeof composeSessionCatalog>>;

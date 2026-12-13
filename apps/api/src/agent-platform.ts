@@ -27,6 +27,7 @@ export interface AgentPlatformActor {
 }
 
 export interface AgentPlatformRouteOptions {
+  localFiles?: import('./local-resource-directory.js').LocalResourceView;
   modelPins?: DraftModelCatalog;
   service: AgentAuthoringService;
   publicationStatuses?: (
@@ -134,6 +135,11 @@ export function registerAgentPlatformRoutes(
   options: AgentPlatformRouteOptions
 ): void {
   const { service, resolveActor } = options;
+  const assertLocalDraft = async (who: AgentPlatformActor, agentId: string) => {
+    const disk = (await options.localFiles?.(who))?.get(agentId);
+    if (disk && (disk.state === 'missing' || disk.state === 'invalid'))
+      throw new AgentPlatformError('agent_draft_not_found', '本机智能体草稿文件不可用。');
+  };
 
   app.get('/api/v1/agents', async (request, reply) => {
     const who = await resolveActor(request);
@@ -146,17 +152,20 @@ export function registerAgentPlatformRoutes(
         query.beforeId.length > 256)
     )
       return fail(reply, request, 400, 'agent_invalid', 'Invalid authored agent cursor');
-    const agents = await service.listAgents(
-      who.tenantId,
-      query.mine === 'true'
-        ? {
-            createdBy: who.userId,
-            order: 'id',
-            limit: 100,
-            ...(query.beforeId ? { beforeId: query.beforeId } : {})
-          }
-        : { limit: 200 }
-    );
+    const files = await options.localFiles?.(who);
+    const agents = (
+      await service.listAgents(
+        who.tenantId,
+        query.mine === 'true'
+          ? {
+              createdBy: who.userId,
+              order: 'id',
+              limit: 100,
+              ...(query.beforeId ? { beforeId: query.beforeId } : {})
+            }
+          : { limit: 200 }
+      )
+    ).filter((agent) => !files?.has(agent.id) || files.get(agent.id)?.state === 'available');
     const publication = await options.publicationStatuses?.(
       who.tenantId,
       agents.map(({ id }) => id)
@@ -164,7 +173,12 @@ export function registerAgentPlatformRoutes(
     const views = [];
     for (const agent of agents) {
       const draft = await service.getDraft(who.tenantId, agent.id).catch(() => null);
-      views.push({ ...toAgentView(agent, draft), ...publication?.get(agent.id) });
+      const disk = files?.get(agent.id);
+      views.push({
+        ...toAgentView(agent, draft),
+        ...publication?.get(agent.id),
+        ...(disk ? { localPath: disk.path } : {})
+      });
     }
     return views;
   });
@@ -228,7 +242,9 @@ export function registerAgentPlatformRoutes(
   app.get('/api/v1/agents/draft', async (request, reply) => {
     const who = await resolveActor(request);
     try {
-      const draft = await service.getDraft(who.tenantId, agentIdOf(request));
+      const agentId = agentIdOf(request);
+      await assertLocalDraft(who, agentId);
+      const draft = await service.getDraft(who.tenantId, agentId);
       return {
         ...toDraftView(draft),
         ...(await draftModelCatalogIds(
@@ -254,9 +270,11 @@ export function registerAgentPlatformRoutes(
     try {
       if (typeof body.expectedVersion !== 'number')
         throw new AgentPlatformError('agent_invalid', 'expectedVersion is required');
+      const agentId = agentIdOf(request);
+      await assertLocalDraft(who, agentId);
       const draft = await service.updateDraft({
         tenantId: who.tenantId,
-        agentId: agentIdOf(request),
+        agentId,
         expectedVersion: body.expectedVersion,
         spec: body.spec,
         actor: who.userId,

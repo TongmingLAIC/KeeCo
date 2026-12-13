@@ -1,20 +1,20 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import type { Pool } from 'pg';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { billingPeriod, MonthlyBudgetService } from '@keeco/usage';
 import {
-  PgUsageStore,
-  PgUsageOutboxStore,
+  WebUsageLedger,
+  SqlUsageOutbox,
   UsageMeter,
   ResilientUsageStore,
   UsageOutboxFlusher,
   MonthlyQuotaReconciler
 } from '@keeco/usage';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 describe('monthly billing calendar', () => {
   it('clamps the 31st to month end in Shanghai and handles year rollover', () => {
@@ -42,7 +42,7 @@ run('monthly ledger in disposable schemas', () => {
     if (!config.database) throw Error('Test database required');
     schema = `budget_${randomBytes(8).toString('hex')}`;
     pool = createPool({ ...config.database, schema }, () => {});
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     tenant = newEntityId();
     user = newEntityId();
     team = newEntityId();
@@ -78,7 +78,7 @@ run('monthly ledger in disposable schemas', () => {
   afterEach(async () => {
     if (pool) {
       try {
-        await pool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
       }
@@ -128,7 +128,7 @@ run('monthly ledger in disposable schemas', () => {
   });
 
   const recoverable = async () => {
-    const store = new PgUsageStore(pool);
+    const store = new WebUsageLedger(pool);
     const monthly = new MonthlyBudgetService(pool, now);
     const meter = new UsageMeter(store, null, monthly, now, store.reconciliation);
     const event = {
@@ -361,7 +361,7 @@ run('monthly ledger in disposable schemas', () => {
     await store.reconciliation.markDispatched(tenant, event.requestId);
     await store.reconciliation.observeResponse(tenant, event.requestId, 'missing');
     await due();
-    const other = new PgUsageStore(pool);
+    const other = new WebUsageLedger(pool);
     const claims = await Promise.all([store.reconciliation.claim(), other.reconciliation.claim()]);
     expect(claims.flat()).toHaveLength(1);
     await pool.query(
@@ -425,7 +425,7 @@ run('monthly ledger in disposable schemas', () => {
       const modelId = newEntityId(),
         requestId = newEntityId();
       const meter = new UsageMeter(
-        new PgUsageStore(pool),
+        new WebUsageLedger(pool),
         null,
         new MonthlyBudgetService(pool, () => new Date(start)),
         () => new Date(start)
@@ -443,7 +443,7 @@ run('monthly ledger in disposable schemas', () => {
       expect(snapshot.timeOfDayPricing).toBeUndefined();
       expect(snapshot.pricingResolvedAt).toBe(new Date(start).toISOString());
       const restarted = new UsageMeter(
-        new PgUsageStore(pool),
+        new WebUsageLedger(pool),
         {
           pricingFor: async () => {
             throw Error('Must use persisted admission price');
@@ -477,9 +477,9 @@ run('monthly ledger in disposable schemas', () => {
   );
 
   it('commits the receipt and monthly charge together, replays failures after restart, and pins prices', async () => {
-    const ledger = new PgUsageStore(pool);
+    const ledger = new WebUsageLedger(pool);
     const monthly = new MonthlyBudgetService(pool, now);
-    const outbox = new PgUsageOutboxStore(pool);
+    const outbox = new SqlUsageOutbox(postgresEngine(pool, { detached: true }));
     const meter = new UsageMeter(
       new ResilientUsageStore(ledger, outbox),
       {
@@ -527,7 +527,7 @@ run('monthly ledger in disposable schemas', () => {
       (await pool.query('SELECT used_tokens,reserved_tokens FROM monthly_quotas')).rows
     ).toEqual(Array.from({ length: 3 }, () => ({ used_tokens: '0', reserved_tokens: '10' })));
     await pool.query('DROP TRIGGER reject_charge ON monthly_quotas');
-    const replay = new UsageOutboxFlusher(outbox, new PgUsageStore(pool));
+    const replay = new UsageOutboxFlusher(outbox, new WebUsageLedger(pool));
     expect(await replay.flushOnce()).toBe(1);
     expect(await outbox.pendingCount()).toBe(0);
     expect((await pool.query('SELECT id,cost_decimal FROM usage_events')).rows).toEqual([

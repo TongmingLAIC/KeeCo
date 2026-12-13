@@ -1,5 +1,5 @@
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { buildApp } from '../apps/api/src/app.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const pluginSchema = 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json';
@@ -29,7 +30,7 @@ it.skipIf(!existsSync(configPath))(
     const artifactDir = await mkdtemp(join(tmpdir(), 'keeco-standard-skill-'));
     let api: Awaited<ReturnType<typeof buildApp>> | null = null;
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       api = await buildApp(
         configSchema.parse({
           database,
@@ -167,7 +168,7 @@ it.skipIf(!existsSync(configPath))(
     } finally {
       try {
         await api?.app.close();
-        await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
         await rm(artifactDir, { recursive: true, force: true });

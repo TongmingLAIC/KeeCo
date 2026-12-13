@@ -1,8 +1,9 @@
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { PgRunStore } from '@keeco/agent-runtime';
-import { PgSessionStore, PgSessionHandoff, PgHandoffStore } from '@keeco/session';
+import { SqlHandoffStore, SqlSessionHandoff, pgSessionStore } from '@keeco/session';
 import { LocalSessionHandoff } from '../apps/api/src/local-session-handoff.js';
+import { postgresEngine } from '@keeco/storage';
 import { pgResourceHost } from './helpers/pg-resource-host.js';
 
 it('publishes original-ID session history atomically and fences all original PostgreSQL session writers', async () => {
@@ -11,10 +12,10 @@ it('publishes original-ID session history atomically and fences all original Pos
     const boot = async () => {
       const host = await pgResourceHost();
       hosts.push(host);
-      const sessions = new PgSessionStore(host.pool);
-      const store = new PgHandoffStore(host.pool);
+      const sessions = pgSessionStore(host.pool);
+      const store = new SqlHandoffStore(postgresEngine(host.pool), { owner: 'account' });
       const runs = new PgRunStore(host.pool);
-      const resources = new PgSessionHandoff(host.pool, sessions, {
+      const resources = new SqlSessionHandoff(postgresEngine(host.pool), sessions, {
         workspaceId: 'default',
         nodeId: () => host.nodeId,
         assertRunsStopped: (actor, id) =>

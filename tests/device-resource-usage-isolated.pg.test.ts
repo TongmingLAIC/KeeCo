@@ -8,14 +8,15 @@ import { SecretsBox } from '@keeco/secrets';
 import {
   createModelProviderFetch,
   InMemoryModelCatalogStore,
-  PgModelCatalogStore,
   ModelCatalogService,
   ProviderCredentialResolver,
   ProviderProbe,
-  TenantScopeModelAccessPolicy
+  TenantScopeModelAccessPolicy,
+  SqlModelCatalogStore
 } from '@keeco/model-gateway';
 import { LocalConnectedModels } from '../apps/api/src/local-connected-models.js';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
+import { postgresEngine } from '@keeco/storage';
 
 it.each([
   [false, 'model', false, false],
@@ -108,7 +109,9 @@ it.each([
         [memberId]
       );
       // Provision the isolated enterprise catalog in its original encryption scope.
-      const store = new PgModelCatalogStore(world.pool);
+      const store = new SqlModelCatalogStore(postgresEngine(world.pool, { detached: true }), {
+        preferences: { owner: 'account' }
+      });
       const credentials = new ProviderCredentialResolver(
         new SecretsBox({ masterKey: world.config.secrets!.masterKey! })
       );

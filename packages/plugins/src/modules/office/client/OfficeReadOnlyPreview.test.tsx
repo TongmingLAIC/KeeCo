@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { OfficeReadOnlyPreview } from './OfficeReadOnlyPreview';
+import { OfficeReadOnlyPreview, WordReader } from './OfficeReadOnlyPreview';
+import { FileVisualPreview } from '@keeco/components/advanced/resourceDocument/FileVisualPreview';
 import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeDocument } from '@keeco/shared/api/types/office';
 
@@ -45,6 +46,54 @@ it('reads paginated source without an editor or any mutation request', async () 
   );
 });
 
+it('reads through every mobile Word block and joins source windows without paging controls', async () => {
+  vi.stubGlobal('matchMedia', () => ({
+    matches: true,
+    addEventListener() {},
+    removeEventListener() {}
+  }));
+  try {
+    const { unmount } = render(
+      <WordReader
+        blocks={Array.from({ length: 83 }, (_, index) => ({
+          blockId: 'p' + index,
+          type: 'paragraph' as const,
+          text: 'Paragraph ' + index
+        }))}
+      />
+    );
+    expect(screen.getByText('Paragraph 82')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '下一段' })).toBeNull();
+    unmount();
+    vi.mocked(invokeOffice).mockImplementation(async (_operation, input) => ({
+      ...base,
+      format: 'markdown',
+      result: {
+        inspect: input.sourceOffset
+          ? { text: '尾行', partial: false, startCharacter: 3 }
+          : { text: '# 页', partial: true, startCharacter: 0, nextCharacter: 3 }
+      }
+    }));
+    const source = render(<OfficeReadOnlyPreview name="notes.md" documentId={base.documentId} />);
+    await screen.findByRole('heading', { name: '页尾行' });
+    expect(screen.queryByRole('button', { name: '下一页' })).toBeNull();
+    source.unmount();
+    const loadBlob = vi.fn();
+    render(
+      <FileVisualPreview
+        sourceKey="unknown"
+        name="project.bin"
+        mediaType="application/octet-stream"
+        loadBlob={loadBlob}
+      />
+    );
+    expect(await screen.findByText('请在电脑端查看')).toBeTruthy();
+    expect(loadBlob).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it('reads Word paragraphs and tables without opening a mutable session', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,
@@ -53,6 +102,12 @@ it('reads Word paragraphs and tables without opening a mutable session', async (
       inspect: {
         blocks: [
           { blockId: 'p1', type: 'paragraph', text: '正文内容' },
+          {
+            blockId: 'p-rule',
+            type: 'paragraph',
+            text: '带下边框段落',
+            format: { border: 'horizontal' }
+          },
           {
             blockId: 'p-list',
             type: 'paragraph',
@@ -87,6 +142,9 @@ it('reads Word paragraphs and tables without opening a mutable session', async (
   expect(screen.getByText('Numbered paragraph').closest('p')?.textContent).toBe(
     '2.1 Numbered paragraph'
   );
+  expect(
+    (screen.getByText('带下边框段落').closest('p') as HTMLParagraphElement).style.borderBottom
+  ).toBe('1px solid');
   expect(screen.getByRole('cell').textContent).toBe('B. 表格内容');
   expect(screen.getAllByText('表格内容')).toHaveLength(1);
   expect(invokeOffice).toHaveBeenCalledTimes(1);
@@ -182,4 +240,52 @@ it('marks deferred spreadsheet formulas for recalculation instead of their stale
   expect(sheet.textContent).toContain('待重算');
   expect(sheet.textContent).not.toContain('99');
   expect(screen.getByText('7')).toBeTruthy();
+});
+
+it('applies a spreadsheet cell format in the read-only preview', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '样式',
+            rowCount: 1,
+            columnCount: 2,
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [
+              {
+                cell: 'A1',
+                value: '标题',
+                calculation: '',
+                format: {
+                  bold: true,
+                  italic: true,
+                  underline: true,
+                  textColor: '#FF0000',
+                  fillColor: '#FFF3CC',
+                  align: 'center'
+                }
+              },
+              { cell: 'B1', value: '普通', calculation: '' }
+            ]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="样式.xlsx" documentId={base.documentId} />);
+  await screen.findByRole('table', { name: '样式' });
+  const styled = (screen.getByText('标题').closest('td') as HTMLTableCellElement).style;
+  expect(styled.fontWeight).toBe('700');
+  expect(styled.fontStyle).toBe('italic');
+  expect(styled.textDecoration).toBe('underline');
+  expect(styled.color).toBe('rgb(255, 0, 0)');
+  expect(styled.backgroundColor).toBe('rgb(255, 243, 204)');
+  expect(styled.textAlign).toBe('center');
+  const plain = (screen.getByText('普通').closest('td') as HTMLTableCellElement).style;
+  expect(plain.fontWeight).toBe('');
 });

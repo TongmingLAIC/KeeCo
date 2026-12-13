@@ -1,4 +1,8 @@
-import { OfficeServiceError, type OfficeHost } from '@keeco/plugins/documents';
+import type { Context } from '@keeco/cordis';
+import { OfficeServiceError } from '@keeco/plugins/documents';
+
+// The host type is whatever the composed context provides, so every reader agrees with it.
+type OfficeHost = Context['office'];
 
 /** Calls follow the Office service currently on the composition, including after a control restart. */
 export function followOfficeHost(read: () => OfficeHost | null): OfficeHost {

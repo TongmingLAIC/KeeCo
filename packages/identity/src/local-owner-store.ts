@@ -5,10 +5,11 @@ import {
   restoreTruncatedOwnerHistory
 } from './local-owner-history.js';
 import { verifyLegacyOwnerCustody } from './local-owner-custody.js';
-import { SqliteAccountConnections } from './account-connections-sqlite.js';
+import { openSqliteAccountConnections, type AccountConnections } from './account-connections.js';
 import { newEntityId } from '@keeco/ids';
 import type { PrincipalView } from '@keeco/contracts';
-import type { SqliteOwnerDatabase, SqliteOwnerStatement } from './account-store-sqlite.js';
+import { sqliteEngine, type EngineStatement, type StorageEngine } from '@keeco/storage/driver';
+import type { SqliteOwnerDatabase } from './account-store-sqlite.js';
 import { applyIdentitySqliteMigrations } from './sqlite-schema.js';
 import {
   assertIdentityCryptoShape,
@@ -51,65 +52,74 @@ function assertDeviceKey(key: string): void {
     throw new Error('local_owner_device_key_invalid');
 }
 
+/**
+ * The identity an installation held before it had a host owner. Its records
+ * keep the layout of the database that wrote them, so the host that opened
+ * that database reads them.
+ */
+export interface LocalOwnerLegacy {
+  /** Refuses when the keyring cannot open what the earlier install sealed. */
+  verifyCustody(sealer: OutboundCredentialSealer): Promise<void>;
+  /** The account's merge history, and the statement that aliases it to `ownerId`. */
+  history(accountId: string): Promise<{
+    peerDeviceId: string | null;
+    aliases(ownerId: string, at: string): EngineStatement;
+  }>;
+  /** Re-adds aliases of the adopted account that an earlier version failed to write. */
+  restore(ownerId: string, deviceId: string): Promise<void>;
+}
+
 /** Device-host authority. It neither creates nor authenticates an account. */
-export class SqliteLocalOwnerStore {
+export class LocalOwnerStore {
   private readonly crypto: IdentityCryptoPort;
   private readonly now: () => Date;
-  private readonly links: SqliteAccountConnections;
 
-  private constructor(
-    private readonly db: SqliteOwnerDatabase,
-    private readonly options: LocalOwnerStoreOptions
+  constructor(
+    private readonly engine: StorageEngine,
+    private readonly options: LocalOwnerStoreOptions,
+    private readonly links: Pick<AccountConnections, 'list'>,
+    private readonly legacy: LocalOwnerLegacy
   ) {
     if (!Number.isSafeInteger(options.sessionTtlMs) || options.sessionTtlMs <= 0)
       throw new Error('local_owner_session_ttl_invalid');
     this.crypto = options.crypto ?? requireDefaultIdentityCrypto();
     assertIdentityCryptoShape(this.crypto);
     this.now = options.now ?? (() => new Date());
-    this.links = new SqliteAccountConnections(db, options.sealer);
-  }
-
-  static async open(
-    db: SqliteOwnerDatabase,
-    options: LocalOwnerStoreOptions
-  ): Promise<SqliteLocalOwnerStore> {
-    await applyIdentitySqliteMigrations(db);
-    return new SqliteLocalOwnerStore(db, options);
   }
 
   async current(): Promise<LocalOwner | null> {
     const row = (
-      await this.db.query(`SELECT h.*,u.status AS user_status,t.status AS tenant_status
+      await this.engine.query(`SELECT h.*,u.status AS user_status,t.status AS tenant_status
       FROM host_owners h JOIN identity_users u ON u.id=h.owner_user_id AND u.tenant_id=h.tenant_id
       JOIN identity_tenants t ON t.id=h.tenant_id WHERE h.singleton=1`)
     ).rows[0];
     if (!row) return null;
-    if (row.user_status !== 'active' || row.tenant_status !== 'active')
+    if (row['user_status'] !== 'active' || row['tenant_status'] !== 'active')
       throw new Error('local_owner_inactive');
     return {
       kind: 'local-owner',
-      ownerId: String(row.owner_id),
-      tenantId: String(row.tenant_id),
-      userId: String(row.owner_user_id),
-      deviceId: String(row.device_id),
-      deviceName: String(row.device_name)
+      ownerId: String(row['owner_id']),
+      tenantId: String(row['tenant_id']),
+      userId: String(row['owner_user_id']),
+      deviceId: String(row['device_id']),
+      deviceName: String(row['device_name'])
     };
   }
 
   /** One atomic ownership decision; no resource key, password or old session is rewritten. */
   async ensure(): Promise<LocalOwner> {
     let sawEmptyOwner = false;
-    return this.db
+    return this.engine
       .coordinate<LocalOwner>('host-owner-bootstrap', async () => {
         const existing = await this.current();
         if (existing) {
           await this.verifyDevice(existing);
-          await restoreTruncatedOwnerHistory(this.db, existing.ownerId, existing.deviceId);
+          await this.legacy.restore(existing.ownerId, existing.deviceId);
           return existing;
         }
         sawEmptyOwner = true;
         const legacy = (
-          await this.db.query(`SELECT d.account_id,a.owner_user_id,u.tenant_id,
+          await this.engine.query(`SELECT d.account_id,a.owner_user_id,u.tenant_id,
         a.status AS account_status,u.status AS user_status,t.status AS tenant_status
         FROM identity_local_defaults d LEFT JOIN identity_accounts a ON a.id=d.account_id
         LEFT JOIN identity_users u ON u.id=a.owner_user_id LEFT JOIN identity_tenants t ON t.id=u.tenant_id
@@ -117,33 +127,26 @@ export class SqliteLocalOwnerStore {
         ).rows[0];
         if (
           legacy &&
-          (legacy.account_status !== 'active' ||
-            legacy.user_status !== 'active' ||
-            legacy.tenant_status !== 'active')
+          (legacy['account_status'] !== 'active' ||
+            legacy['user_status'] !== 'active' ||
+            legacy['tenant_status'] !== 'active')
         )
           throw new Error('local_owner_legacy_identity_invalid');
         // An orphaned identity database is not a fresh installation. Do not silently create a replacement.
         if (
           !legacy &&
           (
-            await this.db.query(
-              'SELECT 1 FROM identity_accounts UNION ALL SELECT 1 FROM identity_users LIMIT 1'
+            await this.engine.query(
+              'SELECT 1 AS present FROM identity_accounts UNION ALL SELECT 1 AS present FROM identity_users LIMIT 1'
             )
           ).rows.length
         )
           throw new Error('local_owner_legacy_identity_ambiguous');
-        if (legacy)
-          await verifyLegacyOwnerCustody(
-            this.db,
-            this.options.sealer,
-            this.options.openLegacyProviderSecret
-          );
+        if (legacy) await this.legacy.verifyCustody(this.options.sealer);
         const ownerId = newEntityId();
-        const tenantId = legacy ? String(legacy.tenant_id) : newEntityId();
-        const userId = legacy ? String(legacy.owner_user_id) : newEntityId();
-        const history = legacy
-          ? await localOwnerHistory(this.db, String(legacy.account_id), null)
-          : null;
+        const tenantId = legacy ? String(legacy['tenant_id']) : newEntityId();
+        const userId = legacy ? String(legacy['owner_user_id']) : newEntityId();
+        const history = legacy ? await this.legacy.history(String(legacy['account_id'])) : null;
         const deviceId = history?.peerDeviceId ?? newEntityId();
         const now = this.now().toISOString();
         const key = this.crypto.randomUrlSafeToken();
@@ -153,7 +156,7 @@ export class SqliteLocalOwnerStore {
         const sealed = await this.options.sealer.seal(key, aad);
         if ((await this.options.sealer.unseal(sealed, aad)) !== key)
           throw new Error('local_owner_device_key_invalid');
-        const writes: SqliteOwnerStatement[] = [];
+        const writes: EngineStatement[] = [];
         if (!legacy)
           writes.push(
             {
@@ -175,7 +178,7 @@ export class SqliteLocalOwnerStore {
             params: [deviceId, this.crypto.sha256Hex(key), sealed, now]
           }
         );
-        if (history) writes.push(insertOwnerAliases(history.accounts, ownerId, now));
+        if (history) writes.push(history.aliases(ownerId, now));
         writes.push({
           sql: "INSERT INTO identity_audit_log(tenant_id,actor_user_id,actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at) VALUES (?,?,'local-owner',?,'host.owner.initialize','local-owner',?,?,?)",
           params: [
@@ -183,11 +186,11 @@ export class SqliteLocalOwnerStore {
             userId,
             ownerId,
             ownerId,
-            JSON.stringify({ legacyAccountId: legacy?.account_id ?? null }),
+            JSON.stringify({ legacyAccountId: legacy?.['account_id'] ?? null }),
             now
           ]
         });
-        await this.db.transaction(writes);
+        await this.engine.transaction(writes);
         return {
           kind: 'local-owner',
           ownerId,
@@ -204,14 +207,14 @@ export class SqliteLocalOwnerStore {
         const winner = await this.current();
         if (!winner) throw error;
         await this.verifyDevice(winner);
-        await restoreTruncatedOwnerHistory(this.db, winner.ownerId, winner.deviceId);
+        await this.legacy.restore(winner.ownerId, winner.deviceId);
         return winner;
       });
   }
 
   async resolve(token: string): Promise<LocalOwnerSession | null> {
     const row = (
-      await this.db.query(
+      await this.engine.query(
         'SELECT id,owner_id,expires_at FROM host_access_sessions WHERE token_hash=? AND revoked_at IS NULL AND expires_at>?',
         [localSessionHash(this.crypto, token), this.now().toISOString()]
       )
@@ -219,24 +222,25 @@ export class SqliteLocalOwnerStore {
     if (!row) return null;
     const owner = await this.current();
     if (owner) await this.verifyDevice(owner);
-    return owner && owner.ownerId === row.owner_id
-      ? { owner, session: { id: String(row.id), expiresAt: String(row.expires_at) } }
+    return owner && owner.ownerId === row['owner_id']
+      ? { owner, session: { id: String(row['id']), expiresAt: String(row['expires_at']) } }
       : null;
   }
 
   private async verifyDevice(owner: LocalOwner): Promise<void> {
     const row = (
-      await this.db.query('SELECT key_hash,sealed_key FROM host_device_keys WHERE device_id=?', [
-        owner.deviceId
-      ])
+      await this.engine.query(
+        'SELECT key_hash,sealed_key FROM host_device_keys WHERE device_id=?',
+        [owner.deviceId]
+      )
     ).rows[0];
     if (!row) throw new Error('local_owner_device_key_unavailable');
     const key = await this.options.sealer.unseal(
-      String(row.sealed_key),
+      String(row['sealed_key']),
       new TextEncoder().encode(owner.deviceId)
     );
     assertDeviceKey(key);
-    if (this.crypto.sha256Hex(key) !== row.key_hash)
+    if (this.crypto.sha256Hex(key) !== row['key_hash'])
       throw new Error('local_owner_device_key_invalid');
   }
 
@@ -244,8 +248,8 @@ export class SqliteLocalOwnerStore {
   async canResume(token: string): Promise<boolean> {
     const hash = localSessionHash(this.crypto, token);
     const local = (
-      await this.db.query(
-        `SELECT 1 FROM host_access_sessions s JOIN host_owners h ON h.owner_id=s.owner_id
+      await this.engine.query(
+        `SELECT 1 AS live FROM host_access_sessions s JOIN host_owners h ON h.owner_id=s.owner_id
         JOIN identity_users u ON u.id=h.owner_user_id AND u.tenant_id=h.tenant_id AND u.status='active'
         JOIN identity_tenants t ON t.id=h.tenant_id AND t.status='active'
         WHERE s.token_hash=? AND s.revoked_at IS NULL`,
@@ -255,8 +259,8 @@ export class SqliteLocalOwnerStore {
     if (local) return true;
     return (
       (
-        await this.db.query(
-          `SELECT 1 FROM identity_account_sessions s
+        await this.engine.query(
+          `SELECT 1 AS live FROM identity_account_sessions s
       JOIN host_owner_legacy_accounts m ON m.account_id=s.account_id
       JOIN host_owners h ON h.owner_id=m.owner_id
       JOIN identity_users u ON u.id=h.owner_user_id AND u.tenant_id=h.tenant_id AND u.status='active'
@@ -278,19 +282,19 @@ export class SqliteLocalOwnerStore {
     const now = this.now();
     const timestamp = now.toISOString();
     const prior = (
-      await this.db.query(
+      await this.engine.query(
         'SELECT id,owner_id FROM host_access_sessions WHERE token_hash=? AND revoked_at IS NULL AND expires_at<=?',
         [tokenHash, timestamp]
       )
     ).rows[0];
     if (!prior) return null;
     const owner = await this.current();
-    if (!owner || owner.ownerId !== prior.owner_id) return null;
+    if (!owner || owner.ownerId !== prior['owner_id']) return null;
     await this.verifyDevice(owner);
 
     const nextToken = this.crypto.randomUrlSafeToken();
     const expiresAt = new Date(now.getTime() + this.options.sessionTtlMs).toISOString();
-    const result = await this.db.query(
+    const result = await this.engine.query(
       `UPDATE host_access_sessions SET token_hash=?, expires_at=?
       WHERE id=? AND token_hash=? AND owner_id=? AND revoked_at IS NULL AND expires_at<=?
         AND EXISTS (
@@ -302,7 +306,7 @@ export class SqliteLocalOwnerStore {
       [
         localSessionHash(this.crypto, nextToken),
         expiresAt,
-        prior.id!,
+        prior['id']!,
         tokenHash,
         owner.ownerId,
         timestamp,
@@ -313,7 +317,7 @@ export class SqliteLocalOwnerStore {
       ]
     );
     return result.changes === 1
-      ? { owner, session: { id: String(prior.id), expiresAt }, token: nextToken }
+      ? { owner, session: { id: String(prior['id']), expiresAt }, token: nextToken }
       : null;
   }
 
@@ -328,7 +332,7 @@ export class SqliteLocalOwnerStore {
       id: newEntityId(),
       expiresAt: new Date(now.getTime() + this.options.sessionTtlMs).toISOString()
     };
-    await this.db.query(
+    await this.engine.query(
       "INSERT INTO host_access_sessions(id,owner_id,token_hash,authenticated_by,created_at,expires_at,ip,user_agent) VALUES(?,?,?,'local-host',?,?,?,?)",
       [
         session.id,
@@ -358,4 +362,32 @@ export class SqliteLocalOwnerStore {
       }))
     };
   }
+}
+
+function sqliteLocalOwnerLegacy(
+  db: SqliteOwnerDatabase,
+  options: LocalOwnerStoreOptions
+): LocalOwnerLegacy {
+  return {
+    verifyCustody: (sealer) =>
+      verifyLegacyOwnerCustody(db, sealer, options.openLegacyProviderSecret),
+    async history(accountId) {
+      const { accounts, peerDeviceId } = await localOwnerHistory(db, accountId, null);
+      return { peerDeviceId, aliases: (ownerId, at) => insertOwnerAliases(accounts, ownerId, at) };
+    },
+    restore: (ownerId, deviceId) => restoreTruncatedOwnerHistory(db, ownerId, deviceId)
+  };
+}
+
+export async function openSqliteLocalOwnerStore(
+  db: SqliteOwnerDatabase,
+  options: LocalOwnerStoreOptions
+): Promise<LocalOwnerStore> {
+  await applyIdentitySqliteMigrations(db);
+  return new LocalOwnerStore(
+    sqliteEngine(db),
+    options,
+    openSqliteAccountConnections(db, options.sealer),
+    sqliteLocalOwnerLegacy(db, options)
+  );
 }

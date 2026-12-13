@@ -11,7 +11,7 @@ it('consumes the original declaration from a completed Run through current Sessi
     selected.push({ access: accessRun.id, source: sourceRun.id, sourceStatus: sourceRun.status });
     return {
       dependencies: [
-        { capability: 'project.files.read', arguments: { path: 'reports/input.csv' } }
+        { capability: 'workspace.files.read', arguments: { path: 'reports/input.csv' } }
       ],
       sourceDigest: createHash('sha256').update('original historical source').digest('hex'),
       withRead: async (task) => task()
@@ -25,7 +25,7 @@ it('consumes the original declaration from a completed Run through current Sessi
         await f.permissions.assertApplicationDependency(
           f.accessRun,
           parent,
-          'project.files.read',
+          'workspace.files.read',
           f.leaf
         );
         consumed++;
@@ -65,7 +65,7 @@ it('fences historical source selection SQL when its original Session reader call
     await wait;
     await f.db.query("INSERT INTO test_historical_effects VALUES('escaped')");
     return {
-      dependencies: [{ capability: 'project.files.read', arguments: f.leaf }],
+      dependencies: [{ capability: 'workspace.files.read', arguments: f.leaf }],
       sourceDigest: 'original source',
       withRead: async (task) => task()
     };
@@ -117,7 +117,7 @@ it.each([
       selections++;
       return {
         dependencies: [
-          { capability: 'project.files.read', arguments: { path: 'reports/input.csv' } }
+          { capability: 'workspace.files.read', arguments: { path: 'reports/input.csv' } }
         ],
         sourceDigest: 'original historical source',
         withRead: async (task) => task()
@@ -196,7 +196,7 @@ it.each(['missing', 'null', 'broader'] as const)(
               : {
                   dependencies: [
                     {
-                      capability: 'project.files.read',
+                      capability: 'workspace.files.read',
                       arguments: { path: 'reports/not-declared.csv' }
                     }
                   ],
@@ -237,7 +237,7 @@ it('refuses reuse of a historical scope after its original reader returns', asyn
     selections++;
     return {
       dependencies: [
-        { capability: 'project.files.read', arguments: { path: 'reports/input.csv' } }
+        { capability: 'workspace.files.read', arguments: { path: 'reports/input.csv' } }
       ],
       sourceDigest: 'historical source',
       withRead: async (task) => task()

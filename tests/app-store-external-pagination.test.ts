@@ -1,11 +1,11 @@
+import { pgAppStoreInstallations } from './helpers/app-store-pg.js';
 import { expect, it } from 'vitest';
 import Fastify from 'fastify';
 import { newEntityId } from '@keeco/ids';
 import type { AppStoreOwner } from '@keeco/contracts';
 import {
   AppStoreManagementService,
-  SqliteAppStoreInstallations,
-  PgAppStoreInstallations,
+  openSqliteAppStoreInstallations,
   type ExternalPublicationStatus
 } from '@keeco/plugin-platform/resources';
 import { registerPluginResourceRoutes } from '../apps/api/dist/plugin-resources.js';
@@ -52,8 +52,8 @@ it.each(['sqlite', 'pg'] as const)(
         (await list({ after: foreign, limit: 100 })).every((row) => row.owner.id === w.owner.id)
       ).toBe(true);
       const installations = w.db
-        ? await SqliteAppStoreInstallations.open(w.db)
-        : new PgAppStoreInstallations(w.pool!);
+        ? await openSqliteAppStoreInstallations(w.db)
+        : pgAppStoreInstallations(w.pool!);
       let enterpriseAllowed = false;
       const enterprise = newEntityId();
       const management = new AppStoreManagementService(w.catalog, installations, {

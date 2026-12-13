@@ -96,7 +96,9 @@ async function report() {
   const db = host.runtime.context.sqliteDatabase;
   const runs = (await db.query('SELECT id,status,output,failure FROM agent_runs')).rows;
   const calls = (
-    await db.query('SELECT session_id,event FROM runtime_session_events ORDER BY session_id,seq')
+    await db.query(
+      'SELECT runtime_session_id AS session_id,event FROM agent_session_events ORDER BY runtime_session_id,seq'
+    )
   ).rows
     .map((r) => ({ sessionId: r.session_id, ...JSON.parse(String(r.event)) }))
     .filter((e) => ['tool/call', 'tool/result'].includes(e.type));

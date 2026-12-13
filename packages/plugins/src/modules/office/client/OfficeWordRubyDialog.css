@@ -1,0 +1,23 @@
+.office-word-ruby-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-3, 12px);
+  font-size: var(--keeco-font-caption);
+}
+.office-word-ruby-base {
+  margin: 0;
+  padding: var(--keeco-space-2, 8px) var(--keeco-space-3, 12px);
+  border-radius: var(--keeco-radius-sm);
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text);
+  font-size: var(--keeco-font-title);
+}
+.office-word-ruby-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-1, 4px);
+}
+.office-word-ruby-actions {
+  display: flex;
+  justify-content: flex-end;
+}

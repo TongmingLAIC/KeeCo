@@ -303,46 +303,30 @@
   font-size: var(--keeco-font-body);
 }
 
-.knowledge-upload-icon {
+.knowledge-documents {
+  position: relative;
   display: flex;
-  justify-content: center;
-  margin-bottom: 8px;
-  color: var(--keeco-color-text-tertiary);
-}
-
-.knowledge-upload-hint {
-  margin: 0;
-  font-size: var(--keeco-font-body);
-}
-
-.knowledge-upload-sub {
-  margin: 8px 0 0;
-  font-size: var(--keeco-font-caption);
-  color: var(--keeco-color-text-tertiary);
-}
-
-.knowledge-document-name {
-  display: flex;
-  align-items: center;
-  gap: var(--keeco-space-2);
+  flex-direction: column;
   min-width: 0;
+  min-block-size: min(15rem, 45dvh);
 }
-.knowledge-document-name > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.knowledge-document-drop {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--keeco-space-2);
+  border: 1px dashed var(--keeco-color-primary);
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary);
+  font-weight: var(--keeco-weight-medium);
+  pointer-events: none;
 }
-
-.knowledge-reading-list {
-  list-style: none;
-  padding: 0;
-}
-.knowledge-reading-list li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border-bottom: 1px solid var(--keeco-color-split);
-  padding: var(--keeco-space-2);
+.knowledge-document-status[data-status='failed'] {
+  color: var(--keeco-color-error);
 }
 
 .knowledge-detail-description {
@@ -385,13 +369,4 @@
   display: flex;
   flex-direction: column;
   gap: var(--keeco-space-2);
-}
-
-.knowledge-document-name.keeco-button {
-  max-width: 100%;
-  justify-content: flex-start;
-}
-.knowledge-document-name > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
 }

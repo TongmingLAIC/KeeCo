@@ -826,7 +826,7 @@
   font-size: 13px;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .agent-home-workspace-pane:has(.agent-home-memory-workspace) {
     padding: 4px 4px 16px;
   }
@@ -3300,38 +3300,6 @@ div.agent-home-participant-identity {
   gap: 8px;
 }
 
-@media (max-width: 640px) {
-  .agent-home-collaborator-modal {
-    max-width: calc(100vw - 24px);
-  }
-
-  .agent-home-collaborator-transfer {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .agent-home-collaborator-transfer-actions {
-    flex-direction: row;
-    justify-content: center;
-  }
-
-  .agent-home-collaborator-transfer-actions svg {
-    transform: rotate(90deg);
-  }
-
-  .agent-home-collaborator-list {
-    height: min(260px, 32vh);
-  }
-
-  .agent-home-collaborator-modal-footer {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .agent-home-collaborator-modal-footer > div {
-    justify-content: flex-end;
-  }
-}
-
 .agent-home-current-agent > small {
   color: var(--agent-home-muted);
   font-size: 10px;
@@ -5231,14 +5199,6 @@ div.agent-home-participant-identity {
   align-items: center;
   gap: 5px;
   margin-left: auto;
-}
-
-@media (max-width: 640px) {
-  .agent-home-meeting-recorder > footer button {
-    width: 100%;
-    justify-content: center;
-    margin-left: 0;
-  }
 }
 
 .agent-home-launch-progress {

@@ -1,12 +1,3 @@
-import { gunzipSync, gzipSync } from 'fflate';
-import { decodeBase64Text, encodeBase64Text } from '@keeco/contracts/base64';
-import { decodeUtf8Bytes, utf8ByteLength } from '@keeco/contracts/utf8';
-import type { DocumentContentStore, DocumentContentReference } from './content-core.js';
-import {
-  documentHandoffState,
-  MAX_DOCUMENT_HANDOFF_BYTES,
-  type DocumentHandoffSnapshot
-} from './handoff.js';
 import {
   DocumentError,
   validActor,
@@ -263,178 +254,11 @@ class MemoryObserveTransaction implements DocumentTransaction {
 }
 
 export class DocumentState implements DocumentStore {
-  constructor(private readonly contentStore?: DocumentContentStore) {}
-  private readonly references = new WeakMap<Uint8Array, DocumentContentReference>();
-  private async bytes(actor: DocumentActor, id: string, content: Uint8Array): Promise<Uint8Array> {
-    const ref = this.references.get(content);
-    if (!ref) return content;
-    if (!this.contentStore)
-      throw new DocumentError('document_invalid', 'document: content storage unavailable');
-    return this.contentStore.get(actor, id, ref);
-  }
-  /** Persist only immutable file references; unchanged history is never downloaded. */
-  async exportIndex(): Promise<string> {
-    if (!this.contentStore)
-      throw new DocumentError('document_invalid', 'document: content storage unavailable');
-    const external = async (scope: string, content: Uint8Array) => {
-      const prior = this.references.get(content);
-      if (prior) return prior;
-      const [tenantId, userId, id] = JSON.parse(scope) as [string, string, string];
-      const ref = await this.contentStore!.put({ tenantId, userId }, id, content);
-      this.references.set(content, ref);
-      return ref;
-    };
-    const revisions = [];
-    for (const [scope, entries] of this.revisions) {
-      const values = [];
-      for (const [version, revision] of entries)
-        values.push([version, { ...revision, content: await external(scope, revision.content) }]);
-      revisions.push([scope, values]);
-    }
-    const proposals = [];
-    for (const [scope, entries] of this.proposals) {
-      const values = [];
-      for (const [id, proposal] of entries)
-        values.push([id, { ...proposal, content: await external(scope, proposal.content) }]);
-      proposals.push([scope, values]);
-    }
-    // Receipts repeat the operation result, which often contains a full Office
-    // inspection. Keep the exact replay data, but compress it inside the index
-    // so mature documents do not hit the SQLite worker's request-size limit.
-    const compressedReceipts = gzipSync(
-      new TextEncoder().encode(
-        JSON.stringify([...this.receipts].map(([key, values]) => [key, [...values]]))
-      ),
-      { mtime: 0 }
-    );
-    const receipts = encodeBase64Text(compressedReceipts);
-    return JSON.stringify({
-      storage: 'document-index-v2',
-      revisions,
-      revisionTimes: [...this.revisionTimes].map(([k, v]) => [k, [...v]]),
-      proposals,
-      receipts: { encoding: 'gzip-base64-v1', data: receipts }
-    });
-  }
   private readonly identities = new Map<string, string>();
   private readonly revisions = new Map<string, Map<number, DocumentRevision>>();
   private readonly revisionTimes = new Map<string, Map<number, Date>>();
   private readonly proposals = new Map<string, Map<string, StoredProposal>>();
   private readonly receipts = new Map<string, Map<string, DocumentReceipt>>();
-  /** Internal persistence boundary; receipts and revisions commit together. */
-  exportState(): string {
-    return JSON.stringify(
-      {
-        revisions: [...this.revisions].map(([k, v]) => [k, [...v]]),
-        revisionTimes: [...this.revisionTimes].map(([k, v]) => [k, [...v]]),
-        proposals: [...this.proposals].map(([k, v]) => [k, [...v]]),
-        receipts: [...this.receipts].map(([k, v]) => [k, [...v]])
-      },
-      (_key, value: unknown) =>
-        value instanceof Uint8Array ? { type: 'Buffer', data: [...value] } : value
-    );
-  }
-  async exportHandoff(actor: DocumentActor, documentId: string): Promise<string> {
-    const key = scopeKey(actor, documentId);
-    const revisions = [...(this.revisions.get(key) ?? [])].sort(([a], [b]) => a - b);
-    // Admit the transfer before fetching history. Lazy file references must not
-    // turn a small index into unbounded parallel file downloads.
-    const proposals = [...(this.proposals.get(key) ?? [])];
-    let transferBytes =
-      utf8ByteLength(
-        JSON.stringify({
-          revisions: revisions.map(([version, r]) => [version, { ...r, content: '' }]),
-          proposals: proposals.map(([id, p]) => [id, { ...p, content: '' }]),
-          receipts: [...(this.receipts.get(key)?.values() ?? [])]
-        })
-      ) + 1024;
-    for (const content of [
-      ...revisions.map(([, r]) => r.content),
-      ...proposals.map(([, p]) => p.content)
-    ])
-      transferBytes += 4 * Math.ceil((this.references.get(content)?.bytes ?? content.length) / 3);
-    if (!Number.isSafeInteger(transferBytes) || transferBytes > MAX_DOCUMENT_HANDOFF_BYTES)
-      throw new DocumentError(
-        'document_invalid',
-        'document: handoff snapshot exceeds material limit'
-      );
-    const snapshot: DocumentHandoffSnapshot = {
-      version: 1,
-      documentId,
-      revisions: await Promise.all(
-        revisions.map(async ([version, revision]) => ({
-          version,
-          content: encodeBase64Text(await this.bytes(actor, documentId, revision.content)),
-          digest: revision.digest,
-          format: revision.format,
-          sourceName: revision.sourceName,
-          recordedAt: this.revisionTimes.get(key)?.get(version)?.toISOString() ?? ''
-        }))
-      ),
-      proposals: await Promise.all(
-        [...(this.proposals.get(key) ?? [])].map(async ([id, p]) => ({
-          ...p,
-          id,
-          content: encodeBase64Text(await this.bytes(actor, documentId, p.content))
-        }))
-      ),
-      receipts: [...(this.receipts.get(key)?.values() ?? [])]
-    };
-    const serialized = JSON.stringify(snapshot);
-    documentHandoffState(actor, documentId, serialized);
-    return serialized;
-  }
-  importState(serialized: string): void {
-    const state = JSON.parse(serialized) as {
-      revisions: [string, [number, DocumentRevision][]][];
-      revisionTimes: [string, [number, string][]][];
-      proposals: [string, [string, StoredProposal][]][];
-      receipts: [string, [string, DocumentReceipt][]][] | { encoding: string; data: string };
-    };
-    let receipts: [string, [string, DocumentReceipt][]][];
-    if (Array.isArray(state.receipts)) {
-      // Legacy SQLite indexes and authority handoffs store receipts as JSON.
-      receipts = state.receipts;
-    } else if (
-      state.receipts?.encoding === 'gzip-base64-v1' &&
-      typeof state.receipts.data === 'string'
-    ) {
-      try {
-        const compressed = decodeBase64Text(state.receipts.data);
-        if (encodeBase64Text(compressed) !== state.receipts.data) throw new Error('invalid base64');
-        // fflate's synchronous decoder accepts a caller-provided output buffer.
-        // One extra byte lets us detect an oversized stream without allocating
-        // unbounded memory from an untrusted persisted index.
-        const decoded = gunzipSync(compressed, {
-          out: new Uint8Array(MAX_DOCUMENT_HANDOFF_BYTES + 1)
-        });
-        if (decoded.length > MAX_DOCUMENT_HANDOFF_BYTES) throw new Error('receipt index too large');
-        receipts = JSON.parse(decodeUtf8Bytes(decoded)) as [string, [string, DocumentReceipt][]][];
-      } catch {
-        throw new DocumentError('document_invalid', 'document: stored receipt index is invalid');
-      }
-      if (!Array.isArray(receipts))
-        throw new DocumentError('document_invalid', 'document: stored receipt index is invalid');
-    } else {
-      throw new DocumentError('document_invalid', 'document: stored receipt index is invalid');
-    }
-    const bytes = (value: Uint8Array) => {
-      const ref = value as unknown as DocumentContentReference;
-      if (ref.storage === 'document-object-v1') {
-        const placeholder = new Uint8Array();
-        this.references.set(placeholder, ref);
-        return placeholder;
-      }
-      return new Uint8Array((value as unknown as { data: number[] }).data);
-    };
-    for (const [k, v] of state.revisions)
-      this.revisions.set(k, new Map(v.map(([n, r]) => [n, { ...r, content: bytes(r.content) }])));
-    for (const [k, v] of state.revisionTimes)
-      this.revisionTimes.set(k, new Map(v.map(([n, d]) => [n, new Date(d)])));
-    for (const [k, v] of state.proposals)
-      this.proposals.set(k, new Map(v.map(([n, p]) => [n, { ...p, content: bytes(p.content) }])));
-    for (const [k, v] of receipts) this.receipts.set(k, new Map(v));
-  }
   private readonly locks = new Map<string, Promise<unknown>>();
 
   checkReady(): Promise<void> {
@@ -496,7 +320,6 @@ export class DocumentState implements DocumentStore {
     }
     if (!found)
       return Promise.reject(new DocumentError('document_not_found', 'document: not found'));
-    found = { ...found, content: await this.bytes(actor, documentId, found.content) };
     if (!validDocumentRevision(found))
       return Promise.reject(new DocumentError('document_invalid', 'document: invalid request'));
     return Promise.resolve(cloneRevision(found));
@@ -541,7 +364,7 @@ export class DocumentState implements DocumentStore {
         version,
         digest: revision.digest,
         recordedAt,
-        contentLength: this.references.get(revision.content)?.bytes ?? revision.content.length,
+        contentLength: revision.content.length,
         format: revision.format,
         sourceName: revision.sourceName
       })
@@ -790,11 +613,7 @@ export class DocumentState implements DocumentStore {
     const stored = this.proposals.get(scopeKey(actor, documentId))?.get(proposalId);
     if (!stored)
       return Promise.reject(new DocumentError('document_not_found', 'document: not found'));
-    return cloneProposal({
-      id: proposalId,
-      ...stored,
-      content: await this.bytes(actor, documentId, stored.content)
-    });
+    return cloneProposal({ id: proposalId, ...stored });
   }
 
   async listProposals(actor: DocumentActor, documentId: string): Promise<DocumentProposal[]> {
@@ -812,13 +631,7 @@ export class DocumentState implements DocumentStore {
       if (left.baseVersion !== right.baseVersion) return right.baseVersion - left.baseVersion;
       return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
     });
-    return Promise.all(
-      listed
-        .slice(0, 50)
-        .map(async (p) =>
-          cloneProposal({ ...p, content: await this.bytes(actor, documentId, p.content) })
-        )
-    );
+    return listed.slice(0, 50).map(cloneProposal);
   }
 
   readReceipt(actor: DocumentActor, documentId: string, key: string): Promise<DocumentReceipt> {
@@ -886,7 +699,7 @@ export class DocumentState implements DocumentStore {
             existing.status !== 'pending' ||
             existing.baseVersion !== proposal.baseVersion ||
             existing.digest !== proposal.digest ||
-            !sameBytes(await this.bytes(actor, documentId, existing.content), proposal.content) ||
+            !sameBytes(existing.content, proposal.content) ||
             JSON.stringify(existing.metadata) !== JSON.stringify(proposal.metadata)
           )
             throw new DocumentError('document_version_conflict', 'document: version conflict');

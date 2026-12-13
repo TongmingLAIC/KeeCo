@@ -1,4 +1,9 @@
-import type { Pool } from 'pg';
+import {
+  StorageEngineError,
+  defineTable,
+  type StorageEngine,
+  type StorageTransaction
+} from '@keeco/storage/driver';
 import {
   assertCreatorCreationReplay,
   assertCreatorCreationUnchanged,
@@ -152,65 +157,50 @@ export class MemoryCreatorStore implements CreatorStore {
   }
 }
 
-/** Session advisory lock plus autocommitted checkpoints: external IO never
- * spans a SQL transaction. Domain operations still require stable idempotency. */
-export class PgCreatorStore implements CreatorStore {
-  constructor(private readonly pool: Pool) {}
+export const sessionCreationsTable = defineTable({
+  name: 'session_creations',
+  columns: {
+    id: { type: 'text', primaryKey: true },
+    tenant_id: { type: 'text' },
+    owner_user_id: { type: 'text' },
+    session_id: { type: 'text' },
+    request_key: { type: 'text' },
+    body: { type: 'json' },
+    created_at: { type: 'timestamp' },
+    updated_at: { type: 'timestamp' }
+  },
+  unique: [['tenant_id', 'owner_user_id', 'session_id', 'request_key']]
+});
 
-  tryLocked<T>(
+const OWNED = 'id=? AND tenant_id=? AND owner_user_id=? AND session_id=?';
+const owner = (actor: CreatorActor, id: string) => [
+  id,
+  actor.tenantId,
+  actor.userId,
+  actor.sessionId
+];
+const expectationFailed = (error: unknown) =>
+  error instanceof StorageEngineError && error.code === 'engine_expectation_failed';
+
+/**
+ * The worker of a job holds `creator:<tenant>:<user>:<session>:<id>` across
+ * its external IO, the key earlier releases took with a session advisory lock.
+ * Checkpoints commit one by one, never spanning IO. Every write to a job's
+ * body takes `creator-state:<id>` and holds the row it read, so a cancellation
+ * is never lost to a checkpoint and never waits for the worker.
+ */
+export class SqlCreatorStore implements CreatorStore {
+  constructor(private readonly engine: StorageEngine) {}
+
+  async tryLocked<T>(
     actor: CreatorActor,
     id: string,
     work: (job: CreatorJob, checkpoint: CreatorCheckpoint) => Promise<T>
   ): Promise<T | undefined> {
-    return this.withLock(actor, id, work, false);
-  }
-
-  async create(job: CreatorJob): Promise<CreatorJob> {
-    validateCreatorCreationJob(job);
-    const result = await this.pool.query<{ body: CreatorJob }>(
-      `INSERT INTO session_creations (id,tenant_id,owner_user_id,session_id,request_key,body)
-       VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (tenant_id,owner_user_id,session_id,request_key)
-       DO UPDATE SET request_key=EXCLUDED.request_key RETURNING body`,
-      [job.id, job.tenantId, job.userId, job.sessionId, job.requestKey, job]
+    const attempt = await this.engine.tryCoordinate(workerKey(actor, id), () =>
+      this.run(actor, id, work)
     );
-    const saved = result.rows[0]!.body;
-    assertCreatorCreationReplay(job, saved);
-    return saved;
-  }
-
-  async get(actor: CreatorActor, id: string): Promise<CreatorJob | null> {
-    const result = await this.pool.query<{ body: CreatorJob }>(
-      'SELECT body FROM session_creations WHERE id=$1 AND tenant_id=$2 AND owner_user_id=$3 AND session_id=$4',
-      [id, actor.tenantId, actor.userId, actor.sessionId]
-    );
-    return result.rows[0] ? validateCreatorCreationJob(result.rows[0].body, actor, id) : null;
-  }
-
-  async list(actor: CreatorActor): Promise<CreatorJob[]> {
-    const result = await this.pool.query<{ id: string; body: CreatorJob }>(
-      'SELECT id,body FROM session_creations WHERE tenant_id=$1 AND owner_user_id=$2 AND session_id=$3 ORDER BY created_at',
-      [actor.tenantId, actor.userId, actor.sessionId]
-    );
-    return result.rows.map((row) => validateCreatorCreationJob(row.body, actor, row.id));
-  }
-
-  async requestCancellation(
-    actor: CreatorActor,
-    id: string,
-    request: NonNullable<CreatorJob['cancellation']>
-  ): Promise<CreatorJob> {
-    const result = await this.pool.query<{ body: CreatorJob }>(
-      `UPDATE session_creations SET body = CASE
-         WHEN body->>'state' = 'published' OR body ? 'cancellation' THEN body
-         ELSE (CASE WHEN body->'confirmation' ? 'decision' THEN body ELSE body - 'confirmation' END) ||
-           jsonb_build_object('cancellation',$5::jsonb,'state',CASE WHEN body ? 'activeStep' THEN 'cancelling' ELSE 'cancelled' END,
-             'version',(body->>'version')::int+1,'updatedAt',$5::jsonb->>'requestedAt') END,
-         updated_at=now()
-       WHERE id=$1 AND tenant_id=$2 AND owner_user_id=$3 AND session_id=$4 RETURNING body`,
-      [id, actor.tenantId, actor.userId, actor.sessionId, request]
-    );
-    if (!result.rows[0]) throw new CreatorError('creator_not_found');
-    return validateCreatorCreationJob(result.rows[0].body, actor, id);
+    return attempt.held ? attempt.value : undefined;
   }
 
   locked<T>(
@@ -218,62 +208,108 @@ export class PgCreatorStore implements CreatorStore {
     id: string,
     work: (job: CreatorJob, checkpoint: CreatorCheckpoint) => Promise<T>
   ): Promise<T> {
-    return this.withLock(actor, id, work, true) as Promise<T>;
+    return this.engine.coordinate(workerKey(actor, id), () => this.run(actor, id, work));
   }
 
-  private async withLock<T>(
+  async create(job: CreatorJob): Promise<CreatorJob> {
+    validateCreatorCreationJob(job);
+    const scope = [job.tenantId, job.userId, job.sessionId, job.requestKey];
+    const [, saved] = await this.engine.transaction([
+      {
+        sql: `INSERT INTO session_creations (id,tenant_id,owner_user_id,session_id,request_key,body,created_at,updated_at)
+              VALUES (?,?,?,?,?,?,?,?)
+              ON CONFLICT (tenant_id,owner_user_id,session_id,request_key) DO NOTHING`,
+        params: [job.id, ...scope, JSON.stringify(job), job.createdAt, job.updatedAt]
+      },
+      {
+        sql: 'SELECT body FROM session_creations WHERE tenant_id=? AND owner_user_id=? AND session_id=? AND request_key=?',
+        params: scope
+      }
+    ]);
+    const body = JSON.parse(String(saved!.rows[0]!['body'])) as CreatorJob;
+    assertCreatorCreationReplay(job, body);
+    return body;
+  }
+
+  async get(actor: CreatorActor, id: string): Promise<CreatorJob | null> {
+    const row = (
+      await this.engine.query(`SELECT body FROM session_creations WHERE ${OWNED}`, owner(actor, id))
+    ).rows[0];
+    return row ? validateCreatorCreationJob(JSON.parse(String(row['body'])), actor, id) : null;
+  }
+
+  async list(actor: CreatorActor): Promise<CreatorJob[]> {
+    const { rows } = await this.engine.query(
+      'SELECT id,body FROM session_creations WHERE tenant_id=? AND owner_user_id=? AND session_id=? ORDER BY created_at,id',
+      [actor.tenantId, actor.userId, actor.sessionId]
+    );
+    return rows.map((row) =>
+      validateCreatorCreationJob(JSON.parse(String(row['body'])), actor, String(row['id']))
+    );
+  }
+
+  requestCancellation(
     actor: CreatorActor,
     id: string,
-    work: (job: CreatorJob, checkpoint: CreatorCheckpoint) => Promise<T>,
-    wait: boolean
-  ): Promise<T | undefined> {
-    const client = await this.pool.connect();
-    const key = `creator:${actor.tenantId}:${actor.userId}:${actor.sessionId}:${id}`;
-    let acquired = false;
-    try {
-      if (wait) await client.query('SELECT pg_advisory_lock(hashtextextended($1,0))', [key]);
-      else {
-        const attempt = await client.query<{ acquired: boolean }>(
-          'SELECT pg_try_advisory_lock(hashtextextended($1,0)) AS acquired',
-          [key]
-        );
-        if (!attempt.rows[0]!.acquired) return undefined;
-      }
-      acquired = true;
-      const result = await client.query<{ body: CreatorJob }>(
-        'SELECT body FROM session_creations WHERE id=$1 AND tenant_id=$2 AND owner_user_id=$3 AND session_id=$4',
-        [id, actor.tenantId, actor.userId, actor.sessionId]
-      );
-      const job = result.rows[0]?.body;
-      if (!job) throw new CreatorError('creator_not_found');
-      validateCreatorCreationJob(job, actor, id);
-      return await work(job, async (step, resume) => {
-        // Only the checkpoint spans a row transaction. Cancellation never waits for external IO.
-        await client.query('BEGIN');
-        try {
-          const current = await client.query<{ body: CreatorJob }>(
-            'SELECT body FROM session_creations WHERE id=$1 FOR UPDATE',
-            [id]
-          );
-          mergeCreatorCheckpoint(job, current.rows[0]!.body, step, resume);
-          await client.query('UPDATE session_creations SET body=$2,updated_at=now() WHERE id=$1', [
-            id,
-            job
-          ]);
-          await client.query('COMMIT');
-        } catch (error) {
-          await client.query('ROLLBACK');
-          throw error;
-        }
-      });
-    } finally {
-      try {
-        if (acquired)
-          await client.query('SELECT pg_advisory_unlock(hashtextextended($1,0))', [key]);
-        client.release();
-      } catch (error) {
-        client.release(error instanceof Error ? error : new Error('Creator lock release failed'));
-      }
-    }
+    request: NonNullable<CreatorJob['cancellation']>
+  ): Promise<CreatorJob> {
+    return this.engine.transact(async (tx) => {
+      const job = await held(tx, actor, id);
+      if (job.state === 'published' || job.cancellation) return job;
+      job.cancellation = structuredClone(request);
+      job.state = job.activeStep ? 'cancelling' : 'cancelled';
+      if (!job.confirmation?.decision) delete job.confirmation;
+      job.version++;
+      job.updatedAt = request.requestedAt;
+      await write(tx, id, job);
+      return job;
+    });
   }
+
+  private async run<T>(
+    actor: CreatorActor,
+    id: string,
+    work: (job: CreatorJob, checkpoint: CreatorCheckpoint) => Promise<T>
+  ): Promise<T> {
+    const job = await this.get(actor, id);
+    if (!job) throw new CreatorError('creator_not_found');
+    return work(job, (step, resume) =>
+      this.engine.transact(async (tx) => {
+        mergeCreatorCheckpoint(job, await held(tx, actor, id), step, resume);
+        await write(tx, id, job);
+      })
+    );
+  }
+}
+
+const workerKey = (actor: CreatorActor, id: string) =>
+  `creator:${actor.tenantId}:${actor.userId}:${actor.sessionId}:${id}`;
+
+/**
+ * The job as committed, held until the transaction ends. The row hold also
+ * excludes writers of earlier releases, which locked the row instead of the key.
+ */
+async function held(tx: StorageTransaction, actor: CreatorActor, id: string): Promise<CreatorJob> {
+  await tx.lock(`creator-state:${id}`);
+  try {
+    const [result] = await tx.guard([
+      {
+        sql: `SELECT body FROM session_creations WHERE ${OWNED}`,
+        params: owner(actor, id),
+        expectRows: 1
+      }
+    ]);
+    return validateCreatorCreationJob(JSON.parse(String(result!.rows[0]!['body'])), actor, id);
+  } catch (error) {
+    if (expectationFailed(error)) throw new CreatorError('creator_not_found');
+    throw error;
+  }
+}
+
+async function write(tx: StorageTransaction, id: string, job: CreatorJob): Promise<void> {
+  await tx.query('UPDATE session_creations SET body=?,updated_at=? WHERE id=?', [
+    JSON.stringify(job),
+    new Date().toISOString(),
+    id
+  ]);
 }

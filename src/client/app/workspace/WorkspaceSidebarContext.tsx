@@ -6,7 +6,7 @@ export interface WorkspaceSidebar {
   toggle: () => void;
 }
 
-type SidebarKind = 'capabilities' | 'materials' | 'settings';
+type SidebarKind = 'capabilities' | 'files' | 'knowledge' | 'settings';
 const WorkspaceSidebarContext = createContext<Record<SidebarKind, WorkspaceSidebar> | undefined>(
   undefined
 );
@@ -19,11 +19,12 @@ function useSidebarState(): WorkspaceSidebar {
 
 export function WorkspaceSidebarProvider({ children }: { children: ReactNode }) {
   const capabilities = useSidebarState();
-  const materials = useSidebarState();
+  const files = useSidebarState();
+  const knowledge = useSidebarState();
   const settings = useSidebarState();
   const sidebars = useMemo(
-    () => ({ capabilities, materials, settings }),
-    [capabilities, materials, settings]
+    () => ({ capabilities, files, knowledge, settings }),
+    [capabilities, files, knowledge, settings]
   );
   return (
     <WorkspaceSidebarContext.Provider value={sidebars}>{children}</WorkspaceSidebarContext.Provider>

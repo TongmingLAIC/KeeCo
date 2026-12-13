@@ -1,6 +1,7 @@
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import { utf8ByteLength } from '@keeco/contracts/utf8';
+import { applyModelServicePolicy } from './model-service-policy.js';
 
 // Match the edge proxy ceiling, leaving room for long-context JSON and media.
 export const DEFAULT_GATEWAY_MAX_BODY_BYTES = 128 * 1024 * 1024;
@@ -23,7 +24,12 @@ const policyFields = z.strictObject({
     .default(DEFAULT_GATEWAY_MAX_BODY_BYTES),
   clientMtlsRequired: z.boolean().default(false),
   dlpRules: z.array(rule).max(100).default([]),
-  wafRules: z.array(rule).max(100).default([])
+  wafRules: z.array(rule).max(100).default([]),
+  /** Model services members of the tenant may not use, by service id. */
+  disabledModelServices: z
+    .array(z.string().regex(/^Model\/[a-z0-9-]+\/[a-z0-9-]+$/))
+    .max(500)
+    .default([])
 });
 export const gatewaySecurityPolicySchema = policyFields.superRefine((policy, context) => {
   if (policy.dlpEnabled && !policy.dlpRules.length)
@@ -74,6 +80,7 @@ export class GatewaySecurityPolicyService {
         [tenantId, JSON.stringify(policy), userId]
       );
       await client.query('COMMIT');
+      applyModelServicePolicy(tenantId, policy);
       return { tenantId, ...policy };
     } catch (error) {
       await client.query('ROLLBACK');

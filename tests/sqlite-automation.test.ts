@@ -4,11 +4,14 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import {
-  SqliteAutomationStore,
+  openSqliteAutomationStore,
   AutomationDispatcher,
   automationSessionProjection,
+  type AutomationWork,
   type TaskCommand
 } from '@keeco/automation';
+import type { RunRecord } from '@keeco/agent-runtime';
+import { openSqliteAutomationExecutionRecords } from '../packages/execution-plane/src/automation-sqlite.js';
 import { newEntityId } from '@keeco/ids';
 import { truncateText } from '@keeco/contracts/utf8';
 
@@ -27,7 +30,7 @@ it('persists owner-scoped commands and missed occurrences, fences recovery and p
     schedule: { kind: 'daily', time: '09:00', timezone: 'Asia/Shanghai' },
     idempotencyKey: 'save'
   };
-  let store = await SqliteAutomationStore.open(db, { now: () => now });
+  let store = await openSqliteAutomationStore(db, { now: () => now });
   try {
     const [task, replay] = await Promise.all([
       store.write(actor, command),
@@ -42,7 +45,7 @@ it('persists owner-scoped commands and missed occurrences, fences recovery and p
     });
     await db.close();
     db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
-    store = await SqliteAutomationStore.open(db, { now: () => now });
+    store = await openSqliteAutomationStore(db, { now: () => now });
     expect(await store.get(actor, task.id)).toEqual(task);
     now = new Date('2026-10-03T01:00:00Z');
     for (let i = 0; i < 3; i++)
@@ -93,7 +96,7 @@ it('reuses a persisted prepared handoff after a lost admission response and canc
   const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
   let now = new Date('2026-10-01T00:00:00Z');
   const actor = { tenantId: newEntityId(), userId: newEntityId() };
-  const store = await SqliteAutomationStore.open(db, { now: () => now });
+  const store = await openSqliteAutomationStore(db, { now: () => now });
   let started = 0;
   let lost = true;
   const admitted = new Map<string, string>();
@@ -138,12 +141,12 @@ it('reuses a persisted prepared handoff after a lost admission response and canc
   }
 });
 
-it('orders listRuns by createdAt DESC, id DESC across limit and task filters including deep JSON fallback', async () => {
+it('orders listRuns by createdAt DESC, id DESC across limit and task filters', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-automation-list-runs-'));
   const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
   let now = new Date('2026-10-01T00:00:00.000Z');
   const actor = { tenantId: newEntityId(), userId: newEntityId() };
-  const store = await SqliteAutomationStore.open(db, { now: () => now });
+  const store = await openSqliteAutomationStore(db, { now: () => now });
   try {
     const t1 = await store.write(actor, {
       name: 'Task 1',
@@ -175,64 +178,24 @@ it('orders listRuns by createdAt DESC, id DESC across limit and task filters inc
     expect((await store.listRuns(actor, t1.id, 1))[0]?.taskId).toBe(t1.id);
     expect((await store.listRuns(actor, t2.id, 1))[0]?.taskId).toBe(t2.id);
 
-    // Deep JSON on newest run falls into nonSqlRuns and still preserves exact DESC order & limit.
-    let nested: object = {};
-    for (let depth = 0; depth < 1200; depth++) nested = { nested };
-    const newest = all[0]!;
-    const rawFacts = JSON.parse(
-      String(
-        (await db.query('SELECT facts FROM automation_runs WHERE id=?', [newest.id])).rows[0]!.facts
-      )
+    // Another owner's run in the same tenant stays out of the page.
+    await db.query(
+      `INSERT INTO automation_runs(id, tenant_id, owner_user_id, task_id, status, scheduled_at,
+        input, fence, attempts, available_at, created_at)
+        SELECT 'other-owner', tenant_id, ?, task_id, status, '2026-10-05T00:00:00.000Z', input,
+          fence, attempts, available_at, '2026-10-05T00:00:00.000Z'
+          FROM automation_runs WHERE id=?`,
+      [newEntityId(), all[0]!.id]
     );
-    await db.query('UPDATE automation_runs SET facts=? WHERE id=?', [
-      JSON.stringify({ ...rawFacts, deep: nested }),
-      newest.id
+    const newest = all[0]!;
+    expect((await store.listRuns(actor, undefined, 2)).map((r) => r.id)).toEqual([
+      all[0]!.id,
+      all[1]!.id
     ]);
-    expect(
-      (await db.query('SELECT json_valid(facts) AS v FROM automation_runs WHERE id=?', [newest.id]))
-        .rows[0]?.v
-    ).toBe(0);
-    await db.query("INSERT INTO automation_runs VALUES('corrupt-id',?,?,?,'2026-10-04','{bad')", [
-      t1.id,
-      actor.tenantId,
-      actor.userId
-    ]);
-    // Deep-JSON row owned in SQL by another user must stay excluded even if embedded JSON claims actor.
-    const otherUserId = newEntityId();
-    await db.query("INSERT INTO automation_runs VALUES('other-owner-deep',?,?,?,'2026-10-05',?)", [
-      t1.id,
-      actor.tenantId,
-      otherUserId,
-      JSON.stringify({
-        ...rawFacts,
-        run: { ...rawFacts.run, id: 'other-owner-deep', createdAt: '2026-10-05T00:00:00.000Z' },
-        deep: nested
-      })
-    ]);
-    const limitedAfterDeep = await store.listRuns(actor, undefined, 2);
-    expect(limitedAfterDeep.map((r) => r.id)).toEqual([all[0]!.id, all[1]!.id]);
     expect((await store.listRuns(actor, '', 2)).map((r) => r.id)).toEqual([all[0]!.id, all[1]!.id]);
     expect((await store.listRuns(actor, undefined, 1, newest.id)).map((r) => r.id)).toEqual([
       newest.id
     ]);
-    // Mismatched embedded run.taskId with valid JSON must not truncate a task-scoped page to empty.
-    await db.query("INSERT INTO automation_runs VALUES('mismatched-task',?,?,?,'2026-10-06',?)", [
-      t2.id,
-      actor.tenantId,
-      actor.userId,
-      JSON.stringify({
-        ...rawFacts,
-        run: {
-          ...rawFacts.run,
-          id: 'mismatched-task',
-          taskId: t1.id,
-          createdAt: '2026-10-06T00:00:00.000Z'
-        }
-      })
-    ]);
-    const t2Filtered = await store.listRuns(actor, t2.id, 1);
-    expect(t2Filtered).toHaveLength(1);
-    expect(t2Filtered[0]?.taskId).toBe(t2.id);
   } finally {
     await db.close();
     await rm(root, { recursive: true, force: true });
@@ -278,4 +241,122 @@ it('never yields a title ending in a lone surrogate when an emoji straddles the 
     title: prefix
   });
   expect(LONE_SURROGATE.test(row.title)).toBe(false);
+});
+
+it('coalesces change observations before the durable availability window', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-automation-changes-'));
+  const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
+  try {
+    let now = new Date('2026-12-02T01:00:00Z');
+    const store = await openSqliteAutomationStore(db, { now: () => now });
+    const actor = { tenantId: newEntityId(), userId: newEntityId() };
+    const task = await store.write(actor, {
+      enabled: true,
+      name: 'Changes',
+      prompt: 'Report',
+      agentId: newEntityId(),
+      targetSessionId: newEntityId(),
+      schedule: {
+        kind: 'change',
+        timezone: 'UTC',
+        source: 'sample',
+        resource: 'owner',
+        coalesceMs: 90_000
+      }
+    });
+    expect(await store.observeChange(task, 'initial')).toBe(false);
+    expect(await store.observeChange(task, 'first')).toBe(true);
+    now = new Date(now.getTime() + 30_000);
+    expect(await store.observeChange(task, 'last')).toBe(false);
+    expect(await store.claim()).toBeNull();
+    now = new Date(now.getTime() + 60_000);
+    const run = (await store.claim())!;
+    expect(run.input.targetSessionId).toBe(task.targetSessionId);
+    expect(await store.savePrepared(run, { sealed: true })).toBe(true);
+    expect(await store.started(run, newEntityId())).toBe(true);
+    const executing = (await store.claim())!;
+    expect(await store.finish(executing, 'succeeded')).toBe(true);
+    expect(await store.observeChange(task, 'last')).toBe(false);
+    expect(await store.listRuns(actor)).toHaveLength(1);
+  } finally {
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('converts recorded executions in place and keeps one native Run per occurrence', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-automation-executions-'));
+  const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
+  try {
+    await db.migrate('automation-executions', 1, [
+      {
+        sql: 'CREATE TABLE automation_executions(occurrence_id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,record TEXT NOT NULL)'
+      }
+    ]);
+    const legacy = JSON.stringify({
+      id: 'exe-1',
+      tenantId: 't',
+      ownerUserId: 'u',
+      nativeRunId: 'run-1',
+      workspaceId: 'w',
+      agent: { agentId: 'a', revisionId: 'r', installationId: 'i' },
+      triggerId: 'task',
+      triggerKind: 'schedule',
+      createdAt: '2026-10-01T00:00:00.000Z'
+    });
+    await db.transaction([
+      { sql: 'INSERT INTO automation_executions VALUES(?,?,?)', params: ['occ-1', 't', legacy] },
+      { sql: 'INSERT INTO automation_executions VALUES(?,?,?)', params: ['occ-2', 't', '{"id":'] }
+    ]);
+    const records = await openSqliteAutomationExecutionRecords(db);
+    expect(await records.get('t', 'occ-1')).toEqual({
+      id: 'exe-1',
+      tenantId: 't',
+      ownerUserId: 'u',
+      nativeRunId: 'run-1',
+      workspaceId: 'w'
+    });
+    expect(await records.get('other', 'occ-1')).toBeNull();
+    expect(await records.get('t', 'occ-2')).toBeNull();
+    expect(
+      (
+        await db.query(
+          "SELECT native_run_id AS run, owner_user_id AS owner, agent_id AS agent FROM automation_executions WHERE occurrence_id='occ-1'"
+        )
+      ).rows
+    ).toEqual([{ run: 'run-1', owner: 'u', agent: 'a' }]);
+    expect(
+      (await db.query('SELECT record FROM automation_executions_v1 ORDER BY occurrence_id')).rows
+    ).toEqual([{ record: legacy }, { record: '{"id":' }]);
+
+    const work = (id: string) =>
+      ({
+        run: { id, tenantId: 't', ownerUserId: 'u', taskId: 'task' },
+        input: {}
+      }) as AutomationWork;
+    const run = {
+      id: 'run-3',
+      tenantId: 't',
+      workspaceId: 'w',
+      createdAt: new Date('2026-10-02T00:00:00.000Z')
+    } as unknown as RunRecord;
+    const [first, replay] = await Promise.all([
+      records.record(work('occ-3'), run, null),
+      records.record(work('occ-3'), run, null)
+    ]);
+    expect(replay).toBe(first);
+    expect(await records.get('t', 'occ-3')).toMatchObject({ id: first, nativeRunId: 'run-3' });
+    await expect(records.record(work('occ-3'), { ...run, id: 'run-4' }, null)).rejects.toThrow(
+      'Automation execution identity conflict'
+    );
+    await expect(records.record(work('occ-2'), run, null)).rejects.toThrow(
+      'Automation execution identity conflict'
+    );
+    await expect(records.record(work('occ-1'), { ...run, id: 'run-1' }, null)).resolves.toBe(
+      'exe-1'
+    );
+  } finally {
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+  }
 });

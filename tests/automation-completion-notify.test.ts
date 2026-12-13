@@ -6,7 +6,7 @@ import { SqliteDatabase } from '@keeco/storage';
 import {
   AutomationAdmissionRefused,
   AutomationDispatcher,
-  SqliteAutomationStore,
+  openSqliteAutomationStore,
   automationRunNotifier,
   type AutomationRunSettled
 } from '@keeco/automation';
@@ -22,7 +22,7 @@ it('notifies the owner sink after settled runs and survives a throwing sink', as
   const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
   let now = new Date('2026-11-13T00:00:00Z');
   const actor = { tenantId: newEntityId(), userId: newEntityId() };
-  const store = await SqliteAutomationStore.open(db, { now: () => now });
+  const store = await openSqliteAutomationStore(db, { now: () => now });
   const settled: AutomationRunSettled[] = [];
   const sink = {
     create: async (input: { sourceKey?: string; title: string }) => {

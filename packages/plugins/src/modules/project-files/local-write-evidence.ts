@@ -9,6 +9,7 @@ import type {
   ProjectFileView
 } from '@keeco/contracts';
 import type { SqliteDatabase } from '@keeco/storage/local';
+import { unconfirmedEffect } from '@keeco/session/portable';
 import { ProjectError, lineChangeStat, type ProjectActor } from '../sessions/index.js';
 
 const conflict = () =>
@@ -173,196 +174,207 @@ export async function writeLocalFileOnce(input: {
   const row = (
     await db.query('SELECT * FROM local_folder_write_evidence WHERE run_id=? AND call_id=?', keys)
   ).rows[0];
-  let evidence: Evidence;
-  const directory = dirname(absolute);
-  if (row) {
-    evidence = JSON.parse(String(row.evidence));
-    if (
-      row.active_fence !== ref.writerFence ||
-      row.attempt_id !== ref.attemptId ||
-      row.binding_digest !== ref.bindingDigest ||
-      row.runtime_session_id !== ref.runtimeSessionId ||
-      evidence.scope !== scope ||
-      evidence.parent !== stat(directory)?.identity
-    )
-      throw conflict();
-    await input.validate();
-    if (
-      row.reviewed_inputs &&
-      (
-        await db.query(
-          `SELECT 1 FROM agent_run_inputs WHERE run_id=?
+  // Once an evidence record exists, the run ledger accepts only a success or an
+  // unknown effect for this call. Every later failure is therefore unconfirmed.
+  let recorded = !!row;
+  const write = async (): Promise<ProjectFileChange> => {
+    let evidence: Evidence;
+    const directory = dirname(absolute);
+    if (row) {
+      evidence = JSON.parse(String(row.evidence));
+      if (
+        row.active_fence !== ref.writerFence ||
+        row.attempt_id !== ref.attemptId ||
+        row.binding_digest !== ref.bindingDigest ||
+        row.runtime_session_id !== ref.runtimeSessionId ||
+        evidence.scope !== scope ||
+        evidence.parent !== stat(directory)?.identity
+      )
+        throw conflict();
+      await input.validate();
+      if (
+        row.reviewed_inputs &&
+        (
+          await db.query(
+            `SELECT 1 FROM agent_run_inputs WHERE run_id=?
       AND (processed_at IS NULL OR processed_event_seq IS NULL) AND (session_event_seq IS NULL OR accepted_at IS NULL
       OR legacy_processed_at IS NOT NULL OR input_id NOT IN (SELECT value FROM json_each(?))) LIMIT 1`,
-          [ref.runId, String(row.reviewed_inputs)]
-        )
-      ).rows.length
-    )
-      throw new Error('input-pending');
-    if (row.file_result) return JSON.parse(String(row.file_result)) as ProjectFileView;
-  } else {
-    const before = stat(absolute);
-    const original = await input.read();
-    const observed = await input.observe(original?.bytes ?? null);
-    if (original ? observed.version !== expectedVersion : expectedVersion !== 0) throw conflict();
-    if (original && (original.bytes.includes(0) || !isUtf8(original.bytes)))
-      throw new ProjectError('project_file_invalid_path', '二进制文件不能通过文本工具修改。');
-    if (JSON.stringify(before) !== JSON.stringify(stat(absolute))) throw conflict();
-    const stage = '.keeco-write-' + randomBytes(16).toString('hex');
-    const privateDirectory = join(directory, stage);
-    await mkdir(privateDirectory, { mode: 0o700 });
-    const parent = stat(directory);
-    const privateStat = stat(privateDirectory);
-    if (!parent?.directory || !privateStat?.directory) throw conflict();
-    const temporary = join(privateDirectory, 'content');
-    const file = await open(temporary, 'wx', 0o600);
-    const created = stat(temporary);
-    if (!created?.file) {
-      await file.close();
-      throw conflict();
-    }
-    // Record the allocated inode before placing any user content in it. A
-    // process death during staging can resume from this empty/partial file.
-    evidence = {
-      scope,
-      prepared: false,
-      mode: original?.mode ?? 0o600,
-      parent: parent.identity,
-      directory,
-      before,
-      stage,
-      stageDirectory: privateStat.identity,
-      staged: created,
-      changes: lineChangeStat(original ? original.bytes.toString('utf8') : null, content)
-    };
-    try {
-      await file.close();
-      await input.validate();
-      await db.query(
-        `INSERT INTO local_folder_write_evidence
+            [ref.runId, String(row.reviewed_inputs)]
+          )
+        ).rows.length
+      )
+        throw new Error('input-pending');
+      if (row.file_result) return JSON.parse(String(row.file_result)) as ProjectFileChange;
+    } else {
+      const before = stat(absolute);
+      const original = await input.read();
+      const observed = await input.observe(original?.bytes ?? null);
+      if (original ? observed.version !== expectedVersion : expectedVersion !== 0) throw conflict();
+      if (original && (original.bytes.includes(0) || !isUtf8(original.bytes)))
+        throw new ProjectError('project_file_invalid_path', '二进制文件不能通过文本工具修改。');
+      if (JSON.stringify(before) !== JSON.stringify(stat(absolute))) throw conflict();
+      const stage = '.keeco-write-' + randomBytes(16).toString('hex');
+      const privateDirectory = join(directory, stage);
+      await mkdir(privateDirectory, { mode: 0o700 });
+      const parent = stat(directory);
+      const privateStat = stat(privateDirectory);
+      if (!parent?.directory || !privateStat?.directory) throw conflict();
+      const temporary = join(privateDirectory, 'content');
+      const file = await open(temporary, 'wx', 0o600);
+      const created = stat(temporary);
+      if (!created?.file) {
+        await file.close();
+        throw conflict();
+      }
+      // Record the allocated inode before placing any user content in it. A
+      // process death during staging can resume from this empty/partial file.
+      evidence = {
+        scope,
+        prepared: false,
+        mode: original?.mode ?? 0o600,
+        parent: parent.identity,
+        directory,
+        before,
+        stage,
+        stageDirectory: privateStat.identity,
+        staged: created,
+        changes: lineChangeStat(original ? original.bytes.toString('utf8') : null, content)
+      };
+      try {
+        await file.close();
+        await input.validate();
+        await db.query(
+          `INSERT INTO local_folder_write_evidence
         (run_id,call_id,attempt_id,runtime_session_id,binding_digest,original_fence,active_fence,original_generation,evidence)
         VALUES (?,?,?,?,?,?,?,?,?)`,
-        [
-          ...keys,
-          ref.attemptId,
-          ref.runtimeSessionId,
-          ref.bindingDigest,
-          ref.writerFence,
-          ref.writerFence,
-          ref.generation,
-          JSON.stringify(evidence)
-        ]
-      );
-    } catch (error) {
-      discardLocalWriteStage(JSON.stringify(evidence));
-      throw error;
-    }
-  }
-  if (!/^\.keeco-write-[a-f0-9]{32}$/.test(evidence.stage)) throw conflict();
-  // The first v1 owner staged a single file directly in the parent, then
-  // recorded the fully synced inode. No unprepared content used that form.
-  const legacyStage = !evidence.stageDirectory;
-  const privateDirectory = join(directory, evidence.stage);
-  const temporary = legacyStage ? privateDirectory : join(privateDirectory, 'content');
-  await input.validate();
-  if (stat(directory)?.identity !== evidence.parent) throw conflict();
-  const stageDirectory = legacyStage ? null : stat(privateDirectory);
-  if (stageDirectory && stageDirectory.identity !== evidence.stageDirectory) throw conflict();
-  if (evidence.prepared === false) {
-    if (
-      stageDirectory?.identity !== evidence.stageDirectory ||
-      JSON.stringify(stat(absolute)) !== JSON.stringify(evidence.before)
-    )
-      throw conflict();
-    // A process can die after restoring a read-only final mode but before
-    // sealing the staged revision. Re-open only that same still-private inode.
-    let writable = true;
-    const file = await open(temporary, constants.O_RDWR | constants.O_NOFOLLOW).catch((error) => {
-      if ((error as NodeJS.ErrnoException).code !== 'EACCES') throw error;
-      writable = false;
-      return open(temporary, constants.O_RDONLY | constants.O_NOFOLLOW);
-    });
-    try {
-      const fd = await file.stat({ bigint: true });
-      if (
-        [fd.dev, fd.ino, fd.birthtimeNs].join('/') !== evidence.staged.identity ||
-        fd.nlink !== 1n ||
-        !fd.isFile()
-      )
-        throw conflict();
-      if (writable) {
-        await file.truncate(0);
-        await file.writeFile(next);
-        await file.chmod(
-          evidence.mode ??
-            (evidence.before ? Number(evidence.before.revision.split('/')[1]) & 0o777 : 0o600)
+          [
+            ...keys,
+            ref.attemptId,
+            ref.runtimeSessionId,
+            ref.bindingDigest,
+            ref.writerFence,
+            ref.writerFence,
+            ref.generation,
+            JSON.stringify(evidence)
+          ]
         );
-        await file.sync();
-      } else if (
-        fd.size !== BigInt(next.length) ||
-        Number(fd.mode & 0o777n) !== evidence.mode ||
-        !(await file.readFile()).equals(next)
+      } catch (error) {
+        discardLocalWriteStage(JSON.stringify(evidence));
+        throw error;
+      }
+      recorded = true;
+    }
+    if (!/^\.keeco-write-[a-f0-9]{32}$/.test(evidence.stage)) throw conflict();
+    // The first v1 owner staged a single file directly in the parent, then
+    // recorded the fully synced inode. No unprepared content used that form.
+    const legacyStage = !evidence.stageDirectory;
+    const privateDirectory = join(directory, evidence.stage);
+    const temporary = legacyStage ? privateDirectory : join(privateDirectory, 'content');
+    await input.validate();
+    if (stat(directory)?.identity !== evidence.parent) throw conflict();
+    const stageDirectory = legacyStage ? null : stat(privateDirectory);
+    if (stageDirectory && stageDirectory.identity !== evidence.stageDirectory) throw conflict();
+    if (evidence.prepared === false) {
+      if (
+        stageDirectory?.identity !== evidence.stageDirectory ||
+        JSON.stringify(stat(absolute)) !== JSON.stringify(evidence.before)
       )
         throw conflict();
-    } finally {
-      await file.close();
-    }
-    const ready = stat(temporary);
-    if (ready?.identity !== evidence.staged.identity || ready.links !== 1) throw conflict();
-    evidence = { ...evidence, staged: ready, prepared: true };
-    await db.query(
-      'UPDATE local_folder_write_evidence SET evidence=? WHERE run_id=? AND call_id=?',
-      [JSON.stringify(evidence), ...keys]
-    );
-    await input.validate();
-    if (
-      stat(directory)?.identity !== evidence.parent ||
-      stat(privateDirectory)?.identity !== evidence.stageDirectory
-    )
-      throw conflict();
-  }
-  const current = stat(absolute);
-  const staged = stat(temporary);
-  // rename consumes the staged directory entry. An independently produced
-  // file with the same bytes cannot satisfy physical identity and provenance.
-  if (current?.identity === evidence.staged.identity) {
-    if (!current.file || current.modified !== evidence.staged.modified) throw conflict();
-    // link-based create may have died between its two synchronous syscalls.
-    if (staged) {
-      if (evidence.before || staged.identity !== current.identity || current.links !== 2)
+      // A process can die after restoring a read-only final mode but before
+      // sealing the staged revision. Re-open only that same still-private inode.
+      let writable = true;
+      const file = await open(temporary, constants.O_RDWR | constants.O_NOFOLLOW).catch((error) => {
+        if ((error as NodeJS.ErrnoException).code !== 'EACCES') throw error;
+        writable = false;
+        return open(temporary, constants.O_RDONLY | constants.O_NOFOLLOW);
+      });
+      try {
+        const fd = await file.stat({ bigint: true });
+        if (
+          [fd.dev, fd.ino, fd.birthtimeNs].join('/') !== evidence.staged.identity ||
+          fd.nlink !== 1n ||
+          !fd.isFile()
+        )
+          throw conflict();
+        if (writable) {
+          await file.truncate(0);
+          await file.writeFile(next);
+          await file.chmod(
+            evidence.mode ??
+              (evidence.before ? Number(evidence.before.revision.split('/')[1]) & 0o777 : 0o600)
+          );
+          await file.sync();
+        } else if (
+          fd.size !== BigInt(next.length) ||
+          Number(fd.mode & 0o777n) !== evidence.mode ||
+          !(await file.readFile()).equals(next)
+        )
+          throw conflict();
+      } finally {
+        await file.close();
+      }
+      const ready = stat(temporary);
+      if (ready?.identity !== evidence.staged.identity || ready.links !== 1) throw conflict();
+      evidence = { ...evidence, staged: ready, prepared: true };
+      await db.query(
+        'UPDATE local_folder_write_evidence SET evidence=? WHERE run_id=? AND call_id=?',
+        [JSON.stringify(evidence), ...keys]
+      );
+      await input.validate();
+      if (
+        stat(directory)?.identity !== evidence.parent ||
+        stat(privateDirectory)?.identity !== evidence.stageDirectory
+      )
         throw conflict();
-      unlinkSync(temporary);
     }
-  } else {
+    const current = stat(absolute);
+    const staged = stat(temporary);
+    // rename consumes the staged directory entry. An independently produced
+    // file with the same bytes cannot satisfy physical identity and provenance.
+    if (current?.identity === evidence.staged.identity) {
+      if (!current.file || current.modified !== evidence.staged.modified) throw conflict();
+      // link-based create may have died between its two synchronous syscalls.
+      if (staged) {
+        if (evidence.before || staged.identity !== current.identity || current.links !== 2)
+          throw conflict();
+        unlinkSync(temporary);
+      }
+    } else {
+      if (
+        JSON.stringify(staged) !== JSON.stringify(evidence.staged) ||
+        JSON.stringify(current) !== JSON.stringify(evidence.before)
+      )
+        throw conflict();
+      if (evidence.before) renameSync(temporary, absolute);
+      else {
+        linkSync(temporary, absolute);
+        unlinkSync(temporary);
+      }
+    }
+    if (stageDirectory) discardLocalWriteStage(JSON.stringify(evidence));
+    const installed = stat(absolute);
+    if (installed?.identity !== evidence.staged.identity || installed.links !== 1) throw conflict();
+    const verified = await input.read();
     if (
-      JSON.stringify(staged) !== JSON.stringify(evidence.staged) ||
-      JSON.stringify(current) !== JSON.stringify(evidence.before)
+      !verified ||
+      !verified.bytes.equals(next) ||
+      JSON.stringify(stat(absolute)) !== JSON.stringify(installed)
     )
       throw conflict();
-    if (evidence.before) renameSync(temporary, absolute);
-    else {
-      linkSync(temporary, absolute);
-      unlinkSync(temporary);
-    }
-  }
-  if (stageDirectory) discardLocalWriteStage(JSON.stringify(evidence));
-  const installed = stat(absolute);
-  if (installed?.identity !== evidence.staged.identity || installed.links !== 1) throw conflict();
-  const verified = await input.read();
-  if (
-    !verified ||
-    !verified.bytes.equals(next) ||
-    JSON.stringify(stat(absolute)) !== JSON.stringify(installed)
-  )
-    throw conflict();
-  await input.validate();
-  const file: ProjectFileChange = {
-    ...(await input.observe(verified.bytes)),
-    ...(evidence.changes ? { changes: evidence.changes } : {})
+    await input.validate();
+    const file: ProjectFileChange = {
+      ...(await input.observe(verified.bytes)),
+      ...(evidence.changes ? { changes: evidence.changes } : {})
+    };
+    await db.query(
+      'UPDATE local_folder_write_evidence SET file_result=? WHERE run_id=? AND call_id=?',
+      [JSON.stringify(file), ...keys]
+    );
+    return file;
   };
-  await db.query(
-    'UPDATE local_folder_write_evidence SET file_result=? WHERE run_id=? AND call_id=?',
-    [JSON.stringify(file), ...keys]
-  );
-  return file;
+  try {
+    return await write();
+  } catch (error) {
+    throw recorded ? unconfirmedEffect(error) : error;
+  }
 }

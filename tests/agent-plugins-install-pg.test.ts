@@ -5,9 +5,9 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool } from '@keeco/storage';
-import { ArtifactService, PgArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
-import { PgPluginPlatformStore, StandardPluginService } from '@keeco/plugin-platform';
+import { createPool, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
+import { ArtifactService, InMemoryBlobStore, SqlArtifactMetaStore } from '@keeco/artifacts';
+import { pgPluginPlatformStore, StandardPluginService } from '@keeco/plugin-platform';
 import {
   PLUGIN_SCHEMA,
   importManifestPackage,
@@ -73,11 +73,14 @@ pgSuite('standard plugin PostgreSQL persistence and atomicity', () => {
         const supply = toStandardPackageSupply(parsed.pkg);
         const blobs = new InMemoryBlobStore();
         const options = {
-          artifacts: new ArtifactService(new PgArtifactMetaStore(pool), blobs),
+          artifacts: new ArtifactService(
+            new SqlArtifactMetaStore(postgresEngine(pool), postgresIsolatedEngine(pool)),
+            blobs
+          ),
           authority: { authorize: async () => true }
         };
         const owner = { kind, id: kind === 'account' ? newEntityId() : actor.tenantId };
-        const store = new PgPluginPlatformStore(pool, () => Promise.resolve(owner));
+        const store = pgPluginPlatformStore(pool, () => Promise.resolve(owner));
         const service = new StandardPluginService(store, options);
         const rev = await service.importPackage(actor, supply, 'delivery');
         expect(rev.owner).toEqual(owner);
@@ -88,10 +91,13 @@ pgSuite('standard plugin PostgreSQL persistence and atomicity', () => {
         expect(install.owner).toEqual(rev.owner);
         // New stores/services own no process-local package/control state.
         const reopened = new StandardPluginService(
-          new PgPluginPlatformStore(pool, () => Promise.resolve(owner)),
+          pgPluginPlatformStore(pool, () => Promise.resolve(owner)),
           {
             ...options,
-            artifacts: new ArtifactService(new PgArtifactMetaStore(pool), blobs)
+            artifacts: new ArtifactService(
+              new SqlArtifactMetaStore(postgresEngine(pool), postgresIsolatedEngine(pool)),
+              blobs
+            )
           }
         );
         expect((await reopened.importPackage(actor, supply, 'delivery')).packageId).toBe(
@@ -125,7 +131,7 @@ pgSuite('standard plugin PostgreSQL persistence and atomicity', () => {
         expect(race.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
         expect(race.filter((r) => r.status === 'rejected')).toHaveLength(1);
         const reassigned = new StandardPluginService(
-          new PgPluginPlatformStore(pool, () => Promise.resolve({ ...owner, id: newEntityId() })),
+          pgPluginPlatformStore(pool, () => Promise.resolve({ ...owner, id: newEntityId() })),
           options
         );
         await expect(reassigned.inspect(actor, install.id)).rejects.toThrow(

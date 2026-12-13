@@ -15,10 +15,6 @@ test-results/
 .local/
 public/ui/
 public/.ui-*/
-docs/site/build/
-docs/site/.docusaurus/
-src/documentation/.docusaurus/
-src/documentation/build/
 scripts/acceptance/resource-document/build/
 .vitest/
 runtime/mobile-auth-build/

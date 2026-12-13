@@ -4,9 +4,12 @@ import { mobileSpeechPayloads } from '@keeco/contracts/mobile-native-bridge';
 import {
   AsrError,
   AsrService,
-  SqliteAsrStore,
+  openSqliteAsrStore,
   guardSpeechStream,
   dialOpenAICompatibleWithSocket,
+  asrPreferenceRoutes,
+  asrRefusal,
+  type AsrPreferenceRouteContext,
   type AsrStreamClient,
   type SpeechSocketDialer
 } from '@keeco/asr/portable';
@@ -18,6 +21,8 @@ import {
   type TrustedAadSecretsFacility
 } from './trusted-account-connection-entries.js';
 import { TrustedEntryFailure, type TrustedEntryHandler } from './trusted-engine-core.js';
+import { RouteError } from '@keeco/contracts/host-route';
+import { refused, trustedRouteEntry } from './trusted-route-entry.js';
 
 type SpeechEvent =
   | { type: 'partial' | 'final'; text: string }
@@ -56,7 +61,7 @@ export async function openTrustedSpeech(options: {
       userId: account.scope.userId
     };
   };
-  const store = await SqliteAsrStore.open(
+  const store = await openSqliteAsrStore(
     options.driver,
     new MobileSecretsOutboundSealer(options.secrets)
   );
@@ -109,43 +114,6 @@ export async function openTrustedSpeech(options: {
         const current = await actor();
         if (operation === 'speech.models')
           return { models: (await options.connectedModels?.speechModels(current)) ?? [] };
-        if (operation === 'speech.preference.get')
-          return {
-            ...(await service.getPreferenceView(current.tenantId, current.userId)),
-            mode: 'stream',
-            availableProviders: ['openai_compatible'],
-            availableModes: ['stream']
-          };
-        if (operation === 'speech.preference.save') {
-          const input = mobileSpeechPayloads['speech.preference.save'].parse(raw);
-          if (input.mode !== 'stream')
-            throw new AsrError('asr_invalid', '此设备支持流式语音识别。');
-          if (input.provider && input.provider !== 'openai_compatible')
-            throw new AsrError(
-              'asr_invalid',
-              '此设备暂不支持该个人语音服务，请选择已授权的转写模型或 OpenAI 兼容服务。'
-            );
-          if (input.providerConfig?.baseUrl) {
-            let url: URL;
-            try {
-              url = new URL(input.providerConfig.baseUrl);
-            } catch {
-              throw new AsrError('asr_invalid', '个人语音服务需要安全的 WSS 地址。');
-            }
-            if (url.protocol !== 'wss:' || url.username || url.password)
-              throw new AsrError('asr_invalid', '个人语音服务需要安全的 WSS 地址。');
-          }
-          await service.updatePreference(current.tenantId, current.userId, {
-            mode: input.mode,
-            ...(input.provider !== undefined ? { provider: input.provider } : {}),
-            ...(input.providerConfig !== undefined ? { providerConfig: input.providerConfig } : {})
-          });
-          return {
-            ...(await service.getPreferenceView(current.tenantId, current.userId)),
-            availableProviders: ['openai_compatible'],
-            availableModes: ['stream']
-          };
-        }
         if (operation === 'speech.open') {
           if (opening + [...streams.values()].filter((stream) => !stream.ended).length >= 4)
             throw new AsrError('asr_unavailable', '正在进行的录音过多，请先结束其他录音。');
@@ -324,6 +292,48 @@ export async function openTrustedSpeech(options: {
           })
       );
   }
+  // The limits are this device's: one streaming provider over a secure socket.
+  const host: NonNullable<AsrPreferenceRouteContext['host']> = {
+    availableProviders: ['openai_compatible'],
+    availableModes: ['stream'],
+    admit(input) {
+      if (input.mode !== 'stream') throw new AsrError('asr_invalid', '此设备支持流式语音识别。');
+      if (input.provider && input.provider !== 'openai_compatible')
+        throw new AsrError(
+          'asr_invalid',
+          '此设备暂不支持该个人语音服务，请选择已授权的转写模型或 OpenAI 兼容服务。'
+        );
+      if (!input.providerConfig?.['baseUrl']) return;
+      let url: URL;
+      try {
+        url = new URL(input.providerConfig['baseUrl']);
+      } catch {
+        throw new AsrError('asr_invalid', '个人语音服务需要安全的 WSS 地址。');
+      }
+      if (url.protocol !== 'wss:' || url.username || url.password)
+        throw new AsrError('asr_invalid', '个人语音服务需要安全的 WSS 地址。');
+    }
+  };
+  for (const route of asrPreferenceRoutes)
+    entries.set(
+      route.operation,
+      trustedRouteEntry<AsrPreferenceRouteContext>(route, {
+        payload: {
+          safeParse: (raw) => mobileSpeechPayloads[route.operation].safeParse(raw ?? {})
+        },
+        invalid: refused(new RouteError(400, 'asr_request_invalid', '语音配置格式无效。')),
+        failure: (error) => refused(asrRefusal(error)),
+        async context() {
+          try {
+            const { tenantId, userId } = await actor();
+            return { tenantId, userId, service, host };
+          } catch (error) {
+            throw asrRefusal(error);
+          }
+        }
+      })
+    );
+
   return {
     service,
     entries,

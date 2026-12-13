@@ -8,16 +8,15 @@ import {
 } from './appNav';
 
 describe('appNav', () => {
-  it('reserves the main navigation for conversations, files and automation', () => {
-    expect(appNavItems.map((item) => item.key)).toEqual(['session', 'files', 'automation']);
-    for (const path of [
-      '/memory',
-      '/notifications',
-      '/authorizations',
-      '/market/skills',
-      '/knowledge',
-      '/matters'
-    ]) {
+  it('gives files and knowledge their own navigation entries', () => {
+    expect(appNavItems.map((item) => item.key)).toEqual([
+      'kee',
+      'session',
+      'files',
+      'knowledge',
+      'automation'
+    ]);
+    for (const path of ['/notifications', '/authorizations', '/market/skills', '/matters']) {
       expect(appNavSelectedKey(path)).toBeUndefined();
     }
   });
@@ -26,6 +25,9 @@ describe('appNav', () => {
     expect(appNavSelectedKey('/session/server-issued-id')).toBe('session');
     expect(appNavSelectedKey('/files')).toBe('files');
     expect(appNavSelectedKey('/files/project')).toBe('files');
+    expect(appNavSelectedKey('/knowledge')).toBe('knowledge');
+    expect(appNavSelectedKey('/memory')).toBe('knowledge');
+    expect(appNavSelectedKey('/files', '?section=tenant')).toBe('knowledge');
   });
   it('keeps automation authoring and legacy purpose links on the automation item', () => {
     const automation = appNavItems.find((item) => item.key === 'automation')!;

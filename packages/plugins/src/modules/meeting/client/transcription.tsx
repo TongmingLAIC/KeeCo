@@ -84,8 +84,13 @@ export class MeetingTranscriptionController {
   constructor(
     private readonly handlers: MeetingTranscriptionHandlers,
     private readonly asrModelId?: string,
-    private readonly preparedAudio?: SpeechAudioSource
+    private readonly preparedAudio?: SpeechAudioSource,
+    private readonly gateSilence = false
   ) {}
+
+  get recognizedAudio() {
+    return this.capture?.recognizedAudio ?? null;
+  }
 
   get snapshot(): MeetingTranscriptionSnapshot {
     return {
@@ -141,6 +146,7 @@ export class MeetingTranscriptionController {
       {
         ...(this.preparedAudio ? { preparedAudio: this.preparedAudio } : {}),
         recordAudio: true,
+        gateSilence: this.gateSilence,
         reconnectSpeech: true,
         requireAudio: true,
         ...(this.handlers.onAudioCheckpoint

@@ -6,7 +6,7 @@ import { configSchema } from '@keeco/config';
 import { externalAgentProviderSchema, type ExternalAgentCatalog } from '@keeco/contracts';
 import { externalAgentPlugins } from '@keeco/plugins/external-agents';
 import { expect, it } from 'vitest';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { hostPluginBinding, setHostPluginEnabled } from './helpers/host-plugin.js';
 
 it.skipIf(process.platform === 'win32')(

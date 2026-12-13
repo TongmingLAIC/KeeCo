@@ -3,6 +3,8 @@ export interface DesktopLocalFolder {
   token: string;
   name: string;
   trusted: boolean;
+  /** Canonical display path of the folder selected in the native picker. */
+  path?: string;
   /** Opaque grouping for open folders on the same drive or mounted volume. */
   volumeId?: string;
   isVolumeRoot?: boolean;
@@ -24,6 +26,18 @@ export interface DesktopLocalEntry {
 export interface DesktopLocalFilePage {
   entries: DesktopLocalEntry[];
   next: { snapshot: string; offset: number } | null;
+}
+
+export type OpenDesktopManagedFile = (
+  parts: string[],
+  reveal: boolean
+) => Promise<'opened' | 'revealed'>;
+
+export function isPrivateArtifactPathSegment(segment: string): boolean {
+  const name = segment.toLowerCase();
+  return (
+    ['.blobs', '.revisions', '.keeco-trash'].includes(name) || name.startsWith('.keeco-write-')
+  );
 }
 
 export interface DesktopLocalFiles {

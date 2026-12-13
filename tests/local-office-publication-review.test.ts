@@ -14,6 +14,7 @@ vi.mock('../apps/api/src/local-data-models.js', () => ({
 }));
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
+  vi.useRealTimers();
   dispatch.mockReset();
   for (const close of cleanups.splice(0).reverse()) await close();
 });
@@ -199,6 +200,41 @@ it('resumes completed clause batches after a provider interruption and a service
     payloads.filter((payload) => !payload.candidateEvidence).flatMap((payload) => payload.claims)
   ).toHaveLength(5);
   expect(dispatch).toHaveBeenCalledTimes(3);
+});
+
+it('splits a slow Word review batch and checks every claim in the same export', async () => {
+  const w = await world('完成12篇，完成12篇');
+  const review = await w.open();
+  const publication = new AbortController();
+  const slowBatch = Promise.withResolvers<AbortSignal>();
+  const requests = { facts: [] as string[][], relations: [] as string[][] };
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  dispatch.mockImplementation(async (request) => {
+    const payload = JSON.parse(request.request.body.messages[1].content);
+    const ids = payload.claims.map((claim: { claimId: string }) => claim.claimId);
+    requests[payload.candidateEvidence ? 'relations' : 'facts'].push(ids);
+    if (ids.length === 1) return response(related(ids));
+    const signal: AbortSignal = request.request.signal;
+    return new Promise<Response>((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      slowBatch.resolve(signal);
+    });
+  });
+  const pending = review(w.context as never, w.document as never, publication.signal);
+  try {
+    const batchSignal = await slowBatch.promise;
+    await vi.advanceTimersToNextTimerAsync();
+    expect(batchSignal.aborted).toBe(true);
+    expect(publication.signal.aborted).toBe(false);
+    await expect(pending).resolves.toMatchObject({ documentDigest: w.document.digest });
+    expect(requests).toEqual({
+      facts: [['p1/0', 'p1/1'], ['p1/0'], ['p1/1']],
+      relations: [['p1/0'], ['p1/1']]
+    });
+  } finally {
+    publication.abort();
+    await pending.catch(() => {});
+  }
 });
 
 it('checks every presentation claim in bounded batches in both review passes', async () => {

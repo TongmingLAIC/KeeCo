@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import { ProviderCredentialResolver } from '@keeco/model-gateway';
 import type { ToolRuntime } from '@keeco/harness/runtime/tools';
 import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
@@ -151,7 +151,7 @@ try {
   );
   const database = host.runtime.context.sqliteDatabase;
   const facts = await (
-    await SqliteAuthorityCeilingSource.open(database)
+    await openSqliteAuthorityCeilingSource(database)
   ).ceiling({
     subject: { kind: 'local-owner', ownerId: owner.ownerId },
     workspaceId: config.runtime.workspaceId

@@ -99,19 +99,17 @@ describe('UsageInsightBoard', () => {
     });
 
     const metricGroup = screen.getByLabelText('用量指标');
-    expect(
-      within(metricGroup).getByRole('button', { name: /Token 用量\s*3,000\.00/ })
-    ).toBeTruthy();
+    expect(within(metricGroup).getByRole('button', { name: /Token 用量\s*3,000/ })).toBeTruthy();
     expect(within(metricGroup).getByRole('button', { name: /费用\s*￥3\.00/ })).toBeTruthy();
     expect(within(metricGroup).getByRole('button', { name: /请求数\s*5 次/ })).toBeTruthy();
     expect(within(metricGroup).getByText('输入')).toBeTruthy();
-    expect(within(metricGroup).getByText('1,200.00')).toBeTruthy();
+    expect(within(metricGroup).getByText('1,200')).toBeTruthy();
     expect(within(metricGroup).getByText('输出')).toBeTruthy();
-    expect(within(metricGroup).getByText('1,800.00')).toBeTruthy();
+    expect(within(metricGroup).getByText('1,800')).toBeTruthy();
     expect(within(metricGroup).getByText('隐式缓存命中')).toBeTruthy();
-    expect(within(metricGroup).getByText('90.00')).toBeTruthy();
+    expect(within(metricGroup).getByText('90')).toBeTruthy();
     expect(within(metricGroup).getByText('显式缓存读取')).toBeTruthy();
-    expect(within(metricGroup).getByText('30.00')).toBeTruthy();
+    expect(within(metricGroup).getByText('30')).toBeTruthy();
     expect(within(metricGroup).queryByText('显式缓存创建')).toBeNull();
     expect(within(metricGroup).getByText('成功')).toBeTruthy();
     expect(within(metricGroup).getByText('4 次')).toBeTruthy();
@@ -145,7 +143,9 @@ describe('UsageInsightBoard', () => {
     });
 
     const metricGroup = screen.getByLabelText('用量指标');
-    expect(within(metricGroup).getByRole('button', { name: /Token 用量\s*0\.00/ })).toBeTruthy();
+    expect(
+      within(metricGroup).getByRole('button', { name: /Token 用量\s*0(?![.\d])/ })
+    ).toBeTruthy();
     expect(within(metricGroup).getByRole('button', { name: /费用\s*￥0\.00/ })).toBeTruthy();
     expect(within(metricGroup).getByRole('button', { name: /请求数\s*0 次/ })).toBeTruthy();
   });
@@ -167,12 +167,12 @@ describe('UsageInsightBoard', () => {
     };
 
     expect(buildTrendTooltipRows(point, 'tokens')).toEqual([
-      ['总量', '1.50万'],
-      ['输入', '1.00万'],
-      ['输出', '5,000.00'],
-      ['隐式缓存命中', '70.00'],
-      ['显式缓存读取', '20.00'],
-      ['显式缓存创建', '10.00']
+      ['总量', '1.5万'],
+      ['输入', '1万'],
+      ['输出', '5,000'],
+      ['隐式缓存命中', '70'],
+      ['显式缓存读取', '20'],
+      ['显式缓存创建', '10']
     ]);
     expect(buildTrendTooltipRows(point, 'cost')).toEqual([['费用', '￥0.13']]);
     expect(buildTrendTooltipRows(point, 'requests')).toEqual([

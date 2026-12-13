@@ -1,4 +1,5 @@
 .office-page-settings {
+  container: office-page-settings / inline-size;
   font-size: 12px;
   color: var(--app-text, #303641);
 }
@@ -105,7 +106,7 @@
   margin: 10px 0 0;
   font-size: 12px;
 }
-@media (max-width: 480px) {
+@container office-page-settings (max-width: 400px) {
   .office-page-settings-body {
     grid-template-columns: minmax(0, 1fr);
     min-height: 0;
@@ -142,6 +143,42 @@
 .office-sheet-size-target {
   margin: 0;
   font-size: 12px;
+}
+
+.office-ppt-crop-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.office-ppt-crop-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.office-ppt-crop-field > span {
+  flex: 0 0 auto;
+}
+.office-ppt-crop-field .keeco-input-number {
+  flex: 1;
+  min-width: 0;
+}
+.office-ppt-crop-error {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 12px;
+  color: var(--keeco-color-error);
+}
+.office-ppt-columns-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.office-ppt-columns-field > span {
+  flex: 0 0 auto;
+}
+.office-ppt-columns-field .keeco-input-number {
+  flex: 1;
+  min-width: 0;
 }
 
 /* Include the edge gutter in the popup bounds used for overflow positioning. */

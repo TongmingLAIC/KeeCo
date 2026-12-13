@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SessionChangesCard } from './SessionChangesCard';
 import type { SessionItemView } from './types';
@@ -10,19 +10,15 @@ const office = vi.hoisted(() => ({
 vi.mock('@keeco/plugins/documents/client/OfficePreview', () => ({
   useOfficePreview: () => office
 }));
-vi.mock('./ArtifactCard', () => ({
-  ArtifactCard: ({
-    item,
-    onOpen
-  }: {
-    item: SessionItemView;
-    onOpen: (id: string, version: string) => void;
-  }) => {
-    const payload = item.payload as { resourceId: string; versionRef: string };
-    return (
-      <button onClick={() => onOpen(payload.resourceId, payload.versionRef)}>旅行总结.pdf</button>
-    );
-  }
+vi.mock('./SessionAccess', async (original) => ({
+  ...(await original<typeof import('./SessionAccess')>()),
+  useSessionApi: () => ({
+    describeSessionResource: async () => ({
+      name: '旅行总结.pdf',
+      mediaType: 'application/pdf',
+      contentLength: 42
+    })
+  })
 }));
 afterEach(() => {
   cleanup();
@@ -38,7 +34,7 @@ const artifact = (version: string): SessionItemView => ({
   audience: 'members',
   payload: { resourceId: 'file', versionRef: version }
 });
-it('opens only the latest result even when an older event arrives later, without counts or versions', () => {
+it('opens only the latest result even when an older event arrives later, without counts or versions', async () => {
   const onOpen = vi.fn();
   render(
     <SessionChangesCard
@@ -48,11 +44,15 @@ it('opens only the latest result even when an older event arrives later, without
       onOpenWorkingFile={vi.fn()}
     />
   );
+  const file = await screen.findByRole('button', { name: '旅行总结.pdf' });
+  expect(
+    within(screen.getByRole('navigation', { name: '文件夹路径' })).getByText('会话产物')
+  ).toBeTruthy();
   expect(screen.getAllByRole('button', { name: '旅行总结.pdf' })).toHaveLength(1);
   expect(screen.getByRole('region', { name: '产物与变更' }).textContent).not.toMatch(
     /版本|v[12]|个文件/
   );
-  fireEvent.click(screen.getByRole('button', { name: '旅行总结.pdf' }));
+  fireEvent.click(file);
   expect(onOpen).toHaveBeenCalledWith('file', 'v2');
 });
 it('returns to the working document and dismisses the card', () => {

@@ -30,7 +30,7 @@
  * whole is NOT yet portable, and this module does not claim it is.
  */
 
-import type { SqliteLocalOwnerStore, IdentityCryptoPort } from '@keeco/identity/portable';
+import type { LocalOwnerStore, IdentityCryptoPort } from '@keeco/identity/portable';
 import type { SqliteDriverPort } from '@keeco/storage/driver';
 
 import {
@@ -81,7 +81,7 @@ export interface MobileLocalHostOptions {
 }
 
 export interface MobileLocalHost {
-  readonly identity: SqliteLocalOwnerStore;
+  readonly identity: LocalOwnerStore;
   readonly authorizationCache: MobileAuthorizationCache;
   readonly secureStorage: MobileSecureStorage;
   readonly drafts: MobileDrafts;

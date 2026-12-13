@@ -24,7 +24,7 @@
   gap: 6px;
 }
 
-@media (max-width: 600px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .agent-input-request-card > footer button {
     flex: none;
     min-height: 40px;

@@ -1,17 +1,15 @@
-import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { useManagementFormDraft } from '@keeco/shared/auth/managementDrafts';
 import {
-  ProDescriptions,
   ProFormDigit,
   ProFormText,
   ProFormTreeSelect
 } from '@keeco/components/advanced/ProControls';
 import { useCan } from '@keeco/shared/auth';
-import { useCompactViewport } from '@keeco/shared/hooks/useCompactViewport';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { ManagementToolbarContext } from '@keeco/shared/auth/ManagementScopeContext';
-import { useAdminRouteQuery } from '../../routing';
+import { rebaseAdminHref, tenantRoute, useAdminRouteQuery } from '../../routing';
 import { useTranslation } from 'react-i18next';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import {
   type MemberGovernanceItem,
   type TeamGovernanceNode,
@@ -43,11 +41,12 @@ import {
   Drawer,
   UnifiedSearchInput,
   ListItemButton,
+  Pagination,
+  Segmented,
   Select,
-  Space,
+  Skeleton,
   StatusTag,
   TableActionGroup,
-  Typography,
   type TableActionItem
 } from '@keeco/components/basic';
 import {
@@ -55,8 +54,18 @@ import {
   UsageInsightBoard,
   formatBillingPeriodRange
 } from '@keeco/components/advanced';
-import { ArrowRightLeft, Pencil } from 'lucide-react';
-import { useContext, useMemo, useState } from 'react';
+import { ArrowRightLeft, ChevronRight, Pencil, Plus, UsersRound } from 'lucide-react';
+import {
+  Fragment,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode
+} from 'react';
+import { PageActionsSlot, PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
+import { DetailSection, DetailSummary, FieldGrid } from '@keeco/components/advanced/DetailLayout';
 import {
   MEMBER_USAGE_INSIGHT_SECTIONS,
   normalizeUsageInsightTrend,
@@ -66,6 +75,7 @@ import {
 import { OrgSyncDrawer } from './teams/OrgSyncDrawer';
 import { TeamModelsPanel } from './teams/TeamModelsPanel';
 import { TeamUsagePanel } from './teams/TeamUsagePanel';
+import './OrgAccessList.css';
 import './TeamsPage.css';
 import { ModalForm } from '@keeco/components/advanced/OverlayForms';
 
@@ -112,26 +122,30 @@ export default function TeamsPage() {
 
 function TeamDirectory() {
   const [params, setParams] = useSearchParams();
+  const { tid } = useAdminRouteQuery();
+  const { pathname } = useLocation();
   const selectedKey = params.get('team') || undefined;
   const query = params.get('memberSearch') || '';
   const memberScope: MemberScope = params.get('memberScope') === 'direct' ? 'direct' : 'subtree';
   const page = Math.max(1, Math.floor(Number(params.get('teamPage'))) || 1);
-  const changeView = (patch: Record<string, string | undefined>) => {
-    setParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        for (const [field, value] of Object.entries(patch)) {
-          if (value) next.set(field, value);
-          else next.delete(field);
-        }
-        return next;
-      },
-      { replace: true, preventScrollReset: true }
-    );
-  };
+  const changeView = useCallback(
+    (patch: Record<string, string | undefined>) =>
+      setParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          for (const [field, value] of Object.entries(patch)) {
+            if (value) next.set(field, value);
+            else next.delete(field);
+          }
+          return next;
+        },
+        { replace: true, preventScrollReset: true }
+      ),
+    [setParams]
+  );
   const { message } = App.useApp();
   const { t } = useTranslation();
-  const compact = useCompactViewport();
+  const compact = useMobileForm();
   const enterprise = useContext(ManagementToolbarContext)?.name || '全部成员';
   const canManage = useCan('team.manage');
   const canManageQuota = useCan('quota.manage');
@@ -152,8 +166,6 @@ function TeamDirectory() {
   const [renameOpen, setRenameOpen] = useState(false);
   const [renamingTeam, setRenamingTeam] = useState<TeamGovernanceNode | null>(null);
   const [treeSearch, setTreeSearch] = useState('');
-  const [drawerTeamId, setDrawerTeamId] = useState<string>();
-  const [drawerPanel, setDrawerPanel] = useState<TeamDrawerPanel>('models');
   const [transferringMember, setTransferringMember] = useState<MemberGovernanceItem | null>(null);
   const [editingQuotaMember, setEditingQuotaMember] = useState<MemberGovernanceItem | null>(null);
   const [usageMember, setUsageMember] = useState<MemberGovernanceItem | null>(null);
@@ -228,7 +240,7 @@ function TeamDirectory() {
   ]);
 
   const displayedMembers = query
-    ? allMembers.filter((member) =>
+    ? scopedMembers.filter((member) =>
         [member.displayName, member.email, ...(member.tags ?? [])].some((value) =>
           value.toLocaleLowerCase().includes(query.toLocaleLowerCase())
         )
@@ -243,7 +255,15 @@ function TeamDirectory() {
   const filteredTeams = filterTeamTreeByName(teamTree, teamNeedle);
   const unassignedVisible = '未分配成员'.includes(teamNeedle);
   const enterpriseVisible = enterprise.toLocaleLowerCase().includes(teamNeedle);
-  const drawerTeam = useMemo(() => teams.find((t) => t.id === drawerTeamId), [teams, drawerTeamId]);
+  const panelOptions = [
+    ...(canViewModels ? [{ value: 'models' as const, label: '模型池' }] : []),
+    ...(canViewUsage ? [{ value: 'usage' as const, label: '用量分析' }] : [])
+  ];
+  const drawerPanel = panelOptions.find(
+    (option) => option.value === params.get('teamPanel')
+  )?.value;
+  const drawerTeam =
+    drawerPanel && selectedTeamNode ? teamById.get(selectedTeamNode.id) : undefined;
 
   const teamSelectOptions = useMemo<ParentTreeOption[]>(() => {
     const fullTree = buildTeamTree(teams);
@@ -270,9 +290,17 @@ function TeamDirectory() {
   }, [teams, editingTeam]);
 
   const selectTeam = (key?: string) => {
-    changeView({ team: key, memberSearch: undefined, teamPage: undefined });
-    setSearch('');
+    changeView({ team: key, teamPanel: undefined, teamPage: undefined });
   };
+  useEffect(() => {
+    const next = search.trim();
+    if (next === query) return;
+    const timer = window.setTimeout(
+      () => changeView({ memberSearch: next || undefined, teamPage: undefined }),
+      300
+    );
+    return () => window.clearTimeout(timer);
+  }, [changeView, search, query]);
   const openCreate = (parentTeam: TeamGovernanceNode | null = null) => {
     setEditingTeam(null);
     setEditingQuotaScope(null);
@@ -323,10 +351,7 @@ function TeamDirectory() {
     setUsageMember(null);
   };
 
-  const openTeamDrawer = (team: TeamGovernanceNode, panel: TeamDrawerPanel) => {
-    setDrawerTeamId(team.id);
-    setDrawerPanel(panel);
-  };
+  const openTeamDrawer = (panel: TeamDrawerPanel | undefined) => changeView({ teamPanel: panel });
 
   const handleToggleTeamStatus = async (team: TeamGovernanceNode) => {
     const nextStatus = team.status === 'active' ? 'inactive' : 'active';
@@ -335,8 +360,9 @@ function TeamDirectory() {
         id: team.id,
         body: { status: nextStatus }
       });
-      setRenameOpen(false);
-      message.success(nextStatus === 'active' ? '团队已启用' : '团队已停用');
+      message.success(
+        nextStatus === 'active' ? `已启用「${team.name}」` : `已停用「${team.name}」`
+      );
     } catch (err) {
       message.error(teamErrorMessage(err, '切换团队状态失败'));
     }
@@ -344,10 +370,8 @@ function TeamDirectory() {
 
   const handleDeleteTeam = async (team: TeamGovernanceNode) => {
     try {
-      closeEditor();
       await deleteTeam.mutateAsync(team.id);
-      setRenameOpen(false);
-      message.success('团队已删除');
+      message.success(`已删除「${team.name}」`);
       if (selectedKey === team.id) selectTeam();
     } catch (err) {
       message.error(teamErrorMessage(err, '删除团队失败'));
@@ -423,444 +447,626 @@ function TeamDirectory() {
       .join('、');
   };
 
+  const memberRoleText = (member: MemberGovernanceItem) =>
+    [
+      ...member.roles.map((role) =>
+        t('roles.' + role.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase()), {
+          defaultValue: role
+        })
+      ),
+      ...member.externalRoles
+    ].join('、') || '—';
+  const memberDetailHref = (member: MemberGovernanceItem) =>
+    rebaseAdminHref(
+      tenantRoute(tid, 'users', { users_member: member.id, users_q: member.email }),
+      pathname
+    );
   const refresh = () => {
     void teamsQuery.refetch();
     if (canReadMembers) void membersQuery.refetch();
   };
-  const title = query
-    ? '全企业搜索结果'
-    : (selectedTeamNode?.name ?? (selectedKey === UNASSIGNED_KEY ? '未分配成员' : enterprise));
-  const empty = query
-    ? '未找到匹配成员'
-    : selectedKey === UNASSIGNED_KEY
-      ? '暂无未分配成员'
-      : '暂无成员';
-  const scopeAvailable = Boolean(selectedTeamNode) && !query;
+  const enterpriseSelected = !selectedKey;
+  const unassignedSelected = selectedKey === UNASSIGNED_KEY;
+  const title = selectedTeamNode?.name ?? (unassignedSelected ? '未分配成员' : enterprise);
+  const scopeAvailable = Boolean(selectedTeamNode);
+  const filtered = Boolean(query) || (scopeAvailable && memberScope === 'direct');
+  const clearFilters = () => {
+    setSearch('');
+    changeView({ memberSearch: undefined, memberScope: undefined, teamPage: undefined });
+  };
+  const teamActions: TableActionItem[] = [];
+  if (selectedTeamNode) {
+    const team = selectedTeamNode;
+    for (const option of panelOptions)
+      teamActions.push({
+        key: option.value,
+        label: option.label,
+        type: 'default',
+        onClick: () => openTeamDrawer(option.value)
+      });
+    if (canManage && canManageQuota)
+      teamActions.push(
+        { key: 'team-quota', label: '团队额度', onClick: () => openEditQuota(team, 'team') },
+        {
+          key: 'member-quota',
+          label: '成员默认额度',
+          onClick: () => openEditQuota(team, 'member')
+        }
+      );
+    if (canManage)
+      teamActions.push(
+        { key: 'child', label: '新增下级团队', onClick: () => openCreate(team) },
+        { key: 'rename', label: '重命名', onClick: () => openRename(team) },
+        {
+          key: 'toggle',
+          label: team.status === 'active' ? '停用团队' : '启用团队',
+          confirm:
+            team.status === 'active'
+              ? {
+                  title: `停用「${team.name}」？`,
+                  okText: '确认停用',
+                  subject: formatTeamPath(teams, team),
+                  impact: '停用后，该团队不再出现在成员分配和模型授权的可选团队中。',
+                  recoverability: '可随时重新启用。',
+                  tone: 'warning'
+                }
+              : undefined,
+          onClick: () => handleToggleTeamStatus(team)
+        },
+        {
+          key: 'delete',
+          label: '删除团队',
+          danger: true,
+          disabledReason:
+            team.memberCount || teams.some((item) => item.parentTeamId === team.id)
+              ? '请先移出成员及下级团队'
+              : undefined,
+          confirm: {
+            title: `删除「${team.name}」？`,
+            okText: '确认删除',
+            subject: formatTeamPath(teams, team),
+            impact: '删除后无法恢复。',
+            tone: 'danger'
+          },
+          onClick: () => handleDeleteTeam(team)
+        }
+      );
+  }
+  const teamNode = (key: string | undefined, label: string, count: number, depth = 0) => (
+    <ListItemButton
+      key={key ?? 'enterprise'}
+      variant="navigation"
+      className="keeco-team-node"
+      aria-current={selectedKey === key}
+      onClick={() => selectTeam(key)}
+    >
+      <span
+        className="keeco-team-node-name"
+        style={depth ? { paddingInlineStart: `calc(var(--keeco-space-4) * ${depth})` } : undefined}
+      >
+        {label}
+      </span>
+      {canReadMembers && membersQuery.data && (
+        <span className="keeco-team-node-count" aria-label={`${count} 人`}>
+          {count}
+        </span>
+      )}
+    </ListItemButton>
+  );
+  const renderBranches = (nodes: TeamTreeNode[], depth: number): ReactNode =>
+    nodes.map((node) => (
+      <Fragment key={node.id}>
+        {teamNode(node.id, node.name, teamSubtreeMemberCount(node.id), depth)}
+        {node.children && renderBranches(node.children, depth + 1)}
+      </Fragment>
+    ));
+  function teamSubtreeMemberCount(teamId: string) {
+    const ids = teamSubtreeIds(teams, teamId);
+    return allMembers.filter((member) => member.teamIds.some((id) => ids.has(id))).length;
+  }
+  const memberRows = displayedMembers.slice((currentPage - 1) * 20, currentPage * 20);
   return (
-    <ProPageContainer surface="admin" className="tenant-teams-page">
-      <header className="keeco-team-header">
-        <h1>团队与成员</h1>
-        <Button
-          color="primary"
-          loading={teamsQuery.isFetching || membersQuery.isFetching}
-          onClick={refresh}
-        >
-          刷新
-        </Button>
-        {canReadMembers && (
-          <Button variant="outlined" onClick={() => changeView({ section: 'sync' })}>
-            同步组织
-          </Button>
-        )}
-        {canManage && (
-          <Button type="primary" onClick={() => openCreate(selectedTeamNode)}>
-            新增团队
-          </Button>
-        )}
-      </header>
-      <div className="keeco-team-layout">
-        <aside aria-label="组织树" className="keeco-team-tree">
-          {compact ? (
-            <label className="keeco-team-field">
-              团队
-              <Select
-                aria-label="选择团队"
-                showSearch={{ optionFilterProp: 'label' }}
-                value={selectedKey ?? ''}
-                onChange={(key) => selectTeam(key || undefined)}
-                options={[
-                  { value: '', label: enterprise },
-                  ...teams.map((team) => ({ value: team.id, label: formatTeamPath(teams, team) })),
-                  { value: UNASSIGNED_KEY, label: '未分配成员' }
-                ]}
-              />
-            </label>
-          ) : (
-            <label className="keeco-team-field">
-              团队
-              <UnifiedSearchInput
-                allowClear
-                value={treeSearch}
-                placeholder="搜索团队"
-                aria-label="搜索团队"
-                onChange={setTreeSearch}
-              />
-            </label>
-          )}
-          {teamsQuery.isError ? (
-            <LoadFailure title="团队加载失败" onRetry={teamsQuery.refetch} />
-          ) : teamsQuery.isLoading ? (
-            <ContentState busy title="正在加载团队" />
-          ) : (
-            !compact && (
-              <nav aria-label="选择团队">
-                {enterpriseVisible && (
-                  <ListItemButton
-                    variant="navigation"
-                    aria-current={!selectedKey}
-                    onClick={() => selectTeam()}
-                  >
-                    {enterprise}
-                  </ListItemButton>
-                )}
-                <TeamBranches nodes={filteredTeams} selected={selectedKey} onSelect={selectTeam} />
-                {unassignedVisible && (
-                  <ListItemButton
-                    variant="navigation"
-                    aria-current={selectedKey === UNASSIGNED_KEY}
-                    onClick={() => selectTeam(UNASSIGNED_KEY)}
-                  >
-                    未分配成员
-                  </ListItemButton>
-                )}
-                {!enterpriseVisible && !unassignedVisible && !filteredTeams.length && (
-                  <ContentState title="未找到匹配团队" />
-                )}
-              </nav>
-            )
-          )}
-        </aside>
-        <section aria-label="团队成员" className="keeco-team-content">
-          <h2>{title}</h2>
-          {!query && selectedTeamNode && !teamsQuery.isError && (
+    <ProPageContainer surface="admin">
+      <div className="org-page">
+        <PageHeader
+          title="团队与成员"
+          description="管理团队结构、团队额度与模型池，查看每个团队的成员。"
+          actions={
             <>
-              <p className="keeco-team-path">
-                {formatTeamPath(teams, selectedTeamNode)} ·{' '}
-                {selectedTeamNode.status === 'active' ? '启用' : '停用'}
-              </p>
-              <div className="keeco-team-tools">
-                {canManage && canManageQuota && (
-                  <>
-                    <Button color="primary" onClick={() => openEditQuota(selectedTeamNode, 'team')}>
-                      团队额度
-                    </Button>
-                    <Button
-                      color="primary"
-                      onClick={() => openEditQuota(selectedTeamNode, 'member')}
-                    >
-                      成员默认额度
-                    </Button>
-                  </>
-                )}
-                {canViewModels && (
-                  <Button
-                    color="primary"
-                    onClick={() => openTeamDrawer(selectedTeamNode, 'models')}
-                  >
-                    模型
-                  </Button>
-                )}
-                {canViewUsage && (
-                  <Button color="primary" onClick={() => openTeamDrawer(selectedTeamNode, 'usage')}>
-                    用量
-                  </Button>
-                )}
-                {canManage && (
-                  <Button color="primary" onClick={() => openRename(selectedTeamNode)}>
-                    重命名
-                  </Button>
-                )}
-              </div>
-              <div className="keeco-team-quota">
-                <span>团队月度额度</span>
-                <span>
-                  {selectedTeamNode.monthlyTokenLimit
-                    ? tokens(selectedTeamNode.monthlyTokenLimit)
-                    : 'Tokens 未设置'}{' '}
-                  /{' '}
-                  {selectedTeamNode.monthlyCostLimitCents
-                    ? formatCost(selectedTeamNode.monthlyCostLimitCents)
-                    : '费用未设置'}
-                </span>
-              </div>
-            </>
-          )}
-          {!canReadMembers ? (
-            <ContentState title="无权查看企业成员" />
-          ) : (
-            <>
-              <form
-                className="keeco-team-filters"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  changeView({ memberSearch: search.trim(), teamPage: undefined });
-                }}
-              >
-                <label className="keeco-team-field">
-                  全企业成员搜索
-                  <UnifiedSearchInput
-                    allowClear
-                    value={search}
-                    aria-label="全企业成员搜索"
-                    placeholder={
-                      allMembers.some((member) => member.tags?.length)
-                        ? '姓名、邮箱或标签'
-                        : '姓名或邮箱'
-                    }
-                    onChange={(value) => {
-                      setSearch(value);
-                      if (!value) {
-                        changeView({ memberSearch: undefined, teamPage: undefined });
-                      }
-                    }}
-                  />
-                </label>
-                <label className="keeco-team-field">
-                  成员范围
-                  <Select
-                    aria-label="成员范围"
-                    disabled={!scopeAvailable}
-                    value={scopeAvailable ? memberScope : 'all'}
-                    options={
-                      scopeAvailable
-                        ? [
-                            { value: 'subtree', label: '含下级' },
-                            { value: 'direct', label: '仅直属' }
-                          ]
-                        : [{ value: 'all', label: query ? '全企业' : title }]
-                    }
-                    onChange={(v) => {
-                      changeView({
-                        memberScope: v === 'direct' ? 'direct' : undefined,
-                        teamPage: undefined
-                      });
-                    }}
-                  />
-                </label>
-                <Button variant="outlined" htmlType="submit" color="primary">
-                  查询
-                </Button>
-              </form>
-              {membersQuery.isError ? (
-                <LoadFailure title="成员数据加载失败" onRetry={membersQuery.refetch} />
-              ) : membersQuery.isLoading || teamsQuery.isLoading ? (
-                <ContentState busy title="正在加载成员" />
-              ) : teamsQuery.isError ||
-                (selectedKey && selectedKey !== UNASSIGNED_KEY && !selectedTeamNode) ? (
-                <ContentState
-                  title="所选团队不可用"
-                  actions={<Button onClick={() => selectTeam()}>查看全部成员</Button>}
-                />
-              ) : (
-                <>
-                  <table className="keeco-team-members">
-                    <thead>
-                      <tr>
-                        {['成员', '角色', '成员额度', '本月用量'].map((label) => (
-                          <th key={label} scope="col">
-                            {label}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {displayedMembers
-                        .slice((currentPage - 1) * 20, currentPage * 20)
-                        .map((member) => (
-                          <tr key={member.id} onClick={() => setMemberId(member.id)}>
-                            <td>
-                              <ListItemButton
-                                variant="cell"
-                                aria-label={`管理成员 ${member.displayName}`}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setMemberId(member.id);
-                                }}
-                              >
-                                <span>{member.displayName}</span>
-                                <span>{member.email}</span>
-                              </ListItemButton>
-                            </td>
-                            <td data-label="角色">
-                              {[
-                                ...member.roles.map((role) =>
-                                  t(
-                                    'roles.' +
-                                      role.replace(/_([a-z])/g, (_, letter: string) =>
-                                        letter.toUpperCase()
-                                      ),
-                                    { defaultValue: role }
-                                  )
-                                ),
-                                ...member.externalRoles
-                              ].join('、') || '—'}
-                            </td>
-                            <td data-label="成员额度">
-                              {member.quotaStatus === 'unavailable' ? (
-                                '额度策略待核对'
-                              ) : (
-                                <>
-                                  <span>
-                                    {member.quotaTokenLimit
-                                      ? tokens(member.quotaTokenLimit)
-                                      : 'Tokens 无上限'}
-                                  </span>
-                                  <span>
-                                    {member.quotaCostLimitYuan
-                                      ? formatCost(Math.round(member.quotaCostLimitYuan * 100)) +
-                                        ' / 月'
-                                      : '费用无上限'}
-                                    {member.quotaSource
-                                      ? ' · ' + quotaSourceLabels[member.quotaSource]
-                                      : ''}
-                                  </span>
-                                </>
-                              )}
-                            </td>
-                            <td data-label="本月用量">
-                              <span>{tokens(member.monthlyTokens)}</span>
-                              <span>{formatCost(member.monthlyCostCents)}</span>
-                            </td>
-                          </tr>
-                        ))}
-                    </tbody>
-                  </table>
-                  {!displayedMembers.length && <ContentState title={empty} />}
-                  <div className="keeco-team-pagination">
-                    <span>共 {displayedMembers.length} 条</span>
-                    <Button
-                      color="primary"
-                      disabled={currentPage === 1}
-                      onClick={() =>
-                        changeView({
-                          teamPage: currentPage > 2 ? String(currentPage - 1) : undefined
-                        })
-                      }
-                    >
-                      上一页
-                    </Button>
-                    <Button
-                      color="primary"
-                      disabled={currentPage * 20 >= displayedMembers.length}
-                      onClick={() => changeView({ teamPage: String(currentPage + 1) })}
-                    >
-                      下一页
-                    </Button>
-                  </div>
-                </>
+              <Button loading={teamsQuery.isFetching || membersQuery.isFetching} onClick={refresh}>
+                刷新
+              </Button>
+              {canReadMembers && (
+                <Button onClick={() => changeView({ section: 'sync' })}>同步组织</Button>
               )}
             </>
-          )}
-        </section>
+          }
+          primaryAction={
+            canManage && (
+              <Button
+                type="primary"
+                icon={<Plus size={16} aria-hidden />}
+                onClick={() => openCreate(null)}
+              >
+                新增团队
+              </Button>
+            )
+          }
+        />
+        <div className="keeco-team-layout">
+          <PagePanel
+            title="团队"
+            description={teamsQuery.data ? `${teams.length} 个团队` : undefined}
+            flush
+            className="keeco-team-tree"
+          >
+            <div className="org-list-filters">
+              {compact ? (
+                <Select
+                  className="keeco-team-picker"
+                  aria-label="选择团队"
+                  showSearch={{ optionFilterProp: 'label' }}
+                  value={selectedKey ?? ''}
+                  onChange={(key) => selectTeam(key || undefined)}
+                  options={[
+                    { value: '', label: enterprise },
+                    ...teams.map((team) => ({
+                      value: team.id,
+                      label: formatTeamPath(teams, team)
+                    })),
+                    { value: UNASSIGNED_KEY, label: '未分配成员' }
+                  ]}
+                />
+              ) : (
+                <UnifiedSearchInput
+                  allowClear
+                  className="keeco-team-picker"
+                  value={treeSearch}
+                  placeholder="搜索团队"
+                  aria-label="搜索团队"
+                  onChange={setTreeSearch}
+                />
+              )}
+            </div>
+            {teamsQuery.isError ? (
+              <ContentState
+                tone="error"
+                title="团队加载失败"
+                actions={<Button onClick={() => void teamsQuery.refetch()}>重试</Button>}
+              />
+            ) : teamsQuery.isLoading ? (
+              <div role="status" aria-label="正在加载团队" className="org-list-loading">
+                <Skeleton active title={false} paragraph={{ rows: 5 }} />
+              </div>
+            ) : (
+              !compact && (
+                <nav aria-label="选择团队" className="keeco-team-nav">
+                  {enterpriseVisible && teamNode(undefined, enterprise, allMembers.length)}
+                  {renderBranches(filteredTeams, 1)}
+                  {unassignedVisible &&
+                    teamNode(UNASSIGNED_KEY, '未分配成员', unassignedMembers.length)}
+                  {!enterpriseVisible && !unassignedVisible && !filteredTeams.length && (
+                    <ContentState
+                      title="未找到匹配团队"
+                      actions={<Button onClick={() => setTreeSearch('')}>清除搜索</Button>}
+                    />
+                  )}
+                  {teams.length === 0 && canManage && !teamNeedle && (
+                    <p className="keeco-team-hint">
+                      还没有团队。
+                      <Button type="link" onClick={() => openCreate(null)}>
+                        新增团队
+                      </Button>
+                    </p>
+                  )}
+                </nav>
+              )
+            )}
+          </PagePanel>
+          <PagePanel
+            flush
+            className="keeco-team-content"
+            aria-busy={membersQuery.isLoading}
+            title={
+              <span className="keeco-team-title">
+                {title}
+                {selectedTeamNode && <StatusTag value={selectedTeamNode.status} />}
+              </span>
+            }
+            description={[
+              selectedTeamNode?.parentTeamId ? formatTeamPath(teams, selectedTeamNode) : '',
+              membersQuery.data ? `${scopedMembers.length} 人` : ''
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+            extra={
+              teamActions.length > 0 && (
+                <TableActionGroup
+                  actions={teamActions}
+                  maxVisible={panelOptions.length}
+                  moreLabel="更多团队操作"
+                  size="middle"
+                />
+              )
+            }
+          >
+            {selectedTeamNode && !teamsQuery.isError && (
+              <dl className="keeco-team-quota">
+                <div>
+                  <dt>团队月度额度</dt>
+                  <dd>
+                    {selectedTeamNode.monthlyTokenLimit
+                      ? tokens(selectedTeamNode.monthlyTokenLimit)
+                      : 'Tokens 未设置'}{' '}
+                    /{' '}
+                    {selectedTeamNode.monthlyCostLimitCents
+                      ? formatCost(selectedTeamNode.monthlyCostLimitCents)
+                      : '费用未设置'}
+                  </dd>
+                </div>
+                <div>
+                  <dt>成员默认额度</dt>
+                  <dd>
+                    {selectedTeamNode.memberMonthlyTokenLimit
+                      ? tokens(selectedTeamNode.memberMonthlyTokenLimit)
+                      : 'Tokens 未设置'}{' '}
+                    /{' '}
+                    {selectedTeamNode.memberMonthlyCostLimitCents
+                      ? formatCost(selectedTeamNode.memberMonthlyCostLimitCents)
+                      : '费用未设置'}
+                  </dd>
+                </div>
+              </dl>
+            )}
+            {!canReadMembers ? (
+              <ContentState title="无权查看企业成员" />
+            ) : (
+              <>
+                <div className="org-list-filters">
+                  <UnifiedSearchInput
+                    allowClear
+                    className="org-list-search"
+                    value={search}
+                    aria-label="搜索成员"
+                    placeholder={
+                      allMembers.some((member) => member.tags?.length)
+                        ? '搜索姓名、邮箱或标签'
+                        : '搜索姓名或邮箱'
+                    }
+                    onChange={setSearch}
+                  />
+                  {scopeAvailable && (
+                    <Select
+                      className="org-list-select"
+                      aria-label="成员范围"
+                      value={memberScope}
+                      options={[
+                        { value: 'subtree', label: '含下级团队' },
+                        { value: 'direct', label: '仅直属成员' }
+                      ]}
+                      onChange={(v) =>
+                        changeView({
+                          memberScope: v === 'direct' ? 'direct' : undefined,
+                          teamPage: undefined
+                        })
+                      }
+                    />
+                  )}
+                  {(filtered || search) && (
+                    <Button type="text" onClick={clearFilters}>
+                      清除筛选
+                    </Button>
+                  )}
+                  <PageActionsSlot />
+                </div>
+                {membersQuery.isError ? (
+                  <ContentState
+                    tone="error"
+                    title="成员数据加载失败"
+                    actions={<Button onClick={() => void membersQuery.refetch()}>重试</Button>}
+                  />
+                ) : membersQuery.isLoading || teamsQuery.isLoading ? (
+                  <div role="status" aria-label="正在加载成员" className="org-list-loading">
+                    <Skeleton active title={false} paragraph={{ rows: 5 }} />
+                  </div>
+                ) : teamsQuery.isError ||
+                  (selectedKey && !unassignedSelected && !selectedTeamNode) ? (
+                  <ContentState
+                    title="所选团队不可用"
+                    description="团队可能已被删除或停用。"
+                    actions={<Button onClick={() => selectTeam()}>查看全部成员</Button>}
+                  />
+                ) : displayedMembers.length === 0 ? (
+                  <ContentState
+                    icon={<UsersRound size={32} aria-hidden />}
+                    title={
+                      query
+                        ? '没有匹配的成员'
+                        : unassignedSelected
+                          ? '所有成员都已分配团队'
+                          : '这个团队还没有成员'
+                    }
+                    description={
+                      query && !enterpriseSelected
+                        ? '当前只在所选团队中搜索。'
+                        : !query && selectedTeamNode
+                          ? '在成员详情中设置主部门，即可将成员加入团队。'
+                          : undefined
+                    }
+                    actions={
+                      query && !enterpriseSelected ? (
+                        <Button
+                          onClick={() => changeView({ team: undefined, teamPage: undefined })}
+                        >
+                          在全部成员中搜索
+                        </Button>
+                      ) : query ? (
+                        <Button onClick={clearFilters}>清除筛选</Button>
+                      ) : selectedTeamNode ? (
+                        <Button onClick={() => selectTeam()}>查看全部成员</Button>
+                      ) : undefined
+                    }
+                  />
+                ) : (
+                  <>
+                    <div className="org-list keeco-team-members">
+                      <div className="org-list-row org-list-head" aria-hidden>
+                        <span>成员</span>
+                        <span>状态</span>
+                        <span>角色</span>
+                        <span>成员额度</span>
+                        <span>本月用量</span>
+                        <span />
+                      </div>
+                      {memberRows.map((member) => (
+                        <ListItemButton
+                          key={member.id}
+                          variant="row"
+                          className="org-list-row"
+                          aria-haspopup="dialog"
+                          aria-label={`管理成员 ${member.displayName}`}
+                          aria-current={memberId === member.id || undefined}
+                          onClick={() => setMemberId(member.id)}
+                        >
+                          <span className="org-list-name">
+                            <strong>{member.displayName}</strong>
+                            <small>{member.email}</small>
+                          </span>
+                          <span>
+                            <StatusTag value={member.status} />
+                          </span>
+                          <span data-wide>
+                            <span className="org-list-label">角色：</span>
+                            {memberRoleText(member)}
+                          </span>
+                          <span data-wide className="org-list-stack">
+                            {member.quotaStatus === 'unavailable' ? (
+                              '额度策略待核对'
+                            ) : (
+                              <>
+                                <span>
+                                  <span className="org-list-label">成员额度：</span>
+                                  {member.quotaTokenLimit
+                                    ? tokens(member.quotaTokenLimit)
+                                    : 'Tokens 无上限'}
+                                </span>
+                                <small>
+                                  {member.quotaCostLimitYuan
+                                    ? formatCost(Math.round(member.quotaCostLimitYuan * 100)) +
+                                      ' / 月'
+                                    : '费用无上限'}
+                                  {member.quotaSource
+                                    ? ' · ' + quotaSourceLabels[member.quotaSource]
+                                    : ''}
+                                </small>
+                              </>
+                            )}
+                          </span>
+                          <span data-wide className="org-list-stack">
+                            <span>
+                              <span className="org-list-label">本月用量：</span>
+                              {tokens(member.monthlyTokens)}
+                            </span>
+                            <small>{formatCost(member.monthlyCostCents)}</small>
+                          </span>
+                          <ChevronRight size={16} aria-hidden />
+                        </ListItemButton>
+                      ))}
+                    </div>
+                    <div className="org-list-footer">
+                      <span>共 {displayedMembers.length} 人</span>
+                      <Pagination
+                        size="small"
+                        simple={compact}
+                        current={currentPage}
+                        pageSize={20}
+                        total={displayedMembers.length}
+                        hideOnSinglePage
+                        showSizeChanger={false}
+                        onChange={(next) =>
+                          changeView({ teamPage: next > 1 ? String(next) : undefined })
+                        }
+                      />
+                    </div>
+                  </>
+                )}
+              </>
+            )}
+          </PagePanel>
+        </div>
       </div>
       <Drawer
         open={Boolean(currentMember)}
-        title={currentMember?.displayName}
+        title="成员详情"
         overlaySize="standard"
         onClose={() => setMemberId(undefined)}
         destroyOnHidden
       >
         {currentMember && (
-          <>
-            <p>{currentMember.email}</p>
-            <p>
-              {formatMemberTeamPaths(currentMember) || '未分配成员'} ·{' '}
-              <StatusTag value={currentMember.status} />
-            </p>
-            <MemberRowActions
-              member={currentMember}
-              parentTeamId={
-                selectedKey && !query && currentMember.teamIds.includes(selectedKey)
-                  ? selectedKey
-                  : null
+          <div className="org-detail">
+            <DetailSummary
+              icon={memberInitial(currentMember.displayName)}
+              title={currentMember.displayName}
+              meta={<StatusTag value={currentMember.status} />}
+              subtitle={currentMember.email}
+              actions={
+                <Link className="org-text-link" to={memberDetailHref(currentMember)}>
+                  在用户管理中查看
+                  <ChevronRight size={14} aria-hidden />
+                </Link>
               }
-              onTransfer={() => openTransferMember(currentMember)}
-              onEditQuota={() => openEditMemberQuota(currentMember)}
             />
-            {canViewUsage && (
-              <Button onClick={() => openMemberUsage(currentMember)}>用量明细</Button>
-            )}
-          </>
+            <DetailSection title="团队与角色">
+              <FieldGrid
+                items={[
+                  {
+                    key: 'teams',
+                    label: '所属团队',
+                    wide: true,
+                    value: currentMember.teamIds.length ? (
+                      <span className="org-link-list">
+                        {currentMember.teamIds.map((teamId, index) => {
+                          const team = teamById.get(teamId);
+                          return team ? (
+                            <Link
+                              key={teamId}
+                              to={rebaseAdminHref(
+                                tenantRoute(tid, 'teams', { team: teamId }),
+                                pathname
+                              )}
+                              onClick={() => setMemberId(undefined)}
+                            >
+                              {formatTeamPath(teams, team)}
+                            </Link>
+                          ) : (
+                            <span key={teamId}>
+                              {currentMember.teamNames[index] || '团队已不可用'}
+                            </span>
+                          );
+                        })}
+                      </span>
+                    ) : (
+                      '未分配团队'
+                    )
+                  },
+                  { key: 'roles', label: '角色', value: memberRoleText(currentMember), wide: true }
+                ]}
+              />
+            </DetailSection>
+            <DetailSection
+              title="额度与本月用量"
+              extra={
+                canViewUsage && (
+                  <Button onClick={() => openMemberUsage(currentMember)}>用量明细</Button>
+                )
+              }
+            >
+              <FieldGrid
+                items={[
+                  {
+                    key: 'quota',
+                    label: '成员额度',
+                    value:
+                      currentMember.quotaStatus === 'unavailable'
+                        ? '额度策略待核对'
+                        : [
+                            currentMember.quotaTokenLimit
+                              ? tokens(currentMember.quotaTokenLimit)
+                              : 'Tokens 无上限',
+                            currentMember.quotaCostLimitYuan
+                              ? formatCost(Math.round(currentMember.quotaCostLimitYuan * 100)) +
+                                ' / 月'
+                              : '费用无上限'
+                          ].join(' · ')
+                  },
+                  {
+                    key: 'source',
+                    label: '额度来源',
+                    value: currentMember.quotaSource
+                      ? quotaSourceLabels[currentMember.quotaSource]
+                      : undefined
+                  },
+                  {
+                    key: 'tokens',
+                    label: '本月 Tokens',
+                    value: tokens(currentMember.monthlyTokens)
+                  },
+                  {
+                    key: 'cost',
+                    label: '本月费用',
+                    value: formatCost(currentMember.monthlyCostCents)
+                  }
+                ]}
+              />
+            </DetailSection>
+            <DetailSection title="管理操作">
+              <div className="org-actions">
+                <MemberRowActions
+                  member={currentMember}
+                  parentTeamId={
+                    selectedKey && currentMember.teamIds.includes(selectedKey) ? selectedKey : null
+                  }
+                  onTransfer={() => openTransferMember(currentMember)}
+                  onEditQuota={() => openEditMemberQuota(currentMember)}
+                />
+              </div>
+            </DetailSection>
+          </div>
         )}
       </Drawer>
-      {/* Team detail drawer (models / usage) */}
       <Drawer
         className="tenant-team-detail-drawer"
         rootClassName="tenant-team-detail-drawer-root"
         overlaySize="wide"
-        title={
-          drawerTeam ? (
-            <Space className="tenant-team-detail-drawer-title" size={8} wrap>
-              <Typography.Text strong>{drawerTeam.name}</Typography.Text>
-              <StatusTag value={drawerTeam.status} />
-            </Space>
-          ) : (
-            '团队详情'
-          )
-        }
-        extra={
-          drawerTeam && canManage && canManageQuota ? (
-            <Space size={8}>
-              <Button
-                size="small"
-                icon={<Pencil size={14} aria-hidden />}
-                onClick={() => openEditQuota(drawerTeam, 'team')}
-              >
-                团队额度
-              </Button>
-              <Button
-                size="small"
-                icon={<Pencil size={14} aria-hidden />}
-                onClick={() => openEditQuota(drawerTeam, 'member')}
-              >
-                成员额度
-              </Button>
-            </Space>
-          ) : null
-        }
+        title="团队详情"
         open={Boolean(drawerTeam)}
-        onClose={() => setDrawerTeamId(undefined)}
+        onClose={() => openTeamDrawer(undefined)}
         destroyOnHidden
       >
-        {drawerTeam ? (
-          <div className="tenant-team-detail-panel">
-            <ProDescriptions
-              size="small"
-              column={{ xs: 1, sm: 2, md: 3 }}
-              dataSource={drawerTeam}
-              columns={[
-                {
-                  title: '团队路径',
-                  key: 'path',
-                  render: () => formatTeamPath(teams, drawerTeam)
-                },
-                {
-                  title: '成员',
-                  key: 'members',
-                  render: () => `${drawerTeam.memberCount} 人 / 活跃 ${drawerTeam.activeCount}`
-                }
-              ]}
+        {drawerTeam && drawerPanel ? (
+          <div className="org-detail">
+            <DetailSummary
+              icon={memberInitial(drawerTeam.name)}
+              title={drawerTeam.name}
+              meta={<StatusTag value={drawerTeam.status} />}
+              subtitle={`${formatTeamPath(teams, drawerTeam)} · ${drawerTeam.memberCount} 人 · 活跃 ${drawerTeam.activeCount} 人`}
+              actions={
+                panelOptions.length > 1 && (
+                  <Segmented
+                    aria-label="团队视图"
+                    value={drawerPanel}
+                    options={panelOptions}
+                    onChange={(value) => openTeamDrawer(value as TeamDrawerPanel)}
+                  />
+                )
+              }
             />
             {renderTeamDrawerPanel(drawerTeam.id, drawerPanel)}
           </div>
         ) : null}
       </Drawer>
-
-      {/* Member usage drawer */}
       <Drawer
         className="tenant-member-usage-drawer"
         rootClassName="tenant-team-detail-drawer-root"
         overlaySize="wide"
-        title={
-          usageMember ? (
-            <Space className="tenant-team-detail-drawer-title" size={8} wrap>
-              <Typography.Text strong>{usageMember.displayName}</Typography.Text>
-              <StatusTag value={usageMember.status} />
-              <Typography.Text type="secondary">用量明细</Typography.Text>
-            </Space>
-          ) : (
-            '成员用量明细'
-          )
-        }
+        title="成员用量明细"
         open={Boolean(usageMember)}
         onClose={closeMemberUsage}
         destroyOnHidden
       >
         {usageMember ? (
-          <MemberUsageDrawerPanel
-            member={usageMember}
-            teamPath={formatMemberTeamPaths(usageMember)}
-          />
+          <div className="org-detail">
+            <DetailSummary
+              icon={memberInitial(usageMember.displayName)}
+              title={usageMember.displayName}
+              meta={<StatusTag value={usageMember.status} />}
+              subtitle={formatMemberTeamPaths(usageMember) || '未加入团队'}
+            />
+            <MemberUsageDrawerPanel
+              member={usageMember}
+              teamPath={formatMemberTeamPaths(usageMember)}
+            />
+          </div>
         ) : null}
       </Drawer>
 
@@ -915,37 +1121,6 @@ function TeamDirectory() {
           rules={[{ required: true, whitespace: true, message: '请输入团队名称' }]}
           fieldProps={{ placeholder: '例如：平台研发组', maxLength: 64 }}
         />
-        {renamingTeam && (
-          <TableActionGroup
-            actions={[
-              {
-                key: 'toggle',
-                label: renamingTeam.status === 'active' ? '停用团队' : '启用团队',
-                loading: updateTeam.isPending,
-                onClick: () => void handleToggleTeamStatus(renamingTeam)
-              },
-              {
-                key: 'delete',
-                label: '删除团队',
-                danger: true,
-                loading: deleteTeam.isPending,
-                disabled: Boolean(
-                  renamingTeam.memberCount ||
-                  teams.some((team) => team.parentTeamId === renamingTeam.id)
-                ),
-                disabledReason: '请先移出成员及下级团队',
-                confirm: {
-                  title: '删除团队？',
-                  okText: '确认删除',
-                  subject: renamingTeam.name,
-                  impact: '删除后无法恢复。',
-                  tone: 'danger'
-                },
-                onClick: () => void handleDeleteTeam(renamingTeam)
-              }
-            ]}
-          />
-        )}
       </ModalForm>
 
       {/* Create / edit quota modal */}
@@ -1209,49 +1384,6 @@ const quotaSourceLabels = {
   period: '本周期额度'
 };
 const tokens = (value: number) => value.toLocaleString() + ' Tokens';
-function TeamBranches({
-  nodes,
-  selected,
-  onSelect,
-  depth = 1
-}: {
-  depth?: number;
-  nodes: TeamTreeNode[];
-  selected?: string;
-  onSelect: (key: string) => void;
-}) {
-  if (!nodes.length) return null;
-  return (
-    <ul>
-      {nodes.map((node) => (
-        <li key={node.id}>
-          <ListItemButton
-            variant="navigation"
-            aria-current={selected === node.id}
-            onClick={() => onSelect(node.id)}
-          >
-            <span
-              style={{
-                marginInlineStart: `calc(var(--keeco-space-6) * ${depth} - var(--keeco-space-3))`
-              }}
-            >
-              {node.name}
-            </span>
-          </ListItemButton>
-          {node.children && (
-            <TeamBranches
-              depth={depth + 1}
-              nodes={node.children}
-              selected={selected}
-              onSelect={onSelect}
-            />
-          )}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 function MemberRowActions({
   member,
   parentTeamId,
@@ -1282,6 +1414,7 @@ function MemberRowActions({
     {
       key: 'quota',
       label: '额度',
+      type: 'default',
       ariaLabel: `编辑成员 ${member.displayName} 额度`,
       icon: <Pencil size={14} aria-hidden />,
       onClick: onEditQuota
@@ -1289,6 +1422,7 @@ function MemberRowActions({
     {
       key: 'transfer',
       label: '设置主部门',
+      type: 'default',
       ariaLabel: `设置成员 ${member.displayName} 的主部门`,
       icon: <ArrowRightLeft size={14} aria-hidden />,
       onClick: onTransfer
@@ -1298,7 +1432,8 @@ function MemberRowActions({
   if (parentTeamId && canManage) {
     actions.push({
       key: 'remove',
-      label: '移出',
+      label: '移出团队',
+      type: 'default',
       ariaLabel: `将 ${member.displayName} 移出团队`,
       danger: true,
       loading: removeMember.isPending,
@@ -1312,7 +1447,7 @@ function MemberRowActions({
         auditNote: '系统会记录团队成员变更。',
         tone: 'danger'
       },
-      onClick: () => void handleRemove()
+      onClick: handleRemove
     });
   }
 
@@ -1321,7 +1456,7 @@ function MemberRowActions({
       className="tenant-team-node-actions"
       actions={actions.filter((action) => (action.key === 'quota' ? canEditQuota : canManage))}
       maxVisible={actions.length}
-      size="small"
+      size="middle"
     />
   );
 }
@@ -1366,23 +1501,10 @@ function MemberUsageDrawerPanel({
   );
 
   return (
-    <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-      <ProDescriptions
-        size="small"
-        column={{ xs: 1, sm: 2 }}
-        columns={[
-          {
-            title: '所属团队',
-            key: 'team',
-            render: () => teamPath || '当前无团队归属'
-          },
-          {
-            title: '统计周期',
-            key: 'month',
-            render: () => formatBillingPeriodRange(usageQuery.data?.billingPeriod)
-          }
-        ]}
-      />
+    <DetailSection
+      title="用量"
+      description={`统计周期 ${formatBillingPeriodRange(usageQuery.data?.billingPeriod)}`}
+    >
       <UsageInsightBoard
         subject={{
           scope: 'member',
@@ -1411,11 +1533,15 @@ function MemberUsageDrawerPanel({
         modelBreakdownError={usageQuery.error ?? null}
         onModelBreakdownRetry={() => void usageQuery.refetch()}
       />
-    </Space>
+    </DetailSection>
   );
 }
 
 // --- Helpers ---
+
+function memberInitial(name: string) {
+  return Array.from(name.trim())[0]?.toLocaleUpperCase() ?? '?';
+}
 
 function renderTeamDrawerPanel(teamId: string, panel: TeamDrawerPanel) {
   switch (panel) {

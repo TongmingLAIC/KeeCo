@@ -2,6 +2,8 @@ import { existsSync } from 'node:fs';
 import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { newEntityId, isEntityId } from '@keeco/ids';
+import { postgresEngine } from '@keeco/storage';
+import { SqlReplyFeedbackStore } from '../apps/api/src/feedback-store.js';
 import { registerSessionFeedbackRoutes } from '../apps/api/src/session-feedback.js';
 import { registerResidualRoutes } from '../apps/api/src/residual.js';
 import { fixture, scope } from './helpers/session-question-fixture.js';
@@ -22,7 +24,7 @@ suite('durable reply feedback (isolated PostgreSQL)', () => {
     });
     const app = Fastify();
     registerSessionFeedbackRoutes(app, {
-      pool: h.pool!,
+      feedback: new SqlReplyFeedbackStore(postgresEngine(h.pool!)),
       store: h.store,
       resolveActor: (request) => {
         const user = request.headers['x-user'];

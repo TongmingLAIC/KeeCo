@@ -121,7 +121,7 @@
   line-height: 1.5;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   .runtime-mode-menu {
     max-height: clamp(180px, calc(100dvh - 340px), 380px);
   }

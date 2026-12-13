@@ -14,7 +14,6 @@ import {
   CandidateConfigurationService,
   InMemoryAgentPlatformStore,
   NativeAgentBuildService,
-  PgAgentPlatformStore,
   NATIVE_BUILD_VERSION,
   NATIVE_GRAPH_BUILD_VERSION,
   NATIVE_GRAPH_BUNDLE_MAX_BYTES,
@@ -30,11 +29,12 @@ import {
   type AgentDraftRecord,
   type AgentPlatformStore,
   type AgentSpec,
-  type NativeBuildResult
+  type NativeBuildResult,
+  SqlAgentPlatformStore
 } from '@keeco/agent-platform';
 import { compileGraphPlan } from '@keeco/agent-runtime/graph';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { buildApp } from '../apps/api/src/app.js';
 
 // Execute the frozen frontend factory read-only. Do not simplify its defaults.
@@ -394,7 +394,12 @@ const describePg = existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/
   ? describe
   : describe.skip;
 describePg('native graph construction (isolated PostgreSQL)', () => {
-  contract(async () => new PgAgentPlatformStore((await database()).pool));
+  contract(
+    async () =>
+      new SqlAgentPlatformStore(postgresEngine((await database()).pool, { detached: true }), {
+        personalDataOwner: 'accountId'
+      })
+  );
 
   it('upgrades byte limits without rewriting old artifacts and preserves the v1 database bound', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'native-graph-upgrade-'));
@@ -425,7 +430,9 @@ describePg('native graph construction (isolated PostgreSQL)', () => {
     const built = await h.builder.build(actor, { ...h.input, expectedDraftVersion: 2 });
     expect(Buffer.byteLength(built.artifact.nativeBundle!)).toBeGreaterThan(2 * 1024 * 1024);
     validateArtifactRevision(built.artifact);
-    const restart = new PgAgentPlatformStore(pool);
+    const restart = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+      personalDataOwner: 'accountId'
+    });
     const loaded = (await restart.getCandidateArtifactRevision(
       actor.tenantId,
       built.candidate.id
@@ -453,7 +460,11 @@ describePg('native graph construction (isolated PostgreSQL)', () => {
 
   it('rolls back graph artifacts and construction records together on a late failure', async () => {
     const { pool } = await database();
-    const h = await seed(new PgAgentPlatformStore(pool));
+    const h = await seed(
+      new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+        personalDataOwner: 'accountId'
+      })
+    );
     await pool.query(`CREATE FUNCTION fail_graph_build() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'graph build fault'; END $$;
       CREATE TRIGGER fail_graph_build BEFORE INSERT ON agent_construction_step_evidence FOR EACH ROW EXECUTE FUNCTION fail_graph_build()`);
     await expect(h.builder.construct(actor, h.input)).rejects.toThrow('graph build fault');
@@ -466,7 +477,12 @@ describePg('native graph construction (isolated PostgreSQL)', () => {
       expect((await pool.query(`SELECT count(*)::int AS n FROM ${table}`)).rows[0].n).toBe(0);
     await pool.query('DROP TRIGGER fail_graph_build ON agent_construction_step_evidence');
     const result = await h.builder.construct(actor, h.input);
-    const restarted = new NativeAgentBuildService(new PgAgentPlatformStore(pool), async () => true);
+    const restarted = new NativeAgentBuildService(
+      new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+        personalDataOwner: 'accountId'
+      }),
+      async () => true
+    );
     expect(await restarted.construct(actor, h.input)).toEqual({ ...result, replayed: true });
   });
 
@@ -511,7 +527,9 @@ describePg('native graph construction (isolated PostgreSQL)', () => {
       payload
     });
     expect(result.statusCode, result.body).toBe(202);
-    const store = new PgAgentPlatformStore(pool);
+    const store = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+      personalDataOwner: 'accountId'
+    });
     const candidate = (await store.getCandidate(me.tenantId, result.json().candidateId))!;
     const artifact = (await store.getCandidateArtifactRevision(me.tenantId, candidate.id))!;
     expect(readNativeGraphPlan(candidate, artifact).definition).toEqual(source);

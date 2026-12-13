@@ -32,6 +32,10 @@ export interface ProjectRepository {
     expectedRevision: number,
     repository: ProjectRepositoryLink | null
   ): Promise<ProjectView>;
+  sessionProjectSummaries(
+    actor: ProjectActor,
+    ids: readonly string[]
+  ): Promise<Record<string, { id: string; name: string }>>;
   sessionProjects(actor: ProjectActor, ids: readonly string[]): Promise<Record<string, string>>;
   sessions(
     actor: ProjectActor,

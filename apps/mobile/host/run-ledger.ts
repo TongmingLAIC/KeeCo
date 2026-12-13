@@ -3,8 +3,8 @@
  *
  * M2 is "M1 plus a device-local Run/call ledger". This module is that seam and
  * nothing more: it opens the SAME SQLite ledger the desktop personal-local
- * runtime uses (`SqliteRunStore` + `SqliteRunLedgerPort` +
- * `SqliteRunToolApprovalPort`, all over A02's frozen `SqliteDriverPort`) on a
+ * runtime uses (`SqliteRunStore` + `LocalRunLedger` +
+ * `SqlRunToolApprovalPort`, all over A02's frozen `SqliteDriverPort`) on a
  * mobile/restricted-device host, with no Cordis Context, no model target and
  * no execution pump. A Run written here stays pending in the durable ledger
  * until some driver acts on it; nothing fabricates a result.
@@ -27,16 +27,21 @@
  */
 
 import { SqliteRunStore } from '@keeco/agent-runtime';
-import { SqliteRunLedgerPort, SqliteRunToolApprovalPort } from '@keeco/plugin-platform';
-import { assertSqliteDriverShape, type SqliteDriverPort } from '@keeco/storage/driver';
+import { SqlRunToolApprovalPort, type LocalRunLedger } from '@keeco/plugin-platform';
+import { localRunLedger } from './local-run-ledger.js';
+import {
+  assertSqliteDriverShape,
+  sqliteEngine,
+  type SqliteDriverPort
+} from '@keeco/storage/driver';
 
 export interface MobileRunLedgerPorts {
   /** The neutral RunStore the rest of the runtime codes against. */
   readonly store: SqliteRunStore;
   /** Call/intent/receipt authority. */
-  readonly ledger: SqliteRunLedgerPort;
+  readonly ledger: LocalRunLedger;
   /** Tool approval rows, polled by the host. */
-  readonly approvals: SqliteRunToolApprovalPort;
+  readonly approvals: SqlRunToolApprovalPort;
 }
 
 export interface MobileRunLedgerOptions {
@@ -68,10 +73,10 @@ export async function openMobileRunLedger(
   // agent-runtime domain first: the sessions stores borrow the same tables.
   const store = await SqliteRunStore.open(database);
   await options.prepareSessions({ database });
-  const ledger = new SqliteRunLedgerPort(database, {
+  const ledger = localRunLedger(database, {
     ...(options.leaseMs === undefined ? {} : { leaseMs: options.leaseMs })
   });
-  const approvals = new SqliteRunToolApprovalPort(database, {
+  const approvals = new SqlRunToolApprovalPort(sqliteEngine(database), {
     ...(options.approvalPollMs === undefined ? {} : { pollMs: options.approvalPollMs })
   });
   return { store, ledger, approvals };

@@ -10,10 +10,10 @@ import {
   readAgentAttachmentBlob,
   uploadAgentAttachment
 } from '../../shared/api/agentAttachments';
-import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import { performMobileDeviceAction } from '../../shared/api/mobileDevice';
 import type { AgentAttachmentView } from '../../shared/api/types';
 import type { RemoteSessionTarget } from './SessionAccess';
+import { hostCapability } from '../../shared/host/hostCapabilities';
 
 export function createRemoteSessionAttachments(target: RemoteSessionTarget) {
   const request = async <T>(operation: string, body: object, signal?: AbortSignal): Promise<T> => {
@@ -135,7 +135,7 @@ export function createRemoteSessionAttachments(target: RemoteSessionTarget) {
     async download(id: string, name: string, signal?: AbortSignal) {
       const blob = await readBlob(id, signal);
       signal?.throwIfAborted();
-      if (hasMobileNativeCarrier()) {
+      if (hostCapability('deviceActions')) {
         const local = await uploadAgentAttachment(new File([blob], name, { type: blob.type }));
         signal?.throwIfAborted();
         await performMobileDeviceAction('file.export', { attachmentId: local.id }, signal);

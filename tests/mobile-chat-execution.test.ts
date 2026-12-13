@@ -331,7 +331,11 @@ async function ok(
       `entry ${entry} failed: ${JSON.stringify(settlement.failure)} (payload ${JSON.stringify(payload)})`
     );
   }
-  return settlement.result as Record<string, unknown>;
+  const result = settlement.result as Record<string, unknown>;
+  // A shared route answers `{ ok, status, body }` when its status is not 200.
+  return result?.['ok'] === true && typeof result['status'] === 'number' && 'body' in result
+    ? (result['body'] as Record<string, unknown>)
+    : result;
 }
 
 async function raw(host: TrustedEngineHost, entry: string, payload: unknown): Promise<unknown> {
@@ -471,7 +475,7 @@ async function configureModel(host: TrustedEngineHost): Promise<void> {
     apiKey: PROVIDER_API_KEY
   });
   await ok(host, 'model.model.save', {
-    providerId: (provider['provider'] as Record<string, unknown>)['id'],
+    providerId: (provider['data'] as Record<string, unknown>)['id'],
     modelId: MODEL_ID,
     displayName: 'GLM Test'
   });
@@ -569,7 +573,7 @@ describe('trusted chat execution slice (phase 5d full vertical)', () => {
         // credential, streaming, to the provider's chat-completions route.
         await waitFor(() => engine.http.opened.length === 1, 'the model https request');
         const owner = engine.binding.execute(
-          'SELECT owner_id,device_id FROM host_owners WHERE singleton=1',
+          'SELECT owner_id,device_id,device_name FROM host_owners WHERE singleton=1',
           []
         ).rows[0];
         const sealed = engine.binding.execute(
@@ -659,7 +663,9 @@ describe('trusted chat execution slice (phase 5d full vertical)', () => {
         // The committed history: the user message AND the agent item.
         const history = await ok(engine.host, 'session.history', { sessionId });
         const items = history['items'] as Record<string, unknown>[];
-        expect(items.map((item) => item['kind'])).toContain('user_message');
+        expect(items.find((item) => item['kind'] === 'user_message')).toMatchObject({
+          payload: { senderDevice: { id: owner?.['device_id'], label: owner?.['device_name'] } }
+        });
         expect(items.map((item) => item['kind'])).toContain('agent_message');
         expect(
           items.some(
@@ -1477,6 +1483,23 @@ describe('trusted chat execution slice (phase 5d full vertical)', () => {
 });
 
 describe('shared Harness mobile controls', () => {
+  it('refuses to check a personal model, which this host cannot govern', async () => {
+    await withFile(async (path) => {
+      const engine = await freshChatHost(path, Date.now());
+      try {
+        await ok(engine.host, 'owner.bootstrap', null);
+        await configureModel(engine.host);
+        expect(await ok(engine.host, 'model.check', {})).toMatchObject({
+          ok: false,
+          status: 503,
+          code: 'model_check_unavailable'
+        });
+        expect(engine.http.opened).toHaveLength(0);
+      } finally {
+        await engine.close();
+      }
+    });
+  });
   it('retires completion/recovery preferences and finishes without creating a loop decision', async () => {
     await withFile(async (path) => {
       let engine = await freshChatHost(path, Date.now());
@@ -1630,6 +1653,10 @@ it('captures the native detail event watermark before execution facts and clears
       expect(head).toBeGreaterThanOrEqual(0);
       expect(facts).toBeGreaterThan(head);
       queries.mockRestore();
+      const activePage = await ok(engine.host, 'session.list', { runningOnly: true });
+      expect(activePage['sessions']).toEqual([
+        expect.objectContaining({ sessionId, liveRun: running['liveRun'] })
+      ]);
       engine.http.step(1);
       await new Promise((resolve) => setTimeout(resolve, 10));
       engine.http.step(1);
@@ -1642,6 +1669,9 @@ it('captures the native detail event watermark before execution facts and clears
       );
       const settled = await ok(engine.host, 'session.detail', { sessionId });
       expect(settled['liveRun']).toBeNull();
+      expect((await ok(engine.host, 'session.list', { runningOnly: true }))['sessions']).toEqual(
+        []
+      );
       expect(Number(settled['eventHead'])).toBeGreaterThan(Number(running['eventHead']));
     } finally {
       await engine.close();
@@ -1842,8 +1872,7 @@ it('carries the queue controls and their anchor through the trusted chat entry',
         beforeInputId: null,
         position: 1
       })) as Settlement;
-      expect(foreign.ok).toBe(false);
-      expect(foreign.failure?.code).toBe('trusted_payload_invalid');
+      expect(foreign.result).toMatchObject({ ok: false, status: 400, code: 'invalid_request' });
     } finally {
       await engine.close();
     }

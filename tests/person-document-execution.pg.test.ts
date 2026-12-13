@@ -1,20 +1,24 @@
 import { createModelProviderFetch } from '@keeco/model-gateway';
 import { managementCookie } from './helpers/account-world.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { approvedOfficeAgent, installOffice } from './helpers/office-agent-fixture.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Context, type Fiber } from '@keeco/cordis';
 
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { approvalDigest, PgRunStore, type ExecutionPrincipal } from '@keeco/agent-runtime';
-import { PgSessionAdmission, PgSessionStore, SessionService } from '@keeco/session';
+import { PgSessionAdmission, SessionService, pgSessionStore } from '@keeco/session';
 import {
   AccountIdentityService,
   AccountParticipationService,
@@ -25,6 +29,7 @@ import { OFFICE_USE_CAPABILITY } from '@keeco/plugins/documents';
 import { createOfficePlugin } from '@keeco/plugins/documents';
 import { type OfficeHost } from '@keeco/plugins/documents';
 import { buildApp } from '../apps/api/src/app.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 const describePg = existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml')
   ? describe
@@ -157,7 +162,7 @@ describePg('personal and shared Document execution through production assemblies
     const officeFibers = new Set<Fiber>();
     let firstOfficeHost: OfficeHost | undefined;
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       built = await buildApp(config, {
         modelProviderFetch: createModelProviderFetch({ allowPrivate: true })
       });
@@ -593,6 +598,7 @@ describePg('personal and shared Document execution through production assemblies
       await app.close();
       built = undefined;
       worker = await composeExecutionWorker({
+        permissionControl,
         modelProviderFetch: createModelProviderFetch({ allowPrivate: true }),
         context: new Context(),
         config,
@@ -655,7 +661,7 @@ describePg('personal and shared Document execution through production assemblies
       // (createAgentRunSessionExecutionPort over this worker's own
       // AgentRunService), then this worker's dispatch pass converges the
       // session-bound run and its Office tool call.
-      const sessionStore = new PgSessionStore(pool);
+      const sessionStore = pgSessionStore(pool);
       const sessionAdmission = new PgSessionAdmission(pool);
       const sessions = new SessionService({
         store: sessionStore,
@@ -822,6 +828,7 @@ describePg('personal and shared Document execution through production assemblies
       expect(officeFibers.size).toBe(0);
       worker = undefined;
       const noOffice = await composeExecutionWorker({
+        permissionControl,
         modelProviderFetch: createModelProviderFetch({ allowPrivate: true }),
         context: new Context(),
         config: configSchema.parse({ ...config, artifacts: null })

@@ -38,7 +38,7 @@ function failure(reply: FastifyReply, error: unknown): FastifyReply {
     }
   });
 }
-/** All original admin/self/gateway paths; bootstrap owns registration and authentication adapters. */
+/** Self and gateway search paths; bootstrap owns registration and authentication adapters. */
 export function registerWebSearchRoutes(
   app: FastifyInstance,
   options: WebSearchRoutesOptions
@@ -85,36 +85,7 @@ export function registerWebSearchRoutes(
     }
   });
   const { service } = options;
-  app.route({
-    method: 'GET',
-    url: '/api/v1/websearch/policy',
-    ...routeOptions('session', (actor, _body, signal) => service.getPolicy(actor, signal))
-  });
-  app.route({
-    method: 'GET',
-    url: '/api/v1/websearch/acl',
-    ...routeOptions('session', (actor, _body, signal) => service.getACL(actor, signal))
-  });
-  app.route({
-    method: 'GET',
-    url: '/api/v1/websearch/overview',
-    ...routeOptions('session', (actor, _body, signal) => service.overview(actor, signal))
-  });
   // The domain schema checks unknown wire fields before using these typed inputs.
-  app.route({
-    method: 'POST',
-    url: '/api/v1/websearch/policy/upsert',
-    ...routeOptions('session', (actor, body, signal) =>
-      service.putPolicy(actor, body as Parameters<WebSearchService['putPolicy']>[1], signal)
-    )
-  });
-  app.route({
-    method: 'POST',
-    url: '/api/v1/websearch/acl/upsert',
-    ...routeOptions('session', (actor, body, signal) =>
-      service.putACL(actor, body as Parameters<WebSearchService['putACL']>[1], signal)
-    )
-  });
   app.route({
     method: 'POST',
     url: '/api/self/v1/websearch/search',

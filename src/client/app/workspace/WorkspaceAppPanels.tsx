@@ -7,14 +7,12 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Button, UnifiedSearchInput } from '@keeco/components/basic';
-import { MaterialPreviewLayout } from '../../components/advanced/resourceDocument/MaterialPreviewLayout';
 import { KnowledgeBaseDetail } from '@keeco/plugins/knowledge/client/KnowledgeBaseDetail';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { PersonalFilesBrowser } from './PersonalFilesBrowser';
 import '../desktop/DesktopHome.css';
 import { CompactFilesBrowser } from './CompactFilesBrowser';
-import { MaterialsCatalog } from './MaterialsCatalog';
-import { FileSystemExplorer } from './FileSystemExplorer';
+import { DocumentBrowser } from '@keeco/components/advanced/fileExplorer/DocumentBrowser';
 import './WorkspaceAppPanels.css';
 import { WidgetSections } from './WorkspacePanelPrimitives';
 
@@ -39,7 +37,7 @@ export function FilesPanel({
       value={section}
       onChange={onChange}
       options={[
-        { value: 'self', label: interfaceCopy('会话产物'), icon: spectrumIcons.document },
+        { value: 'self', label: interfaceCopy('产物'), icon: spectrumIcons.document },
         { value: 'tenant', label: interfaceCopy('共享资料'), icon: spectrumIcons.team }
       ]}
     />
@@ -136,62 +134,47 @@ function SharedKnowledgeBrowser({
         : undefined,
       cells: { content: interfaceCopy('{{v0}} 篇文档', { v0: base.itemCount }) }
     }));
+  const closeDetail = () => setId(undefined);
   const browser = (
-    <MaterialPreviewLayout
-      onReturn={() => setId(undefined)}
+    <DocumentBrowser
+      compact={!expanded}
+      browse
+      chrome={!expanded}
+      search={false}
+      replaceList={false}
+      label={title}
+      items={rows}
+      columns={['source', 'modified', 'content']}
+      columnLabels={{ content: interfaceCopy('内容') }}
+      onOpen={(item) => setId(item.id)}
       preview={
-        active && (
-          <KnowledgeBaseDetail
-            backLabel={interfaceCopy('返回资料列表')}
-            scope={scope}
-            base={active}
-            canManage={false}
-            onBack={() => setId(undefined)}
-            browseOnly
-          />
-        )
+        active && {
+          key: active.id,
+          onReturn: closeDetail,
+          content: (
+            <KnowledgeBaseDetail
+              backLabel={interfaceCopy('返回资料列表')}
+              scope={scope}
+              base={active}
+              canManage={false}
+              onBack={closeDetail}
+              browseOnly
+            />
+          )
+        }
       }
-    >
-      {expanded ? (
-        <div className="materials-listing">
-          <FileSystemExplorer
-            browse
-            chrome={false}
-            label={title}
-            items={rows}
-            columns={['source', 'modified', 'content']}
-            columnLabels={{
-              modified: interfaceCopy('最近更新'),
-              content: interfaceCopy('内容')
-            }}
-            onOpen={(item) => setId(item.id)}
-            loading={knowledge.isLoading}
-            error={error}
-            centerEmpty
-            emptyText={emptyText}
-            emptyActions={
-              knowledgeAvailable &&
-              search && <Button onClick={() => setSearch('')}>{interfaceCopy('清除搜索')}</Button>
-            }
-            footer={
-              knowledge.error ? (
-                <Button onClick={() => void knowledge.refetch()}>{interfaceCopy('重试')}</Button>
-              ) : undefined
-            }
-          />
-        </div>
-      ) : (
-        <MaterialsCatalog
-          label={title}
-          items={rows}
-          onOpen={(item) => setId(item.id)}
-          loading={knowledge.isLoading}
-          onRetry={() => void knowledge.refetch()}
-          error={error}
-          emptyText={emptyText}
-        />
-      )}
-    </MaterialPreviewLayout>
+      loading={knowledge.isLoading}
+      error={error}
+      errorAction={
+        <Button onClick={() => void knowledge.refetch()}>{interfaceCopy('重试')}</Button>
+      }
+      centerEmpty
+      emptyText={emptyText}
+      emptyActions={
+        knowledgeAvailable &&
+        search && <Button onClick={() => setSearch('')}>{interfaceCopy('清除搜索')}</Button>
+      }
+    />
   );
   if (!expanded) {
     return (

@@ -1,0 +1,146 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Model
+metadata:
+  namespace: keeco
+  name: openai
+  version: 0.1.0
+  title: 'OpenAI'
+spec:
+  presentation: { featured: true }
+  credentials:
+    api-key: { label: API Key, secret: true }
+    admin-key: { label: OpenAI Admin API Key, secret: true, purpose: administration }
+  endpoints:
+    openai:
+      title: 'OpenAI'
+      baseUrl: https://api.openai.com/v1
+      credentialOptions: [api-key]
+    organization:
+      baseUrl: https://api.openai.com/v1
+      credentialOptions: [admin-key]
+  usageQueries:
+    organization-language:
+      endpoint: organization
+      credential: admin-key
+      protocol: openai.organization.usage
+      version: 1.0.0
+  services:
+    language:
+      routes:
+        openai:
+          endpoint: openai
+          protocol: openai.chat
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: openai.models }
+          setup:
+            order: 6
+            suggestedModel: 'gpt-4.1-mini'
+            models:
+              - {
+                  id: gpt-6.1-sol,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1050000
+                }
+              - {
+                  id: gpt-6-astra,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1050000
+                }
+              - {
+                  id: gpt-6-sol,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1050000
+                }
+              - {
+                  id: gpt-6-luna,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1050000
+                }
+              - { id: gpt-5.6, vision: true, tools: true, reasoning: true, contextLength: 1050000 }
+              - {
+                  id: gpt-5.6-sol,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1050000
+                }
+              - {
+                  id: gpt-5.6-terra,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1050000
+                }
+              - {
+                  id: gpt-5.6-luna,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1050000
+                }
+              - { id: gpt-5.5, vision: true, tools: true, reasoning: true, contextLength: 1050000 }
+              - { id: gpt-5.5-pro, contextLength: 1050000 }
+              - { id: gpt-5.4, vision: true, tools: true, reasoning: true, contextLength: 1050000 }
+              - { id: gpt-5.4-pro, contextLength: 1050000 }
+              - { id: gpt-5.4-mini, contextLength: 400000 }
+              - { id: gpt-5.4-nano, contextLength: 400000 }
+              - { id: gpt-4.1, contextLength: 1047576 }
+              - { id: gpt-4.1-mini, contextLength: 1047576 }
+              - { id: gpt-4.1-nano, contextLength: 1047576 }
+              - { id: gpt-4o, vision: true, tools: true, reasoning: false, contextLength: 128000 }
+              - { id: gpt-4o-2024-11-20, contextLength: 128000 }
+              - {
+                  id: gpt-4o-mini,
+                  vision: true,
+                  tools: true,
+                  reasoning: false,
+                  contextLength: 128000
+                }
+              - { id: o3, contextLength: 200000 }
+              - { id: o3-mini, contextLength: 200000 }
+              - { id: o4-mini, contextLength: 200000 }
+          wire: { outputTokens: max_completion_tokens }
+        responses:
+          endpoint: openai
+          protocol: openai.responses
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: openai.models }
+    embeddings:
+      routes:
+        embeddings:
+          endpoint: openai
+          protocol: openai.embeddings
+          operations: { model.embed: 1.0.0 }
+          discovery: { mode: manual }
+    image:
+      routes:
+        generate:
+          endpoint: openai
+          protocol: openai.images.generations
+          operations: { model.image.generate: 1.0.0 }
+          discovery: { mode: manual }
+        edit:
+          endpoint: openai
+          protocol: openai.images.edits
+          operations: { model.image.edit: 1.0.0 }
+          discovery: { mode: manual }
+    audio:
+      routes:
+        synthesize:
+          endpoint: openai
+          protocol: openai.audio.speech
+          operations: { model.audio.synthesize: 1.0.0 }
+          discovery: { mode: manual }
+        transcribe:
+          endpoint: openai
+          protocol: openai.audio.transcriptions
+          operations: { model.audio.transcribe: 1.0.0 }
+          discovery: { mode: manual }

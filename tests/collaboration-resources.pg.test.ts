@@ -8,17 +8,18 @@ import { resolve } from 'node:path';
 import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgSessionStore } from '@keeco/session';
+import { createPool, migrate, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
+import { pgSessionStore } from '@keeco/session';
 import {
   LegacyCollaborationResourceService,
   DocumentResourceSources,
   DocumentHostAttachments,
   PgCollaborationResources
 } from './helpers/retired-execution/index.js';
-import { PgDocumentStore, documentDigest, type DocumentActor } from '@keeco/document';
-import { ArtifactService, InMemoryBlobStore, PgArtifactMetaStore } from '@keeco/artifacts';
+import { SqlDocumentStore, documentDigest, type DocumentActor } from '@keeco/document';
+import { ArtifactService, InMemoryBlobStore, SqlArtifactMetaStore } from '@keeco/artifacts';
 import { registerCollaborationResourceRoutes } from './helpers/retired-api/collaboration-resources.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 describePg('historical resource catalog with Session authority', () => {
@@ -56,8 +57,8 @@ describePg('historical resource catalog with Session authority', () => {
         "INSERT INTO session_aliases(tenant_id,source_kind,source_id,session_id) VALUES($1,'collaboration',$2,$3)",
         [owner.tenantId, cid, session.id]
       );
-      await migrate(current, resolve('migrations'), schema);
-      const sessions = new PgSessionStore(current);
+      await migrateTestSchema(current, schema);
+      const sessions = pgSessionStore(current);
       await sessions.addMembership({
         tenantId: owner.tenantId,
         sessionId: session.id,
@@ -67,8 +68,8 @@ describePg('historical resource catalog with Session authority', () => {
         historyGrant: true,
         now: new Date()
       });
-      const documents = new PgDocumentStore(pool, testDocumentContent(pool));
-      const meta = new PgArtifactMetaStore(pool);
+      const documents = new SqlDocumentStore(postgresEngine(pool), testDocumentContent(pool));
+      const meta = new SqlArtifactMetaStore(postgresEngine(pool), postgresIsolatedEngine(pool));
       const attachments = new DocumentHostAttachments(
         new ArtifactService(meta, new InMemoryBlobStore()),
         meta
@@ -231,7 +232,7 @@ describePg('historical resource catalog with Session authority', () => {
     } finally {
       await app.close();
       await historical.close();
-      await current.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(current, schema);
       await current.end();
     }
   });

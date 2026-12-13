@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 it.skipIf(!existsSync('.local/test-database.yaml'))(
   'discards obsolete memory data and tables without migrating it or deleting identities',
@@ -59,7 +60,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         'INSERT INTO memory_record_heads(owner_account_id,id,revision,data) VALUES($1,$2,1,$3)',
         [account, old.id, old]
       );
-      await migrate(pool, 'migrations', schema);
+      await migrateTestSchema(pool, schema);
       expect((await pool.query('SELECT id FROM memory_records')).rows).toEqual([]);
       for (const table of [
         'memory_record_heads',
@@ -89,7 +90,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       expect((await pool.query('SELECT id FROM agents')).rows).toEqual([{ id: 'agent' }]);
     } finally {
       await rm(directory, { recursive: true, force: true });
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   },

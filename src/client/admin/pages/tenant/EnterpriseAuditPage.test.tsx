@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { expect, it, vi } from 'vitest';
@@ -9,6 +9,26 @@ import EnterpriseAuditPage from './EnterpriseAuditPage';
 vi.mock('@keeco/shared/api', async () => {
   const actual = await vi.importActual<typeof import('@keeco/shared/api')>('@keeco/shared/api');
   return { ...actual, auditApi: { center: vi.fn(), tenant: vi.fn() } };
+});
+
+vi.mock('@keeco/shared/hooks', async () => {
+  const actual = await vi.importActual<typeof import('@keeco/shared/hooks')>('@keeco/shared/hooks');
+  return {
+    ...actual,
+    useMembersGovernance: () => ({
+      data: {
+        members: [
+          {
+            id: 'user-lin',
+            accountId: '019a1234-5678-7000-8000-000000000001',
+            email: 'linxiao@example.com',
+            displayName: '林晓'
+          }
+        ],
+        teams: []
+      }
+    })
+  };
 });
 
 const record = {
@@ -44,42 +64,44 @@ it('reads one enterprise action exactly and restores that filter after the recor
   const client = renderAudit(
     '/tenant/audit?tid=tenant-a&auditAction=enterprise_code.issue&auditOffset=50'
   );
-  expect(await screen.findByRole('button', { name: 'enterprise_code.issue' })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: '生成成员邀请' })).toBeTruthy();
+  expect(screen.getByText('enterprise_code.issue')).toBeTruthy();
+  expect(
+    screen.getByText(/成员停用与删除、模型授权、登录设置和能力策略的修改不在此记录/)
+  ).toBeTruthy();
   expect(auditApi.center).not.toHaveBeenCalled();
   expect(tenant).toHaveBeenLastCalledWith({
     limit: 50,
     offset: 50,
     action: 'enterprise_code.issue'
   });
-  expect(screen.getByText('linxiao@example.com')).toBeTruthy();
+  expect(screen.getByText('林晓')).toBeTruthy();
   expect(screen.getByText('企业邀请码')).toBeTruthy();
   expect(screen.getByText('019a…0003')).toBeTruthy();
   expect(screen.queryByText(record.resourceId)).toBeNull();
   expect(screen.getByText(/当前第 2 页 · 每页最多 50 条/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: /删除|修改|导出|清空/ })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'enterprise_code.issue' }));
-  expect(await screen.findByRole('heading', { name: '审计记录' })).toBeTruthy();
+  const row = screen.getByRole('button', { name: '生成成员邀请' });
+  fireEvent.click(row);
+  const drawer = await screen.findByRole('dialog');
+  expect(within(drawer).getByText('审计记录详情')).toBeTruthy();
   expect(await screen.findByText('星河科技')).toBeTruthy();
+  expect(within(drawer).getByText('linxiao@example.com')).toBeTruthy();
+  expect(within(drawer).getByRole('heading', { name: '生成成员邀请' })).toBeTruthy();
   expect(screen.getByText(record.actorId)).toBeTruthy();
   expect(screen.getByText(record.resourceId)).toBeTruthy();
   expect(screen.getByText(record.id)).toBeTruthy();
-  expect(screen.getByText(formatFullDateTime(record.createdAt))).toBeTruthy();
+  expect(within(drawer).getByText(formatFullDateTime(record.createdAt))).toBeTruthy();
   const expires = formatFullDateTime(record.expiresAt);
   expect(screen.getByText(`生成成员邀请；有效至 ${expires.slice(0, 16)}。`)).toBeTruthy();
   expect(screen.getByText('邀请密钥原文不在审计详情中展示。')).toBeTruthy();
   expect(screen.queryByText('SECRET-CODE')).toBeNull();
   expect(tenant).toHaveBeenLastCalledWith({ id: record.id, limit: 1 });
-  fireEvent.click(screen.getByRole('button', { name: '返回审计列表' }));
-  await waitFor(() =>
-    expect(tenant).toHaveBeenLastCalledWith({
-      limit: 50,
-      offset: 50,
-      action: 'enterprise_code.issue'
-    })
-  );
-  expect(screen.getByRole('heading', { name: '操作审计' })).toBeTruthy();
+  fireEvent.click(within(drawer).getByRole('button', { name: /Close|关闭/ }));
+  await waitFor(() => expect(screen.queryByText(record.actorId)).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(row));
+  expect(screen.getByRole('heading', { name: '审计日志' })).toBeTruthy();
   expect(screen.getByDisplayValue('enterprise_code.issue')).toBeTruthy();
-  expect(screen.queryByRole('heading', { name: '审计记录' })).toBeNull();
   client.clear();
 });
 
@@ -93,11 +115,10 @@ it('keeps an unmatched action distinct from a read failure', async () => {
   expect(screen.queryByRole('button', { name: '下一页' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '清除动作筛选' }));
   await waitFor(() => expect(tenant).toHaveBeenLastCalledWith({ limit: 50, offset: 0 }));
-  expect(await screen.findByText('当前企业没有返回记录。')).toBeTruthy();
-  fireEvent.change(screen.getByLabelText('动作名称（完整匹配）'), {
+  expect(await screen.findByText(/^当前企业没有返回记录。这里记录成员邀请/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('动作代码（完整匹配）'), {
     target: { value: ' enterprise_code.issue ' }
   });
-  fireEvent.click(screen.getByRole('button', { name: '查询' }));
   await waitFor(() =>
     expect(tenant).toHaveBeenLastCalledWith({
       limit: 50,
@@ -119,9 +140,11 @@ it('clears records when the enterprise audit permission is missing', async () =>
   expect(await screen.findByText('无法查看审计记录')).toBeTruthy();
   expect(screen.getByText('当前账号没有该企业的审计查看权限。')).toBeTruthy();
   expect(screen.queryByText('暂无匹配记录')).toBeNull();
-  expect(screen.queryByText('linxiao@example.com')).toBeNull();
-  expect(screen.queryByRole('button', { name: '查询' })).toBeNull();
-  expect(screen.getByRole('button', { name: '返回首页' })).toBeTruthy();
+  expect(screen.queryByText('林晓')).toBeNull();
+  expect(screen.queryByLabelText('动作代码（完整匹配）')).toBeNull();
+  expect(screen.getByRole('link', { name: '返回首页' }).getAttribute('href')).toBe(
+    '/tenant?tid=tenant-a'
+  );
   client.clear();
 });
 

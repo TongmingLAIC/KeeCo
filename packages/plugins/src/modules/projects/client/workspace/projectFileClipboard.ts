@@ -1,6 +1,6 @@
 import { getSessionFlag, onSessionChange } from '@keeco/shared/api/session';
 import { useCallback, useEffect, useSyncExternalStore, type SetStateAction } from 'react';
-import type { ExplorerEntry } from '@keeco/components/advanced/fileExplorer/FileNavigator';
+import type { ExplorerEntry } from '@keeco/components/advanced/fileExplorer/directoryEntries';
 export interface ProjectFileClipboard {
   projectId: string;
   entry: ExplorerEntry;

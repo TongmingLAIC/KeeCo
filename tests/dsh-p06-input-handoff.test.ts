@@ -6,7 +6,7 @@
  * What this proves through the real AgentRunOrchestrator → AgentRunBridge →
  * AgentLoop over the fixture ledger + REAL memory persistence backend (one
  * shared physical stored log, exactly as PgRunLedgerPort and
- * PgSessionPersistence share agent_session_logs):
+ * SqlSessionPersistence share agent_session_logs):
  * - S01(a) — an input persisted before the claim is reconciled BY the claim
  *   through the full handoff (accept transaction → live-log adoption →
  *   inbox splice → fenced receipt): exactly one Session input event exists
@@ -53,7 +53,7 @@ type StoredEvent = { type?: string; data?: { source?: { inputId?: string } } };
 describe('P06 — input handoff on the single loop path (reconcile, residue, steering)', () => {
   // ONE physical stored log: the ledger's accept transaction and the
   // persistence backend's stat/read/append share this table, exactly as
-  // PgRunLedgerPort and PgSessionPersistence share agent_session_logs.
+  // PgRunLedgerPort and SqlSessionPersistence share agent_session_logs.
   const table = new FixtureSessionTable();
   const ledger = new MemoryRunLedger({ table });
   const client = new GatedGovernedClient(ledger.events);

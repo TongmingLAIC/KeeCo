@@ -176,7 +176,7 @@
   height: 40px !important;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .shell-settings-button {
     width: 44px !important;
     min-width: 44px !important;

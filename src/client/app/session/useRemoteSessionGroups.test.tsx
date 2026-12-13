@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ApiError } from '../../shared/api/errors';
 import { AuthContext, type AuthContextValue } from '../../shared/auth/AuthContext';
 import { useRemoteSessionGroups, type RemoteSessionGroup } from './useRemoteSessionGroups';
 
@@ -41,7 +42,7 @@ function Probe({
   const query = useRemoteSessionGroups(refresh, selectedDeviceId);
   return (
     <>
-      <output>{query.isPending ? 'pending' : 'ready'}</output>
+      <output>{query.isPending ? 'pending' : query.isError ? 'failed' : 'ready'}</output>
       {query.data?.groups.map((device) => (
         <div key={device.deviceId}>
           <output>{`${device.deviceId}:${device.state}:${device.sessionsState ?? '-'}:${device.sessions.map((s) => s.title).join(',')}`}</output>
@@ -208,4 +209,48 @@ it('bounds concurrent device reads and cancels waiting work on unmount', async (
     for (const resolve of finish.values()) resolve();
   });
   expect(finish.has('e')).toBe(false);
+});
+
+it('recovers a cold index and a device read after the native service becomes ready', async () => {
+  const unavailable = new ApiError(503, 'Not ready', { code: 'mobile_native_runtime_not_ready' });
+  apiCommandMock
+    .mockRejectedValueOnce(unavailable)
+    .mockResolvedValueOnce(reply([group('a')]))
+    .mockRejectedValueOnce(unavailable)
+    .mockResolvedValueOnce(reply([available('a')]));
+  mount(0);
+  await screen.findByText('a:available:ready:a conversation', {}, { timeout: 3000 });
+  expect(apiCommandMock.mock.calls.map(([, body]) => body)).toEqual([
+    { devicesOnly: true },
+    { devicesOnly: true },
+    { deviceId: 'a' },
+    { deviceId: 'a' }
+  ]);
+});
+it('keeps the last transiently failed refresh visible while revocation and cancellation fail immediately', async () => {
+  apiCommandMock.mockImplementation((_path, body) =>
+    Promise.resolve(reply(body.devicesOnly ? [group('a')] : [available('a')]))
+  );
+  mount(0);
+  await screen.findByText('a:available:ready:a conversation');
+  apiCommandMock.mockClear();
+  apiCommandMock.mockRejectedValue(
+    new ApiError(503, 'offline', { code: 'peer_service_unavailable' })
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'refresh a' }));
+  await screen.findByText('a:available:partial:a conversation', {}, { timeout: 3000 });
+  expect(apiCommandMock).toHaveBeenCalledTimes(3);
+  apiCommandMock.mockClear();
+  apiCommandMock.mockRejectedValue(new ApiError(403, 'revoked', { code: 'peer_not_authorized' }));
+  fireEvent.click(screen.getByRole('button', { name: 'refresh a' }));
+  await screen.findByText('a:unavailable:unavailable:');
+  expect(apiCommandMock).toHaveBeenCalledTimes(1);
+  apiCommandMock.mockClear();
+  apiCommandMock.mockRejectedValue(new DOMException('cancelled', 'AbortError'));
+  await act(async () => {
+    await qc.refetchQueries({ predicate: (q) => q.queryKey[2] === 'devices' });
+  });
+  expect(apiCommandMock).toHaveBeenCalledTimes(1);
+  expect(await screen.findByText('failed')).toBeTruthy();
+  expect(screen.queryByText(/a conversation/)).toBeNull();
 });

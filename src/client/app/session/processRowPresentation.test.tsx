@@ -29,7 +29,7 @@ const conversation = (payload: unknown, descendants: readonly SessionItemView[] 
   <RunTree executionRelation item={item(payload)} descendants={descendants} />
 );
 const edit = {
-  tool: 'project.files.edit',
+  tool: 'workspace.files.edit',
   status: 'succeeded',
   receipt: {
     parameters: { path: 'src/app/a.tsx', oldString: 'a', newString: 'b', expectedVersion: 3 },
@@ -44,22 +44,22 @@ describe('row verbs', () => {
   it('reads a call in progress while running and in the past once done', () => {
     expect(verb({ tool: 'files.read', status: 'running' })).toBe('正在读取');
     expect(verb({ tool: 'files.read', status: 'succeeded' })).toBe('已读取');
-    expect(verb({ tool: 'project.files.read', status: 'succeeded' })).toBe('已读取');
-    expect(verb({ tool: 'project.files.edit', status: 'running' })).toBe('正在编辑');
+    expect(verb({ tool: 'workspace.files.read', status: 'succeeded' })).toBe('已读取');
+    expect(verb({ tool: 'workspace.files.edit', status: 'running' })).toBe('正在编辑');
     expect(verb({ tool: 'apply_patch', status: 'succeeded' })).toBe('已编辑');
-    expect(verb({ tool: 'project.files.write', status: 'succeeded' })).toBe('已写入');
-    expect(verb({ tool: 'project.files.remove', status: 'succeeded' })).toBe('已删除');
+    expect(verb({ tool: 'workspace.files.write', status: 'succeeded' })).toBe('已写入');
+    expect(verb({ tool: 'workspace.files.remove', status: 'succeeded' })).toBe('已删除');
     expect(verb({ tool: 'exec_command', status: 'succeeded' })).toBe('已执行');
     expect(verb({ tool: 'project.process.run', status: 'running' })).toBe('正在执行');
-    expect(verb({ tool: 'project.files.search', status: 'succeeded' })).toBe('已搜索');
+    expect(verb({ tool: 'workspace.files.search', status: 'succeeded' })).toBe('已搜索');
     expect(verb({ tool: 'web.fetch', status: 'succeeded' })).toBe('网页抓取');
   });
 
   it('keeps the conversation label for other tools, for browsing a folder, and for calls that did not finish', () => {
-    expect(verb({ tool: 'project.files.list', status: 'succeeded' })).toBe('浏览项目文件');
+    expect(verb({ tool: 'workspace.files.list', status: 'succeeded' })).toBe('浏览工作区文件');
     expect(verb({ tool: 'memory.read', status: 'succeeded' })).toBe('读取记忆');
     expect(verb({ tool: 'files.read', status: 'failed' })).toBe('读取文件');
-    expect(verb({ tool: 'project.files.edit', status: 'failed' })).toBe('修改项目文件');
+    expect(verb({ tool: 'workspace.files.edit', status: 'failed' })).toBe('修改工作区文件');
   });
 
   it('agrees with the counted clause of a call before and after its session activity arrives', () => {
@@ -69,7 +69,7 @@ describe('row verbs', () => {
       activity: {
         version: 1,
         action: 'fileWrite',
-        identity: 'project.files.edit',
+        identity: 'workspace.files.edit',
         source: 'call'
       }
     });
@@ -112,12 +112,12 @@ describe('row anatomy', () => {
   it('keeps the path and the lines a read returned on the row, and in the hover title', () => {
     render(
       conversation({
-        tool: 'project.files.read',
+        tool: 'workspace.files.read',
         status: 'succeeded',
         activity: {
           version: 1,
           action: 'fileRead',
-          identity: 'project.files.read',
+          identity: 'workspace.files.read',
           source: 'call',
           target: 'src/app/a.tsx'
         },
@@ -218,7 +218,7 @@ describe('row anatomy', () => {
           executionRelation
           projectId="project"
           item={item({
-            tool: 'project.files.read',
+            tool: 'workspace.files.read',
             status: 'succeeded',
             receipt: { parameters: { path: 'notes.md' } }
           })}
@@ -241,7 +241,7 @@ describe('row anatomy', () => {
   it('reveals the recorded content inline for a file without a project destination', () => {
     render(
       conversation({
-        tool: 'project.files.write',
+        tool: 'workspace.files.write',
         status: 'succeeded',
         receipt: { parameters: { path: 'notes.md', content: 'Saved text' } }
       })
@@ -301,13 +301,15 @@ describe('the plugin that ran a call', () => {
     // The row already names it: the details do not repeat it.
     fireEvent.click(screen.getByRole('button', { name: /检索资料/ }));
     expect(screen.queryByLabelText('工具来源')).toBeNull();
+    expect(screen.queryByText('knowledge.query')).toBeNull();
   });
 
   it('stays in the details when the session recorded no plugin for the provider', () => {
     render(conversation(query, []));
     expect(document.querySelector('.sess-plugin-source')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /检索资料/ }));
-    expect(screen.getByLabelText('工具来源').textContent).toBe('知识订阅');
+    expect(screen.getByLabelText('工具来源').textContent).toContain('知识订阅');
+    expect(document.querySelector('.sess-plugin-source')).toBeNull();
   });
 
   it('is still recognized from an older adoption fact that carries no lifecycle', () => {
@@ -331,7 +333,7 @@ describe('the plugin that ran a call', () => {
     render(
       conversation(
         {
-          tool: 'project.files.list',
+          tool: 'workspace.files.list',
           status: 'succeeded',
           toolDisplay: { provider: '项目文件与执行环境', operation: '浏览项目文件' }
         },
@@ -339,6 +341,84 @@ describe('the plugin that ran a call', () => {
       )
     );
     expect(document.querySelector('.sess-plugin-source')).toBeNull();
+  });
+
+  it('keeps the source of an automation lookup inside its expanded result card', () => {
+    const { container } = render(
+      conversation({
+        tool: 'automation.catalog',
+        status: 'succeeded',
+        toolDisplay: { provider: '自动化任务', operation: '查找自动化执行对象' },
+        receipt: { output: { agents: [{ name: '示例智能体' }], plans: [] } }
+      })
+    );
+    const row = screen.getByRole('button', { name: '查找自动化执行对象，已完成' });
+    expect(screen.queryByText('自动化任务')).toBeNull();
+    fireEvent.click(row);
+
+    const output = screen.getByRole('region', { name: '执行输出' });
+    const source = screen.getByLabelText('工具来源');
+    expect(output.textContent).toContain('示例智能体');
+    expect(output.parentElement?.contains(source)).toBe(true);
+    expect(source.textContent).toContain('自动化任务');
+    expect(container.querySelector('.sess-plugin-source')).toBeNull();
+    expect(screen.queryByText('automation.catalog')).toBeNull();
+  });
+
+  it('shows the memory operation, decision time and result from a saved MCP call', () => {
+    const tool = `linkeemem_memory_save_${'a'.repeat(20)}`;
+    const decidedBy = '01900000-0000-7000-8000-000000000007';
+    const intentId = '01900000-0000-7000-8000-000000000008';
+    const decidedAt = '2026-12-02T06:00:00.000Z';
+    const { container } = render(
+      conversation({
+        runId: 'fixture-run',
+        callId: 'fixture-call',
+        tool,
+        title: `使用工具 ${tool}`,
+        activity: {
+          version: 1,
+          action: 'tool',
+          identity: tool,
+          name: `使用工具 ${tool}`,
+          source: 'call'
+        },
+        status: 'succeeded',
+        approval: { status: 'approved', requestDigest: 'digest', decidedBy, decidedAt },
+        detail: JSON.stringify({
+          parameters: JSON.stringify({ content: '示例记录' }),
+          output: JSON.stringify({
+            isError: false,
+            content: [],
+            value: {
+              intentId,
+              state: 'succeeded',
+              sendAttempts: 1,
+              wireRequestIds: ['fixture-wire-request'],
+              result: { content: [{ type: 'text', text: '已保存示例记录' }] }
+            }
+          })
+        })
+      })
+    );
+    fireEvent.click(screen.getByRole('button', { name: '保存记忆，已完成' }));
+
+    const approval = screen.getByLabelText('授权结果');
+    expect(approval.querySelector('summary')?.textContent).toBe('保存记忆已允许');
+    expect(approval.querySelector('time')?.dateTime).toBe(decidedAt);
+    expect(screen.getByRole('region', { name: '输入' }).textContent).toContain('示例记录');
+    expect(screen.getByRole('region', { name: '执行输出' }).textContent).toContain(
+      '已保存示例记录'
+    );
+    for (const identifier of [
+      tool,
+      decidedBy,
+      intentId,
+      'wireRequestIds',
+      'fixture-wire-request'
+    ]) {
+      expect(container.textContent).not.toContain(identifier);
+    }
   });
 });
 

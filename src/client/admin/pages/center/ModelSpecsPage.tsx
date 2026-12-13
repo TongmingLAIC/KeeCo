@@ -2,25 +2,28 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ProviderMark } from '@keeco/components/advanced/ProviderConnectionFields';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { ContentState } from '@keeco/components/basic/ContentState';
-import type { ModelSource, ModelSpecView, UpsertModelSpecRequest } from '@keeco/shared/api';
+import { ApiError, type ModelSource, type ModelSpecView } from '@keeco/shared/api';
 import {
   useCommunityModelHub,
-  type CommunityModelAsset
+  type CommunityModelAsset,
+  type CommunityModelHubView
 } from '@keeco/shared/hooks/useCommunityModelHub';
+
+type CommunityModelHubMeta = CommunityModelHubView['meta'];
 import { ProPageContainer } from '@keeco/components/advanced';
+import { PageActionsSlot, PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
+import { MetricCard, MetricGrid } from '@keeco/components/advanced/MetricCard';
+import { DetailSection, DetailSummary, FieldGrid } from '@keeco/components/advanced/DetailLayout';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { Button, Drawer, Select, Space, Table, Tabs, Tag } from '@keeco/components/basic';
 import {
-  Alert,
-  Button,
-  CopyButton,
-  Drawer,
-  IconButton,
-  Select,
-  Space,
-  Table,
-  Tabs
-} from '@keeco/components/basic';
-import { CircleAlert, RefreshCw } from 'lucide-react';
+  ArrowUpRight,
+  Boxes,
+  CircleAlert,
+  CircleCheck,
+  FlaskConical,
+  RefreshCw
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
@@ -52,6 +55,7 @@ const modelSourceOptions = [
 
 const pageSizes = [10, 20, 50, 100];
 const settlementNote = '公开参考价格不作为当前供应商的实际结算价格。';
+const READ_ONLY_NOTE = '来自社区模型库，只读。规格与参考价格由模型库维护，不能在此编辑。';
 
 const modalityLabels: Record<string, string> = {
   text: '文本',
@@ -71,29 +75,6 @@ const sourceKindLabels: Record<string, string> = {
   'official-docs': '官方模型文档',
   'model-doc': '官方模型文档'
 };
-
-export function buildModelSpecPayload(
-  values: UpsertModelSpecRequest | ModelSpecView
-): UpsertModelSpecRequest {
-  return {
-    id: values.id.trim(),
-    vendor: values.vendor.trim(),
-    publisher: values.publisher.trim(),
-    officialName: values.officialName.trim(),
-    baseModelName: values.baseModelName.trim(),
-    modelTypes: cleanValues(values.modelTypes),
-    modelFeatures: cleanValues(values.modelFeatures),
-    protocolCapabilities: values.protocolCapabilities ?? {},
-    modalities: cleanValues(values.modalities),
-    contextWindow: values.contextWindow,
-    maxOutputTokens: values.maxOutputTokens,
-    modelSource: values.modelSource,
-    description: values.description.trim(),
-    openDocUrl: values.openDocUrl.trim(),
-    releaseDate: values.releaseDate?.trim() || null,
-    status: values.status
-  };
-}
 
 export function filterModelSpecs<T extends ModelSpecView>(
   items: T[],
@@ -268,38 +249,152 @@ export default function ModelSpecsPage() {
   };
   const closeAsset = () => update({ view: null });
 
+  const refreshButton = (
+    <Button
+      aria-label="刷新模型目录"
+      title="刷新"
+      icon={<RefreshCw size={16} aria-hidden />}
+      loading={hub.isFetching && Boolean(hub.data)}
+      onClick={() => void hub.refetch()}
+    />
+  );
+  const header = (meta?: CommunityModelHubMeta) => (
+    <PageHeader
+      title="标准模型资产"
+      description={READ_ONLY_NOTE}
+      meta={
+        <Tag variant="filled" color="default">
+          只读
+        </Tag>
+      }
+      actions={
+        <>
+          {meta && safeUrl(meta.publicUrl) && (
+            <Button
+              variant="outlined"
+              icon={<ArrowUpRight size={16} aria-hidden />}
+              iconPlacement="end"
+              href={safeUrl(meta.publicUrl)!.href}
+              target="_blank"
+              rel="noreferrer"
+            >
+              打开社区模型库
+            </Button>
+          )}
+          {refreshButton}
+        </>
+      }
+    />
+  );
+  const unconfigured = hub.error instanceof ApiError && hub.error.status === 503;
   if (!hub.data)
     return (
-      <ContentState
-        layout="fill"
-        busy={hub.isFetching}
-        title={
-          hub.isFetching
-            ? '正在加载模型目录'
-            : hub.error
-              ? '模型目录加载失败'
-              : '当前环境未提供模型目录'
-        }
-        actions={
-          hub.error && (
-            <Button type="primary" onClick={() => void hub.refetch()}>
-              重试
-            </Button>
-          )
-        }
-      />
+      <ProPageContainer surface="admin">
+        <div className="keeco-model-page">
+          {header()}
+          <PagePanel>
+            <ContentState
+              busy={hub.isFetching}
+              tone={hub.error && !hub.isFetching && !unconfigured ? 'error' : 'neutral'}
+              icon={unconfigured ? <Boxes size={32} aria-hidden /> : undefined}
+              title={
+                hub.isFetching
+                  ? '正在加载模型目录'
+                  : unconfigured
+                    ? '未配置模型库或暂时无法连接'
+                    : hub.error
+                      ? '模型目录加载失败'
+                      : '当前环境未提供模型目录'
+              }
+              description={
+                hub.isFetching
+                  ? undefined
+                  : unconfigured
+                    ? '此部署没有配置社区模型库，或模型库暂时无法连接且没有本地缓存。由部署管理员配置模型库地址或恢复连接后，点击重新检查。'
+                    : hub.error
+                      ? '暂时无法读取社区模型库目录，请稍后重试。'
+                      : '此部署未接入社区模型库，标准模型资产不可查看。'
+              }
+              actions={
+                hub.error &&
+                !hub.isFetching && (
+                  <Button onClick={() => void hub.refetch()}>
+                    {unconfigured ? '重新检查' : '重试'}
+                  </Button>
+                )
+              }
+            />
+          </PagePanel>
+        </div>
+      </ProPageContainer>
     );
   const meta = hub.data.meta;
   const catalogKnown = requestedId ? models.some((model) => model.id === requestedId) : true;
+  const filtered =
+    filters.keyword.trim() !== '' || filters.status !== 'all' || filters.modelSource !== 'all';
+  const statusCount = (status: ModelSpecView['status']) =>
+    models.filter((model) => model.status === status).length;
+  const statusHref = (status: ModelSpecView['status']) => {
+    const next = new URLSearchParams(params);
+    for (const key of ['q', 'source', 'page', 'asset', 'view']) next.delete(key);
+    next.set('status', status);
+    return `?${next.toString()}`;
+  };
   return (
     <ProPageContainer surface="admin">
-      <div className="keeco-resource-stack">
-        {(meta.state === 'stale' || hub.error) && (
-          <Alert showIcon type="warning" title="社区目录暂时不可用，正在显示最近成功的目录" />
-        )}
-        <div className="keeco-resource-toolbar">
-          <Space wrap>
+      <div className="keeco-model-page">
+        {header(meta)}
+        <MetricGrid label="模型资产概况">
+          <MetricCard
+            label="标准模型资产"
+            icon={Boxes}
+            value={models.length.toLocaleString()}
+            unit="个"
+            meta={`目录检查于 ${formatCatalogClock(meta.checkedAt)}`}
+          />
+          <MetricCard
+            label="稳定"
+            icon={CircleCheck}
+            tone="success"
+            value={statusCount('stable').toLocaleString()}
+            unit="个"
+            meta="可用于正式业务"
+            to={statusHref('stable')}
+          />
+          <MetricCard
+            label="预览"
+            icon={FlaskConical}
+            tone="warning"
+            value={statusCount('preview').toLocaleString()}
+            unit="个"
+            meta="能力与价格可能调整"
+            to={statusHref('preview')}
+          />
+          <MetricCard
+            label="已弃用"
+            icon={CircleAlert}
+            value={statusCount('deprecated').toLocaleString()}
+            unit="个"
+            meta="建议迁移到替代模型"
+            to={statusHref('deprecated')}
+          />
+        </MetricGrid>
+        <PagePanel
+          flush
+          title="模型目录"
+          description={`共 ${rows.length} 个${filtered ? '匹配的' : ''}标准模型资产 · 来自社区模型库，只读`}
+        >
+          {(meta.state === 'stale' || hub.error) && (
+            <StatusNotice as="div" tone="warning" className="keeco-model-notice" role="status">
+              社区模型库暂时不可用，正在显示最近一次成功读取的目录。
+              <Button type="link" size="small" onClick={() => void hub.refetch()}>
+                重试
+              </Button>
+            </StatusNotice>
+          )}
+          <div className="keeco-model-filters">
             <UnifiedSearchInput
+              className="keeco-model-search"
               aria-label="搜索模型、发布方或能力"
               placeholder="搜索模型、发布方或能力"
               allowClear
@@ -308,181 +403,181 @@ export default function ModelSpecsPage() {
             />
             <Select
               aria-label="生命周期"
+              className="keeco-model-filter"
               value={filters.status}
               options={[{ label: '全部生命周期', value: 'all' }, ...statusOptions]}
               onChange={(status) => updateFilters(update, { ...filters, status })}
             />
             <Select
               aria-label="开放方式"
+              className="keeco-model-filter"
               value={filters.modelSource}
               options={[{ label: '全部开放方式', value: 'all' }, ...modelSourceOptions]}
               onChange={(modelSource) => updateFilters(update, { ...filters, modelSource })}
             />
-            <Button
-              type="text"
-              color="primary"
-              onClick={() => updateFilters(update, initialFilters)}
-            >
-              重置
-            </Button>
-          </Space>
-          <Space>
-            <SourceLink url={meta.publicUrl}>前往 Model Hub ↗</SourceLink>
-            <IconButton
-              label="刷新模型目录"
-              icon={<RefreshCw size={18} />}
-              loading={hub.isFetching}
-              onClick={() => void hub.refetch()}
-            />
-          </Space>
-        </div>
-        <div className="keeco-resource-toolbar">
-          <span className="keeco-model-muted">{rows.length} 个标准模型资产</span>
-          <span className="keeco-model-clock">
-            Model Hub · 目录检查于 {formatCatalogClock(meta.checkedAt)}
-          </span>
-        </div>
-        {requestedId && !view && !rows.some((row) => row.id === requestedId) && (
-          <StatusNotice as="div" tone="neutral" className="keeco-model-locate" role="status">
-            <span>
-              {catalogKnown ? `当前筛选没有 ${requestedId}` : `未找到标准资产 ${requestedId}`}
-            </span>
-            {catalogKnown && (
-              <Button
-                type="text"
-                color="primary"
-                onClick={() => updateFilters(update, initialFilters)}
-              >
-                显示该资产
+            {filtered && (
+              <Button type="text" onClick={() => updateFilters(update, initialFilters)}>
+                清除筛选
               </Button>
             )}
-          </StatusNotice>
-        )}
-        <Table<CommunityModelAsset>
-          rowKey="id"
-          dataSource={rows}
-          scroll={{ x: 900 }}
-          rowClassName={(record) =>
-            record.id === requestedId ? 'keeco-model-row-located' : 'keeco-model-row'
-          }
-          onRow={(record) => ({
-            'data-asset-id': assetIdentifier(record),
-            'aria-current': record.id === requestedId ? 'true' : undefined,
-            onClick: (event) => {
-              const target = event.target as HTMLElement | null;
-              if (target?.closest('a, button')) return;
-              openAsset(record.id);
+            <PageActionsSlot />
+          </div>
+          {requestedId && !view && !rows.some((row) => row.id === requestedId) && (
+            <StatusNotice as="div" tone="neutral" className="keeco-model-locate" role="status">
+              <span>
+                {catalogKnown ? `当前筛选没有 ${requestedId}` : `未找到标准资产 ${requestedId}`}
+              </span>
+              {catalogKnown && (
+                <Button
+                  type="text"
+                  color="primary"
+                  onClick={() => updateFilters(update, initialFilters)}
+                >
+                  显示该资产
+                </Button>
+              )}
+            </StatusNotice>
+          )}
+          <Table<CommunityModelAsset>
+            rowKey="id"
+            dataSource={rows}
+            scroll={{ x: 900 }}
+            rowClassName={(record) =>
+              record.id === requestedId ? 'keeco-model-row-located' : 'keeco-model-row'
             }
-          })}
-          locale={{
-            emptyText: hub.data.catalog.models.length ? '没有符合条件的模型' : '目录暂无模型'
-          }}
-          pagination={{
-            current: page,
-            pageSize,
-            showSizeChanger: true,
-            pageSizeOptions: pageSizes,
-            showTotal: (total) => `共 ${total} 项`,
-            onChange: (next, size) =>
-              update({
-                page: next > 1 ? String(next) : null,
-                size: size === 20 ? null : String(size)
-              })
-          }}
-          columns={[
-            {
-              title: '模型 / 资产标识',
-              render: (_, model) => (
-                <span className="keeco-model-identity-cell">
-                  <Button type="text" onClick={() => openAsset(model.id)}>
-                    <ProviderMark name={model.publisher || model.vendor} />
-                    {model.displayName || model.officialName || model.id}
-                  </Button>
-                  <span className="keeco-model-asset-id">{assetIdentifier(model)}</span>
-                  {model.modalities.length > 0 && (
-                    <span className="keeco-model-meta">{modalityText(model.modalities)}</span>
-                  )}
-                </span>
+            onRow={(record) => ({
+              'data-asset-id': assetIdentifier(record),
+              'aria-current': record.id === requestedId ? 'true' : undefined,
+              onClick: (event) => {
+                const target = event.target as HTMLElement | null;
+                if (target?.closest('a, button')) return;
+                openAsset(record.id);
+              }
+            })}
+            locale={{
+              emptyText: (
+                <ContentState
+                  title={hub.data.catalog.models.length ? '没有符合条件的模型' : '目录暂无模型'}
+                  description={
+                    hub.data.catalog.models.length
+                      ? '调整搜索词或筛选条件后再试。'
+                      : '社区模型库目录中还没有标准模型资产。'
+                  }
+                  actions={
+                    filtered && (
+                      <Button onClick={() => updateFilters(update, initialFilters)}>
+                        清除筛选
+                      </Button>
+                    )
+                  }
+                />
               )
-            },
-            {
-              title: '发布方',
-              render: (_, model) => (
-                <span className="keeco-model-identity-cell">
-                  <span className={model.publisher.trim() ? undefined : 'is-missing'}>
-                    {model.publisher.trim() || '未公布'}
-                  </span>
-                  <span className="keeco-model-meta">{sourceLabel(model.modelSource)}</span>
-                </span>
-              )
-            },
-            {
-              title: '能力',
-              render: (_, model) => (
-                <span className="keeco-model-capabilities">
-                  {model.modelFeatures.slice(0, 2).map((feature) => (
-                    <span className="keeco-model-capability" key={feature}>
-                      {feature}
-                    </span>
-                  ))}
-                  {model.modelFeatures.length > 2 && (
-                    <Button
-                      type="text"
-                      aria-label={`查看 ${model.displayName || model.id} 其余 ${model.modelFeatures.length - 2} 项能力`}
-                      onClick={() => openAsset(model.id)}
-                    >
-                      +{model.modelFeatures.length - 2}
+            }}
+            pagination={{
+              current: page,
+              pageSize,
+              showSizeChanger: true,
+              pageSizeOptions: pageSizes,
+              showTotal: (total) => `共 ${total} 项`,
+              onChange: (next, size) =>
+                update({
+                  page: next > 1 ? String(next) : null,
+                  size: size === 20 ? null : String(size)
+                })
+            }}
+            columns={[
+              {
+                title: '模型 / 资产标识',
+                render: (_, model) => (
+                  <span className="keeco-model-identity-cell">
+                    <Button type="text" onClick={() => openAsset(model.id)}>
+                      <ProviderMark name={model.publisher || model.vendor} />
+                      {model.displayName || model.officialName || model.id}
                     </Button>
-                  )}
-                  {!model.modelFeatures.length && <span className="is-missing">未公布</span>}
-                </span>
-              )
-            },
-            {
-              title: <ColumnTitle name="上下文" unit="Token" />,
-              dataIndex: 'contextWindow',
-              render: (value: number) => (
-                <span className={value > 0 ? undefined : 'is-missing'}>
-                  {formatOfficialTokenLimit(value)}
-                </span>
-              )
-            },
-            {
-              title: <ColumnTitle name="最大输出" unit="Token" />,
-              dataIndex: 'maxOutputTokens',
-              render: (value: number) => (
-                <span className={value > 0 ? undefined : 'is-missing'}>
-                  {formatOfficialTokenLimit(value)}
-                </span>
-              )
-            },
-            {
-              title: '生命周期',
-              dataIndex: 'status',
-              render: (status: string) => (
-                <span className={statusClass(status)}>{statusLabel(status)}</span>
-              )
-            },
-            {
-              title: '资料',
-              render: (_, model) => (
-                <SourceLink url={communityLink(meta.publicUrl, model.id)}>社区资料 ↗</SourceLink>
-              )
-            }
-          ]}
-        />
+                    <span className="keeco-model-asset-id">{assetIdentifier(model)}</span>
+                    {model.modalities.length > 0 && (
+                      <span className="keeco-model-meta">{modalityText(model.modalities)}</span>
+                    )}
+                  </span>
+                )
+              },
+              {
+                title: '发布方',
+                render: (_, model) => (
+                  <span className="keeco-model-identity-cell">
+                    <span className={model.publisher.trim() ? undefined : 'is-missing'}>
+                      {model.publisher.trim() || '未公布'}
+                    </span>
+                    <span className="keeco-model-meta">{sourceLabel(model.modelSource)}</span>
+                  </span>
+                )
+              },
+              {
+                title: '能力',
+                render: (_, model) => (
+                  <span className="keeco-model-capabilities">
+                    {model.modelFeatures.slice(0, 2).map((feature) => (
+                      <span className="keeco-model-capability" key={feature}>
+                        {feature}
+                      </span>
+                    ))}
+                    {model.modelFeatures.length > 2 && (
+                      <Button
+                        type="text"
+                        aria-label={`查看 ${model.displayName || model.id} 其余 ${model.modelFeatures.length - 2} 项能力`}
+                        onClick={() => openAsset(model.id)}
+                      >
+                        +{model.modelFeatures.length - 2}
+                      </Button>
+                    )}
+                    {!model.modelFeatures.length && <span className="is-missing">未公布</span>}
+                  </span>
+                )
+              },
+              {
+                title: <ColumnTitle name="上下文" unit="Token" />,
+                dataIndex: 'contextWindow',
+                render: (value: number) => (
+                  <span className={value > 0 ? undefined : 'is-missing'}>
+                    {formatOfficialTokenLimit(value)}
+                  </span>
+                )
+              },
+              {
+                title: <ColumnTitle name="最大输出" unit="Token" />,
+                dataIndex: 'maxOutputTokens',
+                render: (value: number) => (
+                  <span className={value > 0 ? undefined : 'is-missing'}>
+                    {formatOfficialTokenLimit(value)}
+                  </span>
+                )
+              },
+              {
+                title: '生命周期',
+                dataIndex: 'status',
+                render: (status: string) => <LifecycleTag status={status} />
+              },
+              {
+                title: '资料',
+                render: (_, model) => (
+                  <SourceLink url={communityLink(meta.publicUrl, model.id)}>社区资料 ↗</SourceLink>
+                )
+              }
+            ]}
+          />
+        </PagePanel>
         {requestedId && view && (
           <Drawer
             key={requestedId}
             open
             overlaySize="standard"
-            title={selected?.displayName || selected?.officialName || '标准模型资产'}
+            title="模型资产详情"
             onClose={closeAsset}
             footer={
               selected ? (
                 <div className="keeco-model-footer">
                   <span className="keeco-model-clock">
-                    Model Hub · {formatCatalogClock(meta.checkedAt)}
+                    社区模型库 · 检查于 {formatCatalogClock(meta.checkedAt)}
                   </span>
                   <Space wrap>
                     <ResourceLink
@@ -530,14 +625,13 @@ function AssetDetail({
 }) {
   const id = assetIdentifier(asset);
   return (
-    <div className="keeco-resource-stack">
-      <div className="keeco-model-identity">
-        <span className="keeco-model-id-line">
-          <span className="keeco-model-asset-id">{id}</span>
-          <CopyButton value={id}>复制</CopyButton>
-        </span>
-        <span className={statusClass(asset.status)}>{statusLabel(asset.status)}</span>
-      </div>
+    <>
+      <DetailSummary
+        icon={<ProviderMark name={asset.publisher || asset.vendor} />}
+        title={asset.displayName || asset.officialName || id}
+        meta={<LifecycleTag status={asset.status} />}
+        subtitle={`${asset.publisher.trim() || '发布方未公布'} · ${sourceLabel(asset.modelSource)}`}
+      />
       <Tabs
         activeKey={view}
         onChange={(key) => onView(key === 'prices' ? 'prices' : 'spec')}
@@ -546,22 +640,67 @@ function AssetDetail({
             key: 'spec',
             label: '规格与能力',
             children: (
-              <div className="keeco-resource-stack" data-asset-id={id} data-asset-view="spec">
-                <dl className="keeco-model-facts">
-                  <Fact label="发布方" value={asset.publisher} />
-                  <Fact label="官方名称" value={asset.officialName} />
-                  <Fact label="基础模型" value={asset.baseModelName} />
-                  <Fact label="开放方式" value={sourceLabel(asset.modelSource)} />
-                  <Fact label="发布日期" value={asset.releaseDate ?? ''} />
-                </dl>
-                <hr />
-                <dl className="keeco-model-facts">
-                  <Fact label="模型类型" value={asset.modelTypes.join('、')} />
-                  <Fact label="模态" value={modalityText(asset.modalities)} />
-                  <Fact label="模型能力" value={asset.modelFeatures.join('、')} />
-                  <Fact label="上下文" value={tokenFact(asset.contextWindow)} />
-                  <Fact label="最大输出" value={tokenFact(asset.maxOutputTokens)} />
-                </dl>
+              <div className="keeco-model-detail" data-asset-id={id} data-asset-view="spec">
+                <DetailSection title="基本信息">
+                  <FieldGrid
+                    items={[
+                      { key: 'id', label: '资产标识', value: id, copy: true, wide: true },
+                      { key: 'publisher', label: '发布方', value: published(asset.publisher) },
+                      {
+                        key: 'official',
+                        label: '官方名称',
+                        value: published(asset.officialName)
+                      },
+                      {
+                        key: 'base',
+                        label: '基础模型',
+                        value: published(asset.baseModelName)
+                      },
+                      {
+                        key: 'source',
+                        label: '开放方式',
+                        value: sourceLabel(asset.modelSource)
+                      },
+                      {
+                        key: 'release',
+                        label: '发布日期',
+                        value: published(asset.releaseDate ?? '')
+                      }
+                    ]}
+                  />
+                </DetailSection>
+                <DetailSection title="规格与能力">
+                  <FieldGrid
+                    items={[
+                      {
+                        key: 'types',
+                        label: '模型类型',
+                        value: published(asset.modelTypes.join('、'))
+                      },
+                      {
+                        key: 'modalities',
+                        label: '模态',
+                        value: published(modalityText(asset.modalities))
+                      },
+                      {
+                        key: 'context',
+                        label: '上下文',
+                        value: published(tokenFact(asset.contextWindow))
+                      },
+                      {
+                        key: 'output',
+                        label: '最大输出',
+                        value: published(tokenFact(asset.maxOutputTokens))
+                      },
+                      {
+                        key: 'features',
+                        label: '模型能力',
+                        value: published(asset.modelFeatures.join('、')),
+                        wide: true
+                      }
+                    ]}
+                  />
+                </DetailSection>
                 <div className="keeco-model-note" role="note">
                   <CircleAlert size={18} aria-hidden="true" />
                   <p>目录规格供查阅；实际可用能力和限额以已接入供应商配置为准。</p>
@@ -583,7 +722,7 @@ function AssetDetail({
           }
         ]}
       />
-    </div>
+    </>
   );
 }
 
@@ -689,14 +828,9 @@ function SourceEntry({
   );
 }
 
-function Fact({ label, value }: { label: string; value: string }) {
+function published(value: string) {
   const text = value.trim();
-  return (
-    <div>
-      <dt>{label}</dt>
-      <dd className={text ? undefined : 'is-missing'}>{text || '未公布'}</dd>
-    </div>
-  );
+  return text || <span className="is-missing">未公布</span>;
 }
 
 function ColumnTitle({ name, unit }: { name: string; unit: string }) {
@@ -750,12 +884,20 @@ const priceUnits: Record<string, string> = {
   seconds: '秒',
   requests: '次'
 };
+function LifecycleTag({ status }: { status: string }) {
+  return (
+    <Tag
+      variant="filled"
+      color={status === 'stable' ? 'success' : status === 'preview' ? 'warning' : 'default'}
+    >
+      {statusLabel(status)}
+    </Tag>
+  );
+}
 const sourceLabel = (value: string) =>
   modelSourceOptions.find((option) => option.value === value)?.label ?? '未知';
 const statusLabel = (value: string) =>
   statusOptions.find((option) => option.value === value)?.label ?? '未知';
-const statusClass = (value: string) =>
-  value === 'preview' ? 'is-preview' : value === 'deprecated' ? 'is-deprecated' : undefined;
 
 function tokenFact(value: number) {
   return value > 0 ? `${formatOfficialTokenLimit(value)} Token` : '';
@@ -841,7 +983,4 @@ function SourceLink({ url, children }: { url: string; children: ReactNode }) {
   ) : (
     <span className="is-missing">未公布</span>
   );
-}
-function cleanValues<T extends string>(values: T[]): T[] {
-  return Array.from(new Set(values.map((value) => value.trim()).filter(Boolean) as T[]));
 }

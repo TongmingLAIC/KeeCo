@@ -6,7 +6,6 @@ import {
   createWorkspaceEnvironmentsPlugin,
   localWorkspaceChangesPlugin,
   localWorkspaceFilesPlugin,
-  localWorkspaceGitPlugin,
   type ProjectDependencyRuntimePort
 } from '@keeco/plugins/project-files';
 import {
@@ -15,6 +14,7 @@ import {
   createWorkspaceExecutionPlugin,
   usesNativeWorkspaceSandbox
 } from '@keeco/execution-plane';
+import { localWorkspaceGitPlugin } from '@keeco/plugins/git/local';
 import { DNSAddressResolver, SafeWebTransport } from '@keeco/websearch';
 
 export function personalWorkspaceRegistrations(

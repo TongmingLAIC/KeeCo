@@ -606,6 +606,7 @@ describe('long-task repeated failure evidence', () => {
 it.each([
   ['ToolArgsError', 'INVALID_ARGS', 'schema'],
   ['DispatchError', 'EXTERNAL_UNKNOWN', 'original operation status'],
+  ['CapabilityPolicyError', 'APPLICATION_CALL_DECLARATION_REQUIRED', 'one available next step'],
   ['CapabilityPolicyError', 'CAPABILITY_POLICY_DENIED', 'same permission']
 ])(
   'supplies corrective context for %s %s while preserving the original error',

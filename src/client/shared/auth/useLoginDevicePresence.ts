@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { apiRequest } from '../api/client';
-import { hasMobileNativeCarrier } from '../api/mobileNativeTransport';
+import { hostCapability } from '../host/hostCapabilities';
 
 /**
  * One connection per tab; the server aggregates these by the durable device.
@@ -40,7 +40,7 @@ export function useLoginDevicePresence(signedIn: boolean) {
     // reporting it unavailable): there is no webpage presence server to dial
     // — including on the HTTPS-served WebView some containers use — so never
     // allocate the socket there, whatever the document scheme says.
-    if (hasMobileNativeCarrier()) return;
+    if (!hostCapability('loginDevices')) return;
     const href = readLocationHref();
     let documentUrl: URL;
     try {

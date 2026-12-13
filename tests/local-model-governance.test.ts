@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { creatorDigest } from '@keeco/creator-runtime';
-import { SqliteCreatorStore } from '../apps/api/src/local-creator-store.js';
 import { withModelInvocationOrigin, type InvocationContext } from '@keeco/agent-runtime';
 import { configSchema } from '@keeco/config';
 import {
@@ -20,8 +19,9 @@ import {
   createGovernedDispatchModelClient,
   createPersonalLocalModelClient
 } from '@keeco/execution-plane';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { localModelGovernance } from '../apps/api/src/local-data-models.js';
+import { openSqliteCreatorStore } from './helpers/local-stores.js';
 
 it('enforces durable provider quota on native and auxiliary SQLite model calls while retaining settlement wrappers and traces', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-model-governance-'));
@@ -227,7 +227,7 @@ it('enforces durable provider quota on native and auxiliary SQLite model calls w
     });
     expect(requests).toBe(4);
     const jobActor = { ...principal, sessionId: origin.sessionId! };
-    const jobStore = await SqliteCreatorStore.open(host.runtime.context.sqliteDatabase);
+    const jobStore = (await openSqliteCreatorStore(host.runtime.context.sqliteDatabase)).jobs;
     const job = await jobStore.create({
       ...jobActor,
       modelOrigin: origin,
@@ -258,7 +258,7 @@ it('enforces durable provider quota on native and auxiliary SQLite model calls w
         close: async () => {}
       }
     });
-    const recoveredStore = await SqliteCreatorStore.open(host.runtime.context.sqliteDatabase);
+    const recoveredStore = (await openSqliteCreatorStore(host.runtime.context.sqliteDatabase)).jobs;
     const recovered = (await recoveredStore.get(jobActor, job.id))!;
     expect(recovered.modelOrigin).toEqual(origin);
     const freshCatalog = host.runtime.context.personalLocalModelCatalog.catalog;

@@ -7,9 +7,16 @@
     <link rel="icon" href="%KEECO_DEFAULT_FAVICON_URL%" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <title>KeeCo</title>
+    <style>
+      /* %KEECO_STARTUP_STYLES% */
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="keeco-startup" role="status" aria-label="正在启动 KeeCo">
+        <span class="keeco-startup-mark" aria-hidden="true"></span>
+      </div>
+    </div>
     <script type="module" src="/app/main.tsx"></script>
   </body>
 </html>

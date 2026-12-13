@@ -8,7 +8,7 @@ import { sessionPluginSelectionKey, type SessionPluginSelection } from '@keeco/c
 import type { AutomationResourceChoice, AutomationResourceRef } from './contracts/index.js';
 import { canScheduleOnce } from './contracts/schedule.js';
 import { shouldStopRuns } from './schedule-edit.js';
-import type { AutomationStore } from './store-port.js';
+import type { AutomationStore, AutomationTaskFilter } from './store-port.js';
 import {
   applyCommand,
   AutomationError,
@@ -157,9 +157,14 @@ export class AutomationHost extends Service {
       return 0;
     }
   }
-  list(actor: AutomationActor, limit?: number, includePaused?: boolean) {
+  list(
+    actor: AutomationActor,
+    limit?: number,
+    includePaused?: boolean,
+    filter?: AutomationTaskFilter
+  ) {
     return this.enter(async () =>
-      (await this.store.list(actor, limit, includePaused)).map((task) => ({
+      (await this.store.list(actor, limit, includePaused, filter)).map((task) => ({
         ...task,
         ...(task.schedule.kind === 'change'
           ? { observation: this.watchState.get(task.id) ?? { status: 'checking' } }
@@ -263,6 +268,26 @@ export class AutomationHost extends Service {
   findWrite(actor: AutomationActor, key: string) {
     return this.enter(() => this.store.findWrite(actor, key));
   }
+  provisionOwnerReview(actor: AutomationActor, command: TaskCommand) {
+    return this.enter(async () => {
+      const key = command.idempotencyKey;
+      if (!key || command.deliveryPolicy !== 'owner_review')
+        throw new AutomationError('automation_delivery_conflict', 422, '自动化初始化参数不合法。');
+
+      const definition = applyCommand(command);
+      if (definition.deliveryPolicy !== 'owner_review' || !definition.targetSessionId)
+        throw new AutomationError('automation_delivery_conflict', 422, '自动化初始化参数不合法。');
+      try {
+        if (await this.store.findWrite(actor, key)) return;
+        await this.store.write(actor, command);
+      } catch (error) {
+        if (!(error instanceof AutomationError) || error.status !== 404) throw error;
+      }
+      this.hasWatchedTasks = true;
+      this.nextCheck = 0;
+      this.notifyWake();
+    });
+  }
   write(actor: AutomationActor, input: TaskCommand, taskId?: string, guard?: AutomationWriteGuard) {
     return this.enter(async () => {
       const current = taskId ? await this.store.get(actor, taskId) : undefined;
@@ -286,7 +311,7 @@ export class AutomationHost extends Service {
             '单次执行时间已过，请设置新的时间。'
           );
         }
-        await this.authorize?.(actor, definition);
+        if (definition.deliveryPolicy !== 'owner_review') await this.authorize?.(actor, definition);
       }
       if (definition.schedule.kind === 'change' && definition.enabled) {
         const { source, resource } = definition.schedule;
@@ -363,14 +388,22 @@ export class AutomationHost extends Service {
           const tasks = await this.store.watched(200, this.afterWatch);
           if (fromHead) this.hasWatchedTasks = tasks.length > 0;
           this.afterWatch = tasks.length === 200 ? tasks.at(-1)!.id : '';
+          const cursors = new Map<string, Promise<string>>();
           for (const task of tasks) {
             if (this.lifetime.signal.aborted) break;
             try {
-              const cursor = await this.readChange(
-                { tenantId: task.tenantId, userId: task.ownerUserId },
-                task.schedule.source!,
-                task.schedule.resource!
-              );
+              const { source, resource } = task.schedule;
+              const key = JSON.stringify([task.tenantId, task.ownerUserId, source, resource]);
+              let reading = cursors.get(key);
+              if (!reading) {
+                reading = this.readChange(
+                  { tenantId: task.tenantId, userId: task.ownerUserId },
+                  source!,
+                  resource!
+                );
+                cursors.set(key, reading);
+              }
+              const cursor = await reading;
               if (await this.store.observeChange(task, cursor)) this.lastWatchTriggered = true;
               this.watchState.set(task.id, {
                 status: 'waiting',

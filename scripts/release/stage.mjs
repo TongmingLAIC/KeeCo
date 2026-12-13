@@ -7,7 +7,7 @@
  *
  *   staging/node      the official Node 24 runtime for the target platform
  *   staging/backend   the production backend closure (`npm ci --omit=dev`,
- *                     `dist/`, `migrations/`, rebuilt native modules)
+ *                     `dist/`, `migrations/`, prebuilt native modules)
  *
  * This assembler does NOT download anything, does NOT run npm, and NEVER
  * writes into an installation directory. It takes two source trees plus an

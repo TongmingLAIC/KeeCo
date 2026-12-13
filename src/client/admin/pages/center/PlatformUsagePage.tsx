@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { Activity, Coins, Hash, RotateCw } from 'lucide-react';
 import {
   ApiError,
   usageApi,
@@ -11,19 +12,15 @@ import {
 import { originalCurrencyAmount } from '@keeco/shared/format';
 import { usePlatformUsage } from '@keeco/shared/hooks';
 import {
-  Alert,
-  ListItemButton,
   Button,
-  Card,
-  Empty,
+  ContentState,
+  InlineTabs,
   Modal,
   Select,
   Skeleton,
-  Space,
-  Table,
-  Tabs,
-  Typography
+  Table
 } from '@keeco/components/basic';
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   ChartCanvas,
   ProPageContainer,
@@ -32,8 +29,11 @@ import {
   buildUsageCallVolumeQueryParams,
   type UsageCallVolumePeriod
 } from '@keeco/components/advanced';
+import { PageActionsSlot, PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
+import { MetricCard, MetricGrid } from '@keeco/components/advanced/MetricCard';
+import { rebaseAdminHref, withRouteQuery } from '../../routing';
 import { PLATFORM_USAGE_INSIGHT_SECTIONS as sections } from '../shared/UsageInsightHelpers';
-import './PlatformResources.css';
+import './PlatformUsagePage.css';
 
 type Metric = 'tokens' | 'cost' | 'requests';
 type Group = 'byTenant' | 'byProvider' | 'byApiKey';
@@ -52,11 +52,11 @@ const defaults: Record<Metric, Group> = {
   cost: 'byProvider',
   requests: 'byApiKey'
 };
-const trendTitles: Record<Metric, string> = {
-  tokens: 'Token 用量趋势',
-  cost: '费用趋势',
-  requests: '请求数趋势'
-};
+const metricTabs: Array<{ key: Metric; label: string }> = [
+  { key: 'tokens', label: 'Token 用量' },
+  { key: 'cost', label: '费用' },
+  { key: 'requests', label: '请求数' }
+];
 const numbers = new Intl.NumberFormat('zh-CN');
 function amount(row: UsageTotals, code: string) {
   const item = row.costByCurrency?.find((c) => c.currency === code);
@@ -98,6 +98,7 @@ function exportData(data: UsageSummary) {
   };
 }
 export default function PlatformUsagePage() {
+  const { pathname } = useLocation();
   const [query, write] = useSearchParams();
   const change = (next: Record<string, string>) =>
     write(
@@ -185,159 +186,181 @@ export default function PlatformUsagePage() {
         ? b.requestCount - a.requestCount
         : Number(amount(b, currency ?? '') ?? 0) - Number(amount(a, currency ?? '') ?? 0)
   );
-  const refresh = (
-    <Button loading={result.isFetching} onClick={() => void result.refetch()}>
-      刷新
-    </Button>
-  );
+  const retry = () => void result.refetch();
+  const generatedAt = data?.meta?.generatedAt ? new Date(data.meta.generatedAt) : null;
+  const tenantHref = (id: string) =>
+    rebaseAdminHref(withRouteQuery('/center/workspaces', { detail: id }), pathname);
   return (
     <ProPageContainer surface="admin">
-      <div className="keeco-resource-stack">
-        <div className="keeco-resource-toolbar keeco-usage-toolbar">
-          <UsageNaturalPeriodControl
-            period={period}
-            anchorDate={date}
-            onPeriodChange={(v) => change({ period: v })}
-            onAnchorDateChange={(d) =>
-              change({
-                date: [
-                  d.getFullYear(),
-                  String(d.getMonth() + 1).padStart(2, '0'),
-                  String(d.getDate()).padStart(2, '0')
-                ].join('-')
-              })
-            }
-            className="keeco-platform-period"
-            variant="toolbar"
-          />
-          <Space wrap>
-            {data?.meta && (
-              <Typography.Text type="secondary">
-                更新于 {new Date(data.meta.generatedAt).toLocaleTimeString()}
-              </Typography.Text>
-            )}
-            {refresh}
-            {summary && (
-              <UsageInsightExportButton
-                subject={{ scope: 'platform', type: 'platform', name: '全平台' }}
-                period={period}
-                anchorDate={date}
-                {...summary}
-                breakdownTitle="企业分布"
-                modelBreakdownTitle="供应商分布"
-                apiKeyBreakdownTitle="API Key 分布"
-                refreshBeforeExport
-                fetchInsight={async (selectedPeriod, selectedDate) => {
-                  const range = params(selectedPeriod, selectedDate);
-                  if (range.from === data?.from && range.to === data?.to) {
-                    const refreshed = await result.refetch({ throwOnError: true });
-                    return exportData(refreshed.data!);
-                  }
-                  try {
-                    return exportData(await usageApi.platformStatistics(range));
-                  } catch (error) {
-                    if (error instanceof ApiError && (error.status === 401 || error.status === 403))
-                      await result.refetch();
-                    throw error;
-                  }
-                }}
-              />
-            )}
-          </Space>
-        </div>
-        {result.error && (
-          <Alert
-            type="error"
-            showIcon
-            title={denied ? '无权查看平台用量' : '平台用量读取失败'}
-            description={result.error.message}
-            action={
+      <div className="platform-usage">
+        <PageHeader
+          title="平台用量分析"
+          description="按自然周期查看全平台的 Token、费用与请求数，并按企业、供应商或 API Key 拆分。"
+          meta={
+            generatedAt && Number.isFinite(generatedAt.getTime()) ? (
+              <span>更新于 {generatedAt.toLocaleTimeString('zh-CN', { hour12: false })}</span>
+            ) : undefined
+          }
+          actions={
+            <>
               <Button
-                size="small"
+                icon={<RotateCw size={14} aria-hidden />}
                 loading={result.isFetching}
-                onClick={() => void result.refetch()}
+                onClick={retry}
               >
-                重试
+                刷新
               </Button>
-            }
-          />
+              {summary && (
+                <UsageInsightExportButton
+                  subject={{ scope: 'platform', type: 'platform', name: '全平台' }}
+                  period={period}
+                  anchorDate={date}
+                  {...summary}
+                  breakdownTitle="企业分布"
+                  modelBreakdownTitle="供应商分布"
+                  apiKeyBreakdownTitle="API Key 分布"
+                  refreshBeforeExport
+                  fetchInsight={async (selectedPeriod, selectedDate) => {
+                    const range = params(selectedPeriod, selectedDate);
+                    if (range.from === data?.from && range.to === data?.to) {
+                      const refreshed = await result.refetch({ throwOnError: true });
+                      return exportData(refreshed.data!);
+                    }
+                    try {
+                      return exportData(await usageApi.platformStatistics(range));
+                    } catch (error) {
+                      if (
+                        error instanceof ApiError &&
+                        (error.status === 401 || error.status === 403)
+                      )
+                        await result.refetch();
+                      throw error;
+                    }
+                  }}
+                />
+              )}
+            </>
+          }
+        >
+          <div className="platform-usage-period">
+            <UsageNaturalPeriodControl
+              period={period}
+              anchorDate={date}
+              onPeriodChange={(v) => change({ period: v })}
+              onAnchorDateChange={(d) =>
+                change({
+                  date: [
+                    d.getFullYear(),
+                    String(d.getMonth() + 1).padStart(2, '0'),
+                    String(d.getDate()).padStart(2, '0')
+                  ].join('-')
+                })
+              }
+              variant="toolbar"
+            />
+            <PageActionsSlot />
+          </div>
+        </PageHeader>
+        {result.error && data && (
+          <StatusNotice as="div" tone="error" role="alert" className="platform-usage-feedback">
+            <span>刷新失败，当前显示上次读取的结果。</span>
+            <Button type="link" loading={result.isFetching} onClick={retry}>
+              重试
+            </Button>
+          </StatusNotice>
         )}
-        {result.isPending && <Skeleton active />}
-        {data && t && (
+        {result.error && !data ? (
+          <PagePanel>
+            <ContentState
+              tone={denied ? 'warning' : 'error'}
+              title={denied ? '无权查看平台用量' : '平台用量读取失败'}
+              description={result.error.message}
+              actions={
+                !denied && (
+                  <Button loading={result.isFetching} onClick={retry}>
+                    重试
+                  </Button>
+                )
+              }
+            />
+          </PagePanel>
+        ) : !data || !t ? (
+          <PagePanel>
+            <div role="status" aria-label="正在读取平台用量">
+              <Skeleton active paragraph={{ rows: 6 }} />
+            </div>
+          </PagePanel>
+        ) : (
           <>
             {incomplete && (
-              <Alert
-                type="warning"
-                showIcon
-                title="部分用量尚未完整汇总"
-                description={[
-                  `待投递 ${data.meta?.pendingDeliveryEvents ?? 0} 次`,
-                  `缺少用量证据 ${t.missingUsageRequestCount ?? 0} 次`,
-                  `未计价 ${t.unpricedRequestCount ?? 0} 次`,
-                  `缺少汇率 ${t.unconvertedRequestCount ?? 0} 次`
-                ].join(' · ')}
-              />
+              <StatusNotice
+                as="div"
+                tone="warning"
+                role="status"
+                className="platform-usage-feedback"
+              >
+                <span>
+                  <strong>部分用量尚未完整汇总：</strong>
+                  {[
+                    `待投递 ${data.meta?.pendingDeliveryEvents ?? 0} 次`,
+                    `缺少用量证据 ${t.missingUsageRequestCount ?? 0} 次`,
+                    `未计价 ${t.unpricedRequestCount ?? 0} 次`,
+                    `缺少汇率 ${t.unconvertedRequestCount ?? 0} 次`
+                  ].join(' · ')}
+                </span>
+              </StatusNotice>
             )}
-            <div className="keeco-usage-choices">
-              {(
-                [
-                  {
-                    key: 'tokens',
-                    label: t.missingUsageRequestCount ? '已记录 Token' : 'Token 用量',
-                    value: number(t.totalTokens),
-                    detail: `输入 ${number(t.promptTokens)} · 输出 ${number(t.completionTokens)}`
-                  },
-                  {
-                    key: 'cost',
-                    label: '费用',
-                    value: cost,
-                    detail: t.unpricedRequestCount
-                      ? `已知原币小计 · 未计价 ${number(t.unpricedRequestCount)} 次`
-                      : '按原始币种分别展示'
-                  },
-                  {
-                    key: 'requests',
-                    label: '请求数',
-                    value: number(t.requestCount),
-                    detail: outcomes
-                  }
-                ] as const
-              ).map(({ key, label, value, detail }) => (
-                <ListItemButton
-                  variant="card"
-                  className="keeco-usage-choice"
-                  aria-pressed={metric === key}
-                  onClick={() => choose(key)}
-                  key={key}
-                >
-                  <span>{label}</span>
-                  <strong>{value}</strong>
-                  <small className="keeco-usage-choice-detail">{detail}</small>
-                </ListItemButton>
-              ))}
-            </div>
-            <Card
-              size="small"
-              title={trendTitles[metric]}
+            <MetricGrid label="平台用量概况">
+              <MetricCard
+                label={t.missingUsageRequestCount ? '已记录 Token' : 'Token 用量'}
+                icon={Hash}
+                value={number(t.totalTokens)}
+                meta={`输入 ${number(t.promptTokens)} · 输出 ${number(t.completionTokens)}`}
+              />
+              <MetricCard
+                label="费用"
+                icon={Coins}
+                value={cost}
+                meta={
+                  t.unpricedRequestCount
+                    ? `已知原币小计 · 未计价 ${number(t.unpricedRequestCount)} 次`
+                    : '按原始币种分别展示'
+                }
+              />
+              <MetricCard
+                label="请求数"
+                icon={Activity}
+                tone="primary"
+                value={number(t.requestCount)}
+                unit="次"
+                meta={outcomes}
+              />
+            </MetricGrid>
+            <PagePanel
+              title="用量趋势"
+              description={`${granularity} · UTC+8`}
+              className="platform-usage-trend"
               extra={
-                <Space wrap size="small">
-                  <Typography.Text type="secondary">{granularity} · UTC+8</Typography.Text>
-                  {metric === 'tokens' && (
-                    <Button size="small" inline onClick={() => setCache(true)}>
-                      缓存明细
-                    </Button>
-                  )}
+                <>
+                  {metric === 'tokens' && <Button onClick={() => setCache(true)}>缓存明细</Button>}
                   {metric === 'cost' && codes.length > 1 && (
                     <Select
                       aria-label="费用币种"
+                      className="platform-usage-currency"
                       value={currency}
                       options={codes.map((value) => ({ value, label: value }))}
                       onChange={(currency) => change({ currency })}
                     />
                   )}
-                </Space>
+                </>
               }
             >
+              <InlineTabs
+                aria-label="趋势指标"
+                activeKey={metric}
+                items={metricTabs}
+                onChange={(key) => choose(key as Metric)}
+              />
               {trend.length && (metric !== 'cost' || currency) ? (
                 <ChartCanvas
                   ariaLabel="按上海时间统计的用量趋势"
@@ -348,7 +371,7 @@ export default function PlatformUsagePage() {
                     grid: { top: 44, left: 12, right: 12, bottom: 24, containLabel: true },
                     xAxis: {
                       type: 'category',
-                      data: trend.map((p) => (period === 'day' ? p.bucket.slice(11, 16) : p.bucket))
+                      data: trend.map((p) => bucketLabel(p.bucket, period))
                     },
                     yAxis: {
                       type: 'value',
@@ -360,56 +383,77 @@ export default function PlatformUsagePage() {
                   }}
                 />
               ) : (
-                <Empty
-                  description={
+                <ContentState
+                  title={
                     metric === 'cost' && t.requestCount
                       ? '暂无已计价金额'
                       : '所选周期暂无已记录用量'
                   }
+                  description={
+                    metric === 'cost' && t.requestCount
+                      ? '请求尚未计价，计价完成后显示费用趋势。'
+                      : '切换到其他周期查看。'
+                  }
                 />
               )}
-            </Card>
-            <Tabs
-              activeKey={group}
-              onChange={(group) => change({ group })}
-              items={Object.entries(groups).map(([key, name]) => ({ key, label: name }))}
-            />
-            <Table<UsageBreakdown>
-              rowKey="id"
-              size="small"
-              scroll={{ x: 600 }}
-              dataSource={rows}
-              pagination={rows.length > 20 ? { pageSize: 20 } : false}
-              locale={{ emptyText: '暂无分布记录' }}
-              columns={[
-                {
-                  title: groups[group],
-                  dataIndex: 'label',
-                  render: (label: string | null) => label ?? unattributed[group]
-                },
-                { title: 'Token 用量', align: 'right', dataIndex: 'totalTokens', render: number },
-                { title: '请求数', align: 'right', dataIndex: 'requestCount', render: number },
-                ...codes.map((code) => ({
-                  title: '费用 · ' + code,
-                  align: 'right' as const,
-                  render: (_: unknown, r: UsageBreakdown) => amount(r, code) ?? '—'
-                })),
-                ...(t.unpricedRequestCount
-                  ? [
-                      {
-                        title: '未计价请求',
-                        align: 'right' as const,
-                        dataIndex: 'unpricedRequestCount'
-                      }
-                    ]
-                  : [])
-              ]}
-            />
-            <div className="keeco-usage-table-footer">
-              <span>共 {rows.length} 项</span>
-              {metric === 'cost' && codes.length > 1 && <span>各币种金额独立合计，互不相加</span>}
-              {group === 'byApiKey' && <span>计量记录未提供 API Key 归因</span>}
-            </div>
+            </PagePanel>
+            <PagePanel
+              title="用量分布"
+              description={[
+                `共 ${rows.length} 项`,
+                metric === 'cost' && codes.length > 1 ? '各币种金额独立合计，互不相加' : '',
+                group === 'byApiKey' ? '计量记录未提供 API Key 归因' : ''
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+              flush
+            >
+              <div className="platform-usage-tabs">
+                <InlineTabs
+                  aria-label="分布维度"
+                  activeKey={group}
+                  onChange={(group) => change({ group })}
+                  items={Object.entries(groups).map(([key, name]) => ({ key, label: name }))}
+                />
+              </div>
+              <Table<UsageBreakdown>
+                rowKey="id"
+                scroll={{ x: 600 }}
+                dataSource={rows}
+                pagination={rows.length > 20 ? { pageSize: 20 } : false}
+                locale={{ emptyText: '所选周期暂无分布记录' }}
+                columns={[
+                  {
+                    title: groups[group],
+                    dataIndex: 'label',
+                    render: (label: string | null, row) =>
+                      group === 'byTenant' && label ? (
+                        <Link className="platform-usage-link" to={tenantHref(row.id)}>
+                          {label}
+                        </Link>
+                      ) : (
+                        (label ?? unattributed[group])
+                      )
+                  },
+                  { title: 'Token 用量', align: 'right', dataIndex: 'totalTokens', render: number },
+                  { title: '请求数', align: 'right', dataIndex: 'requestCount', render: number },
+                  ...codes.map((code) => ({
+                    title: '费用 · ' + code,
+                    align: 'right' as const,
+                    render: (_: unknown, r: UsageBreakdown) => amount(r, code) ?? '—'
+                  })),
+                  ...(t.unpricedRequestCount
+                    ? [
+                        {
+                          title: '未计价请求',
+                          align: 'right' as const,
+                          dataIndex: 'unpricedRequestCount'
+                        }
+                      ]
+                    : [])
+                ]}
+              />
+            </PagePanel>
             <Modal
               open={cache}
               title="缓存明细"
@@ -417,27 +461,34 @@ export default function PlatformUsagePage() {
               onCancel={() => setCache(false)}
               overlaySize="compact"
             >
-              <div className="keeco-resource-stack">
-                {Boolean(t.missingUsageRequestCount) && (
-                  <Typography.Text type="secondary">
-                    已记录用量，{t.missingUsageRequestCount} 次请求缺少计量。
-                  </Typography.Text>
-                )}
+              <dl className="platform-usage-facts">
                 {[
                   ['隐式命中', t.implicitCacheHitTokens],
                   ['显式读取', t.explicitCacheReadTokens],
                   ['显式创建', t.explicitCacheCreateTokens]
                 ].map(([name, value]) => (
-                  <div className="keeco-resource-toolbar" key={name}>
-                    <span>{name}</span>
-                    <strong>{number(Number(value))} Token</strong>
+                  <div key={name}>
+                    <dt>{name}</dt>
+                    <dd>{number(Number(value))} Token</dd>
                   </div>
                 ))}
-              </div>
+              </dl>
+              {Boolean(t.missingUsageRequestCount) && (
+                <p className="platform-usage-note">
+                  已记录用量，{t.missingUsageRequestCount} 次请求缺少计量。
+                </p>
+              )}
             </Modal>
           </>
         )}
       </div>
     </ProPageContainer>
   );
+}
+
+/** Day buckets read as times; week and month buckets as dates; year buckets as months. */
+function bucketLabel(bucket: string, period: UsageCallVolumePeriod) {
+  if (period === 'day') return bucket.slice(11, 16);
+  if (period === 'year') return bucket.slice(0, 7);
+  return bucket.slice(5, 10).replace('-', '/');
 }

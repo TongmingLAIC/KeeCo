@@ -6,14 +6,14 @@ import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig, type DatabaseConfig } from '@keeco/config';
-import { createPool } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   IdentityAuthorizationService,
   IdentityService,
   InMemoryIdentityStore,
-  PgIdentityAuditWriter,
-  PgIdentityTransactor,
-  PgRoleDirectoryStore
+  SqlIdentityAuditWriter,
+  SqlIdentityTransactor,
+  SqlRoleDirectoryStore
 } from '@keeco/identity';
 import { migrateBaselineBefore, migrationFile } from './helpers/migration-baseline.js';
 import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
@@ -27,7 +27,7 @@ import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
  * suite applies the real migrations/ baseline 0001..0050, then the round-23
  * directory subject backfill (migration 0051 —
  * the future migrations/0051) by hand exactly like the integrator will, and
- * drives the real stacks: PgIdentityStore.createUser (the provisioning path
+ * drives the real stacks: SqlIdentityStore.createUser (the provisioning path
  * that now maintains the tenant anchor and the bindings in its own
  * transaction), the governance replaceUserRoles, and the directory-backed
  * authorization service. The last test rehearses the app-test injection
@@ -52,7 +52,7 @@ interface World {
   pool: Pool;
   scoped: DatabaseConfig;
   users: HistoricalIdentityStore;
-  directory: PgRoleDirectoryStore;
+  directory: SqlRoleDirectoryStore;
   judge: IdentityAuthorizationService;
 }
 
@@ -77,12 +77,12 @@ describePg('round 23 directory-sync PostgreSQL rehearsal', () => {
       await migrateBaselineBefore(admin, '0051', schemaName);
       const pool = createPool(scoped, () => {});
       const users = new HistoricalIdentityStore(pool);
-      const directory = new PgRoleDirectoryStore(pool);
+      const directory = new SqlRoleDirectoryStore(postgresEngine(pool, { detached: true }));
       const judge = new IdentityAuthorizationService({
         users,
         directory,
-        transactor: new PgIdentityTransactor(pool),
-        audit: new PgIdentityAuditWriter(),
+        transactor: new SqlIdentityTransactor(postgresEngine(pool, { detached: true })),
+        audit: new SqlIdentityAuditWriter(),
         now: () => FIXED_NOW
       });
       world = { pool, scoped, users, directory, judge };

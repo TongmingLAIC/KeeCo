@@ -7,10 +7,10 @@ import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import Fastify from 'fastify';
 import { loadConfig } from '@keeco/config';
-import { createPool } from '@keeco/storage';
-import { PgDocumentStore, documentDigest } from '@keeco/document';
+import { createPool, postgresEngine } from '@keeco/storage';
+import { SqlDocumentStore, documentDigest } from '@keeco/document';
 import {
-  PgDocumentCollaboration,
+  DocumentCollaboration,
   registerDocumentCollaborationRoutes
 } from '../apps/api/src/document-collaboration.js';
 
@@ -34,8 +34,9 @@ describePg('durable document review notes', () => {
       await pool.query(`CREATE SCHEMA "${schema}"`);
       await pool.query(await readFile('migrations/0026_document_authority.sql', 'utf8'));
       await pool.query(await readFile('migrations/0337_document_content_references.sql', 'utf8'));
+      await pool.query(await readFile('migrations/0890_document_content_bytes.sql', 'utf8'));
       await pool.query(await readFile('migrations/0187_document_collaboration.sql', 'utf8'));
-      const documents = new PgDocumentStore(pool, testDocumentContent(pool));
+      const documents = new SqlDocumentStore(postgresEngine(pool), testDocumentContent(pool));
       const content = Buffer.from('body');
       const digest = documentDigest(content);
       await documents.commitBatch(actor, 'document', {
@@ -51,7 +52,7 @@ describePg('durable document review notes', () => {
         proposals: [],
         receipt: { key: 'create', digest, response: {} }
       });
-      const store = new PgDocumentCollaboration(pool, documents);
+      const store = new DocumentCollaboration(postgresEngine(pool), documents);
       registerDocumentCollaborationRoutes(app, {
         store,
         resolveActor: (request) => ({

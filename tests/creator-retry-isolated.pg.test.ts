@@ -1,16 +1,19 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresIsolatedEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { creatorDigest, type CreatorDomain } from '@keeco/creator-runtime';
 import { MonthlyBudgetService } from '../packages/usage/src/monthly-budget.js';
 import {
   createCreatorCandidateTests,
-  PgCreatorTestLedger
+  SqlCreatorTestLedger
 } from '../packages/execution-plane/src/creator-candidate-tests.js';
 
 it.skipIf(!existsSync('.local/test-database.yaml'))(
@@ -20,7 +23,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const schema = `creator_retry_${randomBytes(8).toString('hex')}`;
     const pool = createPool(boundedTestDatabase(config.database!, schema), () => {});
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const actor = { tenantId: newEntityId(), userId: newEntityId(), sessionId: newEntityId() };
       await pool.query(
         "INSERT INTO identity_tenants(id,name,kind) VALUES ($1,'Retry','personal')",
@@ -73,7 +76,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       const requests: string[] = [];
       const makeTest = () =>
         createCreatorCandidateTests({
-          ledger: new PgCreatorTestLedger(pool),
+          ledger: new SqlCreatorTestLedger(postgresIsolatedEngine(pool)),
           authorize: async () => {},
           readPublishedSkill: async () => '',
           async model(request) {

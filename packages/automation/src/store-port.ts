@@ -7,10 +7,20 @@ import type {
   TaskCommand
 } from './types.js';
 
+export interface AutomationTaskFilter {
+  agentId: string;
+  targetSessionId: string;
+}
+
 /** Durable tasks, occurrence snapshots and leases shared by the dispatcher and both hosts. */
 export interface AutomationStore {
   get(actor: AutomationActor, taskId: string): Promise<AutomationTask>;
-  list(actor: AutomationActor, limit?: number, includePaused?: boolean): Promise<AutomationTask[]>;
+  list(
+    actor: AutomationActor,
+    limit?: number,
+    includePaused?: boolean,
+    filter?: AutomationTaskFilter
+  ): Promise<AutomationTask[]>;
   findWrite(actor: AutomationActor, key: string): Promise<AutomationTask | null>;
   write(
     actor: AutomationActor,

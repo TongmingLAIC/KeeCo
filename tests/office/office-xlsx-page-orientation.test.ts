@@ -138,6 +138,34 @@ test('adds and removes manual row page breaks', () => {
   ).toThrow();
 });
 
+test('adds breaks inside a self-closing colBreaks/rowBreaks instead of after it', () => {
+  const engine = new XlsxFormatEngine();
+  const column = engine.apply(fixture('<colBreaks count="0" manualBreakCount="0"/>'), [
+    { type: 'setColumnPageBreak', sheetId: 's1', columns: [3], enabled: true }
+  ]);
+  const colXml = new TextDecoder().decode(
+    readPartBytes(
+      parseZip(column.document).entries.find((entry) => entry.name === 'xl/worksheets/sheet1.xml')!,
+      createNodeHost()
+    )
+  );
+  // The <brk> must sit inside <colBreaks>, not beside it as a worksheet child.
+  expect(colXml).toContain('<colBreaks count="1" manualBreakCount="1"><brk id="3"');
+  expect(columnBreaksOf(column.document)).toEqual([3]);
+
+  const row = engine.apply(fixture('<rowBreaks count="0" manualBreakCount="0"/>'), [
+    { type: 'setRowPageBreak', sheetId: 's1', rows: [4], enabled: true }
+  ]);
+  const rowXml = new TextDecoder().decode(
+    readPartBytes(
+      parseZip(row.document).entries.find((entry) => entry.name === 'xl/worksheets/sheet1.xml')!,
+      createNodeHost()
+    )
+  );
+  expect(rowXml).toContain('<rowBreaks count="1" manualBreakCount="1"><brk id="4"');
+  expect(rowBreaksOf(row.document)).toEqual([4]);
+});
+
 test('sets the paper size, creating pageSetup when absent and keeping orientation', () => {
   const engine = new XlsxFormatEngine();
   const a3 = engine.apply(fixture('<pageSetup orientation="landscape"/>'), [

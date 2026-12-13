@@ -1,6 +1,7 @@
 import { readStyles } from '../../shared/test/readStyles';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { MOBILE_FORM_QUERY } from '../../shared/hooks/useMobileForm';
 
 const workspaceStyles = readStyles(resolve(__dirname, 'UnifiedWorkspace.css'));
 const homeStyles = readStyles(resolve(__dirname, '../desktop/HomeOverview.css'));
@@ -8,21 +9,18 @@ const composerStyles = readStyles(
   resolve(__dirname, '../../components/advanced/AgentInputComposer.css')
 );
 
-/** The shared compact condition every layout layer must agree on. */
-const COMPACT_CONDITION = '(max-width: 767px), (max-height: 500px) and (pointer: coarse)';
-
 /**
  * The keyboard-resize layout contract, measured on real devices: portrait
  * 412×528 with the IME open had html/body/#root at 528px but the antd App
  * wrapper (`.keeco-app`) still intrinsically sized at 666px, pushing the
  * composer below the viewport; landscape 864×360 rendered the JS compact
- * bottom nav while the CSS stayed in wide row layout. Both halves of the
- * condition (narrow OR short+coarse) must drive the SAME compact layout,
- * and the percentage height chain must pass through EVERY wrapper between
- * #root and the unified host.
+ * bottom nav while the CSS stayed in wide row layout. Script and CSS switch
+ * on the same mobile form query (narrow OR short+coarse), and the percentage
+ * height chain must pass through EVERY wrapper between #root and the unified
+ * host.
  */
 describe('unified workspace keyboard-resize usable height', () => {
-  const compactStart = workspaceStyles.indexOf(`@media ${COMPACT_CONDITION}`);
+  const compactStart = workspaceStyles.indexOf(`@media ${MOBILE_FORM_QUERY}`);
 
   it('anchors the compact height chain to the resized layout viewport, not dvh', () => {
     expect(compactStart).toBeGreaterThan(-1);
@@ -45,17 +43,18 @@ describe('unified workspace keyboard-resize usable height', () => {
     );
   });
 
-  it('uses the same compact condition for the column/bottom-nav layout as for the height chain', () => {
-    // The flex-direction column block (bottom nav layout) must carry BOTH
-    // branches — a short coarse landscape is 864px wide, so a width-only
-    // condition leaves the JS bottom nav inside a wide row layout.
+  it('gives a landscape phone the column layout through the mobile form query', () => {
+    // A short coarse landscape is 864px wide, so a width-only condition
+    // leaves the script's mobile navigation inside a wide row layout.
     const columnAt = workspaceStyles.search(
       /\.unified-workspace\.sess-root\s*\{[^}]*flex-direction:\s*column/s
     );
     expect(columnAt).toBeGreaterThan(-1);
     const enclosingMedia = workspaceStyles.slice(0, columnAt).lastIndexOf('@media');
     expect(enclosingMedia).toBeGreaterThan(-1);
-    expect(workspaceStyles.slice(enclosingMedia, columnAt)).toContain(COMPACT_CONDITION);
+    expect(
+      workspaceStyles.slice(enclosingMedia, columnAt).startsWith(`@media ${MOBILE_FORM_QUERY} {`)
+    ).toBe(true);
   });
 
   it('keeps the home content yielding and the composer pinned above the fold', () => {

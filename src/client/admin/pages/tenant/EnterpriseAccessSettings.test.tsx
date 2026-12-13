@@ -88,13 +88,12 @@ it('does not present a failed permission read as an empty list or allow blind wr
   expect(screen.getByRole('button', { name: '分配权限' }).hasAttribute('disabled')).toBe(true);
 });
 
-it('applies search on submit and restores the grant list when cleared', () => {
+it('applies search as it is typed and restores the grant list when cleared', () => {
   mount();
   const search = screen.getByRole('textbox', { name: '授权对象或模型' });
   fireEvent.change(search, { target: { value: '不存在' } });
-  expect(screen.getByRole('button', { name: '张三' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '查询' }));
   expect(screen.getByText('没有匹配的授权')).toBeTruthy();
-  fireEvent.change(search, { target: { value: '' } });
+  expect(screen.queryByRole('button', { name: '查询' })).toBeNull();
+  fireEvent.click(screen.getAllByRole('button', { name: '清除筛选' })[0]);
   expect(screen.getByRole('button', { name: '张三' })).toBeTruthy();
 });

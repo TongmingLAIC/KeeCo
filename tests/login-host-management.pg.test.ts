@@ -1,5 +1,6 @@
-import { PgEnterpriseAuthStore } from '../apps/api/src/storage/enterprise-auth-store-pg.js';
-import { PgLoginHostStore } from '../apps/api/src/storage/login-host-store-pg.js';
+import { SqlEnterpriseAuthStore } from '../apps/api/src/storage/enterprise-auth-store.js';
+import { SqlLoginHostStore } from '../apps/api/src/storage/login-host-store.js';
+import { SqlBranding } from '../apps/api/src/storage/branding-store.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -7,11 +8,11 @@ import { resolve } from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { defaultProfile, PgBrandingStore } from '@keeco/branding';
+import { defaultProfile } from '@keeco/branding';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { SecretsBox } from '@keeco/secrets';
-import { createPool } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { registerEnterpriseAuthRoutes } from '../apps/api/src/enterprise-auth.js';
 import { registerLoginHostRoutes } from '../apps/api/src/login-hosts.js';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
@@ -63,11 +64,14 @@ describe.skipIf(!existsSync(configFile))('platform login host management', () =>
         subject.userId === manager.userId && permission === 'tenant.manage',
       resolveActor: () => actor
     };
-    registerLoginHostRoutes(app, { ...options, store: new PgLoginHostStore(pool) });
+    registerLoginHostRoutes(app, {
+      ...options,
+      store: new SqlLoginHostStore(postgresEngine(pool))
+    });
     registerEnterpriseAuthRoutes(app, {
       ...options,
-      enterpriseAuth: new PgEnterpriseAuthStore(pool),
-      loginHosts: new PgLoginHostStore(pool),
+      enterpriseAuth: new SqlEnterpriseAuthStore(postgresEngine(pool)),
+      loginHosts: new SqlLoginHostStore(postgresEngine(pool)),
       authorize: async () => true
     });
     cleanup.push(() => app.close());
@@ -91,7 +95,7 @@ describe.skipIf(!existsSync(configFile))('platform login host management', () =>
     );
 
   it('backfills missing brand data and preserves customized host profiles and revisions', async () => {
-    const store = new PgBrandingStore(pool);
+    const store = new SqlBranding(postgresEngine(pool, { detached: true }));
     const profile = await store.getProfile(historical);
     expect(profile).toEqual(defaultProfile(profile.updatedAt));
     expect(await store.getProfile('default')).toMatchObject({
@@ -160,7 +164,9 @@ describe.skipIf(!existsSync(configFile))('platform login host management', () =>
     await expect(
       pool.query("UPDATE platform_login_hosts SET hostname='renamed.example' WHERE id=$1", [id])
     ).rejects.toMatchObject({ code: '23514' });
-    expect(await new PgBrandingStore(pool).getProfile(id)).toMatchObject({
+    expect(
+      await new SqlBranding(postgresEngine(pool, { detached: true })).getProfile(id)
+    ).toMatchObject({
       companyName: 'KeeCo',
       revision: 1
     });

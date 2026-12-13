@@ -5,11 +5,16 @@ import type { SessionStore } from '@keeco/session';
 import type { CallCorrelationRecord } from '@keeco/harness';
 import {
   InMemoryDocumentStore,
-  PgDocumentStore,
+  SqlDocumentStore,
   DocumentHost,
   documentDigest
 } from '@keeco/document';
-import { PgSessionModelMessages, officeEvidenceAuthorizer } from '@keeco/execution-plane';
+import {
+  SessionModelMessages,
+  SqlSessionMessageEvidenceSource,
+  officeEvidenceAuthorizer
+} from '@keeco/execution-plane';
+import type { EngineResult, EngineValue, StorageEngine } from '@keeco/storage';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 
 const actor = { tenantId: 'tenant', userId: 'owner' };
@@ -100,68 +105,81 @@ describe('bounded document revision metadata batches', () => {
     expect(host.released).toBe(true);
   });
 
-  it('bounds current PG metadata batches and rejects partial, invalid or reordered responses', async () => {
-    const query = vi.fn(async (_sql: string, values: unknown[]) => ({
-      rows: (values[2] as string[]).map((_, index) => ({
-        ordinal: String(index + 1),
-        version: '3',
-        content_digest: 'a'.repeat(64),
-        created_at: new Date(1)
-      }))
-    }));
-    const store = new PgDocumentStore({ query } as unknown as Pool);
+  const engineRow = (documentId: EngineValue, version: EngineValue) => ({
+    document_id: documentId,
+    version,
+    content_digest: 'a'.repeat(64),
+    format: 'docx',
+    source_name: 'doc',
+    created_at: new Date(1).toISOString(),
+    content_bytes: 4,
+    content_ref: null,
+    inline_bytes: null
+  });
+  const bodyColumn = /(^|[\s,])(r\.)?content(\s*,|\s+FROM)/;
+
+  it('bounds current metadata batches and rejects missing or invalid heads', async () => {
+    const query = vi.fn(
+      async (_sql: string, values: readonly EngineValue[] = []): Promise<EngineResult> => ({
+        rows: values.slice(2).map((id) => engineRow(id, 3)),
+        changes: 0
+      })
+    );
+    const store = new SqlDocumentStore({ query } as unknown as StorageEngine);
     const ids = Array.from({ length: 257 }, (_, i) => `doc-${i}`);
-    const result = await store.readCurrentMetadataMany(actor, ids);
-    expect(result.map((item) => item.documentId)).toEqual(ids);
-    expect(result.every((item) => item.version === 3)).toBe(true);
+    const result = await store.readCurrentMetadataMany(actor, [...ids, 'doc-0']);
+    expect(result.map((item) => item.documentId)).toEqual([...ids, 'doc-0']);
+    expect(result.every((item) => item.version === 3 && item.contentLength === 4)).toBe(true);
     expect(query).toHaveBeenCalledTimes(2);
-    expect(query.mock.calls[0]![0]).not.toMatch(/\bcontent\b/);
-    for (const rows of [
-      [],
-      [{ ordinal: '2', version: '3', content_digest: 'a'.repeat(64), created_at: new Date(1) }],
-      [
-        {
-          ordinal: '1',
-          version: '9007199254740992',
-          content_digest: 'a'.repeat(64),
-          created_at: new Date(1)
-        }
-      ]
+    expect(query.mock.calls[0]![0]).not.toMatch(bodyColumn);
+    query.mockResolvedValueOnce({ rows: [], changes: 0 });
+    await expect(store.readCurrentMetadataMany(actor, ['doc'])).rejects.toMatchObject({
+      code: 'document_not_found'
+    });
+    for (const row of [
+      engineRow('doc', 9007199254740992),
+      { ...engineRow('doc', 3), content_digest: 'not-a-digest' },
+      { ...engineRow('doc', 3), created_at: 'never' }
     ]) {
-      query.mockResolvedValueOnce({ rows });
+      query.mockResolvedValueOnce({ rows: [row], changes: 0 });
       await expect(store.readCurrentMetadataMany(actor, ['doc'])).rejects.toMatchObject({
         code: 'document_invalid'
       });
     }
   });
 
-  it('reads 257 exact revisions in two PG queries without fetching document bodies', async () => {
-    const query = vi.fn(async (_sql: string, values: unknown[]) => ({
-      rows: (values[3] as number[]).map((version, index) => ({
-        ordinal: String(index + 1),
-        version,
-        content_digest: 'a'.repeat(64),
-        created_at: new Date(1)
-      }))
-    }));
-    const store = new PgDocumentStore({ query } as unknown as Pool);
+  it('reads 257 exact revisions in two queries without fetching document bodies', async () => {
+    const query = vi.fn(
+      async (_sql: string, values: readonly EngineValue[] = []): Promise<EngineResult> => {
+        const pairs = values.slice(2);
+        return {
+          rows: Array.from({ length: pairs.length / 2 }, (_, index) =>
+            engineRow(pairs[2 * index]!, pairs[2 * index + 1]!)
+          ),
+          changes: 0
+        };
+      }
+    );
+    const store = new SqlDocumentStore({ query } as unknown as StorageEngine);
     const refs = Array.from({ length: 257 }, (_, i) => ({
       documentId: `document-${i}`,
       version: i + 1
     }));
-    const result = await store.readRevisionMetadataMany(actor, refs);
-    expect(result.map(({ documentId, version }) => ({ documentId, version }))).toEqual(refs);
+    const result = await store.readRevisionMetadataMany(actor, [...refs, refs[0]!]);
+    expect(result.map(({ documentId, version }) => ({ documentId, version }))).toEqual([
+      ...refs,
+      refs[0]
+    ]);
+    expect(result[0]).not.toBe(result[257]);
     expect(query).toHaveBeenCalledTimes(2);
-    expect(query.mock.calls[0]![1].slice(0, 2)).toEqual(['tenant', 'owner']);
-    expect((query.mock.calls[0]![1][2] as string[]).length).toBe(256);
-    expect(query.mock.calls[0]![0]).not.toMatch(/\bcontent\b/);
+    expect(query.mock.calls[0]![1]!.slice(0, 2)).toEqual(['tenant', 'owner']);
+    expect(query.mock.calls[0]![1]!.length).toBe(2 + 2 * 256);
+    expect(query.mock.calls[0]![0]).not.toMatch(bodyColumn);
     await store.readRevisionMetadataMany(actor, []);
     expect(query).toHaveBeenCalledTimes(2);
-    query.mockResolvedValueOnce({
-      rows: [{ ordinal: '1', version: 2, content_digest: 'a'.repeat(64), created_at: new Date(1) }]
-    });
+    query.mockResolvedValueOnce({ rows: [engineRow('document-0', 2)], changes: 0 });
     await expect(store.readRevisionMetadataMany(actor, refs.slice(0, 1))).rejects.toMatchObject({
-      code: 'document_invalid'
+      code: 'document_not_found'
     });
   });
 
@@ -189,7 +207,7 @@ describe('bounded document revision metadata batches', () => {
   it('uses batch evidence and still denies source scope changes or misbound metadata', async () => {
     const f = await evidenceFixture();
     const query = vi.fn(async () => ({
-      rows: [{ document_references: null as unknown }],
+      rows: [{ ceiling: null as unknown }],
       rowCount: 1
     }));
     const metadata = {
@@ -214,7 +232,7 @@ describe('bounded document revision metadata batches', () => {
     ]);
     expect(await authorize(f.run, [f.evidence, f.evidence])).toEqual([true, false]);
     query
-      .mockResolvedValueOnce({ rows: [{ document_references: null }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ ceiling: null }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [], rowCount: 0 });
     expect(await authorize(f.run, [f.evidence, f.evidence])).toEqual([false, false]);
     readRevisionMetadataMany.mockResolvedValueOnce([]);
@@ -225,38 +243,48 @@ describe('bounded document revision metadata batches', () => {
 describe('selected multi-Run context reads', () => {
   function fixture() {
     let body = 'original';
-    const query = vi.fn(async (sql: string, args: unknown[]) => {
-      if (sql.startsWith('SELECT id'))
+    const query = vi.fn(
+      async (sql: string, args: readonly EngineValue[] = []): Promise<EngineResult> => {
+        if (sql.startsWith('SELECT id FROM agent_runs'))
+          return {
+            rows:
+              args[0] === 'tenant' && args[1] === 'session'
+                ? args
+                    .slice(2)
+                    .filter((id) => String(id).startsWith('allowed-'))
+                    .map((id) => ({ id }))
+                : [],
+            changes: 0
+          };
         return {
-          rows:
-            args[1] === 'tenant' && args[2] === 'session'
-              ? (args[0] as string[])
-                  .filter((id) => id.startsWith('allowed-'))
-                  .map((id) => ({ id }))
-              : []
+          rows: args.map((id) => {
+            const runId =
+              id === 'call' ? 'allowed-run' : `allowed-${String(id).slice('call-'.length)}`;
+            return {
+              run_id: runId,
+              id,
+              kind: 'tool',
+              status: 'succeeded',
+              capability_id: 'tool',
+              input: JSON.stringify({ toolCallId: `provider-${runId}`, rawArguments: '{}' }),
+              result: JSON.stringify({ body }),
+              error: null,
+              created_at: new Date(1).toISOString(),
+              updated_at: new Date(1).toISOString()
+            };
+          }),
+          changes: 0
         };
-      return {
-        rows: (args[0] as string[]).map((runId, index) => ({
-          runId,
-          id: (args[1] as string[])[index],
-          kind: 'tool',
-          status: 'succeeded',
-          capabilityId: 'tool',
-          input: { toolCallId: `provider-${runId}`, rawArguments: '{}' },
-          result: { body },
-          error: null,
-          updatedAt: new Date(1)
-        }))
-      };
-    });
+      }
+    );
     const loadCorrelations = vi.fn(async (): Promise<readonly CallCorrelationRecord[]> => []);
     const loadCorrelationsBatch = vi.fn(
       async (
         _calls: readonly { runId: string; callId: string }[]
       ): Promise<readonly CallCorrelationRecord[]> => []
     );
-    const messages = new PgSessionModelMessages(
-      { query } as unknown as Pool,
+    const messages = new SessionModelMessages(
+      new SqlSessionMessageEvidenceSource({ query }),
       { loadCorrelations, loadCorrelationsBatch },
       {} as SessionStore
     );

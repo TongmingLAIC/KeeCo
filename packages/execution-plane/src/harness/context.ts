@@ -46,10 +46,35 @@ import type { ContextModelCapacity } from '@keeco/agent-protocol';
  * the caller additionally races every resolution against a total deadline.
  */
 export type NativeCapacityResolver = (input: {
-  modelCatalogId: string;
+  identifier: string;
+  modelCatalogId: string | null;
   principal: { tenantId: string; userId: string } | null;
   signal?: AbortSignal;
 }) => Promise<ContextModelCapacity | null>;
+
+/** The one planning answer to "how much input fits": the model window after
+ * the output reservation, capped by the transport's request ceiling. Pressure
+ * estimates count four serialized bytes per token, so bytes convert at that rate.
+ * Without a published window the request ceiling stands in for it; with neither,
+ * a conservative 32K window is assumed and reported as not measured. */
+export function contextInputCapacity(
+  capacity: Pick<
+    ContextModelCapacity,
+    'contextWindowTokens' | 'maxOutputTokens' | 'maxRequestBytes'
+  > | null
+): { windowTokens: number; availableInputTokens: number; measured: boolean } {
+  const ceiling = capacity?.maxRequestBytes ? Math.floor(capacity.maxRequestBytes / 4) : undefined;
+  const published = capacity?.contextWindowTokens || undefined;
+  if (!published && ceiling)
+    return { windowTokens: ceiling, availableInputTokens: ceiling, measured: true };
+  const windowTokens = published ?? 32_768;
+  const afterOutput = windowTokens - (capacity?.maxOutputTokens ?? Math.floor(windowTokens * 0.2));
+  return {
+    windowTokens,
+    availableInputTokens: ceiling ? Math.min(afterOutput, ceiling) : afterOutput,
+    measured: published !== undefined
+  };
+}
 
 /** Total budget for one native advisory capacity resolution (review
  * 2026-10-09 #4): optional facts may be omitted on timeout, but must never
@@ -64,7 +89,8 @@ const NATIVE_CAPACITY_TIMEOUT_MS = 5_000;
 export async function resolveNativeCapacity(
   capacityOf: NativeCapacityResolver,
   input: {
-    modelCatalogId: string;
+    identifier: string;
+    modelCatalogId: string | null;
     principal: { tenantId: string; userId: string } | null;
   },
   signal: AbortSignal | undefined
@@ -218,7 +244,7 @@ export function nativeSessionHistoryContext(
               sessionId: snapshot.sessionId,
               ...(run.input.context ? { reference: run.input.context } : {})
             }),
-            modelCatalogId: run.binding.model?.modelCatalogId ?? null,
+            model: run.binding.model ?? null,
             principal: run.input.principal as ExecutionPrincipal
           };
         };
@@ -229,11 +255,12 @@ export function nativeSessionHistoryContext(
         // never blocks the projection. Failure omits the field; dispatch
         // re-checks the budget itself.
         const capacity =
-          capacityOf && sealed.modelCatalogId
+          capacityOf && sealed.model
             ? await resolveNativeCapacity(
                 capacityOf,
                 {
-                  modelCatalogId: sealed.modelCatalogId,
+                  identifier: sealed.model.identifier,
+                  modelCatalogId: sealed.model.modelCatalogId ?? null,
                   principal: sealed.principal
                     ? { tenantId: sealed.principal.tenantId, userId: sealed.principal.subject.id }
                     : null

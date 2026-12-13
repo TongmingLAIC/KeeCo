@@ -62,30 +62,9 @@ export async function fixture(
       );
       return;
     }
-    if (path.pathname === '/serp') {
-      response.end(
-        JSON.stringify({
-          organic_results: [
-            {
-              title: 'Serp result',
-              link: 'https://example.com/serp',
-              snippet: `reflected ${path.searchParams.get('api_key')}`
-            }
-          ]
-        })
-      );
-      return;
-    }
     if (path.pathname === '/json') {
       response.setHeader('content-type', 'application/json');
       response.end('{"answer":42}');
-      return;
-    }
-    if (path.pathname === '/siem') {
-      request.on('end', () => {
-        response.writeHead(204);
-        response.end();
-      });
       return;
     }
     response.setHeader('content-type', 'text/html');

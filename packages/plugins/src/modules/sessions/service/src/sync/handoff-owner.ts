@@ -34,5 +34,12 @@ export interface OwnedHandoffStore extends HandoffStore {
       owner: HandoffLocalOwner;
     }[]
   >;
+  /** The ids among `ids` that have any local handoff binding for this owner. */
+  localResourceIds(
+    tenantId: string,
+    userId: string,
+    kind: SyncResourceKind,
+    ids: readonly string[]
+  ): Promise<ReadonlySet<string>>;
   create(record: HandoffRecord, owner?: HandoffLocalOwner): Promise<'created' | 'exists'>;
 }

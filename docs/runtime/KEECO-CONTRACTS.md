@@ -87,7 +87,7 @@ TrustedInvocation 来自服务端绑定解析，至少关联 actor/tenant/instal
 
 SessionIdentity 区分 run-bound 与 standalone：共同包含 tenant/runtimeSession/publication，parent 按 fork 关系可选；run-bound 必须绑定 run 和其映射 fence，standalone 使用独立持久 lease。EventRecord 包含 seq、类型、schemaVersion、内容和必要调用关联。ID 值保持稳定，不把字段更名当作创建新记录。
 
-Session 持久化通过共享端口接入。个人本机宿主使用 [SQLite 适配器](../../packages/plugin-platform/src/sqlite-session-persistence.ts)，PostgreSQL 部署使用 [PG 适配器](../../packages/plugin-platform/src/session-persistence.ts)。
+Session 持久化通过共享端口接入，由[同一个存储实现](../../packages/plugin-platform/src/session-persistence.ts)服务两类宿主：个人本机宿主使用独占文件写入权，PostgreSQL 部署使用映射租约写入权。
 
 append 必须以 expectedFence、当前有效 lease 和预期序号防止旧写/乱序；冲突返回类型化拒绝。fork 创建新身份和自己的写权限，保留明确 parent/history 引用。
 

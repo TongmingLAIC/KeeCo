@@ -1,32 +1,54 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { Select } from '@keeco/components/basic';
+import type { MenuProps } from '@keeco/components/basic';
 import { useCatalogClipboard } from './FileCatalogClipboard';
+import { useFileCatalogDrag } from './FileCatalogDrag';
 import { FilePreviewContent } from './FilePreviewContent';
 import { MaterialDetailHeader } from './MaterialsCatalog';
 import { NewDocumentButton } from '@keeco/plugins/documents/client/NewDocumentButton';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { interfaceLocale } from '@keeco/shared/interfaceLocale';
+import {
+  formatFileSize,
+  formatMaterialTime,
+  type FileOrder
+} from '@keeco/shared/domain/fileMetadata';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { FileText } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ComponentProps } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { apiQuery } from '@keeco/shared/api';
+import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import { FILE_CATALOG_CHANGED, useFileCatalogOperation } from './fileCatalogOperations';
+import { useFileCatalogSync } from './useFileCatalogSync';
 import { DocumentNavigationGuard } from '@keeco/plugins/documents/client/DocumentNavigationGuard';
 import { FilePreviewDialog } from './FilePreviewDialog';
 import { useFileOpen } from '../../shared/pluginUI/fileNavigation';
 import { downloadFileEntry } from '@keeco/plugins/documents/client/FileDownloadButton';
-import { FileEntryArtwork, readFileDirectory, type FileEntry, type FileList } from './FileEntries';
-import type { PersonalFilesView } from './useWorkspaceTabs';
 import {
-  FileSystemExplorer,
+  FileEntryArtwork,
+  nativeFileMenu,
+  readFileDirectory,
+  type FileEntry,
+  type FileList
+} from './FileEntries';
+import type { PersonalFilesView } from './useWorkspaceTabs';
+import { DocumentBrowser } from '@keeco/components/advanced/fileExplorer/DocumentBrowser';
+import { FileSystemToolbarSelect } from '@keeco/components/advanced/fileExplorer/FileSystemToolbarSelect';
+import {
+  FileSystemCreateMenu,
+  type FileDropLocation,
   type FileSystemItem,
   type FileSystemOperation
 } from './FileSystemExplorer';
 import { useAuth } from '@keeco/shared/auth';
+import { useFileReadOnlyPresentation } from '@keeco/shared/hooks/useFileReadOnlyPresentation';
 
-import { MaterialPreviewLayout } from '../../components/advanced/resourceDocument/MaterialPreviewLayout';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { catalogFileKey, groupMaterialFiles, type MaterialFileListing } from './materialFiles';
+import {
+  directoryAddressParts,
+  directoryAddressPath
+} from '@keeco/components/advanced/fileExplorer/directoryAddress';
 import {
   resultListing,
   ResultPreview,
@@ -36,16 +58,15 @@ import {
 
 type Item = FileSystemItem &
   MaterialFileListing & { entry?: FileEntry; delivery?: Result; bytes?: number };
+function dropFolderPath({ path, folder }: FileDropLocation<Item>) {
+  return [...path.map((part) => part.id), ...(folder?.entry ? [folder.entry.id] : [])];
+}
 export function PersonalFilesBrowser({
   compact = false,
   onLocationChange,
   compactView,
-  onCompactViewChange,
-  treePreview,
-  onDismissTreePreview
+  onCompactViewChange
 }: {
-  treePreview?: { entry: FileEntry; path: string } | undefined;
-  onDismissTreePreview?: () => void;
   compact?: boolean;
   onLocationChange?: (href: string) => void;
   compactView?: PersonalFilesView;
@@ -58,6 +79,8 @@ export function PersonalFilesBrowser({
   const openInWorkspace = useFileOpen();
   const catalogOperation = useFileCatalogOperation();
   const [clipboard, setClipboard] = useCatalogClipboard();
+  const drag = useFileCatalogDrag();
+  const readOnly = useFileReadOnlyPresentation();
   const [routeParams, setRouteParams] = useSearchParams();
   const [localParams, setLocalParams] = useState(new URLSearchParams());
   const params = useMemo(() => {
@@ -89,7 +112,6 @@ export function PersonalFilesBrowser({
         ? 'attachment'
         : 'all';
   const folderId = params.get('folderId') ?? '';
-  const deliveries = useSessionDeliveries(!folderId);
   const [deliveryId, setDeliveryId] = useState<string>();
   const fileId = params.get('fileId') ?? '';
   const fileKind = params.get('fileKind') ?? '';
@@ -99,11 +121,27 @@ export function PersonalFilesBrowser({
       ? 'grid'
       : 'list';
   const [offset, setOffset] = useState(0);
-  const [sort, setSort] = useState<'modified' | 'name' | 'size'>('modified');
+  const [sort, setSort] = useState<FileOrder>('modified');
   const [directory, setDirectory] = useState<FileList>();
+  const deliveries = useSessionDeliveries(!folderId && !directory?.syncVersion);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
+  const [diskRevision, setDiskRevision] = useState(0);
+  const refreshDisk = useCallback(() => {
+    setOffset(0);
+    setDiskRevision((value) => value + 1);
+  }, []);
+  useFileCatalogSync(directory?.syncVersion, refreshDisk);
+  const recoverMissingDirectory = useRef<(() => void) | undefined>(undefined);
+  if (directory?.syncVersion)
+    recoverMissingDirectory.current = () => {
+      const next = new URLSearchParams(params);
+      next.delete('folderId');
+      next.delete('fileId');
+      next.delete('fileKind');
+      setParams(next);
+    };
   useEffect(() => {
     const changed = () => {
       setOffset(0);
@@ -143,14 +181,25 @@ export function PersonalFilesBrowser({
       })
       .catch((reason: unknown) => {
         if (controller.signal.aborted) return;
-        setDirectory(undefined);
+        if (
+          folderId &&
+          recoverMissingDirectory.current &&
+          reason &&
+          typeof reason === 'object' &&
+          'status' in reason &&
+          reason.status === 404
+        ) {
+          recoverMissingDirectory.current();
+          return;
+        }
+        if (!offset) setDirectory(undefined);
         setError(reason instanceof Error ? reason.message : interfaceCopy('文件列表暂时无法加载'));
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [folderId, offset, revision, type, keyword]);
+  }, [folderId, offset, revision, diskRevision, type, keyword]);
   useEffect(() => {
     setOpened(undefined);
     if (!fileId || (fileKind !== 'attachment' && fileKind !== 'document')) return;
@@ -180,8 +229,9 @@ export function PersonalFilesBrowser({
       });
     return () => controller.abort();
   }, [fileId, fileKind, revision, openInWorkspace, compact, setRouteParams]);
-  async function navigate(id: string) {
+  async function navigate(id: string, signal?: AbortSignal) {
     if (!(await canLeave())) return;
+    signal?.throwIfAborted();
     setDeliveryId(undefined);
     setQuickPreview(undefined);
     const next = new URLSearchParams(params);
@@ -198,8 +248,42 @@ export function PersonalFilesBrowser({
       setLoading(true);
     }
   }
+  async function navigateAddress(value: string, signal: AbortSignal) {
+    const path = directoryAddressPath(value);
+    if (!path) throw new Error(interfaceCopy('输入文件夹路径'));
+    const rootName = [interfaceCopy('产物'), interfaceCopy('会话产物')].find(
+      (label) => path === label || path.startsWith(label + '/')
+    );
+    const relativePath = rootName ? '/' + path.slice(rootName.length + 1) : path;
+    const ancestors =
+      directory?.ancestors ??
+      (folderId ? (await readFileDirectory(folderId, 0, signal)).ancestors : []);
+    const parts = directoryAddressParts(
+      relativePath,
+      ancestors.map((part) => part.name)
+    );
+    let common = 0;
+    while (common < ancestors.length && ancestors[common]?.name === parts[common]) common++;
+    let id = ancestors[common - 1]?.id ?? '';
+    for (const name of parts.slice(common)) {
+      const query = name.length <= 200 ? name : '';
+      let offset = 0;
+      for (;;) {
+        const page = await readFileDirectory(id, offset, signal, 'all', query);
+        signal.throwIfAborted();
+        const folder = page.data.find((entry) => entry.kind === 'folder' && entry.name === name);
+        if (folder) {
+          id = folder.id;
+          break;
+        }
+        if (!page.hasMore || !page.data.length)
+          throw new Error(interfaceCopy('目录不存在或不可访问'));
+        offset += page.data.length;
+      }
+    }
+    await navigate(id, signal);
+  }
   async function open(item: Item) {
-    onDismissTreePreview?.();
     setQuickPreview(undefined);
     if (item.delivery) {
       if (await canLeave()) setDeliveryId(item.id);
@@ -246,9 +330,10 @@ export function PersonalFilesBrowser({
     bytes: entry.sizeBytes,
     name: entry.name,
     folder: entry.kind === 'folder',
+    canDraft: !entry.localOnly,
     entry,
     icon: <FileEntryArtwork entry={entry} size={layout === 'grid' ? 48 : 24} />,
-    source: interfaceCopy('会话产物'),
+    source: interfaceCopy('产物'),
     modified: entry.updatedAt ? formatMaterialTime(entry.updatedAt) : '—',
     type:
       entry.kind === 'folder'
@@ -262,7 +347,7 @@ export function PersonalFilesBrowser({
   const catalogRows = (directory?.data ?? []).map(catalogRow);
   const term = keyword.trim().toLocaleLowerCase();
   const deliveredRows: Item[] = [];
-  if (deliveries.isEnabled && !deliveries.isError) {
+  if (deliveries.isEnabled) {
     for (const page of deliveries.data?.pages ?? []) {
       for (const result of page.results) {
         const kind = result.id.startsWith('document:') ? 'document' : 'attachment';
@@ -297,24 +382,30 @@ export function PersonalFilesBrowser({
       if (sort === 'size') return (b.bytes ?? 0) - (a.bytes ?? 0);
       return (b.date ?? '').localeCompare(a.date ?? '');
     });
-  const previewEntry =
-    treePreview?.entry ??
-    items.find(
-      (item) =>
-        item.entry && quickPreview && catalogFileKey(item.entry) === catalogFileKey(quickPreview)
-    )?.entry;
+  const previewEntry = items.find(
+    (item) =>
+      item.entry && quickPreview && catalogFileKey(item.entry) === catalogFileKey(quickPreview)
+  )?.entry;
   const closePreview = () => {
-    onDismissTreePreview?.();
     setDeliveryId(undefined);
     setQuickPreview(undefined);
   };
   const activeDelivery = items.find((item) => item.id === deliveryId)?.delivery;
-  const title = interfaceCopy(type === 'document' ? '文档' : '会话产物');
-  const canCreate = Boolean(directory?.access?.manage) && type !== 'attachment';
+  const nextFileOffset =
+    !loading && directory?.hasMore && directory.data.length > offset
+      ? directory.data.length
+      : undefined;
+  const hasMoreDeliveries =
+    deliveries.isEnabled && deliveries.hasNextPage && !deliveries.isFetching && !deliveries.isError;
+  const title = interfaceCopy(type === 'document' ? '文档' : '产物');
+  const nativeOpen = directory?.nativeOpen === true && Boolean(readHostBridge());
+  const canCreate = !readOnly && Boolean(directory?.access?.manage) && type !== 'attachment';
+  const canManage = directory?.directoriesReady && directory.access?.manage !== false;
+  const operationsLoading = !readOnly && !directory && loading;
   const typeFilter = (
-    <Select
-      className={compact ? undefined : 'materials-files-type'}
-      aria-label={interfaceCopy('文件类型')}
+    <FileSystemToolbarSelect
+      compact={compact}
+      label={interfaceCopy('文件类型')}
       value={type}
       options={[
         { value: 'all', label: interfaceCopy('全部类型') },
@@ -332,43 +423,51 @@ export function PersonalFilesBrowser({
       }}
     />
   );
-  const sortFilter = (
-    <Select
-      className={compact ? undefined : 'materials-files-sort'}
-      aria-label={interfaceCopy('排序方式')}
-      value={sort}
-      options={[
-        { value: 'modified', label: interfaceCopy('修改时间') },
-        { value: 'name', label: interfaceCopy('名称') },
-        { value: 'size', label: interfaceCopy('大小') }
-      ]}
-      onChange={setSort}
-    />
-  );
-  const create = canCreate ? (
-    <NewDocumentButton
-      folderLabel={[
-        interfaceCopy('会话产物'),
-        ...(directory?.ancestors ?? []).map((folder) => folder.name)
-      ].join(' / ')}
-      placeInFolder={
-        folderId
-          ? async (entry) => {
-              if (!(await catalogOperation('move', entry, folderId)))
-                throw new Error(interfaceCopy('移动失败'));
-              return { ...entry, parentId: folderId };
-            }
-          : undefined
-      }
-      onOpen={async (entry) => {
-        if (!(await canLeave())) return false;
-        refresh();
-        if (openInWorkspace) return openInWorkspace(entry);
-        setOpened(entry);
-        return true;
-      }}
-    />
-  ) : null;
+  function newDocument(renderTrigger?: ComponentProps<typeof NewDocumentButton>['renderTrigger']) {
+    if (!canCreate) return null;
+    return (
+      <NewDocumentButton
+        renderTrigger={renderTrigger}
+        folderLabel={[
+          interfaceCopy('产物'),
+          ...(directory?.ancestors ?? []).map((folder) => folder.name)
+        ].join(' / ')}
+        placeInFolder={
+          folderId
+            ? async (entry) => {
+                if (!(await catalogOperation('move', entry, folderId)))
+                  throw new Error(interfaceCopy('移动失败'));
+                return { ...entry, parentId: folderId };
+              }
+            : undefined
+        }
+        onOpen={async (entry) => {
+          if (!(await canLeave())) return false;
+          refresh();
+          if (openInWorkspace) return openInWorkspace(entry);
+          setOpened(entry);
+          return true;
+        }}
+      />
+    );
+  }
+  const create = compact ? newDocument() : null;
+  function renderCreateMenu(actions: NonNullable<MenuProps['items']>, disabled: boolean) {
+    const trigger = (showDocument?: () => void) => {
+      const items = [...actions];
+      if (showDocument)
+        items.splice(actions.length ? 1 : 0, 0, {
+          key: 'document',
+          label: interfaceCopy('新建文档'),
+          icon: <FileText size={16} />,
+          onClick: showDocument
+        });
+      return items.length || operationsLoading ? (
+        <FileSystemCreateMenu items={items} disabled={disabled || !items.length} />
+      ) : null;
+    };
+    return canCreate ? newDocument(trigger) : trigger();
+  }
   const filtered = Boolean(keyword || type !== 'all');
   function clearFilters() {
     const next = new URLSearchParams(params);
@@ -377,12 +476,47 @@ export function PersonalFilesBrowser({
     setParams(next);
   }
   const explorer = (
-    <FileSystemExplorer
+    <DocumentBrowser
+      presentation="workbench"
       label={title}
-      browse={!compact}
-      columns={['source', 'modified', 'size']}
-      columnLabels={{ modified: interfaceCopy('最近更新') }}
-      centerEmpty={!compact}
+      onNavigateAddress={navigateAddress}
+      preview={
+        previewEntry
+          ? {
+              key: catalogFileKey(previewEntry),
+              onReturn: closePreview,
+              content: (
+                <>
+                  <MaterialDetailHeader
+                    title={previewEntry.name}
+                    onBack={closePreview}
+                    meta={[title, ...(directory?.ancestors ?? []).map((part) => part.name)].join(
+                      ' / '
+                    )}
+                    actions={
+                      <ControlButton onClick={() => void open(catalogRow(previewEntry))}>
+                        {interfaceCopy('打开')}
+                      </ControlButton>
+                    }
+                  />
+                  <FilePreviewContent
+                    key={catalogFileKey(previewEntry)}
+                    entry={previewEntry}
+                    purpose="input"
+                    onClose={closePreview}
+                    onFailure={ignorePreviewFailure}
+                  />
+                </>
+              )
+            }
+          : activeDelivery && {
+              key: activeDelivery.id,
+              onReturn: closePreview,
+              content: (
+                <ResultPreview key={activeDelivery.id} row={activeDelivery} onBack={closePreview} />
+              )
+            }
+      }
       emptyText={interfaceCopy(
         filtered ? '没有匹配的文件' : folderId ? '此文件夹为空' : '会话中生成的文件会显示在这里。'
       )}
@@ -390,23 +524,13 @@ export function PersonalFilesBrowser({
         filtered ? (
           <ControlButton onClick={clearFilters}>{interfaceCopy('清除筛选')}</ControlButton>
         ) : (
-          create
+          compact && create
         )
       }
-      toolbar={
-        compact ? (
-          <>
-            {typeFilter}
-            {create}
-          </>
-        ) : (
-          <>
-            {typeFilter}
-            {sortFilter}
-            {create}
-          </>
-        )
-      }
+      renderCreateMenu={compact ? undefined : renderCreateMenu}
+      typeFilter={typeFilter}
+      sort={{ value: sort, onChange: setSort }}
+      compactActions={create}
       compact={compact}
       items={items}
       clipboardState={[
@@ -429,7 +553,6 @@ export function PersonalFilesBrowser({
       onNavigate={(id) => navigate(id.startsWith('file:') ? folderId : id)}
       onOpen={open}
       onPreview={(item) => {
-        onDismissTreePreview?.();
         if (item.delivery) void open(item);
         else if (item.entry && item.entry.kind !== 'folder') {
           setDeliveryId(undefined);
@@ -437,8 +560,22 @@ export function PersonalFilesBrowser({
         }
       }}
       onRefresh={refresh}
-      onOperation={
-        directory?.directoriesReady && directory.access?.manage !== false ? operate : undefined
+      onOperation={canManage ? operate : undefined}
+      directoryDrag={
+        !compact && drag && !loading && (directory?.ancestors.at(-1)?.id ?? '') === folderId
+          ? {
+              ...drag,
+              start: (rows, transfer) => {
+                const entries = rows.flatMap(({ entry }) =>
+                  entry ? [{ ...entry, parentId: folderId || null }] : []
+                );
+                return entries.length === rows.length && drag.start(entries, transfer);
+              },
+              canDrop: (destination, transfer) =>
+                drag.canDrop(dropFolderPath(destination), transfer),
+              drop: (destination, transfer) => drag.drop(dropFolderPath(destination), transfer)
+            }
+          : undefined
       }
       onDraft={
         !compact
@@ -465,15 +602,35 @@ export function PersonalFilesBrowser({
           : undefined
       }
       onDownload={(item) => item.entry && downloadFileEntry(item.entry)}
+      itemMenu={nativeOpen ? (item) => nativeFileMenu(item?.entry, setError) : undefined}
       layout={layout}
       onLayoutChange={(value) => {
         const next = new URLSearchParams(params);
         next.set('layout', value);
         setParams(next);
       }}
-      loading={loading || (deliveries.isEnabled && deliveries.isLoading)}
+      loading={
+        loading || (deliveries.isEnabled && (deliveries.isLoading || deliveries.isFetchingNextPage))
+      }
+      onLoadMore={
+        nextFileOffset !== undefined || hasMoreDeliveries
+          ? () => {
+              if (nextFileOffset !== undefined) setOffset(nextFileOffset);
+              if (hasMoreDeliveries) void deliveries.fetchNextPage({ cancelRefetch: false });
+            }
+          : undefined
+      }
       error={error}
-      errorAction={<ControlButton onClick={refresh}>{interfaceCopy('重试')}</ControlButton>}
+      errorAction={
+        <>
+          <ControlButton onClick={refresh}>{interfaceCopy('重试')}</ControlButton>
+          {folderId && !directory && (
+            <ControlButton onClick={() => void navigate('')}>
+              {interfaceCopy('返回产物')}
+            </ControlButton>
+          )}
+        </>
+      }
       directorySearch={{
         value: keyword,
         change: (value) => {
@@ -487,6 +644,15 @@ export function PersonalFilesBrowser({
       }}
       footer={
         <>
+          {drag?.notice && (
+            <StatusNotice
+              as="span"
+              tone={drag.notice.tone}
+              role={drag.notice.tone === 'error' ? 'alert' : 'status'}
+            >
+              {drag.notice.message}
+            </StatusNotice>
+          )}
           {deliveries.isEnabled &&
             (deliveries.isError || deliveries.data?.pages.some((page) => page.partial)) && (
               <StatusNotice as="span" tone="info" role="status">
@@ -496,18 +662,6 @@ export function PersonalFilesBrowser({
                 </ControlButton>
               </StatusNotice>
             )}
-          {(directory?.hasMore || (deliveries.isEnabled && deliveries.hasNextPage)) && (
-            <ControlButton
-              htmlType="button"
-              disabled={loading || deliveries.isFetchingNextPage}
-              onClick={() => {
-                if (directory?.hasMore) setOffset(directory.data.length);
-                if (deliveries.isEnabled && deliveries.hasNextPage) void deliveries.fetchNextPage();
-              }}
-            >
-              {interfaceCopy('加载更多')}
-            </ControlButton>
-          )}
         </>
       }
     />
@@ -515,51 +669,7 @@ export function PersonalFilesBrowser({
   return (
     <>
       <DocumentNavigationGuard active={Boolean(opened)} canLeave={canLeave} />
-      <div className={compact ? 'compact-files-content' : 'materials-library'}>
-        <MaterialPreviewLayout
-          replaceList
-          previewKey={previewEntry ? catalogFileKey(previewEntry) : activeDelivery?.id}
-          onReturn={closePreview}
-          preview={
-            previewEntry ? (
-              <>
-                <MaterialDetailHeader
-                  title={previewEntry.name}
-                  backLabel={interfaceCopy('返回文件列表')}
-                  onBack={closePreview}
-                  meta={
-                    treePreview?.path ??
-                    [title, ...(directory?.ancestors ?? []).map((part) => part.name)].join(' / ')
-                  }
-                  actions={
-                    <ControlButton onClick={() => void open(catalogRow(previewEntry))}>
-                      {interfaceCopy('打开')}
-                    </ControlButton>
-                  }
-                />
-                <FilePreviewContent
-                  key={catalogFileKey(previewEntry)}
-                  entry={previewEntry}
-                  purpose="input"
-                  onClose={closePreview}
-                  onFailure={ignorePreviewFailure}
-                />
-              </>
-            ) : (
-              activeDelivery && (
-                <ResultPreview key={activeDelivery.id} row={activeDelivery} onBack={closePreview} />
-              )
-            )
-          }
-        >
-          {explorer}
-        </MaterialPreviewLayout>
-      </div>
-      {error && folderId && !directory && (
-        <ControlButton htmlType="button" onClick={() => void navigate('')}>
-          {interfaceCopy('返回会话产物')}
-        </ControlButton>
-      )}
+      {explorer}
       {opened && (
         <FilePreviewDialog
           key={`${opened.kind}:${opened.id}`}
@@ -573,13 +683,6 @@ export function PersonalFilesBrowser({
 }
 // The embedded reader renders its own load and retry state.
 const ignorePreviewFailure = () => {};
-function formatFileSize(bytes: number) {
-  return bytes < 1024
-    ? `${bytes} B`
-    : bytes < 1024 * 1024
-      ? `${(bytes / 1024).toFixed(1)} KB`
-      : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
 const fileTypeNames: Record<string, string> = {
   doc: '文档',
   docx: '文档',
@@ -603,23 +706,4 @@ export function fileTypeName(name: string, kind: string) {
   const ext = name.match(/\.([a-z0-9]{1,8})$/i)?.[1]?.toLowerCase();
   return fileTypeNames[ext ?? ''] ?? (kind === 'document' ? '文档' : '附件');
 }
-export function formatMaterialTime(iso: string) {
-  const date = new Date(iso);
-  const now = new Date();
-  const time = date.toLocaleTimeString(interfaceLocale(), {
-    hour: '2-digit',
-    minute: '2-digit'
-  });
-  const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const days = Math.round((startOfDay(now) - startOfDay(date)) / 86400000);
-  if (days === 0) return `${interfaceCopy('今天')} ${time}`;
-  if (days === 1) return `${interfaceCopy('昨天')} ${time}`;
-  const sameYear = date.getFullYear() === now.getFullYear();
-  return sameYear
-    ? date.toLocaleDateString(interfaceLocale(), { month: 'long', day: 'numeric' })
-    : date.toLocaleDateString(interfaceLocale(), {
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric'
-      });
-}
+export { formatMaterialTime } from '@keeco/shared/domain/fileMetadata';

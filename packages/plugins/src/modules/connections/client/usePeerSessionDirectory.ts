@@ -4,10 +4,31 @@ import type { PeerSessionDirectoryGroup } from '@keeco/contracts';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { apiCommand } from '@keeco/shared/api';
+import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import { useHostFeature } from '@keeco/shared/host/useHostFeature';
 
 export type RemoteSessionGroup = PeerSessionDirectoryGroup;
 type Directory = { groups: RemoteSessionGroup[] };
+
+const temporaryServiceCodes = new Set([
+  'mobile_native_runtime_not_ready',
+  'mobile_native_transport_failed',
+  'peer_service_unavailable',
+  'peer_sessions_unavailable',
+  'peer_transport_unavailable',
+  'peer_tls_connection_failed',
+  'peer_relay_reconnecting'
+]);
+function temporaryDirectoryFailure(error: unknown) {
+  if (!(error instanceof ApiError)) return false;
+  const code = apiProblemCode(error);
+  if (error.status === 503) return !code || temporaryServiceCodes.has(code);
+  return [0, 408, 429, 502, 504].includes(error.status);
+}
+const retryDirectory = {
+  retry: (attempt: number, error: unknown) => attempt < 2 && temporaryDirectoryFailure(error),
+  retryDelay: (attempt: number) => (attempt === 0 ? 500 : 1000)
+};
 
 // Bound native bridge/network work while allowing independent devices to finish.
 let activeReads = 0;
@@ -42,36 +63,57 @@ async function readDevice(body: object, signal: AbortSignal): Promise<Directory>
 }
 
 /** Enumerate local connection records first; each device refreshes independently. */
-export function usePeerSessionDirectory(refresh = 0, selectedDeviceId?: string) {
+export function usePeerSessionDirectory(
+  refresh = 0,
+  selectedDeviceId?: string,
+  selectedOnly = false
+) {
   const { user, status } = useAuth();
   const client = useQueryClient();
   const supported = useHostFeature('lanSessions');
-  const enabled = supported && status === 'authenticated';
+  const enabled =
+    supported && status === 'authenticated' && (!selectedOnly || Boolean(selectedDeviceId));
   const identity = authSubjectId(user) ?? `${user?.tenantId}:${user?.id}`;
   const namespace = 'peer-session-navigation';
   const key = [namespace, identity];
+  async function readFirstPage(queryKey: readonly unknown[], request: () => Promise<Directory>) {
+    try {
+      return await request();
+    } catch (error) {
+      // A later outage must never redisplay a directory whose authority was refused.
+      if (error instanceof ApiError && [401, 403, 404, 410].includes(error.status))
+        client.setQueryData<Directory>(queryKey, { groups: [] });
+      throw error;
+    }
+  }
   const index = useQuery({
     queryKey: [...key, 'devices'],
-    queryFn: ({ signal }) =>
-      apiCommand<Directory>(
-        '/api/v1/connectors/devices/lan/sessions-list',
-        { devicesOnly: true },
-        { signal }
+    queryFn: ({ queryKey, signal }) =>
+      readFirstPage(queryKey, () =>
+        apiCommand<Directory>(
+          '/api/v1/connectors/devices/lan/sessions-list',
+          { devicesOnly: true },
+          { signal }
+        )
       ),
     staleTime: 15000,
     refetchInterval: 15000,
-    retry: false,
+    ...retryDirectory,
     enabled
   });
-  const devices = index.data?.groups ?? [];
+  const directory =
+    !index.isError || temporaryDirectoryFailure(index.error) ? index.data : undefined;
+  const devices = (directory?.groups ?? []).filter(
+    (device) => !selectedOnly || device.deviceId === selectedDeviceId
+  );
   const reads = useQueries({
     queries: devices.map((device) => ({
-      queryKey: [...key, 'device', device.deviceId],
-      queryFn: ({ signal }: { signal: AbortSignal }) =>
-        readDevice({ deviceId: device.deviceId }, signal),
+      queryKey: [...key, 'device', device.deviceId, device.pairingId],
+      queryFn: ({ queryKey, signal }: { queryKey: readonly unknown[]; signal: AbortSignal }) =>
+        readFirstPage(queryKey, () => readDevice({ deviceId: device.deviceId }, signal)),
       staleTime: 15000,
-      refetchInterval: 15000,
-      retry: false,
+      refetchInterval: device.deviceId === selectedDeviceId ? 5000 : 15000,
+      ...retryDirectory,
       enabled
     }))
   });
@@ -96,7 +138,7 @@ export function usePeerSessionDirectory(refresh = 0, selectedDeviceId?: string) 
     getNextPageParam: (group) => group.nextCursor,
     staleTime: 15000,
     refetchInterval: 15000,
-    retry: false
+    ...retryDirectory
   });
   const loadOlder = () => {
     if (expandedScope !== pageScope) setExpandedScope(pageScope);
@@ -124,10 +166,18 @@ export function usePeerSessionDirectory(refresh = 0, selectedDeviceId?: string) 
     refetch,
     refreshDevice: (deviceId: string) =>
       reads[devices.findIndex((d) => d.deviceId === deviceId)]?.refetch(),
-    data: index.data
+    data: directory
       ? {
           groups: devices.map((device, i): RemoteSessionGroup => {
             const read = reads[i]!;
+            const group = read.data?.groups.find((item) => item.deviceId === device.deviceId);
+            if (
+              read.isError &&
+              group?.state === 'available' &&
+              group.sessions.length &&
+              temporaryDirectoryFailure(read.error)
+            )
+              return { ...group, sessionsState: 'partial' };
             if (read.isError)
               return {
                 ...device,
@@ -136,7 +186,6 @@ export function usePeerSessionDirectory(refresh = 0, selectedDeviceId?: string) 
                 sessions: []
               };
             if (!read.data) return { ...device, state: 'checking', sessions: [] };
-            const group = read.data.groups.find((group) => group.deviceId === device.deviceId);
             if (!group)
               return {
                 ...device,

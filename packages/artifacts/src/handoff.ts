@@ -7,8 +7,13 @@ import { ArtifactError, type ArtifactRecord } from './types.js';
 
 export type ArtifactHandoffActor = { tenantId: string; userId: string };
 export interface ArtifactHandoffMetadata {
+  /**
+   * `involved` answers which of `ids` the check could refuse a read of; a read
+   * of any other id is the check's no-op.
+   */
   bindAccess(
-    check: (actor: ArtifactHandoffActor, id: string, write: boolean) => Promise<void>
+    check: (actor: ArtifactHandoffActor, id: string, write: boolean) => Promise<void>,
+    involved?: (actor: ArtifactHandoffActor, ids: readonly string[]) => Promise<ReadonlySet<string>>
   ): void;
   assertVacant(id: string): Promise<void>;
   stage(

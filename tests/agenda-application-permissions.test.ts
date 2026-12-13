@@ -7,7 +7,7 @@ import { SqliteDatabase } from '@keeco/storage';
 import { SqliteRunStore, buildExecutionBinding } from '@keeco/agent-runtime';
 import { CapabilityPermissions, SqliteCapabilityPermissionStorage } from '@keeco/execution-plane';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 
 it('does not turn full_access into undeclared agenda or files permissions, while preserving non-application delegation', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-agenda-permissions-'));
@@ -16,7 +16,7 @@ it('does not turn full_access into undeclared agenda or files permissions, while
     const owner = await ensureTestLocalOwner(db);
     const store = await SqliteRunStore.open(db);
     const proof = await (
-      await SqliteAuthorityCeilingSource.open(db)
+      await openSqliteAuthorityCeilingSource(db)
     ).ceiling({
       subject: { kind: 'local-owner', ownerId: owner.ownerId },
       workspaceId: 'personal'

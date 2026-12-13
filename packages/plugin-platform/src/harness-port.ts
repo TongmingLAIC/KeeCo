@@ -6,13 +6,14 @@ import { lockDependencies } from './dependencies.js';
  * installation's tenant/scope/package/dependency-lock/control-version and
  * its configuration revision become a generation mounted through the role's
  * HarnessBootstrap, and every lifecycle action runs through the
- * LifecycleCoordinator over the durable PgControlGate. The installation row
+ * LifecycleCoordinator over the durable SqlControlGate. The installation row
  * stays the desired-state authority; the host generation is the observed
  * runtime; the operation rows carry the recoverable in-between.
  */
 
 import { createHash, randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
+import { postgresEngine } from '@keeco/storage';
 import {
   HarnessErrorCode,
   HarnessOperationError,
@@ -39,7 +40,7 @@ import {
   type PackageDescriptor,
   type ProfileLayer
 } from '@keeco/harness';
-import { PgControlGate } from './harness-gate.js';
+import { SqlControlGate } from './harness-gate.js';
 import type { PluginInstallationRecord, PluginPackageRecord } from './types.js';
 import type { PluginPlatformStore } from './port.js';
 
@@ -87,15 +88,15 @@ export interface InstallationLifecycleRequest {
  * operations, configuration revisions, and role-bound generation mounts.
  */
 export class HarnessInstallationService {
-  readonly gate: PgControlGate;
+  readonly gate: SqlControlGate;
   readonly coordinator: LifecycleCoordinator;
 
   constructor(
     private readonly options: HarnessInstallationPortOptions,
     private readonly mode: 'release' | 'development' = 'release'
   ) {
-    this.gate = new PgControlGate({
-      pool: options.pool,
+    this.gate = new SqlControlGate({
+      engine: postgresEngine(options.pool, { detached: true }),
       ownerId: options.ownerId,
       fence: options.fence,
       actor: options.actor

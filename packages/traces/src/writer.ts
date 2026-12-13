@@ -1,11 +1,11 @@
-import type { Pool } from 'pg';
 import type { GatewayTraceRecord, TraceSink } from '@keeco/model-gateway';
-import { PgTraceStore, type TraceRow } from './pg-store.js';
+import type { StorageEngine } from '@keeco/storage';
+import { TraceStore, type TraceRow } from './sql-store.js';
 
 /**
  * Write-side adapter (追踪板块): maps the model-gateway's per-call trace
  * record onto the request_traces hot-plane row and upserts it through
- * PgTraceStore (started → settled converge on request_id). Keeco's gateway
+ * TraceStore (started → settled converge on request_id). Keeco's gateway
  * has no LLM payload capture plane, so the legacy llm_capture_* columns stay
  * absent from the hot table; cache columns are 0 because the dispatch client
  * does not break them out (the usage ledger keeps the authoritative cost).
@@ -75,8 +75,8 @@ export function gatewayTraceToRow(record: GatewayTraceRecord): TraceRow {
 }
 
 /** Binds the model-gateway trace port to the hot-plane store. */
-export function createGatewayTraceSink(pool: Pool): TraceSink {
-  const store = new PgTraceStore(pool);
+export function createGatewayTraceSink(engine: StorageEngine): TraceSink {
+  const store = new TraceStore(engine);
   return {
     write: (record) => store.insertTrace(gatewayTraceToRow(record))
   };

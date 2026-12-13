@@ -22,6 +22,7 @@ interface SheetView {
   columnWidths?: Record<string, number>;
   columnPageBreaks?: number[];
   autoFilter?: string;
+  filterColumns?: { colId: number; values: string[] }[];
   mergedCells?: string[];
 }
 
@@ -127,6 +128,30 @@ test('grows an auto filter that straddles the insert and keeps its filter name i
   expect(workbookXml(saved.document)).toContain(
     '<definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">\'Data\'!$A$1:$E$3</definedName>'
   );
+});
+
+test('re-bases a filter column offset when the insert lands inside the filtered range', () => {
+  const extra =
+    '<autoFilter ref="A1:D3"><filterColumn colId="2"><filters><filter val="3"/></filters></filterColumn></autoFilter>';
+  // The filter is on column C (absolute 3, colId 2). Inserting one column at C pushes it
+  // to D; the range still starts at A, so its relative offset becomes 3.
+  const inside = engine.apply(fixture(threeRows, extra), [
+    { type: 'insertColumns', sheetId: 's1', atCol: 2, count: 1 }
+  ]);
+  expect(sheetView(inside.document).autoFilter).toBe('A1:E3');
+  expect(sheetView(inside.document).filterColumns).toEqual([{ colId: 3, values: ['3'] }]);
+  // Inserting left of the range start moves range and column together: offset is unchanged.
+  const before = engine.apply(fixture(threeRows, extra), [
+    { type: 'insertColumns', sheetId: 's1', atCol: 1, count: 1 }
+  ]);
+  expect(sheetView(before.document).autoFilter).toBe('B1:E3');
+  expect(sheetView(before.document).filterColumns).toEqual([{ colId: 2, values: ['3'] }]);
+  // Inserting right of the filtered column leaves the offset alone.
+  const after = engine.apply(fixture(threeRows, extra), [
+    { type: 'insertColumns', sheetId: 's1', atCol: 4, count: 1 }
+  ]);
+  expect(sheetView(after.document).autoFilter).toBe('A1:E3');
+  expect(sheetView(after.document).filterColumns).toEqual([{ colId: 2, values: ['3'] }]);
 });
 
 test('shifts conditional-format, validation and hyperlink references on their open tags', () => {

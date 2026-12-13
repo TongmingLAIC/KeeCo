@@ -1,17 +1,17 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
-import { PgSessionStore } from '@keeco/session';
+import { pgSessionStore } from '@keeco/session';
 import { memoryCallPlugin } from '@keeco/execution-plane';
 import { sealModelDispatchInput } from '@keeco/harness';
 import { memoryMaterialDigest } from '@keeco/plugins/memory';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 it.skipIf(!existsSync('.local/test-database.yaml'))(
   'reads durable PG call inputs through the same service and enforces current membership',
@@ -23,14 +23,14 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const ctx = new Context();
     let fiber: { dispose(): Promise<unknown> } | undefined;
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const tenantId = newEntityId(),
         userId = newEntityId(),
         sessionId = newEntityId(),
         runId = newEntityId(),
         callId = newEntityId(),
         workspaceId = newEntityId();
-      const sessions = new PgSessionStore(pool);
+      const sessions = pgSessionStore(pool);
       await sessions.createSession({
         sessionId,
         tenantId,
@@ -144,7 +144,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         await fiber?.dispose();
       } finally {
         try {
-          await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+          await dropTestSchema(pool, schema);
         } finally {
           await pool.end();
         }

@@ -2,6 +2,8 @@ import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { NavigationIconName } from '@keeco/shared/icons/NavigationIcon';
 import { marketPluginsPath } from '@keeco/shared/menu/marketRoutes';
+import { applicationCatalog } from '@keeco/shared/applications/catalog';
+import { materialArea } from './materialSections';
 
 /**
  * Shared workspace navigation config (phone bottom navigation design,
@@ -38,6 +40,14 @@ export const workspaceHomeEntry: WorkspaceNavEntry = {
 export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
   workspaceHomeEntry,
   {
+    key: 'kee',
+    label: applicationCatalog.kee.name,
+    title: applicationCatalog.kee.name,
+    href: applicationCatalog.kee.href,
+    icon: 'agents',
+    matches: (path) => path === applicationCatalog.kee.href
+  },
+  {
     key: 'projects',
     get label() {
       return interfaceCopy('项目');
@@ -50,16 +60,28 @@ export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
     matches: (path: string) => path === '/projects'
   },
   {
-    key: 'resources',
+    key: 'files',
     get label() {
-      return interfaceCopy('资料');
+      return applicationCatalog.files.name;
     },
     get title() {
-      return interfaceCopy('资料');
+      return applicationCatalog.files.name;
     },
-    href: '/files',
+    href: applicationCatalog.files.href,
+    icon: 'files',
+    matches: (path, search) => materialArea(path, search) === 'files'
+  },
+  {
+    key: 'knowledge',
+    get label() {
+      return applicationCatalog.knowledge.name;
+    },
+    get title() {
+      return applicationCatalog.knowledge.name;
+    },
+    href: applicationCatalog.knowledge.href,
     icon: 'resources',
-    matches: (path: string) => /^\/(files|highlights|memory|knowledge)(\/|$)/.test(path)
+    matches: (path, search) => materialArea(path, search) === 'knowledge'
   },
   {
     key: 'capabilities',

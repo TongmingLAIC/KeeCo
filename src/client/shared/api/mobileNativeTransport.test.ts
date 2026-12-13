@@ -139,6 +139,43 @@ beforeEach(() => {
   resetMobileNativeTransportForTest();
 });
 
+it('answers session drafts, controls and submission recovery with the route statuses', async () => {
+  const sessionId = ownerView.ownerId;
+  const { calls } = installCarrier((call, key) => {
+    if (call.operation === 'host.describe') return describeResult(key);
+    if (call.operation === 'session.draft.create')
+      return resultEnvelope(key, { ok: true, status: 201, body: { draftId: 'd1' } });
+    if (call.operation === 'session.control')
+      return resultEnvelope(key, { ok: true, status: 202, body: { ok: true, outcome: 'stopped' } });
+    return resultEnvelope(key, {
+      ok: false,
+      status: 404,
+      code: 'submission_not_found',
+      message: 'missing'
+    });
+  });
+  const draft = await handleMobileNativeApiRequest('POST', '/api/v1/session-drafts');
+  expect(draft?.status).toBe(201);
+  expect(await draft?.json()).toEqual({ draftId: 'd1' });
+  const control = await handleMobileNativeApiRequest(
+    'POST',
+    `/api/v1/sessions/${sessionId}/controls`,
+    undefined,
+    { controlToken: 'control-token-1', action: 'stop' }
+  );
+  expect(control?.status).toBe(202);
+  expect(calls.at(-1)).toEqual({
+    operation: 'session.control',
+    payload: { sessionId, controlToken: 'control-token-1', action: 'stop' }
+  });
+  const status = await handleMobileNativeApiRequest(
+    'GET',
+    '/api/v1/session-submissions/submission-token-0001'
+  );
+  expect(status?.status).toBe(404);
+  expect(await status?.json()).toMatchObject({ error: { code: 'submission_not_found' } });
+});
+
 it('routes plugin lifecycle controls to the trusted owner and rejects forged owner fields before dispatch', async () => {
   const id = ownerView.ownerId;
   const { calls } = installCarrier((call, key) =>
@@ -288,6 +325,44 @@ describe('mobile native transport activation', () => {
     expect(calls.map((call) => call.operation)).toEqual(['host.describe']);
   });
 
+  it('routes Starmap edits to the device and preserves conflict and removal responses', async () => {
+    const member = 'agent:keeco-agent';
+    const callBody = { name: 'Review', memberIds: [member] };
+    const path = '/api/v1/starmap/agent-groups';
+    const id = '0192abba-0000-7000-8000-000000000099';
+    const { calls } = installCarrier((call, key) => {
+      if (call.operation === 'host.describe') return describeResult(key, READY_CAPABILITIES, 24);
+      if (call.payload?.action === 'remove')
+        return resultEnvelope(key, { ok: true, status: 204, body: null });
+      if (call.payload?.action === 'update')
+        return resultEnvelope(key, { ok: false, status: 409, code: 'starmap_group_changed' });
+      return resultEnvelope(key, { groups: [] });
+    });
+    expect((await handleMobileNativeApiRequest('GET', path))?.status).toBe(200);
+    expect((await handleMobileNativeApiRequest('POST', path, undefined, callBody))?.status).toBe(
+      200
+    );
+    const patch = { ...callBody, previousMemberIds: [], version: 1 };
+    const conflict = await handleMobileNativeApiRequest('PATCH', path + '/' + id, undefined, patch);
+    expect(conflict?.status).toBe(409);
+    expect((await errorBody(conflict)).error.code).toBe('starmap_group_changed');
+    expect(
+      (
+        await handleMobileNativeApiRequest('POST', path + '/' + id + '/remove', undefined, {
+          version: 2
+        })
+      )?.status
+    ).toBe(204);
+    expect(
+      calls.filter((call) => call.operation === 'starmap.groups').map((call) => call.payload)
+    ).toEqual([
+      { action: 'list' },
+      { action: 'create', input: callBody },
+      { action: 'update', id, input: patch },
+      { action: 'remove', id, input: { version: 2 } }
+    ]);
+  });
+
   it('uses the native file catalog for directory and entry reads', async () => {
     const { calls } = installCarrier((call, key) => {
       if (call.operation === 'host.describe') return describeResult(key, READY_CAPABILITIES, 23);
@@ -310,9 +385,9 @@ describe('mobile native transport activation', () => {
       { operation: 'files.list', payload: { query: 'notes', offset: 10, type: 'attachment' } },
       { operation: 'files.get', payload: { id: ownerView.ownerId, kind: 'attachment' } }
     ]);
-    expect((await handleMobileNativeApiRequest('GET', '/api/v1/files?offset=-1'))?.status).toBe(
-      400
-    );
+    const invalid = await handleMobileNativeApiRequest('GET', '/api/v1/files?offset=-1');
+    expect(invalid?.status).toBe(400);
+    expect((await errorBody(invalid)).error.code).toBe('file_operation_failed');
   });
 
   it('preserves device enumeration and targeted directory reads through the native bridge', async () => {
@@ -349,6 +424,30 @@ describe('mobile native transport activation', () => {
       expect(invalid?.status).toBe(503);
     }
     expect(calls.length).toBe(count);
+  });
+
+  it('forwards a device-bound create command and rejects extra authority supplied by the caller', async () => {
+    const deviceId = '019a1234-0000-7000-8000-000000000201';
+    const pairingId = '019a1234-0000-7000-8000-000000000202';
+    const sessionId = '019a1234-0000-7000-8000-000000000203';
+    const input = { deviceId, pairingId, commandKey: 'new-conversation-1' };
+    const { calls } = installCarrier((call, key) =>
+      call.operation === 'host.describe'
+        ? describeResult(key, READY_CAPABILITIES)
+        : resultEnvelope(key, { sessionId })
+    );
+    const path = '/api/v1/connectors/devices/lan/sessions-create';
+    const created = await handleMobileNativeApiRequest('POST', path, undefined, input);
+    expect(created?.status).toBe(200);
+    expect(await created?.json()).toEqual({ sessionId });
+    const invalid = await handleMobileNativeApiRequest('POST', path, undefined, {
+      ...input,
+      ownerId: deviceId
+    });
+    expect(invalid?.ok).toBe(false);
+    expect(
+      calls.filter((call) => call.operation === 'peer.command').map((call) => call.payload)
+    ).toEqual([{ action: 'sessions-create', input }]);
   });
 
   it('re-reads the carrier every call: absence is never cached, reappearance is honored', async () => {
@@ -740,7 +839,7 @@ describe('mobile project and title search mappings', () => {
           commandKey: 'create-project'
         })
       )?.status
-    ).toBe(201);
+    ).toBe(200);
     expect(
       (
         await handleMobileNativeApiRequest('POST', '/api/v1/search/query', undefined, {
@@ -769,7 +868,7 @@ describe('mobile project and title search mappings', () => {
         ? describeResult(key)
         : resultEnvelope(key, {
             ok: false,
-            status: 404,
+            status: 403,
             code: 'project_denied',
             message: '项目不存在'
           })
@@ -778,7 +877,7 @@ describe('mobile project and title search mappings', () => {
       'GET',
       '/api/v1/projects/0192abba-0000-7000-8000-000000000010'
     );
-    expect(response?.status).toBe(404);
+    expect(response?.status).toBe(403);
     expect((await errorBody(response)).error.code).toBe('project_denied');
   });
 });
@@ -793,6 +892,7 @@ describe('phase 5b durable conversation mappings (v1.2 operations)', () => {
                 sessionId: '0192abba-0000-7000-8000-000000000010',
                 title: 'durable conversation',
                 lifecycle: 'open',
+                liveRun: { runId: 'run-a', status: 'running' },
                 revision: 1,
                 mainRunId: null,
                 createdAt: '2026-10-23T00:00:00.000Z',
@@ -818,7 +918,13 @@ describe('phase 5b durable conversation mappings (v1.2 operations)', () => {
         updatedAt: '2026-10-23T00:00:00.000Z'
       }
     ]);
-    expect(calls.map((call) => call.operation)).toContain('session.list');
+    const running = await handleMobileNativeApiRequest('GET', '/api/v1/sessions?runningOnly=true');
+    expect(calls.at(-1)?.payload).toEqual({ runningOnly: true });
+    expect(running?.status).toBe(200);
+    expect((await running!.json()).sessions[0].liveRun).toEqual({
+      runId: 'run-a',
+      status: 'running'
+    });
   });
 
   it('a malformed session.list result is a typed transport failure, never a fake list', async () => {
@@ -887,6 +993,61 @@ describe('phase 5b durable conversation mappings (v1.2 operations)', () => {
     expect(body.error.code).toBe('model_not_authorized');
   });
 
+  it('answers the personal provider and model routes with the shared route answers', async () => {
+    const provider = { id: 'p-1', providerKey: 'zai', apiKeyPreview: null };
+    const { calls } = installCarrier((call, key) =>
+      call.operation === 'model.settings.get'
+        ? resultEnvelope(key, {
+            providers: { data: [provider] },
+            models: { ok: false, status: 403, code: 'modelhub_unauthorized', message: 'denied' }
+          })
+        : call.operation === 'model.provider.save'
+          ? resultEnvelope(
+              key,
+              (call.payload as { providerId?: string }).providerId
+                ? { ok: false, status: 404, code: 'modelhub_not_found', message: 'missing' }
+                : { ok: true, status: 201, body: { data: provider } }
+            )
+          : describeResult(key)
+    );
+    const providers = await handleMobileNativeApiRequest('GET', '/api/self/v1/maas/providers');
+    expect(providers?.status).toBe(200);
+    expect(await providers?.json()).toEqual({ data: [provider] });
+    const models = await handleMobileNativeApiRequest('GET', '/api/self/v1/maas/models');
+    expect(models?.status).toBe(403);
+    expect((await errorBody(models)).error.code).toBe('modelhub_unauthorized');
+
+    const created = await handleMobileNativeApiRequest(
+      'POST',
+      '/api/self/v1/maas/providers',
+      undefined,
+      { providerKey: 'zai', name: 'Z', baseUrl: 'https://z.test', rpmLimit: 5 }
+    );
+    expect(created?.status).toBe(201);
+    expect(await created?.json()).toEqual({ data: provider });
+    expect(calls.at(-1)?.payload).toEqual({
+      providerKey: 'zai',
+      name: 'Z',
+      baseUrl: 'https://z.test'
+    });
+    const updated = await handleMobileNativeApiRequest(
+      'POST',
+      '/api/self/v1/maas/providers/update?id=p-9',
+      undefined,
+      { name: 'Y' }
+    );
+    expect(updated?.status).toBe(404);
+    expect(calls.at(-1)?.payload).toEqual({ providerId: 'p-9', name: 'Y' });
+    const unaddressed = await handleMobileNativeApiRequest(
+      'POST',
+      '/api/self/v1/maas/models/update',
+      undefined,
+      { modelId: 'm' }
+    );
+    expect(unaddressed?.status).toBe(400);
+    expect((await errorBody(unaddressed)).error.code).toBe('modelhub_invalid_request');
+  });
+
   it('GET /api/self/v1/agent-center/agents maps the native built-in never-selectable', async () => {
     installCarrier((call, key) =>
       call.operation === 'agent.catalog'
@@ -939,7 +1100,7 @@ describe('phase 5d authorized-model mappings (v1.7 operations)', () => {
   it('GET /api/self/v1/models forwards the route query vocabulary and answers the bare list envelope', async () => {
     const { calls } = installCarrier((call, key) =>
       call.operation === 'model.catalog'
-        ? resultEnvelope(key, { models: [catalogRow('m-1', 'manual')] })
+        ? resultEnvelope(key, { data: [catalogRow('m-1', 'manual')] })
         : describeResult(key)
     );
     const response = await handleMobileNativeApiRequest(
@@ -959,7 +1120,7 @@ describe('phase 5d authorized-model mappings (v1.7 operations)', () => {
 
   it('drops unrecognized query values to the route default and never forwards them', async () => {
     const { calls } = installCarrier((call, key) =>
-      call.operation === 'model.catalog' ? resultEnvelope(key, { models: [] }) : describeResult(key)
+      call.operation === 'model.catalog' ? resultEnvelope(key, { data: [] }) : describeResult(key)
     );
     await handleMobileNativeApiRequest(
       'GET',
@@ -976,7 +1137,7 @@ describe('phase 5d authorized-model mappings (v1.7 operations)', () => {
   it('GET /api/v1/models/available shares the mapping (desktop route alias)', async () => {
     const { calls } = installCarrier((call, key) =>
       call.operation === 'model.catalog'
-        ? resultEnvelope(key, { models: [catalogRow('m-2', 'enterprise')] })
+        ? resultEnvelope(key, { data: [catalogRow('m-2', 'enterprise')] })
         : describeResult(key)
     );
     const response = await handleMobileNativeApiRequest(
@@ -994,9 +1155,7 @@ describe('phase 5d authorized-model mappings (v1.7 operations)', () => {
   it('paginates with the desktop paginationQuery semantics when current/pageSize are present', async () => {
     const rows = [1, 2, 3, 4, 5].map((n) => catalogRow(`m-${n}`, 'manual'));
     installCarrier((call, key) =>
-      call.operation === 'model.catalog'
-        ? resultEnvelope(key, { models: rows })
-        : describeResult(key)
+      call.operation === 'model.catalog' ? resultEnvelope(key, { data: rows }) : describeResult(key)
     );
     const paged = await handleMobileNativeApiRequest(
       'GET',
@@ -1045,7 +1204,7 @@ describe('phase 5d authorized-model mappings (v1.7 operations)', () => {
   it('a malformed model.catalog row set is a typed transport failure, never a fake list', async () => {
     installCarrier((call, key) =>
       call.operation === 'model.catalog'
-        ? resultEnvelope(key, { models: ['not-a-row'] })
+        ? resultEnvelope(key, { data: ['not-a-row'] })
         : describeResult(key)
     );
     const response = await handleMobileNativeApiRequest('GET', '/api/self/v1/models');
@@ -1545,21 +1704,29 @@ describe('mobile native transport account-connection lane (phase 5d enterprise)'
     const { calls } = installCarrier((call, key) =>
       call.operation === 'host.describe'
         ? describeResult(key)
-        : resultEnvelope(key, { status: 200, body: catalog })
+        : call.payload && (call.payload as { connectionId?: string }).connectionId === 'gone'
+          ? resultEnvelope(key, {
+              ok: true,
+              status: 403,
+              body: { error: { code: 'device_access_revoked', message: '授权已停止' } }
+            })
+          : resultEnvelope(key, { ok: true, status: 200, body: catalog })
     );
-    const response = await handleMobileNativeApiRequest(
-      'POST',
-      '/api/v1/account/resources/catalog',
-      undefined,
-      {
-        connectionId: 'conn-1'
-      }
-    );
+    const send = (connectionId: string) =>
+      handleMobileNativeApiRequest('POST', '/api/v1/account/resources/catalog', undefined, {
+        connectionId
+      });
+    const response = await send('conn-1');
     expect(response?.status).toBe(200);
     expect(await response?.json()).toEqual(catalog);
     expect(calls.at(-1)).toEqual({
       operation: 'account.resources',
       payload: { action: 'catalog', connectionId: 'conn-1', input: {} }
+    });
+    const revoked = await send('gone');
+    expect(revoked?.status).toBe(403);
+    expect(await revoked?.json()).toEqual({
+      error: { code: 'device_access_revoked', message: '授权已停止' }
     });
   });
 
@@ -1603,7 +1770,7 @@ describe('mobile native transport account-connection lane (phase 5d enterprise)'
     expect((await errorBody(refusal)).error.code).toBe('unauthenticated');
   });
 
-  it('maps authorization start/status/cancel: origin payload, null payloads, 400 before the bridge', async () => {
+  it('maps authorization start/status/cancel: origin payload, null payloads, refusal before the bridge', async () => {
     const { calls } = installCarrier((call, key) =>
       call.operation === 'account.connection.authorization.start'
         ? resultEnvelope(key, {
@@ -1635,8 +1802,8 @@ describe('mobile native transport account-connection lane (phase 5d enterprise)'
       undefined,
       { origin: '' }
     );
-    expect(bad?.status).toBe(400);
-    expect((await errorBody(bad)).error.code).toBe('invalid_request');
+    expect(bad?.status).toBe(409);
+    expect((await errorBody(bad)).error.code).toBe('device_authorization_not_completed');
     expect(
       calls.filter((call) => call.operation === 'account.connection.authorization.start')
     ).toHaveLength(1);
@@ -1713,7 +1880,7 @@ describe('mobile native transport account-connection lane (phase 5d enterprise)'
   });
 
   it('maps revoke: 202 revocation_pending, 200 revoked, and the 404 refusal verbatim', async () => {
-    let outcome: unknown = { state: 'revocation_pending' };
+    let outcome: unknown = { ok: true, status: 202, body: { state: 'revocation_pending' } };
     const { calls } = installCarrier((call, key) =>
       call.operation === 'account.connection.revoke'
         ? resultEnvelope(key, outcome)
@@ -1756,12 +1923,8 @@ describe('mobile shared meeting transport', () => {
         : resultEnvelope(key, { meeting: { status: 'recording' } })
     );
     expect(
-      (
-        await handleMobileNativeApiRequest(
-          'GET',
-          `/api/v1/sessions/${sessionId}/meeting?history=true`
-        )
-      )?.status
+      (await handleMobileNativeApiRequest('GET', `/api/v1/sessions/${sessionId}/meeting?history=1`))
+        ?.status
     ).toBe(200);
     const command = { action: 'state', status: 'ended', durationMs: 1200 };
     expect(
@@ -1786,7 +1949,7 @@ describe('mobile shared meeting transport', () => {
         : resultEnvelope(key, {
             ok: false,
             status: 403,
-            code: 'meeting_request_failed',
+            code: 'INVALID_REQUEST',
             message: '无权访问该会议。'
           })
     );

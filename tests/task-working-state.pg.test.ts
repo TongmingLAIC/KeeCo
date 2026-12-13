@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import {
   PgRunStore,
   legacyWorkingCall,
@@ -12,6 +12,7 @@ import {
   workingInputAdoption,
   workingRunIdentity
 } from '@keeco/agent-runtime';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 
@@ -23,7 +24,7 @@ it.skipIf(!existsSync(configPath))(
     const schema = `working_state_${randomBytes(8).toString('hex')}`;
     const pool = createPool({ ...config.database, schema }, () => {});
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const store = new PgRunStore(pool);
       for (const kind of ['legacy', 'harness', 'future']) {
         await pool.query(
@@ -203,7 +204,7 @@ it.skipIf(!existsSync(configPath))(
       ]);
       expect(await store.listCalls('legacy')).toHaveLength(8); // Original ledger remains intact.
     } finally {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   },

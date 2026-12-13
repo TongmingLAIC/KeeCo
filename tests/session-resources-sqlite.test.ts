@@ -3,7 +3,12 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
-import { SessionDelivery, SqliteSessionResourceStore, SqliteSessionStore } from '@keeco/session';
+import {
+  SessionDelivery,
+  openSqliteSessionResourceStore,
+  type SqlSessionResourceStore,
+  openSqliteSessionStore
+} from '@keeco/session';
 
 /**
  * Desktop resource/surface/delivery store. Relations live here and
@@ -22,9 +27,9 @@ const otherTenant = { tenantId: 'tenant-b' };
 
 let directory: string;
 let database: SqliteDatabase;
-let store: SqliteSessionResourceStore;
+let store: SqlSessionResourceStore;
 
-const link = (overrides: Partial<Parameters<SqliteSessionResourceStore['insertLink']>[1]> = {}) =>
+const link = (overrides: Partial<Parameters<SqlSessionResourceStore['insertLink']>[1]> = {}) =>
   store.insertLink(tenant, {
     sessionId: 's1',
     linkId: `link-${Math.random().toString(36).slice(2)}`,
@@ -44,7 +49,7 @@ const targets = [
 ];
 
 const manifest = (
-  overrides: Partial<Parameters<SqliteSessionResourceStore['insertManifest']>[0]> = {}
+  overrides: Partial<Parameters<SqlSessionResourceStore['insertManifest']>[0]> = {}
 ) =>
   store.insertManifest({
     manifestId: 'm1',
@@ -59,8 +64,7 @@ const manifest = (
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), 'keeco-session-resources-'));
   database = await SqliteDatabase.open(join(directory, 'owner.db'));
-  store = new SqliteSessionResourceStore(database);
-  await store.initialize();
+  store = await openSqliteSessionResourceStore(database);
 });
 
 afterEach(async () => {
@@ -315,10 +319,7 @@ describe('delivery manifests', () => {
       { tenantId: tenant.tenantId, manifestId: 'm1', targetId: 'email-1' },
       { tenantId: tenant.tenantId, manifestId: 'm1', targetId: 'export-1' }
     ]);
-    const sessions = new SqliteSessionStore(database, {
-      bindSessionRun: async () => ({ outcome: 'run_not_found' })
-    });
-    await sessions.initialize();
+    const sessions = await openSqliteSessionStore(database);
     await sessions.createSession({
       ...tenant,
       sessionId: 's1',
@@ -372,5 +373,124 @@ describe('delivery manifests', () => {
       false
     );
     expect(await store.pendingTargets(10)).toEqual([]);
+  });
+});
+
+describe('legacy schema', () => {
+  it('keeps links, validations and manifests written with epoch instants', async () => {
+    const legacy = await SqliteDatabase.open(join(directory, 'legacy.db'));
+    try {
+      await legacy.migrate('session-resources', 1, [
+        {
+          sql: `CREATE TABLE IF NOT EXISTS session_resource_links (
+          id TEXT PRIMARY KEY,
+          tenant_id TEXT NOT NULL,
+          session_id TEXT NOT NULL,
+          relation TEXT NOT NULL,
+          resource_id TEXT NOT NULL,
+          version_ref TEXT NOT NULL,
+          source_ref TEXT NOT NULL,
+          audience TEXT NOT NULL,
+          source_input_seq INTEGER,
+          answering_input_seq INTEGER,
+          linked_at INTEGER NOT NULL,
+          unlinked_at INTEGER,
+          UNIQUE (session_id, relation, resource_id, version_ref, source_ref))`
+        },
+        {
+          sql: `CREATE TABLE IF NOT EXISTS artifact_validations (
+          tenant_id TEXT NOT NULL,
+          session_id TEXT NOT NULL,
+          resource_id TEXT NOT NULL,
+          version_ref TEXT NOT NULL,
+          state TEXT NOT NULL,
+          validated_against TEXT NOT NULL DEFAULT '[]',
+          failure TEXT,
+          validated_by TEXT NOT NULL,
+          validated_at INTEGER NOT NULL,
+          PRIMARY KEY (session_id, resource_id, version_ref))`
+        },
+        {
+          sql: `CREATE TABLE IF NOT EXISTS session_delivery_manifests (
+          id TEXT PRIMARY KEY,
+          tenant_id TEXT NOT NULL,
+          session_id TEXT NOT NULL,
+          items TEXT NOT NULL,
+          targets TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'draft',
+          receipts TEXT NOT NULL DEFAULT '[]',
+          executing_targets TEXT NOT NULL DEFAULT '[]',
+          execution_scope TEXT NOT NULL DEFAULT 'local',
+          source_input_seq INTEGER,
+          answering_input_seq INTEGER,
+          approved_by TEXT,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL)`
+        },
+        {
+          sql: 'CREATE INDEX IF NOT EXISTS session_resource_links_scope_idx ON session_resource_links(tenant_id,session_id,linked_at)'
+        }
+      ]);
+      const linked = Date.parse('2026-01-02T03:04:05.678Z');
+      await legacy.query(
+        `INSERT INTO session_resource_links
+          (id,tenant_id,session_id,relation,resource_id,version_ref,source_ref,audience,source_input_seq,linked_at,unlinked_at)
+          VALUES ('l1','tenant-a','s1','working_set','artifact-1','v1','input-1','members',3,?,?)`,
+        [linked, linked + 1000]
+      );
+      await legacy.query(
+        `INSERT INTO artifact_validations
+          (tenant_id,session_id,resource_id,version_ref,state,validated_against,validated_by,validated_at)
+          VALUES ('tenant-a','s1','artifact-1','v1','verified',?, 'verifier', ?)`,
+        [JSON.stringify([{ toContentRef: 'dep@v1', digest: 'a' }]), linked]
+      );
+      await legacy.query(
+        `INSERT INTO session_delivery_manifests
+          (id,tenant_id,session_id,items,targets,status,receipts,executing_targets,execution_scope,created_at,updated_at)
+          VALUES ('m1','tenant-a','s1',?,?,'executing',?,?,'local',?,?),
+                 ('m2','tenant-a','s1','[]','[]','executing','[]','["t"]','cloud',?,?)`,
+        [
+          JSON.stringify(items),
+          JSON.stringify(targets),
+          JSON.stringify([{ targetId: 'email-1', outcome: 'succeeded' }]),
+          JSON.stringify(['email-1', 'export-1']),
+          linked,
+          linked,
+          linked,
+          linked
+        ]
+      );
+      for (let open = 0; open < 2; open += 1) {
+        const reopened = await openSqliteSessionResourceStore(legacy);
+        expect(await reopened.listLinks(tenant, 's1')).toEqual([
+          expect.objectContaining({
+            linkId: 'l1',
+            sourceInputSeq: 3,
+            linkedAt: '2026-01-02T03:04:05.678Z',
+            unlinkedAt: '2026-01-02T03:04:06.678Z'
+          })
+        ]);
+        expect(await reopened.canExecuteManifest(tenant, 'm1')).toBe(true);
+        expect(await reopened.canExecuteManifest(tenant, 'm2')).toBe(false);
+        expect(await reopened.pendingTargets(10)).toEqual([
+          { tenantId: 'tenant-a', manifestId: 'm1', targetId: 'email-1' },
+          { tenantId: 'tenant-a', manifestId: 'm1', targetId: 'export-1' }
+        ]);
+        expect(
+          await reopened.claimTarget({ scope: tenant, manifestId: 'm1', targetId: 'email-1' })
+        ).toBe(false);
+        expect(await reopened.getManifest(tenant, 'm1')).toMatchObject({
+          receipts: [{ targetId: 'email-1', outcome: 'succeeded' }]
+        });
+      }
+      const reopened = await openSqliteSessionResourceStore(legacy);
+      expect(await reopened.staleDependents(tenant, 's1', 'dep@v1', after(1000))).toBe(1);
+      expect(
+        (await legacy.query('SELECT created_at FROM session_delivery_manifests WHERE id=?', ['m1']))
+          .rows[0]?.['created_at']
+      ).toBe('2026-01-02T03:04:05.678Z');
+    } finally {
+      await legacy.close();
+    }
   });
 });

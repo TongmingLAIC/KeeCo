@@ -8,7 +8,7 @@
   min-height: 36px;
   white-space: nowrap;
 }
-@media (max-width: 600px) {
+@media (max-width: 767px) {
   .agent-approval-card footer button {
     flex: 1;
   }

@@ -1,7 +1,15 @@
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { useContext } from 'react';
+import { useContext, useState } from 'react';
+import { ManagementToolbarContext } from '@keeco/shared/auth/ManagementScopeContext';
+import { ManagementDraftBoundary } from '../../../admin/shells/ManagementDraftBoundary';
+import { ManagementTabContext, useManagementDraft } from '@keeco/shared/auth/managementDrafts';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import {
+  createMemoryRouter,
+  MemoryRouter,
+  RouterProvider,
+  useSearchParams
+} from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuthContext, type AuthContextValue } from '@keeco/shared/auth/AuthContext';
 import { ManagementCredentialBoundary } from '@keeco/components/advanced/auth/ManagementCredentialBoundary';
@@ -67,7 +75,7 @@ describe('independent Web management credential boundary', () => {
   it('does not mount or issue a credential for an enterprise outside the verified scopes', async () => {
     vi.mocked(apiRequest).mockResolvedValue({ scopes: [scope], active: scope });
     mount(auth, 'tenant', 'another-enterprise');
-    await screen.findByRole('heading', { name: '暂无企业管理权限' });
+    await screen.findByRole('dialog', { name: '暂无企业管理权限' });
     expect(screen.getAllByTestId('managed')).toHaveLength(1);
     expect(apiRequest).toHaveBeenCalledTimes(1);
   });
@@ -75,7 +83,7 @@ describe('independent Web management credential boundary', () => {
     const platform = { ...scope, tenantId: '', userId: 'platform-member', roles: ['system_admin'] };
     vi.mocked(apiRequest).mockResolvedValue({ scopes: [platform, scope], active: platform });
     mount(auth, 'tenant', 'missing');
-    await screen.findByRole('heading', { name: '暂无企业管理权限' });
+    await screen.findByRole('dialog', { name: '暂无企业管理权限' });
     expect(screen.getByRole('link', { name: '选择其他企业' }).getAttribute('href')).toBe(
       '/console'
     );
@@ -152,9 +160,88 @@ describe('independent Web management credential boundary', () => {
         </AuthContext.Provider>
       </MemoryRouter>
     );
-    await screen.findByRole('button', { name: '进入管理' });
+    await screen.findByRole('combobox', { name: '管理范围' });
+    expect(screen.getByRole('dialog', { name: '进入企业管理' })).toBeTruthy();
     expect(screen.queryByTestId('managed')).toBeNull();
     expect(apiRequest).toHaveBeenCalledTimes(1);
+  });
+  it('keeps the console and its draft until a different scope is confirmed', async () => {
+    const second = { ...scope, tenantId: 'second', name: '另一家企业', userId: 'second-member' };
+    vi.mocked(apiRequest).mockImplementation(async (_path, options) =>
+      options?.method === 'POST' ? { active: second } : { scopes: [second, scope], active: scope }
+    );
+    function Editor() {
+      const toolbar = useContext(ManagementToolbarContext)!;
+      const [draft, setDraft] = useState('');
+      useManagementDraft(Boolean(draft));
+      return (
+        <>
+          <button onClick={toolbar.chooseScope}>{toolbar.name}</button>
+          <input
+            aria-label="草稿"
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+          />
+        </>
+      );
+    }
+    function Console() {
+      const [params] = useSearchParams();
+      return (
+        <ManagementCredentialBoundary
+          scope="tenant"
+          requestedTenant={params.get('tid') ?? undefined}
+          toolbarInShell
+        >
+          <ManagementDraftBoundary currentKey="editor">
+            <ManagementTabContext.Provider value={{ key: 'editor', label: '编辑页' }}>
+              <Editor />
+            </ManagementTabContext.Provider>
+          </ManagementDraftBoundary>
+        </ManagementCredentialBoundary>
+      );
+    }
+    const router = createMemoryRouter([{ path: '/tenant', element: <Console /> }], {
+      initialEntries: ['/tenant?tid=enterprise']
+    });
+    render(
+      <AuthContext.Provider value={auth}>
+        <RouterProvider router={router} />
+      </AuthContext.Provider>
+    );
+    const editor = await screen.findByLabelText<HTMLInputElement>('草稿');
+    fireEvent.change(editor, { target: { value: '未保存的内容' } });
+    async function openPicker() {
+      fireEvent.click(screen.getByRole('button', { name: scope.name }));
+      return screen.findByRole('combobox', { name: '管理范围' });
+    }
+    await openPicker();
+    expect(screen.getByRole('dialog', { name: '切换管理范围' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+    await openPicker();
+    fireEvent.click(screen.getByRole('button', { name: '确定' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByLabelText('草稿')).toBe(editor);
+    expect(editor.value).toBe('未保存的内容');
+    async function selectOther() {
+      fireEvent.mouseDown(await openPicker());
+      fireEvent.click(await screen.findByText(second.name));
+      fireEvent.click(screen.getByRole('button', { name: '确定' }));
+      return screen.findByRole('dialog', { name: '有未保存的修改' });
+    }
+    await selectOther();
+    fireEvent.click(screen.getByRole('button', { name: '继续编辑' }));
+    expect(editor.value).toBe('未保存的内容');
+    expect(router.state.location.search).toBe('?tid=enterprise');
+    expect(vi.mocked(apiRequest).mock.calls.every(([, options]) => !options?.method)).toBe(true);
+    await selectOther();
+    fireEvent.click(screen.getByRole('button', { name: '放弃修改并切换' }));
+    await screen.findByRole('button', { name: second.name });
+    expect(router.state.location.search).toBe('?tid=second');
+    expect(apiRequest).toHaveBeenLastCalledWith('/api/v1/auth/management-session', {
+      method: 'POST',
+      body: { tenantId: 'second' }
+    });
   });
   it('refuses an issued principal different from the selected grant', async () => {
     vi.mocked(apiRequest)
@@ -167,8 +254,8 @@ describe('independent Web management credential boundary', () => {
   it('explains platform denial without an enterprise selector and provides recovery', async () => {
     vi.mocked(apiRequest).mockResolvedValue({ scopes: [scope], active: null });
     mount(auth, 'platform');
-    await screen.findByRole('heading', { name: '暂无平台管理权限' });
-    expect(screen.getByRole('link', { name: '返回首页' }).getAttribute('href')).toBe('/');
+    await screen.findByRole('dialog', { name: '暂无平台管理权限' });
+    expect(screen.getByRole('button', { name: '取消' })).toBeTruthy();
     expect(screen.queryByRole('combobox')).toBeNull();
     expect(screen.queryByText('进入管理')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '重新读取授权' }));
@@ -179,7 +266,7 @@ describe('independent Web management credential boundary', () => {
     mount();
     await screen.findByRole('alert');
     expect(screen.queryByRole('status')).toBeNull();
-    expect(screen.getByRole('link', { name: '返回首页' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '取消' })).toBeTruthy();
   });
   it('never requests or mounts management in the application, even for an administrator', () => {
     mount({
@@ -223,7 +310,7 @@ describe('independent Web management credential boundary', () => {
     act(() => {
       window.dispatchEvent(new Event(MANAGEMENT_SESSION_EXPIRED));
     });
-    await screen.findByRole('heading', { name: '暂无企业管理权限' });
+    await screen.findByRole('dialog', { name: '暂无企业管理权限' });
     expect(screen.getAllByTestId('managed')).toHaveLength(1);
     expect(apiRequest).toHaveBeenCalledTimes(2);
     expect(credentialAudienceFor('/api/v1/users')).toBe('use');
