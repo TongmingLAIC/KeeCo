@@ -411,10 +411,24 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                           fontStyle: format?.italic ? 'italic' : undefined,
                           fontFamily: format?.fontName,
                           fontSize: format?.fontSizePt ? `${format.fontSizePt}pt` : undefined,
-                          textDecoration: format?.underline ? 'underline' : undefined,
+                          textDecorationLine:
+                            [
+                              format?.underline || format?.doubleUnderline ? 'underline' : '',
+                              format?.strike ? 'line-through' : ''
+                            ]
+                              .filter(Boolean)
+                              .join(' ') || undefined,
+                          textDecorationStyle: format?.doubleUnderline ? 'double' : undefined,
                           color: format?.textColor,
                           backgroundColor: format?.fillColor,
-                          textAlign: format?.align as CSSProperties['textAlign']
+                          textAlign: format?.align as CSSProperties['textAlign'],
+                          verticalAlign:
+                            format?.vertical === 'center'
+                              ? 'middle'
+                              : format?.vertical === 'top'
+                                ? 'top'
+                                : undefined,
+                          whiteSpace: format?.wrapText ? 'pre-wrap' : undefined
                         }}
                       >
                         {value?.calculation === 'deferred'
