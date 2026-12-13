@@ -127,6 +127,40 @@ describe('SQL rate windows', () => {
     expect(await behind.consume('b', 2, 10_000, 5)).toMatchObject({ allowed: false });
     expect(await ahead.status!('b', 2, 10_000)).toMatchObject({ consumed: 7, allowed: false });
   });
+
+  it('never decreases consumed when a tighter limit or smaller amount hits the cap', async () => {
+    const engine = sqliteEngine(await rateWindowDatabase());
+    const tenant = createSqlRateWindows(engine, undefined, () => 20_100).forTenant('t1');
+
+    // Exhaust a 10-unit bucket.
+    expect(await tenant.consume('api', 10, 10_000, 10)).toMatchObject({
+      allowed: true,
+      remaining: 0
+    });
+    // A stricter check on the same bucket must not lower consumed from 10 down to 2 + 1 = 3.
+    expect(await tenant.consume('api', 2, 10_000, 1)).toMatchObject({
+      allowed: false,
+      remaining: 0
+    });
+    expect(await tenant.status!('api', 10, 10_000)).toMatchObject({
+      consumed: 10,
+      allowed: false,
+      remaining: 0
+    });
+    // Subsequent calls under the original 10-unit limit must remain denied (no quota refund).
+    expect(await tenant.consume('api', 10, 10_000, 1)).toMatchObject({
+      allowed: false,
+      remaining: 0
+    });
+
+    // A refused large spend followed by a smaller-amount call must not shrink consumed either.
+    expect(await tenant.consume('burst', 2, 10_000, 5)).toMatchObject({ allowed: false });
+    expect(await tenant.consume('burst', 2, 10_000, 1)).toMatchObject({ allowed: false });
+    expect(await tenant.status!('burst', 2, 10_000)).toMatchObject({
+      consumed: 5,
+      allowed: false
+    });
+  });
 });
 
 const hasRedisServer = spawnSync('redis-server', ['--version'], { stdio: 'ignore' }).status === 0;

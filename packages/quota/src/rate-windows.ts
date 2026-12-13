@@ -31,13 +31,17 @@ export function createSqlRateWindows(
         // The counter cap keeps a refused window's growth bounded (limit +
         // one full spend) while `consumed <= limit` stays the decision —
         // with amounts, a single call larger than the whole limit refuses.
+        // Never shrink an existing higher `consumed` value within the same
+        // window when a tighter limit or smaller amount hits the cap.
+        const cap = limit + amount;
         const { rows } = await engine.query(
           `INSERT INTO quota_rate_windows (tenant_id,bucket,window_ms,window_start,consumed)
            VALUES (?,?,?,?,?)
            ON CONFLICT (tenant_id,bucket,window_ms) DO UPDATE SET
              consumed=CASE WHEN quota_rate_windows.window_start>=excluded.window_start
                THEN CASE WHEN quota_rate_windows.consumed+excluded.consumed<?
-                 THEN quota_rate_windows.consumed+excluded.consumed ELSE ? END
+                 THEN quota_rate_windows.consumed+excluded.consumed
+                 ELSE CASE WHEN quota_rate_windows.consumed>? THEN quota_rate_windows.consumed ELSE ? END END
                ELSE excluded.consumed END,
              window_start=CASE WHEN quota_rate_windows.window_start>=excluded.window_start
                THEN quota_rate_windows.window_start ELSE excluded.window_start END
@@ -48,8 +52,9 @@ export function createSqlRateWindows(
             windowMs,
             Math.floor(now() / windowMs) * windowMs,
             amount,
-            limit + amount,
-            limit + amount
+            cap,
+            cap,
+            cap
           ]
         );
         const consumed = Number(rows[0]!['consumed']);
