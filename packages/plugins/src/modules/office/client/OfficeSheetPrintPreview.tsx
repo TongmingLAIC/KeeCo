@@ -4,7 +4,7 @@ import type { XlsxCellFormat, XlsxSheet } from '@keeco/shared/api/types/office';
 import { sheetColumnName, sheetReferenceRange } from './officeSheetEditing';
 import './OfficeSheetPrintPreview.css';
 
-type PrintCell = { value: string; format?: XlsxCellFormat };
+type PrintCell = { value: string; displayValue?: string; format?: XlsxCellFormat };
 
 /**
  * A print-ready reading of the sheet's loaded cells. The value grid keeps the
@@ -163,7 +163,7 @@ export function OfficeSheetPrintPreview({
                                       : undefined
                       }}
                     >
-                      {cell?.value ?? ''}
+                      {cell?.displayValue ?? cell?.value ?? ''}
                     </td>
                   );
                 })}
