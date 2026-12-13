@@ -2034,6 +2034,21 @@ export function OfficeTextEditor({
     }
     setPendingTableDelete({ tableId, kind, index, nonEmpty });
   };
+
+  // Column width edits the grid (tblGrid), not the cell's tcW; keyed by the
+  // selected cell's column so two cells in one column share the draft.
+  const setColumnWidth = (widthPt: number) => {
+    if (formatLocked || selectedBlock?.type !== 'cell' || selectedBlock.column === undefined)
+      return;
+    session.stage(`column-width:${selectedBlock.blockId}:${selectedBlock.column}`, [
+      {
+        type: 'setTableColumnWidth',
+        blockId: selectedBlock.blockId,
+        column: selectedBlock.column,
+        widthPt
+      }
+    ]);
+  };
   // A list applies to whole paragraphs; stage one command per selected block.
   const setList = (format: WordListFormat | 'none') => {
     if (formatLocked) return;
@@ -3747,6 +3762,21 @@ export function OfficeTextEditor({
                   label: <>{interfaceCopy('{{v0}} 磅', { v0: width })}</>
                 }))
               ]}
+            />
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('列宽')}
+              title={interfaceCopy('设置所在列的网格列宽')}
+              disabled={formatLocked || selectedBlock?.column === undefined}
+              value={String(
+                Math.round(selectedTable?.gridWidthsPt?.[selectedBlock?.column ?? 0] ?? 0) || ''
+              )}
+              onChange={(selectedValue) => setColumnWidth(Number(selectedValue))}
+              options={[48, 72, 96, 120, 168, 240].map((width) => ({
+                value: String(width),
+                label: <>{interfaceCopy('{{v0}} 磅', { v0: width })}</>
+              }))}
             />
             <AntSelect
               size={toolbarView.expanded ? 'small' : undefined}

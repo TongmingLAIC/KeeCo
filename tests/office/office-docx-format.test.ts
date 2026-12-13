@@ -523,6 +523,36 @@ describe('Word format computation', () => {
       ])
     ).toThrow(/table layout needs/);
   });
+
+  test('resizes one Word table grid column', () => {
+    const engine = new DocxFormatEngine();
+    const tableOf = (metadata: Record<string, unknown>) =>
+      (metadata['blocks'] as Array<Record<string, unknown>>).find(
+        (block) => block['blockId'] === 't1'
+      )!;
+    // The fixture table has a single grid column; resize it and read the width back.
+    const resized = engine.apply(documentFixture(), [
+      { type: 'setTableColumnWidth', blockId: 'p11', column: 0, widthPt: 120 }
+    ]);
+    expect(tableOf(resized.metadata)['gridWidthsPt']).toEqual([120]);
+    expect(() =>
+      engine.apply(documentFixture(), [
+        { type: 'setTableColumnWidth', blockId: 'p11', column: 5, widthPt: 120 }
+      ])
+    ).toThrow(/column is invalid/);
+    expect(() =>
+      engine.apply(documentFixture(), [
+        { type: 'setTableColumnWidth', blockId: 'p10', column: 0, widthPt: 120 }
+      ])
+    ).toThrow(/inside a Word table/);
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // @ts-expect-error a zero width is rejected at runtime
+        { type: 'setTableColumnWidth', blockId: 'p11', column: 0, widthPt: 0 }
+      ])
+    ).toThrow(/column width needs/);
+  });
+
   test('repeats a Word table row as a header and keeps it from splitting', () => {
     const engine = new DocxFormatEngine();
     const rowOf = (metadata: Record<string, unknown>) =>
