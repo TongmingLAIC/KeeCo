@@ -469,3 +469,50 @@ it('lets a Word table size its columns to content when it is autofit', () => {
   );
   expect((screen.getByRole('table') as HTMLTableElement).style.tableLayout).toBe('auto');
 });
+
+it('paints the native table fill behind cells that have no shading of their own', () => {
+  const table: DocxBlock = {
+    blockId: 't1',
+    type: 'table',
+    rows: 1,
+    columns: 2,
+    background: 'ffeeaa',
+    cells: [
+      {
+        row: 0,
+        column: 0,
+        rowSpan: 1,
+        columnSpan: 1,
+        children: [{ type: 'paragraph', blockId: 'p1' }]
+      },
+      {
+        row: 0,
+        column: 1,
+        rowSpan: 1,
+        columnSpan: 1,
+        background: '3366cc',
+        children: [{ type: 'paragraph', blockId: 'p2' }]
+      }
+    ]
+  };
+  render(
+    <OfficeWordTable
+      table={table}
+      blocks={[
+        { blockId: 'p1', type: 'cell', table: 't1', text: '透出' },
+        { blockId: 'p2', type: 'cell', table: 't1', text: '自填' },
+        table
+      ]}
+      renderParagraph={(block) => <p key={block.blockId}>{block.text}</p>}
+    />
+  );
+  expect((screen.getByRole('table') as HTMLTableElement).style.background).toBe(
+    'rgb(255, 238, 170)'
+  );
+  expect((screen.getByText('透出').closest('td') as HTMLTableCellElement).style.background).toBe(
+    ''
+  );
+  expect((screen.getByText('自填').closest('td') as HTMLTableCellElement).style.background).toBe(
+    'rgb(51, 102, 204)'
+  );
+});
