@@ -23,11 +23,14 @@ export function OfficeWordPresentation({
   noteNumber,
   noteText,
   renderImage,
+  background,
   onClose
 }: {
   blocks?: DocxBlock[];
   layout?: PageLayout;
   pageStories?: PageStory[];
+  /** Whole-document page background fill as #RRGGBB; absent when none. */
+  background?: string;
   /** Note number by `kind:id`, matching the superscript reference order. */
   noteNumber: Record<string, number>;
   noteText: Record<string, string>;
@@ -98,6 +101,7 @@ export function OfficeWordPresentation({
         noteNumber={noteNumber}
         noteText={noteText}
         renderImage={renderImage}
+        background={background}
       />
       <nav className="office-word-present-nav" aria-label={interfaceCopy('演示翻页')}>
         <button type="button" disabled={shown <= 0} onClick={() => setIndex(shown - 1)}>

@@ -37,6 +37,23 @@ it('renders one paper per page split and prints from the toolbar', () => {
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
+it('paints the whole-document page background on every printed page', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeWordPrintPreview
+      blocks={blocks}
+      background="#3366CC"
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const pages = document.querySelectorAll('.office-word-present-paper');
+  expect(pages).toHaveLength(2);
+  for (const page of pages)
+    expect((page as HTMLElement).style.backgroundColor).toBe('rgb(51, 102, 204)');
+});
+
 it('closes on Escape and prints on Ctrl+P without editing the file', () => {
   const onClose = vi.fn();
   render(

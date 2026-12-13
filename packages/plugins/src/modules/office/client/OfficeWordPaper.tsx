@@ -23,6 +23,7 @@ export function OfficeWordPaper({
   noteNumber,
   noteText,
   renderImage,
+  background,
   className
 }: {
   blocks?: DocxBlock[];
@@ -30,6 +31,8 @@ export function OfficeWordPaper({
   /** One-based page number for the header/footer page field. */
   pageNumber: number;
   layout?: PageLayout;
+  /** Whole-document page background fill as #RRGGBB; absent when none. */
+  background?: string;
   pageStories?: PageStory[];
   /** Note number by `kind:id`, matching the superscript reference order. */
   noteNumber: Record<string, number>;
@@ -117,7 +120,9 @@ export function OfficeWordPaper({
         paddingBottom: `${layout?.marginBottomPt ?? 72}pt`,
         paddingLeft: `${layout?.marginLeftPt ?? 90}pt`,
         paddingRight: `${layout?.marginRightPt ?? 90}pt`,
-        fontFamily: wordFontFamily({})
+        fontFamily: wordFontFamily({}),
+        // A document-wide page fill paints the whole paper, behind the text.
+        backgroundColor: background
       }}
     >
       {story('header')}

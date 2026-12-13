@@ -24,11 +24,14 @@ export function OfficeWordPrintPreview({
   noteNumber,
   noteText,
   renderImage,
+  background,
   onClose
 }: {
   blocks?: DocxBlock[];
   layout?: PageLayout;
   pageStories?: PageStory[];
+  /** Whole-document page background fill as #RRGGBB; absent when none. */
+  background?: string;
   noteNumber: Record<string, number>;
   noteText: Record<string, string>;
   renderImage?: (blockId: string, image: WordImage) => ReactNode;
@@ -80,6 +83,7 @@ export function OfficeWordPrintPreview({
             noteNumber={noteNumber}
             noteText={noteText}
             renderImage={renderImage}
+            background={background}
             className="office-word-print-page"
           />
         ))}
