@@ -7483,11 +7483,26 @@ export function OfficeSheetEditor({
                         (editingCell?.cell === cell && /[\r\n]/.test(editingCell.before))
                       );
                       const rotating = Boolean(style.textRotation && editingCell?.cell !== cell);
+                      const editing =
+                        editingCell?.sheetId === sheet.sheetId && editingCell.cell === cell;
+                      // Excel hides a numeric zero when the sheet turns zeros
+                      // off; a zero-valued cell shows blank unless it is being
+                      // edited, so the stored 0 is still reachable.
+                      const hideZero =
+                        sheet.showZeros === false &&
+                        !editing &&
+                        session.values[`cell:${sheet.sheetId}:${cell}`] === undefined &&
+                        Boolean(value) &&
+                        value?.rawValue !== undefined &&
+                        value.rawValue.trim() !== '' &&
+                        Number(value.rawValue) === 0;
                       const displayValue =
                         session.values[`cell:${sheet.sheetId}:${cell}`] ??
                         (value?.calculation === 'deferred'
                           ? '待重算'
-                          : (value?.displayValue ?? value?.value ?? ''));
+                          : hideZero
+                            ? ''
+                            : (value?.displayValue ?? value?.value ?? ''));
                       // A link only shows in its resting state; an open editor
                       // keeps the plain value so the URL styling never fights
                       // the caret.
@@ -7747,7 +7762,9 @@ export function OfficeSheetEditor({
                                 ? valueOf(cell)
                                 : value?.calculation === 'deferred'
                                   ? '待重算'
-                                  : (value?.displayValue ?? value?.value ?? '')
+                                  : hideZero
+                                    ? ''
+                                    : (value?.displayValue ?? value?.value ?? '')
                             }
                             title={
                               value?.formula
