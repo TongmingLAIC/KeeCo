@@ -2045,6 +2045,10 @@ interface SetTableRowStyleCommand {
   repeatHeader?: boolean;
   /** Keep the whole row on one page instead of letting it break. */
   cantSplit?: boolean;
+  /** Fixed row height in points (w:trHeight); 0 clears it so the row sizes to its text. */
+  rowHeightPt?: number;
+  /** How the row height behaves: atLeast (grow to fit) or exact (clip to height). */
+  heightRule?: 'auto' | 'atLeast' | 'exact';
 }
 
 /** Row/column structure edits on a regular (unmerged) Word table. `blockId` is
@@ -2568,18 +2572,33 @@ function textCommands(raw: unknown): WordCommand[] {
       continue;
     }
     if (command['type'] === 'setTableRowStyle') {
+      const height = command['rowHeightPt'];
+      const rule = command['heightRule'];
       if (
         Object.keys(command).some(
-          (key) => !['type', 'blockId', 'repeatHeader', 'cantSplit'].includes(key)
+          (key) =>
+            !['type', 'blockId', 'repeatHeader', 'cantSplit', 'rowHeightPt', 'heightRule'].includes(
+              key
+            )
         ) ||
         !validParagraphId(command['blockId']) ||
         (command['repeatHeader'] !== undefined && typeof command['repeatHeader'] !== 'boolean') ||
         (command['cantSplit'] !== undefined && typeof command['cantSplit'] !== 'boolean') ||
-        (command['repeatHeader'] === undefined && command['cantSplit'] === undefined)
+        (height !== undefined &&
+          (typeof height !== 'number' ||
+            !Number.isFinite(height) ||
+            height < 0 ||
+            height > 1584)) ||
+        (rule !== undefined && !['auto', 'atLeast', 'exact'].includes(rule as string)) ||
+        (command['repeatHeader'] === undefined &&
+          command['cantSplit'] === undefined &&
+          height === undefined &&
+          rule === undefined) ||
+        (rule !== undefined && height === undefined)
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word table row style needs blockId plus repeatHeader and/or cantSplit (booleans).'
+          'Word table row style needs blockId plus repeatHeader/cantSplit (booleans) and/or rowHeightPt (0-1584, with an optional heightRule auto/atLeast/exact).'
         );
       parsed.push(command as unknown as SetTableRowStyleCommand);
       continue;
@@ -6960,6 +6979,21 @@ function applyTableRowStyle(
     if (value !== undefined)
       properties.push({ localName: name, values: { val: value ? '1' : '0' } });
   }
+  // w:trHeight carries the row height in twips; @hRule selects auto/atLeast/exact.
+  // A 0 height clears the element so the row sizes to its content again.
+  if (command.rowHeightPt !== undefined) {
+    if (command.rowHeightPt === 0) properties.push({ localName: 'trHeight', remove: true });
+    else
+      properties.push({
+        localName: 'trHeight',
+        values: {
+          val: String(Math.round(command.rowHeightPt * 20)),
+          ...(command.heightRule && command.heightRule !== 'auto'
+            ? { hRule: command.heightRule }
+            : {})
+        }
+      });
+  }
   const patches = propertyContainerPatches(
     documentPart,
     row,
@@ -8334,12 +8368,14 @@ export class DocxFormatEngine {
           required: ['type', 'blockId'],
           additionalProperties: false,
           description:
-            'Set page behaviour on the Word table row that contains blockId (a paragraph inside a table cell). repeatHeader=true repeats this row as a header at the top of every page the table spans (tblHeader); cantSplit=true keeps the whole row on one page (cantSplit). Supply at least one boolean. The block must be a paragraph directly inside a table cell.',
+            'Set page behaviour or height on the Word table row that contains blockId (a paragraph inside a table cell). repeatHeader=true repeats this row as a header at the top of every page the table spans (tblHeader); cantSplit=true keeps the whole row on one page (cantSplit). rowHeightPt sets a fixed row height in points (0 to 1584; 0 clears it so the row sizes to its text) and heightRule picks auto/atLeast/exact (trHeight@hRule; omitted keeps atLeast). Supply at least one field. The block must be a paragraph directly inside a table cell.',
           properties: {
             type: { const: 'setTableRowStyle' },
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
             repeatHeader: { type: 'boolean' },
-            cantSplit: { type: 'boolean' }
+            cantSplit: { type: 'boolean' },
+            rowHeightPt: { type: 'number', minimum: 0, maximum: 1584 },
+            heightRule: { type: 'string', enum: ['auto', 'atLeast', 'exact'] }
           }
         },
         insertTableRow: {
