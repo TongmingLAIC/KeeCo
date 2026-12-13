@@ -7782,9 +7782,14 @@ function applyConvertTableToText(
       // paragraphs would be reduced unpredictably, so refuse it.
       if (
         cellParagraphs.length !== 1 ||
-        cellParagraphs[0]!.children.some(
-          (node) =>
-            node.kind === 'element' && !(node.ns === WORD && ['r', 'pPr'].includes(node.localName))
+        !cellParagraphs[0]!.children.every((node) =>
+          node.kind === 'text' ||
+          (node.ns === WORD && node.localName === 'pPr') ||
+          (node.ns === WORD && node.localName === 'r' &&
+            node.children.every((runNode) =>
+              runNode.kind === 'text' ||
+              (runNode.ns === WORD && ['rPr', 't', 'tab', 'br', 'cr', 'noBreakHyphen', 'softHyphen'].includes(runNode.localName))
+            ))
         )
       )
         throw new OfficeError(

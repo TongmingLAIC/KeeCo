@@ -78,6 +78,17 @@ describe('Word table to text', () => {
     );
   });
 
+  test('refuses embedded objects inside a text run', () => {
+    const engine = new DocxFormatEngine();
+    const embedded = document(
+      `<w:tbl><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>` +
+        `<w:tr><w:tc><w:p w14:paraId="00000002"><w:r><w:t>A</w:t><w:drawing><wp:inline xmlns:wp="urn:test"/></w:drawing></w:r></w:p></w:tc></w:tr></w:tbl>`
+    );
+    expect(() => engine.apply(embedded, [{ type: 'convertTableToText', blockId: 'p2' }])).toThrow(
+      /exactly one plain paragraph/
+    );
+  });
+
   test('refuses a paragraph that is not inside a table', () => {
     const engine = new DocxFormatEngine();
     expect(() =>
