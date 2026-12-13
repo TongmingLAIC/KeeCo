@@ -111,3 +111,30 @@ it('centres the body on the page when the section aligns it vertically', () => {
   const plainBody = plain.querySelector(':scope > div') as HTMLElement;
   expect(plainBody.style.display).toBe('');
 });
+
+it('renders the footer PAGE field in the section page-number format and start', () => {
+  const onClose = vi.fn();
+  const pageStories = [{ footer: [{ runs: [{ field: 'page' as const }] }] }];
+  render(
+    <OfficeWordPrintPreview
+      blocks={[blocks[0]!]}
+      layout={
+        {
+          pageSize: 'A4',
+          orientation: 'portrait',
+          widthPt: 595,
+          heightPt: 842,
+          pageNumberFormat: 'lowerRoman',
+          pageNumberStart: 3
+        } as never
+      }
+      pageStories={pageStories as never}
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const footer = document.querySelector('.office-word-present-story.is-footer') as HTMLElement;
+  // Page 1, numbered from 3, in lower roman.
+  expect(footer.textContent).toContain('iii');
+});
