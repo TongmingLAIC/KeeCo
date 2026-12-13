@@ -107,6 +107,20 @@ export function OfficeWordPaper({
     );
   };
 
+  // A section's w:vAlign distributes the body between the header and footer;
+  // `top` (the default) leaves the normal block flow untouched.
+  const verticalAlign =
+    layout?.pageVerticalAlign && layout.pageVerticalAlign !== 'top'
+      ? layout.pageVerticalAlign
+      : undefined;
+  const bodyJustify =
+    verticalAlign === 'center'
+      ? 'center'
+      : verticalAlign === 'bottom'
+        ? 'flex-end'
+        : verticalAlign === 'both'
+          ? 'space-between'
+          : undefined;
   return (
     <article
       className={`office-word-present-paper${className ? ` ${className}` : ''}`}
@@ -122,35 +136,44 @@ export function OfficeWordPaper({
         // edge; an inset outline keeps it out of the text margin and layout.
         ...(layout?.pageBorder === 'box'
           ? { outline: '1px solid currentColor', outlineOffset: '-8px' }
-          : {})
+          : {}),
+        ...(verticalAlign ? { display: 'flex', flexDirection: 'column' } : {})
       }}
     >
       {story('header')}
-      {pageBlocks.map((block) => {
-        if (block.type === 'paragraph') return paragraph(block);
-        const tableId = block.type === 'table' ? block.blockId : block.table;
-        if (!tableId || tables.has(tableId)) return null;
-        const table = all.find((item) => item.blockId === tableId && item.type === 'table');
-        if (table?.parentTable) return null;
-        tables.add(tableId);
-        return (
-          <OfficeWordTable
-            key={tableId}
-            table={table ?? { blockId: tableId, type: 'table' }}
-            blocks={all}
-            renderParagraph={paragraph}
-          />
-        );
-      })}
-      {notesOnPage.length ? (
-        <ol className="office-word-present-footnotes" aria-label={interfaceCopy('脚注')}>
-          {notesOnPage.map((entry) => (
-            <li key={entry.key}>
-              <sup>{entry.number}</sup> {entry.text}
-            </li>
-          ))}
-        </ol>
-      ) : null}
+      <div
+        style={
+          verticalAlign
+            ? { flex: 1, display: 'flex', flexDirection: 'column', justifyContent: bodyJustify }
+            : undefined
+        }
+      >
+        {pageBlocks.map((block) => {
+          if (block.type === 'paragraph') return paragraph(block);
+          const tableId = block.type === 'table' ? block.blockId : block.table;
+          if (!tableId || tables.has(tableId)) return null;
+          const table = all.find((item) => item.blockId === tableId && item.type === 'table');
+          if (table?.parentTable) return null;
+          tables.add(tableId);
+          return (
+            <OfficeWordTable
+              key={tableId}
+              table={table ?? { blockId: tableId, type: 'table' }}
+              blocks={all}
+              renderParagraph={paragraph}
+            />
+          );
+        })}
+        {notesOnPage.length ? (
+          <ol className="office-word-present-footnotes" aria-label={interfaceCopy('脚注')}>
+            {notesOnPage.map((entry) => (
+              <li key={entry.key}>
+                <sup>{entry.number}</sup> {entry.text}
+              </li>
+            ))}
+          </ol>
+        ) : null}
+      </div>
       {story('footer')}
     </article>
   );
