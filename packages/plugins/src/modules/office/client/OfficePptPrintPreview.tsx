@@ -26,6 +26,8 @@ export function OfficePptPrintPreview({
   const [failed, setFailed] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
+  // PowerPoint's default print job skips slides hidden during a show.
+  const visibleSlides = slides.filter((slide) => !slide.hidden);
 
   useEffect(() => {
     const before = globalThis.document.activeElement as HTMLElement | null;
@@ -39,7 +41,7 @@ export function OfficePptPrintPreview({
     setSvgs({});
     setFailed({});
     void Promise.all(
-      slides.map((slide) =>
+      visibleSlides.map((slide) =>
         renderSlide(slide.slideId)
           .then((svg) => {
             if (active) setSvgs((current) => ({ ...current, [slide.slideId]: svg }));
@@ -80,7 +82,7 @@ export function OfficePptPrintPreview({
       tabIndex={-1}
     >
       <div className="office-ppt-print-pages">
-        {slides.map((slide, index) => (
+        {visibleSlides.map((slide, index) => (
           <figure key={slide.slideId} className="office-ppt-print-page">
             {svgs[slide.slideId] ? (
               <img
@@ -101,7 +103,7 @@ export function OfficePptPrintPreview({
         ))}
       </div>
       <nav className="office-ppt-print-nav" aria-label={interfaceCopy('打印操作')}>
-        <span>{interfaceCopy('共 {{v0}} 页', { v0: slides.length })}</span>
+        <span>{interfaceCopy('共 {{v0}} 页', { v0: visibleSlides.length })}</span>
         <Button type="text" onClick={() => window.print()} disabled={loading}>
           {interfaceCopy('打印')}
         </Button>
