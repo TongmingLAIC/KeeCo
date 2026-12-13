@@ -283,7 +283,13 @@ export class SqlCredentialStore implements CredentialStore {
     ).rows[0];
     // The guard may query another domain; no lock or connection is held while it runs.
     if (!(await guard())) return false;
-    if (!row) return true;
+    if (!row) {
+      const present = await this.engine.query(
+        `SELECT record_id FROM credential_records WHERE ${ADDRESS}`,
+        address(tenantId, key)
+      );
+      return present.rows.length === 0;
+    }
     const deleted = await this.engine.query(
       `DELETE FROM credential_records WHERE ${ADDRESS} AND sealed_payload = ? RETURNING record_id`,
       [...address(tenantId, key), String(row['sealed_payload'])]
@@ -340,16 +346,23 @@ export class SqlCredentialStore implements CredentialStore {
       // The new address must open before the old one is given up.
       (await this.box()).decrypt(sealed, aad(tenantId, next.key));
       writes.push({
-        sql: `UPDATE credential_records SET scope = ?, record_id = ?, sealed_payload = ? WHERE ${ADDRESS}`,
+        sql: `UPDATE credential_records SET scope = ?, record_id = ?, sealed_payload = ? WHERE ${ADDRESS} AND sealed_payload = ? RETURNING record_id`,
         params: [
           credentialKeyScope(next.key),
           credentialKeyId(next.key),
           sealed,
-          ...address(tenantId, key)
+          ...address(tenantId, key),
+          String(row['sealed_payload'])
         ]
       });
     }
     await this.box();
-    await this.engine.transaction([...writes, receipt]);
+    await this.engine.transact(async (tx) => {
+      for (const write of writes) {
+        const updated = await tx.query(write.sql, write.params);
+        if (updated.rows.length !== 1) throw conflict();
+      }
+      await tx.transaction([receipt]);
+    });
   }
 }
