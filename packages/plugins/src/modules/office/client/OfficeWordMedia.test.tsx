@@ -516,3 +516,39 @@ it('paints the native table fill behind cells that have no shading of their own'
     'rgb(51, 102, 204)'
   );
 });
+
+it('gives a table row its stored trHeight, but not when the rule is auto', () => {
+  const table: DocxBlock = {
+    blockId: 't1',
+    type: 'table',
+    rows: 2,
+    columns: 1,
+    rowStyles: [
+      { row: 0, heightPt: 42, heightRule: 'atLeast' },
+      { row: 1, heightPt: 20, heightRule: 'auto' }
+    ],
+    cells: [0, 1].map((row) => ({
+      row,
+      column: 0,
+      rowSpan: 1,
+      columnSpan: 1,
+      children: [{ type: 'paragraph' as const, blockId: `p${row + 1}` }]
+    }))
+  };
+  render(
+    <OfficeWordTable
+      table={table}
+      blocks={[
+        { blockId: 'p1', type: 'cell', table: 't1', text: '固定行' },
+        { blockId: 'p2', type: 'cell', table: 't1', text: '自动行' },
+        table
+      ]}
+      renderParagraph={(block) => <p key={block.blockId}>{block.text}</p>}
+    />
+  );
+  const fixed = screen.getByText('固定行').closest('tr') as HTMLTableRowElement;
+  expect(fixed.style.height).toBe('42pt');
+  // hRule=auto lets the row size to its text, so no height is pinned.
+  const auto = screen.getByText('自动行').closest('tr') as HTMLTableRowElement;
+  expect(auto.style.height).toBe('');
+});
