@@ -167,6 +167,27 @@ describe('insertHeaderFooter', () => {
     }
   });
 
+  it('reads the first-page header a titlePg section sets', () => {
+    // A default header, then rewrite the section to titlePg and add a first-page
+    // header reference to the same story part, so the first-page variant is read.
+    const inserted = engine.apply(blank(), [
+      { type: 'insertHeaderFooter', target: 'header', text: '正文页眉' }
+    ]).document;
+    const archive = new OoxmlPackage(inserted);
+    const document = decode(archive.part('word/document.xml'));
+    const defaultRef = /<w:headerReference[^>]*w:type="default"[^>]*\/>/.exec(document)![0];
+    const firstRef = defaultRef.replace('w:type="default"', 'w:type="first"');
+    const rewritten = document
+      .replace(defaultRef, `${defaultRef}${firstRef}`)
+      .replace('<w:sectPr', '<w:sectPr><w:titlePg/>');
+    const patched = archive.replace('word/document.xml', new TextEncoder().encode(rewritten));
+    const stories = engine.inspect(patched).metadata['pageStories'] as Array<
+      Record<string, unknown>
+    >;
+    expect(stories[0]!['header']).toEqual([{ align: 'center', runs: [{ text: '正文页眉' }] }]);
+    expect(stories[0]!['firstHeader']).toEqual([{ align: 'center', runs: [{ text: '正文页眉' }] }]);
+  });
+
   it('rejects an invalid command shape', () => {
     const document = blank();
     for (const command of [

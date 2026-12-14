@@ -1,7 +1,7 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { DocxBlock, OfficeInspectResult } from '@keeco/shared/api/types/office';
-import { officeWordPages } from './OfficeWordTools';
+import { officeWordPages, sectionFirstPages } from './OfficeWordTools';
 import { OfficeWordPaper } from './OfficeWordPaper';
 import type { WordImage } from './OfficeWordContent';
 import './OfficeWordPresentation.css';
@@ -38,6 +38,7 @@ export function OfficeWordPresentation({
 }) {
   useInterfaceLanguage();
   const pages = officeWordPages(blocks ?? NO_BLOCKS);
+  const sectionFirstPage = sectionFirstPages(pages);
   const [index, setIndex] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   const last = Math.max(0, pages.length - 1);
@@ -97,6 +98,7 @@ export function OfficeWordPresentation({
         pageNumber={pageNumber}
         layout={layout}
         pageStories={pageStories}
+        firstPageOfSection={sectionFirstPage[shown]}
         background={background}
         noteNumber={noteNumber}
         noteText={noteText}
