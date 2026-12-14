@@ -158,6 +158,47 @@ it('collapses a merged area into one spanning snapshot cell', async () => {
   expect((firstBodyRow.querySelector('td') as HTMLTableCellElement).colSpan).toBe(2);
 });
 
+it('sizes snapshot columns and rows by their stored widths and heights', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 5, columnCount: 5, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 5,
+            columnCount: 5,
+            columnWidths: { A: 20 },
+            rowHeights: { 1: 30 },
+            cells: [{ cell: 'A1', value: 'A1-值' }]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('A1-值');
+  const cols = document.querySelectorAll('colgroup col');
+  // First col is the row-number gutter; A is the first data column.
+  expect((cols[1] as HTMLElement).style.width).toBe('145px');
+  const firstBodyRow = document.querySelector('tbody tr') as HTMLElement;
+  expect(firstBodyRow.style.height).toBe('30pt');
+});
+
 it('keeps the selected snapshot slide when its position changes', async () => {
   const snapshot = (version: number, ids: string[]): OfficeDocument => ({
     documentId: 'slides',
