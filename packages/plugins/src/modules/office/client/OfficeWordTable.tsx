@@ -5,6 +5,15 @@ import type { DocxBlock } from '@keeco/shared/api/types/office';
 
 type Cell = NonNullable<DocxBlock['cells']>[number];
 
+/** A cell's padding: its own tcMar (a single inset on every edge) or the table's
+ *  tblCellMar, whose edges may differ. */
+function cellPadding(cell: Cell, margins: DocxBlock['cellMarginsPt']): string | undefined {
+  if (cell.cellMarginPt !== undefined) return `${cell.cellMarginPt}pt`;
+  if (!margins) return undefined;
+  const edge = (pt: number | undefined) => `${pt ?? 0}pt`;
+  return `${edge(margins.top)} ${edge(margins.right)} ${edge(margins.bottom)} ${edge(margins.left)}`;
+}
+
 /** One renderer for current editing and fixed snapshots, using native grid
  * positions rather than treating each physical Word cell as one column.
  */
@@ -154,7 +163,9 @@ export function OfficeWordTable({
                     verticalAlign: cell.verticalAlign,
                     width: cell.widthPt ? `${cell.widthPt}pt` : undefined,
                     whiteSpace: cell.noWrap ? 'nowrap' : undefined,
-                    padding: cell.cellMarginPt !== undefined ? `${cell.cellMarginPt}pt` : undefined,
+                    // A cell's own tcMar wins; otherwise it inherits the table's
+                    // tblCellMar, which sets each edge independently.
+                    padding: cellPadding(cell, table.cellMarginsPt),
                     // tcFitText shrinks the cell's text to fit its column; CSS has
                     // no shrink-to-fit, so scale the font down a step instead.
                     fontSize: cell.fitText ? '0.85em' : undefined,
