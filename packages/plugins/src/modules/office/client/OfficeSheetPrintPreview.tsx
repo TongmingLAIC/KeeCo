@@ -223,12 +223,30 @@ export function OfficeSheetPrintPreview({
                           backgroundColor: sheet.printDraft ? undefined : format.fillColor,
                           whiteSpace: format.wrapText ? 'pre-wrap' : undefined,
                           textAlign: format.align as CSSProperties['textAlign'],
+                          // Each alignment@indent level steps the text in ~3
+                          // characters, matching the grid.
+                          paddingInlineStart:
+                            format.indent && format.indent > 0
+                              ? `${format.indent * 3}ch`
+                              : undefined,
+                          // readingOrder 2 lays the cell text out right-to-left;
+                          // 1 is the explicit left-to-right default.
+                          direction:
+                            format.readingOrder === 2
+                              ? 'rtl'
+                              : format.readingOrder === 1
+                                ? 'ltr'
+                                : undefined,
                           verticalAlign:
-                            format.vertical === 'center'
-                              ? 'middle'
-                              : format.vertical === 'top'
-                                ? 'top'
-                                : 'bottom',
+                            format.vertAlign === 'superscript'
+                              ? 'super'
+                              : format.vertAlign === 'subscript'
+                                ? 'sub'
+                                : format.vertical === 'center'
+                                  ? 'middle'
+                                  : format.vertical === 'top'
+                                    ? 'top'
+                                    : 'bottom',
                           border: format.border === 'thin' ? '1px solid #000' : format.border === 'medium' ? '2px solid #000' : format.border === 'thick' ? '3px solid #000' : format.border === 'double' ? '3px double #000' : format.border === 'dashed' ? '1px dashed #000' : format.border === 'dotted' ? '1px dotted #000' : undefined
                         }}
                       >

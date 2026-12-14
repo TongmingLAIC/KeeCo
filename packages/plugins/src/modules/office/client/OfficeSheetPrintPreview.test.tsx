@@ -305,6 +305,23 @@ it('prints a right-to-left sheet right-to-left unless leftToRight overrides it',
   expect(leftTable.style.direction).toBe('');
 });
 
+it('prints a cell with its indent, reading order and superscript', () => {
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={new Map([['A1', { value: '注' }]])}
+      cellFormat={() => ({ indent: 2, readingOrder: 2, vertAlign: 'superscript' })}
+      onClose={() => {}}
+    />
+  );
+  const cell = [...container.querySelectorAll<HTMLTableCellElement>('td')].find(
+    (td) => td.textContent === '注'
+  )!;
+  expect(cell.style.paddingInlineStart).toBe('6ch');
+  expect(cell.style.direction).toBe('rtl');
+  expect(cell.style.verticalAlign).toBe('super');
+});
+
 it('skips hidden rows and columns, including auto-filter-hidden rows', () => {
   const hidden = {
     ...sheet,
