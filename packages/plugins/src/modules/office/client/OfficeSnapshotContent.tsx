@@ -193,6 +193,21 @@ function WordSnapshot({
           aria-label={interfaceCopy('快照第 {{v0}} 页', { v0: index + 1 })}
           style={{
             maxWidth: layout ? `${layout.widthPt}pt` : undefined,
+            // The section's page margins frame the body; absent keeps the
+            // stylesheet's default reading inset.
+            ...(layout
+              ? {
+                  paddingTop: `${layout.marginTopPt}pt`,
+                  paddingBottom: `${layout.marginBottomPt}pt`,
+                  paddingLeft: `${layout.marginLeftPt}pt`,
+                  paddingRight: `${layout.marginRightPt}pt`
+                }
+              : {}),
+            // A page border frames every edge just inside the page edge; an
+            // inset outline keeps it out of the text margin, matching the paper.
+            ...(layout?.pageBorder === 'box'
+              ? { outline: '1px solid currentColor', outlineOffset: '-8px' }
+              : {}),
             // w:background fills every page; the snapshot paints it directly.
             background: inspect.documentBackground,
             fontFamily: wordFontFamily({})
