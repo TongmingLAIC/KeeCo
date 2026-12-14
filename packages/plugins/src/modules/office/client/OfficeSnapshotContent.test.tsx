@@ -317,6 +317,55 @@ it('drops the snapshot row and column headers when the sheet hides them', async 
   expect(document.querySelector('.office-snapshot-grid tbody th')).toBeNull();
 });
 
+it('omits hidden snapshot rows and columns, including auto-filter-hidden rows', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 3, columnCount: 3, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 3,
+            columnCount: 3,
+            hiddenRows: [2],
+            hiddenColumns: ['B'],
+            cells: [
+              { cell: 'A1', value: 'A1-值' },
+              { cell: 'B1', value: 'B1-值' },
+              { cell: 'A2', value: 'A2-值' }
+            ]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('A1-值');
+  expect(screen.queryByText('B1-值')).toBeNull();
+  expect(screen.queryByText('A2-值')).toBeNull();
+  // The hidden column B header is gone; A and C remain.
+  const headers = Array.from(document.querySelectorAll('thead th'))
+    .slice(1)
+    .map((th) => th.textContent);
+  expect(headers).not.toContain('B');
+  expect(headers[0]).toBe('A');
+  expect(headers[1]).toBe('C');
+});
+
 it('keeps the selected snapshot slide when its position changes', async () => {
   const snapshot = (version: number, ids: string[]): OfficeDocument => ({
     documentId: 'slides',
