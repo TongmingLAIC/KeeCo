@@ -237,6 +237,47 @@ it('drops cell fills when the sheet prints in draft quality', () => {
   expect(filled.style.backgroundColor).not.toBe('');
 });
 
+it('prints a deferred formula as its placeholder instead of the stale value', () => {
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={new Map([['A1', { value: '99', calculation: 'deferred' }]])}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const texts = [...container.querySelectorAll('td')].map((td) => td.textContent);
+  expect(texts).toContain('待重算');
+  expect(texts).not.toContain('99');
+});
+
+it('prints the formula itself when the sheet shows formulas', () => {
+  const shown = { ...sheet, showFormulas: true } as XlsxSheet;
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={shown}
+      cells={new Map([['A1', { value: '3', formula: '1+2' }]])}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  expect([...container.querySelectorAll('td')].map((td) => td.textContent)).toContain('=1+2');
+});
+
+it('blanks a numeric zero when the sheet hides zeros', () => {
+  const hidden = { ...sheet, showZeros: false } as XlsxSheet;
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={hidden}
+      cells={new Map([['A1', { value: '0', rawValue: '0' }]])}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const texts = [...container.querySelectorAll('td')].map((td) => td.textContent);
+  expect(texts).not.toContain('0');
+});
+
 it('skips hidden rows and columns, including auto-filter-hidden rows', () => {
   const hidden = {
     ...sheet,
