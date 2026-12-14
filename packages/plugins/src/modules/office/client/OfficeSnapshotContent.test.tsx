@@ -799,6 +799,46 @@ it('frames a snapshot page with the section margins and page border', async () =
   expect(article.style.outline).toBe('1px solid currentColor');
 });
 
+it('adds the gutter and swaps margins on even pages when the section mirrors them', async () => {
+  const view: OfficeDocument = {
+    documentId: 'doc',
+    version: 1,
+    digest: 'digest',
+    format: 'docx',
+    result: {
+      inspect: {
+        kind: 'docx',
+        pageLayout: {
+          pageSize: 'A4',
+          orientation: 'portrait',
+          widthPt: 595.3,
+          heightPt: 841.9,
+          marginTopPt: 72,
+          marginBottomPt: 64,
+          marginLeftPt: 90,
+          marginRightPt: 80,
+          gutterPt: 10,
+          mirrorMargins: true
+        },
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '第一页' },
+          { blockId: 'p2', type: 'paragraph', text: '第二页', pageBreakBefore: true }
+        ]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => view);
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('第一页');
+  const articles = document.querySelectorAll('article');
+  expect(articles.length).toBe(2);
+  // The odd page puts the gutter on the left margin; the even page mirrors it.
+  expect((articles[0] as HTMLElement).style.paddingLeft).toBe('100pt');
+  expect((articles[0] as HTMLElement).style.paddingRight).toBe('80pt');
+  expect((articles[1] as HTMLElement).style.paddingLeft).toBe('80pt');
+  expect((articles[1] as HTMLElement).style.paddingRight).toBe('100pt');
+});
+
 it('marks a footnote reference and lists its text at the page foot', async () => {
   const view: OfficeDocument = {
     documentId: 'doc',
