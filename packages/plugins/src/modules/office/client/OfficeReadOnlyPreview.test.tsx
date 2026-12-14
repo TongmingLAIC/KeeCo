@@ -187,6 +187,38 @@ it('paints a read-only Word table cell background, alignment and border', async 
   expect(cell.style.border).toBe('1px solid');
 });
 
+it('paints a read-only Word table background through cells without their own fill', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'docx',
+    result: {
+      inspect: {
+        blocks: [
+          {
+            blockId: 't1',
+            type: 'table',
+            background: 'E2EFDA',
+            cells: [
+              {
+                row: 0,
+                column: 0,
+                rowSpan: 1,
+                columnSpan: 1,
+                children: [{ type: 'paragraph', blockId: 'p2' }]
+              }
+            ]
+          },
+          { blockId: 'p2', type: 'paragraph', text: '表内文字' }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="notes.docx" documentId={base.documentId} />);
+  await screen.findByText('表内文字');
+  const table = screen.getByRole('table') as HTMLTableElement;
+  expect(table.style.background).toBe('rgb(226, 239, 218)');
+});
+
 it('only exposes delivery when the surrounding file flow opts in', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,

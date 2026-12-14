@@ -375,7 +375,10 @@ export function WordReader({
     if (block.type === 'table' && block.cells) {
       const rows = [...new Set(block.cells.map((cell) => cell.row))].sort((a, b) => a - b);
       return (
-        <table key={block.blockId}>
+        <table
+          key={block.blockId}
+          style={{ background: block.background ? `#${block.background}` : undefined }}
+        >
           <tbody>
             {rows.map((row) => (
               <tr key={row}>
