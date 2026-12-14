@@ -23,6 +23,7 @@ import type { DocxBlock, OfficeDocument, XlsxSheet } from '@keeco/shared/api/typ
 import { officeWordPages } from '@keeco/plugins/documents/client/OfficeWordTools';
 import { sheetCellPosition } from '@keeco/plugins/documents/client/officeSheetWindow';
 import {
+  officeSheetTabs,
   sheetColumnName,
   sheetDiagonalBorderImage,
   sheetFillPatternImage,
@@ -334,7 +335,9 @@ function SlideSnapshot({
 function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapshot }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  const sheets = view.result?.inspect?.sheets ?? [];
+  // Hidden worksheets have no tab in the grid, so the snapshot's tab strip
+  // shows only the visible ones too.
+  const sheets = officeSheetTabs(view.result?.inspect?.sheets ?? []).visible;
   const [position, setPosition] = useState({
     sheetId: sheets[0]?.sheetId ?? '',
     rowStart: 1,
