@@ -66,6 +66,18 @@ export function OfficeSheetPrintPreview({
     merges.find(
       (area) => column >= area.left && column <= area.right && row >= area.top && row <= area.bottom
     );
+  // Page setup drives the browser's print page: paper size and orientation from
+  // pageSetup, margins from pageMargins (inches). Absent keeps the browser
+  // default, so a sheet without page setup prints exactly as before.
+  const pageSize = [sheet.paperSize, sheet.pageOrientation].filter(Boolean).join(' ').trim();
+  const margins = sheet.pageMargins;
+  const pageMargin = margins
+    ? `${margins.top}in ${margins.right}in ${margins.bottom}in ${margins.left}in`
+    : undefined;
+  const pageRule =
+    pageSize || pageMargin
+      ? `@page {${pageSize ? ` size: ${pageSize};` : ''}${pageMargin ? ` margin: ${pageMargin};` : ''} }`
+      : undefined;
 
   return (
     <div
@@ -76,6 +88,7 @@ export function OfficeSheetPrintPreview({
       aria-label={interfaceCopy('打印预览')}
       tabIndex={-1}
     >
+      {pageRule ? <style>{pageRule}</style> : null}
       <div className="office-sheet-print-pages">
         <table
           className={`office-sheet-print-table${sheet.printOptions?.gridLines === false ? ' is-gridlines-hidden' : ''}`}

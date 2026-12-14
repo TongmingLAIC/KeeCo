@@ -155,3 +155,35 @@ it('closes on Escape and prints on Ctrl+P without editing the file', () => {
   fireEvent.keyDown(document, { key: 'Escape' });
   expect(onClose).toHaveBeenCalledTimes(1);
 });
+
+it('applies the sheet page size, orientation and margins to the print page', () => {
+  const landscape = {
+    ...sheet,
+    paperSize: 'A4',
+    pageOrientation: 'landscape',
+    pageMargins: { left: 0.5, right: 0.5, top: 0.75, bottom: 0.75 }
+  } as unknown as XlsxSheet;
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={landscape}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const rule = container.querySelector('style')?.textContent ?? '';
+  expect(rule).toContain('size: A4 landscape');
+  expect(rule).toContain('margin: 0.75in 0.5in 0.75in 0.5in');
+});
+
+it('leaves the print page untouched when the sheet has no page setup', () => {
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  expect(container.querySelector('style')).toBeNull();
+});
