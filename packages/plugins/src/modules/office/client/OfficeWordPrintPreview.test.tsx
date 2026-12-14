@@ -139,6 +139,67 @@ it('renders the footer PAGE field in the section page-number format and start', 
   expect(footer.textContent).toContain('iii');
 });
 
+it('sets the header and footer distance from the page edge', () => {
+  const onClose = vi.fn();
+  const pageStories = [
+    {
+      header: [{ runs: [{ text: '页眉' }] }],
+      footer: [{ runs: [{ text: '页脚' }] }]
+    }
+  ];
+  render(
+    <OfficeWordPrintPreview
+      blocks={[blocks[0]!]}
+      layout={
+        {
+          pageSize: 'A4',
+          orientation: 'portrait',
+          widthPt: 595,
+          heightPt: 842,
+          marginTopPt: 72,
+          marginBottomPt: 72,
+          headerDistancePt: 30,
+          footerDistancePt: 24
+        } as never
+      }
+      pageStories={pageStories as never}
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const header = document.querySelector('.office-word-present-story.is-header') as HTMLElement;
+  const footer = document.querySelector('.office-word-present-story.is-footer') as HTMLElement;
+  // The header leads the paper by the margin minus its distance to the edge.
+  expect(header.style.marginTop).toBe('-42pt');
+  expect(footer.style.marginBottom).toBe('-48pt');
+});
+
+it('leaves the story placement alone when no header/footer distance is set', () => {
+  const onClose = vi.fn();
+  const pageStories = [{ header: [{ runs: [{ text: '页眉' }] }] }];
+  render(
+    <OfficeWordPrintPreview
+      blocks={[blocks[0]!]}
+      layout={
+        {
+          pageSize: 'A4',
+          orientation: 'portrait',
+          widthPt: 595,
+          heightPt: 842,
+          marginTopPt: 72
+        } as never
+      }
+      pageStories={pageStories as never}
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const header = document.querySelector('.office-word-present-story.is-header') as HTMLElement;
+  expect(header.style.marginTop).toBe('');
+});
+
 it('swaps the left and right margins on even pages when the section mirrors margins', () => {
   const onClose = vi.fn();
   render(
