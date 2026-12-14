@@ -188,6 +188,38 @@ describe('insertHeaderFooter', () => {
     expect(stories[0]!['firstHeader']).toEqual([{ align: 'center', runs: [{ text: '正文页眉' }] }]);
   });
 
+  it('reads an even-page header only when settings.xml enables evenAndOddHeaders', () => {
+    // A default header, then add an even-page reference to the same story part.
+    const inserted = engine.apply(blank(), [
+      { type: 'insertHeaderFooter', target: 'header', text: '正文页眉' }
+    ]).document;
+    const archive = new OoxmlPackage(inserted);
+    const document = decode(archive.part('word/document.xml'));
+    const defaultRef = /<w:headerReference[^>]*w:type="default"[^>]*\/>/.exec(document)![0];
+    const evenRef = defaultRef.replace('w:type="default"', 'w:type="even"');
+    const rewritten = document.replace(defaultRef, `${defaultRef}${evenRef}`);
+    const withEven = archive.replace('word/document.xml', new TextEncoder().encode(rewritten));
+    // Without the setting the even reference is ignored.
+    expect(
+      (engine.inspect(withEven).metadata['pageStories'] as Array<Record<string, unknown>>)[0]![
+        'evenHeader'
+      ]
+    ).toBeUndefined();
+    // Turn the flag on in a fresh settings part.
+    const settings = new TextEncoder().encode(
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+        '<w:evenAndOddHeaders/></w:settings>'
+    );
+    const withSettings = new OoxmlPackage(withEven).replaceParts({
+      'word/settings.xml': settings
+    });
+    const stories = engine.inspect(withSettings).metadata['pageStories'] as Array<
+      Record<string, unknown>
+    >;
+    expect(stories[0]!['evenHeader']).toEqual([{ align: 'center', runs: [{ text: '正文页眉' }] }]);
+  });
+
   it('rejects an invalid command shape', () => {
     const document = blank();
     for (const command of [
