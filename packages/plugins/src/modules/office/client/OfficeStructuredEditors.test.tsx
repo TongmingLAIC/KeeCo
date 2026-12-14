@@ -749,6 +749,38 @@ it('restores each worksheet range, distant window and scroll without leaking to 
   // Individual DOM wait deadlines and all restoration assertions stay unchanged.
 }, 30_000);
 
+it('honours a sheet saved with gridlines hidden and offers to show them', async () => {
+  const sheets = [
+    {
+      sheetId: 's1',
+      name: '明细',
+      rowCount: 20,
+      columnCount: 10,
+      cells: [],
+      showGridLines: false,
+      window: { rowStart: 1, columnStart: 1, rowCount: 20, columnCount: 10 }
+    }
+  ];
+  view = { ...view, format: 'xlsx', result: { inspect: { kind: 'xlsx', partial: true, sheets } } };
+  render(
+    <EditorDraftScope.Provider value="gridlines:off">
+      <OfficeDocumentEditor documentId="word" name="gridlines.xlsx" onClose={() => {}} />
+    </EditorDraftScope.Provider>
+  );
+  await screen.findByRole('textbox', { name: '明细 A1' });
+  // sheetView@showGridLines="0" is the saved state, so the grid starts hidden.
+  expect(screen.getByRole('grid', { name: '明细 工作表' }).classList).toContain(
+    'is-gridlines-hidden'
+  );
+  // The toggle reflects the saved state: it offers to show, not hide.
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '显示网格线' }));
+  expect(screen.getByRole('grid', { name: '明细 工作表' }).classList).not.toContain(
+    'is-gridlines-hidden'
+  );
+});
+
 it('uses installed East Asian font fallbacks while retaining a Latin font for DOCX text', () => {
   expect(wordFontFamily({ fontEa: '宋体' })).toContain('"Songti SC"');
   expect(wordFontFamily({ fontEa: '宋体' })).toMatch(/^"Calibri", "Arial"/);
