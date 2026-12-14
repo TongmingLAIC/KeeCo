@@ -130,7 +130,8 @@ class FakeS3 {
       const uploadId = query.get('uploadId')!;
       await this.readBody(req);
       if (this.abortStatus !== null) {
-        this.xml(res, this.abortStatus, '<Error><Code>InternalError</Code></Error>');
+        const code = this.abortStatus === 404 ? 'NoSuchUpload' : 'InternalError';
+        this.xml(res, this.abortStatus, `<Error><Code>${code}</Code></Error>`);
         return;
       }
       this.uploads.delete(uploadId);
@@ -757,21 +758,32 @@ describe('S3ArtifactBlobStore', () => {
     fake.objects.set('pfx/staging/st-dup.part', Buffer.from('staged'));
     fake.uploads.set('up-dup-1', { key: 'pfx/staging/st-dup.part', parts: new Map() });
     fake.uploads.set('up-dup-2', { key: 'pfx/staging/st-dup.part', parts: new Map() });
-    const scanned: string[] = [];
-    for await (const id of store.scanStaging()) scanned.push(id);
-    expect(scanned).toEqual(['st-dup']);
+    try {
+      const scanned: string[] = [];
+      for await (const id of store.scanStaging()) scanned.push(id);
+      expect(scanned).toEqual(['st-dup']);
+    } finally {
+      fake.objects.delete('pfx/staging/st-dup.part');
+      fake.uploads.delete('up-dup-1');
+      fake.uploads.delete('up-dup-2');
+    }
   });
 
   it('propagates non-404 S3 errors when discardStaging fails to abort a pending multipart upload', async () => {
     fake.uploads.set('up-fail', { key: 'pfx/staging/st-abort-err.part', parts: new Map() });
-    fake.abortStatus = 500;
     try {
+      fake.abortStatus = 500;
       await expect(store.discardStaging('st-abort-err')).rejects.toThrow(
         /S3 abort_multipart_upload failed: InternalError \(HTTP 500\)/
       );
       expect(fake.uploads.has('up-fail')).toBe(true);
+
+      // 404 NoSuchUpload remains idempotent (upload already gone on S3).
+      fake.abortStatus = 404;
+      await expect(store.discardStaging('st-abort-err')).resolves.toBeUndefined();
     } finally {
       fake.abortStatus = null;
+      fake.uploads.delete('up-fail');
     }
   });
 });
