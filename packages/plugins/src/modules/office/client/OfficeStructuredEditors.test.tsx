@@ -6796,6 +6796,37 @@ it('inserts a table of contents after a leading title paragraph', async () => {
   );
 });
 
+it('widens the inside margin for a gutter and mirrors it on even grid pages', async () => {
+  view.result!.inspect = {
+    ...view.result!.inspect,
+    pageLayout: {
+      pageSize: 'A4',
+      orientation: 'portrait',
+      widthPt: 595.3,
+      heightPt: 841.9,
+      marginTopPt: 72,
+      marginBottomPt: 72,
+      marginLeftPt: 90,
+      marginRightPt: 60,
+      gutterPt: 10,
+      mirrorMargins: true
+    },
+    blocks: [
+      { blockId: 'p1', type: 'paragraph', text: '第一页', editable: true },
+      { blockId: 'p2', type: 'paragraph', text: '第二页', pageBreakBefore: true, editable: true }
+    ]
+  };
+  render(<OfficeDocumentEditor documentId="word" name="装订.docx" onClose={() => {}} />);
+  await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  const pages = [...document.querySelectorAll('article.office-word-paper')] as HTMLElement[];
+  // Odd page: inside (left) margin gains the gutter.
+  expect(pages[0]!.style.paddingLeft).toBe('100pt');
+  expect(pages[0]!.style.paddingRight).toBe('60pt');
+  // Even page mirrors: inside (right) margin gains the gutter.
+  expect(pages[1]!.style.paddingLeft).toBe('60pt');
+  expect(pages[1]!.style.paddingRight).toBe('100pt');
+});
+
 it('frames each grid page when the section sets a page border', async () => {
   view.result!.inspect = {
     ...view.result!.inspect,
