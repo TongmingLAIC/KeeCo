@@ -8,6 +8,7 @@ import {
   sheetFillPatternImage,
   sheetReferenceRange
 } from './officeSheetEditing';
+import { OfficeSheetCellText } from './OfficeSheetCellText';
 import './OfficeSheetPrintPreview.css';
 
 type PrintCell = {
@@ -209,25 +210,43 @@ export function OfficeSheetPrintPreview({
                     const fillPattern = sheet.printDraft
                       ? undefined
                       : sheetFillPatternImage(format.fillPattern);
+                    // The cell text keeps its font, colour and inline layout; a
+                    // rotated cell hands this to the shared rotated reading view.
+                    const textStyle: CSSProperties = {
+                      fontWeight: format.bold ? 700 : undefined,
+                      fontStyle: format.italic ? 'italic' : undefined,
+                      textDecorationLine:
+                        [
+                          format.underline || format.doubleUnderline ? 'underline' : '',
+                          format.strike ? 'line-through' : ''
+                        ]
+                          .filter(Boolean)
+                          .join(' ') || undefined,
+                      textDecorationStyle: format.doubleUnderline ? 'double' : undefined,
+                      fontFamily: format.fontName,
+                      fontSize: format.fontSizePt ? `${format.fontSizePt}pt` : undefined,
+                      color: format.textColor,
+                      whiteSpace: format.wrapText ? 'pre-wrap' : undefined,
+                      // Each alignment@indent level steps the text in ~3
+                      // characters, matching the grid.
+                      paddingInlineStart:
+                        format.indent && format.indent > 0 ? `${format.indent * 3}ch` : undefined,
+                      // readingOrder 2 lays the cell text out right-to-left;
+                      // 1 is the explicit left-to-right default.
+                      direction:
+                        format.readingOrder === 2
+                          ? 'rtl'
+                          : format.readingOrder === 1
+                            ? 'ltr'
+                            : undefined
+                    };
+                    const text = printedText(cell, sheet.showFormulas, sheet.showZeros);
                     return (
                       <td
                         key={address}
                         rowSpan={merge ? merge.bottom - merge.top + 1 : undefined}
                         colSpan={merge ? merge.right - merge.left + 1 : undefined}
                         style={{
-                          fontWeight: format.bold ? 700 : undefined,
-                          fontStyle: format.italic ? 'italic' : undefined,
-                          textDecorationLine:
-                            [
-                              format.underline || format.doubleUnderline ? 'underline' : '',
-                              format.strike ? 'line-through' : ''
-                            ]
-                              .filter(Boolean)
-                              .join(' ') || undefined,
-                          textDecorationStyle: format.doubleUnderline ? 'double' : undefined,
-                          fontFamily: format.fontName,
-                          fontSize: format.fontSizePt ? `${format.fontSizePt}pt` : undefined,
-                          color: format.textColor,
                           // Draft quality skips cell fills and graphics; text,
                           // borders and gridlines still print.
                           backgroundColor: sheet.printDraft ? undefined : format.fillColor,
@@ -239,22 +258,7 @@ export function OfficeSheetPrintPreview({
                               .filter(Boolean)
                               .join(', ') || undefined,
                           backgroundSize: fillPattern?.size,
-                          whiteSpace: format.wrapText ? 'pre-wrap' : undefined,
                           textAlign: format.align as CSSProperties['textAlign'],
-                          // Each alignment@indent level steps the text in ~3
-                          // characters, matching the grid.
-                          paddingInlineStart:
-                            format.indent && format.indent > 0
-                              ? `${format.indent * 3}ch`
-                              : undefined,
-                          // readingOrder 2 lays the cell text out right-to-left;
-                          // 1 is the explicit left-to-right default.
-                          direction:
-                            format.readingOrder === 2
-                              ? 'rtl'
-                              : format.readingOrder === 1
-                                ? 'ltr'
-                                : undefined,
                           verticalAlign:
                             format.vertAlign === 'superscript'
                               ? 'super'
@@ -268,7 +272,15 @@ export function OfficeSheetPrintPreview({
                           border: format.border === 'thin' ? '1px solid #000' : format.border === 'medium' ? '2px solid #000' : format.border === 'thick' ? '3px solid #000' : format.border === 'double' ? '3px double #000' : format.border === 'dashed' ? '1px dashed #000' : format.border === 'dotted' ? '1px dotted #000' : undefined
                         }}
                       >
-                        {printedText(cell, sheet.showFormulas, sheet.showZeros)}
+                        {format.textRotation ? (
+                          <OfficeSheetCellText
+                            text={text}
+                            rotation={format.textRotation}
+                            style={textStyle}
+                          />
+                        ) : (
+                          <span style={textStyle}>{text}</span>
+                        )}
                       </td>
                     );
                   })}
