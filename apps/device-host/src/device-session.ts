@@ -232,6 +232,12 @@ export class DeviceSession {
     if (this.hello === null) {
       throw new DeviceSessionError('device_not_negotiated', 'The hello handshake must come first.');
     }
+    if (this.negotiated !== null) {
+      throw new DeviceSessionError(
+        'device_request_invalid',
+        'Capabilities were already negotiated.'
+      );
+    }
     const limits = narrowLimits(this.capabilities.limits, requested ?? {});
     const capabilities: DeviceCapabilities = { ...this.capabilities, limits };
     this.negotiated = {
@@ -454,6 +460,12 @@ function validateParams(params: Record<string, string | number | boolean>): void
       throw new DeviceSessionError(
         'device_request_invalid',
         'Action parameter names must be simple identifiers.'
+      );
+    }
+    if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') {
+      throw new DeviceSessionError(
+        'device_request_invalid',
+        'Action parameter values must be strings, numbers or booleans.'
       );
     }
     if (typeof value === 'string' && Buffer.byteLength(value, 'utf8') > MAX_PARAM_STRING) {

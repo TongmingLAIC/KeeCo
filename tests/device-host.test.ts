@@ -173,6 +173,24 @@ describe('device session handshake', () => {
       capabilities: { limits: { maxSamples: 2, maxCollectWindowMs: 10_000 } }
     });
   });
+
+  it('rejects duplicate negotiate so narrowed limits cannot be widened', async () => {
+    const h = harness();
+    await h.session.handle(hello());
+    await h.session.handle(request('negotiate', { limits: { maxActionsPerMinute: 1 } }));
+    await expectCode(
+      h.session.handle(request('negotiate', { limits: { maxActionsPerMinute: 10 } })),
+      'device_request_invalid'
+    );
+    // Previously negotiated throttle remains in effect.
+    await expect(h.session.handle(request('action', { action: 'buzzer' }))).resolves.toMatchObject({
+      accepted: true
+    });
+    await expectCode(
+      h.session.handle(request('action', { action: 'buzzer' })),
+      'device_action_throttled'
+    );
+  });
 });
 
 describe('device session collection and actions', () => {
@@ -227,6 +245,27 @@ describe('device session collection and actions', () => {
       h.session.handle(request('action', { action: 'buzzer', params: many })),
       'device_limit_exceeded'
     );
+  });
+
+  it('rejects non-primitive action parameter values (objects, arrays, null)', async () => {
+    const h = harness();
+    await ready(h);
+    for (const badParams of [
+      { payload: { nested: 'x'.repeat(1024) } },
+      { items: [1, 2, 3] },
+      { flag: null }
+    ]) {
+      await expectCode(
+        h.session.handle(
+          request('action', {
+            action: 'buzzer',
+            params: badParams as unknown as Record<string, string | number | boolean>
+          })
+        ),
+        'device_request_invalid'
+      );
+    }
+    expect(h.executed).toEqual([]);
   });
 
   it('throttles actions per minute and recovers as the window slides', async () => {
