@@ -66,6 +66,27 @@ test('shows default-height rows again without dropping the default height', () =
   expect(flagOf(saved.document)).toBe(false);
 });
 
+test('collapses default-height rows to zero height under zeroHeight', () => {
+  const engine = new XlsxFormatEngine();
+  const rowHeightsOf = (document: Uint8Array): Record<number, number> => {
+    const sheets = engine.inspect(document).metadata['sheets'] as Array<{
+      rowHeights?: Record<number, number>;
+    }>;
+    return sheets[0]!.rowHeights ?? {};
+  };
+  // Row 1 has its own height; rows 2–3 fall back to the (zeroed) default.
+  const source = fixture(
+    '<sheetFormatPr defaultRowHeight="15" zeroHeight="1"/><cols><col min="1" max="1" width="12"/></cols>'
+  );
+  const heights = rowHeightsOf(source);
+  expect(heights[1]).toBe(15);
+  expect(heights[2]).toBe(0);
+  expect(heights[3]).toBe(0);
+  // Without zeroHeight the same rows keep the default height.
+  const normal = fixture('<sheetFormatPr defaultRowHeight="15"/>');
+  expect(rowHeightsOf(normal)[2]).toBe(15);
+});
+
 test('declares setSheetZeroHeight in capabilities', () => {
   const engine = new XlsxFormatEngine();
   expect(engine.capabilities()['commands']).toContain('setSheetZeroHeight');
