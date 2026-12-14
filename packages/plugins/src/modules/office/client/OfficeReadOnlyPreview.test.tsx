@@ -325,6 +325,31 @@ it('sizes and aligns a read-only Word table by its table properties', async () =
   expect(table.style.marginRight).toBe('auto');
 });
 
+it('renders footnote references and lists their text in the read-only Word reader', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'docx',
+    result: {
+      inspect: {
+        notes: [{ id: 1, kind: 'footnote', text: '脚注正文' }],
+        blocks: [
+          {
+            blockId: 'p1',
+            type: 'paragraph',
+            text: '段落',
+            runs: [{ text: '段落', note: { kind: 'footnote', id: 1 } }]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="notes.docx" documentId={base.documentId} />);
+  await screen.findByText('段落');
+  expect(document.querySelector('.office-word-note-ref')?.textContent).toBe('1');
+  const list = document.querySelector('.office-word-present-footnotes') as HTMLElement;
+  expect(list.textContent).toContain('脚注正文');
+});
+
 it('paints the document background behind the read-only Word body', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,
