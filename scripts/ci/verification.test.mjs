@@ -301,7 +301,7 @@ test('scope CLI emits the complete job and matrix contract without installing de
     const summaryText = readFileSync(summary, 'utf8');
     assert.ok(summaryText.includes(`CI impact scope: **${expected}**.`));
     if (expected === 'plugins') {
-      assert.match(summaryText, /Required jobs: prepare, source-checks\./);
+      assert.match(summaryText, /Required jobs: prepare, source-checks, plugin-tests\./);
       assert.doesNotMatch(summaryText, /client-tests|backend-tests|deployment-image/);
     }
   }
@@ -362,7 +362,7 @@ test('plugin-client changes still run the guards that scan plugin client source'
   assert.equal(policy['source-checks'], true, 'the client guards live in source-checks');
 });
 
-test('plugin-only verification runs prepare and source-checks but skips unrelated heavy jobs', () => {
+test('plugin-only verification runs prepare, source-checks and plugin-tests but skips unrelated heavy jobs', () => {
   const jobs = Object.fromEntries(
     [...requiredJobs, 'external-content-scanner-macos', 'desktop-windows'].map((name) => [
       name,
@@ -372,6 +372,7 @@ test('plugin-only verification runs prepare and source-checks but skips unrelate
   jobs.scope = { result: 'success', outputs: { scope: 'plugins' } };
   jobs.prepare = { result: 'success' };
   jobs['source-checks'] = { result: 'success' };
+  jobs['plugin-tests'] = { result: 'success' };
   assert.equal(verifyJobs(jobs, true, true), 'plugins');
   for (const scope of [
     undefined,
@@ -466,13 +467,30 @@ test('dedicated jobs cannot duplicate backend files and macOS must match the Lin
   assert.throws(() => validatePlan(plan), /macOS scanner parity/);
 });
 
-test('deferred plugin tests accept in-package and claimed plugin tests while rejecting unclaimed paths', () => {
+test('deferred plugin tests accept in-package client and claimed tests while rejecting unclaimed or scheduled module unit tests', () => {
   const { plan } = evidence();
+  plan.groups['plugin-unit'] = [
+    'packages/plugins/src/modules/sessions/tests/thermal-indexes.test.ts'
+  ];
+  plan.suites['plugin-unit'] = {
+    group: 'plugin-unit',
+    pluginOnly: true,
+    files: plan.groups['plugin-unit']
+  };
   plan.deferredPluginTests = [
     'packages/plugins/src/modules/agents/client/lifecycle/schema.test.ts',
     'tests/data-plugin-natural.test.ts'
   ];
   validatePlan(plan);
+  plan.deferredPluginTests = ['packages/plugins/src/modules/memory/tests/server.test.ts'];
+  assert.throws(
+    () => validatePlan(plan),
+    /Backend plugin-module test must be scheduled in plugin-unit/
+  );
+  plan.deferredPluginTests = [
+    'packages/plugins/src/modules/sessions/tests/thermal-indexes.test.ts'
+  ];
+  assert.throws(() => validatePlan(plan), /Scheduled plugin test marked deferred/);
   plan.deferredPluginTests = ['tests/unclaimed-system.test.ts'];
   assert.throws(() => validatePlan(plan), /Deferred plugin test has no owner/);
   plan.deferredPluginTests = ['packages/plugins/src/modules/permissions/rule.test.ts'];
@@ -924,7 +942,7 @@ test('workflow matrices and final needs cover the registered suites', () => {
     assert.equal(
       step.if,
       step.with.pattern
-        ? "needs.scope.outputs.client-tests == 'true'"
+        ? "needs.scope.outputs.client-tests == 'true' || needs.scope.outputs.plugin-tests == 'true'"
         : "needs.scope.outputs.prepare == 'true'"
     );
   assert.deepEqual(jobs.verify.permissions, { contents: 'read', actions: 'write' });
@@ -969,7 +987,15 @@ test('workflow matrices and final needs cover the registered suites', () => {
     (shard) => `client-${shard.split('/')[0]}`
   );
   assert.deepEqual(
-    [...backend, ...client, 'sqlite', 'scanner-linux', 'scanner-macos', 'desktop-windows'].sort(),
+    [
+      ...backend,
+      ...client,
+      'plugin-unit',
+      'sqlite',
+      'scanner-linux',
+      'scanner-macos',
+      'desktop-windows'
+    ].sort(),
     Object.keys(suites).sort()
   );
   assert.deepEqual(
@@ -978,6 +1004,7 @@ test('workflow matrices and final needs cover the registered suites', () => {
   );
   for (const name of [
     'backend-tests',
+    'plugin-tests',
     'client-tests',
     'client-builds',
     'local-sqlite',

@@ -12,6 +12,7 @@ export const requiredJobs = [
   'prepare',
   'local-sqlite',
   'source-checks',
+  'plugin-tests',
   'client-tests',
   'client-builds',
   'backend-tests',
@@ -72,14 +73,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const macos = process.env.ENABLE_MACOS_SCANNER === 'true';
   const windows = process.env.ENABLE_WINDOWS_DESKTOP === 'true';
   const scope = verifyJobs(JSON.parse(process.env.CI_JOB_RESULTS || '{}'), macos, windows);
-  if (scope === 'plugins') {
-    const message =
-      'Plugin-only changes. Unrelated system jobs were skipped; prepare and source-checks ran.';
-    console.log(message);
-    if (process.env.GITHUB_STEP_SUMMARY)
-      appendFileSync(process.env.GITHUB_STEP_SUMMARY, message + '\n');
-    process.exit(0);
-  }
   const planPath = join(ciDirectory, 'plan/plan.json');
   const plan = readJson(planPath);
   assert.equal(plan.scope, scope, 'Plan scope does not match the changed paths');

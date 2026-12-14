@@ -117,11 +117,17 @@ test('warm Vitest returns only the claimed batch and partial reruns preserve onl
   );
 });
 
-test('plugin-only preparation generates an empty executable plan', async (t) => {
+test('plugin-only preparation schedules backend plugin-unit tests without system suites', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'keeco-queue-plan-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const { createPlan } = await import('./test-plan.mjs');
   const plan = createPlan(root, dir, false, 'plugins');
-  assert.deepEqual(plan.suites, {});
-  assert.deepEqual(plan.groups, {});
+  assert.deepEqual(Object.keys(plan.suites), ['plugin-unit']);
+  assert.deepEqual(Object.keys(plan.groups), ['plugin-unit']);
+  assert(plan.suites['plugin-unit'].files.length > 0);
+  assert(
+    plan.suites['plugin-unit'].files.includes(
+      'packages/plugins/src/modules/sessions/tests/thermal-indexes.test.ts'
+    )
+  );
 });

@@ -7,6 +7,11 @@ const systemExclusions: string[] = JSON.parse(process.env.KEECO_CI_PLUGIN_TEST_E
 const dedicatedExclusions: string[] = JSON.parse(
   process.env.KEECO_CI_DEDICATED_TEST_EXCLUDES ?? '[]'
 );
+const pluginTestsOnly = process.env.KEECO_CI_PLUGIN_TESTS_ONLY === '1';
+const pluginUnitIncludes = [
+  'packages/plugins/src/modules/*/tests/**/*.test.ts',
+  'packages/plugins/src/modules/*/tests/**/*.test.tsx'
+];
 
 const setupFiles = ['tests/helpers/office-node-platform.ts'];
 if (process.env.KEECO_CI_DEFER_BASELINE === '1') setupFiles.push('scripts/ci/skip-baseline.mjs');
@@ -188,16 +193,17 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'unit',
-          include: [
-            'tests/**/*.test.ts',
-            ...(process.env.KEECO_CI_PLUGIN_TEST_EXCLUDES === undefined
-              ? [
-                  'packages/plugins/src/modules/*/tests/**/*.test.ts',
-                  'packages/plugins/src/modules/*/tests/**/*.test.tsx'
-                ]
-              : [])
-          ],
-          exclude: ['tests/e2e/**', ...SERIAL_FILES, ...systemExclusions, ...dedicatedExclusions],
+          include: pluginTestsOnly
+            ? pluginUnitIncludes
+            : [
+                'tests/**/*.test.ts',
+                ...(process.env.KEECO_CI_PLUGIN_TEST_EXCLUDES === undefined
+                  ? pluginUnitIncludes
+                  : [])
+              ],
+          exclude: pluginTestsOnly
+            ? ['tests/e2e/**', ...SERIAL_FILES]
+            : ['tests/e2e/**', ...SERIAL_FILES, ...systemExclusions, ...dedicatedExclusions],
           setupFiles,
           // Private PostgreSQL schema setup can outlast an assertion while migrations share disk.
           hookTimeout: 30_000,

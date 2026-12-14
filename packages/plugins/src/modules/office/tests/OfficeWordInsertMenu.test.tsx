@@ -238,11 +238,20 @@ it('puts outline under Page and limits compact Reference to the observed five co
     '全屏模式',
     '查看全部书签',
     '页面设置',
+    '页面颜色',
     '分栏',
-    '行网格',
     '镜像页边距',
+    '首页不同',
+    '行网格',
+    '栏间距',
+    '装订线',
+    '行号',
+    '页面边框',
+    '垂直对齐',
     '页码',
-    '页眉页脚'
+    '页码格式',
+    '页眉页脚',
+    '距边界'
   ]);
   fireEvent.click(outline);
   expect(screen.getByRole('navigation', { name: '文档大纲' })).toBeTruthy();
@@ -903,7 +912,7 @@ it('exposes the bound page-number, bookmark and toc tools on the ribbon tabs', a
   );
   // Page tab: page number becomes a dropdown whose entries are the bound tools.
   fireEvent.click(screen.getByRole('tab', { name: '页面' }));
-  const pageNumber = await screen.findByRole('button', { name: /页码/ });
+  const pageNumber = await screen.findByRole('button', { name: '页码' });
   expect((pageNumber as HTMLButtonElement).disabled).toBe(false);
   fireEvent.click(pageNumber);
   const footerEntry = await screen.findByRole('menuitem', { name: '设置页脚' });
@@ -965,14 +974,14 @@ it('enables the page-number 当前位置 entry only when its tool is bound', asy
   // Without the tool the entry stays a disabled placeholder.
   const first = renderTools(false);
   fireEvent.click(screen.getByRole('tab', { name: '页面' }));
-  fireEvent.click(await screen.findByRole('button', { name: /页码/ }));
+  fireEvent.click(await screen.findByRole('button', { name: '页码' }));
   const placeholder = await screen.findByRole('menuitem', { name: '当前位置' });
   expect((placeholder as HTMLButtonElement).getAttribute('aria-disabled')).toBe('true');
   first.unmount();
   // With the tool bound the entry renders the tool node and fires it.
   renderTools(true);
   fireEvent.click(screen.getByRole('tab', { name: '页面' }));
-  fireEvent.click(await screen.findByRole('button', { name: /页码/ }));
+  fireEvent.click(await screen.findByRole('button', { name: '页码' }));
   const entry = await screen.findByRole('menuitem', { name: '当前位置' });
   fireEvent.click(within(entry).getByRole('button', { name: '当前位置' }));
   expect(current).toHaveBeenCalledTimes(1);
