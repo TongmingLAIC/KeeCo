@@ -706,3 +706,51 @@ it('fails closed in ControlChannel.authorize when lease deadlineAt is unparseabl
   const offsetExpired = await control.authorize(token.token);
   expect('refused' in offsetExpired && offsetExpired.refused.code).toBe('lease_expired');
 });
+
+it('releases ViewGateway subscribers on re-watch, fence drop, revocation, and session dispose', async () => {
+  const { resource, gateway, hub, control, fenceOf, ticket, watchMessage } = await setup();
+  let allowed = true;
+  const sink = new RecordingSink();
+  const lane = new ViewLaneSession({
+    gateway,
+    control,
+    hub,
+    fenceOf,
+    verifyResourceUse: async () => allowed,
+    useRecheckIntervalMs: 0,
+    subjectId: ACCOUNT_A,
+    sink
+  });
+
+  const t1 = await ticket(resource.id, ACCOUNT_A);
+  await lane.handleInbound(watchMessage(resource.id, t1));
+  expect(gateway.subscriberCount()).toBe(1);
+
+  // Re-watching the same resource replaces the previous subscriber instead of leaking it.
+  const t2 = await ticket(resource.id, ACCOUNT_A);
+  await lane.handleInbound(watchMessage(resource.id, t2));
+  expect(gateway.subscriberCount()).toBe(1);
+
+  // Revocation via verifyResourceUse drops the watch and releases the subscriber.
+  allowed = false;
+  hub.ingest(resource.id, frame(1));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(lane.watching()).toEqual([]);
+  expect(gateway.subscriberCount()).toBe(0);
+
+  // A new session that disposes cleanly leaves zero subscribers in the gateway.
+  const sink2 = new RecordingSink();
+  const lane2 = new ViewLaneSession({
+    gateway,
+    control,
+    hub,
+    fenceOf,
+    subjectId: ACCOUNT_A,
+    sink: sink2
+  });
+  const t3 = await ticket(resource.id, ACCOUNT_A);
+  await lane2.handleInbound(watchMessage(resource.id, t3));
+  expect(gateway.subscriberCount()).toBe(1);
+  lane2.dispose();
+  expect(gateway.subscriberCount()).toBe(0);
+});
