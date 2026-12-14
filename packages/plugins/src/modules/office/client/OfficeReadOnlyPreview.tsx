@@ -34,6 +34,7 @@ import { OfficeSheetCellText } from './OfficeSheetCellText';
 import {
   sheetDiagonalBorderImage,
   sheetFillPatternImage,
+  sheetFormulaTitle,
   sheetReferenceRange
 } from './officeSheetEditing';
 import { sheetTableCellFormat } from './officeSheetTableStyle';
@@ -893,6 +894,7 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
                     key={column}
                     rowSpan={merge ? merge.bottom - merge.top + 1 : undefined}
                     colSpan={merge ? merge.right - merge.left + 1 : undefined}
+                    title={sheetFormulaTitle(cell)}
                     style={cellStyle(format)}
                   >
                     {rotation ? (
