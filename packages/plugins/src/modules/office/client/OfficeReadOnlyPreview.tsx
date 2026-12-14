@@ -379,7 +379,32 @@ export function WordReader({
       return (
         <table
           key={block.blockId}
-          style={{ background: block.background ? `#${block.background}` : undefined }}
+          style={{
+            background: block.background ? `#${block.background}` : undefined,
+            // tblW may be a fixed width, a percentage of the text column, or
+            // full width; a percent/full table does not also state widthPt.
+            width: block.widthPt
+              ? `${block.widthPt}pt`
+              : block.widthMode === 'full'
+                ? '100%'
+                : block.widthPercent
+                  ? `${block.widthPercent}%`
+                  : undefined,
+            // A table narrower than the text column sits where tblPr/jc and
+            // tblInd place it; a full-width table leaves these undefined.
+            marginLeft:
+              block.align === 'center' || block.align === 'right'
+                ? 'auto'
+                : block.indentPt !== undefined
+                  ? `${block.indentPt}pt`
+                  : undefined,
+            marginRight:
+              block.align === 'right'
+                ? `${block.indentPt ?? 0}pt`
+                : block.align === 'center'
+                  ? 'auto'
+                  : undefined
+          }}
         >
           <tbody>
             {rows.map((row) => (

@@ -209,6 +209,41 @@ it('indents a nested list item by its level in the read-only reader', async () =
   expect(item.style.paddingInlineStart).toBe('3em');
 });
 
+it('sizes and aligns a read-only Word table by its table properties', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'docx',
+    result: {
+      inspect: {
+        blocks: [
+          {
+            blockId: 't1',
+            type: 'table',
+            widthPercent: 60,
+            align: 'center',
+            cells: [
+              {
+                row: 0,
+                column: 0,
+                rowSpan: 1,
+                columnSpan: 1,
+                children: [{ type: 'paragraph', blockId: 'p2' }]
+              }
+            ]
+          },
+          { blockId: 'p2', type: 'paragraph', text: '居中表' }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="notes.docx" documentId={base.documentId} />);
+  await screen.findByText('居中表');
+  const table = screen.getByRole('table') as HTMLTableElement;
+  expect(table.style.width).toBe('60%');
+  expect(table.style.marginLeft).toBe('auto');
+  expect(table.style.marginRight).toBe('auto');
+});
+
 it('sizes a read-only Word table row by its stored height', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,
