@@ -62,7 +62,9 @@ function WordParagraph({
       style={{
         ...wordTextStyle(format),
         ...wordParagraphStyle(format),
-        borderBottom: format.border === 'horizontal' ? '1px solid currentColor' : undefined
+        borderBottom: format.border === 'horizontal' ? '1px solid currentColor' : undefined,
+        // A nested list item steps in by its level, matching the grid and paper.
+        ...(block.list?.level ? { paddingInlineStart: `${block.list.level * 1.5}em` } : {})
       }}
     >
       {block.list?.label ? (

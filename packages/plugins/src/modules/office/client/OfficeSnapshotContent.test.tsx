@@ -628,6 +628,32 @@ it('marks a footnote reference and lists its text at the page foot', async () =>
   expect(footnotes.textContent).toContain('脚注正文');
 });
 
+it('indents a nested list item by its level in the snapshot', async () => {
+  const view: OfficeDocument = {
+    documentId: 'doc',
+    version: 1,
+    digest: 'digest',
+    format: 'docx',
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          {
+            blockId: 'p1',
+            type: 'paragraph',
+            text: '二级条目',
+            list: { label: '2.1', level: 2, format: 'decimal' }
+          }
+        ]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => view);
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  const item = (await screen.findByText('二级条目')).closest('p') as HTMLParagraphElement;
+  expect(item.style.paddingInlineStart).toBe('3em');
+});
+
 it('draws a horizontal paragraph rule under a snapshot paragraph that sets one', async () => {
   const view: OfficeDocument = {
     documentId: 'doc',
