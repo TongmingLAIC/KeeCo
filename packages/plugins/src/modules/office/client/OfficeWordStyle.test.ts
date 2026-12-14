@@ -117,3 +117,17 @@ it('maps a multiple line spacing to a ratio and a fixed spacing to points', () =
   ).toBe('24pt');
   expect(wordParagraphStyle({}).lineHeight).toBeUndefined();
 });
+
+it('maps paragraph pagination controls to break and widow rules', () => {
+  const paginated = wordParagraphStyle({ keepNext: true, keepLines: true, widowControl: false });
+  expect(paginated.breakAfter).toBe('avoid');
+  expect(paginated.breakInside).toBe('avoid');
+  expect(paginated.orphans).toBe(1);
+  expect(paginated.widows).toBe(1);
+  // The default leaves the browser's own break and widow handling alone.
+  const plain = wordParagraphStyle({});
+  expect(plain.breakAfter).toBeUndefined();
+  expect(plain.breakInside).toBeUndefined();
+  expect(plain.orphans).toBeUndefined();
+  expect(plain.widows).toBeUndefined();
+});
