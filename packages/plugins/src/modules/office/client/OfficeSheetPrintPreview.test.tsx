@@ -236,3 +236,33 @@ it('drops cell fills when the sheet prints in draft quality', () => {
   )!;
   expect(filled.style.backgroundColor).not.toBe('');
 });
+
+it('prints only the saved print area, not the whole loaded window', () => {
+  const windowed = {
+    ...sheet,
+    rowCount: 5,
+    columnCount: 5,
+    printArea: 'B2:C3',
+    window: { rowStart: 1, columnStart: 1, rowCount: 5, columnCount: 5 }
+  } as unknown as XlsxSheet;
+  const wide = new Map([
+    ['A1', { value: 'A1' }],
+    ['B2', { value: 'B2' }],
+    ['C3', { value: 'C3' }],
+    ['E5', { value: 'E5' }]
+  ]);
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={windowed}
+      cells={wide}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const texts = [...container.querySelectorAll('td')].map((td) => td.textContent);
+  expect(texts).toContain('B2');
+  expect(texts).toContain('C3');
+  // Cells outside B2:C3 never print.
+  expect(texts).not.toContain('A1');
+  expect(texts).not.toContain('E5');
+});
