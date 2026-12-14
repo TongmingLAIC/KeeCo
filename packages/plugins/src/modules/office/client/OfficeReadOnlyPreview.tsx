@@ -649,23 +649,28 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
                     : undefined
     };
   };
+  // sheetView@showRowColHeaders=false drops the row/column headers from the
+  // grid; sheetView@rightToLeft lays the sheet out right-to-left.
+  const hideHeaders = sheet.showRowColHeaders === false;
   return (
     <div className="office-readonly-content">
-      <table aria-label={sheet.name}>
-        <thead>
-          <tr>
-            <th />
-            {columns.map((column) => (
-              <th key={column} scope="col">
-                {column}
-              </th>
-            ))}
-          </tr>
-        </thead>
+      <table aria-label={sheet.name} style={sheet.rightToLeft ? { direction: 'rtl' } : undefined}>
+        {hideHeaders ? null : (
+          <thead>
+            <tr>
+              <th />
+              {columns.map((column) => (
+                <th key={column} scope="col">
+                  {column}
+                </th>
+              ))}
+            </tr>
+          </thead>
+        )}
         <tbody>
           {rows.map((row) => (
             <tr key={row}>
-              <th scope="row">{row}</th>
+              {hideHeaders ? null : <th scope="row">{row}</th>}
               {columns.map((column) => {
                 const cell = values.get(`${column}${row}`);
                 const merge = mergeAt(column, row);
