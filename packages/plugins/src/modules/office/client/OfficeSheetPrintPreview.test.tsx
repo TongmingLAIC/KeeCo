@@ -354,6 +354,26 @@ it('prints a rotated cell through the shared rotated reading view', () => {
   expect(container.querySelector('[data-cell-rotation="45"]')).not.toBeNull();
 });
 
+it('starts a new page after a manual row page break', () => {
+  const broken = {
+    ...sheet,
+    rowCount: 3,
+    window: { rowStart: 1, columnStart: 1, rowCount: 3, columnCount: 2 },
+    rowPageBreaks: [2]
+  } as unknown as XlsxSheet;
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={broken}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const bodyRows = [...container.querySelectorAll<HTMLElement>('tbody tr')];
+  expect(bodyRows[1]!.style.breakAfter).toBe('page');
+  expect(bodyRows[0]!.style.breakAfter).toBe('');
+});
+
 it('skips hidden rows and columns, including auto-filter-hidden rows', () => {
   const hidden = {
     ...sheet,
