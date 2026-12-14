@@ -209,6 +209,50 @@ it('indents a nested list item by its level in the read-only reader', async () =
   expect(item.style.paddingInlineStart).toBe('3em');
 });
 
+it('sizes read-only Word table columns by the grid and keeps rows from splitting', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'docx',
+    result: {
+      inspect: {
+        blocks: [
+          {
+            blockId: 't1',
+            type: 'table',
+            gridWidthsPt: [60, 40],
+            rowStyles: [{ row: 0, cantSplit: true }],
+            cells: [
+              {
+                row: 0,
+                column: 0,
+                rowSpan: 1,
+                columnSpan: 1,
+                children: [{ type: 'paragraph', blockId: 'p2' }]
+              },
+              {
+                row: 0,
+                column: 1,
+                rowSpan: 1,
+                columnSpan: 1,
+                children: [{ type: 'paragraph', blockId: 'p3' }]
+              }
+            ]
+          },
+          { blockId: 'p2', type: 'paragraph', text: '甲' },
+          { blockId: 'p3', type: 'paragraph', text: '乙' }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="notes.docx" documentId={base.documentId} />);
+  await screen.findByText('甲');
+  const cols = document.querySelectorAll('colgroup col');
+  expect((cols[0] as HTMLElement).style.width).toBe('60%');
+  expect((cols[1] as HTMLElement).style.width).toBe('40%');
+  const tr = screen.getByText('甲').closest('tr') as HTMLTableRowElement;
+  expect(tr.style.breakInside).toBe('avoid');
+});
+
 it('sizes and aligns a read-only Word table by its table properties', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,
