@@ -561,6 +561,45 @@ it('paints a read-only sheet cell pattern, diagonal rule and wrap', async () => 
   expect(cell.whiteSpace).toBe('pre-wrap');
 });
 
+it('shows formulas and blanks zero cells in the read-only sheet like the grid', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '显示',
+            rowCount: 1,
+            columnCount: 2,
+            showFormulas: true,
+            showZeros: false,
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [
+              {
+                cell: 'A1',
+                value: '3',
+                displayValue: '3',
+                rawValue: '3',
+                formula: 'SUM(B1:B2)',
+                calculation: ''
+              },
+              { cell: 'B1', value: '0', displayValue: '0', rawValue: '0', calculation: '' }
+            ]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="显示.xlsx" documentId={base.documentId} />);
+  const sheet = await screen.findByRole('table', { name: '显示' });
+  expect(sheet.textContent).toContain('=SUM(B1:B2)');
+  const zero = sheet.querySelectorAll('td')[1] as HTMLTableCellElement;
+  expect(zero.textContent).toBe('');
+});
+
 it('applies a spreadsheet cell format in the read-only preview', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,
