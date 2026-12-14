@@ -920,6 +920,27 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
           ))}
         </tbody>
       </table>
+      {sheet.charts?.length ? (
+        <div className="office-readonly-charts" aria-label={interfaceCopy('图表')}>
+          {sheet.charts.map((chart) =>
+            chart.svg ? (
+              <figure key={chart.chartId} className="office-readonly-chart">
+                <img
+                  alt={
+                    chart.dataSourceDeleted?.length || chart.titleSourceDeleted
+                      ? `${chart.title || chart.name}（${interfaceCopy('数据源已删除')}）`
+                      : chart.title || chart.name
+                  }
+                  src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(chart.svg)}`}
+                />
+                {chart.title || chart.name ? (
+                  <figcaption>{chart.title || chart.name}</figcaption>
+                ) : null}
+              </figure>
+            ) : null
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }
