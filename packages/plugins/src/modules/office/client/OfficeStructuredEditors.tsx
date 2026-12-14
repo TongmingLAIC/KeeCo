@@ -5351,16 +5351,16 @@ export function OfficeTextEditor({
                   paragraphs={
                     (wordSectionFirst[pageIndex]
                       ? session.document?.result?.inspect?.pageStories?.[
-                          pageBlocks.at(-1)?.sectionIndex ?? 0
+                          pageBlocks[0]?.sectionIndex ?? 0
                         ]?.firstFooter
                       : undefined) ??
                     ((pageIndex + 1) % 2 === 0
                       ? session.document?.result?.inspect?.pageStories?.[
-                          pageBlocks.at(-1)?.sectionIndex ?? 0
+                          pageBlocks[0]?.sectionIndex ?? 0
                         ]?.evenFooter
                       : undefined) ??
                     session.document?.result?.inspect?.pageStories?.[
-                      pageBlocks.at(-1)?.sectionIndex ?? 0
+                      pageBlocks[0]?.sectionIndex ?? 0
                     ]?.footer
                   }
                   pageNumber={pageIndex + 1}
