@@ -328,7 +328,11 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
           )}
         </>
       ) : document?.format === 'docx' ? (
-        <WordReader document={document} blocks={inspect?.blocks ?? []} />
+        <WordReader
+          document={document}
+          blocks={inspect?.blocks ?? []}
+          background={inspect?.documentBackground}
+        />
       ) : document?.format === 'xlsx' && foreground ? (
         <SheetWindowReader
           key={activeTarget}
@@ -349,10 +353,12 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
 
 export function WordReader({
   document,
-  blocks
+  blocks,
+  background
 }: {
   document?: OfficeDocument;
   blocks: DocxBlock[];
+  background?: string;
 }) {
   const [position, setPosition] = useOfficeViewState(
     document?.documentId,
@@ -537,6 +543,8 @@ export function WordReader({
       <article
         ref={content}
         className="office-readonly-content"
+        // w:background fills every page; the reader paints it behind the body.
+        style={background ? { background: `#${background}` } : undefined}
         onScroll={(event) => {
           const scroll = {
             top: event.currentTarget.scrollTop,

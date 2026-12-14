@@ -325,6 +325,24 @@ it('sizes and aligns a read-only Word table by its table properties', async () =
   expect(table.style.marginRight).toBe('auto');
 });
 
+it('paints the document background behind the read-only Word body', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'docx',
+    documentBackground: 'F2F2F2',
+    result: {
+      inspect: {
+        documentBackground: 'F2F2F2',
+        blocks: [{ blockId: 'p1', type: 'paragraph', text: '正文' }]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="notes.docx" documentId={base.documentId} />);
+  await screen.findByText('正文');
+  const article = document.querySelector('article.office-readonly-content') as HTMLElement;
+  expect(article.style.background).toBe('rgb(242, 242, 242)');
+});
+
 it('repeats leading header rows in a read-only Word table as a thead', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,
