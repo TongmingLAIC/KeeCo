@@ -62,11 +62,19 @@ export function OfficeSheetPrintPreview({
   };
   const printedRows = clamp(rowStart, rowCount, printArea?.top, printArea?.bottom);
   const printedColumns = clamp(columnStart, columnCount, printArea?.left, printArea?.right);
-  const rows = Array.from({ length: printedRows.count }, (_, index) => printedRows.start + index);
+  // Hidden rows and columns never reach the printed page; the engine also folds
+  // auto-filter-hidden rows into hiddenRows, so a filtered sheet prints only its
+  // visible rows, matching Excel.
+  const hiddenRows = new Set(sheet.hiddenRows ?? []);
+  const hiddenColumns = new Set(sheet.hiddenColumns ?? []);
+  const rows = Array.from(
+    { length: printedRows.count },
+    (_, index) => printedRows.start + index
+  ).filter((row) => !hiddenRows.has(row));
   const columns = Array.from(
     { length: printedColumns.count },
     (_, index) => printedColumns.start + index
-  );
+  ).filter((column) => !hiddenColumns.has(sheetColumnName(column)));
   // printOptions@headings defaults on; false omits the row/column headers from
   // the printed sheet, matching Excel.
   const showHeadings = sheet.printOptions?.headings !== false;
@@ -209,7 +217,9 @@ export function OfficeSheetPrintPreview({
         </table>
       </div>
       <nav className="office-sheet-print-nav" aria-label={interfaceCopy('打印操作')}>
-        <span>{interfaceCopy('{{v0}} 行 × {{v1}} 列', { v0: rowCount, v1: columnCount })}</span>
+        <span>
+          {interfaceCopy('{{v0}} 行 × {{v1}} 列', { v0: rows.length, v1: columns.length })}
+        </span>
         <button type="button" onClick={() => window.print()}>
           {interfaceCopy('打印')}
         </button>
