@@ -685,6 +685,61 @@ it('paints a read-only sheet cell pattern, diagonal rule and wrap', async () => 
   expect(cell.whiteSpace).toBe('pre-wrap');
 });
 
+it('paints a read-only sheet cell with its Excel table style banding and header emphasis', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '样式',
+            rowCount: 3,
+            columnCount: 2,
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            tables: [
+              {
+                name: 'Sales',
+                ref: 'A1:B3',
+                style: 'TableStyleMedium2',
+                headerRows: 1,
+                totalRows: 0,
+                rowStripes: true,
+                columnStripes: false,
+                firstColumn: false,
+                lastColumn: false,
+                styleRules: [
+                  { type: 'headerRow', size: 1, format: { bold: true, fillColor: '#112233' } },
+                  { type: 'firstRowStripe', size: 1, format: { fillColor: '#DDEEFF' } },
+                  { type: 'secondRowStripe', size: 1, format: { fillColor: '#FFFFFF' } }
+                ]
+              }
+            ],
+            cells: [
+              { cell: 'A1', value: '产品', calculation: '' },
+              { cell: 'A2', value: '铅笔', calculation: '' },
+              { cell: 'B2', value: '120', calculation: '', format: { fillColor: '#000001' } }
+            ]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="样式.xlsx" documentId={base.documentId} />);
+  await screen.findByRole('table', { name: '样式' });
+  // The header inherits the table's header style; the first body row its stripe.
+  const header = (screen.getByText('产品').closest('td') as HTMLTableCellElement).style;
+  expect(header.fontWeight).toBe('700');
+  expect(header.backgroundColor).toBe('rgb(17, 34, 51)');
+  const stripe = (screen.getByText('铅笔').closest('td') as HTMLTableCellElement).style;
+  expect(stripe.backgroundColor).toBe('rgb(221, 238, 255)');
+  // A cell's own fill overrides the table stripe it sits on.
+  const overridden = (screen.getByText('120').closest('td') as HTMLTableCellElement).style;
+  expect(overridden.backgroundColor).toBe('rgb(0, 0, 1)');
+});
+
 it('shows formulas and blanks zero cells in the read-only sheet like the grid', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,

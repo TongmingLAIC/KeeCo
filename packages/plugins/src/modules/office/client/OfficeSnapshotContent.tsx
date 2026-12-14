@@ -20,7 +20,12 @@ import { OfficeWordTable } from './OfficeWordTable';
 import { OfficeWordContent, type WordImage } from './OfficeWordContent';
 import { OfficeWordPageStory } from './OfficeWordPageStory';
 import { OfficeWordImage } from '@keeco/plugins/documents/client/OfficeWordImage';
-import type { DocxBlock, OfficeDocument, XlsxSheet } from '@keeco/shared/api/types/office';
+import type {
+  DocxBlock,
+  OfficeDocument,
+  XlsxCellFormat,
+  XlsxSheet
+} from '@keeco/shared/api/types/office';
 import {
   officeWordPages,
   sectionFirstPages
@@ -33,6 +38,7 @@ import {
   sheetFillPatternImage,
   sheetReferenceRange
 } from '@keeco/plugins/documents/client/officeSheetEditing';
+import { sheetTableCellFormat } from './officeSheetTableStyle';
 import { OfficeSheetCellText } from './OfficeSheetCellText';
 import { useOfficeWordWriting } from './useOfficeWordWriting';
 import './OfficeSnapshotPreview.css';
@@ -592,7 +598,13 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                     const cell =
                       sheetColumnName(position.columnStart + column) + (position.rowStart + row);
                     const value = cells.get(cell);
-                    const format = value?.format;
+                    // A table style paints banding, header and first/last column
+                    // emphasis as inherited display; the cell's own format
+                    // overrides it, matching the grid.
+                    const format: XlsxCellFormat = {
+                      ...sheetTableCellFormat(current?.sheet?.tables, cell),
+                      ...value?.format
+                    };
                     const merge = mergeAt(position.columnStart + column, position.rowStart + row);
                     if (
                       merge &&
