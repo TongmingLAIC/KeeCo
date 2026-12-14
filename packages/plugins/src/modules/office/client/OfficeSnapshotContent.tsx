@@ -474,7 +474,14 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                       >
                         {value?.calculation === 'deferred'
                           ? interfaceCopy('待重算')
-                          : (value?.displayValue ?? value?.value ?? '')}
+                          : current?.sheet?.showFormulas && value?.formula
+                            ? `=${value.formula}`
+                            : current?.sheet?.showZeros === false &&
+                                value?.rawValue !== undefined &&
+                                value.rawValue.trim() !== '' &&
+                                Number(value.rawValue) === 0
+                              ? ''
+                              : (value?.displayValue ?? value?.value ?? '')}
                       </td>
                     );
                   })}
