@@ -101,6 +101,61 @@ it('sizes printed columns and rows by their stored widths and heights', () => {
   expect(firstBodyRow.style.height).toBe('30pt');
 });
 
+it('prints a cell with its Excel table style banding and header emphasis', () => {
+  const onClose = vi.fn();
+  const tabled = {
+    ...sheet,
+    rowCount: 3,
+    columnCount: 2,
+    window: { rowStart: 1, columnStart: 1, rowCount: 3, columnCount: 2 },
+    tables: [
+      {
+        name: 'Sales',
+        ref: 'A1:B3',
+        style: 'TableStyleMedium2',
+        headerRows: 1,
+        totalRows: 0,
+        rowStripes: true,
+        columnStripes: false,
+        firstColumn: false,
+        lastColumn: false,
+        styleRules: [
+          { type: 'headerRow', size: 1, format: { bold: true, fillColor: '#112233' } },
+          { type: 'firstRowStripe', size: 1, format: { fillColor: '#DDEEFF' } },
+          { type: 'secondRowStripe', size: 1, format: { fillColor: '#FFFFFF' } }
+        ]
+      }
+    ]
+  } as unknown as XlsxSheet;
+  render(
+    <OfficeSheetPrintPreview
+      sheet={tabled}
+      cells={
+        new Map([
+          ['A1', { value: '产品' }],
+          ['A2', { value: '铅笔' }],
+          ['B2', { value: '120' }]
+        ])
+      }
+      cellFormat={(address) => (address === 'B2' ? { fillColor: '#000001' } : {})}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  // The header row inherits the table's header fill and weight.
+  const headerText = within(dialog).getByText('产品');
+  expect((headerText as HTMLElement).style.fontWeight).toBe('700');
+  expect((headerText.closest('td') as HTMLTableCellElement).style.backgroundColor).toBe(
+    'rgb(17, 34, 51)'
+  );
+  // The first body row falls on the first stripe.
+  const stripe = within(dialog).getByText('铅笔').closest('td') as HTMLTableCellElement;
+  expect(stripe.style.backgroundColor).toBe('rgb(221, 238, 255)');
+  // A cell's own format overrides the table stripe it sits on.
+  const overridden = within(dialog).getByText('120').closest('td') as HTMLTableCellElement;
+  expect(overridden.style.backgroundColor).toBe('rgb(0, 0, 1)');
+});
+
 it('prints a cell with its double underline, strike and wrap', () => {
   const onClose = vi.fn();
   render(

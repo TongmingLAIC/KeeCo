@@ -36,6 +36,7 @@ import {
   sheetFillPatternImage,
   sheetReferenceRange
 } from './officeSheetEditing';
+import { sheetTableCellFormat } from './officeSheetTableStyle';
 import { FileDownloadButton } from './FileDownloadButton';
 import {
   useOfficeViewState,
@@ -874,7 +875,14 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
                           Number(cell.rawValue) === 0
                         ? ''
                         : (cell?.displayValue ?? cell?.value ?? '');
-                const rotation = cell?.format?.textRotation;
+                // A table style paints banding, header and first/last column
+                // emphasis as inherited display; the cell's own format overrides
+                // it, matching the grid.
+                const format: XlsxCellFormat = {
+                  ...sheetTableCellFormat(sheet.tables, `${column}${row}`),
+                  ...cell?.format
+                };
+                const rotation = format.textRotation;
                 // A linked cell reads as a link in its resting state, matching
                 // the grid; the preview does not navigate from the cell.
                 const linkStyle: CSSProperties | undefined = cell?.hyperlink
@@ -885,7 +893,7 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
                     key={column}
                     rowSpan={merge ? merge.bottom - merge.top + 1 : undefined}
                     colSpan={merge ? merge.right - merge.left + 1 : undefined}
-                    style={cellStyle(cell?.format)}
+                    style={cellStyle(format)}
                   >
                     {rotation ? (
                       <OfficeSheetCellText

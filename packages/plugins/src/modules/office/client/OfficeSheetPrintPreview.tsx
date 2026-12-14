@@ -9,6 +9,7 @@ import {
   sheetReferenceRange
 } from './officeSheetEditing';
 import { OfficeSheetCellText } from './OfficeSheetCellText';
+import { sheetTableCellFormat } from './officeSheetTableStyle';
 import './OfficeSheetPrintPreview.css';
 
 type PrintCell = {
@@ -205,7 +206,13 @@ export function OfficeSheetPrintPreview({
                   {columns.map((column) => {
                     const address = `${sheetColumnName(column)}${row}`;
                     const cell = cells.get(address);
-                    const format = cellFormat(address);
+                    // A table style paints banding, header and first/last column
+                  // emphasis as inherited display; the cell's own format
+                  // overrides it, matching the grid.
+                  const format: XlsxCellFormat = {
+                    ...sheetTableCellFormat(sheet.tables, address),
+                    ...cellFormat(address)
+                  };
                     const merge = mergeAt(column, row);
                     if (merge && (merge.left !== column || merge.top !== row)) return null;
                     // Draft quality skips fills and graphics; text, borders and
