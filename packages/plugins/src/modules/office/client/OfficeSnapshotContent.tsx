@@ -335,6 +335,16 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
     );
   // sheetView@showRowColHeaders=false drops the row/column headers from the grid.
   const hideHeaders = current?.sheet?.showRowColHeaders === false;
+  // Hidden rows and columns are collapsed in the grid; the engine also folds
+  // auto-filter-hidden rows into hiddenRows, so the snapshot omits them too.
+  const hiddenRows = new Set(current?.sheet?.hiddenRows ?? []);
+  const hiddenColumns = new Set(current?.sheet?.hiddenColumns ?? []);
+  const shownRows = Array.from({ length: rows }, (_, row) => row).filter(
+    (row) => !hiddenRows.has(position.rowStart + row)
+  );
+  const shownColumns = Array.from({ length: columns }, (_, column) => column).filter(
+    (column) => !hiddenColumns.has(sheetColumnName(position.columnStart + column))
+  );
   return (
     <div className="office-snapshot-sheet">
       <nav className="tm-option-switch" aria-label={interfaceCopy('快照工作表')}>
@@ -406,7 +416,7 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
           >
             <colgroup>
               {hideHeaders ? null : <col />}
-              {Array.from({ length: columns }, (_, column) => {
+              {shownColumns.map((column) => {
                 // A custom column width renders at its native size; the default
                 // width falls back to the CSS min-width.
                 const width =
@@ -420,14 +430,14 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
               <thead>
                 <tr>
                   <th />
-                  {Array.from({ length: columns }, (_, column) => (
+                  {shownColumns.map((column) => (
                     <th key={column}>{sheetColumnName(position.columnStart + column)}</th>
                   ))}
                 </tr>
               </thead>
             )}
             <tbody>
-              {Array.from({ length: rows }, (_, row) => (
+              {shownRows.map((row) => (
                 <tr
                   key={row}
                   style={
@@ -437,7 +447,7 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                   }
                 >
                   {hideHeaders ? null : <th>{position.rowStart + row}</th>}
-                  {Array.from({ length: columns }, (_, column) => {
+                  {shownColumns.map((column) => {
                     const cell =
                       sheetColumnName(position.columnStart + column) + (position.rowStart + row);
                     const value = cells.get(cell);
