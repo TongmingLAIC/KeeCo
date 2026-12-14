@@ -4,6 +4,7 @@ import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { filePreviewByteLimit } from '@keeco/shared/domain/artifactPayload';
 import {
+  Fragment,
   useCallback,
   useEffect,
   useRef,
@@ -438,54 +439,64 @@ export function WordReader({
         </tr>
       );
       return (
-        <table
-          key={block.blockId}
-          style={{
-            background: block.background ? `#${block.background}` : undefined,
-            // tblW may be a fixed width, a percentage of the text column, or
-            // full width; a percent/full table does not also state widthPt.
-            width: block.widthPt
-              ? `${block.widthPt}pt`
-              : block.widthMode === 'full'
-                ? '100%'
-                : block.widthPercent
-                  ? `${block.widthPercent}%`
-                  : undefined,
-            // A table narrower than the text column sits where tblPr/jc and
-            // tblInd place it; a full-width table leaves these undefined.
-            marginLeft:
-              block.align === 'center' || block.align === 'right'
-                ? 'auto'
-                : block.indentPt !== undefined
-                  ? `${block.indentPt}pt`
-                  : undefined,
-            marginRight:
-              block.align === 'right'
-                ? `${block.indentPt ?? 0}pt`
-                : block.align === 'center'
-                  ? 'auto'
-                  : undefined
-          }}
-        >
-          {(() => {
-            // The table grid sizes each column; a full-width table distributes
-            // the stored widths as percentages of their total.
-            const grid = block.gridWidthsPt;
-            const total = grid?.reduce((sum, width) => sum + width, 0);
-            const columnCount = Math.max(...block.cells!.map((cell) => cell.column)) + 1;
-            return grid && total && grid.length === columnCount ? (
-              <colgroup>
-                {grid.map((width, index) => (
-                  <col key={index} style={{ width: `${(width / total) * 100}%` }} />
-                ))}
-              </colgroup>
-            ) : null;
-          })()}
-          {headerRowCount > 0 ? (
-            <thead>{rows.slice(0, headerRowCount).map((row) => renderRow(row))}</thead>
+        <Fragment key={block.blockId}>
+          {block.layoutWarnings?.length ? (
+            <StatusNotice as="p" tone="error" role="status">
+              {interfaceCopy('表格包含异常合并标记，部分单元格按独立格展示；原件会保留。')}
+            </StatusNotice>
           ) : null}
-          <tbody>{rows.slice(headerRowCount).map((row) => renderRow(row))}</tbody>
-        </table>
+          <table
+            style={{
+              background: block.background ? `#${block.background}` : undefined,
+              // tblLayout=autofit lets the browser size columns to their content;
+              // a fixed grid keeps the stored widths.
+              tableLayout: block.autofit ? 'auto' : undefined,
+              maxWidth: '100%',
+              // tblW may be a fixed width, a percentage of the text column, or
+              // full width; a percent/full table does not also state widthPt.
+              width: block.widthPt
+                ? `${block.widthPt}pt`
+                : block.widthMode === 'full'
+                  ? '100%'
+                  : block.widthPercent
+                    ? `${block.widthPercent}%`
+                    : undefined,
+              // A table narrower than the text column sits where tblPr/jc and
+              // tblInd place it; a full-width table leaves these undefined.
+              marginLeft:
+                block.align === 'center' || block.align === 'right'
+                  ? 'auto'
+                  : block.indentPt !== undefined
+                    ? `${block.indentPt}pt`
+                    : undefined,
+              marginRight:
+                block.align === 'right'
+                  ? `${block.indentPt ?? 0}pt`
+                  : block.align === 'center'
+                    ? 'auto'
+                    : undefined
+            }}
+          >
+            {(() => {
+              // The table grid sizes each column; a full-width table distributes
+              // the stored widths as percentages of their total.
+              const grid = block.gridWidthsPt;
+              const total = grid?.reduce((sum, width) => sum + width, 0);
+              const columnCount = Math.max(...block.cells!.map((cell) => cell.column)) + 1;
+              return grid && total && grid.length === columnCount ? (
+                <colgroup>
+                  {grid.map((width, index) => (
+                    <col key={index} style={{ width: `${(width / total) * 100}%` }} />
+                  ))}
+                </colgroup>
+              ) : null;
+            })()}
+            {headerRowCount > 0 ? (
+              <thead>{rows.slice(0, headerRowCount).map((row) => renderRow(row))}</thead>
+            ) : null}
+            <tbody>{rows.slice(headerRowCount).map((row) => renderRow(row))}</tbody>
+          </table>
+        </Fragment>
       );
     }
     return (

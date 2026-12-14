@@ -366,6 +366,39 @@ it('repeats leading header rows in a read-only Word table as a thead', async () 
   expect(table.querySelector('tbody')?.textContent).toBe('正文行');
 });
 
+it('applies autofit and shows merge warnings on a read-only Word table', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'docx',
+    result: {
+      inspect: {
+        blocks: [
+          {
+            blockId: 't1',
+            type: 'table',
+            autofit: true,
+            layoutWarnings: ['bad vMerge'],
+            cells: [
+              {
+                row: 0,
+                column: 0,
+                rowSpan: 1,
+                columnSpan: 1,
+                children: [{ type: 'paragraph', blockId: 'p2' }]
+              }
+            ]
+          },
+          { blockId: 'p2', type: 'paragraph', text: '内容' }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="notes.docx" documentId={base.documentId} />);
+  await screen.findByText('内容');
+  expect((screen.getByRole('table') as HTMLTableElement).style.tableLayout).toBe('auto');
+  expect(screen.getByRole('status').textContent).toContain('异常合并标记');
+});
+
 it('sizes a read-only Word table row by its stored height', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,
