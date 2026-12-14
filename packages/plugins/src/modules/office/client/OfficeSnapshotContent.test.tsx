@@ -635,6 +635,40 @@ it('paints the document background behind each snapshot page', async () => {
   expect(article.style.background).toBe('rgb(245, 230, 200)');
 });
 
+it('frames a snapshot page with the section margins and page border', async () => {
+  const view: OfficeDocument = {
+    documentId: 'doc',
+    version: 1,
+    digest: 'digest',
+    format: 'docx',
+    result: {
+      inspect: {
+        kind: 'docx',
+        pageLayout: {
+          pageSize: 'A4',
+          orientation: 'portrait',
+          widthPt: 595.3,
+          heightPt: 841.9,
+          marginTopPt: 72,
+          marginBottomPt: 64,
+          marginLeftPt: 90,
+          marginRightPt: 80,
+          pageBorder: 'box'
+        },
+        blocks: [{ blockId: 'p1', type: 'paragraph', text: '正文' }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => view);
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('正文');
+  const article = document.querySelector('article') as HTMLElement;
+  expect(article.style.paddingTop).toBe('72pt');
+  expect(article.style.paddingLeft).toBe('90pt');
+  expect(article.style.paddingRight).toBe('80pt');
+  expect(article.style.outline).toBe('1px solid currentColor');
+});
+
 it('marks a footnote reference and lists its text at the page foot', async () => {
   const view: OfficeDocument = {
     documentId: 'doc',
