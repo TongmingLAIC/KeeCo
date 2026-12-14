@@ -1,4 +1,5 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useRef, type CSSProperties } from 'react';
 import type { XlsxCellFormat, XlsxSheet } from '@keeco/shared/api/types/office';
 import {
@@ -339,6 +340,11 @@ export function OfficeSheetPrintPreview({
         <span>
           {interfaceCopy('{{v0}} 行 × {{v1}} 列', { v0: rows.length, v1: columns.length })}
         </span>
+        {sheet.truncated ? (
+          <StatusNotice as="span" tone="warning" role="status">
+            {interfaceCopy('此处只包含已载入的区域，打印前请先载入完整表格。')}
+          </StatusNotice>
+        ) : null}
         <button type="button" onClick={() => window.print()}>
           {interfaceCopy('打印')}
         </button>
