@@ -1159,3 +1159,42 @@ it('surfaces the deferred calculation reason as the snapshot cell tooltip', asyn
   // rather than the bare formula with no reason.
   expect(cell.title).toBe('=[1]Data!A1 · 公式包含当前计算引擎不支持的引用、函数或结果类型。');
 });
+
+it('vertically centers a snapshot page body when the section sets vAlign', async () => {
+  const view: OfficeDocument = {
+    documentId: 'doc',
+    version: 1,
+    digest: 'digest',
+    format: 'docx',
+    result: {
+      inspect: {
+        kind: 'docx',
+        pageLayout: {
+          pageSize: 'A4',
+          orientation: 'portrait',
+          widthPt: 595,
+          heightPt: 842,
+          marginTopPt: 72,
+          marginBottomPt: 72,
+          marginLeftPt: 90,
+          marginRightPt: 90,
+          pageVerticalAlign: 'center',
+          pageNumberFormat: 'decimal',
+          pageNumberStart: 1
+        },
+        blocks: [{ blockId: 'p1', type: 'paragraph', text: '居中正文' }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => view);
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  const paragraph = await screen.findByText('居中正文');
+  const article = paragraph.closest('article') as HTMLElement;
+  expect(article.style.display).toBe('flex');
+  expect(article.style.flexDirection).toBe('column');
+  // The body block stretches to fill the page and centers its content.
+  const body = paragraph.closest('div') as HTMLDivElement;
+  expect(body.style.justifyContent).toBe('center');
+  // jsdom expands the flex shorthand.
+  expect(body.style.flexGrow).toBe('1');
+});
