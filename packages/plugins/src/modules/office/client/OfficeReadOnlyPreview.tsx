@@ -375,6 +375,7 @@ export function WordReader({
     const next = new Set([...ancestors, block.blockId]);
     if (block.type === 'table' && block.cells) {
       const rows = [...new Set(block.cells.map((cell) => cell.row))].sort((a, b) => a - b);
+      const rowStyleAt = (row: number) => block.rowStyles?.find((style) => style.row === row);
       return (
         <table
           key={block.blockId}
@@ -382,7 +383,14 @@ export function WordReader({
         >
           <tbody>
             {rows.map((row) => (
-              <tr key={row}>
+              <tr
+                key={row}
+                style={
+                  rowStyleAt(row)?.heightPt && rowStyleAt(row)!.heightRule !== 'auto'
+                    ? { height: `${rowStyleAt(row)!.heightPt}pt` }
+                    : undefined
+                }
+              >
                 {block
                   .cells!.filter((cell) => cell.row === row && !cell.mergedInto)
                   .sort((a, b) => a.column - b.column)
