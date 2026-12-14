@@ -623,10 +623,27 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                           <OfficeSheetCellText
                             text={text}
                             rotation={format.textRotation}
-                            style={textStyle}
+                            style={
+                              value?.hyperlink
+                                ? { ...textStyle, color: 'var(--color-primary)' }
+                                : textStyle
+                            }
                           />
                         ) : (
-                          <span style={textStyle}>{text}</span>
+                          <span
+                            style={
+                              value?.hyperlink
+                                ? {
+                                    ...textStyle,
+                                    color: 'var(--color-primary)',
+                                    textDecorationLine: 'underline'
+                                  }
+                                : textStyle
+                            }
+                            title={value?.hyperlink}
+                          >
+                            {text}
+                          </span>
                         )}
                       </td>
                     );
