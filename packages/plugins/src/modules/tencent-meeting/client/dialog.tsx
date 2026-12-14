@@ -5,9 +5,10 @@ import {
   DisconnectAccountButton
 } from '@keeco/components/basic/ConnectionDialogTitle';
 import { serviceAccountName } from '../../connections/client/ServiceAccountRow';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Badge, Button, Modal } from '@keeco/components/basic';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
+import { createPollSignal, keepUnchangedJson, useIdlePoll } from '@keeco/shared/hooks/useIdlePoll';
 import { ExternalLink, ShieldCheck, Video } from 'lucide-react';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { CaldavConnectionDialog } from './caldav-connection';
@@ -53,6 +54,8 @@ export function TencentConnectionDialog({
 }) {
   useInterfaceLanguage();
   const [status, setStatus] = useState<Status>();
+  const statusRef = useRef(status);
+  statusRef.current = status;
   const [fallback, setFallback] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -64,7 +67,7 @@ export function TencentConnectionDialog({
     assertActive();
     const next = await apiGet<Status>(path);
     if (mounted.current) {
-      setStatus(next);
+      setStatus((prev) => (prev ? keepUnchangedJson(prev, next) : next));
       const authorizeUrl = safeUrl(next.authorizeUrl);
       if (next.phase === 'pending' && authorizeUrl && authorizationWindow.current) {
         authorizationWindow.current.navigate(authorizeUrl);
@@ -78,28 +81,34 @@ export function TencentConnectionDialog({
   }, [assertActive]);
   useEffect(() => {
     mounted.current = true;
-    let running = false;
-    const refresh = async () => {
-      if (running || pending.current || fallback) return;
-      running = true;
-      try {
-        await load();
-      } catch (cause) {
-        if (mounted.current)
-          setError(cause instanceof Error ? cause.message : '无法读取连接，请重试。');
-      } finally {
-        running = false;
-      }
-    };
-    void refresh();
-    const timer = window.setInterval(refresh, 1500);
     return () => {
       mounted.current = false;
       authorizationWindow.current?.cancel();
       authorizationWindow.current = null;
-      window.clearInterval(timer);
     };
-  }, [load, fallback]);
+  }, []);
+  const pollSignal = useMemo(() => createPollSignal(), []);
+  useIdlePoll({
+    enabled: !fallback && (!status || status.phase === 'pending'),
+    immediate: !status,
+    signal: pollSignal,
+    intervalMs: 1500,
+    idleIntervalsMs: [1500, 3000, 6000],
+    maxErrorIntervalMs: 15000,
+    wakeOnFocus: true,
+    onError: (cause) => {
+      if (mounted.current)
+        setError(cause instanceof Error ? cause.message : '无法读取连接，请重试。');
+    },
+    poll: async ({ signal }) => {
+      if (pending.current || fallback) return 'active';
+      const previous = statusRef.current;
+      const next = await load();
+      if (signal.aborted || !mounted.current) return 'stop';
+      if (next.phase !== 'pending') return 'stop';
+      return previous && keepUnchangedJson(previous, next) === previous ? 'idle' : 'active';
+    }
+  });
   async function run(action: () => Promise<void>) {
     if (pending.current) return;
     pending.current = true;
@@ -176,6 +185,7 @@ export function TencentConnectionDialog({
                 onClick={() =>
                   void run(async () => {
                     await load();
+                    pollSignal.notify();
                   })
                 }
               >

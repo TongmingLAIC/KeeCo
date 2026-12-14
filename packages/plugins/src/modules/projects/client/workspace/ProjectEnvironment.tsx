@@ -1,7 +1,12 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import {
+  isRetryablePollError,
+  keepUnchangedJson,
+  useIdlePoll
+} from '@keeco/shared/hooks/useIdlePoll';
 import type { ProjectEnvironmentCache, ProjectEnvironmentReview } from '@keeco/contracts';
 import { Button, TextInput } from '@keeco/components/basic';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
@@ -45,6 +50,10 @@ function EnvironmentView({ projectId }: { projectId: string }) {
   const [inputRoot, setInputRoot] = useState('');
   const [review, setReview] = useState<ProjectEnvironmentReview>();
   const [cache, setCache] = useState<ProjectEnvironmentCache>();
+  const reviewRef = useRef(review);
+  reviewRef.current = review;
+  const cacheRef = useRef(cache);
+  cacheRef.current = cache;
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
   const [notice, setNotice] = useState('');
@@ -53,27 +62,44 @@ function EnvironmentView({ projectId }: { projectId: string }) {
   const [reload, setReload] = useState(0);
   const working = useRef(false);
   const command = useRef({ binding: '', key: '' });
-  useEffect(() => {
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    setLoading(true);
-    setError('');
-    setReview(undefined);
-    const read = async () => {
+  const readEnvironment = useCallback(
+    async (signal: AbortSignal, throwOnFailure: boolean) => {
       const [environment, usage] = await Promise.allSettled([
-        getProjectEnvironment(projectId, root, controller.signal),
-        getProjectEnvironmentCache(projectId, controller.signal)
+        getProjectEnvironment(projectId, root, signal),
+        getProjectEnvironmentCache(projectId, signal)
       ]);
-      if (controller.signal.aborted) return;
-      setReview(environment.status === 'fulfilled' ? environment.value : undefined);
-      setCache(usage.status === 'fulfilled' ? usage.value : undefined);
-      setError(
+      if (signal.aborted) return { changed: false, preparing: false };
+      const previousReview = reviewRef.current;
+      const previousCache = cacheRef.current;
+      const failure =
         environment.status === 'rejected'
-          ? message(environment.reason)
+          ? environment.reason
           : usage.status === 'rejected'
-            ? message(usage.reason)
-            : ''
-      );
+            ? usage.reason
+            : undefined;
+      const keepOnRetryableFailure =
+        throwOnFailure && failure !== undefined && isRetryablePollError(failure);
+      const nextReview =
+        environment.status === 'fulfilled'
+          ? previousReview
+            ? keepUnchangedJson(previousReview, environment.value)
+            : environment.value
+          : keepOnRetryableFailure
+            ? previousReview
+            : undefined;
+      const nextCache =
+        usage.status === 'fulfilled'
+          ? previousCache
+            ? keepUnchangedJson(previousCache, usage.value)
+            : usage.value
+          : keepOnRetryableFailure
+            ? previousCache
+            : undefined;
+      reviewRef.current = nextReview;
+      cacheRef.current = nextCache;
+      setReview(nextReview);
+      setCache(nextCache);
+      setError(failure !== undefined ? message(failure) : '');
       setLoading(false);
       if (
         environment.status === 'fulfilled' &&
@@ -86,18 +112,44 @@ function EnvironmentView({ projectId }: { projectId: string }) {
             ? ''
             : value
         );
-      if (
+      if (throwOnFailure && failure !== undefined) throw failure;
+      const preparing = Boolean(
         (usage.status === 'fulfilled' && usage.value.preparing.length) ||
         (environment.status === 'fulfilled' && environment.value.record?.status === 'preparing')
-      )
-        timer = setTimeout(() => void read(), 2000);
-    };
-    void read();
+      );
+      return {
+        changed: nextReview !== previousReview || nextCache !== previousCache,
+        preparing
+      };
+    },
+    [projectId, root]
+  );
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError('');
+    reviewRef.current = undefined;
+    setReview(undefined);
+    void readEnvironment(controller.signal, false);
     return () => {
       controller.abort();
-      clearTimeout(timer);
     };
-  }, [projectId, root, reload]);
+  }, [projectId, root, reload, readEnvironment]);
+  const isPreparing = Boolean(cache?.preparing.length || review?.record?.status === 'preparing');
+  useIdlePoll({
+    enabled: isPreparing,
+    immediate: false,
+    resetKey: `${projectId}:${root}:${reload}`,
+    intervalMs: 2000,
+    idleIntervalsMs: [2000, 4000, 8000],
+    maxErrorIntervalMs: 16000,
+    shouldRetryError: isRetryablePollError,
+    poll: async ({ signal }) => {
+      const outcome = await readEnvironment(signal, true);
+      if (!outcome.preparing) return 'stop';
+      return outcome.changed ? 'active' : 'idle';
+    }
+  });
   useEffect(() => {
     const changed = (event: Event) => {
       if ((event as CustomEvent<string>).detail === projectId) setReload((value) => value + 1);

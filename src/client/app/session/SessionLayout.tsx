@@ -46,6 +46,7 @@ import {
   MobileShellTopBar
 } from '@keeco/components/mobile/MobileShell';
 import { useAuth } from '@keeco/shared/auth';
+import { keepUnchangedJson, useIdlePoll } from '@keeco/shared/hooks/useIdlePoll';
 import { ApiError } from '@keeco/shared/api';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
@@ -428,7 +429,7 @@ function SessionLayoutHost({
       try {
         const page = await listSessions({ limit: 50 });
         if (!cancelled && request === historyRequest.current) {
-          setSessions(page.sessions);
+          setSessions((current) => keepUnchangedJson(current, page.sessions));
           setCursor(page.nextCursor);
           setLoadedIdentity(identity);
           historyLoaded.current = true;
@@ -454,8 +455,10 @@ function SessionLayoutHost({
     const changed = () => setReload((value) => value + 1);
     window.addEventListener('keeco-projects-changed', changed);
     window.addEventListener('keeco-session-metadata-changed', changed);
-    const resumed = () => {
-      if (status === 'authenticated' && document.visibilityState !== 'hidden') changed();
+    const resumed = (event: Event) => {
+      if (status !== 'authenticated' || document.visibilityState === 'hidden') return;
+      if (event.type === 'visibilitychange' && titlePollingActiveRef.current) return;
+      changed();
     };
     window.addEventListener('focus', resumed);
     document.addEventListener('visibilitychange', resumed);
@@ -469,15 +472,45 @@ function SessionLayoutHost({
   const awaitingTitle = sessions.some(
     (entry) => entry.title === '新的会话' && entry.id !== activeSession?.id
   );
-  useEffect(() => {
-    if (status !== 'authenticated' || !(historyVisible || mobileHome) || !awaitingTitle) return;
-    // The mounted session reports title changes from its durable stream.
-    // Reconcile only placeholders whose page has released that stream.
-    const timer = window.setInterval(() => {
-      if (document.visibilityState !== 'hidden') setReload((value) => value + 1);
-    }, 15_000);
-    return () => window.clearInterval(timer);
-  }, [status, historyVisible, mobileHome, awaitingTitle, identity]);
+  const titlePollingActive =
+    status === 'authenticated' && (historyVisible || mobileHome) && awaitingTitle;
+  const titlePollingActiveRef = useRef(titlePollingActive);
+  titlePollingActiveRef.current = titlePollingActive;
+  const sessionsRef = useRef(sessions);
+  sessionsRef.current = sessions;
+  // The mounted session reports title changes from its durable stream.
+  // Reconcile only placeholders whose page has released that stream.
+  useIdlePoll({
+    enabled: titlePollingActive,
+    immediate: false,
+    resetKey: identity,
+    intervalMs: 15_000,
+    idleIntervalsMs: [15_000, 30_000, 60_000],
+    maxErrorIntervalMs: 60_000,
+    onError: (cause) => {
+      if (cause instanceof ApiError && [401, 403].includes(cause.status)) {
+        setSessions([]);
+        setCursor(undefined);
+      }
+      setFailedPage('first');
+    },
+    poll: async ({ signal }) => {
+      const request = ++historyRequest.current;
+      const page = await listSessions({ limit: 50 });
+      if (signal.aborted || request !== historyRequest.current) return 'active';
+      const previous = sessionsRef.current;
+      const next = keepUnchangedJson(previous, page.sessions);
+      if (next !== previous) {
+        sessionsRef.current = next;
+        setSessions(next);
+      }
+      setCursor(page.nextCursor);
+      setLoadedIdentity(identity);
+      historyLoaded.current = true;
+      setFailedPage(undefined);
+      return next !== previous ? 'active' : 'idle';
+    }
+  });
   async function loadMore() {
     if (!cursor || loading) return;
     const request = ++historyRequest.current;

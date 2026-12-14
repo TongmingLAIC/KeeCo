@@ -5,6 +5,7 @@ import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { apiCommand } from '@keeco/shared/api';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
+import { adaptiveRefetchInterval } from '@keeco/shared/hooks/adaptiveRefetchInterval';
 import { useHostFeature } from '@keeco/shared/host/useHostFeature';
 
 export type RemoteSessionGroup = PeerSessionDirectoryGroup;
@@ -29,6 +30,30 @@ const retryDirectory = {
   retry: (attempt: number, error: unknown) => attempt < 2 && temporaryDirectoryFailure(error),
   retryDelay: (attempt: number) => (attempt === 0 ? 500 : 1000)
 };
+const directoryIndexRefetchInterval = adaptiveRefetchInterval<Directory>({
+  activeMs: 15_000,
+  maxMs: 60_000,
+  backOffInitialError: true,
+  shouldRetryError: temporaryDirectoryFailure
+});
+const selectedDeviceRefetchInterval = adaptiveRefetchInterval<Directory>({
+  activeMs: 5_000,
+  maxMs: 30_000,
+  backOffInitialError: true,
+  shouldRetryError: temporaryDirectoryFailure
+});
+const olderPagesRefetchInterval = adaptiveRefetchInterval<unknown>({
+  activeMs: 15_000,
+  maxMs: 60_000,
+  backOffInitialError: true,
+  shouldRetryError: temporaryDirectoryFailure
+});
+const backgroundDeviceRefetchInterval = adaptiveRefetchInterval<Directory>({
+  activeMs: 15_000,
+  maxMs: 120_000,
+  backOffInitialError: true,
+  shouldRetryError: temporaryDirectoryFailure
+});
 
 // Bound native bridge/network work while allowing independent devices to finish.
 let activeReads = 0;
@@ -97,7 +122,7 @@ export function usePeerSessionDirectory(
         )
       ),
     staleTime: 15000,
-    refetchInterval: 15000,
+    refetchInterval: directoryIndexRefetchInterval,
     ...retryDirectory,
     enabled
   });
@@ -112,7 +137,10 @@ export function usePeerSessionDirectory(
       queryFn: ({ queryKey, signal }: { queryKey: readonly unknown[]; signal: AbortSignal }) =>
         readFirstPage(queryKey, () => readDevice({ deviceId: device.deviceId }, signal)),
       staleTime: 15000,
-      refetchInterval: device.deviceId === selectedDeviceId ? 5000 : 15000,
+      refetchInterval:
+        device.deviceId === selectedDeviceId
+          ? selectedDeviceRefetchInterval
+          : backgroundDeviceRefetchInterval,
       ...retryDirectory,
       enabled
     }))
@@ -137,7 +165,7 @@ export function usePeerSessionDirectory(
     },
     getNextPageParam: (group) => group.nextCursor,
     staleTime: 15000,
-    refetchInterval: 15000,
+    refetchInterval: olderPagesRefetchInterval,
     ...retryDirectory
   });
   const loadOlder = () => {

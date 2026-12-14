@@ -1,6 +1,7 @@
 import { webcrypto } from 'node:crypto';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ApiError } from '@keeco/shared/api';
 import { conversionApi } from '@keeco/plugins/conversion/client/api/conversion';
 import { type ExperienceSnapshot, type ConversionJob } from '@keeco/shared/api/types/conversion';
 import { ExperienceSkillDraft } from './ExperienceSkillDraft';
@@ -165,4 +166,52 @@ it('clears reviewed experience when the current user changes', async () => {
   fireEvent.click(screen.getByRole('button', { name: '生成技能草稿' }));
   await screen.findByText('登录身份或来源已变化，请重新打开事项。');
   expect(screen.queryByRole('button', { name: '生成草稿' })).toBeNull();
+});
+
+it('backs off unchanged job status polls and stops polling on a permanent 404', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.mocked(conversionApi.createJob).mockResolvedValue(job);
+    vi.mocked(conversionApi.getJob)
+      .mockResolvedValueOnce({ ...job })
+      .mockResolvedValueOnce({ ...job })
+      .mockRejectedValueOnce(new ApiError(404, '任务不存在'));
+
+    render(<ExperienceSkillDraft matterId="matter-1" />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '生成技能草稿' }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '生成草稿' }));
+    });
+    expect(conversionApi.getJob).toHaveBeenCalledTimes(0);
+
+    // Poll #1 at 2.5s (unchanged -> next at 2.5s), poll #2 at +2.5s (unchanged -> backs off to 5s).
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2500);
+    });
+    expect(conversionApi.getJob).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2500);
+    });
+    expect(conversionApi.getJob).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2500);
+    });
+    expect(conversionApi.getJob).toHaveBeenCalledTimes(2);
+
+    // Poll #3 at +2.5s (total 5s) hits 404 -> displays error and stops polling permanently.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2500);
+    });
+    expect(conversionApi.getJob).toHaveBeenCalledTimes(3);
+    expect(screen.getByText('任务不存在')).toBeTruthy();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30000);
+    });
+    expect(conversionApi.getJob).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
 });

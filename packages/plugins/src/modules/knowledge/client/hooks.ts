@@ -19,6 +19,7 @@ import {
 } from '@keeco/shared/api/types/knowledge';
 import { ApiError } from '@keeco/shared/api/errors';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
+import { keepUnchangedJson } from '@keeco/shared/hooks/useIdlePoll';
 
 type QueryOptions<T> = Omit<UseQueryOptions<T, ApiError>, 'queryKey' | 'queryFn'>;
 
@@ -136,7 +137,16 @@ export function useRefreshKnowledgeDocument(
     onSuccess: async (document, variables, context, mutationContext) => {
       queryClient.setQueryData<KnowledgeDocument[]>(
         queryKeys.knowledge.documents(scope, document.knowledgeBaseId),
-        (current) => current?.map((item) => (item.id === document.id ? document : item))
+        (current) => {
+          if (!current) return current;
+          const index = current.findIndex((item) => item.id === document.id);
+          if (index < 0) return current;
+          const updated = keepUnchangedJson(current[index]!, document);
+          if (updated === current[index]) return current;
+          const next = [...current];
+          next[index] = updated;
+          return next;
+        }
       );
       await options?.onSuccess?.(document, variables, context, mutationContext);
     }

@@ -38,6 +38,11 @@ import {
   useUploadKnowledgeDocument
 } from '@keeco/plugins/knowledge/client/hooks';
 import { ContentState, CopyableText, QueryState } from '@keeco/components/basic';
+import {
+  isRetryablePollError,
+  keepUnchangedJson,
+  useIdlePoll
+} from '@keeco/shared/hooks/useIdlePoll';
 import { marketWorkflowEditorHref } from '@keeco/shared/menu/marketRoutes';
 import { KnowledgeChunksDrawer } from './KnowledgeChunksDrawer';
 import { KnowledgeBaseFormModal, type KnowledgeBaseFormValues } from './KnowledgeBaseFormModal';
@@ -116,21 +121,56 @@ function DocumentsTab({
   // cache, so the interval stops once parsing finishes.
   const documentsRef = useRef(documentsQuery.data ?? []);
   documentsRef.current = documentsQuery.data ?? [];
-  const refreshRef = useRef(refresh.mutate);
-  refreshRef.current = refresh.mutate;
+  const refreshAsyncRef = useRef(refresh.mutateAsync);
+  refreshAsyncRef.current = refresh.mutateAsync;
+  const failedDocIdsRef = useRef(new Set<string>());
+  const parsingIdsKey = useMemo(
+    () =>
+      (documentsQuery.data ?? [])
+        .filter((doc) => doc.status === 'parsing' || doc.status === 'uploaded')
+        .map((doc) => doc.id)
+        .join(','),
+    [documentsQuery.data]
+  );
 
   useEffect(() => {
-    if (!hasParsing || !canManage) return undefined;
-    const tick = () => {
-      for (const doc of documentsRef.current) {
-        if (doc.status === 'parsing' || doc.status === 'uploaded')
-          refreshRef.current({ id: doc.id });
+    failedDocIdsRef.current.clear();
+  }, [base.id]);
+
+  useIdlePoll({
+    enabled: hasParsing && canManage,
+    immediate: false,
+    resetKey: `${base.id}:${parsingIdsKey}`,
+    intervalMs: 3000,
+    idleIntervalsMs: [3000, 6000, 12000],
+    maxErrorIntervalMs: 15000,
+    poll: async ({ signal }) => {
+      const targets = documentsRef.current.filter(
+        (doc) =>
+          (doc.status === 'parsing' || doc.status === 'uploaded') &&
+          !failedDocIdsRef.current.has(doc.id)
+      );
+      if (!targets.length) return 'stop';
+      let changed = false;
+      let transientError: unknown;
+      for (const doc of targets) {
+        if (signal.aborted) return 'stop';
+        try {
+          const updated = await refreshAsyncRef.current({ id: doc.id });
+          if (signal.aborted) return 'stop';
+          if (keepUnchangedJson(doc, updated) !== doc) changed = true;
+        } catch (error) {
+          if (signal.aborted) return 'stop';
+          if (isRetryablePollError(error)) transientError = error;
+          else failedDocIdsRef.current.add(doc.id);
+        }
       }
-    };
-    tick();
-    const timer = window.setInterval(tick, 3000);
-    return () => window.clearInterval(timer);
-  }, [hasParsing, canManage]);
+      const remaining = targets.some((doc) => !failedDocIdsRef.current.has(doc.id));
+      if (!remaining && !changed) return 'stop';
+      if (transientError !== undefined && !changed) throw transientError;
+      return changed ? 'active' : 'idle';
+    }
+  });
 
   async function doUpload(file: File) {
     setUploadCount((count) => count + 1);
