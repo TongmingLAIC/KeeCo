@@ -178,12 +178,25 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
 
   async discardStaging(stagingId: string): Promise<void> {
     const key = stagingKeyForId(stagingId);
+    const errors: unknown[] = [];
     for (const upload of await this.listMultipartUploads(key)) {
       if (upload.key === key) {
-        await this.abortMultipartUpload(key, upload.uploadId);
+        try {
+          await this.abortMultipartUpload(key, upload.uploadId);
+        } catch (error) {
+          errors.push(error);
+        }
       }
     }
-    await this.deleteObject(key);
+    try {
+      await this.deleteObject(key);
+    } catch (error) {
+      errors.push(error);
+    }
+    if (errors.length === 1) throw errors[0];
+    if (errors.length > 1) {
+      throw new AggregateError(errors, `S3 discardStaging failed for ${stagingId}`);
+    }
   }
 
   async listStaging(): Promise<string[]> {
@@ -646,9 +659,14 @@ function decodeXmlEntities(text: string): string {
         const code = entity.startsWith('#x')
           ? Number.parseInt(entity.slice(2), 16)
           : Number.parseInt(entity.slice(1), 10);
-        return Number.isSafeInteger(code) && code >= 0 && code <= 0x10ffff
-          ? String.fromCodePoint(code)
-          : match;
+        const validXmlChar =
+          Number.isSafeInteger(code) &&
+          ((code >= 0x20 && code <= 0xd7ff) ||
+            code === 0x09 ||
+            code === 0x0a ||
+            code === 0x0d ||
+            (code >= 0xe000 && code <= 0x10ffff));
+        return validXmlChar ? String.fromCodePoint(code) : match;
       }
       return XML_NAMED_ENTITIES[entity] ?? match;
     }
