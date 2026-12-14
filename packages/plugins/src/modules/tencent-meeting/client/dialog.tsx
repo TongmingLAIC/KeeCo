@@ -5,10 +5,10 @@ import {
   DisconnectAccountButton
 } from '@keeco/components/basic/ConnectionDialogTitle';
 import { serviceAccountName } from '../../connections/client/ServiceAccountRow';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Badge, Button, Modal } from '@keeco/components/basic';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
-import { keepUnchangedJson, useIdlePoll } from '@keeco/shared/hooks/useIdlePoll';
+import { createPollSignal, keepUnchangedJson, useIdlePoll } from '@keeco/shared/hooks/useIdlePoll';
 import { ExternalLink, ShieldCheck, Video } from 'lucide-react';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { CaldavConnectionDialog } from './caldav-connection';
@@ -87,9 +87,11 @@ export function TencentConnectionDialog({
       authorizationWindow.current = null;
     };
   }, []);
+  const pollSignal = useMemo(() => createPollSignal(), []);
   useIdlePoll({
     enabled: !fallback && (!status || status.phase === 'pending'),
     immediate: !status,
+    signal: pollSignal,
     intervalMs: 1500,
     idleIntervalsMs: [1500, 3000, 6000],
     maxErrorIntervalMs: 15000,
@@ -98,10 +100,11 @@ export function TencentConnectionDialog({
       if (mounted.current)
         setError(cause instanceof Error ? cause.message : '无法读取连接，请重试。');
     },
-    poll: async () => {
+    poll: async ({ signal }) => {
       if (pending.current || fallback) return 'active';
       const previous = statusRef.current;
       const next = await load();
+      if (signal.aborted || !mounted.current) return 'stop';
       if (next.phase !== 'pending') return 'stop';
       return previous && keepUnchangedJson(previous, next) === previous ? 'idle' : 'active';
     }
@@ -182,6 +185,7 @@ export function TencentConnectionDialog({
                 onClick={() =>
                   void run(async () => {
                     await load();
+                    pollSignal.notify();
                   })
                 }
               >

@@ -64,6 +64,7 @@ export function BrowserActivityProvider({
     if (enabled) return;
     sessionsRef.current.clear();
     publishedRef.current = '[]';
+    setLocations([]);
   }, [enabled]);
   useIdlePoll({
     enabled,

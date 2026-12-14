@@ -455,8 +455,10 @@ function SessionLayoutHost({
     const changed = () => setReload((value) => value + 1);
     window.addEventListener('keeco-projects-changed', changed);
     window.addEventListener('keeco-session-metadata-changed', changed);
-    const resumed = () => {
-      if (status === 'authenticated' && document.visibilityState !== 'hidden') changed();
+    const resumed = (event: Event) => {
+      if (status !== 'authenticated' || document.visibilityState === 'hidden') return;
+      if (event.type === 'visibilitychange' && titlePollingActiveRef.current) return;
+      changed();
     };
     window.addEventListener('focus', resumed);
     document.addEventListener('visibilitychange', resumed);
@@ -470,21 +472,32 @@ function SessionLayoutHost({
   const awaitingTitle = sessions.some(
     (entry) => entry.title === '新的会话' && entry.id !== activeSession?.id
   );
+  const titlePollingActive =
+    status === 'authenticated' && (historyVisible || mobileHome) && awaitingTitle;
+  const titlePollingActiveRef = useRef(titlePollingActive);
+  titlePollingActiveRef.current = titlePollingActive;
   const sessionsRef = useRef(sessions);
   sessionsRef.current = sessions;
   // The mounted session reports title changes from its durable stream.
   // Reconcile only placeholders whose page has released that stream.
   useIdlePoll({
-    enabled: status === 'authenticated' && (historyVisible || mobileHome) && awaitingTitle,
+    enabled: titlePollingActive,
     immediate: false,
     resetKey: identity,
     intervalMs: 15_000,
     idleIntervalsMs: [15_000, 30_000, 60_000],
     maxErrorIntervalMs: 60_000,
-    poll: async () => {
+    onError: (cause) => {
+      if (cause instanceof ApiError && [401, 403].includes(cause.status)) {
+        setSessions([]);
+        setCursor(undefined);
+      }
+      setFailedPage('first');
+    },
+    poll: async ({ signal }) => {
       const request = ++historyRequest.current;
       const page = await listSessions({ limit: 50 });
-      if (request !== historyRequest.current) return 'active';
+      if (signal.aborted || request !== historyRequest.current) return 'active';
       const previous = sessionsRef.current;
       const next = keepUnchangedJson(previous, page.sessions);
       if (next !== previous) {
@@ -494,6 +507,7 @@ function SessionLayoutHost({
       setCursor(page.nextCursor);
       setLoadedIdentity(identity);
       historyLoaded.current = true;
+      setFailedPage(undefined);
       return next !== previous ? 'active' : 'idle';
     }
   });

@@ -139,11 +139,12 @@ function DocumentsTab({
 
   useIdlePoll({
     enabled: hasParsing && canManage,
+    immediate: false,
     resetKey: `${base.id}:${parsingIdsKey}`,
     intervalMs: 3000,
     idleIntervalsMs: [3000, 6000, 12000],
     maxErrorIntervalMs: 15000,
-    poll: async () => {
+    poll: async ({ signal }) => {
       const targets = documentsRef.current.filter(
         (doc) =>
           (doc.status === 'parsing' || doc.status === 'uploaded') &&
@@ -153,14 +154,19 @@ function DocumentsTab({
       let changed = false;
       let transientError: unknown;
       for (const doc of targets) {
+        if (signal.aborted) return 'stop';
         try {
           const updated = await refreshAsyncRef.current({ id: doc.id });
+          if (signal.aborted) return 'stop';
           if (keepUnchangedJson(doc, updated) !== doc) changed = true;
         } catch (error) {
+          if (signal.aborted) return 'stop';
           if (isRetryablePollError(error)) transientError = error;
           else failedDocIdsRef.current.add(doc.id);
         }
       }
+      const remaining = targets.some((doc) => !failedDocIdsRef.current.has(doc.id));
+      if (!remaining && !changed) return 'stop';
       if (transientError !== undefined && !changed) throw transientError;
       return changed ? 'active' : 'idle';
     }

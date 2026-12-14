@@ -71,28 +71,34 @@ function EnvironmentView({ projectId }: { projectId: string }) {
       if (signal.aborted) return { changed: false, preparing: false };
       const previousReview = reviewRef.current;
       const previousCache = cacheRef.current;
-      const nextReview =
-        environment.status === 'fulfilled'
-          ? previousReview
-            ? keepUnchangedJson(previousReview, environment.value)
-            : environment.value
-          : undefined;
-      const nextCache =
-        usage.status === 'fulfilled'
-          ? previousCache
-            ? keepUnchangedJson(previousCache, usage.value)
-            : usage.value
-          : undefined;
-      reviewRef.current = nextReview;
-      cacheRef.current = nextCache;
-      setReview(nextReview);
-      setCache(nextCache);
       const failure =
         environment.status === 'rejected'
           ? environment.reason
           : usage.status === 'rejected'
             ? usage.reason
             : undefined;
+      const keepOnRetryableFailure =
+        throwOnFailure && failure !== undefined && isRetryablePollError(failure);
+      const nextReview =
+        environment.status === 'fulfilled'
+          ? previousReview
+            ? keepUnchangedJson(previousReview, environment.value)
+            : environment.value
+          : keepOnRetryableFailure
+            ? previousReview
+            : undefined;
+      const nextCache =
+        usage.status === 'fulfilled'
+          ? previousCache
+            ? keepUnchangedJson(previousCache, usage.value)
+            : usage.value
+          : keepOnRetryableFailure
+            ? previousCache
+            : undefined;
+      reviewRef.current = nextReview;
+      cacheRef.current = nextCache;
+      setReview(nextReview);
+      setCache(nextCache);
       setError(failure !== undefined ? message(failure) : '');
       setLoading(false);
       if (

@@ -42,6 +42,12 @@ const selectedDeviceRefetchInterval = adaptiveRefetchInterval<Directory>({
   backOffInitialError: true,
   shouldRetryError: temporaryDirectoryFailure
 });
+const olderPagesRefetchInterval = adaptiveRefetchInterval<unknown>({
+  activeMs: 15_000,
+  maxMs: 60_000,
+  backOffInitialError: true,
+  shouldRetryError: temporaryDirectoryFailure
+});
 const backgroundDeviceRefetchInterval = adaptiveRefetchInterval<Directory>({
   activeMs: 15_000,
   maxMs: 120_000,
@@ -159,7 +165,7 @@ export function usePeerSessionDirectory(
     },
     getNextPageParam: (group) => group.nextCursor,
     staleTime: 15000,
-    refetchInterval: 15000,
+    refetchInterval: olderPagesRefetchInterval,
     ...retryDirectory
   });
   const loadOlder = () => {

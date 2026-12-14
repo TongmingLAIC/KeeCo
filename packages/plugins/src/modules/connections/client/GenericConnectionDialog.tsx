@@ -200,15 +200,15 @@ export function GenericConnectionDialog({
       open && attempt?.status === 'pending' && !completedFacts && !completionPending
     ),
     immediate: false,
-    resetKey: attempt?.attemptId ?? null,
+    resetKey: `${attempt?.attemptId ?? ''}:${attempt?.step?.kind ?? ''}`,
     intervalMs: attemptIntervalMs,
     maxErrorIntervalMs: 30000,
     wakeOnFocus: true,
-    poll: async () => {
+    poll: async ({ signal }) => {
       const attemptId = attemptRef.current;
       if (!attemptId) return 'stop';
       const next = await viewConnectionAttempt(attemptId);
-      if (attemptRef.current !== attemptId) return 'stop';
+      if (signal.aborted || attemptRef.current !== attemptId) return 'stop';
       const previous = latestAttemptRef.current;
       const stabilized = previous ? keepUnchangedJson(previous, next) : next;
       latestAttemptRef.current = stabilized;

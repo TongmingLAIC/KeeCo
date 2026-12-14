@@ -225,9 +225,9 @@ function SurfaceContents({
     intervalMs: 3000,
     idleIntervalsMs: [3000, 6000, 12000],
     maxErrorIntervalMs: 15000,
-    poll: async () => {
+    poll: async ({ signal }) => {
       const outcome = await readLatestSurface();
-      if (!outcome.pending) return 'stop';
+      if (signal.aborted || !outcome.pending) return 'stop';
       return outcome.changed ? 'active' : 'idle';
     }
   });

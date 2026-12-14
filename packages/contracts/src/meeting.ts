@@ -777,8 +777,15 @@ export function mergeMeetingSnapshot(
   )
     throw new Error('会议转写有缺口，请重新读取。');
   const merged: SessionMeeting = { ...value.meeting, sources };
-  if (previous && previous.id === merged.id && JSON.stringify(previous) === JSON.stringify(merged))
-    return previous;
+  if (previous && previous.id === merged.id && previous.sources.length === merged.sources.length) {
+    if (previous.sources === merged.sources) {
+      const { sources: _prevSources, ...prevMeta } = previous;
+      const { sources: _nextSources, ...nextMeta } = merged;
+      if (JSON.stringify(prevMeta) === JSON.stringify(nextMeta)) return previous;
+    } else if (JSON.stringify(previous) === JSON.stringify(merged)) {
+      return previous;
+    }
+  }
   return merged;
 }
 

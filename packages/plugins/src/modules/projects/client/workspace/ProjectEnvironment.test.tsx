@@ -151,3 +151,47 @@ it('ignores late results from another project and binds nested directories to a 
     )
   );
 });
+
+it('keeps polling with back-off through transient 503 errors while preparing until ready', async () => {
+  vi.useFakeTimers();
+  const transient = Object.assign(new Error('服务暂不可用'), { status: 503 });
+  const preparingReview = { ...review, record, current: true };
+  const readyReview = {
+    ...review,
+    record: { ...record, status: 'prepared' as const },
+    current: true
+  };
+  vi.mocked(api.getProjectEnvironment)
+    .mockResolvedValueOnce(preparingReview)
+    .mockRejectedValueOnce(transient)
+    .mockResolvedValueOnce(readyReview);
+  vi.mocked(api.getProjectEnvironmentCache)
+    .mockResolvedValueOnce({ bytes: 0, archives: 0, limitBytes: 1024, preparing: [record] })
+    .mockRejectedValueOnce(transient)
+    .mockResolvedValueOnce({ bytes: 100, archives: 1, limitBytes: 1024, preparing: [] });
+
+  render(<ProjectEnvironment projectId="p" />);
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(api.getProjectEnvironment).toHaveBeenCalledTimes(1);
+
+  // First poll tick hits transient 503 -> preserves preparing state so polling stays enabled.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2000);
+  });
+  expect(api.getProjectEnvironment).toHaveBeenCalledTimes(2);
+
+  // Back-off retry succeeds and transitions to prepared, stopping further polling.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2000);
+  });
+  expect(api.getProjectEnvironment).toHaveBeenCalledTimes(3);
+  expect(screen.getByText('已就绪')).toBeTruthy();
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(30000);
+  });
+  expect(api.getProjectEnvironment).toHaveBeenCalledTimes(3);
+});

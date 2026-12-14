@@ -215,5 +215,86 @@ describe('useIdlePoll', () => {
     expect(keepUnchangedJson(prev, { a: 1, nested: ['x'] })).toBe(prev);
     const changed = { a: 2, nested: ['x'] };
     expect(keepUnchangedJson(prev, changed)).toBe(changed);
+
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+    expect(keepUnchangedJson(prev as Record<string, unknown>, circular)).toBe(circular);
+  });
+
+  it('does not tear down polling when immediate flips dynamically and preserves signal wake-ups over stale stop', async () => {
+    const signal = createPollSignal();
+    let resolvePass: ((value: 'idle' | 'stop') => void) | undefined;
+    const poll = vi.fn(
+      (_ctx: { signal: AbortSignal }) =>
+        new Promise<'idle' | 'stop'>((resolve) => {
+          resolvePass = resolve;
+        })
+    );
+
+    const view = render(
+      <Harness
+        immediate
+        intervalMs={1000}
+        idleIntervalsMs={[1000, 3000]}
+        signal={signal}
+        poll={poll}
+      />
+    );
+    await act(async () => {});
+    expect(poll).toHaveBeenCalledTimes(1);
+
+    // Flipping immediate from true to false mid-flight must not abort or restart the effect.
+    view.rerender(
+      <Harness
+        immediate={false}
+        intervalMs={1000}
+        idleIntervalsMs={[1000, 3000]}
+        signal={signal}
+        poll={poll}
+      />
+    );
+    expect(poll.mock.calls[0]?.[0]?.signal.aborted).toBe(false);
+
+    // Signal arrives while pass #1 is in flight; even if pass #1 returns stale 'stop',
+    // the signal wake-up must still schedule a fresh pass.
+    await act(async () => {
+      signal.notify();
+    });
+    await act(async () => {
+      resolvePass?.('stop');
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(poll).toHaveBeenCalledTimes(2);
+
+    // Unmounting aborts the active pass.
+    view.unmount();
+    expect(poll.mock.calls[1]?.[0]?.signal.aborted).toBe(true);
+  });
+
+  it('still delivers local signal notifications when BroadcastChannel throws', () => {
+    const original = globalThis.BroadcastChannel;
+    Object.defineProperty(globalThis, 'BroadcastChannel', {
+      configurable: true,
+      value: class BrokenBroadcastChannel {
+        constructor() {
+          throw new Error('SecurityError');
+        }
+      }
+    });
+    try {
+      const signal = createPollSignal({ channelName: 'restricted-channel' });
+      const listener = vi.fn();
+      const unsubscribe = signal.subscribe(listener);
+      signal.notify();
+      expect(listener).toHaveBeenCalledTimes(1);
+      unsubscribe();
+    } finally {
+      Object.defineProperty(globalThis, 'BroadcastChannel', {
+        configurable: true,
+        value: original
+      });
+    }
   });
 });

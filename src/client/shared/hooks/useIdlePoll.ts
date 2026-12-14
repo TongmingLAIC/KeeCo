@@ -20,16 +20,24 @@ export function createPollSignal(options?: { channelName?: string }): PollSignal
 
   const ensureChannel = () => {
     if (!channelName || sharedChannel || typeof BroadcastChannel !== 'function') return;
-    const channel = new BroadcastChannel(channelName);
-    channel.onmessage = (event) => {
-      if (event.data === 'changed') emitLocal();
-    };
-    sharedChannel = channel;
+    try {
+      const channel = new BroadcastChannel(channelName);
+      channel.onmessage = (event) => {
+        if (event.data === 'changed') emitLocal();
+      };
+      sharedChannel = channel;
+    } catch {
+      /* Restricted origins may deny BroadcastChannel; local wake-ups still work. */
+    }
   };
 
   const releaseChannelIfIdle = () => {
     if (listeners.size > 0 || !sharedChannel) return;
-    sharedChannel.close();
+    try {
+      sharedChannel.close();
+    } catch {
+      /* Ignore channel close errors on teardown. */
+    }
     sharedChannel = undefined;
   };
 
@@ -44,9 +52,21 @@ export function createPollSignal(options?: { channelName?: string }): PollSignal
     },
     notify() {
       if (channelName && typeof BroadcastChannel === 'function') {
-        const channel = sharedChannel ?? new BroadcastChannel(channelName);
-        channel.postMessage('changed');
-        if (!sharedChannel) channel.close();
+        let ephemeral: BroadcastChannel | undefined;
+        try {
+          const channel = sharedChannel ?? (ephemeral = new BroadcastChannel(channelName));
+          channel.postMessage('changed');
+        } catch {
+          /* Restricted origins may deny BroadcastChannel; still notify local subscribers. */
+        } finally {
+          if (ephemeral) {
+            try {
+              ephemeral.close();
+            } catch {
+              /* Ignore ephemeral channel close errors. */
+            }
+          }
+        }
       }
       emitLocal();
     }
@@ -68,7 +88,11 @@ export function isRetryablePollError(error: unknown): boolean {
 /** Preserves the previous reference when fresh poll JSON has identical value. */
 export function keepUnchangedJson<T>(previous: T, next: T): T {
   if (Object.is(previous, next)) return previous;
-  return JSON.stringify(previous) === JSON.stringify(next) ? previous : next;
+  try {
+    return JSON.stringify(previous) === JSON.stringify(next) ? previous : next;
+  } catch {
+    return next;
+  }
 }
 
 export function isDocumentHidden(): boolean {
@@ -130,6 +154,8 @@ export function useIdlePoll(options: IdlePollOptions): void {
 
   const pollRef = useRef(poll);
   pollRef.current = poll;
+  const immediateRef = useRef(immediate);
+  immediateRef.current = immediate;
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
   const shouldRetryErrorRef = useRef(shouldRetryError);
@@ -153,6 +179,7 @@ export function useIdlePoll(options: IdlePollOptions): void {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let activePass: AbortController | undefined;
     let demanded = false;
+    let signalWakeWhileInFlight = false;
     let idleCount = 0;
     let errorCount = 0;
 
@@ -180,13 +207,13 @@ export function useIdlePoll(options: IdlePollOptions): void {
       clearTimeout(timer);
       timer = undefined;
       if (disposed || stopped || isDocumentHidden()) return;
-      timer = setTimeout(
-        () => {
-          timer = undefined;
-          void runPass();
-        },
-        Math.max(0, delayMs)
-      );
+      const safeDelay = Number.isFinite(delayMs)
+        ? Math.max(0, delayMs)
+        : Math.max(0, intervalRef.current);
+      timer = setTimeout(() => {
+        timer = undefined;
+        void runPass();
+      }, safeDelay);
     };
 
     const runPass = async () => {
@@ -228,6 +255,10 @@ export function useIdlePoll(options: IdlePollOptions): void {
       } finally {
         if (activePass === pass) {
           activePass = undefined;
+          if (signalWakeWhileInFlight) {
+            stopped = false;
+            signalWakeWhileInFlight = false;
+          }
           if (!disposed && !stopped && !isDocumentHidden()) {
             const immediateFollowUp = demanded;
             demanded = false;
@@ -248,6 +279,7 @@ export function useIdlePoll(options: IdlePollOptions): void {
       if (isDocumentHidden()) return;
       if (activePass) {
         demanded = true;
+        if (recoverStopped) signalWakeWhileInFlight = true;
       } else {
         clearTimeout(timer);
         timer = undefined;
@@ -260,6 +292,7 @@ export function useIdlePoll(options: IdlePollOptions): void {
       timer = undefined;
       if (isDocumentHidden()) {
         demanded = false;
+        signalWakeWhileInFlight = false;
         activePass?.abort();
         activePass = undefined;
       } else {
@@ -275,7 +308,7 @@ export function useIdlePoll(options: IdlePollOptions): void {
     if (wakeOnOnline) window.addEventListener('online', onFocusOrOnline);
 
     if (!isDocumentHidden()) {
-      if (immediate) void runPass();
+      if (immediateRef.current) void runPass();
       else schedule(intervalRef.current);
     }
 
@@ -289,5 +322,5 @@ export function useIdlePoll(options: IdlePollOptions): void {
       if (wakeOnFocus) window.removeEventListener('focus', onFocusOrOnline);
       if (wakeOnOnline) window.removeEventListener('online', onFocusOrOnline);
     };
-  }, [enabled, immediate, resetKey, signal, wakeOnFocus, wakeOnOnline]);
+  }, [enabled, resetKey, signal, wakeOnFocus, wakeOnOnline]);
 }

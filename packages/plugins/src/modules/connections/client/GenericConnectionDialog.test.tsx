@@ -1046,25 +1046,30 @@ it('pauses pending attempt polling while hidden and stops on permanent 404', asy
   );
   await flush();
 
-  Object.defineProperty(document, 'hidden', { value: true, configurable: true });
-  Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
-  await act(async () => {
-    document.dispatchEvent(new Event('visibilitychange'));
-    await vi.advanceTimersByTimeAsync(15000);
-  });
-  expect(mocks.view).not.toHaveBeenCalled();
+  try {
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(15000);
+    });
+    expect(mocks.view).not.toHaveBeenCalled();
 
-  Object.defineProperty(document, 'hidden', { value: false, configurable: true });
-  Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
-  await act(async () => {
-    document.dispatchEvent(new Event('visibilitychange'));
-  });
-  expect(mocks.view).toHaveBeenCalledTimes(1);
+    Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(mocks.view).toHaveBeenCalledTimes(1);
 
-  // Permanent 404 stops further polling instead of retrying every 3s forever.
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(30000);
-  });
-  expect(mocks.view).toHaveBeenCalledTimes(1);
-  view.unmount();
+    // Permanent 404 stops further polling instead of retrying every 3s forever.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30000);
+    });
+    expect(mocks.view).toHaveBeenCalledTimes(1);
+  } finally {
+    Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    view.unmount();
+  }
 });

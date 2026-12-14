@@ -164,11 +164,11 @@ function ScopedExperienceSkillDraft({
     onError: (reason) => {
       if (alive.current) setError(messageOf(reason));
     },
-    poll: async () => {
+    poll: async ({ signal }) => {
       const currentJob = jobRef.current;
       if (!currentJob?.id) return 'stop';
       const next = await conversionApi.getJob(currentJob.id);
-      if (!alive.current || jobRef.current?.id !== currentJob.id) return 'stop';
+      if (signal.aborted || !alive.current || jobRef.current?.id !== currentJob.id) return 'stop';
       const stabilized = keepUnchangedJson(currentJob, next);
       if (stabilized !== currentJob) {
         jobRef.current = stabilized;

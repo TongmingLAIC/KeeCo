@@ -273,13 +273,14 @@ export function RepositoryAuthorization({
     window.addEventListener('focus', refocus);
     return () => window.removeEventListener('focus', refocus);
   }, [status?.phase]);
+  const [retryEpoch, setRetryEpoch] = useState(0);
   const shouldPoll = Boolean(status && pollingPhases.includes(status.phase));
   useEffect(() => {
     if (shouldPoll) waiting.current = true;
   }, [shouldPoll]);
   useIdlePoll({
     enabled: shouldPoll,
-    resetKey: `${path}:${status?.phase ?? ''}:${Boolean(disabled)}`,
+    resetKey: `${path}:${connectionId ?? ''}:${status?.phase ?? ''}:${Boolean(disabled)}:${retryEpoch}`,
     intervalMs: 1500,
     idleIntervalsMs: [1500, 3000, 6000],
     maxErrorIntervalMs: 15000,
@@ -287,14 +288,15 @@ export function RepositoryAuthorization({
     onError: () => {
       if (mounted.current) setError('无法读取授权状态，请重试。');
     },
-    poll: async () => {
+    poll: async ({ signal }) => {
       if (pending.current || !mounted.current) return 'active';
       const previous = statusRef.current;
       const next = await load();
-      if (!mounted.current) return 'stop';
+      if (signal.aborted || !mounted.current) return 'stop';
       if (next.phase === 'ready') {
         await run(() => complete());
-        return 'stop';
+        if (delivered.current || statusRef.current?.phase !== 'ready') return 'stop';
+        return 'idle';
       }
       if (next.phase === 'connected' && next.connection && !delivered.current) {
         waiting.current = false;
@@ -338,7 +340,10 @@ export function RepositoryAuthorization({
       onClick={() =>
         void run(async () => {
           if (selecting && !repositoryPage) await loadRepositories(1);
-          else await load();
+          else {
+            await load();
+            setRetryEpoch((value) => value + 1);
+          }
         })
       }
     >
