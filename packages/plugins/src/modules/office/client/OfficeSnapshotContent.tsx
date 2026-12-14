@@ -213,6 +213,20 @@ function WordSnapshot({
         const paddingRight = mirrored
           ? (layout?.marginLeftPt ?? 90) + gutter
           : (layout?.marginRightPt ?? 90);
+        // w:vAlign distributes the body between the header and footer; `top`
+        // (the default) leaves the normal flow, matching the paper.
+        const verticalAlign =
+          layout?.pageVerticalAlign && layout.pageVerticalAlign !== 'top'
+            ? layout.pageVerticalAlign
+            : undefined;
+        const bodyJustify =
+          verticalAlign === 'center'
+            ? 'center'
+            : verticalAlign === 'bottom'
+              ? 'flex-end'
+              : verticalAlign === 'both'
+                ? 'space-between'
+                : undefined;
         return (
           <article
             key={index}
@@ -236,7 +250,10 @@ function WordSnapshot({
                 : {}),
               // w:background fills every page; the snapshot paints it directly.
               background: inspect.documentBackground,
-              fontFamily: wordFontFamily({})
+              fontFamily: wordFontFamily({}),
+              // A vAlign page stacks its header, body and footer in a column so
+              // the body can be pushed toward the center or bottom.
+              ...(verticalAlign ? { display: 'flex', flexDirection: 'column' } : {})
             }}
           >
             <OfficeWordPageStory
@@ -265,10 +282,22 @@ function WordSnapshot({
             />
             <div
               style={
-                layout?.columns && layout.columns > 1
+                verticalAlign || (layout?.columns && layout.columns > 1)
                   ? {
-                      columnCount: layout.columns,
-                      columnGap: `${layout.columnSpacePt ?? 36}pt`
+                      ...(verticalAlign
+                        ? {
+                            flex: 1,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            justifyContent: bodyJustify
+                          }
+                        : {}),
+                      ...(layout?.columns && layout.columns > 1
+                        ? {
+                            columnCount: layout.columns,
+                            columnGap: `${layout.columnSpacePt ?? 36}pt`
+                          }
+                        : {})
                     }
                   : undefined
               }
