@@ -410,6 +410,43 @@ it('rotates, indents and aligns a snapshot cell by its format', async () => {
   expect(superCell.style.verticalAlign).toBe('super');
 });
 
+it('hides the snapshot gridlines when the sheet turns them off', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 3, columnCount: 3, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 3,
+            columnCount: 3,
+            showGridLines: false,
+            cells: [{ cell: 'A1', value: 'A1-值' }]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('A1-值');
+  const table = document.querySelector('.office-snapshot-grid table') as HTMLTableElement;
+  expect(table.classList.contains('is-gridlines-hidden')).toBe(true);
+});
+
 it('draws a snapshot cell border with its weight and style', async () => {
   const view: OfficeDocument = {
     documentId: 'sheet-doc',

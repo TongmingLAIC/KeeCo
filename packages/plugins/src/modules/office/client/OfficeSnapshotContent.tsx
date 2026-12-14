@@ -428,6 +428,9 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
       ) : (
         <div className="office-snapshot-grid">
           <table
+            // sheetView@showGridLines=false hides the on-screen grid; a cell
+            // with its own border still draws it, matching the grid.
+            className={current?.sheet?.showGridLines === false ? 'is-gridlines-hidden' : undefined}
             // sheetView@rightToLeft lays the sheet out right-to-left, so column
             // A sits at the right and the row-number column at the edge.
             style={current?.sheet?.rightToLeft ? { direction: 'rtl' } : undefined}
