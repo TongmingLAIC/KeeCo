@@ -808,13 +808,19 @@ export async function composeHostServices(d: IdentityScope) {
         // Prove the voice through whichever synthesizer the protocol declared.
         const prove =
           resolved.speechCues === 'word-timeline'
-            ? gatewayTtsSynthesizeTimeline(ttsOptions, resolved.binding)({
+            ? gatewayTtsSynthesizeTimeline(
+                ttsOptions,
+                resolved.binding
+              )({
                 text: '测试',
                 model: resolved.binding.route.upstreamModelId,
                 voice,
                 signal
               }).then((speech) => speech.audio)
-            : gatewayTtsSynthesize(ttsOptions, resolved.binding)({
+            : gatewayTtsSynthesize(
+                ttsOptions,
+                resolved.binding
+              )({
                 text: '测试',
                 model: resolved.binding.route.upstreamModelId,
                 voice,
