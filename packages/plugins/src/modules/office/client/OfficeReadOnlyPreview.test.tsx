@@ -643,6 +643,11 @@ it('marks deferred spreadsheet formulas for recalculation instead of their stale
   // The deferred formula announces its state; its stale cached 99 never shows.
   expect(sheet.textContent).toContain('待重算');
   expect(sheet.textContent).not.toContain('99');
+  // The cell tooltip keeps the formula and explains why the result is deferred.
+  const deferredCell = screen.getByText('待重算').closest('td') as HTMLTableCellElement;
+  expect(deferredCell.title).toBe(
+    '=[1]Data!A1 · 公式包含当前计算引擎不支持的引用、函数或结果类型。'
+  );
   expect(screen.getByText('7')).toBeTruthy();
 });
 

@@ -36,6 +36,7 @@ import {
   sheetColumnName,
   sheetDiagonalBorderImage,
   sheetFillPatternImage,
+  sheetFormulaTitle,
   sheetReferenceRange
 } from '@keeco/plugins/documents/client/officeSheetEditing';
 import { sheetTableCellFormat } from './officeSheetTableStyle';
@@ -684,7 +685,7 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                         key={column}
                         rowSpan={merge ? merge.bottom - merge.top + 1 : undefined}
                         colSpan={merge ? merge.right - merge.left + 1 : undefined}
-                        title={value?.formula ? `=${value.formula}` : undefined}
+                        title={sheetFormulaTitle(value)}
                         style={{
                           backgroundColor: format?.fillColor,
                           backgroundImage:

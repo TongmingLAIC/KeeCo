@@ -23,6 +23,19 @@ export function sheetColumnName(column: number): string {
   return name;
 }
 
+/** The hover text for a formula cell: the formula itself, plus — when the
+ * engine deferred the result — why it could not yet produce a trustworthy
+ * value. Undefined for ordinary cells. */
+export function sheetFormulaTitle(cell?: {
+  formula?: string;
+  calculation?: string;
+  calculationReason?: string;
+}): string | undefined {
+  if (!cell?.formula) return undefined;
+  if (cell.calculation !== 'deferred') return `=${cell.formula}`;
+  return `=${cell.formula} · ${cell.calculationReason ?? '结果待重算'}`;
+}
+
 function parseSheetRange(value: string, maxCells?: number) {
   const parts = value.trim().toUpperCase().split(':');
   if (parts.length > 2) return;

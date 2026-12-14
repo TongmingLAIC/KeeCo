@@ -139,6 +139,7 @@ import {
   sheetFormatPatch,
   sheetFindCell,
   sheetFindMatches,
+  sheetFormulaTitle,
   sheetNumberFormat,
   sheetNumberFormatOptions,
   sheetReplaceValues,
@@ -7958,7 +7959,7 @@ export function OfficeSheetEditor({
                             }
                             title={
                               value?.formula
-                                ? `=${value.formula}${value.calculation === 'deferred' ? ' · 结果待重算' : ''}`
+                                ? sheetFormulaTitle(value)
                                 : cellLink
                                   ? `${cellLink} · Ctrl/⌘ 单击打开`
                                   : undefined
