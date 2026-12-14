@@ -313,6 +313,27 @@ export function OfficeSheetPrintPreview({
           ) : null}
           <tbody>{bodyRows.map(renderRow)}</tbody>
         </table>
+        {sheet.charts?.length ? (
+          <div className="office-sheet-print-charts" aria-label={interfaceCopy('图表')}>
+            {sheet.charts.map((chart) =>
+              chart.svg ? (
+                <figure key={chart.chartId} className="office-sheet-print-chart">
+                  <img
+                    alt={
+                      chart.dataSourceDeleted?.length || chart.titleSourceDeleted
+                        ? `${chart.title || chart.name}（${interfaceCopy('数据源已删除')}）`
+                        : chart.title || chart.name
+                    }
+                    src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(chart.svg)}`}
+                  />
+                  {chart.title || chart.name ? (
+                    <figcaption>{chart.title || chart.name}</figcaption>
+                  ) : null}
+                </figure>
+              ) : null
+            )}
+          </div>
+        ) : null}
       </div>
       <nav className="office-sheet-print-nav" aria-label={interfaceCopy('打印操作')}>
         <span>

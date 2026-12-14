@@ -440,6 +440,38 @@ it('repeats the print title rows on every page as a header block', () => {
   expect(bodyRows.map((row) => row.textContent).join('|')).toContain('铅笔');
 });
 
+it('prints a sheet chart below the value grid', () => {
+  const charted = {
+    ...sheet,
+    charts: [
+      {
+        chartId: 'rId1',
+        name: 'Chart 1',
+        title: '销量',
+        row: 1,
+        column: 1,
+        offsetX: 0,
+        offsetY: 0,
+        svg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>'
+      }
+    ]
+  } as unknown as XlsxSheet;
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={charted}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const gallery = container.querySelector('.office-sheet-print-charts') as HTMLElement;
+  expect(gallery).toBeTruthy();
+  const image = gallery.querySelector('img') as HTMLImageElement;
+  expect(image.getAttribute('alt')).toBe('销量');
+  expect(image.getAttribute('src')?.startsWith('data:image/svg+xml')).toBe(true);
+  expect(gallery.textContent).toContain('销量');
+});
+
 it('starts a new page after a manual row page break', () => {
   const broken = {
     ...sheet,
