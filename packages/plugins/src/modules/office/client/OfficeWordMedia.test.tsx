@@ -353,6 +353,51 @@ it('pads a table cell by its native inner margin', () => {
   );
 });
 
+it('pads a table cell by the table cell margins when it sets none', () => {
+  const table: DocxBlock = {
+    blockId: 't1',
+    type: 'table',
+    rows: 1,
+    columns: 2,
+    cellMarginsPt: { top: 1, right: 2, bottom: 3, left: 4 },
+    cells: [
+      {
+        row: 0,
+        column: 0,
+        rowSpan: 1,
+        columnSpan: 1,
+        children: [{ type: 'paragraph', blockId: 'p1' }]
+      },
+      // A cell with its own margin keeps it instead of the table default.
+      {
+        row: 0,
+        column: 1,
+        rowSpan: 1,
+        columnSpan: 1,
+        cellMarginPt: 6,
+        children: [{ type: 'paragraph', blockId: 'p2' }]
+      }
+    ]
+  };
+  render(
+    <OfficeWordTable
+      table={table}
+      blocks={[
+        { blockId: 'p1', type: 'cell', table: 't1', text: '继承' },
+        { blockId: 'p2', type: 'cell', table: 't1', text: '自有' },
+        table
+      ]}
+      renderParagraph={(block) => <p key={block.blockId}>{block.text}</p>}
+    />
+  );
+  expect((screen.getByText('继承').closest('td') as HTMLTableCellElement).style.padding).toBe(
+    '1pt 2pt 3pt 4pt'
+  );
+  expect((screen.getByText('自有').closest('td') as HTMLTableCellElement).style.padding).toBe(
+    '6pt'
+  );
+});
+
 it('shrinks fit-text cell type and frames a boxed cell in the ink colour', () => {
   const table: DocxBlock = {
     blockId: 't1',
