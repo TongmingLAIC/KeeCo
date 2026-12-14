@@ -406,15 +406,31 @@ export function WordReader({
                   : undefined
           }}
         >
+          {(() => {
+            // The table grid sizes each column; a full-width table distributes
+            // the stored widths as percentages of their total.
+            const grid = block.gridWidthsPt;
+            const total = grid?.reduce((sum, width) => sum + width, 0);
+            const columnCount = Math.max(...block.cells!.map((cell) => cell.column)) + 1;
+            return grid && total && grid.length === columnCount ? (
+              <colgroup>
+                {grid.map((width, index) => (
+                  <col key={index} style={{ width: `${(width / total) * 100}%` }} />
+                ))}
+              </colgroup>
+            ) : null;
+          })()}
           <tbody>
             {rows.map((row) => (
               <tr
                 key={row}
-                style={
-                  rowStyleAt(row)?.heightPt && rowStyleAt(row)!.heightRule !== 'auto'
+                style={{
+                  ...(rowStyleAt(row)?.heightPt && rowStyleAt(row)!.heightRule !== 'auto'
                     ? { height: `${rowStyleAt(row)!.heightPt}pt` }
-                    : undefined
-                }
+                    : {}),
+                  // cantSplit keeps the whole row on one page across a print break.
+                  ...(rowStyleAt(row)?.cantSplit ? { breakInside: 'avoid' as const } : {})
+                }}
               >
                 {block
                   .cells!.filter((cell) => cell.row === row && !cell.mergedInto)
