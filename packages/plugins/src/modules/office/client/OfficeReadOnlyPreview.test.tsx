@@ -409,6 +409,54 @@ it('repeats leading header rows in a read-only Word table as a thead', async () 
   expect(table.querySelector('tbody')?.textContent).toBe('正文行');
 });
 
+it('draws a read-only Word table direct border as box or outer', async () => {
+  const table = (border: 'box' | 'outer') => ({
+    blockId: 't1',
+    type: 'table' as const,
+    border,
+    cells: [
+      {
+        row: 0,
+        column: 0,
+        rowSpan: 1,
+        columnSpan: 1,
+        children: [{ type: 'paragraph' as const, blockId: 'p2' }]
+      }
+    ]
+  });
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'docx',
+    result: {
+      inspect: {
+        blocks: [table('box'), { blockId: 'p2', type: 'paragraph', text: '内容' }]
+      }
+    }
+  });
+  const boxed = render(<OfficeReadOnlyPreview name="notes.docx" documentId={base.documentId} />);
+  await screen.findByText('内容');
+  expect((screen.getByText('内容').closest('td') as HTMLTableCellElement).style.border).toBe(
+    '1px solid'
+  );
+  boxed.unmount();
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'docx',
+    result: {
+      inspect: {
+        blocks: [table('outer'), { blockId: 'p2', type: 'paragraph', text: '内容' }]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="notes.docx" documentId={base.documentId} />);
+  await screen.findByText('内容');
+  const outer = screen.getByRole('table') as HTMLTableElement;
+  expect(outer.style.border).toBe('1px solid');
+  expect((screen.getByText('内容').closest('td') as HTMLTableCellElement).style.borderStyle).toBe(
+    'none'
+  );
+});
+
 it('applies autofit and shows merge warnings on a read-only Word table', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,
