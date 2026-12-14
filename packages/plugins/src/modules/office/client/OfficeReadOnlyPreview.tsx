@@ -32,6 +32,7 @@ import { z } from 'zod';
 import { useOfficeSheetWindow } from './useOfficeSheetWindow';
 import { OfficeSheetCellText } from './OfficeSheetCellText';
 import {
+  sheetCellTextAlign,
   sheetDiagonalBorderImage,
   sheetFillPatternImage,
   sheetFormulaTitle,
@@ -781,7 +782,7 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
           .join(', ') || undefined,
       backgroundSize: fillPattern?.size,
       whiteSpace: format.wrapText ? 'pre-wrap' : undefined,
-      textAlign: format.align as CSSProperties['textAlign'],
+      textAlign: sheetCellTextAlign(format.align),
       // Each alignment@indent level steps the text in ~3 characters.
       paddingInlineStart: format.indent && format.indent > 0 ? `${format.indent * 3}ch` : undefined,
       // readingOrder 2 lays the cell text out right-to-left; 1 is LTR.

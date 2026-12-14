@@ -23,6 +23,28 @@ export function sheetColumnName(column: number): string {
   return name;
 }
 
+/** A cell's horizontal alignment as a CSS text-align value. The engine passes
+ *  alignment@horizontal through verbatim, so an imported sheet can carry the
+ *  Excel-only values CSS does not know: distributed maps to justify (two-end
+ *  alignment), centerContinuous to center, and fill has no CSS equivalent. */
+export function sheetCellTextAlign(
+  align: string | undefined
+): 'left' | 'right' | 'center' | 'justify' | undefined {
+  switch (align) {
+    case 'left':
+    case 'right':
+    case 'center':
+    case 'justify':
+      return align;
+    case 'distributed':
+      return 'justify';
+    case 'centerContinuous':
+      return 'center';
+    default:
+      return undefined;
+  }
+}
+
 /** The hover text for a formula cell: the formula itself, plus — when the
  * engine deferred the result — why it could not yet produce a trustworthy
  * value. Undefined for ordinary cells. */
