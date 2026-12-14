@@ -2972,8 +2972,11 @@ function dimensionView(
     heights.set(number, height);
     if (['1', 'true'].includes(attr(row, 'hidden') ?? '')) hiddenRows.push(number);
   }
+  // sheetFormatPr@zeroHeight collapses every row without its own height to zero,
+  // so the default-height rows a viewer would hide read as height 0.
+  const defaultRowHeight = zeroHeight ? 0 : defaultRow;
   for (let row = window.rowStart; row < window.rowStart + window.rowCount; row += 1)
-    rowHeights[row] = heights.get(row) ?? defaultRow;
+    rowHeights[row] = heights.get(row) ?? defaultRowHeight;
   return {
     columnWidths,
     rowHeights,
