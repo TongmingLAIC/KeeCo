@@ -317,8 +317,11 @@ it('prints a cell with its indent, reading order and superscript', () => {
   const cell = [...container.querySelectorAll<HTMLTableCellElement>('td')].find(
     (td) => td.textContent === '注'
   )!;
-  expect(cell.style.paddingInlineStart).toBe('6ch');
-  expect(cell.style.direction).toBe('rtl');
+  // Indent and reading order ride on the text span; super/subscript rides on
+  // the cell so it positions the inline text.
+  const text = cell.querySelector('span') as HTMLSpanElement;
+  expect(text.style.paddingInlineStart).toBe('6ch');
+  expect(text.style.direction).toBe('rtl');
   expect(cell.style.verticalAlign).toBe('super');
 });
 
@@ -337,6 +340,18 @@ it('prints a cell fill pattern and diagonal rule', () => {
   // The diagonal stroke layers over the fill pattern.
   expect(cell.style.backgroundImage).toContain('linear-gradient(');
   expect(cell.style.backgroundImage).toContain('repeating-linear-gradient(45deg');
+});
+
+it('prints a rotated cell through the shared rotated reading view', () => {
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={new Map([['A1', { value: '旋转' }]])}
+      cellFormat={() => ({ textRotation: 45 })}
+      onClose={() => {}}
+    />
+  );
+  expect(container.querySelector('[data-cell-rotation="45"]')).not.toBeNull();
 });
 
 it('skips hidden rows and columns, including auto-filter-hidden rows', () => {
