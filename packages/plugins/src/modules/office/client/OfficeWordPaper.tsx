@@ -104,7 +104,10 @@ export function OfficeWordPaper({
           ...wordTextStyle(format),
           ...wordParagraphStyle(format),
           fontSize: format.fontSizePt ? `${format.fontSizePt}pt` : undefined,
-          borderBottom: format.border === 'horizontal' ? '1px solid currentColor' : undefined
+          borderBottom: format.border === 'horizontal' ? '1px solid currentColor' : undefined,
+          // A column break flows the following content into the next column of a
+          // multi-column section; a single-column body ignores it.
+          ...(block.columnBreak ? { breakAfter: 'column' as const } : {})
         }}
       >
         {block.list?.label ? (

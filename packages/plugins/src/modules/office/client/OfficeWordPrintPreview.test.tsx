@@ -320,6 +320,40 @@ it('flows the body across the section column count with its column gap', () => {
   expect(single.style.columnCount).toBe('');
 });
 
+it('breaks the following content into the next column at a column break', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeWordPrintPreview
+      blocks={[
+        {
+          blockId: 'p1',
+          type: 'paragraph',
+          text: '第一栏',
+          columnBreak: true,
+          runs: [{ text: '第一栏' }]
+        },
+        { blockId: 'p2', type: 'paragraph', text: '第二栏', runs: [{ text: '第二栏' }] }
+      ]}
+      layout={
+        {
+          pageSize: 'A4',
+          orientation: 'portrait',
+          widthPt: 595,
+          heightPt: 842,
+          columns: 2
+        } as never
+      }
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const first = screen.getByText('第一栏').closest('p') as HTMLParagraphElement;
+  expect(first.style.breakAfter).toBe('column');
+  const second = screen.getByText('第二栏').closest('p') as HTMLParagraphElement;
+  expect(second.style.breakAfter).toBe('');
+});
+
 it('keeps a paragraph with its next and its lines together on the page', () => {
   const onClose = vi.fn();
   render(
