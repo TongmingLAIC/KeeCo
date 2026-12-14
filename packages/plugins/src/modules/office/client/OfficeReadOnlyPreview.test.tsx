@@ -288,6 +288,47 @@ it('sizes and aligns a read-only Word table by its table properties', async () =
   expect(table.style.marginRight).toBe('auto');
 });
 
+it('repeats leading header rows in a read-only Word table as a thead', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'docx',
+    result: {
+      inspect: {
+        blocks: [
+          {
+            blockId: 't1',
+            type: 'table',
+            rowStyles: [{ row: 0, repeatHeader: true }],
+            cells: [
+              {
+                row: 0,
+                column: 0,
+                rowSpan: 1,
+                columnSpan: 1,
+                children: [{ type: 'paragraph', blockId: 'p0' }]
+              },
+              {
+                row: 1,
+                column: 0,
+                rowSpan: 1,
+                columnSpan: 1,
+                children: [{ type: 'paragraph', blockId: 'p1' }]
+              }
+            ]
+          },
+          { blockId: 'p0', type: 'paragraph', text: '表头' },
+          { blockId: 'p1', type: 'paragraph', text: '正文行' }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="notes.docx" documentId={base.documentId} />);
+  await screen.findByText('表头');
+  const table = screen.getByRole('table');
+  expect(table.querySelector('thead')?.textContent).toBe('表头');
+  expect(table.querySelector('tbody')?.textContent).toBe('正文行');
+});
+
 it('sizes a read-only Word table row by its stored height', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,
