@@ -333,6 +333,8 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
     merges.find(
       (area) => column >= area.left && column <= area.right && row >= area.top && row <= area.bottom
     );
+  // sheetView@showRowColHeaders=false drops the row/column headers from the grid.
+  const hideHeaders = current?.sheet?.showRowColHeaders === false;
   return (
     <div className="office-snapshot-sheet">
       <nav className="tm-option-switch" aria-label={interfaceCopy('快照工作表')}>
@@ -403,7 +405,7 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
             style={current?.sheet?.rightToLeft ? { direction: 'rtl' } : undefined}
           >
             <colgroup>
-              <col />
+              {hideHeaders ? null : <col />}
               {Array.from({ length: columns }, (_, column) => {
                 // A custom column width renders at its native size; the default
                 // width falls back to the CSS min-width.
@@ -414,14 +416,16 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                 );
               })}
             </colgroup>
-            <thead>
-              <tr>
-                <th />
-                {Array.from({ length: columns }, (_, column) => (
-                  <th key={column}>{sheetColumnName(position.columnStart + column)}</th>
-                ))}
-              </tr>
-            </thead>
+            {hideHeaders ? null : (
+              <thead>
+                <tr>
+                  <th />
+                  {Array.from({ length: columns }, (_, column) => (
+                    <th key={column}>{sheetColumnName(position.columnStart + column)}</th>
+                  ))}
+                </tr>
+              </thead>
+            )}
             <tbody>
               {Array.from({ length: rows }, (_, row) => (
                 <tr
@@ -432,7 +436,7 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                       : undefined
                   }
                 >
-                  <th>{position.rowStart + row}</th>
+                  {hideHeaders ? null : <th>{position.rowStart + row}</th>}
                   {Array.from({ length: columns }, (_, column) => {
                     const cell =
                       sheetColumnName(position.columnStart + column) + (position.rowStart + row);
