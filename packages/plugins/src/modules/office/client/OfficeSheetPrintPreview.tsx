@@ -18,6 +18,7 @@ type PrintCell = {
   rawValue?: string;
   formula?: string;
   calculation?: '' | 'calculated' | 'deferred';
+  hyperlink?: string;
   format?: XlsxCellFormat;
 };
 
@@ -206,6 +207,14 @@ export function OfficeSheetPrintPreview({
           direction:
             format.readingOrder === 2 ? 'rtl' : format.readingOrder === 1 ? 'ltr' : undefined
         };
+        // A linked cell prints as a link, matching the grid, snapshot and reader;
+        // a stored text colour still wins.
+        const linkStyle: CSSProperties | undefined = cell?.hyperlink
+          ? {
+              color: textStyle.color ?? 'var(--color-primary)',
+              textDecorationLine: textStyle.textDecorationLine ?? 'underline'
+            }
+          : undefined;
         const text = printedText(cell, sheet.showFormulas, sheet.showZeros);
         return (
           <td
@@ -249,7 +258,15 @@ export function OfficeSheetPrintPreview({
             }}
           >
             {format.textRotation ? (
-              <OfficeSheetCellText text={text} rotation={format.textRotation} style={textStyle} />
+              <OfficeSheetCellText
+                text={text}
+                rotation={format.textRotation}
+                style={linkStyle ? { ...textStyle, ...linkStyle } : textStyle}
+              />
+            ) : linkStyle ? (
+              <span style={{ ...textStyle, ...linkStyle }} title={cell!.hyperlink}>
+                {text}
+              </span>
             ) : (
               <span style={textStyle}>{text}</span>
             )}
