@@ -85,7 +85,15 @@ export function OfficeWordTable({
         className="office-word-table"
         aria-label={interfaceCopy('Word 表格')}
         style={{
-          width: table.widthPt ? `${table.widthPt}pt` : undefined,
+          // tblW may be a fixed width, a percentage of the text column, or full
+          // width; a percent/full table does not also state widthPt.
+          width: table.widthPt
+            ? `${table.widthPt}pt`
+            : table.widthMode === 'full'
+              ? '100%'
+              : table.widthPercent
+                ? `${table.widthPercent}%`
+                : undefined,
           maxWidth: '100%',
           // tblLayout=autofit lets the browser size columns to their content;
           // the stylesheet's fixed layout stands in for a fixed grid.
