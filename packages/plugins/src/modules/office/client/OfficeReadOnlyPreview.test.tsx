@@ -187,6 +187,28 @@ it('paints a read-only Word table cell background, alignment and border', async 
   expect(cell.style.border).toBe('1px solid');
 });
 
+it('indents a nested list item by its level in the read-only reader', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'docx',
+    result: {
+      inspect: {
+        blocks: [
+          {
+            blockId: 'p1',
+            type: 'paragraph',
+            text: '二级条目',
+            list: { label: '2.1', level: 2, format: 'decimal' }
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="notes.docx" documentId={base.documentId} />);
+  const item = (await screen.findByText('二级条目')).closest('p') as HTMLParagraphElement;
+  expect(item.style.paddingInlineStart).toBe('3em');
+});
+
 it('paints a read-only Word table background through cells without their own fill', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,
