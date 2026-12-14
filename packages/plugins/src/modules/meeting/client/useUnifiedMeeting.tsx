@@ -22,6 +22,7 @@ import {
   type MeetingSnapshot
 } from '@keeco/contracts';
 import { apiCommand, apiQuery, uploadMeetingAudio } from '@keeco/shared/api';
+import { isDocumentHidden, keepUnchangedJson, useIdlePoll } from '@keeco/shared/hooks/useIdlePoll';
 import { fetchSpeechModels } from '@keeco/plugins/speech/client/api/asrStream';
 import { type SpeechModelChoice } from '@keeco/shared/api/types/asrStream';
 import { MeetingTranscriptionController, type MeetingRecordingResult } from './transcription';
@@ -249,6 +250,8 @@ export function useUnifiedMeeting(
   const [audioError, setAudioError] = useState('');
   const ref = useRef(record);
   ref.current = record;
+  const [loadedOperation, setLoadedOperation] = useState<object | null>(null);
+  const readPassRef = useRef<(throwOnError: boolean) => Promise<boolean>>(async () => false);
   const model = useRef<string | undefined>(undefined);
   const [analysisModel, setAnalysisModelState] = useState<string | undefined>(undefined);
   const setAnalysisModel = useCallback((id: string | undefined) => {
@@ -335,7 +338,7 @@ export function useUnifiedMeeting(
       await audioStatus(owner);
     }
   }
-  const accept = (value: SessionMeeting | null) => {
+  const accept = (value: SessionMeeting | null): boolean => {
     if (
       current() &&
       (!value ||
@@ -343,9 +346,13 @@ export function useUnifiedMeeting(
         (value.updatedAt >= ref.current.updatedAt &&
           (value.id !== ref.current.id || value.sources.length >= ref.current.sources.length)))
     ) {
-      ref.current = value;
-      setRecord(value);
+      const stabilized = ref.current && value ? keepUnchangedJson(ref.current, value) : value;
+      if (Object.is(ref.current, stabilized)) return false;
+      ref.current = stabilized;
+      setRecord(stabilized);
+      return true;
     }
+    return false;
   };
   const incrementalQuery = () =>
     ref.current ? { afterSource: ref.current.sources.length, meetingId: ref.current.id } : {};
@@ -607,26 +614,33 @@ export function useUnifiedMeeting(
     let stopped = false;
     let reading = false;
     let loaded = false;
-    async function read() {
-      if (reading) return;
+    setLoadedOperation(null);
+    const readSnapshot = async (throwOnError: boolean): Promise<boolean> => {
+      if (reading) return false;
       reading = true;
       try {
         const value = await apiQuery<MeetingSnapshot>(path, {
           query: loaded ? incrementalQuery() : {}
         });
-        if (stopped || !current()) return;
+        if (stopped || !current()) return false;
         const meeting = mergeMeetingSnapshot(ref.current, value);
-        accept(meeting);
+        const changed = accept(meeting);
         loaded = true;
+        setLoadedOperation(operation);
         setReadError('');
         if (!live.current) setElapsed(meeting?.durationMs ?? 0);
+        return changed;
       } catch (cause) {
         loaded = false;
-        if (!stopped) setReadError(cause instanceof Error ? cause.message : '读取会议失败');
+        if (!stopped && current())
+          setReadError(cause instanceof Error ? cause.message : '读取会议失败');
+        if (throwOnError) throw cause;
+        return false;
       } finally {
         reading = false;
       }
-    }
+    };
+    readPassRef.current = readSnapshot;
     try {
       const stored: unknown = JSON.parse(localStorage.getItem(cacheKey) ?? '[]');
       const unsaved: unknown = JSON.parse(localStorage.getItem(cacheKey + '.unsaved') ?? '[]');
@@ -654,26 +668,13 @@ export function useUnifiedMeeting(
     } catch {
       setError('待保存转写恢复失败，请检查本地存储。');
     }
-    void read();
-    const poll = window.setInterval(() => {
-      const meeting = ref.current;
-      if (
-        !loaded ||
-        live.current ||
-        meeting?.status === 'recording' ||
-        meeting?.analysis === 'running' ||
-        meeting?.research?.status === 'running' ||
-        meeting?.research?.status === 'queued'
-      )
-        void read();
-    }, 1500);
     const onFocus = () => {
-      void read();
+      if (!isDocumentHidden()) void readSnapshot(false);
     };
     window.addEventListener('focus', onFocus);
     return () => {
       stopped = true;
-      clearInterval(poll);
+      readPassRef.current = async () => false;
       window.removeEventListener('focus', onFocus);
       if (preparingAudio.current?.owner === operation) preparingAudio.current.abort.abort();
       const owner = capture.current;
@@ -698,6 +699,34 @@ export function useUnifiedMeeting(
       }
     };
   }, [sessionId, subjectId]);
+  const initialLoaded = loadedOperation === operation;
+  const meetingWorkActive = Boolean(
+    recording ||
+    record?.status === 'recording' ||
+    record?.analysis === 'running' ||
+    record?.research?.status === 'running' ||
+    record?.research?.status === 'queued'
+  );
+  useIdlePoll({
+    enabled: Boolean(sessionId && subjectId && (!initialLoaded || meetingWorkActive)),
+    immediate: !initialLoaded,
+    resetKey: operation,
+    intervalMs: 1500,
+    idleIntervalsMs: [1500, 3000, 6000],
+    maxErrorIntervalMs: 15000,
+    poll: async () => {
+      const changed = await readPassRef.current(true);
+      const meeting = ref.current;
+      const liveCapture = live.current || meeting?.status === 'recording';
+      const backgroundWork =
+        meeting?.analysis === 'running' ||
+        meeting?.research?.status === 'running' ||
+        meeting?.research?.status === 'queued';
+      if (!liveCapture && !backgroundWork) return 'stop';
+      if (liveCapture || changed) return 'active';
+      return 'idle';
+    }
+  });
   useEffect(() => {
     if (!recording) return;
     const timer = window.setInterval(

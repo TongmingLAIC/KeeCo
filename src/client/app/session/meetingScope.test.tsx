@@ -911,3 +911,54 @@ it('keeps server access for a failed pre-disable save but releases devices on fo
   });
   view.unmount();
 });
+
+it('preserves meeting record identity across unchanged incremental analysis polls and pauses while hidden', async () => {
+  vi.useFakeTimers();
+  try {
+    const running = {
+      ...record('A'),
+      status: 'ended' as const,
+      analysis: 'running' as const,
+      sources: [{ position: 1, elapsedMs: 1000, text: '第一句' }]
+    };
+    mocks.query.mockResolvedValueOnce({ meeting: running }).mockResolvedValue({
+      meeting: { ...running, sources: [] },
+      sourceOffset: 1,
+      totalSources: 1
+    });
+
+    const { result } = hook();
+    await act(async () => {});
+    const initialRecord = result.current.record;
+    expect(initialRecord?.analysis).toBe('running');
+    const callsAfterInit = mocks.query.mock.calls.length;
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500);
+    });
+    expect(mocks.query.mock.calls.length).toBe(callsAfterInit + 1);
+    // Unchanged incremental snapshot must keep the exact SessionMeeting reference.
+    expect(result.current.record).toBe(initialRecord);
+
+    // Hidden tab suspends further polling until visible again.
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(30000);
+    });
+    const callsWhileHidden = mocks.query.mock.calls.length;
+    expect(callsWhileHidden).toBe(callsAfterInit + 1);
+
+    Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(mocks.query.mock.calls.length).toBe(callsWhileHidden + 1);
+  } finally {
+    Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    vi.useRealTimers();
+  }
+});

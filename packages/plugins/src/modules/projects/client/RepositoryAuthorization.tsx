@@ -5,6 +5,7 @@ import { ExternalLink, KeyRound, ShieldCheck, RefreshCw } from 'lucide-react';
 import './RepositoryAuthorization.css';
 import { Alert, Button, Checkbox, Input, PrimaryActionButton } from '@keeco/components/basic';
 import { apiCommand, apiGet } from '@keeco/shared/api';
+import { keepUnchangedJson, useIdlePoll } from '@keeco/shared/hooks/useIdlePoll';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { ManagedConnection, RemoteRepositoryPage, RepositoryProvider } from '@keeco/contracts';
 import { reserveAuthorizationWindow } from '@keeco/shared/authorizationWindow';
@@ -84,6 +85,8 @@ export function RepositoryAuthorization({
     : undefined;
   const fieldId = useId();
   const [status, setStatus] = useState<Status>();
+  const statusRef = useRef(status);
+  statusRef.current = status;
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   // 访问令牌通道：网页授权未启用时自动展示，也允许用户在网页授权可用时
@@ -121,7 +124,7 @@ export function RepositoryAuthorization({
         phase: 'idle',
         error: '授权请求已变化，请重新授权。'
       };
-      if (mounted.current) setStatus(changed);
+      if (mounted.current) setStatus((prev) => (prev ? keepUnchangedJson(prev, changed) : changed));
       return changed;
     }
     if (!attempt.current && (next.connectionId ?? null) === (connectionId ?? null))
@@ -131,7 +134,7 @@ export function RepositoryAuthorization({
         ? next
         : { ...presentation, phase: 'idle' as const };
     if (mounted.current) {
-      setStatus(current);
+      setStatus((prev) => (prev ? keepUnchangedJson(prev, current) : current));
       setError('');
     }
     return current;
@@ -270,33 +273,42 @@ export function RepositoryAuthorization({
     window.addEventListener('focus', refocus);
     return () => window.removeEventListener('focus', refocus);
   }, [status?.phase]);
+  const shouldPoll = Boolean(status && pollingPhases.includes(status.phase));
   useEffect(() => {
-    if (!status || !pollingPhases.includes(status.phase)) return;
-    waiting.current = true;
-    let polling = false;
-    const poll = async () => {
-      if (polling || pending.current || !mounted.current) return;
-      polling = true;
-      try {
-        const next = await load();
-        if (!mounted.current) return;
-        if (next.phase === 'ready') {
-          await run(() => complete());
-        } else if (next.phase === 'connected' && next.connection && !delivered.current) {
-          waiting.current = false;
-          delivered.current = true;
-          await callbacks.current.onConnected(next.connection);
-        } else if (next.phase === 'failed' || next.phase === 'idle') waiting.current = false;
-      } catch {
-        if (mounted.current) setError('无法读取授权状态，请重试。');
-      } finally {
-        polling = false;
+    if (shouldPoll) waiting.current = true;
+  }, [shouldPoll]);
+  useIdlePoll({
+    enabled: shouldPoll,
+    resetKey: `${path}:${status?.phase ?? ''}:${Boolean(disabled)}`,
+    intervalMs: 1500,
+    idleIntervalsMs: [1500, 3000, 6000],
+    maxErrorIntervalMs: 15000,
+    wakeOnFocus: true,
+    onError: () => {
+      if (mounted.current) setError('无法读取授权状态，请重试。');
+    },
+    poll: async () => {
+      if (pending.current || !mounted.current) return 'active';
+      const previous = statusRef.current;
+      const next = await load();
+      if (!mounted.current) return 'stop';
+      if (next.phase === 'ready') {
+        await run(() => complete());
+        return 'stop';
       }
-    };
-    void poll();
-    const timer = window.setInterval(poll, 1500);
-    return () => window.clearInterval(timer);
-  }, [status?.phase, load, path, disabled]);
+      if (next.phase === 'connected' && next.connection && !delivered.current) {
+        waiting.current = false;
+        delivered.current = true;
+        await callbacks.current.onConnected(next.connection);
+        return 'stop';
+      }
+      if (next.phase === 'failed' || next.phase === 'idle') {
+        waiting.current = false;
+        return 'stop';
+      }
+      return previous && keepUnchangedJson(previous, next) === previous ? 'idle' : 'active';
+    }
+  });
   const waitingForConsent = status && pollingPhases.includes(status.phase);
   const selecting = status?.phase === 'selection';
   const installing = status?.phase === 'installation';

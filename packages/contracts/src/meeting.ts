@@ -764,13 +764,22 @@ export function mergeMeetingSnapshot(
   const offset = value.sourceOffset ?? 0;
   if (offset && (!previous || previous.id !== value.meeting.id || previous.sources.length < offset))
     throw new Error('会议转写有缺口，请重新读取。');
-  const sources = [...(offset ? previous!.sources.slice(0, offset) : []), ...value.meeting.sources];
+  const sources =
+    previous &&
+    previous.id === value.meeting.id &&
+    offset === previous.sources.length &&
+    value.meeting.sources.length === 0
+      ? previous.sources
+      : [...(offset ? previous!.sources.slice(0, offset) : []), ...value.meeting.sources];
   if (
     (value.totalSources !== undefined && sources.length !== value.totalSources) ||
     sources.some((source, index) => source.position !== index + 1)
   )
     throw new Error('会议转写有缺口，请重新读取。');
-  return { ...value.meeting, sources };
+  const merged: SessionMeeting = { ...value.meeting, sources };
+  if (previous && previous.id === merged.id && JSON.stringify(previous) === JSON.stringify(merged))
+    return previous;
+  return merged;
 }
 
 /** Dependency evidence sealed by the original Session context, never an access grant. */

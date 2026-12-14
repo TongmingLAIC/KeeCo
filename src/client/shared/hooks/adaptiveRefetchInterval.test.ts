@@ -1,10 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { adaptiveRefetchInterval } from './adaptiveRefetchInterval';
+import { isRetryablePollError } from './useIdlePoll';
 
-function makeQuery<T>(data: T, status: 'success' | 'error' | 'pending' = 'success', count = 1) {
+function makeQuery<T>(
+  data: T,
+  status: 'success' | 'error' | 'pending' = 'success',
+  count = 1,
+  error?: unknown
+) {
   return {
     state: {
       data,
+      error,
       dataUpdatedAt: status === 'error' ? 0 : 100,
       errorUpdatedAt: status === 'error' ? 100 : 0,
       dataUpdateCount: status === 'error' ? 0 : count,
@@ -100,5 +107,27 @@ describe('adaptiveRefetchInterval', () => {
     expect(interval(q)).toBe(4000);
     q.state.errorUpdateCount = 2;
     expect(interval(q)).toBe(4000);
+  });
+
+  it('backs off initial errors when backOffInitialError is enabled and stops on permanent errors', () => {
+    const interval = adaptiveRefetchInterval<{ groups: unknown[] }>({
+      activeMs: 15_000,
+      maxMs: 120_000,
+      backOffInitialError: true,
+      shouldRetryError: isRetryablePollError
+    });
+    const q = makeQuery<{ groups: unknown[] } | undefined>(undefined, 'error', 1, { status: 503 });
+    expect(interval(q)).toBe(15_000);
+    q.state.errorUpdateCount = 2;
+    expect(interval(q)).toBe(30_000);
+    q.state.errorUpdateCount = 3;
+    expect(interval(q)).toBe(60_000);
+    q.state.errorUpdateCount = 4;
+    expect(interval(q)).toBe(120_000);
+
+    // Permanent 403 error stops polling immediately.
+    q.state.error = { status: 403 };
+    q.state.errorUpdateCount = 5;
+    expect(interval(q)).toBe(false);
   });
 });
