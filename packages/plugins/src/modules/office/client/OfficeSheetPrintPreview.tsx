@@ -2,7 +2,12 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { Button, Modal } from '@keeco/components/basic';
 import { useEffect, useRef, type CSSProperties } from 'react';
 import type { XlsxCellFormat, XlsxSheet } from '@keeco/shared/api/types/office';
-import { sheetColumnName, sheetReferenceRange } from './officeSheetEditing';
+import {
+  sheetColumnName,
+  sheetDiagonalBorderImage,
+  sheetFillPatternImage,
+  sheetReferenceRange
+} from './officeSheetEditing';
 import './OfficeSheetPrintPreview.css';
 
 type PrintCell = {
@@ -199,6 +204,11 @@ export function OfficeSheetPrintPreview({
                     const format = cellFormat(address);
                     const merge = mergeAt(column, row);
                     if (merge && (merge.left !== column || merge.top !== row)) return null;
+                    // Draft quality skips fills and graphics; text, borders and
+                    // gridlines still print.
+                    const fillPattern = sheet.printDraft
+                      ? undefined
+                      : sheetFillPatternImage(format.fillPattern);
                     return (
                       <td
                         key={address}
@@ -221,6 +231,14 @@ export function OfficeSheetPrintPreview({
                           // Draft quality skips cell fills and graphics; text,
                           // borders and gridlines still print.
                           backgroundColor: sheet.printDraft ? undefined : format.fillColor,
+                          backgroundImage:
+                            [
+                              sheetDiagonalBorderImage(format.diagonalBorder),
+                              fillPattern?.image ?? ''
+                            ]
+                              .filter(Boolean)
+                              .join(', ') || undefined,
+                          backgroundSize: fillPattern?.size,
                           whiteSpace: format.wrapText ? 'pre-wrap' : undefined,
                           textAlign: format.align as CSSProperties['textAlign'],
                           // Each alignment@indent level steps the text in ~3
