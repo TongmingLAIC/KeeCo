@@ -2201,6 +2201,8 @@ export class AgentRunBridge {
  */
 export class BridgeApprovalService implements ApprovalService {
   private readonly pendingDelegations = new Map<string, Promise<ApprovalOutcome>>();
+  /** Pending cards of a run as this holder first saw them; a released card leaves the set. */
+  private readonly pendingCards = new WeakMap<LiveHold, Promise<Set<string>>>();
 
   constructor(
     private readonly holds: ReadonlyMap<string, LiveHold>,
@@ -2349,7 +2351,52 @@ export class BridgeApprovalService implements ApprovalService {
     });
     const declaration = preparation && applicationDeclarationOf(preparation);
     if (declaration) rememberApplicationDeclaration(exec, declaration);
+    if (decision.kind === 'allow' && decision.approvalRevision !== undefined)
+      await this.releaseSupersededAsk(
+        hold,
+        String(exec.callId),
+        sha256Hex(JSON.stringify(args)),
+        decision.approvalRevision
+      );
     return decision;
+  }
+
+  /**
+   * A pending card that only a former decision raised is closed when the live policy allows
+   * the same call again. The waiting loop does this every 500 ms while someone waits; this
+   * also covers cards nobody is waiting on, such as after a restart.
+   */
+  private async releaseSupersededAsk(
+    hold: LiveHold,
+    callId: string,
+    requestDigest: string,
+    revision: number
+  ) {
+    const runId = hold.ownership.runId;
+    try {
+      let pending = this.pendingCards.get(hold);
+      if (!pending) {
+        pending = this.approvals.port
+          .listApprovals(runId)
+          .then(
+            (rows) =>
+              new Set(rows.filter((row) => row.status === 'pending').map((row) => row.callId))
+          );
+        this.pendingCards.set(hold, pending);
+      }
+      // One attempt per card and holder: a refusal or a failure leaves it to a person.
+      if (!(await pending).delete(callId)) return;
+      await this.approvals.port.decideApproval({
+        runId,
+        callId,
+        decision: 'approved',
+        requestDigest,
+        decidedBy: `policy:recheck:${revision}`,
+        now: new Date()
+      });
+    } catch {
+      // The live verdict stands either way.
+    }
   }
 
   async request(input: Parameters<ApprovalService['request']>[0]): Promise<ApprovalOutcome> {

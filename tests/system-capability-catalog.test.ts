@@ -1,10 +1,6 @@
 import { connectMcpInMemory } from '@keeco/protocol-mcp/sdk';
 import { localizedAsset, localizedText } from '@keeco/contracts';
-import {
-  createCallApproval,
-  reconcileCallApproval,
-  reconcilePendingCallApproval
-} from '@keeco/agent-runtime';
+import { approvalFromVerdict, recheckUnstartedCallApproval } from '@keeco/agent-runtime';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import {
@@ -204,16 +200,21 @@ describe('one builtin MCP contract', () => {
   });
 });
 
-it('explicit delegation stays pending when a legacy run switches to full access', () => {
-  const run = {
+const legacyRun = () =>
+  ({
     id: 'r',
     tenantId: 't',
     workspaceId: 'w',
+    status: 'running',
+    barrier: { active: false },
     leaseGeneration: 0,
     input: { approvalMode: 'full_access' },
-    approvalPolicy: { mode: 'full_access', revision: 1, updatedBy: 'u' }
-  } as never;
-  const call = {
+    approvalPolicy: { mode: 'full_access', revision: 1, updatedBy: 'u' },
+    createdAt: new Date(),
+    budget: { runDeadlineMs: 60000 }
+  }) as never;
+const legacyCall = () =>
+  ({
     id: 'c',
     kind: 'tool',
     status: 'intended',
@@ -221,43 +222,26 @@ it('explicit delegation stays pending when a legacy run switches to full access'
     input: {},
     sideEffect: 'none',
     createdAt: new Date()
-  } as never;
-  const approval = createCallApproval(run, call, 'authorization-required');
-  expect(approval).toMatchObject({ status: 'pending', requiresAuthorization: true });
-  const pending = { ...(call as object), approval } as never;
-  reconcileCallApproval(run, pending, new Date());
-  expect((pending as { approval: { status: string } }).approval.status).toBe('pending');
-});
+  }) as never;
+const delegation = {
+  kind: 'ask',
+  reason: 'delegation-required',
+  requiresAuthorization: true
+} as const;
+const approvalOf = (call: unknown) => (call as { approval: { status: string } }).approval.status;
 
-it('records a persistent grant as an approval for an effectful operation', () => {
-  const now = new Date();
-  const run = {
-    id: 'r',
-    tenantId: 't',
-    workspaceId: 'w',
-    leaseGeneration: 0,
-    input: { approvalMode: 'on_demand' },
-    createdAt: now,
-    budget: { runDeadlineMs: 60000 }
-  } as never;
-  const call = {
-    id: 'c',
-    kind: 'tool',
-    status: 'intended',
-    generation: 0,
-    input: {},
-    sideEffect: 'external-unknown',
-    createdAt: now
-  } as never;
-  expect(createCallApproval(run, call, 'resource-authorized')).toMatchObject({
-    status: 'approved',
-    decidedBy: 'policy:resource-authorized'
-  });
-  // A mandatory confirmation still wins over a persistent grant.
-  expect(createCallApproval(run, call, 'confirmation-required')).toMatchObject({
+it('explicit delegation stays pending while the policy still asks, whatever the run level', () => {
+  const run = legacyRun();
+  const approval = approvalFromVerdict(run, legacyCall(), delegation);
+  expect(approval).toMatchObject({
     status: 'pending',
-    reason: 'mandatory-confirmation'
+    requiresAuthorization: true,
+    reason: 'delegation-required'
   });
+  const pending = { ...(legacyCall() as object), approval } as never;
+  // Full access on the run releases nothing by itself.
+  expect(recheckUnstartedCallApproval(run, pending, delegation, new Date())).toBe(false);
+  expect(approvalOf(pending)).toBe('pending');
 });
 
 it('projects concise product copy without modifying model instructions or execution identity', () => {
@@ -281,45 +265,57 @@ it('projects concise product copy without modifying model instructions or execut
   expect(original.description).toContain('INTERNAL MODEL INSTRUCTIONS');
 });
 
-it('rechecks legacy delegation on recovery without waiving mandatory confirmation or accepting a failed policy check', () => {
+it('rechecks a queued delegation on recovery without waiving a mandatory confirmation', () => {
   const now = new Date();
-  const run = {
-    id: 'r',
-    tenantId: 't',
-    workspaceId: 'w',
-    status: 'running',
-    barrier: { active: false },
-    leaseGeneration: 0,
-    input: { approvalMode: 'full_access' },
-    createdAt: now,
-    budget: { runDeadlineMs: 60000 }
-  } as never;
-  const call = {
-    id: 'c',
-    kind: 'tool',
-    status: 'intended',
-    generation: 0,
-    input: {},
-    sideEffect: 'none',
-    createdAt: now
-  } as never;
+  const run = legacyRun();
   const pending = {
-    ...(call as object),
-    approval: createCallApproval(run, call, 'authorization-required')
+    ...(legacyCall() as object),
+    approval: approvalFromVerdict(run, legacyCall(), delegation)
   } as never;
-  expect(reconcilePendingCallApproval(run, pending, 'authorization-required', now)).toBe(false);
+  expect(recheckUnstartedCallApproval(run, pending, delegation, now)).toBe(false);
 
-  expect(reconcilePendingCallApproval(run, pending, null, now)).toBe(true);
+  // The policy allowing the call releases it; nobody had to answer.
+  expect(recheckUnstartedCallApproval(run, pending, { kind: 'allow' }, now)).toBe(true);
   expect((pending as { approval: unknown }).approval).toMatchObject({
     status: 'approved',
-    decidedBy: 'policy:recheck:0'
+    decidedBy: 'policy:recheck:1'
   });
-  const mandatory = {
-    ...(call as object),
-    approval: createCallApproval(run, call, 'confirmation-required')
+  // A refusal is recorded as the policy's, and is final.
+  const refused = {
+    ...(legacyCall() as object),
+    approval: approvalFromVerdict(run, legacyCall(), delegation)
   } as never;
-  expect(reconcilePendingCallApproval(run, mandatory, 'confirmation-required', now)).toBe(false);
-  expect(reconcilePendingCallApproval(run, mandatory, null, now)).toBe(false);
+  expect(
+    recheckUnstartedCallApproval(
+      run,
+      refused,
+      { kind: 'deny', code: 'CAPABILITY_POLICY_DENIED', reason: 'revoked' },
+      now
+    )
+  ).toBe(true);
+  expect((refused as { approval: unknown }).approval).toMatchObject({
+    status: 'rejected',
+    decidedBy: 'policy:denied:CAPABILITY_POLICY_DENIED'
+  });
+  expect(recheckUnstartedCallApproval(run, refused, { kind: 'allow' }, now)).toBe(false);
+
+  // A mandatory confirmation is never released without a person.
+  const mandatory = {
+    ...(legacyCall() as object),
+    approval: approvalFromVerdict(run, legacyCall(), {
+      kind: 'ask',
+      reason: 'mandatory-confirmation'
+    })
+  } as never;
+  expect(recheckUnstartedCallApproval(run, mandatory, { kind: 'allow' }, now)).toBe(false);
+  expect(
+    recheckUnstartedCallApproval(
+      run,
+      mandatory,
+      { kind: 'ask', reason: 'mandatory-confirmation' },
+      now
+    )
+  ).toBe(false);
   expect((mandatory as { approval: unknown }).approval).toMatchObject({
     status: 'pending',
     reason: 'mandatory-confirmation'

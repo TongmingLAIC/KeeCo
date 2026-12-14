@@ -98,13 +98,23 @@ function croppedImage(
   const crop = item.crop ?? item.fill?.crop;
   // a:lum bright/contrast are percent offsets; CSS brightness()/contrast() are
   // multiplicative, so map 0..±100 onto 1.0..±1.0 around the identity.
-  const filter = item.lum
-    ? ` filter="brightness(${(1 + item.lum.brightness / 100).toFixed(3)}) contrast(${(1 + item.lum.contrast / 100).toFixed(3)})"`
-    : '';
+  // a:grayscl and a:lum both map onto one CSS filter list.
+  const filters: string[] = [];
+  if (item.grayscale) filters.push('grayscale(1)');
+  if (item.lum) {
+    filters.push(`brightness(${(1 + item.lum.brightness / 100).toFixed(3)})`);
+    filters.push(`contrast(${(1 + item.lum.contrast / 100).toFixed(3)})`);
+  }
+  const filter = filters.length ? ` filter="${filters.join(' ')}"` : '';
+  // a:alphaModFix@amt is the remaining opacity; CSS opacity takes the fraction.
+  const opacity =
+    item.transparency !== undefined
+      ? ` opacity="${((100 - item.transparency) / 100).toFixed(3)}"`
+      : '';
   if (item.fill?.tile) return tiledImage(item, href, clipId.replace('crop', 'tile'));
   if (!crop) {
     return {
-      body: `<image href="${href}" x="${item.x}" y="${item.y}" width="${item.width}" height="${item.height}" preserveAspectRatio="none"${filter}/>`
+      body: `<image href="${href}" x="${item.x}" y="${item.y}" width="${item.width}" height="${item.height}" preserveAspectRatio="none"${filter}${opacity}/>`
     };
   }
   const srcW = Math.max(0.01, 1 - crop.l - crop.r);
@@ -113,7 +123,7 @@ function croppedImage(
   const imgH = item.height / srcH;
   return {
     def: `<clipPath id="${clipId}"><rect x="${item.x}" y="${item.y}" width="${item.width}" height="${item.height}"/></clipPath>`,
-    body: `<image href="${href}" x="${(item.x - crop.l * imgW).toFixed(2)}" y="${(item.y - crop.t * imgH).toFixed(2)}" width="${imgW.toFixed(2)}" height="${imgH.toFixed(2)}" preserveAspectRatio="none" clip-path="url(#${clipId})"${filter}/>`
+    body: `<image href="${href}" x="${(item.x - crop.l * imgW).toFixed(2)}" y="${(item.y - crop.t * imgH).toFixed(2)}" width="${imgW.toFixed(2)}" height="${imgH.toFixed(2)}" preserveAspectRatio="none" clip-path="url(#${clipId})"${filter}${opacity}/>`
   };
 }
 

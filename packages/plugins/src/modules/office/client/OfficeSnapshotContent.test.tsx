@@ -75,6 +75,341 @@ it('renders 1-based sheet snapshot column headers and cell addresses across wind
   expect(shiftedRowCells[19]).toBe('AN51-值');
 });
 
+it('applies a snapshot cell strike, vertical alignment and wrap', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 5, columnCount: 5, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 5,
+            columnCount: 5,
+            cells: [
+              {
+                cell: 'A1',
+                value: '删除文本',
+                format: { strike: true, vertical: 'center', wrapText: true }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  const cell = (await screen.findByText('删除文本')).closest('td') as HTMLTableCellElement;
+  // Strike and wrap ride on the text span; vertical alignment rides on the cell.
+  const text = cell.querySelector('span') as HTMLSpanElement;
+  expect(text.style.textDecorationLine).toBe('line-through');
+  expect(cell.style.verticalAlign).toBe('middle');
+  expect(text.style.whiteSpace).toBe('pre-wrap');
+});
+
+it('collapses a merged area into one spanning snapshot cell', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 5, columnCount: 5, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 5,
+            columnCount: 5,
+            mergedCells: ['A1:B1'],
+            cells: [{ cell: 'A1', value: '合并标题' }]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  const title = (await screen.findByText('合并标题')).closest('td') as HTMLTableCellElement;
+  expect(title.colSpan).toBe(2);
+  const firstBodyRow = document.querySelector('tbody tr') as HTMLElement;
+  // A1 spans the first two columns; the rest of the 20-column window is empty.
+  expect(firstBodyRow.querySelectorAll('td')).toHaveLength(19);
+  expect((firstBodyRow.querySelector('td') as HTMLTableCellElement).colSpan).toBe(2);
+});
+
+it('sizes snapshot columns and rows by their stored widths and heights', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 5, columnCount: 5, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 5,
+            columnCount: 5,
+            columnWidths: { A: 20 },
+            rowHeights: { 1: 30 },
+            cells: [{ cell: 'A1', value: 'A1-值' }]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('A1-值');
+  const cols = document.querySelectorAll('colgroup col');
+  // First col is the row-number gutter; A is the first data column.
+  expect((cols[1] as HTMLElement).style.width).toBe('145px');
+  const firstBodyRow = document.querySelector('tbody tr') as HTMLElement;
+  expect(firstBodyRow.style.height).toBe('30pt');
+});
+
+it('shows the formula or hides a zero in the snapshot per the sheet view', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 5, columnCount: 5, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 5,
+            columnCount: 5,
+            showFormulas: true,
+            showZeros: false,
+            cells: [
+              { cell: 'A1', value: '3', formula: '1+2' },
+              { cell: 'B1', value: '0', rawValue: '0' }
+            ]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('=1+2');
+  const texts = Array.from(document.querySelectorAll('tbody tr:first-child td')).map(
+    (cell) => cell.textContent
+  );
+  expect(texts[0]).toBe('=1+2');
+  expect(texts[1]).toBe('');
+});
+
+it('lays out the snapshot right-to-left when the sheet sets rightToLeft', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 5, columnCount: 5, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 5,
+            columnCount: 5,
+            rightToLeft: true,
+            cells: [{ cell: 'A1', value: 'A1-值' }]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('A1-值');
+  const table = document.querySelector('.office-snapshot-grid table') as HTMLTableElement;
+  expect(table.style.direction).toBe('rtl');
+});
+
+it('drops the snapshot row and column headers when the sheet hides them', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 5, columnCount: 5, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 5,
+            columnCount: 5,
+            showRowColHeaders: false,
+            cells: [{ cell: 'A1', value: 'A1-值' }]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('A1-值');
+  expect(document.querySelector('.office-snapshot-grid thead')).toBeNull();
+  expect(document.querySelector('.office-snapshot-grid tbody th')).toBeNull();
+});
+
+it('omits hidden snapshot rows and columns, including auto-filter-hidden rows', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 3, columnCount: 3, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 3,
+            columnCount: 3,
+            hiddenRows: [2],
+            hiddenColumns: ['B'],
+            cells: [
+              { cell: 'A1', value: 'A1-值' },
+              { cell: 'B1', value: 'B1-值' },
+              { cell: 'A2', value: 'A2-值' }
+            ]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('A1-值');
+  expect(screen.queryByText('B1-值')).toBeNull();
+  expect(screen.queryByText('A2-值')).toBeNull();
+  // The hidden column B header is gone; A and C remain.
+  const headers = Array.from(document.querySelectorAll('thead th'))
+    .slice(1)
+    .map((th) => th.textContent);
+  expect(headers).not.toContain('B');
+  expect(headers[0]).toBe('A');
+  expect(headers[1]).toBe('C');
+});
+
+it('rotates, indents and aligns a snapshot cell by its format', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 3, columnCount: 3, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 3,
+            columnCount: 3,
+            cells: [
+              { cell: 'A1', value: '旋转', format: { textRotation: 45, indent: 2 } },
+              { cell: 'B1', value: '上标', format: { vertAlign: 'superscript' } }
+            ]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('旋转');
+  expect(document.querySelector('[data-cell-rotation="45"]')).not.toBeNull();
+  const rotated = document.querySelector('[data-cell-rotation="45"] span') as HTMLSpanElement;
+  expect(rotated.style.paddingInlineStart).toBe('6ch');
+  const superCell = screen.getByText('上标').closest('td') as HTMLTableCellElement;
+  expect(superCell.style.verticalAlign).toBe('super');
+});
+
 it('keeps the selected snapshot slide when its position changes', async () => {
   const snapshot = (version: number, ids: string[]): OfficeDocument => ({
     documentId: 'slides',
@@ -97,4 +432,36 @@ it('keeps the selected snapshot slide when its position changes', async () => {
   );
   expect(await screen.findByRole('img', { name: '快照第 3 页' })).toBeTruthy();
   expect(read).toHaveBeenLastCalledWith('render', { slideId: 'selected' }, expect.any(AbortSignal));
+});
+
+it('draws a horizontal paragraph rule under a snapshot paragraph that sets one', async () => {
+  const view: OfficeDocument = {
+    documentId: 'doc',
+    version: 1,
+    digest: 'digest',
+    format: 'docx',
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '普通段落' },
+          {
+            blockId: 'p2',
+            type: 'paragraph',
+            text: '下边框段落',
+            format: { border: 'horizontal' }
+          }
+        ]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => view);
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('下边框段落');
+  expect(
+    (screen.getByText('下边框段落').closest('p') as HTMLParagraphElement).style.borderBottom
+  ).toBe('1px solid');
+  expect(
+    (screen.getByText('普通段落').closest('p') as HTMLParagraphElement).style.borderBottom
+  ).toBe('');
 });

@@ -10,6 +10,9 @@ import { insertSlideLayoutIds } from './OfficePptAdvancedTools';
 import { officePptSlideSize } from './OfficePptStartMenus';
 import { OfficeViewActive } from './officeViewState';
 import type { OfficeSession } from './useOfficeSession';
+import { uploadAgentAttachment } from '@keeco/shared/api/agentAttachments';
+
+vi.mock('@keeco/shared/api/agentAttachments', () => ({ uploadAgentAttachment: vi.fn() }));
 
 it('offers the package layouts when a presentation has a cover layout', () => {
   expect(
@@ -1348,6 +1351,92 @@ it('applies a deck theme from the 美化 palette instead of a dead swatch', asyn
   );
 });
 
+it('swaps the deck master and theme from the 美化 tab with rearrangeTheme', async () => {
+  const swap = vi.fn();
+  const themed = {
+    ...session,
+    apply: swap,
+    capabilities: {
+      formatCapabilities: [
+        {
+          format: 'pptx',
+          editable: true,
+          rearrangeThemes: {
+            civic: {
+              name: '政务',
+              ink: '2B2B2B',
+              paper: 'FFF8F6',
+              accent: 'C00000',
+              variants: [
+                { id: 'default', name: '政务', ink: '2B2B2B', paper: 'FFF8F6', accent: 'C00000' },
+                {
+                  id: 'government',
+                  name: '政务庄重',
+                  ink: '33201C',
+                  paper: 'FFFCF8',
+                  accent: 'AF1E2D'
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  } as unknown as OfficeSession;
+  render(workspace(true, 'slide-1', { session: themed }));
+  fireEvent.click(screen.getByRole('tab', { name: '美化' }));
+  const panel = await screen.findByRole('toolbar', { name: '美化工具' });
+  fireEvent.click(within(panel).getByRole('button', { name: '更换主题' }));
+  fireEvent.click(screen.getByRole('button', { name: '应用主题 政务 · 政务庄重' }));
+  // rearrangeTheme restacks placeholders; it is not the applyTheme recolor.
+  expect(swap).toHaveBeenLastCalledWith(
+    'rearrange-theme:civic:government',
+    [{ type: 'rearrangeTheme', theme: 'civic', variant: 'government' }],
+    undefined
+  );
+});
+
+it('maps absolute title and body shapes onto layout placeholders from the 美化 menu', async () => {
+  const convert = vi.fn();
+  const themed = {
+    ...session,
+    apply: convert,
+    capabilities: {
+      formatCapabilities: [
+        {
+          format: 'pptx',
+          editable: true,
+          rearrangeThemes: {
+            civic: {
+              name: '政务',
+              ink: '2B2B2B',
+              paper: 'FFF8F6',
+              accent: 'C00000',
+              variants: [
+                { id: 'default', name: '政务', ink: '2B2B2B', paper: 'FFF8F6', accent: 'C00000' }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  } as unknown as OfficeSession;
+  render(workspace(true, 'slide-1', { session: themed }));
+  fireEvent.click(screen.getByRole('tab', { name: '美化' }));
+  const panel = await screen.findByRole('toolbar', { name: '美化工具' });
+  fireEvent.click(within(panel).getByRole('button', { name: '更换主题' }));
+  const button = await screen.findByRole('button', { name: '转换为版式占位' });
+  expect((button as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(button);
+  // Legacy slides carry absolute Title/Body shapes; convertLegacy reattaches them
+  // to the layout placeholders so a later rearrangeTheme can restack them.
+  expect(convert).toHaveBeenLastCalledWith(
+    'convert-legacy',
+    [{ type: 'convertLegacy' }],
+    undefined
+  );
+});
+
 it('sets the deck master background from the 美化 tab instead of a placeholder', async () => {
   render(workspace());
   fireEvent.click(screen.getByRole('tab', { name: '美化' }));
@@ -1398,6 +1487,40 @@ it('sets the deck slide size from the 美化 ratio menu instead of a placeholder
     [{ type: 'setSlideSize', size: 'widescreen' }],
     undefined
   );
+});
+
+it('uploads a master logo and applies it as a deck-level brand mark', async () => {
+  vi.mocked(uploadAgentAttachment).mockResolvedValue({ id: 'brand-asset' } as Awaited<
+    ReturnType<typeof uploadAgentAttachment>
+  >);
+  render(workspace());
+  fireEvent.click(screen.getByRole('tab', { name: '美化' }));
+  const panel = await screen.findByRole('toolbar', { name: '美化工具' });
+  const trigger = within(panel).getByRole('button', { name: '母版Logo' });
+  expect((trigger as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.change(screen.getByLabelText('选择母版Logo'), {
+    target: { files: [new File(['png'], 'mark.png', { type: 'image/png' })] }
+  });
+  await waitFor(() =>
+    expect(session.apply).toHaveBeenLastCalledWith(
+      expect.stringMatching(/^brand-mark:/),
+      [{ type: 'setBrandMark', assetId: 'brand-asset' }],
+      undefined
+    )
+  );
+  await screen.findByText('母版 Logo 已应用');
+});
+
+it('refuses a non-PNG master logo without uploading it', async () => {
+  render(workspace());
+  fireEvent.click(screen.getByRole('tab', { name: '美化' }));
+  await screen.findByRole('toolbar', { name: '美化工具' });
+  fireEvent.change(screen.getByLabelText('选择母版Logo'), {
+    target: { files: [new File(['gif'], 'mark.gif', { type: 'image/gif' })] }
+  });
+  await screen.findByText('仅支持 PNG 或 JPEG 图片');
+  expect(uploadAgentAttachment).not.toHaveBeenCalled();
+  expect(session.apply).not.toHaveBeenCalled();
 });
 
 it('classifies the inspected page ratio into the two size presets', () => {
@@ -2090,6 +2213,19 @@ it('rotates the selected shape from the 旋转 menu', async () => {
     undefined
   );
 });
+it('opens the print preview from the compact toolbar too, without editing the file', async () => {
+  canvas();
+  render(workspace());
+  await chooseToolbarMode('简约工具栏');
+  const toolbar = screen.getByRole('toolbar', { name: 'PPT 简约工具栏' });
+  fireEvent.click(within(toolbar).getByRole('button', { name: '打印' }));
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  expect(within(dialog).getByRole('button', { name: '关闭预览' })).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole('button', { name: '关闭预览' }));
+  expect(screen.queryByRole('dialog', { name: '打印预览' })).toBeNull();
+  expect(session.apply).not.toHaveBeenCalled();
+});
+
 it('opens the print preview from the 开始 ribbon without editing the file', () => {
   render(workspace());
   fireEvent.click(screen.getByRole('button', { name: '打印' }));

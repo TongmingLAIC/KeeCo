@@ -93,7 +93,10 @@ import {
   SeparatorHorizontal,
   Square,
   MoveVertical,
-  Slash
+  Slash,
+  Trash2,
+  Rows3,
+  Columns3
 } from 'lucide-react';
 import {
   useContext,
@@ -154,8 +157,9 @@ import { OfficeSheetDataValidationDialog } from './OfficeSheetDataValidationDial
 import { OfficeSheetLinkDialog } from './OfficeSheetLinkDialog';
 import { OfficeSheetCharts } from './OfficeSheetCharts';
 import { sheetTableCellFormat } from './officeSheetTableStyle';
+import { OfficeSheetFilterMenu } from './OfficeSheetFilterMenu';
 import { OfficeSheetFontTools } from './OfficeSheetFontTools';
-import { sheetCellPosition } from './officeSheetWindow';
+import { sheetCellPosition, sheetWindowCovers } from './officeSheetWindow';
 import { OfficeColorPicker } from './OfficeStylePickers';
 import { OfficeWordTools, officeWordPages } from './OfficeWordTools';
 import { OfficeWordCompactTools } from './OfficeWordCompactTools';
@@ -533,6 +537,12 @@ export function OfficeTextEditor({
   const [replacingSelection, setReplacingSelection] = useState(false);
   const replacingSelectionRef = useRef(false);
   const [selectionEditError, setSelectionEditError] = useState('');
+  // A pending destructive row/column delete asks once for confirmation when the
+  // target holds text; an empty target deletes immediately.
+  const [pendingTableDelete, setPendingTableDelete] = useState<
+    { tableId: string; kind: 'row' | 'column'; index: number; nonEmpty: number } | undefined
+  >(undefined);
+  const [pendingWholeTableDelete, setPendingWholeTableDelete] = useState(false);
   const pendingMergeFocus = useRef<
     | {
         documentId: string;
@@ -644,6 +654,7 @@ export function OfficeTextEditor({
     };
   }, [fitWidth, pageWidthPt, session.document?.documentId]);
   const styles = session.document?.result?.inspect?.styles ?? [];
+  const tableStyles = session.document?.result?.inspect?.tableStyles ?? [];
   const styleChoices = wordStyleChoices(styles);
   const structuralDraft = wordStructuralDraft(
     session.document?.result?.inspect?.blocks ?? [],
@@ -1647,6 +1658,33 @@ export function OfficeTextEditor({
       });
     return true;
   };
+  // deleteParagraph is the only whole-paragraph delete: the Backspace gesture
+  // needs a neighbouring paragraph and merges instead, so an empty paragraph —
+  // or one the writer wants gone outright — has no other route. The engine keeps
+  // the last paragraph of a table cell, so that refusal surfaces as a notice.
+  const deleteSelectedParagraph = async () => {
+    const block = selectedBlock;
+    if (
+      !block ||
+      !active ||
+      locked ||
+      block.type !== 'paragraph' ||
+      block.table ||
+      block.editable === false ||
+      block.truncated ||
+      multiSelection.length > 1
+    )
+      return;
+    const document = session.document;
+    if (!document) return;
+    setSelectionEditError('');
+    const saved = await session.run('transact', {
+      baseVersion: document.version,
+      baseDigest: document.digest,
+      commands: [{ type: 'deleteParagraph', blockId: block.blockId }]
+    });
+    if (!saved) setSelectionEditError('未能删除段落，请核对文档状态后重试。');
+  };
   const stageSelectedInput = (parts: WordSelectionPart[], text: string, expected?: string[]) => {
     if (parts.length < 2) return false;
     if (textLocked || replacingSelectionRef.current || !active) {
@@ -1944,16 +1982,144 @@ export function OfficeTextEditor({
       { type: 'setTableAutofit', blockId: selectedBlock.blockId, autofit }
     ]);
   };
+  const distributeColumns = () => {
+    if (formatLocked || selectedBlock?.type !== 'cell') return;
+    session.stage(`distribute-columns:${selectedBlock.blockId}`, [
+      { type: 'distributeTableColumns', blockId: selectedBlock.blockId }
+    ]);
+  };
   const setTableLayout = (change: { align?: 'left' | 'center' | 'right'; indentPt?: number }) => {
     if (formatLocked || selectedBlock?.type !== 'cell') return;
     session.stage(`table-layout:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
       { type: 'setTableLayout', blockId: selectedBlock.blockId, ...change }
     ]);
   };
-  const setRowStyle = (change: { repeatHeader?: boolean; cantSplit?: boolean }) => {
+  const setRowStyle = (change: {
+    repeatHeader?: boolean;
+    cantSplit?: boolean;
+    rowHeightPt?: number;
+    heightRule?: 'auto' | 'atLeast' | 'exact';
+  }) => {
     if (formatLocked || selectedBlock?.type !== 'cell') return;
     session.stage(`row-style:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
       { type: 'setTableRowStyle', blockId: selectedBlock.blockId, ...change }
+    ]);
+  };
+  const setTableStyle = (styleId: string) => {
+    if (formatLocked || selectedBlock?.type !== 'cell') return;
+    session.stage(`table-style:${selectedBlock.blockId}:${styleId}`, [
+      { type: 'setTableStyle', blockId: selectedBlock.blockId, styleId }
+    ]);
+  };
+  const setTableBorders = (border: 'box' | 'outer' | 'none') => {
+    if (formatLocked || selectedBlock?.type !== 'cell') return;
+    session.stage(`table-borders:${selectedBlock.blockId}:${border}`, [
+      { type: 'setTableBorders', blockId: selectedBlock.blockId, border }
+    ]);
+  };
+  const setTableWidth = (change: {
+    widthPt?: number;
+    percent?: number;
+    mode?: 'auto' | 'full';
+  }) => {
+    if (formatLocked || selectedBlock?.type !== 'cell') return;
+    session.stage(`table-width:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
+      { type: 'setTableWidth', blockId: selectedBlock.blockId, ...change }
+    ]);
+  };
+  // Table-level default cell margin; a 0 clears an edge, and the picker applies
+  // the same inset to all four sides.
+  const setTableDefaultCellMargin = (marginPt: number) => {
+    if (formatLocked || selectedBlock?.type !== 'cell') return;
+    session.stage(`table-cell-margin:${selectedBlock.blockId}:${marginPt}`, [
+      {
+        type: 'setTableDefaultCellMargin',
+        blockId: selectedBlock.blockId,
+        topPt: marginPt,
+        leftPt: marginPt,
+        bottomPt: marginPt,
+        rightPt: marginPt
+      }
+    ]);
+  };
+  // Table row/column structure edits run as an immediate transaction off the
+  // selected cell; they are not style drafts, so they cannot be staged.
+  const runTableStructure = (
+    command:
+      | { type: 'insertTableRow'; atRow?: number }
+      | { type: 'insertTableColumn'; atColumn?: number }
+      | { type: 'deleteTableRow'; row: number }
+      | { type: 'deleteTableColumn'; column: number }
+  ) => {
+    if (formatLocked || selectedBlock?.type !== 'cell' || !session.document) return;
+    setPendingTableDelete(undefined);
+    void session.run('transact', {
+      commands: [{ ...command, blockId: selectedBlock.blockId }]
+    });
+  };
+  /** First click of a destructive row/column delete: count the non-empty cells
+   * that would be lost and ask once. Empty targets delete immediately. */
+  const requestTableDelete = (kind: 'row' | 'column', index: number) => {
+    if (formatLocked || selectedBlock?.type !== 'cell' || !selectedBlock.table) return;
+    const tableId = selectedBlock.table;
+    const nonEmpty = blocks.filter(
+      (block) =>
+        block.type === 'cell' &&
+        block.table === tableId &&
+        (kind === 'row' ? block.row === index : block.column === index) &&
+        (session.values[`block:${block.blockId}`] ?? block.text ?? '').trim().length > 0
+    ).length;
+    if (!nonEmpty) {
+      runTableStructure(
+        kind === 'row'
+          ? { type: 'deleteTableRow', row: index }
+          : { type: 'deleteTableColumn', column: index }
+      );
+      return;
+    }
+    setPendingTableDelete({ tableId, kind, index, nonEmpty });
+  };
+
+  // Column width edits the grid (tblGrid), not the cell's tcW; keyed by the
+  // selected cell's column so two cells in one column share the draft.
+  const setColumnWidth = (widthPt: number) => {
+    if (formatLocked || selectedBlock?.type !== 'cell' || selectedBlock.column === undefined)
+      return;
+    session.stage(`column-width:${selectedBlock.blockId}:${selectedBlock.column}`, [
+      {
+        type: 'setTableColumnWidth',
+        blockId: selectedBlock.blockId,
+        column: selectedBlock.column,
+        widthPt
+      }
+    ]);
+  };
+
+  // Deleting a table removes every cell with its text, so it runs as a direct
+  // transaction behind a one-time confirmation rather than a stageable draft.
+  const deleteTable = () => {
+    if (formatLocked || selectedBlock?.type !== 'cell') return;
+    setPendingWholeTableDelete(false);
+    void session.run('transact', {
+      commands: [{ type: 'deleteTable', blockId: selectedBlock.blockId }]
+    });
+  };
+
+  // Split the table before the selected row: that row and everything below it
+  // move into a second table that keeps the same grid and table properties.
+  // The first row has nothing above it, so it is not a valid split point.
+  const splitTable = () => {
+    if (formatLocked || selectedBlock?.type !== 'cell' || !selectedBlock.row) return;
+    session.stage(`split-table:${selectedBlock.blockId}`, [
+      { type: 'splitTable', blockId: selectedBlock.blockId }
+    ]);
+  };
+  // Convert the whole table to plain paragraphs; the engine refuses merged cells,
+  // nested tables and cells with more than one paragraph rather than drop them.
+  const convertTableToText = () => {
+    if (formatLocked || selectedBlock?.type !== 'cell') return;
+    session.stage(`table-to-text:${selectedBlock.blockId}`, [
+      { type: 'convertTableToText', blockId: selectedBlock.blockId, separator: 'tab' }
     ]);
   };
   // A list applies to whole paragraphs; stage one command per selected block.
@@ -2231,6 +2397,9 @@ export function OfficeTextEditor({
         key={block.blockId}
         data-office-block={block.blockId}
         data-list-label={block.list?.label}
+        style={
+          block.list?.level ? ({ '--list-level': block.list.level } as CSSProperties) : undefined
+        }
         className={`office-word-block${selected === block.blockId ? ' is-selected' : ''}${proposalKeys.includes(`word:${block.blockId}`) ? ' has-ai-proposal' : ''}${draftBlock.checkbox?.checked ? ' is-todo-done' : ''}`}
       >
         <div className="office-word-block-tools">
@@ -3465,6 +3634,23 @@ export function OfficeTextEditor({
               ⇥
             </span>
           </TextButton>
+          <TextButton
+            type="text"
+            aria-label={interfaceCopy('删除段落')}
+            title={interfaceCopy('删除当前段落及其内容')}
+            disabled={
+              formatLocked ||
+              !active ||
+              multiSelection.length > 1 ||
+              selectedBlock?.type !== 'paragraph' ||
+              Boolean(selectedBlock?.table) ||
+              selectedBlock?.editable === false ||
+              Boolean(selectedBlock?.truncated)
+            }
+            onClick={() => void deleteSelectedParagraph()}
+          >
+            <Trash2 size={14} />
+          </TextButton>
         </div>
       </section>
       {selectedBlock?.type === 'cell' ? (
@@ -3557,6 +3743,48 @@ export function OfficeTextEditor({
             >
               {interfaceCopy('自动调整')}
             </TextButton>
+            {tableStyles.length ? (
+              <AntSelect
+                size={toolbarView.expanded ? 'small' : undefined}
+                variant={toolbarView.expanded ? 'borderless' : undefined}
+                aria-label={interfaceCopy('表格样式')}
+                disabled={formatLocked}
+                value={selectedTable?.tableStyle ?? ''}
+                onChange={(selectedValue) => setTableStyle(selectedValue)}
+                options={[
+                  { value: '', label: <>{interfaceCopy('无表格样式')}</> },
+                  ...tableStyles.map((style) => ({
+                    value: style.styleId,
+                    label: <>{style.note ? `${style.name} · ${style.note}` : style.name}</>
+                  }))
+                ]}
+              />
+            ) : null}
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('表格边框')}
+              title={interfaceCopy('为整张表格添加或移除边框')}
+              disabled={formatLocked}
+              value={selectedTable?.border ?? 'none'}
+              onChange={(selectedValue) =>
+                setTableBorders(selectedValue as 'box' | 'outer' | 'none')
+              }
+              options={[
+                { value: 'none', label: <>{interfaceCopy('无边框')}</> },
+                { value: 'outer', label: <>{interfaceCopy('外框线')}</> },
+                { value: 'box', label: <>{interfaceCopy('所有框线')}</> }
+              ]}
+            />
+            <TextButton
+              type="text"
+              aria-label={interfaceCopy('平均分布列宽')}
+              title={interfaceCopy('把整张表格的列宽设为相等')}
+              disabled={formatLocked}
+              onClick={distributeColumns}
+            >
+              {interfaceCopy('平均分布列宽')}
+            </TextButton>
             <TextButton
               type="text"
               size="small"
@@ -3603,6 +3831,22 @@ export function OfficeTextEditor({
             <AntSelect
               size={toolbarView.expanded ? 'small' : undefined}
               variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('表格单元格边距')}
+              title={interfaceCopy('设置整张表格的默认单元格内边距')}
+              disabled={formatLocked}
+              value={String(selectedTable?.cellMarginsPt?.top ?? '')}
+              onChange={(selectedValue) => setTableDefaultCellMargin(Number(selectedValue))}
+              options={[
+                { value: '', label: <>{interfaceCopy('默认边距')}</>, disabled: true },
+                { value: '0', label: <>{interfaceCopy('无内边距')}</> },
+                { value: '2', label: <>{interfaceCopy('2 磅')}</> },
+                { value: '5', label: <>{interfaceCopy('5 磅')}</> },
+                { value: '10', label: <>{interfaceCopy('10 磅')}</> }
+              ]}
+            />
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
               aria-label={interfaceCopy('表格对齐')}
               disabled={formatLocked}
               value={selectedTable?.align ?? 'left'}
@@ -3613,6 +3857,34 @@ export function OfficeTextEditor({
                 { value: 'left', label: <>{interfaceCopy('左对齐')}</> },
                 { value: 'center', label: <>{interfaceCopy('居中')}</> },
                 { value: 'right', label: <>{interfaceCopy('右对齐')}</> }
+              ]}
+            />
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('表格宽度')}
+              title={interfaceCopy('设置整张表格的宽度')}
+              disabled={formatLocked}
+              value={tableWidthValue(selectedTable)}
+              onChange={(selectedValue) => {
+                if (selectedValue === 'auto') setTableWidth({ mode: 'auto' });
+                else if (selectedValue === 'full') setTableWidth({ mode: 'full' });
+                else if (selectedValue.startsWith('pct:'))
+                  setTableWidth({ percent: Number(selectedValue.slice(4)) });
+                else if (selectedValue.startsWith('pt:'))
+                  setTableWidth({ widthPt: Number(selectedValue.slice(3)) });
+              }}
+              options={[
+                { value: 'auto', label: <>{interfaceCopy('根据内容自动调整')}</> },
+                { value: 'full', label: <>{interfaceCopy('适应窗口 · 100%')}</> },
+                ...[50, 75].map((percent) => ({
+                  value: `pct:${percent}`,
+                  label: <>{interfaceCopy('{{v0}}% 宽度', { v0: percent })}</>
+                })),
+                ...[120, 240, 360].map((width) => ({
+                  value: `pt:${width}`,
+                  label: <>{interfaceCopy('固定 {{v0}} 磅', { v0: width })}</>
+                }))
               ]}
             />
             <AntSelect
@@ -3652,6 +3924,21 @@ export function OfficeTextEditor({
                   label: <>{interfaceCopy('{{v0}} 磅', { v0: width })}</>
                 }))
               ]}
+            />
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('列宽')}
+              title={interfaceCopy('设置所在列的网格列宽')}
+              disabled={formatLocked || selectedBlock?.column === undefined}
+              value={String(
+                Math.round(selectedTable?.gridWidthsPt?.[selectedBlock?.column ?? 0] ?? 0) || ''
+              )}
+              onChange={(selectedValue) => setColumnWidth(Number(selectedValue))}
+              options={[48, 72, 96, 120, 168, 240].map((width) => ({
+                value: String(width),
+                label: <>{interfaceCopy('{{v0}} 磅', { v0: width })}</>
+              }))}
             />
             <AntSelect
               size={toolbarView.expanded ? 'small' : undefined}
@@ -3698,7 +3985,226 @@ export function OfficeTextEditor({
             >
               {interfaceCopy('禁止跨页断行')}
             </TextButton>
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('行高')}
+              title={interfaceCopy('设置所在行的固定行高')}
+              disabled={formatLocked}
+              value={selectedRowStyle?.heightPt ? String(selectedRowStyle.heightPt) : ''}
+              onChange={(selectedValue) =>
+                setRowStyle(
+                  selectedValue
+                    ? { rowHeightPt: Number(selectedValue), heightRule: 'atLeast' }
+                    : { rowHeightPt: 0 }
+                )
+              }
+              options={[
+                { value: '', label: <>{interfaceCopy('自动')}</> },
+                ...[18, 24, 36, 48, 72, 96].map((height) => ({
+                  value: String(height),
+                  label: <>{interfaceCopy('{{v0}} 磅', { v0: height })}</>
+                }))
+              ]}
+            />
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('行高规则')}
+              title={interfaceCopy('固定行高时，内容超出是否压缩')}
+              disabled={formatLocked || !selectedRowStyle?.heightPt}
+              value={selectedRowStyle?.heightRule ?? 'atLeast'}
+              onChange={(selectedValue) =>
+                setRowStyle({
+                  rowHeightPt: selectedRowStyle?.heightPt ?? 0,
+                  heightRule: selectedValue
+                })
+              }
+              options={[
+                { value: 'atLeast', label: <>{interfaceCopy('最小值')}</> },
+                { value: 'exact', label: <>{interfaceCopy('固定值')}</> }
+              ]}
+            />
+
+            {pendingWholeTableDelete ? (
+              <span role="status" className="office-word-table-confirm">
+                {interfaceCopy('删除整张表格将丢弃全部单元格内容')}
+                <TextButton
+                  type="text"
+                  size="small"
+                  aria-label={interfaceCopy('确认删除表格')}
+                  disabled={formatLocked}
+                  onClick={deleteTable}
+                >
+                  {interfaceCopy('确认删除')}
+                </TextButton>
+                <TextButton
+                  type="text"
+                  size="small"
+                  aria-label={interfaceCopy('取消删除表格')}
+                  onClick={() => setPendingWholeTableDelete(false)}
+                >
+                  {interfaceCopy('取消')}
+                </TextButton>
+              </span>
+            ) : (
+              <TextButton
+                type="text"
+                aria-label={interfaceCopy('删除表格')}
+                title={interfaceCopy('删除整张表格及其全部内容')}
+                disabled={formatLocked}
+                onClick={() => setPendingWholeTableDelete(true)}
+              >
+                <Trash2 size={14} aria-hidden />
+                {interfaceCopy('删除表格')}
+              </TextButton>
+            )}
+
+            <TextButton
+              type="text"
+              aria-label={interfaceCopy('拆分表格')}
+              title={
+                selectedBlock.row
+                  ? interfaceCopy('从此行起拆分为第二个表格')
+                  : interfaceCopy('第一行之上没有内容，无法从此处拆分')
+              }
+              disabled={formatLocked || !selectedBlock.row}
+              onClick={splitTable}
+            >
+              {interfaceCopy('拆分表格')}
+            </TextButton>
+            <TextButton
+              type="text"
+              aria-label={interfaceCopy('表格转换成文本')}
+              title={interfaceCopy('把整张表格转为以制表符分隔的段落')}
+              disabled={formatLocked}
+              onClick={convertTableToText}
+            >
+              {interfaceCopy('表格转换成文本')}
+            </TextButton>
           </div>
+          <div className="office-format-section-heading">
+            <strong>{interfaceCopy('行和列')}</strong>
+            <span>{interfaceCopy('插入或删除表格行、列')}</span>
+          </div>
+          <div className="office-edit-toolbar-group office-word-text-options">
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('上方插入行')}
+              title={interfaceCopy('在所在行上方插入一个空行')}
+              disabled={formatLocked}
+              onClick={() =>
+                runTableStructure({ type: 'insertTableRow', atRow: selectedBlock?.row })
+              }
+            >
+              <Rows3 size={14} aria-hidden />
+              {interfaceCopy('上方插入行')}
+            </TextButton>
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('下方插入行')}
+              title={interfaceCopy('在所在行下方插入一个空行')}
+              disabled={formatLocked}
+              onClick={() =>
+                runTableStructure({
+                  type: 'insertTableRow',
+                  atRow: (selectedBlock?.row ?? 0) + 1
+                })
+              }
+            >
+              <Rows3 size={14} aria-hidden />
+              {interfaceCopy('下方插入行')}
+            </TextButton>
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('删除本行')}
+              title={interfaceCopy('删除所在行')}
+              disabled={formatLocked || (selectedTable?.rows ?? 0) <= 1}
+              onClick={() => requestTableDelete('row', selectedBlock?.row ?? 0)}
+            >
+              <Trash2 size={14} aria-hidden />
+              {interfaceCopy('删除本行')}
+            </TextButton>
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('左侧插入列')}
+              title={interfaceCopy('在所在列左侧插入一个空列')}
+              disabled={formatLocked}
+              onClick={() =>
+                runTableStructure({ type: 'insertTableColumn', atColumn: selectedBlock?.column })
+              }
+            >
+              <Columns3 size={14} aria-hidden />
+              {interfaceCopy('左侧插入列')}
+            </TextButton>
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('右侧插入列')}
+              title={interfaceCopy('在所在列右侧插入一个空列')}
+              disabled={formatLocked}
+              onClick={() =>
+                runTableStructure({
+                  type: 'insertTableColumn',
+                  atColumn: (selectedBlock?.column ?? 0) + 1
+                })
+              }
+            >
+              <Columns3 size={14} aria-hidden />
+              {interfaceCopy('右侧插入列')}
+            </TextButton>
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('删除本列')}
+              title={interfaceCopy('删除所在列')}
+              disabled={formatLocked || (selectedTable?.columns ?? 0) <= 1}
+              onClick={() => requestTableDelete('column', selectedBlock?.column ?? 0)}
+            >
+              <Trash2 size={14} aria-hidden />
+              {interfaceCopy('删除本列')}
+            </TextButton>
+          </div>
+          {pendingTableDelete ? (
+            <div className="office-word-table-confirm" role="status">
+              <span>
+                {interfaceCopy('{{v0}}将丢弃 {{v1}} 个非空单元格', {
+                  v0:
+                    pendingTableDelete.kind === 'row'
+                      ? interfaceCopy('删除本行')
+                      : interfaceCopy('删除本列'),
+                  v1: String(pendingTableDelete.nonEmpty)
+                })}
+              </span>
+              <TextButton
+                type="text"
+                size="small"
+                aria-label={interfaceCopy('确认删除')}
+                disabled={formatLocked}
+                onClick={() =>
+                  runTableStructure(
+                    pendingTableDelete.kind === 'row'
+                      ? { type: 'deleteTableRow', row: pendingTableDelete.index }
+                      : { type: 'deleteTableColumn', column: pendingTableDelete.index }
+                  )
+                }
+              >
+                {interfaceCopy('确认删除')}
+              </TextButton>
+              <TextButton
+                type="text"
+                size="small"
+                aria-label={interfaceCopy('取消删除')}
+                onClick={() => setPendingTableDelete(undefined)}
+              >
+                {interfaceCopy('取消')}
+              </TextButton>
+            </div>
+          ) : null}
         </section>
       ) : null}
       <section className="office-word-style-gallery" aria-label={interfaceCopy('样式库')}>
@@ -4753,7 +5259,8 @@ export function OfficeTextEditor({
                 paddingTop: `${session.document?.result?.inspect?.pageLayout?.marginTopPt ?? 72}pt`,
                 paddingBottom: `${session.document?.result?.inspect?.pageLayout?.marginBottomPt ?? 72}pt`,
                 paddingLeft: `${session.document?.result?.inspect?.pageLayout?.marginLeftPt ?? 90}pt`,
-                paddingRight: `${session.document?.result?.inspect?.pageLayout?.marginRightPt ?? 90}pt`
+                paddingRight: `${session.document?.result?.inspect?.pageLayout?.marginRightPt ?? 90}pt`,
+                background: session.document?.result?.inspect?.documentBackground
               }}
             >
               <OfficeWordPageStory
@@ -4764,6 +5271,8 @@ export function OfficeTextEditor({
                     ?.header
                 }
                 pageNumber={pageIndex + 1}
+                pageNumberFormat={session.document?.result?.inspect?.pageLayout?.pageNumberFormat}
+                pageNumberStart={session.document?.result?.inspect?.pageLayout?.pageNumberStart}
               />
               {pageBlocks.map((block) => {
                 if (block.type === 'paragraph') return renderParagraph(block);
@@ -4814,6 +5323,8 @@ export function OfficeTextEditor({
                   ]?.footer
                 }
                 pageNumber={pageIndex + 1}
+                pageNumberFormat={session.document?.result?.inspect?.pageLayout?.pageNumberFormat}
+                pageNumberStart={session.document?.result?.inspect?.pageLayout?.pageNumberStart}
               />
             </article>
           ))}
@@ -4824,6 +5335,7 @@ export function OfficeTextEditor({
           blocks={blocks}
           layout={session.document?.result?.inspect?.pageLayout}
           pageStories={session.document?.result?.inspect?.pageStories}
+          background={session.document?.result?.inspect?.documentBackground}
           noteNumber={noteIndex.number}
           noteText={noteIndex.text}
           renderImage={(blockId, image) =>
@@ -4839,6 +5351,7 @@ export function OfficeTextEditor({
           blocks={blocks}
           layout={session.document?.result?.inspect?.pageLayout}
           pageStories={session.document?.result?.inspect?.pageStories}
+          background={session.document?.result?.inspect?.documentBackground}
           noteNumber={noteIndex.number}
           noteText={noteIndex.text}
           renderImage={(blockId, image) =>
@@ -4853,6 +5366,8 @@ export function OfficeTextEditor({
         <OfficeWordSettingsDialog
           kind={settingsDialog}
           format={format}
+          blockId={selectedBlock?.blockId}
+          session={session}
           onClose={() => {
             setSettingsDialog(undefined);
             returnToText();
@@ -5073,6 +5588,22 @@ function inspectWordWidth(session: OfficeSession) {
   return layout ? `${layout.widthPt}pt` : '595.3pt';
 }
 
+/** Map a Word table's width back onto one of the table-width presets. A width
+ *  set outside the presets leaves the control blank rather than echoing a raw
+ *  key the option list does not contain. */
+function tableWidthValue(
+  table: { widthPt?: number; widthPercent?: number; widthMode?: 'auto' | 'full' } | undefined
+): string {
+  if (table?.widthMode === 'auto') return 'auto';
+  if (table?.widthMode === 'full' || table?.widthPercent === 100) return 'full';
+  if (table?.widthPercent === 75) return 'pct:75';
+  if (table?.widthPercent === 50) return 'pct:50';
+  if (table?.widthPt === 120) return 'pt:120';
+  if (table?.widthPt === 240) return 'pt:240';
+  if (table?.widthPt === 360) return 'pt:360';
+  return '';
+}
+
 /** Smart invert flips a cell's rendered ink or fill only in dark mode, and only
  * for a colour it can parse; anything else (theme names, empty) passes through. */
 function invertCellColor(color: string | undefined, enabled: boolean): string | undefined {
@@ -5090,6 +5621,45 @@ function invertCellColor(color: string | undefined, enabled: boolean): string | 
   const channels = [(int >> 16) & 255, (int >> 8) & 255, int & 255];
   const inverted = channels.map((value) => 255 - value);
   return `#${inverted.map((value) => value.toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** CSS background for an Excel fill pattern: the cell's own fill shows through
+ *  while a repeating gradient paints the pattern's foreground strokes. */
+function cellFillPatternImage(pattern: string | undefined):
+  | {
+      image: string;
+      size?: string;
+    }
+  | undefined {
+  if (!pattern || pattern === 'solid') return undefined;
+  // Strokes use a neutral grey so they read on any fill colour; Excel's
+  // pattern foreground colour is not part of the inspected format.
+  const stroke = 'rgba(0, 0, 0, 0.28)'; // token-exempt: OOXML spreadsheet cell fill-pattern ink
+  switch (pattern) {
+    case 'gray125':
+    case 'gray0625':
+    case 'lightGray':
+    case 'mediumGray':
+    case 'darkGray':
+      return {
+        image: 'radial-gradient(circle, rgba(0,0,0,0.32) 1px, transparent 1px)', // token-exempt: OOXML spreadsheet cell fill-pattern ink
+        size: '4px 4px'
+      };
+    case 'lightUp':
+    case 'darkUp':
+      return { image: `repeating-linear-gradient(45deg, ${stroke} 0 1px, transparent 1px 5px)` };
+    case 'lightDown':
+    case 'darkDown':
+      return { image: `repeating-linear-gradient(-45deg, ${stroke} 0 1px, transparent 1px 5px)` };
+    case 'lightHorizontal':
+    case 'darkHorizontal':
+      return { image: `repeating-linear-gradient(0deg, ${stroke} 0 1px, transparent 1px 5px)` };
+    case 'lightVertical':
+    case 'darkVertical':
+      return { image: `repeating-linear-gradient(90deg, ${stroke} 0 1px, transparent 1px 5px)` };
+    default:
+      return undefined;
+  }
 }
 
 function columnName(column: number): string {
@@ -5228,11 +5798,16 @@ export function OfficeSheetEditor({
     }));
   };
   const setSelectedRange = (selectedRange: string) => setViewport({ selectedRange });
-  const sheetZoom = reading.zoom ?? 100;
+  // Start from the sheet's saved zoom (sheetView@zoomScale) until the user
+  // changes it in this session.
+  const sheetZoom = reading.zoom ?? sheet?.zoomScale ?? 100;
   const setSheetZoom = (zoom: number) => setReading((current) => ({ ...current, zoom }));
-  const gridlines = reading.gridlines !== false;
-  const toggleGridlines = () =>
-    setReading((current) => ({ ...current, gridlines: current.gridlines === false }));
+  // Start from the sheet's saved gridline visibility (sheetView@showGridLines)
+  // until the user toggles them in this session; absent means they show.
+  const gridlines = reading.gridlines ?? sheet?.showGridLines ?? true;
+  // sheetView@showRowColHeaders=false drops the row/column headers from the grid.
+  const hideHeaders = sheet?.showRowColHeaders === false;
+  const toggleGridlines = () => setReading((current) => ({ ...current, gridlines: !gridlines }));
   const prefersDark = usePrefersDark();
   const themeMode = reading.themeMode ?? (reading.dark === true ? 'dark' : 'light');
   const darkSheet = themeMode === 'dark' || (themeMode === 'system' && prefersDark);
@@ -5337,6 +5912,13 @@ export function OfficeSheetEditor({
     sheet?.editable === false ||
     !sheetWindow.sheet
   );
+  const filterLocked = Boolean(cellLocked || !xlsxCommands?.includes('setFilterColumn'));
+  const applyFilterColumn = (colId: number, values: string[]) => {
+    if (filterLocked || !sheetWindow.sheet) return;
+    void session.run('transact', {
+      commands: [{ type: 'setFilterColumn', sheetId: sheetWindow.sheet.sheetId, colId, values }]
+    });
+  };
   const focusedRequest = useRef<string | undefined>(undefined);
   useEffect(() => {
     const focus = focusRequest?.selection;
@@ -6889,7 +7471,7 @@ export function OfficeSheetEditor({
           <table
             style={{
               width:
-                44 +
+                (hideHeaders ? 0 : 44) +
                 visibleColumns.reduce(
                   (total, column) =>
                     total +
@@ -6901,7 +7483,10 @@ export function OfficeSheetEditor({
                         5
                     ),
                   0
-                )
+                ),
+              // sheetView@rightToLeft lays the sheet out right-to-left, so
+              // column A sits at the right and the header column at the edge.
+              direction: sheet.rightToLeft ? 'rtl' : undefined
             }}
             className={`office-grid-table${gridlines ? '' : ' is-gridlines-hidden'}`}
             role="grid"
@@ -6909,7 +7494,7 @@ export function OfficeSheetEditor({
             aria-multiselectable="true"
           >
             <colgroup>
-              <col style={{ width: 44 }} />
+              {hideHeaders ? null : <col style={{ width: 44 }} />}
               {visibleColumns.map((column) => (
                 <col
                   key={column}
@@ -6925,18 +7510,65 @@ export function OfficeSheetEditor({
                 />
               ))}
             </colgroup>
-            <thead>
-              <tr>
-                <th />
-                <>
-                  {visibleColumns.map((column) => (
-                    <th key={column} scope="col">
-                      {columnName(columnStart + column)}
-                    </th>
-                  ))}
-                </>
-              </tr>
-            </thead>
+            {hideHeaders ? null : (
+              <thead>
+                <tr>
+                  <th />
+                  <>
+                    {visibleColumns.map((column) => {
+                      // `columnName` is 0-based; the filter range and cell
+                      // addresses are 1-based, so convert once here.
+                      const oneBased = columnStart + column + 1;
+                      const activeSheet = sheetWindow.sheet ?? sheet;
+                      const filterBounds = activeSheet?.autoFilter
+                        ? sheetRange(activeSheet.autoFilter)
+                        : undefined;
+                      // The value list reads only the loaded window, so offer the
+                      // funnel only when the whole filter range is loaded — else a
+                      // value outside the window would be missing from the list
+                      // and filtering could hide rows the user never saw.
+                      const filterLoaded =
+                        Boolean(activeSheet && filterBounds) &&
+                        sheetWindowCovers(
+                          activeSheet!,
+                          Boolean(inspect?.partial),
+                          filterBounds!.top,
+                          filterBounds!.left,
+                          filterBounds!.bottom - filterBounds!.top + 1,
+                          filterBounds!.right - filterBounds!.left + 1
+                        );
+                      const showFilter =
+                        Boolean(filterBounds) &&
+                        filterLoaded &&
+                        oneBased >= filterBounds!.left &&
+                        oneBased <= filterBounds!.right;
+                      const filterCurrent = activeSheet?.filterColumns?.find(
+                        (item) => item.colId === oneBased - filterBounds!.left
+                      )?.values;
+                      return (
+                        <th key={column} scope="col">
+                          <span className="office-grid-column-head">
+                            {columnName(columnStart + column)}
+                            {showFilter && activeSheet ? (
+                              <OfficeSheetFilterMenu
+                                sheet={activeSheet}
+                                column={oneBased}
+                                bounds={{ top: filterBounds!.top }}
+                                current={filterCurrent}
+                                disabled={filterLocked}
+                                onApply={(values) =>
+                                  applyFilterColumn(oneBased - filterBounds!.left, values)
+                                }
+                              />
+                            ) : null}
+                          </span>
+                        </th>
+                      );
+                    })}
+                  </>
+                </tr>
+              </thead>
+            )}
             <tbody>
               {visibleRows.map((row) => {
                 return (
@@ -6949,7 +7581,7 @@ export function OfficeSheetEditor({
                       position: row <= (sheetWindow.sheet?.frozenRows ?? 0) ? 'sticky' : undefined,
                       top:
                         row <= (sheetWindow.sheet?.frozenRows ?? 0)
-                          ? 27 +
+                          ? (hideHeaders ? 0 : 27) +
                             Array.from(
                               { length: row - 1 },
                               (_, index) =>
@@ -6959,7 +7591,7 @@ export function OfficeSheetEditor({
                       zIndex: row <= (sheetWindow.sheet?.frozenRows ?? 0) ? 2 : undefined
                     }}
                   >
-                    <th scope="row">{row}</th>
+                    {hideHeaders ? null : <th scope="row">{row}</th>}
                     {visibleColumns.map((column) => {
                       const cell = `${columnName(columnStart + column)}${row}`,
                         value = cells.get(cell);
@@ -6990,11 +7622,28 @@ export function OfficeSheetEditor({
                         (editingCell?.cell === cell && /[\r\n]/.test(editingCell.before))
                       );
                       const rotating = Boolean(style.textRotation && editingCell?.cell !== cell);
+                      const editing =
+                        editingCell?.sheetId === sheet.sheetId && editingCell.cell === cell;
+                      // Excel hides a numeric zero when the sheet turns zeros
+                      // off; a zero-valued cell shows blank unless it is being
+                      // edited, so the stored 0 is still reachable.
+                      const hideZero =
+                        sheet.showZeros === false &&
+                        !editing &&
+                        session.values[`cell:${sheet.sheetId}:${cell}`] === undefined &&
+                        Boolean(value) &&
+                        value?.rawValue !== undefined &&
+                        value.rawValue.trim() !== '' &&
+                        Number(value.rawValue) === 0;
                       const displayValue =
                         session.values[`cell:${sheet.sheetId}:${cell}`] ??
                         (value?.calculation === 'deferred'
                           ? '待重算'
-                          : (value?.displayValue ?? value?.value ?? ''));
+                          : sheet.showFormulas && value?.formula && !editing
+                            ? `=${value.formula}`
+                            : hideZero
+                              ? ''
+                              : (value?.displayValue ?? value?.value ?? ''));
                       // A link only shows in its resting state; an open editor
                       // keeps the plain value so the URL styling never fights
                       // the caret.
@@ -7005,11 +7654,33 @@ export function OfficeSheetEditor({
                       const textStyle: CSSProperties = {
                         fontWeight: style.bold ? 700 : 400,
                         fontStyle: style.italic ? 'italic' : 'normal',
-                        textDecoration: style.underline ? 'underline' : undefined,
+                        textDecoration:
+                          [
+                            style.doubleUnderline
+                              ? 'underline double'
+                              : style.underline
+                                ? 'underline'
+                                : '',
+                            style.strike ? 'line-through' : ''
+                          ]
+                            .filter(Boolean)
+                            .join(' ') || undefined,
                         fontFamily: style.fontName,
                         fontSize: style.fontSizePt ? `${style.fontSizePt}pt` : undefined,
                         color: invertCellColor(style.textColor, smartInvert),
                         textAlign: style.align as CSSProperties['textAlign'],
+                        // Each alignment@indent level pads the text ~3 characters
+                        // wide, matching how Excel steps the cell text in.
+                        paddingInlineStart:
+                          style.indent && style.indent > 0 ? `${style.indent * 3}ch` : undefined,
+                        // readingOrder 2 lays the cell text out right-to-left;
+                        // 1 is the explicit left-to-right default.
+                        direction:
+                          style.readingOrder === 2
+                            ? 'rtl'
+                            : style.readingOrder === 1
+                              ? 'ltr'
+                              : undefined,
                         verticalAlign:
                           style.vertAlign === 'superscript'
                             ? 'super'
@@ -7017,11 +7688,29 @@ export function OfficeSheetEditor({
                               ? 'sub'
                               : undefined
                       };
+                      const fillPattern = cellFillPatternImage(style.fillPattern);
                       return (
                         <td
                           key={cell}
                           style={{
                             backgroundColor: invertCellColor(style.fillColor, smartInvert),
+                            // A diagonal cell rule draws corner-to-corner; the
+                            // gradient stops sit just either side of the line
+                            // so it reads as a single stroke, matching Excel.
+                            // The fill pattern image layers over the rule.
+                            backgroundImage:
+                              [
+                                style.diagonalBorder === 'up' || style.diagonalBorder === 'both'
+                                  ? 'linear-gradient(to top right, transparent 49%, currentColor 49%, currentColor 51%, transparent 51%)'
+                                  : '',
+                                style.diagonalBorder === 'down' || style.diagonalBorder === 'both'
+                                  ? 'linear-gradient(to bottom right, transparent 49%, currentColor 49%, currentColor 51%, transparent 51%)'
+                                  : '',
+                                fillPattern?.image ?? ''
+                              ]
+                                .filter(Boolean)
+                                .join(', ') || undefined,
+                            backgroundSize: fillPattern?.size,
                             verticalAlign:
                               style.vertical === 'center'
                                 ? 'middle'
@@ -7214,7 +7903,11 @@ export function OfficeSheetEditor({
                                 ? valueOf(cell)
                                 : value?.calculation === 'deferred'
                                   ? '待重算'
-                                  : (value?.displayValue ?? value?.value ?? '')
+                                  : sheet.showFormulas && value?.formula
+                                    ? `=${value.formula}`
+                                    : hideZero
+                                      ? ''
+                                      : (value?.displayValue ?? value?.value ?? '')
                             }
                             title={
                               value?.formula

@@ -34,6 +34,7 @@ import {
   sheetReferenceRange,
   sheetSortValues,
   sheetSplitValues,
+  sheetDedupeRows,
   type SheetDelimiter
 } from './officeSheetEditing';
 import type { OfficeSession } from './useOfficeSession';
@@ -529,6 +530,24 @@ export function OfficeSheetTools({
     if (!sorted) return;
     void session.run('transact', { commands: [sorted.command] });
   };
+  const dedupeDisabled =
+    locked ||
+    !selected ||
+    sortUnloaded ||
+    selected.top === selected.bottom ||
+    !commands.includes('deleteRows');
+  const dedupe = () => {
+    if (!selected || dedupeDisabled) return;
+    const result = sheetDedupeRows(
+      cells,
+      sheet.sheetId,
+      selected.address,
+      sortHasHeader,
+      loadedRange
+    );
+    if (!result || !result.commands.length) return;
+    void session.run('transact', { commands: result.commands });
+  };
   // A chart needs at least a 2×2 block: a category column plus one value column.
   const chartDisabled = Boolean(
     locked ||
@@ -772,7 +791,29 @@ export function OfficeSheetTools({
                 }
               }
             ]
-          : [])
+          : [
+              {
+                // The engine reserves the last row for totals, so it needs a
+                // header plus at least one data row above it.
+                key: 'table-style:totals',
+                label: interfaceCopy('创建带汇总行的表格'),
+                disabled: tableDisabled || !selected || selected.bottom - selected.top + 1 < 3,
+                onClick: () => {
+                  if (tableDisabled || !selected || selected.bottom - selected.top + 1 < 3) return;
+                  void session.run('transact', {
+                    commands: [
+                      {
+                        type: 'setTable',
+                        sheetId: sheet.sheetId,
+                        range: selected.address,
+                        styleName: SHEET_TABLE_STYLES[0],
+                        totalsRow: true
+                      }
+                    ]
+                  });
+                }
+              }
+            ])
       ]}
     />
   );
@@ -920,6 +961,12 @@ export function OfficeSheetTools({
                             children: sortColumnItems
                           }
                     ]
+                  },
+                  {
+                    key: 'dedupe',
+                    label: interfaceCopy('删除重复项'),
+                    disabled: dedupeDisabled,
+                    onClick: dedupe
                   },
                   {
                     key: 'split',

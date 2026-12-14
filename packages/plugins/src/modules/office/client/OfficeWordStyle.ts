@@ -164,8 +164,15 @@ export function wordParagraphStyle(format: TextFormat): CSSProperties {
     textAlign: format.align === 'distribute' ? 'justify' : format.align,
     textAlignLast: format.align === 'distribute' ? 'justify' : undefined,
     textJustify: format.align === 'distribute' ? 'inter-character' : undefined,
+    // Fixed spacing (w:spacing w:line with a lineRule) is an absolute point
+    // height that overrides the multiple; `exact` clips a taller line while
+    // `atLeast` is only a floor, so both map to a pt line height.
     lineHeight:
-      format.lineSpacingPercent === undefined ? undefined : format.lineSpacingPercent / 100,
+      format.lineSpacingPt !== undefined
+        ? `${format.lineSpacingPt}pt`
+        : format.lineSpacingPercent === undefined
+          ? undefined
+          : format.lineSpacingPercent / 100,
     textIndent:
       format.hangingChars !== undefined
         ? `-${format.hangingChars}em`
@@ -190,7 +197,12 @@ export function wordParagraphStyle(format: TextFormat): CSSProperties {
         ? `${format.spaceAfterLines}em`
         : format.spaceAfterPt === undefined
           ? undefined
-          : `${format.spaceAfterPt}pt`
+          : `${format.spaceAfterPt}pt`,
+    // A boxed paragraph frames all four edges; the horizontal-line border is
+    // drawn by each renderer's own bottom rule so it can share the divider.
+    ...(format.border === 'box'
+      ? { border: `1px solid ${format.borderColor ?? 'currentColor'}` }
+      : {})
   };
 }
 export const WORD_HIGHLIGHT_COLORS: Record<string, string> = {
@@ -294,6 +306,9 @@ export function wordTextStyle(format: TextFormat): CSSProperties {
     fontKerning: format.kerningPt && format.kerningPt > 0 ? 'normal' : undefined,
     textTransform: format.caps ? 'uppercase' : undefined,
     fontVariant: format.smallCaps ? 'small-caps' : undefined,
+    // A right-to-left run lays its own text out RTL without reordering the
+    // surrounding left-to-right paragraph.
+    ...(format.rtl ? { direction: 'rtl' as const, unicodeBidi: 'embed' as const } : {}),
     fontFamily: wordFontFamily(format)
   };
 }

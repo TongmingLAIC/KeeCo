@@ -47,6 +47,99 @@ it('renders the loaded cells with column letters and row numbers, and prints', (
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
+it('drops the headings and gridlines when the sheet turns them off for printing', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeSheetPrintPreview
+      sheet={{ ...sheet, printOptions: { headings: false, gridLines: false } } as XlsxSheet}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const table = within(dialog).getByRole('table');
+  expect(table.classList.contains('is-gridlines-hidden')).toBe(true);
+  expect(within(dialog).queryByRole('columnheader')).toBeNull();
+  expect(dialog.querySelector('th[scope="row"]')).toBeNull();
+  expect(within(dialog).getByText('铅笔')).toBeTruthy();
+});
+
+it('collapses a merged area into one spanning printed cell', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeSheetPrintPreview
+      sheet={{ ...sheet, mergedCells: ['A1:B1'] } as XlsxSheet}
+      cells={new Map([['A1', { value: '合并标题' }]])}
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const title = within(dialog).getByText('合并标题').closest('td') as HTMLTableCellElement;
+  expect(title.colSpan).toBe(2);
+  const firstBodyRow = dialog.querySelector('tbody tr') as HTMLElement;
+  // A1 spans both columns, so the row shows only the spanning cell.
+  expect(firstBodyRow.querySelectorAll('td')).toHaveLength(1);
+});
+
+it('sizes printed columns and rows by their stored widths and heights', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeSheetPrintPreview
+      sheet={{ ...sheet, columnWidths: { A: 20 }, rowHeights: { 1: 30 } } as XlsxSheet}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const cols = dialog.querySelectorAll('colgroup col');
+  // First col is the row-number gutter; A is the first data column.
+  expect((cols[1] as HTMLElement).style.width).toBe('145px');
+  const firstBodyRow = dialog.querySelector('tbody tr') as HTMLElement;
+  expect(firstBodyRow.style.height).toBe('30pt');
+});
+
+it('prints a cell with its double underline, strike and wrap', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={new Map([['A1', { value: '合计' }]])}
+      cellFormat={() => ({ doubleUnderline: true, strike: true, wrapText: true })}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const cell = within(dialog).getByText('合计');
+  expect(cell.style.textDecorationLine).toContain('underline');
+  expect(cell.style.textDecorationLine).toContain('line-through');
+  expect(cell.style.textDecorationStyle).toBe('double');
+  expect(cell.style.whiteSpace).toBe('pre-wrap');
+});
+
+it('prints a number-formatted cell with its display text, not the raw value', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={
+        new Map([
+          ['A1', { value: '45000', displayValue: '2023-03-15' }],
+          ['B1', { value: '0.25', displayValue: '25%' }]
+        ])
+      }
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  expect(within(dialog).getByText('2023-03-15')).toBeTruthy();
+  expect(within(dialog).getByText('25%')).toBeTruthy();
+  expect(within(dialog).queryByText('45000')).toBeNull();
+});
+
 it('closes on Escape and prints on Ctrl+P without editing the file', () => {
   const onClose = vi.fn();
   render(
@@ -61,4 +154,283 @@ it('closes on Escape and prints on Ctrl+P without editing the file', () => {
   expect(window.print).toHaveBeenCalledTimes(1);
   fireEvent.keyDown(document, { key: 'Escape' });
   expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it('applies the sheet page size, orientation and margins to the print page', () => {
+  const landscape = {
+    ...sheet,
+    paperSize: 'A4',
+    pageOrientation: 'landscape',
+    pageMargins: { left: 0.5, right: 0.5, top: 0.75, bottom: 0.75 }
+  } as unknown as XlsxSheet;
+  render(
+    <OfficeSheetPrintPreview
+      sheet={landscape}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const rule = dialog.querySelector('style')?.textContent ?? '';
+  expect(rule).toContain('size: A4 landscape');
+  expect(rule).toContain('margin: 0.75in 0.5in 0.75in 0.5in');
+});
+
+it('leaves the print page untouched when the sheet has no page setup', () => {
+  render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  expect(dialog.querySelector('style')).toBeNull();
+});
+
+it('scales the printed table by the sheet page scale', () => {
+  const scaled = { ...sheet, pageScale: 80 } as unknown as XlsxSheet;
+  render(
+    <OfficeSheetPrintPreview
+      sheet={scaled}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const table = dialog.querySelector<HTMLTableElement>('.office-sheet-print-table')!;
+  expect(table.style.zoom).toBe('0.8');
+});
+
+it('desaturates the printed table when the sheet prints in black and white', () => {
+  const mono = { ...sheet, printBlackAndWhite: true } as unknown as XlsxSheet;
+  render(
+    <OfficeSheetPrintPreview
+      sheet={mono}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const table = dialog.querySelector<HTMLTableElement>('.office-sheet-print-table')!;
+  expect(table.style.filter).toBe('grayscale(1)');
+});
+
+it('drops cell fills when the sheet prints in draft quality', () => {
+  const draft = { ...sheet, printDraft: true } as unknown as XlsxSheet;
+  const fill = (address: string): XlsxCellFormat =>
+    address === 'A1' ? { fillColor: '#ff0000' } : {};
+  render(
+    <OfficeSheetPrintPreview sheet={draft} cells={cells} cellFormat={fill} onClose={() => {}} />
+  );
+  const draftDialog = screen.getByRole('dialog', { name: '打印预览' });
+  const cell = [...draftDialog.querySelectorAll<HTMLTableCellElement>('td')].find(
+    (td) => td.textContent === '产品'
+  )!;
+  expect(cell.style.backgroundColor).toBe('');
+  // Normal quality keeps the same fill, so the draft branch is what drops it.
+  cleanup();
+  render(
+    <OfficeSheetPrintPreview sheet={sheet} cells={cells} cellFormat={fill} onClose={() => {}} />
+  );
+  const normalDialog = screen.getByRole('dialog', { name: '打印预览' });
+  const filled = [...normalDialog.querySelectorAll<HTMLTableCellElement>('td')].find(
+    (td) => td.textContent === '产品'
+  )!;
+  expect(filled.style.backgroundColor).not.toBe('');
+});
+
+it('prints a deferred formula as its placeholder instead of the stale value', () => {
+  render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={new Map([['A1', { value: '99', calculation: 'deferred' }]])}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const texts = [...dialog.querySelectorAll('td')].map((td) => td.textContent);
+  expect(texts).toContain('待重算');
+  expect(texts).not.toContain('99');
+});
+
+it('prints the formula itself when the sheet shows formulas', () => {
+  const shown = { ...sheet, showFormulas: true } as XlsxSheet;
+  render(
+    <OfficeSheetPrintPreview
+      sheet={shown}
+      cells={new Map([['A1', { value: '3', formula: '1+2' }]])}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  expect([...dialog.querySelectorAll('td')].map((td) => td.textContent)).toContain('=1+2');
+});
+
+it('blanks a numeric zero when the sheet hides zeros', () => {
+  const hidden = { ...sheet, showZeros: false } as XlsxSheet;
+  render(
+    <OfficeSheetPrintPreview
+      sheet={hidden}
+      cells={new Map([['A1', { value: '0', rawValue: '0' }]])}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const texts = [...dialog.querySelectorAll('td')].map((td) => td.textContent);
+  expect(texts).not.toContain('0');
+});
+
+it('prints a right-to-left sheet right-to-left unless leftToRight overrides it', () => {
+  const rtl = { ...sheet, rightToLeft: true } as XlsxSheet;
+  render(
+    <OfficeSheetPrintPreview sheet={rtl} cells={cells} cellFormat={cellFormat} onClose={() => {}} />
+  );
+  const rtlDialog = screen.getByRole('dialog', { name: '打印预览' });
+  const table = rtlDialog.querySelector<HTMLTableElement>('.office-sheet-print-table')!;
+  expect(table.style.direction).toBe('rtl');
+
+  cleanup();
+  const forced = {
+    ...sheet,
+    rightToLeft: true,
+    printOptions: { leftToRight: true }
+  } as unknown as XlsxSheet;
+  render(
+    <OfficeSheetPrintPreview
+      sheet={forced}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const overriddenDialog = screen.getByRole('dialog', { name: '打印预览' });
+  const leftTable = overriddenDialog.querySelector<HTMLTableElement>('.office-sheet-print-table')!;
+  expect(leftTable.style.direction).toBe('');
+});
+
+it('prints a cell with its indent, reading order and superscript', () => {
+  render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={new Map([['A1', { value: '注' }]])}
+      cellFormat={() => ({ indent: 2, readingOrder: 2, vertAlign: 'superscript' })}
+      onClose={() => {}}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const cell = [...dialog.querySelectorAll<HTMLTableCellElement>('td')].find(
+    (td) => td.textContent === '注'
+  )!;
+  // Indent and reading order ride on the text span; super/subscript rides on
+  // the cell so it positions the inline text.
+  const text = cell.querySelector('span') as HTMLSpanElement;
+  expect(text.style.paddingInlineStart).toBe('6ch');
+  expect(text.style.direction).toBe('rtl');
+  expect(cell.style.verticalAlign).toBe('super');
+});
+
+it('prints a cell fill pattern and diagonal rule', () => {
+  render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={new Map([['A1', { value: '斜线' }]])}
+      cellFormat={() => ({ fillPattern: 'lightUp', diagonalBorder: 'down' })}
+      onClose={() => {}}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const cell = [...dialog.querySelectorAll<HTMLTableCellElement>('td')].find(
+    (td) => td.textContent === '斜线'
+  )!;
+  // The diagonal stroke layers over the fill pattern.
+  expect(cell.style.backgroundImage).toContain('linear-gradient(');
+  expect(cell.style.backgroundImage).toContain('repeating-linear-gradient(45deg');
+});
+
+it('prints a rotated cell through the shared rotated reading view', () => {
+  render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={new Map([['A1', { value: '旋转' }]])}
+      cellFormat={() => ({ textRotation: 45 })}
+      onClose={() => {}}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  expect(dialog.querySelector('[data-cell-rotation="45"]')).not.toBeNull();
+});
+
+it('skips hidden rows and columns, including auto-filter-hidden rows', () => {
+  const hidden = {
+    ...sheet,
+    rowCount: 3,
+    columnCount: 3,
+    window: { rowStart: 1, columnStart: 1, rowCount: 3, columnCount: 3 },
+    hiddenRows: [2],
+    hiddenColumns: ['B']
+  } as unknown as XlsxSheet;
+  const grid = new Map([
+    ['A1', { value: 'A1' }],
+    ['B1', { value: 'B1' }],
+    ['C1', { value: 'C1' }],
+    ['A2', { value: 'A2' }],
+    ['A3', { value: 'A3' }]
+  ]);
+  render(
+    <OfficeSheetPrintPreview
+      sheet={hidden}
+      cells={grid}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const texts = [...dialog.querySelectorAll('td')].map((td) => td.textContent);
+  // Hidden row 2 and column B never print.
+  expect(texts).toContain('A1');
+  expect(texts).toContain('C1');
+  expect(texts).toContain('A3');
+  expect(texts).not.toContain('B1');
+  expect(texts).not.toContain('A2');
+  // The visible-count label reflects what actually prints.
+  expect(screen.getByText('2 行 × 2 列')).toBeTruthy();
+});
+
+it('prints only the saved print area, not the whole loaded window', () => {
+  const windowed = {
+    ...sheet,
+    rowCount: 5,
+    columnCount: 5,
+    printArea: 'B2:C3',
+    window: { rowStart: 1, columnStart: 1, rowCount: 5, columnCount: 5 }
+  } as unknown as XlsxSheet;
+  const wide = new Map([
+    ['A1', { value: 'A1' }],
+    ['B2', { value: 'B2' }],
+    ['C3', { value: 'C3' }],
+    ['E5', { value: 'E5' }]
+  ]);
+  render(
+    <OfficeSheetPrintPreview
+      sheet={windowed}
+      cells={wide}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const texts = [...dialog.querySelectorAll('td')].map((td) => td.textContent);
+  expect(texts).toContain('B2');
+  expect(texts).toContain('C3');
+  // Cells outside B2:C3 never print.
+  expect(texts).not.toContain('A1');
+  expect(texts).not.toContain('E5');
 });

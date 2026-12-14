@@ -59,6 +59,10 @@ export interface OfficeElement {
   /** Picture brightness/contrast adjustment (a:lum) as percent offsets in
    *  -100..100, when the image carries one. */
   lum?: { brightness: number; contrast: number };
+  /** Picture transparency in percent (a:blip/a:alphaModFix), 0..100, when faded. */
+  transparency?: number;
+  /** True when the picture renders in grayscale (a:blip/a:grayscl). */
+  grayscale?: boolean;
   fillColor?: string;
   /** Solid fill transparency in percent; undefined when opaque or absent. */
   fillTransparency?: number;
@@ -131,6 +135,10 @@ export interface OfficeSlide {
   slideId: string;
   elements: OfficeElement[];
   notes?: string;
+  /** This slide's own footer text (a type="ftr" placeholder), when set. */
+  footer?: string;
+  /** True when the slide owns a page-number placeholder (type "sldNum"). */
+  slideNumber?: boolean;
   /** Layout name stored on this slide. */
   layout?: string;
   /** Hidden during a slide show (`p:sld@show="0"`); the slide stays in the deck. */
@@ -171,12 +179,31 @@ export interface DocxBlock {
   parentTable?: string;
   gridWidthsPt?: number[];
   widthPt?: number;
+  /** Table width as a percent of the text column when tblW@type=pct (1–100). */
+  widthPercent?: number;
+  /** Width sizing mode: auto (content) or full (100% of the text column). */
+  widthMode?: 'auto' | 'full';
   layoutWarnings?: string[];
   background?: string;
   autofit?: boolean;
   align?: 'left' | 'center' | 'right';
   indentPt?: number;
-  rowStyles?: Array<{ row: number; repeatHeader?: boolean; cantSplit?: boolean }>;
+  rowStyles?: Array<{
+    row: number;
+    repeatHeader?: boolean;
+    cantSplit?: boolean;
+    heightPt?: number;
+    heightRule?: 'auto' | 'atLeast' | 'exact';
+  }>;
+
+  /** Applied table style id from w:tblPr/w:tblStyle; absent when none. */
+  tableStyle?: string;
+  /** Direct table borders from w:tblPr/w:tblBorders: box (all six edges) or
+   *  outer (perimeter only); absent when no direct borders are set. */
+  border?: 'box' | 'outer';
+  /** Default cell inset in points from tblPr/tblCellMar; absent edges fall back
+   *  to the table style default. */
+  cellMarginsPt?: { top?: number; left?: number; bottom?: number; right?: number };
   cells?: {
     row: number;
     column: number;
@@ -638,6 +665,9 @@ export interface PdfOutlineNode {
 }
 
 export interface OfficeInspectResult {
+  /** Table styles declared in a Word document's styles.xml, so the editor can
+   *  offer a style picker; absent when the document declares none. */
+  tableStyles?: { styleId: string; name: string; note?: string }[];
   /** Default header/footer content for each Word section, in document order. */
   pageStories?: Array<{
     header?: WordPageStoryParagraph[];
@@ -870,6 +900,25 @@ export interface OfficeThemeInfo {
   effects?: { coverGradient?: [string, string]; shadow?: boolean };
 }
 
+/** One color variant of a structural theme; rearrangeTheme recolors only. */
+export interface OfficeRearrangeThemeVariant {
+  id: string;
+  name: string;
+  ink: string;
+  paper: string;
+  accent: string;
+}
+
+/** A structural deck theme the rearrangeTheme command swaps in: master,
+ *  layouts and theme. Placeholder text stays; free shapes are listed back. */
+export interface OfficeRearrangeTheme {
+  name: string;
+  ink: string;
+  paper: string;
+  accent: string;
+  variants: OfficeRearrangeThemeVariant[];
+}
+
 export interface OfficeCapabilities {
   themes?: Record<string, OfficeThemeInfo>;
   layouts?: string[];
@@ -881,6 +930,8 @@ export interface OfficeCapabilities {
     composable?: boolean;
     creatable?: boolean;
     commands?: string[];
+    /** Structural themes for rearrangeTheme, keyed by theme id. */
+    rearrangeThemes?: Record<string, OfficeRearrangeTheme>;
     summary?: string;
   }[];
 }

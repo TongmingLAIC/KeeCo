@@ -22,7 +22,13 @@ import { OfficeWordImage } from '@keeco/plugins/documents/client/OfficeWordImage
 import type { DocxBlock, OfficeDocument, XlsxSheet } from '@keeco/shared/api/types/office';
 import { officeWordPages } from '@keeco/plugins/documents/client/OfficeWordTools';
 import { sheetCellPosition } from '@keeco/plugins/documents/client/officeSheetWindow';
-import { sheetColumnName } from '@keeco/plugins/documents/client/officeSheetEditing';
+import {
+  sheetColumnName,
+  sheetDiagonalBorderImage,
+  sheetFillPatternImage,
+  sheetReferenceRange
+} from '@keeco/plugins/documents/client/officeSheetEditing';
+import { OfficeSheetCellText } from './OfficeSheetCellText';
 import { useOfficeWordWriting } from './useOfficeWordWriting';
 import './OfficeSnapshotPreview.css';
 
@@ -52,7 +58,8 @@ function WordParagraph({
     <p
       style={{
         ...wordTextStyle(format),
-        ...wordParagraphStyle(format)
+        ...wordParagraphStyle(format),
+        borderBottom: format.border === 'horizontal' ? '1px solid currentColor' : undefined
       }}
     >
       {block.list?.label ? (
@@ -320,6 +327,27 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
   }, [key, read, sheet?.sheetId]);
   const current = loaded?.key === key ? loaded : undefined;
   const cells = new Map(current?.sheet?.cells.map((cell) => [cell.cell, cell]));
+  // Merged areas collapse into one spanning cell; the covered cells are skipped
+  // so the snapshot keeps the same spans as the sheet.
+  const merges = (current?.sheet?.mergedCells ?? [])
+    .map((ref) => sheetReferenceRange(ref))
+    .filter((area): area is NonNullable<typeof area> => Boolean(area));
+  const mergeAt = (column: number, row: number) =>
+    merges.find(
+      (area) => column >= area.left && column <= area.right && row >= area.top && row <= area.bottom
+    );
+  // sheetView@showRowColHeaders=false drops the row/column headers from the grid.
+  const hideHeaders = current?.sheet?.showRowColHeaders === false;
+  // Hidden rows and columns are collapsed in the grid; the engine also folds
+  // auto-filter-hidden rows into hiddenRows, so the snapshot omits them too.
+  const hiddenRows = new Set(current?.sheet?.hiddenRows ?? []);
+  const hiddenColumns = new Set(current?.sheet?.hiddenColumns ?? []);
+  const shownRows = Array.from({ length: rows }, (_, row) => row).filter(
+    (row) => !hiddenRows.has(position.rowStart + row)
+  );
+  const shownColumns = Array.from({ length: columns }, (_, column) => column).filter(
+    (column) => !hiddenColumns.has(sheetColumnName(position.columnStart + column))
+  );
   return (
     <div className="office-snapshot-sheet">
       <nav className="tm-option-switch" aria-label={interfaceCopy('快照工作表')}>
@@ -384,42 +412,132 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
         </ContentLoadingIsolation>
       ) : (
         <div className="office-snapshot-grid">
-          <table>
-            <thead>
-              <tr>
-                <th />
-                {Array.from({ length: columns }, (_, column) => (
-                  <th key={column}>{sheetColumnName(position.columnStart + column)}</th>
-                ))}
-              </tr>
-            </thead>
+          <table
+            // sheetView@rightToLeft lays the sheet out right-to-left, so column
+            // A sits at the right and the row-number column at the edge.
+            style={current?.sheet?.rightToLeft ? { direction: 'rtl' } : undefined}
+          >
+            <colgroup>
+              {hideHeaders ? null : <col />}
+              {shownColumns.map((column) => {
+                // A custom column width renders at its native size; the default
+                // width falls back to the CSS min-width.
+                const width =
+                  current?.sheet?.columnWidths?.[sheetColumnName(position.columnStart + column)];
+                return (
+                  <col key={column} style={width ? { width: `${width * 7 + 5}px` } : undefined} />
+                );
+              })}
+            </colgroup>
+            {hideHeaders ? null : (
+              <thead>
+                <tr>
+                  <th />
+                  {shownColumns.map((column) => (
+                    <th key={column}>{sheetColumnName(position.columnStart + column)}</th>
+                  ))}
+                </tr>
+              </thead>
+            )}
             <tbody>
-              {Array.from({ length: rows }, (_, row) => (
-                <tr key={row}>
-                  <th>{position.rowStart + row}</th>
-                  {Array.from({ length: columns }, (_, column) => {
+              {shownRows.map((row) => (
+                <tr
+                  key={row}
+                  style={
+                    current?.sheet?.rowHeights?.[position.rowStart + row]
+                      ? { height: `${current.sheet.rowHeights[position.rowStart + row]}pt` }
+                      : undefined
+                  }
+                >
+                  {hideHeaders ? null : <th>{position.rowStart + row}</th>}
+                  {shownColumns.map((column) => {
                     const cell =
                       sheetColumnName(position.columnStart + column) + (position.rowStart + row);
                     const value = cells.get(cell);
                     const format = value?.format;
+                    const merge = mergeAt(position.columnStart + column, position.rowStart + row);
+                    if (
+                      merge &&
+                      (merge.left !== position.columnStart + column ||
+                        merge.top !== position.rowStart + row)
+                    )
+                      return null;
+                    const text =
+                      value?.calculation === 'deferred'
+                        ? interfaceCopy('待重算')
+                        : current?.sheet?.showFormulas && value?.formula
+                          ? `=${value.formula}`
+                          : current?.sheet?.showZeros === false &&
+                              value?.rawValue !== undefined &&
+                              value.rawValue.trim() !== '' &&
+                              Number(value.rawValue) === 0
+                            ? ''
+                            : (value?.displayValue ?? value?.value ?? '');
+                    const fillPattern = sheetFillPatternImage(format?.fillPattern);
+                    // The cell text keeps its font, colour and inline layout; a
+                    // rotated cell hands this to the shared rotated reading view.
+                    const textStyle: CSSProperties = {
+                      fontWeight: format?.bold ? 700 : undefined,
+                      fontStyle: format?.italic ? 'italic' : undefined,
+                      fontFamily: format?.fontName,
+                      fontSize: format?.fontSizePt ? `${format.fontSizePt}pt` : undefined,
+                      textDecorationLine:
+                        [
+                          format?.underline || format?.doubleUnderline ? 'underline' : '',
+                          format?.strike ? 'line-through' : ''
+                        ]
+                          .filter(Boolean)
+                          .join(' ') || undefined,
+                      textDecorationStyle: format?.doubleUnderline ? 'double' : undefined,
+                      color: format?.textColor,
+                      whiteSpace: format?.wrapText ? 'pre-wrap' : undefined,
+                      paddingInlineStart:
+                        format?.indent && format.indent > 0 ? `${format.indent * 3}ch` : undefined,
+                      direction:
+                        format?.readingOrder === 2
+                          ? 'rtl'
+                          : format?.readingOrder === 1
+                            ? 'ltr'
+                            : undefined
+                    };
                     return (
                       <td
                         key={column}
+                        rowSpan={merge ? merge.bottom - merge.top + 1 : undefined}
+                        colSpan={merge ? merge.right - merge.left + 1 : undefined}
                         title={value?.formula ? `=${value.formula}` : undefined}
                         style={{
-                          fontWeight: format?.bold ? 700 : undefined,
-                          fontStyle: format?.italic ? 'italic' : undefined,
-                          fontFamily: format?.fontName,
-                          fontSize: format?.fontSizePt ? `${format.fontSizePt}pt` : undefined,
-                          textDecoration: format?.underline ? 'underline' : undefined,
-                          color: format?.textColor,
                           backgroundColor: format?.fillColor,
-                          textAlign: format?.align as CSSProperties['textAlign']
+                          backgroundImage:
+                            [
+                              sheetDiagonalBorderImage(format?.diagonalBorder),
+                              fillPattern?.image ?? ''
+                            ]
+                              .filter(Boolean)
+                              .join(', ') || undefined,
+                          backgroundSize: fillPattern?.size,
+                          textAlign: format?.align as CSSProperties['textAlign'],
+                          verticalAlign:
+                            format?.vertAlign === 'superscript'
+                              ? 'super'
+                              : format?.vertAlign === 'subscript'
+                                ? 'sub'
+                                : format?.vertical === 'center'
+                                  ? 'middle'
+                                  : format?.vertical === 'top'
+                                    ? 'top'
+                                    : undefined
                         }}
                       >
-                        {value?.calculation === 'deferred'
-                          ? interfaceCopy('待重算')
-                          : (value?.displayValue ?? value?.value ?? '')}
+                        {format?.textRotation ? (
+                          <OfficeSheetCellText
+                            text={text}
+                            rotation={format.textRotation}
+                            style={textStyle}
+                          />
+                        ) : (
+                          <span style={textStyle}>{text}</span>
+                        )}
                       </td>
                     );
                   })}

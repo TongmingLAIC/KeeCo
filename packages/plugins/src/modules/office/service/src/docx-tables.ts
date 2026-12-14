@@ -32,6 +32,10 @@ export interface WordTableView {
   cells: WordCellView[];
   gridWidthsPt?: number[];
   widthPt?: number;
+  /** Table width as a percent of the text column when tblW@type=pct (1–100). */
+  widthPercent?: number;
+  /** Width sizing mode: auto (content) or full (100% of the text column). */
+  widthMode?: 'auto' | 'full';
   parentTable?: string;
   layoutWarnings?: string[];
   /** Table-level fill from w:tblPr/w:shd, #RRGGBB without the hash. */
@@ -42,8 +46,23 @@ export interface WordTableView {
   align?: 'left' | 'center' | 'right';
   /** Table indent from the left margin in points (w:tblPr/w:tblInd). */
   indentPt?: number;
-  /** Per-row page behaviour, only for rows that set one. */
-  rowStyles?: Array<{ row: number; repeatHeader?: boolean; cantSplit?: boolean }>;
+  /** Per-row page behaviour and height, only for rows that set one. */
+  rowStyles?: Array<{
+    row: number;
+    repeatHeader?: boolean;
+    cantSplit?: boolean;
+    heightPt?: number;
+    heightRule?: 'auto' | 'atLeast' | 'exact';
+  }>;
+
+  /** Applied table style id from w:tblPr/w:tblStyle; absent when none. */
+  tableStyle?: string;
+  /** Direct table borders from w:tblPr/w:tblBorders: box (all six edges),
+   *  outer (perimeter only), or absent when no direct borders are set. */
+  border?: 'box' | 'outer';
+  /** Default cell inset in points from tblPr/tblCellMar, one entry per edge
+   *  the table sets directly; absent edges fall back to the style default. */
+  cellMarginsPt?: { top?: number; left?: number; bottom?: number; right?: number };
 }
 
 function integer(element: XmlElement | undefined, fallback: number, minimum = 0) {
@@ -79,9 +98,19 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
   };
   const props = child(table, 'tblPr');
   const width = props && child(props, 'tblW');
+  const widthType = width ? attr(width, 'type', WORD) : '';
   const widthPt = width ? Number(attr(width, 'w', WORD)) / 20 : 0;
-  if (width && attr(width, 'type', WORD) === 'dxa' && widthPt > 0 && widthPt < 10000)
-    view.widthPt = widthPt;
+  if (width && widthType === 'dxa' && widthPt > 0 && widthPt < 10000) view.widthPt = widthPt;
+  if (width && widthType === 'pct') {
+    // OOXML stores a percentage in fiftieths of a percent (5000 = 100%).
+    const fiftieths = Number(attr(width, 'w', WORD));
+    const percent = fiftieths / 50;
+    if (Number.isFinite(percent) && percent > 0 && percent <= 100)
+      view.widthPercent = Math.round(percent);
+  }
+  if (width && widthType === 'auto') view.widthMode = 'auto';
+  else if (width && widthType === 'pct' && Number(attr(width, 'w', WORD)) >= 5000)
+    view.widthMode = 'full';
   const tableFill = props && child(props, 'shd');
   const tableFillColor = tableFill && attr(tableFill, 'fill', WORD);
   if (tableFillColor && /^[a-f0-9]{6}$/i.test(tableFillColor)) view.background = tableFillColor;
@@ -93,6 +122,32 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
   const indent = props && child(props, 'tblInd');
   const indentTwips = indent ? Number(attr(indent, 'w', WORD)) : NaN;
   if (Number.isFinite(indentTwips) && indentTwips > 0) view.indentPt = indentTwips / 20;
+  const tableStyle = props && child(props, 'tblStyle');
+  const tableStyleId = tableStyle ? attr(tableStyle, 'val', WORD) : undefined;
+  if (tableStyleId) view.tableStyle = tableStyleId;
+  // Direct table borders: every perimeter edge plus both inside rules is a box;
+  // perimeter only is an outer frame; anything partial is not reported.
+  const tableBorders = props && child(props, 'tblBorders');
+  if (tableBorders) {
+    const on = (name: string) => {
+      const node = child(tableBorders, name);
+      return node !== undefined && !['nil', 'none'].includes(value(node));
+    };
+    const perimeter = ['top', 'left', 'bottom', 'right'].every(on);
+    const inside = on('insideH') || on('insideV');
+    if (perimeter && inside) view.border = 'box';
+    else if (perimeter) view.border = 'outer';
+  }
+  const cellMargins = props && child(props, 'tblCellMar');
+  if (cellMargins) {
+    const margins: { top?: number; left?: number; bottom?: number; right?: number } = {};
+    for (const edge of ['top', 'left', 'bottom', 'right'] as const) {
+      const node = child(cellMargins, edge);
+      const twips = node ? Number(attr(node, 'w', WORD)) : NaN;
+      if (Number.isFinite(twips) && twips >= 0) margins[edge] = twips / 20;
+    }
+    if (Object.keys(margins).length) view.cellMarginsPt = margins;
+  }
   const sources: Array<{ source: XmlElement; cell: WordCellView }> = [];
   let active = new Map<string, WordCellView>();
   const warnings = new Set<string>();
@@ -107,11 +162,25 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
       const cantSplit = split
         ? !['0', 'false', 'off'].includes(attr(split, 'val', WORD) ?? '')
         : undefined;
-      if (repeatHeader !== undefined || cantSplit !== undefined)
+      // w:trHeight@w:val is in twips; @hRule defaults to atLeast when omitted.
+      const height = child(rowProps, 'trHeight');
+      const heightTwips = height ? Number(attr(height, 'val', WORD)) : NaN;
+      const heightPt =
+        Number.isFinite(heightTwips) && heightTwips > 0 ? heightTwips / 20 : undefined;
+      const ruleValue = height ? attr(height, 'hRule', WORD) : undefined;
+      const heightRule =
+        ruleValue === 'auto' || ruleValue === 'atLeast' || ruleValue === 'exact'
+          ? ruleValue
+          : heightPt !== undefined
+            ? 'atLeast'
+            : undefined;
+      if (repeatHeader !== undefined || cantSplit !== undefined || heightPt !== undefined)
         (view.rowStyles ??= []).push({
           row: rowIndex,
           ...(repeatHeader !== undefined ? { repeatHeader } : {}),
-          ...(cantSplit !== undefined ? { cantSplit } : {})
+          ...(cantSplit !== undefined ? { cantSplit } : {}),
+          ...(heightPt !== undefined ? { heightPt } : {}),
+          ...(heightRule !== undefined ? { heightRule } : {})
         });
     }
     let column = integer(rowProps && child(rowProps, 'gridBefore'), 0);

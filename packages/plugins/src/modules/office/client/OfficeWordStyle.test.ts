@@ -3,6 +3,7 @@ import {
   applyWordFormatChange,
   underlineCssStyle,
   underlineStyle,
+  wordParagraphStyle,
   wordStyleChoices,
   wordStyleLabel,
   wordTextStyle
@@ -109,4 +110,17 @@ it('renders underline styles at the shared lowered baseline', () => {
   const cleared = wordTextStyle({ underline: false });
   expect(cleared.textDecorationLine).toBe('none');
   expect(cleared.textDecorationStyle).toBeUndefined();
+});
+
+it('maps a multiple line spacing to a ratio and a fixed spacing to points', () => {
+  expect(wordParagraphStyle({ lineSpacingPercent: 150 }).lineHeight).toBe(1.5);
+  expect(wordParagraphStyle({ lineSpacingPt: 18, lineSpacingRule: 'exact' }).lineHeight).toBe(
+    '18pt'
+  );
+  // Fixed spacing wins when both are present, matching how the engine stores it.
+  expect(
+    wordParagraphStyle({ lineSpacingPercent: 150, lineSpacingPt: 24, lineSpacingRule: 'atLeast' })
+      .lineHeight
+  ).toBe('24pt');
+  expect(wordParagraphStyle({}).lineHeight).toBeUndefined();
 });

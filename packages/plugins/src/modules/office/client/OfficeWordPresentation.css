@@ -10,8 +10,8 @@
   gap: 12px;
   height: 100%;
   min-height: 0;
-  padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right))
-    max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+  padding: max(24px, var(--keeco-safe-top)) max(24px, var(--keeco-safe-right))
+    max(24px, var(--keeco-safe-bottom)) max(24px, var(--keeco-safe-left));
   overflow: auto;
   background: var(--keeco-color-media-backdrop);
   color: var(--keeco-color-on-media);

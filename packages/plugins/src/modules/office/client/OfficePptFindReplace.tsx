@@ -3,10 +3,10 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { Button as TextButton, Popover } from '@keeco/components/basic';
 import { TextInput } from '@keeco/components/basic/TextFields';
 import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
-import { Replace, Search } from 'lucide-react';
+import { Replace, ReplaceAll, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { OfficeSlide } from '@keeco/shared/api/types/office';
-import { countMatches } from './officePptFind';
+import { countMatches, firstReplaceTarget } from './officePptFind';
 import type { OfficeSession } from './useOfficeSession';
 
 type FindScope = 'deck' | 'slide';
@@ -34,6 +34,7 @@ export function OfficePptFindReplace({
   const [replacement, setReplacement] = useState('');
   const [scope, setScope] = useState<FindScope>(storedScope);
   const [notice, setNotice] = useState('');
+  const [replacingOne, setReplacingOne] = useState(false);
   const inspect = session.document?.result?.inspect;
   const slides = useMemo(() => inspect?.slides ?? [], [inspect?.slides]);
   const locked = Boolean(
@@ -44,8 +45,13 @@ export function OfficePptFindReplace({
     [slides, scope, slide.slideId]
   );
   const search = useMemo(() => countMatches(scopeSlides, query), [scopeSlides, query]);
+  const firstTarget = useMemo(() => firstReplaceTarget(scopeSlides, query), [scopeSlides, query]);
   const tooLong = [...query].length > 256;
   const disabled = locked || session.dirty || !search.matchCount || search.unsafe || tooLong;
+  // replaceText resolves exactly one occurrence in one paragraph, so it is only
+  // offered when the first hit is unambiguous and safely editable.
+  const singleDisabled =
+    disabled || !firstTarget || firstTarget.ambiguous || firstTarget.unsafe || replacingOne;
 
   const replaceAll = async () => {
     const document = session.document;
@@ -78,6 +84,33 @@ export function OfficePptFindReplace({
     );
   };
 
+  const replaceOne = async () => {
+    const document = session.document;
+    if (!document || singleDisabled || !firstTarget) return;
+    setReplacingOne(true);
+    setNotice(interfaceCopy('正在替换第一处…'));
+    const saved = await session.run('transact', {
+      baseVersion: document.version,
+      baseDigest: document.digest,
+      commands: [
+        {
+          type: 'replaceText',
+          elementId: firstTarget.elementId,
+          paragraphId: firstTarget.paragraphId,
+          expectedText: query,
+          text: replacement,
+          // An interactive replace may lengthen text past its box; PowerPoint
+          // shows the overflow rather than failing the edit.
+          allowOverflow: true
+        }
+      ]
+    });
+    setReplacingOne(false);
+    setNotice(
+      saved ? interfaceCopy('已替换第一处') : interfaceCopy('替换未保存，请核对文档状态后重试。')
+    );
+  };
+
   const chooseScope = (next: FindScope) => {
     setScope(next);
     setNotice('');
@@ -106,6 +139,25 @@ export function OfficePptFindReplace({
         onChange={(event) => setReplacement(event.target.value)}
       />
       <div className="office-ppt-find-controls">
+        <TextButton
+          autoInsertSpace={false}
+          htmlType="button"
+          aria-label={interfaceCopy('替换第一处')}
+          title={
+            !firstTarget
+              ? interfaceCopy('没有可替换的命中')
+              : firstTarget.ambiguous
+                ? interfaceCopy('该段落有多处命中，请使用全部替换')
+                : firstTarget.unsafe
+                  ? interfaceCopy('第一处命中不可安全替换')
+                  : interfaceCopy('只替换第一处命中')
+          }
+          disabled={singleDisabled}
+          onClick={() => void replaceOne()}
+        >
+          <ReplaceAll size={14} />
+          {interfaceCopy('替换一处')}
+        </TextButton>
         <TextButton
           autoInsertSpace={false}
           htmlType="button"

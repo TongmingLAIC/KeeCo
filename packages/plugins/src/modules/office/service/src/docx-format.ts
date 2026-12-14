@@ -1639,6 +1639,14 @@ interface InsertTableCommand {
   columns: number;
 }
 
+/** Delete the whole Word table that contains `blockId` (a paragraph inside a
+ *  table cell), including every row and cell. The body always keeps a
+ *  paragraph, so the table's removal never leaves an empty body. */
+interface DeleteTableCommand {
+  type: 'deleteTable';
+  blockId: string;
+}
+
 /** Insert a caption line under (or above) an anchor block. The number is a
  * static, document-order count of the same label so the reader sees "图 1"
  * immediately; Word itself would use a SEQ field, but this engine reads only
@@ -1970,6 +1978,16 @@ interface SetTableLayoutCommand {
   indentPt?: number;
 }
 
+interface SetTableColumnWidthCommand {
+  type: 'setTableColumnWidth';
+  /** Any paragraph inside the table; the command edits the owning table. */
+  blockId: string;
+  /** Zero-based grid column whose width changes. */
+  column: number;
+  /** New column width in points (w:tblGrid/w:gridCol@w:w); positive. */
+  widthPt: number;
+}
+
 interface SetTableRowStyleCommand {
   type: 'setTableRowStyle';
   blockId: string;
@@ -1977,6 +1995,103 @@ interface SetTableRowStyleCommand {
   repeatHeader?: boolean;
   /** Keep the whole row on one page instead of letting it break. */
   cantSplit?: boolean;
+  /** Fixed row height in points (w:trHeight); 0 clears it so the row sizes to its text. */
+  rowHeightPt?: number;
+  /** How the row height behaves: atLeast (grow to fit) or exact (clip to height). */
+  heightRule?: 'auto' | 'atLeast' | 'exact';
+}
+
+/** Row/column structure edits on a regular (unmerged) Word table. `blockId` is
+ *  any paragraph directly inside the table; merged or irregular grids are
+ *  refused rather than corrupted. */
+interface InsertTableRowCommand {
+  type: 'insertTableRow';
+  blockId: string;
+  /** Insert the new row before this zero-based row; omit to append at the end. */
+  atRow?: number;
+}
+
+interface DeleteTableRowCommand {
+  type: 'deleteTableRow';
+  blockId: string;
+  /** Zero-based row to remove; a table always keeps at least one row. */
+  row: number;
+}
+
+interface InsertTableColumnCommand {
+  type: 'insertTableColumn';
+  blockId: string;
+  /** Insert the new column before this zero-based column; omit to append. */
+  atColumn?: number;
+}
+
+interface DeleteTableColumnCommand {
+  type: 'deleteTableColumn';
+  blockId: string;
+  /** Zero-based column to remove; a table always keeps at least one column. */
+  column: number;
+}
+
+/** Split a table before the row that contains blockId, producing two sibling
+ *  tables that keep the same grid and table properties. The blockId paragraph
+ *  starts the second table; it must not already be the first row. */
+interface SplitTableCommand {
+  type: 'splitTable';
+  /** Any paragraph inside the row where the second table starts. */
+  blockId: string;
+}
+
+/** Apply a table style declared in styles.xml to the table that contains
+ *  blockId, or clear it. The style id must name a table style in this file. */
+interface SetTableStyleCommand {
+  type: 'setTableStyle';
+  /** Any paragraph inside the table; the command edits the owning table. */
+  blockId: string;
+  /** A declared table style id, or '' to remove the table style (direct
+   *  formatting such as borders and fills stays). */
+  styleId: string;
+}
+
+/** Frame the Word table that owns `blockId`. `box` draws all six edges
+ *  (outer + insideH/insideV), `outer` frames only the perimeter, `none`
+ *  clears the direct borders so the table falls back to its style. A `color`
+ *  recolours the edges it writes. */
+interface SetTableBordersCommand {
+  type: 'setTableBorders';
+  /** Any paragraph inside the table; the command edits the owning table. */
+  blockId: string;
+  border: 'box' | 'outer' | 'none';
+  /** Edge colour as #RRGGBB; defaults to automatic (theme) colour. */
+  color?: string;
+}
+
+/** Set the preferred width of the Word table that owns `blockId`. Exactly one
+ *  of widthPt (fixed twips), percent (percent of the text column) or mode
+ *  ('auto' sizes to content, 'full' spans the text column) is supplied. */
+interface SetTableWidthCommand {
+  type: 'setTableWidth';
+  /** Any paragraph inside the table; the command edits the owning table. */
+  blockId: string;
+  /** Fixed table width in points (w:tblW@type=dxa). */
+  widthPt?: number;
+  /** Percent of the text column, 1–100 (w:tblW@type=pct). */
+  percent?: number;
+  /** auto sizes to content; full spans the text column (w:tblW@type=pct w=5000). */
+  mode?: 'auto' | 'full';
+}
+
+/** Set the default inner margin of every cell in the Word table that owns
+ *  `blockId` (tblPr/tblCellMar). Supplied edges override the table default;
+ *  omitted edges stay as they are. A cell-level tcMar still wins per cell. */
+interface SetTableDefaultCellMarginCommand {
+  type: 'setTableDefaultCellMargin';
+  /** Any paragraph inside the table; the command edits the owning table. */
+  blockId: string;
+  /** Edge insets in points, 0–288; 0 clears that edge's direct margin. */
+  topPt?: number;
+  leftPt?: number;
+  bottomPt?: number;
+  rightPt?: number;
 }
 
 /** Set the whole document's page background fill (`w:background`). */
@@ -1984,6 +2099,28 @@ interface SetDocumentBackgroundCommand {
   type: 'setDocumentBackground';
   /** Background fill as #RRGGBB, or 'none' to remove the background. */
   color: string;
+}
+
+/** Convert a body-level Word table to plain paragraphs. Each row becomes one
+ *  paragraph (cells joined by separator), or, with separator 'paragraph', each
+ *  cell becomes its own paragraph. Merged cells, nested tables and embedded
+ *  objects are refused so no structure is lost silently. */
+interface ConvertTableToTextCommand {
+  type: 'convertTableToText';
+  /** Any paragraph inside the table to convert. */
+  blockId: string;
+  /** Field separator between cells in a row; 'paragraph' puts each cell on its
+   *  own paragraph. Defaults to 'tab'. */
+  separator?: 'tab' | 'comma' | 'paragraph';
+}
+
+/** Distribute a Word table's columns to equal widths. The command rewrites
+ *  tblGrid/gridCol@w and each cell's tcW so every column gets the same share of
+ *  the table's current total width. */
+interface DistributeTableColumnsCommand {
+  type: 'distributeTableColumns';
+  /** Any paragraph inside the table; the command edits the owning table. */
+  blockId: string;
 }
 
 type WordCommand =
@@ -1998,9 +2135,21 @@ type WordCommand =
   | SetTableShadingCommand
   | SetTableAutofitCommand
   | SetTableLayoutCommand
+  | SetTableColumnWidthCommand
   | SetTableRowStyleCommand
+  | InsertTableRowCommand
+  | DeleteTableRowCommand
+  | InsertTableColumnCommand
+  | DeleteTableColumnCommand
+  | SplitTableCommand
+  | SetTableStyleCommand
+  | SetTableBordersCommand
+  | SetTableWidthCommand
+  | SetTableDefaultCellMarginCommand
   | SetTodoCommand
   | SetDocumentBackgroundCommand
+  | ConvertTableToTextCommand
+  | DistributeTableColumnsCommand
   | InsertShapeCommand
   | InsertTextBoxCommand
   | InsertTableOfContentsCommand
@@ -2010,6 +2159,7 @@ type WordCommand =
   | DeleteParagraphCommand
   | ParagraphRangeCommand
   | InsertTableCommand
+  | DeleteTableCommand
   | SetParagraphListCommand
   | InsertCaptionCommand
   | SetBookmarkCommand
@@ -2460,21 +2610,218 @@ function textCommands(raw: unknown): WordCommand[] {
       parsed.push(command as unknown as SetTableLayoutCommand);
       continue;
     }
-    if (command['type'] === 'setTableRowStyle') {
+    if (command['type'] === 'setTableColumnWidth') {
+      const column = command['column'];
+      const width = command['widthPt'];
       if (
         Object.keys(command).some(
-          (key) => !['type', 'blockId', 'repeatHeader', 'cantSplit'].includes(key)
+          (key) => !['type', 'blockId', 'column', 'widthPt'].includes(key)
+        ) ||
+        !validParagraphId(command['blockId']) ||
+        typeof column !== 'number' ||
+        !Number.isInteger(column) ||
+        column < 0 ||
+        column > 1000 ||
+        typeof width !== 'number' ||
+        !Number.isFinite(width) ||
+        width < 1 ||
+        width > 3168
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word table column width needs blockId, column (0-1000) and widthPt (1-3168).'
+        );
+      parsed.push(command as unknown as SetTableColumnWidthCommand);
+      continue;
+    }
+    if (command['type'] === 'setTableRowStyle') {
+      const height = command['rowHeightPt'];
+      const rule = command['heightRule'];
+      if (
+        Object.keys(command).some(
+          (key) =>
+            !['type', 'blockId', 'repeatHeader', 'cantSplit', 'rowHeightPt', 'heightRule'].includes(
+              key
+            )
         ) ||
         !validParagraphId(command['blockId']) ||
         (command['repeatHeader'] !== undefined && typeof command['repeatHeader'] !== 'boolean') ||
         (command['cantSplit'] !== undefined && typeof command['cantSplit'] !== 'boolean') ||
-        (command['repeatHeader'] === undefined && command['cantSplit'] === undefined)
+        (height !== undefined &&
+          (typeof height !== 'number' ||
+            !Number.isFinite(height) ||
+            height < 0 ||
+            height > 1584)) ||
+        (rule !== undefined && !['auto', 'atLeast', 'exact'].includes(rule as string)) ||
+        (command['repeatHeader'] === undefined &&
+          command['cantSplit'] === undefined &&
+          height === undefined &&
+          rule === undefined) ||
+        (rule !== undefined && height === undefined)
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word table row style needs blockId plus repeatHeader and/or cantSplit (booleans).'
+          'Word table row style needs blockId plus repeatHeader/cantSplit (booleans) and/or rowHeightPt (0-1584, with an optional heightRule auto/atLeast/exact).'
         );
       parsed.push(command as unknown as SetTableRowStyleCommand);
+      continue;
+    }
+    if (
+      command['type'] === 'insertTableRow' ||
+      command['type'] === 'deleteTableRow' ||
+      command['type'] === 'insertTableColumn' ||
+      command['type'] === 'deleteTableColumn'
+    ) {
+      const insert =
+        command['type'] === 'insertTableRow' || command['type'] === 'insertTableColumn';
+      const axis =
+        command['type'] === 'insertTableRow' || command['type'] === 'deleteTableRow'
+          ? 'row'
+          : 'column';
+      const allowedKeys = insert
+        ? ['type', 'blockId', `at${axis === 'row' ? 'Row' : 'Column'}`]
+        : ['type', 'blockId', axis];
+      const indexKey = insert ? (axis === 'row' ? 'atRow' : 'atColumn') : axis;
+      const index = command[indexKey];
+      const validIndex =
+        typeof index === 'number' && Number.isInteger(index) && index >= 0 && index <= 1000;
+      if (
+        Object.keys(command).some((key) => !allowedKeys.includes(key)) ||
+        !validParagraphId(command['blockId']) ||
+        (insert ? index !== undefined && !validIndex : !validIndex)
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          `Word table ${axis} edit needs blockId plus ${
+            insert ? `${indexKey} (0–1000, optional)` : `${axis} (0–1000)`
+          }.`
+        );
+      parsed.push(command as unknown as WordCommand);
+      continue;
+    }
+
+    if (command['type'] === 'splitTable') {
+      if (
+        Object.keys(command).some((key) => !['type', 'blockId'].includes(key)) ||
+        !validParagraphId(command['blockId'])
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word table split needs blockId (a paragraph in the row that starts the second table).'
+        );
+      parsed.push(command as unknown as SplitTableCommand);
+      continue;
+    }
+
+    if (command['type'] === 'setTableStyle') {
+      if (
+        Object.keys(command).some((key) => !['type', 'blockId', 'styleId'].includes(key)) ||
+        !validParagraphId(command['blockId']) ||
+        typeof command['styleId'] !== 'string' ||
+        (command['styleId'] !== '' &&
+          (!/^[^"'<>\r\n\t]{1,255}$/u.test(command['styleId']) ||
+            !validWordText(command['styleId'])))
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word table style needs blockId and styleId (a declared table style id, or an empty string to clear it).'
+        );
+      parsed.push(command as unknown as SetTableStyleCommand);
+      continue;
+    }
+    if (command['type'] === 'setTableBorders') {
+      const color = command['color'];
+      if (
+        Object.keys(command).some((key) => !['type', 'blockId', 'border', 'color'].includes(key)) ||
+        !validParagraphId(command['blockId']) ||
+        !['box', 'outer', 'none'].includes(command['border'] as string) ||
+        (color !== undefined && (typeof color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(color))) ||
+        (command['border'] === 'none' && color !== undefined)
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word table borders need blockId and border (box/outer/none), with an optional #RRGGBB color when border is box or outer.'
+        );
+      parsed.push(command as unknown as SetTableBordersCommand);
+      continue;
+    }
+    if (command['type'] === 'setTableWidth') {
+      const widthPt = command['widthPt'];
+      const percent = command['percent'];
+      const mode = command['mode'];
+      const supplied =
+        (widthPt !== undefined ? 1 : 0) +
+        (percent !== undefined ? 1 : 0) +
+        (mode !== undefined ? 1 : 0);
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'blockId', 'widthPt', 'percent', 'mode'].includes(key)
+        ) ||
+        !validParagraphId(command['blockId']) ||
+        supplied !== 1 ||
+        (widthPt !== undefined &&
+          (typeof widthPt !== 'number' ||
+            !Number.isFinite(widthPt) ||
+            widthPt < 1 ||
+            widthPt > 3168)) ||
+        (percent !== undefined &&
+          (typeof percent !== 'number' ||
+            !Number.isInteger(percent) ||
+            percent < 1 ||
+            percent > 100)) ||
+        (mode !== undefined && !['auto', 'full'].includes(mode as string))
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word table width needs blockId and exactly one of widthPt (1-3168), percent (1-100) or mode (auto/full).'
+        );
+      parsed.push(command as unknown as SetTableWidthCommand);
+      continue;
+    }
+    if (command['type'] === 'setTableDefaultCellMargin') {
+      const edges = ['topPt', 'leftPt', 'bottomPt', 'rightPt'] as const;
+      const supplied = edges.filter((edge) => command[edge] !== undefined);
+      const validEdge = (edge: (typeof edges)[number]) => {
+        const value = command[edge];
+        return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 288;
+      };
+      if (
+        Object.keys(command).some((key) => !['type', 'blockId', ...edges].includes(key)) ||
+        !validParagraphId(command['blockId']) ||
+        supplied.length === 0 ||
+        !supplied.every(validEdge)
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word table default cell margin needs blockId plus at least one of topPt/leftPt/bottomPt/rightPt (0-288 points).'
+        );
+      parsed.push(command as unknown as SetTableDefaultCellMarginCommand);
+      continue;
+    }
+    if (command['type'] === 'convertTableToText') {
+      if (
+        Object.keys(command).some((key) => !['type', 'blockId', 'separator'].includes(key)) ||
+        !validParagraphId(command['blockId']) ||
+        (command['separator'] !== undefined &&
+          !['tab', 'comma', 'paragraph'].includes(command['separator'] as string))
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word table-to-text needs blockId and an optional separator (tab/comma/paragraph).'
+        );
+      parsed.push(command as unknown as ConvertTableToTextCommand);
+      continue;
+    }
+    if (command['type'] === 'distributeTableColumns') {
+      if (
+        Object.keys(command).some((key) => !['type', 'blockId'].includes(key)) ||
+        !validParagraphId(command['blockId'])
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word table column distribution needs blockId (a paragraph inside the table).'
+        );
+      parsed.push(command as unknown as DistributeTableColumnsCommand);
       continue;
     }
     if (command['type'] === 'insertShape') {
@@ -2621,6 +2968,18 @@ function textCommands(raw: unknown): WordCommand[] {
         'Word 表格创建'
       );
       parsed.push(command as unknown as InsertTableCommand);
+      continue;
+    }
+    if (command['type'] === 'deleteTable') {
+      if (
+        Object.keys(command).some((key) => !['type', 'blockId'].includes(key)) ||
+        !validParagraphId(command['blockId'])
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word table deletion needs blockId (a paragraph inside the table).'
+        );
+      parsed.push(command as unknown as DeleteTableCommand);
       continue;
     }
     if (command['type'] === 'insertCaption') {
@@ -6534,6 +6893,9 @@ const TBLPR_PROPERTY_ORDER = [
   'tblLook'
 ];
 
+/** Edge order for a fully framed table (CT_TblBorders sequence). */
+const TABLE_BORDER_EDGES = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'] as const;
+
 function applyTableShading(documentPart: Uint8Array, command: SetTableShadingCommand): Uint8Array {
   const { root, paragraph } = paragraphById(documentPart, command.blockId);
   let table: XmlElement | undefined;
@@ -6596,6 +6958,94 @@ function applyTableAutofit(documentPart: Uint8Array, command: SetTableAutofitCom
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
 }
 
+/** Give every column the same width. The total width comes from tblGrid (or
+ *  tblW when the grid widths are missing); each gridCol and each cell's tcW is
+ *  rewritten to an equal share, with the remainder folded into the last column
+ *  so the sum is exact. A merged cell takes the combined width of its span. */
+function applyDistributeTableColumns(
+  documentPart: Uint8Array,
+  command: DistributeTableColumnsCommand
+): Uint8Array {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  let table: XmlElement | undefined;
+  for (let node: XmlElement | undefined = paragraph; node; node = parentOf(root, node)) {
+    if (node.ns === WORD && node.localName === 'tbl') {
+      table = node;
+      break;
+    }
+  }
+  if (!table)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Column distribution requires a paragraph inside a Word table.'
+    );
+  const grid = child(table, 'tblGrid');
+  const gridCols = grid ? directChildren(grid, WORD, 'gridCol') : [];
+  if (gridCols.length === 0)
+    throw new OfficeError(
+      'operationUnsupported',
+      'The table has no column grid to distribute; set a table width first.'
+    );
+  const widths = gridCols.map((col) => Number(attribute(col, 'w')));
+  const valid = widths.every((width) => Number.isFinite(width) && width > 0);
+  const props = child(table, 'tblPr');
+  const tblWidth = props ? Number(attribute(child(props, 'tblW') ?? props, 'w')) : NaN;
+  const total = valid
+    ? widths.reduce((sum, width) => sum + width, 0)
+    : Number.isFinite(tblWidth) && tblWidth > 0
+      ? tblWidth
+      : NaN;
+  if (!Number.isFinite(total) || total <= 0)
+    throw new OfficeError(
+      'operationUnsupported',
+      'The table has no usable width to distribute across its columns.'
+    );
+  const count = gridCols.length;
+  const even = Math.floor(total / count);
+  const share = Array.from({ length: count }, () => even);
+  share[count - 1]! += total - even * count;
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  const setWidth = (element: XmlElement, value: string, createOn: XmlElement) => {
+    const w = element.attrs.find((item) => item.ns === WORD && item.localName === 'w');
+    if (w) {
+      if (w.value !== value)
+        patches.push({ start: w.valueStart, end: w.valueEnd, bytes: encode(value) });
+      return;
+    }
+    const offset = insertionOffset(documentPart, createOn);
+    patches.push({ start: offset, end: offset, bytes: encode(` w:w="${value}"`) });
+  };
+  for (const [index, col] of gridCols.entries()) setWidth(col, String(share[index]), col);
+  for (const row of directChildren(table, WORD, 'tr')) {
+    let column = 0;
+    for (const cell of directChildren(row, WORD, 'tc')) {
+      const cellProps = child(cell, 'tcPr');
+      const span = cellProps
+        ? Number(attribute(child(cellProps, 'gridSpan') ?? cellProps, 'val'))
+        : 1;
+      const spanCount = Number.isSafeInteger(span) && span > 0 ? span : 1;
+      let width = 0;
+      for (let index = 0; index < spanCount; index += 1) width += share[column + index] ?? 0;
+      column += spanCount;
+      if (width <= 0) continue;
+      const tcW = cellProps ? child(cellProps, 'tcW') : undefined;
+      if (tcW) setWidth(tcW, String(width), tcW);
+      else if (cellProps) {
+        // tcW is the first child of tcPr; insert right after its start tag.
+        const markup = `<${xmlName(cell.prefix, 'tcW')} w:w="${width}" w:type="dxa"/>`;
+        patches.push({ start: cellProps.openEnd, end: cellProps.openEnd, bytes: encode(markup) });
+      } else {
+        // No tcPr yet: add one holding the width as the cell's first child.
+        const prefix = cell.prefix;
+        const markup = `<${xmlName(prefix, 'tcPr')}><${xmlName(prefix, 'tcW')} w:w="${width}" w:type="dxa"/></${xmlName(prefix, 'tcPr')}>`;
+        patches.push({ start: cell.openEnd, end: cell.openEnd, bytes: encode(markup) });
+      }
+    }
+  }
+  return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
+
 function applyTableLayout(documentPart: Uint8Array, command: SetTableLayoutCommand): Uint8Array {
   const { root, paragraph } = paragraphById(documentPart, command.blockId);
   let table: XmlElement | undefined;
@@ -6630,6 +7080,248 @@ function applyTableLayout(documentPart: Uint8Array, command: SetTableLayoutComma
     root
   );
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
+
+/** Frame the Word table that owns `blockId`. Writes tblPr/tblBorders: `box`
+ *  draws every edge including the inside rules, `outer` frames the perimeter
+ *  only, and `none` removes the direct borders so the table style shows through. */
+function applyTableBorders(documentPart: Uint8Array, command: SetTableBordersCommand): Uint8Array {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  let table: XmlElement | undefined;
+  for (let node: XmlElement | undefined = paragraph; node; node = parentOf(root, node)) {
+    if (node.ns === WORD && node.localName === 'tbl') {
+      table = node;
+      break;
+    }
+  }
+  if (!table)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Table borders require a paragraph inside a Word table.'
+    );
+  if (command.border === 'none') {
+    const patches = propertyContainerPatches(
+      documentPart,
+      table,
+      'tblPr',
+      [{ localName: 'tblBorders', remove: true }],
+      TBLPR_PROPERTY_ORDER,
+      root
+    );
+    return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+  }
+  const color = command.color ? command.color.slice(1).toUpperCase() : 'auto';
+  const edge = { val: 'single', sz: '4', space: '0', color };
+  const edges =
+    command.border === 'box' ? [...TABLE_BORDER_EDGES] : ['top', 'left', 'bottom', 'right'];
+  const property: WordProperty = {
+    localName: 'tblBorders',
+    values: {},
+    children: edges.map((name) => ({ localName: name, values: edge }))
+  };
+  // Replace the whole element when one exists so a narrower border (box → outer)
+  // drops the inside rules; wordPropertyPatches only updates the requested
+  // children and would leave the old ones behind.
+  const existing = child(child(table, 'tblPr') ?? table, 'tblBorders');
+  if (existing) {
+    const markup = wordPropertyMarkup(existing.prefix || table.prefix, property);
+    const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+    return applyBytePatches(documentPart, [
+      { start: existing.start, end: existing.end, bytes: encode(markup) }
+    ]);
+  }
+  const patches = propertyContainerPatches(
+    documentPart,
+    table,
+    'tblPr',
+    [property],
+    TBLPR_PROPERTY_ORDER,
+    root
+  );
+  return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
+
+/** Set the preferred width of the Word table that owns `blockId`. Writes
+ *  tblPr/tblW: a fixed twip width (dxa), a percentage of the text column (pct),
+ *  or auto/full sizing. The grid and cell widths stay untouched. */
+function applyTableWidth(documentPart: Uint8Array, command: SetTableWidthCommand): Uint8Array {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  let table: XmlElement | undefined;
+  for (let node: XmlElement | undefined = paragraph; node; node = parentOf(root, node)) {
+    if (node.ns === WORD && node.localName === 'tbl') {
+      table = node;
+      break;
+    }
+  }
+  if (!table)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Table width requires a paragraph inside a Word table.'
+    );
+  // OOXML stores a percentage as fiftieths of a percent (5000 = 100%).
+  const values =
+    command.widthPt !== undefined
+      ? { w: String(Math.round(command.widthPt * 20)), type: 'dxa' }
+      : command.percent !== undefined
+        ? { w: String(Math.round(command.percent * 50)), type: 'pct' }
+        : command.mode === 'full'
+          ? { w: '5000', type: 'pct' }
+          : { w: '0', type: 'auto' };
+  const patches = propertyContainerPatches(
+    documentPart,
+    table,
+    'tblPr',
+    [{ localName: 'tblW', values }],
+    TBLPR_PROPERTY_ORDER,
+    root
+  );
+  return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
+
+/** Set the default inner margin of the Word table's cells (tblPr/tblCellMar).
+ *  Only the supplied edges change; a 0 removes that edge's direct margin so the
+ *  table style's default applies again. Cell-level tcMar still wins per cell. */
+function applyTableDefaultCellMargin(
+  documentPart: Uint8Array,
+  command: SetTableDefaultCellMarginCommand
+): Uint8Array {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  let table: XmlElement | undefined;
+  for (let node: XmlElement | undefined = paragraph; node; node = parentOf(root, node)) {
+    if (node.ns === WORD && node.localName === 'tbl') {
+      table = node;
+      break;
+    }
+  }
+  if (!table)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Table cell margin requires a paragraph inside a Word table.'
+    );
+  const children: WordProperty[] = [];
+  for (const [key, edge] of [
+    ['topPt', 'top'],
+    ['leftPt', 'left'],
+    ['bottomPt', 'bottom'],
+    ['rightPt', 'right']
+  ] as const) {
+    const value = command[key];
+    if (value === undefined) continue;
+    children.push(
+      value === 0
+        ? { localName: edge, remove: true }
+        : { localName: edge, values: { w: String(Math.round(value * 20)), type: 'dxa' } }
+    );
+  }
+  // propertyContainerPatches edits an existing tblCellMar's requested children
+  // in place (keeping the other edges) and creates the element in order when it
+  // is absent.
+  const patches = propertyContainerPatches(
+    documentPart,
+    table,
+    'tblPr',
+    [{ localName: 'tblCellMar', values: {}, children }],
+    TBLPR_PROPERTY_ORDER,
+    root
+  );
+  return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
+
+/** Set one grid column's width on the Word table that owns `blockId`. Writes
+ *  w:tblGrid/w:gridCol@w:w; the cell tcW stays as-is so autofit and fixed
+ *  layouts both honour the new column width. */
+function applyTableColumnWidth(
+  documentPart: Uint8Array,
+  command: SetTableColumnWidthCommand
+): Uint8Array {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  let table: XmlElement | undefined;
+  for (let node: XmlElement | undefined = paragraph; node; node = parentOf(root, node)) {
+    if (node.ns === WORD && node.localName === 'tbl') {
+      table = node;
+      break;
+    }
+  }
+  if (!table)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Table column width requires a paragraph inside a Word table.'
+    );
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const twips = String(Math.round(command.widthPt * 20));
+  const grid = child(table, 'tblGrid');
+  if (!grid) {
+    // A gridless table is malformed, but writing the grid is the safe repair:
+    // derive the column count from the widest row so the new width lands.
+    const rows = directChildren(table, WORD, 'tr');
+    const columnCount = rows.reduce(
+      (widest, row) => Math.max(widest, directChildren(row, WORD, 'tc').length),
+      0
+    );
+    if (command.column >= columnCount)
+      throw new OfficeError('operationInvalid', 'Word table column is invalid.');
+    const prefix = table.prefix || 'w';
+    const name = (local: string): string => xmlName(prefix, local);
+    const cols = Array.from({ length: columnCount }, (_, index) =>
+      index === command.column ? `<${name('gridCol')} w:w="${twips}"/>` : `<${name('gridCol')}/>`
+    ).join('');
+    const markup = `<${name('tblGrid')}>${cols}</${name('tblGrid')}>`;
+    const props = child(table, 'tblPr');
+    const offset = props ? props.end : table.openEnd;
+    return applyBytePatches(documentPart, [{ start: offset, end: offset, bytes: encode(markup) }]);
+  }
+  const columns = directChildren(grid, WORD, 'gridCol');
+  const column = columns[command.column];
+  if (!column) throw new OfficeError('operationInvalid', 'Word table column is invalid.');
+  const width = column.attrs.find((item) => item.ns === WORD && item.localName === 'w');
+  if (width)
+    return applyBytePatches(documentPart, [
+      { start: width.valueStart, end: width.valueEnd, bytes: encode(twips) }
+    ]);
+  const offset = insertionOffset(documentPart, column);
+  const prefix = column.prefix || table.prefix || 'w';
+  return applyBytePatches(documentPart, [
+    { start: offset, end: offset, bytes: encode(` ${prefix}:w="${twips}"`) }
+  ]);
+}
+
+/** Delete the whole Word table that contains `blockId`, removing every row,
+ *  cell and the paragraphs inside them. Refuses when the table sits directly in
+ *  another table's cell only if that would leave the cell without a paragraph;
+ *  Word always keeps at least one paragraph, so a lone nested table is refused. */
+function applyDeleteTable(documentPart: Uint8Array, command: DeleteTableCommand): Uint8Array {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  let table: XmlElement | undefined;
+  for (let node: XmlElement | undefined = paragraph; node; node = parentOf(root, node)) {
+    if (node.ns === WORD && node.localName === 'tbl') {
+      table = node;
+      break;
+    }
+  }
+  if (!table)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Table deletion requires a paragraph inside a Word table.'
+    );
+  // A table directly inside another cell must leave a paragraph behind, so only
+  // delete it when the cell holds more than this one table.
+  const parent = parentOf(root, table);
+  if (parent && parent.ns === WORD && parent.localName === 'tc') {
+    const siblings = parent.children.filter(
+      (node): node is XmlElement =>
+        node.kind === 'element' &&
+        node.ns === WORD &&
+        (node.localName === 'tbl' || node.localName === 'p')
+    );
+    if (siblings.length <= 1)
+      throw new OfficeError(
+        'operationInvalid',
+        'Word cell must keep a paragraph; the nested table cannot be the only content.'
+      );
+  }
+  return applyBytePatches(documentPart, [
+    { start: table.start, end: table.end, bytes: new Uint8Array() }
+  ]);
 }
 
 /** CT_TrPr child order; `cantSplit` and `tblHeader` precede `trHeight`. */
@@ -6677,6 +7369,21 @@ function applyTableRowStyle(
     if (value !== undefined)
       properties.push({ localName: name, values: { val: value ? '1' : '0' } });
   }
+  // w:trHeight carries the row height in twips; @hRule selects auto/atLeast/exact.
+  // A 0 height clears the element so the row sizes to its content again.
+  if (command.rowHeightPt !== undefined) {
+    if (command.rowHeightPt === 0) properties.push({ localName: 'trHeight', remove: true });
+    else
+      properties.push({
+        localName: 'trHeight',
+        values: {
+          val: String(Math.round(command.rowHeightPt * 20)),
+          ...(command.heightRule && command.heightRule !== 'auto'
+            ? { hRule: command.heightRule }
+            : {})
+        }
+      });
+  }
   const patches = propertyContainerPatches(
     documentPart,
     row,
@@ -6686,6 +7393,321 @@ function applyTableRowStyle(
     root
   );
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
+
+/** Insert or delete a row or column of the Word table that owns `blockId`.
+ *  Column edits need a regular grid (every row's cell count equals the grid
+ *  column count); merged or irregular tables are refused rather than corrupted.
+ *  A table always keeps at least one row and one column. */
+function applyTableStructure(
+  documentPart: Uint8Array,
+  command:
+    | InsertTableRowCommand
+    | DeleteTableRowCommand
+    | InsertTableColumnCommand
+    | DeleteTableColumnCommand
+): Uint8Array {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  let table: XmlElement | undefined;
+  for (let node: XmlElement | undefined = paragraph; node; node = parentOf(root, node)) {
+    if (node.ns === WORD && node.localName === 'tbl') {
+      table = node;
+      break;
+    }
+  }
+  if (!table)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Table structure edits require a paragraph inside a Word table.'
+    );
+  const grid = child(table, 'tblGrid');
+  if (!grid) throw new OfficeError('unsupportedFeature', 'Word table has no column grid.');
+  const gridCols = directChildren(grid, WORD, 'gridCol');
+  const rows = directChildren(table, WORD, 'tr');
+  const cellsOf = rows.map((row) => directChildren(row, WORD, 'tc'));
+  if (
+    cellsOf.some(
+      (cells) =>
+        cells.length !== gridCols.length ||
+        cells.some((cell) => {
+          const props = child(cell, 'tcPr');
+          return Boolean(
+            props && (child(props, 'vMerge') || child(props, 'gridSpan') || child(props, 'hMerge'))
+          );
+        })
+    )
+  )
+    throw new OfficeError(
+      'unsupportedFeature',
+      'Word table has merged or irregular cells; row/column edits need a regular grid.'
+    );
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const prefix = table.prefix;
+  const name = (local: string): string => xmlName(prefix, local);
+  const widths = gridCols.map((col) => Number(attribute(col, 'w')));
+  const regularWidths = widths.filter((width) => Number.isFinite(width) && width > 0);
+  const fallbackWidth = regularWidths.length
+    ? Math.round(regularWidths.reduce((sum, width) => sum + width, 0) / regularWidths.length)
+    : Math.floor(8306 / Math.max(1, gridCols.length));
+  const widthAt = (index: number): number =>
+    widths[index] && Number.isFinite(widths[index]) ? widths[index]! : fallbackWidth;
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const allocate = paragraphIdAllocator(paragraphIDs(root, body, documentPart));
+  const emptyCell = (width: number): string =>
+    `<${name('tc')}><${name('tcPr')}><${name('tcW')} w:w="${width}" w:type="dxa"/></${name('tcPr')}>` +
+    `${insertedParagraph('', '', allocate(), prefix)}</${name('tc')}>`;
+
+  if (command.type === 'insertTableRow') {
+    const at = command.atRow ?? rows.length;
+    if (!Number.isInteger(at) || at < 0 || at > rows.length)
+      throw new OfficeError('operationInvalid', 'Word table row position is invalid.');
+    const markup =
+      `<${name('tr')}>` +
+      gridCols.map((_, column) => emptyCell(widthAt(column))).join('') +
+      `</${name('tr')}>`;
+    const offset = at < rows.length ? rows[at]!.start : (rows.at(-1) ?? grid).end;
+    return applyBytePatches(documentPart, [{ start: offset, end: offset, bytes: encode(markup) }]);
+  }
+  if (command.type === 'deleteTableRow') {
+    const row = rows[command.row];
+    if (!row) throw new OfficeError('operationInvalid', 'Word table row is invalid.');
+    if (rows.length <= 1)
+      throw new OfficeError('operationInvalid', 'Word table must retain a row.');
+    return applyBytePatches(documentPart, [
+      { start: row.start, end: row.end, bytes: new Uint8Array() }
+    ]);
+  }
+  // Column edits rewrite the grid and every row in lockstep, so a merged grid
+  // (a row whose cell count differs from the column count) must be refused.
+  if (command.type === 'insertTableColumn') {
+    const at = command.atColumn ?? gridCols.length;
+    if (!Number.isInteger(at) || at < 0 || at > gridCols.length)
+      throw new OfficeError('operationInvalid', 'Word table column position is invalid.');
+    const gridOffset = at < gridCols.length ? gridCols[at]!.start : grid.closeStart;
+    const patches = [
+      {
+        start: gridOffset,
+        end: gridOffset,
+        bytes: encode(`<${name('gridCol')} w:w="${fallbackWidth}"/>`)
+      },
+      ...rows.map((row, rowIndex) => {
+        const cells = cellsOf[rowIndex]!;
+        const offset = at < cells.length ? cells[at]!.start : row.closeStart;
+        return { start: offset, end: offset, bytes: encode(emptyCell(fallbackWidth)) };
+      })
+    ];
+    return applyBytePatches(documentPart, patches);
+  }
+  const column = gridCols[command.column];
+  if (!column) throw new OfficeError('operationInvalid', 'Word table column is invalid.');
+  if (gridCols.length <= 1)
+    throw new OfficeError('operationInvalid', 'Word table must retain a column.');
+  return applyBytePatches(documentPart, [
+    { start: column.start, end: column.end, bytes: new Uint8Array() },
+    ...rows.map((row, rowIndex) => {
+      const cell = cellsOf[rowIndex]![command.column]!;
+      return { start: cell.start, end: cell.end, bytes: new Uint8Array() };
+    })
+  ]);
+}
+
+/** Split a table into two tables at the row containing blockId. The second
+ *  table starts with that row and reuses the source tblPr and tblGrid, so both
+ *  halves keep the same widths, style, borders and alignment. The split row
+ *  must not be the first row (that would leave the first table empty). */
+function applySplitTable(documentPart: Uint8Array, command: SplitTableCommand): Uint8Array {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  let row: XmlElement | undefined;
+  for (let node = parentOf(root, paragraph); node; node = parentOf(root, node)) {
+    if (node.ns === WORD && node.localName === 'tr') {
+      row = node;
+      break;
+    }
+  }
+  if (!row)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Table split requires a paragraph inside a Word table row.'
+    );
+  let table: XmlElement | undefined;
+  for (let node = parentOf(root, row); node; node = parentOf(root, node)) {
+    if (node.ns === WORD && node.localName === 'tbl') {
+      table = node;
+      break;
+    }
+  }
+  if (!table) throw new OfficeError('operationUnsupported', 'Table split requires a Word table.');
+  const rows = directChildren(table, WORD, 'tr');
+  const index = rows.indexOf(row);
+  if (index < 0)
+    throw new OfficeError('operationInvalid', 'The split row does not belong to its table.');
+  if (index === 0)
+    throw new OfficeError(
+      'operationInvalid',
+      'The table cannot split before its first row; choose a later row.'
+    );
+  const source = new TextDecoder('utf-8', { fatal: true }).decode(documentPart);
+  const markup = (element: XmlElement): string => source.slice(element.start, element.end);
+  const openTag = (element: XmlElement): string => source.slice(element.start, element.openEnd);
+  // Keep tblPr and tblGrid verbatim; only the rows are divided. Replace the
+  // original content from the split row onward with a close of the first table
+  // and a fresh table opening that reuses tblPr/tblGrid. The tail slice keeps
+  // every original row (and any interleaved bookmark) verbatim, and the
+  // original closing tag then closes the second table.
+  const prefix = table.prefix;
+  const name = (local: string): string => xmlName(prefix, local);
+  const properties = child(table, 'tblPr');
+  const grid = child(table, 'tblGrid');
+  const head = `${openTag(table)}${properties ? markup(properties) : ''}${grid ? markup(grid) : ''}`;
+  const tail = source.slice(row.start, table.closeStart);
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  return applyBytePatches(documentPart, [
+    { start: row.start, end: table.closeStart, bytes: encode(`</${name('tbl')}>${head}${tail}`) }
+  ]);
+}
+
+/** Apply or clear a declared table style on the table that contains blockId.
+ *  Only tblPr/tblStyle changes; direct formatting (borders, fills, widths) and
+ *  cell content stay. The style id must exist as a table style in this file, so
+ *  a mistyped name fails instead of writing a dangling reference. */
+function applyTableStyle(
+  documentPart: Uint8Array,
+  archive: OoxmlPackage,
+  command: SetTableStyleCommand
+): Uint8Array {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  let table: XmlElement | undefined;
+  for (let node: XmlElement | undefined = paragraph; node; node = parentOf(root, node)) {
+    if (node.ns === WORD && node.localName === 'tbl') {
+      table = node;
+      break;
+    }
+  }
+  if (!table)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Table style requires a paragraph inside a Word table.'
+    );
+  if (command.styleId !== '') {
+    const part = stylePart(archive);
+    const styles = part ? directChildren(parseXml(archive.part(part)), WORD, 'style') : [];
+    const declared = styles.some(
+      (style) =>
+        attribute(style, 'type') === 'table' && attribute(style, 'styleId') === command.styleId
+    );
+    if (!declared)
+      throw new OfficeError(
+        'operationInvalid',
+        `Word table style ${command.styleId} is not declared in this document.`
+      );
+  }
+  const properties: WordProperty[] =
+    command.styleId === ''
+      ? [{ localName: 'tblStyle', remove: true }]
+      : [{ localName: 'tblStyle', values: { val: command.styleId } }];
+  const patches = propertyContainerPatches(
+    documentPart,
+    table,
+    'tblPr',
+    properties,
+    TBLPR_PROPERTY_ORDER,
+    root
+  );
+  return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
+
+/** Convert a body-level table to plain paragraphs, replacing the table in
+ *  place. Each row becomes a paragraph with its cells joined by the separator,
+ *  or each cell its own paragraph with 'paragraph'. Merged cells, nested tables,
+ *  embedded objects and multi-paragraph cells are refused so no content or
+ *  structure is lost silently. */
+function applyConvertTableToText(
+  documentPart: Uint8Array,
+  command: ConvertTableToTextCommand
+): Uint8Array {
+  const root = parseXml(documentPart);
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const ids = paragraphIDs(root, body, documentPart);
+  const named = new Map([...ids].map(([paragraph, id]) => [id, paragraph]));
+  const paragraph = named.get(command.blockId);
+  if (!paragraph)
+    throw new OfficeError('targetMissing', `Word paragraph ${command.blockId} is missing.`);
+  let table: XmlElement | undefined;
+  for (let node = parentOf(root, paragraph); node; node = parentOf(root, node)) {
+    if (node.ns === WORD && node.localName === 'tbl') {
+      table = node;
+      break;
+    }
+  }
+  if (!table)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Table-to-text requires a paragraph inside a Word table.'
+    );
+  if (parentOf(body, table) !== body)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Only a body-level table can be converted to text.'
+    );
+  const separator = command.separator ?? 'tab';
+  const separatorChar = separator === 'comma' ? ',' : '\t';
+  const allocate = paragraphIdAllocator(ids);
+  const prefix = body.prefix;
+  const rows = directChildren(table, WORD, 'tr');
+  const paragraphs: string[] = [];
+  for (const row of rows) {
+    const cells = directChildren(row, WORD, 'tc');
+    const rowTexts: string[] = [];
+    for (const cell of cells) {
+      const props = child(cell, 'tcPr');
+      if (props && (child(props, 'gridSpan') || child(props, 'vMerge') || child(props, 'hMerge')))
+        throw new OfficeError(
+          'operationUnsupported',
+          'A table with merged cells cannot be converted to text without losing the merge.'
+        );
+      if (directChildren(cell, WORD, 'tbl').length)
+        throw new OfficeError(
+          'operationUnsupported',
+          'A table that contains a nested table cannot be converted to text.'
+        );
+      const cellParagraphs = directChildren(cell, WORD, 'p');
+      // Only plain text survives; a cell with images, fields or several
+      // paragraphs would be reduced unpredictably, so refuse it.
+      if (
+        cellParagraphs.length !== 1 ||
+        !cellParagraphs[0]!.children.every(
+          (node) =>
+            node.kind === 'text' ||
+            (node.kind === 'element' && node.ns === WORD && node.localName === 'pPr') ||
+            (node.kind === 'element' &&
+              node.ns === WORD &&
+              node.localName === 'r' &&
+              node.children.every(
+                (runNode) =>
+                  runNode.kind === 'text' ||
+                  (runNode.kind === 'element' &&
+                    runNode.ns === WORD &&
+                    ['rPr', 't', 'tab', 'br', 'cr', 'noBreakHyphen', 'softHyphen'].includes(
+                      runNode.localName
+                    ))
+              ))
+        )
+      )
+        throw new OfficeError(
+          'operationUnsupported',
+          'Each table cell must hold exactly one plain paragraph to convert to text.'
+        );
+      rowTexts.push(wordText(cellParagraphs[0]!));
+    }
+    if (separator === 'paragraph') for (const text of rowTexts) paragraphs.push(text);
+    else paragraphs.push(rowTexts.join(separatorChar));
+  }
+  const markup = paragraphs.map((text) => insertedParagraph(text, '', allocate(), prefix)).join('');
+  return applyBytePatches(documentPart, [
+    { start: table.start, end: table.end, bytes: new TextEncoder().encode(markup) }
+  ]);
 }
 
 interface WordComposeParagraph {
@@ -7472,11 +8494,26 @@ export class DocxFormatEngine {
         'deleteParagraphRange',
         'replaceParagraphRange',
         'insertTable',
+        'deleteTable',
         'setTableCellStyle',
         'setTableShading',
         'setTableAutofit',
+        'distributeTableColumns',
         'setTableLayout',
+        'setTableColumnWidth',
         'setTableRowStyle',
+        'insertTableRow',
+        'deleteTableRow',
+        'insertTableColumn',
+        'deleteTableColumn',
+
+        'splitTable',
+
+        'setTableStyle',
+        'setTableBorders',
+        'setTableWidth',
+        'setTableDefaultCellMargin',
+        'convertTableToText',
         'insertCaption',
         'insertTableOfContents',
         'updateTableOfContents',
@@ -7911,6 +8948,17 @@ export class DocxFormatEngine {
             autofit: { type: 'boolean' }
           }
         },
+        distributeTableColumns: {
+          type: 'object',
+          required: ['type', 'blockId'],
+          additionalProperties: false,
+          description:
+            'Give every column of the Word table that contains blockId (a paragraph inside a table) the same width. The total width comes from the table grid (or tblW when grid widths are missing); each column and each cell is rewritten to an equal share. A merged cell takes the combined width of the columns it spans. The block must be a paragraph inside a table.',
+          properties: {
+            type: { const: 'distributeTableColumns' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' }
+          }
+        },
         setTableLayout: {
           type: 'object',
           required: ['type', 'blockId'],
@@ -7924,17 +8972,157 @@ export class DocxFormatEngine {
             indentPt: { type: 'number', minimum: 0, maximum: 3168 }
           }
         },
+        setTableColumnWidth: {
+          type: 'object',
+          required: ['type', 'blockId', 'column', 'widthPt'],
+          additionalProperties: false,
+          description:
+            'Set one grid column width of the Word table that contains blockId (a paragraph inside a table). column is the zero-based grid column (0 to 1000); widthPt is the new width in points (1 to 3168). Writes w:tblGrid/w:gridCol@w:w. The block must be a paragraph inside a table.',
+          properties: {
+            type: { const: 'setTableColumnWidth' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            column: { type: 'integer', minimum: 0, maximum: 1000 },
+            widthPt: { type: 'number', minimum: 1, maximum: 3168 }
+          }
+        },
         setTableRowStyle: {
           type: 'object',
           required: ['type', 'blockId'],
           additionalProperties: false,
           description:
-            'Set page behaviour on the Word table row that contains blockId (a paragraph inside a table cell). repeatHeader=true repeats this row as a header at the top of every page the table spans (tblHeader); cantSplit=true keeps the whole row on one page (cantSplit). Supply at least one boolean. The block must be a paragraph directly inside a table cell.',
+            'Set page behaviour or height on the Word table row that contains blockId (a paragraph inside a table cell). repeatHeader=true repeats this row as a header at the top of every page the table spans (tblHeader); cantSplit=true keeps the whole row on one page (cantSplit). rowHeightPt sets a fixed row height in points (0 to 1584; 0 clears it so the row sizes to its text) and heightRule picks auto/atLeast/exact (trHeight@hRule; omitted keeps atLeast). Supply at least one field. The block must be a paragraph directly inside a table cell.',
           properties: {
             type: { const: 'setTableRowStyle' },
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
             repeatHeader: { type: 'boolean' },
-            cantSplit: { type: 'boolean' }
+            cantSplit: { type: 'boolean' },
+            rowHeightPt: { type: 'number', minimum: 0, maximum: 1584 },
+            heightRule: { type: 'string', enum: ['auto', 'atLeast', 'exact'] }
+          }
+        },
+        insertTableRow: {
+          type: 'object',
+          required: ['type', 'blockId'],
+          additionalProperties: false,
+          description:
+            'Insert an empty row into the Word table that contains blockId (a paragraph inside a table cell). atRow is the zero-based position to insert before (0 to 1000); omit to append at the end. Each new cell gets the table’s column width. Merged or irregular tables are refused rather than corrupted.',
+          properties: {
+            type: { const: 'insertTableRow' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            atRow: { type: 'integer', minimum: 0, maximum: 1000 }
+          }
+        },
+        deleteTableRow: {
+          type: 'object',
+          required: ['type', 'blockId', 'row'],
+          additionalProperties: false,
+          description:
+            'Delete one row of the Word table that contains blockId (a paragraph inside a table cell). row is the zero-based row index (0 to 1000). A table always keeps at least one row, so deleting the only row is refused.',
+          properties: {
+            type: { const: 'deleteTableRow' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            row: { type: 'integer', minimum: 0, maximum: 1000 }
+          }
+        },
+        insertTableColumn: {
+          type: 'object',
+          required: ['type', 'blockId'],
+          additionalProperties: false,
+          description:
+            'Insert an empty column into the Word table that contains blockId (a paragraph inside a table cell). atColumn is the zero-based position to insert before (0 to 1000); omit to append at the end. Writes one gridCol and one cell per row at the same offset. Merged or irregular tables are refused rather than corrupted.',
+          properties: {
+            type: { const: 'insertTableColumn' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            atColumn: { type: 'integer', minimum: 0, maximum: 1000 }
+          }
+        },
+        deleteTableColumn: {
+          type: 'object',
+          required: ['type', 'blockId', 'column'],
+          additionalProperties: false,
+          description:
+            'Delete one column of the Word table that contains blockId (a paragraph inside a table cell). column is the zero-based column index (0 to 1000). A table always keeps at least one column. Merged or irregular tables are refused rather than corrupted.',
+          properties: {
+            type: { const: 'deleteTableColumn' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            column: { type: 'integer', minimum: 0, maximum: 1000 }
+          }
+        },
+        splitTable: {
+          type: 'object',
+          required: ['type', 'blockId'],
+          additionalProperties: false,
+          description:
+            'Split the Word table that contains blockId into two tables before the row holding blockId (a paragraph inside a table cell). The second table starts with that row and reuses the source table properties and column grid, so both halves keep the same widths, style, borders and alignment. The split row must not be the first row. A paragraph between the tables is not inserted; the second table follows the first directly.',
+          properties: {
+            type: { const: 'splitTable' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' }
+          }
+        },
+        setTableStyle: {
+          type: 'object',
+          required: ['type', 'blockId', 'styleId'],
+          additionalProperties: false,
+          description:
+            'Apply a declared table style to the Word table that contains blockId (a paragraph inside a table). styleId must be a table style id in this document (see the inspected tableStyles list); an empty string clears the table style. Only tblPr/tblStyle changes; direct formatting (borders, fills, column widths) and cell content stay.',
+          properties: {
+            type: { const: 'setTableStyle' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            styleId: { type: 'string', maxLength: 255 }
+          }
+        },
+        setTableBorders: {
+          type: 'object',
+          required: ['type', 'blockId', 'border'],
+          additionalProperties: false,
+          description:
+            'Frame the Word table that contains blockId (a paragraph inside a table). border is box (all six edges: outer plus insideH/insideV), outer (perimeter only) or none (removes the direct borders so the table style shows through). color is #RRGGBB and recolours the written edges; omit it for the automatic theme colour. Only tblPr/tblBorders changes; cell content, fills and widths stay.',
+          properties: {
+            type: { const: 'setTableBorders' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            border: { type: 'string', enum: ['box', 'outer', 'none'] },
+            color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' }
+          }
+        },
+        setTableWidth: {
+          type: 'object',
+          required: ['type', 'blockId'],
+          additionalProperties: false,
+          description:
+            'Set the preferred width of the Word table that contains blockId (a paragraph inside a table). Supply exactly one of: widthPt (fixed width in points, 1–3168, written as tblPr/tblW type=dxa), percent (percent of the text column, 1–100, type=pct) or mode (auto sizes the table to its content; full spans the text column at 100%). Only tblW changes; the column grid and cell widths stay.',
+          properties: {
+            type: { const: 'setTableWidth' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            widthPt: { type: 'number', minimum: 1, maximum: 3168 },
+            percent: { type: 'integer', minimum: 1, maximum: 100 },
+            mode: { type: 'string', enum: ['auto', 'full'] }
+          }
+        },
+        setTableDefaultCellMargin: {
+          type: 'object',
+          required: ['type', 'blockId'],
+          additionalProperties: false,
+          description:
+            'Set the default inner margin shared by every cell of the Word table that contains blockId (a paragraph inside a table). Supply at least one of topPt/leftPt/bottomPt/rightPt in points (0–288); only the supplied edges change and 0 clears that edge so the table style default applies. Writes tblPr/tblCellMar; a cell-level margin set with setTableCellStyle still overrides it for that cell.',
+          properties: {
+            type: { const: 'setTableDefaultCellMargin' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            topPt: { type: 'number', minimum: 0, maximum: 288 },
+            leftPt: { type: 'number', minimum: 0, maximum: 288 },
+            bottomPt: { type: 'number', minimum: 0, maximum: 288 },
+            rightPt: { type: 'number', minimum: 0, maximum: 288 }
+          }
+        },
+        convertTableToText: {
+          type: 'object',
+          required: ['type', 'blockId'],
+          additionalProperties: false,
+          description:
+            'Convert the body-level Word table that contains blockId (a paragraph inside a table cell) into plain paragraphs, replacing the table in place. Each row becomes one paragraph with its cells joined by separator (tab default, or comma), or each cell its own paragraph with separator "paragraph". Merged cells, nested tables, embedded objects and cells with more than one plain paragraph are refused so no content or structure is lost.',
+          properties: {
+            type: { const: 'convertTableToText' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            separator: { type: 'string', enum: ['tab', 'comma', 'paragraph'] }
           }
         },
         setParagraphStyle: {
@@ -8183,6 +9371,17 @@ export class DocxFormatEngine {
             afterBlockId: { type: 'string', pattern: '^(?:p[1-9]\\d{0,9})?$' },
             rows: { type: 'integer', minimum: 1 },
             columns: { type: 'integer', minimum: 1 }
+          }
+        },
+        deleteTable: {
+          type: 'object',
+          required: ['type', 'blockId'],
+          additionalProperties: false,
+          description:
+            'Delete the whole Word table that contains blockId (a paragraph inside a table cell), including every row, cell and their paragraphs. The body always keeps a paragraph. A table that is the only content of another table’s cell is refused because that cell must keep a paragraph.',
+          properties: {
+            type: { const: 'deleteTable' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' }
           }
         },
         insertCaption: {
@@ -8542,12 +9741,56 @@ export class DocxFormatEngine {
         documentPart = applyTableAutofit(documentPart, command);
         continue;
       }
+      if (command.type === 'distributeTableColumns') {
+        documentPart = applyDistributeTableColumns(documentPart, command);
+        continue;
+      }
       if (command.type === 'setTableLayout') {
         documentPart = applyTableLayout(documentPart, command);
         continue;
       }
+      if (command.type === 'setTableColumnWidth') {
+        documentPart = applyTableColumnWidth(documentPart, command);
+        continue;
+      }
       if (command.type === 'setTableRowStyle') {
         documentPart = applyTableRowStyle(documentPart, command);
+        continue;
+      }
+      if (
+        command.type === 'insertTableRow' ||
+        command.type === 'deleteTableRow' ||
+        command.type === 'insertTableColumn' ||
+        command.type === 'deleteTableColumn'
+      ) {
+        documentPart = applyTableStructure(documentPart, command);
+        continue;
+      }
+
+      if (command.type === 'splitTable') {
+        documentPart = applySplitTable(documentPart, command);
+        continue;
+      }
+
+      if (command.type === 'setTableBorders') {
+        documentPart = applyTableBorders(documentPart, command);
+        continue;
+      }
+      if (command.type === 'setTableWidth') {
+        documentPart = applyTableWidth(documentPart, command);
+        continue;
+      }
+      if (command.type === 'setTableDefaultCellMargin') {
+        documentPart = applyTableDefaultCellMargin(documentPart, command);
+        continue;
+      }
+
+      if (command.type === 'setTableStyle') {
+        documentPart = applyTableStyle(documentPart, archive, command);
+        continue;
+      }
+      if (command.type === 'convertTableToText') {
+        documentPart = applyConvertTableToText(documentPart, command);
         continue;
       }
       if (command.type === 'setParagraphList') {
@@ -8616,6 +9859,10 @@ export class DocxFormatEngine {
           design,
           (id) => anchor && lastAfter.set(anchor, id)
         );
+        continue;
+      }
+      if (command.type === 'deleteTable') {
+        documentPart = applyDeleteTable(documentPart, command);
         continue;
       }
       if (command.type === 'insertCaption') {
@@ -8887,10 +10134,12 @@ export class DocxFormatEngine {
           const format = item[key] as Record<string, unknown> | undefined;
           if (!format) continue;
           const twips = format['_lineSpacingTwips'];
-          // Fixed spacing is already exposed as lineSpacingPt/lineSpacingRule;
-          // just drop the internal twips marker.
           delete format['_lineSpacingTwips'];
-          if (typeof twips === 'number' && format['lineSpacingPt'] === undefined) {
+          // Fixed spacing reports its exact/atLeast rule in points, but the
+          // renderer sizes line boxes from a percentage, so also resolve the
+          // twips against the inherited font size. Without this a document set
+          // to "fixed" line spacing would lose it in the editor.
+          if (typeof twips === 'number') {
             const size = Number(format['fontSizePt']) || 12;
             format['lineSpacingPercent'] = (twips / 20 / size) * 100;
           }
@@ -8917,6 +10166,11 @@ export class DocxFormatEngine {
           // inside the template profile.
           ...(Array.isArray(templateProfile.numbering) && templateProfile.numbering.length
             ? { numbering: templateProfile.numbering }
+            : {}),
+          // Table styles are declared in styles.xml, not on any block, so the
+          // editor reads the catalog here to offer a style picker.
+          ...(Array.isArray(templateProfile.tableStyles) && templateProfile.tableStyles.length
+            ? { tableStyles: templateProfile.tableStyles }
             : {}),
           templateProfile
         }

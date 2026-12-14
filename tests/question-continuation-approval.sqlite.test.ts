@@ -226,12 +226,13 @@ it('opens and reads pages after consecutive answers under the original interacti
     expect(await autoReview('browser.read', { budgetChars: 12000 })).toMatchObject({
       kind: 'allow'
     });
-    expect(review).toHaveBeenCalledTimes(2);
-    review.mockResolvedValueOnce({ choice: 'ask', reason: 'Check the destination' });
-    expect(await autoReview('browser.open', page)).toMatchObject({
+    // Opening a tab changes only the session's own working surface, so it is not reviewed.
+    expect(review).toHaveBeenCalledTimes(1);
+    review.mockResolvedValueOnce({ choice: 'ask', reason: 'Check the report' });
+    expect(await autoReview('report.html')).toMatchObject({
       kind: 'ask',
       approvalReason: 'operation-confirmation',
-      reason: 'Check the destination'
+      reason: 'Check the report'
     });
     review.mockResolvedValueOnce({ choice: 'deny', reason: 'Outside the requested work' });
     expect(await autoReview('report.html')).toMatchObject({
@@ -290,7 +291,7 @@ it('opens and reads pages after consecutive answers under the original interacti
       kind: 'ask',
       approvalReason: 'mandatory-confirmation'
     });
-    expect(review).toHaveBeenCalledTimes(5);
+    expect(review).toHaveBeenCalledTimes(3);
     await db.query(
       "UPDATE agent_runs SET input=json_set(input,'$.principal.source','trusted-local') WHERE id=?",
       [ids[0]!]

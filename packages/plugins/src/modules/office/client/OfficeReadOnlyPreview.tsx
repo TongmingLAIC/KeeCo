@@ -3,7 +3,14 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { filePreviewByteLimit } from '@keeco/shared/domain/artifactPayload';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode
+} from 'react';
 import { Button, Select } from '@keeco/components/basic';
 import { ApiError } from '@keeco/shared/api/errors';
 import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
@@ -16,7 +23,9 @@ import {
 } from '@keeco/components/advanced/resourceDocument/FileVisualPreview';
 import { OfficeWordContent } from './OfficeWordContent';
 import { OfficeWordImage } from './OfficeWordImage';
-import type { DocxBlock, XlsxSheet } from '@keeco/shared/api/types/office';
+import { wordTextStyle } from './OfficeWordText';
+import { wordParagraphStyle } from './OfficeWordStyle';
+import type { DocxBlock, XlsxCellFormat, XlsxSheet } from '@keeco/shared/api/types/office';
 import './OfficeReadOnlyPreview.css';
 import { z } from 'zod';
 import { useOfficeSheetWindow } from './useOfficeSheetWindow';
@@ -387,7 +396,14 @@ export function WordReader({
       );
     }
     return (
-      <p key={block.blockId}>
+      <p
+        key={block.blockId}
+        style={{
+          ...wordTextStyle(block.format ?? {}),
+          ...wordParagraphStyle(block.format ?? {}),
+          borderBottom: block.format?.border === 'horizontal' ? '1px solid currentColor' : undefined
+        }}
+      >
         {block.list?.label ? <span>{`${block.list.label} `}</span> : null}
         <OfficeWordContent
           block={block}
@@ -548,6 +564,21 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
   );
   const rows = [...new Set(cells.map((cell) => cell.row))].sort((a, b) => a - b);
   const values = new Map(cells.map((cell) => [`${cell.column}${cell.row}`, cell]));
+  const cellStyle = (format: XlsxCellFormat | undefined): CSSProperties => {
+    if (!format) return {};
+    return {
+      fontWeight: format.bold ? 700 : undefined,
+      fontStyle: format.italic ? 'italic' : undefined,
+      textDecoration: format.underline ? 'underline' : undefined,
+      fontFamily: format.fontName,
+      fontSize: format.fontSizePt ? `${format.fontSizePt}pt` : undefined,
+      color: format.textColor,
+      backgroundColor: format.fillColor,
+      textAlign: format.align as CSSProperties['textAlign'],
+      verticalAlign:
+        format.vertical === 'center' ? 'middle' : format.vertical === 'top' ? 'top' : undefined
+    };
+  };
   return (
     <div className="office-readonly-content">
       <table aria-label={sheet.name}>
@@ -568,7 +599,7 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
               {columns.map((column) => {
                 const cell = values.get(`${column}${row}`);
                 return (
-                  <td key={column}>
+                  <td key={column} style={cellStyle(cell?.format)}>
                     {cell?.calculation === 'deferred'
                       ? interfaceCopy('待重算')
                       : (cell?.displayValue ?? cell?.value ?? '')}

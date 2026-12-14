@@ -1,14 +1,68 @@
 import type { WordPageStoryParagraph } from '@keeco/client-ui/office';
 
+type PageNumberFormat = 'decimal' | 'upperRoman' | 'lowerRoman' | 'upperLetter' | 'lowerLetter';
+
+const ROMAN: Array<[number, string]> = [
+  [1000, 'M'],
+  [900, 'CM'],
+  [500, 'D'],
+  [400, 'CD'],
+  [100, 'C'],
+  [90, 'XC'],
+  [50, 'L'],
+  [40, 'XL'],
+  [10, 'X'],
+  [9, 'IX'],
+  [5, 'V'],
+  [4, 'IV'],
+  [1, 'I']
+];
+
+/** The section's PAGE field shows the page number in its chosen format,
+ *  numbered from `pageNumberStart` (1 by default). Mirrors the read-only
+ *  paper so the editor's header and footer stories agree with presentation. */
+function formatPageNumber(
+  value: number,
+  format: PageNumberFormat | undefined,
+  start: number | undefined
+): string {
+  const number = value + ((start ?? 1) - 1);
+  if (number < 1) return String(number);
+  switch (format) {
+    case 'upperRoman': {
+      let remaining = number;
+      return ROMAN.reduce((text, [size, glyph]) => {
+        while (remaining >= size) {
+          text += glyph;
+          remaining -= size;
+        }
+        return text;
+      }, '');
+    }
+    case 'lowerRoman':
+      return formatPageNumber(value, 'upperRoman', start).toLowerCase();
+    case 'upperLetter':
+      return String.fromCharCode(65 + ((number - 1) % 26)).repeat(Math.ceil(number / 26));
+    case 'lowerLetter':
+      return formatPageNumber(value, 'upperLetter', start).toLowerCase();
+    default:
+      return String(number);
+  }
+}
+
 export function OfficeWordPageStory({
   kind,
   paragraphs,
   pageNumber,
+  pageNumberFormat,
+  pageNumberStart,
   label
 }: {
   kind: 'header' | 'footer';
   paragraphs?: WordPageStoryParagraph[];
   pageNumber: number;
+  pageNumberFormat?: PageNumberFormat;
+  pageNumberStart?: number;
   label: string;
 }) {
   if (!paragraphs?.length) return null;
@@ -31,7 +85,7 @@ export function OfficeWordPageStory({
             {paragraph.runs.map((run, runIndex) =>
               'field' in run ? (
                 <span key={runIndex} data-word-page-field>
-                  {pageNumber}
+                  {formatPageNumber(pageNumber, pageNumberFormat, pageNumberStart)}
                 </span>
               ) : (
                 run.text

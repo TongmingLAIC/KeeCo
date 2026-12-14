@@ -37,6 +37,32 @@ it('renders one paper per page split and prints from the toolbar', () => {
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
+it('frames every page when the section declares a page border', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeWordPrintPreview
+      blocks={blocks}
+      layout={{
+        pageSize: 'A4',
+        orientation: 'portrait',
+        widthPt: 595.3,
+        heightPt: 841.9,
+        marginTopPt: 72,
+        marginBottomPt: 72,
+        marginLeftPt: 90,
+        marginRightPt: 90,
+        pageBorder: 'box'
+      }}
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const pages = document.querySelectorAll<HTMLElement>('.office-word-present-paper');
+  expect(pages).toHaveLength(2);
+  for (const page of pages) expect(page.style.outline).toBe('1px solid currentColor');
+});
+
 it('closes on Escape and prints on Ctrl+P without editing the file', () => {
   const onClose = vi.fn();
   render(
@@ -46,4 +72,179 @@ it('closes on Escape and prints on Ctrl+P without editing the file', () => {
   expect(window.print).toHaveBeenCalledTimes(1);
   fireEvent.keyDown(document, { key: 'Escape' });
   expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it('centres the body on the page when the section aligns it vertically', () => {
+  const onClose = vi.fn();
+  const { rerender } = render(
+    <OfficeWordPrintPreview
+      blocks={[blocks[0]!]}
+      layout={
+        {
+          pageSize: 'A4',
+          orientation: 'portrait',
+          widthPt: 595,
+          heightPt: 842,
+          pageVerticalAlign: 'center'
+        } as never
+      }
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const paper = document.querySelector('.office-word-present-paper') as HTMLElement;
+  const body = paper.querySelector(':scope > div') as HTMLElement;
+  expect(body.style.display).toBe('flex');
+  expect(body.style.justifyContent).toBe('center');
+  // The default top alignment leaves the block flow untouched.
+  rerender(
+    <OfficeWordPrintPreview
+      blocks={[blocks[0]!]}
+      layout={{ pageSize: 'A4', orientation: 'portrait', widthPt: 595, heightPt: 842 } as never}
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const plain = document.querySelector('.office-word-present-paper') as HTMLElement;
+  const plainBody = plain.querySelector(':scope > div') as HTMLElement;
+  expect(plainBody.style.display).toBe('');
+});
+
+it('renders the footer PAGE field in the section page-number format and start', () => {
+  const onClose = vi.fn();
+  const pageStories = [{ footer: [{ runs: [{ field: 'page' as const }] }] }];
+  render(
+    <OfficeWordPrintPreview
+      blocks={[blocks[0]!]}
+      layout={
+        {
+          pageSize: 'A4',
+          orientation: 'portrait',
+          widthPt: 595,
+          heightPt: 842,
+          pageNumberFormat: 'lowerRoman',
+          pageNumberStart: 3
+        } as never
+      }
+      pageStories={pageStories as never}
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const footer = document.querySelector('.office-word-present-story.is-footer') as HTMLElement;
+  // Page 1, numbered from 3, in lower roman.
+  expect(footer.textContent).toContain('iii');
+});
+
+it('swaps the left and right margins on even pages when the section mirrors margins', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeWordPrintPreview
+      blocks={blocks}
+      layout={
+        {
+          pageSize: 'A4',
+          orientation: 'portrait',
+          widthPt: 595,
+          heightPt: 842,
+          marginLeftPt: 80,
+          marginRightPt: 40,
+          mirrorMargins: true
+        } as never
+      }
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const papers = Array.from(document.querySelectorAll<HTMLElement>('.office-word-present-paper'));
+  // Odd page keeps the inside margin on the left; the even page swaps it right.
+  expect(papers[0]!.style.paddingLeft).toBe('80pt');
+  expect(papers[0]!.style.paddingRight).toBe('40pt');
+  expect(papers[1]!.style.paddingLeft).toBe('40pt');
+  expect(papers[1]!.style.paddingRight).toBe('80pt');
+});
+
+it('widens the binding margin by the gutter on the page', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeWordPrintPreview
+      blocks={[blocks[0]!]}
+      layout={
+        {
+          pageSize: 'A4',
+          orientation: 'portrait',
+          widthPt: 595,
+          heightPt: 842,
+          marginLeftPt: 80,
+          marginRightPt: 40,
+          gutterPt: 12
+        } as never
+      }
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const paper = document.querySelector('.office-word-present-paper') as HTMLElement;
+  // The binding gutter adds to the inside (left) margin only.
+  expect(paper.style.paddingLeft).toBe('92pt');
+  expect(paper.style.paddingRight).toBe('40pt');
+});
+
+it('flows the body across the section column count with its column gap', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeWordPrintPreview
+      blocks={[blocks[0]!]}
+      layout={
+        {
+          pageSize: 'A4',
+          orientation: 'portrait',
+          widthPt: 595,
+          heightPt: 842,
+          columns: 2,
+          columnSpacePt: 24
+        } as never
+      }
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const body = document.querySelector('.office-word-present-paper > div') as HTMLElement;
+  expect(body.style.columnCount).toBe('2');
+  expect(body.style.columnGap).toBe('24pt');
+  // A single-column section keeps the normal block flow.
+  cleanup();
+  render(
+    <OfficeWordPrintPreview
+      blocks={[blocks[0]!]}
+      layout={{ pageSize: 'A4', orientation: 'portrait', widthPt: 595, heightPt: 842 } as never}
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const single = document.querySelector('.office-word-present-paper > div') as HTMLElement;
+  expect(single.style.columnCount).toBe('');
+});
+
+it('paints the document page background behind each printed page', () => {
+  render(
+    <OfficeWordPrintPreview
+      blocks={blocks}
+      background="#FFF3CC"
+      noteNumber={{}}
+      noteText={{}}
+      onClose={() => {}}
+    />
+  );
+  const papers = screen.getByRole('dialog', { name: '打印预览' }).querySelectorAll('article');
+  expect(papers).toHaveLength(2);
+  for (const paper of papers)
+    expect((paper as HTMLElement).style.background).toBe('rgb(255, 243, 204)');
 });

@@ -83,6 +83,7 @@ import {
   OfficePptThemeGallery
 } from './OfficePptInsertMenus';
 import { OfficeShapeGallery } from './OfficeShapeGallery';
+import { OfficePptThemeMenu } from './OfficePptThemeMenu';
 import { ARROW_LINE_PRESETS } from './officeShapeCatalog';
 import { OfficePptFontTools } from './OfficePptFontTools';
 import { OfficePptCharacterSpacing } from './OfficePptCharacterSpacing';
@@ -99,6 +100,8 @@ import { OfficePptTextColumnsMenu } from './OfficePptTextColumnsMenu';
 import { OfficePptTextDirectionMenu } from './OfficePptTextDirectionMenu';
 import { OfficePptPictureAdjustMenu } from './OfficePptPictureAdjustMenu';
 import { OfficePptShapePresetMenu } from './OfficePptShapePresetMenu';
+import { OfficePptPictureTransparencyMenu } from './OfficePptPictureTransparencyMenu';
+import { OfficePptPictureGrayscaleMenu } from './OfficePptPictureGrayscaleMenu';
 import { OfficePptTextAutoFit } from './OfficePptTextAutoFit';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
 import {
@@ -547,6 +550,7 @@ export function OfficePptEditor({
   const [uploadingImage, setUploadingImage] = useState(false);
   const frame = useRef<HTMLDivElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
+  const brandMarkInput = useRef<HTMLInputElement>(null);
   const selectionAnchor = useRef('');
   const drag = useRef<
     | {
@@ -1225,6 +1229,29 @@ export function OfficePptEditor({
       if (imageInput.current) imageInput.current.value = '';
     }
   };
+  // A brand mark lands on every slide master (setBrandMark), so it is a deck-level
+  // property rather than a per-slide element. Only native PNG/JPEG is accepted by
+  // the engine; the host uploads the bytes and hands back an assetId.
+  const applyBrandMark = async (file?: File) => {
+    if (!file || locked) return;
+    if (!['image/png', 'image/jpeg'].includes(file.type)) {
+      setHandoffNotice('仅支持 PNG 或 JPEG 图片');
+      return;
+    }
+    setUploadingImage(true);
+    try {
+      const attachment = await uploadAgentAttachment(file);
+      apply(`brand-mark:${createClientCorrelationToken()}`, [
+        { type: 'setBrandMark', assetId: attachment.id }
+      ]);
+      setHandoffNotice('母版 Logo 已应用');
+    } catch {
+      setHandoffNotice('Logo 上传失败，请重试');
+    } finally {
+      setUploadingImage(false);
+      if (brandMarkInput.current) brandMarkInput.current.value = '';
+    }
+  };
   const themePalette = inspect?.theme ?? themes[theme] ?? themes.business;
 
   const insertSoftBreak = (
@@ -1428,6 +1455,28 @@ export function OfficePptEditor({
       >
         <ImagePlus size={14} />
         {interfaceCopy('图片')}
+      </TextButton>
+    </>
+  );
+  const brandMarkAction = (
+    <>
+      <FilePicker
+        ref={brandMarkInput}
+        hidden
+        accept="image/png,image/jpeg"
+        aria-label={interfaceCopy('选择母版Logo')}
+        onChange={(event) => void applyBrandMark(event.target.files?.[0])}
+      />
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        disabled={locked || uploadingImage}
+        aria-label={interfaceCopy('母版Logo')}
+        onClick={() => brandMarkInput.current?.click()}
+        type="text"
+      >
+        <ImagePlus size={14} />
+        {interfaceCopy('母版Logo')}
       </TextButton>
     </>
   );
@@ -2121,6 +2170,25 @@ export function OfficePptEditor({
         </TextButton>
       </OfficeColorPicker>
     );
+  // 更换主题 swaps the deck master, layouts and theme (rearrangeTheme); unlike
+  // applyTheme it restacks placeholders onto the new layout. The structural
+  // themes and their color variants come from the plugin's capabilities view.
+  const rearrangeThemes = session.capabilities?.formatCapabilities?.find(
+    (entry) => entry.format === 'pptx'
+  )?.rearrangeThemes;
+  const rearrangeThemeAction =
+    session.document && rearrangeThemes ? (
+      <OfficePptThemeMenu
+        themes={rearrangeThemes}
+        disabled={locked}
+        onApply={(theme, variant) =>
+          apply(`rearrange-theme:${theme}${variant ? `:${variant}` : ''}`, [
+            { type: 'rearrangeTheme', theme, ...(variant ? { variant } : {}) }
+          ])
+        }
+        onConvertLegacy={() => apply('convert-legacy', [{ type: 'convertLegacy' }])}
+      />
+    ) : undefined;
   // Per-slide background override; "inherit" clears it so the layout/master
   // shows again. Only this slide changes, unlike the master background above.
   const slideBackgroundAction =
@@ -2541,6 +2609,26 @@ export function OfficePptEditor({
         locked={styleDisabled}
       />
     ) : undefined;
+  // Grayscale converts a selected picture; the toggle reads its current state.
+  const pictureGrayscaleAction =
+    element?.kind === 'picture' && !element.parentId ? (
+      <OfficePptPictureGrayscaleMenu
+        key={`gray-${element.elementId}`}
+        session={session}
+        element={element}
+        locked={styleDisabled}
+      />
+    ) : undefined;
+  // Transparency fades a selected picture.
+  const pictureTransparencyAction =
+    element?.kind === 'picture' && !element.parentId ? (
+      <OfficePptPictureTransparencyMenu
+        key={`alpha-${element.elementId}`}
+        session={session}
+        element={element}
+        locked={styleDisabled}
+      />
+    ) : undefined;
   return (
     <div
       className="office-ppt-editor office-content-surface"
@@ -2566,6 +2654,8 @@ export function OfficePptEditor({
         directionAction={directionAction}
         pictureAdjustAction={pictureAdjustAction}
         shapePresetAction={shapePresetAction}
+        pictureTransparencyAction={pictureTransparencyAction}
+        pictureGrayscaleAction={pictureGrayscaleAction}
         toolbarContainer={toolbarContainer}
         onPresent={onPresent}
         onPrint={session.document ? () => setPrinting(true) : undefined}
@@ -2730,6 +2820,8 @@ export function OfficePptEditor({
         tableAction={tableAction}
         chartAction={chartAction}
         themeAction={themeAction}
+        rearrangeThemeAction={rearrangeThemeAction}
+        brandMarkAction={brandMarkAction}
         shapeAction={shapeAction}
         clearFormatAction={clearFormatAction}
         formatPainterAction={formatPainterAction}

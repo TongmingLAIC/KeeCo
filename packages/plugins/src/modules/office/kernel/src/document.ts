@@ -60,6 +60,8 @@ import {
   applySetNotes,
   applySetSlideHidden,
   applySetSlideBackground,
+  applySetSlideFooter,
+  applySetSlideNumber,
   applySetSlideTransition,
   applySetChartData,
   applySetTableCell,
@@ -75,6 +77,8 @@ import {
   applySetTransform,
   applySetPictureLum,
   applySetShapePreset,
+  applySetPictureTransparency,
+  applySetPictureGrayscale,
   tableCell,
   nativeText,
   notesPart,
@@ -138,6 +142,10 @@ export interface InspectView {
     partName: string;
     orderKey: number;
     notes?: string | undefined;
+    /** This slide's own footer text (a type="ftr" placeholder), when set. */
+    footer?: string | undefined;
+    /** True when the slide owns a page-number placeholder (type "sldNum"). */
+    slideNumber?: boolean | undefined;
     layout?: string | undefined;
     /** This slide's effective background (#rrggbb) from its own override, layout or master. */
     backgroundColor?: string | undefined;
@@ -171,6 +179,10 @@ export interface InspectView {
       lum?: { brightness: number; contrast: number } | undefined;
       /** A shape's OOXML preset geometry (a:prstGeom@prst), when it has one. */
       shapePreset?: string | undefined;
+      /** Picture transparency in percent (a:blip/a:alphaModFix), when faded. */
+      transparency?: number | undefined;
+      /** True when the picture is rendered in grayscale (a:blip/a:grayscl). */
+      grayscale?: boolean | undefined;
       fillColor?: string | undefined;
       fillTransparency?: number | undefined;
       textColor?: string | undefined;
@@ -611,6 +623,8 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
         const textDirection = textDirectionOf(opened.parts, element);
         const lum = pictureLumOf(opened.parts, element);
         const shapePreset = shapePresetOf(opened.parts, element);
+        const transparency = pictureTransparencyOf(opened.parts, element);
+        const grayscale = pictureGrayscaleOf(opened.parts, element);
         return {
           elementId: element.elementId,
           kind: chart ? ('chart' as const) : cells ? ('table' as const) : element.kind,
@@ -631,6 +645,8 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
           flipV: element.flipV,
           ...(lum ? { lum } : {}),
           ...(shapePreset ? { shapePreset } : {}),
+          ...(transparency !== undefined ? { transparency } : {}),
+          ...(grayscale ? { grayscale } : {}),
           fillColor: element.fillColor,
           fillTransparency: element.fillTransparency,
           lineColor: element.lineColor,
@@ -729,6 +745,8 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
         ...(slide.backgroundColor ? { backgroundColor: slide.backgroundColor } : {}),
         ...(slide.transition ? { transition: slide.transition } : {}),
         notes: inspectNotes(opened.parts, slide.partName),
+        footer: inspectFooter(opened.parts, slide.partName),
+        ...(inspectSlideNumber(opened.parts, slide.partName) ? { slideNumber: true } : {}),
         layout: layoutNameForSlide(opened.parts, slide.partName),
         empty: !elements.some(
           (element) => /^(title|body)\b|标题|正文/i.test(element.name) && element.text.trim() !== ''
@@ -760,6 +778,28 @@ function pictureLumOf(
   return brightness || contrast ? { brightness, contrast } : undefined;
 }
 
+/** A picture's a:blip/a:alphaModFix transparency as a percent, when the image is
+ *  faded. amt is the remaining opacity, so 75000 reads as 25% transparent. */
+function pictureTransparencyOf(
+  parts: Map<string, Uint8Array>,
+  element: ElementModel
+): number | undefined {
+  if (element.kind !== 'picture') return undefined;
+  const blip = elementsByNs(nativeElement(parts, element), NS.drawing, 'blip')[0];
+  const alpha = blip && directChildren(blip, NS.drawing, 'alphaModFix')[0];
+  if (!alpha) return undefined;
+  const amt = Number(attr(alpha, 'amt') ?? 100000);
+  const transparency = Math.round((100000 - amt) / 1000);
+  return transparency > 0 ? transparency : undefined;
+}
+
+/** Whether a picture carries a:blip/a:grayscl. */
+function pictureGrayscaleOf(parts: Map<string, Uint8Array>, element: ElementModel): boolean {
+  if (element.kind !== 'picture') return false;
+  const blip = elementsByNs(nativeElement(parts, element), NS.drawing, 'blip')[0];
+  return Boolean(blip && directChildren(blip, NS.drawing, 'grayscl')[0]);
+}
+
 function inspectNotes(parts: Map<string, Uint8Array>, slidePart: string): string | undefined {
   const name = notesPart(parts, slidePart),
     bytes = name && parts.get(name);
@@ -769,6 +809,26 @@ function inspectNotes(parts: Map<string, Uint8Array>, slidePart: string): string
   );
   const body = shape && directChildren(shape, NS.presentation, 'txBody')[0];
   return body ? directChildren(body, NS.drawing, 'p').map(nativeText).join('\n') : undefined;
+}
+
+/** The slide's own footer text (a type="ftr" placeholder shape), if present. */
+function inspectFooter(parts: Map<string, Uint8Array>, slidePart: string): string | undefined {
+  const bytes = parts.get(slidePart);
+  if (!bytes) return undefined;
+  const shape = elementsByNs(parseXml(bytes), NS.presentation, 'sp').find((item) =>
+    elementsByNs(item, NS.presentation, 'ph').some((ph) => attr(ph, 'type') === 'ftr')
+  );
+  const body = shape && directChildren(shape, NS.presentation, 'txBody')[0];
+  return body ? directChildren(body, NS.drawing, 'p').map(nativeText).join('\n') : undefined;
+}
+
+/** True when the slide owns a slide-number placeholder (type "sldNum"). */
+function inspectSlideNumber(parts: Map<string, Uint8Array>, slidePart: string): boolean {
+  const bytes = parts.get(slidePart);
+  if (!bytes) return false;
+  return elementsByNs(parseXml(bytes), NS.presentation, 'sp').some((item) =>
+    elementsByNs(item, NS.presentation, 'ph').some((ph) => attr(ph, 'type') === 'sldNum')
+  );
 }
 
 function inspectTable(parts: Map<string, Uint8Array>, element: ElementModel) {
@@ -1623,6 +1683,10 @@ export function applyCommands(
       applySetPictureLum(parts, model, command);
     } else if (command.type === 'setShapePreset') {
       applySetShapePreset(parts, model, command);
+    } else if (command.type === 'setPictureTransparency') {
+      applySetPictureTransparency(parts, model, command);
+    } else if (command.type === 'setPictureGrayscale') {
+      applySetPictureGrayscale(parts, model, command);
     } else if (command.type === 'duplicateElement') {
       applyDuplicateElement(parts, model, command);
     } else if (command.type === 'insertTableRow' || command.type === 'deleteTableRow') {
@@ -1689,6 +1753,10 @@ export function applyCommands(
       applySetSlideHidden(parts, model, command);
     } else if (command.type === 'setSlideBackground') {
       applySetSlideBackground(parts, model, command);
+    } else if (command.type === 'setSlideFooter') {
+      applySetSlideFooter(parts, model, command);
+    } else if (command.type === 'setSlideNumber') {
+      applySetSlideNumber(parts, model, command);
     } else if (command.type === 'setSlideTransition') {
       applySetSlideTransition(parts, model, command);
     } else if (command.type === 'setBrandMark') {
@@ -2230,6 +2298,22 @@ function assertF2(
     if (command.type === 'setShapePreset') {
       const { element } = findElement(model, command.elementId);
       if (shapePresetOf(parts, element) !== command.preset) return 'fail';
+    }
+    if (command.type === 'setPictureTransparency') {
+      const { element } = findElement(model, command.elementId);
+      const transparency = pictureTransparencyOf(parts, element);
+      const expected = command.transparency === 0 ? undefined : command.transparency;
+      if ((expected === undefined) !== (transparency === undefined)) return 'fail';
+      if (
+        expected !== undefined &&
+        transparency !== undefined &&
+        Math.abs(transparency - expected) > 0.001
+      )
+        return 'fail';
+    }
+    if (command.type === 'setPictureGrayscale') {
+      const { element } = findElement(model, command.elementId);
+      if (pictureGrayscaleOf(parts, element) !== command.grayscale) return 'fail';
     }
     if (command.type === 'setElementStyle') {
       const element = findElement(model, command.elementId).element;

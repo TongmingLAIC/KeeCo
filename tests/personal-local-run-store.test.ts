@@ -350,11 +350,10 @@ describe('personal-local run store (SQLite owner)', () => {
       idempotencyKey: 'idem-unknown',
       sideEffect: 'external-unknown',
       deadlineAt: null,
-      // Recovery exercises an already authorized external operation (the same
-      // waiver the canonical contract suite uses); the default on_demand
-      // policy would otherwise hold the call pending and consume its outbox
-      // row instead of dispatching it.
-      approvalWaiver: 'resource-authorized',
+      // Recovery exercises an already authorized external operation. A call the
+      // policy allowed records no approval and dispatches; an ask would hold it
+      // pending and consume its outbox row instead.
+      approvalVerdict: { kind: 'allow' },
       now: T0
     });
     if (created.outcome !== 'created') throw new Error(created.reason);
@@ -406,9 +405,9 @@ describe('personal-local run store (SQLite owner)', () => {
       idempotencyKey: 'idem-unknown-2',
       sideEffect: 'external-unknown',
       deadlineAt: null,
-      // Same pre-authorized waiver as call_unknown above (canonical
+      // Same allowed verdict as call_unknown above (canonical
       // tests/agent-runtime.test.ts recovery case).
-      approvalWaiver: 'resource-authorized',
+      approvalVerdict: { kind: 'allow' },
       now: T0
     });
     if (created.outcome !== 'created') throw new Error(created.reason);

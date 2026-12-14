@@ -862,6 +862,74 @@ export function sheetSortValues(
   };
 }
 
+/**
+ * Excel's 删除重复项: keep the first row of each distinct full-row key inside the
+ * selection and delete every later duplicate. Works bottom-up so each `deleteRows`
+ * command sees the original row numbers. Returns the commands and the count of
+ * rows removed, or undefined when nothing is loaded, the range is a single row,
+ * or a row holds a truncated/unread cell (deleting it blind could lose data).
+ */
+export function sheetDedupeRows(
+  cells: Map<string, SortableCell>,
+  sheetId: string,
+  range: string,
+  header: boolean,
+  loadedRange?: string
+): { commands: OfficeCommand[]; removed: number } | undefined {
+  const area = sheetRange(range);
+  if (!area) return;
+  const first = header ? area.top + 1 : area.top;
+  if (first > area.bottom) return;
+  const loaded = loadedRange ? sheetReferenceRange(loadedRange) : undefined;
+  const known = (row: number, column: number) =>
+    cells.has(`${sheetColumnName(column)}${row}`) ||
+    Boolean(
+      loaded &&
+      row >= loaded.top &&
+      row <= loaded.bottom &&
+      column >= loaded.left &&
+      column <= loaded.right
+    );
+  const rowKey = (row: number): string | undefined => {
+    const parts: string[] = [];
+    for (let column = area.left; column <= area.right; column += 1) {
+      const cell = cells.get(`${sheetColumnName(column)}${row}`);
+      if (!known(row, column) || cell?.truncated) return undefined;
+      parts.push(cell?.formula ? `=${cell.formula}` : (cell?.value ?? cell?.rawValue ?? ''));
+    }
+    return parts.join('\u0000');
+  };
+  const seen = new Set<string>();
+  const duplicates: number[] = [];
+  for (let row = first; row <= area.bottom; row += 1) {
+    const key = rowKey(row);
+    if (key === undefined) return;
+    if (seen.has(key)) duplicates.push(row);
+    else seen.add(key);
+  }
+  if (!duplicates.length) return { commands: [], removed: 0 };
+  // Merge consecutive duplicate rows into one deleteRows band per run.
+  const commands: OfficeCommand[] = [];
+  let start = duplicates[0]!;
+  let previous = start;
+  const flush = () =>
+    commands.push({ type: 'deleteRows', sheetId, atRow: start, count: previous - start + 1 });
+  for (const row of duplicates.slice(1)) {
+    if (row === previous + 1) {
+      previous = row;
+      continue;
+    }
+    flush();
+    start = row;
+    previous = row;
+  }
+  flush();
+  // Each deleteRows shifts later rows up, so delete the highest band first and
+  // every remaining band keeps its original row number.
+  commands.reverse();
+  return { commands, removed: duplicates.length };
+}
+
 export type SheetDelimiter = 'comma' | 'tab' | 'semicolon' | 'space';
 
 /** Labels stay next to the kinds so the menu and the split agree on the set. */
@@ -983,6 +1051,62 @@ export function sheetNumberFormatOptions(current: string): Array<{ value: string
   if (!SHEET_NUMBER_FORMAT_OPTIONS.some(({ code }) => code === current))
     options.push({ value: current, label: current });
   return options;
+}
+
+/**
+ * A CSS background for a cell's OOXML fill pattern (fills@patternType). Solid
+ * fills use the flat fill colour, so they return undefined. Strokes use a
+ * neutral grey that reads on any fill colour; Excel's pattern foreground colour
+ * is not part of the inspected format.
+ */
+export function sheetFillPatternImage(
+  pattern: string | undefined
+): { image: string; size?: string } | undefined {
+  if (!pattern || pattern === 'solid') return undefined;
+  const stroke = 'rgba(0, 0, 0, 0.28)'; // token-exempt: OOXML spreadsheet cell fill-pattern ink
+  switch (pattern) {
+    case 'gray125':
+    case 'gray0625':
+    case 'lightGray':
+    case 'mediumGray':
+    case 'darkGray':
+      return {
+        image: 'radial-gradient(circle, rgba(0,0,0,0.32) 1px, transparent 1px)', // token-exempt: OOXML spreadsheet cell fill-pattern ink
+        size: '4px 4px'
+      };
+    case 'lightUp':
+    case 'darkUp':
+      return { image: `repeating-linear-gradient(45deg, ${stroke} 0 1px, transparent 1px 5px)` };
+    case 'lightDown':
+    case 'darkDown':
+      return { image: `repeating-linear-gradient(-45deg, ${stroke} 0 1px, transparent 1px 5px)` };
+    case 'lightHorizontal':
+    case 'darkHorizontal':
+      return { image: `repeating-linear-gradient(0deg, ${stroke} 0 1px, transparent 1px 5px)` };
+    case 'lightVertical':
+    case 'darkVertical':
+      return { image: `repeating-linear-gradient(90deg, ${stroke} 0 1px, transparent 1px 5px)` };
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * A CSS background for a cell's diagonal border (border@diagonal). The gradient
+ * stops sit just either side of the line so it reads as a single stroke.
+ */
+export function sheetDiagonalBorderImage(
+  diagonal: 'up' | 'down' | 'both' | undefined
+): string | undefined {
+  const strokes = [
+    diagonal === 'up' || diagonal === 'both'
+      ? 'linear-gradient(to top right, transparent 49%, currentColor 49%, currentColor 51%, transparent 51%)'
+      : '',
+    diagonal === 'down' || diagonal === 'both'
+      ? 'linear-gradient(to bottom right, transparent 49%, currentColor 49%, currentColor 51%, transparent 51%)'
+      : ''
+  ].filter(Boolean);
+  return strokes.length ? strokes.join(', ') : undefined;
 }
 
 /**

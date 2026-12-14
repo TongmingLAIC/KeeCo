@@ -2,10 +2,46 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { Button, Modal } from '@keeco/components/basic';
 import { useEffect, useRef, type CSSProperties } from 'react';
 import type { XlsxCellFormat, XlsxSheet } from '@keeco/shared/api/types/office';
-import { sheetColumnName } from './officeSheetEditing';
+import {
+  sheetColumnName,
+  sheetDiagonalBorderImage,
+  sheetFillPatternImage,
+  sheetReferenceRange
+} from './officeSheetEditing';
+import { OfficeSheetCellText } from './OfficeSheetCellText';
 import './OfficeSheetPrintPreview.css';
 
-type PrintCell = { value: string; format?: XlsxCellFormat };
+type PrintCell = {
+  value: string;
+  displayValue?: string;
+  rawValue?: string;
+  formula?: string;
+  calculation?: '' | 'calculated' | 'deferred';
+  format?: XlsxCellFormat;
+};
+
+/**
+ * The text a cell prints, matching what the grid shows: a deferred formula
+ * prints its "待重算" placeholder, sheetView@showFormulas prints the formula
+ * instead of its result, and sheetView@showZeros=false blanks a numeric zero.
+ */
+function printedText(
+  cell: PrintCell | undefined,
+  showFormulas: boolean | undefined,
+  showZeros: boolean | undefined
+): string {
+  if (!cell) return '';
+  if (cell.calculation === 'deferred') return interfaceCopy('待重算');
+  if (showFormulas && cell.formula) return `=${cell.formula}`;
+  if (
+    showZeros === false &&
+    cell.rawValue !== undefined &&
+    cell.rawValue.trim() !== '' &&
+    Number(cell.rawValue) === 0
+  )
+    return '';
+  return cell.displayValue ?? cell.value ?? '';
+}
 
 /**
  * A print-ready reading of the sheet's loaded cells. The value grid keeps the
@@ -50,8 +86,53 @@ export function OfficeSheetPrintPreview({
   const columnStart = view?.columnStart ?? 1;
   const rowCount = view?.rowCount ?? sheet.rowCount;
   const columnCount = view?.columnCount ?? sheet.columnCount ?? 0;
-  const rows = Array.from({ length: rowCount }, (_, index) => rowStart + index);
-  const columns = Array.from({ length: columnCount }, (_, index) => columnStart + index);
+  // A saved print area restricts the printed cells to that rectangle; clamp it
+  // to the loaded window so the preview never reaches outside the read cells.
+  const printArea = sheet.printArea ? sheetReferenceRange(sheet.printArea) : undefined;
+  const clamp = (first: number, count: number, low?: number, high?: number) => {
+    const start = Math.max(first, low ?? first);
+    const end = Math.min(first + count - 1, high ?? first + count - 1);
+    return { start, count: Math.max(0, end - start + 1) };
+  };
+  const printedRows = clamp(rowStart, rowCount, printArea?.top, printArea?.bottom);
+  const printedColumns = clamp(columnStart, columnCount, printArea?.left, printArea?.right);
+  // Hidden rows and columns never reach the printed page; the engine also folds
+  // auto-filter-hidden rows into hiddenRows, so a filtered sheet prints only its
+  // visible rows, matching Excel.
+  const hiddenRows = new Set(sheet.hiddenRows ?? []);
+  const hiddenColumns = new Set(sheet.hiddenColumns ?? []);
+  const rows = Array.from(
+    { length: printedRows.count },
+    (_, index) => printedRows.start + index
+  ).filter((row) => !hiddenRows.has(row));
+  const columns = Array.from(
+    { length: printedColumns.count },
+    (_, index) => printedColumns.start + index
+  ).filter((column) => !hiddenColumns.has(sheetColumnName(column)));
+  // printOptions@headings defaults on; false omits the row/column headers from
+  // the printed sheet, matching Excel.
+  const showHeadings = sheet.printOptions?.headings !== false;
+  // Merged areas collapse into one spanning cell; the covered cells are skipped
+  // so the printed table keeps the same spans as the sheet.
+  const merges = (sheet.mergedCells ?? [])
+    .map((ref) => sheetReferenceRange(ref))
+    .filter((area): area is NonNullable<typeof area> => Boolean(area));
+  const mergeAt = (column: number, row: number) =>
+    merges.find(
+      (area) => column >= area.left && column <= area.right && row >= area.top && row <= area.bottom
+    );
+  // Page setup drives the browser's print page: paper size and orientation from
+  // pageSetup, margins from pageMargins (inches). Absent keeps the browser
+  // default, so a sheet without page setup prints exactly as before.
+  const pageSize = [sheet.paperSize, sheet.pageOrientation].filter(Boolean).join(' ').trim();
+  const margins = sheet.pageMargins;
+  const pageMargin = margins
+    ? `${margins.top}in ${margins.right}in ${margins.bottom}in ${margins.left}in`
+    : undefined;
+  const pageRule =
+    pageSize || pageMargin
+      ? `@page {${pageSize ? ` size: ${pageSize};` : ''}${pageMargin ? ` margin: ${pageMargin};` : ''} }`
+      : undefined;
 
   return (
     <Modal
@@ -66,51 +147,153 @@ export function OfficeSheetPrintPreview({
       onCancel={onClose}
     >
       <div ref={root} className="office-sheet-print" tabIndex={-1}>
+        {pageRule ? <style>{pageRule}</style> : null}
         <div className="office-sheet-print-pages">
           <table
-            className="office-sheet-print-table"
+            className={`office-sheet-print-table${sheet.printOptions?.gridLines === false ? ' is-gridlines-hidden' : ''}`}
             aria-label={interfaceCopy('{{v0}} 打印区域', { v0: sheet.name })}
+            // pageSetup@scale shrinks or enlarges the printed sheet; absent keeps
+            // 100%. Zoom scales the whole table, columns and rows together.
+            // pageSetup@blackAndWhite desaturates the print without changing the
+            // saved colours. A right-to-left sheet prints right-to-left unless
+            // printOptions@leftToRight overrides it, matching the grid.
+            style={{
+              ...(sheet.pageScale && sheet.pageScale !== 100
+                ? { zoom: sheet.pageScale / 100 }
+                : {}),
+              ...(sheet.printBlackAndWhite ? { filter: 'grayscale(1)' } : {}),
+              ...(sheet.rightToLeft && sheet.printOptions?.leftToRight !== true
+                ? { direction: 'rtl' as const }
+                : {})
+            }}
           >
-            <thead>
-              <tr>
-                <th />
-                {columns.map((column) => (
-                  <th key={column} scope="col">
-                    {sheetColumnName(column)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
+            <colgroup>
+              <col />
+              {columns.map((column) => {
+                // A custom column width prints at its native size; the default
+                // width falls back to the CSS min-width.
+                const width = sheet.columnWidths?.[sheetColumnName(column)];
+                return (
+                  <col key={column} style={width ? { width: `${width * 7 + 5}px` } : undefined} />
+                );
+              })}
+            </colgroup>
+            {showHeadings ? (
+              <thead>
+                <tr>
+                  <th />
+                  {columns.map((column) => (
+                    <th key={column} scope="col">
+                      {sheetColumnName(column)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+            ) : null}
             <tbody>
               {rows.map((row) => (
-                <tr key={row}>
-                  <th scope="row">{row}</th>
+                <tr
+                  key={row}
+                  style={
+                    sheet.rowHeights?.[row] ? { height: `${sheet.rowHeights[row]}pt` } : undefined
+                  }
+                >
+                  {showHeadings ? <th scope="row">{row}</th> : null}
                   {columns.map((column) => {
                     const address = `${sheetColumnName(column)}${row}`;
                     const cell = cells.get(address);
                     const format = cellFormat(address);
+                    const merge = mergeAt(column, row);
+                    if (merge && (merge.left !== column || merge.top !== row)) return null;
+                    // Draft quality skips fills and graphics; text, borders and
+                    // gridlines still print.
+                    const fillPattern = sheet.printDraft
+                      ? undefined
+                      : sheetFillPatternImage(format.fillPattern);
+                    // The cell text keeps its font, colour and inline layout; a
+                    // rotated cell hands this to the shared rotated reading view.
+                    const textStyle: CSSProperties = {
+                      fontWeight: format.bold ? 700 : undefined,
+                      fontStyle: format.italic ? 'italic' : undefined,
+                      textDecorationLine:
+                        [
+                          format.underline || format.doubleUnderline ? 'underline' : '',
+                          format.strike ? 'line-through' : ''
+                        ]
+                          .filter(Boolean)
+                          .join(' ') || undefined,
+                      textDecorationStyle: format.doubleUnderline ? 'double' : undefined,
+                      fontFamily: format.fontName,
+                      fontSize: format.fontSizePt ? `${format.fontSizePt}pt` : undefined,
+                      color: format.textColor,
+                      whiteSpace: format.wrapText ? 'pre-wrap' : undefined,
+                      // Each alignment@indent level steps the text in ~3
+                      // characters, matching the grid.
+                      paddingInlineStart:
+                        format.indent && format.indent > 0 ? `${format.indent * 3}ch` : undefined,
+                      // readingOrder 2 lays the cell text out right-to-left;
+                      // 1 is the explicit left-to-right default.
+                      direction:
+                        format.readingOrder === 2
+                          ? 'rtl'
+                          : format.readingOrder === 1
+                            ? 'ltr'
+                            : undefined
+                    };
+                    const text = printedText(cell, sheet.showFormulas, sheet.showZeros);
                     return (
                       <td
                         key={address}
+                        rowSpan={merge ? merge.bottom - merge.top + 1 : undefined}
+                        colSpan={merge ? merge.right - merge.left + 1 : undefined}
                         style={{
-                          fontWeight: format.bold ? 700 : undefined,
-                          fontStyle: format.italic ? 'italic' : undefined,
-                          textDecoration: format.underline ? 'underline' : undefined,
-                          fontFamily: format.fontName,
-                          fontSize: format.fontSizePt ? `${format.fontSizePt}pt` : undefined,
-                          color: format.textColor,
-                          backgroundColor: format.fillColor,
+                          // Draft quality skips cell fills and graphics; text,
+                          // borders and gridlines still print.
+                          backgroundColor: sheet.printDraft ? undefined : format.fillColor,
+                          backgroundImage:
+                            [
+                              sheetDiagonalBorderImage(format.diagonalBorder),
+                              fillPattern?.image ?? ''
+                            ]
+                              .filter(Boolean)
+                              .join(', ') || undefined,
+                          backgroundSize: fillPattern?.size,
                           textAlign: format.align as CSSProperties['textAlign'],
                           verticalAlign:
-                            format.vertical === 'center'
-                              ? 'middle'
-                              : format.vertical === 'top'
-                                ? 'top'
-                                : 'bottom',
-                          border: format.border === 'thin' ? '1px solid #000' : format.border === 'medium' ? '2px solid #000' : format.border === 'thick' ? '3px solid #000' : format.border === 'double' ? '3px double #000' : format.border === 'dashed' ? '1px dashed #000' : format.border === 'dotted' ? '1px dotted #000' : undefined
+                            format.vertAlign === 'superscript'
+                              ? 'super'
+                              : format.vertAlign === 'subscript'
+                                ? 'sub'
+                                : format.vertical === 'center'
+                                  ? 'middle'
+                                  : format.vertical === 'top'
+                                    ? 'top'
+                                    : 'bottom',
+                          border:
+                            format.border === 'thin'
+                              ? '1px solid #000'
+                              : format.border === 'medium'
+                                ? '2px solid #000'
+                                : format.border === 'thick'
+                                  ? '3px solid #000'
+                                  : format.border === 'double'
+                                    ? '3px double #000'
+                                    : format.border === 'dashed'
+                                      ? '1px dashed #000'
+                                      : format.border === 'dotted'
+                                        ? '1px dotted #000'
+                                        : undefined
                         }}
                       >
-                        {cell?.value ?? ''}
+                        {format.textRotation ? (
+                          <OfficeSheetCellText
+                            text={text}
+                            rotation={format.textRotation}
+                            style={textStyle}
+                          />
+                        ) : (
+                          <span style={textStyle}>{text}</span>
+                        )}
                       </td>
                     );
                   })}
@@ -120,7 +303,9 @@ export function OfficeSheetPrintPreview({
           </table>
         </div>
         <nav className="office-sheet-print-nav" aria-label={interfaceCopy('打印操作')}>
-          <span>{interfaceCopy('{{v0}} 行 × {{v1}} 列', { v0: rowCount, v1: columnCount })}</span>
+          <span>
+            {interfaceCopy('{{v0}} 行 × {{v1}} 列', { v0: rows.length, v1: columns.length })}
+          </span>
           <Button onClick={() => window.print()}>{interfaceCopy('打印')}</Button>
           <Button onClick={onClose}>{interfaceCopy('关闭预览')}</Button>
         </nav>

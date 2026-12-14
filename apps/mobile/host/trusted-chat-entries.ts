@@ -9,12 +9,14 @@ import {
   type MemoryWritePolicySource
 } from '@keeco/plugins/memory/portable';
 import type { MemoryCallReader } from '@keeco/execution-plane/memory-portable';
+import { permissionControl } from '@keeco/plugins/permission-control';
 import { z } from 'zod';
 import {
+  callDecisionFrom,
   CapabilityPermissions,
+  createRunToolApprovalPolicyCore,
   SqliteCapabilityPermissionStorage,
-  SystemCapabilityCatalog,
-  withCapabilityApprovalPolicy
+  SystemCapabilityCatalog
 } from '@keeco/execution-plane/harness-portable';
 import { buildTrustedCapabilityEntries } from './trusted-capability-entries.js';
 /**
@@ -553,13 +555,17 @@ export async function openTrustedChatServices(
             defaultExecutionKind: () => 'harness',
             store: stores.runs,
             targets: [target, toolTarget],
-            approvalPolicy: withCapabilityApprovalPolicy(
-              {
-                waiver: async ({ capabilityId }) =>
-                  SESSION_INTERNAL_TOOLS.has(capabilityId) ? 'session-owned' : null
-              },
-              stores.runs,
-              permissions
+            approvalPolicy: callDecisionFrom(
+              createRunToolApprovalPolicyCore(
+                stores.runs,
+                {
+                  waiver: async ({ capabilityId }) =>
+                    SESSION_INTERNAL_TOOLS.has(capabilityId) ? 'session-owned' : null
+                },
+                permissions,
+                undefined,
+                permissionControl
+              )
             ),
             resolver,
             // The authority IS the revalidator/instruction provider (its

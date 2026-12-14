@@ -6,9 +6,9 @@ import {
   InMemoryA2AProtocolStore,
   sessionExecutionPrincipalOf,
   type A2AApprovedPeer,
-  type A2AApprovedPeerDirectory,
   type A2AAuthorizationPort,
-  type A2ACredentialPort,
+  type A2APeerCredentialResolver,
+  type A2APeerRegistry,
   type A2ATransportPrincipal
 } from '@keeco/protocol-a2a';
 
@@ -112,7 +112,7 @@ async function startSsePeer(): Promise<{ server: Server; baseUrl: string }> {
   return { server, baseUrl: `http://127.0.0.1:${port}` };
 }
 
-function makePeers(baseUrl: string): A2AApprovedPeerDirectory {
+function makePeers(baseUrl: string): A2APeerRegistry {
   const byId = new Map<string, A2AApprovedPeer>([
     [
       'peer-ok',
@@ -140,7 +140,7 @@ function makePeers(baseUrl: string): A2AApprovedPeerDirectory {
   };
 }
 
-const emptyCredentials: A2ACredentialPort = {
+const emptyCredentials: A2APeerCredentialResolver = {
   async resolveHeaders() {
     return {};
   }
@@ -174,7 +174,7 @@ describe('A2AOutboundService.sendMessageStream ledger settlement', () => {
       peers: makePeers(peer.baseUrl),
       credentials: emptyCredentials,
       authorization: allowAllAuth,
-      config: { requestTimeoutMs: 5000 }
+      config: { requestTimeoutMs: 5000, verifyListPageSize: 50 }
     });
 
     const gen = service.sendMessageStream({
@@ -191,7 +191,7 @@ describe('A2AOutboundService.sendMessageStream ledger settlement', () => {
       detail: 'Error'
     });
 
-    const intents = await store.listOutboundIntents({ peerId: 'peer-bad-origin' });
+    const intents = await store.listOutboundIntents({ peerId: 'peer-bad-origin', limit: 10 });
     expect(intents).toHaveLength(1);
     expect(intents[0]?.state).toBe('unknown');
     expect(intents[0]?.unknownReason).toBe('network');
@@ -208,7 +208,7 @@ describe('A2AOutboundService.sendMessageStream ledger settlement', () => {
       peers: makePeers(peer.baseUrl),
       credentials: emptyCredentials,
       authorization: allowAllAuth,
-      config: { requestTimeoutMs: 5000 }
+      config: { requestTimeoutMs: 5000, verifyListPageSize: 50 }
     });
 
     let seenTask = false;
@@ -225,7 +225,7 @@ describe('A2AOutboundService.sendMessageStream ledger settlement', () => {
     }
     expect(seenTask).toBe(true);
 
-    const intents = await store.listOutboundIntents({ peerId: 'peer-ok' });
+    const intents = await store.listOutboundIntents({ peerId: 'peer-ok', limit: 10 });
     expect(intents).toHaveLength(1);
     expect(intents[0]?.state).toBe('terminal');
     expect(intents[0]?.remoteTaskId).toBe('task-terminal-1');
@@ -242,7 +242,7 @@ describe('A2AOutboundService.sendMessageStream ledger settlement', () => {
       peers: makePeers(peer.baseUrl),
       credentials: emptyCredentials,
       authorization: allowAllAuth,
-      config: { requestTimeoutMs: 5000 }
+      config: { requestTimeoutMs: 5000, verifyListPageSize: 50 }
     });
 
     let seenStatus = false;
@@ -259,7 +259,7 @@ describe('A2AOutboundService.sendMessageStream ledger settlement', () => {
     }
     expect(seenStatus).toBe(true);
 
-    const intents = await store.listOutboundIntents({ peerId: 'peer-ok' });
+    const intents = await store.listOutboundIntents({ peerId: 'peer-ok', limit: 10 });
     expect(intents).toHaveLength(1);
     expect(intents[0]?.state).toBe('observed');
     expect(intents[0]?.remoteTaskId).toBe('task-status-1');
@@ -275,7 +275,7 @@ describe('A2AOutboundService.sendMessageStream ledger settlement', () => {
       peers: makePeers(peer.baseUrl),
       credentials: emptyCredentials,
       authorization: allowAllAuth,
-      config: { requestTimeoutMs: 5000 }
+      config: { requestTimeoutMs: 5000, verifyListPageSize: 50 }
     });
 
     const gen = service.sendMessageStream({
@@ -299,7 +299,7 @@ describe('A2AOutboundService.sendMessageStream ledger settlement', () => {
     expect(finalResult.outcome).toBe('observed');
     expect(finalResult.record.state).toBe('observed');
 
-    const intents = await store.listOutboundIntents({ peerId: 'peer-ok' });
+    const intents = await store.listOutboundIntents({ peerId: 'peer-ok', limit: 10 });
     expect(intents).toHaveLength(1);
     expect(intents[0]?.state).toBe('observed');
     await service.close();

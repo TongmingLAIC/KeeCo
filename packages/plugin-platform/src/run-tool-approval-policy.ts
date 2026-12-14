@@ -1,22 +1,17 @@
-import {
-  toolPermissionRule,
-  toolReviewApprovalPrefix,
-  type ToolApprovalMode
-} from '@keeco/contracts';
+import { toolReviewApprovalPrefix } from '@keeco/contracts';
 import type { RunToolApprovalPort } from '@keeco/harness';
 
 type Request = Parameters<RunToolApprovalPort['recordPendingApproval']>[0];
+/** The run's live policy revision and state. The level it runs under is the policy's business. */
 export interface LiveApprovalPolicy {
-  mode: ToolApprovalMode;
   revision: number;
-  actor: string | null;
   status: string;
   stopped: boolean | number;
 }
 
-/** Both databases reconcile the same exact call under their run lock. A review
- * is evidence for one authority and mode revision. Only a person answers an
- * explicit ask, regardless of revision metadata supplied by an older caller. */
+/** Both databases record the same exact call under their run lock. A review is evidence for
+ * one authority and one policy revision. Only a person, the live recheck or such a review
+ * settles a card; neither the level nor the side effect stored with an ask ever does. */
 export function bridgedApprovalPolicy(input: Request, live: LiveApprovalPolicy | undefined) {
   const revision =
     input.oncePerRun ||
@@ -25,21 +20,16 @@ export function bridgedApprovalPolicy(input: Request, live: LiveApprovalPolicy |
       ? null
       : (input.policyRevision ?? null);
   let approver: string | null = null;
-  if (live?.status === 'running' && !live.stopped && revision !== null) {
-    if (input.reviewedDecision) {
-      if (live.mode === 'on_risk' && revision === live.revision)
-        approver =
-          toolReviewApprovalPrefix(revision, input.reviewedDecision.authorityDigest) +
-          input.reviewedDecision.id;
-    } else if (
-      toolPermissionRule({
-        mode: live.mode,
-        sideEffect: input.policySideEffect ?? 'external-unknown'
-      }) === 'allow'
-    ) {
-      approver = `policy:mode-change:${live.actor ?? live.mode}`;
-    }
-  }
+  if (
+    input.reviewedDecision &&
+    live?.status === 'running' &&
+    !live.stopped &&
+    revision !== null &&
+    revision === live.revision
+  )
+    approver =
+      toolReviewApprovalPrefix(revision, input.reviewedDecision.authorityDigest) +
+      input.reviewedDecision.id;
   return { revision, approver };
 }
 

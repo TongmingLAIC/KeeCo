@@ -116,6 +116,20 @@ export interface SetNotesCommand {
   text: string;
 }
 
+export interface SetSlideFooterCommand {
+  type: 'setSlideFooter';
+  slideId: string;
+  /** Footer text; an empty string removes the footer from this slide. */
+  text: string;
+}
+
+export interface SetSlideNumberCommand {
+  type: 'setSlideNumber';
+  slideId: string;
+  /** true places the slide's own page number; false removes it from this slide. */
+  show: boolean;
+}
+
 export interface InsertSlideCommand {
   type: 'insertSlide';
   afterSlideId?: string | undefined;
@@ -227,6 +241,23 @@ export interface SetPictureLumCommand {
   brightness: number;
   /** Multiplicative contrast percent; positive increases, negative flattens. */
   contrast: number;
+}
+
+/** Fade a picture through a:blip/a:alphaModFix@amt. Transparency is a percent
+ *  in 0..100 (0 opaque, 100 invisible); 0 removes the node. */
+export interface SetPictureTransparencyCommand {
+  type: 'setPictureTransparency';
+  elementId: string;
+  /** Percent opacity to remove: 0 keeps the image opaque, 100 hides it. */
+  transparency: number;
+}
+
+/** Convert a picture to grayscale through a:blip/a:grayscl; false removes it. */
+export interface SetPictureGrayscaleCommand {
+  type: 'setPictureGrayscale';
+  elementId: string;
+  /** True renders the image in grayscale; false restores colour. */
+  grayscale: boolean;
 }
 
 export interface DuplicateElementCommand {
@@ -625,8 +656,6 @@ export interface InsertTextBoxCommand {
   yEmu: number;
   cxEmu: number;
   cyEmu: number;
-  /** Text direction: "vert" rotates glyphs 90° clockwise for a vertical box. */
-  vert?: 'vert' | 'vert270' | 'eaVert';
   /** Vertical text flow (a:bodyPr@vert) for a 竖排文本框; omitted keeps horizontal. */
   direction?: 'vert' | 'vert270' | 'eaVert';
 }
@@ -681,6 +710,8 @@ export type DocumentCommand =
   | SetTransformCommand
   | SetPictureLumCommand
   | SetShapePresetCommand
+  | SetPictureTransparencyCommand
+  | SetPictureGrayscaleCommand
   | DuplicateElementCommand
   | TableRowCommand
   | TableColumnCommand
@@ -705,6 +736,8 @@ export type DocumentCommand =
   | SetSlideSizeCommand
   | SetSlideHiddenCommand
   | SetSlideBackgroundCommand
+  | SetSlideFooterCommand
+  | SetSlideNumberCommand
   | SetSlideTransitionCommand
   | SetBrandMarkCommand
   | SetSlideLayoutCommand
@@ -794,6 +827,16 @@ export const COMMAND_REGISTRY: Record<
     edit: true,
     description:
       'Swap one shape’s geometry preset (a:prstGeom@prst) while keeping its frame, fill, line and text. Fields: elementId, preset as an OOXML preset geometry name the editor can draw (e.g. "ellipse", "roundRect", "star5"). Only ungrouped shapes are accepted.'
+  },
+  setPictureTransparency: {
+    edit: true,
+    description:
+      'Fade one picture through a:blip/a:alphaModFix@amt. Fields: elementId, transparency as a percent in 0..100 (0 opaque, 100 invisible); 0 removes the fade. Only pictures are accepted.'
+  },
+  setPictureGrayscale: {
+    edit: true,
+    description:
+      'Convert one picture to grayscale through a:blip/a:grayscl. Fields: elementId, grayscale (true renders in gray, false restores colour). Only pictures are accepted.'
   },
   insertTableRow: {
     edit: true,
@@ -914,6 +957,16 @@ export const COMMAND_REGISTRY: Record<
     edit: true,
     description:
       "Set one slide's background override: '#rrggbb', 'transparent', or 'inherit' to drop the override and follow the layout/master. Fields: slideId, color. Unlike setMasterBackground this affects only the chosen slide."
+  },
+  setSlideFooter: {
+    edit: true,
+    description:
+      'Set or clear one slide’s footer text: a bottom-centred text box marked as the footer placeholder. Fields: slideId, text (an empty string removes the footer from this slide). Unlike speaker notes, the footer is visible on the slide.'
+  },
+  setSlideNumber: {
+    edit: true,
+    description:
+      'Show or hide one slide’s own page number: a bottom-right text box holding a slide-number field (a:fld type="slidenum") that renders the slide’s position in the deck, so it stays correct when slides are reordered. Fields: slideId, show (false removes the number from this slide).'
   },
   setSlideTransition: {
     edit: true,

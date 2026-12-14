@@ -11,6 +11,53 @@ type PageStory = NonNullable<OfficeInspectResult['pageStories']>[number];
 
 const NO_BLOCKS: DocxBlock[] = [];
 
+const ROMAN: Array<[number, string]> = [
+  [1000, 'M'],
+  [900, 'CM'],
+  [500, 'D'],
+  [400, 'CD'],
+  [100, 'C'],
+  [90, 'XC'],
+  [50, 'L'],
+  [40, 'XL'],
+  [10, 'X'],
+  [9, 'IX'],
+  [5, 'V'],
+  [4, 'IV'],
+  [1, 'I']
+];
+
+/** The section's PAGE field shows the page number in its chosen format,
+ *  numbered from `pageNumberStart` (1 by default). */
+function formatPageNumber(
+  value: number,
+  format: PageLayout['pageNumberFormat'],
+  start: number | undefined
+): string {
+  const number = value + ((start ?? 1) - 1);
+  if (number < 1) return String(number);
+  switch (format) {
+    case 'upperRoman': {
+      let remaining = number;
+      return ROMAN.reduce((text, [size, glyph]) => {
+        while (remaining >= size) {
+          text += glyph;
+          remaining -= size;
+        }
+        return text;
+      }, '');
+    }
+    case 'lowerRoman':
+      return formatPageNumber(value, 'upperRoman', start).toLowerCase();
+    case 'upperLetter':
+      return String.fromCharCode(65 + ((number - 1) % 26)).repeat(Math.ceil(number / 26));
+    case 'lowerLetter':
+      return formatPageNumber(value, 'upperLetter', start).toLowerCase();
+    default:
+      return String(number);
+  }
+}
+
 /** One read-only rendered page: header/footer stories, paragraphs, tables,
  *  footnotes and the page field. Shared by the presentation view and print
  *  preview so both paint the document the same way. */
@@ -20,6 +67,7 @@ export function OfficeWordPaper({
   pageNumber,
   layout,
   pageStories,
+  background,
   noteNumber,
   noteText,
   renderImage,
@@ -31,6 +79,9 @@ export function OfficeWordPaper({
   pageNumber: number;
   layout?: PageLayout;
   pageStories?: PageStory[];
+  /** Document page background fill (#RRGGBB) from w:background; absent keeps
+   *  the paper white. */
+  background?: string;
   /** Note number by `kind:id`, matching the superscript reference order. */
   noteNumber: Record<string, number>;
   noteText: Record<string, string>;
@@ -96,7 +147,9 @@ export function OfficeWordPaper({
           <p key={entryIndex} style={{ textAlign: entry.align }}>
             {entry.runs.map((run, runIndex) =>
               'field' in run ? (
-                <span key={runIndex}>{pageNumber}</span>
+                <span key={runIndex}>
+                  {formatPageNumber(pageNumber, layout?.pageNumberFormat, layout?.pageNumberStart)}
+                </span>
               ) : (
                 <span key={runIndex}>{run.text}</span>
               )
@@ -107,6 +160,34 @@ export function OfficeWordPaper({
     );
   };
 
+  // A section's w:vAlign distributes the body between the header and footer;
+  // `top` (the default) leaves the normal block flow untouched.
+  const verticalAlign =
+    layout?.pageVerticalAlign && layout.pageVerticalAlign !== 'top'
+      ? layout.pageVerticalAlign
+      : undefined;
+  const bodyJustify =
+    verticalAlign === 'center'
+      ? 'center'
+      : verticalAlign === 'bottom'
+        ? 'flex-end'
+        : verticalAlign === 'both'
+          ? 'space-between'
+          : undefined;
+
+  // The binding gutter widens the inside margin. Mirror margins keep the
+  // inside edge on the binding side: odd pages put it on the left, even pages
+  // swap it to the right.
+  const marginLeft = layout?.marginLeftPt ?? 90;
+  const marginRight = layout?.marginRightPt ?? 90;
+  const gutter = layout?.gutterPt ?? 0;
+  const mirrored = Boolean(layout?.mirrorMargins) && pageNumber % 2 === 0;
+  const paddingLeft = mirrored ? marginRight : marginLeft + gutter;
+  const paddingRight = mirrored ? marginLeft + gutter : marginRight;
+
+  // A multi-column section flows its body across the declared columns; the
+  // header and footer stay full-width.
+  const columnCount = layout?.columns && layout.columns > 1 ? layout.columns : undefined;
   return (
     <article
       className={`office-word-present-paper${className ? ` ${className}` : ''}`}
@@ -115,37 +196,64 @@ export function OfficeWordPaper({
         minHeight: layout ? `${layout.heightPt}pt` : '841.9pt',
         paddingTop: `${layout?.marginTopPt ?? 72}pt`,
         paddingBottom: `${layout?.marginBottomPt ?? 72}pt`,
-        paddingLeft: `${layout?.marginLeftPt ?? 90}pt`,
-        paddingRight: `${layout?.marginRightPt ?? 90}pt`,
-        fontFamily: wordFontFamily({})
+        paddingLeft: `${paddingLeft}pt`,
+        paddingRight: `${paddingRight}pt`,
+        background,
+        fontFamily: wordFontFamily({}),
+        // A page border frames every edge of the paper just inside the page
+        // edge; an inset outline keeps it out of the text margin and layout.
+        ...(layout?.pageBorder === 'box'
+          ? { outline: '1px solid currentColor', outlineOffset: '-8px' }
+          : {}),
+        ...(verticalAlign ? { display: 'flex', flexDirection: 'column' } : {})
       }}
     >
       {story('header')}
-      {pageBlocks.map((block) => {
-        if (block.type === 'paragraph') return paragraph(block);
-        const tableId = block.type === 'table' ? block.blockId : block.table;
-        if (!tableId || tables.has(tableId)) return null;
-        const table = all.find((item) => item.blockId === tableId && item.type === 'table');
-        if (table?.parentTable) return null;
-        tables.add(tableId);
-        return (
-          <OfficeWordTable
-            key={tableId}
-            table={table ?? { blockId: tableId, type: 'table' }}
-            blocks={all}
-            renderParagraph={paragraph}
-          />
-        );
-      })}
-      {notesOnPage.length ? (
-        <ol className="office-word-present-footnotes" aria-label={interfaceCopy('脚注')}>
-          {notesOnPage.map((entry) => (
-            <li key={entry.key}>
-              <sup>{entry.number}</sup> {entry.text}
-            </li>
-          ))}
-        </ol>
-      ) : null}
+      <div
+        style={
+          verticalAlign || columnCount
+            ? {
+                ...(verticalAlign
+                  ? {
+                      flex: 1,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      justifyContent: bodyJustify
+                    }
+                  : {}),
+                ...(columnCount
+                  ? { columnCount, columnGap: `${layout?.columnSpacePt ?? 36}pt` }
+                  : {})
+              }
+            : undefined
+        }
+      >
+        {pageBlocks.map((block) => {
+          if (block.type === 'paragraph') return paragraph(block);
+          const tableId = block.type === 'table' ? block.blockId : block.table;
+          if (!tableId || tables.has(tableId)) return null;
+          const table = all.find((item) => item.blockId === tableId && item.type === 'table');
+          if (table?.parentTable) return null;
+          tables.add(tableId);
+          return (
+            <OfficeWordTable
+              key={tableId}
+              table={table ?? { blockId: tableId, type: 'table' }}
+              blocks={all}
+              renderParagraph={paragraph}
+            />
+          );
+        })}
+        {notesOnPage.length ? (
+          <ol className="office-word-present-footnotes" aria-label={interfaceCopy('脚注')}>
+            {notesOnPage.map((entry) => (
+              <li key={entry.key}>
+                <sup>{entry.number}</sup> {entry.text}
+              </li>
+            ))}
+          </ol>
+        ) : null}
+      </div>
       {story('footer')}
     </article>
   );
