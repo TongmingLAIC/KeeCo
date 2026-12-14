@@ -422,7 +422,10 @@ export function WordReader({
         style={{
           ...wordTextStyle(block.format ?? {}),
           ...wordParagraphStyle(block.format ?? {}),
-          borderBottom: block.format?.border === 'horizontal' ? '1px solid currentColor' : undefined
+          borderBottom:
+            block.format?.border === 'horizontal' ? '1px solid currentColor' : undefined,
+          // A nested list item steps in by its level, matching the grid and paper.
+          ...(block.list?.level ? { paddingInlineStart: `${block.list.level * 1.5}em` } : {})
         }}
       >
         {block.list?.label ? <span>{`${block.list.label} `}</span> : null}
