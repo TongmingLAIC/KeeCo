@@ -131,5 +131,5 @@ test('rejects an invalid column offset or oversized value list', () => {
 test('advertises setFilterColumn in capabilities and schemas', () => {
   const capabilities = engine.capabilities();
   expect(capabilities.commands).toContain('setFilterColumn');
-  expect(capabilities.commandSchemas?.setFilterColumn).toBeDefined();
+  expect(capabilities['commandSchemas']).toHaveProperty('setFilterColumn');
 });

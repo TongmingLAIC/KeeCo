@@ -1063,7 +1063,7 @@ export function sheetFillPatternImage(
   pattern: string | undefined
 ): { image: string; size?: string } | undefined {
   if (!pattern || pattern === 'solid') return undefined;
-  const stroke = 'rgba(0, 0, 0, 0.28)';
+  const stroke = 'rgba(0, 0, 0, 0.28)'; // token-exempt: OOXML spreadsheet cell fill-pattern ink
   switch (pattern) {
     case 'gray125':
     case 'gray0625':
@@ -1071,7 +1071,7 @@ export function sheetFillPatternImage(
     case 'mediumGray':
     case 'darkGray':
       return {
-        image: 'radial-gradient(circle, rgba(0,0,0,0.32) 1px, transparent 1px)',
+        image: 'radial-gradient(circle, rgba(0,0,0,0.32) 1px, transparent 1px)', // token-exempt: OOXML spreadsheet cell fill-pattern ink
         size: '4px 4px'
       };
     case 'lightUp':

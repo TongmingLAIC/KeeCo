@@ -5634,7 +5634,7 @@ function cellFillPatternImage(pattern: string | undefined):
   if (!pattern || pattern === 'solid') return undefined;
   // Strokes use a neutral grey so they read on any fill colour; Excel's
   // pattern foreground colour is not part of the inspected format.
-  const stroke = 'rgba(0, 0, 0, 0.28)';
+  const stroke = 'rgba(0, 0, 0, 0.28)'; // token-exempt: OOXML spreadsheet cell fill-pattern ink
   switch (pattern) {
     case 'gray125':
     case 'gray0625':
@@ -5642,7 +5642,7 @@ function cellFillPatternImage(pattern: string | undefined):
     case 'mediumGray':
     case 'darkGray':
       return {
-        image: 'radial-gradient(circle, rgba(0,0,0,0.32) 1px, transparent 1px)',
+        image: 'radial-gradient(circle, rgba(0,0,0,0.32) 1px, transparent 1px)', // token-exempt: OOXML spreadsheet cell fill-pattern ink
         size: '4px 4px'
       };
     case 'lightUp':
@@ -5800,13 +5800,13 @@ export function OfficeSheetEditor({
   const setSelectedRange = (selectedRange: string) => setViewport({ selectedRange });
   // Start from the sheet's saved zoom (sheetView@zoomScale) until the user
   // changes it in this session.
-  const sheetZoom = reading.zoom ?? sheet.zoomScale ?? 100;
+  const sheetZoom = reading.zoom ?? sheet?.zoomScale ?? 100;
   const setSheetZoom = (zoom: number) => setReading((current) => ({ ...current, zoom }));
   // Start from the sheet's saved gridline visibility (sheetView@showGridLines)
   // until the user toggles them in this session; absent means they show.
-  const gridlines = reading.gridlines ?? sheet.showGridLines ?? true;
+  const gridlines = reading.gridlines ?? sheet?.showGridLines ?? true;
   // sheetView@showRowColHeaders=false drops the row/column headers from the grid.
-  const hideHeaders = sheet.showRowColHeaders === false;
+  const hideHeaders = sheet?.showRowColHeaders === false;
   const toggleGridlines = () => setReading((current) => ({ ...current, gridlines: !gridlines }));
   const prefersDark = usePrefersDark();
   const themeMode = reading.themeMode ?? (reading.dark === true ? 'dark' : 'light');

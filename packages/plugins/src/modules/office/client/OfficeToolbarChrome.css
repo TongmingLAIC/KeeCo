@@ -768,7 +768,6 @@
   display: inline-flex;
   gap: 2px;
   height: 24px;
-  padding-inline: 4px;
 }
 .office-ppt-settings-menu .office-pending-command,
 .office-ppt-settings-menu .keeco-button {

@@ -483,9 +483,7 @@ describe('Word format computation', () => {
     ]);
     expect(tableOf(fixed.metadata)).toMatchObject({ autofit: false });
     expect(() =>
-      engine.apply(documentFixture(), [
-        { type: 'setTableAutofit', blockId: 'p10', autofit: true }
-      ])
+      engine.apply(documentFixture(), [{ type: 'setTableAutofit', blockId: 'p10', autofit: true }])
     ).toThrow(/inside a Word table/);
     expect(() =>
       engine.apply(documentFixture(), [
@@ -512,9 +510,7 @@ describe('Word format computation', () => {
     expect(clearedTable['align']).toBe('center');
     expect(clearedTable['indentPt']).toBeUndefined();
     expect(() =>
-      engine.apply(documentFixture(), [
-        { type: 'setTableLayout', blockId: 'p10', align: 'center' }
-      ])
+      engine.apply(documentFixture(), [{ type: 'setTableLayout', blockId: 'p10', align: 'center' }])
     ).toThrow(/inside a Word table/);
     expect(() =>
       engine.apply(documentFixture(), [
@@ -547,7 +543,7 @@ describe('Word format computation', () => {
     ).toThrow(/inside a Word table/);
     expect(() =>
       engine.apply(documentFixture(), [
-        // @ts-expect-error a zero width is rejected at runtime
+        // a zero width is rejected at runtime
         { type: 'setTableColumnWidth', blockId: 'p11', column: 0, widthPt: 0 }
       ])
     ).toThrow(/column width needs/);
@@ -604,7 +600,7 @@ describe('Word format computation', () => {
     expect(rowOf(cleared.metadata)).toBeUndefined();
     expect(() =>
       engine.apply(documentFixture(), [
-        // @ts-expect-error a height without a numeric value is rejected at runtime
+        // a height without a numeric value is rejected at runtime
         { type: 'setTableRowStyle', blockId: 'p11', rowHeightPt: -1 }
       ])
     ).toThrow(/row style needs/);
@@ -628,7 +624,7 @@ describe('Word format computation', () => {
     ).toThrow(/inside a Word table/);
     expect(() =>
       engine.apply(documentFixture(), [
-        // @ts-expect-error a malformed block id is rejected at runtime
+        // a malformed block id is rejected at runtime
         { type: 'deleteTable', blockId: 'table' }
       ])
     ).toThrow(/table deletion needs/);
@@ -729,9 +725,7 @@ describe('Word format computation', () => {
     );
     expect(xml).toContain('<w:tcW w:w="1800" w:type="dxa"/>');
     expect(() =>
-      engine.apply(documentFixture(), [
-        { type: 'setTableCellStyle', blockId: 'p11', widthPt: 0 }
-      ])
+      engine.apply(documentFixture(), [{ type: 'setTableCellStyle', blockId: 'p11', widthPt: 0 }])
     ).toThrow(/cell style needs/);
   });
   test('turns a Word table cell no-wrap on and off', () => {
