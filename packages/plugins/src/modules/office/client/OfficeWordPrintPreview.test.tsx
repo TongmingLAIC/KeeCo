@@ -320,6 +320,56 @@ it('flows the body across the section column count with its column gap', () => {
   expect(single.style.columnCount).toBe('');
 });
 
+it('keeps a paragraph with its next and its lines together on the page', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeWordPrintPreview
+      blocks={[
+        {
+          blockId: 'p1',
+          type: 'paragraph',
+          text: '标题',
+          format: { keepNext: true, keepLines: true },
+          runs: [{ text: '标题' }]
+        },
+        { blockId: 'p2', type: 'paragraph', text: '正文', runs: [{ text: '正文' }] }
+      ]}
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const heading = screen.getByText('标题').closest('p') as HTMLParagraphElement;
+  expect(heading.style.breakAfter).toBe('avoid');
+  expect(heading.style.breakInside).toBe('avoid');
+  const body = screen.getByText('正文').closest('p') as HTMLParagraphElement;
+  expect(body.style.breakAfter).toBe('');
+  expect(body.style.breakInside).toBe('');
+});
+
+it('allows single widow and orphan lines when the paragraph disables widow control', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeWordPrintPreview
+      blocks={[
+        {
+          blockId: 'p1',
+          type: 'paragraph',
+          text: '无孤行控制',
+          format: { widowControl: false },
+          runs: [{ text: '无孤行控制' }]
+        }
+      ]}
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const paragraph = screen.getByText('无孤行控制').closest('p') as HTMLParagraphElement;
+  expect(paragraph.style.orphans).toBe('1');
+  expect(paragraph.style.widows).toBe('1');
+});
+
 it('paints the document page background behind each printed page', () => {
   render(
     <OfficeWordPrintPreview
