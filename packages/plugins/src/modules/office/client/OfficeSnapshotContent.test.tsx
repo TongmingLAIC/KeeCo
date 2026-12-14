@@ -201,6 +201,58 @@ it('sizes snapshot columns and rows by their stored widths and heights', async (
   expect(firstBodyRow.style.height).toBe('30pt');
 });
 
+it('shows a snapshot sheet chart below the value grid', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '图表表', rowCount: 3, columnCount: 3, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '图表表',
+            rowCount: 3,
+            columnCount: 3,
+            cells: [{ cell: 'A1', value: '数据' }],
+            charts: [
+              {
+                chartId: 'rId1',
+                name: 'Chart 1',
+                title: '销量',
+                row: 1,
+                column: 1,
+                offsetX: 0,
+                offsetY: 0,
+                svg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>'
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('数据');
+  const gallery = document.querySelector('.office-snapshot-charts') as HTMLElement;
+  expect(gallery).toBeTruthy();
+  const image = gallery.querySelector('img') as HTMLImageElement;
+  expect(image.getAttribute('alt')).toBe('销量');
+  expect(image.getAttribute('src')?.startsWith('data:image/svg+xml')).toBe(true);
+  expect(gallery.textContent).toContain('销量');
+});
+
 it('shows the formula or hides a zero in the snapshot per the sheet view', async () => {
   const view: OfficeDocument = {
     documentId: 'sheet-doc',

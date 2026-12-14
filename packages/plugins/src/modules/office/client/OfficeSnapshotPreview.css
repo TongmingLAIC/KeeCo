@@ -155,3 +155,25 @@
 .office-snapshot-grid table.is-gridlines-hidden th {
   border-color: transparent;
 }
+/* Floating charts print below the value grid so a read-only snapshot still
+   shows them; the grid itself cannot carry the absolute chart overlay. */
+.office-snapshot-charts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px;
+}
+.office-snapshot-chart {
+  margin: 0;
+  max-width: 360px;
+}
+.office-snapshot-chart img {
+  max-width: 100%;
+  height: auto;
+}
+.office-snapshot-chart figcaption {
+  margin-top: 4px;
+  font-size: 12px;
+  text-align: center;
+  color: var(--keeco-color-text-secondary);
+}
