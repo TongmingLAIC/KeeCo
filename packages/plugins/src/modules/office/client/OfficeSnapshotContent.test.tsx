@@ -765,6 +765,44 @@ it('shows the page header and footer stories in the snapshot', async () => {
   expect(screen.getByText('页脚文字')).toBeTruthy();
 });
 
+it('reads a section break page header and footer from the same section', async () => {
+  // A page that spans a section break (no page break) must take both stories
+  // from the section it opens with, matching the paper.
+  const view: OfficeDocument = {
+    documentId: 'doc',
+    version: 1,
+    digest: 'digest',
+    format: 'docx',
+    result: {
+      inspect: {
+        kind: 'docx',
+        pageStories: [
+          {
+            header: [{ runs: [{ text: '第一节页眉' }] }],
+            footer: [{ runs: [{ text: '第一节页脚' }] }]
+          },
+          {
+            header: [{ runs: [{ text: '第二节页眉' }] }],
+            footer: [{ runs: [{ text: '第二节页脚' }] }]
+          }
+        ],
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '第一节正文', sectionIndex: 0 },
+          { blockId: 'p2', type: 'paragraph', text: '第二节正文', sectionIndex: 1 }
+        ]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => view);
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('第一节正文');
+  // Both blocks share one page; its opening section is the first, so both the
+  // header and footer show the first section's stories.
+  expect(screen.getByText('第一节页眉')).toBeTruthy();
+  expect(screen.getByText('第一节页脚')).toBeTruthy();
+  expect(screen.queryByText('第二节页脚')).toBeNull();
+});
+
 it('frames a snapshot page with the section margins and page border', async () => {
   const view: OfficeDocument = {
     documentId: 'doc',
