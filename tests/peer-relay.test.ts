@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import { createServer } from 'node:http';
 import { WebSocket, createWebSocketStream, WebSocketServer } from 'ws';
 import { afterEach, expect, it } from 'vitest';
@@ -307,3 +308,197 @@ it('negotiates the v4 ICE subprotocol, delivers TURN entries only there, and fal
   expect(legacy.iceServers).toEqual([]);
   expect(readyMessages).toEqual([]);
 }, 15000);
+
+class FakeRelaySocket extends EventEmitter {
+  readonly OPEN = WebSocket.OPEN;
+  readonly CLOSING = WebSocket.CLOSING;
+  readonly CLOSED = WebSocket.CLOSED;
+  readyState: number = WebSocket.OPEN;
+  protocol = PEER_RELAY_PROTOCOL;
+  bufferedAmount = 0;
+  readonly sent: unknown[] = [];
+  closedWith: { code?: number; reason?: string } | null = null;
+  terminated = false;
+  pings = 0;
+
+  send(data: string) {
+    if (this.readyState !== WebSocket.OPEN) throw new Error('socket_not_open');
+    this.sent.push(JSON.parse(data));
+  }
+  ping() {
+    if (this.readyState !== WebSocket.OPEN) throw new Error('socket_not_open');
+    this.pings += 1;
+  }
+  close(code?: number, reason?: string) {
+    if (this.readyState === WebSocket.CLOSED) return;
+    this.closedWith = { code, reason };
+    this.readyState = WebSocket.CLOSED;
+    this.emit('close');
+  }
+  terminate() {
+    this.terminated = true;
+    if (this.readyState === WebSocket.CLOSED) return;
+    this.readyState = WebSocket.CLOSED;
+    this.emit('close');
+  }
+}
+
+it('closes a relay channel when the outbound peer socket exceeds the backpressure limit', async () => {
+  const instanceId = newEntityId();
+  const aId = newEntityId();
+  const bId = newEntityId();
+  const hub = new PeerRelayHub();
+  cleanup.push(() => hub.close());
+
+  const server = createServer();
+  const wss = new WebSocketServer({ server, maxPayload: 65536, perMessageDeflate: false });
+  const channelSockets = new Map<string, WebSocket>();
+  wss.on('connection', (ws, req) => {
+    const deviceId = req.headers.authorization === 'Bearer a' ? aId : bId;
+    const principal = { instanceId, deviceId };
+    if (req.url === '/api/v1/device-relay') {
+      hub.control(ws, principal, async () => true);
+    } else {
+      channelSockets.set(deviceId, ws);
+      hub.channel(ws, req.url!.split('/').at(-1)!, principal, async () => true);
+    }
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  cleanup.push(async () => {
+    wss.close();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const ctrlA = new WebSocket(`${baseUrl}/api/v1/device-relay`, [PEER_RELAY_PROTOCOL], {
+    headers: { authorization: 'Bearer a' }
+  });
+  const ctrlB = new WebSocket(`${baseUrl}/api/v1/device-relay`, [PEER_RELAY_PROTOCOL], {
+    headers: { authorization: 'Bearer b' }
+  });
+  cleanup.push(
+    () => ctrlA.terminate(),
+    () => ctrlB.terminate()
+  );
+
+  const nextJson = (ws: WebSocket) =>
+    new Promise<Record<string, unknown>>((resolve) =>
+      ws.once('message', (data) => resolve(JSON.parse(data.toString()) as Record<string, unknown>))
+    );
+
+  await Promise.all([nextJson(ctrlA), nextJson(ctrlB)]);
+  const openedPromise = nextJson(ctrlA);
+  const offerPromise = nextJson(ctrlB);
+  ctrlA.send(
+    JSON.stringify({ version: 1, type: 'open', requestId: newEntityId(), targetDeviceId: bId })
+  );
+  const [opened, offer] = await Promise.all([openedPromise, offerPromise]);
+  expect(opened.type).toBe('opened');
+  expect(offer.type).toBe('offer');
+  const channelId = String(opened.channelId);
+
+  const chA = new WebSocket(
+    `${baseUrl}/api/v1/device-relay/channel/${channelId}`,
+    [PEER_RELAY_PROTOCOL],
+    {
+      headers: { authorization: 'Bearer a' }
+    }
+  );
+  const chB = new WebSocket(
+    `${baseUrl}/api/v1/device-relay/channel/${channelId}`,
+    [PEER_RELAY_PROTOCOL],
+    {
+      headers: { authorization: 'Bearer b' }
+    }
+  );
+  cleanup.push(
+    () => chA.terminate(),
+    () => chB.terminate()
+  );
+  await Promise.all([nextJson(chA), nextJson(chB)]);
+
+  const serverA = channelSockets.get(aId)!;
+  const serverB = channelSockets.get(bId)!;
+  // Simulate slow consumer on B: outbound buffer grows on B while A's buffer stays 0.
+  Object.defineProperty(serverB, 'bufferedAmount', { value: 300_000, configurable: true });
+  expect(serverA.bufferedAmount).toBe(0);
+
+  const closedA = new Promise<void>((resolve) => serverA.once('close', () => resolve()));
+  const closedB = new Promise<void>((resolve) => serverB.once('close', () => resolve()));
+  serverA.emit('message', Buffer.from([1, 2, 3, 4]), true);
+
+  await Promise.race([
+    Promise.all([closedA, closedB]),
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('channel_not_closed_on_peer_backpressure')), 500)
+    )
+  ]);
+});
+
+it('does not create an orphaned channel or send an offer if the source control socket closes while valid() is pending', async () => {
+  const instanceId = newEntityId();
+  const sourceId = newEntityId();
+  const targetId = newEntityId();
+  const hub = new PeerRelayHub();
+  cleanup.push(() => hub.close());
+
+  let resolveValid!: (ok: boolean) => void;
+  const pendingValid = new Promise<boolean>((resolve) => {
+    resolveValid = resolve;
+  });
+
+  const source = new FakeRelaySocket();
+  const target = new FakeRelaySocket();
+  hub.control(
+    source as unknown as WebSocket,
+    { instanceId, deviceId: sourceId },
+    () => pendingValid
+  );
+  hub.control(target as unknown as WebSocket, { instanceId, deviceId: targetId }, async () => true);
+
+  target.sent.length = 0;
+  source.emit(
+    'message',
+    Buffer.from(
+      JSON.stringify({
+        version: 1,
+        type: 'open',
+        requestId: newEntityId(),
+        targetDeviceId: targetId
+      })
+    ),
+    false
+  );
+
+  // Source disconnects before async credential validation settles.
+  source.close();
+  resolveValid(true);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  expect(target.sent).toEqual([]);
+});
+
+it('rejects already-closed control sockets without locking out the device or leaking watchdog timers', async () => {
+  const instanceId = newEntityId();
+  const deviceId = newEntityId();
+  const hub = new PeerRelayHub();
+  cleanup.push(() => hub.close());
+
+  let staleValidCalls = 0;
+  const stale = new FakeRelaySocket();
+  stale.readyState = WebSocket.CLOSED;
+  hub.control(stale as unknown as WebSocket, { instanceId, deviceId }, async () => {
+    staleValidCalls += 1;
+    return true;
+  });
+
+  const fresh = new FakeRelaySocket();
+  hub.control(fresh as unknown as WebSocket, { instanceId, deviceId }, async () => true);
+
+  expect(fresh.closedWith).toBeNull();
+  expect(fresh.sent).toEqual([
+    expect.objectContaining({ version: 1, type: 'ready', deviceId, instanceId })
+  ]);
+  expect(staleValidCalls).toBe(0);
+});
