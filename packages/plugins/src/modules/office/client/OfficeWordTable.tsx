@@ -121,8 +121,17 @@ export function OfficeWordTable({
             // no shrink-to-fit, so scale the font down a step instead.
             fontSize: cell.fitText ? '0.85em' : undefined,
             // A cell with its own four borders frames itself in the ink
-            // colour, distinct from the table's grid lines.
-            border: cell.border === 'box' ? '1px solid currentColor' : undefined,
+            // colour, distinct from the table's grid lines. A direct table
+            // border overrides the default grid: box inks every cell edge,
+            // outer clears the inside rules so the table frame stands alone.
+            border:
+              cell.border === 'box'
+                ? '1px solid currentColor'
+                : table.border === 'box'
+                  ? '1px solid currentColor'
+                  : table.border === 'outer'
+                    ? 'none'
+                    : undefined,
             writingMode:
               cell.textDirection === 'tbRl'
                 ? 'vertical-rl'
@@ -208,7 +217,10 @@ export function OfficeWordTable({
                 : undefined,
           // A table-level fill shows through cells that have no shading of
           // their own, matching how Word paints tblPr/w:shd.
-          background: table.background ? `#${table.background}` : undefined
+          background: table.background ? `#${table.background}` : undefined,
+          // A perimeter-only direct border frames the table; the cells clear
+          // their inside rules above so only this outer frame shows.
+          border: table.border === 'outer' ? '1px solid currentColor' : undefined
         }}
       >
         {total && table.gridWidthsPt?.length === columns ? (
