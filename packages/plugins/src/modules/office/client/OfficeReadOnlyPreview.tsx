@@ -773,6 +773,11 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
                         ? ''
                         : (cell?.displayValue ?? cell?.value ?? '');
                 const rotation = cell?.format?.textRotation;
+                // A linked cell reads as a link in its resting state, matching
+                // the grid; the preview does not navigate from the cell.
+                const linkStyle: CSSProperties | undefined = cell?.hyperlink
+                  ? { color: 'var(--color-primary)', textDecoration: 'underline' }
+                  : undefined;
                 return (
                   <td
                     key={column}
@@ -781,7 +786,15 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
                     style={cellStyle(cell?.format)}
                   >
                     {rotation ? (
-                      <OfficeSheetCellText text={text} rotation={rotation} style={{}} />
+                      <OfficeSheetCellText
+                        text={text}
+                        rotation={rotation}
+                        style={linkStyle ?? {}}
+                      />
+                    ) : linkStyle ? (
+                      <span style={linkStyle} title={cell!.hyperlink}>
+                        {text}
+                      </span>
                     ) : (
                       text
                     )}

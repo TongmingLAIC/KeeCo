@@ -600,6 +600,41 @@ it('shows formulas and blanks zero cells in the read-only sheet like the grid', 
   expect(zero.textContent).toBe('');
 });
 
+it('styles a linked cell as a link in the read-only sheet', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '链接',
+            rowCount: 1,
+            columnCount: 1,
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [
+              {
+                cell: 'A1',
+                value: '官网',
+                calculation: '',
+                hyperlink: 'https://example.com'
+              }
+            ]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="链接.xlsx" documentId={base.documentId} />);
+  await screen.findByRole('table', { name: '链接' });
+  const link = screen.getByText('官网');
+  expect(link.tagName).toBe('SPAN');
+  expect(link.style.textDecoration).toBe('underline');
+  expect(link.title).toBe('https://example.com');
+});
+
 it('applies a spreadsheet cell format in the read-only preview', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,
