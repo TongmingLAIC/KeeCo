@@ -758,6 +758,27 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
               ))}
             </tbody>
           </table>
+          {current?.sheet?.charts?.length ? (
+            <div className="office-snapshot-charts" aria-label={interfaceCopy('图表')}>
+              {current.sheet.charts.map((chart) =>
+                chart.svg ? (
+                  <figure key={chart.chartId} className="office-snapshot-chart">
+                    <img
+                      alt={
+                        chart.dataSourceDeleted?.length || chart.titleSourceDeleted
+                          ? `${chart.title || chart.name}（${interfaceCopy('数据源已删除')}）`
+                          : chart.title || chart.name
+                      }
+                      src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(chart.svg)}`}
+                    />
+                    {chart.title || chart.name ? (
+                      <figcaption>{chart.title || chart.name}</figcaption>
+                    ) : null}
+                  </figure>
+                ) : null
+              )}
+            </div>
+          ) : null}
         </div>
       )}
     </div>
