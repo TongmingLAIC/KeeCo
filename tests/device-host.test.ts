@@ -477,6 +477,75 @@ describe('device event sequencing', () => {
     ).toThrow(TypeError);
   });
 
+  it('drains contiguous arrivals before checking pending capacity so in-flight gaps are not dropped', () => {
+    const logs: string[] = [];
+    const clock = { value: 1_000_000 };
+    const released: ReleasedDeviceEvent[] = [];
+    const sequencer = new DeviceEventSequencer({
+      maxDelayMs: 5_000,
+      maxPendingPerStream: 2,
+      now: () => clock.value,
+      release: (event) => {
+        released.push(event);
+      },
+      log: (event, detail) => logs.push(`${event}:${detail ?? ''}`)
+    });
+
+    // Hold two out-of-order events (at capacity = 2) with gaps at seq 1 and seq 3.
+    expect(sequencer.push({ kind: 'heart_rate', seq: 2, payload: 'b' })).toEqual({
+      accepted: true,
+      code: null
+    });
+    expect(sequencer.push({ kind: 'heart_rate', seq: 4, payload: 'd' })).toEqual({
+      accepted: true,
+      code: null
+    });
+
+    // Seq 1 closes the leading gap: seq 1 and 2 must drain immediately, leaving only seq 4 pending.
+    expect(sequencer.push({ kind: 'heart_rate', seq: 1, payload: 'a' })).toEqual({
+      accepted: true,
+      code: null
+    });
+    expect(released.map((event) => event.seq)).toEqual([1, 2]);
+    expect(sequencer.status()).toMatchObject({ pending: 1, skipped: 0, delivered: 2 });
+    expect(logs).toEqual([]);
+
+    // Seq 3 arrives within maxDelayMs and must drain 3 and 4 without data loss.
+    expect(sequencer.push({ kind: 'heart_rate', seq: 3, payload: 'c' })).toEqual({
+      accepted: true,
+      code: null
+    });
+    expect(released.map((event) => event.seq)).toEqual([1, 2, 3, 4]);
+    expect(sequencer.status()).toMatchObject({
+      pending: 0,
+      skipped: 0,
+      duplicates: 0,
+      delivered: 4
+    });
+  });
+
+  it('does not allocate stream state for rejected sequence-jump events on unseen streams', () => {
+    const { sequencer } = rig({ maxAhead: 8 });
+    for (let i = 0; i < 64; i += 1) {
+      expect(sequencer.push({ kind: `spoof_${i}`, seq: 100, payload: 'x' })).toEqual({
+        accepted: false,
+        code: 'device_event_sequence_jump'
+      });
+    }
+    expect(sequencer.status()).toMatchObject({
+      streams: 0,
+      pending: 0,
+      rejected: 64,
+      delivered: 0
+    });
+  });
+
+  it('rejects fractional maxDelayMs below 1ms instead of flooring it to zero', () => {
+    expect(() => new DeviceEventSequencer({ maxDelayMs: 0.5, release: () => undefined })).toThrow(
+      TypeError
+    );
+  });
+
   it('feeds a negotiated device session in order through pushEvent', async () => {
     const h = harness();
     await ready(h);
