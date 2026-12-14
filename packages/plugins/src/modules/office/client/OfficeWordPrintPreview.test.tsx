@@ -476,3 +476,27 @@ it('paints the document page background behind each printed page', () => {
   for (const paper of papers)
     expect((paper as HTMLElement).style.background).toBe('rgb(255, 243, 204)');
 });
+
+it('draws a header rule line when the story paragraph sets a bottom border', () => {
+  const onClose = vi.fn();
+  const pageStories = [
+    {
+      header: [{ runs: [{ text: '带下线的页眉' }], rule: true }, { runs: [{ text: '普通页眉' }] }]
+    }
+  ];
+  render(
+    <OfficeWordPrintPreview
+      blocks={[blocks[0]!]}
+      layout={{ pageSize: 'A4', orientation: 'portrait', widthPt: 595, heightPt: 842 } as never}
+      pageStories={pageStories as never}
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const header = document.querySelector('.office-word-present-story.is-header') as HTMLElement;
+  const paragraphs = header.querySelectorAll('p');
+  // Only the ruled paragraph draws its bottom line, matching the snapshot.
+  expect((paragraphs[0] as HTMLParagraphElement).style.borderBottom).toBe('1px solid');
+  expect((paragraphs[1] as HTMLParagraphElement).style.borderBottom).toBe('');
+});
