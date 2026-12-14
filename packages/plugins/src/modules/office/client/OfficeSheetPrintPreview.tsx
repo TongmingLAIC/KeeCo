@@ -50,8 +50,21 @@ export function OfficeSheetPrintPreview({
   const columnStart = view?.columnStart ?? 1;
   const rowCount = view?.rowCount ?? sheet.rowCount;
   const columnCount = view?.columnCount ?? sheet.columnCount ?? 0;
-  const rows = Array.from({ length: rowCount }, (_, index) => rowStart + index);
-  const columns = Array.from({ length: columnCount }, (_, index) => columnStart + index);
+  // A saved print area restricts the printed cells to that rectangle; clamp it
+  // to the loaded window so the preview never reaches outside the read cells.
+  const printArea = sheet.printArea ? sheetReferenceRange(sheet.printArea) : undefined;
+  const clamp = (first: number, count: number, low?: number, high?: number) => {
+    const start = Math.max(first, low ?? first);
+    const end = Math.min(first + count - 1, high ?? first + count - 1);
+    return { start, count: Math.max(0, end - start + 1) };
+  };
+  const printedRows = clamp(rowStart, rowCount, printArea?.top, printArea?.bottom);
+  const printedColumns = clamp(columnStart, columnCount, printArea?.left, printArea?.right);
+  const rows = Array.from({ length: printedRows.count }, (_, index) => printedRows.start + index);
+  const columns = Array.from(
+    { length: printedColumns.count },
+    (_, index) => printedColumns.start + index
+  );
   // printOptions@headings defaults on; false omits the row/column headers from
   // the printed sheet, matching Excel.
   const showHeadings = sheet.printOptions?.headings !== false;
