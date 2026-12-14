@@ -136,3 +136,9 @@
   background: var(--app-canvas, #eef1f5);
   min-width: 42px;
 }
+/* sheetView@showGridLines=false drops the cell grid; a cell that carries its
+   own border still shows it, matching the grid and print preview. */
+.office-snapshot-grid table.is-gridlines-hidden td,
+.office-snapshot-grid table.is-gridlines-hidden th {
+  border-color: transparent;
+}
