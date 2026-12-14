@@ -410,6 +410,43 @@ it('rotates, indents and aligns a snapshot cell by its format', async () => {
   expect(superCell.style.verticalAlign).toBe('super');
 });
 
+it('styles a linked snapshot cell as a link', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 1, columnCount: 1, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 1,
+            columnCount: 1,
+            cells: [{ cell: 'A1', value: '官网', hyperlink: 'https://example.com' }]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  const link = await screen.findByText('官网');
+  expect(link.tagName).toBe('SPAN');
+  expect(link.style.textDecorationLine).toBe('underline');
+  expect(link.title).toBe('https://example.com');
+});
+
 it('omits a hidden worksheet from the snapshot tab strip', async () => {
   const view: OfficeDocument = {
     documentId: 'sheet-doc',
