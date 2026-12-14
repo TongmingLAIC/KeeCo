@@ -117,6 +117,20 @@ export function OfficeSheetPrintPreview({
   // printOptions@headings defaults on; false omits the row/column headers from
   // the printed sheet, matching Excel.
   const showHeadings = sheet.printOptions?.headings !== false;
+  // Print titles repeat their rows on every printed page. A browser repeats the
+  // rows of a <thead> at each page break, so the title rows print as a header
+  // block rather than once in the body.
+  const titleRowBounds = (() => {
+    const match = /^([0-9]+):([0-9]+)$/.exec(sheet.printTitles?.rows ?? '');
+    if (!match) return undefined;
+    const top = Number(match[1]);
+    const bottom = Number(match[2]);
+    return top <= bottom ? { top, bottom } : undefined;
+  })();
+  const titleRows = titleRowBounds
+    ? rows.filter((row) => row >= titleRowBounds.top && row <= titleRowBounds.bottom)
+    : [];
+  const bodyRows = titleRows.length ? rows.filter((row) => !titleRows.includes(row)) : rows;
   // Merged areas collapse into one spanning cell; the covered cells are skipped
   // so the printed table keeps the same spans as the sheet.
   const merges = (sheet.mergedCells ?? [])
@@ -138,6 +152,111 @@ export function OfficeSheetPrintPreview({
     pageSize || pageMargin
       ? `@page {${pageSize ? ` size: ${pageSize};` : ''}${pageMargin ? ` margin: ${pageMargin};` : ''} }`
       : undefined;
+
+  const renderRow = (row: number) => (
+    <tr
+      key={row}
+      style={{
+        ...(sheet.rowHeights?.[row] ? { height: `${sheet.rowHeights[row]}pt` } : {}),
+        ...(rowBreakAfter.has(row) ? { breakAfter: 'page' as const } : {})
+      }}
+    >
+      {showHeadings ? <th scope="row">{row}</th> : null}
+      {columns.map((column) => {
+        const address = `${sheetColumnName(column)}${row}`;
+        const cell = cells.get(address);
+        // A table style paints banding, header and first/last column
+        // emphasis as inherited display; the cell's own format
+        // overrides it, matching the grid.
+        const format: XlsxCellFormat = {
+          ...sheetTableCellFormat(sheet.tables, address),
+          ...cellFormat(address)
+        };
+        const merge = mergeAt(column, row);
+        if (merge && (merge.left !== column || merge.top !== row)) return null;
+        // Draft quality skips fills and graphics; text, borders and
+        // gridlines still print.
+        const fillPattern = sheet.printDraft
+          ? undefined
+          : sheetFillPatternImage(format.fillPattern);
+        // The cell text keeps its font, colour and inline layout; a
+        // rotated cell hands this to the shared rotated reading view.
+        const textStyle: CSSProperties = {
+          fontWeight: format.bold ? 700 : undefined,
+          fontStyle: format.italic ? 'italic' : undefined,
+          textDecorationLine:
+            [
+              format.underline || format.doubleUnderline ? 'underline' : '',
+              format.strike ? 'line-through' : ''
+            ]
+              .filter(Boolean)
+              .join(' ') || undefined,
+          textDecorationStyle: format.doubleUnderline ? 'double' : undefined,
+          fontFamily: format.fontName,
+          fontSize: format.fontSizePt ? `${format.fontSizePt}pt` : undefined,
+          color: format.textColor,
+          whiteSpace: format.wrapText ? 'pre-wrap' : undefined,
+          // Each alignment@indent level steps the text in ~3
+          // characters, matching the grid.
+          paddingInlineStart:
+            format.indent && format.indent > 0 ? `${format.indent * 3}ch` : undefined,
+          // readingOrder 2 lays the cell text out right-to-left;
+          // 1 is the explicit left-to-right default.
+          direction:
+            format.readingOrder === 2 ? 'rtl' : format.readingOrder === 1 ? 'ltr' : undefined
+        };
+        const text = printedText(cell, sheet.showFormulas, sheet.showZeros);
+        return (
+          <td
+            key={address}
+            rowSpan={merge ? merge.bottom - merge.top + 1 : undefined}
+            colSpan={merge ? merge.right - merge.left + 1 : undefined}
+            style={{
+              // Draft quality skips cell fills and graphics; text,
+              // borders and gridlines still print.
+              backgroundColor: sheet.printDraft ? undefined : format.fillColor,
+              backgroundImage:
+                [sheetDiagonalBorderImage(format.diagonalBorder), fillPattern?.image ?? '']
+                  .filter(Boolean)
+                  .join(', ') || undefined,
+              backgroundSize: fillPattern?.size,
+              textAlign: format.align as CSSProperties['textAlign'],
+              verticalAlign:
+                format.vertAlign === 'superscript'
+                  ? 'super'
+                  : format.vertAlign === 'subscript'
+                    ? 'sub'
+                    : format.vertical === 'center'
+                      ? 'middle'
+                      : format.vertical === 'top'
+                        ? 'top'
+                        : 'bottom',
+              border:
+                format.border === 'thin'
+                  ? '1px solid #000'
+                  : format.border === 'medium'
+                    ? '2px solid #000'
+                    : format.border === 'thick'
+                      ? '3px solid #000'
+                      : format.border === 'double'
+                        ? '3px double #000'
+                        : format.border === 'dashed'
+                          ? '1px dashed #000'
+                          : format.border === 'dotted'
+                            ? '1px dotted #000'
+                            : undefined
+            }}
+          >
+            {format.textRotation ? (
+              <OfficeSheetCellText text={text} rotation={format.textRotation} style={textStyle} />
+            ) : (
+              <span style={textStyle}>{text}</span>
+            )}
+          </td>
+        );
+      })}
+    </tr>
+  );
 
   return (
     <div
@@ -177,135 +296,22 @@ export function OfficeSheetPrintPreview({
               );
             })}
           </colgroup>
-          {showHeadings ? (
+          {showHeadings || titleRows.length ? (
             <thead>
-              <tr>
-                <th />
-                {columns.map((column) => (
-                  <th key={column} scope="col">
-                    {sheetColumnName(column)}
-                  </th>
-                ))}
-              </tr>
+              {showHeadings ? (
+                <tr>
+                  <th />
+                  {columns.map((column) => (
+                    <th key={column} scope="col">
+                      {sheetColumnName(column)}
+                    </th>
+                  ))}
+                </tr>
+              ) : null}
+              {titleRows.map(renderRow)}
             </thead>
           ) : null}
-          <tbody>
-            {rows.map((row) => (
-              <tr
-                key={row}
-                style={{
-                  ...(sheet.rowHeights?.[row] ? { height: `${sheet.rowHeights[row]}pt` } : {}),
-                  ...(rowBreakAfter.has(row) ? { breakAfter: 'page' as const } : {})
-                }}
-              >
-                {showHeadings ? <th scope="row">{row}</th> : null}
-                {columns.map((column) => {
-                  const address = `${sheetColumnName(column)}${row}`;
-                  const cell = cells.get(address);
-                  // A table style paints banding, header and first/last column
-                  // emphasis as inherited display; the cell's own format
-                  // overrides it, matching the grid.
-                  const format: XlsxCellFormat = {
-                    ...sheetTableCellFormat(sheet.tables, address),
-                    ...cellFormat(address)
-                  };
-                  const merge = mergeAt(column, row);
-                  if (merge && (merge.left !== column || merge.top !== row)) return null;
-                  // Draft quality skips fills and graphics; text, borders and
-                  // gridlines still print.
-                  const fillPattern = sheet.printDraft
-                    ? undefined
-                    : sheetFillPatternImage(format.fillPattern);
-                  // The cell text keeps its font, colour and inline layout; a
-                  // rotated cell hands this to the shared rotated reading view.
-                  const textStyle: CSSProperties = {
-                    fontWeight: format.bold ? 700 : undefined,
-                    fontStyle: format.italic ? 'italic' : undefined,
-                    textDecorationLine:
-                      [
-                        format.underline || format.doubleUnderline ? 'underline' : '',
-                        format.strike ? 'line-through' : ''
-                      ]
-                        .filter(Boolean)
-                        .join(' ') || undefined,
-                    textDecorationStyle: format.doubleUnderline ? 'double' : undefined,
-                    fontFamily: format.fontName,
-                    fontSize: format.fontSizePt ? `${format.fontSizePt}pt` : undefined,
-                    color: format.textColor,
-                    whiteSpace: format.wrapText ? 'pre-wrap' : undefined,
-                    // Each alignment@indent level steps the text in ~3
-                    // characters, matching the grid.
-                    paddingInlineStart:
-                      format.indent && format.indent > 0 ? `${format.indent * 3}ch` : undefined,
-                    // readingOrder 2 lays the cell text out right-to-left;
-                    // 1 is the explicit left-to-right default.
-                    direction:
-                      format.readingOrder === 2
-                        ? 'rtl'
-                        : format.readingOrder === 1
-                          ? 'ltr'
-                          : undefined
-                  };
-                  const text = printedText(cell, sheet.showFormulas, sheet.showZeros);
-                  return (
-                    <td
-                      key={address}
-                      rowSpan={merge ? merge.bottom - merge.top + 1 : undefined}
-                      colSpan={merge ? merge.right - merge.left + 1 : undefined}
-                      style={{
-                        // Draft quality skips cell fills and graphics; text,
-                        // borders and gridlines still print.
-                        backgroundColor: sheet.printDraft ? undefined : format.fillColor,
-                        backgroundImage:
-                          [
-                            sheetDiagonalBorderImage(format.diagonalBorder),
-                            fillPattern?.image ?? ''
-                          ]
-                            .filter(Boolean)
-                            .join(', ') || undefined,
-                        backgroundSize: fillPattern?.size,
-                        textAlign: format.align as CSSProperties['textAlign'],
-                        verticalAlign:
-                          format.vertAlign === 'superscript'
-                            ? 'super'
-                            : format.vertAlign === 'subscript'
-                              ? 'sub'
-                              : format.vertical === 'center'
-                                ? 'middle'
-                                : format.vertical === 'top'
-                                  ? 'top'
-                                  : 'bottom',
-                        border:
-                          format.border === 'thin'
-                            ? '1px solid #000'
-                            : format.border === 'medium'
-                              ? '2px solid #000'
-                              : format.border === 'thick'
-                                ? '3px solid #000'
-                                : format.border === 'double'
-                                  ? '3px double #000'
-                                  : format.border === 'dashed'
-                                    ? '1px dashed #000'
-                                    : format.border === 'dotted'
-                                      ? '1px dotted #000'
-                                      : undefined
-                      }}
-                    >
-                      {format.textRotation ? (
-                        <OfficeSheetCellText
-                          text={text}
-                          rotation={format.textRotation}
-                          style={textStyle}
-                        />
-                      ) : (
-                        <span style={textStyle}>{text}</span>
-                      )}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
+          <tbody>{bodyRows.map(renderRow)}</tbody>
         </table>
       </div>
       <nav className="office-sheet-print-nav" aria-label={interfaceCopy('打印操作')}>

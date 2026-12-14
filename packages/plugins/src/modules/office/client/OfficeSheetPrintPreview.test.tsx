@@ -409,6 +409,37 @@ it('prints a rotated cell through the shared rotated reading view', () => {
   expect(container.querySelector('[data-cell-rotation="45"]')).not.toBeNull();
 });
 
+it('repeats the print title rows on every page as a header block', () => {
+  const titled = {
+    ...sheet,
+    rowCount: 3,
+    window: { rowStart: 1, columnStart: 1, rowCount: 3, columnCount: 2 },
+    printTitles: { rows: '1:1' }
+  } as unknown as XlsxSheet;
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={titled}
+      cells={
+        new Map([
+          ['A1', { value: '标题' }],
+          ['A2', { value: '铅笔' }],
+          ['B2', { value: '120' }]
+        ])
+      }
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  // The title row moves into the repeating header; the body holds the rest.
+  const headerRows = [...container.querySelectorAll<HTMLElement>('thead tr')];
+  // The first thead row is the column-letter band; the title row follows it.
+  const titleRow = headerRows.at(-1)!;
+  expect(titleRow.textContent).toContain('标题');
+  const bodyRows = [...container.querySelectorAll<HTMLElement>('tbody tr')];
+  expect(bodyRows.map((row) => row.textContent).join('|')).not.toContain('标题');
+  expect(bodyRows.map((row) => row.textContent).join('|')).toContain('铅笔');
+});
+
 it('starts a new page after a manual row page break', () => {
   const broken = {
     ...sheet,
