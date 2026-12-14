@@ -1113,3 +1113,49 @@ it('draws a horizontal paragraph rule under a snapshot paragraph that sets one',
     (screen.getByText('普通段落').closest('p') as HTMLParagraphElement).style.borderBottom
   ).toBe('');
 });
+
+it('surfaces the deferred calculation reason as the snapshot cell tooltip', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '汇总', rowCount: 2, columnCount: 2, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '汇总',
+            rowCount: 2,
+            columnCount: 2,
+            cells: [
+              {
+                cell: 'A1',
+                value: '99',
+                displayValue: '99',
+                formula: '[1]Data!A1',
+                calculation: 'deferred',
+                calculationReason: '公式包含当前计算引擎不支持的引用、函数或结果类型。'
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  const cell = (await screen.findByText('待重算')).closest('td') as HTMLTableCellElement;
+  // The tooltip keeps the formula and explains why the result is deferred,
+  // rather than the bare formula with no reason.
+  expect(cell.title).toBe('=[1]Data!A1 · 公式包含当前计算引擎不支持的引用、函数或结果类型。');
+});
