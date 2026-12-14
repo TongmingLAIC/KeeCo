@@ -398,6 +398,18 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
       ) : (
         <div className="office-snapshot-grid">
           <table>
+            <colgroup>
+              <col />
+              {Array.from({ length: columns }, (_, column) => {
+                // A custom column width renders at its native size; the default
+                // width falls back to the CSS min-width.
+                const width =
+                  current?.sheet?.columnWidths?.[sheetColumnName(position.columnStart + column)];
+                return (
+                  <col key={column} style={width ? { width: `${width * 7 + 5}px` } : undefined} />
+                );
+              })}
+            </colgroup>
             <thead>
               <tr>
                 <th />
@@ -408,7 +420,14 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
             </thead>
             <tbody>
               {Array.from({ length: rows }, (_, row) => (
-                <tr key={row}>
+                <tr
+                  key={row}
+                  style={
+                    current?.sheet?.rowHeights?.[position.rowStart + row]
+                      ? { height: `${current.sheet.rowHeights[position.rowStart + row]}pt` }
+                      : undefined
+                  }
+                >
                   <th>{position.rowStart + row}</th>
                   {Array.from({ length: columns }, (_, column) => {
                     const cell =
