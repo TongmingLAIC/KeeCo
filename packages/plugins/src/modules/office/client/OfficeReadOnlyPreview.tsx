@@ -758,10 +758,20 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
                 // anchor spans the whole area.
                 if (merge && (merge.left !== columnNumber(column) || merge.top !== row))
                   return null;
+                // Match the grid and print preview: a deferred formula shows its
+                // placeholder, showFormulas prints the formula, and showZeros=false
+                // blanks a numeric zero.
                 const text =
                   cell?.calculation === 'deferred'
                     ? interfaceCopy('待重算')
-                    : (cell?.displayValue ?? cell?.value ?? '');
+                    : sheet.showFormulas && cell?.formula
+                      ? `=${cell.formula}`
+                      : sheet.showZeros === false &&
+                          cell?.rawValue !== undefined &&
+                          cell.rawValue.trim() !== '' &&
+                          Number(cell.rawValue) === 0
+                        ? ''
+                        : (cell?.displayValue ?? cell?.value ?? '');
                 const rotation = cell?.format?.textRotation;
                 return (
                   <td
