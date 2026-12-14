@@ -914,6 +914,31 @@ it('flows the snapshot body into the section columns with their gap', async () =
   expect(body.columnGap).toBe('24pt');
 });
 
+it('breaks a snapshot paragraph into the next section column', async () => {
+  const view: OfficeDocument = {
+    documentId: 'doc',
+    version: 1,
+    digest: 'digest',
+    format: 'docx',
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '本栏' },
+          { blockId: 'p2', type: 'paragraph', text: '下一栏', columnBreak: true }
+        ]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => view);
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('下一栏');
+  const broken = screen.getByText('下一栏').closest('p') as HTMLElement;
+  expect(broken.style.breakAfter).toBe('column');
+  const normal = screen.getByText('本栏').closest('p') as HTMLElement;
+  expect(normal.style.breakAfter).toBe('');
+});
+
 it('marks a footnote reference and lists its text at the page foot', async () => {
   const view: OfficeDocument = {
     documentId: 'doc',
