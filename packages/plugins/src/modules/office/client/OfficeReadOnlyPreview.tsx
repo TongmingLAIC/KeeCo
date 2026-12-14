@@ -25,7 +25,7 @@ import {
 import { OfficeWordContent } from './OfficeWordContent';
 import { OfficeWordImage } from './OfficeWordImage';
 import { wordTextStyle } from './OfficeWordText';
-import { wordParagraphStyle } from './OfficeWordStyle';
+import { wordParagraphStyle, wordRuleBorder } from './OfficeWordStyle';
 import type { DocxBlock, XlsxCellFormat, XlsxSheet } from '@keeco/shared/api/types/office';
 import './OfficeReadOnlyPreview.css';
 import { z } from 'zod';
@@ -541,8 +541,7 @@ export function WordReader({
         style={{
           ...wordTextStyle(block.format ?? {}),
           ...wordParagraphStyle(block.format ?? {}),
-          borderBottom:
-            block.format?.border === 'horizontal' ? '1px solid currentColor' : undefined,
+          borderBottom: wordRuleBorder(block.format ?? {}),
           // A nested list item steps in by its level, matching the grid and paper.
           ...(block.list?.level ? { paddingInlineStart: `${block.list.level * 1.5}em` } : {})
         }}

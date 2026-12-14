@@ -15,7 +15,7 @@ import {
 import { Button as TextButton } from '@keeco/components/basic';
 import { TextInput } from '@keeco/components/basic/TextFields';
 import { wordFontFamily, wordTextStyle } from './OfficeWordText';
-import { wordParagraphStyle } from './OfficeWordStyle';
+import { wordParagraphStyle, wordRuleBorder } from './OfficeWordStyle';
 import { OfficeWordTable } from './OfficeWordTable';
 import { OfficeWordContent, type WordImage } from './OfficeWordContent';
 import { OfficeWordPageStory } from './OfficeWordPageStory';
@@ -73,7 +73,7 @@ function WordParagraph({
       style={{
         ...wordTextStyle(format),
         ...wordParagraphStyle(format),
-        borderBottom: format.border === 'horizontal' ? '1px solid currentColor' : undefined,
+        borderBottom: wordRuleBorder(format),
         // A column break flows the following content into the next column of a
         // multi-column section; a single-column body ignores it.
         ...(block.columnBreak ? { breakAfter: 'column' as const } : {}),

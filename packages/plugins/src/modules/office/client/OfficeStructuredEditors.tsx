@@ -2548,8 +2548,12 @@ export function OfficeTextEditor({
           }${style.contextualSpacing ? ' is-contextual-spacing' : ''}`}
           style={{
             fontSize: style.fontSizePt ? `${style.fontSizePt}pt` : undefined,
+            // A stored rule colour wins; the grid keeps its own border token
+            // otherwise (the shared helper's currentColor is for the paper).
             borderBottom:
-              style.border === 'horizontal' ? '1px solid var(--keeco-color-border)' : undefined,
+              style.border === 'horizontal'
+                ? `1px solid ${style.borderColor ?? 'var(--keeco-color-border)'}`
+                : undefined,
             fontWeight: style.bold === undefined ? undefined : style.bold ? 700 : 400,
             fontStyle: style.italic === undefined ? undefined : style.italic ? 'italic' : 'normal',
             ...wordParagraphStyle(style),

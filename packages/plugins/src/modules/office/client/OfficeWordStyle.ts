@@ -153,6 +153,14 @@ export function wordFontFamily(format: TextFormat): string {
     : ['Songti SC', 'SimSun'];
   return [...latin, ...eastAsian].map((font) => JSON.stringify(font)).join(', ') + ', serif';
 }
+/** A horizontal paragraph rule's bottom border, in its stored colour when the
+ *  paragraph sets one and the surrounding ink otherwise. A `box` border frames
+ *  all four edges in `wordParagraphStyle`; this is only the single rule. */
+export function wordRuleBorder(format: TextFormat): string | undefined {
+  if (format.border !== 'horizontal') return undefined;
+  return `1px solid ${format.borderColor ?? 'currentColor'}`;
+}
+
 /** A stored zero is an explicit paragraph setting, not a request for UI defaults. */
 export function wordParagraphStyle(format: TextFormat): CSSProperties {
   return {

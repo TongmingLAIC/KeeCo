@@ -1098,6 +1098,12 @@ it('draws a horizontal paragraph rule under a snapshot paragraph that sets one',
             type: 'paragraph',
             text: '下边框段落',
             format: { border: 'horizontal' }
+          },
+          {
+            blockId: 'p3',
+            type: 'paragraph',
+            text: '红色下边框段落',
+            format: { border: 'horizontal', borderColor: '#FF0000' }
           }
         ]
       }
@@ -1109,6 +1115,10 @@ it('draws a horizontal paragraph rule under a snapshot paragraph that sets one',
   expect(
     (screen.getByText('下边框段落').closest('p') as HTMLParagraphElement).style.borderBottom
   ).toBe('1px solid');
+  // A stored rule colour paints the line instead of the surrounding ink.
+  expect(
+    (screen.getByText('红色下边框段落').closest('p') as HTMLParagraphElement).style.borderBottom
+  ).toBe('1px solid rgb(255, 0, 0)');
   expect(
     (screen.getByText('普通段落').closest('p') as HTMLParagraphElement).style.borderBottom
   ).toBe('');

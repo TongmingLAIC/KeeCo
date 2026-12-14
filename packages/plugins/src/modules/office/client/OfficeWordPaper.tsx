@@ -2,7 +2,7 @@ import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { ReactNode } from 'react';
 import type { DocxBlock, OfficeInspectResult } from '@keeco/shared/api/types/office';
 import { wordFontFamily, wordTextStyle } from './OfficeWordText';
-import { wordParagraphStyle } from './OfficeWordStyle';
+import { wordParagraphStyle, wordRuleBorder } from './OfficeWordStyle';
 import { OfficeWordContent, type WordImage } from './OfficeWordContent';
 import { OfficeWordTable } from './OfficeWordTable';
 
@@ -104,7 +104,7 @@ export function OfficeWordPaper({
           ...wordTextStyle(format),
           ...wordParagraphStyle(format),
           fontSize: format.fontSizePt ? `${format.fontSizePt}pt` : undefined,
-          borderBottom: format.border === 'horizontal' ? '1px solid currentColor' : undefined,
+          borderBottom: wordRuleBorder(format),
           // A column break flows the following content into the next column of a
           // multi-column section; a single-column body ignores it.
           ...(block.columnBreak ? { breakAfter: 'column' as const } : {}),
