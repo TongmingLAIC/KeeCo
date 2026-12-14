@@ -29,6 +29,7 @@ import type { DocxBlock, XlsxCellFormat, XlsxSheet } from '@keeco/shared/api/typ
 import './OfficeReadOnlyPreview.css';
 import { z } from 'zod';
 import { useOfficeSheetWindow } from './useOfficeSheetWindow';
+import { OfficeSheetCellText } from './OfficeSheetCellText';
 import { FileDownloadButton } from './FileDownloadButton';
 import {
   useOfficeViewState,
@@ -649,11 +650,18 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
               <th scope="row">{row}</th>
               {columns.map((column) => {
                 const cell = values.get(`${column}${row}`);
+                const text =
+                  cell?.calculation === 'deferred'
+                    ? interfaceCopy('待重算')
+                    : (cell?.displayValue ?? cell?.value ?? '');
+                const rotation = cell?.format?.textRotation;
                 return (
                   <td key={column} style={cellStyle(cell?.format)}>
-                    {cell?.calculation === 'deferred'
-                      ? interfaceCopy('待重算')
-                      : (cell?.displayValue ?? cell?.value ?? '')}
+                    {rotation ? (
+                      <OfficeSheetCellText text={text} rotation={rotation} style={{}} />
+                    ) : (
+                      text
+                    )}
                     {cell?.truncated ? (
                       <StatusNotice as="span" tone="info" role="status">
                         {interfaceCopy('内容未完整载入')}
