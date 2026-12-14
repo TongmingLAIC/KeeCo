@@ -6892,6 +6892,26 @@ it('shows the even-page header on the second grid page', async () => {
   expect(headers[1]?.textContent).toBe('偶数页眉');
 });
 
+it('reads the grid footer from the page opening section across a section break', async () => {
+  view.result!.inspect = {
+    ...view.result!.inspect,
+    pageStories: [
+      { header: [{ runs: [{ text: '一节页眉' }] }], footer: [{ runs: [{ text: '一节页脚' }] }] },
+      { header: [{ runs: [{ text: '二节页眉' }] }], footer: [{ runs: [{ text: '二节页脚' }] }] }
+    ],
+    blocks: [
+      { blockId: 'p1', type: 'paragraph', text: '一节正文', sectionIndex: 0, editable: true },
+      { blockId: 'p2', type: 'paragraph', text: '二节正文', sectionIndex: 1, editable: true }
+    ]
+  };
+  render(<OfficeDocumentEditor documentId="word" name="跨节.docx" onClose={() => {}} />);
+  await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  // Both paragraphs share one page; its opening section is the first, so the
+  // footer shows the first section's story, agreeing with the header.
+  const footer = document.querySelector('.office-word-story.is-footer') as HTMLElement;
+  expect(footer.textContent).toBe('一节页脚');
+});
+
 it('opens the read-only slideshow from the ribbon View menu and pages through it', async () => {
   view.result!.inspect = {
     ...view.result!.inspect,
