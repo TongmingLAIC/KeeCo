@@ -4,7 +4,37 @@ import type { XlsxCellFormat, XlsxSheet } from '@keeco/shared/api/types/office';
 import { sheetColumnName, sheetReferenceRange } from './officeSheetEditing';
 import './OfficeSheetPrintPreview.css';
 
-type PrintCell = { value: string; displayValue?: string; format?: XlsxCellFormat };
+type PrintCell = {
+  value: string;
+  displayValue?: string;
+  rawValue?: string;
+  formula?: string;
+  calculation?: '' | 'calculated' | 'deferred';
+  format?: XlsxCellFormat;
+};
+
+/**
+ * The text a cell prints, matching what the grid shows: a deferred formula
+ * prints its "待重算" placeholder, sheetView@showFormulas prints the formula
+ * instead of its result, and sheetView@showZeros=false blanks a numeric zero.
+ */
+function printedText(
+  cell: PrintCell | undefined,
+  showFormulas: boolean | undefined,
+  showZeros: boolean | undefined
+): string {
+  if (!cell) return '';
+  if (cell.calculation === 'deferred') return interfaceCopy('待重算');
+  if (showFormulas && cell.formula) return `=${cell.formula}`;
+  if (
+    showZeros === false &&
+    cell.rawValue !== undefined &&
+    cell.rawValue.trim() !== '' &&
+    Number(cell.rawValue) === 0
+  )
+    return '';
+  return cell.displayValue ?? cell.value ?? '';
+}
 
 /**
  * A print-ready reading of the sheet's loaded cells. The value grid keeps the
@@ -207,7 +237,7 @@ export function OfficeSheetPrintPreview({
                                       : undefined
                       }}
                     >
-                      {cell?.displayValue ?? cell?.value ?? ''}
+                      {printedText(cell, sheet.showFormulas, sheet.showZeros)}
                     </td>
                   );
                 })}
