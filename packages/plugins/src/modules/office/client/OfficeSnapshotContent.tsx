@@ -363,6 +363,19 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
               setAddress('A1');
             }}
           >
+            {item.tabColor ? (
+              <span
+                aria-hidden="true"
+                style={{
+                  display: 'inline-block',
+                  width: 8,
+                  height: 8,
+                  marginInlineEnd: 4,
+                  borderRadius: '50%',
+                  backgroundColor: item.tabColor
+                }}
+              />
+            ) : null}
             {item.name}
           </TextButton>
         ))}

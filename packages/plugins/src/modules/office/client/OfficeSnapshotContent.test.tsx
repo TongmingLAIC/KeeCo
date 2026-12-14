@@ -410,6 +410,42 @@ it('rotates, indents and aligns a snapshot cell by its format', async () => {
   expect(superCell.style.verticalAlign).toBe('super');
 });
 
+it('shows a colored dot on a snapshot sheet tab that sets a tab color', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          { sheetId: 's1', name: '红色表', tabColor: '#ff0000', cells: [] },
+          { sheetId: 's2', name: '普通表', cells: [] }
+        ]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '红色表', tabColor: '#ff0000', cells: [] }]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('红色表');
+  const redTab = screen.getByText('红色表').closest('button') as HTMLElement;
+  const dot = [...redTab.querySelectorAll('span')].find((span) => span.style.backgroundColor)!;
+  expect(dot.style.backgroundColor).toBe('rgb(255, 0, 0)');
+  const plainTab = screen.getByText('普通表').closest('button') as HTMLElement;
+  expect([...plainTab.querySelectorAll('span')].some((span) => span.style.backgroundColor)).toBe(
+    false
+  );
+});
+
 it('keeps the selected snapshot slide when its position changes', async () => {
   const snapshot = (version: number, ids: string[]): OfficeDocument => ({
     documentId: 'slides',
