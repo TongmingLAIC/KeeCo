@@ -617,4 +617,103 @@ describe('WP06 InteractionClient over an injected transport (§3.2)', () => {
       expect(stopped).toEqual({ stopped: true, stopConfirmed: false, leftovers: ['proc-7'] });
     else throw new Error(stopped.detail);
   });
+
+  it('rejects state responses whose resourceId does not match the requested resource', async () => {
+    const harness = scriptedTransport(
+      new Map([
+        [
+          'interaction.state',
+          [
+            {
+              resourceId: 'res-2',
+              controlMode: 'human',
+              controller: { subjectId: 'user-1', since: '2026-12-13T14:00:00Z' },
+              currentTarget: { targetRef: 'win-1', label: 'Browser' },
+              waitingOn: 'nothing',
+              lastFrameAt: '2026-12-13T14:00:00Z',
+              revision: 1,
+              fence: 9,
+              eventCursor: 'evt-wrong'
+            },
+            {
+              resourceId: 'res-1',
+              controlMode: 'human',
+              controller: { subjectId: 'user-1', since: '2026-12-13T14:00:00Z' },
+              currentTarget: { targetRef: 'win-1', label: 'Browser' },
+              waitingOn: 'nothing',
+              lastFrameAt: '2026-12-13T14:00:00Z',
+              revision: 1,
+              fence: 4,
+              eventCursor: 'evt-1'
+            }
+          ]
+        ]
+      ])
+    );
+    const client = new InteractionClient(harness.transport, { clientKind: 'web', presentation });
+    const mismatched = await client.state('res-1');
+    expect(mismatched).toEqual({
+      code: 'contract_error',
+      detail: 'state answer resourceId mismatch'
+    });
+    // Subsequent valid state for res-1 must not be flagged as resyncRequired by the rejected fence=9.
+    const valid = await client.state('res-1');
+    expect(valid).toMatchObject({ resourceId: 'res-1', resyncRequired: false });
+  });
+});
+
+describe('interaction-client boundary guards', () => {
+  it('compares ticket expiry by parsed epoch timestamp and rejects malformed timestamps', () => {
+    const ticket = {
+      ticketRef: 'tkt_epoch',
+      audience: 'account' as const,
+      resourceId: 'res-1',
+      fence: 3,
+      transport: 'cdp-screencast' as const,
+      expiresAt: '2026-12-13T15:00:00+02:00'
+    };
+    expect(ticketUsable(ticket, '2026-12-13T14:00:00Z', { resourceId: 'res-1', fence: 3 })).toBe(
+      false
+    );
+    expect(
+      ticketUsable({ ...ticket, expiresAt: '2026-12-13T14:00:00Z' }, '2026-12-13T14:00:00.500Z', {
+        resourceId: 'res-1',
+        fence: 3
+      })
+    ).toBe(false);
+    expect(
+      ticketUsable({ ...ticket, expiresAt: 'invalid' }, '2026-12-13T14:00:00Z', {
+        resourceId: 'res-1',
+        fence: 3
+      })
+    ).toBe(false);
+    expect(
+      ticketUsable({ ...ticket, expiresAt: '2026-12-13T15:00:00Z' }, 'not-a-date', {
+        resourceId: 'res-1',
+        fence: 3
+      })
+    ).toBe(false);
+    expect(
+      ticketUsable({ ...ticket, expiresAt: '2026-12-13T17:00:00+02:00' }, '2026-12-13T14:00:00Z', {
+        resourceId: 'res-1',
+        fence: 3
+      })
+    ).toBe(true);
+  });
+
+  it('refuses non-positive or non-finite transform scale with transform_stale', () => {
+    for (const badScale of [-2, 0, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const ctx = context({ transform: { ...transform(), scale: badScale } });
+      expect(
+        mapClientInput(
+          { type: 'pointer', x: 10, y: 10, action: 'click' },
+          ctx,
+          initialMappingState()
+        )
+      ).toMatchObject({ refused: { code: 'transform_stale' } });
+      expect(
+        mapClientInput({ type: 'wheel', axis: 'y', delta: 120 }, ctx, initialMappingState())
+      ).toMatchObject({ refused: { code: 'transform_stale' } });
+    }
+  });
 });

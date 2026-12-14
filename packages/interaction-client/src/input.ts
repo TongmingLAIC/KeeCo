@@ -106,6 +106,14 @@ function toLogical(
   context: TransformContext
 ): { x: number; y: number } | { refused: InputMappingRefusal } {
   const { transform } = context;
+  if (!Number.isFinite(transform.scale) || transform.scale <= 0) {
+    return {
+      refused: {
+        code: 'transform_stale',
+        detail: `invalid capture transform scale ${transform.scale}; re-render and quote the new transform`
+      }
+    };
+  }
   if (transform.rotation !== '0') {
     return {
       refused: {
