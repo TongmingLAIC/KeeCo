@@ -165,6 +165,32 @@ it('shows the first-page header only on the section first page', () => {
   expect(headers[1]!.textContent).toContain('正文页眉');
 });
 
+it('shows the even-page header on even pages', () => {
+  const onClose = vi.fn();
+  const pageStories = [
+    {
+      header: [{ runs: [{ text: '默认页眉' }] }],
+      evenHeader: [{ runs: [{ text: '偶数页眉' }] }]
+    }
+  ];
+  render(
+    <OfficeWordPrintPreview
+      blocks={blocks}
+      layout={{ pageSize: 'A4', orientation: 'portrait', widthPt: 595, heightPt: 842 } as never}
+      pageStories={pageStories as never}
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const headers = Array.from(
+    document.querySelectorAll<HTMLElement>('.office-word-present-story.is-header')
+  );
+  // Odd page 1 shows the default; even page 2 shows the even variant.
+  expect(headers[0]!.textContent).toContain('默认页眉');
+  expect(headers[1]!.textContent).toContain('偶数页眉');
+});
+
 it('sets the header and footer distance from the page edge', () => {
   const onClose = vi.fn();
   const pageStories = [
