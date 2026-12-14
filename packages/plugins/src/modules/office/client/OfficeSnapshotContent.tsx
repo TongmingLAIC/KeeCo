@@ -303,12 +303,12 @@ function WordSnapshot({
               label={interfaceCopy('页脚')}
               paragraphs={
                 (sectionFirst[index]
-                  ? inspect.pageStories?.[page.at(-1)?.sectionIndex ?? 0]?.firstFooter
+                  ? inspect.pageStories?.[page[0]?.sectionIndex ?? 0]?.firstFooter
                   : undefined) ??
                 ((index + 1) % 2 === 0
-                  ? inspect.pageStories?.[page.at(-1)?.sectionIndex ?? 0]?.evenFooter
+                  ? inspect.pageStories?.[page[0]?.sectionIndex ?? 0]?.evenFooter
                   : undefined) ??
-                inspect.pageStories?.[page.at(-1)?.sectionIndex ?? 0]?.footer
+                inspect.pageStories?.[page[0]?.sectionIndex ?? 0]?.footer
               }
               pageNumber={index + 1}
               pageNumberFormat={layout?.pageNumberFormat}
