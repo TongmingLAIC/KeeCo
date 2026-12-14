@@ -410,6 +410,46 @@ it('rotates, indents and aligns a snapshot cell by its format', async () => {
   expect(superCell.style.verticalAlign).toBe('super');
 });
 
+it('draws a snapshot cell border with its weight and style', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 3, columnCount: 3, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 3,
+            columnCount: 3,
+            cells: [
+              { cell: 'A1', value: '粗边框', format: { border: 'medium' } },
+              { cell: 'B1', value: '无边框' }
+            ]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  const bordered = (await screen.findByText('粗边框')).closest('td') as HTMLTableCellElement;
+  expect(bordered.style.border).toBe('2px solid');
+  const plain = screen.getByText('无边框').closest('td') as HTMLTableCellElement;
+  expect(plain.style.border).toBe('');
+});
+
 it('shows a colored dot on a snapshot sheet tab that sets a tab color', async () => {
   const view: OfficeDocument = {
     documentId: 'sheet-doc',
