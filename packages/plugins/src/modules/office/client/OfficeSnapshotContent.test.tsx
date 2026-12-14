@@ -635,6 +635,32 @@ it('paints the document background behind each snapshot page', async () => {
   expect(article.style.background).toBe('rgb(245, 230, 200)');
 });
 
+it('shows the page header and footer stories in the snapshot', async () => {
+  const view: OfficeDocument = {
+    documentId: 'doc',
+    version: 1,
+    digest: 'digest',
+    format: 'docx',
+    result: {
+      inspect: {
+        kind: 'docx',
+        pageStories: [
+          {
+            header: [{ runs: [{ text: '页眉文字' }] }],
+            footer: [{ runs: [{ text: '页脚文字' }] }]
+          }
+        ],
+        blocks: [{ blockId: 'p1', type: 'paragraph', text: '正文' }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => view);
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('正文');
+  expect(screen.getByText('页眉文字')).toBeTruthy();
+  expect(screen.getByText('页脚文字')).toBeTruthy();
+});
+
 it('frames a snapshot page with the section margins and page border', async () => {
   const view: OfficeDocument = {
     documentId: 'doc',
