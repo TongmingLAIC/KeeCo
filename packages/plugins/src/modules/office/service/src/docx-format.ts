@@ -7892,14 +7892,20 @@ function applyConvertTableToText(
       // paragraphs would be reduced unpredictably, so refuse it.
       if (
         cellParagraphs.length !== 1 ||
-        !cellParagraphs[0]!.children.every((node) =>
-          node.kind === 'text' ||
-          (node.ns === WORD && node.localName === 'pPr') ||
-          (node.ns === WORD && node.localName === 'r' &&
-            node.children.every((runNode) =>
-              runNode.kind === 'text' ||
-              (runNode.ns === WORD && ['rPr', 't', 'tab', 'br', 'cr', 'noBreakHyphen', 'softHyphen'].includes(runNode.localName))
-            ))
+        !cellParagraphs[0]!.children.every(
+          (node) =>
+            node.kind === 'text' ||
+            (node.ns === WORD && node.localName === 'pPr') ||
+            (node.ns === WORD &&
+              node.localName === 'r' &&
+              node.children.every(
+                (runNode) =>
+                  runNode.kind === 'text' ||
+                  (runNode.ns === WORD &&
+                    ['rPr', 't', 'tab', 'br', 'cr', 'noBreakHyphen', 'softHyphen'].includes(
+                      runNode.localName
+                    ))
+              ))
         )
       )
         throw new OfficeError(
@@ -8558,14 +8564,29 @@ function wordPageStories(
   sections: XmlElement[]
 ): Array<Record<string, unknown>> {
   const inherited: Record<string, Array<Record<string, unknown>>> = {};
+  const storyReference = (section: XmlElement, target: 'header' | 'footer', type: string) =>
+    directChildren(section, WORD, `${target}Reference`).find(
+      (reference) => (attribute(reference, 'type') || 'default') === type
+    );
+  const storyParagraphs = (reference: XmlElement | undefined) => {
+    if (!reference) return undefined;
+    const part = relatedWordPart(archive, attr(reference, 'id', WORD_REL) ?? '');
+    return part ? pageStoryParagraphs(parseXml(archive.part(part))) : [];
+  };
   return sections.map((section) => {
     for (const kind of ['header', 'footer'] as const) {
       const reference = defaultStoryReference(section, kind);
       if (!reference) continue;
-      const part = relatedWordPart(archive, attr(reference, 'id', WORD_REL) ?? '');
-      inherited[kind] = part ? pageStoryParagraphs(parseXml(archive.part(part))) : [];
+      inherited[kind] = storyParagraphs(reference) ?? [];
     }
-    return { ...inherited };
+    // A titlePg section may give its first page its own header and footer; the
+    // even-page variants are read only when the document declares them.
+    const first: Record<string, Array<Record<string, unknown>>> = {};
+    for (const kind of ['header', 'footer'] as const) {
+      const paragraphs = storyParagraphs(storyReference(section, kind, 'first'));
+      if (paragraphs) first[`first${kind === 'header' ? 'Header' : 'Footer'}`] = paragraphs;
+    }
+    return { ...inherited, ...first };
   });
 }
 

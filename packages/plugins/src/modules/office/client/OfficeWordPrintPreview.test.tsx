@@ -139,6 +139,32 @@ it('renders the footer PAGE field in the section page-number format and start', 
   expect(footer.textContent).toContain('iii');
 });
 
+it('shows the first-page header only on the section first page', () => {
+  const onClose = vi.fn();
+  const pageStories = [
+    {
+      header: [{ runs: [{ text: '正文页眉' }] }],
+      firstHeader: [{ runs: [{ text: '首页页眉' }] }]
+    }
+  ];
+  render(
+    <OfficeWordPrintPreview
+      blocks={blocks}
+      layout={{ pageSize: 'A4', orientation: 'portrait', widthPt: 595, heightPt: 842 } as never}
+      pageStories={pageStories as never}
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const headers = Array.from(
+    document.querySelectorAll<HTMLElement>('.office-word-present-story.is-header')
+  );
+  // Page 1 shows the first-page header; page 2 falls back to the default.
+  expect(headers[0]!.textContent).toContain('首页页眉');
+  expect(headers[1]!.textContent).toContain('正文页眉');
+});
+
 it('sets the header and footer distance from the page edge', () => {
   const onClose = vi.fn();
   const pageStories = [

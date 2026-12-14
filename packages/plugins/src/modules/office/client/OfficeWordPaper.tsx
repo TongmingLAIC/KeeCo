@@ -67,6 +67,7 @@ export function OfficeWordPaper({
   pageNumber,
   layout,
   pageStories,
+  firstPageOfSection,
   background,
   noteNumber,
   noteText,
@@ -79,6 +80,9 @@ export function OfficeWordPaper({
   pageNumber: number;
   layout?: PageLayout;
   pageStories?: PageStory[];
+  /** True when this is the section's first page, where a titlePg first-page
+   *  header/footer replaces the default. */
+  firstPageOfSection?: boolean;
   /** Document page background fill (#RRGGBB) from w:background; absent keeps
    *  the paper white. */
   background?: string;
@@ -139,7 +143,12 @@ export function OfficeWordPaper({
   })();
 
   const story = (kind: 'header' | 'footer') => {
-    const section = pageStories?.[pageBlocks[0]?.sectionIndex ?? 0]?.[kind];
+    const stories = pageStories?.[pageBlocks[0]?.sectionIndex ?? 0];
+    // A titlePg section's first page uses its own header/footer when it sets one.
+    const section =
+      (firstPageOfSection
+        ? stories?.[kind === 'header' ? 'firstHeader' : 'firstFooter']
+        : undefined) ?? stories?.[kind];
     if (!section?.length) return null;
     // The story starts at its header/footer distance from the page edge, so it
     // leads the paper by that distance minus the top margin it already sits in.
