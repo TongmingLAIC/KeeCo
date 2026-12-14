@@ -278,6 +278,33 @@ it('blanks a numeric zero when the sheet hides zeros', () => {
   expect(texts).not.toContain('0');
 });
 
+it('prints a right-to-left sheet right-to-left unless leftToRight overrides it', () => {
+  const rtl = { ...sheet, rightToLeft: true } as XlsxSheet;
+  const { container } = render(
+    <OfficeSheetPrintPreview sheet={rtl} cells={cells} cellFormat={cellFormat} onClose={() => {}} />
+  );
+  const table = container.querySelector<HTMLTableElement>('.office-sheet-print-table')!;
+  expect(table.style.direction).toBe('rtl');
+
+  const forced = {
+    ...sheet,
+    rightToLeft: true,
+    printOptions: { leftToRight: true }
+  } as unknown as XlsxSheet;
+  const overridden = render(
+    <OfficeSheetPrintPreview
+      sheet={forced}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const leftTable = overridden.container.querySelector<HTMLTableElement>(
+    '.office-sheet-print-table'
+  )!;
+  expect(leftTable.style.direction).toBe('');
+});
+
 it('skips hidden rows and columns, including auto-filter-hidden rows', () => {
   const hidden = {
     ...sheet,
