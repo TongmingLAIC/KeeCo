@@ -745,6 +745,10 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
   // sheetView@showGridLines=false hides the cell grid lines.
   const hideHeaders = sheet.showRowColHeaders === false;
   const hideGridLines = sheet.showGridLines === false;
+  // A custom column width sizes its column; the default width stands in for the
+  // rest, matching the grid. Column width units convert to pixels like the grid.
+  const columnWidth = (column: string) =>
+    Math.max(40, (sheet.columnWidths?.[column] ?? sheet.defaultColumnWidth ?? 8.54) * 7 + 5);
   return (
     <div className="office-readonly-content">
       <table
@@ -752,6 +756,12 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
         className={hideGridLines ? 'is-gridlines-hidden' : undefined}
         style={sheet.rightToLeft ? { direction: 'rtl' } : undefined}
       >
+        <colgroup>
+          {hideHeaders ? null : <col />}
+          {columns.map((column) => (
+            <col key={column} style={{ width: columnWidth(column) }} />
+          ))}
+        </colgroup>
         {hideHeaders ? null : (
           <thead>
             <tr>
@@ -766,7 +776,10 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
         )}
         <tbody>
           {rows.map((row) => (
-            <tr key={row}>
+            <tr
+              key={row}
+              style={sheet.rowHeights?.[row] ? { height: `${sheet.rowHeights[row]}pt` } : undefined}
+            >
               {hideHeaders ? null : <th scope="row">{row}</th>}
               {columns.map((column) => {
                 const cell = values.get(`${column}${row}`);

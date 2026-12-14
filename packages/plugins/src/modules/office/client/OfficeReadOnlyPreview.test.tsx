@@ -633,6 +633,41 @@ it('shows formulas and blanks zero cells in the read-only sheet like the grid', 
   expect(zero.textContent).toBe('');
 });
 
+it('sizes read-only sheet columns and rows by their stored dimensions', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '尺寸',
+            rowCount: 1,
+            columnCount: 2,
+            columnWidths: { A: 20 },
+            rowHeights: { 1: 30 },
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [
+              { cell: 'A1', value: '甲', calculation: '' },
+              { cell: 'B1', value: '乙', calculation: '' }
+            ]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="尺寸.xlsx" documentId={base.documentId} />);
+  await screen.findByRole('table', { name: '尺寸' });
+  const cols = document.querySelectorAll('colgroup col');
+  // A custom width is 20 * 7 + 5 px; B falls back to the 8.54 default.
+  expect((cols[1] as HTMLElement).style.width).toBe('145px');
+  expect((cols[2] as HTMLElement).style.width).toBe('64.78px');
+  const tr = screen.getByText('甲').closest('tr') as HTMLTableRowElement;
+  expect(tr.style.height).toBe('30pt');
+});
+
 it('hides the read-only sheet grid when the sheet turns gridlines off', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,
