@@ -35,6 +35,28 @@
 .office-readonly-content table.is-gridlines-hidden td {
   border-color: transparent;
 }
+/* Floating charts print below the value grid so the lightweight reader still
+   shows them; the table itself cannot carry the absolute chart overlay. */
+.office-readonly-charts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 0;
+}
+.office-readonly-chart {
+  margin: 0;
+  max-width: 320px;
+}
+.office-readonly-chart img {
+  max-width: 100%;
+  height: auto;
+}
+.office-readonly-chart figcaption {
+  margin-top: 4px;
+  font-size: 12px;
+  text-align: center;
+  color: var(--keeco-color-text-secondary);
+}
 .office-readonly-content p {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
