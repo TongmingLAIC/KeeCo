@@ -526,6 +526,60 @@ it('sizes a Word table by its percent or full width, not only its fixed width', 
   expect((screen.getByRole('table') as HTMLTableElement).style.width).toBe('220pt');
 });
 
+it('repeats a leading header row and keeps a cantSplit row on one page', () => {
+  const table: DocxBlock = {
+    blockId: 't1',
+    type: 'table',
+    rows: 3,
+    columns: 1,
+    rowStyles: [
+      { row: 0, repeatHeader: true },
+      { row: 2, cantSplit: true }
+    ],
+    cells: [
+      {
+        row: 0,
+        column: 0,
+        rowSpan: 1,
+        columnSpan: 1,
+        children: [{ type: 'paragraph', blockId: 'p0' }]
+      },
+      {
+        row: 1,
+        column: 0,
+        rowSpan: 1,
+        columnSpan: 1,
+        children: [{ type: 'paragraph', blockId: 'p1' }]
+      },
+      {
+        row: 2,
+        column: 0,
+        rowSpan: 1,
+        columnSpan: 1,
+        children: [{ type: 'paragraph', blockId: 'p2' }]
+      }
+    ]
+  };
+  render(
+    <OfficeWordTable
+      table={table}
+      blocks={[
+        { blockId: 'p0', type: 'cell', table: 't1', text: '表头' },
+        { blockId: 'p1', type: 'cell', table: 't1', text: '中' },
+        { blockId: 'p2', type: 'cell', table: 't1', text: '尾' },
+        table
+      ]}
+      renderParagraph={(block) => <p key={block.blockId}>{block.text}</p>}
+    />
+  );
+  const thead = document.querySelector('thead') as HTMLElement;
+  expect(thead).not.toBeNull();
+  expect(thead.textContent).toContain('表头');
+  const bodyRows = Array.from(document.querySelectorAll('tbody tr')) as HTMLElement[];
+  expect(bodyRows).toHaveLength(2);
+  expect(bodyRows[1]!.style.breakInside).toBe('avoid');
+});
+
 it('lets a Word table size its columns to content when it is autofit', () => {
   const table: DocxBlock = {
     blockId: 't1',

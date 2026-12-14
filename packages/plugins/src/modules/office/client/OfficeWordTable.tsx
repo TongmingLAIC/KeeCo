@@ -83,6 +83,91 @@ export function OfficeWordTable({
   }
   const total = table.gridWidthsPt?.reduce((sum, width) => sum + width, 0);
   const rowStyleAt = (row: number) => table.rowStyles?.find((style) => style.row === row);
+  // Leading rows marked repeatHeader form the table head, which a printed table
+  // repeats on each page; Word only repeats a contiguous run at the top.
+  let headerRowCount = 0;
+  while (headerRowCount < rows && rowStyleAt(headerRowCount)?.repeatHeader) headerRowCount++;
+
+  const renderRow = (row: number) => {
+    const visible = cells.filter((cell) => cell.row === row && !cell.mergedInto);
+    const covered = new Set<number>();
+    for (const cell of cells) {
+      if (cell.mergedInto || cell.row > row || cell.row + cell.rowSpan <= row) continue;
+      for (let col = cell.column; col < cell.column + cell.columnSpan; col++) covered.add(col);
+    }
+    const positions = new Map(visible.map((cell) => [cell.column, cell]));
+    const content: ReactNode[] = [];
+    for (let column = 0; column < columns; column++) {
+      const cell = positions.get(column);
+      if (!cell) {
+        if (!covered.has(column))
+          content.push(<td key={`gap:${column}`} className="office-word-grid-gap" aria-hidden />);
+        continue;
+      }
+      content.push(
+        <td
+          key={column}
+          rowSpan={cell.rowSpan}
+          colSpan={cell.columnSpan}
+          style={{
+            background: cell.background ? `#${cell.background}` : undefined,
+            verticalAlign: cell.verticalAlign,
+            width: cell.widthPt ? `${cell.widthPt}pt` : undefined,
+            whiteSpace: cell.noWrap ? 'nowrap' : undefined,
+            // A cell's own tcMar wins; otherwise it inherits the table's
+            // tblCellMar, which sets each edge independently.
+            padding: cellPadding(cell, table.cellMarginsPt),
+            // tcFitText shrinks the cell's text to fit its column; CSS has
+            // no shrink-to-fit, so scale the font down a step instead.
+            fontSize: cell.fitText ? '0.85em' : undefined,
+            // A cell with its own four borders frames itself in the ink
+            // colour, distinct from the table's grid lines.
+            border: cell.border === 'box' ? '1px solid currentColor' : undefined,
+            writingMode:
+              cell.textDirection === 'tbRl'
+                ? 'vertical-rl'
+                : cell.textDirection === 'btLr'
+                  ? 'vertical-lr'
+                  : undefined
+          }}
+        >
+          {(grouped.get(cell) ?? []).map((item) => {
+            const block = byId.get(item.blockId);
+            if (!block) return null;
+            return item.type === 'table' ? (
+              <OfficeWordTable
+                key={block.blockId}
+                table={block}
+                blocks={blocks}
+                renderParagraph={renderParagraph}
+                ancestors={[...ancestors, table.blockId]}
+              />
+            ) : (
+              renderParagraph(block)
+            );
+          })}
+        </td>
+      );
+    }
+    // A row's trHeight sets its height in points; a table row's CSS height is a
+    // minimum, so atLeast and exact both map to `height`. cantSplit keeps the
+    // row on one page across a print break.
+    const rowStyle = rowStyleAt(row);
+    return (
+      <tr
+        key={row}
+        style={{
+          ...(rowStyle?.heightPt && rowStyle.heightRule !== 'auto'
+            ? { height: `${rowStyle.heightPt}pt` }
+            : {}),
+          ...(rowStyle?.cantSplit ? { breakInside: 'avoid' as const } : {})
+        }}
+      >
+        {content}
+      </tr>
+    );
+  };
+
   return (
     <>
       {table.layoutWarnings?.length ? (
@@ -133,87 +218,13 @@ export function OfficeWordTable({
             ))}
           </colgroup>
         ) : null}
+        {headerRowCount > 0 ? (
+          <thead>{Array.from({ length: headerRowCount }, (_, row) => renderRow(row))}</thead>
+        ) : null}
         <tbody>
-          {Array.from({ length: rows }, (_, row) => {
-            const visible = cells.filter((cell) => cell.row === row && !cell.mergedInto);
-            const covered = new Set<number>();
-            for (const cell of cells) {
-              if (cell.mergedInto || cell.row > row || cell.row + cell.rowSpan <= row) continue;
-              for (let col = cell.column; col < cell.column + cell.columnSpan; col++)
-                covered.add(col);
-            }
-            const positions = new Map(visible.map((cell) => [cell.column, cell]));
-            const content: ReactNode[] = [];
-            for (let column = 0; column < columns; column++) {
-              const cell = positions.get(column);
-              if (!cell) {
-                if (!covered.has(column))
-                  content.push(
-                    <td key={`gap:${column}`} className="office-word-grid-gap" aria-hidden />
-                  );
-                continue;
-              }
-              content.push(
-                <td
-                  key={column}
-                  rowSpan={cell.rowSpan}
-                  colSpan={cell.columnSpan}
-                  style={{
-                    background: cell.background ? `#${cell.background}` : undefined,
-                    verticalAlign: cell.verticalAlign,
-                    width: cell.widthPt ? `${cell.widthPt}pt` : undefined,
-                    whiteSpace: cell.noWrap ? 'nowrap' : undefined,
-                    // A cell's own tcMar wins; otherwise it inherits the table's
-                    // tblCellMar, which sets each edge independently.
-                    padding: cellPadding(cell, table.cellMarginsPt),
-                    // tcFitText shrinks the cell's text to fit its column; CSS has
-                    // no shrink-to-fit, so scale the font down a step instead.
-                    fontSize: cell.fitText ? '0.85em' : undefined,
-                    // A cell with its own four borders frames itself in the ink
-                    // colour, distinct from the table's grid lines.
-                    border: cell.border === 'box' ? '1px solid currentColor' : undefined,
-                    writingMode:
-                      cell.textDirection === 'tbRl'
-                        ? 'vertical-rl'
-                        : cell.textDirection === 'btLr'
-                          ? 'vertical-lr'
-                          : undefined
-                  }}
-                >
-                  {(grouped.get(cell) ?? []).map((item) => {
-                    const block = byId.get(item.blockId);
-                    if (!block) return null;
-                    return item.type === 'table' ? (
-                      <OfficeWordTable
-                        key={block.blockId}
-                        table={block}
-                        blocks={blocks}
-                        renderParagraph={renderParagraph}
-                        ancestors={[...ancestors, table.blockId]}
-                      />
-                    ) : (
-                      renderParagraph(block)
-                    );
-                  })}
-                </td>
-              );
-            }
-            // A row's trHeight sets its height in points; a table row's CSS
-            // height is a minimum, so atLeast and exact both map to `height`.
-            const rowStyle = rowStyleAt(row);
-            return (
-              <tr
-                key={row}
-                style={
-                  rowStyle?.heightPt && rowStyle.heightRule !== 'auto'
-                    ? { height: `${rowStyle.heightPt}pt` }
-                    : undefined
-                }
-              >
-                {content}
-              </tr>
-            );
-          })}
+          {Array.from({ length: rows - headerRowCount }, (_, offset) =>
+            renderRow(headerRowCount + offset)
+          )}
         </tbody>
       </table>
     </>
