@@ -99,6 +99,73 @@ it('sizes printed columns and rows by their stored widths and heights', () => {
   expect((cols[1] as HTMLElement).style.width).toBe('145px');
   const firstBodyRow = dialog.querySelector('tbody tr') as HTMLElement;
   expect(firstBodyRow.style.height).toBe('30pt');
+  // A 0 height is sheetFormatPr@zeroHeight collapsing a row, not a missing one.
+  cleanup();
+  const zeroed = render(
+    <OfficeSheetPrintPreview
+      sheet={{ ...sheet, rowHeights: { 1: 0 } } as XlsxSheet}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  const zeroRow = zeroed.container.querySelector('tbody tr') as HTMLElement;
+  expect(zeroRow.style.height).toBe('0pt');
+});
+
+it('prints a cell with its Excel table style banding and header emphasis', () => {
+  const onClose = vi.fn();
+  const tabled = {
+    ...sheet,
+    rowCount: 3,
+    columnCount: 2,
+    window: { rowStart: 1, columnStart: 1, rowCount: 3, columnCount: 2 },
+    tables: [
+      {
+        name: 'Sales',
+        ref: 'A1:B3',
+        style: 'TableStyleMedium2',
+        headerRows: 1,
+        totalRows: 0,
+        rowStripes: true,
+        columnStripes: false,
+        firstColumn: false,
+        lastColumn: false,
+        styleRules: [
+          { type: 'headerRow', size: 1, format: { bold: true, fillColor: '#112233' } },
+          { type: 'firstRowStripe', size: 1, format: { fillColor: '#DDEEFF' } },
+          { type: 'secondRowStripe', size: 1, format: { fillColor: '#FFFFFF' } }
+        ]
+      }
+    ]
+  } as unknown as XlsxSheet;
+  render(
+    <OfficeSheetPrintPreview
+      sheet={tabled}
+      cells={
+        new Map([
+          ['A1', { value: '产品' }],
+          ['A2', { value: '铅笔' }],
+          ['B2', { value: '120' }]
+        ])
+      }
+      cellFormat={(address) => (address === 'B2' ? { fillColor: '#000001' } : {})}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  // The header row inherits the table's header fill and weight.
+  const headerText = within(dialog).getByText('产品');
+  expect((headerText as HTMLElement).style.fontWeight).toBe('700');
+  expect((headerText.closest('td') as HTMLTableCellElement).style.backgroundColor).toBe(
+    'rgb(17, 34, 51)'
+  );
+  // The first body row falls on the first stripe.
+  const stripe = within(dialog).getByText('铅笔').closest('td') as HTMLTableCellElement;
+  expect(stripe.style.backgroundColor).toBe('rgb(221, 238, 255)');
+  // A cell's own format overrides the table stripe it sits on.
+  const overridden = within(dialog).getByText('120').closest('td') as HTMLTableCellElement;
+  expect(overridden.style.backgroundColor).toBe('rgb(0, 0, 1)');
 });
 
 it('prints a cell with its double underline, strike and wrap', () => {
@@ -154,4 +221,401 @@ it('closes on Escape and prints on Ctrl+P without editing the file', () => {
   expect(window.print).toHaveBeenCalledTimes(1);
   fireEvent.keyDown(document, { key: 'Escape' });
   expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it('applies the sheet page size, orientation and margins to the print page', () => {
+  const landscape = {
+    ...sheet,
+    paperSize: 'A4',
+    pageOrientation: 'landscape',
+    pageMargins: { left: 0.5, right: 0.5, top: 0.75, bottom: 0.75 }
+  } as unknown as XlsxSheet;
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={landscape}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const rule = container.querySelector('style')?.textContent ?? '';
+  expect(rule).toContain('size: A4 landscape');
+  expect(rule).toContain('margin: 0.75in 0.5in 0.75in 0.5in');
+});
+
+it('leaves the print page untouched when the sheet has no page setup', () => {
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  expect(container.querySelector('style')).toBeNull();
+});
+
+it('scales the printed table by the sheet page scale', () => {
+  const scaled = { ...sheet, pageScale: 80 } as unknown as XlsxSheet;
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={scaled}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const table = container.querySelector<HTMLTableElement>('.office-sheet-print-table')!;
+  expect(table.style.zoom).toBe('0.8');
+});
+
+it('desaturates the printed table when the sheet prints in black and white', () => {
+  const mono = { ...sheet, printBlackAndWhite: true } as unknown as XlsxSheet;
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={mono}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const table = container.querySelector<HTMLTableElement>('.office-sheet-print-table')!;
+  expect(table.style.filter).toBe('grayscale(1)');
+});
+
+it('drops cell fills when the sheet prints in draft quality', () => {
+  const draft = { ...sheet, printDraft: true } as unknown as XlsxSheet;
+  const fill = (address: string): XlsxCellFormat =>
+    address === 'A1' ? { fillColor: '#ff0000' } : {};
+  const { container } = render(
+    <OfficeSheetPrintPreview sheet={draft} cells={cells} cellFormat={fill} onClose={() => {}} />
+  );
+  const cell = [...container.querySelectorAll<HTMLTableCellElement>('td')].find(
+    (td) => td.textContent === '产品'
+  )!;
+  expect(cell.style.backgroundColor).toBe('');
+  // Normal quality keeps the same fill, so the draft branch is what drops it.
+  const normal = render(
+    <OfficeSheetPrintPreview sheet={sheet} cells={cells} cellFormat={fill} onClose={() => {}} />
+  );
+  const filled = [...normal.container.querySelectorAll<HTMLTableCellElement>('td')].find(
+    (td) => td.textContent === '产品'
+  )!;
+  expect(filled.style.backgroundColor).not.toBe('');
+});
+
+it('prints a deferred formula as its placeholder instead of the stale value', () => {
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={new Map([['A1', { value: '99', calculation: 'deferred' }]])}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const texts = [...container.querySelectorAll('td')].map((td) => td.textContent);
+  expect(texts).toContain('待重算');
+  expect(texts).not.toContain('99');
+});
+
+it('prints the formula itself when the sheet shows formulas', () => {
+  const shown = { ...sheet, showFormulas: true } as XlsxSheet;
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={shown}
+      cells={new Map([['A1', { value: '3', formula: '1+2' }]])}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  expect([...container.querySelectorAll('td')].map((td) => td.textContent)).toContain('=1+2');
+});
+
+it('blanks a numeric zero when the sheet hides zeros', () => {
+  const hidden = { ...sheet, showZeros: false } as XlsxSheet;
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={hidden}
+      cells={new Map([['A1', { value: '0', rawValue: '0' }]])}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const texts = [...container.querySelectorAll('td')].map((td) => td.textContent);
+  expect(texts).not.toContain('0');
+});
+
+it('prints a right-to-left sheet right-to-left unless leftToRight overrides it', () => {
+  const rtl = { ...sheet, rightToLeft: true } as XlsxSheet;
+  const { container } = render(
+    <OfficeSheetPrintPreview sheet={rtl} cells={cells} cellFormat={cellFormat} onClose={() => {}} />
+  );
+  const table = container.querySelector<HTMLTableElement>('.office-sheet-print-table')!;
+  expect(table.style.direction).toBe('rtl');
+
+  const forced = {
+    ...sheet,
+    rightToLeft: true,
+    printOptions: { leftToRight: true }
+  } as unknown as XlsxSheet;
+  const overridden = render(
+    <OfficeSheetPrintPreview
+      sheet={forced}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const leftTable = overridden.container.querySelector<HTMLTableElement>(
+    '.office-sheet-print-table'
+  )!;
+  expect(leftTable.style.direction).toBe('');
+});
+
+it('prints a cell with its indent, reading order and superscript', () => {
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={new Map([['A1', { value: '注' }]])}
+      cellFormat={() => ({ indent: 2, readingOrder: 2, vertAlign: 'superscript' })}
+      onClose={() => {}}
+    />
+  );
+  const cell = [...container.querySelectorAll<HTMLTableCellElement>('td')].find(
+    (td) => td.textContent === '注'
+  )!;
+  // Indent, reading order and super/subscript all ride on the text span; a
+  // superscript raises the run, not the whole cell box.
+  const text = cell.querySelector('span') as HTMLSpanElement;
+  expect(text.style.paddingInlineStart).toBe('6ch');
+  expect(text.style.direction).toBe('rtl');
+  expect(text.style.verticalAlign).toBe('super');
+  expect(cell.style.verticalAlign).toBe('bottom');
+});
+
+it('prints a cell fill pattern and diagonal rule', () => {
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={new Map([['A1', { value: '斜线' }]])}
+      cellFormat={() => ({ fillPattern: 'lightUp', diagonalBorder: 'down' })}
+      onClose={() => {}}
+    />
+  );
+  const cell = [...container.querySelectorAll<HTMLTableCellElement>('td')].find(
+    (td) => td.textContent === '斜线'
+  )!;
+  // The diagonal stroke layers over the fill pattern.
+  expect(cell.style.backgroundImage).toContain('linear-gradient(');
+  expect(cell.style.backgroundImage).toContain('repeating-linear-gradient(45deg');
+});
+
+it('prints a rotated cell through the shared rotated reading view', () => {
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={new Map([['A1', { value: '旋转' }]])}
+      cellFormat={() => ({ textRotation: 45 })}
+      onClose={() => {}}
+    />
+  );
+  expect(container.querySelector('[data-cell-rotation="45"]')).not.toBeNull();
+});
+
+it('repeats the print title rows on every page as a header block', () => {
+  const titled = {
+    ...sheet,
+    rowCount: 3,
+    window: { rowStart: 1, columnStart: 1, rowCount: 3, columnCount: 2 },
+    printTitles: { rows: '1:1' }
+  } as unknown as XlsxSheet;
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={titled}
+      cells={
+        new Map([
+          ['A1', { value: '标题' }],
+          ['A2', { value: '铅笔' }],
+          ['B2', { value: '120' }]
+        ])
+      }
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  // The title row moves into the repeating header; the body holds the rest.
+  const headerRows = [...container.querySelectorAll<HTMLElement>('thead tr')];
+  // The first thead row is the column-letter band; the title row follows it.
+  const titleRow = headerRows.at(-1)!;
+  expect(titleRow.textContent).toContain('标题');
+  const bodyRows = [...container.querySelectorAll<HTMLElement>('tbody tr')];
+  expect(bodyRows.map((row) => row.textContent).join('|')).not.toContain('标题');
+  expect(bodyRows.map((row) => row.textContent).join('|')).toContain('铅笔');
+});
+
+it('warns when the sheet is only partially loaded before printing', () => {
+  render(
+    <OfficeSheetPrintPreview
+      sheet={{ ...sheet, truncated: true } as XlsxSheet}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  expect(within(dialog).getByText(/只包含已载入的区域/)).toBeTruthy();
+  // A fully loaded sheet shows no such warning.
+  cleanup();
+  const second = render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  expect(second.container.textContent).not.toContain('只包含已载入的区域');
+});
+
+it('prints a sheet chart below the value grid', () => {
+  const charted = {
+    ...sheet,
+    charts: [
+      {
+        chartId: 'rId1',
+        name: 'Chart 1',
+        title: '销量',
+        row: 1,
+        column: 1,
+        offsetX: 0,
+        offsetY: 0,
+        svg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>'
+      }
+    ]
+  } as unknown as XlsxSheet;
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={charted}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const gallery = container.querySelector('.office-sheet-print-charts') as HTMLElement;
+  expect(gallery).toBeTruthy();
+  const image = gallery.querySelector('img') as HTMLImageElement;
+  expect(image.getAttribute('alt')).toBe('销量');
+  expect(image.getAttribute('src')?.startsWith('data:image/svg+xml')).toBe(true);
+  expect(gallery.textContent).toContain('销量');
+});
+
+it('starts a new page after a manual row page break', () => {
+  const broken = {
+    ...sheet,
+    rowCount: 3,
+    window: { rowStart: 1, columnStart: 1, rowCount: 3, columnCount: 2 },
+    rowPageBreaks: [2]
+  } as unknown as XlsxSheet;
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={broken}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const bodyRows = [...container.querySelectorAll<HTMLElement>('tbody tr')];
+  expect(bodyRows[1]!.style.breakAfter).toBe('page');
+  expect(bodyRows[0]!.style.breakAfter).toBe('');
+});
+
+it('skips hidden rows and columns, including auto-filter-hidden rows', () => {
+  const hidden = {
+    ...sheet,
+    rowCount: 3,
+    columnCount: 3,
+    window: { rowStart: 1, columnStart: 1, rowCount: 3, columnCount: 3 },
+    hiddenRows: [2],
+    hiddenColumns: ['B']
+  } as unknown as XlsxSheet;
+  const grid = new Map([
+    ['A1', { value: 'A1' }],
+    ['B1', { value: 'B1' }],
+    ['C1', { value: 'C1' }],
+    ['A2', { value: 'A2' }],
+    ['A3', { value: 'A3' }]
+  ]);
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={hidden}
+      cells={grid}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const texts = [...container.querySelectorAll('td')].map((td) => td.textContent);
+  // Hidden row 2 and column B never print.
+  expect(texts).toContain('A1');
+  expect(texts).toContain('C1');
+  expect(texts).toContain('A3');
+  expect(texts).not.toContain('B1');
+  expect(texts).not.toContain('A2');
+  // The visible-count label reflects what actually prints.
+  expect(screen.getByText('2 行 × 2 列')).toBeTruthy();
+});
+
+it('prints only the saved print area, not the whole loaded window', () => {
+  const windowed = {
+    ...sheet,
+    rowCount: 5,
+    columnCount: 5,
+    printArea: 'B2:C3',
+    window: { rowStart: 1, columnStart: 1, rowCount: 5, columnCount: 5 }
+  } as unknown as XlsxSheet;
+  const wide = new Map([
+    ['A1', { value: 'A1' }],
+    ['B2', { value: 'B2' }],
+    ['C3', { value: 'C3' }],
+    ['E5', { value: 'E5' }]
+  ]);
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={windowed}
+      cells={wide}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const texts = [...container.querySelectorAll('td')].map((td) => td.textContent);
+  expect(texts).toContain('B2');
+  expect(texts).toContain('C3');
+  // Cells outside B2:C3 never print.
+  expect(texts).not.toContain('A1');
+  expect(texts).not.toContain('E5');
+});
+
+it('prints a linked cell as a link with its target as the tooltip', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={
+        new Map([
+          ['A1', { value: '官网', hyperlink: 'https://example.com' }],
+          ['B1', { value: '销量' }]
+        ])
+      }
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const link = within(dialog).getByText('官网') as HTMLSpanElement;
+  // The link reads as a link in print, matching the grid/snapshot/reader.
+  expect(link.style.textDecorationLine).toBe('underline');
+  expect(link.title).toBe('https://example.com');
+  // A plain cell keeps no link decoration.
+  const plain = within(dialog).getByText('销量') as HTMLSpanElement;
+  expect(plain.style.textDecorationLine).toBe('');
+  expect(plain.title).toBe('');
 });

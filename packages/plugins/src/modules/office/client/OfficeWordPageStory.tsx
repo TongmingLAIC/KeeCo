@@ -56,6 +56,7 @@ export function OfficeWordPageStory({
   pageNumber,
   pageNumberFormat,
   pageNumberStart,
+  offsetPt,
   label
 }: {
   kind: 'header' | 'footer';
@@ -63,12 +64,24 @@ export function OfficeWordPageStory({
   pageNumber: number;
   pageNumberFormat?: PageNumberFormat;
   pageNumberStart?: number;
+  /** Distance from the page edge to the story, expressed as the negative
+   *  margin that pulls it out of the page's top/bottom margin. */
+  offsetPt?: number;
   label: string;
 }) {
   if (!paragraphs?.length) return null;
   const Tag = kind === 'header' ? 'header' : 'footer';
+  // A story starts at its header/footer distance from the page edge, so a
+  // negative margin pulls it up (header) or down (footer) to that distance,
+  // matching the presentation paper.
+  const storyStyle =
+    offsetPt && offsetPt > 0
+      ? kind === 'header'
+        ? { marginTop: `-${offsetPt}pt` }
+        : { marginBottom: `-${offsetPt}pt` }
+      : undefined;
   return (
-    <Tag className={`office-word-story is-${kind}`} aria-label={label}>
+    <Tag className={`office-word-story is-${kind}`} aria-label={label} style={storyStyle}>
       {paragraphs.map((paragraph, index) => {
         const pageNumberOnly =
           paragraph.runs.some((run) => 'field' in run) &&

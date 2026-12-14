@@ -137,6 +137,152 @@ it('renders the footer PAGE field in the section page-number format and start', 
   const footer = document.querySelector('.office-word-present-story.is-footer') as HTMLElement;
   // Page 1, numbered from 3, in lower roman.
   expect(footer.textContent).toContain('iii');
+  // A page-number-only footer reads centered, matching the snapshot.
+  expect((footer.querySelector('p') as HTMLParagraphElement).style.textAlign).toBe('center');
+});
+
+it('shows the first-page header only on the section first page', () => {
+  const onClose = vi.fn();
+  const pageStories = [
+    {
+      header: [{ runs: [{ text: '正文页眉' }] }],
+      firstHeader: [{ runs: [{ text: '首页页眉' }] }]
+    }
+  ];
+  render(
+    <OfficeWordPrintPreview
+      blocks={blocks}
+      layout={{ pageSize: 'A4', orientation: 'portrait', widthPt: 595, heightPt: 842 } as never}
+      pageStories={pageStories as never}
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const headers = Array.from(
+    document.querySelectorAll<HTMLElement>('.office-word-present-story.is-header')
+  );
+  // Page 1 shows the first-page header; page 2 falls back to the default.
+  expect(headers[0]!.textContent).toContain('首页页眉');
+  expect(headers[1]!.textContent).toContain('正文页眉');
+});
+
+it('indents a nested list item by its level on the paper', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeWordPrintPreview
+      blocks={[
+        {
+          blockId: 'p1',
+          type: 'paragraph',
+          text: '二级条目',
+          list: { label: '2.1', level: 2, format: 'decimal' },
+          runs: [{ text: '二级条目' }]
+        },
+        {
+          blockId: 'p2',
+          type: 'paragraph',
+          text: '一级条目',
+          list: { label: '1.', level: 0, format: 'decimal' },
+          runs: [{ text: '一级条目' }]
+        }
+      ]}
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const nested = screen.getByText('二级条目').closest('p') as HTMLParagraphElement;
+  expect(nested.style.paddingInlineStart).toBe('3em');
+  const top = screen.getByText('一级条目').closest('p') as HTMLParagraphElement;
+  expect(top.style.paddingInlineStart).toBe('');
+});
+
+it('shows the even-page header on even pages', () => {
+  const onClose = vi.fn();
+  const pageStories = [
+    {
+      header: [{ runs: [{ text: '默认页眉' }] }],
+      evenHeader: [{ runs: [{ text: '偶数页眉' }] }]
+    }
+  ];
+  render(
+    <OfficeWordPrintPreview
+      blocks={blocks}
+      layout={{ pageSize: 'A4', orientation: 'portrait', widthPt: 595, heightPt: 842 } as never}
+      pageStories={pageStories as never}
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const headers = Array.from(
+    document.querySelectorAll<HTMLElement>('.office-word-present-story.is-header')
+  );
+  // Odd page 1 shows the default; even page 2 shows the even variant.
+  expect(headers[0]!.textContent).toContain('默认页眉');
+  expect(headers[1]!.textContent).toContain('偶数页眉');
+});
+
+it('sets the header and footer distance from the page edge', () => {
+  const onClose = vi.fn();
+  const pageStories = [
+    {
+      header: [{ runs: [{ text: '页眉' }] }],
+      footer: [{ runs: [{ text: '页脚' }] }]
+    }
+  ];
+  render(
+    <OfficeWordPrintPreview
+      blocks={[blocks[0]!]}
+      layout={
+        {
+          pageSize: 'A4',
+          orientation: 'portrait',
+          widthPt: 595,
+          heightPt: 842,
+          marginTopPt: 72,
+          marginBottomPt: 72,
+          headerDistancePt: 30,
+          footerDistancePt: 24
+        } as never
+      }
+      pageStories={pageStories as never}
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const header = document.querySelector('.office-word-present-story.is-header') as HTMLElement;
+  const footer = document.querySelector('.office-word-present-story.is-footer') as HTMLElement;
+  // The header leads the paper by the margin minus its distance to the edge.
+  expect(header.style.marginTop).toBe('-42pt');
+  expect(footer.style.marginBottom).toBe('-48pt');
+});
+
+it('leaves the story placement alone when no header/footer distance is set', () => {
+  const onClose = vi.fn();
+  const pageStories = [{ header: [{ runs: [{ text: '页眉' }] }] }];
+  render(
+    <OfficeWordPrintPreview
+      blocks={[blocks[0]!]}
+      layout={
+        {
+          pageSize: 'A4',
+          orientation: 'portrait',
+          widthPt: 595,
+          heightPt: 842,
+          marginTopPt: 72
+        } as never
+      }
+      pageStories={pageStories as never}
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const header = document.querySelector('.office-word-present-story.is-header') as HTMLElement;
+  expect(header.style.marginTop).toBe('');
 });
 
 it('swaps the left and right margins on even pages when the section mirrors margins', () => {
@@ -233,6 +379,90 @@ it('flows the body across the section column count with its column gap', () => {
   expect(single.style.columnCount).toBe('');
 });
 
+it('breaks the following content into the next column at a column break', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeWordPrintPreview
+      blocks={[
+        {
+          blockId: 'p1',
+          type: 'paragraph',
+          text: '第一栏',
+          columnBreak: true,
+          runs: [{ text: '第一栏' }]
+        },
+        { blockId: 'p2', type: 'paragraph', text: '第二栏', runs: [{ text: '第二栏' }] }
+      ]}
+      layout={
+        {
+          pageSize: 'A4',
+          orientation: 'portrait',
+          widthPt: 595,
+          heightPt: 842,
+          columns: 2
+        } as never
+      }
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const first = screen.getByText('第一栏').closest('p') as HTMLParagraphElement;
+  expect(first.style.breakAfter).toBe('column');
+  const second = screen.getByText('第二栏').closest('p') as HTMLParagraphElement;
+  expect(second.style.breakAfter).toBe('');
+});
+
+it('keeps a paragraph with its next and its lines together on the page', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeWordPrintPreview
+      blocks={[
+        {
+          blockId: 'p1',
+          type: 'paragraph',
+          text: '标题',
+          format: { keepNext: true, keepLines: true },
+          runs: [{ text: '标题' }]
+        },
+        { blockId: 'p2', type: 'paragraph', text: '正文', runs: [{ text: '正文' }] }
+      ]}
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const heading = screen.getByText('标题').closest('p') as HTMLParagraphElement;
+  expect(heading.style.breakAfter).toBe('avoid');
+  expect(heading.style.breakInside).toBe('avoid');
+  const body = screen.getByText('正文').closest('p') as HTMLParagraphElement;
+  expect(body.style.breakAfter).toBe('');
+  expect(body.style.breakInside).toBe('');
+});
+
+it('allows single widow and orphan lines when the paragraph disables widow control', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeWordPrintPreview
+      blocks={[
+        {
+          blockId: 'p1',
+          type: 'paragraph',
+          text: '无孤行控制',
+          format: { widowControl: false },
+          runs: [{ text: '无孤行控制' }]
+        }
+      ]}
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const paragraph = screen.getByText('无孤行控制').closest('p') as HTMLParagraphElement;
+  expect(paragraph.style.orphans).toBe('1');
+  expect(paragraph.style.widows).toBe('1');
+});
+
 it('paints the document page background behind each printed page', () => {
   render(
     <OfficeWordPrintPreview
@@ -247,4 +477,28 @@ it('paints the document page background behind each printed page', () => {
   expect(papers).toHaveLength(2);
   for (const paper of papers)
     expect((paper as HTMLElement).style.background).toBe('rgb(255, 243, 204)');
+});
+
+it('draws a header rule line when the story paragraph sets a bottom border', () => {
+  const onClose = vi.fn();
+  const pageStories = [
+    {
+      header: [{ runs: [{ text: '带下线的页眉' }], rule: true }, { runs: [{ text: '普通页眉' }] }]
+    }
+  ];
+  render(
+    <OfficeWordPrintPreview
+      blocks={[blocks[0]!]}
+      layout={{ pageSize: 'A4', orientation: 'portrait', widthPt: 595, heightPt: 842 } as never}
+      pageStories={pageStories as never}
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const header = document.querySelector('.office-word-present-story.is-header') as HTMLElement;
+  const paragraphs = header.querySelectorAll('p');
+  // Only the ruled paragraph draws its bottom line, matching the snapshot.
+  expect((paragraphs[0] as HTMLParagraphElement).style.borderBottom).toBe('1px solid');
+  expect((paragraphs[1] as HTMLParagraphElement).style.borderBottom).toBe('');
 });

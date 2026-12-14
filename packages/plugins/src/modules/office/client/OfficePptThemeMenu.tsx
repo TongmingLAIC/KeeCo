@@ -1,7 +1,7 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { Button, Popover, Tooltip } from '@keeco/components/basic';
-import { Check, ChevronDown, ChevronRight, Palette } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, LayoutTemplate, Palette } from 'lucide-react';
 import type { OfficeRearrangeTheme } from '@keeco/shared/api/types/office';
 import { OfficePendingCommand } from './OfficeToolbarChrome';
 
@@ -14,7 +14,8 @@ export function OfficePptThemeMenu({
   active,
   disabled = false,
   nested = false,
-  onApply
+  onApply,
+  onConvertLegacy
 }: {
   /** Structural themes keyed by id, as the plugin advertises them. */
   themes: Record<string, OfficeRearrangeTheme>;
@@ -24,6 +25,8 @@ export function OfficePptThemeMenu({
   nested?: boolean;
   /** Apply a theme, and optionally one of its color variants. */
   onApply?: (theme: string, variant?: string) => void;
+  /** Maps absolute Title / Body N shapes onto layout placeholders. */
+  onConvertLegacy?: () => void;
 }) {
   useInterfaceLanguage();
   const [open, setOpen] = useState(false);
@@ -98,6 +101,19 @@ export function OfficePptThemeMenu({
               </div>
             );
           })}
+          <i className="office-toolbar-divider" aria-hidden />
+          {onConvertLegacy ? (
+            <Button type="text" disabled={locked} onClick={onConvertLegacy}>
+              <LayoutTemplate size={15} aria-hidden />
+              <span>{interfaceCopy('转换为版式占位')}</span>
+            </Button>
+          ) : (
+            <OfficePendingCommand
+              label={interfaceCopy('转换为版式占位')}
+              icon={LayoutTemplate}
+              reason={interfaceCopy('请先打开可编辑演示文稿')}
+            />
+          )}
         </div>
       }
     >

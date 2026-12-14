@@ -23,6 +23,41 @@ export function sheetColumnName(column: number): string {
   return name;
 }
 
+/** A cell's horizontal alignment as a CSS text-align value. The engine passes
+ *  alignment@horizontal through verbatim, so an imported sheet can carry the
+ *  Excel-only values CSS does not know: distributed maps to justify (two-end
+ *  alignment), centerContinuous to center, and fill has no CSS equivalent. */
+export function sheetCellTextAlign(
+  align: string | undefined
+): 'left' | 'right' | 'center' | 'justify' | undefined {
+  switch (align) {
+    case 'left':
+    case 'right':
+    case 'center':
+    case 'justify':
+      return align;
+    case 'distributed':
+      return 'justify';
+    case 'centerContinuous':
+      return 'center';
+    default:
+      return undefined;
+  }
+}
+
+/** The hover text for a formula cell: the formula itself, plus — when the
+ * engine deferred the result — why it could not yet produce a trustworthy
+ * value. Undefined for ordinary cells. */
+export function sheetFormulaTitle(cell?: {
+  formula?: string;
+  calculation?: string;
+  calculationReason?: string;
+}): string | undefined {
+  if (!cell?.formula) return undefined;
+  if (cell.calculation !== 'deferred') return `=${cell.formula}`;
+  return `=${cell.formula} · ${cell.calculationReason ?? '结果待重算'}`;
+}
+
 function parseSheetRange(value: string, maxCells?: number) {
   const parts = value.trim().toUpperCase().split(':');
   if (parts.length > 2) return;
@@ -1051,6 +1086,62 @@ export function sheetNumberFormatOptions(current: string): Array<{ value: string
   if (!SHEET_NUMBER_FORMAT_OPTIONS.some(({ code }) => code === current))
     options.push({ value: current, label: current });
   return options;
+}
+
+/**
+ * A CSS background for a cell's OOXML fill pattern (fills@patternType). Solid
+ * fills use the flat fill colour, so they return undefined. Strokes use a
+ * neutral grey that reads on any fill colour; Excel's pattern foreground colour
+ * is not part of the inspected format.
+ */
+export function sheetFillPatternImage(
+  pattern: string | undefined
+): { image: string; size?: string } | undefined {
+  if (!pattern || pattern === 'solid') return undefined;
+  const stroke = 'rgba(0, 0, 0, 0.28)';
+  switch (pattern) {
+    case 'gray125':
+    case 'gray0625':
+    case 'lightGray':
+    case 'mediumGray':
+    case 'darkGray':
+      return {
+        image: 'radial-gradient(circle, rgba(0,0,0,0.32) 1px, transparent 1px)',
+        size: '4px 4px'
+      };
+    case 'lightUp':
+    case 'darkUp':
+      return { image: `repeating-linear-gradient(45deg, ${stroke} 0 1px, transparent 1px 5px)` };
+    case 'lightDown':
+    case 'darkDown':
+      return { image: `repeating-linear-gradient(-45deg, ${stroke} 0 1px, transparent 1px 5px)` };
+    case 'lightHorizontal':
+    case 'darkHorizontal':
+      return { image: `repeating-linear-gradient(0deg, ${stroke} 0 1px, transparent 1px 5px)` };
+    case 'lightVertical':
+    case 'darkVertical':
+      return { image: `repeating-linear-gradient(90deg, ${stroke} 0 1px, transparent 1px 5px)` };
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * A CSS background for a cell's diagonal border (border@diagonal). The gradient
+ * stops sit just either side of the line so it reads as a single stroke.
+ */
+export function sheetDiagonalBorderImage(
+  diagonal: 'up' | 'down' | 'both' | undefined
+): string | undefined {
+  const strokes = [
+    diagonal === 'up' || diagonal === 'both'
+      ? 'linear-gradient(to top right, transparent 49%, currentColor 49%, currentColor 51%, transparent 51%)'
+      : '',
+    diagonal === 'down' || diagonal === 'both'
+      ? 'linear-gradient(to bottom right, transparent 49%, currentColor 49%, currentColor 51%, transparent 51%)'
+      : ''
+  ].filter(Boolean);
+  return strokes.length ? strokes.join(', ') : undefined;
 }
 
 /**

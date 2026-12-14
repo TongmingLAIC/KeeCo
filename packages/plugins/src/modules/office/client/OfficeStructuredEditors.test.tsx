@@ -749,6 +749,38 @@ it('restores each worksheet range, distant window and scroll without leaking to 
   // Individual DOM wait deadlines and all restoration assertions stay unchanged.
 }, 30_000);
 
+it('honours a sheet saved with gridlines hidden and offers to show them', async () => {
+  const sheets = [
+    {
+      sheetId: 's1',
+      name: '明细',
+      rowCount: 20,
+      columnCount: 10,
+      cells: [],
+      showGridLines: false,
+      window: { rowStart: 1, columnStart: 1, rowCount: 20, columnCount: 10 }
+    }
+  ];
+  view = { ...view, format: 'xlsx', result: { inspect: { kind: 'xlsx', partial: true, sheets } } };
+  render(
+    <EditorDraftScope.Provider value="gridlines:off">
+      <OfficeDocumentEditor documentId="word" name="gridlines.xlsx" onClose={() => {}} />
+    </EditorDraftScope.Provider>
+  );
+  await screen.findByRole('textbox', { name: '明细 A1' });
+  // sheetView@showGridLines="0" is the saved state, so the grid starts hidden.
+  expect(screen.getByRole('grid', { name: '明细 工作表' }).classList).toContain(
+    'is-gridlines-hidden'
+  );
+  // The toggle reflects the saved state: it offers to show, not hide.
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '显示网格线' }));
+  expect(screen.getByRole('grid', { name: '明细 工作表' }).classList).not.toContain(
+    'is-gridlines-hidden'
+  );
+});
+
 it('uses installed East Asian font fallbacks while retaining a Latin font for DOCX text', () => {
   expect(wordFontFamily({ fontEa: '宋体' })).toContain('"Songti SC"');
   expect(wordFontFamily({ fontEa: '宋体' })).toMatch(/^"Calibri", "Arial"/);
@@ -6754,6 +6786,130 @@ it('inserts a table of contents after a leading title paragraph', async () => {
       expect.anything()
     )
   );
+});
+
+it('pulls grid header and footer to their edge distances', async () => {
+  view.result!.inspect = {
+    ...view.result!.inspect,
+    pageLayout: {
+      pageSize: 'A4',
+      orientation: 'portrait',
+      widthPt: 595.3,
+      heightPt: 841.9,
+      marginTopPt: 72,
+      marginBottomPt: 72,
+      marginLeftPt: 90,
+      marginRightPt: 90,
+      headerDistancePt: 36,
+      footerDistancePt: 40
+    },
+    pageStories: [
+      { header: [{ runs: [{ text: '页眉' }] }], footer: [{ runs: [{ text: '页脚' }] }] }
+    ],
+    blocks: [{ blockId: 'p1', type: 'paragraph', text: '正文', editable: true }]
+  };
+  render(<OfficeDocumentEditor documentId="word" name="距离.docx" onClose={() => {}} />);
+  await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  const header = document.querySelector('.office-word-story.is-header') as HTMLElement;
+  const footer = document.querySelector('.office-word-story.is-footer') as HTMLElement;
+  expect(header.style.marginTop).toBe('-36pt');
+  expect(footer.style.marginBottom).toBe('-32pt');
+});
+
+it('widens the inside margin for a gutter and mirrors it on even grid pages', async () => {
+  view.result!.inspect = {
+    ...view.result!.inspect,
+    pageLayout: {
+      pageSize: 'A4',
+      orientation: 'portrait',
+      widthPt: 595.3,
+      heightPt: 841.9,
+      marginTopPt: 72,
+      marginBottomPt: 72,
+      marginLeftPt: 90,
+      marginRightPt: 60,
+      gutterPt: 10,
+      mirrorMargins: true
+    },
+    blocks: [
+      { blockId: 'p1', type: 'paragraph', text: '第一页', editable: true },
+      { blockId: 'p2', type: 'paragraph', text: '第二页', pageBreakBefore: true, editable: true }
+    ]
+  };
+  render(<OfficeDocumentEditor documentId="word" name="装订.docx" onClose={() => {}} />);
+  await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  const pages = [...document.querySelectorAll('article.office-word-paper')] as HTMLElement[];
+  // Odd page: inside (left) margin gains the gutter.
+  expect(pages[0]!.style.paddingLeft).toBe('100pt');
+  expect(pages[0]!.style.paddingRight).toBe('60pt');
+  // Even page mirrors: inside (right) margin gains the gutter.
+  expect(pages[1]!.style.paddingLeft).toBe('60pt');
+  expect(pages[1]!.style.paddingRight).toBe('100pt');
+});
+
+it('frames each grid page when the section sets a page border', async () => {
+  view.result!.inspect = {
+    ...view.result!.inspect,
+    pageLayout: {
+      ...(view.result!.inspect!.pageLayout ?? {
+        pageSize: 'A4',
+        orientation: 'portrait',
+        widthPt: 595.3,
+        heightPt: 841.9,
+        marginTopPt: 72,
+        marginBottomPt: 72,
+        marginLeftPt: 90,
+        marginRightPt: 90
+      }),
+      pageBorder: 'box'
+    },
+    blocks: [{ blockId: 'p1', type: 'paragraph', text: '正文', editable: true }]
+  };
+  render(<OfficeDocumentEditor documentId="word" name="边框.docx" onClose={() => {}} />);
+  await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  const paper = document.querySelector('article.office-word-paper') as HTMLElement;
+  expect(paper.style.outline).toBe('1px solid currentColor');
+});
+
+it('shows the even-page header on the second grid page', async () => {
+  view.result!.inspect = {
+    ...view.result!.inspect,
+    blocks: [
+      { blockId: 'p1', type: 'paragraph', text: '第一页', editable: true },
+      { blockId: 'p2', type: 'paragraph', text: '第二页', pageBreakBefore: true, editable: true }
+    ],
+    pageStories: [
+      {
+        header: [{ runs: [{ text: '默认页眉' }] }],
+        evenHeader: [{ runs: [{ text: '偶数页眉' }] }]
+      }
+    ]
+  };
+  render(<OfficeDocumentEditor documentId="word" name="页眉.docx" onClose={() => {}} />);
+  await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  const headers = [...document.querySelectorAll('.office-word-story.is-header')];
+  expect(headers[0]?.textContent).toBe('默认页眉');
+  expect(headers[1]?.textContent).toBe('偶数页眉');
+});
+
+it('reads the grid footer from the page opening section across a section break', async () => {
+  view.result!.inspect = {
+    ...view.result!.inspect,
+    pageStories: [
+      { header: [{ runs: [{ text: '一节页眉' }] }], footer: [{ runs: [{ text: '一节页脚' }] }] },
+      { header: [{ runs: [{ text: '二节页眉' }] }], footer: [{ runs: [{ text: '二节页脚' }] }] }
+    ],
+    blocks: [
+      { blockId: 'p1', type: 'paragraph', text: '一节正文', sectionIndex: 0, editable: true },
+      { blockId: 'p2', type: 'paragraph', text: '二节正文', sectionIndex: 1, editable: true }
+    ]
+  };
+  render(<OfficeDocumentEditor documentId="word" name="跨节.docx" onClose={() => {}} />);
+  await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  // Both paragraphs share one page; its opening section is the first, so the
+  // footer shows the first section's story, agreeing with the header.
+  const footer = document.querySelector('.office-word-story.is-footer') as HTMLElement;
+  expect(footer.textContent).toBe('一节页脚');
 });
 
 it('opens the read-only slideshow from the ribbon View menu and pages through it', async () => {

@@ -59,6 +59,10 @@ export interface OfficeElement {
   /** Picture brightness/contrast adjustment (a:lum) as percent offsets in
    *  -100..100, when the image carries one. */
   lum?: { brightness: number; contrast: number };
+  /** Picture transparency in percent (a:blip/a:alphaModFix), 0..100, when faded. */
+  transparency?: number;
+  /** True when the picture renders in grayscale (a:blip/a:grayscl). */
+  grayscale?: boolean;
   fillColor?: string;
   /** Solid fill transparency in percent; undefined when opaque or absent. */
   fillTransparency?: number;
@@ -666,10 +670,18 @@ export interface OfficeInspectResult {
   /** Table styles declared in a Word document's styles.xml, so the editor can
    *  offer a style picker; absent when the document declares none. */
   tableStyles?: { styleId: string; name: string; note?: string }[];
-  /** Default header/footer content for each Word section, in document order. */
+  /** Default header/footer content for each Word section, in document order.
+   *  `firstHeader`/`firstFooter` carry the first-page variant a titlePg section
+   *  sets; `evenHeader`/`evenFooter` carry the even-page variant a document
+   *  enables through settings.xml evenAndOddHeaders. Both override the default
+   *  on their pages. */
   pageStories?: Array<{
     header?: WordPageStoryParagraph[];
     footer?: WordPageStoryParagraph[];
+    firstHeader?: WordPageStoryParagraph[];
+    firstFooter?: WordPageStoryParagraph[];
+    evenHeader?: WordPageStoryParagraph[];
+    evenFooter?: WordPageStoryParagraph[];
   }>;
   /** Flat, depth-first PDF table of contents; empty when the file has none. */
   outline?: PdfOutlineNode[];

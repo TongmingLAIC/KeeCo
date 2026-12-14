@@ -1396,6 +1396,47 @@ it('swaps the deck master and theme from the 美化 tab with rearrangeTheme', as
   );
 });
 
+it('maps absolute title and body shapes onto layout placeholders from the 美化 menu', async () => {
+  const convert = vi.fn();
+  const themed = {
+    ...session,
+    apply: convert,
+    capabilities: {
+      formatCapabilities: [
+        {
+          format: 'pptx',
+          editable: true,
+          rearrangeThemes: {
+            civic: {
+              name: '政务',
+              ink: '2B2B2B',
+              paper: 'FFF8F6',
+              accent: 'C00000',
+              variants: [
+                { id: 'default', name: '政务', ink: '2B2B2B', paper: 'FFF8F6', accent: 'C00000' }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  } as unknown as OfficeSession;
+  render(workspace(true, 'slide-1', { session: themed }));
+  fireEvent.click(screen.getByRole('tab', { name: '美化' }));
+  const panel = await screen.findByRole('toolbar', { name: '美化工具' });
+  fireEvent.click(within(panel).getByRole('button', { name: '更换主题' }));
+  const button = await screen.findByRole('button', { name: '转换为版式占位' });
+  expect((button as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(button);
+  // Legacy slides carry absolute Title/Body shapes; convertLegacy reattaches them
+  // to the layout placeholders so a later rearrangeTheme can restack them.
+  expect(convert).toHaveBeenLastCalledWith(
+    'convert-legacy',
+    [{ type: 'convertLegacy' }],
+    undefined
+  );
+});
+
 it('sets the deck master background from the 美化 tab instead of a placeholder', async () => {
   render(workspace());
   fireEvent.click(screen.getByRole('tab', { name: '美化' }));
