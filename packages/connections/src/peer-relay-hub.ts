@@ -191,6 +191,9 @@ export class PeerRelayHub {
       // before installing the bounded binary stream below.
       ws.removeAllListeners('message');
       send(ws, { version: 1, type: 'channel-ready' });
+      const stream = createWebSocketStream(ws, { highWaterMark: 32768 });
+      stream.on('error', c.close);
+      streams.push(stream);
       let bytes = 0;
       ws.on('message', (data, binary) => {
         bytes += Buffer.isBuffer(data)
@@ -203,22 +206,21 @@ export class PeerRelayHub {
           bytes > 2 * 1024 * 1024 ||
           ws.bufferedAmount > 262144 ||
           peer.bufferedAmount > 262144
-        )
+        ) {
           c.close();
+          return;
+        }
+        setImmediate(() => {
+          if (ws.bufferedAmount > 262144 || peer.bufferedAmount > 262144) c.close();
+        });
       });
-      const stream = createWebSocketStream(ws, { highWaterMark: 32768 });
-      stream.on('error', c.close);
-      streams.push(stream);
     }
     pipeline(streams[0]!, streams[1]!, () => c.close());
     pipeline(streams[1]!, streams[0]!, () => c.close());
   }
 
   private watch(socket: WebSocket, valid: () => Promise<boolean>): void {
-    if (socket.readyState !== socket.OPEN) {
-      socket.terminate();
-      return;
-    }
+    socket.on('error', () => socket.terminate());
     let checking = false;
     let alive = true;
     socket.on('pong', () => {
@@ -250,7 +252,6 @@ export class PeerRelayHub {
     }, 1000);
     timer.unref();
     socket.once('close', () => clearInterval(timer));
-    socket.on('error', () => socket.terminate());
   }
   close(): void {
     this.closed = true;

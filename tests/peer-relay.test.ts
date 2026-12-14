@@ -317,7 +317,7 @@ class FakeRelaySocket extends EventEmitter {
   protocol = PEER_RELAY_PROTOCOL;
   bufferedAmount = 0;
   readonly sent: unknown[] = [];
-  closedWith: { code?: number; reason?: string } | null = null;
+  closedWith: { code?: number | undefined; reason?: string | undefined } | null = null;
   terminated = false;
   pings = 0;
 
