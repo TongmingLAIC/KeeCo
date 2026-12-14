@@ -302,9 +302,15 @@ it('applies a spreadsheet cell format in the read-only preview', async () => {
                   bold: true,
                   italic: true,
                   underline: true,
+                  doubleUnderline: true,
+                  strike: true,
                   textColor: '#FF0000',
                   fillColor: '#FFF3CC',
-                  align: 'center'
+                  align: 'center',
+                  indent: 2,
+                  readingOrder: 2,
+                  vertAlign: 'superscript',
+                  border: 'medium'
                 }
               },
               { cell: 'B1', value: '普通', calculation: '' }
@@ -319,10 +325,15 @@ it('applies a spreadsheet cell format in the read-only preview', async () => {
   const styled = (screen.getByText('标题').closest('td') as HTMLTableCellElement).style;
   expect(styled.fontWeight).toBe('700');
   expect(styled.fontStyle).toBe('italic');
-  expect(styled.textDecoration).toBe('underline');
+  expect(styled.textDecoration).toBe('underline line-through');
+  expect(styled.textDecorationStyle).toBe('double');
   expect(styled.color).toBe('rgb(255, 0, 0)');
   expect(styled.backgroundColor).toBe('rgb(255, 243, 204)');
   expect(styled.textAlign).toBe('center');
+  expect(styled.paddingInlineStart).toBe('6ch');
+  expect(styled.direction).toBe('rtl');
+  expect(styled.verticalAlign).toBe('super');
+  expect(styled.border).toBe('2px solid');
   const plain = (screen.getByText('普通').closest('td') as HTMLTableCellElement).style;
   expect(plain.fontWeight).toBe('');
 });
