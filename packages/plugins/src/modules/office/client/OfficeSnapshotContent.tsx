@@ -259,22 +259,33 @@ function WordSnapshot({
                   : undefined
               }
             />
-            {page.map((block) => {
-              if (block.type === 'paragraph') return paragraph(block);
-              const id = block.type === 'table' ? block.blockId : block.table;
-              if (!id || tables.has(id)) return null;
-              const table = written.find((item) => item.type === 'table' && item.blockId === id);
-              if (table?.parentTable) return null;
-              tables.add(id);
-              return (
-                <OfficeWordTable
-                  key={id}
-                  table={table ?? { blockId: id, type: 'table' }}
-                  blocks={written}
-                  renderParagraph={paragraph}
-                />
-              );
-            })}
+            <div
+              style={
+                layout?.columns && layout.columns > 1
+                  ? {
+                      columnCount: layout.columns,
+                      columnGap: `${layout.columnSpacePt ?? 36}pt`
+                    }
+                  : undefined
+              }
+            >
+              {page.map((block) => {
+                if (block.type === 'paragraph') return paragraph(block);
+                const id = block.type === 'table' ? block.blockId : block.table;
+                if (!id || tables.has(id)) return null;
+                const table = written.find((item) => item.type === 'table' && item.blockId === id);
+                if (table?.parentTable) return null;
+                tables.add(id);
+                return (
+                  <OfficeWordTable
+                    key={id}
+                    table={table ?? { blockId: id, type: 'table' }}
+                    blocks={written}
+                    renderParagraph={paragraph}
+                  />
+                );
+              })}
+            </div>
             {(() => {
               const notes = notesOnPage(page);
               return notes.length ? (
