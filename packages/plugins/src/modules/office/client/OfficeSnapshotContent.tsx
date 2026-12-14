@@ -751,6 +751,11 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                             {text}
                           </span>
                         )}
+                        {value?.truncated ? (
+                          <StatusNotice as="span" tone="info" role="status">
+                            {interfaceCopy('内容未完整载入')}
+                          </StatusNotice>
+                        ) : null}
                       </td>
                     );
                   })}
