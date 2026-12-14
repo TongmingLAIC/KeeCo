@@ -201,3 +201,17 @@ it('scales the printed table by the sheet page scale', () => {
   const table = container.querySelector<HTMLTableElement>('.office-sheet-print-table')!;
   expect(table.style.zoom).toBe('0.8');
 });
+
+it('desaturates the printed table when the sheet prints in black and white', () => {
+  const mono = { ...sheet, printBlackAndWhite: true } as unknown as XlsxSheet;
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={mono}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const table = container.querySelector<HTMLTableElement>('.office-sheet-print-table')!;
+  expect(table.style.filter).toBe('grayscale(1)');
+});
