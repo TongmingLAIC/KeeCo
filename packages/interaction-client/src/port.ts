@@ -122,6 +122,8 @@ export class InteractionClient {
     const raw = await this.transport.request('interaction.state', { resourceId });
     const parsed = stateResponseSchema.safeParse(raw);
     if (!parsed.success) return { code: 'contract_error', detail: 'state answer failed schema' };
+    if (parsed.data.resourceId !== resourceId)
+      return { code: 'contract_error', detail: 'state answer resourceId mismatch' };
     const facts: StateFacts = parsed.data;
     const projected = projectClientState({
       facts,
