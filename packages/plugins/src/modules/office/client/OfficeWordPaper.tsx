@@ -107,7 +107,9 @@ export function OfficeWordPaper({
           borderBottom: format.border === 'horizontal' ? '1px solid currentColor' : undefined,
           // A column break flows the following content into the next column of a
           // multi-column section; a single-column body ignores it.
-          ...(block.columnBreak ? { breakAfter: 'column' as const } : {})
+          ...(block.columnBreak ? { breakAfter: 'column' as const } : {}),
+          // A nested list item steps in by its level, matching the grid's indent.
+          ...(block.list?.level ? { paddingInlineStart: `${block.list.level * 1.5}em` } : {})
         }}
       >
         {block.list?.label ? (
