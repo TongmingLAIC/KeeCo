@@ -665,10 +665,11 @@ describe('WP06 InteractionClient over an injected transport (§3.2)', () => {
 describe('interaction-client boundary guards', () => {
   it('compares ticket expiry by parsed epoch timestamp and rejects malformed timestamps', () => {
     const ticket = {
-      ticketId: 'tkt_epoch',
+      ticketRef: 'tkt_epoch',
+      audience: 'account' as const,
       resourceId: 'res-1',
       fence: 3,
-      transport: 'snapshot' as const,
+      transport: 'cdp-screencast' as const,
       expiresAt: '2026-12-13T15:00:00+02:00'
     };
     expect(ticketUsable(ticket, '2026-12-13T14:00:00Z', { resourceId: 'res-1', fence: 3 })).toBe(
@@ -701,20 +702,8 @@ describe('interaction-client boundary guards', () => {
   });
 
   it('refuses non-positive or non-finite transform scale with transform_stale', () => {
-    const baseContext = {
-      frameRef: 'frame-1',
-      target: target(),
-      transform: {
-        transformRevision: 1,
-        logicalWidth: 800,
-        logicalHeight: 600,
-        scale: -2,
-        origin: { x: 100, y: 100 },
-        rotation: '0' as const
-      }
-    };
     for (const badScale of [-2, 0, Number.NaN, Number.POSITIVE_INFINITY]) {
-      const ctx = { ...baseContext, transform: { ...baseContext.transform, scale: badScale } };
+      const ctx = context({ transform: { ...transform(), scale: badScale } });
       expect(
         mapClientInput(
           { type: 'pointer', x: 10, y: 10, action: 'click' },
