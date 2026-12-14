@@ -243,6 +243,43 @@ it('shows the formula or hides a zero in the snapshot per the sheet view', async
   expect(texts[1]).toBe('');
 });
 
+it('lays out the snapshot right-to-left when the sheet sets rightToLeft', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 5, columnCount: 5, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 5,
+            columnCount: 5,
+            rightToLeft: true,
+            cells: [{ cell: 'A1', value: 'A1-值' }]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('A1-值');
+  const table = document.querySelector('.office-snapshot-grid table') as HTMLTableElement;
+  expect(table.style.direction).toBe('rtl');
+});
+
 it('keeps the selected snapshot slide when its position changes', async () => {
   const snapshot = (version: number, ids: string[]): OfficeDocument => ({
     documentId: 'slides',

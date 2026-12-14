@@ -397,7 +397,11 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
         </ContentLoadingIsolation>
       ) : (
         <div className="office-snapshot-grid">
-          <table>
+          <table
+            // sheetView@rightToLeft lays the sheet out right-to-left, so column
+            // A sits at the right and the row-number column at the edge.
+            style={current?.sheet?.rightToLeft ? { direction: 'rtl' } : undefined}
+          >
             <colgroup>
               <col />
               {Array.from({ length: columns }, (_, column) => {
