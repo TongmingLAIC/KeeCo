@@ -187,3 +187,17 @@ it('leaves the print page untouched when the sheet has no page setup', () => {
   );
   expect(container.querySelector('style')).toBeNull();
 });
+
+it('scales the printed table by the sheet page scale', () => {
+  const scaled = { ...sheet, pageScale: 80 } as unknown as XlsxSheet;
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={scaled}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const table = container.querySelector<HTMLTableElement>('.office-sheet-print-table')!;
+  expect(table.style.zoom).toBe('0.8');
+});
