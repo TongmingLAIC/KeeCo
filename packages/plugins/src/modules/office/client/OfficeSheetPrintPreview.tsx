@@ -4,6 +4,7 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useRef, type CSSProperties } from 'react';
 import type { XlsxCellFormat, XlsxSheet } from '@keeco/shared/api/types/office';
 import {
+  sheetCellTextAlign,
   sheetColumnName,
   sheetDiagonalBorderImage,
   sheetFillPatternImage,
@@ -228,7 +229,7 @@ export function OfficeSheetPrintPreview({
                   .filter(Boolean)
                   .join(', ') || undefined,
               backgroundSize: fillPattern?.size,
-              textAlign: format.align as CSSProperties['textAlign'],
+              textAlign: sheetCellTextAlign(format.align),
               verticalAlign:
                 format.vertAlign === 'superscript'
                   ? 'super'

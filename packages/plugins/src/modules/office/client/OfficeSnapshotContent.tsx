@@ -33,6 +33,7 @@ import {
 import { sheetCellPosition } from '@keeco/plugins/documents/client/officeSheetWindow';
 import {
   officeSheetTabs,
+  sheetCellTextAlign,
   sheetColumnName,
   sheetDiagonalBorderImage,
   sheetFillPatternImage,
@@ -725,7 +726,7 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                               .filter(Boolean)
                               .join(', ') || undefined,
                           backgroundSize: fillPattern?.size,
-                          textAlign: format?.align as CSSProperties['textAlign'],
+                          textAlign: sheetCellTextAlign(format?.align),
                           verticalAlign:
                             format?.vertAlign === 'superscript'
                               ? 'super'
