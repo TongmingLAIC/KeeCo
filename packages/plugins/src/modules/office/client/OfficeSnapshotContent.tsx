@@ -18,9 +18,13 @@ import { wordFontFamily, wordTextStyle } from './OfficeWordText';
 import { wordParagraphStyle } from './OfficeWordStyle';
 import { OfficeWordTable } from './OfficeWordTable';
 import { OfficeWordContent, type WordImage } from './OfficeWordContent';
+import { OfficeWordPageStory } from './OfficeWordPageStory';
 import { OfficeWordImage } from '@keeco/plugins/documents/client/OfficeWordImage';
 import type { DocxBlock, OfficeDocument, XlsxSheet } from '@keeco/shared/api/types/office';
-import { officeWordPages } from '@keeco/plugins/documents/client/OfficeWordTools';
+import {
+  officeWordPages,
+  sectionFirstPages
+} from '@keeco/plugins/documents/client/OfficeWordTools';
 import { sheetCellPosition } from '@keeco/plugins/documents/client/officeSheetWindow';
 import {
   officeSheetTabs,
@@ -111,6 +115,7 @@ function WordSnapshot({
   const writing = useOfficeWordWriting(blocks, view.version, Boolean(live), following);
   const written = writing?.blocks ?? blocks;
   const pages = officeWordPages(written);
+  const sectionFirst = sectionFirstPages(pages);
   const programmaticTop = useRef<number | undefined>(undefined);
   useLayoutEffect(() => {
     const node = reader.current;
@@ -213,6 +218,22 @@ function WordSnapshot({
             fontFamily: wordFontFamily({})
           }}
         >
+          <OfficeWordPageStory
+            kind="header"
+            label={interfaceCopy('页眉')}
+            paragraphs={
+              (sectionFirst[index]
+                ? inspect.pageStories?.[page[0]?.sectionIndex ?? 0]?.firstHeader
+                : undefined) ??
+              ((index + 1) % 2 === 0
+                ? inspect.pageStories?.[page[0]?.sectionIndex ?? 0]?.evenHeader
+                : undefined) ??
+              inspect.pageStories?.[page[0]?.sectionIndex ?? 0]?.header
+            }
+            pageNumber={index + 1}
+            pageNumberFormat={layout?.pageNumberFormat}
+            pageNumberStart={layout?.pageNumberStart}
+          />
           {page.map((block) => {
             if (block.type === 'paragraph') return paragraph(block);
             const id = block.type === 'table' ? block.blockId : block.table;
@@ -241,6 +262,22 @@ function WordSnapshot({
               </ol>
             ) : null;
           })()}
+          <OfficeWordPageStory
+            kind="footer"
+            label={interfaceCopy('页脚')}
+            paragraphs={
+              (sectionFirst[index]
+                ? inspect.pageStories?.[page.at(-1)?.sectionIndex ?? 0]?.firstFooter
+                : undefined) ??
+              ((index + 1) % 2 === 0
+                ? inspect.pageStories?.[page.at(-1)?.sectionIndex ?? 0]?.evenFooter
+                : undefined) ??
+              inspect.pageStories?.[page.at(-1)?.sectionIndex ?? 0]?.footer
+            }
+            pageNumber={index + 1}
+            pageNumberFormat={layout?.pageNumberFormat}
+            pageNumberStart={layout?.pageNumberStart}
+          />
         </article>
       ))}
       {inspect.partial ? (
