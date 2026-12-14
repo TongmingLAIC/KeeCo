@@ -376,6 +376,52 @@ export function WordReader({
     if (block.type === 'table' && block.cells) {
       const rows = [...new Set(block.cells.map((cell) => cell.row))].sort((a, b) => a - b);
       const rowStyleAt = (row: number) => block.rowStyles?.find((style) => style.row === row);
+      // Leading tblHeader rows repeat on every page; HTML repeats a <thead>.
+      let headerRowCount = 0;
+      while (headerRowCount < rows.length && rowStyleAt(rows[headerRowCount]!)?.repeatHeader) {
+        headerRowCount++;
+      }
+      const renderRow = (row: number) => (
+        <tr
+          key={row}
+          style={{
+            ...(rowStyleAt(row)?.heightPt && rowStyleAt(row)!.heightRule !== 'auto'
+              ? { height: `${rowStyleAt(row)!.heightPt}pt` }
+              : {}),
+            // cantSplit keeps the whole row on one page across a print break.
+            ...(rowStyleAt(row)?.cantSplit ? { breakInside: 'avoid' as const } : {})
+          }}
+        >
+          {block
+            .cells!.filter((cell) => cell.row === row && !cell.mergedInto)
+            .sort((a, b) => a.column - b.column)
+            .map((cell) => (
+              <td
+                key={cell.column}
+                rowSpan={cell.rowSpan}
+                colSpan={cell.columnSpan}
+                style={{
+                  background: cell.background ? `#${cell.background}` : undefined,
+                  verticalAlign: cell.verticalAlign,
+                  // A cell's own tcMar (or the table's tblCellMar) is its
+                  // inset; a boxed cell frames itself in the ink colour.
+                  padding:
+                    cell.cellMarginPt !== undefined
+                      ? `${cell.cellMarginPt}pt`
+                      : block.cellMarginsPt
+                        ? `${block.cellMarginsPt.top ?? 0}pt ${block.cellMarginsPt.right ?? 0}pt ${block.cellMarginsPt.bottom ?? 0}pt ${block.cellMarginsPt.left ?? 0}pt`
+                        : undefined,
+                  border: cell.border === 'box' ? '1px solid currentColor' : undefined
+                }}
+              >
+                {cell.children.map((item) => {
+                  const child = byId.get(item.blockId);
+                  return child ? renderBlock(child, next) : null;
+                })}
+              </td>
+            ))}
+        </tr>
+      );
       return (
         <table
           key={block.blockId}
@@ -420,49 +466,10 @@ export function WordReader({
               </colgroup>
             ) : null;
           })()}
-          <tbody>
-            {rows.map((row) => (
-              <tr
-                key={row}
-                style={{
-                  ...(rowStyleAt(row)?.heightPt && rowStyleAt(row)!.heightRule !== 'auto'
-                    ? { height: `${rowStyleAt(row)!.heightPt}pt` }
-                    : {}),
-                  // cantSplit keeps the whole row on one page across a print break.
-                  ...(rowStyleAt(row)?.cantSplit ? { breakInside: 'avoid' as const } : {})
-                }}
-              >
-                {block
-                  .cells!.filter((cell) => cell.row === row && !cell.mergedInto)
-                  .sort((a, b) => a.column - b.column)
-                  .map((cell) => (
-                    <td
-                      key={cell.column}
-                      rowSpan={cell.rowSpan}
-                      colSpan={cell.columnSpan}
-                      style={{
-                        background: cell.background ? `#${cell.background}` : undefined,
-                        verticalAlign: cell.verticalAlign,
-                        // A cell's own tcMar (or the table's tblCellMar) is its
-                        // inset; a boxed cell frames itself in the ink colour.
-                        padding:
-                          cell.cellMarginPt !== undefined
-                            ? `${cell.cellMarginPt}pt`
-                            : block.cellMarginsPt
-                              ? `${block.cellMarginsPt.top ?? 0}pt ${block.cellMarginsPt.right ?? 0}pt ${block.cellMarginsPt.bottom ?? 0}pt ${block.cellMarginsPt.left ?? 0}pt`
-                              : undefined,
-                        border: cell.border === 'box' ? '1px solid currentColor' : undefined
-                      }}
-                    >
-                      {cell.children.map((item) => {
-                        const child = byId.get(item.blockId);
-                        return child ? renderBlock(child, next) : null;
-                      })}
-                    </td>
-                  ))}
-              </tr>
-            ))}
-          </tbody>
+          {headerRowCount > 0 ? (
+            <thead>{rows.slice(0, headerRowCount).map((row) => renderRow(row))}</thead>
+          ) : null}
+          <tbody>{rows.slice(headerRowCount).map((row) => renderRow(row))}</tbody>
         </table>
       );
     }
