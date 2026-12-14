@@ -30,6 +30,7 @@ import './OfficeReadOnlyPreview.css';
 import { z } from 'zod';
 import { useOfficeSheetWindow } from './useOfficeSheetWindow';
 import { OfficeSheetCellText } from './OfficeSheetCellText';
+import { sheetReferenceRange } from './officeSheetEditing';
 import { FileDownloadButton } from './FileDownloadButton';
 import {
   useOfficeViewState,
@@ -588,6 +589,17 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
   );
   const rows = [...new Set(cells.map((cell) => cell.row))].sort((a, b) => a - b);
   const values = new Map(cells.map((cell) => [`${cell.column}${cell.row}`, cell]));
+  // Merged areas collapse into one spanning cell; the covered cells are skipped
+  // so the table keeps the same spans as the sheet.
+  const merges = (sheet.mergedCells ?? [])
+    .map((ref) => sheetReferenceRange(ref))
+    .filter((area): area is NonNullable<typeof area> => Boolean(area));
+  const mergeAt = (column: string, row: number) => {
+    const index = columnNumber(column);
+    return merges.find(
+      (area) => index >= area.left && index <= area.right && row >= area.top && row <= area.bottom
+    );
+  };
   const cellStyle = (format: XlsxCellFormat | undefined): CSSProperties => {
     if (!format) return {};
     return {
@@ -656,13 +668,23 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
               <th scope="row">{row}</th>
               {columns.map((column) => {
                 const cell = values.get(`${column}${row}`);
+                const merge = mergeAt(column, row);
+                // A covered (non-anchor) cell of a merged area is dropped; the
+                // anchor spans the whole area.
+                if (merge && (merge.left !== columnNumber(column) || merge.top !== row))
+                  return null;
                 const text =
                   cell?.calculation === 'deferred'
                     ? interfaceCopy('待重算')
                     : (cell?.displayValue ?? cell?.value ?? '');
                 const rotation = cell?.format?.textRotation;
                 return (
-                  <td key={column} style={cellStyle(cell?.format)}>
+                  <td
+                    key={column}
+                    rowSpan={merge ? merge.bottom - merge.top + 1 : undefined}
+                    colSpan={merge ? merge.right - merge.left + 1 : undefined}
+                    style={cellStyle(cell?.format)}
+                  >
                     {rotation ? (
                       <OfficeSheetCellText text={text} rotation={rotation} style={{}} />
                     ) : (
