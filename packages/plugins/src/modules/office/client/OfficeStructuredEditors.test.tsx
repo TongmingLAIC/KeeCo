@@ -6788,6 +6788,34 @@ it('inserts a table of contents after a leading title paragraph', async () => {
   );
 });
 
+it('pulls grid header and footer to their edge distances', async () => {
+  view.result!.inspect = {
+    ...view.result!.inspect,
+    pageLayout: {
+      pageSize: 'A4',
+      orientation: 'portrait',
+      widthPt: 595.3,
+      heightPt: 841.9,
+      marginTopPt: 72,
+      marginBottomPt: 72,
+      marginLeftPt: 90,
+      marginRightPt: 90,
+      headerDistancePt: 36,
+      footerDistancePt: 40
+    },
+    pageStories: [
+      { header: [{ runs: [{ text: '页眉' }] }], footer: [{ runs: [{ text: '页脚' }] }] }
+    ],
+    blocks: [{ blockId: 'p1', type: 'paragraph', text: '正文', editable: true }]
+  };
+  render(<OfficeDocumentEditor documentId="word" name="距离.docx" onClose={() => {}} />);
+  await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  const header = document.querySelector('.office-word-story.is-header') as HTMLElement;
+  const footer = document.querySelector('.office-word-story.is-footer') as HTMLElement;
+  expect(header.style.marginTop).toBe('-36pt');
+  expect(footer.style.marginBottom).toBe('-32pt');
+});
+
 it('widens the inside margin for a gutter and mirrors it on even grid pages', async () => {
   view.result!.inspect = {
     ...view.result!.inspect,
