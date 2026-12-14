@@ -5282,7 +5282,14 @@ export function OfficeTextEditor({
                 paddingBottom: `${session.document?.result?.inspect?.pageLayout?.marginBottomPt ?? 72}pt`,
                 paddingLeft: `${session.document?.result?.inspect?.pageLayout?.marginLeftPt ?? 90}pt`,
                 paddingRight: `${session.document?.result?.inspect?.pageLayout?.marginRightPt ?? 90}pt`,
-                background: session.document?.result?.inspect?.documentBackground
+                background: session.document?.result?.inspect?.documentBackground,
+                // A page border frames every edge just inside the page edge; an
+                // inset outline keeps it out of the text margin, matching the
+                // presentation paper. Web layout drops the page box, so skip it.
+                ...(wordLayout !== 'web' &&
+                session.document?.result?.inspect?.pageLayout?.pageBorder === 'box'
+                  ? { outline: '1px solid currentColor', outlineOffset: '-8px' }
+                  : {})
               }}
             >
               <OfficeWordPageStory
