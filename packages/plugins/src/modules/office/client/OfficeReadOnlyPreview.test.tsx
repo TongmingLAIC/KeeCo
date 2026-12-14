@@ -392,6 +392,33 @@ it('applies a spreadsheet cell format in the read-only preview', async () => {
   expect(plain.fontWeight).toBe('');
 });
 
+it('collapses a merged area into one spanning cell in the read-only sheet', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '合并',
+            rowCount: 2,
+            columnCount: 3,
+            mergedCells: ['A1:C1'],
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [{ cell: 'A1', value: '合并标题', calculation: '' }]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="合并.xlsx" documentId={base.documentId} />);
+  await screen.findByRole('table', { name: '合并' });
+  const title = screen.getByText('合并标题').closest('td') as HTMLTableCellElement;
+  expect(title.colSpan).toBe(3);
+});
+
 it('rotates a read-only sheet cell by its text rotation', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,
