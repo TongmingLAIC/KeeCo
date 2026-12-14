@@ -322,6 +322,23 @@ it('prints a cell with its indent, reading order and superscript', () => {
   expect(cell.style.verticalAlign).toBe('super');
 });
 
+it('prints a cell fill pattern and diagonal rule', () => {
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={new Map([['A1', { value: '斜线' }]])}
+      cellFormat={() => ({ fillPattern: 'lightUp', diagonalBorder: 'down' })}
+      onClose={() => {}}
+    />
+  );
+  const cell = [...container.querySelectorAll<HTMLTableCellElement>('td')].find(
+    (td) => td.textContent === '斜线'
+  )!;
+  // The diagonal stroke layers over the fill pattern.
+  expect(cell.style.backgroundImage).toContain('linear-gradient(');
+  expect(cell.style.backgroundImage).toContain('repeating-linear-gradient(45deg');
+});
+
 it('skips hidden rows and columns, including auto-filter-hidden rows', () => {
   const hidden = {
     ...sheet,
