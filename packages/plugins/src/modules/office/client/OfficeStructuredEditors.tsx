@@ -5266,117 +5266,125 @@ export function OfficeTextEditor({
               marginRightPt={session.document?.result?.inspect?.pageLayout?.marginRightPt ?? 90}
             />
           ) : null}
-          {officeWordPages(blocks).map((pageBlocks, pageIndex) => (
-            <article
-              key={pageIndex}
-              className="office-word-paper"
-              aria-label={interfaceCopy('文档第 {{v0}} 页', { v0: pageIndex + 1 })}
-              style={{
-                // Web layout drops the fixed page box so text reflows to the sheet.
-                width: wordLayout === 'web' ? undefined : inspectWordWidth(session),
-                minHeight:
-                  wordLayout === 'web'
-                    ? 0
-                    : `${session.document?.result?.inspect?.pageLayout?.heightPt ?? 841.9}pt`,
-                paddingTop: `${session.document?.result?.inspect?.pageLayout?.marginTopPt ?? 72}pt`,
-                paddingBottom: `${session.document?.result?.inspect?.pageLayout?.marginBottomPt ?? 72}pt`,
-                paddingLeft: `${session.document?.result?.inspect?.pageLayout?.marginLeftPt ?? 90}pt`,
-                paddingRight: `${session.document?.result?.inspect?.pageLayout?.marginRightPt ?? 90}pt`,
-                background: session.document?.result?.inspect?.documentBackground,
-                // A page border frames every edge just inside the page edge; an
-                // inset outline keeps it out of the text margin, matching the
-                // presentation paper. Web layout drops the page box, so skip it.
-                ...(wordLayout !== 'web' &&
-                session.document?.result?.inspect?.pageLayout?.pageBorder === 'box'
-                  ? { outline: '1px solid currentColor', outlineOffset: '-8px' }
-                  : {})
-              }}
-            >
-              <OfficeWordPageStory
-                kind="header"
-                label={interfaceCopy('页眉')}
-                paragraphs={
-                  (wordSectionFirst[pageIndex]
-                    ? session.document?.result?.inspect?.pageStories?.[
-                        pageBlocks[0]?.sectionIndex ?? 0
-                      ]?.firstHeader
-                    : undefined) ??
-                  ((pageIndex + 1) % 2 === 0
-                    ? session.document?.result?.inspect?.pageStories?.[
-                        pageBlocks[0]?.sectionIndex ?? 0
-                      ]?.evenHeader
-                    : undefined) ??
-                  session.document?.result?.inspect?.pageStories?.[pageBlocks[0]?.sectionIndex ?? 0]
-                    ?.header
-                }
-                pageNumber={pageIndex + 1}
-                pageNumberFormat={session.document?.result?.inspect?.pageLayout?.pageNumberFormat}
-                pageNumberStart={session.document?.result?.inspect?.pageLayout?.pageNumberStart}
-              />
-              {pageBlocks.map((block) => {
-                if (block.type === 'paragraph') return renderParagraph(block);
-                const tableId = block.type === 'table' ? block.blockId : block.table;
-                if (!tableId || renderedTables.has(tableId)) return null;
-                const table = blocks.find(
-                  (item) => item.blockId === tableId && item.type === 'table'
-                );
-                if (table?.parentTable) return null;
-                renderedTables.add(tableId);
-                return (
-                  <OfficeWordTable
-                    key={tableId}
-                    table={table ?? { blockId: tableId, type: 'table' }}
-                    blocks={blocks}
-                    renderParagraph={renderParagraph}
-                  />
-                );
-              })}
-              {(() => {
-                const seen = new Set<string>();
-                const entries = pageBlocks.flatMap((block) =>
-                  (block.runs ?? []).flatMap((run) => {
-                    if (!run.note) return [];
-                    const key = `${run.note.kind}:${run.note.id}`;
-                    if (seen.has(key)) return [];
-                    seen.add(key);
-                    return [{ key, number: noteIndex.number[key], text: noteIndex.text[key] }];
-                  })
-                );
-                if (!entries.length) return null;
-                return (
-                  <ol className="office-word-footnotes" aria-label={interfaceCopy('脚注')}>
-                    {entries.map((entry) => (
-                      <li key={entry.key}>
-                        <sup>{entry.number}</sup> {entry.text}
-                      </li>
-                    ))}
-                  </ol>
-                );
-              })()}
-              <OfficeWordPageStory
-                kind="footer"
-                label={interfaceCopy('页脚')}
-                paragraphs={
-                  (wordSectionFirst[pageIndex]
-                    ? session.document?.result?.inspect?.pageStories?.[
-                        pageBlocks.at(-1)?.sectionIndex ?? 0
-                      ]?.firstFooter
-                    : undefined) ??
-                  ((pageIndex + 1) % 2 === 0
-                    ? session.document?.result?.inspect?.pageStories?.[
-                        pageBlocks.at(-1)?.sectionIndex ?? 0
-                      ]?.evenFooter
-                    : undefined) ??
-                  session.document?.result?.inspect?.pageStories?.[
-                    pageBlocks.at(-1)?.sectionIndex ?? 0
-                  ]?.footer
-                }
-                pageNumber={pageIndex + 1}
-                pageNumberFormat={session.document?.result?.inspect?.pageLayout?.pageNumberFormat}
-                pageNumberStart={session.document?.result?.inspect?.pageLayout?.pageNumberStart}
-              />
-            </article>
-          ))}
+          {officeWordPages(blocks).map((pageBlocks, pageIndex) => {
+            // The binding gutter widens the inside margin; mirror margins keep
+            // the inside edge on the binding side (odd pages left, even right),
+            // matching the presentation paper.
+            const layout = session.document?.result?.inspect?.pageLayout;
+            const marginLeft = layout?.marginLeftPt ?? 90;
+            const marginRight = layout?.marginRightPt ?? 90;
+            const gutter = layout?.gutterPt ?? 0;
+            const mirrored = Boolean(layout?.mirrorMargins) && (pageIndex + 1) % 2 === 0;
+            return (
+              <article
+                key={pageIndex}
+                className="office-word-paper"
+                aria-label={interfaceCopy('文档第 {{v0}} 页', { v0: pageIndex + 1 })}
+                style={{
+                  // Web layout drops the fixed page box so text reflows to the sheet.
+                  width: wordLayout === 'web' ? undefined : inspectWordWidth(session),
+                  minHeight: wordLayout === 'web' ? 0 : `${layout?.heightPt ?? 841.9}pt`,
+                  paddingTop: `${layout?.marginTopPt ?? 72}pt`,
+                  paddingBottom: `${layout?.marginBottomPt ?? 72}pt`,
+                  paddingLeft: `${mirrored ? marginRight : marginLeft + gutter}pt`,
+                  paddingRight: `${mirrored ? marginLeft + gutter : marginRight}pt`,
+                  background: session.document?.result?.inspect?.documentBackground,
+                  // A page border frames every edge just inside the page edge; an
+                  // inset outline keeps it out of the text margin, matching the
+                  // presentation paper. Web layout drops the page box, so skip it.
+                  ...(wordLayout !== 'web' &&
+                  session.document?.result?.inspect?.pageLayout?.pageBorder === 'box'
+                    ? { outline: '1px solid currentColor', outlineOffset: '-8px' }
+                    : {})
+                }}
+              >
+                <OfficeWordPageStory
+                  kind="header"
+                  label={interfaceCopy('页眉')}
+                  paragraphs={
+                    (wordSectionFirst[pageIndex]
+                      ? session.document?.result?.inspect?.pageStories?.[
+                          pageBlocks[0]?.sectionIndex ?? 0
+                        ]?.firstHeader
+                      : undefined) ??
+                    ((pageIndex + 1) % 2 === 0
+                      ? session.document?.result?.inspect?.pageStories?.[
+                          pageBlocks[0]?.sectionIndex ?? 0
+                        ]?.evenHeader
+                      : undefined) ??
+                    session.document?.result?.inspect?.pageStories?.[
+                      pageBlocks[0]?.sectionIndex ?? 0
+                    ]?.header
+                  }
+                  pageNumber={pageIndex + 1}
+                  pageNumberFormat={session.document?.result?.inspect?.pageLayout?.pageNumberFormat}
+                  pageNumberStart={session.document?.result?.inspect?.pageLayout?.pageNumberStart}
+                />
+                {pageBlocks.map((block) => {
+                  if (block.type === 'paragraph') return renderParagraph(block);
+                  const tableId = block.type === 'table' ? block.blockId : block.table;
+                  if (!tableId || renderedTables.has(tableId)) return null;
+                  const table = blocks.find(
+                    (item) => item.blockId === tableId && item.type === 'table'
+                  );
+                  if (table?.parentTable) return null;
+                  renderedTables.add(tableId);
+                  return (
+                    <OfficeWordTable
+                      key={tableId}
+                      table={table ?? { blockId: tableId, type: 'table' }}
+                      blocks={blocks}
+                      renderParagraph={renderParagraph}
+                    />
+                  );
+                })}
+                {(() => {
+                  const seen = new Set<string>();
+                  const entries = pageBlocks.flatMap((block) =>
+                    (block.runs ?? []).flatMap((run) => {
+                      if (!run.note) return [];
+                      const key = `${run.note.kind}:${run.note.id}`;
+                      if (seen.has(key)) return [];
+                      seen.add(key);
+                      return [{ key, number: noteIndex.number[key], text: noteIndex.text[key] }];
+                    })
+                  );
+                  if (!entries.length) return null;
+                  return (
+                    <ol className="office-word-footnotes" aria-label={interfaceCopy('脚注')}>
+                      {entries.map((entry) => (
+                        <li key={entry.key}>
+                          <sup>{entry.number}</sup> {entry.text}
+                        </li>
+                      ))}
+                    </ol>
+                  );
+                })()}
+                <OfficeWordPageStory
+                  kind="footer"
+                  label={interfaceCopy('页脚')}
+                  paragraphs={
+                    (wordSectionFirst[pageIndex]
+                      ? session.document?.result?.inspect?.pageStories?.[
+                          pageBlocks.at(-1)?.sectionIndex ?? 0
+                        ]?.firstFooter
+                      : undefined) ??
+                    ((pageIndex + 1) % 2 === 0
+                      ? session.document?.result?.inspect?.pageStories?.[
+                          pageBlocks.at(-1)?.sectionIndex ?? 0
+                        ]?.evenFooter
+                      : undefined) ??
+                    session.document?.result?.inspect?.pageStories?.[
+                      pageBlocks.at(-1)?.sectionIndex ?? 0
+                    ]?.footer
+                  }
+                  pageNumber={pageIndex + 1}
+                  pageNumberFormat={session.document?.result?.inspect?.pageLayout?.pageNumberFormat}
+                  pageNumberStart={session.document?.result?.inspect?.pageLayout?.pageNumberStart}
+                />
+              </article>
+            );
+          })}
         </div>
       </OfficeWordTools>
       {wordPresenting && active ? (
