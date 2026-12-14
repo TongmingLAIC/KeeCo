@@ -35,6 +35,28 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Floating charts print below the value grid so the printed sheet still shows
+   them; the table itself cannot carry the absolute chart overlay. */
+.office-sheet-print-charts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 12px;
+}
+.office-sheet-print-chart {
+  margin: 0;
+  max-width: 360px;
+}
+.office-sheet-print-chart img {
+  max-width: 100%;
+  height: auto;
+}
+.office-sheet-print-chart figcaption {
+  margin-top: 4px;
+  font-size: 12px;
+  text-align: center;
+  color: var(--keeco-color-text-secondary);
+}
 /* printOptions@gridLines=false drops the cell grid; cells that carry their own
    border still show it, matching Excel. */
 .office-sheet-print-table.is-gridlines-hidden td {
