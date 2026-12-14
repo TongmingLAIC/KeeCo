@@ -43,6 +43,18 @@
   max-width: 100%;
   height: auto;
 }
+.office-readonly-content .office-word-note-ref {
+  font-size: 0.7em;
+  vertical-align: super;
+  line-height: 0;
+}
+.office-readonly-content .office-word-present-footnotes {
+  margin-top: var(--keeco-space-3);
+  padding-top: var(--keeco-space-2);
+  border-top: 1px solid var(--keeco-color-border);
+  font-size: var(--keeco-font-caption);
+  color: var(--keeco-color-text-secondary);
+}
 
 .office-bytes-slide {
   display: block;

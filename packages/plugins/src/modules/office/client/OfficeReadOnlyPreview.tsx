@@ -332,6 +332,7 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
           document={document}
           blocks={inspect?.blocks ?? []}
           background={inspect?.documentBackground}
+          notes={inspect?.notes}
         />
       ) : document?.format === 'xlsx' && foreground ? (
         <SheetWindowReader
@@ -354,11 +355,13 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
 export function WordReader({
   document,
   blocks,
-  background
+  background,
+  notes
 }: {
   document?: OfficeDocument;
   blocks: DocxBlock[];
   background?: string;
+  notes?: Array<{ id: number; kind: 'footnote' | 'endnote'; text: string }>;
 }) {
   const [position, setPosition] = useOfficeViewState(
     document?.documentId,
@@ -381,6 +384,18 @@ export function WordReader({
     )
   );
   const byId = new Map(blocks.map((block) => [block.blockId, block]));
+  // Number note references in document order per kind and index their text, so
+  // the superscript marker and the page footnote list share one numbering.
+  const noteText: Record<string, string> = {};
+  for (const note of notes ?? []) noteText[`${note.kind}:${note.id}`] = note.text;
+  const noteNumber: Record<string, number> = {};
+  const noteCount: Record<'footnote' | 'endnote', number> = { footnote: 0, endnote: 0 };
+  for (const block of blocks)
+    for (const run of block.runs ?? [])
+      if (run.note) {
+        const key = `${run.note.kind}:${run.note.id}`;
+        if (!(key in noteNumber)) noteNumber[key] = ++noteCount[run.note.kind]!;
+      }
   const renderBlock = (block: DocxBlock, ancestors = new Set<string>()): ReactNode => {
     if (ancestors.has(block.blockId)) return null;
     const next = new Set([...ancestors, block.blockId]);
@@ -528,6 +543,17 @@ export function WordReader({
               : undefined
           }
         />
+        {block.runs?.some((run) => run.note) ? (
+          <span className="office-word-note-refs">
+            {block.runs.map((run, runIndex) =>
+              run.note ? (
+                <sup key={runIndex} className="office-word-note-ref">
+                  {noteNumber[`${run.note.kind}:${run.note.id}`] ?? ''}
+                </sup>
+              ) : null
+            )}
+          </span>
+        ) : null}
         {block.truncated ? (
           <StatusNotice as="span" tone="info" role="status">
             {mobile ? interfaceCopy('请在电脑端查看') : interfaceCopy('内容未完整载入')}
@@ -538,6 +564,18 @@ export function WordReader({
   };
   const roots = blocks.filter((block) => !children.has(block.blockId) && block.type !== 'cell');
   const current = Math.min(page, Math.max(0, Math.ceil(roots.length / 40) - 1));
+  const shown = mobile ? roots : roots.slice(current * 40, (current + 1) * 40);
+  // A page lists each footnote/endnote it references once, after the body.
+  const seen = new Set<string>();
+  const notesOnPage = shown.flatMap((block) =>
+    (block.runs ?? []).flatMap((run) => {
+      if (!run.note) return [];
+      const key = `${run.note.kind}:${run.note.id}`;
+      if (seen.has(key)) return [];
+      seen.add(key);
+      return [{ key, number: noteNumber[key], text: noteText[key] ?? '' }];
+    })
+  );
   return (
     <>
       <article
@@ -553,9 +591,16 @@ export function WordReader({
           if (restored()) setPosition((previous) => ({ ...previous, scroll }));
         }}
       >
-        {(mobile ? roots : roots.slice(current * 40, (current + 1) * 40)).map((block) =>
-          renderBlock(block)
-        )}
+        {shown.map((block) => renderBlock(block))}
+        {notesOnPage.length ? (
+          <ol className="office-word-present-footnotes" aria-label={interfaceCopy('脚注')}>
+            {notesOnPage.map((entry) => (
+              <li key={entry.key}>
+                <sup>{entry.number}</sup> {entry.text}
+              </li>
+            ))}
+          </ol>
+        ) : null}
       </article>
       {!mobile && roots.length > 40 ? (
         <div className="office-readonly-actions">
