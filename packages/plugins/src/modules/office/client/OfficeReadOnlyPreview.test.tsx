@@ -633,6 +633,32 @@ it('shows formulas and blanks zero cells in the read-only sheet like the grid', 
   expect(zero.textContent).toBe('');
 });
 
+it('hides the read-only sheet grid when the sheet turns gridlines off', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '无网格',
+            rowCount: 1,
+            columnCount: 1,
+            showGridLines: false,
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [{ cell: 'A1', value: '值', calculation: '' }]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="无网格.xlsx" documentId={base.documentId} />);
+  const table = await screen.findByRole('table', { name: '无网格' });
+  expect(table.className).toBe('is-gridlines-hidden');
+});
+
 it('styles a linked cell as a link in the read-only sheet', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,
