@@ -237,6 +237,41 @@ it('drops cell fills when the sheet prints in draft quality', () => {
   expect(filled.style.backgroundColor).not.toBe('');
 });
 
+it('skips hidden rows and columns, including auto-filter-hidden rows', () => {
+  const hidden = {
+    ...sheet,
+    rowCount: 3,
+    columnCount: 3,
+    window: { rowStart: 1, columnStart: 1, rowCount: 3, columnCount: 3 },
+    hiddenRows: [2],
+    hiddenColumns: ['B']
+  } as unknown as XlsxSheet;
+  const grid = new Map([
+    ['A1', { value: 'A1' }],
+    ['B1', { value: 'B1' }],
+    ['C1', { value: 'C1' }],
+    ['A2', { value: 'A2' }],
+    ['A3', { value: 'A3' }]
+  ]);
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={hidden}
+      cells={grid}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const texts = [...container.querySelectorAll('td')].map((td) => td.textContent);
+  // Hidden row 2 and column B never print.
+  expect(texts).toContain('A1');
+  expect(texts).toContain('C1');
+  expect(texts).toContain('A3');
+  expect(texts).not.toContain('B1');
+  expect(texts).not.toContain('A2');
+  // The visible-count label reflects what actually prints.
+  expect(screen.getByText('2 行 × 2 列')).toBeTruthy();
+});
+
 it('prints only the saved print area, not the whole loaded window', () => {
   const windowed = {
     ...sheet,
