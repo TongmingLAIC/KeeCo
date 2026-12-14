@@ -443,6 +443,44 @@ it('places a Word table by its alignment and indent', () => {
   expect(right.style.marginRight).toBe('18pt');
 });
 
+it('sizes a Word table by its percent or full width, not only its fixed width', () => {
+  const build = (width: Partial<DocxBlock>): DocxBlock => ({
+    blockId: 't1',
+    type: 'table',
+    rows: 1,
+    columns: 1,
+    ...width,
+    cells: [
+      {
+        row: 0,
+        column: 0,
+        rowSpan: 1,
+        columnSpan: 1,
+        children: [{ type: 'paragraph', blockId: 'p1' }]
+      }
+    ]
+  });
+  const renderTable = (table: DocxBlock) =>
+    render(
+      <OfficeWordTable
+        table={table}
+        blocks={[{ blockId: 'p1', type: 'cell', table: 't1', text: '表' } as DocxBlock, table]}
+        renderParagraph={(block) => <p key={block.blockId}>{block.text}</p>}
+      />
+    );
+
+  renderTable(build({ widthPercent: 75 }));
+  expect((screen.getByRole('table') as HTMLTableElement).style.width).toBe('75%');
+  cleanup();
+
+  renderTable(build({ widthMode: 'full' }));
+  expect((screen.getByRole('table') as HTMLTableElement).style.width).toBe('100%');
+  cleanup();
+
+  renderTable(build({ widthPt: 220 }));
+  expect((screen.getByRole('table') as HTMLTableElement).style.width).toBe('220pt');
+});
+
 it('lets a Word table size its columns to content when it is autofit', () => {
   const table: DocxBlock = {
     blockId: 't1',
