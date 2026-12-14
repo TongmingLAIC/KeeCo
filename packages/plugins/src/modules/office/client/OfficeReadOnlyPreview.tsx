@@ -666,10 +666,16 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
   });
   const columnNumber = (value: string) =>
     [...value].reduce((total, letter) => total * 26 + letter.charCodeAt(0) - 64, 0);
-  const columns = [...new Set(cells.map((cell) => cell.column))].sort(
-    (a, b) => columnNumber(a) - columnNumber(b)
-  );
-  const rows = [...new Set(cells.map((cell) => cell.row))].sort((a, b) => a - b);
+  // Hidden rows and columns never show, matching the grid and snapshot; the
+  // engine also folds auto-filter-hidden rows into hiddenRows.
+  const hiddenRows = new Set(sheet.hiddenRows ?? []);
+  const hiddenColumns = new Set(sheet.hiddenColumns ?? []);
+  const columns = [...new Set(cells.map((cell) => cell.column))]
+    .filter((column) => !hiddenColumns.has(column))
+    .sort((a, b) => columnNumber(a) - columnNumber(b));
+  const rows = [...new Set(cells.map((cell) => cell.row))]
+    .filter((row) => !hiddenRows.has(row))
+    .sort((a, b) => a - b);
   const values = new Map(cells.map((cell) => [`${cell.column}${cell.row}`, cell]));
   // Merged areas collapse into one spanning cell; the covered cells are skipped
   // so the table keeps the same spans as the sheet.

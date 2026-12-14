@@ -668,6 +668,39 @@ it('sizes read-only sheet columns and rows by their stored dimensions', async ()
   expect(tr.style.height).toBe('30pt');
 });
 
+it('drops hidden rows and columns from the read-only sheet', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '隐藏',
+            rowCount: 2,
+            columnCount: 2,
+            hiddenRows: [2],
+            hiddenColumns: ['B'],
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [
+              { cell: 'A1', value: '可见', calculation: '' },
+              { cell: 'B1', value: '隐列', calculation: '' },
+              { cell: 'A2', value: '隐行', calculation: '' }
+            ]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="隐藏.xlsx" documentId={base.documentId} />);
+  const sheet = await screen.findByRole('table', { name: '隐藏' });
+  expect(sheet.textContent).toContain('可见');
+  expect(sheet.textContent).not.toContain('隐列');
+  expect(sheet.textContent).not.toContain('隐行');
+});
+
 it('hides the read-only sheet grid when the sheet turns gridlines off', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,
