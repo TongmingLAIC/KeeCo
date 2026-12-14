@@ -147,11 +147,17 @@ export function OfficeWordPaper({
 
   const story = (kind: 'header' | 'footer') => {
     const stories = pageStories?.[pageBlocks[0]?.sectionIndex ?? 0];
-    // A titlePg section's first page uses its own header/footer when it sets one.
+    // A titlePg section's first page uses its own header/footer when it sets
+    // one; an even page uses the even-page variant when the document enables
+    // evenAndOddHeaders and the section sets it. Both override the default.
     const section =
       (firstPageOfSection
         ? stories?.[kind === 'header' ? 'firstHeader' : 'firstFooter']
-        : undefined) ?? stories?.[kind];
+        : undefined) ??
+      (pageNumber % 2 === 0
+        ? stories?.[kind === 'header' ? 'evenHeader' : 'evenFooter']
+        : undefined) ??
+      stories?.[kind];
     if (!section?.length) return null;
     // The story starts at its header/footer distance from the page edge, so it
     // leads the paper by that distance minus the top margin it already sits in.

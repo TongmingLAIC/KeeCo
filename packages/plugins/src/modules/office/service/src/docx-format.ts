@@ -8559,9 +8559,21 @@ function wordSections(body: XmlElement): XmlElement[] {
   });
 }
 
+/** Whether settings.xml enables distinct even-page headers (w:evenAndOddHeaders).
+ *  The flag is an on/off element; an explicit off or an absent settings part
+ *  means even pages share the default header/footer. */
+function evenAndOddHeadersFlag(archive: OoxmlPackage): boolean {
+  if (!archive.has(DOCX_THEME_SETTINGS)) return false;
+  const root = parseXml(archive.part(DOCX_THEME_SETTINGS));
+  const element = child(root, 'evenAndOddHeaders');
+  if (!element) return false;
+  return !['0', 'false', 'off', 'none'].includes(attribute(element, 'val'));
+}
+
 function wordPageStories(
   archive: OoxmlPackage,
-  sections: XmlElement[]
+  sections: XmlElement[],
+  evenAndOdd: boolean
 ): Array<Record<string, unknown>> {
   const inherited: Record<string, Array<Record<string, unknown>>> = {};
   const storyReference = (section: XmlElement, target: 'header' | 'footer', type: string) =>
@@ -8586,7 +8598,17 @@ function wordPageStories(
       const paragraphs = storyParagraphs(storyReference(section, kind, 'first'));
       if (paragraphs) first[`first${kind === 'header' ? 'Header' : 'Footer'}`] = paragraphs;
     }
-    return { ...inherited, ...first };
+    // An even-page header/footer applies only when settings.xml turns on
+    // evenAndOddHeaders; its type="even" references override the default on
+    // even pages.
+    const even: Record<string, Array<Record<string, unknown>>> = {};
+    if (evenAndOdd) {
+      for (const kind of ['header', 'footer'] as const) {
+        const paragraphs = storyParagraphs(storyReference(section, kind, 'even'));
+        if (paragraphs) even[`even${kind === 'header' ? 'Header' : 'Footer'}`] = paragraphs;
+      }
+    }
+    return { ...inherited, ...first, ...even };
   });
 }
 
@@ -10406,7 +10428,7 @@ export class DocxFormatEngine {
           kind: 'docx',
           title,
           blocks,
-          pageStories: wordPageStories(archive, sections),
+          pageStories: wordPageStories(archive, sections, evenAndOddHeadersFlag(archive)),
           notes: wordNotes(archive),
           styles,
           pageLayout: pageLayout(body),

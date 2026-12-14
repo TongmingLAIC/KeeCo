@@ -672,12 +672,16 @@ export interface OfficeInspectResult {
   tableStyles?: { styleId: string; name: string; note?: string }[];
   /** Default header/footer content for each Word section, in document order.
    *  `firstHeader`/`firstFooter` carry the first-page variant a titlePg section
-   *  sets; they override the default on that section's first page. */
+   *  sets; `evenHeader`/`evenFooter` carry the even-page variant a document
+   *  enables through settings.xml evenAndOddHeaders. Both override the default
+   *  on their pages. */
   pageStories?: Array<{
     header?: WordPageStoryParagraph[];
     footer?: WordPageStoryParagraph[];
     firstHeader?: WordPageStoryParagraph[];
     firstFooter?: WordPageStoryParagraph[];
+    evenHeader?: WordPageStoryParagraph[];
+    evenFooter?: WordPageStoryParagraph[];
   }>;
   /** Flat, depth-first PDF table of contents; empty when the file has none. */
   outline?: PdfOutlineNode[];
