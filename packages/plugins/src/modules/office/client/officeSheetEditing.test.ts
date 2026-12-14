@@ -14,6 +14,7 @@ import {
   sheetReplaceValues,
   officeSheetTabs,
   sheetCellInputValue,
+  sheetCellTextAlign,
   stageSheetCommands
 } from './officeSheetEditing';
 
@@ -962,4 +963,18 @@ it('normalizes 15-significant-digit decimals identically and reconciles staged s
       ]
     }
   ]);
+});
+
+it('maps Excel-only horizontal alignments to a CSS text-align value', () => {
+  // The engine passes alignment@horizontal through verbatim, so imported sheets
+  // can carry values CSS does not know.
+  expect(sheetCellTextAlign('left')).toBe('left');
+  expect(sheetCellTextAlign('center')).toBe('center');
+  expect(sheetCellTextAlign('right')).toBe('right');
+  expect(sheetCellTextAlign('justify')).toBe('justify');
+  expect(sheetCellTextAlign('distributed')).toBe('justify');
+  expect(sheetCellTextAlign('centerContinuous')).toBe('center');
+  // fill has no CSS equivalent; undefined leaves the cell on its default.
+  expect(sheetCellTextAlign('fill')).toBeUndefined();
+  expect(sheetCellTextAlign(undefined)).toBeUndefined();
 });

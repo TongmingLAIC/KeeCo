@@ -135,6 +135,7 @@ import {
 import {
   officeSheetTabs,
   sheetCellInputValue,
+  sheetCellTextAlign,
   sheetColumnName,
   sheetFormatPatch,
   sheetFindCell,
@@ -7740,7 +7741,7 @@ export function OfficeSheetEditor({
                         fontFamily: style.fontName,
                         fontSize: style.fontSizePt ? `${style.fontSizePt}pt` : undefined,
                         color: invertCellColor(style.textColor, smartInvert),
-                        textAlign: style.align as CSSProperties['textAlign'],
+                        textAlign: sheetCellTextAlign(style.align),
                         // Each alignment@indent level pads the text ~3 characters
                         // wide, matching how Excel steps the cell text in.
                         paddingInlineStart:
