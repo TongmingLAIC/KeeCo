@@ -586,14 +586,48 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
     return {
       fontWeight: format.bold ? 700 : undefined,
       fontStyle: format.italic ? 'italic' : undefined,
-      textDecoration: format.underline ? 'underline' : undefined,
+      textDecoration:
+        [
+          format.underline || format.doubleUnderline ? 'underline' : '',
+          format.strike ? 'line-through' : ''
+        ]
+          .filter(Boolean)
+          .join(' ') || undefined,
+      textDecorationStyle: format.doubleUnderline ? 'double' : undefined,
       fontFamily: format.fontName,
       fontSize: format.fontSizePt ? `${format.fontSizePt}pt` : undefined,
       color: format.textColor,
       backgroundColor: format.fillColor,
       textAlign: format.align as CSSProperties['textAlign'],
+      // Each alignment@indent level steps the text in ~3 characters.
+      paddingInlineStart: format.indent && format.indent > 0 ? `${format.indent * 3}ch` : undefined,
+      // readingOrder 2 lays the cell text out right-to-left; 1 is LTR.
+      direction: format.readingOrder === 2 ? 'rtl' : format.readingOrder === 1 ? 'ltr' : undefined,
       verticalAlign:
-        format.vertical === 'center' ? 'middle' : format.vertical === 'top' ? 'top' : undefined
+        format.vertAlign === 'superscript'
+          ? 'super'
+          : format.vertAlign === 'subscript'
+            ? 'sub'
+            : format.vertical === 'center'
+              ? 'middle'
+              : format.vertical === 'top'
+                ? 'top'
+                : undefined,
+      // An explicit cell border overrides the generic grid line.
+      border:
+        format.border === 'thin'
+          ? '1px solid currentColor'
+          : format.border === 'medium'
+            ? '2px solid currentColor'
+            : format.border === 'thick'
+              ? '3px solid currentColor'
+              : format.border === 'double'
+                ? '3px double currentColor'
+                : format.border === 'dashed'
+                  ? '1px dashed currentColor'
+                  : format.border === 'dotted'
+                    ? '1px dotted currentColor'
+                    : undefined
     };
   };
   return (
