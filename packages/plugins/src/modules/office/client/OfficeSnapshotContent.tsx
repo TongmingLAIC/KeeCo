@@ -233,6 +233,11 @@ function WordSnapshot({
             pageNumber={index + 1}
             pageNumberFormat={layout?.pageNumberFormat}
             pageNumberStart={layout?.pageNumberStart}
+            offsetPt={
+              layout
+                ? Math.max(0, layout.marginTopPt - (layout.headerDistancePt ?? layout.marginTopPt))
+                : undefined
+            }
           />
           {page.map((block) => {
             if (block.type === 'paragraph') return paragraph(block);
@@ -277,6 +282,14 @@ function WordSnapshot({
             pageNumber={index + 1}
             pageNumberFormat={layout?.pageNumberFormat}
             pageNumberStart={layout?.pageNumberStart}
+            offsetPt={
+              layout
+                ? Math.max(
+                    0,
+                    layout.marginBottomPt - (layout.footerDistancePt ?? layout.marginBottomPt)
+                  )
+                : undefined
+            }
           />
         </article>
       ))}

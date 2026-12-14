@@ -635,6 +635,43 @@ it('paints the document background behind each snapshot page', async () => {
   expect(article.style.background).toBe('rgb(245, 230, 200)');
 });
 
+it('pulls snapshot header and footer to their edge distances', async () => {
+  const view: OfficeDocument = {
+    documentId: 'doc',
+    version: 1,
+    digest: 'digest',
+    format: 'docx',
+    result: {
+      inspect: {
+        kind: 'docx',
+        pageLayout: {
+          pageSize: 'A4',
+          orientation: 'portrait',
+          widthPt: 595.3,
+          heightPt: 841.9,
+          marginTopPt: 72,
+          marginBottomPt: 72,
+          marginLeftPt: 90,
+          marginRightPt: 90,
+          headerDistancePt: 36,
+          footerDistancePt: 40
+        },
+        pageStories: [
+          { header: [{ runs: [{ text: '页眉' }] }], footer: [{ runs: [{ text: '页脚' }] }] }
+        ],
+        blocks: [{ blockId: 'p1', type: 'paragraph', text: '正文' }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => view);
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('正文');
+  const header = document.querySelector('.office-word-story.is-header') as HTMLElement;
+  const footer = document.querySelector('.office-word-story.is-footer') as HTMLElement;
+  expect(header.style.marginTop).toBe('-36pt');
+  expect(footer.style.marginBottom).toBe('-32pt');
+});
+
 it('shows the page header and footer stories in the snapshot', async () => {
   const view: OfficeDocument = {
     documentId: 'doc',
