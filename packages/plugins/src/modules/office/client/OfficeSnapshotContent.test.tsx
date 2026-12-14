@@ -113,9 +113,11 @@ it('applies a snapshot cell strike, vertical alignment and wrap', async () => {
   }));
   render(<OfficeSnapshotContent view={view} read={read} />);
   const cell = (await screen.findByText('删除文本')).closest('td') as HTMLTableCellElement;
-  expect(cell.style.textDecorationLine).toBe('line-through');
+  // Strike and wrap ride on the text span; vertical alignment rides on the cell.
+  const text = cell.querySelector('span') as HTMLSpanElement;
+  expect(text.style.textDecorationLine).toBe('line-through');
   expect(cell.style.verticalAlign).toBe('middle');
-  expect(cell.style.whiteSpace).toBe('pre-wrap');
+  expect(text.style.whiteSpace).toBe('pre-wrap');
 });
 
 it('collapses a merged area into one spanning snapshot cell', async () => {
@@ -364,6 +366,48 @@ it('omits hidden snapshot rows and columns, including auto-filter-hidden rows', 
   expect(headers).not.toContain('B');
   expect(headers[0]).toBe('A');
   expect(headers[1]).toBe('C');
+});
+
+it('rotates, indents and aligns a snapshot cell by its format', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 3, columnCount: 3, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 3,
+            columnCount: 3,
+            cells: [
+              { cell: 'A1', value: '旋转', format: { textRotation: 45, indent: 2 } },
+              { cell: 'B1', value: '上标', format: { vertAlign: 'superscript' } }
+            ]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('旋转');
+  expect(document.querySelector('[data-cell-rotation="45"]')).not.toBeNull();
+  const rotated = document.querySelector('[data-cell-rotation="45"] span') as HTMLSpanElement;
+  expect(rotated.style.paddingInlineStart).toBe('6ch');
+  const superCell = screen.getByText('上标').closest('td') as HTMLTableCellElement;
+  expect(superCell.style.verticalAlign).toBe('super');
 });
 
 it('keeps the selected snapshot slide when its position changes', async () => {

@@ -24,8 +24,11 @@ import { officeWordPages } from '@keeco/plugins/documents/client/OfficeWordTools
 import { sheetCellPosition } from '@keeco/plugins/documents/client/officeSheetWindow';
 import {
   sheetColumnName,
+  sheetDiagonalBorderImage,
+  sheetFillPatternImage,
   sheetReferenceRange
 } from '@keeco/plugins/documents/client/officeSheetEditing';
+import { OfficeSheetCellText } from './OfficeSheetCellText';
 import { useOfficeWordWriting } from './useOfficeWordWriting';
 import './OfficeSnapshotPreview.css';
 
@@ -459,6 +462,44 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                         merge.top !== position.rowStart + row)
                     )
                       return null;
+                    const text =
+                      value?.calculation === 'deferred'
+                        ? interfaceCopy('待重算')
+                        : current?.sheet?.showFormulas && value?.formula
+                          ? `=${value.formula}`
+                          : current?.sheet?.showZeros === false &&
+                              value?.rawValue !== undefined &&
+                              value.rawValue.trim() !== '' &&
+                              Number(value.rawValue) === 0
+                            ? ''
+                            : (value?.displayValue ?? value?.value ?? '');
+                    const fillPattern = sheetFillPatternImage(format?.fillPattern);
+                    // The cell text keeps its font, colour and inline layout; a
+                    // rotated cell hands this to the shared rotated reading view.
+                    const textStyle: CSSProperties = {
+                      fontWeight: format?.bold ? 700 : undefined,
+                      fontStyle: format?.italic ? 'italic' : undefined,
+                      fontFamily: format?.fontName,
+                      fontSize: format?.fontSizePt ? `${format.fontSizePt}pt` : undefined,
+                      textDecorationLine:
+                        [
+                          format?.underline || format?.doubleUnderline ? 'underline' : '',
+                          format?.strike ? 'line-through' : ''
+                        ]
+                          .filter(Boolean)
+                          .join(' ') || undefined,
+                      textDecorationStyle: format?.doubleUnderline ? 'double' : undefined,
+                      color: format?.textColor,
+                      whiteSpace: format?.wrapText ? 'pre-wrap' : undefined,
+                      paddingInlineStart:
+                        format?.indent && format.indent > 0 ? `${format.indent * 3}ch` : undefined,
+                      direction:
+                        format?.readingOrder === 2
+                          ? 'rtl'
+                          : format?.readingOrder === 1
+                            ? 'ltr'
+                            : undefined
+                    };
                     return (
                       <td
                         key={column}
@@ -466,40 +507,37 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                         colSpan={merge ? merge.right - merge.left + 1 : undefined}
                         title={value?.formula ? `=${value.formula}` : undefined}
                         style={{
-                          fontWeight: format?.bold ? 700 : undefined,
-                          fontStyle: format?.italic ? 'italic' : undefined,
-                          fontFamily: format?.fontName,
-                          fontSize: format?.fontSizePt ? `${format.fontSizePt}pt` : undefined,
-                          textDecorationLine:
+                          backgroundColor: format?.fillColor,
+                          backgroundImage:
                             [
-                              format?.underline || format?.doubleUnderline ? 'underline' : '',
-                              format?.strike ? 'line-through' : ''
+                              sheetDiagonalBorderImage(format?.diagonalBorder),
+                              fillPattern?.image ?? ''
                             ]
                               .filter(Boolean)
-                              .join(' ') || undefined,
-                          textDecorationStyle: format?.doubleUnderline ? 'double' : undefined,
-                          color: format?.textColor,
-                          backgroundColor: format?.fillColor,
+                              .join(', ') || undefined,
+                          backgroundSize: fillPattern?.size,
                           textAlign: format?.align as CSSProperties['textAlign'],
                           verticalAlign:
-                            format?.vertical === 'center'
-                              ? 'middle'
-                              : format?.vertical === 'top'
-                                ? 'top'
-                                : undefined,
-                          whiteSpace: format?.wrapText ? 'pre-wrap' : undefined
+                            format?.vertAlign === 'superscript'
+                              ? 'super'
+                              : format?.vertAlign === 'subscript'
+                                ? 'sub'
+                                : format?.vertical === 'center'
+                                  ? 'middle'
+                                  : format?.vertical === 'top'
+                                    ? 'top'
+                                    : undefined
                         }}
                       >
-                        {value?.calculation === 'deferred'
-                          ? interfaceCopy('待重算')
-                          : current?.sheet?.showFormulas && value?.formula
-                            ? `=${value.formula}`
-                            : current?.sheet?.showZeros === false &&
-                                value?.rawValue !== undefined &&
-                                value.rawValue.trim() !== '' &&
-                                Number(value.rawValue) === 0
-                              ? ''
-                              : (value?.displayValue ?? value?.value ?? '')}
+                        {format?.textRotation ? (
+                          <OfficeSheetCellText
+                            text={text}
+                            rotation={format.textRotation}
+                            style={textStyle}
+                          />
+                        ) : (
+                          <span style={textStyle}>{text}</span>
+                        )}
                       </td>
                     );
                   })}
