@@ -334,9 +334,16 @@ export class NodeBrokerClient {
     const path = this.pathOf('args', input.invocationId);
     // The digest rides as a query so the control plane can bind the read to
     // one staged payload; it is NOT part of the HMAC material (path only).
-    const outcome = await this.request('GET', `${path}?digest=${input.argsDigest}`, '', path);
+    const outcome = await this.request(
+      'GET',
+      `${path}?digest=${encodeURIComponent(input.argsDigest)}`,
+      '',
+      path
+    );
     if (outcome.status !== 'ok') return outcome;
     const body = await bodyOf(outcome.value);
+    if (typeof body !== 'object' || body === null)
+      return { status: 'refused', detail: 'args payload malformed' };
     const staged = (body as { args?: unknown }).args;
     if (staged === undefined) return { status: 'refused', detail: 'args payload malformed' };
     if (sha256Hex(JSON.stringify(staged)) !== input.argsDigest)

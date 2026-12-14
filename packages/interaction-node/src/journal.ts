@@ -51,6 +51,10 @@ export class JournalUnreadableError extends Error {
   }
 }
 
+function keyId(key: OperationKey): string {
+  return JSON.stringify([key.authorityDomain, key.nodeId, key.invocationId]);
+}
+
 function sameKey(a: OperationKey, b: OperationKey): boolean {
   return (
     a.authorityDomain === b.authorityDomain &&
@@ -117,15 +121,16 @@ export abstract class NodeJournal {
   /** Keys accepted but not yet settled — the §14 reconcile query set. */
   unsettledKeys(): OperationKey[] {
     const settled = new Set(
-      this.entries.filter((entry) => entry.type === 'effect').map((entry) => entry.key.invocationId)
+      this.entries.filter((entry) => entry.type === 'effect').map((entry) => keyId(entry.key))
     );
     const out: OperationKey[] = [];
     const seen = new Set<string>();
     for (const entry of this.entries) {
       if (entry.type !== 'accept') continue;
-      if (settled.has(entry.key.invocationId)) continue;
-      if (seen.has(entry.key.invocationId)) continue;
-      seen.add(entry.key.invocationId);
+      const id = keyId(entry.key);
+      if (settled.has(id)) continue;
+      if (seen.has(id)) continue;
+      seen.add(id);
       out.push(entry.key);
     }
     return out;
@@ -137,8 +142,9 @@ export abstract class NodeJournal {
     const seen = new Set<string>();
     for (const entry of this.entries) {
       if (entry.type !== 'effect') continue;
-      if (seen.has(entry.key.invocationId)) continue;
-      seen.add(entry.key.invocationId);
+      const id = keyId(entry.key);
+      if (seen.has(id)) continue;
+      seen.add(id);
       out.push({
         operationId: entry.operationId,
         key: entry.key,
