@@ -403,6 +403,8 @@ export function WordReader({
                 style={{
                   background: cell.background ? `#${cell.background}` : undefined,
                   verticalAlign: cell.verticalAlign,
+                  width: cell.widthPt ? `${cell.widthPt}pt` : undefined,
+                  whiteSpace: cell.noWrap ? 'nowrap' : undefined,
                   // A cell's own tcMar (or the table's tblCellMar) is its
                   // inset; a boxed cell frames itself in the ink colour.
                   padding:
@@ -411,7 +413,16 @@ export function WordReader({
                       : block.cellMarginsPt
                         ? `${block.cellMarginsPt.top ?? 0}pt ${block.cellMarginsPt.right ?? 0}pt ${block.cellMarginsPt.bottom ?? 0}pt ${block.cellMarginsPt.left ?? 0}pt`
                         : undefined,
-                  border: cell.border === 'box' ? '1px solid currentColor' : undefined
+                  // tcFitText shrinks the cell's text to fit its column; CSS
+                  // has no shrink-to-fit, so scale the font down a step.
+                  fontSize: cell.fitText ? '0.85em' : undefined,
+                  border: cell.border === 'box' ? '1px solid currentColor' : undefined,
+                  writingMode:
+                    cell.textDirection === 'tbRl'
+                      ? 'vertical-rl'
+                      : cell.textDirection === 'btLr'
+                        ? 'vertical-lr'
+                        : undefined
                 }}
               >
                 {cell.children.map((item) => {
