@@ -152,6 +152,8 @@ function WordSnapshot({
           aria-label={interfaceCopy('快照第 {{v0}} 页', { v0: index + 1 })}
           style={{
             maxWidth: layout ? `${layout.widthPt}pt` : undefined,
+            // w:background fills every page; the snapshot paints it directly.
+            background: inspect.documentBackground,
             fontFamily: wordFontFamily({})
           }}
         >
