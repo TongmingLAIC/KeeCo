@@ -382,7 +382,24 @@ export function WordReader({
                   .cells!.filter((cell) => cell.row === row && !cell.mergedInto)
                   .sort((a, b) => a.column - b.column)
                   .map((cell) => (
-                    <td key={cell.column} rowSpan={cell.rowSpan} colSpan={cell.columnSpan}>
+                    <td
+                      key={cell.column}
+                      rowSpan={cell.rowSpan}
+                      colSpan={cell.columnSpan}
+                      style={{
+                        background: cell.background ? `#${cell.background}` : undefined,
+                        verticalAlign: cell.verticalAlign,
+                        // A cell's own tcMar (or the table's tblCellMar) is its
+                        // inset; a boxed cell frames itself in the ink colour.
+                        padding:
+                          cell.cellMarginPt !== undefined
+                            ? `${cell.cellMarginPt}pt`
+                            : block.cellMarginsPt
+                              ? `${block.cellMarginsPt.top ?? 0}pt ${block.cellMarginsPt.right ?? 0}pt ${block.cellMarginsPt.bottom ?? 0}pt ${block.cellMarginsPt.left ?? 0}pt`
+                              : undefined,
+                        border: cell.border === 'box' ? '1px solid currentColor' : undefined
+                      }}
+                    >
                       {cell.children.map((item) => {
                         const child = byId.get(item.blockId);
                         return child ? renderBlock(child, next) : null;

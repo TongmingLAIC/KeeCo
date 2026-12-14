@@ -150,6 +150,43 @@ it('reads Word paragraphs and tables without opening a mutable session', async (
   expect(invokeOffice).toHaveBeenCalledTimes(1);
 });
 
+it('paints a read-only Word table cell background, alignment and border', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'docx',
+    result: {
+      inspect: {
+        blocks: [
+          {
+            blockId: 't1',
+            type: 'table',
+            cells: [
+              {
+                row: 0,
+                column: 0,
+                rowSpan: 1,
+                columnSpan: 1,
+                background: 'FFF2CC',
+                verticalAlign: 'middle',
+                cellMarginPt: 4,
+                border: 'box',
+                children: [{ type: 'paragraph', blockId: 'p2' }]
+              }
+            ]
+          },
+          { blockId: 'p2', type: 'paragraph', text: '着色单元格' }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="notes.docx" documentId={base.documentId} />);
+  const cell = (await screen.findByText('着色单元格')).closest('td') as HTMLTableCellElement;
+  expect(cell.style.background).toBe('rgb(255, 242, 204)');
+  expect(cell.style.verticalAlign).toBe('middle');
+  expect(cell.style.padding).toBe('4pt');
+  expect(cell.style.border).toBe('1px solid');
+});
+
 it('only exposes delivery when the surrounding file flow opts in', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,
