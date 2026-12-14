@@ -253,6 +253,41 @@ it('shows a snapshot sheet chart below the value grid', async () => {
   expect(gallery.textContent).toContain('销量');
 });
 
+it('notes a snapshot cell whose text was only partially loaded', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 3, columnCount: 3, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 3,
+            columnCount: 3,
+            cells: [{ cell: 'A1', value: '很长', truncated: true }]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('很长');
+  expect(screen.getByText('内容未完整载入')).toBeTruthy();
+});
+
 it('shows the formula or hides a zero in the snapshot per the sheet view', async () => {
   const view: OfficeDocument = {
     documentId: 'sheet-doc',
