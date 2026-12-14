@@ -147,10 +147,14 @@ export function OfficeSheetPrintPreview({
           // pageSetup@scale shrinks or enlarges the printed sheet; absent keeps
           // 100%. Zoom scales the whole table, columns and rows together.
           // pageSetup@blackAndWhite desaturates the print without changing the
-          // saved colours.
+          // saved colours. A right-to-left sheet prints right-to-left unless
+          // printOptions@leftToRight overrides it, matching the grid.
           style={{
             ...(sheet.pageScale && sheet.pageScale !== 100 ? { zoom: sheet.pageScale / 100 } : {}),
-            ...(sheet.printBlackAndWhite ? { filter: 'grayscale(1)' } : {})
+            ...(sheet.printBlackAndWhite ? { filter: 'grayscale(1)' } : {}),
+            ...(sheet.rightToLeft && sheet.printOptions?.leftToRight !== true
+              ? { direction: 'rtl' as const }
+              : {})
           }}
         >
           <colgroup>
