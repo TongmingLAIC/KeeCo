@@ -215,3 +215,24 @@ it('desaturates the printed table when the sheet prints in black and white', () 
   const table = container.querySelector<HTMLTableElement>('.office-sheet-print-table')!;
   expect(table.style.filter).toBe('grayscale(1)');
 });
+
+it('drops cell fills when the sheet prints in draft quality', () => {
+  const draft = { ...sheet, printDraft: true } as unknown as XlsxSheet;
+  const fill = (address: string): XlsxCellFormat =>
+    address === 'A1' ? { fillColor: '#ff0000' } : {};
+  const { container } = render(
+    <OfficeSheetPrintPreview sheet={draft} cells={cells} cellFormat={fill} onClose={() => {}} />
+  );
+  const cell = [...container.querySelectorAll<HTMLTableCellElement>('td')].find(
+    (td) => td.textContent === '产品'
+  )!;
+  expect(cell.style.backgroundColor).toBe('');
+  // Normal quality keeps the same fill, so the draft branch is what drops it.
+  const normal = render(
+    <OfficeSheetPrintPreview sheet={sheet} cells={cells} cellFormat={fill} onClose={() => {}} />
+  );
+  const filled = [...normal.container.querySelectorAll<HTMLTableCellElement>('td')].find(
+    (td) => td.textContent === '产品'
+  )!;
+  expect(filled.style.backgroundColor).not.toBe('');
+});

@@ -163,7 +163,9 @@ export function OfficeSheetPrintPreview({
                           fontFamily: format.fontName,
                           fontSize: format.fontSizePt ? `${format.fontSizePt}pt` : undefined,
                           color: format.textColor,
-                          backgroundColor: format.fillColor,
+                          // Draft quality skips cell fills and graphics; text,
+                          // borders and gridlines still print.
+                          backgroundColor: sheet.printDraft ? undefined : format.fillColor,
                           whiteSpace: format.wrapText ? 'pre-wrap' : undefined,
                           textAlign: format.align as CSSProperties['textAlign'],
                           verticalAlign:
