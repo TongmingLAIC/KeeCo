@@ -568,6 +568,36 @@ it('paints the document background behind each snapshot page', async () => {
   expect(article.style.background).toBe('rgb(245, 230, 200)');
 });
 
+it('marks a footnote reference and lists its text at the page foot', async () => {
+  const view: OfficeDocument = {
+    documentId: 'doc',
+    version: 1,
+    digest: 'digest',
+    format: 'docx',
+    result: {
+      inspect: {
+        kind: 'docx',
+        notes: [{ id: 1, kind: 'footnote', text: '脚注正文' }],
+        blocks: [
+          {
+            blockId: 'p1',
+            type: 'paragraph',
+            text: '正文',
+            runs: [{ text: '正文', note: { kind: 'footnote', id: 1 } }]
+          }
+        ]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => view);
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('正文');
+  const marker = document.querySelector('.office-word-note-ref') as HTMLElement;
+  expect(marker.textContent).toBe('1');
+  const footnotes = document.querySelector('.office-word-present-footnotes') as HTMLElement;
+  expect(footnotes.textContent).toContain('脚注正文');
+});
+
 it('draws a horizontal paragraph rule under a snapshot paragraph that sets one', async () => {
   const view: OfficeDocument = {
     documentId: 'doc',

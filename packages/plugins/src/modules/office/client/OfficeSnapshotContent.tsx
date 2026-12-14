@@ -44,11 +44,13 @@ function WordParagraph({
   block,
   caret,
   caretRef,
+  noteNumber,
   renderImage
 }: {
   block: DocxBlock;
   caret?: boolean;
   caretRef?: Ref<HTMLSpanElement>;
+  noteNumber?: Record<string, number>;
   renderImage?: (image: WordImage) => ReactNode;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
@@ -66,6 +68,17 @@ function WordParagraph({
         <span className="office-snapshot-list-label">{block.list.label}</span>
       ) : null}
       <OfficeWordContent block={block} renderImage={renderImage} />
+      {block.runs?.some((run) => run.note) ? (
+        <span className="office-word-note-refs">
+          {block.runs.map((run, runIndex) =>
+            run.note ? (
+              <sup key={runIndex} className="office-word-note-ref">
+                {noteNumber?.[`${run.note.kind}:${run.note.id}`] ?? ''}
+              </sup>
+            ) : null
+          )}
+        </span>
+      ) : null}
       {caret && <span ref={caretRef} className="office-use-caret" aria-hidden="true" />}
       {block.truncated ? (
         <small>{interfaceCopy('（此段显示不完整，请下载查看原件）')}</small>
@@ -113,12 +126,37 @@ function WordSnapshot({
       read('render', { target }, signal),
     [read]
   );
+  // Number note references in document order per kind and index their text, so
+  // the superscript marker and the page footnote list share one numbering.
+  const noteText: Record<string, string> = {};
+  for (const note of inspect.notes ?? []) noteText[`${note.kind}:${note.id}`] = note.text;
+  const noteNumber: Record<string, number> = {};
+  const noteCount: Record<'footnote' | 'endnote', number> = { footnote: 0, endnote: 0 };
+  for (const block of written)
+    for (const run of block.runs ?? [])
+      if (run.note) {
+        const key = `${run.note.kind}:${run.note.id}`;
+        if (!(key in noteNumber)) noteNumber[key] = ++noteCount[run.note.kind]!;
+      }
+  const notesOnPage = (pageBlocks: DocxBlock[]) => {
+    const seen = new Set<string>();
+    return pageBlocks.flatMap((block) =>
+      (block.runs ?? []).flatMap((run) => {
+        if (!run.note) return [];
+        const key = `${run.note.kind}:${run.note.id}`;
+        if (seen.has(key)) return [];
+        seen.add(key);
+        return [{ key, number: noteNumber[key], text: noteText[key] ?? '' }];
+      })
+    );
+  };
   const paragraph = (block: DocxBlock) => (
     <WordParagraph
       key={block.blockId}
       block={block}
       caret={block.blockId === writing?.caretId}
       caretRef={block.blockId === writing?.caretId ? caret : undefined}
+      noteNumber={noteNumber}
       renderImage={(image) => (
         <OfficeWordImage document={view} blockId={block.blockId} image={image} read={readImage} />
       )}
@@ -173,6 +211,18 @@ function WordSnapshot({
               />
             );
           })}
+          {(() => {
+            const notes = notesOnPage(page);
+            return notes.length ? (
+              <ol className="office-word-present-footnotes" aria-label={interfaceCopy('脚注')}>
+                {notes.map((entry) => (
+                  <li key={entry.key}>
+                    <sup>{entry.number}</sup> {entry.text}
+                  </li>
+                ))}
+              </ol>
+            ) : null;
+          })()}
         </article>
       ))}
       {inspect.partial ? (
