@@ -337,3 +337,30 @@ it('applies a spreadsheet cell format in the read-only preview', async () => {
   const plain = (screen.getByText('普通').closest('td') as HTMLTableCellElement).style;
   expect(plain.fontWeight).toBe('');
 });
+
+it('rotates a read-only sheet cell by its text rotation', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '旋转',
+            rowCount: 1,
+            columnCount: 1,
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [
+              { cell: 'A1', value: '旋转文字', calculation: '', format: { textRotation: 45 } }
+            ]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="旋转.xlsx" documentId={base.documentId} />);
+  await screen.findByRole('table', { name: '旋转' });
+  expect(document.querySelector('[data-cell-rotation="45"]')).not.toBeNull();
+});
