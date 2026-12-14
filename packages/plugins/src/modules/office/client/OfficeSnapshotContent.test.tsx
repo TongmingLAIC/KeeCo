@@ -554,6 +554,73 @@ it('draws a snapshot cell border with its weight and style', async () => {
   expect(plain.style.border).toBe('');
 });
 
+it('paints a snapshot cell with its Excel table style banding and header emphasis', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 3, columnCount: 2, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 3,
+            columnCount: 2,
+            tables: [
+              {
+                name: 'Sales',
+                ref: 'A1:B3',
+                style: 'TableStyleMedium2',
+                headerRows: 1,
+                totalRows: 0,
+                rowStripes: true,
+                columnStripes: false,
+                firstColumn: false,
+                lastColumn: false,
+                styleRules: [
+                  { type: 'headerRow', size: 1, format: { bold: true, fillColor: '#112233' } },
+                  { type: 'firstRowStripe', size: 1, format: { fillColor: '#DDEEFF' } },
+                  { type: 'secondRowStripe', size: 1, format: { fillColor: '#FFFFFF' } }
+                ]
+              }
+            ],
+            cells: [
+              { cell: 'A1', value: '产品' },
+              { cell: 'A2', value: '铅笔' },
+              { cell: 'B2', value: '120', format: { fillColor: '#000001' } }
+            ]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  // The header row inherits the table's header style: its fill paints the cell
+  // and its bold weight the text.
+  const headerText = await screen.findByText('产品');
+  const header = headerText.closest('td') as HTMLTableCellElement;
+  expect(header.style.backgroundColor).toBe('rgb(17, 34, 51)');
+  expect((headerText as HTMLElement).style.fontWeight).toBe('700');
+  // The first body row falls on the first stripe.
+  const stripe = screen.getByText('铅笔').closest('td') as HTMLTableCellElement;
+  expect(stripe.style.backgroundColor).toBe('rgb(221, 238, 255)');
+  // A cell's own fill overrides the table stripe it sits on.
+  const overridden = screen.getByText('120').closest('td') as HTMLTableCellElement;
+  expect(overridden.style.backgroundColor).toBe('rgb(0, 0, 1)');
+});
+
 it('shows a colored dot on a snapshot sheet tab that sets a tab color', async () => {
   const view: OfficeDocument = {
     documentId: 'sheet-doc',
