@@ -5299,6 +5299,11 @@ export function OfficeTextEditor({
                   pageNumber={pageIndex + 1}
                   pageNumberFormat={session.document?.result?.inspect?.pageLayout?.pageNumberFormat}
                   pageNumberStart={session.document?.result?.inspect?.pageLayout?.pageNumberStart}
+                  offsetPt={Math.max(
+                    0,
+                    (layout?.marginTopPt ?? 72) -
+                      (layout?.headerDistancePt ?? layout?.marginTopPt ?? 72)
+                  )}
                 />
                 {pageBlocks.map((block) => {
                   if (block.type === 'paragraph') return renderParagraph(block);
@@ -5361,6 +5366,11 @@ export function OfficeTextEditor({
                   pageNumber={pageIndex + 1}
                   pageNumberFormat={session.document?.result?.inspect?.pageLayout?.pageNumberFormat}
                   pageNumberStart={session.document?.result?.inspect?.pageLayout?.pageNumberStart}
+                  offsetPt={Math.max(
+                    0,
+                    (layout?.marginBottomPt ?? 72) -
+                      (layout?.footerDistancePt ?? layout?.marginBottomPt ?? 72)
+                  )}
                 />
               </article>
             );
