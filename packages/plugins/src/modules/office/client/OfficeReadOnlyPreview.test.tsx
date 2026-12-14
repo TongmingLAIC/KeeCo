@@ -522,6 +522,45 @@ it('marks deferred spreadsheet formulas for recalculation instead of their stale
   expect(screen.getByText('7')).toBeTruthy();
 });
 
+it('paints a read-only sheet cell pattern, diagonal rule and wrap', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '图案',
+            rowCount: 1,
+            columnCount: 1,
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [
+              {
+                cell: 'A1',
+                value: '带图案',
+                calculation: '',
+                format: {
+                  fillPattern: 'lightUp',
+                  diagonalBorder: 'up',
+                  wrapText: true
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="图案.xlsx" documentId={base.documentId} />);
+  await screen.findByRole('table', { name: '图案' });
+  const cell = (screen.getByText('带图案').closest('td') as HTMLTableCellElement).style;
+  expect(cell.backgroundImage).toContain('repeating-linear-gradient');
+  expect(cell.backgroundImage).toContain('linear-gradient');
+  expect(cell.whiteSpace).toBe('pre-wrap');
+});
+
 it('applies a spreadsheet cell format in the read-only preview', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,

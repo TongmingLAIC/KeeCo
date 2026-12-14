@@ -30,7 +30,11 @@ import './OfficeReadOnlyPreview.css';
 import { z } from 'zod';
 import { useOfficeSheetWindow } from './useOfficeSheetWindow';
 import { OfficeSheetCellText } from './OfficeSheetCellText';
-import { sheetReferenceRange } from './officeSheetEditing';
+import {
+  sheetDiagonalBorderImage,
+  sheetFillPatternImage,
+  sheetReferenceRange
+} from './officeSheetEditing';
 import { FileDownloadButton } from './FileDownloadButton';
 import {
   useOfficeViewState,
@@ -669,6 +673,7 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
   };
   const cellStyle = (format: XlsxCellFormat | undefined): CSSProperties => {
     if (!format) return {};
+    const fillPattern = sheetFillPatternImage(format.fillPattern);
     return {
       fontWeight: format.bold ? 700 : undefined,
       fontStyle: format.italic ? 'italic' : undefined,
@@ -684,6 +689,14 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
       fontSize: format.fontSizePt ? `${format.fontSizePt}pt` : undefined,
       color: format.textColor,
       backgroundColor: format.fillColor,
+      // A pattern fill and a diagonal rule paint through the cell background;
+      // both stack with any solid fill beneath them.
+      backgroundImage:
+        [sheetDiagonalBorderImage(format.diagonalBorder), fillPattern?.image ?? '']
+          .filter(Boolean)
+          .join(', ') || undefined,
+      backgroundSize: fillPattern?.size,
+      whiteSpace: format.wrapText ? 'pre-wrap' : undefined,
       textAlign: format.align as CSSProperties['textAlign'],
       // Each alignment@indent level steps the text in ~3 characters.
       paddingInlineStart: format.indent && format.indent > 0 ? `${format.indent * 3}ch` : undefined,
