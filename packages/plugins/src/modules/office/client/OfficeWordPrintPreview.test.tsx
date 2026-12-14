@@ -165,6 +165,37 @@ it('shows the first-page header only on the section first page', () => {
   expect(headers[1]!.textContent).toContain('正文页眉');
 });
 
+it('indents a nested list item by its level on the paper', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeWordPrintPreview
+      blocks={[
+        {
+          blockId: 'p1',
+          type: 'paragraph',
+          text: '二级条目',
+          list: { label: '2.1', level: 2, format: 'decimal' },
+          runs: [{ text: '二级条目' }]
+        },
+        {
+          blockId: 'p2',
+          type: 'paragraph',
+          text: '一级条目',
+          list: { label: '1.', level: 0, format: 'decimal' },
+          runs: [{ text: '一级条目' }]
+        }
+      ]}
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const nested = screen.getByText('二级条目').closest('p') as HTMLParagraphElement;
+  expect(nested.style.paddingInlineStart).toBe('3em');
+  const top = screen.getByText('一级条目').closest('p') as HTMLParagraphElement;
+  expect(top.style.paddingInlineStart).toBe('');
+});
+
 it('shows the even-page header on even pages', () => {
   const onClose = vi.fn();
   const pageStories = [
