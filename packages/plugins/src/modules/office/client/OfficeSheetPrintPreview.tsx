@@ -111,6 +111,8 @@ export function OfficeSheetPrintPreview({
     { length: printedColumns.count },
     (_, index) => printedColumns.start + index
   ).filter((column) => !hiddenColumns.has(sheetColumnName(column)));
+  // A manual row page break at id=N starts a new page after row N.
+  const rowBreakAfter = new Set(sheet.rowPageBreaks ?? []);
   // printOptions@headings defaults on; false omits the row/column headers from
   // the printed sheet, matching Excel.
   const showHeadings = sheet.printOptions?.headings !== false;
@@ -190,9 +192,10 @@ export function OfficeSheetPrintPreview({
             {rows.map((row) => (
               <tr
                 key={row}
-                style={
-                  sheet.rowHeights?.[row] ? { height: `${sheet.rowHeights[row]}pt` } : undefined
-                }
+                style={{
+                  ...(sheet.rowHeights?.[row] ? { height: `${sheet.rowHeights[row]}pt` } : {}),
+                  ...(rowBreakAfter.has(row) ? { breakAfter: 'page' as const } : {})
+                }}
               >
                 {showHeadings ? <th scope="row">{row}</th> : null}
                 {columns.map((column) => {
