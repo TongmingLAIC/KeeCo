@@ -199,6 +199,50 @@ it('sizes snapshot columns and rows by their stored widths and heights', async (
   expect(firstBodyRow.style.height).toBe('30pt');
 });
 
+it('shows the formula or hides a zero in the snapshot per the sheet view', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 5, columnCount: 5, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 5,
+            columnCount: 5,
+            showFormulas: true,
+            showZeros: false,
+            cells: [
+              { cell: 'A1', value: '3', formula: '1+2' },
+              { cell: 'B1', value: '0', rawValue: '0' }
+            ]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('=1+2');
+  const texts = Array.from(document.querySelectorAll('tbody tr:first-child td')).map(
+    (cell) => cell.textContent
+  );
+  expect(texts[0]).toBe('=1+2');
+  expect(texts[1]).toBe('');
+});
+
 it('keeps the selected snapshot slide when its position changes', async () => {
   const snapshot = (version: number, ids: string[]): OfficeDocument => ({
     documentId: 'slides',
