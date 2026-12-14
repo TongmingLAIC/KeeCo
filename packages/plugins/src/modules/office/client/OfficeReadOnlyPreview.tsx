@@ -442,7 +442,17 @@ export function WordReader({
                   // tcFitText shrinks the cell's text to fit its column; CSS
                   // has no shrink-to-fit, so scale the font down a step.
                   fontSize: cell.fitText ? '0.85em' : undefined,
-                  border: cell.border === 'box' ? '1px solid currentColor' : undefined,
+                  // A cell's own box frames itself; a direct table border inks
+                  // every cell edge (box) or clears the inside rules (outer), so
+                  // the table frame stands alone — matching the paper.
+                  border:
+                    cell.border === 'box'
+                      ? '1px solid currentColor'
+                      : block.border === 'box'
+                        ? '1px solid currentColor'
+                        : block.border === 'outer'
+                          ? 'none'
+                          : undefined,
                   writingMode:
                     cell.textDirection === 'tbRl'
                       ? 'vertical-rl'
@@ -473,6 +483,9 @@ export function WordReader({
               // a fixed grid keeps the stored widths.
               tableLayout: block.autofit ? 'auto' : undefined,
               maxWidth: '100%',
+              // A perimeter-only direct border frames the table; the cells clear
+              // their inside rules above so only this outer frame shows.
+              border: block.border === 'outer' ? '1px solid currentColor' : undefined,
               // tblW may be a fixed width, a percentage of the text column, or
               // full width; a percent/full table does not also state widthPt.
               width: block.widthPt
