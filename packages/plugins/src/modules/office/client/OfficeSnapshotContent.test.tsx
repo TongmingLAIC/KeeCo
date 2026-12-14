@@ -839,6 +839,43 @@ it('adds the gutter and swaps margins on even pages when the section mirrors the
   expect((articles[1] as HTMLElement).style.paddingRight).toBe('100pt');
 });
 
+it('flows the snapshot body into the section columns with their gap', async () => {
+  const view: OfficeDocument = {
+    documentId: 'doc',
+    version: 1,
+    digest: 'digest',
+    format: 'docx',
+    result: {
+      inspect: {
+        kind: 'docx',
+        pageLayout: {
+          pageSize: 'A4',
+          orientation: 'portrait',
+          widthPt: 595.3,
+          heightPt: 841.9,
+          marginTopPt: 72,
+          marginBottomPt: 64,
+          marginLeftPt: 90,
+          marginRightPt: 90,
+          columns: 2,
+          columnSpacePt: 24
+        },
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '第一段' },
+          { blockId: 'p2', type: 'paragraph', text: '第二段' }
+        ]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => view);
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('第一段');
+  // The body block flows into two columns; the footnotes stay full width.
+  const body = (document.querySelector('article > div') as HTMLElement).style;
+  expect(body.columnCount).toBe('2');
+  expect(body.columnGap).toBe('24pt');
+});
+
 it('marks a footnote reference and lists its text at the page foot', async () => {
   const view: OfficeDocument = {
     documentId: 'doc',
