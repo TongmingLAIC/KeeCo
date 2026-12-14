@@ -5294,6 +5294,11 @@ export function OfficeTextEditor({
                         pageBlocks[0]?.sectionIndex ?? 0
                       ]?.firstHeader
                     : undefined) ??
+                  ((pageIndex + 1) % 2 === 0
+                    ? session.document?.result?.inspect?.pageStories?.[
+                        pageBlocks[0]?.sectionIndex ?? 0
+                      ]?.evenHeader
+                    : undefined) ??
                   session.document?.result?.inspect?.pageStories?.[pageBlocks[0]?.sectionIndex ?? 0]
                     ?.header
                 }
@@ -5349,6 +5354,11 @@ export function OfficeTextEditor({
                     ? session.document?.result?.inspect?.pageStories?.[
                         pageBlocks.at(-1)?.sectionIndex ?? 0
                       ]?.firstFooter
+                    : undefined) ??
+                  ((pageIndex + 1) % 2 === 0
+                    ? session.document?.result?.inspect?.pageStories?.[
+                        pageBlocks.at(-1)?.sectionIndex ?? 0
+                      ]?.evenFooter
                     : undefined) ??
                   session.document?.result?.inspect?.pageStories?.[
                     pageBlocks.at(-1)?.sectionIndex ?? 0
