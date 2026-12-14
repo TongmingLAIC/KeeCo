@@ -410,6 +410,36 @@ it('rotates, indents and aligns a snapshot cell by its format', async () => {
   expect(superCell.style.verticalAlign).toBe('super');
 });
 
+it('omits a hidden worksheet from the snapshot tab strip', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          { sheetId: 's1', name: '隐藏表', visibility: 'hidden', cells: [] },
+          { sheetId: 's2', name: '可见表', cells: [] }
+        ]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's2', name: '可见表', cells: [{ cell: 'A1', value: 'A1-值' }] }]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('可见表');
+  expect(screen.queryByText('隐藏表')).toBeNull();
+});
+
 it('hides the snapshot gridlines when the sheet turns them off', async () => {
   const view: OfficeDocument = {
     documentId: 'sheet-doc',
