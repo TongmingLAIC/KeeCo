@@ -19,6 +19,7 @@ jobs:
       scope: ${{ steps.classify.outputs.scope }}
       prepare: ${{ steps.classify.outputs.prepare }}
       source-checks: ${{ steps.classify.outputs.source-checks }}
+      plugin-tests: ${{ steps.classify.outputs.plugin-tests }}
       client-tests: ${{ steps.classify.outputs.client-tests }}
       client-builds: ${{ steps.classify.outputs.client-builds }}
       backend-tests: ${{ steps.classify.outputs.backend-tests }}
@@ -163,6 +164,25 @@ jobs:
         run: node scripts/ci/system-source.mjs format
       - if: needs.scope.outputs.scope == 'docs'
         run: node scripts/ci/system-source.mjs documents
+  plugin-tests:
+    needs: [scope, prepare]
+    if: needs.scope.outputs.plugin-tests == 'true'
+    name: Plugin unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ needs.prepare.outputs.node-version }}
+      - *install-linux-dependencies
+      - *download-build
+      - *restore-build
+      - *download-plan
+      - run: npm run setup -- --config-only
+      - name: Run plugin-module unit tests
+        run: node scripts/ci/run-tests.mjs plugin-unit
+      - *upload-reports
   client-tests:
     needs: [scope, prepare]
     if: needs.scope.outputs.client-tests == 'true'
@@ -349,6 +369,7 @@ jobs:
       - prepare
       - local-sqlite
       - source-checks
+      - plugin-tests
       - client-tests
       - client-builds
       - backend-tests
@@ -375,7 +396,7 @@ jobs:
           path: .local/ci/plan
           merge-multiple: true
       - uses: actions/download-artifact@v4
-        if: needs.scope.outputs.client-tests == 'true'
+        if: needs.scope.outputs.client-tests == 'true' || needs.scope.outputs.plugin-tests == 'true'
         with:
           pattern: ci-report-*
           path: .local/ci/reports

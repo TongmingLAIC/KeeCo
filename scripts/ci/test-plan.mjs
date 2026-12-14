@@ -58,6 +58,10 @@ const windowsFiles = [...sqliteFiles, ...windowsDesktopFiles];
 // These groups repeat files that a Linux job already owns.
 const repeatedGroups = ['scanner-macos', 'desktop-windows'];
 
+export function isPluginModuleUnitTest(file) {
+  return /^packages\/plugins\/src\/modules\/[^/]+\/tests\/.*\.test\.tsx?$/.test(file);
+}
+
 export function suiteDefinitions(
   directory = root,
   macos = false,
@@ -65,7 +69,17 @@ export function suiteDefinitions(
   windows = false
 ) {
   const policy = scopePolicy(scope);
-  if (!policy['client-tests']) return {};
+  if (!policy['client-tests'] && !policy['plugin-tests']) return {};
+  const suites = {};
+  if (policy['plugin-tests']) {
+    suites['plugin-unit'] = {
+      group: 'plugin-unit',
+      cwd: '.',
+      args: ['--project=unit', '--testTimeout=60000', '--hookTimeout=60000'],
+      pluginOnly: true
+    };
+  }
+  if (!policy['client-tests']) return suites;
   const scannerFiles = globSync(
     ['tests/app-store-external-*.test.ts', 'tests/skill-external-*.test.ts'],
     { cwd: directory }
@@ -79,7 +93,6 @@ export function suiteDefinitions(
           (file) => !isPluginPath(file) && !dedicatedFiles.includes(file)
         );
   if (scope !== 'system') assert(selectedBackend.length > 0, 'Client boundary tests missing');
-  const suites = {};
   for (const project of ['unit', 'serial']) {
     suites[`backend-${project}`] = {
       group: `backend-${project}`,
@@ -122,6 +135,12 @@ export function vitestCommand(directory, suite) {
 export function suiteEnvironment(suite, systemOnly = true) {
   const env = { ...process.env };
   delete env.KEECO_CI_DEDICATED_TEST_EXCLUDES;
+  delete env.KEECO_CI_PLUGIN_TESTS_ONLY;
+  if (suite.pluginOnly) {
+    delete env.KEECO_CI_PLUGIN_TEST_EXCLUDES;
+    env.KEECO_CI_PLUGIN_TESTS_ONLY = '1';
+    return env;
+  }
   if (systemOnly) {
     const client = suite.cwd === 'src/client';
     const files = productTestPaths.filter((file) =>
@@ -146,7 +165,8 @@ function discoveryKey(suite) {
   return JSON.stringify([
     suite.cwd,
     suite.args.filter((arg) => !arg.startsWith('--shard=')),
-    suite.excludeFiles ?? []
+    suite.excludeFiles ?? [],
+    Boolean(suite.pluginOnly)
   ]);
 }
 
@@ -188,7 +208,7 @@ export function discoverBatch(directory, suites, output, systemOnly = true) {
 
 export function validatePlan(plan) {
   assert.equal(plan.version, 1);
-  if (plan.scope === 'docs' || plan.scope === 'plugins') {
+  if (plan.scope === 'docs') {
     assert.deepEqual(plan.suites, {}, `${plan.scope} must not schedule test suites`);
     assert.deepEqual(plan.groups, {}, `${plan.scope} must not schedule test groups`);
     return;
@@ -217,6 +237,18 @@ export function validatePlan(plan) {
   // suites skip it and no plugin suite schedules it, so it would silently rot.
   const unclaimed = deferredPlugin.filter((file) => !isPluginPath(file));
   assert.deepEqual(unclaimed, [], `Deferred plugin test has no owner: ${unclaimed[0]}`);
+  assert(
+    !deferredPlugin.some((file) => linuxFiles.includes(file)),
+    'Scheduled plugin test marked deferred'
+  );
+  if (plan.groups['plugin-unit']) {
+    const deferredModuleUnit = deferredPlugin.filter(isPluginModuleUnitTest);
+    assert.deepEqual(
+      deferredModuleUnit,
+      [],
+      `Backend plugin-module test must be scheduled in plugin-unit: ${deferredModuleUnit[0]}`
+    );
+  }
   const deferred = plan.deferredSystemTests ?? [];
   assert.equal(new Set(deferred).size, deferred.length, 'Duplicate out-of-scope test');
   assert(!deferred.some((file) => linuxFiles.includes(file)), 'Scheduled test marked out of scope');
@@ -244,7 +276,11 @@ export function validatePlan(plan) {
   for (const [name, suite] of Object.entries(plan.suites)) {
     assert(Object.hasOwn(plan.groups, suite.group), `Unknown test group: ${name}`);
     assert(suite.files.length > 0, `Empty test shard: ${name}`);
-    assert(!suite.files.some(isPluginPath), `Plugin test in system plan: ${name}`);
+    if (suite.pluginOnly || suite.group === 'plugin-unit') {
+      assert(suite.files.every(isPluginPath), `Non-plugin test in plugin plan: ${name}`);
+    } else {
+      assert(!suite.files.some(isPluginPath), `Plugin test in system plan: ${name}`);
+    }
     if (suite.group.startsWith('backend-') && (!plan.scope || plan.scope === 'system'))
       assertFiles(suite.excludeFiles ?? [], dedicatedFiles, `Dedicated job exclusions: ${name}`);
   }
@@ -313,21 +349,27 @@ export function createPlan(
   }
   // Independently account for full local discovery. Omitted tests must either
   // have a known plugin owner or be outside the selected UI-only impact scope.
+  const policy = scopePolicy(scope);
   const deferredPluginTests = [];
   const deferredSystemTests = [];
-  for (const [name, cwd, included] of [
-    [
-      'backend',
-      '.',
-      Object.entries(groups)
-        .filter(
-          ([group]) =>
-            group.startsWith('backend-') || group === 'sqlite' || group === 'scanner-linux'
-        )
-        .flatMap(([, files]) => files)
-    ],
-    ['client', 'src/client', groups.client]
-  ].filter(() => scopePolicy(scope)['client-tests'])) {
+  const accountingLanes = policy['client-tests']
+    ? [
+        [
+          'backend',
+          '.',
+          Object.entries(groups)
+            .filter(
+              ([group]) =>
+                group.startsWith('backend-') || group === 'sqlite' || group === 'scanner-linux'
+            )
+            .flatMap(([, files]) => files)
+        ],
+        ['client', 'src/client', groups.client]
+      ]
+    : policy['plugin-tests']
+      ? [['backend', '.', []]]
+      : [];
+  for (const [name, cwd, included] of accountingLanes) {
     const all = discover(
       directory,
       { cwd, args: [] },
@@ -335,13 +377,23 @@ export function createPlan(
       false
     );
     const systemFiles = all.filter((file) => !isPluginPath(file));
-    const selected =
-      name === 'backend' && scope !== 'system'
-        ? systemFiles.filter((file) => suites['backend-serial'].args.includes(file))
-        : systemFiles;
-    assertFiles(included, selected, `All ${name} ${scope} tests`);
-    deferredSystemTests.push(...systemFiles.filter((file) => !selected.includes(file)));
-    deferredPluginTests.push(...all.filter(isPluginPath));
+    if (policy['client-tests']) {
+      const selected =
+        name === 'backend' && scope !== 'system'
+          ? systemFiles.filter((file) => suites['backend-serial'].args.includes(file))
+          : systemFiles;
+      assertFiles(included, selected, `All ${name} ${scope} tests`);
+      deferredSystemTests.push(...systemFiles.filter((file) => !selected.includes(file)));
+    }
+    const scheduledPlugin = name === 'backend' ? (groups['plugin-unit'] ?? []) : [];
+    if (name === 'backend' && policy['plugin-tests']) {
+      const expectedPluginUnit = all.filter(isPluginModuleUnitTest);
+      assertFiles(scheduledPlugin, expectedPluginUnit, 'All backend plugin-unit tests');
+    }
+    const scheduledPluginSet = new Set(scheduledPlugin);
+    deferredPluginTests.push(
+      ...all.filter((file) => isPluginPath(file) && !scheduledPluginSet.has(file))
+    );
   }
   const plan = {
     version: 1,

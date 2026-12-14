@@ -16,6 +16,7 @@ export function scopePolicy(scope) {
     // plugin scope too. Unrelated heavy jobs stay narrowed below.
     prepare: true,
     'source-checks': true,
+    'plugin-tests': system || scope === 'plugins',
     'client-tests': client,
     'client-builds': client,
     'backend-tests': client,
