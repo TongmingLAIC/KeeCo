@@ -93,6 +93,11 @@ export function OfficeSheetPrintPreview({
         <table
           className={`office-sheet-print-table${sheet.printOptions?.gridLines === false ? ' is-gridlines-hidden' : ''}`}
           aria-label={interfaceCopy('{{v0}} 打印区域', { v0: sheet.name })}
+          // pageSetup@scale shrinks or enlarges the printed sheet; absent keeps
+          // 100%. Zoom scales the whole table, columns and rows together.
+          style={
+            sheet.pageScale && sheet.pageScale !== 100 ? { zoom: sheet.pageScale / 100 } : undefined
+          }
         >
           <colgroup>
             <col />
