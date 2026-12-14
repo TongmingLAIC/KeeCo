@@ -392,6 +392,35 @@ it('applies a spreadsheet cell format in the read-only preview', async () => {
   expect(plain.fontWeight).toBe('');
 });
 
+it('lays out the read-only sheet right-to-left and drops hidden headers', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '方向',
+            rowCount: 2,
+            columnCount: 2,
+            rightToLeft: true,
+            showRowColHeaders: false,
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [{ cell: 'A1', value: 'A1-值', calculation: '' }]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="方向.xlsx" documentId={base.documentId} />);
+  const table = (await screen.findByRole('table', { name: '方向' })) as HTMLTableElement;
+  expect(table.style.direction).toBe('rtl');
+  expect(table.querySelector('thead')).toBeNull();
+  expect(table.querySelector('tbody th')).toBeNull();
+});
+
 it('collapses a merged area into one spanning cell in the read-only sheet', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,
