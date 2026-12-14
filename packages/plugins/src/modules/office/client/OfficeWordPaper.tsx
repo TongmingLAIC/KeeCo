@@ -179,7 +179,15 @@ export function OfficeWordPaper({
     return (
       <div className={`office-word-present-story is-${kind}`} style={storyStyle}>
         {section.map((entry, entryIndex) => (
-          <p key={entryIndex} style={{ textAlign: entry.align }}>
+          <p
+            key={entryIndex}
+            style={{
+              textAlign: entry.align,
+              // A header/footer paragraph with a bottom border draws its rule,
+              // matching the snapshot's OfficeWordPageStory.
+              borderBottom: entry.rule ? '1px solid currentColor' : undefined
+            }}
+          >
             {entry.runs.map((run, runIndex) =>
               'field' in run ? (
                 <span key={runIndex}>
