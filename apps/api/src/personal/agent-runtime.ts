@@ -107,8 +107,10 @@ import {
   PersonalLocalModelAccessPolicy,
   ProviderCredentialResolver,
   resolveNativeBinding,
-  validateNativeBinding
+  validateNativeBinding,
+  type ModelPrincipal
 } from '@keeco/model-gateway';
+import { gatewayTtsMediaSynthesis, resolveSpeechModelByName } from '../gateway-tts.js';
 import { permissionSource } from '@keeco/plugins/catalog';
 import { createLocalPluginContributions } from '@keeco/plugins/composition';
 import { createDataPluginHost, dataChatCapabilities, dataChatSchemas } from '@keeco/plugins/data';
@@ -2630,6 +2632,49 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         artifacts,
         ...(await localModelGovernance(d.database))
       });
+    // The Volcengine speech port for the model media tool. It takes the same
+    // governance the other local model ports use and is wired only on the
+    // personal desktop, where a Volcengine synthesis can be reached at all.
+    const speechSynthesizer =
+      secrets && modelOperations
+        ? async (
+            actor: ModelPrincipal,
+            input: {
+              protocol: 'volcengine.tts.http' | 'volcengine.tts-3.http';
+              modelIdentifier: string;
+              text: string;
+              voice: string;
+              signal?: AbortSignal;
+            }
+          ) => {
+            const { quotaGuard, traceSink, usageMeter } = await localModelGovernance(d.database);
+            return gatewayTtsMediaSynthesis(
+              {
+                store: d.runtime.context.personalLocalModelCatalog.catalog,
+                credentials: new ProviderCredentialResolver(await secrets.box()),
+                principal: actor,
+                quotaGuard,
+                traceSink,
+                usageMeter
+              },
+              { ...input, signal: input.signal ?? new AbortController().signal }
+            );
+          }
+        : undefined;
+    // Translates a model's upstream name to its catalog id before the shared
+    // transport is asked, for the protocols it serves. It resolves only; the
+    // transport still authorizes whatever model is named.
+    const mediaModelResolver = secrets
+      ? async (actor: ModelPrincipal, input: { modelIdentifier: string; protocol: string }) =>
+          resolveSpeechModelByName(
+            {
+              store: d.runtime.context.personalLocalModelCatalog.catalog,
+              credentials: new ProviderCredentialResolver(await secrets.box()),
+              principal: actor
+            },
+            input
+          )
+      : undefined;
     const meetingOwners: MeetingToolOwners = {
       meetingTask: createSessionMeetingTaskTools(
         d.localPermissions!,
@@ -2664,7 +2709,10 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
                     validate
                   );
               },
-              d.localVideoGateway
+              d.localVideoGateway,
+              undefined,
+              speechSynthesizer,
+              mediaModelResolver
             )(run, input, signal);
           }
         }

@@ -9,6 +9,7 @@ import { readPublicProviderOutput } from '@keeco/model-gateway';
 import type {
   ModelMediaReader,
   ModelOutputWriter,
+  ModelPrincipal,
   NativeModelCall,
   VideoGateway
 } from '@keeco/model-gateway';
@@ -54,6 +55,8 @@ export interface ModelMediaRequest {
     | 'openai.images.variations'
     | 'openai.audio.speech'
     | 'ark.audio.generations'
+    | 'volcengine.tts.http'
+    | 'volcengine.tts-3.http'
     | 'openai.audio.transcriptions'
     | 'openai.audio.translations'
     | 'video.generations'
@@ -66,6 +69,34 @@ export interface ModelMediaRequest {
     mediaType: string;
   }>;
 }
+
+type VolcengineSpeechProtocol = 'volcengine.tts.http' | 'volcengine.tts-3.http';
+const isVolcengineSpeech = (protocol: string): protocol is VolcengineSpeechProtocol =>
+  protocol === 'volcengine.tts.http' || protocol === 'volcengine.tts-3.http';
+
+/**
+ * A Volcengine speech synthesis for the model media tool. Its response is a
+ * stream of JSON lines, which the shared transport cannot read, so the trusted
+ * host synthesizes through its own port and hands back the audio alone.
+ */
+export interface SpeechSynthesizer {
+  (
+    actor: ModelPrincipal,
+    input: {
+      /** The protocol the tool was called with; the host picks the model when none is named. */
+      protocol: VolcengineSpeechProtocol;
+      modelIdentifier: string;
+      text: string;
+      voice: string;
+      signal?: AbortSignal;
+    }
+  ): Promise<Uint8Array>;
+}
+
+/** Volcengine 3.0 accepts at most 10,000 characters; 2.0 publishes no limit. */
+const VOLCENGINE_SPEECH_MAX_CHARS: Record<string, number> = { 'volcengine.tts-3.http': 10_000 };
+const SPEECH_VOICE = /^[A-Za-z0-9_.-]{1,64}$/;
+const SPEECH_KEYS = new Set(['text', 'voice']);
 
 const arkAudioMime: Readonly<Record<string, string>> = {
   wav: 'audio/wav',
@@ -189,6 +220,19 @@ export async function requireBoundModelMediaCall(
     throw new Error('file_media_dispatch_invalid');
 }
 
+/**
+ * Finds the catalog model a person named, for a protocol the shared transport
+ * serves. A person reads a model's upstream name in its details and types that,
+ * but the catalog answers only to its own ids and aliases. The port answers
+ * with the catalog id, or null when the name names nothing for that protocol.
+ */
+export interface MediaModelResolver {
+  (
+    actor: ModelPrincipal,
+    input: { modelIdentifier: string; protocol: string }
+  ): Promise<string | null>;
+}
+
 /** Exact operation routing, owned input files, and durable output files. */
 export function createModelMediaOperation(
   call: NativeModelCall,
@@ -197,7 +241,9 @@ export function createModelMediaOperation(
   write: ModelOutputWriter,
   validateInput?: (run: RunRecord, input: ModelMediaRequest) => Promise<void>,
   video?: VideoGateway,
-  readOutput = readPublicProviderOutput
+  readOutput = readPublicProviderOutput,
+  speechSynthesizer?: SpeechSynthesizer,
+  resolveModel?: MediaModelResolver
 ) {
   return async (
     run: RunRecord,
@@ -244,6 +290,18 @@ export function createModelMediaOperation(
       return video.create(actor, { ...parameters, model: input.model }, `${run.id}:${requestKey}`);
     }
     if (input.parameters['stream'] === true) throw new Error('model_tool_requires_settled_output');
+    if (isVolcengineSpeech(input.protocol))
+      return synthesizeSpeech(
+        actor,
+        input,
+        input.protocol,
+        speechSynthesizer,
+        write,
+        validateInput ? () => validateInput(run, input) : undefined,
+        signal
+      );
+    // Only a Volcengine synthesis may leave the model out; every other protocol names one.
+    if (!input.model) throw new Error('model_tool_requires_model');
     const multipart = [
       'openai.images.edits',
       'openai.images.variations',
@@ -314,9 +372,16 @@ export function createModelMediaOperation(
       }
       body = form;
     }
+    // The shared transport resolves catalog ids and aliases only. A name it
+    // would not know is first translated to the catalog id, so a person can
+    // name a model the way its details show it.
+    const modelIdentifier = resolveModel
+      ? ((await resolveModel(actor, { modelIdentifier: input.model, protocol: input.protocol })) ??
+        input.model)
+      : input.model;
     const result = await call({
       ...actor,
-      modelIdentifier: input.model,
+      modelIdentifier,
       request: {
         protocol: input.protocol,
         body,
@@ -383,5 +448,71 @@ export function createModelMediaOperation(
       signal
     );
     return { ...output, modelContentParts: stored.contentParts };
+  };
+}
+
+/**
+ * Validates the tool's arguments for a Volcengine synthesis, synthesizes, and
+ * stores the audio as an attachment. The result has the same shape the
+ * OpenAI-compatible speech path returns, so the model sees one kind of answer.
+ */
+async function synthesizeSpeech(
+  actor: ModelPrincipal,
+  input: ModelMediaRequest,
+  protocol: VolcengineSpeechProtocol,
+  speechSynthesizer: SpeechSynthesizer | undefined,
+  write: ModelOutputWriter,
+  validate: (() => Promise<void>) | undefined,
+  signal?: AbortSignal
+): Promise<Record<string, unknown>> {
+  if (!speechSynthesizer) throw new Error('speech_gateway_unavailable');
+  if (input.files?.length) throw new Error('model_operation_does_not_accept_multipart');
+  // Volcengine speaks its own request format; the OpenAI speech parameters
+  // (response_format, speed and the like) have no meaning for it.
+  for (const key of Object.keys(input.parameters))
+    if (!SPEECH_KEYS.has(key)) throw new Error('invalid_speech_parameters');
+  const text = input.parameters['text'];
+  const voice = input.parameters['voice'];
+  if (typeof text !== 'string' || !text.trim()) throw new Error('invalid_speech_parameters');
+  if (typeof voice !== 'string' || !SPEECH_VOICE.test(voice))
+    throw new Error('invalid_speech_parameters');
+  const maxChars = VOLCENGINE_SPEECH_MAX_CHARS[protocol];
+  if (maxChars !== undefined && [...text].length > maxChars)
+    throw new Error('model_operation_text_too_long');
+  await validate?.();
+  let bytes: Uint8Array;
+  try {
+    bytes = await speechSynthesizer(actor, {
+      protocol,
+      modelIdentifier: input.model,
+      text,
+      voice,
+      ...(signal ? { signal } : {})
+    });
+  } catch (cause) {
+    // The upstream states the text is too long in its own vocabulary, which the
+    // speech port keeps on the diagnostic it attaches to the error.
+    const reason = (cause as { speechDiagnostic?: { reason?: unknown } } | null)?.speechDiagnostic
+      ?.reason;
+    if (reason === '40402003') throw new Error('model_operation_text_too_long', { cause });
+    throw cause;
+  }
+  await validate?.();
+  if (!bytes.length) throw new Error('empty_model_media_response');
+  const media: ModelContentPart[] = [
+    {
+      type: 'audio',
+      source: {
+        kind: 'inline',
+        mediaType: 'audio/mpeg',
+        data: Buffer.from(bytes).toString('base64')
+      }
+    }
+  ];
+  const stored = await write(actor, { content: null, toolCalls: [], contentParts: media }, signal);
+  return {
+    mediaType: 'audio/mpeg',
+    byteSize: bytes.length,
+    modelContentParts: stored.contentParts
   };
 }

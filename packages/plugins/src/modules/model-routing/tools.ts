@@ -36,15 +36,17 @@ export function modelToolContributions(
       },
       sideEffect: 'external-unknown',
       description:
-        'Call an authorized media model. For video.generations, create with prompt, seconds, size and requestKey. Use jobId to get or cancel. Seedance accepts owned firstFrame and lastFrame attachments and returnLastFrame. For ark.audio.generations, use prompt or Ark content. Owned inputs can use reference_audio, separate_audio or reference_image. Request video and subtitles with include. Use owned files for multipart file, image and mask inputs.',
+        "Call an authorized media model. For video.generations, create with prompt, seconds, size and requestKey. Use jobId to get or cancel. Seedance accepts owned firstFrame and lastFrame attachments and returnLastFrame. For ark.audio.generations, use prompt or Ark content. Owned inputs can use reference_audio, separate_audio or reference_image. Request video and subtitles with include. Use owned files for multipart file, image and mask inputs. To speak text aloud, pick the protocol the model actually uses and pass that protocol's parameter names. volcengine.tts-3.http or volcengine.tts.http take exactly text and voice (a Volcengine speaker id such as zh_female_vv_uranus_bigtts) and model may be left empty, in which case the host picks the person's Volcengine speech model. openai.audio.speech takes input (the text), voice and optionally response_format and speed. Model may be the model's upstream name as shown in its details or its catalog id, never a protocol name.",
       schema: z.strictObject({
-        model: z.string().min(1),
+        model: z.string(),
         protocol: z.enum([
           'openai.images.generations',
           'openai.images.edits',
           'openai.images.variations',
           'openai.audio.speech',
           'ark.audio.generations',
+          'volcengine.tts.http',
+          'volcengine.tts-3.http',
           'openai.audio.transcriptions',
           'openai.audio.translations',
           'cohere.rerank',
