@@ -49,6 +49,19 @@
   position: absolute;
   right: calc(100% + 8px);
 }
+.office-snapshot-word .office-word-note-ref {
+  font-size: 0.7em;
+  vertical-align: super;
+  line-height: 0;
+}
+.office-snapshot-word .office-word-present-footnotes {
+  margin: 12px 0 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--app-border-soft, #e2e8f0);
+  font-size: 9pt;
+  line-height: 1.35;
+  list-style: none;
+}
 .office-snapshot-word table {
   width: 100%;
   border-collapse: collapse;
