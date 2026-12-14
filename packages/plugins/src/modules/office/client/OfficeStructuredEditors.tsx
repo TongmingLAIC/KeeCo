@@ -161,7 +161,7 @@ import { OfficeSheetFilterMenu } from './OfficeSheetFilterMenu';
 import { OfficeSheetFontTools } from './OfficeSheetFontTools';
 import { sheetCellPosition, sheetWindowCovers } from './officeSheetWindow';
 import { OfficeColorPicker } from './OfficeStylePickers';
-import { OfficeWordTools, officeWordPages } from './OfficeWordTools';
+import { OfficeWordTools, officeWordPages, sectionFirstPages } from './OfficeWordTools';
 import { OfficeWordCompactTools } from './OfficeWordCompactTools';
 import { OfficeWordCompactOverflow } from './OfficeWordCompactOverflow';
 import { OfficeWordInsertPanel, wordInsertItems } from './OfficeWordInsertMenu';
@@ -661,6 +661,8 @@ export function OfficeTextEditor({
     session.staged
   );
   const blocks = structuralDraft.blocks;
+  // Which pages open a section, so a titlePg first-page header/footer shows.
+  const wordSectionFirst = sectionFirstPages(officeWordPages(blocks));
   // Number note references in document order per kind, and index their text so
   // the superscript marker and the page footnote list share one numbering.
   const noteIndex = (() => {
@@ -5267,6 +5269,11 @@ export function OfficeTextEditor({
                 kind="header"
                 label={interfaceCopy('页眉')}
                 paragraphs={
+                  (wordSectionFirst[pageIndex]
+                    ? session.document?.result?.inspect?.pageStories?.[
+                        pageBlocks[0]?.sectionIndex ?? 0
+                      ]?.firstHeader
+                    : undefined) ??
                   session.document?.result?.inspect?.pageStories?.[pageBlocks[0]?.sectionIndex ?? 0]
                     ?.header
                 }
@@ -5318,6 +5325,11 @@ export function OfficeTextEditor({
                 kind="footer"
                 label={interfaceCopy('页脚')}
                 paragraphs={
+                  (wordSectionFirst[pageIndex]
+                    ? session.document?.result?.inspect?.pageStories?.[
+                        pageBlocks.at(-1)?.sectionIndex ?? 0
+                      ]?.firstFooter
+                    : undefined) ??
                   session.document?.result?.inspect?.pageStories?.[
                     pageBlocks.at(-1)?.sectionIndex ?? 0
                   ]?.footer

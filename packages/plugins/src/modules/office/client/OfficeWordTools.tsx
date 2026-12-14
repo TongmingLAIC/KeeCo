@@ -65,6 +65,18 @@ export function officeWordPages(blocks: readonly DocxBlock[]): DocxBlock[][] {
   return pages;
 }
 
+/** For each page, whether it opens a new section (its first block's sectionIndex
+ *  differs from the previous page's), so a titlePg first-page header applies. */
+export function sectionFirstPages(pages: readonly DocxBlock[][]): boolean[] {
+  let previous: number | undefined;
+  return pages.map((page, index) => {
+    const section = page[0]?.sectionIndex ?? 0;
+    const first = index === 0 || section !== previous;
+    previous = section;
+    return first;
+  });
+}
+
 function hasUnsafeWordMatch(block: DocxBlock, text: string, query: string): boolean {
   if (block.editable === false || block.truncated) return true;
   const graphemeBoundaries = new Set([text.length]);

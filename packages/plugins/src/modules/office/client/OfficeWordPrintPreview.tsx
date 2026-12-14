@@ -2,7 +2,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { Button, Modal } from '@keeco/components/basic';
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { DocxBlock, OfficeInspectResult } from '@keeco/shared/api/types/office';
-import { officeWordPages } from './OfficeWordTools';
+import { officeWordPages, sectionFirstPages } from './OfficeWordTools';
 import { OfficeWordPaper } from './OfficeWordPaper';
 import type { WordImage } from './OfficeWordContent';
 import './OfficeWordPrintPreview.css';
@@ -40,6 +40,7 @@ export function OfficeWordPrintPreview({
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const pages = officeWordPages(blocks ?? NO_BLOCKS);
+  const sectionFirstPage = sectionFirstPages(pages);
   const root = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -81,6 +82,7 @@ export function OfficeWordPrintPreview({
               pageNumber={index + 1}
               layout={layout}
               pageStories={pageStories}
+              firstPageOfSection={sectionFirstPage[index]}
               background={background}
               noteNumber={noteNumber}
               noteText={noteText}
