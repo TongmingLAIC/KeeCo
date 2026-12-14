@@ -86,6 +86,43 @@ describe('in-memory rate window (unit)', () => {
     expect((await window.consume('b', 1, 500)).allowed).toBe(true);
     await expect(window.consume('b', 0, 500)).rejects.toThrow(/positive integer/);
     await expect(window.consume('b', 1, 0)).rejects.toThrow(/positive ms/);
+    await expect(window.status('b', 0, 500)).rejects.toThrow(/positive integer/);
+    await expect(window.status('b', 1, 0)).rejects.toThrow(/positive ms/);
+    await expect(window.status('b', 1, -100)).rejects.toThrow(/positive ms/);
+    await expect(window.status('b', 1, Number.NaN)).rejects.toThrow(/positive ms/);
+  });
+
+  it('sweeps expired buckets on access and enforces a bounded bucket cap', async () => {
+    let now = 1_000;
+    const window = new InMemoryRateWindow(() => now, 50);
+    for (let i = 0; i < 40; i += 1) {
+      await window.consume(`short-${i}`, 5, 1_000);
+    }
+    await window.consume('long', 10, 60_000);
+    expect(window.size).toBe(41);
+
+    // Advance past the short windows: status() sweeps all expired entries while keeping 'long'.
+    now = 5_000;
+    expect(await window.status('long', 10, 60_000)).toMatchObject({
+      allowed: true,
+      consumed: 1,
+      remaining: 9
+    });
+    expect(window.size).toBe(1);
+
+    // Bursting more distinct active buckets than maxBuckets keeps memory bounded.
+    for (let i = 0; i < 80; i += 1) {
+      await window.consume(`burst-${i}`, 5, 60_000);
+    }
+    expect(window.size).toBeLessThanOrEqual(50);
+  });
+
+  it('isolates tenants with delimiter characters and shares state across forTenant calls', async () => {
+    const now = 1_000;
+    const factory = createInMemoryRateWindows(() => now);
+    await factory.forTenant('a:b').consume('c', 1, 60_000);
+    expect((await factory.forTenant('a').consume('b:c', 1, 60_000)).allowed).toBe(true);
+    expect((await factory.forTenant('a:b').consume('c', 1, 60_000)).allowed).toBe(false);
   });
 });
 
