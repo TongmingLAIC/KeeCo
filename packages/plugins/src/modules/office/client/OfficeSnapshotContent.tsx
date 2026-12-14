@@ -198,107 +198,122 @@ function WordSnapshot({
         if (!nearWriting && following) live.onFollowingChange(false);
       }}
     >
-      {pages.map((page, index) => (
-        <article
-          key={index}
-          aria-label={interfaceCopy('快照第 {{v0}} 页', { v0: index + 1 })}
-          style={{
-            maxWidth: layout ? `${layout.widthPt}pt` : undefined,
-            // The section's page margins frame the body; absent keeps the
-            // stylesheet's default reading inset.
-            ...(layout
-              ? {
-                  paddingTop: `${layout.marginTopPt}pt`,
-                  paddingBottom: `${layout.marginBottomPt}pt`,
-                  paddingLeft: `${layout.marginLeftPt}pt`,
-                  paddingRight: `${layout.marginRightPt}pt`
-                }
-              : {}),
-            // A page border frames every edge just inside the page edge; an
-            // inset outline keeps it out of the text margin, matching the paper.
-            ...(layout?.pageBorder === 'box'
-              ? { outline: '1px solid currentColor', outlineOffset: '-8px' }
-              : {}),
-            // w:background fills every page; the snapshot paints it directly.
-            background: inspect.documentBackground,
-            fontFamily: wordFontFamily({})
-          }}
-        >
-          <OfficeWordPageStory
-            kind="header"
-            label={interfaceCopy('页眉')}
-            paragraphs={
-              (sectionFirst[index]
-                ? inspect.pageStories?.[page[0]?.sectionIndex ?? 0]?.firstHeader
-                : undefined) ??
-              ((index + 1) % 2 === 0
-                ? inspect.pageStories?.[page[0]?.sectionIndex ?? 0]?.evenHeader
-                : undefined) ??
-              inspect.pageStories?.[page[0]?.sectionIndex ?? 0]?.header
-            }
-            pageNumber={index + 1}
-            pageNumberFormat={layout?.pageNumberFormat}
-            pageNumberStart={layout?.pageNumberStart}
-            offsetPt={
-              layout
-                ? Math.max(0, layout.marginTopPt - (layout.headerDistancePt ?? layout.marginTopPt))
-                : undefined
-            }
-          />
-          {page.map((block) => {
-            if (block.type === 'paragraph') return paragraph(block);
-            const id = block.type === 'table' ? block.blockId : block.table;
-            if (!id || tables.has(id)) return null;
-            const table = written.find((item) => item.type === 'table' && item.blockId === id);
-            if (table?.parentTable) return null;
-            tables.add(id);
-            return (
-              <OfficeWordTable
-                key={id}
-                table={table ?? { blockId: id, type: 'table' }}
-                blocks={written}
-                renderParagraph={paragraph}
-              />
-            );
-          })}
-          {(() => {
-            const notes = notesOnPage(page);
-            return notes.length ? (
-              <ol className="office-word-present-footnotes" aria-label={interfaceCopy('脚注')}>
-                {notes.map((entry) => (
-                  <li key={entry.key}>
-                    <sup>{entry.number}</sup> {entry.text}
-                  </li>
-                ))}
-              </ol>
-            ) : null;
-          })()}
-          <OfficeWordPageStory
-            kind="footer"
-            label={interfaceCopy('页脚')}
-            paragraphs={
-              (sectionFirst[index]
-                ? inspect.pageStories?.[page.at(-1)?.sectionIndex ?? 0]?.firstFooter
-                : undefined) ??
-              ((index + 1) % 2 === 0
-                ? inspect.pageStories?.[page.at(-1)?.sectionIndex ?? 0]?.evenFooter
-                : undefined) ??
-              inspect.pageStories?.[page.at(-1)?.sectionIndex ?? 0]?.footer
-            }
-            pageNumber={index + 1}
-            pageNumberFormat={layout?.pageNumberFormat}
-            pageNumberStart={layout?.pageNumberStart}
-            offsetPt={
-              layout
-                ? Math.max(
-                    0,
-                    layout.marginBottomPt - (layout.footerDistancePt ?? layout.marginBottomPt)
-                  )
-                : undefined
-            }
-          />
-        </article>
-      ))}
+      {pages.map((page, index) => {
+        // The binding gutter widens the inside margin; mirror margins put the
+        // binding edge on the right for even pages, matching the paper.
+        const gutter = layout?.gutterPt ?? 0;
+        const mirrored = Boolean(layout?.mirrorMargins) && (index + 1) % 2 === 0;
+        const paddingLeft = mirrored
+          ? (layout?.marginRightPt ?? 90)
+          : (layout?.marginLeftPt ?? 90) + gutter;
+        const paddingRight = mirrored
+          ? (layout?.marginLeftPt ?? 90) + gutter
+          : (layout?.marginRightPt ?? 90);
+        return (
+          <article
+            key={index}
+            aria-label={interfaceCopy('快照第 {{v0}} 页', { v0: index + 1 })}
+            style={{
+              maxWidth: layout ? `${layout.widthPt}pt` : undefined,
+              // The section's page margins frame the body; absent keeps the
+              // stylesheet's default reading inset.
+              ...(layout
+                ? {
+                    paddingTop: `${layout.marginTopPt}pt`,
+                    paddingBottom: `${layout.marginBottomPt}pt`,
+                    paddingLeft: `${paddingLeft}pt`,
+                    paddingRight: `${paddingRight}pt`
+                  }
+                : {}),
+              // A page border frames every edge just inside the page edge; an
+              // inset outline keeps it out of the text margin, matching the paper.
+              ...(layout?.pageBorder === 'box'
+                ? { outline: '1px solid currentColor', outlineOffset: '-8px' }
+                : {}),
+              // w:background fills every page; the snapshot paints it directly.
+              background: inspect.documentBackground,
+              fontFamily: wordFontFamily({})
+            }}
+          >
+            <OfficeWordPageStory
+              kind="header"
+              label={interfaceCopy('页眉')}
+              paragraphs={
+                (sectionFirst[index]
+                  ? inspect.pageStories?.[page[0]?.sectionIndex ?? 0]?.firstHeader
+                  : undefined) ??
+                ((index + 1) % 2 === 0
+                  ? inspect.pageStories?.[page[0]?.sectionIndex ?? 0]?.evenHeader
+                  : undefined) ??
+                inspect.pageStories?.[page[0]?.sectionIndex ?? 0]?.header
+              }
+              pageNumber={index + 1}
+              pageNumberFormat={layout?.pageNumberFormat}
+              pageNumberStart={layout?.pageNumberStart}
+              offsetPt={
+                layout
+                  ? Math.max(
+                      0,
+                      layout.marginTopPt - (layout.headerDistancePt ?? layout.marginTopPt)
+                    )
+                  : undefined
+              }
+            />
+            {page.map((block) => {
+              if (block.type === 'paragraph') return paragraph(block);
+              const id = block.type === 'table' ? block.blockId : block.table;
+              if (!id || tables.has(id)) return null;
+              const table = written.find((item) => item.type === 'table' && item.blockId === id);
+              if (table?.parentTable) return null;
+              tables.add(id);
+              return (
+                <OfficeWordTable
+                  key={id}
+                  table={table ?? { blockId: id, type: 'table' }}
+                  blocks={written}
+                  renderParagraph={paragraph}
+                />
+              );
+            })}
+            {(() => {
+              const notes = notesOnPage(page);
+              return notes.length ? (
+                <ol className="office-word-present-footnotes" aria-label={interfaceCopy('脚注')}>
+                  {notes.map((entry) => (
+                    <li key={entry.key}>
+                      <sup>{entry.number}</sup> {entry.text}
+                    </li>
+                  ))}
+                </ol>
+              ) : null;
+            })()}
+            <OfficeWordPageStory
+              kind="footer"
+              label={interfaceCopy('页脚')}
+              paragraphs={
+                (sectionFirst[index]
+                  ? inspect.pageStories?.[page.at(-1)?.sectionIndex ?? 0]?.firstFooter
+                  : undefined) ??
+                ((index + 1) % 2 === 0
+                  ? inspect.pageStories?.[page.at(-1)?.sectionIndex ?? 0]?.evenFooter
+                  : undefined) ??
+                inspect.pageStories?.[page.at(-1)?.sectionIndex ?? 0]?.footer
+              }
+              pageNumber={index + 1}
+              pageNumberFormat={layout?.pageNumberFormat}
+              pageNumberStart={layout?.pageNumberStart}
+              offsetPt={
+                layout
+                  ? Math.max(
+                      0,
+                      layout.marginBottomPt - (layout.footerDistancePt ?? layout.marginBottomPt)
+                    )
+                  : undefined
+              }
+            />
+          </article>
+        );
+      })}
       {inspect.partial ? (
         <p>{interfaceCopy('这里只显示部分内容，可下载这份快照查看完整原件。')}</p>
       ) : null}
