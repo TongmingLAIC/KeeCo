@@ -596,3 +596,29 @@ it('prints only the saved print area, not the whole loaded window', () => {
   expect(texts).not.toContain('A1');
   expect(texts).not.toContain('E5');
 });
+
+it('prints a linked cell as a link with its target as the tooltip', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={
+        new Map([
+          ['A1', { value: '官网', hyperlink: 'https://example.com' }],
+          ['B1', { value: '销量' }]
+        ])
+      }
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const link = within(dialog).getByText('官网') as HTMLSpanElement;
+  // The link reads as a link in print, matching the grid/snapshot/reader.
+  expect(link.style.textDecorationLine).toBe('underline');
+  expect(link.title).toBe('https://example.com');
+  // A plain cell keeps no link decoration.
+  const plain = within(dialog).getByText('销量') as HTMLSpanElement;
+  expect(plain.style.textDecorationLine).toBe('');
+  expect(plain.title).toBe('');
+});
