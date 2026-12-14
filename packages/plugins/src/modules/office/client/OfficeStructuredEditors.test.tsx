@@ -6788,6 +6788,30 @@ it('inserts a table of contents after a leading title paragraph', async () => {
   );
 });
 
+it('frames each grid page when the section sets a page border', async () => {
+  view.result!.inspect = {
+    ...view.result!.inspect,
+    pageLayout: {
+      ...(view.result!.inspect!.pageLayout ?? {
+        pageSize: 'A4',
+        orientation: 'portrait',
+        widthPt: 595.3,
+        heightPt: 841.9,
+        marginTopPt: 72,
+        marginBottomPt: 72,
+        marginLeftPt: 90,
+        marginRightPt: 90
+      }),
+      pageBorder: 'box'
+    },
+    blocks: [{ blockId: 'p1', type: 'paragraph', text: '正文', editable: true }]
+  };
+  render(<OfficeDocumentEditor documentId="word" name="边框.docx" onClose={() => {}} />);
+  await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  const paper = document.querySelector('article.office-word-paper') as HTMLElement;
+  expect(paper.style.outline).toBe('1px solid currentColor');
+});
+
 it('shows the even-page header on the second grid page', async () => {
   view.result!.inspect = {
     ...view.result!.inspect,
