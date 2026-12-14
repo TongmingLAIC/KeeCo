@@ -689,3 +689,44 @@ it('gives a table row its stored trHeight, but not when the rule is auto', () =>
   const auto = screen.getByText('自动行').closest('tr') as HTMLTableRowElement;
   expect(auto.style.height).toBe('');
 });
+
+it('frames a Word table by its direct box or outer border', () => {
+  const makeTable = (border: 'box' | 'outer') => ({
+    blockId: 't1',
+    type: 'table' as const,
+    rows: 1,
+    columns: 1,
+    border,
+    cells: [
+      {
+        row: 0,
+        column: 0,
+        rowSpan: 1,
+        columnSpan: 1,
+        children: [{ type: 'paragraph' as const, blockId: 'p1' }]
+      }
+    ]
+  });
+  const { rerender } = render(
+    <OfficeWordTable
+      table={makeTable('box')}
+      blocks={[{ blockId: 'p1', type: 'cell', table: 't1', text: '框线' }, makeTable('box')]}
+      renderParagraph={(block) => <p key={block.blockId}>{block.text}</p>}
+    />
+  );
+  // box inks every cell edge.
+  const boxed = screen.getByText('框线').closest('td') as HTMLTableCellElement;
+  expect(boxed.style.border).toBe('1px solid');
+  rerender(
+    <OfficeWordTable
+      table={makeTable('outer')}
+      blocks={[{ blockId: 'p1', type: 'cell', table: 't1', text: '框线' }, makeTable('outer')]}
+      renderParagraph={(block) => <p key={block.blockId}>{block.text}</p>}
+    />
+  );
+  // outer clears the cell edges and frames the table instead.
+  const outer = screen.getByText('框线').closest('td') as HTMLTableCellElement;
+  expect(outer.style.borderStyle).toBe('none');
+  const table = screen.getByRole('table') as HTMLTableElement;
+  expect(table.style.border).toBe('1px solid');
+});
