@@ -454,6 +454,30 @@ it('repeats the print title rows on every page as a header block', () => {
   expect(bodyRows.map((row) => row.textContent).join('|')).toContain('铅笔');
 });
 
+it('warns when the sheet is only partially loaded before printing', () => {
+  render(
+    <OfficeSheetPrintPreview
+      sheet={{ ...sheet, truncated: true } as XlsxSheet}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  expect(within(dialog).getByText(/只包含已载入的区域/)).toBeTruthy();
+  // A fully loaded sheet shows no such warning.
+  cleanup();
+  const second = render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  expect(second.container.textContent).not.toContain('只包含已载入的区域');
+});
+
 it('prints a sheet chart below the value grid', () => {
   const charted = {
     ...sheet,
