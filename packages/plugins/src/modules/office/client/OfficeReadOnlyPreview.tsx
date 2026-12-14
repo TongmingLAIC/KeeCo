@@ -741,11 +741,17 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
     };
   };
   // sheetView@showRowColHeaders=false drops the row/column headers from the
-  // grid; sheetView@rightToLeft lays the sheet out right-to-left.
+  // grid; sheetView@rightToLeft lays the sheet out right-to-left, and
+  // sheetView@showGridLines=false hides the cell grid lines.
   const hideHeaders = sheet.showRowColHeaders === false;
+  const hideGridLines = sheet.showGridLines === false;
   return (
     <div className="office-readonly-content">
-      <table aria-label={sheet.name} style={sheet.rightToLeft ? { direction: 'rtl' } : undefined}>
+      <table
+        aria-label={sheet.name}
+        className={hideGridLines ? 'is-gridlines-hidden' : undefined}
+        style={sheet.rightToLeft ? { direction: 'rtl' } : undefined}
+      >
         {hideHeaders ? null : (
           <thead>
             <tr>

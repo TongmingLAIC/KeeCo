@@ -30,6 +30,11 @@
   border: 1px solid var(--keeco-color-border);
   vertical-align: top;
 }
+/* sheetView@showGridLines=false hides the cell grid; a cell with its own
+   border still shows it, matching the grid. */
+.office-readonly-content table.is-gridlines-hidden td {
+  border-color: transparent;
+}
 .office-readonly-content p {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
