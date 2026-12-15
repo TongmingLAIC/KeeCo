@@ -354,10 +354,10 @@ it('paints the document background behind the read-only Word body', async () => 
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,
     format: 'docx',
-    documentBackground: 'F2F2F2',
+    documentBackground: '#F2F2F2',
     result: {
       inspect: {
-        documentBackground: 'F2F2F2',
+        documentBackground: '#F2F2F2',
         blocks: [{ blockId: 'p1', type: 'paragraph', text: '正文' }]
       }
     }
