@@ -76,8 +76,10 @@ describePg('round 23 directory-sync PostgreSQL rehearsal', () => {
       // hand below, exactly like the integrator will).
       await migrateBaselineBefore(admin, '0051', schemaName);
       const pool = createPool(scoped, () => {});
-      // The current tenant anchor writes the kind 0073 adds.
+      // The current tenant anchor writes the kind 0073 adds, and the store
+      // joins the account memberships 0079 creates.
       await pool.query(await readFile(await migrationFile('0073'), 'utf8'));
+      await pool.query(await readFile(await migrationFile('0079'), 'utf8'));
       const users = new HistoricalIdentityStore(pool);
       const directory = new SqlRoleDirectoryStore(postgresEngine(pool, { detached: true }));
       const judge = new IdentityAuthorizationService({

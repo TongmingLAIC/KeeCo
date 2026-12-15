@@ -1,4 +1,5 @@
 import { migrateTestSchema, dropTestSchema } from './helpers/bounded-test-database.js';
+import { applyCurrentSessionColumns } from './helpers/legacy-session-schema.js';
 /**
  * US02/M01 (docs/runtime/UNIFIED-SESSION-CONTRACTS.md §3, migration 0164):
  * legacy-root alias backfill. Assistant sessions and collaborations map to
@@ -209,6 +210,8 @@ describePg('migration 0164 unified session backfill', () => {
     const legacy = await seedLegacy(pool);
     const sql = await readFile(resolve('migrations/0164_unified_sessions.sql'), 'utf8');
     await pool.query(sql);
+    // The current session store selects columns 0164 predates.
+    await applyCurrentSessionColumns(pool);
 
     const store = pgSessionStore(pool);
     const scope = { tenantId: tenant, workspaceId: workspace };

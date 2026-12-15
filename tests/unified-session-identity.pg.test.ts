@@ -1,4 +1,8 @@
 import { migrateTestSchema, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  applyCurrentSessionColumns,
+  dropCurrentSessionColumns
+} from './helpers/legacy-session-schema.js';
 /**
  * US02 (docs/runtime/UNIFIED-SESSION-CONTRACTS.md §3): SqlSessionStore against a
  * throwaway schema with migration 0164 applied. Identity, alias resolution,
@@ -47,6 +51,8 @@ async function freshSchema(throughVersion?: string): Promise<Pool> {
     schema,
     throughVersion ? { throughVersion } : undefined
   );
+  // The current session store selects columns a pinned schema predates.
+  if (throughVersion) await applyCurrentSessionColumns(pool);
   return pool;
 }
 
@@ -123,6 +129,7 @@ describePg('SqlSessionStore (US02 unified session identity)', () => {
     );
     const schema = (await pool.query<{ schema: string }>('SELECT current_schema() AS schema'))
       .rows[0]!.schema;
+    await dropCurrentSessionColumns(pool);
     await migrateTestSchema(pool, schema);
     expect((await store.resolveAlias(scope.tenantId, 'assistant', 'old-source'))?.sessionId).toBe(
       sessionId

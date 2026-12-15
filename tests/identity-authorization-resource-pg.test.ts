@@ -74,8 +74,11 @@ describePg('round 22 resource-authorization PostgreSQL rehearsal', () => {
       // hand below, exactly like the integrator will).
       await migrateBaselineBefore(admin, '0050', schemaName);
       const pool = createPool(scoped, () => {});
-      // The current tenant anchor writes the kind 0073 adds.
+      // The current tenant anchor writes the kind 0073 adds, the store joins the
+      // account memberships 0079 creates and reads the scope lists 0730 projects.
       await pool.query(await readFile(await migrationFile('0073'), 'utf8'));
+      await pool.query(await readFile(await migrationFile('0079'), 'utf8'));
+      await pool.query(await readFile(await migrationFile('0730'), 'utf8'));
 
       for (const [id, label] of [
         [TENANT, 'Resource Co'],

@@ -3,27 +3,112 @@ import { resolve } from 'node:path';
 import type { Pool } from 'pg';
 
 /**
- * The session store selects every declared column, so a rehearsal that stays
- * on a schema below 1117 cannot drive it until the later additive migrations
- * have run. These are applied by hand in file order and the rehearsal's ledger
- * keeps its own version, so a test that later runs the full chain must not
- * call this. 0319 also creates peer grant tables that need later identity
- * tables, so only its draft column is added here.
+ * The session store selects every declared column, so a rehearsal pinned to a
+ * schema below 1117 cannot drive it until the later additive migrations have
+ * run. A file already in the rehearsal's ledger is left alone; the others are
+ * applied by hand, and `dropCurrentSessionColumns` undoes exactly those before
+ * a rehearsal runs the real chain, whose ledger does not know them.
  */
-const ADDITIVE_SESSION_MIGRATIONS = [
-  '0293_session_goal_attention.sql',
-  '0294_session_goal_completion.sql',
-  '0314_session_import_origin.sql',
-  '0389_session_agent_draft_targets.sql',
-  '0422_session_queue_position.sql',
-  '0800_session_core_columns.sql',
-  '1010_session_admission_columns.sql',
-  '1116_session_project_file_receipts.sql',
-  '1117_workspace_file_receipts.sql'
-] as const;
+interface AdditiveStep {
+  readonly file: string;
+  readonly undo: readonly string[];
+}
+
+const STEPS: readonly AdditiveStep[] = [
+  {
+    file: '0293_session_goal_attention.sql',
+    undo: ['ALTER TABLE session_goals DROP COLUMN IF EXISTS attention']
+  },
+  {
+    file: '0294_session_goal_completion.sql',
+    undo: ['ALTER TABLE session_goals DROP COLUMN IF EXISTS completion']
+  },
+  {
+    file: '0314_session_import_origin.sql',
+    undo: ['ALTER TABLE sessions DROP COLUMN IF EXISTS import_origin']
+  },
+  {
+    file: '0389_session_agent_draft_targets.sql',
+    undo: [
+      `ALTER TABLE sessions DROP COLUMN IF EXISTS authoring_agent_id,
+        DROP COLUMN IF EXISTS authoring_draft_version`
+    ]
+  },
+  {
+    file: '0422_session_queue_position.sql',
+    undo: ['ALTER TABLE session_inputs DROP COLUMN IF EXISTS queue_position']
+  },
+  {
+    file: '0800_session_core_columns.sql',
+    undo: [
+      `ALTER TABLE sessions DROP COLUMN IF EXISTS external_history,
+        DROP COLUMN IF EXISTS fork_source_session_id`,
+      'DROP INDEX IF EXISTS sessions_fork_source_idx',
+      `ALTER TABLE session_inputs DROP COLUMN IF EXISTS debug_agent_id,
+        DROP COLUMN IF EXISTS debug_user_id, DROP COLUMN IF EXISTS claimed_by_run,
+        DROP COLUMN IF EXISTS adopted_by_run, DROP COLUMN IF EXISTS continuation_run_id,
+        DROP COLUMN IF EXISTS discussion_review_input_id`,
+      `ALTER TABLE session_events DROP COLUMN IF EXISTS process_sourced,
+        DROP COLUMN IF EXISTS process_generation, DROP COLUMN IF EXISTS process_revision,
+        DROP COLUMN IF EXISTS has_decision`,
+      `ALTER TABLE session_items DROP COLUMN IF EXISTS first_seq,
+        DROP COLUMN IF EXISTS input_seq, DROP COLUMN IF EXISTS answering_input_seq,
+        DROP COLUMN IF EXISTS source_input_seq, DROP COLUMN IF EXISTS compacted,
+        DROP COLUMN IF EXISTS item_status, DROP COLUMN IF EXISTS approval_status,
+        DROP COLUMN IF EXISTS plugin_state, DROP COLUMN IF EXISTS needs_attention`,
+      'DROP FUNCTION IF EXISTS keeco_session_json_integer(jsonb)',
+      'DROP FUNCTION IF EXISTS keeco_session_json_text(jsonb)'
+    ]
+  },
+  {
+    file: '1010_session_admission_columns.sql',
+    undo: [
+      `ALTER TABLE session_inputs DROP COLUMN IF EXISTS quota_owner,
+        DROP COLUMN IF EXISTS answer_question_id, DROP COLUMN IF EXISTS content_bytes`,
+      'ALTER TABLE session_events DROP COLUMN IF EXISTS delegation_id',
+      'DROP TRIGGER IF EXISTS session_input_content_bytes ON session_inputs',
+      'DROP FUNCTION IF EXISTS session_input_content_bytes()'
+    ]
+  },
+  {
+    file: '1116_session_project_file_receipts.sql',
+    undo: [
+      'ALTER TABLE session_items DROP COLUMN IF EXISTS project_file_receipt',
+      'DROP INDEX IF EXISTS session_project_file_receipt_idx'
+    ]
+  },
+  {
+    file: '1117_workspace_file_receipts.sql',
+    undo: [
+      'ALTER TABLE session_items DROP COLUMN IF EXISTS workspace_file_receipt',
+      'DROP INDEX IF EXISTS session_workspace_file_receipt_idx'
+    ]
+  }
+];
+
+/** 0319 also creates peer grant tables that need later identity tables; only its draft column is needed. */
+const PEER_BINDING = {
+  file: '0319_peer_session_grants.sql',
+  apply: 'ALTER TABLE session_drafts ADD COLUMN IF NOT EXISTS peer_binding jsonb',
+  undo: 'ALTER TABLE session_drafts DROP COLUMN IF EXISTS peer_binding'
+};
+
+async function ledger(pool: Pick<Pool, 'query'>): Promise<Set<string>> {
+  const { rows } = await pool.query<{ name: string }>('SELECT name FROM keeco_schema_migrations');
+  return new Set(rows.map((row) => row.name));
+}
 
 export async function applyCurrentSessionColumns(pool: Pick<Pool, 'query'>): Promise<void> {
-  for (const name of ADDITIVE_SESSION_MIGRATIONS)
-    await pool.query(await readFile(resolve('migrations', name), 'utf8'));
-  await pool.query('ALTER TABLE session_drafts ADD COLUMN IF NOT EXISTS peer_binding jsonb');
+  const applied = await ledger(pool);
+  for (const step of STEPS)
+    if (!applied.has(step.file))
+      await pool.query(await readFile(resolve('migrations', step.file), 'utf8'));
+  if (!applied.has(PEER_BINDING.file)) await pool.query(PEER_BINDING.apply);
+}
+
+export async function dropCurrentSessionColumns(pool: Pick<Pool, 'query'>): Promise<void> {
+  const applied = await ledger(pool);
+  for (const step of [...STEPS].reverse())
+    if (!applied.has(step.file)) for (const sql of step.undo) await pool.query(sql);
+  if (!applied.has(PEER_BINDING.file)) await pool.query(PEER_BINDING.undo);
 }

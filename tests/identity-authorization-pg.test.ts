@@ -144,8 +144,10 @@ describePg('P01b PostgreSQL authority rehearsal', () => {
         await client.query(`SET search_path TO "${schemaName}"`);
         // Multi-statement candidate DDL through the simple query protocol.
         await client.query(await readFile(await migrationFile('0040'), 'utf8'));
-        // The current tenant anchor writes the kind 0073 adds.
+        // The current tenant anchor writes the kind 0073 adds, and the store
+        // joins the account memberships 0079 creates.
         await client.query(await readFile(await migrationFile('0073'), 'utf8'));
+        await client.query(await readFile(await migrationFile('0079'), 'utf8'));
       } finally {
         client.release();
       }

@@ -15,9 +15,10 @@ import {
  * in account-participation.pg.test.ts. Never use this fixture in app wiring.
  *
  * `preMigrationProjectionWrites` lets a rehearsal seed users on a schema
- * without role bindings (42P01 on identity_user_roles) or tenant status
- * (42703 on identity_tenants): the user keeps only its canonical projection,
- * which the migration under test turns into bindings.
+ * without role bindings (42P01 on identity_user_roles), tenant status (42703
+ * on identity_tenants) or account memberships (42P01 on
+ * identity_account_memberships): the user keeps only its canonical
+ * projection, which the migration under test turns into bindings.
  */
 export class HistoricalIdentityStore extends SqlIdentityStore {
   constructor(
@@ -45,6 +46,7 @@ export class HistoricalIdentityStore extends SqlIdentityStore {
         this.historical.preMigrationProjectionWrites !== true ||
         !(
           (code === '42P01' && text.includes('identity_user_roles')) ||
+          (code === '42P01' && text.includes('identity_account_memberships')) ||
           (code === '42703' && text.includes('identity_tenants'))
         )
       )
