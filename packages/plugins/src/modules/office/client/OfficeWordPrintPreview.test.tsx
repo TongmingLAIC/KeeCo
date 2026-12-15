@@ -137,6 +137,8 @@ it('renders the footer PAGE field in the section page-number format and start', 
   const footer = document.querySelector('.office-word-present-story.is-footer') as HTMLElement;
   // Page 1, numbered from 3, in lower roman.
   expect(footer.textContent).toContain('iii');
+  // A page-number-only footer reads centered, matching the snapshot.
+  expect((footer.querySelector('p') as HTMLParagraphElement).style.textAlign).toBe('center');
 });
 
 it('shows the first-page header only on the section first page', () => {
