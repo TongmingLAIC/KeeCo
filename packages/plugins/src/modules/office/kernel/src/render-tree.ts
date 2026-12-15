@@ -708,14 +708,17 @@ function runProperties(
       const color = alphaZero ? 'transparent' : css(childColor(highlight, theme));
       if (color) run.highlightColor = color;
     }
+    // b/i are ST_OnOff: "1"/"true"/"on" are on, "0"/"false"/"off" are off.
+    // Table styles spell these as b="on", so matching only "1" drops headers.
+    const onOff = (value: string) => value === '1' || value === 'true' || value === 'on';
     const bold = attr(node, 'b');
-    if (bold !== undefined) run.bold = bold === '1';
+    if (bold !== undefined) run.bold = onOff(bold);
     const italic = attr(node, 'i');
-    if (italic !== undefined) run.italic = italic === '1';
+    if (italic !== undefined) run.italic = onOff(italic);
     const underline = attr(node, 'u');
     if (underline !== undefined) run.underline = underline !== 'none';
     const strike = attr(node, 'strike');
-    if (strike !== undefined) run.strike = strike !== 'noStrike';
+    if (strike !== undefined) run.strike = strike !== 'noStrike' && strike !== 'none';
     const baselineText = attr(node, 'baseline');
     const baseline = baselineText === undefined ? undefined : Number(baselineText);
     if (baseline !== undefined && Number.isInteger(baseline) && Math.abs(baseline) <= 100000) {
