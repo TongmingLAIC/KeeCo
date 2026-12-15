@@ -90,7 +90,8 @@ describePg('physical retirement of the Collaboration aggregate', () => {
         ?.name
     ).toBe('document_collaboration_states');
     expect(await databaseStatus(pool, schema)).toBe('ready');
-    expect(await migrateTestSchema(pool, schema)).toEqual([]);
+    // A repeated run reports problems by rejecting; it returns nothing.
+    await expect(migrateTestSchema(pool, schema)).resolves.toBeUndefined();
   });
 
   it('prevents resurrection and archive mutation while permitting explicit account erasure', async () => {
