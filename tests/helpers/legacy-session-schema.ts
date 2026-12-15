@@ -13,6 +13,8 @@ interface AdditiveStep {
   readonly file: string;
   /** Only the statements the store needs, when the file also touches tables a pinned schema lacks. */
   readonly apply?: string;
+  /** A rehearsal below this file lacks the tables the step touches. */
+  readonly requires?: string;
   readonly undo: readonly string[];
 }
 
@@ -102,6 +104,7 @@ const STEPS: readonly AdditiveStep[] = [
   {
     // 1111 also retires 0993's list columns; a rehearsal below 0993 has none to retire.
     file: '1111_session_delegation_list_contract.sql',
+    requires: '0165_session_delegations.sql',
     apply: `ALTER TABLE session_delegations
       ALTER COLUMN resource_keys DROP DEFAULT,
       ALTER COLUMN resource_keys TYPE jsonb USING to_jsonb(resource_keys),
@@ -152,15 +155,19 @@ async function ledger(pool: Pick<Pool, 'query'>): Promise<Set<string>> {
   return new Set(rows.map((row) => row.name));
 }
 
+function pending(step: AdditiveStep, applied: ReadonlySet<string>): boolean {
+  return !applied.has(step.file) && (!step.requires || applied.has(step.requires));
+}
+
 export async function applyCurrentSessionColumns(pool: Pick<Pool, 'query'>): Promise<void> {
   const applied = await ledger(pool);
   for (const step of STEPS)
-    if (!applied.has(step.file))
+    if (pending(step, applied))
       await pool.query(step.apply ?? (await readFile(resolve('migrations', step.file), 'utf8')));
 }
 
 export async function dropCurrentSessionColumns(pool: Pick<Pool, 'query'>): Promise<void> {
   const applied = await ledger(pool);
   for (const step of [...STEPS].reverse())
-    if (!applied.has(step.file)) for (const sql of step.undo) await pool.query(sql);
+    if (pending(step, applied)) for (const sql of step.undo) await pool.query(sql);
 }
