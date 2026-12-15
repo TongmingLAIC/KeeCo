@@ -34,6 +34,7 @@ import {
   CollaborationWorkService,
   type SessionJoinMirror
 } from './helpers/retired-collaboration/index.js';
+import { applyCurrentSessionColumns } from './helpers/legacy-session-schema.js';
 import {
   PgSessionAdmission,
   SessionDelegation,
@@ -116,6 +117,8 @@ async function freshSchema(prefix: string): Promise<Pool> {
   });
   // Replay the historical contract before migration 0203 archives its tables and aliases.
   await migrate(pool, resolve('migrations'), schema, { throughVersion: '0202' });
+  // The current session store selects columns the pinned schema predates.
+  await applyCurrentSessionColumns(pool);
   return pool;
 }
 

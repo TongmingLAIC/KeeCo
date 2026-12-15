@@ -25,6 +25,7 @@ import {
   type SqlSessionStore
 } from '@keeco/session';
 import type { AcceptSubmissionInput, SessionActorRef } from '@keeco/session';
+import { applyCurrentSessionColumns } from './helpers/legacy-session-schema.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -52,6 +53,8 @@ async function freshSchema(throughVersion?: string): Promise<Pool> {
     schema,
     throughVersion ? { throughVersion } : undefined
   );
+  // The current session store selects columns the pinned schema predates.
+  if (throughVersion) await applyCurrentSessionColumns(pool);
   return pool;
 }
 

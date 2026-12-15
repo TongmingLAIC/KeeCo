@@ -8,6 +8,7 @@ import { newEntityId } from '@keeco/ids';
 import { createPool, FsObjectStore, postgresEngine } from '@keeco/storage';
 import { DocumentContentStore, SqlDocumentStore, documentDigest } from '@keeco/document';
 import { SqlDocumentRevisionSource } from '@keeco/execution-plane';
+import { numberedParameters } from './helpers/pg-sql.js';
 
 it('stores PG document files outside SQL, migrates legacy bytea recoverably and preserves proposal/handoff bytes', async () => {
   const config = await loadConfig('.local/test-database.yaml');
@@ -135,7 +136,7 @@ it('stores PG document files outside SQL, migrates legacy bytea recoverably and 
     try {
       await client.query('BEGIN');
       for (const statement of statements)
-        await client.query(statement.sql, statement.params as unknown[]);
+        await client.query(numberedParameters(statement.sql), statement.params as unknown[]);
       await client.query('COMMIT');
     } catch (error) {
       await client.query('ROLLBACK');

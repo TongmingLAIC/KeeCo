@@ -8,6 +8,7 @@ import { createPool, postgresEngine, postgresIsolatedEngine } from '@keeco/stora
 import { ArtifactService, FsBlobStore, SqlArtifactMetaStore } from '@keeco/artifacts';
 import { newEntityId } from '@keeco/ids';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import { numberedParameters } from './helpers/pg-sql.js';
 
 // Storage adapter check; full authenticated handoff/coordinator behavior is covered by the SQLite two-end test.
 it('persists verified staged personal provenance through the original PostgreSQL activation statements', async () => {
@@ -75,7 +76,9 @@ it('persists verified staged personal provenance through the original PostgreSQL
     try {
       await connection.query('BEGIN');
       for (const statement of statements) {
-        const result = await connection.query(statement.sql, [...(statement.params ?? [])]);
+        const result = await connection.query(numberedParameters(statement.sql), [
+          ...(statement.params ?? [])
+        ]);
         if (statement.expectRows !== undefined) expect(result.rowCount).toBe(statement.expectRows);
       }
       await connection.query('COMMIT');

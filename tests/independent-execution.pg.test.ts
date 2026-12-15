@@ -27,6 +27,7 @@ import {
   type OutboundCipher
 } from '@keeco/channels';
 import { migrateTestSchema } from './helpers/bounded-test-database.js';
+import { writableColumns } from './helpers/record-copy.js';
 
 const suite = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 suite('independent APIs sharing business data', () => {
@@ -96,11 +97,16 @@ suite('independent APIs sharing business data', () => {
         await admin.query('SELECT DISTINCT claimed_by FROM agent_outbox WHERE run_id=$1', [id])
       ).rows;
       expect(claims).toEqual([{ claimed_by: 'api-a' }]);
+      // A generated column takes DEFAULT only, so the copy names the writable columns.
+      const callColumns = (await writableColumns(a, 'agent_calls')).map((name) => `"${name}"`);
       for (const round of [1, 2])
         await a.query(
-          `INSERT INTO agent_calls
-        SELECT (jsonb_populate_record(NULL::agent_calls,to_jsonb(c)||$2::jsonb)).*
-        FROM agent_calls c WHERE c.run_id=$1 AND c.kind='model' LIMIT 1`,
+          `WITH copy AS (
+             SELECT jsonb_populate_record(NULL::agent_calls, to_jsonb(c) || $2::jsonb) AS r
+             FROM agent_calls c WHERE c.run_id=$1 AND c.kind='model' LIMIT 1
+           )
+           INSERT INTO agent_calls (${callColumns.join(',')})
+           SELECT ${callColumns.map((name) => `(r).${name}`).join(',')} FROM copy`,
           [
             id,
             JSON.stringify({

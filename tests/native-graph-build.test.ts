@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { historicalAgentStore } from './helpers/historical-agent-store.js';
+import { addCurrentAgentColumns, dropCurrentAgentColumns } from './helpers/legacy-agent-schema.js';
 import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import {
   AgentAdmissionService,
@@ -408,11 +409,13 @@ describePg('native graph construction (isolated PostgreSQL)', () => {
       if (/^\d{4}_.*\.sql$/.test(name) && name < '0105')
         await cp(join('migrations', name), join(directory, name));
     const { pool, config } = await database(directory);
+    await addCurrentAgentColumns(pool);
     const store = historicalAgentStore(pool);
     const h = await seed(store, sourceOf(historic('declaration')));
     const old = await h.builder.build(actor, h.input);
     const before = (await pool.query('SELECT * FROM agent_artifact_revisions')).rows;
     // This test owns a disposable schema and intentionally rehearses a data-rewriting upgrade.
+    await dropCurrentAgentColumns(pool);
     await migrate(pool, resolve('migrations'), config.schema, {
       allowUuidV7DataRewrite: true,
       allowRuntimeIdentityRename: true

@@ -1,4 +1,5 @@
 import { historicalAgentStore } from './helpers/historical-agent-store.js';
+import { addCurrentAgentColumns } from './helpers/legacy-agent-schema.js';
 import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import { SqliteDatabase, postgresEngine } from '@keeco/storage';
 import { SqlAgentPlatformStore, openSqliteAgentPlatformStore } from '@keeco/agent-platform';
@@ -341,6 +342,7 @@ pg('admission consumption (PostgreSQL)', () => {
       if (/^\d{4}_.*\.sql$/.test(name) && name < '0100')
         await cp(join('migrations', name), join(dir, name));
     const { pool, schema } = await database(dir);
+    await addCurrentAgentColumns(pool);
     const h = await seed(historicalAgentStore(pool));
     await legacyHistory(h);
     const tables = [

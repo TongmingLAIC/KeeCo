@@ -16,7 +16,8 @@ export function historicalAgentStore(pool: Pool): AgentPlatformStore {
         [
           agent.id,
           agent.tenantId,
-          agent.name,
+          // The store reads agents.name as the JSON text the asset columns keep.
+          JSON.stringify(agent.name),
           agent.boundWorkflowId,
           agent.version,
           agent.idempotencyKey,

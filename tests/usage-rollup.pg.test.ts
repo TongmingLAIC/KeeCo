@@ -21,6 +21,24 @@ describePg('usage rollup (isolated PostgreSQL)', () => {
     const pool = await openMigratedTestPool(config.database, cleanup);
     const engine = postgresEngine(pool, { detached: true });
     const tenantId = newEntityId();
+    const [ownerId, accountId] = [newEntityId(), newEntityId()];
+    // A reservation binds to a billed member: the link trigger captures the subject.
+    await pool.query(
+      "INSERT INTO identity_tenants(id,name,kind) VALUES($1,'Rollup','organization')",
+      [tenantId]
+    );
+    await pool.query(
+      "INSERT INTO identity_users(id,tenant_id,email,display_name,status,roles,password_hash,created_at,updated_at) VALUES($1,$2,'rollup@example.test','Rollup','active','[]','!',now(),now())",
+      [ownerId, tenantId]
+    );
+    await pool.query(
+      "INSERT INTO identity_accounts(id,authentication_mode,owner_user_id) VALUES($1,'account',$2)",
+      [accountId, ownerId]
+    );
+    await pool.query(
+      'INSERT INTO identity_account_memberships(user_id,account_id,tenant_id) VALUES($1,$2,$3)',
+      [ownerId, accountId, tenantId]
+    );
     const [settledRequest, completedRequest, removed] = [
       newEntityId(),
       newEntityId(),
@@ -44,9 +62,10 @@ describePg('usage rollup (isolated PostgreSQL)', () => {
     await pool.query(
       `INSERT INTO monthly_quota_reservations(id,tenant_id,user_id,request_id,state,currency,exchange_rate,
          estimated_tokens,estimated_cost,actual_tokens,actual_cost,created_at,updated_at,dispatch_state,
+         account_id,funding_kind,funding_owner_id,
          reconciliation_state,reconciliation_attempts,reconciliation_next_at)
-       VALUES($1,$2,$3,$4,'reserved','CNY',1,0,0,NULL,NULL,now(),now(),'dispatched','pending',0,now())`,
-      [newEntityId(), tenantId, newEntityId(), settledRequest]
+       VALUES($1,$2,$3,$4,'reserved','CNY',1,0,0,NULL,NULL,now(),now(),'dispatched',$5,'enterprise',$2,'pending',0,now())`,
+      [newEntityId(), tenantId, ownerId, settledRequest, accountId]
     );
     await pool.query(
       "UPDATE monthly_quota_reservations SET state='settled',actual_tokens=7,actual_cost=1.75 WHERE request_id=$1",

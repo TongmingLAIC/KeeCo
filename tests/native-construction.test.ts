@@ -1,4 +1,5 @@
 import { historicalAgentStore } from './helpers/historical-agent-store.js';
+import { addCurrentAgentColumns } from './helpers/legacy-agent-schema.js';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -205,6 +206,7 @@ describePg('native construction (isolated PostgreSQL)', () => {
       if (/^\d{4}_.*\.sql$/.test(name) && name < '0102')
         await cp(join('migrations', name), join(directory, name));
     const { pool, config } = await database(directory);
+    await addCurrentAgentColumns(pool);
     const h = await seed(historicalAgentStore(pool));
     const first = await h.builder.construct(actor, h.input);
     const before = (await pool.query('SELECT * FROM agent_candidate_sources')).rows;
