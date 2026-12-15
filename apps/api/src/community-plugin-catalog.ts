@@ -46,10 +46,11 @@ export function registerCommunityPluginCatalog(app: FastifyInstance, resolve: Re
     });
     routes.get('/api/v1/plugins/markets/community', async (request) => {
       const { actor, service } = await requireAccess(request);
-      return {
-        configured: true,
-        plugins: await service.search(actor, directoryQuery.parse(request.query))
-      };
+      const { items: plugins, total } = await service.search(
+        actor,
+        directoryQuery.parse(request.query)
+      );
+      return { configured: true, total, plugins };
     });
     routes.get('/api/v1/linkee-community', async (request) => {
       const { mode } = z
@@ -62,7 +63,9 @@ export function registerCommunityPluginCatalog(app: FastifyInstance, resolve: Re
       const { actor, service } = await requireAccess(request);
       // The community site validates returnTo against its origin allowlist; a URL shape
       // check here only rejects malformed input early.
-      const { returnTo } = z.object({ returnTo: z.string().url().optional() }).parse(request.body ?? {});
+      const { returnTo } = z
+        .object({ returnTo: z.string().url().optional() })
+        .parse(request.body ?? {});
       return service.beginAuthorization(actor, false, true, { returnTo });
     });
     routes.post('/api/v1/linkee-community/rotate', async (request) => {

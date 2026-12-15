@@ -83,6 +83,15 @@ it('reads only the configured source with catalog permission and builds links on
       ]
     });
     expect(requests[0]).toBe('/api/capabilities?hub=capabilities&locale=en&sort=name');
+    const paged = await app.inject({
+      url: url + '?locale=en&limit=1&offset=1',
+      headers: { authorization: 'reader' }
+    });
+    expect(paged.json()).toEqual({
+      configured: true,
+      total: 2,
+      plugins: [expect.objectContaining({ id: 'mcp-a' })]
+    });
     for (const [category, hub, detailPath, id] of [
       ['agents', 'agents', 'agents', 'agent-a'],
       ['skills', 'skills', 'skills', 'skill-a'],
@@ -101,6 +110,11 @@ it('reads only the configured source with catalog permission and builds links on
       ]);
       const params = new URL(requests.at(-1)!, 'http://localhost').searchParams;
       expect(params.get('hub')).toBe(hub);
+      if (category === 'skills') {
+        // Pure hubs page at the source instead of reading the whole catalog.
+        expect(requests.at(-1)).toContain('limit=200');
+        expect(requests.at(-1)).not.toContain('offset');
+      }
       if (category === 'mcp')
         expect(Object.fromEntries(params)).toMatchObject({ kind: 'plugin', protocol: 'mcp' });
     }
@@ -109,7 +123,7 @@ it('reads only the configured source with catalog permission and builds links on
         .statusCode
     ).toBe(400);
     expect((await app.inject({ url, headers: { authorization: 'reader' } })).statusCode).toBe(502);
-    expect(requests).toHaveLength(5);
+    expect(requests).toHaveLength(6);
   } finally {
     await app.close();
     await new Promise<void>((done, reject) =>
@@ -159,9 +173,9 @@ it('reads the alternate official catalog on connection failure and links to the 
     });
   try {
     const query = { category: 'skills', locale: 'en', q: 'sample' } as const;
-    expect(await service.search(actor, query)).toMatchObject([
-      { detailUrl: backup + '/hub/skills/detail?id=s' }
-    ]);
+    expect(await service.search(actor, query)).toMatchObject({
+      items: [{ detailUrl: backup + '/hub/skills/detail?id=s' }]
+    });
     expect(calls).toEqual([primary, backup]);
     request.mockClear().mockRejectedValue(new WebSearchError('policy_denied', 'acl_denied'));
     await expect(service.search(actor, query)).rejects.toMatchObject({ status: 502 });

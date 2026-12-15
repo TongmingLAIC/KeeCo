@@ -2,10 +2,14 @@ export { CommunityHome } from './CommunityHome';
 export { CommunityPluginDirectory } from './CommunityDirectory';
 export {
   useCommunityConnection,
+  useCommunityMarketPrefetch,
   useCommunityTime,
   canContribute,
   hubNames,
-  type Connection
+  communityDirectoryPageSize,
+  communityDirectoryStaleMs,
+  type Connection,
+  type CommunityDirectoryPage
 } from './connection';
 export { CommunityCapabilityContribution } from './CommunityCapabilityContribution';
 export { CommunityPublishConsent } from './CommunityPublishConsent';

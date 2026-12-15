@@ -3990,6 +3990,49 @@ it('uses keywords from community agents as filters', async () => {
   expect(screen.queryByRole('link', { name: /编程助手/ })).toBeNull();
 });
 
+it('loads the community market one page at a time and extends it on demand', async () => {
+  const plugins = ['甲', '乙', '丙'].map((name, index) => ({
+    id: id(60 + index),
+    name,
+    summary: name,
+    tags: [] as string[],
+    version: null,
+    detailUrl: 'https://example.org/' + name
+  }));
+  const calls: Record<string, unknown>[] = [];
+  vi.mocked(pluginApiGet).mockImplementation(async (path, options) => {
+    if (path.endsWith('/linkee-community'))
+      return {
+        enabled: true,
+        account: linkedCommunityAccount,
+        expiresAt: communityExpiration(),
+        authorization: verifiedCommunityAuthorization,
+        credentialStorage: true
+      } as never;
+    if (path.endsWith('/markets/community')) {
+      const query = options?.query as { limit: number; offset: number };
+      calls.push({ ...query });
+      // Simulates the gateway serving this fixture two rows per page.
+      const start = Number(query.offset);
+      return {
+        configured: true,
+        total: plugins.length,
+        plugins: plugins.slice(start, start + 2)
+      } as never;
+    }
+    throw new Error('Unexpected get: ' + path);
+  });
+  mount('/market/plugins?view=community');
+  await screen.findByRole('link', { name: /甲/ });
+  expect(screen.queryByRole('link', { name: /丙/ })).toBeNull();
+  expect(calls.at(-1)).toMatchObject({ limit: 50, offset: 0 });
+  fireEvent.click(screen.getByRole('button', { name: '加载更多' }));
+  await screen.findByRole('link', { name: /丙/ });
+  expect(calls.at(-1)).toMatchObject({ limit: 50, offset: 2 });
+  expect(screen.queryByRole('button', { name: '加载更多' })).toBeNull();
+  expect(screen.getByText('共 3 个插件')).toBeTruthy();
+});
+
 it('opens the community source and keeps remote keywords separate from verified labels', async () => {
   let linked = false;
   vi.mocked(pluginApiGet).mockImplementation(async (path, options) => {

@@ -3,5 +3,6 @@
 export {
   CommunityPluginDirectory,
   useCommunityConnection,
+  useCommunityMarketPrefetch,
   hubNames
 } from '@keeco/plugins/linkee-community/client';
