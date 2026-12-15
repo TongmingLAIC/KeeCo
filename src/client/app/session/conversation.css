@@ -29,8 +29,8 @@
   align-items: center;
   gap: 8px;
   flex: none;
-  min-height: 46px;
-  padding-inline: 12px;
+  min-height: 56px;
+  padding-inline: 16px;
   border-bottom: 1px solid var(--sess-border);
 }
 .sess-conversation-actions {
