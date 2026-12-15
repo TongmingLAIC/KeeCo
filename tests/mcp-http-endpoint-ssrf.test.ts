@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { inspectMcpHttpEndpoint, McpPinnedHttp } from '../packages/protocol-mcp/src/transport.js';
-import { DEFAULT_MCP_LIMITS } from '../packages/protocol-mcp/src/types.js';
+import { DEFAULT_MCP_LIMITS, McpBoundaryError } from '../packages/protocol-mcp/src/types.js';
 
 it('classifies IPv4-compatible, NAT64-private, and site-local IPv6 endpoints as private', async () => {
   const privateEndpoints = [
@@ -88,5 +88,72 @@ it('keeps public IPv6 and public IPv4 endpoints classified as non-private', asyn
   ]) {
     const inspected = await inspectMcpHttpEndpoint(endpoint);
     expect(inspected.privateNetwork, endpoint).toBe(false);
+  }
+});
+
+it('maps DNS lookup failures to McpBoundaryError instead of leaking raw Node DNS errors', async () => {
+  const unresolvable = 'http://nonexistent.keeco-test.invalid:8080/mcp';
+  let inspectError: unknown;
+  try {
+    await inspectMcpHttpEndpoint(unresolvable);
+  } catch (error) {
+    inspectError = error;
+  }
+  expect(inspectError).toBeInstanceOf(McpBoundaryError);
+  expect((inspectError as McpBoundaryError).code).toBe('invalid_endpoint');
+
+  const controller = new AbortController();
+  const http = new McpPinnedHttp(
+    {
+      kind: 'http',
+      url: unresolvable,
+      addresses: ['93.184.216.34'],
+      allowPrivateNetwork: false
+    },
+    { ...DEFAULT_MCP_LIMITS, maxFrameBytes: 65536, maxResultBytes: 65536, timeoutMs: 2000 },
+    async () => ({}),
+    controller.signal
+  );
+  try {
+    let fetchError: unknown;
+    try {
+      await http.fetch(unresolvable, { method: 'POST', body: '{}' });
+    } catch (error) {
+      fetchError = error;
+    }
+    expect(fetchError).toBeInstanceOf(McpBoundaryError);
+    expect((fetchError as McpBoundaryError).code).toBe('http_transport_failure');
+  } finally {
+    await http.close();
+  }
+});
+
+it('fails fast with McpBoundaryError when the per-request signal is already aborted before DNS lookup', async () => {
+  const url = 'http://nonexistent.keeco-test.invalid:8080/mcp';
+  const controller = new AbortController();
+  const http = new McpPinnedHttp(
+    {
+      kind: 'http',
+      url,
+      addresses: ['93.184.216.34'],
+      allowPrivateNetwork: false
+    },
+    { ...DEFAULT_MCP_LIMITS, maxFrameBytes: 65536, maxResultBytes: 65536, timeoutMs: 2000 },
+    async () => ({}),
+    controller.signal
+  );
+  try {
+    const reqController = new AbortController();
+    reqController.abort();
+    let fetchError: unknown;
+    try {
+      await http.fetch(url, { method: 'POST', body: '{}', signal: reqController.signal });
+    } catch (error) {
+      fetchError = error;
+    }
+    expect(fetchError).toBeInstanceOf(McpBoundaryError);
+    expect((fetchError as McpBoundaryError).code).toBe('http_transport_failure');
+  } finally {
+    await http.close();
   }
 });

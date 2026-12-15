@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { getEventListeners } from 'node:events';
 import { execPath } from 'node:process';
 import {
   createNodeProcessHost,
@@ -228,4 +229,40 @@ it('refuses a relative approved entry without relying on ambient executable sear
     })
   ).rejects.toMatchObject({ code: 'executable_not_approved' });
   expect(handle.stats()).toEqual({ spawned: 0, exited: 0 });
+});
+
+it('refuses inherited Object.prototype executableIds as McpBoundaryError without spawning', async () => {
+  const handle = host();
+  for (const executableId of ['toString', 'constructor', 'valueOf', '__proto__']) {
+    let observed: unknown;
+    try {
+      await handle.open({
+        invocation,
+        connection: stdioConnection(executableId),
+        environment: {},
+        signal: new AbortController().signal
+      });
+    } catch (error) {
+      observed = error;
+    }
+    expect(observed, executableId).toBeInstanceOf(McpBoundaryError);
+    expect((observed as McpBoundaryError).code, executableId).toBe('executable_not_approved');
+  }
+  expect(handle.stats()).toEqual({ spawned: 0, exited: 0 });
+});
+
+it('removes the AbortSignal listener after a stdio child exits', async () => {
+  const handle = host();
+  const controller = new AbortController();
+  const owned = await handle.open({
+    invocation,
+    connection: stdioConnection('dump-env'),
+    environment: {},
+    signal: controller.signal
+  });
+  expect(getEventListeners(controller.signal, 'abort').length).toBe(1);
+  await readAll(owned.stdout);
+  await owned.exited;
+  expect(getEventListeners(controller.signal, 'abort').length).toBe(0);
+  await owned.close();
 });
