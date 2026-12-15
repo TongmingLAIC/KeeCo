@@ -652,7 +652,12 @@ describe('gateway TTS media synthesis', () => {
     status: 'enabled',
     protocol: 'volcengine.tts.http'
   };
-  const input = (overrides: { modelIdentifier?: string; protocol?: string } = {}) => ({
+  const input = (
+    overrides: {
+      modelIdentifier?: string;
+      protocol?: 'volcengine.tts.http' | 'volcengine.tts-3.http';
+    } = {}
+  ) => ({
     protocol: 'volcengine.tts.http' as const,
     modelIdentifier: 'volcengine:seed-tts-2.0',
     text: '你好，世界。',

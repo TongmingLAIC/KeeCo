@@ -144,14 +144,12 @@ it('projects an empty ledger distinctly from missing data and sums exact receipt
       costDecimal: null,
       currency: null
     });
-    const withSpeech = await stats.snapshot(
-      (v) =>
-        v.history(
-          owner.tenantId,
-          { userId: owner.userId },
-          { provider: '', model: 'doubao-seed-tts-3.0' }
-        ),
-      owner.tenantId
+    const withSpeech = await stats.snapshot((v) =>
+      v.history(
+        owner.tenantId,
+        { userId: owner.userId },
+        { provider: '', model: 'doubao-seed-tts-3.0' }
+      )
     );
     expect(withSpeech.rows).toHaveLength(1);
     expect(withSpeech.rows[0]).toMatchObject({
@@ -160,14 +158,12 @@ it('projects an empty ledger distinctly from missing data and sums exact receipt
       totalTokens: 0,
       characters: 663
     });
-    const withoutSpeech = await stats.snapshot(
-      (v) =>
-        v.history(
-          owner.tenantId,
-          { userId: owner.userId },
-          { provider: '', model: 'storage-contract' }
-        ),
-      owner.tenantId
+    const withoutSpeech = await stats.snapshot((v) =>
+      v.history(
+        owner.tenantId,
+        { userId: owner.userId },
+        { provider: '', model: 'storage-contract' }
+      )
     );
     expect(withoutSpeech.rows.every((row) => row.characters === null)).toBe(true);
   } finally {
