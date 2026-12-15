@@ -115,8 +115,10 @@ export function OfficeSheetPrintPreview({
     { length: printedColumns.count },
     (_, index) => printedColumns.start + index
   ).filter((column) => !hiddenColumns.has(sheetColumnName(column)));
-  // A manual row page break at id=N starts a new page after row N.
+  // A manual row page break at id=N starts a new page after row N, and a manual
+  // column page break at id=N starts a new page before column N.
   const rowBreakAfter = new Set(sheet.rowPageBreaks ?? []);
+  const columnBreakBefore = new Set(sheet.columnPageBreaks ?? []);
   // printOptions@headings defaults on; false omits the row/column headers from
   // the printed sheet, matching Excel.
   const showHeadings = sheet.printOptions?.headings !== false;
@@ -236,6 +238,9 @@ export function OfficeSheetPrintPreview({
             rowSpan={merge ? merge.bottom - merge.top + 1 : undefined}
             colSpan={merge ? merge.right - merge.left + 1 : undefined}
             style={{
+              // A manual column page break at column N starts the following
+              // content on a new page before column N.
+              ...(columnBreakBefore.has(column) ? { breakBefore: 'page' as const } : {}),
               // Draft quality skips cell fills and graphics; text,
               // borders and gridlines still print.
               backgroundColor: sheet.printDraft ? undefined : format.fillColor,
