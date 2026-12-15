@@ -1640,7 +1640,9 @@ export class SqlSessionStore implements SessionStore, SessionProjectionStore, Se
       ...recovery.params
     ];
     let filters = recovery.sql;
-    if (options?.itemIds && options.itemIds.length > 0) {
+    // An empty selection selects nothing; it never widens to the whole session.
+    if (options?.itemIds) {
+      if (!options.itemIds.length) return [];
       filters += ` AND id IN (${marks(options.itemIds)})`;
       params.push(...options.itemIds);
     }
