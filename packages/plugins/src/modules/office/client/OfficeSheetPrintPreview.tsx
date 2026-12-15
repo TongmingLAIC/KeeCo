@@ -23,15 +23,30 @@ type PrintCell = {
   format?: XlsxCellFormat;
 };
 
+/** Excel error literals an error cell holds; pageSetup@errors replaces these
+ *  on the printed page rather than any text that happens to start with `#`. */
+const ERROR_VALUES = new Set([
+  '#NULL!',
+  '#DIV/0!',
+  '#VALUE!',
+  '#REF!',
+  '#NAME?',
+  '#NUM!',
+  '#N/A',
+  '#GETTING_DATA'
+]);
+
 /**
  * The text a cell prints, matching what the grid shows: a deferred formula
  * prints its "待重算" placeholder, sheetView@showFormulas prints the formula
  * instead of its result, and sheetView@showZeros=false blanks a numeric zero.
+ * pageSetup@errors then blanks or dashes a printed error value.
  */
 function printedText(
   cell: PrintCell | undefined,
   showFormulas: boolean | undefined,
-  showZeros: boolean | undefined
+  showZeros: boolean | undefined,
+  printErrors: 'displayed' | 'blank' | 'dash' | undefined
 ): string {
   if (!cell) return '';
   if (cell.calculation === 'deferred') return interfaceCopy('待重算');
@@ -43,7 +58,13 @@ function printedText(
     Number(cell.rawValue) === 0
   )
     return '';
-  return cell.displayValue ?? cell.value ?? '';
+  const text = cell.displayValue ?? cell.value ?? '';
+  if (ERROR_VALUES.has(text)) {
+    // Excel prints error values as two dashes ("--") or blanks them.
+    if (printErrors === 'blank') return '';
+    if (printErrors === 'dash') return '--';
+  }
+  return text;
 }
 
 /**
@@ -231,7 +252,7 @@ export function OfficeSheetPrintPreview({
               textDecorationLine: textStyle.textDecorationLine ?? 'underline'
             }
           : undefined;
-        const text = printedText(cell, sheet.showFormulas, sheet.showZeros);
+        const text = printedText(cell, sheet.showFormulas, sheet.showZeros, sheet.printErrors);
         return (
           <td
             key={address}
