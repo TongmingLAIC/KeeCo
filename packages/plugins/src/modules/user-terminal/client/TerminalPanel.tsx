@@ -1,4 +1,5 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { useTranslation } from 'react-i18next';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
@@ -401,7 +402,7 @@ export default function TerminalPanel({
               : undefined;
   return (
     <section className="workspace-terminal" aria-label={interfaceCopy('终端工作区')}>
-      {status && (
+      {status && !unavailable && (
         <StatusNotice as="div" tone="info" className="workspace-terminal-status" role="status">
           {status}
           {!writable && info?.state === 'running' && (
@@ -423,13 +424,30 @@ export default function TerminalPanel({
           )}
         </StatusNotice>
       )}
+      {/* The grid stays mounted (hidden) so the xterm mount effect's
+          term.open(root.current!) never sees a null ref after a 404. */}
       <div
         ref={root}
         className="workspace-terminal-screen"
+        hidden={unavailable}
         onPointerDown={() => {
           if (control.current) screen.current?.focus();
         }}
       />
+      {unavailable && (
+        <ContentState
+          layout="fill"
+          title={interfaceCopy('终端已不可用')}
+          description={interfaceCopy('宿主重启后原终端已失效。')}
+          actions={
+            <Button
+              onClick={() => window.dispatchEvent(new Event('keeco:terminal-create'))}
+            >
+              {interfaceCopy('新建终端')}
+            </Button>
+          }
+        />
+      )}
     </section>
   );
 }

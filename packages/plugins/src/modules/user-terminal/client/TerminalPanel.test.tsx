@@ -712,4 +712,42 @@ describe('TerminalPanel visibility throttling', () => {
       Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
     }
   });
+
+  it('hides the frozen xterm grid behind a create-entry empty state when attach 404s', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          observe() {}
+          disconnect() {}
+        }
+      );
+      vi.mocked(terminalCommand).mockImplementation(async () => {
+        throw new ApiError(404, 'terminal gone');
+      });
+      const createRequests = vi.fn();
+      window.addEventListener('keeco:terminal-create', createRequests);
+      try {
+        const view = renderTerminal();
+        await act(async () => {});
+        const grid = view.container.querySelector(
+          '.workspace-terminal-screen'
+        ) as HTMLElement;
+        // The grid element stays mounted for the xterm ref but must be hidden.
+        expect(grid).toBeTruthy();
+        expect(grid.hasAttribute('hidden')).toBe(true);
+        expect(screen.getByText('终端已不可用')).toBeTruthy();
+        expect(screen.getByRole('button', { name: '新建终端' })).toBeTruthy();
+        expect(screen.queryByText('只读')).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: '新建终端' }));
+        expect(createRequests).toHaveBeenCalledTimes(1);
+      } finally {
+        window.removeEventListener('keeco:terminal-create', createRequests);
+      }
+    } finally {
+      vi.useRealTimers();
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    }
+  });
 });
