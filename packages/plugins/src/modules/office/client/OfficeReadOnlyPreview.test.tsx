@@ -690,6 +690,40 @@ it('paints a read-only sheet cell pattern, diagonal rule and wrap', async () => 
   expect(cell.whiteSpace).toBe('pre-wrap');
 });
 
+it('shrinks a read-only sheet shrinkToFit cell onto one line', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '收缩',
+            rowCount: 1,
+            columnCount: 1,
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [
+              {
+                cell: 'A1',
+                value: '一段很长的文字',
+                calculation: '',
+                format: { shrinkToFit: true, fontSizePt: 20 }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="收缩.xlsx" documentId={base.documentId} />);
+  await screen.findByRole('table', { name: '收缩' });
+  const cell = (screen.getByText('一段很长的文字').closest('td') as HTMLTableCellElement).style;
+  expect(cell.whiteSpace).toBe('nowrap');
+  expect(cell.fontSize).toBe('17pt');
+});
+
 it('paints a read-only sheet cell with its Excel table style banding and header emphasis', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,

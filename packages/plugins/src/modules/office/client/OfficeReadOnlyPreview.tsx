@@ -37,7 +37,8 @@ import {
   sheetDiagonalBorderImage,
   sheetFillPatternImage,
   sheetFormulaTitle,
-  sheetReferenceRange
+  sheetReferenceRange,
+  sheetShrinkStyle
 } from './officeSheetEditing';
 import { sheetTableCellFormat } from './officeSheetTableStyle';
 import { FileDownloadButton } from './FileDownloadButton';
@@ -795,6 +796,8 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
           .join(', ') || undefined,
       backgroundSize: fillPattern?.size,
       whiteSpace: format.wrapText ? 'pre-wrap' : undefined,
+      // shrinkToFit scales the text down and keeps it on one line.
+      ...sheetShrinkStyle(format),
       textAlign: sheetCellTextAlign(format.align),
       // Each alignment@indent level steps the text in ~3 characters.
       paddingInlineStart: format.indent && format.indent > 0 ? `${format.indent * 3}ch` : undefined,
