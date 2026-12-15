@@ -87,13 +87,15 @@ if (process.send && process.argv[2] === '--shell-worker') {
       const running = ownCount
         ? 0
         : (await processes().catch(() => [])).filter((row) => row.uid === uid).length;
+      // Linux sets the niceness of one thread; the launcher forks the sandboxed
+      // process at once, so the grant is inherited instead of raced for on its pid.
+      setPriority(0, input.limits.niceness);
       const child = spawn(input.executable, input.args, {
         cwd: input.cwd,
         env: { ...input.env, KEECO_PROCESS_LIMIT: String(running + input.limits.processes) },
         detached: true,
         stdio: ['ignore', 'inherit', 'inherit', 'pipe']
       });
-      if (child.pid) setPriority(child.pid, input.limits.niceness);
       let status = '';
       child.stdio[3]!.on('data', (chunk: Buffer) => (status += chunk.toString()));
       let timedOut = false;
