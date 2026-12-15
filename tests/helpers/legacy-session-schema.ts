@@ -34,6 +34,13 @@ const STEPS: readonly AdditiveStep[] = [
     undo: ['ALTER TABLE sessions DROP COLUMN IF EXISTS title_source']
   },
   {
+    file: '0262_session_question_sources.sql',
+    undo: [
+      `ALTER TABLE session_questions DROP COLUMN IF EXISTS source_key,
+        DROP COLUMN IF EXISTS response_mode`
+    ]
+  },
+  {
     file: '0293_session_goal_attention.sql',
     undo: ['ALTER TABLE session_goals DROP COLUMN IF EXISTS attention']
   },

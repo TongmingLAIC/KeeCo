@@ -165,15 +165,19 @@ it.skipIf(!existsSync(configPath))(
       await expect(
         documents.readRevisionMetadataMany(actor, [...refs, { documentId: 'missing', version: 1 }])
       ).rejects.toMatchObject({ code: 'document_not_found' });
-      documentQueries.mockClear();
-      const heads = await documents.readCurrentMetadataMany(
-        actor,
-        refs.map((ref) => ref.documentId)
+      // Current heads batch over distinct documents, so 257 of them split in two.
+      await pool.query(
+        `INSERT INTO document_revisions (tenant_id,owner_user_id,document_id,version,content,content_digest,format,source_name)
+         SELECT $1,$2,'head-' || n,1,'x',$3,'text','head.txt' FROM generate_series(1,257) AS n`,
+        [actor.tenantId, actor.userId, documentDigest(Buffer.from('x'))]
       );
+      const headIds = Array.from({ length: 257 }, (_, i) => `head-${i + 1}`);
+      documentQueries.mockClear();
+      const heads = await documents.readCurrentMetadataMany(actor, headIds);
       expect(documentQueries).toHaveBeenCalledTimes(2);
       expect(heads).toHaveLength(257);
-      expect(heads.every((head) => head.version === 257)).toBe(true);
-      expect(heads[0]).toEqual(revisions[256]);
+      expect(heads.every((head) => head.version === 1)).toBe(true);
+      expect(heads[0]).toEqual(await documents.readRevisionMetadata(actor, 'head-1', 1));
       expect(documentQueries.mock.calls[0]![0]).not.toMatch(/\bcontent\b/);
       for (const denied of [
         { tenantId: 'other', userId: 'owner' },

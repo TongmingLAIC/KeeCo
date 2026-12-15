@@ -26,7 +26,7 @@ describe.skipIf(!url)('highlight incident safety (disposable PostgreSQL)', () =>
  CREATE TABLE session_items(id text,payload jsonb);
  CREATE TABLE usage_events(id text PRIMARY KEY,tenant_id text,request_id text,subject_user_id text,legacy_quota_exempt boolean,cost_decimal numeric,total_tokens bigint,model_catalog_id text,currency text);
  CREATE TABLE request_traces(tenant_id text,request_id text,request_snapshot jsonb);
- CREATE TABLE monthly_quotas(id text PRIMARY KEY,used_tokens bigint,used_cost numeric,reserved_tokens bigint,reserved_cost numeric,updated_at timestamptz);
+ CREATE TABLE monthly_quotas(id text PRIMARY KEY,used_tokens bigint,used_cost numeric(38,12),reserved_tokens bigint,reserved_cost numeric(38,12),updated_at timestamptz);
  CREATE TABLE monthly_quota_reservations(id text PRIMARY KEY,tenant_id text,user_id text,request_id text,state text,currency text,actual_tokens bigint,actual_cost numeric,estimated_tokens bigint,estimated_cost numeric,exchange_rate numeric,pricing_snapshot jsonb,model_catalog_id text,account_id text,funding_kind text,funding_owner_id text,dispatch_state text DEFAULT 'untracked',reconciliation_state text,reconciliation_attempts integer DEFAULT 0,reconciliation_next_at timestamptz,reconciled_at timestamptz,reconciliation_error text,rollup_revision bigint DEFAULT 0,updated_at timestamptz);
  CREATE TABLE monthly_quota_reservation_subjects(reservation_id text,quota_id text);
  CREATE TABLE ops_audit_trail(id text PRIMARY KEY,action text,resource_id text,note text);`);
@@ -235,7 +235,7 @@ describe.skipIf(!url)('highlight incident safety (disposable PostgreSQL)', () =>
     });
     expect(
       (await pool.query('SELECT used_cost,reserved_cost FROM monthly_quotas')).rows[0]
-    ).toEqual({ used_cost: '12', reserved_cost: '0' });
+    ).toEqual({ used_cost: '12.000000000000', reserved_cost: '0.000000000000' });
     expect(
       (await pool.query('SELECT actual_cost,state FROM monthly_quota_reservations')).rows[0]
     ).toEqual({ actual_cost: '20.000000000000', state: 'settled' });
