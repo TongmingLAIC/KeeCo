@@ -596,8 +596,9 @@ export function WordReader({
       <article
         ref={content}
         className="office-readonly-content"
-        // w:background fills every page; the reader paints it behind the body.
-        style={background ? { background: `#${background}` } : undefined}
+        // w:background fills every page; the engine already returns it as
+        // #RRGGBB, so the reader paints it behind the body unchanged.
+        style={background ? { background } : undefined}
         onScroll={(event) => {
           const scroll = {
             top: event.currentTarget.scrollTop,
