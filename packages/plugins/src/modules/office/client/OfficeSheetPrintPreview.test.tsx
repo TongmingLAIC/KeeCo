@@ -529,6 +529,38 @@ it('starts a new page after a manual row page break', () => {
   expect(bodyRows[0]!.style.breakAfter).toBe('');
 });
 
+it('starts a new page before a manual column page break', () => {
+  const broken = {
+    ...sheet,
+    rowCount: 2,
+    columnCount: 3,
+    window: { rowStart: 1, columnStart: 1, rowCount: 2, columnCount: 3 },
+    columnPageBreaks: [2]
+  } as unknown as XlsxSheet;
+  const grid = new Map([
+    ['A1', { value: 'A1' }],
+    ['B1', { value: 'B1' }],
+    ['C1', { value: 'C1' }],
+    ['A2', { value: 'A2' }],
+    ['B2', { value: 'B2' }],
+    ['C2', { value: 'C2' }]
+  ]);
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={broken}
+      cells={grid}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const firstBodyRow = container.querySelector<HTMLElement>('tbody tr')!;
+  const cellsInRow = [...firstBodyRow.querySelectorAll<HTMLElement>('td')];
+  // Column B starts a new page; column A stays on the first page.
+  expect(cellsInRow[0]!.style.breakBefore).toBe('');
+  expect(cellsInRow[1]!.style.breakBefore).toBe('page');
+  expect(cellsInRow[2]!.style.breakBefore).toBe('');
+});
+
 it('skips hidden rows and columns, including auto-filter-hidden rows', () => {
   const hidden = {
     ...sheet,
