@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
+import { useState } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ProjectView } from '@keeco/contracts';
 import { ApiError } from '@keeco/shared/api';
@@ -11,7 +12,7 @@ import {
   useWorkspaceMainTabs
 } from './WorkspaceMainTabs';
 import { SessionTabs } from '../session/SessionTabs';
-import { useWorkspaceTabs } from './useWorkspaceTabs';
+import { useWorkspaceTabs, type SessionTab } from './useWorkspaceTabs';
 import { ProjectSessionEntry } from '../session/ProjectSessionEntry';
 import { writeWorkspaceLayout } from './workspaceTabStorage';
 import ProjectsPage from '../session/ProjectsPage';
@@ -273,4 +274,72 @@ it('hands legacy /projects deep links to the session window with their parameter
     )
   );
   expect(screen.queryByRole('heading', { name: '个人产品' })).toBeNull();
+});
+
+/** A parent that applies the patches the tab reports, plus a lagging stale one. */
+function MarketTabHarness() {
+  const [tab, setTab] = useState<Extract<SessionTab, { kind: 'market' }>>({
+    key: 'market',
+    kind: 'market',
+    title: '能力市场',
+    category: 'plugins',
+    categoryVersion: 0
+  });
+  return (
+    <>
+      <button type="button" onClick={() => setTab((prev) => ({ ...prev, category: 'skills' }))}>
+        应用滞后的技能补丁
+      </button>
+      <button
+        type="button"
+        onClick={() =>
+          setTab((prev) => ({
+            ...prev,
+            category: 'mcp',
+            categoryVersion: (prev.categoryVersion ?? 0) + 1
+          }))
+        }
+      >
+        请求打开 MCP
+      </button>
+      <WorkspaceMainTabView
+        tab={tab}
+        onCategoryChange={(category) => setTab((prev) => ({ ...prev, category }))}
+        onDetailsTabChange={() => {}}
+        onUnavailable={() => {}}
+      />
+    </>
+  );
+}
+
+it('keeps rapid alternating category clicks on the last clicked tab', async () => {
+  mount('/session/one');
+  fireEvent.click(screen.getByRole('button', { name: '打开市场标签' }));
+  await screen.findByText('插件目录面板');
+  for (const name of ['技能', 'MCP', '智能体']) {
+    fireEvent.click(screen.getByRole('tab', { name }));
+    expect(screen.getByRole('tab', { name }).getAttribute('aria-selected')).toBe('true');
+  }
+  expect(screen.getByRole('tab', { name: '智能体' }).getAttribute('aria-selected')).toBe('true');
+  // The category lives in the tab's private router; the conversation route stays.
+  expect(screen.getByRole('status', { name: '地址' }).textContent).toBe('/session/one');
+});
+
+it('never steers the market router on an echo of its own category report', async () => {
+  render(<MarketTabHarness />);
+  await screen.findByText('插件目录面板');
+  fireEvent.click(screen.getByRole('tab', { name: '技能' }));
+  expect(screen.getByRole('tab', { name: '技能' }).getAttribute('aria-selected')).toBe('true');
+  fireEvent.click(screen.getByRole('tab', { name: '智能体' }));
+  expect(screen.getByRole('tab', { name: '智能体' }).getAttribute('aria-selected')).toBe('true');
+  // The stale 技能 report lands after the user already moved on (the queued
+  // parent patch): it is an echo, not a request, and must not steer the router.
+  fireEvent.click(screen.getByRole('button', { name: '应用滞后的技能补丁' }));
+  expect(screen.getByRole('tab', { name: '智能体' }).getAttribute('aria-selected')).toBe('true');
+  // A genuine external request still steers.
+  fireEvent.click(screen.getByRole('button', { name: '请求打开 MCP' }));
+  expect(screen.getByRole('tab', { name: 'MCP' }).getAttribute('aria-selected')).toBe('true');
+  // Further echoes stay inert too.
+  fireEvent.click(screen.getByRole('button', { name: '应用滞后的技能补丁' }));
+  expect(screen.getByRole('tab', { name: 'MCP' }).getAttribute('aria-selected')).toBe('true');
 });
