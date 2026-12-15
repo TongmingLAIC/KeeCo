@@ -221,7 +221,8 @@ it('sizes snapshot columns and rows by their stored widths and heights', async (
             rowCount: 5,
             columnCount: 5,
             columnWidths: { A: 20 },
-            rowHeights: { 1: 30 },
+            // Row 2 has height 0: sheetFormatPr@zeroHeight collapsed it.
+            rowHeights: { 1: 30, 2: 0 },
             cells: [{ cell: 'A1', value: 'A1-值' }]
           }
         ]
@@ -233,8 +234,10 @@ it('sizes snapshot columns and rows by their stored widths and heights', async (
   const cols = document.querySelectorAll('colgroup col');
   // First col is the row-number gutter; A is the first data column.
   expect((cols[1] as HTMLElement).style.width).toBe('145px');
-  const firstBodyRow = document.querySelector('tbody tr') as HTMLElement;
-  expect(firstBodyRow.style.height).toBe('30pt');
+  const bodyRows = document.querySelectorAll('tbody tr');
+  expect((bodyRows[0] as HTMLElement).style.height).toBe('30pt');
+  // A zero height is a collapsed row, not a missing one, so it stays 0pt.
+  expect((bodyRows[1] as HTMLElement).style.height).toBe('0pt');
 });
 
 it('shows a snapshot sheet chart below the value grid', async () => {

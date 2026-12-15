@@ -852,7 +852,13 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
           {rows.map((row) => (
             <tr
               key={row}
-              style={sheet.rowHeights?.[row] ? { height: `${sheet.rowHeights[row]}pt` } : undefined}
+              // A 0 height is sheetFormatPr@zeroHeight collapsing a
+              // default-height row, so test for presence, not truthiness.
+              style={
+                sheet.rowHeights?.[row] !== undefined
+                  ? { height: `${sheet.rowHeights[row]}pt` }
+                  : undefined
+              }
             >
               {hideHeaders ? null : <th scope="row">{row}</th>}
               {columns.map((column) => {

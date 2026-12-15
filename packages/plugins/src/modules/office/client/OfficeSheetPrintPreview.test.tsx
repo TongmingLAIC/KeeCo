@@ -99,6 +99,18 @@ it('sizes printed columns and rows by their stored widths and heights', () => {
   expect((cols[1] as HTMLElement).style.width).toBe('145px');
   const firstBodyRow = dialog.querySelector('tbody tr') as HTMLElement;
   expect(firstBodyRow.style.height).toBe('30pt');
+  // A 0 height is sheetFormatPr@zeroHeight collapsing a row, not a missing one.
+  cleanup();
+  const zeroed = render(
+    <OfficeSheetPrintPreview
+      sheet={{ ...sheet, rowHeights: { 1: 0 } } as XlsxSheet}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  const zeroRow = zeroed.container.querySelector('tbody tr') as HTMLElement;
+  expect(zeroRow.style.height).toBe('0pt');
 });
 
 it('prints a cell with its Excel table style banding and header emphasis', () => {
