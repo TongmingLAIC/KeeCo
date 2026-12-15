@@ -3,13 +3,18 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ApiError } from '@keeco/shared/api/errors';
 import { apiCommand } from '@keeco/shared/api/client';
+import { readHostBridge, type HostBridge } from '@keeco/shared/host/hostBridge';
 import type { LinkeeCommunityStatus as CommunityStatus } from '@keeco/contracts';
 import { canContribute, connectionPhase } from './connection';
 import { CommunityAuthorization } from './CommunityAuthorization';
 
+const bridge = vi.hoisted(() => ({ current: null as object | null }));
 vi.mock('@keeco/shared/api/client', () => ({ apiCommand: vi.fn() }));
 vi.mock('@keeco/shared/authorizationWindow', () => ({
   reserveAuthorizationWindow: vi.fn(() => popup)
+}));
+vi.mock('@keeco/shared/host/hostBridge', () => ({
+  readHostBridge: vi.fn(() => bridge.current)
 }));
 
 const popup = { navigate: vi.fn(), cancel: vi.fn() };
@@ -57,6 +62,7 @@ function mount(status: CommunityStatus, pluginView = false) {
 const authorizeButton = () => screen.getByRole('button', { name: '前往社区授权' });
 
 beforeEach(() => {
+  bridge.current = null;
   vi.mocked(apiCommand).mockResolvedValue({ url: requestUrl });
 });
 afterEach(() => {
@@ -70,10 +76,33 @@ it('offers the first connection and opens the authorization page in the reserved
   expect(authorizeButton()).toBeTruthy();
   fireEvent.click(authorizeButton());
   await waitFor(() => expect(popup.navigate).toHaveBeenCalledOnce());
-  expect(apiCommand).toHaveBeenCalledWith('/api/v1/linkee-community/authorize', {});
+  expect(apiCommand).toHaveBeenCalledWith('/api/v1/linkee-community/authorize', {
+    returnTo: window.location.origin
+  });
   expect(popup.navigate.mock.calls[0]![0]).toBe(requestUrl);
   await waitFor(() => expect(reload).toHaveBeenCalledOnce());
   expect(popup.cancel).not.toHaveBeenCalled();
+});
+
+it('omits returnTo inside the desktop shell', async () => {
+  const desktop = { focusWindow: vi.fn() } as unknown as HostBridge;
+  bridge.current = desktop;
+  vi.mocked(readHostBridge).mockReturnValue(desktop);
+  mount(unpaired, true);
+  fireEvent.click(authorizeButton());
+  await waitFor(() => expect(apiCommand).toHaveBeenCalledOnce());
+  expect(apiCommand).toHaveBeenCalledWith('/api/v1/linkee-community/authorize', {});
+});
+
+it('shows a permanent grant as never expiring instead of a date', () => {
+  mount({
+    ...active,
+    permanent: true,
+    expiresAt: new Date(now + 7 * day).toISOString()
+  });
+  expect(screen.getByText('授权永久有效')).toBeTruthy();
+  expect(screen.queryByText('有效期至')).toBeNull();
+  expect(screen.queryByText('灵玑授权即将到期，可在社区续期。')).toBeNull();
 });
 
 it('keeps the authorize button unavailable while the credential vault is not ready', () => {

@@ -8,6 +8,7 @@ import { useMutation } from '@tanstack/react-query';
 import { ExternalLink, Fingerprint, ShieldCheck } from 'lucide-react';
 import { Button, CopyButton } from '@keeco/components/basic';
 import { reserveAuthorizationWindow } from '@keeco/shared/authorizationWindow';
+import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import { apiCommand } from '@keeco/shared/api/client';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
@@ -45,9 +46,12 @@ export function CommunityAuthorization({
       { kind: 'attached' } | { kind: 'opened' } | { kind: 'review'; settingsUrl: string }
     > => {
       try {
+        // A desktop shell opens the authorization page in the system browser, which
+        // cannot return to the host UI, so only a plain web page sends its origin.
+        const returnTo = readHostBridge() ? undefined : window.location.origin;
         const request = await apiCommand<{ url: string } | { attached: true }>(
           communityPath + '/authorize',
-          {}
+          returnTo ? { returnTo } : {}
         );
         // 'attached' means the pending grant was exchanged directly; nothing to open.
         if ('attached' in request) {
@@ -169,15 +173,19 @@ export function CommunityAuthorization({
             )}
           </StatusNotice>
         )}
-        {expires && (
-          <p>
-            {copy(
-              expires.getTime() > now && expires.getTime() - now < 7 * 86400000
-                ? '灵玑授权即将到期，可在社区续期。'
-                : '有效期至'
-            )}{' '}
-            <time dateTime={status.expiresAt!}>{expires.toLocaleDateString()}</time>
-          </p>
+        {status.permanent ? (
+          <p>{copy('授权永久有效')}</p>
+        ) : (
+          expires && (
+            <p>
+              {copy(
+                expires.getTime() > now && expires.getTime() - now < 7 * 86400000
+                  ? '灵玑授权即将到期，可在社区续期。'
+                  : '有效期至'
+              )}{' '}
+              <time dateTime={status.expiresAt!}>{expires.toLocaleDateString()}</time>
+            </p>
+          )
         )}
         {needsIdentityReview && reviewUrl && (
           <StatusNotice as="div" tone="warning" role="status" className="community-review">

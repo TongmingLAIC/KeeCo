@@ -22,6 +22,7 @@ const communityTeam = z.object({ id: z.uuid(), name: z.string().min(1) });
 const session = z.object({
   connectionId: z.uuid(),
   expiresAt: z.iso.datetime({ offset: true }),
+  permanent: z.boolean().optional(),
   accessToken: z.string().regex(/^lkaccess_[0-9a-f]{64}$/),
   refreshToken: z.string().regex(/^lkrefresh_[0-9a-f]{64}$/),
   accessExpiresAt: z.iso.datetime({ offset: true }),
@@ -468,6 +469,7 @@ export class LinkeeCommunity {
       account: bound && !saved?.invalid ? (verifiedAccount ?? saved?.session?.user ?? null) : null,
       ...(bound && saved?.session?.team ? { team: saved.session.team } : {}),
       expiresAt: bound && !saved?.invalid ? (saved?.session?.expiresAt ?? null) : null,
+      ...(bound && !saved?.invalid && saved?.session?.permanent ? { permanent: true } : {}),
       credentialStorage: !!this.vault,
       attribution: saved?.session?.team?.name ?? `KeeCo用户<${actor.subjectId}>`
     };
@@ -481,7 +483,8 @@ export class LinkeeCommunity {
   async beginAuthorization(
     actor: CommunityActor,
     enterprise = false,
-    allowAttach = true
+    allowAttach = true,
+    { returnTo }: { returnTo?: string | undefined } = {}
   ): Promise<{ attached: true } | { url: string; expiresAt: string }> {
     const { vault, key } = this.storage(actor);
     // Persist the signing seed before the first network call, even if opening the site fails.
@@ -517,6 +520,7 @@ export class LinkeeCommunity {
           token,
           keecoUserId: actor.subjectId,
           ...(saved.session ? { expectedUserId: saved.session.user.id } : {}),
+          ...(returnTo ? { returnTo } : {}),
           nonce: createHmac('sha256', saved.seed).update(token).digest('hex')
         };
         const proof = await this.sign(saved.seed, origin, exchange);
@@ -551,7 +555,7 @@ export class LinkeeCommunity {
       const access = await this.exchangeToken(actor, { authorize: true, attach });
       if (access) return { attached: true as const };
       // The approved grant was consumed concurrently; open a fresh request instead.
-      return this.beginAuthorization(actor, enterprise, false);
+      return this.beginAuthorization(actor, enterprise, false, { returnTo });
     }
     const attempt = record.parse(raw).attempt!;
     return {
