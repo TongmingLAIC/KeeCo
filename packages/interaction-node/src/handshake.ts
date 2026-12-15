@@ -271,6 +271,8 @@ export class PairingAuthority {
   }
 
   async issuePairing(input: PairingIssue): Promise<{ code: string; expiresMs: number }> {
+    if (!Number.isFinite(input.now) || !Number.isFinite(input.ttlMs) || input.ttlMs <= 0)
+      throw new Error('pairing issue requires finite now and positive ttlMs');
     const bytes = randomBytes(8);
     let code = '';
     for (const byte of bytes) code += PAIRING_CODE_ALPHABET[byte % PAIRING_CODE_ALPHABET.length]!;
@@ -300,7 +302,12 @@ export class PairingAuthority {
   > {
     const record = await this.store.consumeChallenge(sha256Hex(input.code));
     if (record === null) return { status: 'refused', reason: 'pairing_mismatch' };
-    if (record.expiresMs < input.now) return { status: 'refused', reason: 'pairing_expired' };
+    if (
+      !Number.isFinite(record.expiresMs) ||
+      !Number.isFinite(input.now) ||
+      record.expiresMs < input.now
+    )
+      return { status: 'refused', reason: 'pairing_expired' };
     const claims: NodeCredentialClaims = {
       nodeId: input.nodeId,
       accountId: record.issue.accountId,
@@ -427,8 +434,14 @@ export class PairingAuthority {
     | { status: 'refused'; reason: HandshakeRefusal } {
     const record = this.credentials.get(input.nodeId);
     if (!record) return { status: 'refused', reason: 'credential_unknown' };
-    if (record.revokedAt !== null && record.revokedAt <= input.now)
+    if (
+      record.revokedAt !== null &&
+      (!Number.isFinite(record.revokedAt) ||
+        !Number.isFinite(input.now) ||
+        record.revokedAt <= input.now)
+    )
       return { status: 'refused', reason: 'credential_revoked' };
+    if (!Number.isFinite(input.now)) return { status: 'refused', reason: 'credential_unknown' };
     const secret = this.secrets.load(input.nodeId);
     if (secret === null) return { status: 'refused', reason: 'credential_unknown' };
     const expected = computeDelegationProof(secret, input.nonce);
@@ -462,7 +475,12 @@ export class PairingAuthority {
   credentialSecret(nodeId: string, now?: number): string | null {
     const record = this.credentials.get(nodeId);
     if (!record) return null;
-    if (record.revokedAt !== null && (now === undefined || record.revokedAt <= now)) return null;
+    if (now !== undefined && !Number.isFinite(now)) return null;
+    if (
+      record.revokedAt !== null &&
+      (!Number.isFinite(record.revokedAt) || now === undefined || record.revokedAt <= now)
+    )
+      return null;
     return this.secrets.load(nodeId);
   }
 }
