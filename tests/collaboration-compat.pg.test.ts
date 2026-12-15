@@ -65,6 +65,8 @@ async function freshSchema(throughVersion = '0202'): Promise<Pool> {
     ADD COLUMN IF NOT EXISTS import_origin jsonb,
     ADD COLUMN IF NOT EXISTS authoring_agent_id text,
     ADD COLUMN IF NOT EXISTS authoring_draft_version bigint`);
+  // The current purge checks the claim columns 0480 projects from intent facts.
+  await pool.query(readFileSync(resolve('migrations/0480_mcp_intent_columns.sql'), 'utf8'));
   return pool;
 }
 

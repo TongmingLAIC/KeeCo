@@ -1080,7 +1080,7 @@ describe('P25b production A2A adapter: real identity → published agent → E01
       expect(res.status).toBe(403);
       expect(res.body.error?.code).toBe(-32091);
       const intents = await h.protocolStore.listInboundIntents({
-        peerKey: `local/default/user/${h.owner.id}`,
+        peerKey: `${SCOPE.tenantId}/default/user/${h.owner.id}`,
         limit: 10
       });
       expect(intents.filter((i) => i.messageId === 'prod-msg-after-revoke')).toHaveLength(0);
@@ -1146,7 +1146,7 @@ describe('P25b round-3 machine credentials: REAL service chain over http-api-key
       expect(binding?.ownerSubjectId).toBe(account.id);
       // The intent's peer key carries the full subject (kind included).
       const intents = await h.protocolStore.listInboundIntents({
-        peerKey: `local/default/service/${account.id}`,
+        peerKey: `${SCOPE.tenantId}/default/service/${account.id}`,
         limit: 10
       });
       expect(intents.filter((i) => i.messageId === 'svc-msg-1')).toHaveLength(1);
@@ -1334,7 +1334,7 @@ describe('P25b round-3 machine credentials: REAL service chain over http-api-key
       expect(noGrantSubmit.status).toBe(403);
       expect(noGrantSubmit.body.error?.code).toBe(-32091);
       const residue = await h.protocolStore.listInboundIntents({
-        peerKey: `local/default/service/${account.id}`,
+        peerKey: `${SCOPE.tenantId}/default/service/${account.id}`,
         limit: 10
       });
       expect(residue.filter((i) => i.messageId === 'svc-nogrant-1')).toHaveLength(0);
@@ -2012,7 +2012,7 @@ describe('P25b production A2A adapter: encrypted outbound peer credentials (revi
       const rejectedIntent = await h.protocolStore.getOutboundIntent({
         peerId: 'peer-cred-1',
         messageId: 'cred-out-3',
-        scopeKey: `local/default/user/${h.owner.id}`
+        scopeKey: `${SCOPE.tenantId}/default/user/${h.owner.id}`
       });
       expect(JSON.stringify(rejectedIntent)).not.toContain('peer-secret');
 
