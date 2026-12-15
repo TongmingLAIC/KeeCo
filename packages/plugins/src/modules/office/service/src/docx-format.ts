@@ -7895,13 +7895,15 @@ function applyConvertTableToText(
         !cellParagraphs[0]!.children.every(
           (node) =>
             node.kind === 'text' ||
-            (node.ns === WORD && node.localName === 'pPr') ||
-            (node.ns === WORD &&
+            (node.kind === 'element' && node.ns === WORD && node.localName === 'pPr') ||
+            (node.kind === 'element' &&
+              node.ns === WORD &&
               node.localName === 'r' &&
               node.children.every(
                 (runNode) =>
                   runNode.kind === 'text' ||
-                  (runNode.ns === WORD &&
+                  (runNode.kind === 'element' &&
+                    runNode.ns === WORD &&
                     ['rPr', 't', 'tab', 'br', 'cr', 'noBreakHyphen', 'softHyphen'].includes(
                       runNode.localName
                     ))
