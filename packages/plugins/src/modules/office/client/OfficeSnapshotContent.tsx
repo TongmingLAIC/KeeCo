@@ -715,6 +715,14 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                           ? 'rtl'
                           : format?.readingOrder === 1
                             ? 'ltr'
+                            : undefined,
+                      // A superscript/subscript raises or lowers the run itself; on
+                      // the cell it would align the whole box, so it rides the span.
+                      verticalAlign:
+                        format?.vertAlign === 'superscript'
+                          ? 'super'
+                          : format?.vertAlign === 'subscript'
+                            ? 'sub'
                             : undefined
                     };
                     return (
@@ -734,16 +742,14 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                               .join(', ') || undefined,
                           backgroundSize: fillPattern?.size,
                           textAlign: sheetCellTextAlign(format?.align),
+                          // The cell's vertical alignment (top/middle/bottom); the
+                          // run's super/subscript rides the text span instead.
                           verticalAlign:
-                            format?.vertAlign === 'superscript'
-                              ? 'super'
-                              : format?.vertAlign === 'subscript'
-                                ? 'sub'
-                                : format?.vertical === 'center'
-                                  ? 'middle'
-                                  : format?.vertical === 'top'
-                                    ? 'top'
-                                    : 'bottom',
+                            format?.vertical === 'center'
+                              ? 'middle'
+                              : format?.vertical === 'top'
+                                ? 'top'
+                                : 'bottom',
                           // An explicit cell border overrides the generic grid
                           // line with its weight and style, matching the grid
                           // and print preview.

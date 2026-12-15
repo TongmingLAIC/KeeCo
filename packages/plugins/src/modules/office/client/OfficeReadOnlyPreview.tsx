@@ -793,16 +793,10 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
       paddingInlineStart: format.indent && format.indent > 0 ? `${format.indent * 3}ch` : undefined,
       // readingOrder 2 lays the cell text out right-to-left; 1 is LTR.
       direction: format.readingOrder === 2 ? 'rtl' : format.readingOrder === 1 ? 'ltr' : undefined,
+      // The cell's own vertical alignment (top/middle/bottom). A run's
+      // super/subscript raises the text itself, so it rides the text span.
       verticalAlign:
-        format.vertAlign === 'superscript'
-          ? 'super'
-          : format.vertAlign === 'subscript'
-            ? 'sub'
-            : format.vertical === 'center'
-              ? 'middle'
-              : format.vertical === 'top'
-                ? 'top'
-                : 'bottom',
+        format.vertical === 'center' ? 'middle' : format.vertical === 'top' ? 'top' : 'bottom',
       // An explicit cell border overrides the generic grid line.
       border:
         format.border === 'thin'
@@ -890,11 +884,19 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
                   ...cell?.format
                 };
                 const rotation = format.textRotation;
+                // A superscript/subscript raises or lowers the run itself; on the
+                // cell it would align the whole box, so it rides the text span.
+                const runStyle: CSSProperties | undefined =
+                  format.vertAlign === 'superscript'
+                    ? { verticalAlign: 'super' }
+                    : format.vertAlign === 'subscript'
+                      ? { verticalAlign: 'sub' }
+                      : undefined;
                 // A linked cell reads as a link in its resting state, matching
                 // the grid; the preview does not navigate from the cell.
                 const linkStyle: CSSProperties | undefined = cell?.hyperlink
-                  ? { color: 'var(--color-primary)', textDecoration: 'underline' }
-                  : undefined;
+                  ? { color: 'var(--color-primary)', textDecoration: 'underline', ...runStyle }
+                  : runStyle;
                 return (
                   <td
                     key={column}
@@ -910,7 +912,7 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
                         style={linkStyle ?? {}}
                       />
                     ) : linkStyle ? (
-                      <span style={linkStyle} title={cell!.hyperlink}>
+                      <span style={linkStyle} title={cell?.hyperlink}>
                         {text}
                       </span>
                     ) : (
