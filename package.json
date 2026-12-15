@@ -40,9 +40,6 @@
     "@flowgram.ai/form-materials": {
       "zod": "file:vendor/zod-3.25.76-keeco.1"
     },
-    "@svgr/webpack": {
-      "@svgr/plugin-svgo": "file:vendor/svgr-plugin-svgo-8.1.0-keeco.1"
-    },
     "ajv": {
       "fast-uri": "3.1.9"
     },
