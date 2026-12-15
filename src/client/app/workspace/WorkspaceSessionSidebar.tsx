@@ -2,7 +2,6 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { ApiError } from '@keeco/shared/api';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { formatDateTime } from '@keeco/shared/dateTime';
 import {
   SidebarLink,
   SidebarIconButton,
@@ -29,6 +28,27 @@ import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { SessionActivityIndicator } from '../session/SessionActivityIndicator';
 import { useSharedSessionLayout } from '../session/SessionLayout';
 import type { SessionSummary } from '../session/types';
+
+const HISTORY_PREFERENCES_PREFIX = 'keeco.session.navigation.';
+interface HistoryPreferences {
+  recentCollapsed: boolean;
+  scheduledCollapsed: boolean;
+}
+function historyPreferencesKey(identity: string) {
+  return `${HISTORY_PREFERENCES_PREFIX}${identity}`;
+}
+function readHistoryPreferences(identity: string): HistoryPreferences {
+  const fallback: HistoryPreferences = { recentCollapsed: false, scheduledCollapsed: true };
+  try {
+    const raw = JSON.parse(localStorage.getItem(historyPreferencesKey(identity)) ?? '{}');
+    return {
+      recentCollapsed: raw.recentCollapsed === true,
+      scheduledCollapsed: raw.scheduledCollapsed !== false
+    };
+  } catch {
+    return fallback;
+  }
+}
 
 export interface WorkspaceSidebarHistoryProps {
   /** The mobile drawer keeps the original sheet presentation. */
@@ -241,7 +261,7 @@ export function WorkspaceSidebarHistory({
             <SessionHistoryLabel
               session={entry}
               projectName={projectNames(entry.projectId)}
-              updatedAt={entry.scheduledTask ? undefined : formatDateTime(entry.updatedAt)}
+              updatedAt={entry.scheduledTask ? undefined : entry.updatedAt}
             />
             <SessionActivityIndicator sessionId={entry.id} />
             {entry.lifecycle === 'archived' ? <small>{interfaceCopy('归档')}</small> : null}
@@ -251,8 +271,26 @@ export function WorkspaceSidebarHistory({
     </li>
   );
   // One flat recent list; the scheduled section follows, collapsed by default.
-  const [recentCollapsed, setRecentCollapsed] = useState(false);
-  const [scheduledCollapsed, setScheduledCollapsed] = useState(true);
+  const preferenceKey = historyPreferencesKey(identity);
+  const [historyPreferences, setHistoryPreferences] = useState(() =>
+    readHistoryPreferences(identity)
+  );
+  useEffect(() => {
+    setHistoryPreferences(readHistoryPreferences(identity));
+  }, [identity]);
+  const recentCollapsed = historyPreferences.recentCollapsed;
+  const scheduledCollapsed = historyPreferences.scheduledCollapsed;
+  function updateHistoryPreferences(next: Partial<HistoryPreferences>) {
+    setHistoryPreferences((current) => {
+      const value = { ...current, ...next };
+      try {
+        localStorage.setItem(preferenceKey, JSON.stringify(value));
+      } catch {
+        /* current navigation stays usable */
+      }
+      return value;
+    });
+  }
   const historyList = (
     <>
       {loading && !historyLoaded.current && !recentCollapsed ? (
@@ -273,10 +311,10 @@ export function WorkspaceSidebarHistory({
               className="sess-section-toggle"
               aria-expanded={!recentCollapsed}
               aria-controls="session-history-list"
-              onClick={() => setRecentCollapsed((value) => !value)}
+              onClick={() => updateHistoryPreferences({ recentCollapsed: !recentCollapsed })}
             >
               {interfaceCopy('最近会话')}
-              {recentCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+              {recentCollapsed ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
             </SidebarSectionButton>
           </h2>
         </div>
@@ -287,10 +325,30 @@ export function WorkspaceSidebarHistory({
             <ul>{visible.map(historyEntry)}</ul>
           </section>
         ) : null}
-        {!unified && !loading && !error && !visible.length ? (
-          <StatusNotice as="p" tone="neutral" className="sess-muted">
-            {interfaceCopy('暂无会话')}
-          </StatusNotice>
+        {!loading && !error && !visible.length ? (
+          unified ? (
+            <div className="sess-history-empty-state">
+              <p>
+                <strong>{interfaceCopy('暂无会话')}</strong>
+              </p>
+              <SidebarLink
+                kind="create"
+                to="/"
+                state={{ newConversation: true }}
+                className="sess-history-empty-action"
+                onClick={() => {
+                  if (mobile) onClose?.();
+                }}
+              >
+                <Plus size={16} />
+                {interfaceCopy('开始新会话')}
+              </SidebarLink>
+            </div>
+          ) : (
+            <StatusNotice as="p" tone="neutral" className="sess-muted">
+              {interfaceCopy('暂无会话')}
+            </StatusNotice>
+          )
         ) : null}
       </div>
       {cursor && !recentCollapsed && !failedPage ? (
@@ -313,10 +371,12 @@ export function WorkspaceSidebarHistory({
                 className="sess-section-toggle"
                 aria-expanded={!scheduledCollapsed}
                 aria-controls="scheduled-session-list"
-                onClick={() => setScheduledCollapsed((collapsed) => !collapsed)}
+                onClick={() =>
+                  updateHistoryPreferences({ scheduledCollapsed: !scheduledCollapsed })
+                }
               >
                 {interfaceCopy('定时任务运行记录')}
-                {scheduledCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+                {scheduledCollapsed ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
               </SidebarSectionButton>
             </h2>
           </div>
@@ -350,7 +410,7 @@ export function WorkspaceSidebarHistory({
               if (mobile) onClose?.();
             }}
           >
-            <Plus size={15} />
+            <Plus size={16} />
             {interfaceCopy('新会话')}
           </SidebarLink>
           {!unified && (

@@ -70,6 +70,9 @@ interface NavigationPreferences {
   sort: 'activity' | 'name' | 'manual';
   order: string[];
   pinned: string[];
+  /** Projects the user opened explicitly; everything else stays closed until
+      its route is active. */
+  expanded: string[];
   collapsed: string[];
   sectionCollapsed?: boolean;
 }
@@ -87,12 +90,15 @@ function readPreferences(key: string): NavigationPreferences {
       pinned: Array.isArray(raw.pinned)
         ? raw.pinned.filter((id: unknown) => typeof id === 'string')
         : [],
+      expanded: Array.isArray(raw.expanded)
+        ? raw.expanded.filter((id: unknown) => typeof id === 'string')
+        : [],
       collapsed: Array.isArray(raw.collapsed)
         ? raw.collapsed.filter((id: unknown) => typeof id === 'string')
         : []
     };
   } catch {
-    return { sort: 'activity', order: [], pinned: [], collapsed: [] };
+    return { sort: 'activity', order: [], pinned: [], expanded: [], collapsed: [] };
   }
 }
 
@@ -168,13 +174,23 @@ export function SidebarProjects({
   );
   useEffect(() => {
     if (!currentProject) return;
+    // The active route's project auto-expands; a later manual fold sticks
+    // until the route comes back.
     setPreferences((value) => ({
       ...value,
+      expanded: value.expanded.includes(currentProject)
+        ? value.expanded
+        : [...value.expanded, currentProject],
       collapsed: value.collapsed.filter(
         (id) => id !== currentProject && !(JSON.parse(currentMemberIds) as string[]).includes(id)
       )
     }));
   }, [currentProject, currentMemberIds]);
+  // Desktop default keeps every project closed except the active route's tree
+  // and the projects the user opened explicitly; an opened project stays open
+  // across visits until it is closed again.
+  const isExpanded = (project: NavigationProject) =>
+    !isCollapsed(project) && preferences.expanded.includes(project.id);
   function change(next: Partial<NavigationPreferences>) {
     setPreferences((value) => {
       const result = { ...value, ...next };
@@ -227,7 +243,10 @@ export function SidebarProjects({
     setNotice({ error: false, text: interfaceCopy('正在添加到「{{v0}}」…', { v0: project.name }) });
     try {
       await moveSessionToProject(sessionId, project.id, undefined, memberIds(project));
-      change({ collapsed: preferences.collapsed.filter((id) => !memberIds(project).includes(id)) });
+      change({
+        expanded: [...preferences.expanded, project.id],
+        collapsed: preferences.collapsed.filter((id) => !memberIds(project).includes(id))
+      });
       setNotice({
         error: false,
         text: interfaceCopy('会话已归入「{{v0}}」', { v0: project.name })
@@ -261,7 +280,7 @@ export function SidebarProjects({
     const pinned = isPinned(project);
     const expanded = mobile
       ? (mobileExpanded[project.id] ?? currentProject === project.id)
-      : !isCollapsed(project);
+      : isExpanded(project);
     return (
       <ProjectTreeRow
         key={project.id}
@@ -279,11 +298,13 @@ export function SidebarProjects({
         expanded={expanded && (!preferences.sectionCollapsed || pinnedProjects.includes(project))}
         onToggle={() => {
           if (mobile) setMobileExpanded((value) => ({ ...value, [project.id]: !expanded }));
+          else if (expanded)
+            change({ expanded: preferences.expanded.filter((id) => id !== project.id) });
           else
             change({
-              collapsed: expanded
-                ? [...preferences.collapsed, project.id]
-                : preferences.collapsed.filter((id) => !memberIds(project).includes(id))
+              expanded: [...preferences.expanded, project.id],
+              // A legacy collapse entry must not fight the explicit open.
+              collapsed: preferences.collapsed.filter((id) => !memberIds(project).includes(id))
             });
         }}
         pinned={pinned}
@@ -331,9 +352,9 @@ export function SidebarProjects({
               >
                 {interfaceCopy('全部项目')}
                 {preferences.sectionCollapsed ? (
-                  <ChevronRight size={13} />
+                  <ChevronRight size={16} />
                 ) : (
-                  <ChevronDown size={13} />
+                  <ChevronDown size={16} />
                 )}
               </SidebarSectionButton>
             </h2>
@@ -390,7 +411,10 @@ export function SidebarProjects({
                           : orderedProjects.map((project) => project.id)
                       });
                     if (key === 'collapse') {
-                      change({ collapsed: groupedProjects.map((project) => project.id) });
+                      change({
+                        expanded: [],
+                        collapsed: groupedProjects.map((project) => project.id)
+                      });
                       setMobileExpanded(
                         Object.fromEntries(groupedProjects.map(({ id }) => [id, false]))
                       );
@@ -723,6 +747,7 @@ function ProjectTreeRow({
               ref={row}
               data-project-drop-id={project.id}
               data-selected={selected || undefined}
+              data-active-session={active ? true : undefined}
               data-drop={drop}
               onDragOver={(event) => {
                 if (
@@ -769,7 +794,7 @@ function ProjectTreeRow({
                 onClick={toggle}
                 aria-current={selected ? 'page' : undefined}
               >
-                <ChevronRight size={13} aria-hidden className="sess-project-tree-chevron" />
+                <ChevronRight size={16} aria-hidden className="sess-project-tree-chevron" />
                 <span className="sess-project-tree-mark" data-loading={showRowLoading || undefined}>
                   <ProjectMark
                     appearance={project.appearance}
@@ -845,7 +870,7 @@ function ProjectTreeRow({
                       fallback={session.scheduledTask ? 'automation' : 'keeco'}
                       source={session.externalAgent}
                     />
-                    <SessionHistoryLabel session={session} />
+                    <SessionHistoryLabel session={session} updatedAt={session.updatedAt} />
                     <SessionActivityIndicator sessionId={session.id} />
                   </SidebarLink>
                 </BrowserActivityRow>

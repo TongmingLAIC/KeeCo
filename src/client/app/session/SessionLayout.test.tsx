@@ -150,6 +150,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   localStorage.removeItem('keeco.session.history-width');
+  localStorage.removeItem('keeco.session.navigation.test:test');
   backHarness.calls = [];
   backHarness.listeners = [];
 });
@@ -538,6 +539,27 @@ it('collapses unassigned history independently without a separate search entry',
   fireEvent.click(toggle);
   expect(screen.queryByRole('button', { name: '搜索会话' })).toBeNull();
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
+});
+it('persists section collapse preferences per user across remounts', async () => {
+  appearance.style = 'web';
+  appearance.compact = false;
+  const first = render(<Fixture />);
+  await screen.findByRole('link', { name: '测试会话' });
+  fireEvent.click(screen.getByRole('button', { name: '最近会话' }));
+  expect(
+    JSON.parse(localStorage.getItem('keeco.session.navigation.test:test') ?? '{}').recentCollapsed
+  ).toBe(true);
+  first.unmount();
+  render(<Fixture />);
+  expect(screen.getByRole('button', { name: '最近会话' }).getAttribute('aria-expanded')).toBe(
+    'false'
+  );
+  expect(screen.queryByRole('link', { name: '测试会话' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '最近会话' }));
+  expect(await screen.findByRole('link', { name: '测试会话' })).toBeTruthy();
+  expect(
+    JSON.parse(localStorage.getItem('keeco.session.navigation.test:test') ?? '{}').recentCollapsed
+  ).toBe(false);
 });
 
 it.each([false, true])(

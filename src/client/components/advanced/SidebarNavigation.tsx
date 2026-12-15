@@ -113,6 +113,7 @@ export function SidebarItemButton({
   return (
     <Button
       {...props}
+      type="text"
       className={['keeco-sidebar-item-button', `keeco-sidebar-item-button--${kind}`, className]
         .filter(Boolean)
         .join(' ')}

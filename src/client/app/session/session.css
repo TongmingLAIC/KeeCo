@@ -207,14 +207,16 @@
 }
 /* Session marks stay with the row until it is hovered, focused, or its menu is open. */
 @media (hover: hover) and (pointer: fine) {
-  .sess-history .sess-history-entry > :is(.native-agent-badge, svg) {
+  :is(.sess-history, .workspace-sidebar) .sess-history-entry > :is(.native-agent-badge, svg) {
     display: none;
   }
-  .sess-history
+  :is(.sess-history, .workspace-sidebar)
     .sess-history-row:is(:hover, :focus-within, :has([aria-expanded='true']))
     > .sess-history-entry
     > :is(.native-agent-badge, svg),
-  .sess-history .sess-history-entry:is(:hover, :focus-within) > :is(.native-agent-badge, svg) {
+  :is(.sess-history, .workspace-sidebar)
+    .sess-history-entry:is(:hover, :focus-within)
+    > :is(.native-agent-badge, svg) {
     display: inline-flex;
   }
 }
@@ -224,37 +226,65 @@
 }
 /* Layer 3: entries read regular; selection speaks with the accent weight and
    color. Scoped here so the shared sidebar component keeps its defaults. */
-.sess-history .sess-history-line > span {
+:is(.sess-history, .workspace-sidebar) .sess-history-line > span {
   font-size: var(--keeco-font-body);
   font-weight: var(--keeco-weight-regular);
   color: var(--keeco-color-text-body);
 }
-.sess-history .sess-history-line > small {
+:is(.sess-history, .workspace-sidebar) .sess-history-line > small {
   color: var(--keeco-color-text-tertiary);
 }
-.sess-history .sess-history-entry[aria-current='page'] {
-  font-weight: var(--keeco-weight-medium);
-  color: var(--keeco-color-primary);
+:is(.sess-history, .workspace-sidebar) .sess-history-entry[aria-current='page'] {
+  font-weight: var(--keeco-weight-strong);
+  color: var(--keeco-color-primary-on-soft);
 }
-.sess-history .sess-history-entry[aria-current='page'] .sess-history-line > span {
-  font-weight: var(--keeco-weight-medium);
-  color: var(--keeco-color-primary);
+:is(.sess-history, .workspace-sidebar)
+  .sess-history-entry[aria-current='page']
+  .sess-history-line
+  > span {
+  font-weight: var(--keeco-weight-strong);
+  color: var(--keeco-color-primary-on-soft);
 }
 /* Time-bucket rows indent once; project-tree rows keep the 22px tree indent.
    Scoped to the desktop column: mobile surfaces keep their own rhythm. */
-.sess-history-column #session-history-list .sess-history-entry {
+:is(.sess-history-column, .workspace-sidebar) #session-history-list .sess-history-entry {
   padding-inline-start: var(--keeco-space-4);
+}
+/* Unified sidebar rows share the 40px list tier; compact timestamps sit on a
+   second 16px line so the row height stays stable across recent and project entries. */
+.workspace-sidebar .sess-history-entry.keeco-sidebar-link--entry {
+  min-height: 40px;
+  padding-block: 2px;
+}
+.workspace-sidebar .sess-history-line {
+  gap: 0;
+}
+.workspace-sidebar .sess-history-line > span {
+  line-height: 20px;
+}
+.workspace-sidebar .sess-history-line > small {
+  line-height: 16px;
+}
+.keeco-sidebar-row:is(
+    :hover,
+    :focus-within,
+    :has(.keeco-sidebar-reveal[aria-expanded='true'])
+  )
+  > .keeco-sidebar-link
+  .sess-history-line {
+  -webkit-mask-image: linear-gradient(to right, black calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, black calc(100% - 28px), transparent);
 }
 /* Narrow rails: drop the entry meta first; the layer-1 block and bar stay. */
 @container sess-history (max-width: 219px) {
-  .sess-history .sess-history-entry > small,
-  .sess-history .sess-history-line > small {
+  :is(.sess-history, .workspace-sidebar) .sess-history-entry > small,
+  :is(.sess-history, .workspace-sidebar) .sess-history-line > small {
     display: none;
   }
 }
 /* 200px extreme: source badges go too. */
 @container sess-history (max-width: 200px) {
-  .sess-history .sess-project-tree-name .native-agent-badge {
+  :is(.sess-history, .workspace-sidebar) .sess-project-tree-name .native-agent-badge {
     display: none;
   }
 }
@@ -331,7 +361,7 @@
 .sess-conversation,
 .workspace-home-content[data-session-home] {
   /* Measure the transcript and composer against the same conversation pane. */
-  --keeco-conversation-width: clamp(680px, 64cqw, 920px);
+  --keeco-conversation-width: var(--keeco-width-reading);
   --sess-column: calc(var(--keeco-conversation-width) + 2 * var(--keeco-conversation-gutter, 24px));
 }
 .sess-conversation {

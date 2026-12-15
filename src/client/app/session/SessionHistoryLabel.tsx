@@ -1,5 +1,4 @@
-import { formatDateTime } from '@keeco/shared/dateTime';
-import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { formatActivityDateTime, formatFullDateTime } from '@keeco/shared/format';
 import { sessionTitle } from './sessionTitle';
 
 export function SessionHistoryLabel({
@@ -16,15 +15,15 @@ export function SessionHistoryLabel({
       <span>{sessionTitle(session)}</span>
       {session.scheduledAt && (
         <small>
-          <time dateTime={session.scheduledAt} title={interfaceCopy('计划时间')}>
-            {formatDateTime(session.scheduledAt)}
+          <time dateTime={session.scheduledAt} title={formatFullDateTime(session.scheduledAt)}>
+            {formatActivityDateTime(session.scheduledAt)}
           </time>
         </small>
       )}
       {projectName && <small>{projectName}</small>}
       {updatedAt && (
-        <small aria-hidden title={interfaceCopy('更新时间')}>
-          {updatedAt}
+        <small aria-hidden title={formatFullDateTime(updatedAt)}>
+          <time dateTime={updatedAt}>{formatActivityDateTime(updatedAt)}</time>
         </small>
       )}
     </span>

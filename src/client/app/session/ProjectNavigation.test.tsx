@@ -113,6 +113,10 @@ function LocationProbe() {
 
 it('shows one loading notice for expanded projects until the visible reads finish', async () => {
   const otherProject = { ...project, id: 'proj-2', name: '另一项目' };
+  storage.set(
+    'keeco.project.navigation.test:test',
+    JSON.stringify({ expanded: [project.id, otherProject.id] })
+  );
   projectApiMock.listProjects.mockResolvedValue({
     available: true,
     projects: [project, otherProject]
@@ -143,7 +147,10 @@ it('shows one loading notice for expanded projects until the visible reads finis
 
 it('keeps the first manual expansion loading notice inside its project row', async () => {
   const otherProject = { ...project, id: 'proj-2', name: '另一项目' };
-  storage.set('keeco.project.navigation.test:test', JSON.stringify({ collapsed: [project.id] }));
+  storage.set(
+    'keeco.project.navigation.test:test',
+    JSON.stringify({ collapsed: [project.id], expanded: [otherProject.id] })
+  );
   projectApiMock.listProjects.mockResolvedValue({
     available: true,
     projects: [project, otherProject]
@@ -175,17 +182,54 @@ it('keeps the first manual expansion loading notice inside its project row', asy
 it('uses distinct project icons for expanded and collapsed rows', async () => {
   projectApiMock.listProjects.mockResolvedValue({ available: true, projects: [project] });
   readPageMock.readProjectSessionPage.mockResolvedValue(page([entry('s1', '会话一')]));
+  storage.set('keeco.project.navigation.test:test', JSON.stringify({}));
   mount(0);
 
-  expect(await screen.findByText('会话一')).toBeTruthy();
-  const projectButton = screen.getByRole('button', { name: '示例项目' });
+  const projectButton = await screen.findByRole('button', { name: '示例项目' });
+  expect(projectButton.className).toContain('ant-btn-text');
   const projectSymbol = () => projectButton.querySelector('svg.keeco-project-icon');
-  expect(projectSymbol()?.getAttribute('data-state')).toBe('expanded');
-  fireEvent.click(projectButton);
+  // Inactive projects start closed; opening one loads and shows its sessions.
   expect(projectButton.getAttribute('aria-expanded')).toBe('false');
   expect(projectSymbol()?.getAttribute('data-state')).toBe('collapsed');
 
   fireEvent.click(projectButton);
+  expect(await screen.findByText('会话一')).toBeTruthy();
+  expect(projectButton.getAttribute('aria-expanded')).toBe('true');
+  expect(projectSymbol()?.getAttribute('data-state')).toBe('expanded');
+
+  fireEvent.click(projectButton);
+  expect(projectButton.getAttribute('aria-expanded')).toBe('false');
+  expect(projectSymbol()?.getAttribute('data-state')).toBe('collapsed');
+});
+
+it('expands only the active project by default and keeps a manual opening persisted', async () => {
+  storage.clear();
+  const otherProject = { ...project, id: 'proj-2', name: '另一项目' };
+  projectApiMock.listProjects.mockResolvedValue({
+    available: true,
+    projects: [project, otherProject]
+  });
+  readPageMock.readProjectSessionPage.mockResolvedValue(page([entry('s1', '会话一')]));
+  const view = mount(0);
+
+  // Neither project is on the active route: both rows rest closed, no eager reads.
+  await screen.findByRole('button', { name: '另一项目' });
+  expect(readPageMock.readProjectSessionPage).not.toHaveBeenCalled();
+  expect(
+    screen
+      .getByRole('button', { name: '示例项目' })
+      .getAttribute('aria-expanded')
+  ).toBe('false');
+
+  fireEvent.click(screen.getByRole('button', { name: '示例项目' }));
+  expect(await screen.findByText('会话一')).toBeTruthy();
+  expect(JSON.parse(storage.get('keeco.project.navigation.test:test')!).expanded).toEqual([
+    project.id
+  ]);
+
+  // The user-opened project stays open on the next mount.
+  view.unmount();
+  mount(0);
   expect(await screen.findByText('会话一')).toBeTruthy();
 });
 
@@ -268,6 +312,7 @@ it('keeps loaded project sessions and their pagination button steady across relo
     localFoldersAvailable: false
   });
   let release!: () => void;
+  storage.set('keeco.project.navigation.test:test', JSON.stringify({ expanded: [project.id] }));
   readPageMock.readProjectSessionPage
     .mockResolvedValueOnce(
       page(
@@ -324,6 +369,7 @@ it('keeps loaded project sessions and their pagination button steady across relo
 
 it('shows a newly opened scheduled conversation in its already loaded project', async () => {
   projectApiMock.listProjects.mockResolvedValue({ available: true, projects: [project] });
+  storage.set('keeco.project.navigation.test:test', JSON.stringify({ expanded: [project.id] }));
   const previous = entry('intro', '创建简报');
   readPageMock.readProjectSessionPage
     .mockResolvedValueOnce(page([previous]))
