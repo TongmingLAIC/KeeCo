@@ -344,10 +344,12 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
             })
           ).statusCode
         ).toBe(403);
+        // The resident Kee agent keeps the person's own tasks; the team's stay hidden.
         expect(
-          (await app.inject({ url: '/api/v1/automation-tasks', headers: person.headers })).json()
-            .data
-        ).toEqual([]);
+          (await app.inject({ url: '/api/v1/automation-tasks', headers: person.headers }))
+            .json()
+            .data.map((row: { id: string }) => row.id)
+        ).not.toContain(automation.id);
 
         expect(
           (await app.inject({ url: '/api/v1/models/available', headers: person.headers })).json()
