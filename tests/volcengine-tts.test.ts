@@ -247,6 +247,33 @@ describe('volcengine synthesis', () => {
     expect(Array.from(result.audio)).toEqual([9]);
   });
 
+  it('keeps a multi-byte word intact when its bytes arrive split across chunks', async () => {
+    const bytes = new TextEncoder().encode(
+      audioFrame([1]) + '\n' + wordsFrame([['你好', 0.1, 0.4]]) + '\n' + FINISH + '\n'
+    );
+    // The first byte of the three-byte character 你 ends the first chunk.
+    const split = bytes.indexOf(0xe4) + 1;
+    expect(split).toBeGreaterThan(0);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                controller.enqueue(bytes.slice(0, split));
+                controller.enqueue(bytes.slice(split));
+                controller.close();
+              }
+            }),
+            { status: 200 }
+          )
+      )
+    );
+    const result = await synthesizeVolcengineTts(input(), options);
+    expect(result.words).toEqual([{ text: '你好', startTime: 0.1, endTime: 0.4 }]);
+  });
+
   it('refuses a resource id the endpoint does not serve', async () => {
     await expect(
       synthesizeVolcengineTts(input({ resource: 'seed-tts-9.9' as 'seed-tts-2.0' }), options)
