@@ -155,6 +155,9 @@ export function OfficeSheetPrintPreview({
     pageSize || pageMargin
       ? `@page {${pageSize ? ` size: ${pageSize};` : ''}${pageMargin ? ` margin: ${pageMargin};` : ''} }`
       : undefined;
+  // printOptions@horizontalCentered centers the printed area on the page;
+  // absent keeps Excel's default of aligning it to the left margin.
+  const horizontalCentered = sheet.printOptions?.horizontalCentered === true;
 
   const renderRow = (row: number) => (
     <tr
@@ -295,7 +298,9 @@ export function OfficeSheetPrintPreview({
       tabIndex={-1}
     >
       {pageRule ? <style>{pageRule}</style> : null}
-      <div className="office-sheet-print-pages">
+      <div
+        className={`office-sheet-print-pages${horizontalCentered ? ' is-horizontal-centered' : ''}`}
+      >
         <table
           className={`office-sheet-print-table${sheet.printOptions?.gridLines === false ? ' is-gridlines-hidden' : ''}`}
           aria-label={interfaceCopy('{{v0}} 打印区域', { v0: sheet.name })}

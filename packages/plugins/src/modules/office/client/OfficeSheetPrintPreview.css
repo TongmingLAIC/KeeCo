@@ -12,11 +12,18 @@
   color: var(--keeco-color-on-media);
   outline: none;
 }
+/* Excel aligns the print area to the left margin by default and only centers it
+   when the sheet sets printOptions@horizontalCentered. The container spans the
+   printed width so the table sits at the left edge instead of the page center. */
 .office-sheet-print-pages {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
+  align-self: stretch;
   gap: 16px;
+}
+.office-sheet-print-pages.is-horizontal-centered {
+  align-items: center;
 }
 .office-sheet-print-table {
   border-collapse: collapse;
