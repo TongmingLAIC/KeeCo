@@ -893,6 +893,40 @@ it('drops hidden rows and columns from the read-only sheet', async () => {
   expect(sheet.textContent).not.toContain('隐行');
 });
 
+it('lists only the visible worksheets in the read-only page picker', async () => {
+  const sheet = (sheetId: string, name: string, extra?: Record<string, unknown>) => ({
+    sheetId,
+    name,
+    rowCount: 1,
+    columnCount: 1,
+    window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+    cells: [{ cell: 'A1', value: name, calculation: '' }],
+    ...extra
+  });
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          sheet('s1', '第一表'),
+          sheet('s2', '第二表'),
+          sheet('s3', '隐藏表', { visibility: 'hidden', hidden: true })
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="多表.xlsx" documentId={base.documentId} />);
+  await screen.findByRole('table', { name: '第一表' });
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '选择页面或工作表' }));
+  const labels = screen.getAllByRole('option').map((option) => option.textContent);
+  expect(labels).toContain('第一表');
+  expect(labels).toContain('第二表');
+  // A hidden worksheet has no tab in the grid, so the picker omits it too.
+  expect(labels).not.toContain('隐藏表');
+});
+
 it('hides the read-only sheet grid when the sheet turns gridlines off', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,

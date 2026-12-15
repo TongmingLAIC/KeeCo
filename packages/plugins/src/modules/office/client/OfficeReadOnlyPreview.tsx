@@ -32,6 +32,7 @@ import { z } from 'zod';
 import { useOfficeSheetWindow } from './useOfficeSheetWindow';
 import { OfficeSheetCellText } from './OfficeSheetCellText';
 import {
+  officeSheetTabs,
   sheetCellTextAlign,
   sheetDiagonalBorderImage,
   sheetFillPatternImage,
@@ -198,8 +199,12 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
   const source = isSourceDocumentFormat(document?.format);
   const targets =
     inspect?.slides?.map((slide, index) => ({ value: slide.slideId, label: `${index + 1}` })) ??
-    inspect?.sheets?.map((sheet) => ({ value: sheet.name, label: sheet.name })) ??
-    [];
+    // Hidden worksheets have no tab in the grid, so the reader's page picker
+    // lists only the visible ones too.
+    officeSheetTabs(inspect?.sheets ?? []).visible.map((sheet) => ({
+      value: sheet.name,
+      label: sheet.name
+    }));
   const activeTarget = targets.some((item) => item.value === target) ? target : targets[0]?.value;
   const loadBlob = useCallback(
     async (signal?: AbortSignal) => {
