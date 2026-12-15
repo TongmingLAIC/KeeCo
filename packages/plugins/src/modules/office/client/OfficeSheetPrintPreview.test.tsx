@@ -372,12 +372,13 @@ it('prints a cell with its indent, reading order and superscript', () => {
   const cell = [...container.querySelectorAll<HTMLTableCellElement>('td')].find(
     (td) => td.textContent === '注'
   )!;
-  // Indent and reading order ride on the text span; super/subscript rides on
-  // the cell so it positions the inline text.
+  // Indent, reading order and super/subscript all ride on the text span; a
+  // superscript raises the run, not the whole cell box.
   const text = cell.querySelector('span') as HTMLSpanElement;
   expect(text.style.paddingInlineStart).toBe('6ch');
   expect(text.style.direction).toBe('rtl');
-  expect(cell.style.verticalAlign).toBe('super');
+  expect(text.style.verticalAlign).toBe('super');
+  expect(cell.style.verticalAlign).toBe('bottom');
 });
 
 it('prints a cell fill pattern and diagonal rule', () => {
