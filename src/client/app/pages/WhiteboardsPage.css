@@ -7,7 +7,7 @@
 .whiteboards-page > nav {
   display: flex;
   flex-wrap: wrap;
-  padding: var(--keeco-space-2);
+  padding: var(--keeco-space-3);
   gap: var(--keeco-space-2);
 }
 .whiteboards-page-content {
