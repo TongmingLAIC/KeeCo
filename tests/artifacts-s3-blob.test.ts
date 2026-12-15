@@ -34,6 +34,7 @@ class FakeS3 {
   completionResponse?: (res: ServerResponse) => void;
   listUploadsResponse?: (query: URLSearchParams, res: ServerResponse) => boolean;
   failPartNumber: number | null = null;
+  abortStatus: number | null = null;
   private uploadCounter = 0;
   private server: Server;
 
@@ -127,9 +128,14 @@ class FakeS3 {
     }
     if (key !== '' && method === 'DELETE' && query.has('uploadId')) {
       const uploadId = query.get('uploadId')!;
+      await this.readBody(req);
+      if (this.abortStatus !== null) {
+        const code = this.abortStatus === 404 ? 'NoSuchUpload' : 'InternalError';
+        this.xml(res, this.abortStatus, `<Error><Code>${code}</Code></Error>`);
+        return;
+      }
       this.uploads.delete(uploadId);
       this.abortedUploads.push(uploadId);
-      await this.readBody(req);
       res.writeHead(204).end();
       return;
     }
@@ -697,6 +703,91 @@ describe('S3ArtifactBlobStore', () => {
       });
     } finally {
       delete fake.listUploadsResponse;
+    }
+  });
+
+  it('XML-decodes &apos; and numeric character references in pagination markers and keys', async () => {
+    const seenMarkers: { keyMarker: string | null; uploadIdMarker: string | null }[] = [];
+    fake.listUploadsResponse = (query, res) => {
+      const keyMarker = query.get('key-marker');
+      const uploadIdMarker = query.get('upload-id-marker');
+      seenMarkers.push({ keyMarker, uploadIdMarker });
+      if (!keyMarker) {
+        res
+          .writeHead(200, { 'content-type': 'application/xml' })
+          .end(
+            '<ListMultipartUploadsResult>' +
+              '<Upload><Key>pfx/staging/st&apos;1&#x2B;a.part</Key><UploadId>up&#43;1&apos;x</UploadId></Upload>' +
+              '<IsTruncated>true</IsTruncated>' +
+              '<NextKeyMarker>pfx/staging/st&apos;1&#x2B;a.part</NextKeyMarker>' +
+              '<NextUploadIdMarker>up&#43;1&apos;x</NextUploadIdMarker>' +
+              '</ListMultipartUploadsResult>'
+          );
+        return true;
+      }
+      if (keyMarker === "pfx/staging/st'1+a.part" && uploadIdMarker === "up+1'x") {
+        res
+          .writeHead(200, { 'content-type': 'application/xml' })
+          .end(
+            '<ListMultipartUploadsResult>' +
+              '<Upload><Key>pfx/staging/st-next.part</Key><UploadId>up-2</UploadId></Upload>' +
+              '<IsTruncated>false</IsTruncated>' +
+              '</ListMultipartUploadsResult>'
+          );
+        return true;
+      }
+      res
+        .writeHead(400, { 'content-type': 'application/xml' })
+        .end('<Error><Code>InvalidArgument</Code></Error>');
+      return true;
+    };
+    try {
+      const listed = await store.listStaging();
+      expect(listed).toContain("st'1+a");
+      expect(listed).toContain('st-next');
+      expect(seenMarkers[1]).toEqual({
+        keyMarker: "pfx/staging/st'1+a.part",
+        uploadIdMarker: "up+1'x"
+      });
+    } finally {
+      delete fake.listUploadsResponse;
+    }
+  });
+
+  it('deduplicates staging ids in scanStaging when both a staging object and multipart upload exist', async () => {
+    fake.objects.set('pfx/staging/st-dup.part', Buffer.from('staged'));
+    fake.uploads.set('up-dup-1', { key: 'pfx/staging/st-dup.part', parts: new Map() });
+    fake.uploads.set('up-dup-2', { key: 'pfx/staging/st-dup.part', parts: new Map() });
+    try {
+      const scanned: string[] = [];
+      for await (const id of store.scanStaging()) scanned.push(id);
+      expect(scanned).toEqual(['st-dup']);
+    } finally {
+      fake.objects.delete('pfx/staging/st-dup.part');
+      fake.uploads.delete('up-dup-1');
+      fake.uploads.delete('up-dup-2');
+    }
+  });
+
+  it('propagates non-404 S3 errors when discardStaging fails to abort a pending multipart upload', async () => {
+    fake.objects.set('pfx/staging/st-abort-err.part', Buffer.from('staged'));
+    fake.uploads.set('up-fail', { key: 'pfx/staging/st-abort-err.part', parts: new Map() });
+    try {
+      fake.abortStatus = 500;
+      await expect(store.discardStaging('st-abort-err')).rejects.toThrow(
+        /S3 abort_multipart_upload failed: InternalError \(HTTP 500\)/
+      );
+      expect(fake.uploads.has('up-fail')).toBe(true);
+      // Staged object cleanup still ran despite the multipart abort failure.
+      expect(fake.objects.has('pfx/staging/st-abort-err.part')).toBe(false);
+
+      // 404 NoSuchUpload remains idempotent (upload already gone on S3).
+      fake.abortStatus = 404;
+      await expect(store.discardStaging('st-abort-err')).resolves.toBeUndefined();
+    } finally {
+      fake.abortStatus = null;
+      fake.objects.delete('pfx/staging/st-abort-err.part');
+      fake.uploads.delete('up-fail');
     }
   });
 });

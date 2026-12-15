@@ -178,12 +178,25 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
 
   async discardStaging(stagingId: string): Promise<void> {
     const key = stagingKeyForId(stagingId);
+    const errors: unknown[] = [];
     for (const upload of await this.listMultipartUploads(key)) {
       if (upload.key === key) {
-        await this.abortMultipartUpload(key, upload.uploadId).catch(() => {});
+        try {
+          await this.abortMultipartUpload(key, upload.uploadId);
+        } catch (error) {
+          errors.push(error);
+        }
       }
     }
-    await this.deleteObject(key);
+    try {
+      await this.deleteObject(key);
+    } catch (error) {
+      errors.push(error);
+    }
+    if (errors.length === 1) throw errors[0];
+    if (errors.length > 1) {
+      throw new AggregateError(errors, `S3 discardStaging failed for ${stagingId}`);
+    }
   }
 
   async listStaging(): Promise<string[]> {
@@ -353,7 +366,11 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
       Buffer.alloc(0),
       {}
     );
-    await response.arrayBuffer().catch(() => {});
+    if (response.ok || response.status === 404) {
+      await response.arrayBuffer().catch(() => {});
+      return;
+    }
+    throw await this.error('abort_multipart_upload', key, response);
   }
 
   // --- listing -----------------------------------------------------------
@@ -368,10 +385,21 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
     yield* this.iterateKeys('objects/');
   }
   async *scanStaging(): AsyncGenerator<string> {
-    for await (const key of this.iterateKeys('staging/'))
-      if (key.endsWith('.part')) yield key.slice(8, -5);
-    for await (const upload of this.iterateMultipartUploads('staging/'))
-      if (upload.key.endsWith('.part')) yield upload.key.slice(8, -5);
+    const seen = new Set<string>();
+    for await (const key of this.iterateKeys('staging/')) {
+      if (!key.endsWith('.part')) continue;
+      const id = key.slice(8, -5);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      yield id;
+    }
+    for await (const upload of this.iterateMultipartUploads('staging/')) {
+      if (!upload.key.endsWith('.part')) continue;
+      const id = upload.key.slice(8, -5);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      yield id;
+    }
   }
   private async *iterateKeys(logicalPrefix: string): AsyncGenerator<string> {
     const storePrefix = this.normalizedPrefix();
@@ -615,11 +643,32 @@ function parseS3ErrorCode(body: string): string {
   return match ? (match[1] ?? 'unknown') : 'unknown';
 }
 
+const XML_NAMED_ENTITIES: Record<string, string> = {
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  amp: '&'
+};
+
 function decodeXmlEntities(text: string): string {
-  return text
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>')
-    .replaceAll('&quot;', '"')
-    .replaceAll('&#39;', "'")
-    .replaceAll('&amp;', '&');
+  return text.replace(
+    /&(lt|gt|quot|apos|amp|#x[0-9a-fA-F]+|#[0-9]+);/g,
+    (match, entity: string) => {
+      if (entity.startsWith('#')) {
+        const code = entity.startsWith('#x')
+          ? Number.parseInt(entity.slice(2), 16)
+          : Number.parseInt(entity.slice(1), 10);
+        const validXmlChar =
+          Number.isSafeInteger(code) &&
+          ((code >= 0x20 && code <= 0xd7ff) ||
+            code === 0x09 ||
+            code === 0x0a ||
+            code === 0x0d ||
+            (code >= 0xe000 && code <= 0x10ffff));
+        return validXmlChar ? String.fromCodePoint(code) : match;
+      }
+      return XML_NAMED_ENTITIES[entity] ?? match;
+    }
+  );
 }
