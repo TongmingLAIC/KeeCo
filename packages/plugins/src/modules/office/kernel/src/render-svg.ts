@@ -519,12 +519,18 @@ export function renderSvg(list: DisplayList): string {
         for (const row of item.table.rows) {
           for (const cell of row.cells) {
             body += `<rect x="${cell.x.toFixed(2)}" y="${cell.y.toFixed(2)}" width="${cell.width.toFixed(2)}" height="${cell.height.toFixed(2)}" fill="${cell.fill ?? '#FFFFFF'}" stroke="${cell.stroke ?? '#D5DCE6'}"/>`;
+            // A cell's own tcPr margins inset its text; absent keeps the 4/2
+            // padding the renderer has always used.
+            const left = cell.insetL ?? 4;
+            const right = cell.insetR ?? 4;
+            const top = cell.insetT ?? 2;
+            const bottom = cell.insetB ?? 2;
             body += renderText(
               cell.paragraphs,
-              cell.x + 4,
-              cell.y + 2,
-              Math.max(4, cell.width - 8),
-              Math.max(4, cell.height - 4),
+              cell.x + left,
+              cell.y + top,
+              Math.max(4, cell.width - left - right),
+              Math.max(4, cell.height - top - bottom),
               cell.anchor ?? 't',
               1,
               list.fonts

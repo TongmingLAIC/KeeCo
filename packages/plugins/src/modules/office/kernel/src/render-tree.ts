@@ -52,6 +52,11 @@ export interface DisplayTableCell {
   stroke?: string | undefined;
   /** Vertical text anchor from tcPr@anchor; defaults to top when absent. */
   anchor?: 't' | 'ctr' | 'b' | undefined;
+  /** Text insets from tcPr@marL/marR/marT/marB in px; absent uses the default. */
+  insetL?: number | undefined;
+  insetR?: number | undefined;
+  insetT?: number | undefined;
+  insetB?: number | undefined;
   paragraphs: DisplayParagraph[];
 }
 
@@ -1818,6 +1823,12 @@ function parseTable(
         const chain: StyleChain = {
           levels: Array.from({ length: 9 }, () => ({ defRPr: textStyle }))
         };
+        // tcPr@marL/marR/marT/marB set the cell's own text insets (EMU). Absent
+        // leaves the inset undefined so the renderer keeps its default padding.
+        const margin = (name: string) => {
+          const value = cellProperties && attr(cellProperties, name);
+          return value !== undefined && value !== '' ? px(Number(value)) : undefined;
+        };
         cells.push({
           x: offsetX,
           y: offsetY,
@@ -1828,6 +1839,10 @@ function parseTable(
           anchor:
             (cellProperties && (attr(cellProperties, 'anchor') as 't' | 'ctr' | 'b' | undefined)) ??
             undefined,
+          ...(margin('marL') !== undefined ? { insetL: margin('marL') } : {}),
+          ...(margin('marR') !== undefined ? { insetR: margin('marR') } : {}),
+          ...(margin('marT') !== undefined ? { insetT: margin('marT') } : {}),
+          ...(margin('marB') !== undefined ? { insetB: margin('marB') } : {}),
           paragraphs: body
             ? directChildren(body, NS.drawing, 'p').map((node) =>
                 paragraphOf(
