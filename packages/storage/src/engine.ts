@@ -355,6 +355,37 @@ export function ownsExecution(
 }
 
 /**
+ * `column` as the text an exact cursor carries back. PostgreSQL's timestamptz
+ * keeps its microseconds there, which the Date the engine otherwise hands
+ * out cannot; SQLite already stores ISO-8601 text, which the cast keeps.
+ */
+export function timestampText(column: string): string {
+  if (!SCOPED_COLUMN.test(column)) throw new Error(`Invalid storage identifier: ${column}`);
+  return `CAST(${column} AS TEXT)`;
+}
+
+const POSTGRES_TIMESTAMP =
+  /^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)(?:\.(\d{1,6}))?([+-])(\d\d)(?::?(\d\d))?$/;
+
+/**
+ * `timestampText` output as UTC ISO-8601. PostgreSQL renders
+ * `YYYY-MM-DD HH:MM:SS[.ffffff]±hh[:mm]`; every fraction digit is kept, down to
+ * the three a JavaScript instant carries, so an instant stored from one reads
+ * back unchanged. Text in another shape passes through.
+ */
+export function isoTimestampText(value: string): string {
+  const match = POSTGRES_TIMESTAMP.exec(value);
+  if (!match) return value;
+  const [, year, month, day, hour, minute, second, fraction = '', sign, hours, minutes = '00'] =
+    match;
+  const utc =
+    Date.parse(`${year}-${month}-${day}T${hour}:${minute}:${second}Z`) -
+    (sign === '-' ? -1 : 1) * (Number(hours) * 60 + Number(minutes)) * 60_000;
+  const digits = fraction.padEnd(6, '0').replace(/0+$/, '').padEnd(3, '0');
+  return `${new Date(utc).toISOString().slice(0, 19)}.${digits}Z`;
+}
+
+/**
  * A host's commit fence: whatever `task` commits takes effect only while every
  * guard still returns its expected rows. A guard is a SELECT of the guarded
  * rows themselves, without aggregates, whose result depends only on them.

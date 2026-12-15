@@ -4,7 +4,12 @@ import type {
   ModelUsageHistoryRow
 } from '@keeco/contracts/model-usage';
 import { modelUsageFailureReasons } from '@keeco/contracts/model-usage';
-import type { EngineValue, StorageEngine } from '@keeco/storage';
+import {
+  isoTimestampText,
+  timestampText,
+  type EngineValue,
+  type StorageEngine
+} from '@keeco/storage';
 import { formatPicos } from '@keeco/usage';
 import {
   usageLabelKey,
@@ -86,7 +91,8 @@ export async function readModelUsageHistory(
          e.legacy_cache_creation_tokens,e.legacy_explicit_cache_create_5m_tokens,
          e.legacy_explicit_cache_create_1h_tokens,e.legacy_reasoning_tokens,e.legacy_status_code,
          e.legacy_error_reason,e.legacy_latency_ms,e.cost_decimal,CAST(e.cost_micros AS TEXT) AS cost_micros,
-         e.currency,e.unit_usage,e.provider_id,e.model_catalog_id,e.model_id
+         e.currency,e.unit_usage,e.provider_id,e.model_catalog_id,e.model_id,
+         ${timestampText('e.created_at')} AS created_text
        FROM usage_events e WHERE ${conditions.join(' AND ')}
        ORDER BY e.created_at DESC,e.id DESC LIMIT ?`,
       [...params, PAGE_SIZE + 1]
@@ -158,13 +164,19 @@ export async function readModelUsageHistory(
       currency: text(row['currency'])?.trim() || null
     };
   });
-  const last = rows.at(-1);
+  const last = page.at(-1);
   return {
     providers,
     models,
     rows,
+    // The cursor keeps the stored microseconds; a Date would round them and skip tied rows.
     next:
-      records.length > rows.length && last ? { before: last.createdAt, beforeId: last.id } : null
+      records.length > rows.length && last
+        ? {
+            before: isoTimestampText(text(last['created_text']) ?? ''),
+            beforeId: String(last['id'])
+          }
+        : null
   };
 }
 
