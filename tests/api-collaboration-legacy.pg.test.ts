@@ -55,6 +55,12 @@ async function harness(): Promise<Harness> {
   });
   // Replay the historical contract before migration 0203 archives its tables and aliases.
   await migrate(pool, resolve('migrations'), schema, { throughVersion: '0202' });
+  // The current store reads every session column; the legacy schema predates
+  // the agent draft targets and import origin, which no legacy row carries.
+  await pool.query(`ALTER TABLE sessions
+    ADD COLUMN IF NOT EXISTS import_origin jsonb,
+    ADD COLUMN IF NOT EXISTS authoring_agent_id text,
+    ADD COLUMN IF NOT EXISTS authoring_draft_version bigint`);
   const store = pgSessionStore(pool);
   const compat = new CollaborationCompat({ store, pool });
   const app = Fastify({ logger: false });

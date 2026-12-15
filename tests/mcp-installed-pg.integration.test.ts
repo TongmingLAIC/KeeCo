@@ -91,7 +91,9 @@ describePg(
         'migrations/0049_mcp_installed.sql',
         'migrations/0383_mcp_approval_protocol_version.sql',
         'migrations/0416_mcp_automatic_protocol_negotiation.sql',
-        'migrations/0481_mcp_installed_binding_columns.sql'
+        'migrations/0481_mcp_installed_binding_columns.sql',
+        // The store reads the owner key and revision columns 0880 adds.
+        'migrations/0880_standard_plugin_columns.sql'
       ])
         await pool.query(await readFile(resolve(path), 'utf8'));
       peer = await loopbackPeer();

@@ -12,6 +12,7 @@ import { SessionA2AProjection } from '../apps/api/src/a2a-session.js';
 import type { createSessionGuard } from '../apps/api/src/session-auth.js';
 import { recordApprovalFixture } from './helpers/approved-agent-fixture.js';
 import { afterEach, describe, expect, it } from 'vitest';
+import { newEntityId } from '@keeco/ids';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Context, type Fiber } from '@keeco/cordis';
@@ -95,7 +96,8 @@ import {
  * every KeeCo-side service in between is the production object.
  */
 
-const SCOPE = { tenantId: 'local', workspaceId: 'default' };
+// Identity tenants are UUID v7; the plugin owner schema refuses a legacy name.
+const SCOPE = { tenantId: newEntityId(), workspaceId: 'default' };
 const ADMIN: CatalogActor = {
   tenantId: SCOPE.tenantId,
   userId: 'admin-1',

@@ -46,7 +46,9 @@ pgSuite('standard plugin PostgreSQL persistence and atomicity', () => {
           'migrations/0014_artifacts.sql',
           'migrations/0371_artifact_guarded_import_recovery.sql',
           'migrations/0372_artifact_personal_provenance.sql',
-          'migrations/0047_plugin_standard_install.sql'
+          'migrations/0047_plugin_standard_install.sql',
+          // The store reads the owner key and revision columns 0880 adds.
+          'migrations/0880_standard_plugin_columns.sql'
         ])
           await pool.query(await readFile(resolve(path), 'utf8'));
         const actor = {
