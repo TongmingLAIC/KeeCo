@@ -103,6 +103,11 @@
   line-height: var(--keeco-leading-control, 20px);
 }
 
+/* A supplied React fragment may render no controls; do not reserve an empty row. */
+.agent-input-composer-context-bar:empty {
+  display: none !important;
+}
+
 @media (pointer: coarse) {
   .agent-input-composer-context-bar {
     --composer-context-control-height: 44px;

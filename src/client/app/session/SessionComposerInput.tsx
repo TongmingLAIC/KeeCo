@@ -62,10 +62,10 @@ export default function SessionComposerInput(
     <AgentInputComposer
       {...props}
       {...remoteProps}
-      leadingChrome={
+      contextControls={
         props.remote ? undefined : (
           <>
-            {props.leadingChrome}
+            {props.contextControls}
             <PluginSurface
               slot="session.composer.dock"
               composerPrefill={props.composerDock?.prefill}

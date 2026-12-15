@@ -166,7 +166,8 @@ describe('session composer dock', () => {
         </UISurfaceProvider>
       </QueryClientProvider>
     );
-    expect(await screen.findByTestId('dock-stub')).toBeTruthy();
+    const dock = await screen.findByTestId('dock-stub');
+    expect(dock.closest('.agent-input-composer-context-bar')).toBeTruthy();
   });
 
   it('keeps the dock out of remote composers without touching the bridge', async () => {
