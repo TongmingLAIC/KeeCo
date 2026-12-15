@@ -24,6 +24,7 @@ import {
   remoteSessionKey
 } from './SessionAccess';
 import { localizedAssetField } from '@keeco/contracts';
+import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useTranslation } from 'react-i18next';
 
@@ -373,6 +374,13 @@ function SessionPageContent({
   const { setOfficeCollaborationId } = office;
 
   const [documentOpenError, setDocumentOpenError] = useState('');
+  // A terminal whose background kill stayed unconfirmed after the optimistic
+  // tab close; the notice offers an explicit retry instead of blocking the
+  // close path with a generic "请重试".
+  const [terminalCloseIssue, setTerminalCloseIssue] = useState<{
+    id: string;
+    key: number;
+  }>();
   const workingDocumentId = office.officeFile?.documentId || office.officeDocumentId;
 
   const launchState = useMemo(
@@ -547,9 +555,28 @@ function SessionPageContent({
   }, [tabs.active, hasActiveDocument, office.cancelPendingOfficeOpen]);
   const latestTabs = useRef(tabs);
   latestTabs.current = tabs;
+  // Undefined outside a unified-workspace host: standalone renders stay foreground.
+  const desktopWindow = useDesktopWindow();
+  // A hidden/inactive surface never accepts delivered tabs: queued requests
+  // consumed here would surface as tabs "growing by themselves" when the user
+  // next visits this session. The host drops the request; the rail's own
+  // surface (home/capabilities) renders the market for its own route instead.
+  const workspaceInactive = desktopWindow?.foreground === false;
+  const mainTabHost = useMemo(
+    () => ({
+      tabs: tabs.tabs,
+      open: (tab: SessionTab) => {
+        if (workspaceInactive) return;
+        tabs.open(tab);
+      },
+      patchTab: tabs.patchTab,
+      close: tabs.close
+    }),
+    [tabs, workspaceInactive]
+  );
   // The session window fulfills the workspace's main-tab open requests (rail
   // capability market, retired /projects and /market deep links) as its own tabs.
-  useWorkspaceMainTabHost(tabs);
+  useWorkspaceMainTabHost(mainTabHost);
   // Draft tabs move with the accepted conversation. Bind them to its real host ID.
   const boundInteractions = useMemo(() => new Set<string>(), [workspaceScope]);
   const [bindingError, setBindingError] = useState('');
@@ -788,10 +815,22 @@ function SessionPageContent({
     return () => setProjectFilesOpener?.(undefined);
   }, [setProjectFilesOpener, openTab]);
   const changesOpen = tabs.active === 'changes';
+  // The card's own close button dismisses the CARD only — the tab (and the
+  // panel, and the authoring configuration kept inside it) stays; reopening
+  // from any entry point clears the dismissal.
+  const [changesDismissed, setChangesDismissed] = useState(false);
+  useEffect(() => setChangesDismissed(false), [workspaceScope]);
+  // Any explicit re-entry into the changes tab (strip select, guide tool,
+  // status chip) shows the card again; dismissing only hides it in place.
+  useEffect(() => {
+    if (changesOpen) setChangesDismissed(false);
+  }, [changesOpen]);
   const setChangesOpen = useCallback(
     (open: boolean) => {
-      if (open) openTool('changes');
-      else hideIfActive('changes');
+      if (open) {
+        setChangesDismissed(false);
+        openTool('changes');
+      } else hideIfActive('changes');
     },
     [openTool, hideIfActive]
   );
@@ -914,7 +953,13 @@ function SessionPageContent({
   ]);
   const selectTab = async (key: string) => {
     if (!tabs.isCurrent()) return false;
-    if (key === editorContainerKey || key === browserContainerKey) {
+    // Container placeholders never appear in the flat projection; selecting one
+    // maps onto the container's own nested selection.
+    if (
+      key === editorContainerKey ||
+      key === browserContainerKey ||
+      key === terminalContainerKey
+    ) {
       tabs.select(key);
       return true;
     }
@@ -995,7 +1040,14 @@ function SessionPageContent({
     if (containerKeys.length) {
       setContainerClose({
         subTabs: containerKeys.flatMap((key) => tabs.closeContainer(key)?.subTabs ?? []),
-        others: keys.filter((key) => key !== editorContainerKey && key !== browserContainerKey)
+        // Every container placeholder leaves with its clearContainer call below;
+        // treating one as a flat tab would close the shell but keep the contents.
+        others: keys.filter(
+          (key) =>
+            key !== editorContainerKey &&
+            key !== browserContainerKey &&
+            key !== terminalContainerKey
+        )
       });
       return false;
     }
@@ -1017,6 +1069,19 @@ function SessionPageContent({
       if (closing?.kind === 'resource') {
         const policy = workspaceResourcePolicy(closing.provider);
         if (!policy) return false;
+        if (closing.provider === 'terminal') {
+          // Optimistic close: the sub-tab disappears immediately and the kill
+          // runs in the background (deduped, retried in closeTerminal). Only a
+          // persistently failed kill — not a slow one — escalates to the
+          // notice below with its own retry action.
+          void policy.close(closing.resourceId).catch(() => {
+            setTerminalCloseIssue({
+              id: closing.resourceId,
+              key: ++highlightNoticeSeq.current
+            });
+          });
+          return true;
+        }
         try {
           await policy.close(closing.resourceId);
         } catch (error) {
@@ -1084,6 +1149,17 @@ function SessionPageContent({
     { text: string; key: number } | undefined
   >();
   const highlightNoticeSeq = useRef(0);
+  const retryTerminalClose = (id: string) => {
+    const policy = workspaceResourcePolicy('terminal');
+    if (!policy) {
+      setTerminalCloseIssue(undefined);
+      return;
+    }
+    void policy.close(id).then(
+      () => setTerminalCloseIssue(undefined),
+      () => setTerminalCloseIssue({ id, key: ++highlightNoticeSeq.current })
+    );
+  };
   const documentSplit = useDocumentSplit(
     !mobile && Boolean(tabs.active) && !tabs.full,
     'right',
@@ -1667,6 +1743,9 @@ function SessionPageContent({
           onCloseSub={(key) => void closeSelectedTab(key)}
           onReorderSub={tabs.reorderSub}
           onOpenResource={(resource) => {
+            // Refusing an inactive workspace also cleans the just-created
+            // terminal: the launcher closes it server-side on `false`.
+            if (workspaceInactive) return false;
             tabs.open(resource);
             return true;
           }}
@@ -1921,7 +2000,9 @@ function SessionPageContent({
                   : {})
               }}
               onOpen={(tab) => {
-                if (!tabs.isTargetCurrent(replaceTab)) return false;
+                // Inactive-workspace refusal: the launcher then closes the
+                // terminal it just created instead of leaving a surprise tab.
+                if (workspaceInactive || !tabs.isTargetCurrent(replaceTab)) return false;
                 openFromGuide(tab);
                 return true;
               }}
@@ -1932,17 +2013,21 @@ function SessionPageContent({
     }
     if (tab.kind === 'changes')
       return (
-        <SessionChangesCard
-          hidden={!changesOpen}
-          artifacts={artifacts}
-          onOpenWorkingFile={() => {}}
-          onClose={() => setChangesOpen(false)}
-          onOpen={(resourceId, versionRef, mode) => {
-            openArtifact(resourceId, versionRef, mode);
-            setChangesOpen(false);
-          }}
-        >
-          {hasAuthoring ? (
+        <>
+          <SessionChangesCard
+            hidden={!changesOpen || changesDismissed}
+            artifacts={artifacts}
+            onOpenWorkingFile={() => {}}
+            // The card's own close button dismisses the card in place: the tab
+            // and the whole tool panel stay, and the authoring configuration
+            // survives inside the (still mounted) card. Collapsing the panel
+            // remains the pane header's job (hide).
+            onClose={() => setChangesDismissed(true)}
+            onOpen={(resourceId, versionRef, mode) => {
+              openArtifact(resourceId, versionRef, mode);
+            }}
+          >
+            {hasAuthoring ? (
             <SessionAuthoringPanel
               sessionId={sessionId}
               readOnly={state.session?.lifecycle !== 'open' || state.role !== 'owner'}
@@ -1982,6 +2067,18 @@ function SessionPageContent({
             />
           ) : null}
         </SessionChangesCard>
+          {changesOpen && changesDismissed ? (
+            <ContentState
+              layout="fill"
+              title={interfaceCopy('产物与变更已收起')}
+              actions={
+                <ControlButton onClick={() => setChangesDismissed(false)}>
+                  {interfaceCopy('重新打开')}
+                </ControlButton>
+              }
+            />
+          ) : null}
+        </>
       );
     if (tab.kind === 'interaction-resource')
       return (
@@ -2054,7 +2151,8 @@ function SessionPageContent({
     if (tab.kind === 'browser' || tab.kind === 'computer') {
       const replaceTab = tabs.captureTarget(tab.key);
       const onOpen = (resource: Parameters<typeof interactionResourceTab>[0]) => {
-        if (!tabs.isTargetCurrent(replaceTab)) return false;
+        // Same inactive-workspace refusal as the container launchers below.
+        if (workspaceInactive || !tabs.isTargetCurrent(replaceTab)) return false;
         tabs.open(interactionResourceTab(resource), { replaceTab });
         return true;
       };
@@ -2089,7 +2187,7 @@ function SessionPageContent({
           }
           actionsContainer={actionsContainer}
           onTitle={(title) => tabs.rename(tab.key, title)}
-          onBrowse={() => openTool('changes')}
+          onBrowse={() => setChangesOpen(true)}
           onOpen={openArtifact}
           onReference={referenceArtifact}
         />
@@ -2426,6 +2524,23 @@ function SessionPageContent({
           {documentOpenError || office.officeOpenError || bindingError ? (
             <LoadFailure title={documentOpenError || office.officeOpenError || bindingError} />
           ) : null}
+          {terminalCloseIssue ? (
+            <StatusNotice
+              as="div"
+              tone="warning"
+              role="status"
+              className="sess-notice"
+              actions={
+                <ControlButton
+                  onClick={() => retryTerminalClose(terminalCloseIssue.id)}
+                >
+                  {interfaceCopy('重试结束进程')}
+                </ControlButton>
+              }
+            >
+              {interfaceCopy('标签页已关闭，但后台结束终端进程未完成。可重试结束进程。')}
+            </StatusNotice>
+          ) : null}
           {state.session?.agentDraftTarget &&
           state.role === 'owner' &&
           state.session.lifecycle === 'open' &&
@@ -2440,15 +2555,28 @@ function SessionPageContent({
           {user && state.connection === 'revoked' ? (
             <LoadFailure
               primary
-              title={interfaceCopy('会话访问权限已失效')}
+              title={
+                session.loadDenied?.code === 'project_archived'
+                  ? interfaceCopy('该会话所在项目已归档，无法访问。')
+                  : interfaceCopy('会话访问权限已失效')
+              }
               onRetry={session.refresh}
               retryLabel={interfaceCopy('重新加载')}
               action={
-                remoteSession && (
-                  <ControlButton onClick={returnToDevice}>
-                    {interfaceCopy('查看设备会话')}
+                <>
+                  <ControlButton onClick={() => navigate('/')}>
+                    {interfaceCopy('返回首页')}
                   </ControlButton>
-                )
+                  {remoteSession && (
+                    <ControlButton
+                      onClick={() =>
+                        navigate(`/?homeDevice=${encodeURIComponent(remoteSession.deviceId)}`)
+                      }
+                    >
+                      {interfaceCopy('查看设备会话')}
+                    </ControlButton>
+                  )}
+                </>
               }
             />
           ) : user && state.status === 'error' ? (
@@ -2490,7 +2618,10 @@ function SessionPageContent({
             <div className="sess-content-layout">
               {user &&
               state.connection !== 'revoked' &&
-              !tabs.active &&
+              // The notice row keeps its entry points visible while the panel
+              // is closed OR the changes card is dismissed in place (the tab
+              // stays active, so `!tabs.active` alone would strand the chips).
+              (!tabs.active || changesDismissed) &&
               progressNotices.length > 0 ? (
                 <SessionProgressCard
                   notices={progressNotices}
@@ -2498,7 +2629,7 @@ function SessionPageContent({
                   onOpen={async (notice) => {
                     if (notice.file) {
                       if ((await office.openOfficePreview(notice.file)) === false) return;
-                    } else openTool('changes');
+                    } else setChangesOpen(true);
                     progress.dismiss(notice.key);
                   }}
                 />

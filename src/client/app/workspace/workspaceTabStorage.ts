@@ -202,6 +202,8 @@ export function normalizeWorkspaceView(
   const seenBrowser = new Set<string>();
   const seenTop = new Set<string>();
   let editorPlaced = false;
+  let editorSlotAt = -1;
+  let editorFirstContentAt = -1;
   let browserPlaced = false;
   let terminalPlaced = false;
   for (const tab of tabs) {
@@ -212,8 +214,12 @@ export function normalizeWorkspaceView(
         tab.kind === editorContainerKey ||
         tab.kind === browserContainerKey ||
         tab.kind === terminalContainerKey
-      )
+      ) {
+        // The files placeholder keeps its strip position even while its container
+        // carries no content (empty containers project flat as placeholders).
+        if (tab.kind === editorContainerKey && editorSlotAt < 0) editorSlotAt = topTabs.length;
         continue;
+      }
       if (!seenTop.has(tab.key)) {
         seenTop.add(tab.key);
         topTabs.push(tab);
@@ -223,7 +229,7 @@ export function normalizeWorkspaceView(
     if (route.container === 'editor') {
       if (!editorPlaced) {
         editorPlaced = true;
-        topTabs.push(workspaceContainerPlaceholder('editor'));
+        editorFirstContentAt = topTabs.length;
       }
       if (route.panel === 'terminal') {
         if (!seenTerminals.has(tab.key)) {
@@ -293,6 +299,21 @@ export function normalizeWorkspaceView(
       activeSub:
         previous?.activeSub && terminalKeys.has(previous.activeSub) ? previous.activeSub : null
     };
+  }
+  // The files container is a first-class surface: once it exists (routed files
+  // or an explicitly kept empty container) it survives with its placeholder, so
+  // closing the last file leaves the main tab in place for the tree dock and the
+  // open guide. Only the explicit container close (clearContainer) removes it —
+  // it drops the container from the input, so nothing rebuilds it here. Browser
+  // and terminal containers instead drain once emptied (useWorkspaceTabs update).
+  // Strip position is preserved across round-trips.
+  if (nextContainers.editor) {
+    if (!topTabs.some((tab) => tab.kind === editorContainerKey)) {
+      const placeholder = workspaceContainerPlaceholder('editor');
+      const at = editorSlotAt >= 0 ? editorSlotAt : editorFirstContentAt;
+      if (at >= 0) topTabs.splice(Math.min(at, topTabs.length), 0, placeholder);
+      else topTabs.push(placeholder);
+    }
   }
   const resolveInputKey = (key: string | null): string | null => {
     if (key === null) return null;

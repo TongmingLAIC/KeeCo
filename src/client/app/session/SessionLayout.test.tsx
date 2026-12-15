@@ -12,6 +12,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import SessionLayout from './SessionLayout';
 import { type SessionLayoutContext, useSharedSessionLayout } from './SessionLayoutContext';
+import { WorkspaceSidebarHistory } from '../workspace/WorkspaceSessionSidebar';
 import type { RemoteSessionGroup } from './useRemoteSessionGroups';
 import { ApiError } from '@keeco/shared/api';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
