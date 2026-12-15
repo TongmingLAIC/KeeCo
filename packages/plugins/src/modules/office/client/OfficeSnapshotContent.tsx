@@ -58,13 +58,17 @@ function WordParagraph({
   caret,
   caretRef,
   noteNumber,
-  renderImage
+  renderImage,
+  followsBlock = false
 }: {
   block: DocxBlock;
   caret?: boolean;
   caretRef?: Ref<HTMLSpanElement>;
   noteNumber?: Record<string, number>;
   renderImage?: (image: WordImage) => ReactNode;
+  /** True when a block precedes this paragraph, so contextual spacing can drop
+   *  its top margin without touching a page's first paragraph. */
+  followsBlock?: boolean;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -74,6 +78,9 @@ function WordParagraph({
       style={{
         ...wordTextStyle(format),
         ...wordParagraphStyle(format),
+        // Contextual spacing drops the space before a same-style paragraph so a
+        // run reads as one block, matching the editing grid.
+        ...(format.contextualSpacing && followsBlock ? { marginTop: 0 } : {}),
         borderBottom: wordRuleBorder(format),
         // A column break flows the following content into the next column of a
         // multi-column section; a single-column body ignores it.
@@ -169,10 +176,11 @@ function WordSnapshot({
       })
     );
   };
-  const paragraph = (block: DocxBlock) => (
+  const paragraph = (block: DocxBlock, followsBlock = false) => (
     <WordParagraph
       key={block.blockId}
       block={block}
+      followsBlock={followsBlock}
       caret={block.blockId === writing?.caretId}
       caretRef={block.blockId === writing?.caretId ? caret : undefined}
       noteNumber={noteNumber}
@@ -303,8 +311,8 @@ function WordSnapshot({
                   : undefined
               }
             >
-              {page.map((block) => {
-                if (block.type === 'paragraph') return paragraph(block);
+              {page.map((block, index) => {
+                if (block.type === 'paragraph') return paragraph(block, index > 0);
                 const id = block.type === 'table' ? block.blockId : block.table;
                 if (!id || tables.has(id)) return null;
                 const table = written.find((item) => item.type === 'table' && item.blockId === id);

@@ -95,7 +95,7 @@ export function OfficeWordPaper({
   const all = blocks ?? NO_BLOCKS;
   const tables = new Set<string>();
 
-  const paragraph = (block: DocxBlock) => {
+  const paragraph = (block: DocxBlock, followsBlock = false) => {
     const format = block.format ?? {};
     return (
       <p
@@ -103,6 +103,11 @@ export function OfficeWordPaper({
         style={{
           ...wordTextStyle(format),
           ...wordParagraphStyle(format),
+          // Contextual spacing drops the space before a same-style paragraph so
+          // a run reads as one block. The grid applies it between adjacent
+          // blocks; here it only drops the gap when a block precedes, matching
+          // the grid and never touching a page's first paragraph.
+          ...(format.contextualSpacing && followsBlock ? { marginTop: 0 } : {}),
           fontSize: format.fontSizePt ? `${format.fontSizePt}pt` : undefined,
           borderBottom: wordRuleBorder(format),
           // A column break flows the following content into the next column of a
@@ -282,8 +287,8 @@ export function OfficeWordPaper({
             : undefined
         }
       >
-        {pageBlocks.map((block) => {
-          if (block.type === 'paragraph') return paragraph(block);
+        {pageBlocks.map((block, index) => {
+          if (block.type === 'paragraph') return paragraph(block, index > 0);
           const tableId = block.type === 'table' ? block.blockId : block.table;
           if (!tableId || tables.has(tableId)) return null;
           const table = all.find((item) => item.blockId === tableId && item.type === 'table');
