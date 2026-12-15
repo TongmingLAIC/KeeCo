@@ -587,8 +587,11 @@ it('rotates, indents and aligns a snapshot cell by its format', async () => {
   expect(document.querySelector('[data-cell-rotation="45"]')).not.toBeNull();
   const rotated = document.querySelector('[data-cell-rotation="45"] span') as HTMLSpanElement;
   expect(rotated.style.paddingInlineStart).toBe('6ch');
-  const superCell = screen.getByText('上标').closest('td') as HTMLTableCellElement;
-  expect(superCell.style.verticalAlign).toBe('super');
+  // A superscript raises the run's text span, not the whole cell box.
+  const superSpan = screen.getByText('上标') as HTMLSpanElement;
+  expect(superSpan.style.verticalAlign).toBe('super');
+  const superCell = superSpan.closest('td') as HTMLTableCellElement;
+  expect(superCell.style.verticalAlign).toBe('bottom');
 });
 
 it('styles a linked snapshot cell as a link', async () => {

@@ -206,7 +206,15 @@ export function OfficeSheetPrintPreview({
           // readingOrder 2 lays the cell text out right-to-left;
           // 1 is the explicit left-to-right default.
           direction:
-            format.readingOrder === 2 ? 'rtl' : format.readingOrder === 1 ? 'ltr' : undefined
+            format.readingOrder === 2 ? 'rtl' : format.readingOrder === 1 ? 'ltr' : undefined,
+          // A superscript/subscript raises the run itself; on the cell it would
+          // align the whole box, so it rides the text span.
+          verticalAlign:
+            format.vertAlign === 'superscript'
+              ? 'super'
+              : format.vertAlign === 'subscript'
+                ? 'sub'
+                : undefined
         };
         // A linked cell prints as a link, matching the grid, snapshot and reader;
         // a stored text colour still wins.
@@ -232,16 +240,14 @@ export function OfficeSheetPrintPreview({
                   .join(', ') || undefined,
               backgroundSize: fillPattern?.size,
               textAlign: sheetCellTextAlign(format.align),
+              // The cell's own vertical alignment; the run's super/subscript
+              // rides the text span instead of aligning the whole box.
               verticalAlign:
-                format.vertAlign === 'superscript'
-                  ? 'super'
-                  : format.vertAlign === 'subscript'
-                    ? 'sub'
-                    : format.vertical === 'center'
-                      ? 'middle'
-                      : format.vertical === 'top'
-                        ? 'top'
-                        : 'bottom',
+                format.vertical === 'center'
+                  ? 'middle'
+                  : format.vertical === 'top'
+                    ? 'top'
+                    : 'bottom',
               border:
                 format.border === 'thin'
                   ? '1px solid #000'

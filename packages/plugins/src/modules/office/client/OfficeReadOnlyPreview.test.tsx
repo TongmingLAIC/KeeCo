@@ -1041,8 +1041,11 @@ it('applies a spreadsheet cell format in the read-only preview', async () => {
   expect(styled.textAlign).toBe('center');
   expect(styled.paddingInlineStart).toBe('6ch');
   expect(styled.direction).toBe('rtl');
-  expect(styled.verticalAlign).toBe('super');
   expect(styled.border).toBe('2px solid');
+  // A superscript raises the run's text span, not the whole cell box.
+  const superSpan = screen.getByText('标题') as HTMLSpanElement;
+  expect(superSpan.style.verticalAlign).toBe('super');
+  expect(styled.verticalAlign).toBe('bottom');
   const plain = (screen.getByText('普通').closest('td') as HTMLTableCellElement).style;
   expect(plain.fontWeight).toBe('');
   // An unformatted cell keeps Excel's default bottom vertical alignment.
