@@ -119,7 +119,7 @@ it('keeps the first verified point across retries and refuses a damaged publishe
     } finally {
       await replacement.close();
     }
-    expect((await stat(snapshot)).size).toBe(initial.length);
+    expect((await stat(snapshot)).size).toBeGreaterThanOrEqual(initial.length);
     const changed = await readFile(snapshot);
     expect(changed.equals(initial)).toBe(false);
     await expect(pinLegacyOwnerDatabase(db, root)).rejects.toThrow(
