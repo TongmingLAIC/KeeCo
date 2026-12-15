@@ -379,6 +379,40 @@ it('flows the body across the section column count with its column gap', () => {
   expect(single.style.columnCount).toBe('');
 });
 
+it('keeps footnotes full-width outside the multi-column body', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeWordPrintPreview
+      blocks={[
+        {
+          blockId: 'p1',
+          type: 'paragraph',
+          text: '正文',
+          runs: [{ text: '正文', note: { kind: 'footnote', id: 1 } }]
+        }
+      ]}
+      layout={
+        {
+          pageSize: 'A4',
+          orientation: 'portrait',
+          widthPt: 595,
+          heightPt: 842,
+          columns: 2
+        } as never
+      }
+      noteNumber={{ 'footnote:1': 1 }}
+      noteText={{ 'footnote:1': '脚注正文' }}
+      onClose={onClose}
+    />
+  );
+  const paper = document.querySelector('.office-word-present-paper') as HTMLElement;
+  const body = paper.querySelector(':scope > div') as HTMLElement;
+  const footnotes = paper.querySelector('.office-word-present-footnotes') as HTMLElement;
+  expect(footnotes).toBeTruthy();
+  // The body flows into columns; the footnote list stays outside it, full-width.
+  expect(body.contains(footnotes)).toBe(false);
+});
+
 it('breaks the following content into the next column at a column break', () => {
   const onClose = vi.fn();
   render(

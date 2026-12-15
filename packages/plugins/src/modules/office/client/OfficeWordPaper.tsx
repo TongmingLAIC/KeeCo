@@ -303,16 +303,18 @@ export function OfficeWordPaper({
             />
           );
         })}
-        {notesOnPage.length ? (
-          <ol className="office-word-present-footnotes" aria-label={interfaceCopy('脚注')}>
-            {notesOnPage.map((entry) => (
-              <li key={entry.key}>
-                <sup>{entry.number}</sup> {entry.text}
-              </li>
-            ))}
-          </ol>
-        ) : null}
       </div>
+      {/* Footnotes stay full-width below the body; a multi-column section flows
+          only the body across its columns, matching the snapshot. */}
+      {notesOnPage.length ? (
+        <ol className="office-word-present-footnotes" aria-label={interfaceCopy('脚注')}>
+          {notesOnPage.map((entry) => (
+            <li key={entry.key}>
+              <sup>{entry.number}</sup> {entry.text}
+            </li>
+          ))}
+        </ol>
+      ) : null}
       {story('footer')}
     </article>
   );
