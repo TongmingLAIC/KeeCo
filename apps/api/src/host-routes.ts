@@ -42,6 +42,7 @@ export function mountHostRoutes<Ctx>(
     app.route({
       method: definition.method,
       url: definition.path,
+      ...(definition.bodyLimit === undefined ? {} : { bodyLimit: definition.bodyLimit }),
       handler: async (request, reply) => {
         reply.header('cache-control', 'private, no-store');
         const refuse = (error: RouteError) =>

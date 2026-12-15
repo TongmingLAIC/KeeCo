@@ -259,9 +259,14 @@ export class CommunityModelHub {
 
 export function registerCommunityModelHubRoutes(
   app: FastifyInstance,
-  hub: CommunityModelHub,
+  hub: CommunityModelHub | null,
   resolveActor: (request: FastifyRequest) => unknown
 ) {
+  // Without a configured hub the routes still answer, honestly refusing.
+  const readHub = async () => {
+    if (!hub) throw new Error('community_model_hub_unconfigured');
+    return hub.read();
+  };
   const read =
     (kind: 'models' | 'protocols' | 'catalog') =>
     async (request: FastifyRequest, reply: FastifyReply) => {
@@ -270,7 +275,7 @@ export function registerCommunityModelHubRoutes(
           .code(401)
           .send({ error: { code: 'authentication_required', message: '请先登录' } });
       try {
-        const result = await hub.read();
+        const result = await readHub();
         reply.header('Cache-Control', 'no-store').header('X-Model-Hub-State', result.meta.state);
         return reply.send(
           kind === 'catalog' ? result : { data: result.catalog[kind], meta: result.meta }
@@ -302,7 +307,7 @@ export function registerCommunityModelHubRoutes(
       error: {
         code: 'model_assets_managed_in_community',
         message: '统一模型资产已迁移至社区 Model Hub，请前往社区维护',
-        publicUrl: hub.config.publicUrl
+        publicUrl: hub?.config.publicUrl ?? null
       }
     });
   };

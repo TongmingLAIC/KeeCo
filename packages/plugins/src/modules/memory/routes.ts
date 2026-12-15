@@ -82,6 +82,8 @@ export const saveMemoryDocumentRoute = {
   method: 'POST',
   path: '/api/v1/memory/document',
   operation: 'memory.document.save' as const,
+  // One Markdown document of the memory text limit; the host default is a form's size.
+  bodyLimit: 4_100_000,
   handler: guarded((ctx, { body }) => ctx.memory.saveDocument(saveMemoryDocumentSchema.parse(body)))
 } satisfies Route;
 
