@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { usageRollupSchemaSql } from './helpers/usage-rollup-schema.js';
 import { newEntityId } from '@keeco/ids';
 import { MonthlyBudgetService } from '../packages/usage/src/monthly-budget.js';
 // @ts-expect-error maintenance module is shared verbatim with the production operator script
@@ -22,12 +23,13 @@ describe.skipIf(!url)('model retry incident safety (disposable PostgreSQL)', () 
  CREATE TABLE agent_runs(id text,session_id text);
  CREATE TABLE sessions(id text,tenant_id text,lifecycle text);
  CREATE TABLE session_items(id text,payload jsonb);
- CREATE TABLE usage_events(id text PRIMARY KEY,tenant_id text,request_id text,subject_user_id text,legacy_quota_exempt boolean,cost_decimal numeric,total_tokens bigint,status text,model_catalog_id text,currency text,rollup_revision integer);
+ CREATE TABLE usage_events(id text PRIMARY KEY,tenant_id text,request_id text,subject_user_id text,legacy_quota_exempt boolean,cost_decimal numeric,total_tokens bigint,status text,model_catalog_id text,currency text);
  CREATE TABLE request_traces(tenant_id text,request_id text,request_snapshot jsonb);
  CREATE TABLE monthly_quotas(id text PRIMARY KEY,used_tokens bigint,used_cost numeric,reserved_tokens bigint,reserved_cost numeric,updated_at timestamptz);
  CREATE TABLE monthly_quota_reservations(id text PRIMARY KEY,tenant_id text,user_id text,request_id text,state text,currency text,actual_tokens bigint,actual_cost numeric,estimated_tokens bigint,estimated_cost numeric,exchange_rate numeric,pricing_snapshot jsonb,model_catalog_id text,account_id text,funding_kind text,funding_owner_id text,dispatch_state text DEFAULT 'untracked',reconciliation_state text,reconciliation_attempts integer DEFAULT 0,reconciliation_next_at timestamptz,reconciled_at timestamptz,reconciliation_error text,rollup_revision bigint DEFAULT 0,updated_at timestamptz);
  CREATE TABLE monthly_quota_reservation_subjects(reservation_id text,quota_id text);
  CREATE TABLE ops_audit_trail(id text PRIMARY KEY,action text,resource_id text,note text);`);
+    await pool.query(usageRollupSchemaSql);
   });
   afterAll(async () => {
     if (pool) {

@@ -15,7 +15,11 @@ import {
   SqlIdentityTransactor,
   SqlRoleDirectoryStore
 } from '@keeco/identity';
-import { migrateBaselineBefore, migrationFile } from './helpers/migration-baseline.js';
+import {
+  applyCurrentIdentityColumns,
+  migrateBaselineBefore,
+  migrationFile
+} from './helpers/migration-baseline.js';
 import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
 
 /**
@@ -82,6 +86,7 @@ describePg('round 23 directory-sync PostgreSQL rehearsal', () => {
       // 0079 guards its membership table with the trigger function 0076 defines.
       await pool.query(await readFile(await migrationFile('0076'), 'utf8'));
       await pool.query(await readFile(await migrationFile('0079'), 'utf8'));
+      await applyCurrentIdentityColumns(pool);
       const users = new HistoricalIdentityStore(pool);
       const directory = new SqlRoleDirectoryStore(postgresEngine(pool, { detached: true }));
       const judge = new IdentityAuthorizationService({

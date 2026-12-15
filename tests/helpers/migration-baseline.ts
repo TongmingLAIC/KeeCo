@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, copyFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, copyFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Pool } from 'pg';
@@ -43,4 +43,16 @@ export async function migrationFile(version: string): Promise<string> {
   const match = (await readdir(source)).find((name) => name.startsWith(`${version}_`));
   if (!match) throw new Error(`No migration with version ${version}`);
   return join(source, match);
+}
+
+/**
+ * The identity rehearsals apply a few numbered files by hand over an old
+ * baseline. The current store also reads the role governance basis 0368 adds
+ * and writes audit ids as UUID v7 text, which 0114 remints from bigserial.
+ */
+export async function applyCurrentIdentityColumns(pool: Pick<Pool, 'query'>): Promise<void> {
+  await pool.query(await readFile(await migrationFile('0368'), 'utf8'));
+  await pool.query(
+    'ALTER TABLE identity_audit_log ALTER COLUMN id DROP DEFAULT; ALTER TABLE identity_audit_log ALTER COLUMN id TYPE text USING id::text'
+  );
 }

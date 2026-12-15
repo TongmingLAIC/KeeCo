@@ -7,7 +7,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig, type DatabaseConfig } from '@keeco/config';
 import { createPool, postgresEngine } from '@keeco/storage';
-import { migrateBaselineBefore, migrationFile } from './helpers/migration-baseline.js';
+import {
+  applyCurrentIdentityColumns,
+  migrateBaselineBefore,
+  migrationFile
+} from './helpers/migration-baseline.js';
 import {
   IdentityAuthorizationService,
   SqlIdentityAuditWriter,
@@ -131,10 +135,8 @@ describePg('P01c PostgreSQL service-account rehearsal', () => {
           ALTER TABLE identity_service_accounts ADD CONSTRAINT identity_service_accounts_id_check
             CHECK (id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
               OR id ~ '^[A-Za-z0-9]{12}$');
-          -- 0114 remints audit ids as UUID v7 text; the audit writer supplies its own.
-          ALTER TABLE identity_audit_log ALTER COLUMN id DROP DEFAULT;
-          ALTER TABLE identity_audit_log ALTER COLUMN id TYPE text USING id::text;
         `);
+        await applyCurrentIdentityColumns(client);
       } finally {
         client.release();
       }

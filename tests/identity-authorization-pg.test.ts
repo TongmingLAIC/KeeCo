@@ -7,7 +7,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig, type DatabaseConfig } from '@keeco/config';
 import { createPool, postgresEngine } from '@keeco/storage';
-import { migrateBaselineBefore, migrationFile } from './helpers/migration-baseline.js';
+import {
+  applyCurrentIdentityColumns,
+  migrateBaselineBefore,
+  migrationFile
+} from './helpers/migration-baseline.js';
 import {
   IdentityAuthorizationService,
   InvalidRolesError,
@@ -150,6 +154,7 @@ describePg('P01b PostgreSQL authority rehearsal', () => {
         await client.query(await readFile(await migrationFile('0073'), 'utf8'));
         await client.query(await readFile(await migrationFile('0076'), 'utf8'));
         await client.query(await readFile(await migrationFile('0079'), 'utf8'));
+        await applyCurrentIdentityColumns(client);
       } finally {
         client.release();
       }
