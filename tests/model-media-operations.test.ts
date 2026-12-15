@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RunRecord } from '@keeco/agent-runtime';
 import type { ModelOutputWriter } from '@keeco/model-gateway';
-import { createModelMediaOperation, type ModelMediaRequest } from '@keeco/plugins/model-routing';
+import {
+  createModelMediaOperation,
+  type ModelMediaRequest,
+  type MediaModelResolver,
+  type SpeechSynthesizer
+} from '../packages/plugins/src/modules/model-routing/media-operations.js';
 
 // The Volcengine speech branch of the model media tool. Its response is a stream
 // of JSON lines the shared transport cannot read, so the branch calls the
@@ -22,7 +27,7 @@ function harness(
   const written: Parameters<ModelOutputWriter>[1][] = [];
   const write: ModelOutputWriter = async (_actor, output) => {
     written.push(output);
-    return { contentParts: output.contentParts };
+    return output;
   };
   const synthesizer =
     options.synthesizer === false ? undefined : (options.synthesizer ?? vi.fn(async () => audio));
@@ -34,8 +39,8 @@ function harness(
     undefined,
     undefined,
     undefined,
-    synthesizer,
-    options.resolver
+    synthesizer as SpeechSynthesizer | undefined,
+    options.resolver as MediaModelResolver | undefined
   );
   const request = (overrides: Partial<ModelMediaRequest> = {}): ModelMediaRequest => ({
     model: 'model-id',
@@ -87,7 +92,7 @@ describe('model media tool: Volcengine speech synthesis', () => {
     const { media, synthesizer, request } = harness();
     await media(run, request({ protocol: 'volcengine.tts-3.http' }));
     expect(synthesizer).toHaveBeenCalledTimes(1);
-    expect(synthesizer.mock.calls[0]![1].protocol).toBe('volcengine.tts-3.http');
+    expect(synthesizer!.mock.calls[0]![1].protocol).toBe('volcengine.tts-3.http');
   });
 
   it.each([
@@ -110,9 +115,12 @@ describe('model media tool: Volcengine speech synthesis', () => {
     ['ark.audio.generations', { prompt: '你好' }]
   ])('still requires a model for %s', async (protocol, parameters) => {
     const { media, synthesizer, request } = harness();
-    await expect(media(run, request({ protocol, model: '', parameters }))).rejects.toThrow(
-      'model_tool_requires_model'
-    );
+    await expect(
+      media(
+        run,
+        request({ protocol: protocol as ModelMediaRequest['protocol'], model: '', parameters })
+      )
+    ).rejects.toThrow('model_tool_requires_model');
     expect(synthesizer).not.toHaveBeenCalled();
     expect(call).not.toHaveBeenCalled();
   });
@@ -209,7 +217,7 @@ describe('model media tool: Volcengine speech synthesis', () => {
       {} as never,
       async (_actor, output) => {
         written.push(output);
-        return { contentParts: output.contentParts };
+        return output;
       },
       async () => {
         checks.push('validate');
