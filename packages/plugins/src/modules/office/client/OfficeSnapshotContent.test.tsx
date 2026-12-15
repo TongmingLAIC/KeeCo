@@ -288,6 +288,64 @@ it('notes a snapshot cell whose text was only partially loaded', async () => {
   expect(screen.getByText('内容未完整载入')).toBeTruthy();
 });
 
+it('notes a snapshot sheet whose loaded window is only part of the table', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 500, columnCount: 60, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 500,
+            columnCount: 60,
+            truncated: true,
+            cells: [{ cell: 'A1', value: '表头' }]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('表头');
+  expect(screen.getByText(/只显示已载入的区域/)).toBeTruthy();
+  // A fully loaded sheet shows no such warning.
+  cleanup();
+  const complete = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 500,
+            columnCount: 60,
+            cells: [{ cell: 'A1', value: '表头' }]
+          }
+        ]
+      }
+    }
+  }));
+  const second = render(<OfficeSnapshotContent view={view} read={complete} />);
+  await screen.findByText('表头');
+  expect(second.container.textContent).not.toContain('只显示已载入的区域');
+});
+
 it('shows the formula or hides a zero in the snapshot per the sheet view', async () => {
   const view: OfficeDocument = {
     documentId: 'sheet-doc',
