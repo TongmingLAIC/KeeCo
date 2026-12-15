@@ -210,6 +210,7 @@ export async function readVolcengineStream(input: {
   let audioBytes = 0;
   let pending = '';
   let finished = false;
+  const decoder = new TextDecoder();
   const take = (line: Record<string, unknown>): void => {
     const before = state.audio.length;
     if (input.read(line, state) === 'finish') finished = true;
@@ -224,7 +225,7 @@ export async function readVolcengineStream(input: {
       const { done, value } = await reader.read();
       if (done) break;
       // A frame ends at a newline; a partial line waits for the next network chunk.
-      pending += new TextDecoder().decode(value, { stream: true }).replace(/\r\n/g, '\n');
+      pending += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
       let newline = pending.indexOf('\n');
       while (newline !== -1) {
         const frame = parseJsonLine(pending.slice(0, newline));
@@ -234,6 +235,7 @@ export async function readVolcengineStream(input: {
       }
       if (pending.length > MAX_FRAME_BYTES) throw new Error('app_host_speech_upstream_invalid');
     }
+    pending += decoder.decode();
     const last = parseJsonLine(pending);
     if (last) take(last);
   } catch (cause) {
