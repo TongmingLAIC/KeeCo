@@ -11,6 +11,30 @@ export function officeVisibleSlides(document?: OfficeDocument) {
   );
 }
 
+/** A slide show skips slides hidden during a show, matching PowerPoint and the
+ *  print preview; the editor's thumbnail list still shows them. */
+export function officePresentableSlides<T extends { hidden?: boolean }>(slides: readonly T[]): T[] {
+  return slides.filter((slide) => !slide.hidden);
+}
+
+/** The index in `presentable` to open the show at, given the editor's current
+ *  slide. When that slide is hidden, fall back to the nearest visible slide
+ *  before it (or 0), so the show opens near where the author was. */
+export function officePresentStart(
+  slides: readonly { slideId: string; hidden?: boolean }[],
+  presentable: readonly { slideId: string }[],
+  slideId: string | undefined
+): number {
+  const direct = presentable.findIndex((slide) => slide.slideId === slideId);
+  if (direct >= 0) return direct;
+  const current = slides.findIndex((slide) => slide.slideId === slideId);
+  if (current < 0) return 0;
+  const visibleBefore = slides.slice(0, current).filter((slide) => !slide.hidden).length;
+  // The last visible slide before the hidden one is at index visibleBefore - 1;
+  // clamp to 0 when everything before it is also hidden.
+  return Math.min(Math.max(0, visibleBefore - 1), Math.max(0, presentable.length - 1));
+}
+
 export type {
   OfficeGenerationStep,
   OfficeGenerationPage,
