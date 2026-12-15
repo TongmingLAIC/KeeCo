@@ -18,13 +18,25 @@ describe('global typography', () => {
   it.each(appearanceFontSizeLevels)('keeps UI roles aligned at font level %s', (level) => {
     const vars = createTypographyCssVars('yahei', level) as Record<string, string>;
     const type = createInterfaceTypeScale(resolveAppearanceFontSizePx(level));
-    for (const role of ['body', 'label', 'section', 'control']) {
+    for (const role of ['body', 'control']) {
       expect(vars[`--keeco-font-${role}`]).toBe(`${type.body}px`);
     }
+    expect(vars['--keeco-font-label']).toBe(`${type.label}px`);
+    expect(vars['--keeco-font-process']).toBe(`${type.label}px`);
+    expect(vars['--keeco-font-section']).toBe(`${type.section}px`);
     expect(vars['--keeco-font-title']).toBe(`${type.title}px`);
-    expect(vars['--keeco-font-process']).toBe(vars['--keeco-font-caption']);
     expect(parseFloat(vars['--keeco-font-caption'])).toBeGreaterThanOrEqual(12);
     expect(vars['--keeco-font-content']).toBe(`${type.body + 1}px`);
+  });
+
+  it('keeps the default role ladder at 12/13/14/16/20', () => {
+    const vars = createTypographyCssVars() as Record<string, string>;
+    expect(vars['--keeco-font-caption']).toBe('12px');
+    expect(vars['--keeco-font-label']).toBe('13px');
+    expect(vars['--keeco-font-process']).toBe('13px');
+    expect(vars['--keeco-font-body']).toBe('14px');
+    expect(vars['--keeco-font-section']).toBe('16px');
+    expect(vars['--keeco-font-title']).toBe('20px');
   });
 
   it('publishes preferences for portals and rem text, then restores previous document styles', () => {

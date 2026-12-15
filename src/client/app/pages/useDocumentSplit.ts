@@ -37,7 +37,10 @@ export function useDocumentSplit(
   const updateRatio = layout?.onRatioChange ?? setRatio;
   const size = documentSplitSize(
     available,
-    selectedRatio ?? (documentSide === 'right' ? 0.6 : undefined)
+    // Right-side workspaces default to 45% so the conversation keeps at
+    // least 55% of the split; a stored user ratio (passed via `layout`)
+    // always wins over this default.
+    selectedRatio ?? (documentSide === 'right' ? 0.45 : undefined)
   );
   const onResize = useCallback(
     (width: number) => {
@@ -54,13 +57,13 @@ export function useDocumentSplit(
           mode === 'stacked'
             ? 'minmax(0, 1fr)'
             : documentSide === 'right'
-              ? 'minmax(0, 1fr) var(--agent-home-doc-track, 60%)'
+              ? 'minmax(0, 1fr) var(--agent-home-doc-track, 45%)'
               : 'var(--agent-home-doc-track, 75%) minmax(0, 1fr)',
         gridTemplateRows: mode === 'stacked' ? 'minmax(0, 1.2fr) minmax(0, 1fr)' : 'minmax(0, 1fr)',
         ['--agent-home-doc-track' as string]: available
           ? `${size.width}px`
           : documentSide === 'right'
-            ? '60%'
+            ? '45%'
             : '75%'
       };
   return {
