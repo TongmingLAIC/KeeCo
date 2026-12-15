@@ -92,7 +92,7 @@ async function world() {
     database,
     artifacts: { directory },
     identity: { cookieName: schema },
-    logging: { level: 'silent' },
+    logging: { level: 'error' },
     secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }
   });
   const options = { modelProviderFetch: createModelProviderFetch({ allowPrivate: true }) };

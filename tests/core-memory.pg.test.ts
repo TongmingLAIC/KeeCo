@@ -37,7 +37,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
             database,
             artifacts: { directory },
             identity: { cookieName: 'keeco_' + schema },
-            logging: { level: 'silent' },
+            logging: { level: 'error' },
             secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }
           })
         )

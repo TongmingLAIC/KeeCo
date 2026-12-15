@@ -198,7 +198,7 @@ describePg('production API and worker execution composition', () => {
                 }
               }
             : {}),
-          logging: { level: 'silent' },
+          logging: { level: 'error' },
           secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }
         });
         built = await buildApp(config, {

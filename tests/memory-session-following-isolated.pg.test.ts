@@ -47,7 +47,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           artifacts: { directory },
           identity: { cookieName: 'keeco_' + schema },
           secrets: { masterKey: randomBytes(32).toString('base64') },
-          logging: { level: 'silent' }
+          logging: { level: 'error' }
         })
       );
       const registered = await api.app.inject({

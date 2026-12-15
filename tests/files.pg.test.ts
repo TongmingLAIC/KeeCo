@@ -63,7 +63,7 @@ suite('independent file catalog over existing document and attachment identities
         `INSERT INTO document_revisions (tenant_id,owner_user_id,document_id,version,content,content_digest,format,source_name) VALUES ($1,$2,'doc-one',$3,$4,$5,'txt','draft.txt')`,
         [actor.tenantId, actor.userId, version, Buffer.from('text'), 'a'.repeat(64)]
       );
-    server = Fastify();
+    server = Fastify({ logger: { level: 'error' } });
     registerFileRoutes(server, {
       catalog: webCatalog(pool),
       resolveActor: (request) => ({
@@ -223,7 +223,7 @@ suite('independent file catalog over existing document and attachment identities
   });
 });
 it('reports unconfigured storage honestly', async () => {
-  const server = Fastify();
+  const server = Fastify({ logger: { level: 'error' } });
   registerFileRoutes(server, { catalog: null, resolveActor: () => actor });
   const response = await server.inject({ method: 'GET', url: '/api/v1/files' });
   expect(response.statusCode).toBe(503);

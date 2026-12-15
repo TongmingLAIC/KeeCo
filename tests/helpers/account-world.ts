@@ -59,7 +59,7 @@ export async function accountWorld(
     database,
     artifacts: { directory },
     identity: { cookieName: `keeco_${schema}` },
-    logging: { level: 'silent' }
+    logging: { level: 'error' }
   });
   const identity = new IdentityService({ store, tenantId: config.runtime.tenantId });
   const built = await buildApp(config, options);

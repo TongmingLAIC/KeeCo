@@ -72,7 +72,8 @@ const databaseConfig = resolve('.local/test-database.yaml');
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 async function makeApp(pool: Pool): Promise<FastifyInstance> {
-  const app = Fastify({ logger: false });
+  // Server errors surface in the CI log; a 500 without its cause cannot be diagnosed.
+  const app = Fastify({ logger: { level: 'error' } });
   const identity = new IdentityService({
     store: new SqlIdentityStore(postgresEngine(pool, { detached: true })),
     tenantId: 'local'
