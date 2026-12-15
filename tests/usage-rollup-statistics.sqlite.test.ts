@@ -7,11 +7,13 @@ import { sqliteEngine } from '@keeco/storage';
 import { SqliteDatabase } from '@keeco/storage/local';
 import {
   SqlUsageOutbox,
+  SqlUsageStore,
   decimalToPicos,
   formatPicos,
   latencyBucket,
   latencyBucketValue,
   rebuildUsageRollups,
+  withUsageRollup,
   type UsageEventInput
 } from '@keeco/usage';
 import { openSqliteMonthlyBudget } from '../apps/api/src/storage/budget-store-sqlite.js';
@@ -360,6 +362,52 @@ it('fills the rollup from receipts written before it existed and reopens', async
       })
     ]);
   } finally {
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('keeps no rollup row a moved receipt emptied, exactly like a rebuild', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-usage-rollup-move-'));
+  const db = await SqliteDatabase.open(join(root, 'data.sqlite'));
+  try {
+    const owner = await ensureTestLocalOwner(db);
+    await openSqliteMonthlyBudget(db);
+    await openSqliteUsageStore(db);
+    const engine = sqliteEngine(db);
+    const requestId = newEntityId();
+    vi.useFakeTimers({ now: Date.parse('2026-11-30T15:30:00.000Z') });
+    await new SqlUsageStore(engine, { reservations: true }).record({
+      id: newEntityId(),
+      tenantId: owner.tenantId,
+      requestId,
+      subjectUserId: owner.userId,
+      modelId: 'model-a',
+      protocol: 'openai.chat',
+      status: 'succeeded',
+      usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 },
+      costDecimal: '1.000000000000',
+      currency: 'CNY'
+    });
+    vi.useRealTimers();
+    const stored = async () =>
+      (await db.query('SELECT id,status,request_count FROM usage_rollups ORDER BY id')).rows;
+    expect(await stored()).toEqual([expect.objectContaining({ status: 'succeeded' })]);
+    // The receipt leaves its status dimension for another one.
+    await engine.transact((tx) =>
+      withUsageRollup(tx, owner.tenantId, requestId, true, () =>
+        tx.query("UPDATE usage_events SET status='failed' WHERE tenant_id=? AND request_id=?", [
+          owner.tenantId,
+          requestId
+        ])
+      )
+    );
+    const moved = await stored();
+    expect(moved).toEqual([expect.objectContaining({ status: 'failed', request_count: 1 })]);
+    await engine.transact((tx) => rebuildUsageRollups(tx, true));
+    expect(await stored()).toEqual(moved);
+  } finally {
+    vi.useRealTimers();
     await db.close();
     await rm(root, { recursive: true, force: true });
   }
