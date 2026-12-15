@@ -100,6 +100,38 @@ const STEPS: readonly AdditiveStep[] = [
     ]
   },
   {
+    // 1111 also retires 0993's list columns; a rehearsal below 0993 has none to retire.
+    file: '1111_session_delegation_list_contract.sql',
+    apply: `ALTER TABLE session_delegations
+      ALTER COLUMN resource_keys DROP DEFAULT,
+      ALTER COLUMN resource_keys TYPE jsonb USING to_jsonb(resource_keys),
+      ALTER COLUMN resource_keys SET DEFAULT '[]'::jsonb,
+      ALTER COLUMN wait_for DROP DEFAULT,
+      ALTER COLUMN wait_for TYPE jsonb USING to_jsonb(wait_for),
+      ALTER COLUMN wait_for SET DEFAULT '[]'::jsonb;
+    ALTER TABLE session_questions
+      ALTER COLUMN waiting_delegation_ids DROP DEFAULT,
+      ALTER COLUMN waiting_delegation_ids TYPE jsonb USING to_jsonb(waiting_delegation_ids),
+      ALTER COLUMN waiting_delegation_ids SET DEFAULT '[]'::jsonb`,
+    undo: [
+      `CREATE FUNCTION keeco_shim_session_text_list(list jsonb) RETURNS text[] LANGUAGE sql IMMUTABLE AS $$
+         SELECT COALESCE(array_agg(value ORDER BY position), '{}')
+         FROM jsonb_array_elements_text(list) WITH ORDINALITY AS item(value, position)$$`,
+      `ALTER TABLE session_delegations
+        ALTER COLUMN resource_keys DROP DEFAULT,
+        ALTER COLUMN resource_keys TYPE text[] USING keeco_shim_session_text_list(resource_keys),
+        ALTER COLUMN resource_keys SET DEFAULT '{}',
+        ALTER COLUMN wait_for DROP DEFAULT,
+        ALTER COLUMN wait_for TYPE text[] USING keeco_shim_session_text_list(wait_for),
+        ALTER COLUMN wait_for SET DEFAULT '{}'`,
+      `ALTER TABLE session_questions
+        ALTER COLUMN waiting_delegation_ids DROP DEFAULT,
+        ALTER COLUMN waiting_delegation_ids TYPE text[] USING keeco_shim_session_text_list(waiting_delegation_ids),
+        ALTER COLUMN waiting_delegation_ids SET DEFAULT '{}'`,
+      'DROP FUNCTION keeco_shim_session_text_list(jsonb)'
+    ]
+  },
+  {
     file: '1116_session_project_file_receipts.sql',
     undo: [
       'ALTER TABLE session_items DROP COLUMN IF EXISTS project_file_receipt',
