@@ -420,6 +420,10 @@ function EditableOfficeWordText({
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
+  // w:noProof (忽略拼写检查) turns off the browser's spelling underlines. The
+  // block's effective format is what the toolbar reports, so its noProof flag
+  // drives the single spell-check state a contenteditable host can hold.
+  const noProof = Boolean(block.format?.noProof);
   const ref = useRef<HTMLElement>(null);
   const composing = useRef(false);
   const [compositionRevision, setCompositionRevision] = useState(0);
@@ -589,6 +593,10 @@ function EditableOfficeWordText({
       aria-multiline="true"
       aria-label={interfaceCopy('编辑{{v0}}', { v0: label })}
       aria-disabled={disabled}
+      // w:noProof (忽略拼写检查) turns off the browser's spelling underlines. A
+      // contenteditable host has one spell-check state, so only a paragraph whose
+      // runs are all marked noProof turns it off; a partial mark keeps checking.
+      spellCheck={noProof ? false : undefined}
       className={className}
       style={style}
       tabIndex={disabled ? -1 : 0}
