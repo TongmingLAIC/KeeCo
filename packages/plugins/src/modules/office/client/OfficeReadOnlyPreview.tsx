@@ -404,7 +404,11 @@ export function WordReader({
         const key = `${run.note.kind}:${run.note.id}`;
         if (!(key in noteNumber)) noteNumber[key] = ++noteCount[run.note.kind]!;
       }
-  const renderBlock = (block: DocxBlock, ancestors = new Set<string>()): ReactNode => {
+  const renderBlock = (
+    block: DocxBlock,
+    ancestors = new Set<string>(),
+    followsBlock = false
+  ): ReactNode => {
     if (ancestors.has(block.blockId)) return null;
     const next = new Set([...ancestors, block.blockId]);
     if (block.type === 'table' && block.cells) {
@@ -547,6 +551,9 @@ export function WordReader({
         style={{
           ...wordTextStyle(block.format ?? {}),
           ...wordParagraphStyle(block.format ?? {}),
+          // Contextual spacing drops the space before a same-style paragraph so
+          // a run reads as one block, matching the grid and paper.
+          ...(block.format?.contextualSpacing && followsBlock ? { marginTop: 0 } : {}),
           borderBottom: wordRuleBorder(block.format ?? {}),
           // A nested list item steps in by its level, matching the grid and paper.
           ...(block.list?.level ? { paddingInlineStart: `${block.list.level * 1.5}em` } : {})
@@ -612,7 +619,7 @@ export function WordReader({
           if (restored()) setPosition((previous) => ({ ...previous, scroll }));
         }}
       >
-        {shown.map((block) => renderBlock(block))}
+        {shown.map((block, index) => renderBlock(block, undefined, index > 0))}
         {notesOnPage.length ? (
           <ol className="office-word-present-footnotes" aria-label={interfaceCopy('脚注')}>
             {notesOnPage.map((entry) => (

@@ -502,3 +502,36 @@ it('draws a header rule line when the story paragraph sets a bottom border', () 
   expect((paragraphs[0] as HTMLParagraphElement).style.borderBottom).toBe('1px solid');
   expect((paragraphs[1] as HTMLParagraphElement).style.borderBottom).toBe('');
 });
+
+it('drops the space before a contextual-spacing paragraph that follows another block', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeWordPrintPreview
+      blocks={[
+        {
+          blockId: 'p1',
+          type: 'paragraph',
+          text: '第一段',
+          format: { spaceBeforePt: 12, contextualSpacing: true },
+          runs: [{ text: '第一段' }]
+        },
+        {
+          blockId: 'p2',
+          type: 'paragraph',
+          text: '第二段',
+          format: { spaceBeforePt: 12, contextualSpacing: true },
+          runs: [{ text: '第二段' }]
+        }
+      ]}
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const first = screen.getByText('第一段').closest('p') as HTMLParagraphElement;
+  const second = screen.getByText('第二段').closest('p') as HTMLParagraphElement;
+  // The page's first paragraph keeps its stored space-before.
+  expect(first.style.marginTop).toBe('12pt');
+  // The next same-style paragraph drops it so the run reads as one block.
+  expect(second.style.marginTop).toBe('0px');
+});

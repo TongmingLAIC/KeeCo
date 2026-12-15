@@ -1308,3 +1308,40 @@ it('vertically centers a snapshot page body when the section sets vAlign', async
   // jsdom expands the flex shorthand.
   expect(body.style.flexGrow).toBe('1');
 });
+
+it('drops the space before a contextual-spacing snapshot paragraph after the first', async () => {
+  const view: OfficeDocument = {
+    documentId: 'doc',
+    version: 1,
+    digest: 'digest',
+    format: 'docx',
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          {
+            blockId: 'p1',
+            type: 'paragraph',
+            text: '第一段',
+            format: { spaceBeforePt: 12, contextualSpacing: true },
+            runs: [{ text: '第一段' }]
+          },
+          {
+            blockId: 'p2',
+            type: 'paragraph',
+            text: '第二段',
+            format: { spaceBeforePt: 12, contextualSpacing: true },
+            runs: [{ text: '第二段' }]
+          }
+        ]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => view);
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('第二段');
+  const first = screen.getByText('第一段').closest('p') as HTMLParagraphElement;
+  const second = screen.getByText('第二段').closest('p') as HTMLParagraphElement;
+  expect(first.style.marginTop).toBe('12pt');
+  expect(second.style.marginTop).toBe('0px');
+});

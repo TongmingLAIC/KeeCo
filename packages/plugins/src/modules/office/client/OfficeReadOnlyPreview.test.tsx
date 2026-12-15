@@ -1139,3 +1139,30 @@ it('rotates a read-only sheet cell by its text rotation', async () => {
   await screen.findByRole('table', { name: '旋转' });
   expect(document.querySelector('[data-cell-rotation="45"]')).not.toBeNull();
 });
+
+it('drops the space before a contextual-spacing reader paragraph after the first', () => {
+  render(
+    <WordReader
+      blocks={[
+        {
+          blockId: 'p1',
+          type: 'paragraph',
+          text: '第一段',
+          format: { spaceBeforePt: 12, contextualSpacing: true },
+          runs: [{ text: '第一段' }]
+        },
+        {
+          blockId: 'p2',
+          type: 'paragraph',
+          text: '第二段',
+          format: { spaceBeforePt: 12, contextualSpacing: true },
+          runs: [{ text: '第二段' }]
+        }
+      ]}
+    />
+  );
+  const first = screen.getByText('第一段').closest('p') as HTMLParagraphElement;
+  const second = screen.getByText('第二段').closest('p') as HTMLParagraphElement;
+  expect(first.style.marginTop).toBe('12pt');
+  expect(second.style.marginTop).toBe('0px');
+});
