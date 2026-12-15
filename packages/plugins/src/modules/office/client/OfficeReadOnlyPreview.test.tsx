@@ -1045,6 +1045,8 @@ it('applies a spreadsheet cell format in the read-only preview', async () => {
   expect(styled.border).toBe('2px solid');
   const plain = (screen.getByText('普通').closest('td') as HTMLTableCellElement).style;
   expect(plain.fontWeight).toBe('');
+  // An unformatted cell keeps Excel's default bottom vertical alignment.
+  expect(plain.verticalAlign).toBe('bottom');
 });
 
 it('lays out the read-only sheet right-to-left and drops hidden headers', async () => {
