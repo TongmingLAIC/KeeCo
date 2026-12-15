@@ -70,7 +70,12 @@ import {
 import { OfficeDocumentHistory } from './OfficeDocumentHistory';
 import { wordDraftText, wordStructuralDraft } from './officeWordEditing';
 import './OfficeEditor.css';
-import { officeLatestGenerationPage, officeVisibleSlides } from './officeGeneration';
+import {
+  officeLatestGenerationPage,
+  officePresentableSlides,
+  officePresentStart,
+  officeVisibleSlides
+} from './officeGeneration';
 import { OfficeGenerationProgress } from './OfficeGenerationProgress';
 import type { OfficeInlineProposal } from './OfficeInlineProposalReview';
 import { OfficeOutlineEditor } from './OfficeOutlineEditor';
@@ -1420,14 +1425,21 @@ function EditableOfficeDocument({
           }}
         />
       ) : null}
-      {presenting ? (
-        <OfficeSlideShow
-          slides={slides}
-          initialIndex={index}
-          renderSlide={renderSlide}
-          onClose={() => setPresenting(false)}
-        />
-      ) : null}
+      {presenting
+        ? (() => {
+            // A slide show skips slides hidden during a show, matching PowerPoint
+            // and the print preview; the editor's thumbnail list still shows them.
+            const presentable = officePresentableSlides(slides);
+            return (
+              <OfficeSlideShow
+                slides={presentable}
+                initialIndex={officePresentStart(slides, presentable, slides[index]?.slideId)}
+                renderSlide={renderSlide}
+                onClose={() => setPresenting(false)}
+              />
+            );
+          })()
+        : null}
       {document?.generation && (!tabHosted || document.generation.status !== 'completed') ? (
         <OfficeGenerationProgress
           key={document.generation.id + document.version}
