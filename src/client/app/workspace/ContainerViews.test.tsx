@@ -87,6 +87,7 @@ const renderEditor = (
     onClose?: (key: string) => void;
     setTree?: (patch: { width?: number; collapsed?: boolean }) => void;
     setTerminalPanel?: (patch: { open?: boolean; height?: number }) => void;
+    onNewFile?: () => void;
   } = {}
 ) =>
   render(
@@ -100,6 +101,7 @@ const renderEditor = (
       onReorderSub={() => {}}
       setTree={handlers.setTree ?? (() => {})}
       setTerminalPanel={handlers.setTerminalPanel ?? (() => {})}
+      onNewFile={handlers.onNewFile}
     />
   );
 it('renders the editor sub strip with selection, close and dock layout controls', () => {
@@ -129,8 +131,19 @@ it('renders the editor sub strip with selection, close and dock layout controls'
 });
 it('hides the file tree without file tabs or when collapsed, and shows the expand control', () => {
   const view = renderEditor(editorContainer({ subTabs: [] }));
-  expect(screen.queryByRole('button', { name: '隐藏文件树' })).toBeNull();
+  expect(screen.getByRole('button', { name: '隐藏文件树' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '新建文件' })).toBeTruthy();
+  // The kept empty surface shows the open-from-directory guide; the strip's
+  // own 打开文件 action above it stays the single open entry.
+  expect(screen.getByText('没有打开的文件')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '打开文件' })).toBeNull();
   view.unmount();
+  const onNewFile = vi.fn();
+  const guided = renderEditor(editorContainer({ subTabs: [] }), { onNewFile });
+  expect(screen.getByText('没有打开的文件')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '打开文件' }));
+  expect(onNewFile).toHaveBeenCalledTimes(1);
+  guided.unmount();
   renderEditor(editorContainer({ tree: { collapsed: true } }));
   expect(screen.queryByRole('tablist', { name: '编辑器标签页' })).toBeTruthy();
   expect(screen.getByRole('button', { name: '显示文件树' })).toBeTruthy();
@@ -232,4 +245,8 @@ it('opens the terminal launcher from the plus control and forwards the created r
   expect(onOpenResource).toHaveBeenCalledWith(
     expect.objectContaining({ kind: 'resource', provider: 'terminal' })
   );
+});
+it('uses the measured default dock width when no width is persisted', () => {
+  renderEditor(editorContainer());
+  expect(document.querySelector('.workspace-container-tree-dock')!.getAttribute('style')).toBe('width: 240px;');
 });
