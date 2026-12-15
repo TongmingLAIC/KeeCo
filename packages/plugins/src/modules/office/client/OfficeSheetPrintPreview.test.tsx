@@ -535,6 +535,35 @@ it('warns when the sheet is only partially loaded before printing', () => {
   expect(second.container.textContent).not.toContain('只包含已载入的区域');
 });
 
+it('drops charts when the sheet prints in draft quality', () => {
+  const charted = {
+    ...sheet,
+    printDraft: true,
+    charts: [
+      {
+        chartId: 'rId1',
+        name: 'Chart 1',
+        title: '销量',
+        row: 1,
+        column: 1,
+        offsetX: 0,
+        offsetY: 0,
+        svg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>'
+      }
+    ]
+  } as unknown as XlsxSheet;
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={charted}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  // Draft quality skips graphics, so the chart gallery is omitted.
+  expect(container.querySelector('.office-sheet-print-charts')).toBeNull();
+});
+
 it('prints a sheet chart below the value grid', () => {
   const charted = {
     ...sheet,

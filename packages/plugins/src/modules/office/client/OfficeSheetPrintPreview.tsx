@@ -374,7 +374,8 @@ export function OfficeSheetPrintPreview({
           ) : null}
           <tbody>{bodyRows.map(renderRow)}</tbody>
         </table>
-        {sheet.charts?.length ? (
+        {/* Draft quality skips graphics, so a draft sheet prints no charts. */}
+        {!sheet.printDraft && sheet.charts?.length ? (
           <div className="office-sheet-print-charts" aria-label={interfaceCopy('图表')}>
             {sheet.charts.map((chart) =>
               chart.svg ? (
