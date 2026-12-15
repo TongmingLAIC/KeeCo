@@ -600,6 +600,13 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
           {addressError}
         </StatusNotice>
       ) : null}
+      {/* The snapshot loads a fixed 50×20 window; when the sheet holds more,
+          the engine marks it truncated so the reader knows to jump elsewhere. */}
+      {current?.sheet?.truncated ? (
+        <StatusNotice as="p" tone="info" role="status">
+          {interfaceCopy('此处只显示已载入的区域，可用上方地址定位到其他位置。')}
+        </StatusNotice>
+      ) : null}
       {current?.error ? (
         <StatusNotice as="div" tone="error" role="alert">
           <p>{current.error}</p>
