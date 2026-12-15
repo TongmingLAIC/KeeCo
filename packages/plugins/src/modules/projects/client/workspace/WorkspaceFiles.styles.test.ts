@@ -22,4 +22,10 @@ describe('files workbench tab panel height', () => {
     expect(styles).not.toMatch(/\.files-workbench-content\s*>\s*\.sess-tabs\s*[,{]/);
     expect(styles).not.toMatch(/\.workspace-tabs-slot\s*>\s*\.sess-tabs\s*[,{]/);
   });
+
+  it('docks the personal file directory right of the file list', () => {
+    expect(styles).toMatch(
+      /\.files-workbench-with-navigation\s*\{[^}]*flex-direction:\s*row-reverse/s
+    );
+  });
 });

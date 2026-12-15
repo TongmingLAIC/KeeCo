@@ -253,6 +253,7 @@ export function FilesWorkbench({
                 <FileNavigationRail
                   key={`navigation:${user?.tenantId}:${user?.id}`}
                   defaultCollapsed
+                  side="right"
                 >
                   {navigation}
                 </FileNavigationRail>

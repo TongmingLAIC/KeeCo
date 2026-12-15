@@ -110,6 +110,9 @@
 }
 .files-workbench-with-navigation {
   display: flex;
+  /* The personal file directory docks right of the file content, matching the
+     directory navigator's user-facing layout rule. */
+  flex-direction: row-reverse;
 }
 .files-workbench-content {
   position: relative;

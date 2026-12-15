@@ -3,17 +3,25 @@ import { createContext, useLayoutEffect, useRef, useState, type ReactNode } from
 import { useCompactViewport } from '../../../shared/hooks/useCompactViewport';
 import { Drawer, SplitHandle } from '@keeco/components/basic';
 import { IconButton } from '@keeco/components/basic/Controls';
-import { FolderTree, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import {
+  FolderTree,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen
+} from 'lucide-react';
 import './FileNavigationRail.css';
 export const FileNavigationDismiss = createContext<(() => void) | null>(null);
 
 /** Navigation stays beside the editor and remains reachable on compact screens. */
 export function FileNavigationRail({
   children,
-  defaultCollapsed = false
+  defaultCollapsed = false,
+  side = 'left'
 }: {
   children: ReactNode;
   defaultCollapsed?: boolean;
+  side?: 'left' | 'right';
 }) {
   useInterfaceLanguage();
   const [width, setWidth] = useState(260);
@@ -42,6 +50,7 @@ export function FileNavigationRail({
         className="file-navigation-rail"
         data-compact={compact}
         data-collapsed={collapsed}
+        data-side={side}
         style={{ width: collapsed ? 40 : width }}
         aria-label={interfaceCopy('文件资源管理器')}
       >
@@ -49,7 +58,19 @@ export function FileNavigationRail({
           <div className="file-navigation-visibility">
             <IconButton
               label={interfaceCopy(collapsed ? '展开文件树' : '收起文件树')}
-              icon={collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+              icon={
+                collapsed ? (
+                  side === 'right' ? (
+                    <PanelRightOpen size={16} />
+                  ) : (
+                    <PanelLeftOpen size={16} />
+                  )
+                ) : side === 'right' ? (
+                  <PanelRightClose size={16} />
+                ) : (
+                  <PanelLeftClose size={16} />
+                )
+              }
               onClick={() => setCollapsed(!collapsed)}
             />
           </div>
@@ -61,7 +82,7 @@ export function FileNavigationRail({
         )}
         {!collapsed && (
           <SplitHandle
-            edge="right"
+            edge={side === 'right' ? 'left' : 'right'}
             active={dragging}
             aria-label={interfaceCopy('调整文件树宽度')}
             aria-valuenow={width}
@@ -71,7 +92,9 @@ export function FileNavigationRail({
             onKeyDown={(event) => {
               if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
                 event.preventDefault();
-                setWidth((value) => clamp(value + (event.key === 'ArrowRight' ? 16 : -16)));
+                const grow =
+                  side === 'right' ? event.key === 'ArrowLeft' : event.key === 'ArrowRight';
+                setWidth((value) => clamp(value + (grow ? 16 : -16)));
               } else if (event.key === 'Home') setWidth(200);
               else if (event.key === 'End') setWidth(460);
             }}
@@ -83,7 +106,13 @@ export function FileNavigationRail({
             }}
             onPointerMove={(event) => {
               if (drag.current)
-                setWidth(clamp(drag.current.width + event.clientX - drag.current.x));
+                setWidth(
+                  clamp(
+                    side === 'right'
+                      ? drag.current.width + drag.current.x - event.clientX
+                      : drag.current.width + event.clientX - drag.current.x
+                  )
+                );
             }}
             onPointerUp={() => {
               drag.current = null;
@@ -100,7 +129,7 @@ export function FileNavigationRail({
           />
         )}
       </aside>
-      <div className="file-navigation-mobile" data-compact={compact}>
+      <div className="file-navigation-mobile" data-compact={compact} data-side={side}>
         <IconButton
           label={interfaceCopy('浏览文件')}
           icon={<FolderTree size={18} />}
@@ -113,7 +142,7 @@ export function FileNavigationRail({
           onClose={() => setOpen(false)}
           title={interfaceCopy('文件')}
           overlaySize="compact"
-          placement="left"
+          placement={side === 'right' ? 'right' : 'left'}
         >
           <FileNavigationDismiss.Provider value={() => setOpen(false)}>
             <div className="file-navigation-drawer">{children}</div>
