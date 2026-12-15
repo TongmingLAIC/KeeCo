@@ -535,3 +535,25 @@ it('drops the space before a contextual-spacing paragraph that follows another b
   // The next same-style paragraph drops it so the run reads as one block.
   expect(second.style.marginTop).toBe('0px');
 });
+
+it('breaks a Latin word mid-word only when the paragraph sets wordWrap', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeWordPrintPreview
+      blocks={[
+        {
+          blockId: 'p1',
+          type: 'paragraph',
+          text: 'Supercalifragilistic',
+          format: { wordWrap: true },
+          runs: [{ text: 'Supercalifragilistic' }]
+        }
+      ]}
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const wrapped = screen.getByText('Supercalifragilistic').closest('p') as HTMLParagraphElement;
+  expect(wrapped.style.overflowWrap).toBe('anywhere');
+});
