@@ -352,7 +352,7 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
         const query = client.query.bind(client);
         client.query = (async (...args: unknown[]) => {
           const result = await (query as (...args: unknown[]) => Promise<unknown>)(...args);
-          if (!changed && typeof args[0] === 'string' && args[0].includes('GROUP BY e.currency')) {
+          if (!changed && typeof args[0] === 'string' && args[0].includes('FROM usage_rollups')) {
             changed = true;
             const writer = await connect();
             try {

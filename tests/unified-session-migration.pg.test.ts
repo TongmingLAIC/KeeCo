@@ -267,6 +267,7 @@ describePg('migration 0164 unified session backfill', () => {
     const legacy = await seedLegacy(pool);
     const sql = await readFile(resolve('migrations/0164_unified_sessions.sql'), 'utf8');
     await pool.query(sql);
+    await applyCurrentSessionColumns(pool);
 
     const run = await pool.query<{
       session_id: string | null;

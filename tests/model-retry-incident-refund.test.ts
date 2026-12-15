@@ -22,7 +22,7 @@ describe.skipIf(!url)('model retry incident safety (disposable PostgreSQL)', () 
  CREATE TABLE agent_runs(id text,session_id text);
  CREATE TABLE sessions(id text,tenant_id text,lifecycle text);
  CREATE TABLE session_items(id text,payload jsonb);
- CREATE TABLE usage_events(id text PRIMARY KEY,tenant_id text,request_id text,subject_user_id text,legacy_quota_exempt boolean,cost_decimal numeric,total_tokens bigint,status text,model_catalog_id text,currency text);
+ CREATE TABLE usage_events(id text PRIMARY KEY,tenant_id text,request_id text,subject_user_id text,legacy_quota_exempt boolean,cost_decimal numeric,total_tokens bigint,status text,model_catalog_id text,currency text,rollup_revision integer);
  CREATE TABLE request_traces(tenant_id text,request_id text,request_snapshot jsonb);
  CREATE TABLE monthly_quotas(id text PRIMARY KEY,used_tokens bigint,used_cost numeric,reserved_tokens bigint,reserved_cost numeric,updated_at timestamptz);
  CREATE TABLE monthly_quota_reservations(id text PRIMARY KEY,tenant_id text,user_id text,request_id text,state text,currency text,actual_tokens bigint,actual_cost numeric,estimated_tokens bigint,estimated_cost numeric,exchange_rate numeric,pricing_snapshot jsonb,model_catalog_id text,account_id text,funding_kind text,funding_owner_id text,dispatch_state text DEFAULT 'untracked',reconciliation_state text,reconciliation_attempts integer DEFAULT 0,reconciliation_next_at timestamptz,reconciled_at timestamptz,reconciliation_error text,rollup_revision bigint DEFAULT 0,updated_at timestamptz);
@@ -47,12 +47,10 @@ describe.skipIf(!url)('model retry incident safety (disposable PostgreSQL)', () 
       request = `${base}:recovery:1`,
       r = newEntityId(),
       q = newEntityId();
-    await pool.query("INSERT INTO usage_events VALUES($1,$2,$3,$4,false,12,100,'failed')", [
-      newEntityId(),
-      tenant,
-      request,
-      user
-    ]);
+    await pool.query(
+      "INSERT INTO usage_events (id,tenant_id,request_id,subject_user_id,legacy_quota_exempt,cost_decimal,total_tokens,status) VALUES($1,$2,$3,$4,false,12,100,'failed')",
+      [newEntityId(), tenant, request, user]
+    );
     await pool.query(
       'INSERT INTO request_traces VALUES($1,$2,\'{"contextPack":{"inputDigest":"sha256:proof"}}\')',
       [tenant, request]

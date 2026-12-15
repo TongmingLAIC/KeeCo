@@ -204,7 +204,8 @@ test('fences delayed admission and publication against shared PostgreSQL control
       for (let poll = 0; poll < 40; poll++) {
         const lock = await other.query(
           "SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND state='active' AND wait_event_type='Lock' AND query LIKE $1",
-          [`INSERT INTO ${schema}.credential_records%`]
+          // The store writes through its search_path, so the statement names no schema.
+          ['INSERT INTO credential_records%']
         );
         if (lock.rows.length) {
           waiting = true;

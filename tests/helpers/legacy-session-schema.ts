@@ -11,10 +11,26 @@ import type { Pool } from 'pg';
  */
 interface AdditiveStep {
   readonly file: string;
+  /** Only the statements the store needs, when the file also touches tables a pinned schema lacks. */
+  readonly apply?: string;
   readonly undo: readonly string[];
 }
 
 const STEPS: readonly AdditiveStep[] = [
+  {
+    file: '0168_session_dispatch_control.sql',
+    apply:
+      'ALTER TABLE sessions ADD COLUMN IF NOT EXISTS dispatch_paused boolean NOT NULL DEFAULT false',
+    undo: ['ALTER TABLE sessions DROP COLUMN IF EXISTS dispatch_paused']
+  },
+  {
+    file: '0175_session_fork_origin.sql',
+    undo: ['ALTER TABLE sessions DROP COLUMN IF EXISTS fork_origin']
+  },
+  {
+    file: '0198_session_title_source.sql',
+    undo: ['ALTER TABLE sessions DROP COLUMN IF EXISTS title_source']
+  },
   {
     file: '0293_session_goal_attention.sql',
     undo: ['ALTER TABLE session_goals DROP COLUMN IF EXISTS attention']
@@ -26,6 +42,12 @@ const STEPS: readonly AdditiveStep[] = [
   {
     file: '0314_session_import_origin.sql',
     undo: ['ALTER TABLE sessions DROP COLUMN IF EXISTS import_origin']
+  },
+  {
+    // 0319 also creates peer grant tables that need later identity tables.
+    file: '0319_peer_session_grants.sql',
+    apply: 'ALTER TABLE session_drafts ADD COLUMN IF NOT EXISTS peer_binding jsonb',
+    undo: ['ALTER TABLE session_drafts DROP COLUMN IF EXISTS peer_binding']
   },
   {
     file: '0389_session_agent_draft_targets.sql',
@@ -61,13 +83,20 @@ const STEPS: readonly AdditiveStep[] = [
     ]
   },
   {
+    file: '0822_run_principal_columns.sql',
+    undo: [
+      `ALTER TABLE agent_runs
+        DROP COLUMN IF EXISTS principal_subject_id, DROP COLUMN IF EXISTS principal_subject_kind`
+    ]
+  },
+  {
     file: '1010_session_admission_columns.sql',
     undo: [
+      'DROP TRIGGER IF EXISTS session_input_content_bytes ON session_inputs',
+      'DROP FUNCTION IF EXISTS session_input_content_bytes()',
       `ALTER TABLE session_inputs DROP COLUMN IF EXISTS quota_owner,
         DROP COLUMN IF EXISTS answer_question_id, DROP COLUMN IF EXISTS content_bytes`,
-      'ALTER TABLE session_events DROP COLUMN IF EXISTS delegation_id',
-      'DROP TRIGGER IF EXISTS session_input_content_bytes ON session_inputs',
-      'DROP FUNCTION IF EXISTS session_input_content_bytes()'
+      'ALTER TABLE session_events DROP COLUMN IF EXISTS delegation_id'
     ]
   },
   {
@@ -86,13 +115,6 @@ const STEPS: readonly AdditiveStep[] = [
   }
 ];
 
-/** 0319 also creates peer grant tables that need later identity tables; only its draft column is needed. */
-const PEER_BINDING = {
-  file: '0319_peer_session_grants.sql',
-  apply: 'ALTER TABLE session_drafts ADD COLUMN IF NOT EXISTS peer_binding jsonb',
-  undo: 'ALTER TABLE session_drafts DROP COLUMN IF EXISTS peer_binding'
-};
-
 async function ledger(pool: Pick<Pool, 'query'>): Promise<Set<string>> {
   const { rows } = await pool.query<{ name: string }>('SELECT name FROM keeco_schema_migrations');
   return new Set(rows.map((row) => row.name));
@@ -102,13 +124,11 @@ export async function applyCurrentSessionColumns(pool: Pick<Pool, 'query'>): Pro
   const applied = await ledger(pool);
   for (const step of STEPS)
     if (!applied.has(step.file))
-      await pool.query(await readFile(resolve('migrations', step.file), 'utf8'));
-  if (!applied.has(PEER_BINDING.file)) await pool.query(PEER_BINDING.apply);
+      await pool.query(step.apply ?? (await readFile(resolve('migrations', step.file), 'utf8')));
 }
 
 export async function dropCurrentSessionColumns(pool: Pick<Pool, 'query'>): Promise<void> {
   const applied = await ledger(pool);
   for (const step of [...STEPS].reverse())
     if (!applied.has(step.file)) for (const sql of step.undo) await pool.query(sql);
-  if (!applied.has(PEER_BINDING.file)) await pool.query(PEER_BINDING.undo);
 }

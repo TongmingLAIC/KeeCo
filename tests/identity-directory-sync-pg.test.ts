@@ -79,6 +79,8 @@ describePg('round 23 directory-sync PostgreSQL rehearsal', () => {
       // The current tenant anchor writes the kind 0073 adds, and the store
       // joins the account memberships 0079 creates.
       await pool.query(await readFile(await migrationFile('0073'), 'utf8'));
+      // 0079 guards its membership table with the trigger function 0076 defines.
+      await pool.query(await readFile(await migrationFile('0076'), 'utf8'));
       await pool.query(await readFile(await migrationFile('0079'), 'utf8'));
       const users = new HistoricalIdentityStore(pool);
       const directory = new SqlRoleDirectoryStore(postgresEngine(pool, { detached: true }));

@@ -145,8 +145,10 @@ describePg('P01b PostgreSQL authority rehearsal', () => {
         // Multi-statement candidate DDL through the simple query protocol.
         await client.query(await readFile(await migrationFile('0040'), 'utf8'));
         // The current tenant anchor writes the kind 0073 adds, and the store
-        // joins the account memberships 0079 creates.
+        // joins the account memberships 0079 creates, whose trigger needs the
+        // function 0076 defines.
         await client.query(await readFile(await migrationFile('0073'), 'utf8'));
+        await client.query(await readFile(await migrationFile('0076'), 'utf8'));
         await client.query(await readFile(await migrationFile('0079'), 'utf8'));
       } finally {
         client.release();

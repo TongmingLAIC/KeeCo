@@ -8,6 +8,8 @@ import type { Pool } from 'pg';
  * 0305/0306 leave behind.
  */
 export async function addCurrentAgentColumns(pool: Pick<Pool, 'query'>): Promise<void> {
+  // 0305 drops the text length check before the same type change.
+  await pool.query('ALTER TABLE agents DROP CONSTRAINT IF EXISTS agents_name_check');
   await pool.query('ALTER TABLE agents ALTER COLUMN name TYPE jsonb USING to_jsonb(name)');
   await pool.query(`ALTER TABLE agents
     ADD COLUMN IF NOT EXISTS avatar_ref text,
@@ -29,6 +31,9 @@ export async function dropCurrentAgentColumns(pool: Pick<Pool, 'query'>): Promis
     'ALTER TABLE agents DROP COLUMN IF EXISTS avatar_ref, DROP COLUMN IF EXISTS a2a_disabled, DROP COLUMN IF EXISTS i18n'
   );
   await pool.query("ALTER TABLE agents ALTER COLUMN name TYPE text USING name #>> '{}'");
+  await pool.query(
+    'ALTER TABLE agents ADD CONSTRAINT agents_name_check CHECK (length(name) > 0 AND length(name) <= 200)'
+  );
   await pool.query('ALTER TABLE agent_drafts DROP COLUMN IF EXISTS source_evidence');
   await pool.query('ALTER TABLE agent_candidates DROP COLUMN IF EXISTS source_evidence');
   await pool.query(
