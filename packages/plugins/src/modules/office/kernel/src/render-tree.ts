@@ -1749,31 +1749,17 @@ function parseTable(
     elementsByNs(context.tableStyles, NS.drawing, 'tblStyle').find(
       (entry) => attr(entry, 'styleId') === styleId
     );
-  const hasHeader = properties && ['1', 'true'].includes(attr(properties, 'firstRow') ?? '');
-  const hasBands = properties && ['1', 'true'].includes(attr(properties, 'bandRow') ?? '');
+  const flag = (name: string) => properties && ['1', 'true'].includes(attr(properties, name) ?? '');
+  const hasHeader = flag('firstRow');
+  const hasLastRow = flag('lastRow');
+  const hasFirstColumn = flag('firstCol');
+  const hasLastColumn = flag('lastCol');
+  const hasRowBands = flag('bandRow');
+  const hasColumnBands = flag('bandCol');
+  const lastColumnIndex = scaledColumns.length - 1;
   const rows: DisplayTable['rows'] = [];
   let offsetY = y;
   for (const [rowIndex, rowNode] of rowNodes.entries()) {
-    const regions = style
-      ? [
-          'wholeTbl',
-          hasBands ? ((rowIndex + (hasHeader ? 1 : 0)) % 2 === 0 ? 'band1H' : 'band2H') : '',
-          hasHeader && rowIndex === 0 ? 'firstRow' : '',
-          properties && attr(properties, 'lastRow') === '1' && rowIndex === rowNodes.length - 1
-            ? 'lastRow'
-            : ''
-        ].flatMap((name) => directChildren(style, NS.drawing, name))
-      : [];
-    let rowFill: string | undefined;
-    let textStyle: XmlElement | undefined;
-    for (const region of regions) {
-      const styleFill = elementsByNs(region, NS.drawing, 'fill')[0];
-      rowFill = css(childColor(styleFill, theme)) ?? rowFill;
-      textStyle = directChildren(region, NS.drawing, 'tcTxStyle')[0] ?? textStyle;
-    }
-    const rowColor =
-      css(childColor(textStyle, theme)) ?? `#${resolveSchemeSlot(theme, 'tx1') ?? '000000'}`;
-    const chain: StyleChain = { levels: Array.from({ length: 9 }, () => ({ defRPr: textStyle })) };
     const rowHeight = Math.max(1, px(Number(attr(rowNode, 'h') ?? '0')));
     const cells: DisplayTableCell[] = [];
     let offsetX = x;
@@ -1787,25 +1773,60 @@ function parseTable(
       const cellWidth = scaledColumns
         .slice(index, index + span)
         .reduce((sum, item) => sum + item, 0);
+      // Resolve the table style per cell in DrawingML's precedence order: whole
+      // table, then row and column bands, then first/last row and column
+      // emphasis, each overriding the previous. A cell's own tcPr fill and
+      // text colour then win over every style region.
+      const gridColumnEnd = index + span - 1;
+      const regions = style
+        ? [
+            'wholeTbl',
+            hasRowBands ? ((rowIndex + (hasHeader ? 1 : 0)) % 2 === 0 ? 'band1H' : 'band2H') : '',
+            hasColumnBands
+              ? (index + (hasFirstColumn ? 1 : 0)) % 2 === 0
+                ? 'band1V'
+                : 'band2V'
+              : '',
+            hasHeader && rowIndex === 0 ? 'firstRow' : '',
+            hasLastRow && rowIndex === rowNodes.length - 1 ? 'lastRow' : '',
+            hasFirstColumn && index === 0 ? 'firstCol' : '',
+            hasLastColumn && gridColumnEnd === lastColumnIndex ? 'lastCol' : ''
+          ]
+            .filter(Boolean)
+            .flatMap((name) => directChildren(style, NS.drawing, name))
+        : [];
+      let regionFill: string | undefined;
+      let textStyle: XmlElement | undefined;
+      for (const region of regions) {
+        const styleFill = elementsByNs(region, NS.drawing, 'fill')[0];
+        regionFill = css(childColor(styleFill, theme)) ?? regionFill;
+        textStyle = directChildren(region, NS.drawing, 'tcTxStyle')[0] ?? textStyle;
+      }
       if (!merged) {
-        const properties = directChildren(cell, NS.drawing, 'tcPr')[0];
-        const fillNode = properties && directChildren(properties, NS.drawing, 'solidFill')[0];
+        const cellProperties = directChildren(cell, NS.drawing, 'tcPr')[0];
+        const fillNode =
+          cellProperties && directChildren(cellProperties, NS.drawing, 'solidFill')[0];
         const border =
-          properties &&
-          (directChildren(properties, NS.drawing, 'lnL')[0] ??
-            directChildren(properties, NS.drawing, 'lnB')[0] ??
-            directChildren(properties, NS.drawing, 'lnR')[0] ??
-            directChildren(properties, NS.drawing, 'lnT')[0]);
+          cellProperties &&
+          (directChildren(cellProperties, NS.drawing, 'lnL')[0] ??
+            directChildren(cellProperties, NS.drawing, 'lnB')[0] ??
+            directChildren(cellProperties, NS.drawing, 'lnR')[0] ??
+            directChildren(cellProperties, NS.drawing, 'lnT')[0]);
         const body = directChildren(cell, NS.drawing, 'txBody')[0];
+        const color =
+          css(childColor(textStyle, theme)) ?? `#${resolveSchemeSlot(theme, 'tx1') ?? '000000'}`;
+        const chain: StyleChain = {
+          levels: Array.from({ length: 9 }, () => ({ defRPr: textStyle }))
+        };
         cells.push({
           x: offsetX,
           y: offsetY,
           width: cellWidth,
           height: rowHeight,
-          fill: css(childColor(fillNode, theme)) ?? rowFill,
+          fill: css(childColor(fillNode, theme)) ?? regionFill,
           stroke: border ? css(childColor(border, theme)) : undefined,
           anchor:
-            (properties && (attr(properties, 'anchor') as 't' | 'ctr' | 'b' | undefined)) ??
+            (cellProperties && (attr(cellProperties, 'anchor') as 't' | 'ctr' | 'b' | undefined)) ??
             undefined,
           paragraphs: body
             ? directChildren(body, NS.drawing, 'p').map((node) =>
@@ -1817,7 +1838,7 @@ function parseTable(
                     sizePt: 14,
                     latin: theme.minorLatin,
                     ea: theme.minorEa,
-                    color: rowColor
+                    color
                   },
                   undefined,
                   context.slideNumber
