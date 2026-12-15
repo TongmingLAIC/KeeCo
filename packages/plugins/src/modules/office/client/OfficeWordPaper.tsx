@@ -178,27 +178,38 @@ export function OfficeWordPaper({
         : undefined;
     return (
       <div className={`office-word-present-story is-${kind}`} style={storyStyle}>
-        {section.map((entry, entryIndex) => (
-          <p
-            key={entryIndex}
-            style={{
-              textAlign: entry.align,
-              // A header/footer paragraph with a bottom border draws its rule,
-              // matching the snapshot's OfficeWordPageStory.
-              borderBottom: entry.rule ? '1px solid currentColor' : undefined
-            }}
-          >
-            {entry.runs.map((run, runIndex) =>
-              'field' in run ? (
-                <span key={runIndex}>
-                  {formatPageNumber(pageNumber, layout?.pageNumberFormat, layout?.pageNumberStart)}
-                </span>
-              ) : (
-                <span key={runIndex}>{run.text}</span>
-              )
-            )}
-          </p>
-        ))}
+        {section.map((entry, entryIndex) => {
+          // A header/footer paragraph holding only the page-number field reads
+          // centered, matching the snapshot's OfficeWordPageStory.
+          const pageNumberOnly =
+            entry.runs.some((run) => 'field' in run) &&
+            entry.runs.every((run) => 'field' in run || run.text.trim() === '');
+          return (
+            <p
+              key={entryIndex}
+              style={{
+                textAlign: pageNumberOnly ? 'center' : entry.align,
+                // A header/footer paragraph with a bottom border draws its rule,
+                // matching the snapshot's OfficeWordPageStory.
+                borderBottom: entry.rule ? '1px solid currentColor' : undefined
+              }}
+            >
+              {entry.runs.map((run, runIndex) =>
+                'field' in run ? (
+                  <span key={runIndex}>
+                    {formatPageNumber(
+                      pageNumber,
+                      layout?.pageNumberFormat,
+                      layout?.pageNumberStart
+                    )}
+                  </span>
+                ) : (
+                  <span key={runIndex}>{run.text}</span>
+                )
+              )}
+            </p>
+          );
+        })}
       </div>
     );
   };
