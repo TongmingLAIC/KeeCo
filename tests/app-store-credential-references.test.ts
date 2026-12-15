@@ -44,7 +44,8 @@ for (const engine of ['sqlite', 'postgres'] as const)
         pg = await isolatedAppStorePg();
         await pg.pool
           .query(`CREATE TABLE credential_records (tenant_id TEXT NOT NULL, scope TEXT NOT NULL,
-        record_id TEXT NOT NULL, sealed_payload TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL,
+        record_id TEXT NOT NULL, sealed_payload TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at TIMESTAMPTZ NOT NULL,
         PRIMARY KEY(tenant_id,scope,record_id))`);
         store = new AppStoreCredentialReferences(postgresEngine(pg.pool));
         credentials = new SqlCredentialStore(postgresIsolatedEngine(pg.pool), box);

@@ -121,7 +121,8 @@ export async function openSqliteStandardPluginStore(
     ]);
   }
   await applyDomainMigrations(db, 'standard-plugin-tables', [
-    { version: 1, statements: standardPluginTableMigration }
+    { version: 1, statements: standardPluginTableMigration },
+    { version: 2, statements: auditTargetMigration }
   ]);
   return new SqlStandardPluginStore({
     engine: sqliteEngine(db),
@@ -230,6 +231,18 @@ const standardPluginTableMigration = [
   // it makes them refuse instead of reading stale state.
   { sql: 'DELETE FROM standard_plugin_state' },
   { sql: 'ALTER TABLE standard_plugin_state RENAME TO standard_plugin_state_retired' }
+];
+
+/** Mirrors PostgreSQL 1113: the target a lifecycle audit refers to. */
+const auditTargetMigration = [
+  {
+    sql: `ALTER TABLE plugin_standard_audits ADD COLUMN lifecycle_target_id TEXT GENERATED ALWAYS AS (
+      CASE WHEN json_valid(record) THEN CASE json_extract(record,'$.action')
+        WHEN 'code_approved' THEN json_extract(record,'$.detail.packageId')
+        WHEN 'code_revoked' THEN json_extract(record,'$.detail.packageId')
+        WHEN 'enable_requested' THEN json_extract(record,'$.installationId')
+      END END) VIRTUAL`
+  }
 ];
 
 /** The tenant-keyed lineage never persisted an owner, and no shipped host
