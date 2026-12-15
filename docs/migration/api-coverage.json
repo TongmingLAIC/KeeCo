@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-12-15T07:18:59.103Z",
+  "updatedAt": "2026-12-15T12:33:15.701Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -875,7 +875,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/community-model-hub.ts:291",
+        "locator": "apps/api/src/community-model-hub.ts:296",
         "route": "GET /api/center/v1/model-specs"
       },
       "evidence": [
@@ -916,7 +916,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/community-model-hub.ts:309",
+        "locator": "apps/api/src/community-model-hub.ts:314",
         "route": "POST /api/center/v1/model-specs"
       },
       "evidence": [
@@ -957,7 +957,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/community-model-hub.ts:311",
+        "locator": "apps/api/src/community-model-hub.ts:316",
         "route": "POST /api/center/v1/model-specs/delete"
       },
       "evidence": [],
@@ -989,7 +989,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/community-model-hub.ts:310",
+        "locator": "apps/api/src/community-model-hub.ts:315",
         "route": "POST /api/center/v1/model-specs/update"
       },
       "evidence": [],
@@ -7474,7 +7474,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/community-model-hub.ts:293",
+        "locator": "apps/api/src/community-model-hub.ts:298",
         "route": "GET /api/self/v1/maas/model-specs"
       },
       "evidence": [
@@ -7706,7 +7706,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/community-model-hub.ts:295",
+        "locator": "apps/api/src/community-model-hub.ts:300",
         "route": "GET /api/self/v1/maas/protocol-specs"
       },
       "evidence": [
@@ -21963,7 +21963,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/memory/routes.ts:90",
+        "locator": "packages/plugins/src/modules/memory/routes.ts:92",
         "route": "GET /api/v1/memory/document/history"
       },
       "evidence": [
@@ -22002,7 +22002,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/memory/routes.ts:99",
+        "locator": "packages/plugins/src/modules/memory/routes.ts:101",
         "route": "GET /api/v1/memory/document/history/index"
       },
       "evidence": [],
@@ -22032,7 +22032,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/memory/routes.ts:121",
+        "locator": "packages/plugins/src/modules/memory/routes.ts:123",
         "route": "GET /api/v1/memory/document/history/version"
       },
       "evidence": [],
@@ -22187,7 +22187,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/memory/routes.ts:152",
+        "locator": "packages/plugins/src/modules/memory/routes.ts:154",
         "route": "POST /api/v1/memory/recall-preview"
       },
       "evidence": [
@@ -22471,7 +22471,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/community-model-hub.ts:290",
+        "locator": "apps/api/src/community-model-hub.ts:295",
         "route": "GET /api/v1/model-hub"
       },
       "evidence": [
@@ -23022,7 +23022,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/community-model-hub.ts:292",
+        "locator": "apps/api/src/community-model-hub.ts:297",
         "route": "GET /api/v1/model-specs"
       },
       "evidence": [
@@ -27751,7 +27751,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/community-model-hub.ts:294",
+        "locator": "apps/api/src/community-model-hub.ts:299",
         "route": "GET /api/v1/protocol-specs"
       },
       "evidence": [
@@ -49364,7 +49364,7 @@
       "method": "POST",
       "path": "/api/v1/memory/records/forget",
       "matchPath": "/api/v1/memory/records/forget",
-      "locator": "packages/plugins/src/modules/memory/routes.ts:141"
+      "locator": "packages/plugins/src/modules/memory/routes.ts:143"
     },
     {
       "method": "GET",
