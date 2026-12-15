@@ -5954,6 +5954,7 @@ const WORKBOOK_CHILD_ORDER = [
   'workbookProtection',
   'bookViews',
   'sheets',
+  'xmlMaps',
   'functionGroups',
   'externalReferences',
   'definedNames',
