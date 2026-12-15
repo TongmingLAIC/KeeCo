@@ -163,10 +163,11 @@ it.skipIf(!existsSync(configPath))(
       expect(await store.isReady(apiOwner, new Date())).toBe(true);
       // One identity cannot switch roles while held — the durable owner row
       // keys on (scope, publication, owner) and the re-claim upsert requires
-      // the SAME role. The refusal leaves the incumbent untouched.
+      // the SAME role. The refusal names the role rule and leaves the incumbent
+      // untouched, as the SQLite store does.
       await expect(
         store.claim(scope, revision.publicationId, 'worker-node-a', new Date(), 60_000, 'api')
-      ).rejects.toThrow('Composition owner still holds resources');
+      ).rejects.toThrow(/role/i);
       expect(await store.isReady(workerFirst, new Date())).toBe(true);
       // A restart may not silently resume a held identity: the dead
       // incarnation's claim still fences its own owner id.

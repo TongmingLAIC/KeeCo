@@ -184,11 +184,10 @@ export class InMemoryCompositionPublicationStore implements CompositionPublicati
     if (!this.profiles.has(publicationId)) throw new Error('Unknown composition publication');
     const key = ownerKey(scope, publicationId, ownerId);
     const previous = this.owners.get(key);
-    // A held identity refuses first because it holds resources; only a released one is judged by role.
-    if (previous && previous.state !== 'released')
-      throw new Error('Composition owner still holds resources');
     if (previous && previous.claim.role !== role)
       throw new Error('Composition owner role cannot change');
+    if (previous && previous.state !== 'released')
+      throw new Error('Composition owner still holds resources');
     const claim = {
       scope,
       publicationId,
@@ -582,13 +581,11 @@ export class SqlCompositionPublicationStore implements CompositionPublicationSto
       if (row) return claimOf(row);
       const existing = (
         await tx.query(
-          `SELECT role, state FROM plugin_composition_owners
+          `SELECT role FROM plugin_composition_owners
             WHERE scope = ? AND publication_id = ? AND owner_id = ?`,
           [scope, publicationId, ownerId]
         )
       ).rows[0];
-      if (existing && String(existing['state']) !== 'released')
-        throw new Error('Composition owner still holds resources');
       if (existing && String(existing['role']) !== role)
         throw new Error('Composition owner role cannot change');
       throw new Error('Composition owner still holds resources');
