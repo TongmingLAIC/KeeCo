@@ -836,14 +836,16 @@ it('sizes read-only sheet columns and rows by their stored dimensions', async ()
           {
             sheetId: 's1',
             name: '尺寸',
-            rowCount: 1,
+            rowCount: 2,
             columnCount: 2,
             columnWidths: { A: 20 },
-            rowHeights: { 1: 30 },
+            // Row 2 has height 0: sheetFormatPr@zeroHeight collapsed it.
+            rowHeights: { 1: 30, 2: 0 },
             window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
             cells: [
               { cell: 'A1', value: '甲', calculation: '' },
-              { cell: 'B1', value: '乙', calculation: '' }
+              { cell: 'B1', value: '乙', calculation: '' },
+              { cell: 'A2', value: '丙', calculation: '' }
             ]
           }
         ]
@@ -858,6 +860,9 @@ it('sizes read-only sheet columns and rows by their stored dimensions', async ()
   expect((cols[2] as HTMLElement).style.width).toBe('64.78px');
   const tr = screen.getByText('甲').closest('tr') as HTMLTableRowElement;
   expect(tr.style.height).toBe('30pt');
+  // A zero height is a collapsed row, not a missing one, so it stays 0pt.
+  const collapsed = screen.getByText('丙').closest('tr') as HTMLTableRowElement;
+  expect(collapsed.style.height).toBe('0pt');
 });
 
 it('drops hidden rows and columns from the read-only sheet', async () => {
