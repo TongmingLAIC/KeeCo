@@ -3,6 +3,7 @@ import { Badge, Tooltip } from '@keeco/components/basic';
 import { SidebarLink, SidebarRailButton } from '@keeco/components/advanced/SidebarNavigation';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { marketPluginsPath } from '@keeco/shared/menu/marketRoutes';
+import { useCommunityMarketPrefetch } from '../plugins/catalog/communityContributions';
 import { workspaceRailTooltipProps } from './workspaceRailTooltip';
 import { useWorkspaceMainTabs } from './WorkspaceMainTabs';
 
@@ -33,6 +34,10 @@ export function WorkspaceCapabilityMenu({
 }) {
   useInterfaceLanguage();
   const mainTabs = useWorkspaceMainTabs();
+  const prefetchMarket = useCommunityMarketPrefetch();
+  // Hover/focus warms the community catalog before the click, so the first
+  // paint of the market tab does not wait on the hub chain.
+  const warm = { onPointerEnter: prefetchMarket, onFocus: prefetchMarket };
   const label = interfaceCopy('能力市场');
   const updatesLabel = updateCount
     ? interfaceCopy('{{count}} 个插件可更新', { count: updateCount })
@@ -49,6 +54,7 @@ export function WorkspaceCapabilityMenu({
       <button
         type="button"
         className="workspace-sidebar-entry workspace-sidebar-entry-button"
+        {...warm}
         onClick={() => {
           mainTabs.openMarket();
           onOpenSession?.();
@@ -60,6 +66,7 @@ export function WorkspaceCapabilityMenu({
     ) : (
       <SidebarRailButton
         aria-label={label}
+        {...warm}
         onClick={() => {
           mainTabs.openMarket();
           onOpenSession?.();
@@ -71,19 +78,26 @@ export function WorkspaceCapabilityMenu({
     return expanded ? (
       button
     ) : (
-      <Tooltip {...workspaceRailTooltipProps} title={updatesLabel ? `${label} · ${updatesLabel}` : label}>
+      <Tooltip
+        {...workspaceRailTooltipProps}
+        title={updatesLabel ? `${label} · ${updatesLabel}` : label}
+      >
         {button}
       </Tooltip>
     );
   }
   return (
-    <Tooltip {...workspaceRailTooltipProps} title={updatesLabel ? `${label} · ${updatesLabel}` : label}>
+    <Tooltip
+      {...workspaceRailTooltipProps}
+      title={updatesLabel ? `${label} · ${updatesLabel}` : label}
+    >
       <SidebarLink
         kind="rail"
         to={to}
         state={state}
         aria-label={label}
         aria-current={active ? 'page' : undefined}
+        {...warm}
       >
         {icon}
       </SidebarLink>

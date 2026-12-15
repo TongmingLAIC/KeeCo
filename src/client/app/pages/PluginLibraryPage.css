@@ -360,6 +360,9 @@
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-caption);
 }
+.plugin-directory-more {
+  margin-block: var(--keeco-space-3) 0;
+}
 .plugin-resource-list li {
   grid-template-columns: auto minmax(0, 1fr);
   align-items: start;

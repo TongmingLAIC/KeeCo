@@ -4,6 +4,7 @@ export {
   CommunityAuthorization,
   CommunityPluginDirectory,
   useCommunityConnection,
+  useCommunityMarketPrefetch,
   useCommunityTime,
   hubNames
 } from '@keeco/plugins/linkee-community/client';

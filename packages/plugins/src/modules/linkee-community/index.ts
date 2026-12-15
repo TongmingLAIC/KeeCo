@@ -50,8 +50,26 @@ const record = z.object({
 export const directoryQuery = z.object({
   locale: z.enum(['zh-CN', 'en']).default('zh-CN'),
   category: z.enum(['plugins', 'agents', 'skills', 'mcp']).default('plugins'),
-  q: z.string().trim().max(256).default('')
+  q: z.string().trim().max(256).default(''),
+  // The market loads incrementally: pure hubs page at the source, mixed hubs
+  // slice the read page here.
+  limit: z.preprocess(
+    (value) => (value === undefined || value === '' ? undefined : Number(value)),
+    z.number().int().min(1).max(200).default(200)
+  ),
+  offset: z.preprocess(
+    (value) => (value === undefined || value === '' ? undefined : Number(value)),
+    z.number().int().min(0).max(100_000).default(0)
+  )
 });
+export type CommunityDirectoryRow = {
+  id: string;
+  name: string;
+  summary: string;
+  tags: string[];
+  version: string | null;
+  detailUrl: string;
+};
 const catalog = z
   .array(
     z.object({
@@ -221,18 +239,27 @@ export class LinkeeCommunity {
       throw new CommunityError(502, '无法核对来源技能的社区归属，请重试。');
     }
   }
-  async search(actor: CommunityActor, { category, locale, q }: z.infer<typeof directoryQuery>) {
+  async search(
+    actor: CommunityActor,
+    { category, locale = 'zh-CN', q, limit, offset }: z.input<typeof directoryQuery>
+  ): Promise<{ items: CommunityDirectoryRow[]; total: number }> {
     await this.requireMarketAuthorization(actor);
+    const hub = category === 'agents' || category === 'skills' ? category : 'capabilities';
+    // Pure hubs page, filter and count at the source. The capabilities hub
+    // mixes kinds, so its page is read whole and sliced locally to keep the
+    // reported total exact.
+    const pagedRemotely = hub !== 'capabilities' && limit !== undefined;
     const query = new URLSearchParams({
-      hub: category === 'agents' || category === 'skills' ? category : 'capabilities',
+      hub,
       ...(category === 'mcp' ? { kind: 'plugin', protocol: 'mcp' } : {}),
       ...(q ? { q } : {}),
       locale,
-      sort: 'name'
+      sort: 'name',
+      ...(pagedRemotely ? { limit: String(limit), ...(offset ? { offset: String(offset) } : {}) } : {})
     });
     try {
       const { data, site } = await this.catalogRequest(actor, '/api/capabilities', query);
-      return catalogResponse
+      const rows = catalogResponse
         .parse(data)
         .filter((item) =>
           category === 'agents'
@@ -243,7 +270,7 @@ export class LinkeeCommunity {
                 ? item.kind === 'plugin' && item.protocol === 'mcp'
                 : ['plugin', 'platform'].includes(item.kind)
         )
-        .map((item) => {
+        .map((item): CommunityDirectoryRow => {
           const url = new URL(
             `/hub/${category === 'mcp' ? 'mcps' : category}/detail`,
             site.publicOrigin
@@ -258,6 +285,16 @@ export class LinkeeCommunity {
             detailUrl: url.href
           };
         });
+      if (!pagedRemotely) {
+        const start = typeof offset === 'number' ? offset : 0;
+        const page = typeof limit === 'number' ? rows.slice(start, start + limit) : rows;
+        return { items: page, total: rows.length };
+      }
+      const declared =
+        data && typeof data === 'object' && !Array.isArray(data)
+          ? (data as { total?: unknown }).total
+          : undefined;
+      return { items: rows, total: typeof declared === 'number' ? declared : rows.length };
     } catch {
       throw new CommunityError(502, '灵玑社区目录暂时无法读取，请重试。');
     }

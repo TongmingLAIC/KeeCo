@@ -446,7 +446,7 @@ export function createSessionCatalog(sources: CatalogSources): Search {
                 { tenantId: actor.tenantId, subjectId: actor.userId },
                 { category: directories[kind], locale: 'zh-CN', q: '' }
               )
-              .then((rows) =>
+              .then(({ items: rows }) =>
                 rows.map((row) => ({
                   kind,
                   id: row.id,

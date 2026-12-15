@@ -43,10 +43,11 @@ export function registerCommunityPluginCatalog(app: FastifyInstance, resolve: Re
     });
     routes.get('/api/v1/plugins/markets/community', async (request) => {
       const { actor, service } = await requireAccess(request);
-      return {
-        configured: true,
-        plugins: await service.search(actor, directoryQuery.parse(request.query))
-      };
+      const { items: plugins, total } = await service.search(
+        actor,
+        directoryQuery.parse(request.query)
+      );
+      return { configured: true, total, plugins };
     });
     routes.get('/api/v1/linkee-community', async (request) => {
       const access = await resolve(request);

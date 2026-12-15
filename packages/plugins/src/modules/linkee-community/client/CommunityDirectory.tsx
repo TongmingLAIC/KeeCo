@@ -1,11 +1,17 @@
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import type { ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import {
   CapabilityList,
   CapabilityListItem,
   CapabilityListSkeleton
 } from '@keeco/components/advanced/market/CapabilityList';
-import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  type InfiniteData,
+  type UseInfiniteQueryResult
+} from '@tanstack/react-query';
 import { ExternalLink, Bot } from 'lucide-react';
 import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
 import { Button, ContentState, GlobalTagList } from '@keeco/components/basic';
@@ -16,17 +22,33 @@ import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { CommunityAccount } from './CommunityAccount';
-import { hubNames, useCommunityConnection, useCommunityTime, type HubKind } from './connection';
-type CommunityPlugin = {
-  id: string;
-  name: string;
-  summary: string;
-  tags: string[];
-  version: string | null;
-  detailUrl: string;
-};
+import {
+  communityDirectoryPageSize,
+  communityDirectoryPath,
+  communityDirectoryQueryKey,
+  communityDirectoryStaleMs,
+  hubNames,
+  useCommunityConnection,
+  useCommunityTime,
+  type CommunityDirectoryPage,
+  type HubKind
+} from './connection';
+type CommunityPlugin = CommunityDirectoryPage['plugins'][number];
 
-type CommunityDirectoryData = { configured: boolean; plugins: CommunityPlugin[] };
+type CommunityDirectoryData = CommunityDirectoryPage;
+
+/**
+ * Search-as-you-type re-keys this query per keystroke; the term joins the key
+ * only after the input pauses so the hub chain is not re-fetched per character.
+ */
+function useDebouncedTerm(term: string) {
+  const [debounced, setDebounced] = useState(term);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebounced(term), 300);
+    return () => window.clearTimeout(timer);
+  }, [term]);
+  return debounced;
+}
 
 export function CommunityPluginDirectory({
   category,
@@ -47,27 +69,40 @@ export function CommunityPluginDirectory({
   const account = connection.data?.enabled ? connection.data.account : null;
   const canBrowse = !connection.isError && canAccessCommunityMarkets(connection.data, now);
   const locale = useInterfaceLanguage().startsWith('en') ? 'en' : 'zh-CN';
-  const query = useQuery({
-    queryKey: [
-      'community-plugin-directory',
-      authSubjectId(user),
-      user?.tenantId,
-      account?.id,
+  const term = useDebouncedTerm(search.trim());
+  const query = useInfiniteQuery({
+    queryKey: communityDirectoryQueryKey({
+      subjectId: authSubjectId(user),
+      tenantId: user?.tenantId,
+      accountId: account?.id,
       locale,
       category,
-      search.trim()
-    ],
-    queryFn: ({ signal }) =>
-      apiGet<CommunityDirectoryData>('/api/v1/plugins/markets/community', {
+      term
+    }),
+    queryFn: ({ signal, pageParam }) =>
+      apiGet<CommunityDirectoryData>(communityDirectoryPath, {
         signal,
-        query: { locale, category, q: search.trim() }
+        query: {
+          locale,
+          category,
+          ...(term ? { q: term } : {}),
+          limit: communityDirectoryPageSize,
+          offset: pageParam
+        }
       }),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, allPages) => {
+      const total = lastPage.total ?? lastPage.plugins.length;
+      const loaded = allPages.reduce((count, page) => count + page.plugins.length, 0);
+      return loaded < total ? loaded : undefined;
+    },
     enabled: canBrowse,
-    retry: false
+    retry: false,
+    staleTime: communityDirectoryStaleMs,
+    placeholderData: keepPreviousData
   });
-  const tags = new Set(
-    query.data?.plugins.flatMap((row) => row.tags.filter((tag) => !isProductTagLabel(tag)))
-  );
+  const plugins = query.data?.pages.flatMap((page) => page.plugins) ?? [];
+  const tags = new Set(plugins.flatMap((row) => row.tags.filter((tag) => !isProductTagLabel(tag))));
   if (group && search.trim() && !isProductTagLabel(group)) tags.add(group);
   return (
     <>
@@ -112,7 +147,7 @@ function DirectoryRows({
   clear
 }: {
   category: HubKind;
-  query: UseQueryResult<CommunityDirectoryData>;
+  query: UseInfiniteQueryResult<InfiniteData<CommunityDirectoryData>, Error>;
   group: string | null;
   search: string;
   clear: () => void;
@@ -120,9 +155,12 @@ function DirectoryRows({
   if (query.isError)
     return <LoadFailure title={copy('无法读取社区目录')} onRetry={query.refetch} />;
   if (!query.data) return <CapabilityListSkeleton heading label={copy('正在读取目录')} />;
-  if (!query.data.configured) return <ContentState title={copy('尚未配置灵玑社区来源')} />;
+  if (!query.data.pages[0]?.configured)
+    return <ContentState title={copy('尚未配置灵玑社区来源')} />;
+  const plugins = query.data.pages.flatMap((page) => page.plugins);
+  const total = query.data.pages[0]?.total ?? plugins.length;
   const term = search.trim().toLocaleLowerCase();
-  const rows = query.data.plugins.filter((row) => !group || row.tags.includes(group));
+  const rows = plugins.filter((row) => !group || row.tags.includes(group));
   if (!rows.length)
     return (
       <ContentState
@@ -161,9 +199,16 @@ function DirectoryRows({
           );
         })}
       </CapabilityList>
+      {query.hasNextPage && (
+        <p className="plugin-directory-more">
+          <Button onClick={() => void query.fetchNextPage()} disabled={query.isFetchingNextPage}>
+            {query.isFetchingNextPage ? copy('正在加载') : copy('加载更多')}
+          </Button>
+        </p>
+      )}
       <p className="plugin-directory-count">
         {copy(category === 'plugins' ? '共 {{count}} 个插件' : '共 {{count}} 项', {
-          count: rows.length
+          count: total
         })}
       </p>
     </div>

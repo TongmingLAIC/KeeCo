@@ -1,9 +1,13 @@
-import { useEffect, useState } from 'react';
-import type { LinkeeCommunityStatus as CommunityStatus } from '@keeco/contracts';
-import { useQuery } from '@tanstack/react-query';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  canAccessCommunityMarkets,
+  type LinkeeCommunityStatus as CommunityStatus
+} from '@keeco/contracts';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiGet } from '@keeco/shared/api/client';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
+import { useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 
 export const hubNames = {
   plugins: '灵玑 PluginHub',
@@ -14,6 +18,82 @@ export const hubNames = {
 export type HubKind = keyof typeof hubNames;
 export type Connection = CommunityStatus | { enabled: false };
 export const communityPath = '/api/v1/linkee-community';
+export const communityDirectoryPath = '/api/v1/plugins/markets/community';
+export const communityDirectoryPageSize = 50;
+export const communityDirectoryStaleMs = 120_000;
+export function communityDirectoryQueryKey(parts: {
+  subjectId: string | undefined;
+  tenantId: string | undefined;
+  accountId: string | undefined;
+  locale: string;
+  category: HubKind;
+  term: string;
+}) {
+  return [
+    'community-plugin-directory',
+    parts.subjectId,
+    parts.tenantId,
+    parts.accountId,
+    parts.locale,
+    parts.category,
+    parts.term
+  ];
+}
+export type CommunityDirectoryPage = {
+  configured: boolean;
+  plugins: {
+    id: string;
+    name: string;
+    summary: string;
+    tags: string[];
+    version: string | null;
+    detailUrl: string;
+  }[];
+  total?: number;
+};
+/**
+ * Warms the connection and first directory page while the pointer rests on the
+ * market entry, so the market main tab opens onto cached content. The
+ * connection gate runs first: an unlinked account has no directory to fetch.
+ */
+export function useCommunityMarketPrefetch() {
+  const { user } = useAuth();
+  const client = useQueryClient();
+  const locale = useInterfaceLanguage().startsWith('en') ? 'en' : 'zh-CN';
+  return useCallback(() => {
+    if (!user || user.unavailableFeatures?.includes('communityConnection')) return;
+    const subjectId = authSubjectId(user);
+    const key = ['linkee-community', subjectId, user.tenantId];
+    const cached = client.getQueryData<Connection>(key);
+    if (cached && !canAccessCommunityMarkets(cached)) return;
+    void client
+      .fetchQuery({
+        queryKey: key,
+        queryFn: ({ signal }) => apiGet<Connection>(communityPath, { signal }),
+        staleTime: 30_000
+      })
+      .then((status) => {
+        if (!canAccessCommunityMarkets(status)) return;
+        return client.ensureQueryData({
+          queryKey: communityDirectoryQueryKey({
+            subjectId,
+            tenantId: user.tenantId,
+            accountId: status.enabled ? status.account?.id : undefined,
+            locale,
+            category: 'plugins',
+            term: ''
+          }),
+          queryFn: ({ signal }) =>
+            apiGet<CommunityDirectoryPage>(communityDirectoryPath, {
+              signal,
+              query: { locale, category: 'plugins', limit: communityDirectoryPageSize, offset: 0 }
+            }),
+          staleTime: communityDirectoryStaleMs
+        });
+      })
+      .catch(() => undefined);
+  }, [client, user, locale]);
+}
 export function useCommunityConnection(enabled = true) {
   const { user } = useAuth();
   return useQuery<Connection>({
