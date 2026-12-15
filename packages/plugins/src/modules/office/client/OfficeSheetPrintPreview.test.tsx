@@ -101,7 +101,7 @@ it('sizes printed columns and rows by their stored widths and heights', () => {
   expect(firstBodyRow.style.height).toBe('30pt');
   // A 0 height is sheetFormatPr@zeroHeight collapsing a row, not a missing one.
   cleanup();
-  const zeroed = render(
+  render(
     <OfficeSheetPrintPreview
       sheet={{ ...sheet, rowHeights: { 1: 0 } } as XlsxSheet}
       cells={cells}
