@@ -2,7 +2,14 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
 import { App, Button, Menu } from '@keeco/components/basic';
 import { PanelLeft, Plus } from 'lucide-react';
-import { useMemo, useState, type ReactNode } from 'react';
+import {
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode
+} from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ApplicationGlyph } from '@keeco/components/basic/ApplicationGlyph';
 import { useAppFrame } from './AppFrame';
@@ -11,6 +18,23 @@ import { AppSearch, AppSearchButton } from './AppSearch';
 import './AppSidebar.css';
 import { UserTaskDefaultsSettings } from './UserTaskDefaultsSettings';
 import { DesktopUpdateButton } from '../components/DesktopUpdateButton';
+import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+
+/** Persisted drag width of the sidebar (px). Scoped key, unrelated to any
+    workspace layout storage; absent = the CSS default (10.5rem). */
+const SIDEBAR_WIDTH_KEY = 'keeco.app-sidebar.width';
+const SIDEBAR_MIN_WIDTH = 168; // 10.5rem
+const SIDEBAR_MAX_WIDTH = 352; // 22rem
+function readSidebarWidth(): number | undefined {
+  try {
+    const value = Number(localStorage.getItem(SIDEBAR_WIDTH_KEY));
+    return Number.isFinite(value) && value >= SIDEBAR_MIN_WIDTH && value <= SIDEBAR_MAX_WIDTH
+      ? value
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export function AppSidebar({
   collapsed,
@@ -35,6 +59,44 @@ export function AppSidebar({
   const frame = useAppFrame();
   const selectedKey = appNavSelectedKey(location.pathname, location.search);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [width, setWidth] = useState<number | undefined>(readSidebarWidth);
+  // The persisted width belongs to the desktop bar only; the narrow-viewport
+  // drawer keeps its own --app-mobile-sidebar-width, so the inline value and
+  // the drag handle both step aside there.
+  const compactViewport = useCompactViewport();
+  const drag = useRef<{ x: number; width: number } | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const onResizeStart = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    drag.current = { x: event.clientX, width: width ?? SIDEBAR_MIN_WIDTH };
+    setDragging(true);
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const onResizeMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!drag.current) return;
+    const next = Math.max(
+      SIDEBAR_MIN_WIDTH,
+      Math.min(SIDEBAR_MAX_WIDTH, drag.current.width + event.clientX - drag.current.x)
+    );
+    setWidth(next);
+  };
+  const onResizeEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!drag.current) return;
+    drag.current = null;
+    setDragging(false);
+    if (event.currentTarget.hasPointerCapture(event.pointerId))
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    setWidth((current) => {
+      try {
+        if (current === undefined) localStorage.removeItem(SIDEBAR_WIDTH_KEY);
+        else localStorage.setItem(SIDEBAR_WIDTH_KEY, String(current));
+      } catch {
+        /* Best-effort persistence. */
+      }
+      return current;
+    });
+  };
 
   function activateItem(item: AppRootNavItem) {
     if (item.to) {
@@ -73,7 +135,12 @@ export function AppSidebar({
       id="app-app-sidebar"
       className={`app-app-sidebar${collapsed ? ' is-collapsed' : ''}${
         mobileOpen ? ' is-mobile-open' : ''
-      }`}
+      }${dragging ? ' is-resizing' : ''}`}
+      style={
+        !collapsed && !compactViewport && width !== undefined
+          ? ({ '--app-app-sidebar-width': `${width}px` } as CSSProperties)
+          : undefined
+      }
       aria-label={interfaceCopy('业务导航')}
     >
       <div className={`app-app-sidebar-brand${embedded ? ' is-window-local' : ''}`}>
@@ -196,6 +263,30 @@ export function AppSidebar({
         onOpen={() => setSearchOpen(true)}
         onClose={() => setSearchOpen(false)}
       />
+      {!collapsed && (
+        <div
+          className="app-app-sidebar-resizer"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={interfaceCopy('调整侧栏宽度')}
+          title={interfaceCopy('拖动调整宽度；双击恢复默认')}
+          onPointerDown={onResizeStart}
+          onPointerMove={onResizeMove}
+          onPointerUp={onResizeEnd}
+          onPointerCancel={onResizeEnd}
+          onLostPointerCapture={onResizeEnd}
+          onDoubleClick={() => {
+            drag.current = null;
+            setDragging(false);
+            setWidth(undefined);
+            try {
+              localStorage.removeItem(SIDEBAR_WIDTH_KEY);
+            } catch {
+              /* Best-effort persistence. */
+            }
+          }}
+        />
+      )}
     </aside>
   );
 }

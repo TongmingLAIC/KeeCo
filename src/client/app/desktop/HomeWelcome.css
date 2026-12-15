@@ -15,10 +15,13 @@
 }
 .home-welcome-content {
   display: flex;
+  flex: none;
   flex-direction: column;
   gap: var(--keeco-space-8);
   width: min(100%, var(--keeco-width-form));
-  margin-block: clamp(var(--keeco-space-8), 16vh, calc(var(--keeco-space-12) * 3)) 0;
+  /* Center the welcome between the top edge and the composer; auto margins
+     collapse on their own once the content has to scroll. */
+  margin-block: auto;
 }
 .home-welcome-compose,
 .home-apps {

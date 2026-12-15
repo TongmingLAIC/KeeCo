@@ -271,10 +271,9 @@
 }
 .app-site-shell-in-window .app-app-sidebar {
   background: var(--app-surface, #fff);
-  --app-app-sidebar-width: 220px;
-}
-.app-site-shell-in-window .app-app-sidebar.is-collapsed {
-  --app-app-sidebar-width: 56px;
+  /* Width stays with AppSidebar.css (--app-app-sidebar-width): the in-window
+     shell previously forced 220px/56px here, which silently overrode the
+     sidebar's own default and drag-resized width. */
 }
 .app-site-shell-in-window .app-app-sidebar-brand.is-window-local .app-app-sidebar-logo {
   display: none;

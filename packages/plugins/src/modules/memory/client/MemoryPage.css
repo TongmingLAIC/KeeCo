@@ -11,6 +11,17 @@
   gap: var(--keeco-space-6);
   padding-bottom: var(--keeco-space-8);
 }
+.memory-catalog.memory-catalog-section {
+  box-sizing: border-box;
+  padding: var(--keeco-space-4) var(--catalog-gutter, var(--keeco-page-padding))
+    var(--keeco-space-8);
+}
+.resources-center-content .memory-catalog.memory-catalog-section {
+  padding: var(--keeco-space-4) var(--catalog-gutter) 0;
+}
+.capabilities-content .memory-catalog.memory-catalog-section {
+  padding: 0 0 var(--keeco-space-8);
+}
 .memory-catalog:has(> .content-state--fill) {
   display: flex;
   flex: 1;

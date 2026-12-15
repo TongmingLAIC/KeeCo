@@ -1,5 +1,5 @@
 .app-app-sidebar {
-  --app-app-sidebar-width: 15.75rem;
+  --app-app-sidebar-width: 10.5rem;
   --app-app-sidebar-item-pad: 10px;
   --app-app-sidebar-icon: 18px;
   --app-app-sidebar-icon-gap: 10px;
@@ -14,10 +14,39 @@
   padding: 10px 8px 10px;
   background: var(--app-surface, #ffffff);
   box-sizing: border-box;
+  position: relative;
 }
 
 .app-app-sidebar.is-collapsed {
   --app-app-sidebar-width: 4.35rem;
+}
+
+/* Drag handle on the sidebar's right edge: a 6px hot zone that reads as part
+   of the seam; the sidebar itself stays untouched while dragging. */
+.app-app-sidebar-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -3px;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 5;
+}
+
+.app-app-sidebar.is-resizing {
+  user-select: none;
+}
+
+.app-app-sidebar.is-resizing .app-app-sidebar-resizer {
+  background: var(--keeco-color-primary, #4f46e5);
+  opacity: 0.25;
+}
+
+@media (max-width: 800px) {
+  .app-app-sidebar-resizer {
+    display: none;
+  }
 }
 
 .app-app-sidebar-brand {

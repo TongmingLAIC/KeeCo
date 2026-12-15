@@ -82,9 +82,17 @@ export function resolveAppearanceFontSizePx(
   return appearanceFontSizePxMap[level] ?? appearanceFontSizePxMap[defaultAppearanceFontSizeLevel];
 }
 
-/** UI chrome has three sizes. Reading content keeps its own comfortable rhythm. */
+/** UI chrome role sizes: labels sit between caption and body, sections step
+    above body, process text matches labels. Reading content keeps its own
+    comfortable rhythm. */
 export function createInterfaceTypeScale(body: number) {
-  return { body, caption: Math.max(12, body - 2), title: body + 6 };
+  return {
+    body,
+    caption: Math.max(12, body - 2),
+    label: Math.max(12, body - 1),
+    section: body + 2,
+    title: body + 6
+  };
 }
 
 export function createTypographyCssVars(
@@ -102,15 +110,15 @@ export function createTypographyCssVars(
     '--keeco-leading-content': `${fontSizePx + 12}px`,
     '--keeco-font-control': `${fontSizePx}px`,
     '--keeco-leading-control': `${fontSizePx + 6}px`,
-    '--keeco-font-process': `${type.caption}px`,
+    '--keeco-font-process': `${type.label}px`,
     '--keeco-leading-process': `${fontSizePx + 10}px`,
     '--keeco-font-caption': `${type.caption}px`,
     '--keeco-leading-caption': `${Math.max(18, fontSizePx + 4)}px`,
-    '--keeco-font-label': `${type.body}px`,
+    '--keeco-font-label': `${type.label}px`,
     '--keeco-leading-label': `${fontSizePx + 8}px`,
     '--keeco-font-body': `${fontSizePx}px`,
     '--keeco-leading-body': `${fontSizePx + 8}px`,
-    '--keeco-font-section': `${type.body}px`,
+    '--keeco-font-section': `${type.section}px`,
     '--keeco-leading-section': `${fontSizePx + 8}px`,
     '--keeco-font-title': `${type.title}px`,
     '--keeco-leading-title': `${fontSizePx + 14}px`,

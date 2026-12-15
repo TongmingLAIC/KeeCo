@@ -11,13 +11,13 @@
   --keeco-color-on-media: #ffffff;
   --keeco-font-caption: 12px;
   --keeco-leading-caption: 18px;
-  --keeco-font-label: var(--keeco-font-body);
+  --keeco-font-label: 13px;
   --keeco-leading-label: var(--keeco-leading-body);
   --keeco-font-body: 14px;
   --keeco-leading-body: 22px;
   --keeco-font-content: 15px;
   --keeco-leading-content: 26px;
-  --keeco-font-section: var(--keeco-font-body);
+  --keeco-font-section: 16px;
   --keeco-leading-section: var(--keeco-leading-body);
   --keeco-font-title: 20px;
   --keeco-leading-title: 28px;
@@ -26,7 +26,7 @@
   /* Conversation-specific: single-line controls and run process text. */
   --keeco-font-control: var(--keeco-font-body);
   --keeco-leading-control: 20px;
-  --keeco-font-process: var(--keeco-font-caption);
+  --keeco-font-process: 13px;
   --keeco-leading-process: 24px;
 
   --keeco-weight-regular: 400;
