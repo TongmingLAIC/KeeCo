@@ -105,14 +105,18 @@ export function useWorkspaceMainTabHost(workspace: WorkspaceMainTabHostWorkspace
       const existing = latest.current.tabs.find(
         (tab): tab is Extract<WorkspaceMainTab, { kind: 'market' }> => tab.kind === 'market'
       );
+      const requested =
+        request.category && isMarketCategory(request.category) ? request.category : undefined;
+      // A request newer than the tab's applied version steers the category; a
+      // replay of the same pending request (remount/host re-entry) keeps the
+      // category the user last chose in the tab.
+      const applied = requested !== undefined && request.id > (existing?.categoryVersion ?? 0);
       latest.current.open({
         key: MARKET_TAB_KEY,
         kind: 'market',
         title: interfaceCopy('能力市场'),
-        category:
-          request.category && isMarketCategory(request.category)
-            ? request.category
-            : (existing?.category ?? MARKET_CATEGORY_DEFAULT),
+        category: applied ? requested : (existing?.category ?? MARKET_CATEGORY_DEFAULT),
+        categoryVersion: applied ? request.id : (existing?.categoryVersion ?? 0),
         // The seed is only a deep link's remount trigger; a plain reopen drops it.
         ...(request.seed ? { seed: request.seed } : {})
       });
@@ -180,10 +184,12 @@ const OUTSIDE_ROUTER = null as unknown as ComponentProps<
 
 function MainTabMarket({
   category,
+  categoryVersion = 0,
   seed,
   onCategoryChange
 }: {
   category: string;
+  categoryVersion?: number;
   seed?: string;
   onCategoryChange: (category: string) => void;
 }) {
@@ -191,7 +197,11 @@ function MainTabMarket({
     <UNSAFE_LocationContext.Provider value={OUTSIDE_ROUTER}>
       <MemoryRouter key={seed ?? ''} initialEntries={[`/market/${category}${seed ? '?' + seed : ''}`]}>
         <CapabilitiesPage embedded />
-        <MarketCategorySync category={category} onCategoryChange={onCategoryChange} />
+        <MarketCategorySync
+          category={category}
+          categoryVersion={categoryVersion}
+          onCategoryChange={onCategoryChange}
+        />
       </MemoryRouter>
     </UNSAFE_LocationContext.Provider>
   );
@@ -200,31 +210,32 @@ function MainTabMarket({
 /** Keeps the tab's category state and the tab's private router in step. */
 function MarketCategorySync({
   category,
+  categoryVersion,
   onCategoryChange
 }: {
   category: string;
+  categoryVersion: number;
   onCategoryChange: (category: string) => void;
 }) {
   const location = useLocation();
   const navigate = useNavigate();
   const current = capabilitySection(location.pathname)?.key;
   const reported = useRef<string | undefined>(current);
-  const external = useRef<string | undefined>(current);
+  const appliedVersion = useRef(categoryVersion);
   useEffect(() => {
     if (current && current !== reported.current) {
       reported.current = current;
       onCategoryChange(current);
     }
   }, [current, onCategoryChange]);
-  // The category prop lags one render behind the tab's own navigation; only a
-  // category the tab itself never navigated to may steer the router, or the
-  // stale prop would navigate the tab back and forth forever.
+  // The category prop lags one render behind the tab's own navigation. Only an
+  // explicitly versioned request may steer the router; an unversioned echo of
+  // a previous report must not navigate the tab back and forth.
   useEffect(() => {
-    if (current && current !== category && category !== external.current) {
-      external.current = category;
-      navigate(`/market/${category}`, { replace: true });
-    }
-  }, [category, current, navigate]);
+    if (categoryVersion === appliedVersion.current) return;
+    appliedVersion.current = categoryVersion;
+    if (current && current !== category) navigate(`/market/${category}`, { replace: true });
+  }, [category, categoryVersion, current, navigate]);
   return null;
 }
 
@@ -245,7 +256,12 @@ export function WorkspaceMainTabView({
 }) {
   if (tab.kind === 'market')
     return (
-      <MainTabMarket category={tab.category} seed={tab.seed} onCategoryChange={onCategoryChange} />
+      <MainTabMarket
+        category={tab.category}
+        categoryVersion={tab.categoryVersion}
+        seed={tab.seed}
+        onCategoryChange={onCategoryChange}
+      />
     );
   if (!tab.projectId)
     return (
