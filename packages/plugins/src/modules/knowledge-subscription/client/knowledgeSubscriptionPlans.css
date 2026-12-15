@@ -232,19 +232,16 @@
   align-items: center;
   gap: var(--keeco-space-3);
 }
-/* The narration proof sits beside its button at the same size. It takes the room
-   its text needs and only wraps as a whole when the row is too narrow; a basis
-   of zero would squeeze it to one character wide and stack it vertically. */
-.knowledge-verify-row {
-  flex-wrap: wrap;
-  gap: var(--keeco-space-3);
+/* The narration proof: a button row, then the proof as a block of its own under
+   it. It is not a flex item beside the button at all, so it can never be
+   squeezed into the room the button leaves nor share a row with it. */
+.knowledge-verify {
+  display: grid;
+  gap: var(--keeco-space-2);
 }
 .knowledge-verify-status {
-  flex: 1 1 auto;
-  /* As wide as its sentence, so it is never squeezed to a column of characters,
-     but never past the row either: a sentence longer than the row wraps normally. */
-  min-width: min(max-content, 100%);
-  max-width: 100%;
+  display: block;
+  width: 100%;
   font-size: var(--keeco-font-body);
   line-height: var(--keeco-leading-body);
   color: var(--keeco-color-text-secondary);
@@ -253,7 +250,7 @@
   color: var(--keeco-color-text-heading);
 }
 /* Wide enough for its label beside the loading icon, so a click never wraps it. */
-.knowledge-verify-row .keeco-button {
+.knowledge-verify .keeco-button {
   flex: none;
   min-width: 8.5em;
   white-space: nowrap;

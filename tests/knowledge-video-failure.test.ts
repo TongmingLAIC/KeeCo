@@ -53,7 +53,9 @@ const answer = { content: JSON.stringify({ segments: ['第一句口播', '第二
 const failingVideo = async (
   error: unknown,
   logged: string[] = [],
-  video: { available: boolean } | 'absent' = { available: true },
+  video: { available: boolean; code?: string; message?: string } | 'absent' = {
+    available: true
+  },
   calls: string[] = [],
   // Each `model.chat` call consumes the next answer; the last one repeats.
   answers: { content: string }[] = [answer],
@@ -328,6 +330,27 @@ it('stops before any narration when the host says video is unavailable', async (
   expect(message(result)).toContain('FFmpeg');
   // Asked first, and nothing expensive was started once the answer was no.
   expect(calls[0]).toBe('video.availability');
+  expect(calls).not.toContain('artifacts.context');
+  expect(calls).not.toContain('model.chat');
+  expect(calls).not.toContain('speech.synthesize');
+  expect(calls).not.toContain('video.render');
+});
+
+it('stops before the script is drafted when the host says the narration voice is not ready', async () => {
+  const calls: string[] = [];
+  const reason =
+    '当前的语音模型和音色还没有验证。请到「能力 → 插件 → 知识订阅」页面的“视频配音”区域点击“验证配音”，通过后再生成视频。';
+  const result = await failingVideo(
+    new Error('must not be reached'),
+    [],
+    { available: false, code: 'app_host_speech_unverified', message: reason },
+    calls
+  );
+  expect(result.isError).toBe(true);
+  // The host's own reason is relayed as is, not replaced by the FFmpeg guidance.
+  expect(message(result)).toBe(reason);
+  expect(calls[0]).toBe('video.availability');
+  // The narration script is the expensive step; it was never drafted.
   expect(calls).not.toContain('artifacts.context');
   expect(calls).not.toContain('model.chat');
   expect(calls).not.toContain('speech.synthesize');

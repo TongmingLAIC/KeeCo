@@ -80,6 +80,13 @@ export interface ProtocolIngress {
   readonly path: string;
 }
 
+/**
+ * How narration captions are timed for a speech-synthesis protocol. Declared
+ * once here; the host speech port reads the declaration and never infers a
+ * caption style from what a particular response happened to contain.
+ */
+export type SpeechCueStyle = 'segment-duration' | 'word-timeline';
+
 export interface ProtocolDescriptor {
   readonly id: ModelProtocol;
   readonly registeredEndpoint?: true;
@@ -87,6 +94,8 @@ export interface ProtocolDescriptor {
   readonly contract?: string;
   readonly transport?: 'websocket';
   readonly role: ProtocolRole;
+  /** Required for `role: 'audio'` synthesis protocols; absent elsewhere. */
+  readonly speechCues?: SpeechCueStyle;
   /** Path relative to the versioned provider base. Gemini uses a model verb. */
   readonly path: string;
   readonly encoding: RequestEncoding;
@@ -429,6 +438,7 @@ export const PROTOCOL_CATALOG: readonly ProtocolDescriptor[] = [
     id: 'openai.audio.speech',
     contract: 'model.audio.synthesize',
     role: 'audio',
+    speechCues: 'segment-duration',
     path: '/audio/speech',
     encoding: 'json',
     response: 'binary',
@@ -439,6 +449,42 @@ export const PROTOCOL_CATALOG: readonly ProtocolDescriptor[] = [
     modelClient: false,
     ingress: languageIngress('/audio/speech'),
     operations: [{ name: 'inference', path: '/audio/speech', billable: true }],
+    nativeClients: []
+  },
+  {
+    id: 'volcengine.tts.http',
+    role: 'audio',
+    speechCues: 'word-timeline',
+    // Host-only: the trusted desktop boundary calls this directly and assembles
+    // the streamed JSON into one MP3, so there is no gateway ingress to expose.
+    path: '/api/v3/tts/unidirectional',
+    encoding: 'json',
+    response: 'json',
+    streaming: true,
+    nonStreaming: false,
+    tools: false,
+    modalities: ['audio', 'text'],
+    modelClient: false,
+    ingress: [],
+    operations: [],
+    nativeClients: []
+  },
+  {
+    id: 'volcengine.tts-3.http',
+    role: 'audio',
+    speechCues: 'word-timeline',
+    // Host-only like the 2.0 protocol above; the voice is a path segment that
+    // the trusted host fills in per request.
+    path: '/api/v3/text-to-speech/{voice}/streaming',
+    encoding: 'json',
+    response: 'json',
+    streaming: true,
+    nonStreaming: false,
+    tools: false,
+    modalities: ['audio', 'text'],
+    modelClient: false,
+    ingress: [],
+    operations: [],
     nativeClients: []
   },
   {

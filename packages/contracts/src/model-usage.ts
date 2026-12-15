@@ -33,6 +33,11 @@ export interface ModelUsageHistoryRow {
   cacheWriteTokens: number | null;
   reasoningTokens: number | null;
   totalTokens: number | null;
+  /**
+   * Characters billed for a speech synthesis, which has no tokens. Present only
+   * for a record metered in characters; the page shows them in the input column.
+   */
+  characters: number | null;
   costDecimal: string | null;
   currency: string | null;
 }

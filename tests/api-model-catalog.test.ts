@@ -1438,6 +1438,55 @@ describe('model catalog API', () => {
 
   // Saved narration voices are keyed by catalog model id. Only a deleted speech
   // model reports to the hook: a chat model has no voices to forget.
+  it('reports a deleted Volcengine speech model to the voice hook as well', async () => {
+    const forgotten: string[] = [];
+    const app = await server({ impl: async () => Response.json({ data: [] }) }, undefined, {
+      onSpeechModelRemoved: async (_request, modelId) => {
+        forgotten.push(modelId);
+      }
+    });
+    const provider = (
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/self/v1/maas/providers',
+          headers: userA,
+          payload: {
+            providerKey: 'volc',
+            name: 'Volcengine',
+            baseUrl: 'https://openspeech.bytedance.com/api/v3',
+            apiKey: 'volc-key'
+          }
+        })
+      ).json() as { data: { id: string } }
+    ).data;
+    const speech = (
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/self/v1/maas/models',
+          headers: userA,
+          payload: {
+            providerId: provider.id,
+            modelId: 'volc:seed-tts-2.0',
+            upstreamModelId: 'seed-tts-2.0',
+            name: 'seed-tts-2.0',
+            protocol: 'volcengine.tts.http'
+          }
+        })
+      ).json() as { data: { id: string } }
+    ).data;
+
+    const removed = await app.inject({
+      method: 'POST',
+      url: `/api/self/v1/maas/models/delete?id=${speech.id}`,
+      headers: userA
+    });
+    expect(removed.statusCode).toBe(200);
+    expect(forgotten).toEqual([speech.id]);
+    await app.close();
+  });
+
   it('reports a deleted speech model, and only a speech model, to the voice hook', async () => {
     const forgotten: string[] = [];
     const app = await server({ impl: async () => Response.json({ data: [] }) }, undefined, {

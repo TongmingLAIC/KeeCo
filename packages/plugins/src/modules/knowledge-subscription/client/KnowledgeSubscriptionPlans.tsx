@@ -44,6 +44,54 @@ const removeVoicePath = '/api/v1/knowledge-subscription/speech-voices/remove';
 const voicesPath = '/api/v1/knowledge-subscription/speech-voices';
 const hostSettingsPath = '/api/v1/knowledge-subscription/host-settings';
 
+/**
+ * Opens a session that carries only what one settings box can change. The
+ * narration box needs every narration tool: choosing a voice leads to proving
+ * it, and a voice the person no longer wants has to be removable in that talk.
+ */
+const SPEECH_SESSION_OPERATIONS = [
+  'knowledge.speech.get',
+  'knowledge.speech.save',
+  'knowledge.speech.verify',
+  'knowledge.speech.voice.remove'
+] as const;
+const CDN_SESSION_OPERATIONS = ['knowledge.config.get', 'knowledge.config.save'] as const;
+/** Subscription plans only: narration has its own box and its own session. */
+const PLAN_SESSION_OPERATIONS = [
+  'knowledge.plans.list',
+  'knowledge.plans.save',
+  'knowledge.plans.remove',
+  'knowledge.sources.preview',
+  'knowledge.sources.add',
+  'knowledge.sources.update',
+  'knowledge.sources.remove',
+  'knowledge.config.get',
+  'knowledge.config.save'
+] as const;
+const SPEECH_SESSION_PROMPT =
+  '帮我配置视频配音，先看看现在有哪些语音模型和音色，现在用的模型和音色是什么。';
+const CDN_SESSION_PROMPT = '帮我配置放行的配图 CDN，先看看现在已经放行了哪些域名。';
+const PLAN_SESSION_PROMPT = '帮我配置知识订阅方案，先看看有哪些新闻来源和已有方案。';
+
+/** A session opened from one settings box, carrying only that box's operations. */
+function configureInSession(
+  go: (to: string, options: { state: object }) => void,
+  operations: readonly string[],
+  launchPrompt: string
+): void {
+  go('/session', {
+    state: {
+      launchPrompt,
+      sessionPlugins: [
+        {
+          cordis: { sourceNamespace: 'bundled', packageKey: 'knowledge-subscription' },
+          operations: [...operations]
+        }
+      ]
+    }
+  });
+}
+
 export interface SpeechPrefs {
   provider: 'gateway-tts' | 'macos-speech';
   modelId: string;
@@ -133,6 +181,7 @@ type Draft = Pick<SubscriptionPlan, 'name' | 'sources' | 'focus'>;
 function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
   const { user } = useAuth();
   const client = useQueryClient();
+  const go = useNavigate();
   const fieldId = useId();
   const prefsKey = [speechPath, authSubjectId(user)] as const;
   const prefs = useQuery({
@@ -290,7 +339,22 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
   if (!videoAvailable) return null;
   return (
     <section className="knowledge-settings" aria-label={copy('视频配音')}>
-      <h2>{copy('视频配音')}</h2>
+      <PluginDetailSectionHeading
+        title={copy('视频配音')}
+        actions={
+          <Button
+            variant="outlined"
+            icon={<MessageSquare size={16} />}
+            disabled={!videoAvailable}
+            aria-label={copy('在会话中配置视频配音')}
+            onClick={() =>
+              configureInSession(go, SPEECH_SESSION_OPERATIONS, copy(SPEECH_SESSION_PROMPT))
+            }
+          >
+            {copy('在会话中配置')}
+          </Button>
+        }
+      />
       <div className="knowledge-settings-fields">
         <div className="knowledge-settings-field">
           <label id={fieldId + '-provider'}>{copy('配音方式')}</label>
@@ -411,15 +475,20 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
           )}
         </div>
         {gateway && (
-          <div className="knowledge-settings-actions knowledge-verify-row">
-            <Button
-              variant="outlined"
-              loading={verifying}
-              disabled={saving || !!providerPreview || !savedVoice}
-              onClick={() => void verify()}
-            >
-              {copy('验证配音')}
-            </Button>
+          <div className="knowledge-verify">
+            <div className="knowledge-settings-actions">
+              <Button
+                variant="outlined"
+                loading={verifying}
+                disabled={saving || !!providerPreview || !savedVoice}
+                onClick={() => void verify()}
+              >
+                {copy('验证配音')}
+              </Button>
+            </div>
+            {/* A block of its own, outside the button's flex row: whatever the
+                button's width or the sentence's length, this is always one full
+                line under it. */}
             <span className="knowledge-verify-status" data-verified={prefs.data?.verified}>
               {verifying
                 ? copy('正在验证…')
@@ -562,6 +631,7 @@ function HostSettings() {
 function KnowledgeNetworkSettings() {
   const { user } = useAuth();
   const client = useQueryClient();
+  const go = useNavigate();
   const settings = useQuery({
     queryKey: [hostSettingsPath, authSubjectId(user)],
     queryFn: ({ signal }) => apiGet<KnowledgeHostSettings>(hostSettingsPath, { signal }),
@@ -607,7 +677,19 @@ function KnowledgeNetworkSettings() {
   const fieldId = useId();
   return (
     <section className="knowledge-settings" aria-label={copy('放行的配图CDN')}>
-      <h2>{copy('放行的配图CDN')}</h2>
+      <PluginDetailSectionHeading
+        title={copy('放行的配图CDN')}
+        actions={
+          <Button
+            variant="outlined"
+            icon={<MessageSquare size={16} />}
+            aria-label={copy('在会话中配置放行的配图 CDN')}
+            onClick={() => configureInSession(go, CDN_SESSION_OPERATIONS, copy(CDN_SESSION_PROMPT))}
+          >
+            {copy('在会话中配置')}
+          </Button>
+        }
+      />
       <small className="knowledge-network-intro" id={fieldId + '-hosts-help'}>
         {copy('放行的域名供所有订阅方案使用。手动添加时只填主机名。')}
       </small>
@@ -818,38 +900,7 @@ export function KnowledgePlanManager() {
                 icon={<MessageSquare size={16} />}
                 disabled={!plans.data}
                 onClick={() =>
-                  go('/session', {
-                    state: {
-                      launchPrompt: copy('帮我配置知识订阅方案，先看看有哪些新闻来源和已有方案。'),
-                      sessionPlugins: [
-                        {
-                          cordis: {
-                            sourceNamespace: 'bundled',
-                            packageKey: 'knowledge-subscription'
-                          },
-                          operations: [
-                            'knowledge.plans.list',
-                            'knowledge.plans.save',
-                            'knowledge.plans.remove',
-                            'knowledge.sources.preview',
-                            'knowledge.sources.add',
-                            'knowledge.sources.update',
-                            'knowledge.sources.remove',
-                            'knowledge.config.get',
-                            'knowledge.config.save',
-                            ...(plans.data?.videoAvailable
-                              ? [
-                                  'knowledge.speech.get',
-                                  'knowledge.speech.save',
-                                  'knowledge.speech.verify',
-                                  'knowledge.speech.voice.remove'
-                                ]
-                              : [])
-                          ]
-                        }
-                      ]
-                    }
-                  })
+                  configureInSession(go, PLAN_SESSION_OPERATIONS, copy(PLAN_SESSION_PROMPT))
                 }
               >
                 {copy('在会话中配置')}
@@ -927,9 +978,7 @@ export function KnowledgePlanManager() {
                       go('/session', {
                         state: {
                           launchPrompt: copy('用「{{v0}}」生成本期简报。', { v0: plan.name }),
-                          sessionPlugins: [
-                            knowledgePlanSelection(plan.id, plans.data?.videoAvailable)
-                          ]
+                          sessionPlugins: [knowledgePlanSelection(plan.id)]
                         }
                       })
                     }

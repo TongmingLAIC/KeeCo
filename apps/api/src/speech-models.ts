@@ -1,3 +1,4 @@
+import { boundGatewayTtsProtocol } from './gateway-tts.js';
 import type { EnterpriseSpeechBinding } from './enterprise-speech-binding.js';
 import { SpeechUsage } from './speech-usage.js';
 import type { UsageMeter } from '@keeco/usage';
@@ -38,8 +39,6 @@ const unavailable = () =>
 
 export { guardSpeechStream } from '@keeco/asr/portable';
 
-export const TTS_SPEECH_PROTOCOL = 'openai.audio.speech';
-
 /** Authorized TTS routes for the knowledge-subscription voice picker. */
 export async function listTtsSpeechModels(
   deps: { store: ModelCatalogStore; policy: ModelAccessPolicy },
@@ -50,13 +49,16 @@ export async function listTtsSpeechModels(
     [];
   for (const tenantId of new Set(subjects.map((subject) => subject.tenantId))) {
     for (const model of await deps.store.listModels(tenantId, {})) {
+      // The protocol is the one the model's route was bound to; it is read, not tried.
+      const protocol = await boundGatewayTtsProtocol(deps.store, model);
+      if (!protocol) continue;
       try {
         const binding = await resolveAuthorizedModel(
           deps.store,
           deps.policy,
           actor,
           model.id,
-          TTS_SPEECH_PROTOCOL
+          protocol
         );
         result.push({
           modelId: model.id,

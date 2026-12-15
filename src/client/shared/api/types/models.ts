@@ -289,7 +289,6 @@ export interface SelfMaasCatalogView extends CatalogView {
 export type PriceCurrency = 'CNY' | 'USD';
 
 export type ModelSource = 'open' | 'closed' | 'unknown';
-
 import type { ModelProtocol } from '@keeco/contracts/model-protocol';
 
 export type { ModelProtocol };

@@ -582,7 +582,6 @@ export class KnowledgeSubscriptionPlans {
     };
     const binding = await this.plugin.resolve(principal);
     if (!binding) return [];
-    const videoAvailable = await this.videoAvailable();
     return this.plugin.withCommit(principal, binding, async () => {
       const { rows } = await this.db.query(
         'SELECT id,name FROM knowledge_subscription_plans WHERE owner_id=? ORDER BY name,id',
@@ -591,7 +590,7 @@ export class KnowledgeSubscriptionPlans {
       return rows.map((row) => ({
         id: String(row.id),
         name: String(row.name),
-        selection: knowledgePlanSelection(String(row.id), videoAvailable)
+        selection: knowledgePlanSelection(String(row.id))
       }));
     });
   }
@@ -965,8 +964,8 @@ export class KnowledgeSubscriptionPlans {
    * Forgets every saved voice of a speech model the person removed from the
    * catalog. Voices are keyed by the catalog model id, which is never reused, so
    * the records could not match a model added later; leaving them would only
-   * keep a dangling narration choice. Runs without the voice lock: the model is
-   * already gone, so there is no choice left to protect.
+   * keep a dangling narration choice. Runs under the voice lock: a voice save
+   * that is still in flight must finish first, or it would write the rows back.
    */
   async forgetSpeechModel(actor: LocalActor, modelId: string): Promise<void> {
     await this.coordinateVoiceChange(actor, () =>

@@ -461,14 +461,20 @@ export async function createPluginEngine({ configuration }) {
           // Ask the host whether video is possible right now. The host re-reads
           // the plugin page settings and checks the files on every call, so a
           // path cleared on the page or deleted afterwards stops the video
-          // here, before any narration is synthesized. A host that cannot
-          // answer is treated the same as "no": the stale snapshot is never
-          // trusted to start a render.
-          const available = await host.call('video.availability', {}).then(
-            (answer) => answer?.available === true,
-            () => false
+          // here, before any narration is synthesized. It also checks the
+          // narration voice here, so an unproven voice stops the video before
+          // its script is drafted. A host that cannot answer is treated the
+          // same as "no": the stale snapshot is never trusted to start a render.
+          const answer = await host.call('video.availability', {}).then(
+            (value) => value,
+            () => undefined
           );
-          if (!available) throw Error('knowledge_video_host_unavailable');
+          if (answer?.available !== true) {
+            // The host names the real reason when it is not the FFmpeg paths.
+            if (typeof answer?.code === 'string' && typeof answer?.message === 'string')
+              throw Object.assign(Error(answer.code), { userGuidance: answer.message });
+            throw Error('knowledge_video_host_unavailable');
+          }
           const { generateVideo } = await import('./video.mjs');
           return await generateVideo({ host, configuration, signal: callerSignal, assertCurrent });
         } catch (error) {

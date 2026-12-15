@@ -24,7 +24,11 @@ import { z } from 'zod';
 import { type LocalActor } from './app-core.js';
 import { synthesizeApplicationSpeech } from './application-host-speech.js';
 import type { DocumentHostAttachments } from './document-attachments.js';
-import { gatewayTtsSynthesize, resolveGatewayTts } from './gateway-tts.js';
+import {
+  gatewayTtsSynthesize,
+  gatewayTtsSynthesizeTimeline,
+  resolveGatewayTts
+} from './gateway-tts.js';
 import {
   renderHostVideo,
   type HostVideoRenderInput,
@@ -266,10 +270,41 @@ export function createLocalPluginEngines(host: LocalPluginEngineHost): PluginEng
           readArtifact: (id) => briefContext.read(id),
           // The sandboxed adapter asks before starting a video, so it can
           // stop early when the page cleared the paths or the files went
-          // away instead of failing after narration was synthesized.
+          // away instead of failing after narration was synthesized. The
+          // narration voice is checked here too, for the same reason: an
+          // unproven voice must stop the video before its script is drafted.
           videoAvailability: async () => {
             if (!host.knowledgeHost) throw new Error('app_host_capability_unavailable');
-            return { available: Boolean(await host.knowledgeHost.videoPaths()) };
+            if (!(await host.knowledgeHost.videoPaths())) return { available: false };
+            const prefs = await host.knowledgePlans?.speechPrefs(owner).catch(() => null);
+            if (!prefs) return { available: true };
+            const configuration = registration.configuration;
+            const provider = prefs.provider ?? configuration['speechProvider'];
+            const voice = prefs.voice ?? configuration['speechVoice'] ?? '';
+            if (!voice)
+              return {
+                available: false,
+                code: 'app_host_speech_unavailable',
+                message:
+                  '更换配音方式或语音模型后尚未选择音色。请到「能力 → 插件 → 知识订阅」页面的“视频配音”区域（或会话中说“配置配音”）选择音色后再生成视频。'
+              };
+            if (
+              provider === 'gateway-tts' &&
+              host.knowledgePlans &&
+              !(await host.knowledgePlans.narrationVerified(
+                owner.ownerId,
+                provider,
+                prefs.modelId ?? configuration['speechTtsModel'] ?? '',
+                voice
+              ))
+            )
+              return {
+                available: false,
+                code: 'app_host_speech_unverified',
+                message:
+                  '当前的语音模型和音色还没有验证。请到「能力 → 插件 → 知识订阅」页面的“视频配音”区域点击“验证配音”，通过后再生成视频。'
+              };
+            return { available: true };
           },
           videoRender: async (value) => {
             // Read the live settings, never the registration snapshot:
@@ -326,34 +361,44 @@ export function createLocalPluginEngines(host: LocalPluginEngineHost): PluginEng
             }
             const effectiveVoice = voice || (provider === 'gateway-tts' ? 'Cherry' : 'Tingting');
             let gatewayTts;
+            let timelineVoice;
             if (
               provider === 'gateway-tts' &&
               ttsModel &&
               host.secrets &&
               host.catalogServices.get()?.catalog
             ) {
-              const resolved = await resolveGatewayTts(
-                {
-                  store: host.catalogServices.get()!.catalog,
-                  credentials: new ProviderCredentialResolver(await host.secrets.box()),
-                  principal: { tenantId: owner.tenantId, userId: owner.userId }
-                },
-                ttsModel
+              // Admission, tracing and billing come from the same governance the
+              // other local model ports use; only the three narration needs are taken.
+              const { quotaGuard, traceSink, usageMeter } = await localModelGovernance(
+                host.database
               );
-              if (resolved)
-                gatewayTts = {
+              const ttsOptions = {
+                store: host.catalogServices.get()!.catalog,
+                credentials: new ProviderCredentialResolver(await host.secrets.box()),
+                principal: { tenantId: owner.tenantId, userId: owner.userId },
+                quotaGuard,
+                traceSink,
+                usageMeter
+              };
+              const resolved = await resolveGatewayTts(ttsOptions, ttsModel);
+              if (resolved) {
+                const voice = {
                   modelId: resolved.binding.route.upstreamModelId,
-                  voice: effectiveVoice,
-                  synthesize: gatewayTtsSynthesize(
-                    {
-                      store: host.catalogServices.get()!.catalog,
-                      credentials: new ProviderCredentialResolver(await host.secrets.box()),
-                      principal: { tenantId: owner.tenantId, userId: owner.userId }
-                    },
-                    resolved.binding
-                  )
+                  voice: effectiveVoice
                 };
-              else {
+                // The caption style is whatever the route's protocol declared.
+                if (resolved.speechCues === 'word-timeline')
+                  timelineVoice = {
+                    ...voice,
+                    synthesizeTimeline: gatewayTtsSynthesizeTimeline(ttsOptions, resolved.binding)
+                  };
+                else
+                  gatewayTts = {
+                    ...voice,
+                    synthesize: gatewayTtsSynthesize(ttsOptions, resolved.binding)
+                  };
+              } else {
                 // A selected model that no longer resolves must surface as an
                 // actionable speech error, not a generic backend failure.
                 throw Object.assign(new Error('app_host_speech_route_changed'), {
@@ -376,7 +421,8 @@ export function createLocalPluginEngines(host: LocalPluginEngineHost): PluginEng
               },
               signal: input.signal,
               assertCurrent: input.assertCurrent,
-              ...(gatewayTts ? { gatewayTts } : {})
+              ...(gatewayTts ? { gatewayTts } : {}),
+              ...(timelineVoice ? { timelineVoice } : {})
             });
           },
           projectSource: async (value) => {

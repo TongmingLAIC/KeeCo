@@ -85,7 +85,7 @@ export async function readModelUsageHistory(
          e.legacy_cache_creation_tokens,e.legacy_explicit_cache_create_5m_tokens,
          e.legacy_explicit_cache_create_1h_tokens,e.legacy_reasoning_tokens,e.legacy_status_code,
          e.legacy_error_reason,e.legacy_latency_ms,e.cost_decimal,CAST(e.cost_micros AS TEXT) AS cost_micros,
-         e.currency,e.provider_id,e.model_catalog_id,e.model_id
+         e.currency,e.provider_id,e.model_catalog_id,e.model_id,e.unit_usage
        FROM usage_events e WHERE ${conditions.join(' AND ')}
        ORDER BY e.created_at DESC,e.id DESC LIMIT ?`,
       [...params, PAGE_SIZE + 1]
@@ -149,6 +149,7 @@ export async function readModelUsageHistory(
       cacheReadTokens: cached,
       cacheWriteTokens: missing ? null : cacheWrite,
       reasoningTokens: count(detail['reasoningTokens'] ?? row['legacy_reasoning_tokens']),
+      characters: billedCharacters(row['unit_usage']),
       costDecimal:
         text(row['cost_decimal']) ??
         (micros === null ? null : formatPicos(BigInt(micros) * 1_000_000n)),
@@ -218,6 +219,33 @@ function options(entries: [string, string | null][]) {
 
 function nullableSum(a: number | null, b: number | null) {
   return a === null && b === null ? null : (a ?? 0) + (b ?? 0);
+}
+
+/**
+ * The characters a record was metered in. Speech synthesis has no tokens; its
+ * count sits in the unit measurements, which arrive parsed from a jsonb column
+ * or as JSON text depending on the engine.
+ */
+function billedCharacters(value: EngineValue | undefined): number | null {
+  if (value === null || value === undefined) return null;
+  let measurements: unknown = value;
+  if (typeof value === 'string') {
+    try {
+      measurements = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  if (!Array.isArray(measurements)) return null;
+  for (const entry of measurements) {
+    if (typeof entry !== 'object' || entry === null) continue;
+    const { unit, quantity } = entry as { unit?: unknown; quantity?: unknown };
+    if (unit !== 'character') continue;
+    if (typeof quantity !== 'string' && typeof quantity !== 'number') return null;
+    const characters = Number(quantity);
+    return Number.isSafeInteger(characters) && characters >= 0 ? characters : null;
+  }
+  return null;
 }
 
 function callStatus(value: EngineValue | undefined): ModelUsageHistoryRow['status'] {
