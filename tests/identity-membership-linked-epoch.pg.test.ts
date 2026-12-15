@@ -23,6 +23,12 @@ async function member(pool: Pool, tenantId: string): Promise<string> {
      VALUES ($1,$2,$3,'Member','active','[]','unusable:account',now(),now())`,
     [userId, tenantId, `${userId}@example.test`]
   );
+  // 0252 moved account provisioning from the identity_users trigger into the store.
+  await pool.query('INSERT INTO identity_accounts(id) VALUES ($1)', [userId]);
+  await pool.query(
+    'INSERT INTO identity_account_memberships(user_id,account_id,tenant_id) VALUES ($1,$1,$2)',
+    [userId, tenantId]
+  );
   return userId;
 }
 

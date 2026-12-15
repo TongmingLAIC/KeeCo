@@ -82,6 +82,8 @@ describePg(
       for (const path of [
         'migrations/0012_plugin_platform.sql',
         'migrations/0122_plugin_transition_states.sql',
+        // The platform store reads the effective version 0191 pins.
+        'migrations/0191_plugin_trust_and_effective_versions.sql',
         'migrations/0014_artifacts.sql',
         'migrations/0371_artifact_guarded_import_recovery.sql',
         'migrations/0372_artifact_personal_provenance.sql',

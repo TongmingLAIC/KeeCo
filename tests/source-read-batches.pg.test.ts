@@ -128,7 +128,8 @@ it.skipIf(!existsSync(configPath))(
 
       const documents = new SqlDocumentStore(postgresEngine(pool), testDocumentContent(pool)),
         actor = { tenantId: 'tenant', userId: 'owner' };
-      for (const version of [1, 2]) {
+      // 257 distinct revisions: a batch holds 256 pairs, so the read splits in two.
+      for (let version = 1; version <= 257; version++) {
         const content = Buffer.from(`body ${version}`);
         await documents.commitBatch(actor, 'doc', {
           expectedVersion: version - 1,
@@ -146,7 +147,7 @@ it.skipIf(!existsSync(configPath))(
       }
       const refs = Array.from({ length: 257 }, (_, i) => ({
         documentId: 'doc',
-        version: (i % 2) + 1
+        version: i + 1
       }));
       const documentQueries = vi.spyOn(pool, 'query');
       const revisions = await documents.readRevisionMetadataMany(actor, refs);
@@ -171,8 +172,8 @@ it.skipIf(!existsSync(configPath))(
       );
       expect(documentQueries).toHaveBeenCalledTimes(2);
       expect(heads).toHaveLength(257);
-      expect(heads.every((head) => head.version === 2)).toBe(true);
-      expect(heads[0]).toEqual(revisions[1]);
+      expect(heads.every((head) => head.version === 257)).toBe(true);
+      expect(heads[0]).toEqual(revisions[256]);
       expect(documentQueries.mock.calls[0]![0]).not.toMatch(/\bcontent\b/);
       for (const denied of [
         { tenantId: 'other', userId: 'owner' },

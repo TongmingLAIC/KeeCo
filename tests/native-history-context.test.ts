@@ -361,7 +361,7 @@ describe('native shared history policy', () => {
         const guidance = request.instructions?.join('\n');
         expect(guidance).toContain('tools.load with names');
         expect(guidance).toContain('use catalog.search');
-        expect(guidance).toContain('skill.read for a selected skill');
+        expect(guidance).toContain('Follow the use or setup action supplied in the catalog result');
         expect(guidance).toContain('agent.finish after checking');
         expect(
           request.tools.find((tool) => tool.id === 'test.operations')?.inputSchema
