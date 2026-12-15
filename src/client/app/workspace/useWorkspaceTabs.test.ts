@@ -132,8 +132,9 @@ it('attaches task artifacts without stealing browser focus or reopening a delibe
   act(() => result.current.attach(file('analysis')));
   expect(result.current.tabs).toHaveLength(2);
   act(() => result.current.close('analysis'));
+  // A deliberately closed file stays dismissed; the kept files main tab remains.
   act(() => result.current.attach(file('analysis')));
-  expect(result.current.tabs).toHaveLength(1);
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['browser', 'editor-container']);
 });
 it('replaces only an approved preview and preserves pinned or edited files', () => {
   const preview = (key: string): SessionTab => ({ ...file(key), preview: true }) as SessionTab;
@@ -307,7 +308,8 @@ it('reuses an empty chooser, replaces it in place, and keeps full view through n
   const start = result.current.active!;
   act(() => result.current.reorder(start, 'a'));
   act(() => result.current.open(file('b'), { replaceTab: result.current.captureTarget(start) }));
-  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['b', 'a']);
+  // The guide's replacement appends at the right end, not at the guide's slot.
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['a', 'b']);
   expect(result.current.full).toBe(true);
   expect(result.current.lastClosed).toBeUndefined();
   act(() => result.current.newTab());
@@ -316,8 +318,18 @@ it('reuses an empty chooser, replaces it in place, and keeps full view through n
       replaceTab: result.current.captureTarget(result.current.active!)
     })
   );
-  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['b', 'a']);
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['a', 'b']);
   expect(result.current.active).toBe('a');
+});
+it('appends a guide-launched tool at the right end while other tabs keep their order', () => {
+  const { result } = renderHook(() => useWorkspaceTabs('guide-launch'));
+  act(() => result.current.newTab());
+  const guide = result.current.active!;
+  act(() => result.current.open(file('a')));
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual([guide, 'a']);
+  act(() => result.current.openTool('changes', { replaceTab: result.current.captureTarget(guide) }));
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['a', 'changes']);
+  expect(result.current.active).toBe('changes');
 });
 it('does not add empty tabs to document reopen history and resumes the selected document after hiding', () => {
   const { result } = renderHook(() => useWorkspaceTabs('resume'));
@@ -335,8 +347,10 @@ it('does not add empty tabs to document reopen history and resumes the selected 
   expect(result.current.lastClosed).toBeUndefined();
   expect(result.current.tabs.map((tab) => tab.key)).toEqual(['a', 'b']);
   act(() => result.current.closeMany(['a', 'b']));
-  expect(result.current.active).toBeNull();
-  expect(result.current.resumeKey).toBeUndefined();
+  // The kept files main tab takes the selection: closing the last file lands on
+  // its empty state instead of hiding the workspace.
+  expect(result.current.active).toBe('editor-container');
+  expect(result.current.resumeKey).toBe('editor-container');
 });
 
 it('restores the original Office tab position when the document host already reopened it at the end', () => {
@@ -554,38 +568,76 @@ it('projects container sub tabs as the flat tab list and routes legacy writes on
   ]);
   expect(result.current.active).toBe('a');
   // A data-layer sub close removes the tab from the projected strip; the emptied
-  // files container drains away with its placeholder.
+  // files container stays: it is the kept empty surface until its main tab is
+  // closed explicitly (browser and terminal containers drain instead).
   act(() => result.current.closeSub('a'));
-  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['interaction:web']);
-  expect(result.current.containers?.editor).toBeUndefined();
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['interaction:web', 'editor-container']);
+  expect(result.current.containers?.editor?.subTabs).toEqual([]);
   // The legacy UI close of a projected tab lands on the matching sub tab.
   act(() => result.current.selectSub('interaction:web'));
   expect(result.current.active).toBe('interaction:web');
   act(() => result.current.close('interaction:web'));
-  expect(result.current.tabs).toEqual([]);
-  expect(result.current.containers?.browser?.subTabs).toEqual([]);
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['editor-container']);
+  // The emptied browser container drains with its placeholder: no invisible
+  // zombie shell survives for a later attach to resurrect as a surprise tab.
+  // The kept files container is the exception and stays on the strip.
+  expect(result.current.containers?.browser).toBeUndefined();
   // A deliberately closed browser sub page stays dismissed against background discovery.
   act(() => result.current.attachSub(browserPage('web')));
-  expect(result.current.tabs).toEqual([]);
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['editor-container']);
   act(() => result.current.openSub(browserPage('web')));
-  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['interaction:web']);
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['editor-container', 'interaction:web']);
   act(() => result.current.updateSubLocation('interaction:web', 'https://example.test/'));
   expect(result.current.containers?.browser?.subTabs[0]).toMatchObject({
     url: 'https://example.test/'
   });
   act(() => result.current.closeManySub(['interaction:web']));
-  expect(result.current.tabs).toEqual([]);
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['editor-container']);
+});
+
+it('keeps the files main tab after the last file closes; only its own close removes it', () => {
+  const { result } = renderHook(() => useWorkspaceTabs('files-tab-persists'));
+  act(() => {
+    result.current.openSub(file('a'));
+    result.current.openSub(file('b'));
+  });
+  expect(result.current.topTabs.map((tab) => tab.key)).toEqual(['editor-container']);
+  act(() => result.current.closeSub('a'));
+  expect(result.current.topTabs.map((tab) => tab.key)).toEqual(['editor-container']);
+  act(() => result.current.closeSub('b'));
+  // The emptied container keeps its placeholder, its empty state selection and
+  // the flat truthy selection for legacy callers.
+  expect(result.current.topTabs.map((tab) => tab.key)).toEqual(['editor-container']);
+  expect(result.current.topActive).toBe('editor-container');
+  expect(result.current.active).toBe('editor-container');
+  expect(result.current.containers?.editor).toEqual({
+    subTabs: [],
+    activeSub: null,
+    tree: {},
+    terminalPanel: { open: false, subTabs: [], activeSub: null }
+  });
+  // Reopening a file lands back inside the kept container.
+  act(() => result.current.openSub(file('c')));
+  expect(result.current.containers?.editor?.subTabs.map((tab) => tab.key)).toEqual(['c']);
+  expect(result.current.topTabs.map((tab) => tab.key)).toEqual(['editor-container']);
+  // Routed content always re-anchors its container, so the explicit close only
+  // removes the kept surface once it carries no content again.
+  act(() => result.current.closeSub('c'));
+  expect(result.current.topTabs.map((tab) => tab.key)).toEqual(['editor-container']);
+  // Only the explicit main-tab close (clearContainer) removes the kept surface.
+  act(() => result.current.clearContainer('editor'));
+  expect(result.current.containers?.editor).toBeUndefined();
+  expect(result.current.topTabs).toEqual([]);
 });
 
 it('creates each container lazily exactly once; the files container shows its placeholder', () => {
   const { result } = renderHook(() => useWorkspaceTabs('lazy-containers'));
+  // Browser/terminal containers keep no empty surface: ensuring one without
+  // content leaves no shell in the layout or on the strip.
   act(() => result.current.ensureContainer('browser'));
-  expect(result.current.containers?.browser).toEqual({ subTabs: [], activeSub: null });
+  expect(result.current.containers?.browser).toBeUndefined();
   expect(result.current.tabs).toEqual([]);
-  act(() => {
-    result.current.ensureContainer('browser');
-    result.current.ensureContainer('editor');
-  });
+  act(() => result.current.ensureContainer('editor'));
   expect(result.current.containers?.editor).toEqual({
     subTabs: [],
     activeSub: null,
@@ -681,6 +733,28 @@ it('routes terminal resources into the terminal container and selects it on the 
   // Terminated terminals never enter the reopenable history.
   expect(result.current.lastClosed).toBeUndefined();
   expect(result.current.tabs.map((tab) => tab.key)).toEqual(['a']);
+  // The emptied container drains with its placeholder instead of lingering.
+  expect(result.current.containers?.terminal).toBeUndefined();
+  expect(result.current.topTabs.map((tab) => tab.key)).toEqual(['editor-container']);
+});
+
+it('drains the terminal container after close-all so no zombie placeholder or shell remains', () => {
+  const { result } = renderHook(() => useWorkspaceTabs('terminal-close-all'));
+  act(() => {
+    result.current.openSub(terminalTab('t1'));
+    result.current.openSub(terminalTab('t2'));
+  });
+  expect(result.current.topTabs.map((tab) => tab.key)).toEqual(['terminal-container']);
+  // The container close-all confirm path: batch-close every sub tab, then the
+  // container itself; nothing may remain for a later attach to resurrect.
+  act(() => result.current.closeManySub(['resource:terminal:t1', 'resource:terminal:t2']));
+  expect(result.current.tabs).toEqual([]);
+  expect(result.current.topTabs).toEqual([]);
+  expect(result.current.containers?.terminal).toBeUndefined();
+  // A later attach starts a fresh container; a background attach stays background.
+  act(() => result.current.attachSub(terminalTab('t3'), 'background'));
+  expect(result.current.topTabs.map((tab) => tab.key)).toEqual(['terminal-container']);
+  expect(result.current.active).toBeNull();
 });
 
 it('keeps nested reordering inside one container list and rejects cross-container moves', () => {
@@ -786,4 +860,18 @@ it('selects a container placeholder and keeps its nested selection on return', (
   act(() => result.current.selectSub('a'));
   expect(result.current.topActive).toBe('editor-container');
   expect(result.current.active).toBe('a');
+});
+
+it('reveals a collapsed file tree once when a project file tab opens', () => {
+  const { result } = renderHook(() => useWorkspaceTabs('tree-reveal'));
+  act(() => result.current.openSub(file('a')));
+  act(() => result.current.setEditorTree({ collapsed: true }));
+  expect(result.current.containers?.editor?.tree.collapsed).toBe(true);
+  act(() => result.current.open(file('b')));
+  expect(result.current.containers?.editor?.tree.collapsed).toBe(false);
+  // Only the open event re-expands: the user's own collapse stays put.
+  act(() => result.current.setEditorTree({ collapsed: true }));
+  expect(result.current.containers?.editor?.tree.collapsed).toBe(true);
+  act(() => result.current.openSub(terminalTab('t1')));
+  expect(result.current.containers?.editor?.tree.collapsed).toBe(true);
 });

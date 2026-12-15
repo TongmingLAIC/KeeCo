@@ -17,6 +17,7 @@ import * as officeApi from '@keeco/plugins/documents/client/api/office';
 import * as platformApi from '../../shared/api';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { initialSessionViewState } from './sessionReducer';
+import { WorkspaceMainTabsProvider, useWorkspaceMainTabs } from '../workspace/WorkspaceMainTabs';
 import RunTree from './RunTree';
 import type { SessionLayoutContext } from './SessionLayout';
 import type { UseSessionViewResult } from './useSessionView';
@@ -40,7 +41,8 @@ const mocks = vi.hoisted(() => ({
   canCloseTab: vi.fn(),
   getProject: vi.fn(),
   getProjectWorkspace: vi.fn(),
-  compact: false
+  compact: false,
+  desktopWindow: undefined as unknown as { foreground?: boolean } | null
 }));
 vi.mock('@keeco/plugins/projects/client/projectApi', async (original) => ({
   ...(await original<typeof import('@keeco/plugins/projects/client/projectApi')>()),
@@ -100,7 +102,7 @@ vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
 });
 
 vi.mock('@keeco/components/advanced/DesktopWindowContext', () => ({
-  useDesktopWindow: () => null
+  useDesktopWindow: () => mocks.desktopWindow
 }));
 vi.mock('react-router-dom', async (original) => ({
   ...(await original<typeof import('react-router-dom')>()),
@@ -210,6 +212,7 @@ beforeEach(() => {
   sessionStorage.clear();
   localStorage.clear();
   mocks.compact = false;
+  mocks.desktopWindow = null;
   mocks.describeResource.mockReset();
   mocks.creationsLoaded = true;
   mocks.optimizationsLoaded = true;
@@ -608,8 +611,11 @@ it.each(['canceling', 'archived', 'viewer'])(
 );
 
 function openChanges() {
-  fireEvent.click(screen.getByRole('button', { name: /^(打开|恢复)工作区$/ }));
   if (screen.queryByRole('region', { name: '产物与变更' })) return;
+  // The card dismissal keeps the panel open, so the workspace opener may be
+  // gone while the changes tab is still mounted — go through the strip then.
+  if (!screen.queryByRole('tablist'))
+    fireEvent.click(screen.getByRole('button', { name: /^(打开|恢复)工作区$/ }));
   if (!screen.queryByRole('region', { name: '标签页首页' }))
     fireEvent.click(screen.getByRole('button', { name: '新建标签页' }));
   fireEvent.click(screen.getByRole('button', { name: '变更' }));
@@ -1191,7 +1197,8 @@ it('places creation results in the shared right panel even without files', async
   view.rerender(authoringPage());
   expect(screen.queryByRole('region', { name: '产物与变更' })).toBeNull();
   expect(screen.getByRole('region', { name: '产物与进展提示' })).toBeTruthy();
-  expect(screen.queryByRole('tablist')).toBeNull();
+  // The card dismisses in place; the tool panel (tab strip) stays available.
+  expect(screen.getByRole('tablist')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '收起进展提示' }));
   view.rerender(authoringPage());
   expect(screen.queryByRole('region', { name: '产物与进展提示' })).toBeNull();
@@ -1256,9 +1263,15 @@ it('keeps optimizer configuration in the shared panel without reopening for a ne
   fireEvent.click(screen.getByRole('button', { name: '收起产物与变更' }));
   mocks.optimizations = [{ ...job, version: 2 }];
   view.rerender(authoringPage());
+  // The card dismisses in place: the tool panel and its tab stay, only the
+  // card hides (a stub offers the reopen), and the configuration survives.
   expect(screen.queryByRole('region', { name: '产物与变更' })).toBeNull();
-  expect(screen.queryByRole('tablist')).toBeNull();
+  expect(screen.getByRole('tablist')).toBeTruthy();
+  expect(screen.getByText('产物与变更已收起')).toBeTruthy();
+  // While dismissed, the conversation progress row keeps the entry chip; it
+  // reopens the card instead of being stranded by the active tab.
   fireEvent.click(screen.getByRole('button', { name: '技能优化 待设置' }));
+  expect(screen.getByRole('region', { name: '产物与变更' })).toBeTruthy();
   expect(screen.getByLabelText('候选数')).toHaveProperty('value', '3');
   fireEvent.click(screen.getByRole('button', { name: '收起产物与变更' }));
   mocks.optimizations = [
@@ -1271,6 +1284,8 @@ it('keeps optimizer configuration in the shared panel without reopening for a ne
   view.rerender(authoringPage());
   expect(screen.queryByRole('region', { name: '产物与变更' })).toBeNull();
   expect(screen.getByRole('button', { name: '技能优化 待确认采用' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '技能优化 待确认采用' }));
+  expect(screen.getByRole('region', { name: '产物与变更' })).toBeTruthy();
 });
 
 it('keeps new-tab controls in one place, replaces the chooser and restores the last viewed tab', async () => {
@@ -1280,16 +1295,12 @@ it('keeps new-tab controls in one place, replaces the chooser and restores the l
   const opener = screen.getByRole('button', { name: '打开工作区' });
   expect(opener.classList.contains('ant-btn-variant-text')).toBe(true);
   fireEvent.click(opener);
-  expect(screen.getByRole('tab', { name: '新标签页' })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: '新建标签页' })).toBeNull();
+  // The chooser is the strip-tail "+" affordance, never a tab of its own.
+  expect(screen.queryByRole('tab', { name: '新标签页' })).toBeNull();
+  expect(screen.getByRole('button', { name: '新建标签页' })).toBeTruthy();
   expect(screen.getByRole('button', { name: '打开标签页菜单' })).toBeTruthy(); // Resource and close commands remain available with one tab.
   expect(screen.queryByRole('button', { name: '文件' })).toBeNull();
   expect(screen.getByRole('region', { name: '标签页首页' })).toBeTruthy();
-  // The start tab occupies the workspace, so the standalone 新建标签页 button is
-  // replaced by the tab-home chooser; the menu keeps resource/close commands.
-  expect(screen.queryByRole('button', { name: '新建标签页' })).toBeNull();
-  expect(screen.getByRole('button', { name: '打开标签页菜单' })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: '文件' })).toBeNull();
   expect(screen.queryByRole('button', { name: '会话工具' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '更多工具' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '目标与续行' }));
@@ -1553,9 +1564,9 @@ it.each(['start', 'collapsed'])(
       mounted.rerender(authoringPage());
       await act(async () => {});
       if (target === 'start') {
-        expect(screen.getByRole('tab', { name: '新标签页' }).getAttribute('aria-selected')).toBe(
-          'true'
-        );
+        // The guide holds the panel as a strip-tail "+" affordance, never a tab.
+        expect(screen.getByRole('region', { name: '标签页首页' })).toBeTruthy();
+        expect(screen.queryByRole('tab', { name: '新标签页' })).toBeNull();
         expect(screen.getByRole('tab', { name: 'first.docx' }).getAttribute('aria-selected')).toBe(
           'false'
         );
@@ -1614,9 +1625,9 @@ it('does not replay a consumed document URL after remount, but opens it for a ne
     const reopened = render(page('initial-link'));
     await act(async () => {});
     expect(screen.getByRole('tablist')).toBeTruthy();
-    expect(screen.getByRole('tab', { name: '新标签页' }).getAttribute('aria-selected')).toBe(
-      'true'
-    );
+    // The restored guide holds the panel without being a strip tab.
+    expect(screen.getByRole('region', { name: '标签页首页' })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: '新标签页' })).toBeNull();
     expect(query.mock.calls.filter(([path]) => path === '/api/v1/files/entry')).toHaveLength(1);
     expect(screen.queryByRole('textbox', { name: '编辑第 1 段' })).toBeNull();
     reopened.unmount();
@@ -1686,4 +1697,61 @@ it('keeps a plain project creation landing free of the files container', async (
   expect(screen.getByRole('status', { name: '地址' }).textContent).toBe(
     '/session?project=project-one&compose=1'
   );
+});
+
+it('shows an archived-project failure with a way out when session access is refused', async () => {
+  mocks.view = {
+    ...mocks.view,
+    loadDenied: { status: 403, code: 'project_archived' },
+    state: {
+      ...initialSessionViewState,
+      status: 'error',
+      error: '项目已归档。',
+      connection: 'revoked'
+    }
+  } as unknown as UseSessionViewResult;
+  open();
+  expect(await screen.findByText('该会话所在项目已归档，无法访问。')).toBeTruthy();
+  expect(screen.getByRole('button', { name: '返回首页' })).toBeTruthy();
+});
+
+function MainTabDeliveryProbe() {
+  const mainTabs = useWorkspaceMainTabs();
+  return (
+    <button type="button" onClick={() => mainTabs?.openMarket()}>
+      投递市场标签
+    </button>
+  );
+}
+
+it('drops a queued main-tab delivery while the workspace surface is inactive', async () => {
+  mocks.desktopWindow = { foreground: false };
+  const page = () => (
+    <WorkspaceMainTabsProvider>
+      <MemoryRouter initialEntries={['/session/session-one']}>
+        <Routes>
+          <Route
+            path="/session/:sessionId"
+            element={
+              <>
+                <SessionPage />
+                <MainTabDeliveryProbe />
+              </>
+            }
+          />
+        </Routes>
+      </MemoryRouter>
+    </WorkspaceMainTabsProvider>
+  );
+  const view = render(page());
+  await screen.findByText('既有正文');
+  // The hidden surface must not consume the delivery: no tab may appear on its
+  // own, and the dropped request never replays on the next visit.
+  fireEvent.click(screen.getByRole('button', { name: '投递市场标签' }));
+  await act(async () => {});
+  expect(screen.queryByRole('tab', { name: '能力市场' })).toBeNull();
+  mocks.desktopWindow = { foreground: true };
+  view.rerender(page());
+  fireEvent.click(screen.getByRole('button', { name: '投递市场标签' }));
+  expect(await screen.findByRole('tab', { name: '能力市场' })).toBeTruthy();
 });

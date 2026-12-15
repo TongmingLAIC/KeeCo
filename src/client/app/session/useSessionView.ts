@@ -53,6 +53,8 @@ import { productMeasurements } from '@keeco/shared/telemetry/product';
 
 const TIMELINE_PAGE_SIZE = 40;
 const HISTORY_SCAN_PAGE_SIZE = 200;
+/** A hung read ends in a visible failure instead of an unbounded opening spinner. */
+const LOAD_TIMEOUT_MS = 20000;
 const EMPTY_INHERITED_MESSAGES: SessionForkOriginView['messages'] = [];
 
 // Keep the sender's text on screen across the home-to-session navigation.
@@ -120,6 +122,11 @@ function delay(ms: number, signal: AbortSignal): Promise<void> {
 
 export interface UseSessionViewResult {
   state: SessionViewState;
+  /**
+   * Structured reason of the last access-ending load failure (401/403/404):
+   * the UI can offer the matching escape hatch instead of a bare retry loop.
+   */
+  loadDenied?: { status: number; code?: string } | undefined;
   /** User gesture only: one durable send through the admission draft. */
   submit: (input: SessionSubmitInput) => Promise<SessionSubmitResult>;
   submitting: boolean;
@@ -235,6 +242,9 @@ export function useSessionView(
   const [hasOlder, setHasOlder] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [olderHistoryFailed, setOlderHistoryFailed] = useState(false);
+  const [loadDenied, setLoadDenied] = useState<
+    { status: number; code?: string } | undefined
+  >(undefined);
   const olderLoad = useRef<AbortController | null>(null);
   const itemsLoad = useRef<AbortController | null>(null);
   /** Bumped by every tail page that names an item; a delta read started
@@ -339,6 +349,18 @@ export function useSessionView(
       activeIdentity.current === identity &&
       loadingRef.current === load;
     dispatch({ type: 'loadStarted' });
+    // A read that never settles (hung request, dead host) must not leave the
+    // opening spinner running forever: the timer ends this attempt with the
+    // same visible failure surface as a refused load, then stops the reads.
+    const timeoutTimer = window.setTimeout(() => {
+      if (loadingRef.current !== load || controller.signal.aborted) return;
+      dispatch({
+        type: 'loadFailed',
+        message: interfaceCopy('会话记录加载超时，请检查网络后重试。')
+      });
+      if (openingSnapshot && !embeddedRef.current) completeOpening?.(sessionId);
+      controller.abort();
+    }, LOAD_TIMEOUT_MS);
     try {
       const factsAtStart = sessionFactEvents.current;
       const readPage = (replace: boolean, after?: number) =>
@@ -459,6 +481,7 @@ export function useSessionView(
       // that in-flight snapshot even if its reported head is already equal.
       if (sessionFactEvents.current !== factsAtStart) reloadRequested.current = true;
       initialSnapshotReady.current = true;
+      setLoadDenied(undefined);
       const buffered = initialEnvelopes.current;
       initialEnvelopes.current = [];
       for (const envelope of buffered) applyTailEnvelope(envelope);
@@ -469,6 +492,13 @@ export function useSessionView(
       dispatch({ type: 'loadFailed', message });
       if (openingSnapshot && !embeddedRef.current) completeOpening?.(sessionId);
       if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
+        // Keep the structured refusal so the page can offer the matching escape
+        // hatch (an archived project session is permanent; retry alone is a trap).
+        const code = (error.body as { error?: { code?: unknown } } | null)?.error?.code;
+        setLoadDenied({
+          status: error.status,
+          ...(typeof code === 'string' ? { code } : {})
+        });
         revokeAccess();
       }
       // Retry reads after a transient outage, without replaying submissions
@@ -488,6 +518,7 @@ export function useSessionView(
         }, waitMs);
       }
     } finally {
+      window.clearTimeout(timeoutTimer);
       if (loadingRef.current === load) {
         loadingRef.current = null;
         if (reloadRequested.current && !controller.signal.aborted) {
@@ -534,6 +565,7 @@ export function useSessionView(
     setLoadingOlder(false);
     setOlderHistoryFailed(false);
     setControlError(undefined);
+    setLoadDenied(undefined);
     dispatch({ type: 'reset' });
     if (sessionId) void loadDetail();
     return () => {
@@ -1343,6 +1375,7 @@ export function useSessionView(
   return useMemo(
     () => ({
       state,
+      loadDenied,
       submit,
       submitting,
       pendingFirstMessage,
@@ -1372,6 +1405,7 @@ export function useSessionView(
     }),
     [
       state,
+      loadDenied,
       submit,
       submitting,
       pendingFirstMessage,

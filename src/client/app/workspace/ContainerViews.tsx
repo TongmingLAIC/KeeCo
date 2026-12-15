@@ -7,13 +7,14 @@ import {
 } from '@keeco/components/advanced';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { PageErrorBoundary } from '@keeco/components/basic/PageErrorBoundary';
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { Dropdown, SplitHandle } from '@keeco/components/basic';
 import { FileEditingTab } from '@keeco/plugins/documents/client/FileEditingState';
 import { ProjectFilesNavigation } from '@keeco/plugins/projects/client/workspace/ProjectFilesNavigation';
 import { parseBrowserUrl } from '@keeco/shared/browserAddress';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { AppWindow, Globe, PanelBottom, PanelRightClose, PanelRightOpen, Plus } from 'lucide-react';
-import { useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { SessionTab } from './useWorkspaceTabs';
 import type {
   BrowserContainerLayout,
@@ -33,7 +34,9 @@ import './ContainerViews.css';
 
 const TREE_MIN_WIDTH = 180;
 const TREE_MAX_WIDTH = 520;
-const TREE_DEFAULT_WIDTH = 280;
+// Measured: the median repo basename renders ~154px, so this default keeps
+// common names whole at shallow depth; a dragged width persists over it.
+const TREE_DEFAULT_WIDTH = 240;
 const PANEL_MIN_HEIGHT = 120;
 const PANEL_MAX_HEIGHT = 600;
 const PANEL_DEFAULT_HEIGHT = 220;
@@ -269,9 +272,22 @@ export function EditorContainerView({
             (tab) => renderTab(tab, fileActions[tab.key] ?? null),
             (tab) => workspaceTabLabel(tab, container.subTabs).label
           )}
+          {container.subTabs.length === 0 && (
+            // The kept empty surface of the files main tab: the tree dock stays
+            // beside this guide instead of the area silently blanking out. The
+            // strip's own 打开文件 action above remains the single open entry.
+            <ContentState
+              layout="fill"
+              title={interfaceCopy('没有打开的文件')}
+              description={interfaceCopy('从目录打开文件，它会显示在这里。')}
+            />
+          )}
         </div>
         {treeVisible && projectId ? (
-          <>
+          // The dock is a positioned wrapper so the width handle hugs the tree's
+          // own border; anchored higher it would land on the tool panel's outer
+          // split-handle seam and the two handles would fight for one hit area.
+          <div className="workspace-container-tree-dock" style={{ width: treeWidth }}>
             <SplitHandle
               aria-label={interfaceCopy('调整文件树宽度')}
               aria-orientation="vertical"
@@ -303,8 +319,25 @@ export function EditorContainerView({
                 treeDrag.current = null;
                 setResizing(false);
               }}
+              onKeyDown={(event) => {
+                const step = event.shiftKey ? 40 : 16;
+                const next =
+                  event.key === 'ArrowLeft'
+                    ? treeWidth + step
+                    : event.key === 'ArrowRight'
+                      ? treeWidth - step
+                      : event.key === 'Home'
+                        ? TREE_MIN_WIDTH
+                        : event.key === 'End'
+                          ? TREE_MAX_WIDTH
+                          : undefined;
+                if (next !== undefined) {
+                  event.preventDefault();
+                  setTree({ width: Math.max(TREE_MIN_WIDTH, Math.min(TREE_MAX_WIDTH, next)) });
+                }
+              }}
             />
-            <aside className="workspace-container-tree" style={{ width: treeWidth }}>
+            <aside className="workspace-container-tree">
               {/* Collapse control sits on the dock seam: the tree docks right, so the
                   button hugs its left edge (arrow points right, into the panel). */}
               <EditorTabAction
@@ -318,7 +351,7 @@ export function EditorContainerView({
               </EditorTabAction>
               <ProjectFilesNavigation projectId={projectId} presentation="tree" />
             </aside>
-          </>
+          </div>
         ) : null}
       </div>
       {panelVisible ? (
@@ -474,6 +507,13 @@ export function TerminalContainerView({
   onOpenResource: (tab: WorkspaceResourceTab) => boolean;
 }) {
   const [launcherOpen, setLauncherOpen] = useState(false);
+  // Dead-tab empty states request creation through the launcher popup instead
+  // of duplicating the create call: this popup is the existing create path.
+  useEffect(() => {
+    const openLauncher = () => setLauncherOpen(true);
+    window.addEventListener('keeco:terminal-create', openLauncher);
+    return () => window.removeEventListener('keeco:terminal-create', openLauncher);
+  }, []);
   const activeSub = container.activeSub ?? container.subTabs[0]?.key ?? null;
   const target = {
     ...(sessionId ? { sessionId } : {}),

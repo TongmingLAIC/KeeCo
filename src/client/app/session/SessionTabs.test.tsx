@@ -66,7 +66,7 @@ it('focuses only the active browser address and restores the latest page after E
   expect(navigate).not.toHaveBeenCalled();
 });
 
-it('hides duplicate add and close affordances on the sole guide, keeping collapse available', () => {
+it('renders the new-tab control as a strip-tail button, never as a guide tab', () => {
   const props = {
     tabs: [{ key: 'start:1', kind: 'start' as const, title: '新标签页' }],
     active: 'start:1',
@@ -80,10 +80,11 @@ it('hides duplicate add and close affordances on the sole guide, keeping collaps
     documentPane: null
   };
   const mounted = render(<SessionTabs {...props} />);
-  expect(screen.queryByRole('button', { name: '新建标签页' })).toBeNull();
+  // The guide is a function state opened by the "+" button; it never renders
+  // as a tab, and the "+" stays available (a click refocuses the guide).
+  expect(screen.queryByRole('tab')).toBeNull();
+  expect(screen.getByRole('button', { name: '新建标签页' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: '关闭标签页：新标签页' })).toBeNull();
-  fireEvent.keyDown(screen.getByRole('tab'), { key: 'Delete' });
-  expect(props.onCloseMany).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: '收起标签页' }));
   expect(props.onHide).toHaveBeenCalledOnce();
   mounted.rerender(
@@ -166,9 +167,11 @@ it('keeps the conversation and other tabs usable when one tab fails to render', 
   }
 });
 
-it('switches to an existing document with the keyboard without consuming the guide', async () => {
+it('switches between documents with the keyboard while the guide stays unconsumed', async () => {
+  const latest: { current?: { tabs: { kind: string }[] } } = { current: undefined };
   function Workspace() {
     const tabs = useSessionTabs('keyboard-replace');
+    latest.current = tabs;
     return (
       <>
         <button
@@ -178,6 +181,12 @@ it('switches to an existing document with the keyboard without consuming the gui
               kind: 'document',
               title: '阅读.docx',
               file: { documentId: 'word', name: '阅读.docx' }
+            });
+            tabs.open({
+              key: 'document:notes',
+              kind: 'document',
+              title: '写作.docx',
+              file: { documentId: 'notes', name: '写作.docx' }
             });
             tabs.newTab();
           }}
@@ -197,11 +206,18 @@ it('switches to an existing document with the keyboard without consuming the gui
   }
   render(<Workspace />);
   fireEvent.click(screen.getByRole('button', { name: '准备标签' }));
-  const start = screen.getByRole('tab', { name: '新标签页' });
-  start.focus();
-  await act(async () => fireEvent.keyDown(start, { key: 'ArrowLeft' }));
-  expect(start.isConnected).toBe(true);
-  expect(document.activeElement).toBe(screen.getByRole('tab', { name: '阅读.docx' }));
+  // The guide holds the panel but is absent from the strip; keyboard
+  // navigation moves across the real tabs only, without consuming the guide.
+  expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+    '阅读.docx',
+    '写作.docx'
+  ]);
+  const first = screen.getByRole('tab', { name: '阅读.docx' });
+  first.focus();
+  await act(async () => fireEvent.keyDown(first, { key: 'ArrowRight' }));
+  expect(document.activeElement).toBe(screen.getByRole('tab', { name: '写作.docx' }));
+  // The guide survives the navigation; only an explicit open consumes it.
+  expect(latest.current?.tabs.some((tab) => tab.kind === 'start')).toBe(true);
 });
 
 it('keeps tab navigation and actions reachable when widening the workspace', () => {
@@ -626,7 +642,10 @@ it('closes a group in one state update and chooses an existing adjacent tab', ()
     result.current.toggleFull();
     result.current.closeMany(['d']);
   });
-  expect(result.current.active).toBeNull();
+  // The kept files main tab takes over once the last tab closes: the emptied
+  // container survives the group close and the workspace lands on its empty
+  // state instead of hiding.
+  expect(result.current.active).toBe('editor-container');
   expect(result.current.full).toBe(false);
 });
 
@@ -635,7 +654,9 @@ it('runs a background tab context command against that tab without selecting it'
     onCloseMany = vi.fn();
   render(
     <SessionTabs
-      tabs={['a', 'b', 'c'].map((key) => ({ key, kind: 'start', title: key }))}
+      // Tool-kind fixtures: the strip only renders real tabs (the start guide
+      // is a strip-tail "+" affordance, not a tab).
+      tabs={['a', 'b', 'c'].map((key) => ({ key, kind: 'goals' as const, title: key }))}
       active="a"
       full={false}
       onSelect={onSelect}

@@ -309,13 +309,15 @@ export function normalizeWorkspaceView(
         previous?.activeSub && terminalKeys.has(previous.activeSub) ? previous.activeSub : null
     };
   }
-  // The files container is a first-class surface while it is explicitly kept: it
-  // survives with its placeholder when the strip carries one (explicitly opened,
-  // empty editor area) or when routed files exist, and drains away once its last
-  // file closes without one. Strip position is preserved across round-trips.
+  // The files container is a first-class surface: once it exists (routed files
+  // or an explicitly kept empty container) it survives with its placeholder, so
+  // closing the last file leaves the main tab in place for the tree dock and the
+  // open guide. Only the explicit container close (clearContainer) removes it —
+  // it drops the container from the input, so nothing rebuilds it here. Browser
+  // and terminal containers instead drain once emptied (useWorkspaceTabs update).
+  // Strip position is preserved across round-trips.
   if (nextContainers.editor) {
-    if (!editorPlaced && editorSlotAt < 0) delete nextContainers.editor;
-    else if (!topTabs.some((tab) => tab.kind === editorContainerKey)) {
+    if (!topTabs.some((tab) => tab.kind === editorContainerKey)) {
       const placeholder = workspaceContainerPlaceholder('editor');
       const at = editorSlotAt >= 0 ? editorSlotAt : editorFirstContentAt;
       if (at >= 0) topTabs.splice(Math.min(at, topTabs.length), 0, placeholder);

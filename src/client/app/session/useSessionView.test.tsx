@@ -1614,3 +1614,35 @@ it('does not leak a failed resume error after switching to another session', asy
   });
   expect(result.current.controlError).toBeUndefined();
 });
+
+it('exposes the structured denial code so the page can offer the matching escape hatch', async () => {
+  mocks.items.mockResolvedValue({ items: [], through: 100, hasMore: false, policyRevision: 1 });
+  mocks.detail.mockRejectedValue(
+    new ApiError(403, 'forbidden', { error: { code: 'project_archived' } })
+  );
+  const { result } = renderHook(() => useSessionView('s1'));
+  await waitFor(() => expect(result.current.state.connection).toBe('revoked'));
+  expect(result.current.loadDenied).toEqual({ status: 403, code: 'project_archived' });
+  expect(result.current.state.status).toBe('error');
+  // A later authorized snapshot clears the denial.
+  mocks.detail.mockResolvedValue(detail());
+  await act(async () => {
+    await result.current.refresh();
+  });
+  expect(result.current.loadDenied).toBeUndefined();
+  expect(result.current.state.status).toBe('ready');
+});
+
+it('ends a hung load with a visible timeout failure instead of an endless opening spinner', async () => {
+  vi.useFakeTimers();
+  mocks.detail.mockImplementation(() => new Promise(() => {}));
+  mocks.items.mockImplementation(() => new Promise(() => {}));
+  const { result } = renderHook(() => useSessionView('s1'));
+  expect(result.current.state.status).toBe('loading');
+  await act(async () => {
+    vi.advanceTimersByTime(20000);
+  });
+  expect(result.current.state.status).toBe('error');
+  expect(result.current.state.error).toContain('超时');
+  expect(result.current.state.connection).toBe('offline');
+});

@@ -824,7 +824,9 @@ it('discovers resources quietly and remembers dismissed views across session vis
   first.unmount();
   const second = renderHook(() => useWorkspaceTabs('quiet-discovery', true));
   act(() => second.result.current.attach(code, 'background'));
-  expect(second.result.current.tabs).toEqual([doc]);
+  // The kept files main tab persists with the visit: closing its file in the
+  // first visit never closed the main tab, so the restore keeps the placeholder.
+  expect(second.result.current.tabs.map((tab) => tab.key)).toEqual([doc.key, 'editor-container']);
   expect(second.result.current.active).toBe(doc.key);
   act(() => second.result.current.open(code));
   expect(second.result.current.active).toBe(code.key);

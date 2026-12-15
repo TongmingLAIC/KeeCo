@@ -115,7 +115,14 @@ export type SessionTab =
   | { key: string; kind: 'project-reference'; title: string; projectId: string; materialId: string }
   | { key: string; kind: 'artifact'; title: string; resourceId: string; versionRef: string }
   // Session-window main tabs (retired dock tool panel): one instance each.
-  | { key: 'market'; kind: 'market'; title: string; category: string; seed?: string }
+  | {
+      key: 'market';
+      kind: 'market';
+      title: string;
+      category: string;
+      categoryVersion?: number;
+      seed?: string;
+    }
   | { key: 'project-details'; kind: 'project-details'; title: string; projectId?: string; tab?: string }
   // Container placeholders occupy the top-level list; nested tabs live in `containers`.
   | { key: string; kind: 'editor-container'; title: string }
@@ -304,6 +311,16 @@ export function useWorkspaceTabs(
           draft.lastActive,
           draft.containers
         );
+        // Browser and terminal containers have no explicitly-kept empty surface:
+        // they exist only while they carry sub tabs, so an emptied one drains here
+        // instead of lingering as an invisible zombie that the next attach would
+        // resurrect as a surprise tab. The files container is the kept exception:
+        // it survives emptied (normalizeWorkspaceView) until the user closes its
+        // main tab through clearContainer.
+        for (const kind of ['browser', 'terminal'] as const) {
+          if (next.containers[kind] && !next.containers[kind]!.subTabs.length)
+            delete next.containers[kind];
+        }
         return {
           ...draft,
           tabs: next.tabs,
@@ -370,11 +387,19 @@ export function useWorkspaceTabs(
           );
         const existingPosition = base.tabs.findIndex(matches);
         const position = existingPosition >= 0 ? existingPosition : base.tabs.findIndex(remove);
-        const insertAt =
-          position >= 0
-            ? base.tabs.slice(0, position).filter((item) => !remove(item)).length
-            : tabs.length;
+        // The start guide is a consumed launcher: its replacement appends at the
+        // strip's right end instead of inheriting the guide's slot, which other
+        // tabs may precede.
+        const appendAtEnd = position < 0 || (replaced?.kind === 'start' && existingPosition < 0);
+        const insertAt = appendAtEnd
+          ? tabs.length
+          : base.tabs.slice(0, position).filter((item) => !remove(item)).length;
         tabs.splice(insertAt, 0, selected);
+        // Opening a file tab reveals the docked file tree once: the tree is the
+        // file's own context. Only this open event re-expands, so a manual
+        // collapse afterwards stays respected.
+        const editor = base.containers.editor;
+        const revealTree = selected.kind === 'project-file' && editor?.tree.collapsed === true;
         return {
           ...base,
           tabs,
@@ -382,7 +407,14 @@ export function useWorkspaceTabs(
           dismissed: base.dismissed.filter((key) => key !== selected.key),
           active: selected.key,
           lastActive: selected.key,
-          full: full ?? base.full
+          full: full ?? base.full,
+          containers:
+            revealTree && editor
+              ? {
+                  ...base.containers,
+                  editor: { ...editor, tree: { ...editor.tree, collapsed: false } }
+                }
+              : base.containers
         };
       });
     },
@@ -607,8 +639,13 @@ export function useWorkspaceTabs(
         const tabs = previous.tabs.filter((tab) => !closing.has(tab.key));
         const next =
           previous.tabs.slice(index + 1).find((tab) => !closing.has(tab.key)) ?? tabs.at(-1);
+        // Closing the last visible tab falls back to the kept files main tab:
+        // its emptied container survives the close, so the workspace shows the
+        // files empty state instead of hiding.
         const active =
-          previous.active && closing.has(previous.active) ? (next?.key ?? null) : previous.active;
+          previous.active && closing.has(previous.active)
+            ? (next?.key ?? (previous.containers?.editor ? editorContainerKey : null))
+            : previous.active;
         const order = previous.tabs.map((item) => item.key);
         const removed = previous.tabs.flatMap((tab, tabIndex) =>
           closing.has(tab.key) && tab.kind !== 'start'

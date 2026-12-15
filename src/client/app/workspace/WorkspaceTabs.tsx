@@ -48,7 +48,8 @@ import {
   PanelRightClose,
   TerminalSquare,
   Store,
-  FolderKanban
+  FolderKanban,
+  LibraryBig
 } from 'lucide-react';
 import type { OfficePreviewResize } from '@keeco/plugins/documents/client/OfficePreview';
 import { type SessionTab, type SessionTool } from './useWorkspaceTabs';
@@ -130,6 +131,14 @@ export function WorkspaceTabs({
   const retained = useRetainedPortal();
   const selected = tabs.find((tab) => tab.key === active);
   const canAddTab = !tabs.some((tab) => tab.kind === 'start');
+  // The start guide is a function state, not a strip tab: the "+" button at the
+  // strip's end opens it, so it never renders as (or competes with) a real tab.
+  const stripTabs = tabs.filter((tab) => tab.kind !== 'start');
+  const stripIndex = new Map(tabs.map((tab) => [tab.key, 0]));
+  {
+    let index = 0;
+    for (const tab of stripTabs) stripIndex.set(tab.key, index++);
+  }
   const tabList = useRef<HTMLDivElement>(null);
   const dirtyTabs = useDirtyFileTabs();
   useEffect(() => {
@@ -218,7 +227,7 @@ export function WorkspaceTabs({
           aria-label={interfaceCopy('协作内容')}
           data-dragging={Boolean(sorting.draggingKey)}
         >
-          {tabs.map((tab, index) => {
+          {stripTabs.map((tab, index) => {
             const label = workspaceTabLabel(tab, tabs);
             const site =
               tab.kind === 'interaction-resource' &&
@@ -363,18 +372,18 @@ export function WorkspaceTabs({
                       }
                       const next =
                         event.key === 'ArrowRight'
-                          ? (index + 1) % tabs.length
+                          ? (index + 1) % stripTabs.length
                           : event.key === 'ArrowLeft'
-                            ? (index + tabs.length - 1) % tabs.length
+                            ? (index + stripTabs.length - 1) % stripTabs.length
                             : event.key === 'Home'
                               ? 0
                               : event.key === 'End'
-                                ? tabs.length - 1
+                                ? stripTabs.length - 1
                                 : undefined;
                       if (next !== undefined) {
                         event.preventDefault();
                         const origin = event.currentTarget;
-                        const targetKey = tabs[next]!.key;
+                        const targetKey = stripTabs[next]!.key;
                         const request = ++keyboardSelection.current;
                         setKeyboardTarget(targetKey);
                         if ((await onSelect(targetKey)) === false) return;
@@ -407,7 +416,9 @@ export function WorkspaceTabs({
         </EditorTabList>
         {(onNew || onOpen || tabs.length > 0) && (
           <WorkspaceNewTabButton
-            onNew={canAddTab ? onNew : undefined}
+            // The "+" button is a permanent strip-tail function button, never a
+            // tab; clicking while the guide is open refocuses the guide.
+            onNew={onNew}
             onNewResource={onNewResource}
             showMenu
             onOpen={onOpen}
@@ -415,7 +426,10 @@ export function WorkspaceTabs({
             dirtyTabs={dirtyTabs}
             allTabs={tabs}
             onClose={active ? (action) => void close(active, action) : undefined}
-            tabs={tabs.map((tab) => ({ ...tab, title: workspaceTabLabel(tab, tabs).label }))}
+            tabs={stripTabs.map((tab) => ({
+              ...tab,
+              title: workspaceTabLabel(tab, tabs).label
+            }))}
             active={active}
             onSelect={onSelect}
           />
@@ -580,8 +594,14 @@ export function WorkspaceTabs({
                 className="sess-tab-panel"
                 role={panelRole}
                 tabIndex={-1}
-                id={`${id}-panel-${index}`}
-                aria-labelledby={compact ? id + '-title' : `${id}-tab-${index}`}
+                id={`${id}-panel-${stripIndex.get(tab.key) ?? `x${index}`}`}
+                aria-labelledby={
+                  stripIndex.has(tab.key)
+                    ? compact
+                      ? id + '-title'
+                      : `${id}-tab-${stripIndex.get(tab.key)}`
+                    : undefined
+                }
                 hidden={active !== tab.key}
                 key={tab.key}
               >
@@ -646,9 +666,13 @@ export function WorkspaceTabs({
             className="sess-tab-panel sess-tab-document"
             hidden={!documentActive}
             role={documentIndex >= 0 ? panelRole : undefined}
-            id={`${id}-panel-${documentIndex}`}
+            id={`${id}-panel-${stripIndex.get(documentTabKey ?? '') ?? `x${documentIndex}`}`}
             aria-labelledby={
-              documentIndex < 0 ? undefined : compact ? id + '-title' : `${id}-tab-${documentIndex}`
+              documentIndex < 0 || !stripIndex.has(documentTabKey ?? '')
+                ? undefined
+                : compact
+                  ? id + '-title'
+                  : `${id}-tab-${stripIndex.get(documentTabKey ?? '')}`
             }
           >
             <OfficeViewActive.Provider value={documentActive}>

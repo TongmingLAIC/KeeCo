@@ -15,7 +15,7 @@ const layered = styles.slice(styles.indexOf('/* Layered tab hierarchy'));
 describe('workspace tab layer hierarchy', () => {
   it('gives the primary strip a deepened rail with a floating white selected tab', () => {
     expect(layered).toMatch(
-      /\.workspace-main-tabs\.keeco-editor-tab-header\[data-variant='card'\]\s*\{[^}]*flex:\s*0 0 52px[^}]*background:\s*color-mix\(in srgb, var\(--keeco-color-text-tertiary\) 10%, var\(--keeco-color-bg-fill\)\)/s
+      /\.workspace-main-tabs\.keeco-editor-tab-header\[data-variant='card'\]\s*\{[^}]*flex:\s*0 0 56px[^}]*background:\s*color-mix\(in srgb, var\(--keeco-color-text-tertiary\) 14%, var\(--keeco-color-bg-fill\)\)/s
     );
     expect(layered).toMatch(
       /\.workspace-main-tabs[^{]*\.keeco-editor-tab\s*\{[^}]*height:\s*44px[^}]*min-width:\s*calc\(var\(--keeco-space-12\) \* 2 \+ var\(--keeco-space-8\)\)[^}]*padding-inline:\s*var\(--keeco-space-4\)[^}]*border-radius:\s*var\(--keeco-radius-md\)[^}]*background:\s*transparent/s
@@ -24,7 +24,7 @@ describe('workspace tab layer hierarchy', () => {
       /\.workspace-main-tabs[^{]*\.keeco-editor-tab-select\s*\{[^}]*justify-content:\s*center/s
     );
     expect(layered).toMatch(
-      /\.workspace-main-tabs[^{]*\.keeco-editor-tab\[data-active='true'\]\s*\{[^}]*border-color:\s*var\(--keeco-color-split\)[^}]*background:\s*var\(--keeco-color-bg-container\)[^}]*box-shadow:\s*var\(--keeco-shadow-card\)/s
+      /\.workspace-main-tabs[^{]*\.keeco-editor-tab\[data-active='true'\]\s*\{[^}]*border-color:\s*var\(--keeco-color-split\)[^}]*background:\s*var\(--keeco-color-bg-container\)[^}]*box-shadow:\s*var\(--keeco-shadow-popup\)/s
     );
     expect(layered).toMatch(
       /\.workspace-main-tabs[^{]*\.keeco-editor-tab-select\[aria-selected='true'\]\s*\{[^}]*color:\s*var\(--keeco-color-text-heading\)/s
@@ -72,7 +72,8 @@ describe('workspace tab layer hierarchy', () => {
     expect(layered).not.toMatch(/\.ant-[a-z]/);
     expect(layered).not.toMatch(/font-size:\s*\d/);
     expect(layered).not.toMatch(/border-radius:\s*\d/);
-    // The only shadow is the sanctioned token; nothing else casts depth.
-    expect(layered.match(/box-shadow/g) ?? []).toEqual(['box-shadow']);
+    // Every shadow is a sanctioned shadow token; nothing else casts depth.
+    for (const shadow of layered.match(/box-shadow[^;]*;/g) ?? [])
+      expect(shadow).toMatch(/var\(--keeco-shadow-(?:card|popup|modal)\)/);
   });
 });

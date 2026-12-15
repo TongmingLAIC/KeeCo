@@ -11618,5 +11618,11 @@
   "放行的域名供所有订阅方案使用。手动添加时只填主机名。": "Allowed domains are available to all subscription plans. Enter only the hostname when adding one manually.",
   "添加来源后，勾选的域名会立即加入配图 CDN 列表，供所有订阅方案使用。": "Selected domains are added to the image CDN list immediately and can be used by all subscription plans.",
   "来自来源：{{v0}}": "From source: {{v0}}",
-  "手动添加": "Added manually"
+  "手动添加": "Added manually",
+  "该会话所在项目已归档，无法访问。": "The session's project is archived and cannot be accessed.",
+  "会话记录加载超时，请检查网络后重试。": "Loading the conversation timed out. Check the network and retry.",
+  "终端已不可用": "This terminal is no longer available.",
+  "宿主重启后原终端已失效。": "The original terminal was lost when the host restarted.",
+  "没有打开的文件": "No open files",
+  "从目录打开文件，它会显示在这里。": "Open a file from the directory tree and it will appear here."
 }
