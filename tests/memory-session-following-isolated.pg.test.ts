@@ -23,6 +23,10 @@ import { renderContextSections, type SystemPrompt } from '@keeco/harness/runtime
 import { PgSessionAdmission, pgSessionStore } from '@keeco/session';
 import { buildApp } from '../apps/api/src/app.js';
 import { preparedGeneration } from './fixtures/dsh-run-path/helpers.js';
+import { logPgFailures } from './helpers/log-pg-failures.js';
+
+// The host reports a database failure by code only; name the statement behind it.
+logPgFailures();
 
 it.skipIf(!existsSync('.local/test-database.yaml'))(
   'five scope Markdown reaches ordinary and native prompts on every round',

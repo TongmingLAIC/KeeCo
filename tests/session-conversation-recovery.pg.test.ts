@@ -12,6 +12,10 @@ import {
 } from '@keeco/session';
 import { fixture, owner, scope } from './helpers/session-question-fixture.js';
 import { registerSessionRoutes } from '../apps/api/src/sessions.js';
+import { logPgFailures } from './helpers/log-pg-failures.js';
+
+// The host reports a database failure by code only; name the statement behind it.
+logPgFailures();
 
 for (const pg of [false, true]) {
   const suite = pg && !existsSync('.local/test-database.yaml') ? describe.skip : describe;

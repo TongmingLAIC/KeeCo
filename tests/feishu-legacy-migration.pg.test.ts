@@ -19,6 +19,10 @@ import {
   migrateTestSchema
 } from './helpers/bounded-test-database.js';
 import { assertFeishuLegacyMigrationContract } from './helpers/feishu-legacy-migration-contract.js';
+import { logPgFailures } from './helpers/log-pg-failures.js';
+
+// The host reports a database failure by code only; name the statement behind it.
+logPgFailures();
 
 const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
 (existsSync(configPath) ? it : it.skip)(

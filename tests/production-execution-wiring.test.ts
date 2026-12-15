@@ -41,6 +41,10 @@ import {
 } from '@keeco/model-gateway';
 import { PgRunStore, referenceOfRun } from '@keeco/agent-runtime';
 import { buildApp } from '../apps/api/src/app.js';
+import { logPgFailures } from './helpers/log-pg-failures.js';
+
+// The host reports a database failure by code only; name the statement behind it.
+logPgFailures();
 
 const describePg = existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml')
   ? describe

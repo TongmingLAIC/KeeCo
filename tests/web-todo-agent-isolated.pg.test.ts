@@ -16,6 +16,10 @@ import {
 import type { NativeToolDispatchReference } from '@keeco/contracts';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 import { postgresEngine } from '@keeco/storage';
+import { logPgFailures } from './helpers/log-pg-failures.js';
+
+// The host reports a database failure by code only; name the statement behind it.
+logPgFailures();
 
 it('binds an account Todo to the installed Web host and consumes the original native approvals on an independent Worker', async () => {
   const w = await cloudCredentialWorld();
