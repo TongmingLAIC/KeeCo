@@ -802,7 +802,7 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
               ? 'middle'
               : format.vertical === 'top'
                 ? 'top'
-                : undefined,
+                : 'bottom',
       // An explicit cell border overrides the generic grid line.
       border:
         format.border === 'thin'

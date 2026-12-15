@@ -120,6 +120,42 @@ it('applies a snapshot cell strike, vertical alignment and wrap', async () => {
   expect(text.style.whiteSpace).toBe('pre-wrap');
 });
 
+it('aligns an unformatted snapshot cell to the bottom like Excel', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 3, columnCount: 3, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 3,
+            columnCount: 3,
+            cells: [{ cell: 'A1', value: '默认' }]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  const cell = (await screen.findByText('默认')).closest('td') as HTMLTableCellElement;
+  // Excel's default cell vertical alignment is bottom, matching the grid and print.
+  expect(cell.style.verticalAlign).toBe('bottom');
+});
+
 it('collapses a merged area into one spanning snapshot cell', async () => {
   const view: OfficeDocument = {
     documentId: 'sheet-doc',

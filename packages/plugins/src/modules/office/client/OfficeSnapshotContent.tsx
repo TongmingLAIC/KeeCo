@@ -743,7 +743,7 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                                   ? 'middle'
                                   : format?.vertical === 'top'
                                     ? 'top'
-                                    : undefined,
+                                    : 'bottom',
                           // An explicit cell border overrides the generic grid
                           // line with its weight and style, matching the grid
                           // and print preview.
