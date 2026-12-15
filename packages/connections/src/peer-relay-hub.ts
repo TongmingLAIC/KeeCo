@@ -37,7 +37,12 @@ export class PeerRelayHub {
   ) {}
 
   control(socket: WebSocket, principal: RelayPrincipal, valid: () => Promise<boolean>): void {
-    if (this.closed || this.controls.has(principal.deviceId) || this.controls.size >= 256) {
+    if (
+      this.closed ||
+      socket.readyState !== socket.OPEN ||
+      this.controls.has(principal.deviceId) ||
+      this.controls.size >= 256
+    ) {
       socket.close(1008, 'relay_unavailable');
       return;
     }
@@ -74,6 +79,7 @@ export class PeerRelayHub {
     socket.on('message', (data, binary) => {
       void (async () => {
         if (binary || data.toString().length > 2048 || !(await valid())) throw new Error();
+        if (this.closed || this.controls.get(principal.deviceId) !== socket) return;
         const input = openSchema.parse(decode(data));
         const now = Date.now();
         for (const [key, rate] of this.rates) if (rate.start + 60000 <= now) this.rates.delete(key);
@@ -83,6 +89,7 @@ export class PeerRelayHub {
         const target = this.controls.get(input.targetDeviceId);
         if (
           !target ||
+          target.readyState !== target.OPEN ||
           this.instances.get(input.targetDeviceId) !== principal.instanceId ||
           input.targetDeviceId === principal.deviceId ||
           (input.bootstrap &&
@@ -156,6 +163,7 @@ export class PeerRelayHub {
     const c = this.channels.get(channelId);
     if (
       this.closed ||
+      socket.readyState !== socket.OPEN ||
       !c ||
       this.instances.get(principal.deviceId) !== principal.instanceId ||
       ![c.source, c.target].includes(principal.deviceId) ||
@@ -173,13 +181,19 @@ export class PeerRelayHub {
     if (c.sockets.size !== 2) return;
     clearTimeout(c.timer);
     c.timer = setTimeout(c.close, 30000);
+    const pair = [...c.sockets.values()] as [WebSocket, WebSocket];
     const streams: Duplex[] = [];
-    for (const ws of c.sockets.values()) {
+    for (let index = 0; index < pair.length; index++) {
+      const ws = pair[index]!;
+      const peer = pair[1 - index]!;
       ws.off('message', early);
       // The first endpoint has its own early callback; remove just message listeners
       // before installing the bounded binary stream below.
       ws.removeAllListeners('message');
       send(ws, { version: 1, type: 'channel-ready' });
+      const stream = createWebSocketStream(ws, { highWaterMark: 32768 });
+      stream.on('error', c.close);
+      streams.push(stream);
       let bytes = 0;
       ws.on('message', (data, binary) => {
         bytes += Buffer.isBuffer(data)
@@ -187,27 +201,44 @@ export class PeerRelayHub {
           : data instanceof ArrayBuffer
             ? data.byteLength
             : data.reduce((sum, part) => sum + part.length, 0);
-        if (!binary || bytes > 2 * 1024 * 1024 || ws.bufferedAmount > 262144) c.close();
+        if (
+          !binary ||
+          bytes > 2 * 1024 * 1024 ||
+          ws.bufferedAmount > 262144 ||
+          peer.bufferedAmount > 262144
+        ) {
+          c.close();
+          return;
+        }
+        setImmediate(() => {
+          if (ws.bufferedAmount > 262144 || peer.bufferedAmount > 262144) c.close();
+        });
       });
-      const stream = createWebSocketStream(ws, { highWaterMark: 32768 });
-      stream.on('error', c.close);
-      streams.push(stream);
     }
     pipeline(streams[0]!, streams[1]!, () => c.close());
     pipeline(streams[1]!, streams[0]!, () => c.close());
   }
 
   private watch(socket: WebSocket, valid: () => Promise<boolean>): void {
+    socket.on('error', () => socket.terminate());
     let checking = false;
     let alive = true;
     socket.on('pong', () => {
       alive = true;
     });
     const timer = setInterval(() => {
+      if (socket.readyState !== socket.OPEN) {
+        clearInterval(timer);
+        return;
+      }
       if (checking) return;
       checking = true;
       void valid()
         .then((ok) => {
+          if (socket.readyState !== socket.OPEN) {
+            clearInterval(timer);
+            return;
+          }
           if (!ok || !alive) socket.terminate();
           else {
             alive = false;
@@ -221,7 +252,6 @@ export class PeerRelayHub {
     }, 1000);
     timer.unref();
     socket.once('close', () => clearInterval(timer));
-    socket.on('error', () => socket.terminate());
   }
   close(): void {
     this.closed = true;
