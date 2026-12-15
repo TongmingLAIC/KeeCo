@@ -216,7 +216,11 @@ export function wordParagraphStyle(format: TextFormat): CSSProperties {
     // widow control allows a single orphan/widow line where the default is two.
     ...(format.keepNext ? { breakAfter: 'avoid' as const } : {}),
     ...(format.keepLines ? { breakInside: 'avoid' as const } : {}),
-    ...(format.widowControl === false ? { orphans: 1, widows: 1 } : {})
+    ...(format.widowControl === false ? { orphans: 1, widows: 1 } : {}),
+    // w:wordWrap lets a Latin word break mid-word when no better break exists;
+    // overflow-wrap:anywhere is the closest native equivalent. Without it the
+    // paper lets an unbroken word run past the page margin.
+    ...(format.wordWrap ? { overflowWrap: 'anywhere' as const } : {})
   };
 }
 export const WORD_HIGHLIGHT_COLORS: Record<string, string> = {

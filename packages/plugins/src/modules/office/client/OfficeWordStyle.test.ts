@@ -131,3 +131,9 @@ it('maps paragraph pagination controls to break and widow rules', () => {
   expect(plain.orphans).toBeUndefined();
   expect(plain.widows).toBeUndefined();
 });
+
+it('lets a Latin word break mid-word only when wordWrap is set', () => {
+  expect(wordParagraphStyle({ wordWrap: true }).overflowWrap).toBe('anywhere');
+  // The default keeps the browser's normal word wrapping so a long word runs on.
+  expect(wordParagraphStyle({}).overflowWrap).toBeUndefined();
+});
