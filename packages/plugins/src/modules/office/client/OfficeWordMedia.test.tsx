@@ -730,3 +730,49 @@ it('frames a Word table by its direct box or outer border', () => {
   const table = screen.getByRole('table') as HTMLTableElement;
   expect(table.style.border).toBe('1px solid');
 });
+
+it('defaults a Word table cell to top alignment and keeps an explicit vAlign', () => {
+  const table: DocxBlock = {
+    blockId: 't1',
+    type: 'table',
+    rows: 1,
+    columns: 2,
+    cells: [
+      {
+        row: 0,
+        column: 0,
+        rowSpan: 1,
+        columnSpan: 1,
+        children: [{ type: 'paragraph', blockId: 'p1' }]
+      },
+      {
+        row: 0,
+        column: 1,
+        rowSpan: 1,
+        columnSpan: 1,
+        verticalAlign: 'middle',
+        children: [{ type: 'paragraph', blockId: 'p2' }]
+      }
+    ]
+  };
+  render(
+    <OfficeWordTable
+      table={table}
+      blocks={[
+        { blockId: 'p1', type: 'cell', table: 't1', text: '默认' },
+        { blockId: 'p2', type: 'cell', table: 't1', text: '居中' },
+        table
+      ]}
+      renderParagraph={(block) => <p key={block.blockId}>{block.text}</p>}
+    />
+  );
+  // Word's default cell alignment is top; absent vAlign must not fall back to
+  // the browser default of middle.
+  expect((screen.getByText('默认').closest('td') as HTMLTableCellElement).style.verticalAlign).toBe(
+    'top'
+  );
+  // An explicit vAlign still wins.
+  expect((screen.getByText('居中').closest('td') as HTMLTableCellElement).style.verticalAlign).toBe(
+    'middle'
+  );
+});

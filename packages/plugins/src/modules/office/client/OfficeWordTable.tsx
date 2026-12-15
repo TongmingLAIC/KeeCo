@@ -111,7 +111,10 @@ export function OfficeWordTable({
           colSpan={cell.columnSpan}
           style={{
             background: cell.background ? `#${cell.background}` : undefined,
-            verticalAlign: cell.verticalAlign,
+            // Word cells default to top alignment; the grid and reader get it
+            // from CSS, but the paper and snapshot stylesheets do not, so set
+            // it here to keep every renderer on Word's default.
+            verticalAlign: cell.verticalAlign ?? 'top',
             width: cell.widthPt ? `${cell.widthPt}pt` : undefined,
             whiteSpace: cell.noWrap ? 'nowrap' : undefined,
             // A cell's own tcMar wins; otherwise it inherits the table's
