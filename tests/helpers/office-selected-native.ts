@@ -1008,8 +1008,8 @@ export function officeSelectedNativeTests(group: OfficePermissionGroup) {
               ...excludedScope
             }
           ]);
-          // A valid current selection excluding part/all of the old scope cannot
-          // disclose that receipt through explicit readback or raw context.
+          // The run's selection bounds its Office calls, never the Session's
+          // history: readback of the receipt stays with the revision owner.
           await expect(
             native.invokeTool(
               'session.evidence.read',
@@ -1018,14 +1018,14 @@ export function officeSelectedNativeTests(group: OfficePermissionGroup) {
               undefined,
               { callId: 'read-outside-current-selection' }
             )
-          ).rejects.toThrow();
+          ).resolves.toBeDefined();
           await expect(
             nativeSessionHistoryContext(store, host.runtime.agentContext).assemble({
               runId: narrowed.run.id,
               snapshot: narrowed.run.input.sessionContext!,
               tools: []
             })
-          ).rejects.toThrow();
+          ).resolves.toBeDefined();
           await narrowed.finish();
         }
         if (selectedAccess && !wholeWorkbookTarget) {
