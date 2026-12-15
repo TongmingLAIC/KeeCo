@@ -24,7 +24,9 @@ export const modelContextStatisticsSchema = z.object({
     systemPrompt: weight,
     other: weight
   }),
-  unmeasuredMedia: z.boolean()
+  unmeasuredMedia: z.boolean(),
+  /** The dispatch-time window the request was measured against; absent when the model declares none. */
+  contextWindowTokens: z.number().int().positive().nullable().optional()
 });
 export type ModelContextStatistics = z.infer<typeof modelContextStatisticsSchema>;
 
@@ -33,6 +35,8 @@ export const sessionContextStatisticsSchema = z.object({
     .object({
       modelName: z.string().nullable(),
       observedAt: z.string().nullable(),
+      /** Provider-reported input tokens of that request; the used part of the window. */
+      inputTokens: weight.nullable(),
       statistics: modelContextStatisticsSchema.nullable()
     })
     .nullable(),

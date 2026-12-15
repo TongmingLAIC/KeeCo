@@ -20,7 +20,7 @@ const statistics: ModelContextStatistics = {
   categories: { messages: 60, systemTools: 20, mcpTools: 10, skills: 5, systemPrompt: 4, other: 1 }
 };
 const data: Statistics = {
-  latest: { modelName: 'Configured model', observedAt: null, statistics },
+  latest: { modelName: 'Configured model', observedAt: null, inputTokens: 1000, statistics },
   cache: {
     precision: 'reported',
     eligibleCalls: 3,
@@ -108,6 +108,32 @@ describe('session context panel', () => {
     expect(screen.getByText('3%')).toBeTruthy();
     expect(screen.queryByText('技能')).toBeNull();
     expect(screen.queryByText('2%')).toBeNull();
+  });
+
+  it('shows the used part of the model window and the still unused remainder', () => {
+    render(
+      <ContextStatisticsContent
+        data={{
+          ...data,
+          latest: {
+            ...data.latest!,
+            inputTokens: 12700,
+            statistics: { ...statistics, contextWindowTokens: 128000 }
+          }
+        }}
+      />
+    );
+    expect(screen.getByText('12.7k / 128k')).toBeTruthy();
+    expect(screen.getByText('9.9%')).toBeTruthy();
+    expect(screen.getByText('未占用')).toBeTruthy();
+    expect(screen.getByText('90.1%')).toBeTruthy();
+    const segments = Array.from(document.querySelector('.sess-context-bar')!.children);
+    expect(segments.at(-1)?.classList.contains('sess-context-free')).toBe(true);
+    // Every category is now a share of the window, so the used and unused rows close at 100%.
+    const shares = Array.from(
+      document.querySelectorAll('.sess-context-categories dd')
+    ).map((value) => Number.parseFloat(value.textContent!.replace('%', '')));
+    expect(shares.reduce((total, share) => total + share, 0)).toBeCloseTo(100, 0);
   });
 
   it('marks a zero hit rate with an outlined empty meter slot', () => {

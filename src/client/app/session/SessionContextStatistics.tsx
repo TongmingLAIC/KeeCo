@@ -48,6 +48,14 @@ export function contextShares(statistics: ModelContextStatistics) {
 /** Shares under 3% fold into 其他 so sliver-wide segments stay readable. */
 const minorShareTenths = 30;
 
+/** Compact token counts: 12.7k, 128k, 980. */
+export function tokenAmount(value: number) {
+  if (value < 1000) return String(Math.round(value));
+  const thousands = value / 1000;
+  if (thousands >= 100) return `${Math.round(thousands)}k`;
+  return `${Number(thousands.toFixed(1))}k`;
+}
+
 export function contextDisplayRows(statistics: ModelContextStatistics) {
   const rows = contextShares(statistics);
   const minors = rows.filter((row) => row.key !== 'other' && row.tenths < minorShareTenths);
@@ -68,7 +76,7 @@ export function ContextStatisticsContent({ data }: { data: Statistics }) {
   useInterfaceLanguage();
   const statistics = data.latest?.statistics;
   const rows = statistics ? contextDisplayRows(statistics) : [];
-  /** Tone index follows share rank: the largest share takes the darkest neutral. */
+  /** Tone index follows share rank: rank picks a hue on the ladder in SessionContextStatistics.css. */
   const toneByCategory = new Map(rows.map((row, index) => [row.key, Math.min(index + 1, 6)]));
   const percent = (value: number) =>
     new Intl.NumberFormat(interfaceLocale(), {
@@ -76,12 +84,34 @@ export function ContextStatisticsContent({ data }: { data: Statistics }) {
       maximumFractionDigits: 1
     }).format(value);
   const { cache } = data;
+  // Provider-reported input tokens of the latest request are the used part of
+  // the window; the byte estimate only splits that part, so the bar never
+  // claims the whole window is full.
+  const used = data.latest?.inputTokens ?? null;
+  const window = statistics?.contextWindowTokens ?? null;
+  const occupancy = used !== null && window !== null && window > 0 ? Math.min(used / window, 1) : null;
+  const shareOf = (tenths: number) =>
+    occupancy === null ? tenths / 1000 : (tenths / 1000) * occupancy;
   return (
     <>
       <div className="sess-context-heading">
         <span>{interfaceCopy('分类占比')}</span>
         <span className="sess-context-basis">{interfaceCopy('估算')}</span>
       </div>
+      {used !== null && (
+        <div className="sess-context-usage">
+          <span>{interfaceCopy('已用')}</span>
+          <strong>
+            {window === null
+              ? tokenAmount(used)
+              : interfaceCopy('{{used}} / {{total}}', {
+                  used: tokenAmount(used),
+                  total: tokenAmount(window)
+                })}
+          </strong>
+          {occupancy !== null && <span>{percent(occupancy)}</span>}
+        </div>
+      )}
       {rows.length ? (
         <>
           <div className="sess-context-bar" aria-hidden="true">
@@ -91,9 +121,18 @@ export function ContextStatisticsContent({ data }: { data: Statistics }) {
                 <span
                   key={row.key}
                   className={`sess-context-tone-${toneByCategory.get(row.key)}`}
-                  style={{ flexGrow: row.weight }}
+                  style={{
+                    flexGrow:
+                      occupancy === null ? row.weight : Math.max(row.tenths * occupancy, 0.001)
+                  }}
                 />
               ))}
+            {occupancy !== null && occupancy < 1 && (
+              <span
+                className="sess-context-free"
+                style={{ flexGrow: Math.max((1 - occupancy) * 1000, 0.001) }}
+              />
+            )}
           </div>
           <dl className="sess-context-categories">
             {rows.map((row) => (
@@ -105,9 +144,18 @@ export function ContextStatisticsContent({ data }: { data: Statistics }) {
                   />
                   {interfaceCopy(labels[row.key])}
                 </dt>
-                <dd>{percent(row.tenths / 1000)}</dd>
+                <dd>{percent(shareOf(row.tenths))}</dd>
               </div>
             ))}
+            {occupancy !== null && occupancy < 1 && (
+              <div>
+                <dt>
+                  <span className="sess-context-dot sess-context-free" aria-hidden="true" />
+                  {interfaceCopy('未占用')}
+                </dt>
+                <dd>{percent(1 - occupancy)}</dd>
+              </div>
+            )}
           </dl>
           {statistics?.unmeasuredMedia && (
             <p className="sess-context-caption">
