@@ -7628,9 +7628,12 @@ export function OfficeSheetEditor({
                   <tr
                     key={row}
                     style={{
-                      height: sheetWindow.sheet?.rowHeights?.[row]
-                        ? `${sheetWindow.sheet.rowHeights[row]}pt`
-                        : undefined,
+                      // A 0 height is sheetFormatPr@zeroHeight collapsing a
+                      // default-height row, so test for presence, not truthiness.
+                      height:
+                        sheetWindow.sheet?.rowHeights?.[row] !== undefined
+                          ? `${sheetWindow.sheet.rowHeights[row]}pt`
+                          : undefined,
                       position: row <= (sheetWindow.sheet?.frozenRows ?? 0) ? 'sticky' : undefined,
                       top:
                         row <= (sheetWindow.sheet?.frozenRows ?? 0)

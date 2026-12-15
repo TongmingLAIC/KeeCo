@@ -655,7 +655,9 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                 <tr
                   key={row}
                   style={
-                    current?.sheet?.rowHeights?.[position.rowStart + row]
+                    // A 0 height is sheetFormatPr@zeroHeight collapsing a
+                    // default-height row, so test for presence, not truthiness.
+                    current?.sheet?.rowHeights?.[position.rowStart + row] !== undefined
                       ? { height: `${current.sheet.rowHeights[position.rowStart + row]}pt` }
                       : undefined
                   }

@@ -158,7 +158,9 @@ export function OfficeSheetPrintPreview({
     <tr
       key={row}
       style={{
-        ...(sheet.rowHeights?.[row] ? { height: `${sheet.rowHeights[row]}pt` } : {}),
+        // A 0 height is sheetFormatPr@zeroHeight collapsing a default-height
+        // row, so test for presence, not truthiness.
+        ...(sheet.rowHeights?.[row] !== undefined ? { height: `${sheet.rowHeights[row]}pt` } : {}),
         ...(rowBreakAfter.has(row) ? { breakAfter: 'page' as const } : {})
       }}
     >
