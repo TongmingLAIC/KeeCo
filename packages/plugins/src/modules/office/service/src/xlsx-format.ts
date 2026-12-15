@@ -6104,8 +6104,19 @@ const PIVOT_TABLE_OWNED_TYPES = new Set(['pivotCacheDefinition']);
 const WORKBOOK_SHARED_TYPES = new Set(['person']);
 
 /** Relationship types a drawing or a chart can own below a worksheet: the
- * drawing's charts and images, and a chart's colors, style and fills. */
-const DRAWING_OWNED_TYPES = new Set(['chart', 'chartEx', 'image', 'chartColorStyle', 'chartStyle']);
+ * drawing's charts, images, slicers and timelines, and a chart's colors,
+ * style and fills. A slicer or timeline shape addresses its workbook-level
+ * cache by NAME, never by relationship, so the cache is recycled separately
+ * once the last shape that names it dies (#378). */
+const DRAWING_OWNED_TYPES = new Set([
+  'chart',
+  'chartEx',
+  'image',
+  'chartColorStyle',
+  'chartStyle',
+  'slicer',
+  'timeline'
+]);
 
 /** The parts a worksheet owns through its own relationships: the objects
  * (drawing, table, comments) with everything they in turn own, plus every
@@ -6432,6 +6443,57 @@ function removeWorkbookConnections(source: Uint8Array, ids: ReadonlySet<string>)
   return patches.length === 0 ? source : applyBytePatches(source, patches);
 }
 
+/** Workbook-level slicer and timeline caches a delete recycles once the last
+ *  shape that names them dies with the sheet. A shape addresses its cache by
+ *  NAME (`cache="..."` on the slicer or timeline element), never by
+ *  relationship, so the check walks every shape part: a cache no surviving
+ *  shape names any more leaves with its part, workbook relationship and
+ *  content-type override, the way a connection follows its last query table
+ *  (#378). A cache that never had a shape on this sheet is not this delete's
+ *  to recycle. */
+function recycledSlicerCaches(archive: OoxmlPackage, removed: ReadonlySet<string>): string[] {
+  const names = new Set<string>();
+  for (const part of removed) {
+    if (!part.startsWith('xl/slicers/') && !part.startsWith('xl/timelines/')) continue;
+    walkElements(parseXml(archive.part(part)), (element) => {
+      const cache = attr(element, 'cache');
+      if (cache) names.add(cache);
+    });
+  }
+  if (names.size === 0) return [];
+  const recycled: string[] = [];
+  const rels = 'xl/_rels/workbook.xml.rels';
+  if (!archive.has(rels)) return recycled;
+  const root = parseXml(archive.part(rels));
+  if (root.ns !== PACKAGE_REL || root.localName !== 'Relationships') return recycled;
+  for (const relationship of directChildren(root, PACKAGE_REL, 'Relationship')) {
+    const type = attr(relationship, 'Type') ?? '';
+    const suffix = type.slice(type.lastIndexOf('/') + 1);
+    if (suffix !== 'slicerCache' && suffix !== 'timelineCache') continue;
+    const target = attr(relationship, 'Target');
+    if (!target || attr(relationship, 'TargetMode') === 'External') continue;
+    const part = target.startsWith('/')
+      ? posix.normalize(target).slice(1)
+      : posix.normalize(posix.join('xl', target));
+    if (!archive.has(part)) continue;
+    const definition = parseXml(archive.part(part));
+    const name = attr(definition, 'name');
+    // A cache without a name cannot be addressed by any shape; leave it alone.
+    if (!name || !names.has(name)) continue;
+    let named = false;
+    for (const shape of archive.names()) {
+      if (named) break;
+      if (removed.has(shape)) continue;
+      if (!shape.startsWith('xl/slicers/') && !shape.startsWith('xl/timelines/')) continue;
+      walkElements(parseXml(archive.part(shape)), (element) => {
+        if (attr(element, 'cache') === name) named = true;
+      });
+    }
+    if (!named) recycled.push(part);
+  }
+  return recycled;
+}
+
 /** A table the deleted sheet owns dies with it, but another worksheet's
  * formula may still use `Table1[Col]`. Excel invalidates such references;
  * until that rewrite is modelled, the table states its own blocker instead of
@@ -6574,6 +6636,13 @@ function sheetDeletionPlan(
   if (connections.dropPart) {
     removals.push('xl/connections.xml');
     removed.add('xl/connections.xml');
+  }
+  // The slicer and timeline shapes this sheet hosted die with it; the
+  // workbook-level caches they named follow once no surviving shape still
+  // names them (#378).
+  for (const part of recycledSlicerCaches(archive, removed)) {
+    removals.push(part);
+    removed.add(part);
   }
   // Charts that survive the delete follow it like cell formulas: their series,
   // category and title references to the deleted sheet become #REF! (3D spans
@@ -13831,6 +13900,14 @@ export class XlsxFormatEngine {
               workbookRelationships,
               'xl/connections.xml'
             );
+          // A slicer or timeline cache leaves its workbook relationship
+          // behind once the last shape that named it died with the sheet.
+          for (const part of removals)
+            if (part.startsWith('xl/slicerCaches/') || part.startsWith('xl/timelineCaches/'))
+              workbookRelationships = removeOptionalWorkbookRelationship(
+                workbookRelationships,
+                part
+              );
           const replacements: Record<string, Uint8Array> = {
             'xl/workbook.xml': removeWorkbookPivotCaches(
               requestWorkbookRecalculation(workbook.document),
