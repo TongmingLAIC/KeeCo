@@ -109,7 +109,9 @@ it('sizes printed columns and rows by their stored widths and heights', () => {
       onClose={onClose}
     />
   );
-  const zeroRow = zeroed.container.querySelector('tbody tr') as HTMLElement;
+  const zeroRow = screen
+    .getByRole('dialog', { name: '打印预览' })
+    .querySelector('tbody tr') as HTMLElement;
   expect(zeroRow.style.height).toBe('0pt');
 });
 
@@ -443,7 +445,7 @@ it('repeats the print title rows on every page as a header block', () => {
     window: { rowStart: 1, columnStart: 1, rowCount: 3, columnCount: 2 },
     printTitles: { rows: '1:1' }
   } as unknown as XlsxSheet;
-  const { container } = render(
+  render(
     <OfficeSheetPrintPreview
       sheet={titled}
       cells={
@@ -458,11 +460,12 @@ it('repeats the print title rows on every page as a header block', () => {
     />
   );
   // The title row moves into the repeating header; the body holds the rest.
-  const headerRows = [...container.querySelectorAll<HTMLElement>('thead tr')];
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const headerRows = [...dialog.querySelectorAll<HTMLElement>('thead tr')];
   // The first thead row is the column-letter band; the title row follows it.
   const titleRow = headerRows.at(-1)!;
   expect(titleRow.textContent).toContain('标题');
-  const bodyRows = [...container.querySelectorAll<HTMLElement>('tbody tr')];
+  const bodyRows = [...dialog.querySelectorAll<HTMLElement>('tbody tr')];
   expect(bodyRows.map((row) => row.textContent).join('|')).not.toContain('标题');
   expect(bodyRows.map((row) => row.textContent).join('|')).toContain('铅笔');
 });
@@ -507,7 +510,7 @@ it('prints a sheet chart below the value grid', () => {
       }
     ]
   } as unknown as XlsxSheet;
-  const { container } = render(
+  render(
     <OfficeSheetPrintPreview
       sheet={charted}
       cells={cells}
@@ -515,7 +518,9 @@ it('prints a sheet chart below the value grid', () => {
       onClose={() => {}}
     />
   );
-  const gallery = container.querySelector('.office-sheet-print-charts') as HTMLElement;
+  const gallery = screen
+    .getByRole('dialog', { name: '打印预览' })
+    .querySelector('.office-sheet-print-charts') as HTMLElement;
   expect(gallery).toBeTruthy();
   const image = gallery.querySelector('img') as HTMLImageElement;
   expect(image.getAttribute('alt')).toBe('销量');
@@ -530,7 +535,7 @@ it('starts a new page after a manual row page break', () => {
     window: { rowStart: 1, columnStart: 1, rowCount: 3, columnCount: 2 },
     rowPageBreaks: [2]
   } as unknown as XlsxSheet;
-  const { container } = render(
+  render(
     <OfficeSheetPrintPreview
       sheet={broken}
       cells={cells}
@@ -538,7 +543,9 @@ it('starts a new page after a manual row page break', () => {
       onClose={() => {}}
     />
   );
-  const bodyRows = [...container.querySelectorAll<HTMLElement>('tbody tr')];
+  const bodyRows = [
+    ...screen.getByRole('dialog', { name: '打印预览' }).querySelectorAll<HTMLElement>('tbody tr')
+  ];
   expect(bodyRows[1]!.style.breakAfter).toBe('page');
   expect(bodyRows[0]!.style.breakAfter).toBe('');
 });

@@ -297,7 +297,10 @@ describe('gateway TTS protocol binding', () => {
         ],
         getProvider: async () => ({ ...provider, credentialRef: 'sealed' }),
         getRoute: async () => null,
-        listGrants: async () => []
+        listGrants: async () => [],
+        // main resolves a route through the model-service policy sync, so the
+        // store must answer the security policy the sync reads.
+        getSecurityPolicy: async () => gatewaySecurityPolicySchema.parse({})
       },
       credentials: { resolve: () => 'sk-live-secret-0123456789abcdef' },
       principal: { tenantId: provider.tenantId, userId: 'owner' }
