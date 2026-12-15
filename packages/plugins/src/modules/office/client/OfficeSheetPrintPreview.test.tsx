@@ -635,3 +635,31 @@ it('prints a linked cell as a link with its target as the tooltip', () => {
   expect(plain.style.textDecorationLine).toBe('');
   expect(plain.title).toBe('');
 });
+
+it('aligns the printed area left by default and centers it when horizontalCentered is set', () => {
+  const onClose = vi.fn();
+  const { rerender } = render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  const pages = () =>
+    screen
+      .getByRole('dialog', { name: '打印预览' })
+      .querySelector<HTMLElement>('.office-sheet-print-pages')!;
+  // Excel's default aligns the print area to the left margin, not the page center.
+  expect(pages().classList.contains('is-horizontal-centered')).toBe(false);
+  rerender(
+    <OfficeSheetPrintPreview
+      sheet={{ ...sheet, printOptions: { horizontalCentered: true } } as XlsxSheet}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  // printOptions@horizontalCentered centers the printed area on the page.
+  expect(pages().classList.contains('is-horizontal-centered')).toBe(true);
+});
