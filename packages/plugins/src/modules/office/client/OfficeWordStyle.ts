@@ -153,6 +153,14 @@ export function wordFontFamily(format: TextFormat): string {
     : ['Songti SC', 'SimSun'];
   return [...latin, ...eastAsian].map((font) => JSON.stringify(font)).join(', ') + ', serif';
 }
+/** A horizontal paragraph rule's bottom border, in its stored colour when the
+ *  paragraph sets one and the surrounding ink otherwise. A `box` border frames
+ *  all four edges in `wordParagraphStyle`; this is only the single rule. */
+export function wordRuleBorder(format: TextFormat): string | undefined {
+  if (format.border !== 'horizontal') return undefined;
+  return `1px solid ${format.borderColor ?? 'currentColor'}`;
+}
+
 /** A stored zero is an explicit paragraph setting, not a request for UI defaults. */
 export function wordParagraphStyle(format: TextFormat): CSSProperties {
   return {
@@ -202,7 +210,13 @@ export function wordParagraphStyle(format: TextFormat): CSSProperties {
     // drawn by each renderer's own bottom rule so it can share the divider.
     ...(format.border === 'box'
       ? { border: `1px solid ${format.borderColor ?? 'currentColor'}` }
-      : {})
+      : {}),
+    // Pagination controls map to CSS break rules: keep-with-next avoids a break
+    // after the paragraph, keep-lines avoids one inside it, and turning off
+    // widow control allows a single orphan/widow line where the default is two.
+    ...(format.keepNext ? { breakAfter: 'avoid' as const } : {}),
+    ...(format.keepLines ? { breakInside: 'avoid' as const } : {}),
+    ...(format.widowControl === false ? { orphans: 1, widows: 1 } : {})
   };
 }
 export const WORD_HIGHLIGHT_COLORS: Record<string, string> = {

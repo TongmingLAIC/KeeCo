@@ -132,7 +132,7 @@ describe('current Run Office evidence source authority', () => {
     }
   );
 
-  it('fails closed on scoped receipts, including a newly inherited delegation restriction', async () => {
+  it('leaves a scoped receipt to the current revision owner and fails closed when the selection changes', async () => {
     const f = await fixture();
     const restricted = [
       {
@@ -148,20 +148,19 @@ describe('current Run Office evidence source authority', () => {
         annotations: []
       }
     ];
-    f.query.mockResolvedValueOnce({
+    const scoped = {
       rowCount: 1,
       rows: [{ ceiling: JSON.stringify({ documentReferences: restricted }) }]
-    });
-    await expect(f.owner.authorize(f.run, f.evidence)).rejects.toThrow('unsupported');
-    expect(f.documents.readRevisionMetadata).not.toHaveBeenCalled();
-    f.runs.readToolEvidence.mockImplementationOnce(async () => {
-      f.query.mockResolvedValue({
-        rowCount: 1,
-        rows: [{ ceiling: JSON.stringify({ documentReferences: restricted }) }]
-      });
-      return f.evidence;
-    });
-    await expect(f.owner.authorize(f.run, f.evidence)).rejects.toThrow('unsupported');
+    };
+    // The run's own selection bounds its Office calls, never the Session's
+    // history: a consistent selection leaves the read to the revision owner.
+    f.query.mockResolvedValue(scoped);
+    await expect(f.owner.authorize(f.run, f.evidence)).resolves.toBeUndefined();
+    expect(f.documents.readRevisionMetadata).toHaveBeenCalled();
+    // A selection inherited or changed while the source is read fails closed.
+    f.query.mockResolvedValue({ rowCount: 1, rows: [{ ceiling: null as unknown }] });
+    f.query.mockResolvedValueOnce(scoped);
+    await expect(f.owner.authorize(f.run, f.evidence)).rejects.toThrow('source_denied');
   });
 
   it.each(['erase', 'replace', 'membership', 'revision', 'run', 'cancel'] as const)(

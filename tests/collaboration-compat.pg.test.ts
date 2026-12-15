@@ -59,6 +59,14 @@ async function freshSchema(throughVersion = '0202'): Promise<Pool> {
     }
   });
   await migrate(pool, resolve('migrations'), schema, { throughVersion });
+  // The current store reads every session column; the legacy schema predates
+  // the agent draft targets and import origin, which no legacy row carries.
+  await pool.query(`ALTER TABLE sessions
+    ADD COLUMN IF NOT EXISTS import_origin jsonb,
+    ADD COLUMN IF NOT EXISTS authoring_agent_id text,
+    ADD COLUMN IF NOT EXISTS authoring_draft_version bigint`);
+  // The current purge checks the claim columns 0480 projects from intent facts.
+  await pool.query(readFileSync(resolve('migrations/0480_mcp_intent_columns.sql'), 'utf8'));
   return pool;
 }
 

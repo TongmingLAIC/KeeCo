@@ -117,10 +117,17 @@ export const pluginStandardControlsTable = defineTable({
     { name: 'plugin_standard_controls_phase', columns: ['phase', 'tenant_id', 'id'] }
   ]
 });
-export const pluginStandardAuditsTable = companion(
-  'plugin_standard_audits',
-  'plugin_standard_audit_tenant'
-);
+export const pluginStandardAuditsTable = defineTable({
+  name: 'plugin_standard_audits',
+  columns: {
+    id: { type: 'text', primaryKey: true },
+    tenant_id: { type: 'text' },
+    record: { type: 'json' },
+    // The target a lifecycle audit refers to; the PostgreSQL host indexes it.
+    lifecycle_target_id: { type: 'text', nullable: true, generated: true }
+  },
+  indexes: [{ name: 'plugin_standard_audit_tenant', columns: ['tenant_id'] }]
+});
 
 export const pluginComponentAdmissionsTable = defineTable({
   name: 'plugin_component_admissions',

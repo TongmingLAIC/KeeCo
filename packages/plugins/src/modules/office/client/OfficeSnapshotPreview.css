@@ -49,6 +49,19 @@
   position: absolute;
   right: calc(100% + 8px);
 }
+.office-snapshot-word .office-word-note-ref {
+  font-size: 0.7em;
+  vertical-align: super;
+  line-height: 0;
+}
+.office-snapshot-word .office-word-present-footnotes {
+  margin: 12px 0 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--keeco-color-border);
+  font-size: 9pt;
+  line-height: 1.35;
+  list-style: none;
+}
 .office-snapshot-word table {
   width: 100%;
   border-collapse: collapse;
@@ -135,4 +148,32 @@
   top: 0;
   background: var(--app-canvas, #eef1f5);
   min-width: 42px;
+}
+/* sheetView@showGridLines=false drops the cell grid; a cell that carries its
+   own border still shows it, matching the grid and print preview. */
+.office-snapshot-grid table.is-gridlines-hidden td,
+.office-snapshot-grid table.is-gridlines-hidden th {
+  border-color: transparent;
+}
+/* Floating charts print below the value grid so a read-only snapshot still
+   shows them; the grid itself cannot carry the absolute chart overlay. */
+.office-snapshot-charts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px;
+}
+.office-snapshot-chart {
+  margin: 0;
+  max-width: 360px;
+}
+.office-snapshot-chart img {
+  max-width: 100%;
+  height: auto;
+}
+.office-snapshot-chart figcaption {
+  margin-top: 4px;
+  font-size: 12px;
+  text-align: center;
+  color: var(--keeco-color-text-secondary);
 }

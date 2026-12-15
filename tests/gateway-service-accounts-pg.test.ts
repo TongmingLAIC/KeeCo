@@ -123,6 +123,8 @@ describePg('P01c PostgreSQL service-account rehearsal', () => {
         await client.query(`SET search_path TO "${schemaName}"`);
         await client.query(await readFile(await migrationFile('0040'), 'utf8'));
         await client.query(await readFile(await migrationFile('0041'), 'utf8'));
+        // The current store reads the JSON scope lists 0730 projects.
+        await client.query(await readFile(await migrationFile('0730'), 'utf8'));
         // Match the forward-compatible ID constraint used by current writers.
         await client.query(`
           ALTER TABLE identity_service_accounts DROP CONSTRAINT identity_service_accounts_id_check;

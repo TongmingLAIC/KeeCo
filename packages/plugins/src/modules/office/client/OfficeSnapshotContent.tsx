@@ -15,19 +15,32 @@ import {
 import { Button as TextButton } from '@keeco/components/basic';
 import { TextInput } from '@keeco/components/basic/TextFields';
 import { wordFontFamily, wordTextStyle } from './OfficeWordText';
-import { wordParagraphStyle } from './OfficeWordStyle';
+import { wordParagraphStyle, wordRuleBorder } from './OfficeWordStyle';
 import { OfficeWordTable } from './OfficeWordTable';
 import { OfficeWordContent, type WordImage } from './OfficeWordContent';
+import { OfficeWordPageStory } from './OfficeWordPageStory';
 import { OfficeWordImage } from '@keeco/plugins/documents/client/OfficeWordImage';
-import type { DocxBlock, OfficeDocument, XlsxSheet } from '@keeco/shared/api/types/office';
-import { officeWordPages } from '@keeco/plugins/documents/client/OfficeWordTools';
+import type {
+  DocxBlock,
+  OfficeDocument,
+  XlsxCellFormat,
+  XlsxSheet
+} from '@keeco/shared/api/types/office';
+import {
+  officeWordPages,
+  sectionFirstPages
+} from '@keeco/plugins/documents/client/OfficeWordTools';
 import { sheetCellPosition } from '@keeco/plugins/documents/client/officeSheetWindow';
 import {
+  officeSheetTabs,
+  sheetCellTextAlign,
   sheetColumnName,
   sheetDiagonalBorderImage,
   sheetFillPatternImage,
+  sheetFormulaTitle,
   sheetReferenceRange
 } from '@keeco/plugins/documents/client/officeSheetEditing';
+import { sheetTableCellFormat } from './officeSheetTableStyle';
 import { OfficeSheetCellText } from './OfficeSheetCellText';
 import { useOfficeWordWriting } from './useOfficeWordWriting';
 import './OfficeSnapshotPreview.css';
@@ -44,11 +57,13 @@ function WordParagraph({
   block,
   caret,
   caretRef,
+  noteNumber,
   renderImage
 }: {
   block: DocxBlock;
   caret?: boolean;
   caretRef?: Ref<HTMLSpanElement>;
+  noteNumber?: Record<string, number>;
   renderImage?: (image: WordImage) => ReactNode;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
@@ -59,13 +74,29 @@ function WordParagraph({
       style={{
         ...wordTextStyle(format),
         ...wordParagraphStyle(format),
-        borderBottom: format.border === 'horizontal' ? '1px solid currentColor' : undefined
+        borderBottom: wordRuleBorder(format),
+        // A column break flows the following content into the next column of a
+        // multi-column section; a single-column body ignores it.
+        ...(block.columnBreak ? { breakAfter: 'column' as const } : {}),
+        // A nested list item steps in by its level, matching the grid and paper.
+        ...(block.list?.level ? { paddingInlineStart: `${block.list.level * 1.5}em` } : {})
       }}
     >
       {block.list?.label ? (
         <span className="office-snapshot-list-label">{block.list.label}</span>
       ) : null}
       <OfficeWordContent block={block} renderImage={renderImage} />
+      {block.runs?.some((run) => run.note) ? (
+        <span className="office-word-note-refs">
+          {block.runs.map((run, runIndex) =>
+            run.note ? (
+              <sup key={runIndex} className="office-word-note-ref">
+                {noteNumber?.[`${run.note.kind}:${run.note.id}`] ?? ''}
+              </sup>
+            ) : null
+          )}
+        </span>
+      ) : null}
       {caret && <span ref={caretRef} className="office-use-caret" aria-hidden="true" />}
       {block.truncated ? (
         <small>{interfaceCopy('（此段显示不完整，请下载查看原件）')}</small>
@@ -95,6 +126,7 @@ function WordSnapshot({
   const writing = useOfficeWordWriting(blocks, view.version, Boolean(live), following);
   const written = writing?.blocks ?? blocks;
   const pages = officeWordPages(written);
+  const sectionFirst = sectionFirstPages(pages);
   const programmaticTop = useRef<number | undefined>(undefined);
   useLayoutEffect(() => {
     const node = reader.current;
@@ -113,12 +145,37 @@ function WordSnapshot({
       read('render', { target }, signal),
     [read]
   );
+  // Number note references in document order per kind and index their text, so
+  // the superscript marker and the page footnote list share one numbering.
+  const noteText: Record<string, string> = {};
+  for (const note of inspect.notes ?? []) noteText[`${note.kind}:${note.id}`] = note.text;
+  const noteNumber: Record<string, number> = {};
+  const noteCount: Record<'footnote' | 'endnote', number> = { footnote: 0, endnote: 0 };
+  for (const block of written)
+    for (const run of block.runs ?? [])
+      if (run.note) {
+        const key = `${run.note.kind}:${run.note.id}`;
+        if (!(key in noteNumber)) noteNumber[key] = ++noteCount[run.note.kind]!;
+      }
+  const notesOnPage = (pageBlocks: DocxBlock[]) => {
+    const seen = new Set<string>();
+    return pageBlocks.flatMap((block) =>
+      (block.runs ?? []).flatMap((run) => {
+        if (!run.note) return [];
+        const key = `${run.note.kind}:${run.note.id}`;
+        if (seen.has(key)) return [];
+        seen.add(key);
+        return [{ key, number: noteNumber[key], text: noteText[key] ?? '' }];
+      })
+    );
+  };
   const paragraph = (block: DocxBlock) => (
     <WordParagraph
       key={block.blockId}
       block={block}
       caret={block.blockId === writing?.caretId}
       caretRef={block.blockId === writing?.caretId ? caret : undefined}
+      noteNumber={noteNumber}
       renderImage={(image) => (
         <OfficeWordImage document={view} blockId={block.blockId} image={image} read={readImage} />
       )}
@@ -146,33 +203,162 @@ function WordSnapshot({
         if (!nearWriting && following) live.onFollowingChange(false);
       }}
     >
-      {pages.map((page, index) => (
-        <article
-          key={index}
-          aria-label={interfaceCopy('快照第 {{v0}} 页', { v0: index + 1 })}
-          style={{
-            maxWidth: layout ? `${layout.widthPt}pt` : undefined,
-            fontFamily: wordFontFamily({})
-          }}
-        >
-          {page.map((block) => {
-            if (block.type === 'paragraph') return paragraph(block);
-            const id = block.type === 'table' ? block.blockId : block.table;
-            if (!id || tables.has(id)) return null;
-            const table = written.find((item) => item.type === 'table' && item.blockId === id);
-            if (table?.parentTable) return null;
-            tables.add(id);
-            return (
-              <OfficeWordTable
-                key={id}
-                table={table ?? { blockId: id, type: 'table' }}
-                blocks={written}
-                renderParagraph={paragraph}
-              />
-            );
-          })}
-        </article>
-      ))}
+      {pages.map((page, index) => {
+        // The binding gutter widens the inside margin; mirror margins put the
+        // binding edge on the right for even pages, matching the paper.
+        const gutter = layout?.gutterPt ?? 0;
+        const mirrored = Boolean(layout?.mirrorMargins) && (index + 1) % 2 === 0;
+        const paddingLeft = mirrored
+          ? (layout?.marginRightPt ?? 90)
+          : (layout?.marginLeftPt ?? 90) + gutter;
+        const paddingRight = mirrored
+          ? (layout?.marginLeftPt ?? 90) + gutter
+          : (layout?.marginRightPt ?? 90);
+        // w:vAlign distributes the body between the header and footer; `top`
+        // (the default) leaves the normal flow, matching the paper.
+        const verticalAlign =
+          layout?.pageVerticalAlign && layout.pageVerticalAlign !== 'top'
+            ? layout.pageVerticalAlign
+            : undefined;
+        const bodyJustify =
+          verticalAlign === 'center'
+            ? 'center'
+            : verticalAlign === 'bottom'
+              ? 'flex-end'
+              : verticalAlign === 'both'
+                ? 'space-between'
+                : undefined;
+        return (
+          <article
+            key={index}
+            aria-label={interfaceCopy('快照第 {{v0}} 页', { v0: index + 1 })}
+            style={{
+              maxWidth: layout ? `${layout.widthPt}pt` : undefined,
+              // The section's page margins frame the body; absent keeps the
+              // stylesheet's default reading inset.
+              ...(layout
+                ? {
+                    paddingTop: `${layout.marginTopPt}pt`,
+                    paddingBottom: `${layout.marginBottomPt}pt`,
+                    paddingLeft: `${paddingLeft}pt`,
+                    paddingRight: `${paddingRight}pt`
+                  }
+                : {}),
+              // A page border frames every edge just inside the page edge; an
+              // inset outline keeps it out of the text margin, matching the paper.
+              ...(layout?.pageBorder === 'box'
+                ? { outline: '1px solid currentColor', outlineOffset: '-8px' }
+                : {}),
+              // w:background fills every page; the snapshot paints it directly.
+              background: inspect.documentBackground,
+              fontFamily: wordFontFamily({}),
+              // A vAlign page stacks its header, body and footer in a column so
+              // the body can be pushed toward the center or bottom.
+              ...(verticalAlign ? { display: 'flex', flexDirection: 'column' } : {})
+            }}
+          >
+            <OfficeWordPageStory
+              kind="header"
+              label={interfaceCopy('页眉')}
+              paragraphs={
+                (sectionFirst[index]
+                  ? inspect.pageStories?.[page[0]?.sectionIndex ?? 0]?.firstHeader
+                  : undefined) ??
+                ((index + 1) % 2 === 0
+                  ? inspect.pageStories?.[page[0]?.sectionIndex ?? 0]?.evenHeader
+                  : undefined) ??
+                inspect.pageStories?.[page[0]?.sectionIndex ?? 0]?.header
+              }
+              pageNumber={index + 1}
+              pageNumberFormat={layout?.pageNumberFormat}
+              pageNumberStart={layout?.pageNumberStart}
+              offsetPt={
+                layout
+                  ? Math.max(
+                      0,
+                      layout.marginTopPt - (layout.headerDistancePt ?? layout.marginTopPt)
+                    )
+                  : undefined
+              }
+            />
+            <div
+              style={
+                verticalAlign || (layout?.columns && layout.columns > 1)
+                  ? {
+                      ...(verticalAlign
+                        ? {
+                            flex: 1,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            justifyContent: bodyJustify
+                          }
+                        : {}),
+                      ...(layout?.columns && layout.columns > 1
+                        ? {
+                            columnCount: layout.columns,
+                            columnGap: `${layout.columnSpacePt ?? 36}pt`
+                          }
+                        : {})
+                    }
+                  : undefined
+              }
+            >
+              {page.map((block) => {
+                if (block.type === 'paragraph') return paragraph(block);
+                const id = block.type === 'table' ? block.blockId : block.table;
+                if (!id || tables.has(id)) return null;
+                const table = written.find((item) => item.type === 'table' && item.blockId === id);
+                if (table?.parentTable) return null;
+                tables.add(id);
+                return (
+                  <OfficeWordTable
+                    key={id}
+                    table={table ?? { blockId: id, type: 'table' }}
+                    blocks={written}
+                    renderParagraph={paragraph}
+                  />
+                );
+              })}
+            </div>
+            {(() => {
+              const notes = notesOnPage(page);
+              return notes.length ? (
+                <ol className="office-word-present-footnotes" aria-label={interfaceCopy('脚注')}>
+                  {notes.map((entry) => (
+                    <li key={entry.key}>
+                      <sup>{entry.number}</sup> {entry.text}
+                    </li>
+                  ))}
+                </ol>
+              ) : null;
+            })()}
+            <OfficeWordPageStory
+              kind="footer"
+              label={interfaceCopy('页脚')}
+              paragraphs={
+                (sectionFirst[index]
+                  ? inspect.pageStories?.[page[0]?.sectionIndex ?? 0]?.firstFooter
+                  : undefined) ??
+                ((index + 1) % 2 === 0
+                  ? inspect.pageStories?.[page[0]?.sectionIndex ?? 0]?.evenFooter
+                  : undefined) ??
+                inspect.pageStories?.[page[0]?.sectionIndex ?? 0]?.footer
+              }
+              pageNumber={index + 1}
+              pageNumberFormat={layout?.pageNumberFormat}
+              pageNumberStart={layout?.pageNumberStart}
+              offsetPt={
+                layout
+                  ? Math.max(
+                      0,
+                      layout.marginBottomPt - (layout.footerDistancePt ?? layout.marginBottomPt)
+                    )
+                  : undefined
+              }
+            />
+          </article>
+        );
+      })}
       {inspect.partial ? (
         <p>{interfaceCopy('这里只显示部分内容，可下载这份快照查看完整原件。')}</p>
       ) : null}
@@ -282,7 +468,9 @@ function SlideSnapshot({
 function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapshot }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  const sheets = view.result?.inspect?.sheets ?? [];
+  // Hidden worksheets have no tab in the grid, so the snapshot's tab strip
+  // shows only the visible ones too.
+  const sheets = officeSheetTabs(view.result?.inspect?.sheets ?? []).visible;
   const [position, setPosition] = useState({
     sheetId: sheets[0]?.sheetId ?? '',
     rowStart: 1,
@@ -361,6 +549,19 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
               setAddress('A1');
             }}
           >
+            {item.tabColor ? (
+              <span
+                aria-hidden="true"
+                style={{
+                  display: 'inline-block',
+                  width: 8,
+                  height: 8,
+                  marginInlineEnd: 4,
+                  borderRadius: '50%',
+                  backgroundColor: item.tabColor
+                }}
+              />
+            ) : null}
             {item.name}
           </TextButton>
         ))}
@@ -399,6 +600,13 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
           {addressError}
         </StatusNotice>
       ) : null}
+      {/* The snapshot loads a fixed 50×20 window; when the sheet holds more,
+          the engine marks it truncated so the reader knows to jump elsewhere. */}
+      {current?.sheet?.truncated ? (
+        <StatusNotice as="p" tone="info" role="status">
+          {interfaceCopy('此处只显示已载入的区域，可用上方地址定位到其他位置。')}
+        </StatusNotice>
+      ) : null}
       {current?.error ? (
         <StatusNotice as="div" tone="error" role="alert">
           <p>{current.error}</p>
@@ -413,6 +621,9 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
       ) : (
         <div className="office-snapshot-grid">
           <table
+            // sheetView@showGridLines=false hides the on-screen grid; a cell
+            // with its own border still draws it, matching the grid.
+            className={current?.sheet?.showGridLines === false ? 'is-gridlines-hidden' : undefined}
             // sheetView@rightToLeft lays the sheet out right-to-left, so column
             // A sits at the right and the row-number column at the edge.
             style={current?.sheet?.rightToLeft ? { direction: 'rtl' } : undefined}
@@ -444,7 +655,9 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                 <tr
                   key={row}
                   style={
-                    current?.sheet?.rowHeights?.[position.rowStart + row]
+                    // A 0 height is sheetFormatPr@zeroHeight collapsing a
+                    // default-height row, so test for presence, not truthiness.
+                    current?.sheet?.rowHeights?.[position.rowStart + row] !== undefined
                       ? { height: `${current.sheet.rowHeights[position.rowStart + row]}pt` }
                       : undefined
                   }
@@ -454,7 +667,13 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                     const cell =
                       sheetColumnName(position.columnStart + column) + (position.rowStart + row);
                     const value = cells.get(cell);
-                    const format = value?.format;
+                    // A table style paints banding, header and first/last column
+                    // emphasis as inherited display; the cell's own format
+                    // overrides it, matching the grid.
+                    const format: XlsxCellFormat = {
+                      ...sheetTableCellFormat(current?.sheet?.tables, cell),
+                      ...value?.format
+                    };
                     const merge = mergeAt(position.columnStart + column, position.rowStart + row);
                     if (
                       merge &&
@@ -498,6 +717,14 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                           ? 'rtl'
                           : format?.readingOrder === 1
                             ? 'ltr'
+                            : undefined,
+                      // A superscript/subscript raises or lowers the run itself; on
+                      // the cell it would align the whole box, so it rides the span.
+                      verticalAlign:
+                        format?.vertAlign === 'superscript'
+                          ? 'super'
+                          : format?.vertAlign === 'subscript'
+                            ? 'sub'
                             : undefined
                     };
                     return (
@@ -505,7 +732,7 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                         key={column}
                         rowSpan={merge ? merge.bottom - merge.top + 1 : undefined}
                         colSpan={merge ? merge.right - merge.left + 1 : undefined}
-                        title={value?.formula ? `=${value.formula}` : undefined}
+                        title={sheetFormulaTitle(value)}
                         style={{
                           backgroundColor: format?.fillColor,
                           backgroundImage:
@@ -516,28 +743,65 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                               .filter(Boolean)
                               .join(', ') || undefined,
                           backgroundSize: fillPattern?.size,
-                          textAlign: format?.align as CSSProperties['textAlign'],
+                          textAlign: sheetCellTextAlign(format?.align),
+                          // The cell's vertical alignment (top/middle/bottom); the
+                          // run's super/subscript rides the text span instead.
                           verticalAlign:
-                            format?.vertAlign === 'superscript'
-                              ? 'super'
-                              : format?.vertAlign === 'subscript'
-                                ? 'sub'
-                                : format?.vertical === 'center'
-                                  ? 'middle'
-                                  : format?.vertical === 'top'
-                                    ? 'top'
-                                    : undefined
+                            format?.vertical === 'center'
+                              ? 'middle'
+                              : format?.vertical === 'top'
+                                ? 'top'
+                                : 'bottom',
+                          // An explicit cell border overrides the generic grid
+                          // line with its weight and style, matching the grid
+                          // and print preview.
+                          border:
+                            format?.border === 'thin'
+                              ? '1px solid currentColor'
+                              : format?.border === 'medium'
+                                ? '2px solid currentColor'
+                                : format?.border === 'thick'
+                                  ? '3px solid currentColor'
+                                  : format?.border === 'double'
+                                    ? '3px double currentColor'
+                                    : format?.border === 'dashed'
+                                      ? '1px dashed currentColor'
+                                      : format?.border === 'dotted'
+                                        ? '1px dotted currentColor'
+                                        : undefined
                         }}
                       >
                         {format?.textRotation ? (
                           <OfficeSheetCellText
                             text={text}
                             rotation={format.textRotation}
-                            style={textStyle}
+                            style={
+                              value?.hyperlink
+                                ? { ...textStyle, color: 'var(--color-primary)' }
+                                : textStyle
+                            }
                           />
                         ) : (
-                          <span style={textStyle}>{text}</span>
+                          <span
+                            style={
+                              value?.hyperlink
+                                ? {
+                                    ...textStyle,
+                                    color: 'var(--color-primary)',
+                                    textDecorationLine: 'underline'
+                                  }
+                                : textStyle
+                            }
+                            title={value?.hyperlink}
+                          >
+                            {text}
+                          </span>
                         )}
+                        {value?.truncated ? (
+                          <StatusNotice as="span" tone="info" role="status">
+                            {interfaceCopy('内容未完整载入')}
+                          </StatusNotice>
+                        ) : null}
                       </td>
                     );
                   })}
@@ -545,6 +809,27 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
               ))}
             </tbody>
           </table>
+          {current?.sheet?.charts?.length ? (
+            <div className="office-snapshot-charts" aria-label={interfaceCopy('图表')}>
+              {current.sheet.charts.map((chart) =>
+                chart.svg ? (
+                  <figure key={chart.chartId} className="office-snapshot-chart">
+                    <img
+                      alt={
+                        chart.dataSourceDeleted?.length || chart.titleSourceDeleted
+                          ? `${chart.title || chart.name}（${interfaceCopy('数据源已删除')}）`
+                          : chart.title || chart.name
+                      }
+                      src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(chart.svg)}`}
+                    />
+                    {chart.title || chart.name ? (
+                      <figcaption>{chart.title || chart.name}</figcaption>
+                    ) : null}
+                  </figure>
+                ) : null
+              )}
+            </div>
+          ) : null}
         </div>
       )}
     </div>

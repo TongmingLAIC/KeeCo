@@ -75,4 +75,55 @@ describe('host speech subtitle boundary', () => {
       )
     ).rejects.toThrow('app_host_speech_unavailable');
   });
+  it('a timeline voice synthesizes the whole narration once, joined without separators', async () => {
+    const requested: string[] = [];
+    const timelineVoice = {
+      modelId: 'seed-tts-2.0',
+      voice: 'zh_female_vv_uranus_bigtts',
+      synthesizeTimeline: async ({ text }: { text: string }) => {
+        requested.push(text);
+        return { audio: new Uint8Array([0xff, 0xfb]), words: [] };
+      }
+    };
+    await expect(
+      synthesizeApplicationSpeech(
+        { segments: ['第一句。', '第二句。'] },
+        {
+          configuration: {
+            speechProvider: 'gateway-tts',
+            ffmpeg: 'C:\\tools\\ffmpeg.exe',
+            ffprobe: 'C:\\tools\\ffprobe.exe'
+          },
+          signal: new AbortController().signal,
+          assertCurrent: async () => {},
+          gatewayTts: {
+            modelId: 'qwen3-tts-flash',
+            voice: 'Cherry',
+            synthesize: async () => {
+              throw new Error('the per-segment synthesizer must not run for a timeline protocol');
+            }
+          },
+          timelineVoice
+        }
+      )
+    ).rejects.toThrow(); // no real ffprobe on the test host: synthesis itself ran first
+    expect(requested).toEqual(['第一句。第二句。']);
+  });
+  it('a timeline voice fails closed when the upstream returns empty audio', async () => {
+    await expect(
+      synthesizeApplicationSpeech(
+        { segments: ['中文'] },
+        {
+          configuration: { speechProvider: 'gateway-tts' },
+          signal: new AbortController().signal,
+          assertCurrent: async () => {},
+          timelineVoice: {
+            modelId: 'seed-tts-2.0',
+            voice: 'zh_female_vv_uranus_bigtts',
+            synthesizeTimeline: async () => ({ audio: new Uint8Array(), words: [] })
+          }
+        }
+      )
+    ).rejects.toThrow('app_host_speech_unavailable');
+  });
 });

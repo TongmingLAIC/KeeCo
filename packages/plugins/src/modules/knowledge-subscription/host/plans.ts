@@ -582,7 +582,6 @@ export class KnowledgeSubscriptionPlans {
     };
     const binding = await this.plugin.resolve(principal);
     if (!binding) return [];
-    const videoAvailable = await this.videoAvailable();
     return this.plugin.withCommit(principal, binding, async () => {
       const { rows } = await this.db.query(
         'SELECT id,name FROM knowledge_subscription_plans WHERE owner_id=? ORDER BY name,id',
@@ -591,7 +590,7 @@ export class KnowledgeSubscriptionPlans {
       return rows.map((row) => ({
         id: String(row.id),
         name: String(row.name),
-        selection: knowledgePlanSelection(String(row.id), videoAvailable)
+        selection: knowledgePlanSelection(String(row.id))
       }));
     });
   }

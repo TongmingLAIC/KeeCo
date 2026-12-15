@@ -46,7 +46,14 @@ pgSuite('standard plugin PostgreSQL persistence and atomicity', () => {
           'migrations/0014_artifacts.sql',
           'migrations/0371_artifact_guarded_import_recovery.sql',
           'migrations/0372_artifact_personal_provenance.sql',
-          'migrations/0047_plugin_standard_install.sql'
+          'migrations/0047_plugin_standard_install.sql',
+          // The store reads the owner key and revision columns 0880 adds, the
+          // dependency lock and content digest, and the effective version pin.
+          'migrations/0880_standard_plugin_columns.sql',
+          'migrations/0130_plugin_installation_dependency_lock.sql',
+          'migrations/0146_dsh_harness_foundation.sql',
+          'migrations/0149_package_content_digest.sql',
+          'migrations/0191_plugin_trust_and_effective_versions.sql'
         ])
           await pool.query(await readFile(resolve(path), 'utf8'));
         const actor = {

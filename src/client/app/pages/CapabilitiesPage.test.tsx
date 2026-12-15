@@ -1466,6 +1466,15 @@ it.each(['form', 'chat', 'custom source'])(
       if (path === '/api/v1/knowledge-subscription/plans')
         return { sources, plans, videoAvailable: true } as never;
       if (path === hostSettingsPath) return hostSettingsView() as never;
+      // The narration box reads these three; the test only needs it to render.
+      if (path.endsWith('/speech-prefs')) return null as never;
+      if (path.endsWith('/speech-defaults'))
+        return {
+          provider: 'gateway-tts',
+          modelId: id(35),
+          voice: 'zh_female_vv_uranus_bigtts'
+        } as never;
+      if (path.endsWith('/tts-models')) return { models: [] } as never;
       if (path.endsWith('/packages')) return { packages: [pkg] } as never;
       if (path === '/api/v1/standard-plugins/installations')
         return [
@@ -1491,18 +1500,23 @@ it.each(['form', 'chat', 'custom source'])(
     const createPlan = await screen.findByRole('button', { name: '新建方案' });
     await waitFor(() => expect(createPlan.matches(':disabled')).toBe(false));
     expect(createPlan.classList.contains('ant-btn-variant-solid')).toBe(true);
+    // Re-queried: enabling the plugin re-renders the plans section as a new element.
+    const plansSection = () => screen.getByRole('region', { name: '订阅方案' });
     for (const name of ['在会话中配置', '配置来源']) {
       expect(
-        screen.getByRole('button', { name }).classList.contains('ant-btn-variant-outlined')
+        within(plansSection())
+          .getByRole('button', { name })
+          .classList.contains('ant-btn-variant-outlined')
       ).toBe(true);
     }
     if (entry === 'chat') {
-      fireEvent.click(screen.getByRole('button', { name: '在会话中配置' }));
+      fireEvent.click(within(plansSection()).getByRole('button', { name: '在会话中配置' }));
       expect(screen.getByLabelText('location').textContent).toBe('/session');
       expect(JSON.parse(screen.getByLabelText('navigation-state').textContent!)).toMatchObject({
         sessionPlugins: [
           {
             cordis: { sourceNamespace: 'bundled', packageKey: 'knowledge-subscription' },
+            // Narration is configured from its own box, not while editing plans.
             operations: [
               'knowledge.plans.list',
               'knowledge.plans.save',
@@ -1512,11 +1526,7 @@ it.each(['form', 'chat', 'custom source'])(
               'knowledge.sources.update',
               'knowledge.sources.remove',
               'knowledge.config.get',
-              'knowledge.config.save',
-              'knowledge.speech.get',
-              'knowledge.speech.save',
-              'knowledge.speech.verify',
-              'knowledge.speech.voice.remove'
+              'knowledge.config.save'
             ]
           }
         ]
@@ -1604,17 +1614,93 @@ it.each(['form', 'chat', 'custom source'])(
       sessionPlugins: [
         {
           config: { planId: id(34) },
+          // Reading a brief does not carry narration tools; those live in the
+          // narration box's own session.
           operations: [
             'knowledge.brief',
             'knowledge.video',
             'knowledge.config.get',
-            'knowledge.config.save',
-            'knowledge.speech.get',
-            'knowledge.speech.save',
-            'knowledge.speech.verify',
-            'knowledge.speech.voice.remove'
+            'knowledge.config.save'
           ]
         }
+      ]
+    });
+  }
+);
+it.each([
+  [
+    '放行的配图CDN',
+    '在会话中配置放行的配图 CDN',
+    '帮我配置放行的配图 CDN，先看看现在已经放行了哪些域名。',
+    ['knowledge.config.get', 'knowledge.config.save']
+  ],
+  [
+    '视频配音',
+    '在会话中配置视频配音',
+    '帮我配置视频配音，先看看现在有哪些语音模型和音色，现在用的模型和音色是什么。',
+    [
+      'knowledge.speech.get',
+      'knowledge.speech.save',
+      'knowledge.speech.verify',
+      'knowledge.speech.voice.remove'
+    ]
+  ]
+] as const)(
+  "opens a session from the %s box carrying only that box's tools",
+  async (region, button, launchPrompt, operations) => {
+    const pkg = {
+      packageId: id(31),
+      packageKey: '@keeco/plugins/knowledge-subscription',
+      hostKey: 'knowledge-subscription',
+      name: '知识订阅',
+      summary: '知识订阅助手按你选择的新闻来源和关注点生成简报，并附上原文链接。',
+      digest: 'shipped',
+      originalVersion: '0.5.0',
+      components: []
+    };
+    const hostSettingsPath = '/api/v1/knowledge-subscription/host-settings';
+    vi.mocked(pluginApiCommand).mockResolvedValue({} as never);
+    vi.mocked(pluginApiGet).mockImplementation(async (path) => {
+      if (path === '/api/v1/knowledge-subscription/plans')
+        return { sources: ['量子位'], plans: [], videoAvailable: true } as never;
+      if (path === hostSettingsPath)
+        return {
+          ffmpeg: '/usr/bin/ffmpeg',
+          ffprobe: '/usr/bin/ffprobe',
+          cdnHosts: [],
+          networkHosts: []
+        } as never;
+      if (path.endsWith('/speech-prefs')) return null as never;
+      if (path.endsWith('/speech-defaults'))
+        return {
+          provider: 'gateway-tts',
+          modelId: id(35),
+          voice: 'zh_female_vv_uranus_bigtts'
+        } as never;
+      if (path.endsWith('/tts-models')) return { models: [] } as never;
+      if (path.endsWith('/packages')) return { packages: [pkg] } as never;
+      if (path === '/api/v1/standard-plugins/installations')
+        return [
+          {
+            installation: { id: id(32), observedState: 'active', controlVersion: 1 },
+            revision: pkg,
+            control: { phase: 'idle', acquisitions: [] }
+          }
+        ] as never;
+      if (path.endsWith('/capabilities')) return { import: true, catalog: true } as never;
+      return [] as never;
+    });
+    mount('/market/plugins?q=知识订阅助手');
+    const library = await screen.findByLabelText('插件库');
+    fireEvent.click(await within(library).findByRole('link', { name: /KeeCo 内容订阅/ }));
+    // Each box names its own button, so a screen reader can tell the three apart.
+    const box = await screen.findByRole('region', { name: region });
+    fireEvent.click(await within(box).findByRole('button', { name: button }));
+    expect(screen.getByLabelText('location').textContent).toBe('/session');
+    expect(JSON.parse(screen.getByLabelText('navigation-state').textContent!)).toMatchObject({
+      launchPrompt,
+      sessionPlugins: [
+        { cordis: { sourceNamespace: 'bundled', packageKey: 'knowledge-subscription' }, operations }
       ]
     });
   }

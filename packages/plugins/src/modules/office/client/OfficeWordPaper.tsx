@@ -2,7 +2,7 @@ import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { ReactNode } from 'react';
 import type { DocxBlock, OfficeInspectResult } from '@keeco/shared/api/types/office';
 import { wordFontFamily, wordTextStyle } from './OfficeWordText';
-import { wordParagraphStyle } from './OfficeWordStyle';
+import { wordParagraphStyle, wordRuleBorder } from './OfficeWordStyle';
 import { OfficeWordContent, type WordImage } from './OfficeWordContent';
 import { OfficeWordTable } from './OfficeWordTable';
 
@@ -67,6 +67,7 @@ export function OfficeWordPaper({
   pageNumber,
   layout,
   pageStories,
+  firstPageOfSection,
   background,
   noteNumber,
   noteText,
@@ -79,6 +80,9 @@ export function OfficeWordPaper({
   pageNumber: number;
   layout?: PageLayout;
   pageStories?: PageStory[];
+  /** True when this is the section's first page, where a titlePg first-page
+   *  header/footer replaces the default. */
+  firstPageOfSection?: boolean;
   /** Document page background fill (#RRGGBB) from w:background; absent keeps
    *  the paper white. */
   background?: string;
@@ -100,7 +104,12 @@ export function OfficeWordPaper({
           ...wordTextStyle(format),
           ...wordParagraphStyle(format),
           fontSize: format.fontSizePt ? `${format.fontSizePt}pt` : undefined,
-          borderBottom: format.border === 'horizontal' ? '1px solid currentColor' : undefined
+          borderBottom: wordRuleBorder(format),
+          // A column break flows the following content into the next column of a
+          // multi-column section; a single-column body ignores it.
+          ...(block.columnBreak ? { breakAfter: 'column' as const } : {}),
+          // A nested list item steps in by its level, matching the grid's indent.
+          ...(block.list?.level ? { paddingInlineStart: `${block.list.level * 1.5}em` } : {})
         }}
       >
         {block.list?.label ? (
@@ -139,23 +148,68 @@ export function OfficeWordPaper({
   })();
 
   const story = (kind: 'header' | 'footer') => {
-    const section = pageStories?.[pageBlocks[0]?.sectionIndex ?? 0]?.[kind];
+    const stories = pageStories?.[pageBlocks[0]?.sectionIndex ?? 0];
+    // A titlePg section's first page uses its own header/footer when it sets
+    // one; an even page uses the even-page variant when the document enables
+    // evenAndOddHeaders and the section sets it. Both override the default.
+    const section =
+      (firstPageOfSection
+        ? stories?.[kind === 'header' ? 'firstHeader' : 'firstFooter']
+        : undefined) ??
+      (pageNumber % 2 === 0
+        ? stories?.[kind === 'header' ? 'evenHeader' : 'evenFooter']
+        : undefined) ??
+      stories?.[kind];
     if (!section?.length) return null;
+    // The story starts at its header/footer distance from the page edge, so it
+    // leads the paper by that distance minus the top margin it already sits in.
+    // The article pads the body by the margin; a negative top margin pulls the
+    // header up to its distance (and a positive bottom margin drops the footer
+    // to its distance from the bottom edge). Clamp at zero so an oversized
+    // distance never reaches outside the page.
+    const distance = kind === 'header' ? layout?.headerDistancePt : layout?.footerDistancePt;
+    const margin = kind === 'header' ? (layout?.marginTopPt ?? 72) : (layout?.marginBottomPt ?? 72);
+    const offset = distance !== undefined ? Math.max(0, margin - distance) : 0;
+    const storyStyle =
+      offset > 0
+        ? kind === 'header'
+          ? { marginTop: `-${offset}pt` }
+          : { marginBottom: `-${offset}pt` }
+        : undefined;
     return (
-      <div className={`office-word-present-story is-${kind}`}>
-        {section.map((entry, entryIndex) => (
-          <p key={entryIndex} style={{ textAlign: entry.align }}>
-            {entry.runs.map((run, runIndex) =>
-              'field' in run ? (
-                <span key={runIndex}>
-                  {formatPageNumber(pageNumber, layout?.pageNumberFormat, layout?.pageNumberStart)}
-                </span>
-              ) : (
-                <span key={runIndex}>{run.text}</span>
-              )
-            )}
-          </p>
-        ))}
+      <div className={`office-word-present-story is-${kind}`} style={storyStyle}>
+        {section.map((entry, entryIndex) => {
+          // A header/footer paragraph holding only the page-number field reads
+          // centered, matching the snapshot's OfficeWordPageStory.
+          const pageNumberOnly =
+            entry.runs.some((run) => 'field' in run) &&
+            entry.runs.every((run) => 'field' in run || run.text.trim() === '');
+          return (
+            <p
+              key={entryIndex}
+              style={{
+                textAlign: pageNumberOnly ? 'center' : entry.align,
+                // A header/footer paragraph with a bottom border draws its rule,
+                // matching the snapshot's OfficeWordPageStory.
+                borderBottom: entry.rule ? '1px solid currentColor' : undefined
+              }}
+            >
+              {entry.runs.map((run, runIndex) =>
+                'field' in run ? (
+                  <span key={runIndex}>
+                    {formatPageNumber(
+                      pageNumber,
+                      layout?.pageNumberFormat,
+                      layout?.pageNumberStart
+                    )}
+                  </span>
+                ) : (
+                  <span key={runIndex}>{run.text}</span>
+                )
+              )}
+            </p>
+          );
+        })}
       </div>
     );
   };

@@ -4,6 +4,7 @@ import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { filePreviewByteLimit } from '@keeco/shared/domain/artifactPayload';
 import {
+  Fragment,
   useCallback,
   useEffect,
   useRef,
@@ -24,11 +25,21 @@ import {
 import { OfficeWordContent } from './OfficeWordContent';
 import { OfficeWordImage } from './OfficeWordImage';
 import { wordTextStyle } from './OfficeWordText';
-import { wordParagraphStyle } from './OfficeWordStyle';
+import { wordParagraphStyle, wordRuleBorder } from './OfficeWordStyle';
 import type { DocxBlock, XlsxCellFormat, XlsxSheet } from '@keeco/shared/api/types/office';
 import './OfficeReadOnlyPreview.css';
 import { z } from 'zod';
 import { useOfficeSheetWindow } from './useOfficeSheetWindow';
+import { OfficeSheetCellText } from './OfficeSheetCellText';
+import {
+  officeSheetTabs,
+  sheetCellTextAlign,
+  sheetDiagonalBorderImage,
+  sheetFillPatternImage,
+  sheetFormulaTitle,
+  sheetReferenceRange
+} from './officeSheetEditing';
+import { sheetTableCellFormat } from './officeSheetTableStyle';
 import { FileDownloadButton } from './FileDownloadButton';
 import {
   useOfficeViewState,
@@ -188,8 +199,12 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
   const source = isSourceDocumentFormat(document?.format);
   const targets =
     inspect?.slides?.map((slide, index) => ({ value: slide.slideId, label: `${index + 1}` })) ??
-    inspect?.sheets?.map((sheet) => ({ value: sheet.name, label: sheet.name })) ??
-    [];
+    // Hidden worksheets have no tab in the grid, so the reader's page picker
+    // lists only the visible ones too.
+    officeSheetTabs(inspect?.sheets ?? []).visible.map((sheet) => ({
+      value: sheet.name,
+      label: sheet.name
+    }));
   const activeTarget = targets.some((item) => item.value === target) ? target : targets[0]?.value;
   const loadBlob = useCallback(
     async (signal?: AbortSignal) => {
@@ -321,7 +336,12 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
           )}
         </>
       ) : document?.format === 'docx' ? (
-        <WordReader document={document} blocks={inspect?.blocks ?? []} />
+        <WordReader
+          document={document}
+          blocks={inspect?.blocks ?? []}
+          background={inspect?.documentBackground}
+          notes={inspect?.notes}
+        />
       ) : document?.format === 'xlsx' && foreground ? (
         <SheetWindowReader
           key={activeTarget}
@@ -342,10 +362,14 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
 
 export function WordReader({
   document,
-  blocks
+  blocks,
+  background,
+  notes
 }: {
   document?: OfficeDocument;
   blocks: DocxBlock[];
+  background?: string;
+  notes?: Array<{ id: number; kind: 'footnote' | 'endnote'; text: string }>;
 }) {
   const [position, setPosition] = useOfficeViewState(
     document?.documentId,
@@ -368,31 +392,153 @@ export function WordReader({
     )
   );
   const byId = new Map(blocks.map((block) => [block.blockId, block]));
+  // Number note references in document order per kind and index their text, so
+  // the superscript marker and the page footnote list share one numbering.
+  const noteText: Record<string, string> = {};
+  for (const note of notes ?? []) noteText[`${note.kind}:${note.id}`] = note.text;
+  const noteNumber: Record<string, number> = {};
+  const noteCount: Record<'footnote' | 'endnote', number> = { footnote: 0, endnote: 0 };
+  for (const block of blocks)
+    for (const run of block.runs ?? [])
+      if (run.note) {
+        const key = `${run.note.kind}:${run.note.id}`;
+        if (!(key in noteNumber)) noteNumber[key] = ++noteCount[run.note.kind]!;
+      }
   const renderBlock = (block: DocxBlock, ancestors = new Set<string>()): ReactNode => {
     if (ancestors.has(block.blockId)) return null;
     const next = new Set([...ancestors, block.blockId]);
     if (block.type === 'table' && block.cells) {
       const rows = [...new Set(block.cells.map((cell) => cell.row))].sort((a, b) => a - b);
-      return (
-        <table key={block.blockId}>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row}>
-                {block
-                  .cells!.filter((cell) => cell.row === row && !cell.mergedInto)
-                  .sort((a, b) => a.column - b.column)
-                  .map((cell) => (
-                    <td key={cell.column} rowSpan={cell.rowSpan} colSpan={cell.columnSpan}>
-                      {cell.children.map((item) => {
-                        const child = byId.get(item.blockId);
-                        return child ? renderBlock(child, next) : null;
-                      })}
-                    </td>
-                  ))}
-              </tr>
+      const rowStyleAt = (row: number) => block.rowStyles?.find((style) => style.row === row);
+      // Leading tblHeader rows repeat on every page; HTML repeats a <thead>.
+      let headerRowCount = 0;
+      while (headerRowCount < rows.length && rowStyleAt(rows[headerRowCount]!)?.repeatHeader) {
+        headerRowCount++;
+      }
+      const renderRow = (row: number) => (
+        <tr
+          key={row}
+          style={{
+            ...(rowStyleAt(row)?.heightPt && rowStyleAt(row)!.heightRule !== 'auto'
+              ? { height: `${rowStyleAt(row)!.heightPt}pt` }
+              : {}),
+            // cantSplit keeps the whole row on one page across a print break.
+            ...(rowStyleAt(row)?.cantSplit ? { breakInside: 'avoid' as const } : {})
+          }}
+        >
+          {block
+            .cells!.filter((cell) => cell.row === row && !cell.mergedInto)
+            .sort((a, b) => a.column - b.column)
+            .map((cell) => (
+              <td
+                key={cell.column}
+                rowSpan={cell.rowSpan}
+                colSpan={cell.columnSpan}
+                style={{
+                  background: cell.background ? `#${cell.background}` : undefined,
+                  verticalAlign: cell.verticalAlign,
+                  width: cell.widthPt ? `${cell.widthPt}pt` : undefined,
+                  whiteSpace: cell.noWrap ? 'nowrap' : undefined,
+                  // A cell's own tcMar (or the table's tblCellMar) is its
+                  // inset; a boxed cell frames itself in the ink colour.
+                  padding:
+                    cell.cellMarginPt !== undefined
+                      ? `${cell.cellMarginPt}pt`
+                      : block.cellMarginsPt
+                        ? `${block.cellMarginsPt.top ?? 0}pt ${block.cellMarginsPt.right ?? 0}pt ${block.cellMarginsPt.bottom ?? 0}pt ${block.cellMarginsPt.left ?? 0}pt`
+                        : undefined,
+                  // tcFitText shrinks the cell's text to fit its column; CSS
+                  // has no shrink-to-fit, so scale the font down a step.
+                  fontSize: cell.fitText ? '0.85em' : undefined,
+                  // A cell's own box frames itself; a direct table border inks
+                  // every cell edge (box) or clears the inside rules (outer), so
+                  // the table frame stands alone — matching the paper.
+                  border:
+                    cell.border === 'box'
+                      ? '1px solid currentColor'
+                      : block.border === 'box'
+                        ? '1px solid currentColor'
+                        : block.border === 'outer'
+                          ? 'none'
+                          : undefined,
+                  writingMode:
+                    cell.textDirection === 'tbRl'
+                      ? 'vertical-rl'
+                      : cell.textDirection === 'btLr'
+                        ? 'vertical-lr'
+                        : undefined
+                }}
+              >
+                {cell.children.map((item) => {
+                  const child = byId.get(item.blockId);
+                  return child ? renderBlock(child, next) : null;
+                })}
+              </td>
             ))}
-          </tbody>
-        </table>
+        </tr>
+      );
+      return (
+        <Fragment key={block.blockId}>
+          {block.layoutWarnings?.length ? (
+            <StatusNotice as="p" tone="error" role="status">
+              {interfaceCopy('表格包含异常合并标记，部分单元格按独立格展示；原件会保留。')}
+            </StatusNotice>
+          ) : null}
+          <table
+            style={{
+              background: block.background ? `#${block.background}` : undefined,
+              // tblLayout=autofit lets the browser size columns to their content;
+              // a fixed grid keeps the stored widths.
+              tableLayout: block.autofit ? 'auto' : undefined,
+              maxWidth: '100%',
+              // A perimeter-only direct border frames the table; the cells clear
+              // their inside rules above so only this outer frame shows.
+              border: block.border === 'outer' ? '1px solid currentColor' : undefined,
+              // tblW may be a fixed width, a percentage of the text column, or
+              // full width; a percent/full table does not also state widthPt.
+              width: block.widthPt
+                ? `${block.widthPt}pt`
+                : block.widthMode === 'full'
+                  ? '100%'
+                  : block.widthPercent
+                    ? `${block.widthPercent}%`
+                    : undefined,
+              // A table narrower than the text column sits where tblPr/jc and
+              // tblInd place it; a full-width table leaves these undefined.
+              marginLeft:
+                block.align === 'center' || block.align === 'right'
+                  ? 'auto'
+                  : block.indentPt !== undefined
+                    ? `${block.indentPt}pt`
+                    : undefined,
+              marginRight:
+                block.align === 'right'
+                  ? `${block.indentPt ?? 0}pt`
+                  : block.align === 'center'
+                    ? 'auto'
+                    : undefined
+            }}
+          >
+            {(() => {
+              // The table grid sizes each column; a full-width table distributes
+              // the stored widths as percentages of their total.
+              const grid = block.gridWidthsPt;
+              const total = grid?.reduce((sum, width) => sum + width, 0);
+              const columnCount = Math.max(...block.cells!.map((cell) => cell.column)) + 1;
+              return grid && total && grid.length === columnCount ? (
+                <colgroup>
+                  {grid.map((width, index) => (
+                    <col key={index} style={{ width: `${(width / total) * 100}%` }} />
+                  ))}
+                </colgroup>
+              ) : null;
+            })()}
+            {headerRowCount > 0 ? (
+              <thead>{rows.slice(0, headerRowCount).map((row) => renderRow(row))}</thead>
+            ) : null}
+            <tbody>{rows.slice(headerRowCount).map((row) => renderRow(row))}</tbody>
+          </table>
+        </Fragment>
       );
     }
     return (
@@ -401,7 +547,9 @@ export function WordReader({
         style={{
           ...wordTextStyle(block.format ?? {}),
           ...wordParagraphStyle(block.format ?? {}),
-          borderBottom: block.format?.border === 'horizontal' ? '1px solid currentColor' : undefined
+          borderBottom: wordRuleBorder(block.format ?? {}),
+          // A nested list item steps in by its level, matching the grid and paper.
+          ...(block.list?.level ? { paddingInlineStart: `${block.list.level * 1.5}em` } : {})
         }}
       >
         {block.list?.label ? <span>{`${block.list.label} `}</span> : null}
@@ -415,6 +563,17 @@ export function WordReader({
               : undefined
           }
         />
+        {block.runs?.some((run) => run.note) ? (
+          <span className="office-word-note-refs">
+            {block.runs.map((run, runIndex) =>
+              run.note ? (
+                <sup key={runIndex} className="office-word-note-ref">
+                  {noteNumber[`${run.note.kind}:${run.note.id}`] ?? ''}
+                </sup>
+              ) : null
+            )}
+          </span>
+        ) : null}
         {block.truncated ? (
           <StatusNotice as="span" tone="info" role="status">
             {mobile ? interfaceCopy('请在电脑端查看') : interfaceCopy('内容未完整载入')}
@@ -425,11 +584,26 @@ export function WordReader({
   };
   const roots = blocks.filter((block) => !children.has(block.blockId) && block.type !== 'cell');
   const current = Math.min(page, Math.max(0, Math.ceil(roots.length / 40) - 1));
+  const shown = mobile ? roots : roots.slice(current * 40, (current + 1) * 40);
+  // A page lists each footnote/endnote it references once, after the body.
+  const seen = new Set<string>();
+  const notesOnPage = shown.flatMap((block) =>
+    (block.runs ?? []).flatMap((run) => {
+      if (!run.note) return [];
+      const key = `${run.note.kind}:${run.note.id}`;
+      if (seen.has(key)) return [];
+      seen.add(key);
+      return [{ key, number: noteNumber[key], text: noteText[key] ?? '' }];
+    })
+  );
   return (
     <>
       <article
         ref={content}
         className="office-readonly-content"
+        // w:background fills every page; the engine already returns it as
+        // #RRGGBB, so the reader paints it behind the body unchanged.
+        style={background ? { background } : undefined}
         onScroll={(event) => {
           const scroll = {
             top: event.currentTarget.scrollTop,
@@ -438,9 +612,16 @@ export function WordReader({
           if (restored()) setPosition((previous) => ({ ...previous, scroll }));
         }}
       >
-        {(mobile ? roots : roots.slice(current * 40, (current + 1) * 40)).map((block) =>
-          renderBlock(block)
-        )}
+        {shown.map((block) => renderBlock(block))}
+        {notesOnPage.length ? (
+          <ol className="office-word-present-footnotes" aria-label={interfaceCopy('脚注')}>
+            {notesOnPage.map((entry) => (
+              <li key={entry.key}>
+                <sup>{entry.number}</sup> {entry.text}
+              </li>
+            ))}
+          </ol>
+        ) : null}
       </article>
       {!mobile && roots.length > 40 ? (
         <div className="office-readonly-actions">
@@ -559,50 +740,190 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
   });
   const columnNumber = (value: string) =>
     [...value].reduce((total, letter) => total * 26 + letter.charCodeAt(0) - 64, 0);
-  const columns = [...new Set(cells.map((cell) => cell.column))].sort(
-    (a, b) => columnNumber(a) - columnNumber(b)
-  );
-  const rows = [...new Set(cells.map((cell) => cell.row))].sort((a, b) => a - b);
+  // Hidden rows and columns never show, matching the grid and snapshot; the
+  // engine also folds auto-filter-hidden rows into hiddenRows.
+  const hiddenRows = new Set(sheet.hiddenRows ?? []);
+  const hiddenColumns = new Set(sheet.hiddenColumns ?? []);
+  const columns = [...new Set(cells.map((cell) => cell.column))]
+    .filter((column) => !hiddenColumns.has(column))
+    .sort((a, b) => columnNumber(a) - columnNumber(b));
+  const rows = [...new Set(cells.map((cell) => cell.row))]
+    .filter((row) => !hiddenRows.has(row))
+    .sort((a, b) => a - b);
   const values = new Map(cells.map((cell) => [`${cell.column}${cell.row}`, cell]));
+  // Merged areas collapse into one spanning cell; the covered cells are skipped
+  // so the table keeps the same spans as the sheet.
+  const merges = (sheet.mergedCells ?? [])
+    .map((ref) => sheetReferenceRange(ref))
+    .filter((area): area is NonNullable<typeof area> => Boolean(area));
+  const mergeAt = (column: string, row: number) => {
+    const index = columnNumber(column);
+    return merges.find(
+      (area) => index >= area.left && index <= area.right && row >= area.top && row <= area.bottom
+    );
+  };
   const cellStyle = (format: XlsxCellFormat | undefined): CSSProperties => {
     if (!format) return {};
+    const fillPattern = sheetFillPatternImage(format.fillPattern);
     return {
       fontWeight: format.bold ? 700 : undefined,
       fontStyle: format.italic ? 'italic' : undefined,
-      textDecoration: format.underline ? 'underline' : undefined,
+      textDecoration:
+        [
+          format.underline || format.doubleUnderline ? 'underline' : '',
+          format.strike ? 'line-through' : ''
+        ]
+          .filter(Boolean)
+          .join(' ') || undefined,
+      textDecorationStyle: format.doubleUnderline ? 'double' : undefined,
       fontFamily: format.fontName,
       fontSize: format.fontSizePt ? `${format.fontSizePt}pt` : undefined,
       color: format.textColor,
       backgroundColor: format.fillColor,
-      textAlign: format.align as CSSProperties['textAlign'],
+      // A pattern fill and a diagonal rule paint through the cell background;
+      // both stack with any solid fill beneath them.
+      backgroundImage:
+        [sheetDiagonalBorderImage(format.diagonalBorder), fillPattern?.image ?? '']
+          .filter(Boolean)
+          .join(', ') || undefined,
+      backgroundSize: fillPattern?.size,
+      whiteSpace: format.wrapText ? 'pre-wrap' : undefined,
+      textAlign: sheetCellTextAlign(format.align),
+      // Each alignment@indent level steps the text in ~3 characters.
+      paddingInlineStart: format.indent && format.indent > 0 ? `${format.indent * 3}ch` : undefined,
+      // readingOrder 2 lays the cell text out right-to-left; 1 is LTR.
+      direction: format.readingOrder === 2 ? 'rtl' : format.readingOrder === 1 ? 'ltr' : undefined,
+      // The cell's own vertical alignment (top/middle/bottom). A run's
+      // super/subscript raises the text itself, so it rides the text span.
       verticalAlign:
-        format.vertical === 'center' ? 'middle' : format.vertical === 'top' ? 'top' : undefined
+        format.vertical === 'center' ? 'middle' : format.vertical === 'top' ? 'top' : 'bottom',
+      // An explicit cell border overrides the generic grid line.
+      border:
+        format.border === 'thin'
+          ? '1px solid currentColor'
+          : format.border === 'medium'
+            ? '2px solid currentColor'
+            : format.border === 'thick'
+              ? '3px solid currentColor'
+              : format.border === 'double'
+                ? '3px double currentColor'
+                : format.border === 'dashed'
+                  ? '1px dashed currentColor'
+                  : format.border === 'dotted'
+                    ? '1px dotted currentColor'
+                    : undefined
     };
   };
+  // sheetView@showRowColHeaders=false drops the row/column headers from the
+  // grid; sheetView@rightToLeft lays the sheet out right-to-left, and
+  // sheetView@showGridLines=false hides the cell grid lines.
+  const hideHeaders = sheet.showRowColHeaders === false;
+  const hideGridLines = sheet.showGridLines === false;
+  // A custom column width sizes its column; the default width stands in for the
+  // rest, matching the grid. Column width units convert to pixels like the grid.
+  const columnWidth = (column: string) =>
+    Math.max(40, (sheet.columnWidths?.[column] ?? sheet.defaultColumnWidth ?? 8.54) * 7 + 5);
   return (
     <div className="office-readonly-content">
-      <table aria-label={sheet.name}>
-        <thead>
-          <tr>
-            <th />
-            {columns.map((column) => (
-              <th key={column} scope="col">
-                {column}
-              </th>
-            ))}
-          </tr>
-        </thead>
+      <table
+        aria-label={sheet.name}
+        className={hideGridLines ? 'is-gridlines-hidden' : undefined}
+        style={sheet.rightToLeft ? { direction: 'rtl' } : undefined}
+      >
+        <colgroup>
+          {hideHeaders ? null : <col />}
+          {columns.map((column) => (
+            <col key={column} style={{ width: columnWidth(column) }} />
+          ))}
+        </colgroup>
+        {hideHeaders ? null : (
+          <thead>
+            <tr>
+              <th />
+              {columns.map((column) => (
+                <th key={column} scope="col">
+                  {column}
+                </th>
+              ))}
+            </tr>
+          </thead>
+        )}
         <tbody>
           {rows.map((row) => (
-            <tr key={row}>
-              <th scope="row">{row}</th>
+            <tr
+              key={row}
+              // A 0 height is sheetFormatPr@zeroHeight collapsing a
+              // default-height row, so test for presence, not truthiness.
+              style={
+                sheet.rowHeights?.[row] !== undefined
+                  ? { height: `${sheet.rowHeights[row]}pt` }
+                  : undefined
+              }
+            >
+              {hideHeaders ? null : <th scope="row">{row}</th>}
               {columns.map((column) => {
                 const cell = values.get(`${column}${row}`);
+                const merge = mergeAt(column, row);
+                // A covered (non-anchor) cell of a merged area is dropped; the
+                // anchor spans the whole area.
+                if (merge && (merge.left !== columnNumber(column) || merge.top !== row))
+                  return null;
+                // Match the grid and print preview: a deferred formula shows its
+                // placeholder, showFormulas prints the formula, and showZeros=false
+                // blanks a numeric zero.
+                const text =
+                  cell?.calculation === 'deferred'
+                    ? interfaceCopy('待重算')
+                    : sheet.showFormulas && cell?.formula
+                      ? `=${cell.formula}`
+                      : sheet.showZeros === false &&
+                          cell?.rawValue !== undefined &&
+                          cell.rawValue.trim() !== '' &&
+                          Number(cell.rawValue) === 0
+                        ? ''
+                        : (cell?.displayValue ?? cell?.value ?? '');
+                // A table style paints banding, header and first/last column
+                // emphasis as inherited display; the cell's own format overrides
+                // it, matching the grid.
+                const format: XlsxCellFormat = {
+                  ...sheetTableCellFormat(sheet.tables, `${column}${row}`),
+                  ...cell?.format
+                };
+                const rotation = format.textRotation;
+                // A superscript/subscript raises or lowers the run itself; on the
+                // cell it would align the whole box, so it rides the text span.
+                const runStyle: CSSProperties | undefined =
+                  format.vertAlign === 'superscript'
+                    ? { verticalAlign: 'super' }
+                    : format.vertAlign === 'subscript'
+                      ? { verticalAlign: 'sub' }
+                      : undefined;
+                // A linked cell reads as a link in its resting state, matching
+                // the grid; the preview does not navigate from the cell.
+                const linkStyle: CSSProperties | undefined = cell?.hyperlink
+                  ? { color: 'var(--color-primary)', textDecoration: 'underline', ...runStyle }
+                  : runStyle;
                 return (
-                  <td key={column} style={cellStyle(cell?.format)}>
-                    {cell?.calculation === 'deferred'
-                      ? interfaceCopy('待重算')
-                      : (cell?.displayValue ?? cell?.value ?? '')}
+                  <td
+                    key={column}
+                    rowSpan={merge ? merge.bottom - merge.top + 1 : undefined}
+                    colSpan={merge ? merge.right - merge.left + 1 : undefined}
+                    title={sheetFormulaTitle(cell)}
+                    style={cellStyle(format)}
+                  >
+                    {rotation ? (
+                      <OfficeSheetCellText
+                        text={text}
+                        rotation={rotation}
+                        style={linkStyle ?? {}}
+                      />
+                    ) : linkStyle ? (
+                      <span style={linkStyle} title={cell?.hyperlink}>
+                        {text}
+                      </span>
+                    ) : (
+                      text
+                    )}
                     {cell?.truncated ? (
                       <StatusNotice as="span" tone="info" role="status">
                         {interfaceCopy('内容未完整载入')}
@@ -615,6 +936,27 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
           ))}
         </tbody>
       </table>
+      {sheet.charts?.length ? (
+        <div className="office-readonly-charts" aria-label={interfaceCopy('图表')}>
+          {sheet.charts.map((chart) =>
+            chart.svg ? (
+              <figure key={chart.chartId} className="office-readonly-chart">
+                <img
+                  alt={
+                    chart.dataSourceDeleted?.length || chart.titleSourceDeleted
+                      ? `${chart.title || chart.name}（${interfaceCopy('数据源已删除')}）`
+                      : chart.title || chart.name
+                  }
+                  src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(chart.svg)}`}
+                />
+                {chart.title || chart.name ? (
+                  <figcaption>{chart.title || chart.name}</figcaption>
+                ) : null}
+              </figure>
+            ) : null
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }

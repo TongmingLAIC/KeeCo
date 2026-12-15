@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { OfficeReadOnlyPreview, WordReader } from './OfficeReadOnlyPreview';
 import { FileVisualPreview } from '@keeco/components/advanced/resourceDocument/FileVisualPreview';
 import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
-import { type OfficeDocument } from '@keeco/shared/api/types/office';
+import { type OfficeDocument, type XlsxSheet } from '@keeco/shared/api/types/office';
 
 vi.mock('@keeco/plugins/documents/client/api/office', async (original) => ({
   ...(await original<typeof import('@keeco/plugins/documents/client/api/office')>()),
@@ -150,6 +150,409 @@ it('reads Word paragraphs and tables without opening a mutable session', async (
   expect(invokeOffice).toHaveBeenCalledTimes(1);
 });
 
+it('applies read-only Word cell width, no-wrap, fit-text and text direction', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'docx',
+    result: {
+      inspect: {
+        blocks: [
+          {
+            blockId: 't1',
+            type: 'table',
+            cells: [
+              {
+                row: 0,
+                column: 0,
+                rowSpan: 1,
+                columnSpan: 1,
+                widthPt: 80,
+                noWrap: true,
+                fitText: true,
+                textDirection: 'tbRl',
+                children: [{ type: 'paragraph', blockId: 'p2' }]
+              }
+            ]
+          },
+          { blockId: 'p2', type: 'paragraph', text: '竖排单元格' }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="notes.docx" documentId={base.documentId} />);
+  const cell = (await screen.findByText('竖排单元格')).closest('td') as HTMLTableCellElement;
+  expect(cell.style.width).toBe('80pt');
+  expect(cell.style.whiteSpace).toBe('nowrap');
+  expect(cell.style.fontSize).toBe('0.85em');
+  expect(cell.style.writingMode).toBe('vertical-rl');
+});
+
+it('paints a read-only Word table cell background, alignment and border', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'docx',
+    result: {
+      inspect: {
+        blocks: [
+          {
+            blockId: 't1',
+            type: 'table',
+            cells: [
+              {
+                row: 0,
+                column: 0,
+                rowSpan: 1,
+                columnSpan: 1,
+                background: 'FFF2CC',
+                verticalAlign: 'middle',
+                cellMarginPt: 4,
+                border: 'box',
+                children: [{ type: 'paragraph', blockId: 'p2' }]
+              }
+            ]
+          },
+          { blockId: 'p2', type: 'paragraph', text: '着色单元格' }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="notes.docx" documentId={base.documentId} />);
+  const cell = (await screen.findByText('着色单元格')).closest('td') as HTMLTableCellElement;
+  expect(cell.style.background).toBe('rgb(255, 242, 204)');
+  expect(cell.style.verticalAlign).toBe('middle');
+  expect(cell.style.padding).toBe('4pt');
+  expect(cell.style.border).toBe('1px solid');
+});
+
+it('indents a nested list item by its level in the read-only reader', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'docx',
+    result: {
+      inspect: {
+        blocks: [
+          {
+            blockId: 'p1',
+            type: 'paragraph',
+            text: '二级条目',
+            list: { label: '2.1', level: 2, format: 'decimal' }
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="notes.docx" documentId={base.documentId} />);
+  const item = (await screen.findByText('二级条目')).closest('p') as HTMLParagraphElement;
+  expect(item.style.paddingInlineStart).toBe('3em');
+});
+
+it('sizes read-only Word table columns by the grid and keeps rows from splitting', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'docx',
+    result: {
+      inspect: {
+        blocks: [
+          {
+            blockId: 't1',
+            type: 'table',
+            gridWidthsPt: [60, 40],
+            rowStyles: [{ row: 0, cantSplit: true }],
+            cells: [
+              {
+                row: 0,
+                column: 0,
+                rowSpan: 1,
+                columnSpan: 1,
+                children: [{ type: 'paragraph', blockId: 'p2' }]
+              },
+              {
+                row: 0,
+                column: 1,
+                rowSpan: 1,
+                columnSpan: 1,
+                children: [{ type: 'paragraph', blockId: 'p3' }]
+              }
+            ]
+          },
+          { blockId: 'p2', type: 'paragraph', text: '甲' },
+          { blockId: 'p3', type: 'paragraph', text: '乙' }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="notes.docx" documentId={base.documentId} />);
+  await screen.findByText('甲');
+  const cols = document.querySelectorAll('colgroup col');
+  expect((cols[0] as HTMLElement).style.width).toBe('60%');
+  expect((cols[1] as HTMLElement).style.width).toBe('40%');
+  const tr = screen.getByText('甲').closest('tr') as HTMLTableRowElement;
+  expect(tr.style.breakInside).toBe('avoid');
+});
+
+it('sizes and aligns a read-only Word table by its table properties', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'docx',
+    result: {
+      inspect: {
+        blocks: [
+          {
+            blockId: 't1',
+            type: 'table',
+            widthPercent: 60,
+            align: 'center',
+            cells: [
+              {
+                row: 0,
+                column: 0,
+                rowSpan: 1,
+                columnSpan: 1,
+                children: [{ type: 'paragraph', blockId: 'p2' }]
+              }
+            ]
+          },
+          { blockId: 'p2', type: 'paragraph', text: '居中表' }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="notes.docx" documentId={base.documentId} />);
+  await screen.findByText('居中表');
+  const table = screen.getByRole('table') as HTMLTableElement;
+  expect(table.style.width).toBe('60%');
+  expect(table.style.marginLeft).toBe('auto');
+  expect(table.style.marginRight).toBe('auto');
+});
+
+it('renders footnote references and lists their text in the read-only Word reader', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'docx',
+    result: {
+      inspect: {
+        notes: [{ id: 1, kind: 'footnote', text: '脚注正文' }],
+        blocks: [
+          {
+            blockId: 'p1',
+            type: 'paragraph',
+            text: '段落',
+            runs: [{ text: '段落', note: { kind: 'footnote', id: 1 } }]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="notes.docx" documentId={base.documentId} />);
+  await screen.findByText('段落');
+  expect(document.querySelector('.office-word-note-ref')?.textContent).toBe('1');
+  const list = document.querySelector('.office-word-present-footnotes') as HTMLElement;
+  expect(list.textContent).toContain('脚注正文');
+});
+
+it('paints the document background behind the read-only Word body', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'docx',
+    result: {
+      inspect: {
+        documentBackground: '#F2F2F2',
+        blocks: [{ blockId: 'p1', type: 'paragraph', text: '正文' }]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="notes.docx" documentId={base.documentId} />);
+  await screen.findByText('正文');
+  const article = document.querySelector('article.office-readonly-content') as HTMLElement;
+  expect(article.style.background).toBe('rgb(242, 242, 242)');
+});
+
+it('repeats leading header rows in a read-only Word table as a thead', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'docx',
+    result: {
+      inspect: {
+        blocks: [
+          {
+            blockId: 't1',
+            type: 'table',
+            rowStyles: [{ row: 0, repeatHeader: true }],
+            cells: [
+              {
+                row: 0,
+                column: 0,
+                rowSpan: 1,
+                columnSpan: 1,
+                children: [{ type: 'paragraph', blockId: 'p0' }]
+              },
+              {
+                row: 1,
+                column: 0,
+                rowSpan: 1,
+                columnSpan: 1,
+                children: [{ type: 'paragraph', blockId: 'p1' }]
+              }
+            ]
+          },
+          { blockId: 'p0', type: 'paragraph', text: '表头' },
+          { blockId: 'p1', type: 'paragraph', text: '正文行' }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="notes.docx" documentId={base.documentId} />);
+  await screen.findByText('表头');
+  const table = screen.getByRole('table');
+  expect(table.querySelector('thead')?.textContent).toBe('表头');
+  expect(table.querySelector('tbody')?.textContent).toBe('正文行');
+});
+
+it('draws a read-only Word table direct border as box or outer', async () => {
+  const table = (border: 'box' | 'outer') => ({
+    blockId: 't1',
+    type: 'table' as const,
+    border,
+    cells: [
+      {
+        row: 0,
+        column: 0,
+        rowSpan: 1,
+        columnSpan: 1,
+        children: [{ type: 'paragraph' as const, blockId: 'p2' }]
+      }
+    ]
+  });
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'docx',
+    result: {
+      inspect: {
+        blocks: [table('box'), { blockId: 'p2', type: 'paragraph', text: '内容' }]
+      }
+    }
+  });
+  const boxed = render(<OfficeReadOnlyPreview name="notes.docx" documentId={base.documentId} />);
+  await screen.findByText('内容');
+  expect((screen.getByText('内容').closest('td') as HTMLTableCellElement).style.border).toBe(
+    '1px solid'
+  );
+  boxed.unmount();
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'docx',
+    result: {
+      inspect: {
+        blocks: [table('outer'), { blockId: 'p2', type: 'paragraph', text: '内容' }]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="notes.docx" documentId={base.documentId} />);
+  await screen.findByText('内容');
+  const outer = screen.getByRole('table') as HTMLTableElement;
+  expect(outer.style.border).toBe('1px solid');
+  expect((screen.getByText('内容').closest('td') as HTMLTableCellElement).style.borderStyle).toBe(
+    'none'
+  );
+});
+
+it('applies autofit and shows merge warnings on a read-only Word table', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'docx',
+    result: {
+      inspect: {
+        blocks: [
+          {
+            blockId: 't1',
+            type: 'table',
+            autofit: true,
+            layoutWarnings: ['bad vMerge'],
+            cells: [
+              {
+                row: 0,
+                column: 0,
+                rowSpan: 1,
+                columnSpan: 1,
+                children: [{ type: 'paragraph', blockId: 'p2' }]
+              }
+            ]
+          },
+          { blockId: 'p2', type: 'paragraph', text: '内容' }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="notes.docx" documentId={base.documentId} />);
+  await screen.findByText('内容');
+  expect((screen.getByRole('table') as HTMLTableElement).style.tableLayout).toBe('auto');
+  expect(screen.getByRole('status').textContent).toContain('异常合并标记');
+});
+
+it('sizes a read-only Word table row by its stored height', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'docx',
+    result: {
+      inspect: {
+        blocks: [
+          {
+            blockId: 't1',
+            type: 'table',
+            rowStyles: [{ row: 0, heightPt: 42, heightRule: 'atLeast' }],
+            cells: [
+              {
+                row: 0,
+                column: 0,
+                rowSpan: 1,
+                columnSpan: 1,
+                children: [{ type: 'paragraph', blockId: 'p2' }]
+              }
+            ]
+          },
+          { blockId: 'p2', type: 'paragraph', text: '高行' }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="notes.docx" documentId={base.documentId} />);
+  await screen.findByText('高行');
+  const tr = screen.getByText('高行').closest('tr') as HTMLTableRowElement;
+  expect(tr.style.height).toBe('42pt');
+});
+
+it('paints a read-only Word table background through cells without their own fill', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'docx',
+    result: {
+      inspect: {
+        blocks: [
+          {
+            blockId: 't1',
+            type: 'table',
+            background: 'E2EFDA',
+            cells: [
+              {
+                row: 0,
+                column: 0,
+                rowSpan: 1,
+                columnSpan: 1,
+                children: [{ type: 'paragraph', blockId: 'p2' }]
+              }
+            ]
+          },
+          { blockId: 'p2', type: 'paragraph', text: '表内文字' }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="notes.docx" documentId={base.documentId} />);
+  await screen.findByText('表内文字');
+  const table = screen.getByRole('table') as HTMLTableElement;
+  expect(table.style.background).toBe('rgb(226, 239, 218)');
+});
+
 it('only exposes delivery when the surrounding file flow opts in', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,
@@ -239,7 +642,354 @@ it('marks deferred spreadsheet formulas for recalculation instead of their stale
   // The deferred formula announces its state; its stale cached 99 never shows.
   expect(sheet.textContent).toContain('待重算');
   expect(sheet.textContent).not.toContain('99');
+  // The cell tooltip keeps the formula and explains why the result is deferred.
+  const deferredCell = screen.getByText('待重算').closest('td') as HTMLTableCellElement;
+  expect(deferredCell.title).toBe(
+    '=[1]Data!A1 · 公式包含当前计算引擎不支持的引用、函数或结果类型。'
+  );
   expect(screen.getByText('7')).toBeTruthy();
+});
+
+it('paints a read-only sheet cell pattern, diagonal rule and wrap', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '图案',
+            rowCount: 1,
+            columnCount: 1,
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [
+              {
+                cell: 'A1',
+                value: '带图案',
+                calculation: '',
+                format: {
+                  fillPattern: 'lightUp',
+                  diagonalBorder: 'up',
+                  wrapText: true
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="图案.xlsx" documentId={base.documentId} />);
+  await screen.findByRole('table', { name: '图案' });
+  const cell = (screen.getByText('带图案').closest('td') as HTMLTableCellElement).style;
+  expect(cell.backgroundImage).toContain('repeating-linear-gradient');
+  expect(cell.backgroundImage).toContain('linear-gradient');
+  expect(cell.whiteSpace).toBe('pre-wrap');
+});
+
+it('paints a read-only sheet cell with its Excel table style banding and header emphasis', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '样式',
+            rowCount: 3,
+            columnCount: 2,
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            tables: [
+              {
+                name: 'Sales',
+                ref: 'A1:B3',
+                style: 'TableStyleMedium2',
+                headerRows: 1,
+                totalRows: 0,
+                rowStripes: true,
+                columnStripes: false,
+                firstColumn: false,
+                lastColumn: false,
+                styleRules: [
+                  { type: 'headerRow', size: 1, format: { bold: true, fillColor: '#112233' } },
+                  { type: 'firstRowStripe', size: 1, format: { fillColor: '#DDEEFF' } },
+                  { type: 'secondRowStripe', size: 1, format: { fillColor: '#FFFFFF' } }
+                ]
+              }
+            ],
+            cells: [
+              { cell: 'A1', value: '产品', calculation: '' },
+              { cell: 'A2', value: '铅笔', calculation: '' },
+              { cell: 'B2', value: '120', calculation: '', format: { fillColor: '#000001' } }
+            ]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="样式.xlsx" documentId={base.documentId} />);
+  await screen.findByRole('table', { name: '样式' });
+  // The header inherits the table's header style; the first body row its stripe.
+  const header = (screen.getByText('产品').closest('td') as HTMLTableCellElement).style;
+  expect(header.fontWeight).toBe('700');
+  expect(header.backgroundColor).toBe('rgb(17, 34, 51)');
+  const stripe = (screen.getByText('铅笔').closest('td') as HTMLTableCellElement).style;
+  expect(stripe.backgroundColor).toBe('rgb(221, 238, 255)');
+  // A cell's own fill overrides the table stripe it sits on.
+  const overridden = (screen.getByText('120').closest('td') as HTMLTableCellElement).style;
+  expect(overridden.backgroundColor).toBe('rgb(0, 0, 1)');
+});
+
+it('shows a read-only sheet chart below the value grid', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '图表表',
+            rowCount: 3,
+            columnCount: 3,
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [{ cell: 'A1', value: '数据', calculation: '' }],
+            charts: [
+              {
+                chartId: 'rId1',
+                name: 'Chart 1',
+                title: '销量',
+                row: 1,
+                column: 1,
+                offsetX: 0,
+                offsetY: 0,
+                svg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>'
+              }
+            ]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="图表.xlsx" documentId={base.documentId} />);
+  await screen.findByRole('table', { name: '图表表' });
+  const gallery = document.querySelector('.office-readonly-charts') as HTMLElement;
+  expect(gallery).toBeTruthy();
+  const image = gallery.querySelector('img') as HTMLImageElement;
+  expect(image.getAttribute('alt')).toBe('销量');
+  expect(gallery.textContent).toContain('销量');
+});
+
+it('shows formulas and blanks zero cells in the read-only sheet like the grid', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '显示',
+            rowCount: 1,
+            columnCount: 2,
+            showFormulas: true,
+            showZeros: false,
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [
+              {
+                cell: 'A1',
+                value: '3',
+                displayValue: '3',
+                rawValue: '3',
+                formula: 'SUM(B1:B2)',
+                calculation: ''
+              },
+              { cell: 'B1', value: '0', displayValue: '0', rawValue: '0', calculation: '' }
+            ]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="显示.xlsx" documentId={base.documentId} />);
+  const sheet = await screen.findByRole('table', { name: '显示' });
+  expect(sheet.textContent).toContain('=SUM(B1:B2)');
+  const zero = sheet.querySelectorAll('td')[1] as HTMLTableCellElement;
+  expect(zero.textContent).toBe('');
+});
+
+it('sizes read-only sheet columns and rows by their stored dimensions', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '尺寸',
+            rowCount: 2,
+            columnCount: 2,
+            columnWidths: { A: 20 },
+            // Row 2 has height 0: sheetFormatPr@zeroHeight collapsed it.
+            rowHeights: { 1: 30, 2: 0 },
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [
+              { cell: 'A1', value: '甲', calculation: '' },
+              { cell: 'B1', value: '乙', calculation: '' },
+              { cell: 'A2', value: '丙', calculation: '' }
+            ]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="尺寸.xlsx" documentId={base.documentId} />);
+  await screen.findByRole('table', { name: '尺寸' });
+  const cols = document.querySelectorAll('colgroup col');
+  // A custom width is 20 * 7 + 5 px; B falls back to the 8.54 default.
+  expect((cols[1] as HTMLElement).style.width).toBe('145px');
+  expect((cols[2] as HTMLElement).style.width).toBe('64.78px');
+  const tr = screen.getByText('甲').closest('tr') as HTMLTableRowElement;
+  expect(tr.style.height).toBe('30pt');
+  // A zero height is a collapsed row, not a missing one, so it stays 0pt.
+  const collapsed = screen.getByText('丙').closest('tr') as HTMLTableRowElement;
+  expect(collapsed.style.height).toBe('0pt');
+});
+
+it('drops hidden rows and columns from the read-only sheet', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '隐藏',
+            rowCount: 2,
+            columnCount: 2,
+            hiddenRows: [2],
+            hiddenColumns: ['B'],
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [
+              { cell: 'A1', value: '可见', calculation: '' },
+              { cell: 'B1', value: '隐列', calculation: '' },
+              { cell: 'A2', value: '隐行', calculation: '' }
+            ]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="隐藏.xlsx" documentId={base.documentId} />);
+  const sheet = await screen.findByRole('table', { name: '隐藏' });
+  expect(sheet.textContent).toContain('可见');
+  expect(sheet.textContent).not.toContain('隐列');
+  expect(sheet.textContent).not.toContain('隐行');
+});
+
+it('lists only the visible worksheets in the read-only page picker', async () => {
+  const sheet = (sheetId: string, name: string, extra?: Partial<XlsxSheet>): XlsxSheet => ({
+    sheetId,
+    name,
+    rowCount: 1,
+    columnCount: 1,
+    window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+    cells: [{ cell: 'A1', value: name, calculation: '' }],
+    ...extra
+  });
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          sheet('s1', '第一表'),
+          sheet('s2', '第二表'),
+          sheet('s3', '隐藏表', { visibility: 'hidden', hidden: true })
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="多表.xlsx" documentId={base.documentId} />);
+  await screen.findByRole('table', { name: '第一表' });
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '选择页面或工作表' }));
+  const labels = screen.getAllByRole('option').map((option) => option.textContent);
+  expect(labels).toContain('第一表');
+  expect(labels).toContain('第二表');
+  // A hidden worksheet has no tab in the grid, so the picker omits it too.
+  expect(labels).not.toContain('隐藏表');
+});
+
+it('hides the read-only sheet grid when the sheet turns gridlines off', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '无网格',
+            rowCount: 1,
+            columnCount: 1,
+            showGridLines: false,
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [{ cell: 'A1', value: '值', calculation: '' }]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="无网格.xlsx" documentId={base.documentId} />);
+  const table = await screen.findByRole('table', { name: '无网格' });
+  expect(table.className).toBe('is-gridlines-hidden');
+});
+
+it('styles a linked cell as a link in the read-only sheet', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '链接',
+            rowCount: 1,
+            columnCount: 1,
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [
+              {
+                cell: 'A1',
+                value: '官网',
+                calculation: '',
+                hyperlink: 'https://example.com'
+              }
+            ]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="链接.xlsx" documentId={base.documentId} />);
+  await screen.findByRole('table', { name: '链接' });
+  const link = screen.getByText('官网');
+  expect(link.tagName).toBe('SPAN');
+  expect(link.style.textDecoration).toBe('underline');
+  expect(link.title).toBe('https://example.com');
 });
 
 it('applies a spreadsheet cell format in the read-only preview', async () => {
@@ -265,9 +1015,15 @@ it('applies a spreadsheet cell format in the read-only preview', async () => {
                   bold: true,
                   italic: true,
                   underline: true,
+                  doubleUnderline: true,
+                  strike: true,
                   textColor: '#FF0000',
                   fillColor: '#FFF3CC',
-                  align: 'center'
+                  align: 'center',
+                  indent: 2,
+                  readingOrder: 2,
+                  vertAlign: 'superscript',
+                  border: 'medium'
                 }
               },
               { cell: 'B1', value: '普通', calculation: '' }
@@ -282,10 +1038,103 @@ it('applies a spreadsheet cell format in the read-only preview', async () => {
   const styled = (screen.getByText('标题').closest('td') as HTMLTableCellElement).style;
   expect(styled.fontWeight).toBe('700');
   expect(styled.fontStyle).toBe('italic');
-  expect(styled.textDecoration).toBe('underline');
+  expect(styled.textDecoration).toBe('underline line-through');
+  expect(styled.textDecorationStyle).toBe('double');
   expect(styled.color).toBe('rgb(255, 0, 0)');
   expect(styled.backgroundColor).toBe('rgb(255, 243, 204)');
   expect(styled.textAlign).toBe('center');
+  expect(styled.paddingInlineStart).toBe('6ch');
+  expect(styled.direction).toBe('rtl');
+  expect(styled.border).toBe('2px solid');
+  // A superscript raises the run's text span, not the whole cell box.
+  const superSpan = screen.getByText('标题') as HTMLSpanElement;
+  expect(superSpan.style.verticalAlign).toBe('super');
+  expect(styled.verticalAlign).toBe('bottom');
   const plain = (screen.getByText('普通').closest('td') as HTMLTableCellElement).style;
   expect(plain.fontWeight).toBe('');
+  // An unformatted cell keeps Excel's default bottom vertical alignment.
+  expect(plain.verticalAlign).toBe('bottom');
+});
+
+it('lays out the read-only sheet right-to-left and drops hidden headers', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '方向',
+            rowCount: 2,
+            columnCount: 2,
+            rightToLeft: true,
+            showRowColHeaders: false,
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [{ cell: 'A1', value: 'A1-值', calculation: '' }]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="方向.xlsx" documentId={base.documentId} />);
+  const table = (await screen.findByRole('table', { name: '方向' })) as HTMLTableElement;
+  expect(table.style.direction).toBe('rtl');
+  expect(table.querySelector('thead')).toBeNull();
+  expect(table.querySelector('tbody th')).toBeNull();
+});
+
+it('collapses a merged area into one spanning cell in the read-only sheet', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '合并',
+            rowCount: 2,
+            columnCount: 3,
+            mergedCells: ['A1:C1'],
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [{ cell: 'A1', value: '合并标题', calculation: '' }]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="合并.xlsx" documentId={base.documentId} />);
+  await screen.findByRole('table', { name: '合并' });
+  const title = screen.getByText('合并标题').closest('td') as HTMLTableCellElement;
+  expect(title.colSpan).toBe(3);
+});
+
+it('rotates a read-only sheet cell by its text rotation', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '旋转',
+            rowCount: 1,
+            columnCount: 1,
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [
+              { cell: 'A1', value: '旋转文字', calculation: '', format: { textRotation: 45 } }
+            ]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="旋转.xlsx" documentId={base.documentId} />);
+  await screen.findByRole('table', { name: '旋转' });
+  expect(document.querySelector('[data-cell-rotation="45"]')).not.toBeNull();
 });

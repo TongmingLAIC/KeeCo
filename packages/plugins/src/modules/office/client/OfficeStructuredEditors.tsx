@@ -135,10 +135,12 @@ import {
 import {
   officeSheetTabs,
   sheetCellInputValue,
+  sheetCellTextAlign,
   sheetColumnName,
   sheetFormatPatch,
   sheetFindCell,
   sheetFindMatches,
+  sheetFormulaTitle,
   sheetNumberFormat,
   sheetNumberFormatOptions,
   sheetReplaceValues,
@@ -161,7 +163,7 @@ import { OfficeSheetFilterMenu } from './OfficeSheetFilterMenu';
 import { OfficeSheetFontTools } from './OfficeSheetFontTools';
 import { sheetCellPosition, sheetWindowCovers } from './officeSheetWindow';
 import { OfficeColorPicker } from './OfficeStylePickers';
-import { OfficeWordTools, officeWordPages } from './OfficeWordTools';
+import { OfficeWordTools, officeWordPages, sectionFirstPages } from './OfficeWordTools';
 import { OfficeWordCompactTools } from './OfficeWordCompactTools';
 import { OfficeWordCompactOverflow } from './OfficeWordCompactOverflow';
 import { OfficeWordInsertPanel, wordInsertItems } from './OfficeWordInsertMenu';
@@ -661,6 +663,8 @@ export function OfficeTextEditor({
     session.staged
   );
   const blocks = structuralDraft.blocks;
+  // Which pages open a section, so a titlePg first-page header/footer shows.
+  const wordSectionFirst = sectionFirstPages(officeWordPages(blocks));
   // Number note references in document order per kind, and index their text so
   // the superscript marker and the page footnote list share one numbering.
   const noteIndex = (() => {
@@ -2545,8 +2549,12 @@ export function OfficeTextEditor({
           }${style.contextualSpacing ? ' is-contextual-spacing' : ''}`}
           style={{
             fontSize: style.fontSizePt ? `${style.fontSizePt}pt` : undefined,
+            // A stored rule colour wins; the grid keeps its own border token
+            // otherwise (the shared helper's currentColor is for the paper).
             borderBottom:
-              style.border === 'horizontal' ? '1px solid var(--keeco-color-border)' : undefined,
+              style.border === 'horizontal'
+                ? `1px solid ${style.borderColor ?? 'var(--keeco-color-border)'}`
+                : undefined,
             fontWeight: style.bold === undefined ? undefined : style.bold ? 700 : 400,
             fontStyle: style.italic === undefined ? undefined : style.italic ? 'italic' : 'normal',
             ...wordParagraphStyle(style),
@@ -5244,90 +5252,135 @@ export function OfficeTextEditor({
               marginRightPt={session.document?.result?.inspect?.pageLayout?.marginRightPt ?? 90}
             />
           ) : null}
-          {officeWordPages(blocks).map((pageBlocks, pageIndex) => (
-            <article
-              key={pageIndex}
-              className="office-word-paper"
-              aria-label={interfaceCopy('文档第 {{v0}} 页', { v0: pageIndex + 1 })}
-              style={{
-                // Web layout drops the fixed page box so text reflows to the sheet.
-                width: wordLayout === 'web' ? undefined : inspectWordWidth(session),
-                minHeight:
-                  wordLayout === 'web'
-                    ? 0
-                    : `${session.document?.result?.inspect?.pageLayout?.heightPt ?? 841.9}pt`,
-                paddingTop: `${session.document?.result?.inspect?.pageLayout?.marginTopPt ?? 72}pt`,
-                paddingBottom: `${session.document?.result?.inspect?.pageLayout?.marginBottomPt ?? 72}pt`,
-                paddingLeft: `${session.document?.result?.inspect?.pageLayout?.marginLeftPt ?? 90}pt`,
-                paddingRight: `${session.document?.result?.inspect?.pageLayout?.marginRightPt ?? 90}pt`,
-                background: session.document?.result?.inspect?.documentBackground
-              }}
-            >
-              <OfficeWordPageStory
-                kind="header"
-                label={interfaceCopy('页眉')}
-                paragraphs={
-                  session.document?.result?.inspect?.pageStories?.[pageBlocks[0]?.sectionIndex ?? 0]
-                    ?.header
-                }
-                pageNumber={pageIndex + 1}
-                pageNumberFormat={session.document?.result?.inspect?.pageLayout?.pageNumberFormat}
-                pageNumberStart={session.document?.result?.inspect?.pageLayout?.pageNumberStart}
-              />
-              {pageBlocks.map((block) => {
-                if (block.type === 'paragraph') return renderParagraph(block);
-                const tableId = block.type === 'table' ? block.blockId : block.table;
-                if (!tableId || renderedTables.has(tableId)) return null;
-                const table = blocks.find(
-                  (item) => item.blockId === tableId && item.type === 'table'
-                );
-                if (table?.parentTable) return null;
-                renderedTables.add(tableId);
-                return (
-                  <OfficeWordTable
-                    key={tableId}
-                    table={table ?? { blockId: tableId, type: 'table' }}
-                    blocks={blocks}
-                    renderParagraph={renderParagraph}
-                  />
-                );
-              })}
-              {(() => {
-                const seen = new Set<string>();
-                const entries = pageBlocks.flatMap((block) =>
-                  (block.runs ?? []).flatMap((run) => {
-                    if (!run.note) return [];
-                    const key = `${run.note.kind}:${run.note.id}`;
-                    if (seen.has(key)) return [];
-                    seen.add(key);
-                    return [{ key, number: noteIndex.number[key], text: noteIndex.text[key] }];
-                  })
-                );
-                if (!entries.length) return null;
-                return (
-                  <ol className="office-word-footnotes" aria-label={interfaceCopy('脚注')}>
-                    {entries.map((entry) => (
-                      <li key={entry.key}>
-                        <sup>{entry.number}</sup> {entry.text}
-                      </li>
-                    ))}
-                  </ol>
-                );
-              })()}
-              <OfficeWordPageStory
-                kind="footer"
-                label={interfaceCopy('页脚')}
-                paragraphs={
-                  session.document?.result?.inspect?.pageStories?.[
-                    pageBlocks.at(-1)?.sectionIndex ?? 0
-                  ]?.footer
-                }
-                pageNumber={pageIndex + 1}
-                pageNumberFormat={session.document?.result?.inspect?.pageLayout?.pageNumberFormat}
-                pageNumberStart={session.document?.result?.inspect?.pageLayout?.pageNumberStart}
-              />
-            </article>
-          ))}
+          {officeWordPages(blocks).map((pageBlocks, pageIndex) => {
+            // The binding gutter widens the inside margin; mirror margins keep
+            // the inside edge on the binding side (odd pages left, even right),
+            // matching the presentation paper.
+            const layout = session.document?.result?.inspect?.pageLayout;
+            const marginLeft = layout?.marginLeftPt ?? 90;
+            const marginRight = layout?.marginRightPt ?? 90;
+            const gutter = layout?.gutterPt ?? 0;
+            const mirrored = Boolean(layout?.mirrorMargins) && (pageIndex + 1) % 2 === 0;
+            return (
+              <article
+                key={pageIndex}
+                className="office-word-paper"
+                aria-label={interfaceCopy('文档第 {{v0}} 页', { v0: pageIndex + 1 })}
+                style={{
+                  // Web layout drops the fixed page box so text reflows to the sheet.
+                  width: wordLayout === 'web' ? undefined : inspectWordWidth(session),
+                  minHeight: wordLayout === 'web' ? 0 : `${layout?.heightPt ?? 841.9}pt`,
+                  paddingTop: `${layout?.marginTopPt ?? 72}pt`,
+                  paddingBottom: `${layout?.marginBottomPt ?? 72}pt`,
+                  paddingLeft: `${mirrored ? marginRight : marginLeft + gutter}pt`,
+                  paddingRight: `${mirrored ? marginLeft + gutter : marginRight}pt`,
+                  background: session.document?.result?.inspect?.documentBackground,
+                  // A page border frames every edge just inside the page edge; an
+                  // inset outline keeps it out of the text margin, matching the
+                  // presentation paper. Web layout drops the page box, so skip it.
+                  ...(wordLayout !== 'web' &&
+                  session.document?.result?.inspect?.pageLayout?.pageBorder === 'box'
+                    ? { outline: '1px solid currentColor', outlineOffset: '-8px' }
+                    : {})
+                }}
+              >
+                <OfficeWordPageStory
+                  kind="header"
+                  label={interfaceCopy('页眉')}
+                  paragraphs={
+                    (wordSectionFirst[pageIndex]
+                      ? session.document?.result?.inspect?.pageStories?.[
+                          pageBlocks[0]?.sectionIndex ?? 0
+                        ]?.firstHeader
+                      : undefined) ??
+                    ((pageIndex + 1) % 2 === 0
+                      ? session.document?.result?.inspect?.pageStories?.[
+                          pageBlocks[0]?.sectionIndex ?? 0
+                        ]?.evenHeader
+                      : undefined) ??
+                    session.document?.result?.inspect?.pageStories?.[
+                      pageBlocks[0]?.sectionIndex ?? 0
+                    ]?.header
+                  }
+                  pageNumber={pageIndex + 1}
+                  pageNumberFormat={session.document?.result?.inspect?.pageLayout?.pageNumberFormat}
+                  pageNumberStart={session.document?.result?.inspect?.pageLayout?.pageNumberStart}
+                  offsetPt={Math.max(
+                    0,
+                    (layout?.marginTopPt ?? 72) -
+                      (layout?.headerDistancePt ?? layout?.marginTopPt ?? 72)
+                  )}
+                />
+                {pageBlocks.map((block) => {
+                  if (block.type === 'paragraph') return renderParagraph(block);
+                  const tableId = block.type === 'table' ? block.blockId : block.table;
+                  if (!tableId || renderedTables.has(tableId)) return null;
+                  const table = blocks.find(
+                    (item) => item.blockId === tableId && item.type === 'table'
+                  );
+                  if (table?.parentTable) return null;
+                  renderedTables.add(tableId);
+                  return (
+                    <OfficeWordTable
+                      key={tableId}
+                      table={table ?? { blockId: tableId, type: 'table' }}
+                      blocks={blocks}
+                      renderParagraph={renderParagraph}
+                    />
+                  );
+                })}
+                {(() => {
+                  const seen = new Set<string>();
+                  const entries = pageBlocks.flatMap((block) =>
+                    (block.runs ?? []).flatMap((run) => {
+                      if (!run.note) return [];
+                      const key = `${run.note.kind}:${run.note.id}`;
+                      if (seen.has(key)) return [];
+                      seen.add(key);
+                      return [{ key, number: noteIndex.number[key], text: noteIndex.text[key] }];
+                    })
+                  );
+                  if (!entries.length) return null;
+                  return (
+                    <ol className="office-word-footnotes" aria-label={interfaceCopy('脚注')}>
+                      {entries.map((entry) => (
+                        <li key={entry.key}>
+                          <sup>{entry.number}</sup> {entry.text}
+                        </li>
+                      ))}
+                    </ol>
+                  );
+                })()}
+                <OfficeWordPageStory
+                  kind="footer"
+                  label={interfaceCopy('页脚')}
+                  paragraphs={
+                    (wordSectionFirst[pageIndex]
+                      ? session.document?.result?.inspect?.pageStories?.[
+                          pageBlocks[0]?.sectionIndex ?? 0
+                        ]?.firstFooter
+                      : undefined) ??
+                    ((pageIndex + 1) % 2 === 0
+                      ? session.document?.result?.inspect?.pageStories?.[
+                          pageBlocks[0]?.sectionIndex ?? 0
+                        ]?.evenFooter
+                      : undefined) ??
+                    session.document?.result?.inspect?.pageStories?.[
+                      pageBlocks[0]?.sectionIndex ?? 0
+                    ]?.footer
+                  }
+                  pageNumber={pageIndex + 1}
+                  pageNumberFormat={session.document?.result?.inspect?.pageLayout?.pageNumberFormat}
+                  pageNumberStart={session.document?.result?.inspect?.pageLayout?.pageNumberStart}
+                  offsetPt={Math.max(
+                    0,
+                    (layout?.marginBottomPt ?? 72) -
+                      (layout?.footerDistancePt ?? layout?.marginBottomPt ?? 72)
+                  )}
+                />
+              </article>
+            );
+          })}
         </div>
       </OfficeWordTools>
       {wordPresenting && active ? (
@@ -7575,9 +7628,12 @@ export function OfficeSheetEditor({
                   <tr
                     key={row}
                     style={{
-                      height: sheetWindow.sheet?.rowHeights?.[row]
-                        ? `${sheetWindow.sheet.rowHeights[row]}pt`
-                        : undefined,
+                      // A 0 height is sheetFormatPr@zeroHeight collapsing a
+                      // default-height row, so test for presence, not truthiness.
+                      height:
+                        sheetWindow.sheet?.rowHeights?.[row] !== undefined
+                          ? `${sheetWindow.sheet.rowHeights[row]}pt`
+                          : undefined,
                       position: row <= (sheetWindow.sheet?.frozenRows ?? 0) ? 'sticky' : undefined,
                       top:
                         row <= (sheetWindow.sheet?.frozenRows ?? 0)
@@ -7668,7 +7724,7 @@ export function OfficeSheetEditor({
                         fontFamily: style.fontName,
                         fontSize: style.fontSizePt ? `${style.fontSizePt}pt` : undefined,
                         color: invertCellColor(style.textColor, smartInvert),
-                        textAlign: style.align as CSSProperties['textAlign'],
+                        textAlign: sheetCellTextAlign(style.align),
                         // Each alignment@indent level pads the text ~3 characters
                         // wide, matching how Excel steps the cell text in.
                         paddingInlineStart:
@@ -7911,7 +7967,7 @@ export function OfficeSheetEditor({
                             }
                             title={
                               value?.formula
-                                ? `=${value.formula}${value.calculation === 'deferred' ? ' · 结果待重算' : ''}`
+                                ? sheetFormulaTitle(value)
                                 : cellLink
                                   ? `${cellLink} · Ctrl/⌘ 单击打开`
                                   : undefined

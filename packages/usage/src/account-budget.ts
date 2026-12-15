@@ -26,7 +26,7 @@ export async function resolveBudgetAccount(
 ): Promise<ChargeAttribution> {
   const row = (
     await tx.query(
-      `SELECT m.id AS membership_id,m.account_id,s.account_id AS historical_account,t.kind
+      `SELECT m.account_id,s.account_id AS historical_account,t.kind
      FROM identity_account_memberships m
      JOIN identity_accounts a ON a.id=m.account_id AND a.status='active'
      JOIN identity_users u ON u.id=m.user_id AND u.tenant_id=m.tenant_id AND u.status='active'
@@ -39,11 +39,12 @@ export async function resolveBudgetAccount(
   if (!row) throw new MonthlyBudgetError('billing_subject_unavailable', 403);
   const accountId = String(row['account_id']);
   // The charge stays bound to this membership, account, user and tenant until commit.
+  // A membership is keyed by its user: writers older than 0620 leave its id empty.
   try {
     await tx.guard([
       {
-        sql: "SELECT id FROM identity_account_memberships WHERE id=? AND user_id=? AND tenant_id=? AND account_id=? AND status='linked'",
-        params: [String(row['membership_id']), userId, tenantId, accountId],
+        sql: "SELECT user_id FROM identity_account_memberships WHERE user_id=? AND tenant_id=? AND account_id=? AND status='linked'",
+        params: [userId, tenantId, accountId],
         expectRows: 1
       },
       {

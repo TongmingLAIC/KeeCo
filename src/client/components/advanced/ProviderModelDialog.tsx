@@ -23,6 +23,13 @@ import { matchSetupProvider } from '@keeco/contracts/omniroute/match-setup-provi
 import { requiresManualModelRegistration } from '@keeco/contracts/omniroute/model-service-setup';
 import { providerCatalogModel } from '@keeco/contracts/provider-catalog-model';
 import { sha256Hex } from '@keeco/contracts/sha256';
+import {
+  isSpeechSynthesisFormat,
+  isVolcengineSpeechProtocol,
+  SPEECH_SYNTHESIS_PROTOCOL,
+  SPEECH_SYNTHESIS_FORMATS,
+  type SpeechSynthesisFormat
+} from '@keeco/shared/domain';
 import type {
   CreateCatalogRequest,
   DiscoveredProviderModel,
@@ -126,6 +133,13 @@ export function ProviderModelDialog({
       matchSetupProvider(provider.baseUrl)?.protocol ??
       'openai.chat'
   );
+  // Speech synthesis is one type with two wire formats; which one a new model
+  // takes is chosen here, never inferred from the provider.
+  const [speechFormat, setSpeechFormat] = useState<SpeechSynthesisFormat>(
+    () =>
+      models.map((model) => model.nativeProtocols?.find(isSpeechSynthesisFormat)).find(Boolean) ??
+      'openai.audio.speech'
+  );
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [modalities, setModalities] = useState<ModelInputModality[]>();
@@ -139,12 +153,20 @@ export function ProviderModelDialog({
   /** The route new models take, or the route of the model being edited. */
   const route: ModelProtocol = editing
     ? (modelLanguageProtocol(editing) ?? editing.nativeProtocols?.[0] ?? 'openai.chat')
-    : (operation?.protocol ?? protocol);
+    : kind === SPEECH_SYNTHESIS_PROTOCOL
+      ? speechFormat
+      : (operation?.protocol ?? protocol);
   const configurable = editing ? modelLanguageProtocol(editing) !== undefined : kind === 'chat';
   const manualOnly =
     !discover ||
     requiresManualModelRegistration(provider.baseUrl, configurable ? protocol : undefined);
-  const discoverable = provider.status === 'active' && provider.credentialStatus === 'ok';
+  const speechSynthesis = kind === SPEECH_SYNTHESIS_PROTOCOL;
+  // Volcengine has no model-list endpoint: its ids are typed in by hand. That is
+  // a property of the protocol, not a problem with the connection, so it shows
+  // neither a warning nor the discovery tools.
+  const discoveryUnsupported = isVolcengineSpeechProtocol(route);
+  const discoverable =
+    provider.status === 'active' && provider.credentialStatus === 'ok' && !discoveryUnsupported;
   const discovery = useQuery({
     queryKey: [scope, 'model-discovery', provider.id, provider.updatedAt, route],
     queryFn: discover
@@ -202,7 +224,6 @@ export function ProviderModelDialog({
   // declared audio output or an upstream id that names speech, the words that also keep a
   // model out of the chat candidates. Matches only move to the front: searching still
   // covers every model, so a speech model the provider did not label stays reachable.
-  const speechSynthesis = kind === 'openai.audio.speech';
   const matchesSpeechSynthesis = (row: DiscoveredProviderModel) =>
     row.providerCapabilities?.includes('audio-output') === true || /tts|speech|audio/i.test(row.id);
   const matching = speechSynthesis ? discovered.filter(matchesSpeechSynthesis) : [];
@@ -216,6 +237,7 @@ export function ProviderModelDialog({
   const changeSource = (nextKind: ModelProtocol | 'chat', nextProtocol?: LanguageProtocol) => {
     setKind(nextKind);
     if (nextProtocol) setProtocol(nextProtocol);
+    if (nextKind !== SPEECH_SYNTHESIS_PROTOCOL) setSpeechFormat('openai.audio.speech');
     setSelected(new Set());
     setModalities(undefined);
     setSearch('');
@@ -407,7 +429,25 @@ export function ProviderModelDialog({
             />
           </Form.Item>
         )}
-        {!editing && !manualOnly && (
+        {speechSynthesis && !editing && (
+          <Form.Item label={interfaceCopy('接口格式')}>
+            <Radio.Group
+              aria-label={interfaceCopy('接口格式')}
+              value={speechFormat}
+              options={SPEECH_SYNTHESIS_FORMATS.map(({ value, label }) => ({
+                value,
+                label: interfaceCopy(label)
+              }))}
+              onChange={(event) => {
+                setSpeechFormat(event.target.value as SpeechSynthesisFormat);
+                setSelected(new Set());
+                setSearch('');
+                form.setFieldValue('upstreamModelId', '');
+              }}
+            />
+          </Form.Item>
+        )}
+        {!editing && !manualOnly && !discoveryUnsupported && (
           <FormSection title={interfaceCopy('从服务获取')}>
             <FormFull>
               {!discoverable ? (
@@ -520,11 +560,15 @@ export function ProviderModelDialog({
             </FormFull>
           </FormSection>
         )}
-        <FormSection title={editing || manualOnly ? undefined : interfaceCopy('手动添加')}>
+        <FormSection
+          title={
+            editing || manualOnly || discoveryUnsupported ? undefined : interfaceCopy('手动添加')
+          }
+        >
           <FormFull>
             <Form.Item
               name="upstreamModelId"
-              label={interfaceCopy('模型 ID')}
+              label={interfaceCopy(route === 'volcengine.tts.http' ? '资源 ID' : '模型 ID')}
               rules={identityRules}
               // While adding, an empty ID is fine as long as the list above supplies the models.
               {...(editing ? {} : { validateTrigger: 'onSubmit' })}

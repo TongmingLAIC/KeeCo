@@ -116,6 +116,18 @@ const PROTOCOL_DETAILS: Record<ModelProtocol, { label: string; endpoint: string;
     note: ''
   },
   'llamacpp.embeddings': { label: 'llama.cpp Embeddings', endpoint: '/embeddings', note: '' },
+  // Host-only speech protocols: the trusted desktop boundary calls them, so the
+  // admin console has no gateway endpoint to show for them.
+  'volcengine.tts.http': {
+    label: '火山引擎 2.0',
+    endpoint: '',
+    note: '由本机宿主直接调用，不经网关转发；在「模型」里按语音合成添加即可。'
+  },
+  'volcengine.tts-3.http': {
+    label: '火山引擎 3.0',
+    endpoint: '',
+    note: '由本机宿主直接调用，不经网关转发；在「模型」里按语音合成添加即可。'
+  },
 
   ...(Object.fromEntries(
     MEDIA_INFERENCE_INTERFACES.map(({ protocol, label, path }) => [

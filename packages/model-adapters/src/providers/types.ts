@@ -35,6 +35,8 @@ export const NON_LANGUAGE_PROTOCOLS = [
   'openai.images.variations',
   'openai.audio.speech',
   'ark.audio.generations',
+  'volcengine.tts.http',
+  'volcengine.tts-3.http',
   'openai.audio.transcriptions',
   'dashscope.asr.realtime',
   'openai.audio.translations'

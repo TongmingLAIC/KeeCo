@@ -28,7 +28,12 @@ import { openFrameworkMcpRegistry } from '../framework-mcp-registry.js';
 import { registerFrameworkSkillRoutes } from '../framework-skill-routes.js';
 import { FrameworkSkills } from '../framework-skills.js';
 import { installGeneratedBundle } from '../generated-bundle.js';
-import { gatewayTtsSynthesize, resolveGatewayTts, speechDiagnosticOf } from '../gateway-tts.js';
+import {
+  gatewayTtsSynthesize,
+  gatewayTtsSynthesizeTimeline,
+  resolveGatewayTts,
+  speechDiagnosticOf
+} from '../gateway-tts.js';
 import { registerKnowledgePlanRoutes } from '../knowledge-subscription-routes.js';
 import { registerKnowledgeTtsModelsRoute } from '../knowledge-subscription-routes.js';
 import { localMcpListenerScan } from '../local-mcp-discovery.js';
@@ -794,18 +799,35 @@ export async function composeHostServices(d: IdentityScope) {
         const gateway = async () => ({
           store: catalogServices.get()!.catalog,
           credentials: new ProviderCredentialResolver(await secrets.box()),
-          principal: { tenantId: actor.tenantId, userId: actor.userId }
+          principal: { tenantId: actor.tenantId, userId: actor.userId },
+          ...(await localModelGovernance(d.database))
         });
         const resolved = await resolveGatewayTts(await gateway(), modelId);
         if (!resolved) return { ok: false, reason: '所选语音模型不可用，请重新选择。' };
-        const synthesize = gatewayTtsSynthesize(await gateway(), resolved.binding);
+        const ttsOptions = await gateway();
+        // Prove the voice through whichever synthesizer the protocol declared.
+        const prove =
+          resolved.speechCues === 'word-timeline'
+            ? gatewayTtsSynthesizeTimeline(
+                ttsOptions,
+                resolved.binding
+              )({
+                text: '测试',
+                model: resolved.binding.route.upstreamModelId,
+                voice,
+                signal
+              }).then((speech) => speech.audio)
+            : gatewayTtsSynthesize(
+                ttsOptions,
+                resolved.binding
+              )({
+                text: '测试',
+                model: resolved.binding.route.upstreamModelId,
+                voice,
+                signal
+              });
         try {
-          const audio = await synthesize({
-            text: '测试',
-            model: resolved.binding.route.upstreamModelId,
-            voice,
-            signal
-          });
+          const audio = await prove;
           return audio.byteLength > 0
             ? { ok: true }
             : { ok: false, reason: '语音服务没有返回音频，请换个音色再试。' };

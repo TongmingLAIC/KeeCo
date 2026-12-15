@@ -503,6 +503,7 @@ describePg('personal Skill ownership and private authors (PostgreSQL)', () => {
     expect(
       (await db.pool.query('SELECT count(*)::int AS count FROM skill_drafts')).rows[0]?.count
     ).toBe(2);
-    expect(await migrateTestSchema(db.pool, db.schema)).toEqual([]);
+    // A repeated run reports problems by rejecting; it returns nothing.
+    await expect(migrateTestSchema(db.pool, db.schema)).resolves.toBeUndefined();
   }, 60_000);
 });

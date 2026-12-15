@@ -53,7 +53,14 @@ it('prepares the current sessions Bundle and reads its workspace without creatin
         .json()
         .capabilities.map((c: { id: string }) => c.id)
         .sort()
-    ).toEqual(['sessions.create', 'sessions.manage', 'sessions.read', 'sessions.send']);
+    ).toEqual([
+      'sessions.create',
+      'sessions.files.read',
+      'sessions.files.write',
+      'sessions.manage',
+      'sessions.read',
+      'sessions.send'
+    ]);
     const database = () => host!.runtime.context.sqliteDatabase;
     const businessCounts = async () => {
       const counts: Record<string, number> = {};

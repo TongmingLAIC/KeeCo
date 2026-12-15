@@ -198,7 +198,7 @@ describe('V13 — 归档路径穿越/链接逃逸拒绝', () => {
       );
     await expect(
       bad([{ path: '../escape', kind: 'file', size: 1, bytes: new Uint8Array(1) }])
-    ).rejects.toThrow(/escapes/i);
+    ).rejects.toThrow(/normalized and relative/);
     await expect(
       bad([{ path: '/abs', kind: 'file', size: 1, bytes: new Uint8Array(1) }])
     ).rejects.toThrow(/escapes/i);

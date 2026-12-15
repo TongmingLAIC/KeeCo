@@ -82,7 +82,14 @@ function UsageRow({ row }: { row: ModelUsageHistoryRow }) {
             <span className="model-usage-mobile-label" aria-hidden>
               {interfaceCopy('输入 Token')}
             </span>
-            {amount(row.promptTokens)}
+            {row.characters != null ? (
+              <>
+                {amount(row.characters)}
+                <small>{interfaceCopy('字符')}</small>
+              </>
+            ) : (
+              amount(row.promptTokens)
+            )}
             {row.cacheReadTokens != null && (
               <small>{interfaceCopy('缓存读取 {{n}}', { n: amount(row.cacheReadTokens) })}</small>
             )}
@@ -94,7 +101,8 @@ function UsageRow({ row }: { row: ModelUsageHistoryRow }) {
             <span className="model-usage-mobile-label" aria-hidden>
               {interfaceCopy('输出 Token')}
             </span>
-            {amount(row.completionTokens)}
+            {/* Speech is metered in characters; it has no output or total tokens. */}
+            {row.characters != null ? '—' : amount(row.completionTokens)}
             {row.reasoningTokens != null && (
               <small>{interfaceCopy('推理 {{n}}', { n: amount(row.reasoningTokens) })}</small>
             )}
@@ -103,7 +111,7 @@ function UsageRow({ row }: { row: ModelUsageHistoryRow }) {
             <span className="model-usage-mobile-label" aria-hidden>
               {interfaceCopy('合计 Token')}
             </span>
-            {amount(row.totalTokens)}
+            {row.characters != null ? '—' : amount(row.totalTokens)}
           </td>
         </>
       )}

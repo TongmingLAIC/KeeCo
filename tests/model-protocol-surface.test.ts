@@ -80,6 +80,17 @@ describe('protocol catalog', () => {
     expect(protocolIds().sort()).toEqual([...KNOWN_PROTOCOLS].sort());
     expect(lookupProtocol('openai.embeddings')?.role).toBe('embeddings');
     expect(lookupProtocol('openai.audio.speech')?.response).toBe('binary');
+    // The caption style is declared per protocol; the host never infers it.
+    expect(lookupProtocol('openai.audio.speech')?.speechCues).toBe('segment-duration');
+    expect(lookupProtocol('volcengine.tts.http')?.speechCues).toBe('word-timeline');
+    expect(lookupProtocol('volcengine.tts-3.http')?.speechCues).toBe('word-timeline');
+    // Host-only: no gateway ingress, so nothing can be sent through the public gateway.
+    for (const id of ['volcengine.tts.http', 'volcengine.tts-3.http']) {
+      const volcengine = lookupProtocol(id)!;
+      expect(volcengine.ingress).toEqual([]);
+      expect(volcengine.operations).toEqual([]);
+      expect(volcengine.modelClient).toBe(false);
+    }
     expect(lookupProtocol('openai.images.edits')?.encoding).toBe('multipart');
     expect(lookupProtocol('openai.chat')?.modelClient).toBe(true);
     expect(lookupProtocol('openai.embeddings')?.modelClient).toBe(false);

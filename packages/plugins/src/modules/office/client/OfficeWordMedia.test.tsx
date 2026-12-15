@@ -353,6 +353,51 @@ it('pads a table cell by its native inner margin', () => {
   );
 });
 
+it('pads a table cell by the table cell margins when it sets none', () => {
+  const table: DocxBlock = {
+    blockId: 't1',
+    type: 'table',
+    rows: 1,
+    columns: 2,
+    cellMarginsPt: { top: 1, right: 2, bottom: 3, left: 4 },
+    cells: [
+      {
+        row: 0,
+        column: 0,
+        rowSpan: 1,
+        columnSpan: 1,
+        children: [{ type: 'paragraph', blockId: 'p1' }]
+      },
+      // A cell with its own margin keeps it instead of the table default.
+      {
+        row: 0,
+        column: 1,
+        rowSpan: 1,
+        columnSpan: 1,
+        cellMarginPt: 6,
+        children: [{ type: 'paragraph', blockId: 'p2' }]
+      }
+    ]
+  };
+  render(
+    <OfficeWordTable
+      table={table}
+      blocks={[
+        { blockId: 'p1', type: 'cell', table: 't1', text: '继承' },
+        { blockId: 'p2', type: 'cell', table: 't1', text: '自有' },
+        table
+      ]}
+      renderParagraph={(block) => <p key={block.blockId}>{block.text}</p>}
+    />
+  );
+  expect((screen.getByText('继承').closest('td') as HTMLTableCellElement).style.padding).toBe(
+    '1pt 2pt 3pt 4pt'
+  );
+  expect((screen.getByText('自有').closest('td') as HTMLTableCellElement).style.padding).toBe(
+    '6pt'
+  );
+});
+
 it('shrinks fit-text cell type and frames a boxed cell in the ink colour', () => {
   const table: DocxBlock = {
     blockId: 't1',
@@ -441,6 +486,98 @@ it('places a Word table by its alignment and indent', () => {
   const right = screen.getByRole('table') as HTMLTableElement;
   expect(right.style.marginLeft).toBe('auto');
   expect(right.style.marginRight).toBe('18pt');
+});
+
+it('sizes a Word table by its percent or full width, not only its fixed width', () => {
+  const build = (width: Partial<DocxBlock>): DocxBlock => ({
+    blockId: 't1',
+    type: 'table',
+    rows: 1,
+    columns: 1,
+    ...width,
+    cells: [
+      {
+        row: 0,
+        column: 0,
+        rowSpan: 1,
+        columnSpan: 1,
+        children: [{ type: 'paragraph', blockId: 'p1' }]
+      }
+    ]
+  });
+  const renderTable = (table: DocxBlock) =>
+    render(
+      <OfficeWordTable
+        table={table}
+        blocks={[{ blockId: 'p1', type: 'cell', table: 't1', text: '表' } as DocxBlock, table]}
+        renderParagraph={(block) => <p key={block.blockId}>{block.text}</p>}
+      />
+    );
+
+  renderTable(build({ widthPercent: 75 }));
+  expect((screen.getByRole('table') as HTMLTableElement).style.width).toBe('75%');
+  cleanup();
+
+  renderTable(build({ widthMode: 'full' }));
+  expect((screen.getByRole('table') as HTMLTableElement).style.width).toBe('100%');
+  cleanup();
+
+  renderTable(build({ widthPt: 220 }));
+  expect((screen.getByRole('table') as HTMLTableElement).style.width).toBe('220pt');
+});
+
+it('repeats a leading header row and keeps a cantSplit row on one page', () => {
+  const table: DocxBlock = {
+    blockId: 't1',
+    type: 'table',
+    rows: 3,
+    columns: 1,
+    rowStyles: [
+      { row: 0, repeatHeader: true },
+      { row: 2, cantSplit: true }
+    ],
+    cells: [
+      {
+        row: 0,
+        column: 0,
+        rowSpan: 1,
+        columnSpan: 1,
+        children: [{ type: 'paragraph', blockId: 'p0' }]
+      },
+      {
+        row: 1,
+        column: 0,
+        rowSpan: 1,
+        columnSpan: 1,
+        children: [{ type: 'paragraph', blockId: 'p1' }]
+      },
+      {
+        row: 2,
+        column: 0,
+        rowSpan: 1,
+        columnSpan: 1,
+        children: [{ type: 'paragraph', blockId: 'p2' }]
+      }
+    ]
+  };
+  render(
+    <OfficeWordTable
+      table={table}
+      blocks={[
+        { blockId: 'p0', type: 'cell', table: 't1', text: '表头' },
+        { blockId: 'p1', type: 'cell', table: 't1', text: '中' },
+        { blockId: 'p2', type: 'cell', table: 't1', text: '尾' },
+        table
+      ]}
+      renderParagraph={(block) => <p key={block.blockId}>{block.text}</p>}
+    />
+  );
+  const thead = document.querySelector('thead') as HTMLElement;
+  expect(thead).not.toBeNull();
+  expect(thead.textContent).toContain('表头');
+  const bodyRows = Array.from(document.querySelectorAll('tbody tr')) as HTMLElement[];
+  expect(bodyRows).toHaveLength(2);
+  expect(bodyRows[1]!.style.breakInside).toBe('avoid');
 });
 
 it('lets a Word table size its columns to content when it is autofit', () => {
@@ -551,4 +688,45 @@ it('gives a table row its stored trHeight, but not when the rule is auto', () =>
   // hRule=auto lets the row size to its text, so no height is pinned.
   const auto = screen.getByText('自动行').closest('tr') as HTMLTableRowElement;
   expect(auto.style.height).toBe('');
+});
+
+it('frames a Word table by its direct box or outer border', () => {
+  const makeTable = (border: 'box' | 'outer') => ({
+    blockId: 't1',
+    type: 'table' as const,
+    rows: 1,
+    columns: 1,
+    border,
+    cells: [
+      {
+        row: 0,
+        column: 0,
+        rowSpan: 1,
+        columnSpan: 1,
+        children: [{ type: 'paragraph' as const, blockId: 'p1' }]
+      }
+    ]
+  });
+  const { rerender } = render(
+    <OfficeWordTable
+      table={makeTable('box')}
+      blocks={[{ blockId: 'p1', type: 'cell', table: 't1', text: '框线' }, makeTable('box')]}
+      renderParagraph={(block) => <p key={block.blockId}>{block.text}</p>}
+    />
+  );
+  // box inks every cell edge.
+  const boxed = screen.getByText('框线').closest('td') as HTMLTableCellElement;
+  expect(boxed.style.border).toBe('1px solid');
+  rerender(
+    <OfficeWordTable
+      table={makeTable('outer')}
+      blocks={[{ blockId: 'p1', type: 'cell', table: 't1', text: '框线' }, makeTable('outer')]}
+      renderParagraph={(block) => <p key={block.blockId}>{block.text}</p>}
+    />
+  );
+  // outer clears the cell edges and frames the table instead.
+  const outer = screen.getByText('框线').closest('td') as HTMLTableCellElement;
+  expect(outer.style.borderStyle).toBe('none');
+  const table = screen.getByRole('table') as HTMLTableElement;
+  expect(table.style.border).toBe('1px solid');
 });

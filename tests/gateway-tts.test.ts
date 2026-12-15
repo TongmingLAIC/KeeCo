@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { gatewaySecurityPolicySchema } from '@keeco/model-gateway';
 import {
+  gatewayTtsMediaSynthesis,
   gatewayTtsSynthesize,
   rejectionReason,
+  resolveGatewayTts,
+  resolveSpeechModelByName,
   transportReason,
   upstreamExcerpt,
   type GatewayTtsOptions
@@ -259,6 +263,912 @@ describe('gateway TTS failure reporting', () => {
     const error = await synthesize().catch((cause: unknown) => cause);
     expect((error as Error).message).toBe('app_host_speech_upstream_rejected_502');
     expect(pulled).toBeLessThan(50);
+  });
+});
+
+// The protocol is the one the model's route was bound to, read off the route
+// rather than tried in turn against the catalog.
+describe('gateway TTS protocol binding', () => {
+  const modelId = '0196a000-0000-7000-8000-000000000004';
+  const optionsFor = (routeProtocol: string) =>
+    ({
+      store: {
+        getModel: async () => ({
+          id: modelId,
+          tenantId: provider.tenantId,
+          ownerUserId: null,
+          status: 'enabled',
+          modelId: 'volcengine:seed-tts-2.0'
+        }),
+        findModelsByIdentifier: async () => [],
+        // The route the model was created with carries its protocol.
+        listRoutes: async () => [
+          {
+            id: route.id,
+            tenantId: provider.tenantId,
+            modelCatalogId: modelId,
+            providerId: provider.id,
+            upstreamModelId: 'seed-tts-2.0',
+            priority: 100,
+            weight: 100,
+            status: 'enabled',
+            protocol: routeProtocol
+          }
+        ],
+        getProvider: async () => ({ ...provider, credentialRef: 'sealed' }),
+        getRoute: async () => null,
+        listGrants: async () => [],
+        // main resolves a route through the model-service policy sync, so the
+        // store must answer the security policy the sync reads.
+        getSecurityPolicy: async () => gatewaySecurityPolicySchema.parse({})
+      },
+      credentials: { resolve: () => 'sk-live-secret-0123456789abcdef' },
+      principal: { tenantId: provider.tenantId, userId: 'owner' }
+    }) as unknown as GatewayTtsOptions;
+
+  it('binds the caption style to the protocol the route was created with', async () => {
+    const volcengine = await resolveGatewayTts(optionsFor('volcengine.tts.http'), modelId);
+    expect(volcengine?.speechCues).toBe('word-timeline');
+    expect(volcengine?.binding.route.protocol).toBe('volcengine.tts.http');
+    const volcengine3 = await resolveGatewayTts(optionsFor('volcengine.tts-3.http'), modelId);
+    expect(volcengine3?.speechCues).toBe('word-timeline');
+    expect(volcengine3?.binding.route.protocol).toBe('volcengine.tts-3.http');
+    const openai = await resolveGatewayTts(optionsFor('openai.audio.speech'), modelId);
+    expect(openai?.speechCues).toBe('segment-duration');
+  });
+
+  it('is not a synthesis voice when its route speaks another protocol', async () => {
+    expect(await resolveGatewayTts(optionsFor('openai.chat'), modelId)).toBeNull();
+  });
+});
+
+// Admission, tracing and billing wrap every upstream synthesis, whichever
+// protocol speaks it. Without governance injected nothing of the sort happens.
+describe('gateway TTS governance', () => {
+  const modelId = '0196a000-0000-7000-8000-000000000004';
+  const route = {
+    id: '0196a000-0000-7000-8000-000000000005',
+    tenantId: provider.tenantId,
+    modelCatalogId: modelId,
+    providerId: provider.id,
+    upstreamModelId: 'qwen3-tts-flash',
+    priority: 100,
+    weight: 100,
+    status: 'enabled',
+    protocol: 'openai.audio.speech'
+  };
+  const model = {
+    id: modelId,
+    tenantId: provider.tenantId,
+    ownerUserId: null,
+    status: 'enabled',
+    modelId: 'volcengine:qwen3-tts-flash',
+    pricing: { inferencePricing: { 'openai.audio.speech': { unit: 'input_character' } } }
+  };
+  // A platform provider (owner null): its traffic is billed, not provider-direct.
+  const owned = {
+    ...provider,
+    ownerUserId: null,
+    rpmLimit: null,
+    tpmLimit: null,
+    spendLimitMicros: null
+  };
+  const binding = { model, route, provider: owned } as unknown as Parameters<
+    typeof gatewayTtsSynthesize
+  >[1];
+  const audio = () => new Response(new Uint8Array([0xff, 0xfb]));
+
+  function governed(
+    overrides: {
+      rpmLimit?: number | null;
+      tpmLimit?: number | null;
+      peek?: { allowed: boolean } | null;
+    } = {}
+  ) {
+    const providerWithLimits = {
+      ...owned,
+      rpmLimit: overrides.rpmLimit ?? null,
+      tpmLimit: overrides.tpmLimit ?? null
+    };
+    const traces: Record<string, unknown>[] = [];
+    const quota = {
+      enforceRequest: vi.fn(async () => ({ allowed: true })),
+      peekRequest: vi.fn(async () => overrides.peek ?? { allowed: true, retryAfterMs: 0 })
+    };
+    const meter = {
+      reconciliation: { markDispatched: vi.fn(async () => {}) },
+      reserve: vi.fn(async () => true),
+      saveRecoveryReceipt: vi.fn(async () => {}),
+      recordWithPricing: vi.fn(async () => ({
+        outcome: 'recorded',
+        costMicros: 1,
+        currency: 'CNY'
+      })),
+      recordUnbilled: vi.fn(async () => ({ outcome: 'recorded', costMicros: null, currency: null }))
+    };
+    const options = {
+      store: {
+        getProvider: async () => providerWithLimits,
+        getRoute: async () => route
+      },
+      credentials: { resolve: () => 'sk-live-secret-0123456789abcdef' },
+      principal: { tenantId: provider.tenantId, userId: 'owner' },
+      quotaGuard: quota,
+      traceSink: { write: async (record: Record<string, unknown>) => void traces.push(record) },
+      usageMeter: meter
+    } as unknown as GatewayTtsOptions;
+    return { options, traces, quota, meter };
+  }
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('writes a started and an ended trace per synthesis, with the route protocol', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => audio())
+    );
+    const { options, traces } = governed();
+    await gatewayTtsSynthesize(
+      options,
+      binding
+    )({
+      text: '你好，世界。',
+      model: 'qwen3-tts-flash',
+      voice: 'Cherry',
+      signal: new AbortController().signal
+    });
+    expect(traces).toHaveLength(2);
+    expect(traces[0]).toMatchObject({ status: 'started', protocol: 'openai.audio.speech' });
+    expect(traces[1]).toMatchObject({
+      status: 'succeeded',
+      protocol: 'openai.audio.speech',
+      modelCatalogId: modelId,
+      upstreamModel: 'qwen3-tts-flash',
+      requestSummary: { operation: 'speech-synthesis', inputChars: 6, voice: 'Cherry' },
+      responseSummary: { estimatedChars: 6 }
+    });
+    // The narration itself never reaches the trace.
+    expect(JSON.stringify(traces)).not.toContain('你好，世界');
+    expect(JSON.stringify(traces)).not.toContain('sk-live-secret');
+  });
+
+  it('bills the estimate when the protocol reports no billed count', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => audio())
+    );
+    const { options, meter } = governed();
+    await gatewayTtsSynthesize(
+      options,
+      binding
+    )({
+      text: '你好，世界。',
+      model: 'qwen3-tts-flash',
+      voice: 'Cherry',
+      signal: new AbortController().signal
+    });
+    expect(meter.reserve).toHaveBeenCalledWith(
+      expect.objectContaining({
+        estimatedMeasurements: [{ unit: 'character', quantity: '6' }],
+        pricing: model.pricing
+      })
+    );
+    expect(meter.recordWithPricing).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'succeeded',
+        measurements: [{ unit: 'character', quantity: '6' }]
+      }),
+      { pricing: model.pricing }
+    );
+  });
+
+  it('enforces the provider rpm limit once per synthesis', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => audio())
+    );
+    const { options, quota } = governed({ rpmLimit: 30 });
+    const synthesize = gatewayTtsSynthesize(options, binding);
+    const input = {
+      text: '你好',
+      model: 'qwen3-tts-flash',
+      voice: 'Cherry',
+      signal: new AbortController().signal
+    };
+    await synthesize(input);
+    await synthesize(input);
+    expect(quota.enforceRequest).toHaveBeenCalledTimes(2);
+    expect(quota.enforceRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ subject: `provider:${provider.id}:rpm`, limit: 30 })
+    );
+  });
+
+  it('does not enforce rpm when the provider sets no limit', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => audio())
+    );
+    const { options, quota } = governed();
+    await gatewayTtsSynthesize(
+      options,
+      binding
+    )({
+      text: '你好',
+      model: 'qwen3-tts-flash',
+      voice: 'Cherry',
+      signal: new AbortController().signal
+    });
+    expect(quota.enforceRequest).not.toHaveBeenCalled();
+    expect(quota.peekRequest).not.toHaveBeenCalled();
+  });
+
+  it('refuses before the upstream when a window is over, and never bills it', async () => {
+    const fetchMock = vi.fn(async () => audio());
+    vi.stubGlobal('fetch', fetchMock);
+    const { options, traces, meter, quota } = governed({
+      tpmLimit: 1000,
+      peek: { allowed: false }
+    });
+    const error = await gatewayTtsSynthesize(
+      options,
+      binding
+    )({
+      text: '你好',
+      model: 'qwen3-tts-flash',
+      voice: 'Cherry',
+      signal: new AbortController().signal
+    }).catch((cause: unknown) => cause);
+    expect((error as Error).name).toBe('QuotaExceededError');
+    expect(quota.peekRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ subject: `provider:${provider.id}:tpm`, limit: 1000 })
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(traces).toHaveLength(1);
+    expect(traces[0]).toMatchObject({ status: 'failed', errorReason: 'quota_exceeded' });
+    expect(meter.recordWithPricing).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'failed',
+        measurements: [{ unit: 'character', quantity: '0' }]
+      }),
+      { pricing: model.pricing }
+    );
+  });
+
+  it('records a refused synthesis as failed and releases its hold', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('{"error":{"message":"no"}}', { status: 400 }))
+    );
+    const { options, traces, meter } = governed();
+    await gatewayTtsSynthesize(
+      options,
+      binding
+    )({
+      text: '你好',
+      model: 'qwen3-tts-flash',
+      voice: 'Cherry',
+      signal: new AbortController().signal
+    }).catch(() => undefined);
+    expect(traces).toHaveLength(2);
+    expect(traces[1]).toMatchObject({
+      status: 'failed',
+      errorReason: 'app_host_speech_upstream_rejected_400'
+    });
+    expect(meter.recordWithPricing).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'failed',
+        measurements: [{ unit: 'character', quantity: '0' }]
+      }),
+      { pricing: model.pricing }
+    );
+  });
+
+  it('does none of it when no governance is injected', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => audio())
+    );
+    const options = {
+      store: { getProvider: async () => owned, getRoute: async () => route },
+      credentials: { resolve: () => 'sk-live-secret-0123456789abcdef' },
+      principal: { tenantId: provider.tenantId, userId: 'owner' }
+    } as unknown as GatewayTtsOptions;
+    const result = await gatewayTtsSynthesize(
+      options,
+      binding
+    )({
+      text: '你好',
+      model: 'qwen3-tts-flash',
+      voice: 'Cherry',
+      signal: new AbortController().signal
+    });
+    expect(Array.from(result)).toEqual([0xff, 0xfb]);
+  });
+
+  it('traces without billing when only a trace sink is injected', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => audio())
+    );
+    const traces: unknown[] = [];
+    const options = {
+      store: { getProvider: async () => owned, getRoute: async () => route },
+      credentials: { resolve: () => 'sk-live-secret-0123456789abcdef' },
+      principal: { tenantId: provider.tenantId, userId: 'owner' },
+      traceSink: { write: async (record: unknown) => void traces.push(record) }
+    } as unknown as GatewayTtsOptions;
+    await gatewayTtsSynthesize(
+      options,
+      binding
+    )({
+      text: '你好',
+      model: 'qwen3-tts-flash',
+      voice: 'Cherry',
+      signal: new AbortController().signal
+    });
+    expect(traces).toHaveLength(2);
+  });
+
+  it('records, but never bills, a provider the person connected themselves', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => audio())
+    );
+    const { options, meter } = governed();
+    // The person's own connection: metered, but the platform does not price it.
+    options.store.getProvider = async () => ({ ...owned, ownerUserId: 'owner' }) as never;
+    await gatewayTtsSynthesize(
+      options,
+      binding
+    )({
+      text: '你好',
+      model: 'qwen3-tts-flash',
+      voice: 'Cherry',
+      signal: new AbortController().signal
+    });
+    expect(meter.reserve).not.toHaveBeenCalled();
+    expect(meter.recordWithPricing).not.toHaveBeenCalled();
+    expect(meter.recordUnbilled).toHaveBeenCalledWith(
+      expect.objectContaining({ measurements: [{ unit: 'character', quantity: '2' }] })
+    );
+  });
+});
+
+// The port the model media tool calls: it resolves the model the person named,
+// governs the request once and hands back only the audio.
+describe('gateway TTS media synthesis', () => {
+  const modelId = '0196a000-0000-7000-8000-000000000006';
+  const model = {
+    id: modelId,
+    tenantId: provider.tenantId,
+    ownerUserId: null,
+    status: 'enabled',
+    modelId: 'volcengine:seed-tts-2.0',
+    pricing: { inferencePricing: { 'volcengine.tts.http': { unit: 'input_character' } } }
+  };
+  const route = {
+    id: '0196a000-0000-7000-8000-000000000007',
+    tenantId: provider.tenantId,
+    modelCatalogId: modelId,
+    providerId: provider.id,
+    upstreamModelId: 'seed-tts-2.0',
+    priority: 100,
+    weight: 100,
+    status: 'enabled',
+    protocol: 'volcengine.tts.http'
+  };
+  const input = (
+    overrides: {
+      modelIdentifier?: string;
+      protocol?: 'volcengine.tts.http' | 'volcengine.tts-3.http';
+    } = {}
+  ) => ({
+    protocol: 'volcengine.tts.http' as const,
+    modelIdentifier: 'volcengine:seed-tts-2.0',
+    text: '你好，世界。',
+    voice: 'zh_female_vv_uranus_bigtts',
+    signal: new AbortController().signal,
+    ...overrides
+  });
+  /** A well-formed Volcengine reply for either protocol, carrying two bytes of audio. */
+  const volcengineReply = (
+    protocol: 'volcengine.tts.http' | 'volcengine.tts-3.http' = 'volcengine.tts.http'
+  ) => {
+    const line = (value: object) => JSON.stringify(value).concat('\n');
+    const audio = Buffer.from([0xff, 0xfb]).toString('base64');
+    const body =
+      protocol === 'volcengine.tts.http'
+        ? line({ code: 0, message: '', data: audio }) +
+          line({ code: 20000000, message: 'ok', data: null })
+        : line({ event: 'ready', session_id: 's-1' }) +
+          line({ event: 'audio', audio }) +
+          line({ event: 'final', is_final: true, reason: 'TTS_STREAM_FINAL_REASON_CLOSED' });
+    return vi.fn(async () => new Response(body, { status: 200 }));
+  };
+
+  function port(
+    overrides: {
+      routeProtocol?: string;
+      /** Extra catalog models the person also owns, all authorized. */
+      extraModels?: Array<{ model: Record<string, unknown>; route: Record<string, unknown> }>;
+    } = {}
+  ) {
+    const routeProtocol = overrides.routeProtocol ?? route.protocol;
+    const modelRoute = { ...route, protocol: routeProtocol };
+    const others = overrides.extraModels ?? [];
+    const allModels = [model, ...others.map((item) => item.model)] as Array<
+      Record<string, unknown> & { id: string; tenantId: string; modelId: string }
+    >;
+    const routeOf = (id: unknown) =>
+      id === modelId ? modelRoute : (others.find((item) => item.model.id === id)?.route ?? null);
+    const traces: Record<string, unknown>[] = [];
+    const quota = {
+      enforceRequest: vi.fn(async () => ({ allowed: true })),
+      peekRequest: vi.fn(async () => ({ allowed: true, retryAfterMs: 0 }))
+    };
+    const meter = {
+      reconciliation: { markDispatched: vi.fn(async () => {}) },
+      reserve: vi.fn(async () => true),
+      saveRecoveryReceipt: vi.fn(async () => {}),
+      recordWithPricing: vi.fn(async () => ({
+        outcome: 'recorded',
+        costMicros: 1,
+        currency: 'CNY'
+      })),
+      recordUnbilled: vi.fn(async () => ({ outcome: 'recorded', costMicros: null, currency: null }))
+    };
+    // A Volcengine 2.0 base address ends in its version segment.
+    const ownedProvider = {
+      ...provider,
+      baseUrl: 'https://openspeech.bytedance.com/api/v1',
+      ownerUserId: null,
+      credentialRef: 'sealed',
+      // A limit makes the rpm gate count one admission per governed request.
+      rpmLimit: 30
+    };
+    const options = {
+      store: {
+        getModel: async (_tenantId: string, id: string) =>
+          allModels.find((item) => item.id === id) ?? null,
+        // The catalog answers a model's public id (its alias) here.
+        findModelsByIdentifier: async (_tenantId: string, identifier: string) =>
+          allModels.filter((item) => item.modelId === identifier),
+        listModels: async () => allModels.filter((item) => item.status === 'enabled'),
+        listRoutes: async (_tenantId: string, id: string) => {
+          const found = routeOf(id);
+          return found ? [found] : [];
+        },
+        getProvider: async () => ownedProvider,
+        // Synthesis re-reads the route before transmitting, to refuse a changed one.
+        getRoute: async (_tenantId: string, id: string) =>
+          id === modelRoute.id
+            ? modelRoute
+            : (others.find((item) => item.route.id === id)?.route ?? null),
+        listGrants: async () => [],
+        getSecurityPolicy: async () => gatewaySecurityPolicySchema.parse({})
+      },
+      credentials: { resolve: () => 'sk-live-secret-0123456789abcdef' },
+      principal: { tenantId: provider.tenantId, userId: 'owner' },
+      quotaGuard: quota,
+      traceSink: { write: async (record: Record<string, unknown>) => void traces.push(record) },
+      usageMeter: meter
+    } as unknown as GatewayTtsOptions;
+    return { options, traces, quota, meter, fetch: volcengineReply() };
+  }
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('resolves the model by its catalog alias, governs once and returns the audio', async () => {
+    const fetchMock = volcengineReply();
+    vi.stubGlobal('fetch', fetchMock);
+    const { options, traces, quota, meter } = port();
+    const resolved = await resolveGatewayTts(options, 'volcengine:seed-tts-2.0');
+    expect(resolved?.speechCues).toBe('word-timeline');
+    const bytes = await gatewayTtsMediaSynthesis(options, input());
+    expect([...bytes]).toEqual([0xff, 0xfb]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // Exactly one governed request: admission, a started and an ended trace, one metering.
+    expect(quota.enforceRequest).toHaveBeenCalledTimes(1);
+    expect(traces).toHaveLength(2);
+    expect(traces[0]).toMatchObject({ status: 'started', protocol: 'volcengine.tts.http' });
+    expect(meter.reserve).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses the provider/model form, which carries no catalog route', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const { options, quota, meter, traces } = port();
+    for (const modelIdentifier of [
+      'volcengine/seed-tts-2.0',
+      'personal/0196a000-0000-7000-8000-000000000001/seed-tts-2.0'
+    ]) {
+      const error = await gatewayTtsMediaSynthesis(options, { ...input(), modelIdentifier }).catch(
+        (cause: unknown) => cause
+      );
+      expect((error as Error).message).toBe('app_host_speech_route_changed');
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+    // Refused before governance: no admission, no trace, nothing metered.
+    expect(quota.enforceRequest).not.toHaveBeenCalled();
+    expect(meter.reserve).not.toHaveBeenCalled();
+    expect(traces).toHaveLength(0);
+  });
+
+  // The tool is told protocol names but not which model speaks which, so for a
+  // model it does not know it guesses. The catalog knows: the refusal says
+  // which protocol the named model does speak, so the next call is not a guess.
+  describe('a model named under the wrong protocol', () => {
+    const openrouterModel = {
+      model: {
+        ...model,
+        id: '0196a000-0000-7000-8000-000000000008',
+        modelId: 'setup-6f0d:qwen/qwen-audio-3.0-tts-flash'
+      },
+      route: {
+        ...route,
+        id: '0196a000-0000-7000-8000-000000000009',
+        protocol: 'openai.audio.speech',
+        upstreamModelId: 'qwen/qwen-audio-3.0-tts-flash'
+      }
+    };
+    const refused = async (options: GatewayTtsOptions, modelIdentifier: string) => {
+      const fetchMock = vi.fn();
+      vi.stubGlobal('fetch', fetchMock);
+      const error = (await gatewayTtsMediaSynthesis(options, input({ modelIdentifier })).catch(
+        (cause: unknown) => cause
+      )) as Error & { userGuidance?: string };
+      expect(error.message).toBe('app_host_speech_route_changed');
+      expect(fetchMock).not.toHaveBeenCalled();
+      return error.userGuidance ?? '';
+    };
+
+    it('names the protocol the model really speaks', async () => {
+      const { options } = port({ extraModels: [openrouterModel] });
+      const guidance = await refused(options, 'qwen/qwen-audio-3.0-tts-flash');
+      expect(guidance).toContain('openai.audio.speech');
+      expect(guidance).toContain('不是火山引擎语音合成 2.0');
+      // The model itself was named correctly, so the name is not what to change.
+      expect(guidance).not.toContain('没有叫');
+    });
+
+    it('lets an upstream name containing a slash through, when it is a model', async () => {
+      const { options } = port({ extraModels: [openrouterModel] });
+      // `qwen/…` is a vendor namespace, not the `connection/model` form.
+      const guidance = await refused(options, 'qwen/qwen-audio-3.0-tts-flash');
+      expect(guidance).toContain('openai.audio.speech');
+    });
+
+    it('still refuses the connection/model form, which names no model', async () => {
+      const { options } = port({ extraModels: [openrouterModel] });
+      const guidance = await refused(options, 'setup-6f0d/qwen/qwen-audio-3.0-tts-flash');
+      expect(guidance).toContain('不要用「连接/模型 ID」的写法');
+    });
+
+    it('does not name a protocol for a name that is no model at all', async () => {
+      const { options } = port({ extraModels: [openrouterModel] });
+      const guidance = await refused(options, 'gpt-4o-mini-tts');
+      expect(guidance).not.toContain('而是');
+      expect(guidance).toContain('没有叫');
+    });
+
+    it('does not reveal the protocol of a model the person may not use', async () => {
+      const { options } = port({
+        extraModels: [
+          { model: { ...openrouterModel.model, status: 'disabled' }, route: openrouterModel.route }
+        ]
+      });
+      const guidance = await refused(options, 'qwen/qwen-audio-3.0-tts-flash');
+      expect(guidance).not.toContain('openai.audio.speech');
+    });
+
+    it('lists every protocol a model with several routes speaks', async () => {
+      const { options } = port({
+        extraModels: [
+          openrouterModel,
+          {
+            model: { ...openrouterModel.model, id: '0196a000-0000-7000-8000-000000000028' },
+            route: {
+              ...openrouterModel.route,
+              id: '0196a000-0000-7000-8000-000000000029',
+              protocol: 'openai.chat',
+              upstreamModelId: 'qwen/qwen-audio-3.0-tts-flash'
+            }
+          }
+        ]
+      });
+      const guidance = await refused(options, 'qwen/qwen-audio-3.0-tts-flash');
+      expect(guidance).toContain('openai.audio.speech');
+      expect(guidance).toContain('openai.chat');
+    });
+  });
+
+  it('refuses a model the person is not authorized for, without calling the client', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const { options, quota, meter } = port();
+    const error = await gatewayTtsMediaSynthesis(options, {
+      ...input(),
+      modelIdentifier: '0196a000-0000-7000-8000-000000000099'
+    }).catch((cause: unknown) => cause);
+    expect((error as Error).message).toBe('app_host_speech_route_changed');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(quota.enforceRequest).not.toHaveBeenCalled();
+    expect(meter.reserve).not.toHaveBeenCalled();
+  });
+
+  // The tool is told protocol names but not model names, so it passes the
+  // protocol itself as the model, or nothing. The host answers with the
+  // person's one model for that protocol instead of refusing.
+  it.each([
+    ['the protocol name in place of a model', { modelIdentifier: 'volcengine.tts.http' }],
+    ['an empty model', { modelIdentifier: '' }]
+  ])(
+    "picks the person's one model for the protocol when the tool passes %s",
+    async (_label, extra) => {
+      const fetchMock = volcengineReply();
+      vi.stubGlobal('fetch', fetchMock);
+      const { options, traces } = port();
+      const bytes = await gatewayTtsMediaSynthesis(options, input(extra));
+      expect([...bytes]).toEqual([0xff, 0xfb]);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      // The resolved model is the person's own 2.0 model, not some other one.
+      expect(traces[1]).toMatchObject({
+        status: 'succeeded',
+        protocol: 'volcengine.tts.http',
+        modelCatalogId: modelId,
+        upstreamModel: 'seed-tts-2.0'
+      });
+    }
+  );
+
+  it("finds the 3.0 model for the 3.0 protocol among the person's other speech models", async () => {
+    const fetchMock = volcengineReply('volcengine.tts-3.http');
+    vi.stubGlobal('fetch', fetchMock);
+    const thirdId = '0196a000-0000-7000-8000-000000000008';
+    const { options, traces } = port({
+      extraModels: [
+        {
+          model: { ...model, id: thirdId, modelId: 'volcengine:doubao-seed-tts-3.0' },
+          route: {
+            ...route,
+            id: '0196a000-0000-7000-8000-000000000009',
+            protocol: 'volcengine.tts-3.http'
+          }
+        }
+      ]
+    });
+    await gatewayTtsMediaSynthesis(
+      options,
+      input({ protocol: 'volcengine.tts-3.http', modelIdentifier: '' })
+    );
+    expect(traces[1]).toMatchObject({
+      protocol: 'volcengine.tts-3.http',
+      modelCatalogId: thirdId
+    });
+  });
+
+  it('refuses, without guessing, when the person has two models for the protocol', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const otherId = '0196a000-0000-7000-8000-000000000008';
+    const { options, traces } = port({
+      extraModels: [
+        {
+          model: { ...model, id: otherId, modelId: 'volcengine:another-2.0' },
+          route: { ...route, id: '0196a000-0000-7000-8000-000000000009' }
+        }
+      ]
+    });
+    const error = (await gatewayTtsMediaSynthesis(options, input({ modelIdentifier: '' })).catch(
+      (cause: unknown) => cause
+    )) as Error & { userGuidance?: string };
+    expect(error.message).toBe('app_host_speech_route_changed');
+    // The person is told both ids so the next call can name one.
+    expect(error.userGuidance).toContain(modelId);
+    expect(error.userGuidance).toContain(otherId);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(traces).toHaveLength(0);
+  });
+
+  it("refuses, in the person's terms, when no model speaks the protocol yet", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const { options } = port();
+    const error = (await gatewayTtsMediaSynthesis(
+      options,
+      input({ protocol: 'volcengine.tts-3.http', modelIdentifier: '' })
+    ).catch((cause: unknown) => cause)) as Error & { userGuidance?: string };
+    expect(error.message).toBe('app_host_speech_route_changed');
+    expect(error.userGuidance).toContain('火山引擎语音合成 3.0');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses a named model whose route speaks another protocol than the call asked for', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const { options, quota } = port();
+    const error = (await gatewayTtsMediaSynthesis(
+      options,
+      input({ protocol: 'volcengine.tts-3.http' })
+    ).catch((cause: unknown) => cause)) as Error & { userGuidance?: string };
+    expect(error.message).toBe('app_host_speech_route_changed');
+    // Names the model's real protocol so the caller can correct the call.
+    expect(error.userGuidance).toContain('volcengine.tts.http');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(quota.enforceRequest).not.toHaveBeenCalled();
+  });
+
+  it("never swaps a named model for the protocol's other model", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const { options } = port();
+    const error = await gatewayTtsMediaSynthesis(
+      options,
+      input({ modelIdentifier: 'volcengine:not-added' })
+    ).catch((cause: unknown) => cause);
+    expect((error as Error).message).toBe('app_host_speech_route_changed');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  // A person reads the upstream model name in a model's details, so that is the
+  // name they type. It is not the catalog id, which carries a generated prefix.
+  it.each([
+    ['the upstream model name', 'seed-tts-2.0'],
+    ['the upstream model name in another case', 'Seed-TTS-2.0']
+  ])('resolves a model named by %s', async (_label, modelIdentifier) => {
+    const fetchMock = volcengineReply();
+    vi.stubGlobal('fetch', fetchMock);
+    const { options, traces } = port();
+    await gatewayTtsMediaSynthesis(options, input({ modelIdentifier }));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(traces[1]).toMatchObject({ status: 'succeeded', modelCatalogId: modelId });
+  });
+
+  it('lists the usable models, with their ids, when the named one fits none', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const { options } = port();
+    const error = (await gatewayTtsMediaSynthesis(
+      options,
+      input({ modelIdentifier: 'doubao-seed-tts-9.0' })
+    ).catch((cause: unknown) => cause)) as Error & { userGuidance?: string };
+    expect(error.message).toBe('app_host_speech_route_changed');
+    // Says what can be used instead of only that the name was wrong.
+    expect(error.userGuidance).toContain('seed-tts-2.0');
+    expect(error.userGuidance).toContain(modelId);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses an upstream name two models share, naming both', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const otherId = '0196a000-0000-7000-8000-000000000008';
+    const { options } = port({
+      extraModels: [
+        {
+          model: { ...model, id: otherId, modelId: 'volcengine:seed-tts-2.0-copy' },
+          route: { ...route, id: '0196a000-0000-7000-8000-000000000009' }
+        }
+      ]
+    });
+    const error = (await gatewayTtsMediaSynthesis(
+      options,
+      input({ modelIdentifier: 'seed-tts-2.0' })
+    ).catch((cause: unknown) => cause)) as Error & { userGuidance?: string };
+    expect(error.message).toBe('app_host_speech_route_changed');
+    expect(error.userGuidance).toContain(modelId);
+    expect(error.userGuidance).toContain(otherId);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('does not match an upstream name against a model of another protocol', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const { options } = port({
+      extraModels: [
+        {
+          model: {
+            ...model,
+            id: '0196a000-0000-7000-8000-000000000008',
+            modelId: 'volcengine:only-3.0'
+          },
+          route: {
+            ...route,
+            id: '0196a000-0000-7000-8000-000000000009',
+            protocol: 'volcengine.tts-3.http'
+          }
+        }
+      ]
+    });
+    const error = (await gatewayTtsMediaSynthesis(
+      options,
+      input({ modelIdentifier: 'only-3.0' })
+    ).catch((cause: unknown) => cause)) as Error;
+    expect(error.message).toBe('app_host_speech_route_changed');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  // The same lookup, exported for the protocols the shared transport serves:
+  // the model media tool calls it before the transport, which answers only to
+  // catalog ids and aliases.
+  describe('speech model named by its upstream name', () => {
+    const thirdId = '0196a000-0000-7000-8000-000000000008';
+    const thirdRouteId = '0196a000-0000-7000-8000-000000000009';
+    const openaiSpeech = {
+      model: { ...model, id: thirdId, modelId: 'volcengine:qwen-audio-3.0-tts-flash' },
+      route: {
+        ...route,
+        id: thirdRouteId,
+        protocol: 'openai.audio.speech',
+        upstreamModelId: 'qwen/qwen-audio-3.0-tts-flash'
+      }
+    };
+    const named = (modelIdentifier: string, protocol = 'openai.audio.speech') => ({
+      modelIdentifier,
+      protocol
+    });
+
+    it("answers the catalog id for a model's upstream name, whatever its case", async () => {
+      const { options } = port({ extraModels: [openaiSpeech] });
+      expect(await resolveSpeechModelByName(options, named('qwen/qwen-audio-3.0-tts-flash'))).toBe(
+        thirdId
+      );
+      expect(await resolveSpeechModelByName(options, named('Qwen/Qwen-Audio-3.0-TTS-Flash'))).toBe(
+        thirdId
+      );
+    });
+
+    it('leaves a name the catalog already answers for to the transport', async () => {
+      const { options } = port({ extraModels: [openaiSpeech] });
+      // The catalog id and the prefixed alias resolve without the upstream-name lookup.
+      expect(await resolveSpeechModelByName(options, named(modelId))).toBeNull();
+      expect(await resolveSpeechModelByName(options, named(model.modelId))).toBeNull();
+    });
+
+    it('answers null for a name no model of that protocol has', async () => {
+      const { options } = port({ extraModels: [openaiSpeech] });
+      expect(await resolveSpeechModelByName(options, named('gpt-4o-mini-tts'))).toBeNull();
+    });
+
+    it('does not match the name against a model of another protocol', async () => {
+      const { options } = port({ extraModels: [openaiSpeech] });
+      expect(
+        await resolveSpeechModelByName(
+          options,
+          named('qwen/qwen-audio-3.0-tts-flash', 'volcengine.tts.http')
+        )
+      ).toBeNull();
+    });
+
+    it('answers null when two models of the protocol share the name', async () => {
+      const copyId = '0196a000-0000-7000-8000-000000000018';
+      const copyRouteId = '0196a000-0000-7000-8000-000000000019';
+      const { options } = port({
+        extraModels: [
+          openaiSpeech,
+          {
+            model: { ...model, id: copyId, modelId: 'volcengine:qwen-audio-3.0-tts-flash-again' },
+            route: { ...openaiSpeech.route, id: copyRouteId }
+          }
+        ]
+      });
+      expect(
+        await resolveSpeechModelByName(options, named('qwen/qwen-audio-3.0-tts-flash'))
+      ).toBeNull();
+    });
+
+    it('answers null for an empty name or the protocol itself, which are not names', async () => {
+      const { options } = port({ extraModels: [openaiSpeech] });
+      expect(await resolveSpeechModelByName(options, named(''))).toBeNull();
+      expect(await resolveSpeechModelByName(options, named('openai.audio.speech'))).toBeNull();
+    });
+
+    it('ignores a disabled model', async () => {
+      const { options } = port({
+        extraModels: [{ ...openaiSpeech, model: { ...openaiSpeech.model, status: 'disabled' } }]
+      });
+      expect(
+        await resolveSpeechModelByName(options, named('qwen/qwen-audio-3.0-tts-flash'))
+      ).toBeNull();
+    });
   });
 });
 
