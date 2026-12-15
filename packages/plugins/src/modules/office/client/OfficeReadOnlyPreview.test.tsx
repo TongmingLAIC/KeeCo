@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { OfficeReadOnlyPreview, WordReader } from './OfficeReadOnlyPreview';
 import { FileVisualPreview } from '@keeco/components/advanced/resourceDocument/FileVisualPreview';
 import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
-import { type OfficeDocument } from '@keeco/shared/api/types/office';
+import { type OfficeDocument, type XlsxSheet } from '@keeco/shared/api/types/office';
 
 vi.mock('@keeco/plugins/documents/client/api/office', async (original) => ({
   ...(await original<typeof import('@keeco/plugins/documents/client/api/office')>()),
@@ -354,7 +354,6 @@ it('paints the document background behind the read-only Word body', async () => 
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,
     format: 'docx',
-    documentBackground: '#F2F2F2',
     result: {
       inspect: {
         documentBackground: '#F2F2F2',
@@ -899,7 +898,7 @@ it('drops hidden rows and columns from the read-only sheet', async () => {
 });
 
 it('lists only the visible worksheets in the read-only page picker', async () => {
-  const sheet = (sheetId: string, name: string, extra?: Record<string, unknown>) => ({
+  const sheet = (sheetId: string, name: string, extra?: Partial<XlsxSheet>): XlsxSheet => ({
     sheetId,
     name,
     rowCount: 1,

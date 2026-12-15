@@ -644,8 +644,8 @@ it('omits a hidden worksheet from the snapshot tab strip', async () => {
       inspect: {
         kind: 'xlsx',
         sheets: [
-          { sheetId: 's1', name: '隐藏表', visibility: 'hidden', cells: [] },
-          { sheetId: 's2', name: '可见表', cells: [] }
+          { sheetId: 's1', name: '隐藏表', rowCount: 0, visibility: 'hidden', cells: [] },
+          { sheetId: 's2', name: '可见表', rowCount: 0, cells: [] }
         ]
       }
     }
@@ -655,7 +655,14 @@ it('omits a hidden worksheet from the snapshot tab strip', async () => {
     result: {
       inspect: {
         kind: 'xlsx',
-        sheets: [{ sheetId: 's2', name: '可见表', cells: [{ cell: 'A1', value: 'A1-值' }] }]
+        sheets: [
+          {
+            sheetId: 's2',
+            name: '可见表',
+            rowCount: 1,
+            cells: [{ cell: 'A1', value: 'A1-值' }]
+          }
+        ]
       }
     }
   }));
@@ -818,8 +825,8 @@ it('shows a colored dot on a snapshot sheet tab that sets a tab color', async ()
       inspect: {
         kind: 'xlsx',
         sheets: [
-          { sheetId: 's1', name: '红色表', tabColor: '#ff0000', cells: [] },
-          { sheetId: 's2', name: '普通表', cells: [] }
+          { sheetId: 's1', name: '红色表', rowCount: 0, tabColor: '#ff0000', cells: [] },
+          { sheetId: 's2', name: '普通表', rowCount: 0, cells: [] }
         ]
       }
     }
@@ -829,7 +836,7 @@ it('shows a colored dot on a snapshot sheet tab that sets a tab color', async ()
     result: {
       inspect: {
         kind: 'xlsx',
-        sheets: [{ sheetId: 's1', name: '红色表', tabColor: '#ff0000', cells: [] }]
+        sheets: [{ sheetId: 's1', name: '红色表', rowCount: 0, tabColor: '#ff0000', cells: [] }]
       }
     }
   }));
