@@ -304,6 +304,47 @@ it('drops cell fills when the sheet prints in draft quality', () => {
   expect(filled.style.backgroundColor).not.toBe('');
 });
 
+it('blanks or dashes a printed error value from pageSetup@errors', () => {
+  const errorCells = new Map([
+    ['A1', { value: '#DIV/0!' }],
+    ['B1', { value: '#N/A' }]
+  ]);
+  const blank = render(
+    <OfficeSheetPrintPreview
+      sheet={{ ...sheet, printErrors: 'blank' } as unknown as XlsxSheet}
+      cells={errorCells}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const blankTexts = [...blank.container.querySelectorAll('td')].map((td) => td.textContent);
+  expect(blankTexts).not.toContain('#DIV/0!');
+  expect(blankTexts).not.toContain('#N/A');
+  cleanup();
+  const dash = render(
+    <OfficeSheetPrintPreview
+      sheet={{ ...sheet, printErrors: 'dash' } as unknown as XlsxSheet}
+      cells={errorCells}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const dashTexts = [...dash.container.querySelectorAll('td')].map((td) => td.textContent);
+  expect(dashTexts).toContain('--');
+  // The default (displayed) keeps the error literal as the grid shows it.
+  cleanup();
+  const shown = render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={errorCells}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const shownTexts = [...shown.container.querySelectorAll('td')].map((td) => td.textContent);
+  expect(shownTexts).toContain('#DIV/0!');
+});
+
 it('prints a deferred formula as its placeholder instead of the stale value', () => {
   const { container } = render(
     <OfficeSheetPrintPreview
