@@ -38,7 +38,8 @@ import {
   sheetDiagonalBorderImage,
   sheetFillPatternImage,
   sheetFormulaTitle,
-  sheetReferenceRange
+  sheetReferenceRange,
+  sheetShrinkStyle
 } from '@keeco/plugins/documents/client/officeSheetEditing';
 import { sheetTableCellFormat } from './officeSheetTableStyle';
 import { OfficeSheetCellText } from './OfficeSheetCellText';
@@ -718,6 +719,8 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                       textDecorationStyle: format?.doubleUnderline ? 'double' : undefined,
                       color: format?.textColor,
                       whiteSpace: format?.wrapText ? 'pre-wrap' : undefined,
+                      // shrinkToFit scales the text down and keeps it on one line.
+                      ...sheetShrinkStyle(format),
                       paddingInlineStart:
                         format?.indent && format.indent > 0 ? `${format.indent * 3}ch` : undefined,
                       direction:

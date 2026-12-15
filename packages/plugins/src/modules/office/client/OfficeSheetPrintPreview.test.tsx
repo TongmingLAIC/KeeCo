@@ -186,6 +186,23 @@ it('prints a cell with its double underline, strike and wrap', () => {
   expect(cell.style.whiteSpace).toBe('pre-wrap');
 });
 
+it('shrinks a shrinkToFit cell onto one line at a smaller size', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={new Map([['A1', { value: '一段很长的文字' }]])}
+      cellFormat={() => ({ shrinkToFit: true, fontSizePt: 20 })}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const cell = within(dialog).getByText('一段很长的文字');
+  expect(cell.style.whiteSpace).toBe('nowrap');
+  // The stored 20pt font scales a step down, matching the reader's fitText.
+  expect(cell.style.fontSize).toBe('17pt');
+});
+
 it('prints a number-formatted cell with its display text, not the raw value', () => {
   const onClose = vi.fn();
   render(

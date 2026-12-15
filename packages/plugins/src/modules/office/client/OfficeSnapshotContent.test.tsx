@@ -120,6 +120,49 @@ it('applies a snapshot cell strike, vertical alignment and wrap', async () => {
   expect(text.style.whiteSpace).toBe('pre-wrap');
 });
 
+it('shrinks a snapshot shrinkToFit cell onto one line', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 5, columnCount: 5, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 5,
+            columnCount: 5,
+            cells: [
+              {
+                cell: 'A1',
+                value: '一段很长的文字',
+                format: { shrinkToFit: true, fontSizePt: 20 }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  const cell = (await screen.findByText('一段很长的文字')).closest('td') as HTMLTableCellElement;
+  const text = cell.querySelector('span') as HTMLSpanElement;
+  expect(text.style.whiteSpace).toBe('nowrap');
+  expect(text.style.fontSize).toBe('17pt');
+});
+
 it('aligns an unformatted snapshot cell to the bottom like Excel', async () => {
   const view: OfficeDocument = {
     documentId: 'sheet-doc',

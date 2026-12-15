@@ -7,7 +7,8 @@ import {
   sheetColumnName,
   sheetDiagonalBorderImage,
   sheetFillPatternImage,
-  sheetReferenceRange
+  sheetReferenceRange,
+  sheetShrinkStyle
 } from './officeSheetEditing';
 import { OfficeSheetCellText } from './OfficeSheetCellText';
 import { sheetTableCellFormat } from './officeSheetTableStyle';
@@ -227,6 +228,8 @@ export function OfficeSheetPrintPreview({
           fontSize: format.fontSizePt ? `${format.fontSizePt}pt` : undefined,
           color: format.textColor,
           whiteSpace: format.wrapText ? 'pre-wrap' : undefined,
+          // shrinkToFit scales the text down and keeps it on one line.
+          ...sheetShrinkStyle(format),
           // Each alignment@indent level steps the text in ~3
           // characters, matching the grid.
           paddingInlineStart:

@@ -45,6 +45,20 @@ export function sheetCellTextAlign(
   }
 }
 
+/** Excel's shrinkToFit keeps the cell text on one line by scaling it to the
+ *  column width. CSS has no shrink-to-fit, so a fixed step down plus a single
+ *  line is the closest native approximation, matching how the Word renderers
+ *  handle a table cell's tcFitText. Returns an empty style when unset. */
+export function sheetShrinkStyle(
+  format: { shrinkToFit?: boolean; fontSizePt?: number } | undefined
+): { fontSize?: string; whiteSpace?: 'nowrap' } {
+  if (!format?.shrinkToFit) return {};
+  return {
+    fontSize: format.fontSizePt ? `${format.fontSizePt * 0.85}pt` : '0.85em',
+    whiteSpace: 'nowrap'
+  };
+}
+
 /** The hover text for a formula cell: the formula itself, plus — when the
  * engine deferred the result — why it could not yet produce a trustworthy
  * value. Undefined for ordinary cells. */

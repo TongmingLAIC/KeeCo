@@ -147,7 +147,8 @@ import {
   stepDecimalPlaces,
   sheetPaste,
   sheetRange,
-  sheetReferenceRange
+  sheetReferenceRange,
+  sheetShrinkStyle
 } from './officeSheetEditing';
 import { OfficeSheetTools } from './OfficeSheetTools';
 import { OfficeSheetConditionalFormatDialog } from './OfficeSheetConditionalFormatDialog';
@@ -7693,9 +7694,11 @@ export function OfficeSheetEditor({
                       if (fullMerge && (row !== merge.top || column !== mergeColumns[0]))
                         return null;
                       const multiline = Boolean(
-                        style.wrapText ||
-                        /[\r\n]/.test(valueOf(cell)) ||
-                        (editingCell?.cell === cell && /[\r\n]/.test(editingCell.before))
+                        // shrinkToFit keeps the cell on one line; wrap is off.
+                        !style.shrinkToFit &&
+                        (style.wrapText ||
+                          /[\r\n]/.test(valueOf(cell)) ||
+                          (editingCell?.cell === cell && /[\r\n]/.test(editingCell.before)))
                       );
                       const rotating = Boolean(style.textRotation && editingCell?.cell !== cell);
                       const editing =
@@ -7743,6 +7746,8 @@ export function OfficeSheetEditor({
                             .join(' ') || undefined,
                         fontFamily: style.fontName,
                         fontSize: style.fontSizePt ? `${style.fontSizePt}pt` : undefined,
+                        // shrinkToFit scales the text down and keeps it on one line.
+                        ...sheetShrinkStyle(style),
                         color: invertCellColor(style.textColor, smartInvert),
                         textAlign: sheetCellTextAlign(style.align),
                         // Each alignment@indent level pads the text ~3 characters

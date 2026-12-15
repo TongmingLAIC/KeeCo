@@ -5502,6 +5502,23 @@ it('strikes through a cell whose font carries the strike style', async () => {
   expect(cell.querySelector('[data-cell]')?.getAttribute('style')).toContain('line-through');
 });
 
+it('shrinks a shrinkToFit cell onto one line at a smaller size', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.rowCount = 1;
+  sheet.columnCount = 1;
+  sheet.cells = [
+    { cell: 'A1', value: '一段很长的文字', format: { shrinkToFit: true, fontSizePt: 20 } }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="收缩.xlsx" onClose={() => {}} />);
+  const cell = await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  const input = cell.querySelector('[data-cell]') as HTMLInputElement;
+  // The stored 20pt font scales a step down and stays single-line.
+  expect(input.style.fontSize).toBe('17pt');
+  expect(input.style.whiteSpace).toBe('nowrap');
+  expect(input.tagName).toBe('INPUT');
+});
+
 it('indents a cell whose alignment carries an indent level', async () => {
   gridFixture();
   const sheet = view.result!.inspect!.sheets![0]!;
