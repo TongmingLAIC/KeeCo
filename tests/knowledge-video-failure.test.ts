@@ -617,13 +617,13 @@ const renderedVideo = {
 };
 const completeVideo = async (
   options: {
-    brief?: ReturnType<typeof report> & {
+    brief?: Omit<ReturnType<typeof report>, 'report'> & {
       pendingImages?: string[];
       pendingImageSources?: Record<string, string>;
       pendingImageArticles?: Record<string, string>;
       articleImages?: Record<string, string[]>;
       refusedImageHosts?: Record<string, string[]>;
-      report?: unknown;
+      report: string | (typeof storyboard)['report'];
     };
     network?: Record<
       string,
