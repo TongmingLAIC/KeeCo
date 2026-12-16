@@ -11,7 +11,7 @@ import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-data
 import { exerciseRetiredRetryGc, retiredGcSchedules } from './helpers/artifact-retired-retry-gc.js';
 
 it.each(['artifact', 'deployment'] as const)(
-  '%s coordination serializes one authority without blocking an independent schema',
+  '%s coordination serializes one authority without blocking an independent key',
   async (namespace) => {
     const config = await loadConfig('.local/test-database.yaml');
     if (!config.database) throw new Error('isolated PostgreSQL required');
@@ -65,7 +65,7 @@ it.each(['artifact', 'deployment'] as const)(
       });
       await expect(
         new SqlArtifactMetaStore(postgresEngine(other), postgresIsolatedEngine(other)).coordinate(
-          'shared-key',
+          'independent-key',
           async () => 'independent',
           namespace
         )

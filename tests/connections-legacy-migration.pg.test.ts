@@ -63,7 +63,7 @@ const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-databa
             throw new Error('Preparation must not run with a different credential database scope');
           }
         )
-      ).rejects.toThrow('legacy_migration_database_scope_mismatch');
+      ).rejects.toThrow('legacy_migration_invalid_scope');
     } finally {
       await dropTestSchema(pool, schema);
       await pool.end();
