@@ -492,9 +492,13 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           body += `<line x1="${px.toFixed(2)}" y1="${y.toFixed(2)}" x2="${px.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${gridStroke}" stroke-width="${gridStrokeWidth.toFixed(2)}"${gridDash}/>`;
         }
         if (chart.valueAxis?.visible !== false) {
-          body +=
-            horizontalTick(px, y + h) +
-            `<text x="${px.toFixed(2)}" y="${(y + h + geometry.axisPx * 1.1).toFixed(2)}" text-anchor="middle" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick, chart.valueAxis?.formatCode, chart.valueAxis?.displayUnit)}</text>`;
+          // tickLblPos=none hides only the label text; the axis line and its
+          // tick stubs stay.
+          const label =
+            chart.valueAxis?.labelsVisible !== false
+              ? `<text x="${px.toFixed(2)}" y="${(y + h + geometry.axisPx * 1.1).toFixed(2)}" text-anchor="middle" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick, chart.valueAxis?.formatCode, chart.valueAxis?.displayUnit)}</text>`
+              : '';
+          body += horizontalTick(px, y + h) + label;
         }
       } else {
         const py = valueY(tick);
@@ -502,9 +506,11 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           body += `<line x1="${x.toFixed(2)}" y1="${py.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${py.toFixed(2)}" stroke="${gridStroke}" stroke-width="${gridStrokeWidth.toFixed(2)}"${gridDash}/>`;
         }
         if (chart.valueAxis?.visible !== false) {
-          body +=
-            verticalTick(x, py) +
-            `<text x="${(x - geometry.axisGap).toFixed(2)}" y="${(py + geometry.axisPx * 0.35).toFixed(2)}" text-anchor="end" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick, chart.valueAxis?.formatCode, chart.valueAxis?.displayUnit)}</text>`;
+          const label =
+            chart.valueAxis?.labelsVisible !== false
+              ? `<text x="${(x - geometry.axisGap).toFixed(2)}" y="${(py + geometry.axisPx * 0.35).toFixed(2)}" text-anchor="end" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick, chart.valueAxis?.formatCode, chart.valueAxis?.displayUnit)}</text>`
+              : '';
+          body += verticalTick(x, py) + label;
         }
       }
     }
