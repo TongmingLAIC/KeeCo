@@ -141,9 +141,25 @@ export function videoFailureGuidance(code) {
   return '本次视频未完成。请检查本机 FFmpeg 与配音配置，或稍后重试。本轮不自动重试。';
 }
 /** "2026-11-25 科技趣闻简报：AI 手搓 MV、…" is a date, a name and a deck; any other title stays whole. */
+/** A real civil date. `Date.UTC` rolls 2026-02-31 into March, which must not become the edition date. */
+function editionDate(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  return (
+    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+  );
+}
+/** "2026-11-25 科技趣闻日报：AI 手搓 MV、…" is a date, a name and a deck; any other title stays whole. */
 function editionTitle(title) {
   const match = /^(\d{4}-\d{2}-\d{2})\s*(.+?)\s*[：:]\s*(.+)$/.exec(title);
-  return match ? { date: match[1], name: match[2], deck: match[3] } : { name: title };
+  return match && editionDate(match[1])
+    ? { date: match[1], name: match[2], deck: match[3] }
+    : { name: title };
 }
 
 /** Only a layout the host draws counts as chosen; anything else is left to the content. */
