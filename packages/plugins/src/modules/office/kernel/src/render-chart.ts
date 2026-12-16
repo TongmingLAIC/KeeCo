@@ -35,6 +35,9 @@ export interface DisplayChart {
   title?: string | undefined;
   titleSourceDeleted?: boolean | undefined;
   titleStyle?: ChartTextStyle | undefined;
+  /** c:title/c:overlay val="1": the title floats over the plot, reserving no
+   *  top band. */
+  titleOverlay?: boolean | undefined;
   highlightCategory?: string | undefined;
   /** c:varyColors: colour each point from the palette instead of the series.
    *  Absent keeps each chart kind's default (bar/column no, pie/doughnut yes). */
@@ -742,6 +745,11 @@ export function parseChart(
   const titleBroken = brokenReference(titleNode);
   const title = titleDeleted || titleBroken ? undefined : xmlText(titleNode).trim() || undefined;
   const titleStyle = textStyle(titleNode, resolveColor);
+  // c:title/c:overlay val="1" floats the title over the plot.
+  const titleOverlayNode = titleNode && directChildren(titleNode, NS.chart, 'overlay')[0];
+  const titleOverlay = titleOverlayNode
+    ? !['0', 'false'].includes(attr(titleOverlayNode, 'val') ?? '1')
+    : undefined;
   const dataLabels = parseDataLabels(host, firstSeries, resolveColor);
   const hasLabels =
     directChildren(host, NS.chart, 'dLbls').length > 0 ||
@@ -865,6 +873,7 @@ export function parseChart(
     kind,
     title,
     titleStyle,
+    ...(titleOverlay !== undefined ? { titleOverlay } : {}),
     blankMode: blankModeValue(chartRoot),
     invertIfNegative:
       kind === 'bar' || kind === 'column' ? invertIfNegativeValue(firstSeries) : undefined,
