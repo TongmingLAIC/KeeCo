@@ -69,7 +69,7 @@ export function reviewScopeValid(scope: ReviewScope): boolean {
 }
 
 export function xlsxCellPosition(cell: string): { row: number; column: number } | null {
-  const match = /^([A-Z]{1,3})([1-9][0-9]{0,6})$/.exec(cell);
+  const match = /^([A-Z]{1,3})([1-9][0-9]{0,6})$/.exec(cell.trim().toUpperCase());
   if (!match) return null;
   let column = 0;
   for (const letter of match[1]!) column = column * 26 + letter.charCodeAt(0) - 64;
@@ -92,7 +92,10 @@ export function xlsxScopeContainsCell(scope: ReviewScope, sheetId: string, cell:
   if (scope.format !== 'xlsx' || (scope.sheetId && scope.sheetId !== sheetId)) return false;
   const position = xlsxCellPosition(cell);
   if (!position) return false;
-  if (scope.cell) return scope.cell === cell;
+  if (scope.cell) {
+    const allowed = xlsxCellPosition(scope.cell);
+    return allowed !== null && allowed.row === position.row && allowed.column === position.column;
+  }
   if (!scope.range) return true;
   const bounds = xlsxRangeBounds(scope.range);
   return Boolean(
