@@ -235,6 +235,7 @@ interface SessionComposerAdapterProps {
   renderSurface?: (surface: SessionComposerSurface) => JSX.Element;
   contributions?: readonly SessionComposerContribution[];
   commands?: readonly import('@keeco/contracts').SessionCreatorCommand[];
+  onRequestCommands?: () => void;
   onCreatorHumanInput?: (text: string) => Promise<boolean>;
   onNavigationGuard?: (guard: (() => boolean) | undefined) => void;
   showStart?: boolean;
@@ -328,6 +329,7 @@ export default function SessionComposerAdapter({
   projectContext,
   onNavigationGuard,
   commands,
+  onRequestCommands,
   onCreatorHumanInput,
   loadPluginMentions = false,
   renderSurface
@@ -612,6 +614,10 @@ export default function SessionComposerAdapter({
   >();
   const [appendMode] = useMessageAppendMode(userId);
   const [stopPending, setStopPending] = useState(false);
+  const wantsCommands = catalogsWanted || value.trimStart().startsWith('/');
+  useEffect(() => {
+    if (wantsCommands && signedIn) onRequestCommands?.();
+  }, [wantsCommands, signedIn, onRequestCommands]);
   const leadingCommand = /^\/([a-z][a-z0-9-]*)(?:\s|$)/.exec(value.trim())?.[1];
   const displayCommand = useAssetDisplay();
   const commandCatalog = useComposerCommandCatalog();
@@ -856,8 +862,8 @@ export default function SessionComposerAdapter({
   useEffect(() => {
     for (const contribution of contributions) contribution.onModelChange?.(effectiveModelId);
   }, [contributions, effectiveModelId]);
-  const needsAgents =
-    signedIn && (scope !== 'new' || Boolean(agentId) || catalogsWanted || value.includes('@'));
+  const browsingAgents = signedIn && (catalogsWanted || /(?:^|\s)@/.test(value));
+  const needsAgents = browsingAgents || (signedIn && !!agentId && !externalProvider);
   const agents = useAgentCatalog(undefined, { enabled: needsAgents });
   const installedAgents = useInstalledSessionAgents(
     needsAgents && !remoteSession && hostCapability('hostProcesses')
@@ -872,8 +878,12 @@ export default function SessionComposerAdapter({
       ]),
     [agentCatalogError, installedAgentCatalogError, refetchAgents, refetchInstalledAgents]
   );
-  const registered = useProtocolAgents(needsAgents);
-  const externalAgents = useExternalAgents(needsAgents);
+  const registered = useProtocolAgents(
+    browsingAgents || (signedIn && !!agentId?.startsWith('external:registered:'))
+  );
+  const externalAgents = useExternalAgents(
+    browsingAgents || (signedIn && !!(externalProvider || session.state.session?.externalAgent))
+  );
   const fixedModelExpired =
     readLocalModels && !agentId && modelId !== 'auto' && models.selectedModelUnavailable;
   const nativeHistory = session.state.session?.externalAgent;
@@ -3340,6 +3350,7 @@ export default function SessionComposerAdapter({
             </StatusNotice>
           ) : null}
           <SessionComposerInput
+            clientScope={scope}
             hasAdditionalContent={sendMode === 'steer' && Boolean(pendingAnnotations?.length)}
             remote={Boolean(remoteSession)}
             remoteOptions={remoteSession ? peerOptions.props : undefined}

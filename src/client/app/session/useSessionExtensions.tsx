@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
 import { composeSessionUI } from '@keeco/shared/pluginUI/session';
-import { record } from '@keeco/shared/pluginUI/callValues';
+import { decodeCallValue, record } from '@keeco/shared/pluginUI/callValues';
+import { usePluginClients } from '../plugins/clientActivation';
 import {
   ContributionContext,
-  SessionContributions
+  SessionContributions,
+  type SessionExtensionOwner
 } from '@keeco/shared/pluginUI/sessionExtensions';
 import type { PluginWorkspaceHost } from '@keeco/shared/pluginUI/workspace';
 import type { SessionItemView } from './types';
@@ -13,6 +15,78 @@ type Workspace = PluginWorkspaceHost & {
   tabs: readonly { key: string; kind: string; pluginKey?: string; view?: string }[];
   closeMany(keys: string[]): void;
 };
+
+export function useSessionToolActivity(
+  sessionId: string | undefined,
+  items: Record<string, SessionItemView> | undefined,
+  liveRunId: string | undefined,
+  openedAt = Infinity
+) {
+  const { toolActivity, installations, receipts } = useMemo<{
+    toolActivity?: SessionExtensionOwner['toolActivity'];
+    installations: string[];
+    receipts: string[];
+  }>(() => {
+    const installations: string[] = [];
+    const receipts: string[] = [];
+    if (!sessionId || !items) return { installations, receipts };
+    const calls = Object.values(items).flatMap((item) => {
+      if (item.sessionId !== sessionId || item.kind !== 'call') return [];
+      const call = record(item.payload);
+      const activity = record(call?.activity);
+      const lifecycle = record(call?.pluginLifecycle);
+      if (
+        liveRunId &&
+        call?.runId === liveRunId &&
+        lifecycle?.state === 'mounted' &&
+        typeof lifecycle.installationId === 'string'
+      ) {
+        installations.push(lifecycle.installationId);
+      }
+      if (
+        !call ||
+        typeof call.tool !== 'string' ||
+        call.externalActivity ||
+        (call.kind && call.kind !== 'tool') ||
+        (activity && activity.source !== 'call')
+      )
+        return [];
+      const receipt = record(decodeCallValue(call.receipt ?? call.detail));
+      const installation = record(receipt?.plugin)?.installationId;
+      if (!['running', 'succeeded', 'completed', 'ok'].includes(String(call.status))) {
+        if (
+          typeof installation === 'string' &&
+          ['failed', 'cancelled'].includes(String(call.status))
+        )
+          receipts.push(installation);
+        return [];
+      }
+      const at = Date.parse(String(call.settledAt ?? call.timelineAt));
+      const running = call.status === 'running';
+      const current = running || (liveRunId && call.runId === liveRunId) || at >= openedAt;
+      if (typeof installation === 'string') installations.push(installation);
+      else if (call.tool.startsWith('plugin.native-'))
+        installations.push(call.tool.slice('plugin.native-'.length));
+      const operation =
+        typeof activity?.identity === 'string' && activity.identity !== call.tool
+          ? activity.identity
+          : undefined;
+      return [{ tool: call.tool, operation, running, current, key: [item.itemId, item.revision] }];
+    });
+    if (!calls.length) return { installations, receipts };
+    const toolActivity: SessionExtensionOwner['toolActivity'] = (matches, scope = 'current') => {
+      const keys = calls
+        .filter(
+          (call) => (scope === 'history' || call[scope]) && matches(call.tool, call.operation)
+        )
+        .map(({ key }) => key);
+      return keys.length ? JSON.stringify(keys) : undefined;
+    };
+    return { toolActivity, installations, receipts };
+  }, [sessionId, items, liveRunId, openedAt]);
+  usePluginClients([...installations, ...receipts]);
+  return { toolActivity, installations };
+}
 
 export function useSessionExtensions({
   scopeKey,
@@ -41,35 +115,12 @@ export function useSessionExtensions({
   const pluginTabs = workspace?.tabs.some((tab) => tab.kind === 'plugin')
     ? workspace.tabs
     : undefined;
-  const calls = useMemo(() => {
-    if (!sessionId || !items || !enabled) return [];
-    return Object.values(items).flatMap((item) => {
-      if (item.sessionId !== sessionId || item.kind !== 'call') return [];
-      const call = record(item.payload);
-      const activity = record(call?.activity);
-      if (
-        !call ||
-        typeof call.tool !== 'string' ||
-        !['running', 'succeeded', 'completed', 'ok'].includes(String(call.status)) ||
-        call.externalActivity ||
-        (call.kind && call.kind !== 'tool') ||
-        (activity && activity.source !== 'call')
-      )
-        return [];
-      const at = Date.parse(String(call.settledAt ?? call.timelineAt));
-      if (
-        call.status !== 'running' &&
-        !(liveRunId && call.runId === liveRunId) &&
-        !(at >= store.openedAt)
-      )
-        return [];
-      const operation =
-        typeof activity?.identity === 'string' && activity.identity !== call.tool
-          ? activity.identity
-          : undefined;
-      return [{ tool: call.tool, operation, key: [item.itemId, item.revision] }];
-    });
-  }, [enabled, sessionId, items, liveRunId, store]);
+  const { toolActivity, installations } = useSessionToolActivity(
+    sessionId,
+    enabled ? items : undefined,
+    liveRunId,
+    store.openedAt
+  );
   // Stable host operations prevent contribution publication from remounting plugins.
   const surface = useMemo(
     () =>
@@ -81,12 +132,8 @@ export function useSessionExtensions({
               scopeKey,
               sessionId,
               openedAt: store.openedAt,
-              toolActivity: (matches) => {
-                const keys = calls
-                  .filter(({ tool, operation }) => matches(tool, operation))
-                  .map(({ key }) => key);
-                return keys.length ? JSON.stringify(keys) : undefined;
-              },
+              installationIds: installations,
+              toolActivity,
               hasWorkspaceView: (pluginKey, prefix) =>
                 Boolean(
                   pluginTabs?.some(
@@ -130,7 +177,7 @@ export function useSessionExtensions({
           />
         </ContributionContext.Provider>
       ) : null,
-    [store, scopeKey, sessionId, active, enabled, calls, pluginTabs]
+    [store, scopeKey, sessionId, active, enabled, toolActivity, pluginTabs, installations]
   );
   const previous = useRef({ store, views: ui.workspace });
   useEffect(() => {
@@ -153,5 +200,5 @@ export function useSessionExtensions({
       .map((tab) => tab.key);
     if (keys?.length) workspace?.closeMany(keys);
   }, [store, ui.workspace, workspace]);
-  return { ...ui, surface };
+  return { ...ui, surface, toolActivity, installations };
 }

@@ -223,7 +223,38 @@ describe('AuthProvider', () => {
     }
   });
 
-  it.each([0, 500, 502, 503, 504])(
+  it('ignores a bootstrap 401 that arrives after login has confirmed the new account', async () => {
+    let rejectStartup!: (reason: Error) => void;
+    const startup = new Promise<never>((_, reject) => {
+      rejectStartup = reject;
+    });
+    const me = vi
+      .spyOn(authApi, 'meCenter')
+      .mockReturnValueOnce(startup)
+      .mockResolvedValue(authUserResponse());
+    vi.spyOn(authApi, 'activate').mockResolvedValue({ activeSurface: 'app', tenantId: 'tenant-1' });
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <AuthProvider>
+          <AuthStateProbe />
+          <ActivationProbe />
+        </AuthProvider>
+      </QueryClientProvider>
+    );
+    await waitFor(() => expect(me).toHaveBeenCalledOnce());
+    fireEvent.click(screen.getByRole('button', { name: 'activate' }));
+    await screen.findByText('authenticated:admin@example.com');
+    await act(async () => {
+      rejectStartup(new ApiError(401, 'old session'));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(client.getQueryData(queryKeys.auth.me)).toEqual(authUserResponse());
+    expect(screen.getByText('authenticated:admin@example.com')).toBeTruthy();
+    client.clear();
+  });
+
+  it.each([0, 408, 429, 500, 502, 503, 504])(
     'retains the current user across a temporary %i failure, but honors later revocation',
     async (status) => {
       markSessionPresent();

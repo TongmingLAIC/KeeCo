@@ -203,6 +203,14 @@ try {
   const decoration = page
     .getByRole('region', { name: '对话与协作', exact: true })
     .getByTestId('dsh-client-acceptance');
+  const openDecoration = async () => {
+    await page.getByRole('button', { name: '打开扩展菜单' }).click();
+    const open = page.getByRole('option', { name: /打开 @acceptance\/keeco-decoration/ });
+    await open.waitFor({ timeout: 10000 });
+    assert.equal(await decoration.count(), 0);
+    await open.click();
+  };
+  await openDecoration();
   await decoration.waitFor({ timeout: 60000 });
   assert.equal(
     await decoration.evaluate(
@@ -230,6 +238,7 @@ try {
   installation = await api(endpoint + '/enable', {
     expectedControlVersion: installation.controlVersion
   });
+  await openDecoration();
   await decoration.waitFor({ timeout: 10000 });
   await api(`/api/v1/standard-plugins/packages/${revision.packageId}/code-approval`, {
     digest: revision.digest,

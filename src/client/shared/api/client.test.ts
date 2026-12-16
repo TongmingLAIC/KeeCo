@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiBaseUrl, apiQuery, apiRequest, apiResponse } from './client';
 import { getClientApp, setClientApp } from './clientApp';
+import { authApi } from './endpoints';
 import { MANAGEMENT_SESSION_EXPIRED, setManagementCredentialActive } from './credentialAudience';
 import { ApiError } from './errors';
 import {
@@ -48,6 +49,13 @@ describe('apiRequest', () => {
     setActiveTenantScope(null);
     setClientApp('admin');
     vi.unstubAllEnvs();
+  });
+
+  it('checks the signed-in account independently of the selected management tenant', async () => {
+    setActiveTenantScope('enterprise-a');
+    fetchMock.mockResolvedValueOnce(new Response('{}'));
+    await authApi.me({ tolerate401: true });
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/center/v1/me');
   });
 
   it('bounds a stalled read, aborts its transport and allows a fresh retry', async () => {
@@ -194,6 +202,27 @@ describe('apiRequest', () => {
     pending.resolve(new Response('{}'));
     await Promise.all([first, second]);
     expect(fetchMock).toHaveBeenCalledTimes(5);
+  });
+
+  it('verifies a resource denial returned after successful local recovery', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response('', { status: 401, headers: { 'x-keeco-local-session': 'required' } })
+      )
+      .mockResolvedValueOnce(new Response('{}'))
+      .mockResolvedValueOnce(new Response('{"error":"access denied"}', { status: 401 }))
+      .mockResolvedValueOnce(new Response('{}'));
+    await expect(apiQuery('/api/v1/projects')).rejects.toMatchObject({
+      status: 401,
+      message: 'access denied'
+    });
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      '/api/v1/projects',
+      '/api/v1/auth/local-default',
+      '/api/v1/projects',
+      '/api/center/v1/me'
+    ]);
+    expect(getSessionFlag()).toBe(true);
   });
 
   it('recovers semantic reads without changing credentials, but never replays commands', async () => {

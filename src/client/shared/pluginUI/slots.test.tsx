@@ -3,6 +3,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
 import { UISurfaceRegistry, UISurfaceProvider } from './index';
+import { SessionInstallationsContext } from './sessionExtensions';
 import type { ProjectPanelOwner, SlotRegistration } from '@keeco/client-ui';
 import type { ComponentType } from 'react';
 import { useSlotSignal } from '@keeco/client-ui';
@@ -287,6 +288,43 @@ it('aborts the old occurrence and resets component state when the host changes p
   await fiber.dispose();
 });
 
+it('does not pass another session draft to an installed composer action, even while unloading', async () => {
+  const root = new Context();
+  const registry = new UISurfaceRegistry(root);
+  const matches = vi.fn(() => true);
+  const dispose = registry.registerSlot(
+    root,
+    { installationId: 'one', moduleId: 'client', version: '1.0.0', generation: 'first' },
+    { name: 'composer.actions', id: 'action', matches },
+    async () =>
+      ({ value }) => <span>{value}</span>
+  );
+  const tree = (installation: string) => (
+    <UISurfaceProvider value={registry}>
+      <SessionInstallationsContext.Provider value={[installation]}>
+        <SlotOutlet
+          name="composer.actions"
+          owner={{
+            scopeKey: installation,
+            disabled: false,
+            value: installation,
+            onValueChange: vi.fn(),
+            actions: []
+          }}
+        />
+      </SessionInstallationsContext.Provider>
+    </UISurfaceProvider>
+  );
+  const view = render(tree('one'));
+  await screen.findByText('one');
+  matches.mockClear();
+  view.rerender(tree('two'));
+  expect(matches).not.toHaveBeenCalled();
+  expect(screen.queryByText('one')).toBeNull();
+  view.unmount();
+  dispose();
+});
+
 it('keeps session activity private during installed extension matching and rendering', async () => {
   const root = new Context();
   const registry = new UISurfaceRegistry(root);
@@ -296,23 +334,29 @@ it('keeps session activity private during installed extension matching and rende
     { installationId: 'one', moduleId: 'example', version: '1.0.0', generation: 'first' },
     { name: 'session.extensions', id: 'extension', matches },
     async () =>
-      ({ sessionId, toolActivity, hasWorkspaceView }) => (
-        <span>{toolActivity || hasWorkspaceView ? 'unexpected activity' : sessionId}</span>
+      ({ sessionId, toolActivity, hasWorkspaceView, installationIds }) => (
+        <span>
+          {toolActivity || hasWorkspaceView || installationIds ? 'unexpected activity' : sessionId}
+        </span>
       )
   );
-  render(
+  const tree = (installationIds: string[]) => (
     <UISurfaceProvider value={registry}>
       <SlotOutlet
         name="session.extensions"
         owner={{
           scopeKey: 'owner',
           sessionId: 'session',
+          installationIds,
           toolActivity: () => 'call',
           hasWorkspaceView: () => true
         }}
       />
     </UISurfaceProvider>
   );
+  const view = render(tree(['two']));
+  expect(matches).not.toHaveBeenCalled();
+  view.rerender(tree(['one']));
   await screen.findByText('session');
   expect(matches).toHaveBeenCalledWith({ scopeKey: 'owner', sessionId: 'session' });
 });

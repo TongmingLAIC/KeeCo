@@ -14,6 +14,7 @@ import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import { listenForUIPluginChanges } from './uiPluginRefresh';
 import { z } from 'zod';
 import { apiQuery } from '@keeco/shared/api/client';
+import { ApiError } from '@keeco/shared/api/errors';
 import { useAuth } from '@keeco/shared/auth';
 import {
   UISurfaceRegistry,
@@ -43,6 +44,13 @@ import { pluginClientModuleSchema } from '@keeco/contracts';
 import { ClientModuleLoader, type ClientModuleDescriptor } from './clientModules';
 import { dshClientPlugin } from './dshClientAdapter';
 import { ClientPluginFailuresContext } from './clientStatus';
+import {
+  ClientActivationContext,
+  ComposerClientsContext,
+  compareClientProviders,
+  requestedClients,
+  useClientActivation
+} from './clientActivation';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 
 const snapshotSchema = z.object({
@@ -166,9 +174,8 @@ export function createApplicationUI(
         // Keep one global dependency name. Additional member clients run in their own Cordis context.
         const sharedNames = new Set<string>();
         const installationLocal = new Set<string>();
-        for (const [key, module] of [...modules].sort(
-          ([a, left], [b, right]) =>
-            Number(!!left.members?.length) - Number(!!right.members?.length) || a.localeCompare(b)
+        for (const [key, module] of [...modules].sort(([, left], [, right]) =>
+          compareClientProviders(left, right)
         )) {
           if (sharedNames.has(module.moduleId) && module.members?.length)
             installationLocal.add(key);
@@ -216,24 +223,27 @@ export function createApplicationUI(
         failures.clear();
         for (const [key, binding] of active)
           if (!fibers.has(key)) {
-            const prepared = registry.prepare(root, {
-              ...(account ? { account } : {}),
-              bundledPluginKey: key,
-              moduleId: key,
-              version: binding.version,
-              generation: binding.generation!
-            });
-            const fiber = prepared.context.plugin(factories.get(key)!.create());
+            let prepared: ReturnType<UISurfaceRegistry['prepare']> | undefined;
+            let fiber: Fiber | undefined;
             try {
+              prepared = registry.prepare(root, {
+                ...(account ? { account } : {}),
+                bundledPluginKey: key,
+                moduleId: key,
+                version: binding.version,
+                generation: binding.generation!
+              });
+              fiber = prepared.context.plugin(factories.get(key)!.create());
               await fiber;
               loading.signal.throwIfAborted();
               if (fiber.state !== FiberState.ACTIVE) throw new Error('UI plugin is not active');
               prepared.publish();
               fibers.set(key, { fiber, generation: binding.generation! });
             } catch (error) {
-              prepared.dispose();
-              await fiber.dispose();
-              throw error;
+              prepared?.dispose();
+              await fiber?.dispose();
+              if (loading.signal.aborted) throw error;
+              failures.set(key, 'client_load_failed');
             }
           }
         const waiting = new Map(modules);
@@ -403,6 +413,7 @@ function SynchronizedUI({ children }: { children: ReactNode }) {
   const instance = current();
   const { user, status } = useAuth();
   const key = JSON.stringify([authSubjectId(user), user?.tenantId]);
+  const { request, active } = useClientActivation(key);
   const [applied, setApplied] = useState<{
     snapshot: UIPluginSnapshot;
     account: string | undefined;
@@ -433,14 +444,18 @@ function SynchronizedUI({ children }: { children: ReactNode }) {
       release();
     };
   }, [client]);
-  const query = useQuery({
+  const query = useQuery<UIPluginSnapshot>({
     queryKey: ['ui-plugin-state', key],
     enabled: status === 'authenticated',
     retry: false,
     staleTime: 0,
     // Local changes invalidate immediately. Reconcile out-of-process changes while visible.
-    refetchInterval:
-      activity?.capturing || (focused && activity?.visible !== false) ? 2_000 : false,
+    refetchInterval: ({ state }) =>
+      state.error instanceof ApiError && [401, 403, 404].includes(state.error.status)
+        ? false
+        : activity?.capturing || (focused && activity?.visible !== false)
+          ? 2_000
+          : false,
     refetchIntervalInBackground: activity?.capturing ?? false,
     refetchOnWindowFocus: 'always',
     queryFn: async ({ signal }) => {
@@ -458,9 +473,12 @@ function SynchronizedUI({ children }: { children: ReactNode }) {
   });
   useEffect(() => {
     let alive = true;
-    if (status === 'authenticated' && query.isError) return;
     setFailed(false);
-    const data = status === 'authenticated' && !query.isError ? query.data : undefined;
+    const snapshot = status === 'authenticated' ? query.data : undefined;
+    const data = snapshot && {
+      bindings: snapshot.bindings,
+      modules: query.isError ? [] : requestedClients(snapshot.modules ?? [], active)
+    };
     void instance.reconcile(data ?? { bindings: [] }, key).then(
       () => {
         if (alive) setApplied(data ? { snapshot: data, account: key } : undefined);
@@ -472,7 +490,7 @@ function SynchronizedUI({ children }: { children: ReactNode }) {
     return () => {
       alive = false;
     };
-  }, [instance, key, status, query.data, query.isError]);
+  }, [instance, key, status, query.data, query.isError, active]);
   useEffect(
     () => () => {
       void instance.reconcile({ bindings: [] });
@@ -508,7 +526,19 @@ function SynchronizedUI({ children }: { children: ReactNode }) {
               : new Map()
           }
         >
-          {children}
+          <ClientActivationContext.Provider value={request}>
+            <ComposerClientsContext.Provider
+              value={{
+                account: key,
+                modules:
+                  status === 'authenticated' && !query.isError
+                    ? (query.data?.modules?.filter((item) => item.format === 'dsh-client-v1') ?? [])
+                    : []
+              }}
+            >
+              {children}
+            </ComposerClientsContext.Provider>
+          </ClientActivationContext.Provider>
         </PluginMemberViewsContext.Provider>
       </ClientPluginFailuresContext.Provider>
     </UIAvailabilityContext.Provider>

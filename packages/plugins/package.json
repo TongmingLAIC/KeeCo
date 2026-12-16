@@ -403,6 +403,11 @@
       "types": "./dist/modules/meeting/portable.d.ts",
       "import": "./dist/releases/meeting/dist/portable.mjs"
     },
+    "./meeting/tool-contract": {
+      "types": "./src/modules/meeting/tool-contract.ts",
+      "browser": "./src/modules/meeting/tool-contract.ts",
+      "import": "./dist/modules/meeting/tool-contract.js"
+    },
     "./meeting/client": {
       "types": "./src/modules/meeting/client/index.tsx",
       "browser": "./src/modules/meeting/client/index.tsx",

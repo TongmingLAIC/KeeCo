@@ -30,26 +30,35 @@ import { withRequestDeadline } from './requestDeadline';
 export const TENANT_CONTEXT_QUERY = 'tenantId';
 const SESSION_PROBE = '/api/center/v1/me';
 
-let sessionCheck: { generation: number; expired: Promise<boolean> } | undefined;
+type SessionProbe = (signal: AbortSignal) => Promise<Response | null>;
+const webSession: SessionProbe = (signal) =>
+  apiResponse(SESSION_PROBE, {
+    method: 'GET',
+    tolerate401: true,
+    inheritTenantScope: false,
+    signal
+  });
+// A disappearing native bridge must not fall back to checking a browser cookie.
+const nativeSession: SessionProbe = (signal) =>
+  handleMobileNativeApiRequest('GET', SESSION_PROBE, signal);
+
+let sessionCheck:
+  { generation: number; probe: SessionProbe; expired: Promise<boolean> } | undefined;
 
 /** Resource credentials can fail independently of the signed-in account. */
-function confirmSessionExpiry(generation: number): Promise<boolean> {
-  if (sessionCheck?.generation === generation) return sessionCheck.expired;
-  const expired = withRequestDeadline(undefined, 5_000, async (signal) => {
-    const response = await apiResponse(SESSION_PROBE, {
-      method: 'GET',
-      tolerate401: true,
-      inheritTenantScope: false,
-      signal
-    });
-    void response.body?.cancel().catch(() => {});
-    return response.status === 401;
+function confirmSessionExpiry(generation: number, probe: SessionProbe): Promise<boolean> {
+  if (sessionCheck?.generation === generation && sessionCheck.probe === probe)
+    return sessionCheck.expired;
+  const expired: Promise<boolean> = withRequestDeadline(undefined, 5_000, async (signal) => {
+    const response = await probe(signal);
+    void response?.body?.cancel().catch(() => {});
+    return response?.status === 401;
   })
     .catch(() => false)
     .finally(() => {
-      if (sessionCheck?.generation === generation) sessionCheck = undefined;
+      if (sessionCheck?.expired === expired) sessionCheck = undefined;
     });
-  sessionCheck = { generation, expired };
+  sessionCheck = { generation, probe, expired };
   return expired;
 }
 
@@ -321,7 +330,13 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
   if (nativeResponse) {
     if (await isMobileRuntimeOutage(nativeResponse)) reportServiceOutage();
     else reportServiceReachable();
-    await observeUnauthorized(nativeResponse, options, generation, false);
+    const ownerCheck = method === 'GET' && (path === SESSION_PROBE || path === '/api/v1/me');
+    await observeUnauthorized(
+      nativeResponse,
+      options,
+      generation,
+      ownerCheck ? undefined : nativeSession
+    );
     return nativeResponse;
   }
 
@@ -354,15 +369,12 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
   }
 
   let res: Response;
-  let localSessionRequired: boolean;
   try {
     res = recoverRead
       ? await fetchReadWithRecovery(requestURL, init)
       : await observedFetch(requestURL, init);
-    localSessionRequired =
-      res.status === 401 && res.headers.get('x-keeco-local-session') === 'required';
     if (
-      localSessionRequired &&
+      requiresLocalSession(res) &&
       !unauthenticated &&
       !tolerate401 &&
       path !== '/api/v1/auth/local-default' &&
@@ -394,22 +406,28 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
     if (failure?.error?.code === 'management_session_required')
       window.dispatchEvent(new Event(MANAGEMENT_SESSION_EXPIRED));
   }
-  const sessionProbe = method === 'GET' && requestURL === SESSION_PROBE;
-  await observeUnauthorized(res, options, generation, !localSessionRequired && !sessionProbe);
+  const directCheck =
+    (method === 'GET' && requestURL === SESSION_PROBE) || requiresLocalSession(res);
+  await observeUnauthorized(res, options, generation, directCheck ? undefined : webSession);
   return res;
+}
+
+function requiresLocalSession(res: Response): boolean {
+  return res.status === 401 && res.headers.get('x-keeco-local-session') === 'required';
 }
 
 async function observeUnauthorized(
   res: Response,
   options: RequestOptions,
   generation: number,
-  needsProbe: boolean
+  probe?: SessionProbe
 ): Promise<void> {
   if (res.status !== 401 || options.tolerate401 || options.unauthenticated) return;
   const parsed = await parseBody(res.clone());
   if (isMissingTenantContext(parsed) || generation !== getSessionGeneration()) return;
-  if (needsProbe && getSessionFlag()) {
-    if (!(await confirmSessionExpiry(generation)) || generation !== getSessionGeneration()) return;
+  if (probe && getSessionFlag()) {
+    if (!(await confirmSessionExpiry(generation, probe)) || generation !== getSessionGeneration())
+      return;
   }
   const reason = classifyAuthChallenge();
   markSessionAbsent();

@@ -776,7 +776,7 @@ it.each([
   expect(await screen.findByRole('heading', { name: modelRoutingManagement.name })).toBeTruthy();
   expect(screen.getByLabelText('location').textContent).toBe(modelRoutingManagement.href);
   expect(await screen.findByRole('region', { name: '模型路由' })).toBeTruthy();
-  expect(screen.getByText('插件已停用。可以保存配置，启用插件后生效。')).toBeTruthy();
+  expect(screen.getByText('自动路由插件已停用。路由设置将在启用后生效。')).toBeTruthy();
   fireEvent.click(screen.getByRole('switch', { name: '启用 KeeCo 模型路由', checked: false }));
   await waitFor(() =>
     expect(pluginApiCommand).toHaveBeenCalledWith(

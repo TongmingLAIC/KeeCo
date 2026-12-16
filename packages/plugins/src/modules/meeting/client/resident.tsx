@@ -144,6 +144,14 @@ export function MeetingRuntimeProvider({
 const noSubscribe = () => () => {};
 const noSnapshot = () => undefined;
 
+export function useRetainedMeeting(sessionId?: string) {
+  const store = useContext(Owners)?.store;
+  return useSyncExternalStore(store?.subscribe ?? noSubscribe, () => {
+    const value = sessionId ? store?.entries.get(sessionId)?.value : undefined;
+    return Boolean(value?.open || value?.record || value?.blocked || needsAttention(value));
+  });
+}
+
 /** Microphone ownership is a plugin policy, never a composer-host condition. */
 export function useMeetingCaptureActive() {
   const context = useContext(Owners);

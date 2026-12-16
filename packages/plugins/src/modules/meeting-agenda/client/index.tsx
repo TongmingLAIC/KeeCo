@@ -17,7 +17,11 @@ import {
 import { useAuth } from '@keeco/shared/auth';
 import { apiGet, apiCommand } from '@keeco/shared/api/client';
 import { Link, Navigate, useNavigate, useLocation } from 'react-router-dom';
-import { queueAgendaRecording, type AgendaRecordingRequest } from './recording-request';
+import {
+  peekAgendaRecording,
+  queueAgendaRecording,
+  type AgendaRecordingRequest
+} from './recording-request';
 import type { AgendaHandoffProps } from './handoff';
 import type { AgendaEventCardProps } from './card';
 import { Button } from '@keeco/components/basic';
@@ -70,6 +74,10 @@ export async function createMeetingAgendaUI() {
 function useAgendaUnavailable() {
   const { user } = useAuth();
   return user?.unavailableFeatures?.includes('meetingAgenda') === true;
+}
+
+export function hasPendingAgendaRecording(subjectId: string, sessionId: string) {
+  return Boolean(peekAgendaRecording(subjectId, sessionId));
 }
 
 function useStartAgendaRecording() {

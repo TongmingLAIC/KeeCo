@@ -336,6 +336,31 @@ it('keeps the meeting action unavailable until the authenticated account project
   }
 });
 
+it('still publishes healthy bindings when a bundled plugin fails during registration', async () => {
+  const runtime = createApplicationUI();
+  await runtime.ready;
+  const registration = vi.spyOn(runtime.registry, 'prepare').mockImplementationOnce(() => {
+    throw new Error('unavailable');
+  });
+  try {
+    await runtime.reconcile({
+      bindings: ['keeco.office', 'keeco.model-routing'].map((pluginKey) => ({
+        pluginKey,
+        version: '0.1.0',
+        generation: 'active',
+        active: true
+      }))
+    });
+    expect(runtime.clientFailures().get('keeco.office')).toBe('client_load_failed');
+    expect(runtime.registry.core.snapshot().some((entry) => entry.key === 'model-routing')).toBe(
+      true
+    );
+  } finally {
+    registration.mockRestore();
+    await runtime.dispose();
+  }
+});
+
 it('isolates failed external clients, drains replaced modules, and fences a late generation', async () => {
   const id = '01960d4d-6400-7000-8000-000000000003';
   const module = (generation: string): ClientModuleDescriptor => ({

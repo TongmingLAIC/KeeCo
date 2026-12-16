@@ -8,6 +8,7 @@ import {
   clearSessionHint,
   announceSessionActivation,
   getSessionFlag,
+  getSessionGeneration,
   markSessionAbsent,
   markSessionPresent,
   onSessionChange
@@ -105,7 +106,7 @@ async function confirmActivatedSession(refreshUser: () => Promise<AuthUser | nul
 }
 
 function isTemporaryAuthFailure(error: unknown): boolean {
-  return error instanceof ApiError && (error.status === 0 || error.status >= 500);
+  return error instanceof ApiError && ([0, 408, 429].includes(error.status) || error.status >= 500);
 }
 
 export function useAuthSession() {
@@ -201,7 +202,11 @@ export function useAuthSession() {
     : 'unauthenticated';
 
   const refreshUser = useCallback(async () => {
+    // A pending bootstrap may still return the previous cookie's 401 after activation.
+    const generation = getSessionGeneration();
+    await qc.cancelQueries({ queryKey: queryKeys.auth.me, exact: true });
     const me = await authApi.me({ tolerate401: true });
+    if (generation !== getSessionGeneration()) return null;
     qc.setQueryData(queryKeys.auth.me, me);
     return me ? mapMe(me) : null;
   }, [qc]);

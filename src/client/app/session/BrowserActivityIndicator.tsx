@@ -1,10 +1,11 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useState, type ReactNode } from 'react';
 import { Bot, Video, Volume2 } from 'lucide-react';
 import type { BrowserPageTab } from '@keeco/contracts/interaction';
 import { interactionsApi } from '@keeco/shared/api/interactions';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { SidebarIconButton, SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
 import { Popover } from '@keeco/components/basic';
+import { createInteractionPoll } from './interactionPolling';
 import { getSessionDetail } from './sessionApi';
 import { sessionTitle } from './sessionTitle';
 import type { SessionSummary } from './types';
@@ -17,32 +18,6 @@ interface Location {
 }
 const Context = createContext<readonly Location[]>([]);
 
-/**
- * Poll cadence while background pages exist: the locator has to react to
- * playback and agent activity as it happens.
- */
-const ACTIVE_INTERVAL_MS = 2_000;
-/**
- * Idle back-off. Most sessions never open a background page, and the idle
- * response is an empty list, so polling it every 2s only burns requests and
- * battery for a locator that stays hidden. Idle polls step through these
- * intervals and reset to `ACTIVE_INTERVAL_MS` as soon as a resource appears.
- */
-const IDLE_INTERVAL_MS = [5_000, 15_000] as const;
-
-/** First idle poll keeps the active cadence, then each miss steps down once. */
-export function nextDelay(idlePolls: number): number {
-  if (idlePolls <= 1) return ACTIVE_INTERVAL_MS;
-  return IDLE_INTERVAL_MS[Math.min(idlePolls - 2, IDLE_INTERVAL_MS.length - 1)]!;
-}
-
-/**
- * A local launch knows a background page appeared before any poll could see
- * it. Without this signal a backed-off sidebar would surface the new page up
- * to the slowest idle step late. Polling still has to discover pages opened
- * outside this client, so the signal complements the cadence instead of
- * replacing it.
- */
 const pagesChanged = new EventTarget();
 export function notifyBrowserPagesChanged() {
   pagesChanged.dispatchEvent(new Event('change'));
@@ -57,107 +32,59 @@ export function BrowserActivityProvider({
   children: ReactNode;
 }) {
   const [locations, setLocations] = useState<readonly Location[]>([]);
-  useEffect(() => {
-    if (!enabled) return;
+  useLayoutEffect(() => {
+    if (!enabled) {
+      setLocations([]);
+      return;
+    }
     const sessions = new Map<string, { value: SessionSummary; at: number }>();
-    let disposed = false;
-    let controller: AbortController | undefined;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    // How many consecutive idle polls we have taken; drives the back-off step.
-    let idlePolls = 0;
-    // Set when a launch signal lands while a poll is in flight, so the next
-    // schedule runs immediately instead of waiting out the back-off step.
-    let demanded = false;
-    // Canonical form of the locations currently published to the context.
     let published = '[]';
-    const refresh = async () => {
-      clearTimeout(timer);
-      if (disposed || controller || document.hidden) return;
-      const current = new AbortController();
-      controller = current;
-      try {
-        const { resources } = await interactionsApi.browserActivity(current.signal);
-        // A resource means the locator is about to show something, so return
-        // to the fast cadence; an empty list only grows the idle back-off.
-        idlePolls = resources.length ? 0 : idlePolls + 1;
-        const ids = new Set(resources.flatMap((resource) => resource.sessionIds));
-        for (const id of sessions.keys()) if (!ids.has(id)) sessions.delete(id);
-        await Promise.all(
-          [...ids].map(async (id) => {
-            if (Date.now() - (sessions.get(id)?.at ?? 0) < 30000) return;
-            try {
-              const { session } = await getSessionDetail(id, current.signal);
-              sessions.set(id, { value: session, at: Date.now() });
-            } catch {
-              sessions.delete(id);
-            }
-          })
-        );
-        if (disposed || current.signal.aborted) return;
-        // Poll responses always carry fresh object identities. Publish only
-        // real changes so an idle tick does not re-render every session row
-        // through the context.
-        const next = resources.flatMap((resource) =>
-          !resource.sessionIds.length
-            ? resource.pages.map((page) => ({ resourceId: resource.resourceId, page }))
-            : resource.sessionIds.flatMap((id) => {
-                const session = sessions.get(id)?.value;
-                return session
-                  ? resource.pages.map((page) => ({
-                      resourceId: resource.resourceId,
-                      page,
-                      session
-                    }))
-                  : [];
-              })
-        );
-        const canonical = JSON.stringify(next);
-        if (canonical !== published) {
-          published = canonical;
-          setLocations(next);
-        }
-      } catch {
-        // An abort comes from hiding the tab or unmounting; visibility or a
-        // fresh provider owns the next cadence, so an aborted poll is not a
-        // miss. A real failure is treated as idle, but capped at the first
-        // step: the hidden locator may cover an active page, so recover
-        // faster than a full idle back-off would.
-        if (current.signal.aborted) return;
-        idlePolls = Math.min(idlePolls + 1, 2);
-        if (!disposed) setLocations([]);
-      } finally {
-        controller = undefined;
-        if (!disposed && !document.hidden) {
-          timer = setTimeout(() => void refresh(), demanded ? 0 : nextDelay(idlePolls));
-          demanded = false;
-        }
+    const poll = createInteractionPoll([2_000, 2_000, 5_000, 15_000], async (signal) => {
+      const { resources } = await interactionsApi
+        .browserActivity(signal)
+        .catch(() => ({ resources: [] }));
+      if (signal.aborted) return false;
+      const ids = new Set(resources.flatMap((resource) => resource.sessionIds));
+      for (const id of sessions.keys()) if (!ids.has(id)) sessions.delete(id);
+      await Promise.all(
+        [...ids].map(async (id) => {
+          const cached = sessions.get(id);
+          if (cached && Date.now() - cached.at < 30_000) return;
+          try {
+            const { session } = await getSessionDetail(id, signal);
+            if (!signal.aborted) sessions.set(id, { value: session, at: Date.now() });
+          } catch {
+            sessions.delete(id);
+          }
+        })
+      );
+      if (signal.aborted) return false;
+      const next = resources.flatMap((resource) =>
+        !resource.sessionIds.length
+          ? resource.pages.map((page) => ({ resourceId: resource.resourceId, page }))
+          : resource.sessionIds.flatMap((id) => {
+              const session = sessions.get(id)?.value;
+              return session
+                ? resource.pages.map((page) => ({
+                    resourceId: resource.resourceId,
+                    page,
+                    session
+                  }))
+                : [];
+            })
+      );
+      // Stable context avoids re-rendering every sidebar row on a playback tick.
+      const canonical = JSON.stringify(next);
+      if (canonical !== published) {
+        published = canonical;
+        setLocations(next);
       }
-    };
-    const visibility = () => {
-      clearTimeout(timer);
-      if (document.hidden) controller?.abort();
-      else {
-        // Coming back to the tab is a fresh look: drop any back-off so the
-        // locator is not stuck waiting out an idle interval the user never saw.
-        idlePolls = 0;
-        demanded = false;
-        void refresh();
-      }
-    };
-    const pagesChangedListener = () => {
-      idlePolls = 0;
-      if (controller) demanded = true;
-      else void refresh();
-    };
-    document.addEventListener('visibilitychange', visibility);
-    pagesChanged.addEventListener('change', pagesChangedListener);
-    void refresh();
+      return next.length > 0;
+    });
+    pagesChanged.addEventListener('change', poll.wake);
     return () => {
-      disposed = true;
-      clearTimeout(timer);
-      controller?.abort();
-      document.removeEventListener('visibilitychange', visibility);
-      pagesChanged.removeEventListener('change', pagesChangedListener);
+      pagesChanged.removeEventListener('change', poll.wake);
+      poll.dispose();
     };
   }, [enabled]);
   return <Context.Provider value={enabled ? locations : []}>{children}</Context.Provider>;

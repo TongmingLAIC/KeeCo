@@ -115,7 +115,15 @@ function mountExtension(sessionId = 'office-session', cached = false) {
     return (
       <ContributionContext.Provider value={store}>
         <SlotSignalContext.Provider value={lifetime.signal}>
-          <CreationSession scopeKey="owner" sessionId={sessionId} />
+          <CreationSession
+            scopeKey="owner"
+            sessionId={sessionId}
+            toolActivity={(matches) =>
+              sessionId === 'creation-session' && matches('creation.generate')
+                ? 'generated'
+                : undefined
+            }
+          />
         </SlotSignalContext.Provider>
         <input aria-label="主会话草稿" value={draft} onChange={(e) => setDraft(e.target.value)} />
         <button>Office 文档操作</button>
@@ -139,10 +147,9 @@ function mountExtension(sessionId = 'office-session', cached = false) {
 }
 
 it('does not activate a candidate reader or composer controls without a creation binding', async () => {
-  request.mockResolvedValue({ sessionIds: ['creation-session'] });
   const { client, store } = mountExtension();
   await waitFor(() => expect(client.isFetching()).toBe(0));
-  expect(request.mock.calls.map((call) => call[0])).toEqual(['/api/v1/keeco-creation/sessions']);
+  expect(request).not.toHaveBeenCalled();
   expect(composeSessionUI(store.snapshot()).composer).toEqual([]);
   expect(composeSessionUI(store.snapshot()).timelineEntries).toEqual([]);
   expect((screen.getByRole('textbox', { name: '主会话草稿' }) as HTMLInputElement).value).toBe(
@@ -166,25 +173,8 @@ it.each(['no-session', 'signed-out'])(
   }
 );
 
-it('keeps discovery failures out of the host conversation and preserves its draft', async () => {
-  request.mockRejectedValue(Error('Creation plugin unavailable'));
-  const { client, store } = mountExtension();
-  const draft = screen.getByRole('textbox', { name: '主会话草稿' });
-  fireEvent.change(draft, { target: { value: '岗位等我查完再填' } });
-  await waitFor(() => expect(client.isFetching()).toBe(0));
-  expect(request).toHaveBeenCalledTimes(1);
-  expect(composeSessionUI(store.snapshot()).composer).toEqual([]);
-  expect(screen.queryByRole('alert')).toBeNull();
-  expect(screen.getByRole('textbox', { name: '主会话草稿' })).toBe(draft);
-  expect((draft as HTMLInputElement).value).toBe('岗位等我查完再填');
-});
-
 it('keeps candidate failures within an existing creation card and leaves host controls intact', async () => {
-  request.mockImplementation((path: string) =>
-    path === '/api/v1/keeco-creation/sessions'
-      ? Promise.resolve({ sessionIds: ['creation-session'] })
-      : Promise.reject(Error('Creation candidate unavailable'))
-  );
+  request.mockRejectedValue(Error('Creation candidate unavailable'));
   const { store } = mountExtension('creation-session', true);
   const draft = screen.getByRole('textbox', { name: '主会话草稿' });
   const office = screen.getByRole('button', { name: 'Office 文档操作' });
@@ -200,13 +190,7 @@ it('keeps candidate failures within an existing creation card and leaves host co
 });
 
 it('uses the structured API query for conditional reads and retains the unchanged candidate', async () => {
-  request.mockImplementation((path: string) =>
-    Promise.resolve(
-      path === '/api/v1/keeco-creation/sessions'
-        ? { sessionIds: ['creation-session'] }
-        : { unchanged: true }
-    )
-  );
+  request.mockResolvedValue({ unchanged: true });
   const { client } = mountExtension('creation-session', true);
   await screen.findByRole('region', { name: 'KeeCo 创作结果' });
   await waitFor(() => expect(client.isFetching()).toBe(0));
@@ -222,11 +206,7 @@ it('uses the structured API query for conditional reads and retains the unchange
 });
 
 it('offers read recovery inside the owned timeline card on a first-load failure', async () => {
-  request.mockImplementation((path: string) =>
-    path === '/api/v1/keeco-creation/sessions'
-      ? Promise.resolve({ sessionIds: ['creation-session'] })
-      : Promise.reject(Error('Unavailable'))
-  );
+  request.mockRejectedValue(Error('Unavailable'));
   const { store } = mountExtension('creation-session');
   await screen.findByText('当前会话的创作候选暂时无法读取。');
   const card = screen.getByRole('region', { name: 'KeeCo 创作结果' });

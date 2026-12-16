@@ -44,6 +44,7 @@ import {
 import { ApiError, apiProblemCode } from '@keeco/shared/api';
 import type { SessionTargetAnnotationMark } from './types';
 import { InteractionSteps, interactionStatusLabel } from './InteractionSteps';
+import { notifyBrowserPagesChanged } from './BrowserActivityIndicator';
 import { InteractionTargetPicker, type PendingImagePoint } from './InteractionTargetPicker';
 import './InteractionView.css';
 import {
@@ -934,6 +935,19 @@ export function InteractionView({
   }, [active, controllerToken, leaseKeepalive, resourceId]);
 
   const canReadPage = browserWorkspace && !!facts && !inactive && !denied && !stopped;
+  const pageActivity =
+    active &&
+    canReadPage &&
+    pageTabs.some(
+      (page) =>
+        page.media?.audio ||
+        page.media?.video ||
+        (facts.controlMode === 'agent' && page.activity?.fence === facts.fence)
+    );
+  useEffect(() => {
+    if (pageActivity) notifyBrowserPagesChanged();
+  }, [pageActivity, resourceId]);
+
   useEffect(() => {
     if (!active || !canReadPage) return;
     let cancelled = false;

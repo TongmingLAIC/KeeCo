@@ -1,8 +1,17 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor
+} from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import { createWhiteboardUI, useWhiteboardCommands } from '@keeco/plugins/whiteboard/client';
 import { AgentInputComposer } from '@keeco/components/advanced/AgentInputComposer';
+import * as host from '@keeco/shared/host/useHostFeature';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), command: vi.fn() }));
 vi.mock('@keeco/shared/api/client', async (importOriginal) => ({
@@ -10,7 +19,10 @@ vi.mock('@keeco/shared/api/client', async (importOriginal) => ({
   apiGet: api.get,
   apiCommand: api.command
 }));
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 beforeEach(() => {
   vi.clearAllMocks();
   api.get.mockResolvedValue({ available: true });
@@ -51,9 +63,9 @@ it.each(['add', 'slash'] as const)(
       );
     }
     render(<Harness />);
-    await waitFor(() => expect(api.get).toHaveBeenCalled());
     fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
     await screen.findByRole('option', { name: /^白板/ });
+    expect(api.get).not.toHaveBeenCalled();
     if (entry === 'slash') {
       fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
       fireEvent.keyDown(screen.getByRole('textbox', { name: '消息输入' }), { key: 'Enter' });
@@ -61,6 +73,9 @@ it.each(['add', 'slash'] as const)(
     await waitFor(() =>
       expect(open).toHaveBeenCalledWith({ id: 'server-owned-id', title: '未命名白板' })
     );
+    expect(api.get).toHaveBeenCalledExactlyOnceWith('/api/v1/whiteboards/capabilities', {
+      signal: expect.any(AbortSignal)
+    });
     expect(api.command).toHaveBeenCalledTimes(1);
     expect(submit).not.toHaveBeenCalled();
     expect(error).not.toHaveBeenCalled();
@@ -70,19 +85,60 @@ it.each(['add', 'slash'] as const)(
   }
 );
 
-it('does not offer drawing on a backend without the plugin', async () => {
-  api.get.mockResolvedValue({ available: false });
-  function Harness() {
-    const { commands, available } = useWhiteboardCommands({
-      enabled: true,
-      scope: 'unsupported',
-      onOpen: vi.fn(),
-      onError: vi.fn()
-    });
-    return <output>{available ? commands.length : 'unavailable'}</output>;
-  }
-  render(<Harness />);
-  await waitFor(() => expect(api.get).toHaveBeenCalled());
-  expect(screen.getByRole('status').textContent).toBe('unavailable');
+function commands() {
+  const onOpen = vi.fn();
+  const onError = vi.fn();
+  const view = renderHook(
+    (scope) => useWhiteboardCommands({ enabled: true, scope, onOpen, onError }),
+    { initialProps: 'session-a' }
+  );
+  return { ...view, onOpen, onError };
+}
+
+it('keeps the command hidden when the host does not support whiteboards', async () => {
+  vi.spyOn(host, 'useHostFeature').mockReturnValue(false);
+  const { result } = commands();
+  expect(result.current.commands).toEqual([]);
+  expect(result.current.available).toBe(false);
+  await act(() => result.current.open());
+  expect(api.get).not.toHaveBeenCalled();
+});
+
+it('reports a disabled plugin on use and rechecks it on retry without duplicate creation', async () => {
+  api.get.mockResolvedValueOnce({ available: false });
+  const { result, onOpen, onError } = commands();
+  await act(() => result.current.open());
+  expect(onError).toHaveBeenCalledWith(expect.stringContaining('白板插件暂不可用'));
+  expect(onOpen).not.toHaveBeenCalled();
   expect(api.command).not.toHaveBeenCalled();
+  await act(async () => {
+    await Promise.all([result.current.open(), result.current.open()]);
+  });
+  expect(api.get).toHaveBeenCalledTimes(2);
+  expect(api.command).toHaveBeenCalledOnce();
+  expect(onOpen).toHaveBeenCalledOnce();
+});
+
+it('does not create a board from a stale capability response after switching sessions', async () => {
+  let confirm!: () => void;
+  api.get.mockReturnValueOnce(
+    new Promise((resolve) => {
+      confirm = () => resolve({ available: true });
+    })
+  );
+  const { result, rerender, onOpen, onError } = commands();
+  let opening!: Promise<void>;
+  act(() => {
+    opening = result.current.open();
+  });
+  rerender('session-b');
+  rerender('session-a');
+  await act(async () => {
+    confirm();
+    await opening;
+  });
+  expect(api.command).not.toHaveBeenCalled();
+  expect(onOpen).not.toHaveBeenCalled();
+  expect(onError).not.toHaveBeenCalled();
+  expect(result.current.commands[0]?.pending).toBe(false);
 });

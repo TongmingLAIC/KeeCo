@@ -44,7 +44,7 @@ it('does not repeatedly fetch an unchanged catalog during idle seconds', async (
     await act(() => vi.advanceTimersByTimeAsync(20_000));
     expect(apiGet).toHaveBeenCalledTimes(1);
     await act(() => vi.advanceTimersByTimeAsync(40_000));
-    expect(apiGet).toHaveBeenCalledTimes(2);
+    expect(apiGet).toHaveBeenCalledTimes(1);
   } finally {
     view.unmount();
     client.clear();

@@ -1,3 +1,4 @@
+import { candidateActivity } from '../session/activity';
 import { keecoCreationPlugin } from '@keeco/contracts';
 import type { CatalogDetailProvider } from '@keeco/shared/pluginUI/catalogDetail';
 import type { Plugin } from '@keeco/cordis';
@@ -13,7 +14,11 @@ export function createKeeCoCreationUIPlugin(): Plugin.Object {
     inject: ['slots'],
     apply(ctx) {
       ctx.slots.register(
-        { name: 'session.extensions', id: 'keeco-creation' },
+        {
+          name: 'session.extensions',
+          id: 'keeco-creation',
+          matches: (owner) => Boolean(candidateActivity(owner))
+        },
         async () => (await import('./CreationSession')).CreationSession
       );
     }

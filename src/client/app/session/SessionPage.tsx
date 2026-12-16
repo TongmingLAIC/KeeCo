@@ -13,7 +13,7 @@ import {
 } from './MobileRemoteSession';
 import { AgentDraftSessionActions } from './AgentDraftSessionActions';
 import { sessionTitle } from './sessionTitle';
-import { useSessionConnectionRequests } from './useSessionConnectionRequests';
+import { useConnectionRunId, useSessionConnectionRequests } from './useSessionConnectionRequests';
 import { Select } from '@keeco/components/basic';
 import { homeDeviceParams, isDesktopHome } from '../desktop/isDesktopHome';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -49,6 +49,7 @@ import {
   useWhiteboardCommands
 } from '@keeco/plugins/whiteboard/client';
 import { useSessionExtensions } from './useSessionExtensions';
+import { SessionInstallationsContext } from '@keeco/shared/pluginUI/sessionExtensions';
 import { PluginWorkspaceSurface } from '@keeco/shared/pluginUI/workspace';
 import McpInputRequests from '../genui/McpInputRequests';
 import {
@@ -109,7 +110,11 @@ import sessionBack from '@keeco/shared/assets/mobile/session/back.svg';
 import sessionPanel from '@keeco/shared/assets/mobile/session/panelRight.svg';
 import { SessionTabs, SessionTabStart } from './SessionTabs';
 import { InteractionView } from './InteractionView';
-import { useInteractionTabs, interactionResourceTab } from './useInteractionTabs';
+import {
+  useInteractionTabs,
+  interactionResourceTab,
+  isInteractionTool
+} from './useInteractionTabs';
 import { notifyBrowserPagesChanged } from './BrowserActivityIndicator';
 import { useBrowserActivityNavigation } from './useBrowserActivityNavigation';
 import { ComputerTabStart } from './ComputerTabStart';
@@ -304,8 +309,15 @@ function SessionPageContent({
     undefined,
     embeddedConversation?.onAdmissionBlocked
   );
+  const currentSession = !!sessionId && session.state.session?.id === sessionId;
+  const liveRunId = currentSession ? liveRootRunId(session.state) : undefined;
+  const connectionRunId = useConnectionRunId(
+    liveRunId,
+    currentSession ? session.state.items : undefined
+  );
   const connectionRequests = useSessionConnectionRequests({
     sessionId,
+    runId: connectionRunId,
     scopeKey: user ? `${user.tenantId}:${authSubjectId(user) ?? ''}` : undefined,
     enabled: !remoteSession && !!authSubjectId(user) && session.state.connection !== 'revoked',
     api: sessionApi
@@ -472,14 +484,20 @@ function SessionPageContent({
   const contributionUI = useSessionExtensions({
     scopeKey: workspaceScope,
     sessionId: sessionId ?? undefined,
-    items: session.state.session?.id === sessionId ? session.state.items : undefined,
-    liveRunId: liveRootRunId(session.state),
+    items: currentSession ? session.state.items : undefined,
+    liveRunId,
     workspace: tabs,
     enabled: !!user && !remoteSession && session.state.connection !== 'revoked'
   });
+  const browserActivity = contributionUI.toolActivity?.(isInteractionTool);
+  const restoredInteractionTab = tabs.tabs.some((tab) => tab.kind === 'interaction-resource');
   useInteractionTabs({
     sessionId: sessionId ?? undefined,
-    enabled: interactionResourcesAvailable && session.state.connection !== 'revoked',
+    enabled:
+      interactionResourcesAvailable &&
+      session.state.connection !== 'revoked' &&
+      !!(browserActivity || restoredInteractionTab),
+    activityKey: browserActivity,
     isCurrent: tabs.isCurrent,
     showBrowser: !mobile,
     attach: tabs.attach
@@ -1150,7 +1168,6 @@ function SessionPageContent({
     () => orderedItems(mainConversation),
     [mainConversation.items, mainConversation.itemOrder, mainConversation.inputs]
   );
-  const liveRunId = liveRootRunId(state);
   // The status row summarizes the main conversation: its current checklist and its members.
   const openStatusBrowserResource =
     interactionResourcesAvailable && sessionId && !remoteSession && state.connection === 'live'
@@ -1350,30 +1367,22 @@ function SessionPageContent({
     );
     return () => reportActiveSession?.(null);
   }, [observedSessionId, observedProjectId, activity, reportActiveSession]);
-  const creators = useSessionCreators({
-    identity: user && !remoteSession ? `${user.tenantId}:${user.id}` : null,
-    sessionId: remoteSession ? undefined : sessionId,
+  const authoring = {
+    identity: user && !remoteSession ? JSON.stringify([user.tenantId, authSubjectId(user)]) : null,
+    sessionId: currentSession ? sessionId : undefined,
     enabled:
       !remoteSession &&
-      Boolean(user) &&
+      !!authSubjectId(user) &&
       !user?.unavailableFeatures?.includes('sessionAuthoring') &&
       state.connection !== 'revoked' &&
-      (!sessionId || state.role === 'owner'),
-    eventHead: state.eventHead,
+      (!sessionId || (currentSession && state.role === 'owner')),
+    inputs: currentSession ? state.inputs : [],
+    items: currentSession ? state.items : undefined,
+    toolActivity: contributionUI.toolActivity,
     hasOtherInteraction: questions.length > 0 || approvals.length > 0
-  });
-  const optimizers = useSessionOptimizations({
-    identity: user && !remoteSession ? `${user.tenantId}:${user.id}` : null,
-    sessionId: remoteSession ? undefined : sessionId,
-    enabled:
-      !remoteSession &&
-      Boolean(user) &&
-      !user?.unavailableFeatures?.includes('sessionAuthoring') &&
-      state.connection !== 'revoked' &&
-      (!sessionId || state.role === 'owner'),
-    eventHead: state.eventHead,
-    hasOtherInteraction: questions.length > 0 || approvals.length > 0
-  });
+  };
+  const creators = useSessionCreators(authoring);
+  const optimizers = useSessionOptimizations(authoring);
 
   const canViewAuthoring =
     !remoteSession && Boolean(user) && state.connection !== 'revoked' && state.role === 'owner';
@@ -2272,7 +2281,7 @@ function SessionPageContent({
         />
       </SessionConversationPane>
     );
-  return (
+  const page = (
     <FileEditingProvider draftScope={user ? workspaceScope : undefined} continuation={continuation}>
       {user &&
         !remoteSession &&
@@ -2629,6 +2638,7 @@ function SessionPageContent({
                           : undefined
                       }
                       commands={creators.commands}
+                      onRequestCommands={creators.requestCommands}
                       workspaceCommands={whiteboard.commands}
                       onCreatorHumanInput={async (text) =>
                         (await optimizers.onHumanInput(text)) || creators.onHumanInput(text)
@@ -2967,5 +2977,10 @@ function SessionPageContent({
         </DocumentCollaborationSync>
       </FileOpenProvider>
     </FileEditingProvider>
+  );
+  return (
+    <SessionInstallationsContext.Provider value={contributionUI.installations}>
+      {page}
+    </SessionInstallationsContext.Provider>
   );
 }

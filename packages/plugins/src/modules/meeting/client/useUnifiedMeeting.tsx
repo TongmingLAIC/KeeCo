@@ -124,6 +124,7 @@ export function useUnifiedMeeting(
   const audioDefaultKey = `keeco.meeting.audio-default.${subjectId}`;
   const preparingAudio = useRef<{ owner: object; abort: AbortController } | null>(null);
   useEffect(() => {
+    if (!sessionId || !subjectId) return;
     const host = readHostBridge();
     if (!host) return;
     let stopped = false;
@@ -143,7 +144,7 @@ export function useUnifiedMeeting(
       stopped = true;
       unsubscribe();
     };
-  }, []);
+  }, [sessionId, subjectId]);
   useEffect(() => {
     if (working.current || live.current) return;
     let saved: string | null = null;
@@ -352,6 +353,14 @@ export function useUnifiedMeeting(
         (value.updatedAt >= ref.current.updatedAt &&
           (value.id !== ref.current.id || value.sources.length >= ref.current.sources.length)))
     ) {
+      if (value && value.id !== ref.current?.id && value.sessionId === sessionId && subjectId) {
+        try {
+          // An audio checkpoint can exist without a transcript. Only the server confirms a meeting.
+          localStorage.setItem(`keeco.meeting.recorded.${subjectId}.${sessionId}`, '1');
+        } catch {
+          /* The meeting remains accessible from its recording entry. */
+        }
+      }
       ref.current = value;
       setRecord(value);
     }
@@ -517,11 +526,12 @@ export function useUnifiedMeeting(
   const actions = useRef({ analyze, flush, heartbeat });
   actions.current = { analyze, flush, heartbeat };
   useEffect(() => {
+    if (!activeCaptureId.current || !['recording', 'paused'].includes(record?.status ?? '')) return;
     const timer = setInterval(() => {
       void actions.current.heartbeat().catch(() => undefined);
     }, 20_000);
     return () => clearInterval(timer);
-  }, [operation]);
+  }, [operation, record?.status, recording]);
   useEffect(() => {
     // The first durable transcript starts one ordinary task immediately. Later
     // transcript is consumed by that task; failures require an explicit retry.

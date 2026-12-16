@@ -28,7 +28,6 @@ export default function SessionCommandCatalog({ children }: { children: ReactNod
       !user?.unavailableFeatures?.includes('sessionPluginCommands'),
     staleTime: 30_000,
     refetchOnWindowFocus: true,
-    refetchInterval: 60_000,
     retry: false
   });
   return (

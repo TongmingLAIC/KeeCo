@@ -10,6 +10,13 @@ import { pendingSessionSubmission, sendSessionInput } from '../../app/session/su
 import type { SessionEventView, SessionPreviewFrameView } from '../../app/session/types';
 import { decideRunApproval } from '../../app/genui/api';
 import { apiCommand } from './client';
+import {
+  clearSessionHint,
+  getSessionFlag,
+  markSessionAbsent,
+  markSessionPresent,
+  onAuthChallenge
+} from './session';
 
 /**
  * Phase 5a account-vertical verification (client half). The transport is the
@@ -915,6 +922,47 @@ describe('mapped trusted-owner paths', () => {
     const response = await handleMobileNativeApiRequest('GET', '/api/center/v1/me');
     expect(response?.status).toBe(401);
   });
+
+  it.each(['active', 'missing', 'disconnected'] as const)(
+    'checks peer denials against the native owner only (%s)',
+    async (state) => {
+      const fetch = vi.fn();
+      vi.stubGlobal('fetch', fetch);
+      const { calls } = installCarrier((call, key) => {
+        if (call.operation === 'host.describe') return describeResult(key);
+        if (call.operation === 'owner.current')
+          return resultEnvelope(key, state === 'missing' ? null : ownerView);
+        if (state === 'disconnected') vi.stubGlobal('__keecoNativeBridge', undefined);
+        return resultEnvelope(key, { ok: false, status: 401, code: 'peer_local_auth_required' });
+      });
+      markSessionPresent();
+      const challenge = vi.fn();
+      const stop = onAuthChallenge(challenge);
+      try {
+        await expect(
+          apiCommand('/api/v1/connectors/devices/lan/nearby-verify', {
+            candidates: [{ address: '192.0.2.20', port: 4311 }]
+          })
+        ).rejects.toMatchObject({
+          status: 401,
+          body: { error: { code: 'peer_local_auth_required' } }
+        });
+        expect(fetch).not.toHaveBeenCalled();
+        expect(calls.map(({ operation }) => operation)).toEqual([
+          'host.describe',
+          'peer.command',
+          ...(state === 'disconnected' ? [] : ['owner.current'])
+        ]);
+        expect(getSessionFlag()).toBe(state !== 'missing');
+        if (state === 'missing') expect(challenge).toHaveBeenCalledExactlyOnceWith('expired');
+        else expect(challenge).not.toHaveBeenCalled();
+      } finally {
+        stop();
+        markSessionAbsent();
+        clearSessionHint();
+      }
+    }
+  );
 
   it('a view without the owner projection answers typed unavailability, not a guessed user', async () => {
     installCarrier((call, key) =>
