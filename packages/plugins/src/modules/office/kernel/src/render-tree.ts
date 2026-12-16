@@ -75,6 +75,10 @@ export interface DisplayLine {
   color: string;
   width: number;
   dash?: string | undefined;
+  /** a:ln@cap: 'round' | 'square' | 'flat'. */
+  cap?: 'round' | 'square' | 'flat' | undefined;
+  /** a:ln join element: 'round' (a:round), 'bevel' (a:bevel) or 'miter' (a:miter). */
+  join?: 'round' | 'bevel' | 'miter' | undefined;
 }
 
 export interface DisplayItem {
@@ -536,10 +540,23 @@ function parseLine(parent: XmlElement | undefined, theme: ThemeContext): Display
   const dash = directChildren(ln, NS.drawing, 'prstDash')[0];
   const dashValue = dash && attr(dash, 'val');
   const pattern = dashValue === undefined ? undefined : DASH_PATTERNS[dashValue];
+  // a:ln@cap is 'rnd' | 'sq' | 'flat'; map to the CSS stroke-linecap names.
+  const CAP: Record<string, NonNullable<DisplayLine['cap']>> = {
+    rnd: 'round',
+    sq: 'square',
+    flat: 'flat'
+  };
+  const cap = CAP[attr(ln, 'cap') ?? ''];
+  // The line join is a child element: a:round / a:bevel / a:miter.
+  const join = (['round', 'bevel', 'miter'] as const).find(
+    (name) => directChildren(ln, NS.drawing, name).length > 0
+  );
   return {
     color,
     width: Math.max(0.5, px(Number(attr(ln, 'w') ?? '12700'))),
-    ...(pattern ? { dash: pattern } : {})
+    ...(pattern ? { dash: pattern } : {}),
+    ...(cap ? { cap } : {}),
+    ...(join ? { join } : {})
   };
 }
 
