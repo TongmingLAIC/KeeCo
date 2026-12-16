@@ -9,6 +9,7 @@ import { dirname, join, isAbsolute } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createInterface } from 'node:readline';
 import { deliveredSummary, refusedImageHostsNotice } from './refused-image-hosts.mjs';
+import { clipProgressText } from './progress-text.mjs';
 const exec = promisify(execFile);
 const root = fileURLToPath(new URL('../', import.meta.url));
 const digest = (data) => createHash('sha256').update(data).digest('hex');
@@ -544,7 +545,7 @@ export async function createPluginEngine({ configuration }) {
           // Progress text is capped at 240 characters. The full guidance stays
           // on structuredContent, which is what the assistant actually reads;
           // a rejected progress note must not replace that guidance.
-          const progressText = guidance.length <= 240 ? guidance : guidance.slice(0, 239) + '…';
+          const progressText = clipProgressText(guidance);
           await host
             .call('progress.report', { stage: 'failed', message: progressText })
             .catch(() => {});
