@@ -39,11 +39,11 @@
 }
 
 .app-app-sidebar.is-resizing .app-app-sidebar-resizer {
-  background: var(--keeco-color-primary, #4f46e5);
+  background: var(--keeco-color-primary);
   opacity: 0.25;
 }
 
-@media (max-width: 800px) {
+@media (max-width: 767px) {
   .app-app-sidebar-resizer {
     display: none;
   }

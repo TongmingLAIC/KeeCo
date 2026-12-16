@@ -40,6 +40,7 @@ const mobileIcons: Partial<Record<string, SpectrumIconName>> = {
   capabilities: 'agent',
   automation: 'workflow'
 };
+import { materialsPanelHref } from './materialsPanel';
 
 export function WorkspaceMobileNav({
   entries,
@@ -70,6 +71,10 @@ export function WorkspaceMobileNav({
   const guardLink = (event: MouseEvent<HTMLAnchorElement>) => {
     if (!beforeNavigate()) event.preventDefault();
   };
+  // The 资料 entry opens the session window's materials main tab directly
+  // instead of the retired /files surface's redirect hop.
+  const entryDestination = (key: string, href: string) =>
+    key === 'resources' ? materialsPanelHref(href, '') : href;
   const returnTo = sessionReturnPath(location.state?.sessionReturnTo);
   const params = new URLSearchParams(location.search);
   const device = params.get(/^\/session\//.test(location.pathname) ? 'device' : 'homeDevice') ?? '';
@@ -166,8 +171,8 @@ export function WorkspaceMobileNav({
                   if (scoped || key === 'capabilities') navigate(destination);
                   else if (key === 'home' && (active || retained?.location.state?.newConversation))
                     navigate(home);
-                  else if (retained) activateApplication(retained.id, href);
-                  else navigate(href);
+                  else if (retained) activateApplication(retained.id, entryDestination(key, href));
+                  else navigate(entryDestination(key, href));
                 }}
               >
                 <span className="mobile-menu-artwork">
