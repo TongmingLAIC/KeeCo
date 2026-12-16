@@ -240,6 +240,11 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   const categoryAxisStrokeWidth =
     ((chart.categoryAxisLineWidth ?? chart.axisLineWidth ?? 1) * 4) / 3;
   const gridStrokeWidth = ((chart.gridlineWidth ?? 0.5) * 4) / 3;
+  const axisDash = chart.axisLineDash ? ` stroke-dasharray="${chart.axisLineDash}"` : '';
+  const categoryAxisDash = chart.categoryAxisLineDash
+    ? ` stroke-dasharray="${chart.categoryAxisLineDash}"`
+    : '';
+  const gridDash = chart.gridlineDash ? ` stroke-dasharray="${chart.gridlineDash}"` : '';
   const areaId = `chart-area-${Math.round(item.x)}-${Math.round(item.y)}-${Math.round(item.width)}-${Math.round(item.height)}`;
   const areaRadius = chart.roundedCorners
     ? Math.min(8, Math.min(item.width, item.height) * 0.06)
@@ -308,25 +313,30 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       if (horizontal) {
         const px = x + fraction(tick) * w;
         if (chart.valueAxis?.showGridlines !== false && tick !== axisScale.min) {
-          body += `<line x1="${px.toFixed(2)}" y1="${y.toFixed(2)}" x2="${px.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${gridStroke}" stroke-width="${gridStrokeWidth.toFixed(2)}"/>`;
+          body += `<line x1="${px.toFixed(2)}" y1="${y.toFixed(2)}" x2="${px.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${gridStroke}" stroke-width="${gridStrokeWidth.toFixed(2)}"${gridDash}/>`;
         }
         if (chart.valueAxis?.visible !== false) {
-          body += `<line x1="${px.toFixed(2)}" y1="${(y + h).toFixed(2)}" x2="${px.toFixed(2)}" y2="${(y + h + 4).toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"/><text x="${px.toFixed(2)}" y="${(y + h + geometry.axisPx * 1.1).toFixed(2)}" text-anchor="middle" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick)}</text>`;
+          body += `<line x1="${px.toFixed(2)}" y1="${(y + h).toFixed(2)}" x2="${px.toFixed(2)}" y2="${(y + h + 4).toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"${axisDash}/><text x="${px.toFixed(2)}" y="${(y + h + geometry.axisPx * 1.1).toFixed(2)}" text-anchor="middle" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick)}</text>`;
         }
       } else {
         const py = y + h * (1 - fraction(tick));
         if (chart.valueAxis?.showGridlines !== false && tick !== axisScale.min) {
-          body += `<line x1="${x.toFixed(2)}" y1="${py.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${py.toFixed(2)}" stroke="${gridStroke}" stroke-width="${gridStrokeWidth.toFixed(2)}"/>`;
+          body += `<line x1="${x.toFixed(2)}" y1="${py.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${py.toFixed(2)}" stroke="${gridStroke}" stroke-width="${gridStrokeWidth.toFixed(2)}"${gridDash}/>`;
         }
         if (chart.valueAxis?.visible !== false) {
-          body += `<line x1="${(x - 4).toFixed(2)}" y1="${py.toFixed(2)}" x2="${x.toFixed(2)}" y2="${py.toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"/><text x="${(x - geometry.axisGap).toFixed(2)}" y="${(py + geometry.axisPx * 0.35).toFixed(2)}" text-anchor="end" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick)}</text>`;
+          body += `<line x1="${(x - 4).toFixed(2)}" y1="${py.toFixed(2)}" x2="${x.toFixed(2)}" y2="${py.toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"${axisDash}/><text x="${(x - geometry.axisGap).toFixed(2)}" y="${(py + geometry.axisPx * 0.35).toFixed(2)}" text-anchor="end" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick)}</text>`;
         }
       }
     }
-    const leftLine = `<line x1="${x.toFixed(2)}" y1="${y.toFixed(2)}" x2="${x.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"/>`;
-    const bottomLine = `<line x1="${x.toFixed(2)}" y1="${(y + h).toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${categoryAxisStroke}" stroke-width="${categoryAxisStrokeWidth.toFixed(2)}"/>`;
     // A column chart's value axis is the left line and its category axis the
-    // bottom one; a bar chart is the reverse. A deleted axis drops its line.
+    // bottom one; a bar chart is the reverse. Each axis carries its own dash,
+    // and a deleted axis drops its line.
+    const valueLeftLine = `<line x1="${x.toFixed(2)}" y1="${y.toFixed(2)}" x2="${x.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"${axisDash}/>`;
+    const valueBottomLine = `<line x1="${x.toFixed(2)}" y1="${(y + h).toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"${axisDash}/>`;
+    const categoryLeftLine = `<line x1="${x.toFixed(2)}" y1="${y.toFixed(2)}" x2="${x.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${categoryAxisStroke}" stroke-width="${categoryAxisStrokeWidth.toFixed(2)}"${categoryAxisDash}/>`;
+    const categoryBottomLine = `<line x1="${x.toFixed(2)}" y1="${(y + h).toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${categoryAxisStroke}" stroke-width="${categoryAxisStrokeWidth.toFixed(2)}"${categoryAxisDash}/>`;
+    const leftLine = chart.kind === 'bar' ? categoryLeftLine : valueLeftLine;
+    const bottomLine = chart.kind === 'bar' ? valueBottomLine : categoryBottomLine;
     const valueAxisVisible = chart.valueAxis?.visible !== false;
     const leftVisible = chart.kind === 'bar' ? showCategoryAxis : valueAxisVisible;
     const bottomVisible = chart.kind === 'bar' ? valueAxisVisible : showCategoryAxis;
