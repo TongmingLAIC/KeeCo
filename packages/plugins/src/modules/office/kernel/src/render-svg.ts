@@ -816,13 +816,16 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         });
       }
       if (chart.kind === 'line' && chart.showMarkers !== false) {
-        // Default diameter 8px (the renderer's long-standing r=4 circle).
-        const markerSize = chart.markerSizePt !== undefined ? (chart.markerSizePt * 4) / 3 : 8;
+        // Each series keeps its own c:marker/c:symbol and c:size, falling back
+        // to the chart-level style. Default diameter 8px (r=4 circle).
+        const seriesMarkerSize = series.markerSizePt ?? chart.markerSizePt;
+        const markerSize = seriesMarkerSize !== undefined ? (seriesMarkerSize * 4) / 3 : 8;
+        const markerSymbol = series.markerSymbol ?? chart.markerSymbol;
         // A blank in gap/span mode has no point to mark.
         for (const segment of segments) {
           for (const point of segment) {
             body += markerShape(
-              chart.markerSymbol,
+              markerSymbol,
               markerSize,
               point.x,
               point.y,

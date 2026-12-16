@@ -161,6 +161,10 @@ export interface DisplayChart {
     outlineWidth?: number | undefined;
     /** c:marker/c:spPr fill: the marker's own colour, distinct from the line. */
     markerColor?: string | undefined;
+    /** c:marker/c:symbol@val on this series; falls back to the chart-level symbol. */
+    markerSymbol?: string | undefined;
+    /** c:marker/c:size@val on this series, in points. */
+    markerSizePt?: number | undefined;
     /** c:smooth: draw the line as a smooth curve through its points. Absent
      *  and false keep straight segments. */
     smooth?: boolean | undefined;
@@ -600,6 +604,13 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
       const marker = directChildren(series, NS.chart, 'marker')[0];
       const markerProps = marker && directChildren(marker, NS.chart, 'spPr')[0];
       const markerFill = markerProps && directChildren(markerProps, NS.drawing, 'solidFill')[0];
+      const seriesMarkerSymbol = marker && directChildren(marker, NS.chart, 'symbol')[0];
+      const seriesMarkerSymbolName = seriesMarkerSymbol
+        ? attr(seriesMarkerSymbol, 'val')
+        : undefined;
+      const seriesMarkerSize = marker
+        ? numberValue(directChildren(marker, NS.chart, 'size')[0])
+        : undefined;
       const colorNode = fill ?? lineFill ?? markerFill;
       const color =
         colorNode && attr(elementsByNs(colorNode, NS.drawing, 'srgbClr')[0] ?? colorNode, 'val');
@@ -639,6 +650,8 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
         ...(outlineColor ? { outlineColor } : {}),
         ...(width ? { outlineWidth: Number(width) / 12700 } : {}),
         ...(markerColor ? { markerColor } : {}),
+        ...(seriesMarkerSymbolName ? { markerSymbol: seriesMarkerSymbolName } : {}),
+        ...(seriesMarkerSize !== undefined ? { markerSizePt: seriesMarkerSize } : {}),
         ...(alpha !== undefined ? { alpha } : {}),
         ...(smooth !== undefined ? { smooth } : {})
       };
