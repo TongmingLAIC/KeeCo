@@ -2,6 +2,10 @@ import {
   resolvePluginStdioContributions,
   type PluginStdioContribution
 } from '@keeco/plugins/composition';
+import type { CredentialStore } from '@keeco/credentials';
+import { openSqliteAuthorizationAuditStore } from '@keeco/identity';
+import { MemoryConsoleStore } from './memory-library-console-store.js';
+import type { LocalActor } from './app-core.js';
 import { createPluginTarget } from '@keeco/agent-runtime';
 import type { ArtifactService } from '@keeco/artifacts';
 import type { AppConfig } from '@keeco/config';
@@ -46,6 +50,8 @@ export async function openLocalStandardPlugins(options: {
   artifacts: ArtifactService;
   config: AppConfig;
   secrets(): Promise<SecretsBox>;
+  credentials: CredentialStore | null;
+  consoleOwner(): Promise<LocalActor | null>;
   authorize(actor: { tenantId: string; userId: string }): Promise<boolean>;
   resolveHttpEndpoint?: NonNullable<
     import('@keeco/protocol-mcp').InstalledMcpOptions['resolveHttpPeer']
@@ -60,6 +66,13 @@ export async function openLocalStandardPlugins(options: {
   const { app, database, config } = options;
   if (!config.personal) throw new Error('Personal plugin data root required');
   const store = await openSqliteInstalledMcpStore(database);
+  const memoryConsole = options.credentials
+    ? new MemoryConsoleStore(
+        options.credentials,
+        options.secrets,
+        await openSqliteAuthorizationAuditStore(database)
+      )
+    : undefined;
   const intents = await openSqliteMcpIntentStore(database);
   const decisions = new McpInputDecisionRegistry(
     64,
@@ -334,7 +347,14 @@ export async function openLocalStandardPlugins(options: {
     },
     setService(current: StandardPluginService) {
       service = current;
-      session = new StandardMcpSession(current, owner, store, target, config.runtime.workspaceId);
+      session = new StandardMcpSession(
+        current,
+        owner,
+        store,
+        target,
+        config.runtime.workspaceId,
+        memoryConsole
+      );
     },
     async mount(cordisCatalog: CordisCatalogReader) {
       const standard = requireService();
@@ -360,7 +380,17 @@ export async function openLocalStandardPlugins(options: {
               : null;
           },
           'trusted-local',
-          await openExperienceIds(database)
+          await openExperienceIds(database),
+          async (request, actor) => {
+            const authenticated = request.localActor;
+            const current = await options.consoleOwner();
+            return current &&
+              authenticated?.ownerId === current.ownerId &&
+              actor.tenantId === current.tenantId &&
+              actor.subjectId === current.userId
+              ? current.ownerId
+              : null;
+          }
         );
       options.product.mcpAdmin({
         owner,

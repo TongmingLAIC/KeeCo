@@ -3,7 +3,7 @@ kind: Model
 metadata:
   namespace: keeco
   name: volcengine-ark
-  version: 0.1.0
+  version: 0.2.0
   title: 火山引擎方舟
   i18n: { en-US: { title: Volcano Engine Ark } }
 spec:
@@ -121,6 +121,11 @@ spec:
           protocol: ark.multimodal.embeddings
           operations: { model.embed: 1.0.0 }
           discovery: { mode: manual }
+        text:
+          endpoint: standard
+          protocol: openai.embeddings
+          operations: { model.embed: 1.0.0 }
+          discovery: { mode: manual }
     image:
       routes:
         generate:
@@ -128,6 +133,15 @@ spec:
           protocol: openai.images.generations
           operations: { model.image.generate: 1.0.0 }
           discovery: { mode: manual }
+        edit:
+          endpoint: standard
+          protocol: openai.images.edits
+          operations: { model.image.edit: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: ark.seedream
+            module: adapter.js
+            path: /images/generations
     audio:
       routes:
         seed-audio:
@@ -142,3 +156,72 @@ spec:
           protocol: ark.video
           operations: { model.video.generate: 1.0.0 }
           discovery: { mode: manual }
+    extension:
+      routes:
+        tools:
+          endpoint: standard
+          protocol: model.extension
+          operations:
+            model.ark.tokenize: 1.0.0
+            model.ark.seed3d: 1.0.0
+          discovery: { mode: manual }
+          adapter:
+            protocol: ark.tools
+            module: adapter.js
+            path: /tokenization
+            poll:
+              path: /contents/generations/tasks
+              method: GET
+              intervalMs: 5000
+              maxAttempts: 60
+          operationSchemas:
+            model.ark.tokenize:
+              description: 计算文本的 token 数并返回 token ID。
+              input:
+                type: object
+                properties:
+                  text:
+                    type: string
+                    minLength: 1
+                    maxLength: 65536
+                required:
+                  - text
+                additionalProperties: false
+              output:
+                type: object
+                properties:
+                  total_tokens:
+                    type: integer
+                    minimum: 0
+                  token_ids:
+                    type: array
+                    items:
+                      type: integer
+                      minimum: 0
+                required:
+                  - total_tokens
+                  - token_ids
+                additionalProperties: false
+            model.ark.seed3d:
+              description: 使用 Seed3D 将可公开访问的 HTTPS 图片转换为 3D 文件，返回临时下载链接。
+              path: /contents/generations/tasks
+              input:
+                type: object
+                properties:
+                  image_url:
+                    type: string
+                    minLength: 1
+                    maxLength: 4096
+                required:
+                  - image_url
+                additionalProperties: false
+              output:
+                type: object
+                properties:
+                  file_url:
+                    type: string
+                    minLength: 1
+                    maxLength: 8192
+                required:
+                  - file_url
+                additionalProperties: false

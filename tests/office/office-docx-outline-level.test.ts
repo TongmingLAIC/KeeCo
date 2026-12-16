@@ -22,9 +22,7 @@ function outlineOf(source: Uint8Array, blockId: string): number | undefined {
 it('writes a paragraph outline level and reads it back', () => {
   const source = engine.create('大纲', 'blank').document;
   const blockId = firstParagraphId(source);
-  const result = engine.apply(source, [
-    { type: 'setParagraphStyle', blockId, outlineLevel: 1 }
-  ]);
+  const result = engine.apply(source, [{ type: 'setParagraphStyle', blockId, outlineLevel: 1 }]);
   expect(outlineOf(result.document, blockId)).toBe(1);
 
   // Setting level 9 demotes it back to body text.

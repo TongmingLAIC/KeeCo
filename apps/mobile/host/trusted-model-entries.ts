@@ -1,9 +1,10 @@
-import { ModelAuthorityError } from '@keeco/agent-runtime/portable';
+import { mobileModelDefaultSaveSchema, mobileModelSettingsSaveSchema } from '@keeco/contracts';
 import { RouteError } from '@keeco/contracts/host-route';
-import { trustedRouteEntry } from './trusted-route-entry.js';
-import { isConnectedModel } from '@keeco/execution-plane/portable';
+import { refused, trustedRouteEntry } from './trusted-route-entry.js';
+import { isConnectedModel, modelCatalogRouteFailure } from '@keeco/execution-plane/portable';
 import {
-  CatalogError,
+  invalidModelCatalogRequest,
+  saveModelPreferenceRoute,
   availableModelsRoute,
   defaultModelRoute,
   modelCheckRoute,
@@ -55,38 +56,10 @@ function failInvalid(detail: string): never {
   throw new TrustedEntryFailure('trusted_payload_invalid', detail);
 }
 
-/**
- * The model domain's typed refusal — desktop route parity. Like the
- * connection lane's refusals, it crosses as the entry's OWN result (never a
- * generic `trusted_entry_failed` throw) so the transport answers the SAME
- * status and code the desktop model routes do.
- */
-interface TrustedModelRefusal {
-  ok: false;
-  code: string;
-  status: number;
-  message: string;
-}
+type TrustedModelRefusal = ReturnType<typeof refused>;
 
-/**
- * The service's/registrar's OWN verdict, crossed as that typed refusal
- * result: CatalogError keeps its own status+code; a ModelAuthority failure is
- * an authorization verdict (403) or an availability conflict (409). Anything
- * else propagates unchanged — the entry invents no policy.
- */
 function refusalOf(error: unknown): TrustedModelRefusal {
-  if (error instanceof ModelAuthorityError) {
-    return {
-      ok: false,
-      code: error.code,
-      status: error.code === 'model_not_authorized' ? 403 : 409,
-      message: error.message
-    };
-  }
-  if (error instanceof CatalogError) {
-    return { ok: false, code: error.code, status: error.httpStatus, message: error.message };
-  }
-  throw error;
+  return refused(modelCatalogRouteFailure(error));
 }
 
 /**
@@ -164,15 +137,11 @@ export function buildTrustedModelEntries(
     };
   };
 
-  const invalid = {
-    ok: false as const,
-    status: 400,
-    code: 'modelhub_invalid_request',
-    message: 'Request body failed validation'
-  };
-  const catalogContext = async (): Promise<ModelCatalogRouteContext> => {
-    const owner = await requireOwner();
-    const chat = services();
+  const invalid = refused(invalidModelCatalogRequest());
+  const catalogContext = (
+    owner: ModelOwnerPrincipal,
+    chat: TrustedChatServices
+  ): ModelCatalogRouteContext => {
     const connected = chat.connectedModels;
     const principal = { tenantId: owner.tenantId, userId: owner.userId };
     return {
@@ -192,7 +161,11 @@ export function buildTrustedModelEntries(
         : {})
     };
   };
-  const catalogMount = { invalid, failure: refusalOf, context: catalogContext };
+  const catalogMount = {
+    invalid,
+    failure: refusalOf,
+    context: async () => catalogContext(await requireOwner(), services())
+  };
   const optionalObject = {
     safeParse: (raw: unknown) =>
       raw === null || raw === undefined
@@ -211,8 +184,25 @@ export function buildTrustedModelEntries(
   });
   const modelDefaultSave = trustedRouteEntry(saveDefaultModelRoute, {
     ...catalogMount,
-    payload: optionalObject
+    payload: mobileModelDefaultSaveSchema
   });
+  const savePreference = trustedRouteEntry(saveModelPreferenceRoute, {
+    ...catalogMount,
+    payload: {
+      safeParse(raw) {
+        const parsed = mobileModelSettingsSaveSchema.safeParse(raw);
+        if (!parsed.success) failInvalid('model.settings.save invalid payload');
+        return parsed;
+      }
+    },
+    request: (payload) => ({ body: { ...payload, modelScope: 'personal' } })
+  });
+  const modelSettingsSave: TrustedEntryHandler = async (raw) => {
+    const result = await savePreference(raw);
+    if (!isObject(result) || !isObject(result['data'])) return result;
+    const { defaultModelId, defaultModelName } = result['data'];
+    return { defaultModelId, defaultModelName };
+  };
 
   const modelCheck = trustedRouteEntry<ModelCheckRouteContext>(modelCheckRoute, {
     payload: {
@@ -222,10 +212,11 @@ export function buildTrustedModelEntries(
     failure: refusalOf,
     async context() {
       const owner = await requireOwner();
-      const connected = services().connectedModels;
+      const chat = services();
+      const connected = chat.connectedModels;
       return {
         caller: [owner.ownerId, owner.tenantId, owner.userId],
-        defaults: async () => defaultModelRoute.handler(await catalogContext()),
+        defaults: () => defaultModelRoute.handler(catalogContext(owner, chat)),
         // An enterprise model is governed by its connection. This host has no
         // quota, usage or trace authority for a personal provider call.
         checker: (identifier) =>
@@ -303,6 +294,7 @@ export function buildTrustedModelEntries(
     ['model.check', modelCheck],
     ['model.default.get', modelDefaultGet],
     ['model.default.save', modelDefaultSave],
+    [saveModelPreferenceRoute.operation, modelSettingsSave],
     ['runtime.modes', runtimeModes],
     ['agent.catalog', agentCatalog]
   ]);

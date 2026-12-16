@@ -3,9 +3,10 @@ import { postgresEngine } from '@keeco/storage';
 import { registerServiceMonitorRoutes } from '../apps/api/src/ops-service-monitor.js';
 import { PgDatabaseMonitor } from '@keeco/storage';
 import Fastify, { type FastifyInstance } from 'fastify';
-import type { Pool } from 'pg';
+import type { Pool, QueryConfig } from 'pg';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { registerOpsRoutes } from '../apps/api/src/ops.js';
+import { queryText } from './helpers/bounded-test-database.js';
 
 const apps: FastifyInstance[] = [];
 afterEach(async () => {
@@ -32,8 +33,8 @@ describe('operations failure and receipt boundaries', () => {
   it.each(['runs', 'audit'])(
     'does not disguise %s read failures as empty state',
     async (failure) => {
-      const query = vi.fn(async (sql: string) => {
-        if (failure === 'runs' || sql.includes('ops_audit_trail'))
+      const query = vi.fn(async (sql: string | QueryConfig) => {
+        if (failure === 'runs' || queryText(sql).includes('ops_audit_trail'))
           throw new Error('private database detail');
         return { rows: [] };
       });

@@ -26,6 +26,7 @@ import { ExecutionCapacity, ExecutionCapacityExceededError } from '@keeco/agent-
 import {
   AgentRunBridge,
   MissingSessionPersistenceError,
+  needsSessionPlugins,
   type AgentRunStartInput,
   type BridgedAgentRun,
   type BridgeApprovals,
@@ -38,9 +39,10 @@ import type {
   SessionPluginLifecycleSource
 } from './session-plugin-lifecycle.js';
 import type { RunLedgerPort } from '@keeco/harness';
-import { isRunInputAccepted, isRunInputProcessed, waitingHumanDecision } from '@keeco/harness';
+import { isRunInputAccepted, isRunInputProcessed } from '@keeco/harness';
 
 export interface RunOrchestratorOptions {
+  readonly timing?: import('@keeco/contracts').MonitorTimingSink;
   readonly preparation?: BridgeToolPreparation;
   readonly maxConcurrentRuns?: number;
   readonly onReleased?: (runId: string) => void;
@@ -51,10 +53,6 @@ export interface RunOrchestratorOptions {
   readonly restoreBrowserPage?: AgentRunStartInput['restoreBrowserPage'];
   readonly plainReplyContinuation?: AgentRunStartInput['plainReplyContinuation'];
   readonly completionGuard?: (runId: string) => Promise<string | undefined>;
-  readonly decisionSetup?: (
-    agent: import('@keeco/harness/runtime/agent').Agent,
-    runId: string
-  ) => Promise<void>;
   readonly decisionIdle?: (
     agent: import('@keeco/harness/runtime/agent').Agent,
     runId: string
@@ -171,6 +169,10 @@ export class AgentRunOrchestrator {
     this.fallbackCapacity = new ExecutionCapacity(options.maxConcurrentRuns ?? 4);
   }
 
+  canServeBinding(binding: NonNullable<AgentRunStartInput['executionBinding']>): boolean {
+    return !!this.options.sessionPlugins || !needsSessionPlugins(binding);
+  }
+
   /**
    * Select the run's path — and, for the bridge path, atomically claim the
    * run and create the agent under the sealed publication pin (F02.1). The
@@ -228,7 +230,18 @@ export class AgentRunOrchestrator {
       const capacity = this.options.executionSlots ?? this.fallbackCapacity;
       const release = capacity.tryAcquire();
       if (!release) throw new ExecutionCapacityExceededError();
-      const slot = new RunExecutionSlot(capacity, release, this.options.onCapacityAvailable);
+      const slot = new RunExecutionSlot(
+        capacity,
+        release,
+        this.options.onCapacityAvailable,
+        (startedAt) =>
+          this.options.timing?.({
+            runId,
+            phase: 'queue',
+            startedAt,
+            elapsedMs: Date.now() - startedAt
+          })
+      );
       this.slots.set(runId, slot);
       pending = bridge
         .start({
@@ -270,8 +283,10 @@ export class AgentRunOrchestrator {
     run: BridgedAgentRun,
     onSettled?: RunSettlementCallback
   ) {
-    if (onSettled) {
+    if (!onSettled) return;
+    await this.handoff(runId, run, async () => {
       this.settlementCallbacks.set(runId, onSettled);
+      if (this.armedSettlement.has(runId)) return true;
       // F02.3 arming rule for resumed runs (P05 vocabulary; P06 loop path):
       // bridge.start already reconciled every deliverable input — the
       // unconfirmed ones are now ACCEPTED (their user/message event committed
@@ -285,7 +300,8 @@ export class AgentRunOrchestrator {
       const inputs = await this.options.ledger.loadRunInputs(runId);
       if (inputs.some((row) => isRunInputAccepted(row) || isRunInputProcessed(row)))
         this.armSettlement(runId, run, onSettled);
-    }
+      return true;
+    });
   }
 
   /**
@@ -305,8 +321,7 @@ export class AgentRunOrchestrator {
   ): Promise<boolean> {
     const run = this.bridged.get(runId);
     if (!run) return false;
-    return this.withRunOperation(run, async () => {
-      if (this.closing || this.bridged.get(runId) !== run || this.releasing.has(run)) return false;
+    return this.handoff(runId, run, async () => {
       const bridge = this.ensureBridge()?.bridge;
       if (!bridge) return false;
       const status = await bridge.deliver(run, inputId, text, mode);
@@ -315,6 +330,35 @@ export class AgentRunOrchestrator {
       if (callback) this.armSettlement(runId, run, callback);
       return true;
     });
+  }
+
+  private async handoff(runId: string, run: BridgedAgentRun, work: () => Promise<boolean>) {
+    let release = false;
+    try {
+      return await this.withRunOperation(run, async () => {
+        if (this.closing || this.bridged.get(runId) !== run || this.releasing.has(run))
+          return false;
+        let delivered = false;
+        try {
+          delivered = await work();
+          return delivered;
+        } finally {
+          // Without a watcher, a failed handoff leaves a renewing writer invisible
+          // to adoption. Close admission here, then dispose outside the queue.
+          if (
+            !delivered &&
+            this.settlementCallbacks.has(runId) &&
+            !this.armedSettlement.has(runId) &&
+            !this.releasing.has(run)
+          ) {
+            this.releasing.add(run);
+            release = true;
+          }
+        }
+      });
+    } finally {
+      if (release) await this.releaseRun(runId, run);
+    }
   }
 
   private async withRunOperation<T>(run: BridgedAgentRun, work: () => Promise<T>): Promise<T> {
@@ -371,7 +415,6 @@ export class AgentRunOrchestrator {
 
   private async settle(runId: string, armed: SettlementWatch): Promise<void> {
     if (!this.currentWatch(runId, armed)) return;
-    let waitingForHuman = false;
     try {
       // A retry must also retry flush/processing acknowledgements. New input
       // may have arrived while a prior settlement attempt backed off.
@@ -390,23 +433,16 @@ export class AgentRunOrchestrator {
           // F03: the immutable claim-time fence — settlement verifies the hold
           // before projecting any terminal status (writer-lost blocks).
           await this.options.decisionIdle?.(armed.run.agent, runId);
-          if (waitingHumanDecision(armed.run.agent)) {
-            waitingForHuman = true;
-            this.releasing.add(armed.run);
-            return true;
-          }
-          const decisionSeq = armed.run.agent.session.seq;
           const end = armed.run.agent.session
             .workingEvents()
             .findLast(
               (event) =>
-                event.type === 'decision/settled' ||
-                (event.type === 'turn/end' &&
-                  ['completed', 'error', 'blocked', 'max-tokens'].includes(event.data.reason.kind))
+                event.type === 'turn/end' &&
+                ['completed', 'error', 'blocked', 'max-tokens'].includes(event.data.reason.kind)
             );
           const completionFailure = await this.options.completionGuard?.(runId);
           if (!this.currentWatch(runId, armed)) return true;
-          if (armed.run.agent.status !== 'idle' || armed.run.agent.session.seq !== decisionSeq)
+          if (armed.run.agent.status !== 'idle' || armed.run.agent.session.seq !== seq)
             return false;
           await armed.callback(runId, {
             writerFence: armed.run.ownership.writerFence,
@@ -424,11 +460,9 @@ export class AgentRunOrchestrator {
                 ? { controlFailure: 'provider_truncated', failureCode: 'provider_truncated' }
                 : end?.type === 'turn/end' && end.data.reason.kind === 'blocked'
                   ? { controlFailure: end.data.reason.reason ?? 'execution_blocked' }
-                  : end?.type === 'decision/settled' && end.data.outcome === 'error'
-                    ? { controlFailure: end.data.reason ?? 'human_decision_failed' }
-                    : completionFailure
-                      ? { controlFailure: completionFailure }
-                      : {})
+                  : completionFailure
+                    ? { controlFailure: completionFailure }
+                    : {})
           });
           if (this.currentWatch(runId, armed)) this.releasing.add(armed.run);
           return true;
@@ -481,7 +515,7 @@ export class AgentRunOrchestrator {
     this.settlementFailures.delete(runId);
     // P11/V94: the callback returned — the run reached a terminal projection
     // (or another holder took it), so its still-pending asks can never apply.
-    if (!waitingForHuman) await this.convergePendingApprovals(runId);
+    await this.convergePendingApprovals(runId);
     // F03: release stops the renew timer — a settled run never renews its
     // lease forever. A failed release is recorded, not swallowed.
     await this.releaseRun(runId, armed.run).catch((error: unknown) => {
@@ -500,6 +534,15 @@ export class AgentRunOrchestrator {
   /** Settlement failures surfaced for diagnostics and tests (F03.2). */
   settlementDiagnostics(): ReadonlyMap<string, SettlementFailureRecord> {
     return new Map(this.settlementFailures);
+  }
+
+  retryModel(
+    runId: string,
+    attemptId: string,
+    binding: NonNullable<AgentRunStartInput['executionBinding']>
+  ): boolean {
+    const run = this.bridged.get(runId);
+    return !!run && !this.releasing.has(run) && run.retryModel?.(attemptId, binding) === true;
   }
 
   /**
@@ -655,10 +698,10 @@ export class AgentRunOrchestrator {
         this.options.approvals,
         this.options.preview,
         this.options.sessionPlugins,
-        this.options.decisionSetup,
         this.options.preparation,
         this.options.committedModel,
-        this.options.pluginLifecycle
+        this.options.pluginLifecycle,
+        this.options.timing
       )
     };
     // Detach the previous generation's dispatch listener eagerly; its

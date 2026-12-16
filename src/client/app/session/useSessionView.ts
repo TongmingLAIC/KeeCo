@@ -85,6 +85,7 @@ export interface SessionSubmitInput {
   externalProjectGrantId?: string;
   agentId?: string;
   agentInstallationId?: string;
+  agentInstallationRevisionId?: string;
   agentDebug?: import('@keeco/contracts').AgentSessionDebugReference;
   knowledgeBaseIds?: string[];
   documentReferences?: SessionDocumentReference[];
@@ -1029,7 +1030,12 @@ export function useSessionView(
             : {}),
           ...(input.agentId ? { agentId: input.agentId } : {}),
           ...(input.agentId && input.agentInstallationId
-            ? { agentInstallationId: input.agentInstallationId }
+            ? {
+                agentInstallationId: input.agentInstallationId,
+                ...(input.agentInstallationRevisionId
+                  ? { agentInstallationRevisionId: input.agentInstallationRevisionId }
+                  : {})
+              }
             : {}),
           ...(input.agentDebug ? { agentDebug: input.agentDebug } : {}),
           ...(input.knowledgeBaseIds?.length ? { knowledgeBaseIds: input.knowledgeBaseIds } : {}),

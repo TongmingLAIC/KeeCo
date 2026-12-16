@@ -5,67 +5,77 @@ import {
   type DocumentContentStore
 } from '@keeco/document';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { Pool, QueryResultRow } from 'pg';
-import { z } from 'zod';
+import type { Pool } from 'pg';
+import {
+  personalWorkspaceSearchSources,
+  workspaceSearchRoute,
+  type SearchRow,
+  type WorkspaceSearchInput,
+  type WorkspaceSearchResult,
+  type WorkspaceSearchSource
+} from '@keeco/contracts/workspace-search';
+export type {
+  SearchRow,
+  WorkspaceSearchInput,
+  WorkspaceSearchCategory,
+  WorkspaceSearchResult,
+  WorkspaceSearchSource
+} from '@keeco/contracts/workspace-search';
 import { PluginUnavailableError } from './plugin-errors.js';
 import { listedPublication } from './file-publications.js';
 import { pgExecutor } from '@keeco/storage';
-
-const requestSchema = z.object({
-  language: z.enum(['zh', 'en']).default('zh'),
-  query: z.string().trim().max(120).default(''),
-  category: z
-    .enum([
-      'all',
-      'files',
-      'projects',
-      'knowledge',
-      'sessions',
-      'matters',
-      'memory',
-      'capabilities',
-      'other'
-    ])
-    .default('all'),
-  offset: z.number().int().min(0).max(2000).default(0)
-});
-
-export type WorkspaceSearchInput = z.infer<typeof requestSchema>;
-export interface WorkspaceSearchSource {
-  category: Exclude<WorkspaceSearchCategory, 'all'>;
-  search(query: string, take: number): Promise<SearchRow[]>;
-}
-
-export type WorkspaceSearchCategory = z.infer<typeof requestSchema>['category'];
-export interface WorkspaceSearchResult {
-  id: string;
-  kind: string;
-  category: Exclude<WorkspaceSearchCategory, 'all'>;
-  title: string;
-  excerpt: string;
-  location: string;
-  href: string;
-  updatedAt: string;
-  matchedField: 'title' | 'content';
-}
+import { SqlSessionSearch, type SqlProjects } from '@keeco/session';
+import type { webPluginPolicy } from './web-plugin-policy.js';
 
 type Actor = { tenantId: string; userId: string };
-export type SearchRow = QueryResultRow & {
-  id: string;
-  kind: string;
-  title: string;
-  excerpt: string;
-  location: string;
-  updated_at: Date;
-  matched_field: 'title' | 'content';
-  parent_id?: string;
-  scope?: string;
-};
 type SearchSource = {
-  category: WorkspaceSearchResult['category'];
+  category: Exclude<WorkspaceSearchResult['category'], 'sessions' | 'projects'>;
   sql: string;
   pluginCatalog?: boolean;
 };
+
+interface WebWorkspace {
+  workspaceId: string;
+  projects: SqlProjects;
+  policy: Pick<ReturnType<typeof webPluginPolicy>, 'forSession' | 'withResourceAccess'>;
+}
+
+function webSessionSources(request: FastifyRequest, actor: Actor, workspace?: WebWorkspace) {
+  const proof = request.sessionPrincipal?.accountAuthentication;
+  const withProjects = async <T>(read: () => Promise<T>) => {
+    if (!workspace) throw new PluginUnavailableError('项目');
+    return workspace.policy.withResourceAccess(proof, actor, 'projects', ['projects.read'], read);
+  };
+  return personalWorkspaceSearchSources({
+    projects: (query, take) => withProjects(() => workspace!.projects.search(actor, query, take)),
+    async sessions(query, take) {
+      if (!workspace) throw new PluginUnavailableError('会话');
+      const permission = workspace.policy.forSession(proof);
+      const read = (names: boolean) =>
+        new SqlSessionSearch(workspace.projects, workspace.workspaceId, names).sessions(
+          actor,
+          query,
+          take
+        );
+      const rows = await permission.withPermissions(actor, ['sessions.read'], async () => {
+        let admitted = false;
+        try {
+          return await withProjects(() => {
+            admitted = true;
+            return read(true);
+          });
+        } catch (error) {
+          // A project name can match on its own. Only fall back before a protected read has begun.
+          if (admitted) throw error;
+          return read(false);
+        }
+      });
+      if (rows.length)
+        await permission.withPermissions(actor, ['sessions.read'], async () => undefined);
+      return rows;
+    }
+  });
+}
 
 // Each source applies the same actor restriction as its owning product surface.
 // These bounded live queries avoid a stale search index exposing removed content.
@@ -83,15 +93,6 @@ const automationSearch = `SELECT id, 'automation'::text AS kind, definition->>'n
           AND ($3='' OR strpos(lower(COALESCE(definition->>'name','') || ' ' ||
             COALESCE(definition->>'prompt','')), $3)>0)`;
 const sources: SearchSource[] = [
-  {
-    category: 'projects',
-    sql: `SELECT id, 'project'::text AS kind, name AS title, left(description,180) AS excerpt,
-      '项目'::text AS location, updated_at,
-      CASE WHEN strpos(lower(name),$3)>0 THEN 'title' ELSE 'content' END AS matched_field
-      FROM projects WHERE tenant_id=$1 AND owner_user_id=$2 AND lifecycle<>'deleted'
-        AND ($3='' OR strpos(lower(name || ' ' || description),$3)>0)
-      ORDER BY updated_at DESC,id LIMIT $4 OFFSET $5`
-  },
   {
     category: 'files',
     sql: `
@@ -171,35 +172,6 @@ const sources: SearchSource[] = [
           AND ($3='' OR strpos(lower(d.name), $3)>0 OR ch.content IS NOT NULL)
       )
       SELECT * FROM entries ORDER BY updated_at DESC LIMIT $4 OFFSET $5`
-  },
-  {
-    category: 'sessions',
-    sql: `
-      SELECT s.id, 'session'::text AS kind, s.title,
-        COALESCE(m.content, '') AS excerpt,
-        COALESCE(p.name, CASE WHEN ps.project_id IS NULL THEN '未归入项目' ELSE '会话' END) AS location,
-        s.updated_at,
-        CASE WHEN strpos(lower(s.title), $3)>0 OR strpos(lower(COALESCE(p.name,'')), $3)>0
-          THEN 'title' ELSE 'content' END AS matched_field
-      FROM sessions s
-      JOIN session_memberships member ON member.session_id=s.id AND member.tenant_id=s.tenant_id
-        AND member.principal_type='human' AND member.principal_id=$2 AND member.status='active'
-      LEFT JOIN project_sessions ps ON ps.session_id=s.id AND ps.tenant_id=s.tenant_id
-      LEFT JOIN projects p ON p.id=ps.project_id AND p.tenant_id=s.tenant_id AND p.owner_user_id=$2
-      LEFT JOIN LATERAL (
-        SELECT left(e.payload->>'text', 180) AS content FROM session_events e
-        WHERE e.session_id=s.id AND $3<>'' AND strpos(lower(e.payload->>'text'), $3)>0
-          AND (e.audience='members' OR (e.audience='editors' AND member.role IN ('owner','editor'))
-            OR (e.audience='owner' AND member.role='owner'))
-          AND (member.history_grant OR COALESCE(member.history_from_input_seq,s.next_input_seq)<=0 OR (
-            CASE WHEN jsonb_typeof(COALESCE(NULLIF(e.payload->'sourceInputSeq','null'::jsonb),e.payload->'inputSeq'))='number'
-              THEN (COALESCE(e.payload->>'sourceInputSeq',e.payload->>'inputSeq'))::numeric
-              ELSE NULL END >= COALESCE(member.history_from_input_seq,s.next_input_seq)))
-        ORDER BY e.seq DESC LIMIT 1
-      ) m ON true
-      WHERE s.tenant_id=$1 AND s.lifecycle<>'tombstoned'
-        AND ($3='' OR strpos(lower(s.title), $3)>0 OR strpos(lower(COALESCE(p.name,'')), $3)>0 OR m.content IS NOT NULL)
-      ORDER BY s.updated_at DESC, s.id LIMIT $4 OFFSET $5`
   },
   {
     category: 'matters',
@@ -313,47 +285,6 @@ const filesWithoutDirectories = `
   )
   SELECT * FROM entries ORDER BY updated_at DESC LIMIT $4 OFFSET $5`;
 
-function href(row: SearchRow): string {
-  const id = encodeURIComponent(row.id);
-  switch (row.kind) {
-    case 'project':
-      return `/projects?project=${id}`;
-    case 'folder':
-      return `/files?folderId=${id}`;
-    case 'document':
-    case 'attachment':
-      return `/files?${row.parent_id ? `folderId=${encodeURIComponent(row.parent_id)}&` : ''}fileKind=${row.kind}&fileId=${id}`;
-    case 'knowledge-base':
-      return `/knowledge?scope=${row.scope}&id=${id}`;
-    case 'knowledge-document':
-      return `/knowledge?scope=${row.scope}&id=${encodeURIComponent(row.parent_id ?? '')}&documentId=${id}`;
-    case 'session':
-      return `/session/${id}`;
-    case 'matter':
-      return `/matter?matterId=${id}`;
-    case 'todo':
-      return `/?homeView=todos&todoId=${id}`;
-    case 'memory':
-      return '/memory/personal';
-    case 'agent':
-      return `/market/agent?id=${id}`;
-    case 'skill':
-      return `/market/skill?id=${id}`;
-    case 'workflow':
-      return `/market/workflow?id=${id}`;
-    case 'plugin':
-      return `/market/plugin?id=${id}&sourceId=${encodeURIComponent(row.scope ?? '')}`;
-    case 'standard-plugin':
-      return `/market/plugins?plugin=${encodeURIComponent(row.scope!)}`;
-    case 'model':
-      return '/market/models';
-    case 'automation':
-      return `/automations?id=${id}`;
-    default:
-      return '/notifications';
-  }
-}
-
 /** Scan bounded windows in result order. File bytes stay in their owner store;
  * each small text document is read at its selected revision, never all at once. */
 async function searchFileObjects(
@@ -414,6 +345,7 @@ export function registerWorkspaceSearchRoutes(
   app: FastifyInstance,
   options: {
     pool?: Pool | null;
+    workspace?: WebWorkspace;
     sourcesForRequest?: (
       request: FastifyRequest,
       actor: Actor,
@@ -430,8 +362,8 @@ export function registerWorkspaceSearchRoutes(
     withNotificationRead?<T>(request: FastifyRequest, action: () => Promise<T>): Promise<T>;
   }
 ): void {
-  app.post('/api/v1/search/query', async (request, reply) => {
-    const parsed = requestSchema.safeParse(request.body);
+  app.post(workspaceSearchRoute.path, async (request, reply) => {
+    const parsed = workspaceSearchRoute.body.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: { code: 'search_invalid', message: '搜索条件无效' } });
     }
@@ -441,170 +373,82 @@ export function registerWorkspaceSearchRoutes(
         .code(401)
         .send({ error: { code: 'authentication_required', message: '请先登录' } });
     }
-    if (options.sourcesForRequest) {
-      const available = options.sourcesForRequest(request, actor, parsed.data);
-      const selected = available.filter(
-        (source) => parsed.data.category === 'all' || source.category === parsed.data.category
+    const respond = async (available: WorkspaceSearchSource[]) =>
+      reply.send(
+        await workspaceSearchRoute.handler(
+          {
+            sources: available,
+            failed(category, err) {
+              request.log.error({ err, category }, 'workspace search source failed');
+            }
+          },
+          { body: parsed.data, params: {}, query: {} }
+        )
       );
-      const limit = parsed.data.category === 'all' ? 5 : 20;
-      const offset = parsed.data.category === 'all' ? 0 : parsed.data.offset;
-      const settled = await Promise.allSettled(
-        selected.map(async (source) => ({
-          rows: await source.search(parsed.data.query.toLocaleLowerCase(), limit + offset + 1)
-        }))
-      );
-      const result = workspaceSearchResponse(selected, settled, offset, limit, request);
-      if (!selected.length && parsed.data.category !== 'all')
-        result.unavailable.push(parsed.data.category);
-      return reply.send({
-        ...result,
-        categories: [...new Set(available.map((source) => source.category))]
-      });
-    }
+    if (options.sourcesForRequest)
+      return respond(options.sourcesForRequest(request, actor, parsed.data));
     if (!options.pool) {
       return reply
         .code(503)
         .send({ error: { code: 'search_unavailable', message: '搜索服务暂不可用' } });
     }
-    const query = parsed.data.query.toLocaleLowerCase();
-    let selected: SearchSource[] = sources
-      .concat([{ category: 'capabilities', sql: '', pluginCatalog: true }])
-      .filter(
-        (source) => parsed.data.category === 'all' || source.category === parsed.data.category
-      );
-    if (selected.some((source) => source.category === 'files')) {
-      const readiness = await options.pool.query<{ ready: boolean; trash_ready: boolean }>(
-        "SELECT to_regclass('file_directories') IS NOT NULL AND to_regclass('file_placements') IS NOT NULL AS ready, to_regclass('file_catalog_trash') IS NOT NULL AS trash_ready"
-      );
-      if (readiness.rows[0]?.trash_ready) {
-        selected = selected.map((source) =>
-          source.category === 'files'
-            ? {
-                ...source,
-                sql: source.sql.replace(
-                  'SELECT * FROM entries ORDER BY',
-                  `SELECT * FROM entries e WHERE NOT EXISTS (
+    const pool = options.pool;
+    const subjects = request.resourceActors ?? [actor];
+    const available = sources.concat([{ category: 'capabilities', sql: '', pluginCatalog: true }]);
+    return respond([
+      ...subjects.flatMap((subject) => webSessionSources(request, subject, options.workspace)),
+      ...available.map((source): WorkspaceSearchSource => ({
+        category: source.category,
+        async search(query, take) {
+          if (source.pluginCatalog) {
+            if (!options.searchPlugins) throw new Error('plugin_search_unavailable');
+            return options.searchPlugins(actor, parsed.data.language, query, take);
+          }
+          let sql = source.sql;
+          if (source.category === 'files') {
+            const readiness = await pool.query<{ ready: boolean; trash_ready: boolean }>(
+              "SELECT to_regclass('file_directories') IS NOT NULL AND to_regclass('file_placements') IS NOT NULL AS ready, to_regclass('file_catalog_trash') IS NOT NULL AS trash_ready"
+            );
+            if (!readiness.rows[0]?.ready) sql = filesWithoutDirectories;
+            if (readiness.rows[0]?.trash_ready)
+              sql = sql.replace(
+                'SELECT * FROM entries ORDER BY',
+                `SELECT * FROM entries e WHERE NOT EXISTS (
             SELECT 1 FROM file_catalog_trash t WHERE t.tenant_id=$1 AND t.owner_user_id=$2
               AND t.source_kind=e.kind AND t.source_id=e.id) ORDER BY`
-                )
-              }
-            : source
-        );
-      }
-      if (!readiness.rows[0]?.ready) {
-        selected = selected.map((source) =>
-          source.category === 'files' ? { ...source, sql: filesWithoutDirectories } : source
-        );
-      }
-    }
-    const limit = parsed.data.category === 'all' ? 5 : 20;
-    const offset = parsed.data.category === 'all' ? 0 : parsed.data.offset;
-    const subjects = request.resourceActors ?? [actor];
-    const settled = await Promise.allSettled(
-      selected.map(async (source) => {
-        if (source.pluginCatalog) {
-          if (!options.searchPlugins) throw new Error('plugin_search_unavailable');
-          const rows = await options.searchPlugins(
-            actor,
-            parsed.data.language,
-            query,
-            limit + offset + 1
-          );
-          return { rows };
-        }
-        const pages = await Promise.all(
-          subjects.map(async (subject) => {
-            const pool = options.pool!;
-            const take = limit + offset + 1;
-            if (source.category === 'files')
-              return searchFileObjects(
-                pool,
-                options.contentStore,
-                source.sql,
-                subject,
-                query,
-                take
               );
-            const params = [subject.tenantId, subject.userId, query, take, 0];
-            if (source.category === 'other') {
-              if (options.withNotificationRead) {
-                try {
-                  return await options.withNotificationRead(request, () =>
-                    pgExecutor(pool).query<SearchRow>(source.sql, params)
-                  );
-                } catch (error) {
-                  if (
-                    !(error instanceof PluginUnavailableError) &&
-                    !(error instanceof Error && 'statusCode' in error && error.statusCode === 403)
-                  )
-                    throw error;
+          }
+          const pages = await Promise.all(
+            subjects.map(async (subject) => {
+              if (source.category === 'files')
+                return searchFileObjects(pool, options.contentStore, sql, subject, query, take);
+              const params = [subject.tenantId, subject.userId, query, take, 0];
+              if (source.category === 'other') {
+                if (options.withNotificationRead) {
+                  try {
+                    return await options.withNotificationRead(request, () =>
+                      pgExecutor(pool).query<SearchRow>(sql, params)
+                    );
+                  } catch (error) {
+                    if (
+                      !(error instanceof PluginUnavailableError) &&
+                      !(error instanceof Error && 'statusCode' in error && error.statusCode === 403)
+                    )
+                      throw error;
+                  }
                 }
+                return pool.query<SearchRow>(
+                  automationSearch + ' ORDER BY updated_at DESC LIMIT $4 OFFSET $5',
+                  params
+                );
               }
-              return pool.query<SearchRow>(
-                automationSearch + ' ORDER BY updated_at DESC LIMIT $4 OFFSET $5',
-                params
-              );
-            }
-            if (source.category === 'capabilities') params.push(parsed.data.language);
-            return pool.query<SearchRow>(source.sql, params);
-          })
-        );
-        const unique = new Map(
-          pages.flatMap((page) => page.rows).map((row) => [`${row.kind}:${row.id}`, row])
-        );
-        const rows = [...unique.values()].sort(
-          (a, b) => b.updated_at.getTime() - a.updated_at.getTime() || a.id.localeCompare(b.id)
-        );
-        return { rows };
-      })
-    );
-    return reply.send(workspaceSearchResponse(selected, settled, offset, limit, request));
+              if (source.category === 'capabilities') params.push(parsed.data.language);
+              return pool.query<SearchRow>(sql, params);
+            })
+          );
+          return pages.flatMap((page) => page.rows);
+        }
+      }))
+    ]);
   });
-}
-
-function workspaceSearchResponse(
-  selected: readonly { category: WorkspaceSearchResult['category'] }[],
-  settled: PromiseSettledResult<{ rows: SearchRow[] }>[],
-  offset: number,
-  limit: number,
-  request: FastifyRequest
-) {
-  const results: WorkspaceSearchResult[] = [];
-  const unavailable: WorkspaceSearchResult['category'][] = [];
-  let hasMore = false;
-  const grouped = new Map<WorkspaceSearchResult['category'], SearchRow[]>();
-  settled.forEach((outcome, index) => {
-    const category = selected[index]!.category;
-    if (outcome.status === 'rejected') {
-      request.log.error({ err: outcome.reason, category }, 'workspace search source failed');
-      unavailable.push(category);
-      return;
-    }
-    grouped.set(category, [...(grouped.get(category) ?? []), ...outcome.value.rows]);
-  });
-  for (const [category, candidates] of grouped) {
-    const unique = new Map(candidates.map((row) => [`${row.kind}:${row.id}`, row]));
-    const rows = [...unique.values()].sort(
-      (a, b) => b.updated_at.getTime() - a.updated_at.getTime() || a.id.localeCompare(b.id)
-    );
-    if (rows.length > offset + limit) hasMore = true;
-    for (const row of rows.slice(offset, offset + limit)) {
-      results.push({
-        id: row.id,
-        kind: row.kind,
-        category,
-        title: row.title,
-        excerpt: row.excerpt ?? '',
-        location: row.location,
-        href: href(row),
-        updatedAt: row.updated_at.toISOString(),
-        matchedField: row.matched_field
-      });
-    }
-  }
-  results.sort((a, b) => {
-    if (a.matchedField !== b.matchedField) return a.matchedField === 'title' ? -1 : 1;
-    return b.updatedAt.localeCompare(a.updatedAt);
-  });
-  return { items: results, unavailable: [...new Set(unavailable)], hasMore };
 }

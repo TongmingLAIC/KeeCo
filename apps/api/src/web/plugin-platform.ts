@@ -236,9 +236,10 @@ export async function composePluginPlatform(d: StorageScope) {
   if (webBundleHost) startupCleanup.borrow('bundle-host', () => webBundleHost.close());
   // How this host installs each shipped plugin its manifest admits on Web.
   const webBundleKinds = {
-    'device-link': 'native',
     starmap: 'native',
     'permission-control': 'native',
+    'system-one': 'platform',
+    monitor: 'native',
     'model-routing': 'native',
     sessions: 'native',
     projects: 'native',
@@ -256,12 +257,15 @@ export async function composePluginPlatform(d: StorageScope) {
     dingtalk: 'account',
     telegram: 'account',
     feishu: 'feishu'
-  } satisfies Record<(typeof hostRosters.web)[number], 'native' | 'account' | 'feishu'>;
+  } satisfies Record<
+    (typeof hostRosters.web)[number],
+    'native' | 'account' | 'feishu' | 'platform'
+  >;
   const webBundles = (kind: 'native' | 'account') =>
     Promise.all(
       (Object.keys(webBundleKinds) as (keyof typeof webBundleKinds)[])
         .filter((name) => webBundleKinds[name] === kind)
-        .map(readHostBundle)
+        .map((name) => readHostBundle(name))
     );
   const nativeBundles = await webBundles('native');
   const accountBundles = await webBundles('account');

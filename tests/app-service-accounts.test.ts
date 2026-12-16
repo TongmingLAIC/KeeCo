@@ -1,3 +1,4 @@
+import { keyAccess } from '../apps/api/src/gateway-key-models.js';
 import Fastify from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -17,14 +18,11 @@ import { createIdentityPermissionPort } from '../apps/api/src/identity-authoriza
 import { registerServiceAccountRoutes } from '../apps/api/src/service-accounts.js';
 import { openIdentityDirectory, type IdentityDirectory } from './helpers/identity-directory.js';
 
-/**
- * The six legacy tenant service-account routes over the real services (a
- * throwaway SQLite identity directory, memory gateway keys), asserting the legacy wire contract — paths,
- * status codes, problem codes and DTO field names — including the legacy
- * Go-marshaled overview metric keys (Key/Label/Value/Detail/Tone) and the
- * governed-key scope jsonb expanding back to the legacy arrays.
- */
+import { SecretsBox, generateMasterKey } from '@keeco/secrets';
+import { newEntityId } from '@keeco/ids';
 
+const MODEL = newEntityId();
+const SECOND = newEntityId();
 const FIXED_NOW = new Date('2026-09-19T00:00:00Z');
 const TENANT = 'tenant-a';
 const MANAGER: AuthorizationActor = { userId: 'manager', tenantId: TENANT };
@@ -35,7 +33,7 @@ const upsertBody = {
   description: 'deploy pipeline',
   scopes: ['models.read', 'models.generate'],
   endpointScope: ['/v1/*'],
-  modelScope: ['gpt-x'],
+  modelScope: [MODEL],
   workspaceScope: [],
   ipAllowlist: []
 };
@@ -68,8 +66,10 @@ async function makeWorld() {
     now: () => FIXED_NOW
   });
 
+  const secrets = new SecretsBox({ masterKey: generateMasterKey() });
   const keysStore = new InMemoryGatewayApiKeyStore();
   const keys = new GatewayKeyService(keysStore, {
+    secrets,
     now: () => FIXED_NOW,
     accounts: {
       isAccountActive: async (tenantId, serviceAccountId) =>
@@ -78,6 +78,7 @@ async function makeWorld() {
   });
   const keyAudit = new InMemoryGatewayKeyAuditLog();
   const governed = new GovernedGatewayKeyService({
+    secrets,
     store: new InMemoryGovernedKeyStore(keysStore),
     accounts: accounts.authority,
     permissions: createIdentityPermissionPort(service),
@@ -95,6 +96,9 @@ function makeApp(
 ): ReturnType<typeof Fastify> {
   const app = Fastify();
   registerServiceAccountRoutes(app, {
+    catalog: async () =>
+      [MODEL, SECOND].map((id) => ({ id, modelId: id, name: id, provider: 'Private' })),
+    auditCopy: async () => {},
     accounts: world.accounts,
     governed: world.governed,
     keys: world.keys,
@@ -125,10 +129,25 @@ async function createGovernedKey(
   const response = await app.inject({
     method: 'POST',
     url: `/api/v1/service-accounts/api-keys?id=${accountId}`,
-    payload: body
+    payload: { modelScope: [MODEL], expiresAt: null, ...body }
   });
   expect(response.statusCode).toBe(201);
-  return response.json();
+  const { key } = response.json();
+  expect(response.json()).not.toHaveProperty('token');
+  const token = await copyKey(app, accountId, key.id);
+  expect(await copyKey(app, accountId, key.id)).toBe(token);
+  return { key, token };
+}
+
+async function copyKey(app: ReturnType<typeof Fastify>, serviceAccountId: string, id: string) {
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/v1/service-accounts/api-keys/copy',
+    payload: { id, serviceAccountId }
+  });
+  expect(response.statusCode).toBe(200);
+  expect(response.headers['cache-control']).toBe('no-store');
+  return response.json().token as string;
 }
 
 describe('service-account routes: gates', () => {
@@ -149,6 +168,12 @@ describe('service-account routes: gates', () => {
         expect(body.code).toBe(code);
         expect(body.status).toBe(status);
         expect(body.requestId).toBeTypeOf('string');
+        const copy = await app.inject({
+          method: 'POST',
+          url: '/api/v1/service-accounts/api-keys/copy',
+          payload: { id: newEntityId(), serviceAccountId: newEntityId() }
+        });
+        expect(copy.statusCode).toBe(status);
       } finally {
         await app.close();
       }
@@ -173,7 +198,7 @@ describe('service-account routes: account contract', () => {
       });
       expect(account['scopes']).toEqual(['models.read', 'models.generate']);
       expect(account['endpointScope']).toEqual(['/v1/*']);
-      expect(account['modelScope']).toEqual(['gpt-x']);
+      expect(account['modelScope']).toEqual([MODEL]);
       expect(account['workspaceScope']).toEqual([]);
       expect(account['ipAllowlist']).toEqual([]);
       expect(account['createdAt']).toBeTypeOf('string'); // store-stamped, DB-clock parity
@@ -216,31 +241,77 @@ describe('service-account routes: account contract', () => {
 });
 
 describe('service-account routes: governed key contract', () => {
-  it('mints a subset key with 201 {key, token} that authenticates immediately', async () => {
+  it('copies the same service key repeatedly without returning plaintext at creation', async () => {
     const world = await makeWorld();
     const app = makeApp(world, MANAGER);
     try {
       const account = await createAccount(app);
       const { key, token } = await createGovernedKey(app, String(account['id']), {
-        name: 'deploy',
-        purpose: 'coding_agent',
-        scopes: ['models.read']
+        name: 'deploy'
       });
       expect(key).toMatchObject({
         tenantId: TENANT,
         userId: 'manager', // attribution: grant owner, not a second subject
         serviceAccountId: account['id'],
         name: 'deploy',
-        purpose: 'coding_agent',
         status: 'active',
-        scopes: ['models.read'],
+        scopes: upsertBody.scopes,
         endpointScope: ['/v1/*'], // empty request dimension inherits
-        modelScope: ['gpt-x'],
+        modelScope: [MODEL],
         ipAllowlist: []
       });
       expect(String(token).startsWith('lkdg_')).toBe(true);
       const view = await world.keys.verify(token);
       expect(view.serviceAccountId).toBe(account['id']);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('applies changed account grants to issued keys and allows revocation while disabled', async () => {
+    const world = await makeWorld();
+    const app = makeApp(world, MANAGER);
+    try {
+      const id = String((await createAccount(app, { ...upsertBody, endpointScope: [] }))['id']);
+      const { key, token } = await createGovernedKey(app, id, { name: 'narrow' });
+      const subject = await world.keys.verify(token);
+      const access = keyAccess(
+        null as never,
+        async (actor) => {
+          expect(actor.serviceAccountId).toBe(id);
+          return [MODEL, SECOND].map((id) => ({ id, modelId: id, name: id, provider: 'Private' }));
+        },
+        world.accounts.authority
+      );
+      expect(await access(subject, null)).toMatchObject([{ id: MODEL }]);
+      const update = (status: string) =>
+        app.inject({
+          method: 'POST',
+          url: '/api/v1/service-accounts/update?id=' + id,
+          payload: { ...upsertBody, endpointScope: [], status, modelScope: [SECOND] }
+        });
+      expect((await update('active')).statusCode).toBe(200);
+      expect(await access(subject, null)).toEqual([]);
+      await expect(access(subject, null, 'openai.chat', MODEL)).rejects.toMatchObject({
+        httpStatus: 403
+      });
+      expect((await update('disabled')).statusCode).toBe(200);
+      const copy = await app.inject({
+        method: 'POST',
+        url: '/api/v1/service-accounts/api-keys/copy',
+        payload: { id: key['id'], serviceAccountId: id }
+      });
+      expect(copy.statusCode).toBe(403);
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: '/api/v1/service-accounts/api-keys/delete?id=' + key['id']
+          })
+        ).statusCode
+      ).toBe(200);
+      expect((await update('active')).statusCode).toBe(200);
+      await expect(world.keys.verify(token)).rejects.toMatchObject({ code: 'gateway_key_revoked' });
     } finally {
       await app.close();
     }
@@ -253,7 +324,7 @@ describe('service-account routes: governed key contract', () => {
       const forbidden = await app.inject({
         method: 'POST',
         url: `/api/v1/service-accounts/api-keys?id=${account['id']}`,
-        payload: { name: 'x', scopes: ['admin'] }
+        payload: { name: 'x', modelScope: [SECOND], expiresAt: null }
       });
       expect(forbidden.statusCode).toBe(403);
       expect(forbidden.json().code).toBe('gateway_api_key_forbidden');
@@ -261,7 +332,7 @@ describe('service-account routes: governed key contract', () => {
       const missing = await app.inject({
         method: 'POST',
         url: '/api/v1/service-accounts/api-keys?id=ghost0000000',
-        payload: { name: 'x' }
+        payload: { name: 'x', modelScope: [MODEL], expiresAt: null }
       });
       expect(missing.statusCode).toBe(404);
       expect(missing.json().code).toBe('gateway_api_key_not_found');
@@ -284,11 +355,13 @@ describe('service-account routes: governed key contract', () => {
       });
       expect(rotated.statusCode).toBe(201);
       const body = rotated.json();
-      expect(body.key).toMatchObject({ name: 'Rotated API Key', purpose: 'general' });
+      expect(body.key).toMatchObject({ name: 'k', modelScope: [MODEL] });
 
       // Overlap window at the fixed clock: both tokens authenticate.
       await expect(world.keys.verify(first.token)).resolves.toMatchObject({ id: first.key['id'] });
-      await expect(world.keys.verify(body.token)).resolves.toMatchObject({ id: body.key.id });
+      await expect(
+        world.keys.verify(await copyKey(app, String(account['id']), body.key.id))
+      ).resolves.toMatchObject({ id: body.key.id });
 
       // The legacy handler validates hours BEFORE the lookup: even a
       // nonexistent key id fails with invalid-request, not not-found.
@@ -340,14 +413,13 @@ describe('service-account routes: governed key contract', () => {
 });
 
 describe('service-account routes: governance view', () => {
-  it('returns real counts and the exact legacy DTO shape', async () => {
+  it('excludes personal keys from service account lists and metrics', async () => {
     const world = await makeWorld();
     const app = makeApp(world, MANAGER);
     try {
       const account = await createAccount(app);
       await createGovernedKey(app, String(account['id']), {
-        name: 'governed',
-        scopes: ['models.read']
+        name: 'governed'
       });
       await world.keys.create({ tenantId: TENANT, userId: 'plain', name: 'personal' });
 
@@ -367,8 +439,8 @@ describe('service-account routes: governance view', () => {
           Detail: '租户机器身份',
           Tone: 'blue'
         },
-        { Key: 'api_keys', Label: 'API Key', Value: 2, Detail: '个人与服务账号 Key', Tone: 'blue' },
-        { Key: 'active_keys', Label: '有效 Key', Value: 2, Detail: '当前有效', Tone: 'green' },
+        { Key: 'api_keys', Label: 'API Key', Value: 1, Detail: '服务账号密钥', Tone: 'blue' },
+        { Key: 'active_keys', Label: '有效 Key', Value: 1, Detail: '当前有效', Tone: 'green' },
         { Key: 'expiring_keys', Label: '即将过期', Value: 0, Detail: '30 天内到期', Tone: 'orange' }
       ]);
       expect(body.serviceAccounts).toHaveLength(1);
@@ -379,16 +451,14 @@ describe('service-account routes: governance view', () => {
       const governedKey = body.keys.find((key: Record<string, unknown>) => key.serviceAccountId);
       expect(governedKey).toMatchObject({
         serviceAccountId: account['id'],
-        scopes: ['models.read'],
+        scopes: upsertBody.scopes,
         endpointScope: ['/v1/*'],
-        modelScope: ['gpt-x'],
+        modelScope: [MODEL],
         workspaceScope: [],
         ipAllowlist: []
       });
-      const personal = body.keys.find((key: Record<string, unknown>) => !key.serviceAccountId);
-      expect(personal).toMatchObject({ userId: 'plain' });
-      expect(personal).not.toHaveProperty('serviceAccountId');
-      expect(personal['scopes']).toEqual([]);
+      expect(body.keys).toHaveLength(1);
+      expect(body.models).toHaveLength(2);
     } finally {
       await app.close();
     }

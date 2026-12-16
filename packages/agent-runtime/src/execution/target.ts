@@ -35,6 +35,7 @@ export interface ToolCapability {
   readonly sessionRole?: import('@keeco/contracts').SessionToolRole;
   /** Conservative bound used when an input cannot be classified. */
   readonly sideEffect: SideEffect;
+  readonly parallelRead?: true;
   /** Trusted, deterministic classification of one parsed call's actual operation. */
   readonly sideEffectForInput?: (input: Readonly<Record<string, unknown>>) => SideEffect;
   /** Optional metadata offered to the model so it can call the tool correctly. */
@@ -52,6 +53,11 @@ export function capabilitySideEffect(
   return capability.sideEffectForInput?.(input) ?? capability.sideEffect;
 }
 
+export type WorkflowIntentDecision = { provider: 'jev' | 'other' } & (
+  | { selected: string }
+  | { fallback: 'uncertain' | 'cooldown' | 'invalid' | 'timeout' | 'unavailable' }
+);
+
 /**
  * In-process dispatch runtime facts: attached by the service at
  * dispatch time, never serialized into the ledger command. `signal` aborts
@@ -62,6 +68,9 @@ export interface ExecutionRuntimeContext {
   /** Host-only, binding-scoped discovery metadata. Never taken from tool arguments. */
   readonly toolCatalog?: readonly ModelToolSpec[];
   beforeModelDispatch?: ModelGenerateRequest['beforeDispatch'];
+  readonly decideIntent?: (
+    validate: (signal: AbortSignal) => Promise<void>
+  ) => Promise<WorkflowIntentDecision | undefined>;
   readonly signal?: AbortSignal;
   /**
    * Live model text for Session previews or the legacy collaboration transport.
@@ -251,7 +260,11 @@ export class LocalTrustedTarget implements ExecutionTarget {
             runtime.onModelDelta!(delta);
           }
         : undefined;
-      const generate = async (stream: boolean) => {
+      let intent: WorkflowIntentDecision | undefined;
+      const generate = async (
+        stream: boolean,
+        decideIntent?: ExecutionRuntimeContext['decideIntent']
+      ) => {
         const request: ModelGenerateRequest = {
           transcript: (command.input.transcript as never[]) ?? [],
           tools: (command.input.tools as ModelToolSpec[]) ?? [],
@@ -276,12 +289,17 @@ export class LocalTrustedTarget implements ExecutionTarget {
           ...(stream && onDelta ? { stream: true, onDelta } : {})
         };
         await validateModelDispatch(request);
-        return this.model.generate(request);
+        if (decideIntent) {
+          intent = await decideIntent((signal) => validateModelDispatch(request, signal));
+          await validateModelDispatch(request);
+          if (intent && 'selected' in intent) return { intent };
+        }
+        return { response: await this.model.generate(request) };
       };
       try {
-        let response;
+        let result;
         try {
-          response = await generate(Boolean(onDelta));
+          result = await generate(Boolean(onDelta), runtime?.decideIntent);
         } catch (error) {
           // A non-language protocol refuses stream=true before any token.
           // Retry once so that refusal cannot fail a call that never streamed.
@@ -292,9 +310,14 @@ export class LocalTrustedTarget implements ExecutionTarget {
             isProviderHttpError(error) &&
             error.message.includes('does not support streaming')
           )
-            response = await generate(false);
+            result = await generate(false);
           else throw error;
         }
+        if ('intent' in result)
+          return receipt(command, 'succeeded', {
+            output: { decision: { point: 'workflow.intent', ...result.intent } }
+          });
+        const response = result.response;
         if (!receivedReasoning.length && response.reasoning)
           runtime?.onModelDelta?.({ reasoning: response.reasoning });
         if (!receivedSummary.length && response.reasoningSummary)
@@ -302,7 +325,10 @@ export class LocalTrustedTarget implements ExecutionTarget {
         if (!receivedText.length && response.content)
           runtime?.onModelDelta?.({ text: response.content });
         return receipt(command, 'succeeded', {
-          output: response as unknown as Record<string, unknown>
+          output:
+            intent && 'fallback' in intent
+              ? { ...response, decision: { point: 'workflow.intent', ...intent } }
+              : (response as unknown as Record<string, unknown>)
         });
       } catch (error) {
         const canceled = isProviderHttpError(error) && error.code === 'provider_cancelled';

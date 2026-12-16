@@ -29,6 +29,13 @@ export function useHomeRefresh(identity: string, enabled: boolean, onlySource?: 
     const belongs = (key: readonly unknown[]) => key[0] === 'home-dashboard' && key[1] === identity;
     const sourceOf = (key: readonly unknown[]) =>
       belongs(key) && sources.includes(key[2] as Source) ? (key[2] as Source) : undefined;
+    function scheduleNext() {
+      if (disposed || firstEvent !== undefined || !available()) return;
+      clearTimeout(timer);
+      let next = Infinity;
+      for (const state of schedule.values()) next = Math.min(next, state.due);
+      timer = Number.isFinite(next) ? setTimeout(drain, Math.max(0, next - Date.now())) : undefined;
+    }
     const drain = () => {
       timer = undefined;
       firstEvent = undefined;
@@ -36,15 +43,18 @@ export function useHomeRefresh(identity: string, enabled: boolean, onlySource?: 
       for (const source of sources) {
         const state = schedule.get(source)!;
         if (!pending.has(source) && Date.now() < state.due) continue;
-        const predicate = (query: { queryKey: readonly unknown[] }) =>
-          sourceOf(query.queryKey) === source;
-        if (client.isFetching({ predicate })) continue;
+        const queryKey = ['home-dashboard', identity, source];
+        if (client.isFetching({ queryKey })) {
+          state.due = Infinity;
+          continue;
+        }
         pending.delete(source);
         // Completion sets the next deadline. A slow read is never canceled by
         // another tick, and repeated events remain coalesced while it runs.
         state.due = Date.now() + cadences[source];
-        void client.invalidateQueries({ predicate }, { cancelRefetch: false });
+        void client.invalidateQueries({ queryKey }, { cancelRefetch: false });
       }
+      scheduleNext();
     };
     const request = (changed: readonly Source[] = sources) => {
       changed.forEach((source) => {
@@ -56,11 +66,18 @@ export function useHomeRefresh(identity: string, enabled: boolean, onlySource?: 
       timer = setTimeout(drain, Math.min(250, Math.max(0, firstEvent + 2_000 - Date.now())));
     };
     const unsubscribe = client.getQueryCache().subscribe((event) => {
-      if (event.type !== 'updated') return;
+      if (event.type !== 'updated' && event.type !== 'removed') return;
       const source = sourceOf(event.query.queryKey);
       if (!source) return;
       const state = schedule.get(source)!;
-      if (event.action.type === 'success') {
+      if (event.type === 'removed' || event.action.type === 'setState') {
+        if (
+          state.due !== Infinity ||
+          (event.query.state.fetchStatus === 'fetching' && event.type !== 'removed')
+        )
+          return;
+        state.due = Date.now() + cadences[source];
+      } else if (event.action.type === 'success') {
         state.failures = 0;
         state.due = Date.now() + cadences[source];
       } else if (event.action.type === 'error') {
@@ -71,7 +88,9 @@ export function useHomeRefresh(identity: string, enabled: boolean, onlySource?: 
         const error = event.query.state.error;
         if (error instanceof ApiError && [401, 403, 404].includes(error.status))
           event.query.setState({ data: undefined });
-      }
+      } else return;
+      if (pending.has(source)) state.due = Date.now();
+      scheduleNext();
     });
     const changed = () => request();
     const sessions = () => request(['running', 'pending']);
@@ -85,10 +104,7 @@ export function useHomeRefresh(identity: string, enabled: boolean, onlySource?: 
       firstEvent = undefined;
     };
     const visibility = () => (available() ? resumed() : paused());
-    const interval = setInterval(() => {
-      // Do not let the fallback timer cut short the event merge window.
-      if (!timer) drain();
-    }, 1_000);
+    scheduleNext();
     window.addEventListener('keeco-projects-changed', changed);
     window.addEventListener('keeco-session-metadata-changed', sessions);
     window.addEventListener('keeco-personal-todos-changed', todos);
@@ -99,7 +115,6 @@ export function useHomeRefresh(identity: string, enabled: boolean, onlySource?: 
     return () => {
       disposed = true;
       clearTimeout(timer);
-      clearInterval(interval);
       unsubscribe();
       window.removeEventListener('keeco-projects-changed', changed);
       window.removeEventListener('keeco-session-metadata-changed', sessions);

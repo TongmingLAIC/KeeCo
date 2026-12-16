@@ -38,6 +38,9 @@
   max-width: none;
   padding: 12px 0 max(16px, var(--keeco-safe-bottom));
 }
+.workspace-home-content[data-home-welcome] > .home-welcome-composer {
+  --keeco-conversation-width: calc(var(--keeco-width-form) - 2 * var(--keeco-composer-inset));
+}
 .workspace-home-content:has(> .home-dashboard-grid) {
   padding: 0;
   gap: 0;
@@ -561,10 +564,6 @@
   font-size: 12px;
   line-height: 1.6;
   color: var(--sess-muted);
-}
-.home-pending-failure .home-pending-icon {
-  color: var(--ant-color-error-text);
-  background: var(--ant-color-error-bg);
 }
 .home-pending-calendar .home-pending-icon {
   color: var(--sess-accent);

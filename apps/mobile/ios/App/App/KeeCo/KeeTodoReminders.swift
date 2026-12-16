@@ -33,10 +33,20 @@ final class KeeTodoReminders {
     sequence += 1; let job=sequence; jobs[job] = ["status":"pending","job":job]; lock.unlock()
     if operation == "status" {
       center.getNotificationSettings { settings in self.finish(job,["status":self.state(settings)]) }
+    } else if operation == "pending", let owner = input["ownerId"] as? String, UUID(uuidString: owner) != nil {
+      let prefix = "keeco.todo." + owner + "."
+      center.getPendingNotificationRequests { pending in
+        let keys = pending.compactMap { request -> String? in
+          guard request.identifier.hasPrefix(prefix) else { return nil }
+          return String(request.identifier.dropFirst(prefix.count))
+        }
+        self.finish(job, ["keys": keys])
+      }
     } else if operation == "request" {
       center.requestAuthorization(options:[.alert,.sound,.badge]) { granted,error in self.finish(job,error == nil ? ["status":granted ? "granted":"denied"]:["error":true]) }
     } else if operation == "replace" {
-      guard let owner=input["ownerId"] as? String, UUID(uuidString:owner) != nil, let reminders=input["reminders"] as? [[String:Any]], reminders.count <= 60 else { finish(job,["error":true]); return encode(["status":"pending","job":job]) }
+      let retain = input["retain"] as? [String] ?? []
+      guard let owner=input["ownerId"] as? String, UUID(uuidString:owner) != nil, let reminders=input["reminders"] as? [[String:Any]], reminders.count + retain.count <= 60 else { finish(job,["error":true]); return encode(["status":"pending","job":job]) }
       let prefix="keeco.todo."+owner+"."
       var requests:[UNNotificationRequest]=[]
       for row in reminders {
@@ -48,7 +58,7 @@ final class KeeTodoReminders {
         requests.append(UNNotificationRequest(identifier:prefix+key,content:content,trigger:UNTimeIntervalNotificationTrigger(timeInterval:delay,repeats:false)))
       }
       center.getPendingNotificationRequests { pending in
-        let wanted=Set(requests.map(\.identifier))
+        let wanted = Set(requests.map(\.identifier)).union(retain.map { prefix + $0 })
         self.center.removePendingNotificationRequests(withIdentifiers:pending.filter{$0.identifier.hasPrefix("keeco.todo.") && !wanted.contains($0.identifier)}.map(\.identifier))
         self.center.getNotificationSettings { settings in
           guard self.state(settings)=="granted" else {self.finish(job,["status":self.state(settings)]);return}

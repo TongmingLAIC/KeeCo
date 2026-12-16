@@ -8,7 +8,12 @@ import type {
   StandardResourceFailureReason,
   StandardResourceOwner
 } from '@keeco/plugin-platform';
-import { McpClientRuntime, type McpCallOutcome, type McpStatefulSession } from './service.js';
+import {
+  McpClientRuntime,
+  type McpCall,
+  type McpCallOutcome,
+  type McpStatefulSession
+} from './service.js';
 import {
   canonical,
   digest,
@@ -1154,24 +1159,38 @@ export class InstalledMcpOwner implements StandardResourceOwner {
 
   // -------------------------------------------------- per-operation fence
 
+  private async readBinding(tenantId: string, id: string) {
+    const store = this.options.store;
+    const snapshot = store.readBinding
+      ? await store.readBinding(tenantId, id)
+      : await store.transact(tenantId, (state) => {
+          const binding = state.bindings.find((row) => row.id === id);
+          return binding
+            ? {
+                binding,
+                approval: state.approvals.find((row) => row.id === binding.approvalId) ?? null
+              }
+            : null;
+        });
+    return snapshot ?? denied('binding_missing');
+  }
+
   private async current(
     id: string,
     tenantId: string
   ): Promise<{ binding: InstalledMcpBinding; approval: InstalledMcpApproval }> {
-    return this.options.store.transact(tenantId, (state) => {
-      const binding = state.bindings.find((row) => row.id === id) ?? denied('binding_missing');
-      if (binding.ownerId !== this.ownerId) denied('owner_unconfirmed');
-      if (binding.state !== 'preparing' && binding.state !== 'ready') denied('binding_revoked');
-      if (!this.leaseAdmits(binding)) denied('owner_lease_expired');
-      const approval =
-        state.approvals.find(
-          (row) =>
-            row.id === binding.approvalId &&
-            row.revision === binding.approvalRevision &&
-            row.status === 'approved'
-        ) ?? denied('connection_not_approved');
-      return { binding, approval };
-    });
+    const { binding, approval } = await this.readBinding(tenantId, id);
+    if (binding.ownerId !== this.ownerId) denied('owner_unconfirmed');
+    if (binding.state !== 'preparing' && binding.state !== 'ready') denied('binding_revoked');
+    if (!this.leaseAdmits(binding)) denied('owner_lease_expired');
+    if (
+      !approval ||
+      approval.id !== binding.approvalId ||
+      approval.revision !== binding.approvalRevision ||
+      approval.status !== 'approved'
+    )
+      return denied('connection_not_approved');
+    return { binding, approval };
   }
   private async authorizeBinding(
     id: string,
@@ -1317,9 +1336,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       pin.packageDigest
     );
     const id = bindingIdOf(context);
-    const stored = await this.options.store.transact(invocation.principal.tenantId, (state) =>
-      structuredClone(state.bindings.find((row) => row.id === id) ?? denied('binding_missing'))
-    );
+    const { binding: stored, approval } = await this.readBinding(invocation.principal.tenantId, id);
     if (stored.fingerprint !== fingerprintOf(context)) denied('binding_conflict');
     let live = this.live.get(id);
     if (!live) {
@@ -1334,14 +1351,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
         // A binding fenced by approval revocation keeps naming the APPROVAL
         // as the refusal cause — that is the operator-visible fact; the
         // release mechanics behind it stay secondary.
-        if (stored.approvalId) {
-          const approval = await this.options.store.transact(
-            invocation.principal.tenantId,
-            (state) =>
-              structuredClone(state.approvals.find((row) => row.id === stored.approvalId) ?? null)
-          );
-          if (approval?.status === 'revoked') denied('connection_not_approved');
-        }
+        if (approval?.status === 'revoked') denied('connection_not_approved');
         denied('binding_revoked');
       }
       live = this.publish(id, stored.context, 'resume');
@@ -1460,6 +1470,45 @@ export class InstalledMcpOwner implements StandardResourceOwner {
     args: Record<string, unknown>,
     signal?: AbortSignal
   ): Promise<McpCallOutcome> {
+    return this.callInstalled(undefined, invocation, componentId, toolName, args, signal);
+  }
+  createCallScope() {
+    let runtime: McpClientRuntime | undefined;
+    let group: ReturnType<McpClientRuntime['createCallScope']> | undefined;
+    let closing: Promise<void> | undefined;
+    const pending = new Set<Promise<McpCallOutcome>>();
+    const dispatch = (current: McpClientRuntime, input: McpCall) => {
+      if (runtime && current !== runtime) throw new McpBoundaryError('connection_changed');
+      runtime = current;
+      group ??= current.createCallScope();
+      return group.call(input);
+    };
+    return {
+      call: (...args: Parameters<InstalledMcpOwner['call']>) => {
+        if (closing) return Promise.reject(new McpBoundaryError('closed'));
+        const work = this.callInstalled(dispatch, ...args);
+        pending.add(work);
+        void work.then(
+          () => pending.delete(work),
+          () => pending.delete(work)
+        );
+        return work;
+      },
+      close: () =>
+        (closing ??= (async () => {
+          await Promise.allSettled([...pending]);
+          await group?.close();
+        })())
+    };
+  }
+  private async callInstalled(
+    dispatch: ((runtime: McpClientRuntime, input: McpCall) => Promise<McpCallOutcome>) | undefined,
+    invocation: InvocationContext,
+    componentId: string,
+    toolName: string,
+    args: Record<string, unknown>,
+    signal?: AbortSignal
+  ): Promise<McpCallOutcome> {
     const { live } = await this.forInvocation(invocation, componentId);
     const input = {
       invocation,
@@ -1487,7 +1536,9 @@ export class InstalledMcpOwner implements StandardResourceOwner {
             input.signal.throwIfAborted();
             return live.session!.call(input);
           })
-      : live.runtime!.call(input);
+      : dispatch
+        ? dispatch(live.runtime!, input)
+        : live.runtime!.call(input);
     if (live.session) live.callTail = tracked;
     // B06: accepted calls are in-flight facts — the connection's quiesce
     // drains them (bounded by the close timeout) BEFORE the transport and

@@ -1,28 +1,27 @@
 apiVersion: keeco.dev/v1alpha1
 kind: Model
-metadata:
-  namespace: keeco
-  name: sophnet
-  version: 0.1.0
-  title: 'SophNet'
+metadata: { namespace: keeco, name: sophnet, version: 0.2.0, title: 'SophNet' }
 spec:
   credentials:
     api-key: { label: API Key, secret: true }
   endpoints:
-    api:
-      baseUrl: https://api.sophnet.com/v1
-      credentialOptions: [api-key]
-    open-apis:
-      baseUrl: https://www.sophnet.com/api/open-apis/v1
-      credentialOptions: [api-key]
-    usage:
-      baseUrl: https://www.sophnet.com/api/open-apis
-      credentialOptions: [api-key]
+    api: { baseUrl: https://api.sophnet.com/v1, credentialOptions: [api-key] }
+    open-apis: { baseUrl: https://www.sophnet.com/api/open-apis/v1, credentialOptions: [api-key] }
+    usage: { baseUrl: https://www.sophnet.com/api/open-apis, credentialOptions: [api-key] }
+    media:
+      {
+        title: SophNet · 图像、视频、音频与文档,
+        baseUrl: https://www.sophnet.com/api/open-apis/projects/easyllms,
+        credentialOptions: [api-key]
+      }
+    projects:
+      {
+        title: SophNet · 项目向量（登记项目 ID）,
+        baseUrl: https://www.sophnet.com/api/open-apis/projects,
+        credentialOptions: [api-key]
+      }
   requestUsage:
-    endpoint: usage
-    credential: api-key
-    protocol: sophnet.request-usage
-    version: 1.0.0
+    { endpoint: usage, credential: api-key, protocol: sophnet.request-usage, version: 1.0.0 }
   services:
     language:
       routes:
@@ -32,39 +31,330 @@ spec:
           operations: { model.language.generate: 1.0.0 }
           discovery: { mode: list, protocol: openai.models }
           wire:
-            modelPrefix: sophnet/
-            chatReasoningModels:
-              - deepseek-reasoner
-              - deepseek-flash
-              - deepseek-flash-1017
-              - deepseek-v4-flash
-              - deepseek-v4-flash-0731
-              - deepseek-v4-pro
-              - deepseek-v4-pro-0813
-            contentBlockToolHistoryModels:
-              - claude-fable-5
-              - claude-opus-4-6
-              - claude-opus-4-7
-              - claude-opus-4-8
-              - claude-sonnet-4-6
+            {
+              modelPrefix: sophnet/,
+              chatReasoningModels:
+                [
+                  deepseek-reasoner,
+                  deepseek-flash,
+                  deepseek-flash-1017,
+                  deepseek-v4-flash,
+                  deepseek-v4-flash-0731,
+                  deepseek-v4-pro,
+                  deepseek-v4-pro-0813
+                ],
+              contentBlockToolHistoryModels:
+                [
+                  claude-fable-5,
+                  claude-opus-4-6,
+                  claude-opus-4-7,
+                  claude-opus-4-8,
+                  claude-sonnet-4-6
+                ]
+            }
         open-apis-chat:
           endpoint: open-apis
           protocol: openai.chat
           operations: { model.language.generate: 1.0.0 }
           discovery: { mode: list, protocol: openai.models }
           wire:
-            modelPrefix: sophnet/
-            chatReasoningModels:
-              - deepseek-reasoner
-              - deepseek-flash
-              - deepseek-flash-1017
-              - deepseek-v4-flash
-              - deepseek-v4-flash-0731
-              - deepseek-v4-pro
-              - deepseek-v4-pro-0813
-            contentBlockToolHistoryModels:
-              - claude-fable-5
-              - claude-opus-4-6
-              - claude-opus-4-7
-              - claude-opus-4-8
-              - claude-sonnet-4-6
+            {
+              modelPrefix: sophnet/,
+              chatReasoningModels:
+                [
+                  deepseek-reasoner,
+                  deepseek-flash,
+                  deepseek-flash-1017,
+                  deepseek-v4-flash,
+                  deepseek-v4-flash-0731,
+                  deepseek-v4-pro,
+                  deepseek-v4-pro-0813
+                ],
+              contentBlockToolHistoryModels:
+                [
+                  claude-fable-5,
+                  claude-opus-4-6,
+                  claude-opus-4-7,
+                  claude-opus-4-8,
+                  claude-sonnet-4-6
+                ]
+            }
+        messages:
+          endpoint: api
+          protocol: anthropic.messages
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: manual }
+          wire: { authentication: bearer }
+    image:
+      routes:
+        generate:
+          endpoint: media
+          protocol: openai.images.generations
+          operations: { model.image.generate: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            module: sophnet.js
+            protocol: sophnet.tasks
+            path: /imagegenerator/task
+            poll: { path: /imagegenerator/task, method: GET, intervalMs: 1500, maxAttempts: 60 }
+        edit:
+          endpoint: media
+          protocol: openai.images.edits
+          operations: { model.image.edit: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            module: sophnet.js
+            protocol: sophnet.tasks
+            path: /imagegenerator/task
+            poll: { path: /imagegenerator/task, method: GET, intervalMs: 1500, maxAttempts: 60 }
+    video:
+      routes:
+        generate-video:
+          endpoint: media
+          protocol: video.generations
+          operations: { model.video.generate: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            module: sophnet.js
+            protocol: sophnet.video
+            path: /videogenerator/generate
+            video: { statusPath: /videogenerator/generate, cancelPath: /videogenerator/generate }
+    audio:
+      routes:
+        live-speech:
+          endpoint: media
+          protocol: dashscope.asr.realtime
+          operations: { model.audio.transcribe.realtime: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            module: speech-stream.js
+            protocol: sophnet.asr
+            path: /stream-speech
+            queryCredential: apikey
+            query: { format: pcm, sample_rate: '16000', heartbeat: 'true' }
+        speech:
+          endpoint: media
+          protocol: openai.audio.speech
+          operations: { model.audio.synthesize: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            {
+              module: sophnet.js,
+              protocol: sophnet.voice,
+              path: /voice/synthesize-audio,
+              binary: audio
+            }
+        transcribe:
+          endpoint: media
+          protocol: openai.audio.transcriptions
+          operations: { model.audio.transcribe: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            module: sophnet.js
+            protocol: sophnet.tasks
+            path: /speechtotext/transcriptions
+            poll:
+              { path: /speechtotext/transcriptions, method: GET, intervalMs: 1500, maxAttempts: 60 }
+            requestEncoding: multipart
+    extension:
+      routes:
+        document:
+          endpoint: media
+          protocol: model.extension
+          operations:
+            {
+              model.sophnet.ocr: 1.0.0,
+              model.sophnet.parse: 1.0.0,
+              model.sophnet.asr: 1.0.0,
+              model.sophnet.happywan: 1.0.0
+            }
+          discovery: { mode: manual }
+          adapter:
+            module: sophnet.js
+            protocol: sophnet.media
+            path: /image-ocr
+            poll:
+              {
+                path: /videogenerator/bailian/tasks,
+                method: GET,
+                intervalMs: 5000,
+                maxAttempts: 60
+              }
+          operationSchemas:
+            model.sophnet.happywan:
+              description: 用 HappyWan 生成、编辑或延长视频。素材用供应商可读取的 HTTPS 地址，编辑与延长需要参考视频。
+              path: /videogenerator/bailian/video-synthesis
+              input:
+                type: object
+                additionalProperties: false
+                required: [prompt]
+                properties:
+                  prompt: { type: string, minLength: 1, maxLength: 10000 }
+                  negative_prompt: { type: string, minLength: 1, maxLength: 5000 }
+                  media:
+                    type: array
+                    minItems: 1
+                    maxItems: 70
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [type, url]
+                      properties:
+                        type:
+                          {
+                            type: string,
+                            enum:
+                              [
+                                first_frame,
+                                last_frame,
+                                reference_image,
+                                reference_video,
+                                reference_audio
+                              ]
+                          }
+                        url: { type: string, minLength: 1, maxLength: 8192 }
+                  reference_task_type: { type: string, enum: [auto, reference, edit, extend] }
+                  resolution: { type: string, enum: [480P, 720P, 1080P] }
+                  ratio:
+                    { type: string, enum: [adaptive, '21:9', '16:9', '4:3', '1:1', '3:4', '9:16'] }
+                  duration: { type: integer, minimum: -1, maximum: 45 }
+                  audio: { type: boolean }
+                  output_format: { type: string, enum: [mp4, mov] }
+                  seed: { type: integer, minimum: 0, maximum: 2147483647 }
+                  watermark: { type: boolean }
+                  prompt_extend: { type: boolean }
+              output:
+                type: object
+                additionalProperties: false
+                required: [url]
+                properties:
+                  url: { type: string, minLength: 1, maxLength: 16384 }
+            model.sophnet.ocr:
+              description: 识别图片中的段落及位置。
+              path: /image-ocr
+              input:
+                type: object
+                additionalProperties: false
+                required: [image]
+                properties:
+                  image:
+                    type: object
+                    additionalProperties: false
+                    required: [data, mediaType]
+                    properties:
+                      data: { type: string, minLength: 1, maxLength: 16000000 }
+                      mediaType: { type: string, minLength: 1, maxLength: 128 }
+                      name: { type: string, minLength: 1, maxLength: 200 }
+                  prettify_markdown: { type: boolean }
+                  show_formula_number: { type: boolean }
+              output:
+                type: object
+                additionalProperties: false
+                required: [paragraphs]
+                properties:
+                  paragraphs:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [text]
+                      properties:
+                        label: { type: string, minLength: 1, maxLength: 128 }
+                        text: { type: string, maxLength: 500000 }
+                        position:
+                          type: array
+                          items: { type: number }
+                          minItems: 4
+                          maxItems: 4
+                    minItems: 0
+                    maxItems: 10000
+            model.sophnet.parse:
+              description: 将文档附件解析为 Markdown。
+              path: /doc-parse
+              requestEncoding: multipart
+              input:
+                type: object
+                additionalProperties: false
+                required: [file]
+                properties:
+                  file:
+                    type: object
+                    additionalProperties: false
+                    required: [data, mediaType]
+                    properties:
+                      data: { type: string, minLength: 1, maxLength: 16000000 }
+                      mediaType: { type: string, minLength: 1, maxLength: 128 }
+                      name: { type: string, minLength: 1, maxLength: 200 }
+              output:
+                type: object
+                additionalProperties: false
+                required: [markdown]
+                properties:
+                  markdown: { type: string, maxLength: 12000000 }
+            model.sophnet.asr:
+              description: 由 SophNet 同步转写可访问的 WAV 音频链接。
+              path: /speechtotext/non-stream
+              input:
+                type: object
+                additionalProperties: false
+                required: [audio_url]
+                properties:
+                  audio_url: { type: string, minLength: 1, maxLength: 8192 }
+              output:
+                type: object
+                additionalProperties: false
+                required: [text]
+                properties:
+                  text: { type: string, maxLength: 1000000 }
+                  seconds: { type: number, minimum: 0, maximum: 86400 }
+        vectors:
+          endpoint: projects
+          protocol: model.extension
+          operations: { model.sophnet.embed: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            { module: sophnet.js, protocol: sophnet.vectors, path: '/{model}/easyllms/embeddings' }
+          operationSchemas:
+            model.sophnet.embed:
+              description: 用绑定的项目 ID 和 EasyLLM ID 计算文本或 CLIP 图文向量，向量按先文本后图像排序。
+              input:
+                type: object
+                additionalProperties: false
+                required: [easyllm_id, model, input_texts, dimensions]
+                properties:
+                  easyllm_id: { type: string, minLength: 1, maxLength: 256 }
+                  model: { type: string, enum: [text-embeddings, clip-embeddings, bge-m3] }
+                  input_texts:
+                    type: array
+                    items: { type: string, minLength: 1, maxLength: 50000 }
+                    minItems: 1
+                    maxItems: 10
+                  image:
+                    type: object
+                    additionalProperties: false
+                    required: [data, mediaType]
+                    properties:
+                      data: { type: string, minLength: 1, maxLength: 16000000 }
+                      mediaType: { type: string, minLength: 1, maxLength: 128 }
+                      name: { type: string, minLength: 1, maxLength: 200 }
+                  input_images:
+                    type: array
+                    items: { type: string, minLength: 1, maxLength: 2000000 }
+                    minItems: 1
+                    maxItems: 10
+                  normalized: { type: boolean }
+                  dimensions: { type: integer, minimum: 64, maximum: 1024 }
+              output:
+                type: object
+                additionalProperties: false
+                required: [vectors]
+                properties:
+                  vectors:
+                    type: array
+                    items:
+                      type: array
+                      items: { type: number }
+                      minItems: 1
+                      maxItems: 1024
+                    minItems: 1
+                    maxItems: 21

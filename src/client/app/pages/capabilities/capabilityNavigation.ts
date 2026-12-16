@@ -13,7 +13,6 @@ export function capabilitySettingsHref(
   },
   returnTo?: string
 ) {
-  // The creator center is a workspace of its own and has no management view.
   const key = capabilitySections.some((item) => item.key === category && item.key !== 'creator')
     ? category
     : 'plugins';

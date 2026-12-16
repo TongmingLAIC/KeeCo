@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
 
 vi.mock('electron', () => ({ BrowserWindow: class {}, screen: {} }));
@@ -42,38 +43,35 @@ it('refuses display data of the wrong shape or size', () => {
 });
 
 it('draws the capsule, opens a card for a new remark and returns the chosen intents', async () => {
-  const { JSDOM } = await import('jsdom');
   const { companionPageScript } = await import('../apps/desktop/src/listening-window.js');
-  const page = new JSDOM('<body><div id="root"></div></body>', { runScripts: 'outside-only' });
-  const labels = new Proxy({}, { get: (_target, key) => String(key) }) as Record<string, string>;
-  page.window.eval(
+  const root = document.createElement('div');
+  root.id = 'root';
+  document.body.replaceChildren(root);
+  window.eval(
     companionPageScript(
       Object.fromEntries(
-        ['expand', 'detail', 'less', 'muted', 'end', 'send', 'ask'].map((key) => [
-          key,
-          labels[key]!
-        ])
+        ['expand', 'detail', 'less', 'muted', 'end', 'send', 'ask'].map((key) => [key, key])
       )
     )
   );
   const press = (name: string) => {
-    const button = [...page.window.document.querySelectorAll('button')].find(
+    const button = [...root.querySelectorAll('button')].find(
       (item) => item.textContent === name || item.getAttribute('aria-label') === name
     )!;
     button.click();
   };
-  const next = () => page.window.eval('window.__next()') as Promise<Record<string, unknown>>;
-  const render = (value: unknown) => page.window.eval(`window.__render(${JSON.stringify(value)})`);
+  const next = () => window.eval('window.__next()') as Promise<Record<string, unknown>>;
+  const render = (value: unknown) => window.eval(`window.__render(${JSON.stringify(value)})`);
 
   render({ ...snapshot, card: null });
   expect((await next()).type).toBe('size');
-  expect(page.window.document.body.textContent).toContain('分工确认');
-  expect(page.window.document.querySelector('.card')).toBeNull();
+  expect(root.textContent).toContain('分工确认');
+  expect(root.querySelector('.card')).toBeNull();
   render(snapshot);
-  expect(page.window.document.querySelector('.card')?.textContent).toContain('谁来修？');
+  expect(root.querySelector('.card')?.textContent).toContain('谁来修？');
   press('less');
   expect(await next()).toEqual({ type: 'mute', kind: 'question' });
-  expect(page.window.document.querySelector('.card')).toBeNull();
+  expect(root.querySelector('.card')).toBeNull();
   press('expand');
   press('end');
   expect(await next()).toEqual({ type: 'end' });

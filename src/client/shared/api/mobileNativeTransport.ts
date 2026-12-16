@@ -1,10 +1,14 @@
+import { sessionItemsHttpQuerySchema } from '@keeco/contracts/session-events';
 import { isSetupLanguageProtocol } from '@keeco/contracts/language-protocol';
+import { builtinModelServiceRegistrations } from '@keeco/contracts/omniroute/model-service-setup.generated';
 import { mobileNativePersonalResponse } from './mobileNativePersonal';
 import { mobileNativeTodoResponse } from './mobileNativeTodos';
 import {
   accountLinkViewSchema,
   accountResourceActionSchema,
   accountResourceRequestSchema,
+  modelDefaultSaveSchema,
+  peerSessionScheduleSchema,
   starmapGroupCommandSchema,
   type AccountLinkView
 } from '@keeco/contracts';
@@ -66,14 +70,25 @@ import { mobileNativeAttachmentResponse } from './mobileNativeAttachments';
  *   role or grant is invented here.
  */
 
+import { sessionContextStatisticsSchema } from '@keeco/contracts';
+import {
+  sessionCreateRequestSchema,
+  sessionDeleteRequestSchema,
+  sessionListQuery,
+  sessionPatchRequestSchema
+} from '@keeco/contracts/session';
+import { sessionRecoveryRequestSchema } from '@keeco/contracts/session-inputs';
 import {
   MOBILE_NATIVE_BRIDGE_DEFAULT_DEADLINE_MS,
   MobileNativeBridgeError,
+  MobileNativeRequestValidationError,
   createMobileNativeBridge,
   readNativeBridgeCarrier,
   mobileFilesPayloads,
+  mobileModelStatusSchema,
   mobileNavigationPayloads,
-  mobileSessionCreateSchema,
+  mobileSessionListSchema,
+  mobileSessionGoalPayloads,
   type MobileNativeBridge,
   type MobileNativeBridgeCarrier
 } from '@keeco/contracts/mobile-native-bridge';
@@ -94,6 +109,48 @@ interface NativeOwnerView {
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+const sessionSchedule = peerSessionScheduleSchema.strip();
+const sessionScheduleKeys = Object.keys(sessionSchedule.shape);
+
+function mobileProjectRequest(
+  method: string,
+  path: string,
+  body: unknown
+):
+  | {
+      operation: Exclude<keyof typeof mobileNavigationPayloads, 'session.search'>;
+      payload: unknown;
+    }
+  | undefined {
+  if (method === 'GET') {
+    if (path === '/api/v1/projects') return { operation: 'project.list', payload: null };
+    const match = /^\/api\/v1\/projects\/([^/]+)(?:\/(sessions|materials))?$/u.exec(path);
+    if (!match) return;
+    const operation =
+      match[2] === 'sessions'
+        ? 'project.sessions'
+        : match[2] === 'materials'
+          ? 'project.materials'
+          : 'project.get';
+    return { operation, payload: { projectId: decodeURIComponent(match[1]!) } };
+  }
+  if (method !== 'POST') return;
+  if (path === '/api/v1/projects') return { operation: 'project.create', payload: body };
+  if (path === '/api/v1/projects/session-pages')
+    return { operation: 'project.sessionPages', payload: body };
+  const update = /^\/api\/v1\/projects\/([^/]+)\/update$/u.exec(path);
+  const assign = /^\/api\/v1\/sessions\/([^/]+)\/project$/u.exec(path);
+  const id = update?.[1] ?? assign?.[1];
+  if (!id) return;
+  const key = update ? 'projectId' : 'sessionId';
+  return {
+    operation: update ? 'project.update' : 'project.assign',
+    payload:
+      isObject(body) && !Object.hasOwn(body, key)
+        ? { ...body, [key]: decodeURIComponent(id) }
+        : null
+  };
+}
 
 // -- activation ------------------------------------------------------------
 
@@ -217,7 +274,11 @@ function runtimeNotReadyResponse(path: string): Response {
   });
 }
 
-function transportFailureResponse(path: string): Response {
+function transportFailureResponse(path: string, beforeDispatch = false): Response {
+  if (path === '/api/v1/session-drafts' || (beforeDispatch && path === '/api/v1/session-inputs'))
+    return jsonResponse(UNAVAILABLE_STATUS, {
+      error: { code: 'mobile_session_prepare_failed', message: '未能连接本机服务，请重试。' }
+    });
   return jsonResponse(UNAVAILABLE_STATUS, {
     error: {
       code: 'mobile_native_transport_failed',
@@ -290,9 +351,20 @@ function meResponseFromOwner(view: NativeOwnerView, minor: number): Response {
       'localPerformance',
       'whiteboards',
       'sessionAuthoring',
-      'sessionPluginCommands',
       'sessionRecommendations',
       'sessionResourceDeliveries',
+      'sessionBranching',
+      ...(minor < 26 ? ['sessionPlanReview'] : []),
+      ...(minor < 27
+        ? [
+            'sessionRecovery',
+            'sessionGoals',
+            'sessionPluginCommands',
+            'sessionContextStatistics',
+            'modelServiceDirectory',
+            'modelStatus'
+          ]
+        : []),
       'knowledge',
       'matterHistory',
       'workflowCatalog',
@@ -845,7 +917,7 @@ async function dispatchMobileNativeRequest(
   if (signal?.aborted) throw callerAborted();
   if (!readiness.ready) {
     return readiness.transportFailed
-      ? transportFailureResponse(path)
+      ? transportFailureResponse(path, true)
       : runtimeNotReadyResponse(path);
   }
 
@@ -993,17 +1065,21 @@ async function dispatchMobileNativeRequest(
       barePath === '/api/v1/connectors/devices/discovery/interfaces' ||
       barePath === '/api/v1/connectors/devices/discovery/scan')
   ) {
+    const action = barePath.endsWith('/discovery/interfaces')
+      ? 'interfaces'
+      : barePath.endsWith('/discovery/scan')
+        ? 'discovery-scan'
+        : barePath.slice('/api/v1/connectors/devices/lan/'.length);
+    if (
+      readiness.minor < 28 &&
+      (action.startsWith('remote-') ||
+        (action === 'preview' && isObject(body) && 'connectionId' in body))
+    )
+      return unavailableResponse(path);
     try {
       const outcome = await bridge.request(
         'peer.command',
-        {
-          action: barePath.endsWith('/discovery/interfaces')
-            ? 'interfaces'
-            : barePath.endsWith('/discovery/scan')
-              ? 'discovery-scan'
-              : barePath.slice('/api/v1/connectors/devices/lan/'.length),
-          input: body ?? {}
-        },
+        { action, input: body ?? {} },
         barePath === '/api/v1/connectors/devices/lan/sessions-request' &&
           isObject(body) &&
           body.method === 'POST' &&
@@ -1015,7 +1091,15 @@ async function dispatchMobileNativeRequest(
           : options
       );
       if (!isObject(outcome)) return transportFailureResponse(path);
-      return entryRefusalResponse(outcome) ?? jsonResponse(200, outcome);
+      return (
+        entryRefusalResponse(outcome) ??
+        jsonResponse(
+          200,
+          action === 'status' && readiness.minor < 28 && outcome.remoteAvailable
+            ? { ...outcome, remoteAvailable: false }
+            : outcome
+        )
+      );
     } catch (error) {
       return bridgeFailureResponse(error, path);
     }
@@ -1036,19 +1120,30 @@ async function dispatchMobileNativeRequest(
       const reply = mobileNativeReply(await bridge.request('starmap.groups', parsed.data, options));
       return jsonResponse(reply.status, reply.body);
     }
-    if (route === 'GET /api/v1/files' || route === 'GET /api/v1/files/entry') {
-      if (readiness.minor < 23) return unavailableResponse(path);
-      const operation = route.endsWith('/entry') ? 'files.get' : 'files.list';
+    if (
+      route === 'GET /api/v1/files' ||
+      route === 'GET /api/v1/files/entry' ||
+      route === 'GET /api/v1/files/version'
+    ) {
+      const operation = route.endsWith('/version')
+        ? 'files.version'
+        : route.endsWith('/entry')
+          ? 'files.get'
+          : 'files.list';
+      if (readiness.minor < (operation === 'files.version' ? 30 : 23))
+        return unavailableResponse(path);
       const parsed = mobileFilesPayloads[operation].safeParse(
-        operation === 'files.get'
-          ? { kind: query.get('kind'), id: query.get('id') }
-          : {
-              parentId: query.get('parentId') ?? undefined,
-              view: query.get('view') ?? undefined,
-              type: query.get('type') ?? undefined,
-              query: query.get('query') ?? undefined,
-              offset: Number(query.get('offset') ?? 0)
-            }
+        operation === 'files.version'
+          ? {}
+          : operation === 'files.get'
+            ? { kind: query.get('kind'), id: query.get('id') }
+            : {
+                parentId: query.get('parentId') ?? undefined,
+                view: query.get('view') ?? undefined,
+                type: query.get('type') ?? undefined,
+                query: query.get('query') ?? undefined,
+                offset: Number(query.get('offset') ?? 0)
+              }
       );
       if (!parsed.success)
         return jsonResponse(400, {
@@ -1059,45 +1154,38 @@ async function dispatchMobileNativeRequest(
       const reply = mobileNativeReply(result);
       return jsonResponse(reply.status, reply.body);
     }
-    const projectRoute = barePath.match(/^\/api\/v1\/projects\/([^/]+)(\/sessions)?$/u);
-    const navigationOperation =
-      route === 'POST /api/v1/projects/session-pages'
-        ? 'project.sessionPages'
-        : route === 'GET /api/v1/projects'
-          ? 'project.list'
-          : route === 'POST /api/v1/projects'
-            ? 'project.create'
-            : method === 'GET' && projectRoute
-              ? projectRoute[2]
-                ? 'project.sessions'
-                : 'project.get'
-              : route === 'POST /api/v1/search/query' &&
-                  isObject(body) &&
-                  (body['category'] === 'sessions' || body['category'] === 'all')
-                ? 'session.search'
-                : null;
-    if (navigationOperation) {
+    if (route === 'POST /api/v1/search/query') {
+      const input = isObject(body) ? { ...body } : {};
+      delete input['language'];
+      const parsed = mobileNavigationPayloads['session.search'].safeParse(input);
+      if (!parsed.success)
+        return jsonResponse(400, { error: { code: 'search_invalid', message: '搜索条件无效' } });
+      const { category, ...page } = parsed.data;
+      if (readiness.minor < 25 && (category === 'projects' || category === 'files'))
+        return unavailableResponse(path);
       const payload =
-        navigationOperation === 'project.list'
-          ? null
-          : navigationOperation === 'project.create' ||
-              navigationOperation === 'project.sessionPages'
-            ? body
-            : navigationOperation === 'session.search' && isObject(body)
-              ? { query: body['query'], offset: body['offset'] ?? 0 }
-              : { projectId: decodeURIComponent(projectRoute![1]!) };
+        readiness.minor >= 25 && category && category !== 'sessions' ? { ...page, category } : page;
+      const result = await bridge.request('session.search', payload, options);
+      if (!isObject(result)) return transportFailureResponse(path);
+      const reply = mobileNativeReply(result);
+      return jsonResponse(reply.status, reply.body);
+    }
+    const projectRequest = mobileProjectRequest(method, barePath, body);
+    if (projectRequest) {
+      const { operation, payload } = projectRequest;
       if (
-        navigationOperation !== 'session.search' &&
-        !mobileNavigationPayloads[navigationOperation].safeParse(payload).success
+        readiness.minor < 26 &&
+        (operation === 'project.update' ||
+          operation === 'project.materials' ||
+          operation === 'project.assign')
       )
+        return unavailableResponse(path);
+      const parsed = mobileNavigationPayloads[operation].safeParse(payload);
+      if (!parsed.success)
         return jsonResponse(400, {
           error: { code: 'project_invalid', message: '请检查请求内容。' }
         });
-      const result = await bridge.request(
-        navigationOperation,
-        payload as import('@keeco/contracts/mobile-native-bridge').MobileNativePayload | null,
-        options
-      );
+      const result = await bridge.request(operation, parsed.data, options);
       if (!isObject(result)) return transportFailureResponse(path);
       const reply = mobileNativeReply(result);
       return jsonResponse(reply.status, reply.body);
@@ -1130,8 +1218,8 @@ async function dispatchMobileNativeRequest(
       return me ?? runtimeNotReadyResponse(path);
     }
     if (route === 'POST /api/v1/sessions') {
-      const parsed = mobileSessionCreateSchema.safeParse(body);
-      if (!parsed.success || !parsed.data.commandKey)
+      const parsed = sessionCreateRequestSchema.safeParse(body);
+      if (!parsed.success)
         return jsonResponse(400, {
           error: { code: 'invalid_request', message: '会话创建参数无效。' }
         });
@@ -1143,22 +1231,25 @@ async function dispatchMobileNativeRequest(
       return jsonResponse(201, { sessionId: result['sessionId'] });
     }
     if (route === 'GET /api/v1/sessions') {
-      const listCursor = query.get('cursor');
-      const listLimit = query.get('limit');
-      const runningOnly = query.get('runningOnly') === 'true';
+      const requested = sessionListQuery(Object.fromEntries(query));
+      const parsed = mobileSessionListSchema.safeParse({
+        ...requested,
+        ...(requested.limit ? { limit: Math.min(100, requested.limit) } : {})
+      });
+      if (!parsed.success)
+        return jsonResponse(400, {
+          error: { code: 'invalid_request', message: '会话列表参数无效。' }
+        });
+      const runningOnly = parsed.data.runningOnly;
       const page = await bridge.request(
         'session.list',
-        listCursor === null && listLimit === null && !runningOnly
-          ? null
-          : {
-              ...(runningOnly ? { runningOnly: true } : {}),
-              ...(listCursor !== null && listCursor.length > 0 ? { cursor: listCursor } : {}),
-              ...(listLimit !== null && /^\d+$/u.test(listLimit)
-                ? { limit: Number(listLimit) }
-                : {})
-            },
+        Object.keys(parsed.data).length ? parsed.data : null,
         options
       );
+      if (isObject(page)) {
+        const refusal = entryRefusalResponse(page);
+        if (refusal) return refusal;
+      }
       if (!isObject(page) || !Array.isArray(page['sessions'])) {
         return transportFailureResponse(path);
       }
@@ -1189,8 +1280,13 @@ async function dispatchMobileNativeRequest(
           (!isObject(run) || typeof run['runId'] !== 'string' || typeof run['status'] !== 'string')
         )
           return null;
+        const schedule = sessionScheduleKeys.some((key) => key in raw)
+          ? sessionSchedule.safeParse(raw)
+          : undefined;
+        if (schedule && !schedule.success) return null;
         return {
           id,
+          ...schedule?.data,
           ...(runningOnly
             ? { liveRun: isObject(run) ? { runId: run['runId'], status: run['status'] } : null }
             : {}),
@@ -1282,6 +1378,38 @@ async function dispatchMobileNativeRequest(
     }
 
     if (
+      (method === 'PATCH' || method === 'DELETE') &&
+      segments.length === 4 &&
+      segments[0] === 'api' &&
+      segments[1] === 'v1' &&
+      segments[2] === 'sessions'
+    ) {
+      const parsed = (
+        method === 'DELETE' ? sessionDeleteRequestSchema : sessionPatchRequestSchema
+      ).safeParse(body);
+      if (!parsed.success)
+        return jsonResponse(400, {
+          error: { code: 'invalid_request', message: '请求内容不合法。' }
+        });
+      const action =
+        method === 'DELETE' ? 'delete' : 'archive' in parsed.data ? 'archive' : 'rename';
+      const result = await bridge.request(
+        'session.edit',
+        { ...parsed.data, action, sessionId: segments[3] },
+        options
+      );
+      if (!isObject(result)) return transportFailureResponse(path);
+      const refusal = entryRefusalResponse(result);
+      if (refusal) return refusal;
+      if (
+        !Number.isSafeInteger(result['revision']) ||
+        typeof result[action === 'rename' ? 'title' : 'lifecycle'] !== 'string'
+      )
+        return transportFailureResponse(path);
+      return jsonResponse(200, result);
+    }
+
+    if (
       method === 'GET' &&
       segments.length === 4 &&
       segments[0] === 'api' &&
@@ -1327,20 +1455,47 @@ async function dispatchMobileNativeRequest(
       segments[0] === 'api' &&
       segments[1] === 'v1' &&
       segments[2] === 'sessions' &&
-      (segments[4] === 'items' || segments[4] === 'events')
+      (segments[4] === 'items' ||
+        segments[4] === 'events' ||
+        segments[4] === 'plan-review' ||
+        segments[4] === 'context-statistics')
     ) {
       const sessionId = segments[3]!;
+      if (segments[4] === 'context-statistics') {
+        if (readiness.minor < 27) return unavailableResponse(path);
+        const result = await bridge.request('session.contextStatistics', { sessionId }, options);
+        if (!isObject(result)) return transportFailureResponse(path);
+        const refusal = entryRefusalResponse(result);
+        if (refusal) return refusal;
+        const parsed = sessionContextStatisticsSchema.safeParse(result);
+        return parsed.success ? jsonResponse(200, parsed.data) : transportFailureResponse(path);
+      }
+      if (segments[4] === 'plan-review') {
+        if (readiness.minor < 26) return unavailableResponse(path);
+        const result = await bridge.request('session.planReview', { sessionId }, options);
+        if (!isObject(result)) return transportFailureResponse(path);
+        return (
+          entryRefusalResponse(result) ??
+          (result.plan === null || isObject(result.plan)
+            ? jsonResponse(200, result)
+            : transportFailureResponse(path))
+        );
+      }
       if (segments[4] === 'items') {
-        const after = query.get('after');
-        const before = query.get('before');
-        const limit = query.get('limit');
+        const parsed = sessionItemsHttpQuerySchema.safeParse(Object.fromEntries(query));
+        if (!parsed.success)
+          return jsonResponse(400, {
+            error: { code: 'invalid_query', message: '会话时间线查询参数无效。' }
+          });
+        const { after, before, limit, ...flags } = parsed.data;
         const page = await bridge.request(
           'session.items',
           {
             sessionId,
-            ...(after !== null && /^\d+$/u.test(after) ? { after: Number(after) } : {}),
-            ...(before !== null && /^\d+$/u.test(before) ? { before: Number(before) } : {}),
-            ...(limit !== null && /^\d+$/u.test(limit) ? { limit: Number(limit) } : {})
+            ...(after != null ? { after } : {}),
+            ...(before != null ? { before } : {}),
+            ...(limit != null ? { limit } : {}),
+            ...(readiness.minor >= 29 ? flags : {})
           },
           options
         );
@@ -1395,18 +1550,96 @@ async function dispatchMobileNativeRequest(
       segments[0] === 'api' &&
       segments[1] === 'v1' &&
       segments[2] === 'sessions' &&
-      segments[4] === 'controls'
+      (segments[4] === 'controls' || segments[4] === 'recovery')
     ) {
-      if (!isObject(body)) {
+      const sessionId = segments[3]!;
+      if (segments[4] === 'recovery') {
+        if (readiness.minor < 27) return unavailableResponse(path);
+        const input = sessionRecoveryRequestSchema.safeParse(body);
+        if (!input.success)
+          return jsonResponse(400, {
+            error: { code: 'invalid_request', message: '检查点请求不合法。' }
+          });
+        const result = await bridge.request(
+          'session.recover',
+          { ...input.data, sessionId },
+          options
+        );
+        if (!isObject(result)) return transportFailureResponse(path);
+        const refusal = entryRefusalResponse(result);
+        if (refusal) return refusal;
+        if (
+          typeof result.id !== 'string' ||
+          result.inputSeq !== input.data.inputSeq ||
+          !isObject(result.draft)
+        )
+          return transportFailureResponse(path);
+        wakeSessionStreams(sessionId);
+        return jsonResponse(200, result);
+      }
+      if (!isObject(body) || 'sessionId' in body) {
         return jsonResponse(400, {
           error: { code: 'invalid_request', message: '缺少控制指令。' }
         });
       }
       const control = mobileNativeReply(
-        await bridge.request('session.control', { sessionId: segments[3]!, ...body }, options)
+        await bridge.request('session.control', { ...body, sessionId }, options)
       );
       if (control.status < 400) wakeSessionStreams(segments[3]!);
       return jsonResponse(control.status, control.body);
+    }
+    if (route === 'GET /api/v1/session-commands/standard') {
+      if (readiness.minor < 27) return unavailableResponse(path);
+      const result = await bridge.request('session.commands', null, options);
+      if (!isObject(result)) return transportFailureResponse(path);
+      return (
+        entryRefusalResponse(result) ??
+        (Array.isArray(result.commands) && Array.isArray(result.reservedCommands)
+          ? jsonResponse(200, result)
+          : transportFailureResponse(path))
+      );
+    }
+    const goals = /^\/api\/v1\/sessions\/([^/]+)\/goals(?:\/([^/]+)\/control)?$/u.exec(barePath);
+    if (goals && (method === 'POST' || (method === 'GET' && !goals[2]))) {
+      if (readiness.minor < 27) return unavailableResponse(path);
+      const sessionId = decodeURIComponent(goals[1]!);
+      const goalId = goals[2] ? decodeURIComponent(goals[2]) : undefined;
+      const operation = goalId
+        ? 'session.goals.control'
+        : method === 'POST'
+          ? 'session.goals.create'
+          : 'session.goals.list';
+      const input = method === 'GET' ? {} : body;
+      if (!isObject(input) || 'sessionId' in input || 'goalId' in input)
+        return jsonResponse(400, {
+          error: { code: 'invalid_request', message: '目标配置不合法。' }
+        });
+      const parsed = mobileSessionGoalPayloads[operation].safeParse({
+        ...input,
+        sessionId,
+        ...(goalId ? { goalId } : {})
+      });
+      if (!parsed.success)
+        return jsonResponse(400, {
+          error: { code: 'invalid_request', message: '目标配置不合法。' }
+        });
+      const result = await bridge.request(operation, parsed.data, options);
+      const reply = mobileNativeReply(result);
+      if (reply.status >= 400) return jsonResponse(reply.status, reply.body);
+      if (!isObject(reply.body)) return transportFailureResponse(path);
+      const matches = (item: unknown) =>
+        isObject(item) &&
+        item.sessionId === sessionId &&
+        typeof item.id === 'string' &&
+        (!goalId || item.id === goalId);
+      if (
+        operation === 'session.goals.list'
+          ? !Array.isArray(reply.body.goals) || !reply.body.goals.every(matches)
+          : !matches(reply.body.goal)
+      )
+        return transportFailureResponse(path);
+      if (method === 'POST') wakeSessionStreams(sessionId);
+      return jsonResponse(reply.status, reply.body);
     }
     if (route === 'POST /api/v1/session-drafts') {
       const draft = mobileNativeReply(await bridge.request('session.draft.create', null, options));
@@ -1418,10 +1651,28 @@ async function dispatchMobileNativeRequest(
           error: { code: 'invalid_request', message: '提交内容不合法。' }
         });
       }
+      if (
+        readiness.minor < 27 &&
+        typeof body.text === 'string' &&
+        /^\s*\/goal(?:\s|$)/u.test(body.text)
+      )
+        return unavailableResponse(path);
       // The canonical submission body forwards VERBATIM — the shared zod
       // contract (validated in the trusted entry) and the REAL preflight
       // authority decide support; nothing is stripped at this seam.
-      const accepted = await bridge.request('session.input.submit', body, options);
+      let accepted: unknown;
+      try {
+        accepted = await bridge.request('session.input.submit', body, options);
+      } catch (error) {
+        if (!(error instanceof MobileNativeRequestValidationError)) throw error;
+        return error.code === 'mobile_bridge_envelope_too_large'
+          ? jsonResponse(413, {
+              error: { code: 'mobile_session_input_too_large', message: '消息过长，请分段发送。' }
+            })
+          : jsonResponse(400, {
+              error: { code: 'mobile_session_input_invalid', message: '请检查消息内容和所选项。' }
+            });
+      }
       if (!isObject(accepted)) return transportFailureResponse(path);
       const refusal = entryRefusalResponse(accepted);
       if (refusal !== null) return refusal;
@@ -1447,6 +1698,7 @@ async function dispatchMobileNativeRequest(
         inputId,
         inputSeq,
         disposition,
+        ...(typeof accepted.goalId === 'string' ? { goalId: accepted.goalId } : {}),
         eventCursor
       });
     }
@@ -1687,6 +1939,7 @@ async function dispatchMobileNativeRequest(
       operation:
         | 'model.default.get'
         | 'model.default.save'
+        | 'model.settings.get'
         | 'model.provider.save'
         | 'model.model.save'
         | 'model.provider.discover',
@@ -1700,10 +1953,37 @@ async function dispatchMobileNativeRequest(
     };
     if (route === 'GET /api/self/v1/models/default') return routed('model.default.get', null);
     if (route === 'POST /api/self/v1/models/default') {
-      const requested = isObject(body) ? body['defaultModelId'] : undefined;
-      if (typeof requested !== 'string' || requested.length === 0 || requested.length > 256)
-        return invalidModelRequest();
-      return routed('model.default.save', { defaultModelId: requested });
+      const parsed = modelDefaultSaveSchema.safeParse(body);
+      return parsed.success ? routed('model.default.save', parsed.data) : invalidModelRequest();
+    }
+    if (route === 'GET /api/self/v1/maas/model-services') {
+      if (readiness.minor < 27) return unavailableResponse(path);
+      const reply = mobileNativeReply(
+        await bridge.request('model.settings.get', { view: 'services' }, options)
+      );
+      if (reply.status !== 200) return jsonResponse(reply.status, reply.body);
+      const data = isObject(reply.body) ? reply.body['data'] : undefined;
+      if (!isObject(data) || !Array.isArray(data.installed) || !Array.isArray(data.disabled))
+        return transportFailureResponse(path);
+      // Older hosts return full registrations. Never substitute a local default for a missing pin.
+      if (!('builtinRefs' in data))
+        return Array.isArray(data.builtin)
+          ? jsonResponse(200, reply.body)
+          : transportFailureResponse(path);
+      const { builtinRefs, ...policy } = data;
+      if (!Array.isArray(builtinRefs) || 'builtin' in policy) return transportFailureResponse(path);
+      const shipped = new Map(
+        builtinModelServiceRegistrations.map((item) => [item.service.id, item])
+      );
+      const builtin = [];
+      for (const ref of builtinRefs) {
+        if (!isObject(ref) || typeof ref.id !== 'string') return transportFailureResponse(path);
+        const match = shipped.get(ref.id);
+        if (!match || match.service.digest !== ref.digest) return transportFailureResponse(path);
+        shipped.delete(ref.id);
+        builtin.push(match);
+      }
+      return jsonResponse(200, { data: { ...policy, builtin } });
     }
     if (route === 'GET /api/self/v1/maas/providers' || route === 'GET /api/self/v1/maas/models') {
       // One trusted read carries both list routes' answers.
@@ -1761,6 +2041,14 @@ async function dispatchMobileNativeRequest(
       const updating = route.endsWith('/update');
       const id = query.get('id');
       if (updating && !id) return invalidModelRequest('Missing required query parameter: id');
+      if ('status' in body) {
+        if (!updating || Object.keys(body).length !== 1) return invalidModelRequest();
+        const parsed = mobileModelStatusSchema.safeParse({ id, status: body['status'] });
+        if (!parsed.success) return invalidModelRequest();
+        return readiness.minor >= 27
+          ? routed('model.model.save', parsed.data)
+          : unavailableResponse(path);
+      }
       return routed('model.model.save', {
         ...fields([
           'providerId',
@@ -1811,6 +2099,10 @@ async function dispatchMobileNativeRequest(
           id,
           key: id,
           name,
+          executionAvailable,
+          missing: Array.isArray(raw['missing'])
+            ? raw['missing'].filter((gap) => typeof gap === 'string')
+            : [],
           subtitle: '内置智能体',
           description,
           plugin: 'builtin',

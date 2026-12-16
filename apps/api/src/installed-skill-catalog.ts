@@ -20,6 +20,7 @@ import type { PluginResourceRequestPrincipal } from './plugin-resources.js';
 import { standardPluginCatalogEntry } from './standard-plugin-catalog-entry.js';
 import type { StandardPluginRoutesOptions } from './standard-plugin-import.js';
 import { isShippedLinkeeMemDigest } from '@keeco/plugins/memory/host/offer';
+import { shippedSkillInvocation } from '@keeco/plugins/composition/skill-offers';
 
 export interface InstalledCatalogOptions {
   /** Host-authenticated discovery only; skill use keeps its live installation checks. */
@@ -160,7 +161,12 @@ async function standardEntries(
             version.status === 'ready' &&
             !version.revoked &&
             (await options.standardSkillPublication?.(actor.tenantId, binding.key))
-          )
+          ) {
+            if (entry.origin === 'builtin' && installation.scopeKind === 'user')
+              Object.assign(
+                entry,
+                shippedSkillInvocation(revision, binding.componentId, version.sourceDigest)
+              );
             entry.versions.push(
               single(
                 skill.id,
@@ -168,6 +174,7 @@ async function standardEntries(
                 revision.originalVersion ?? String(version.revisionNumber)
               )
             );
+          }
         } else if (
           (pkg.hostKey === 'documents' || pkg.hostKey === 'meeting') &&
           !member.component

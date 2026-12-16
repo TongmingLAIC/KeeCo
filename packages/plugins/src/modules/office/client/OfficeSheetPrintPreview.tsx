@@ -1,6 +1,6 @@
+import { Button, DialogSurface, StatusNotice } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { useEffect, useRef, type CSSProperties } from 'react';
+import { useEffect, type CSSProperties } from 'react';
 import type { XlsxCellFormat, XlsxSheet } from '@keeco/shared/api/types/office';
 import {
   sheetCellTextAlign,
@@ -87,13 +87,6 @@ export function OfficeSheetPrintPreview({
   onClose: () => void;
 }) {
   useInterfaceLanguage();
-  const root = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const before = globalThis.document.activeElement as HTMLElement | null;
-    root.current?.focus();
-    return () => before?.focus();
-  }, []);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -318,13 +311,10 @@ export function OfficeSheetPrintPreview({
   );
 
   return (
-    <div
-      ref={root}
+    <DialogSurface
       className="office-sheet-print"
-      role="dialog"
-      aria-modal="true"
+      aria-modal={true}
       aria-label={interfaceCopy('打印预览')}
-      tabIndex={-1}
     >
       {pageRule ? <style>{pageRule}</style> : null}
       <div
@@ -407,13 +397,13 @@ export function OfficeSheetPrintPreview({
             {interfaceCopy('此处只包含已载入的区域，打印前请先载入完整表格。')}
           </StatusNotice>
         ) : null}
-        <button type="button" onClick={() => window.print()}>
+        <Button type="text" onClick={() => window.print()}>
           {interfaceCopy('打印')}
-        </button>
-        <button type="button" onClick={onClose}>
+        </Button>
+        <Button type="text" onClick={onClose}>
           {interfaceCopy('关闭预览')}
-        </button>
+        </Button>
       </nav>
-    </div>
+    </DialogSurface>
   );
 }

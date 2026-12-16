@@ -1,7 +1,7 @@
-import { useId, type ReactNode } from 'react';
+import { useId, type ReactElement, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { localizedAssetTags, storedBuiltinPackageName } from '@keeco/contracts';
-import { AtSign, type LucideIcon } from 'lucide-react';
+import { AtSign } from 'lucide-react';
 import appweaveIcon from '@keeco/plugins/appweave/icon.svg';
 import dataIcon from '@keeco/plugins/data/icon.svg';
 import communityIcon from '@keeco/plugins/linkee-community/icon.svg';
@@ -13,6 +13,7 @@ import { Button, Dropdown, GlobalTagList } from '@keeco/components/basic';
 import { ApplicationGlyph } from '@keeco/components/basic/ApplicationGlyph';
 import { CapabilityListItem } from '@keeco/components/advanced/market/CapabilityList';
 import { LoadingLogo } from '@keeco/components/basic/LoadingLogo';
+import { applicationCatalog } from '@keeco/shared/applications/catalog';
 import { useAssetDisplay } from '@keeco/shared/assetLocalization';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { useAuth } from '@keeco/shared/auth';
@@ -38,7 +39,7 @@ import {
   type PluginPackage
 } from '../pages/pluginLibraryPresentation';
 import { loadStandardPluginPackages } from '../pages/standardPluginPackages';
-import { isLegacyCreatorSelection } from '../plugins/catalog/authoringIdentity';
+import { isLegacyAuthoringSelection } from '../plugins/catalog/authoringIdentity';
 import {
   agentMentionNavigationState,
   type AgentMentionNavigationState
@@ -173,6 +174,47 @@ export function HomeWelcome({
   function recentShortcut(entry: HomeRecentEntry) {
     const key = homeRecentKey(entry);
     switch (entry.kind) {
+      case 'workspace': {
+        if (entry.id === 'kee') {
+          if (!hostCapability('keeApplication')) return null;
+          return (
+            <HomeCapabilityCard
+              key={key}
+              name={applicationCatalog.kee.name}
+              href={applicationCatalog.kee.href}
+              icon={<span className="home-keebot-mark" aria-hidden />}
+              description={interfaceCopy(
+                '记住你确认过的偏好和常做的事，跟进你交代的事项、许下的承诺和等待的回复。'
+              )}
+              meta={
+                <GlobalTagList
+                  labels={[
+                    interfaceCopy('个人助理'),
+                    interfaceCopy('事项跟进'),
+                    interfaceCopy('每日简报'),
+                    interfaceCopy('个人记忆')
+                  ]}
+                  max={3}
+                  size="small"
+                />
+              }
+            />
+          );
+        }
+        if (hostCapability('mobileRuntime')) return null;
+        return (
+          <HomeCapabilityCard
+            key={key}
+            name={interfaceCopy('会议记录')}
+            href="/files/meetings"
+            icon={<span className="home-meeting-mark" />}
+            description={interfaceCopy('记录会议内容，查看原始转写和整理后的纪要。')}
+            meta={
+              <GlobalTagList labels={[interfaceCopy('转写'), interfaceCopy('纪要')]} size="small" />
+            }
+          />
+        );
+      }
       case 'agent': {
         const live = liveAgent(entry);
         if (live === null) return null;
@@ -199,7 +241,7 @@ export function HomeWelcome({
             name={name}
             href={href}
             state={state}
-            glyph={spectrumIcons.agent}
+            icon={<ApplicationGlyph icon={spectrumIcons.agent} size={32} />}
             description={live?.description || undefined}
             meta={
               live?.tags.length ? (
@@ -230,7 +272,7 @@ export function HomeWelcome({
               (pkg && packages.get(identity.packageKey) === pkg)) &&
             (!entry.installationId || identity.installationId === entry.installationId)
         );
-        if (!current || isLegacyCreatorSelection(current.item.selection)) return null;
+        if (!current || isLegacyAuthoringSelection(current.item.selection)) return null;
         const item = display(current.item);
         const mentions = mentionsFor(current.identity.packageKey, entry.installationId);
         const copy = pluginCardCopy(pkg, language);
@@ -353,7 +395,6 @@ function HomeCapabilityCard({
   state,
   name,
   icon,
-  glyph,
   description,
   meta,
   mentions = [],
@@ -362,18 +403,18 @@ function HomeCapabilityCard({
   href: string;
   state?: AgentMentionNavigationState | undefined;
   name: string;
-  icon?: string | undefined;
-  glyph?: LucideIcon | undefined;
+  icon?: string | ReactElement | undefined;
   description?: string | undefined;
   meta?: ReactNode;
   mentions?: readonly SessionPluginMention[];
   loading?: boolean | undefined;
 }) {
-  const mark = glyph ? (
-    <ApplicationGlyph icon={glyph} size={32} />
-  ) : (
-    <CapabilityCatalogMark category="plugins" src={icon} size={32} />
-  );
+  const mark =
+    typeof icon === 'object' ? (
+      icon
+    ) : (
+      <CapabilityCatalogMark category="plugins" src={icon} size={32} />
+    );
   const single = mentions.length === 1 ? mentions[0] : undefined;
   const mention = single && !single.disabled && !loading ? single : undefined;
   const menu = mentions.length > 1 && !loading;
@@ -387,7 +428,7 @@ function HomeCapabilityCard({
       onOpen={mention?.onSelect}
       actions={
         mention ? (
-          <AtSign className="home-capability-mention-mark" size={16} aria-hidden />
+          <AtSign className="home-capability-mention-mark" size={18} aria-hidden />
         ) : menu ? (
           <Dropdown
             trigger={['click']}
@@ -404,7 +445,7 @@ function HomeCapabilityCard({
               className="home-capability-mention"
               aria-label={interfaceCopy('在会话中使用：{{v0}}', { v0: name })}
             >
-              <AtSign size={16} aria-hidden />
+              <AtSign size={18} aria-hidden />
             </Button>
           </Dropdown>
         ) : undefined

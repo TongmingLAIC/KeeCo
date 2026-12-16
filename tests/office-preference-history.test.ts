@@ -26,7 +26,7 @@ async function fixture() {
     getHistorySource: vi.fn(async () => origin),
     readToolEvidence: vi.fn(async () => receipt)
   };
-  const authorize = vi.fn(async () => []);
+  const authorize = vi.fn<Parameters<typeof officePreferenceHistoryProof>[3]>(async () => []);
   return { ...f, entry, origin, receipt, history, authorize };
 }
 it('retains an authenticated default choice across a theme-selection turn without granting document access', async () => {
@@ -40,13 +40,26 @@ it('retains an authenticated default choice across a theme-selection turn withou
 
 it('retains a default choice when the current turn carries a document selection', async () => {
   const f = await fixture();
-  f.authorize.mockImplementation(async ({ runId }: { runId: string }) =>
+  f.authorize.mockImplementation(async ({ runId }) =>
     runId === 'current'
       ? [{ documentId: 'document', version: 2, digest: 'a'.repeat(64), format: 'docx' }]
       : []
   );
   const proof = await officePreferenceHistoryProof(f.run, f.entry, f.history, f.authorize);
   await proof!();
+  f.history.getHistorySource.mockResolvedValue(f.run);
+  const readRevisionMetadata = vi.fn();
+  const check = officeEvidenceAuthorizer(
+    null,
+    { readRevisionMetadata },
+    f.authorize,
+    undefined,
+    f.history
+  );
+  const current = { ...f.entry, runId: f.run.id };
+  const receipt = { ...f.evidence, runId: f.run.id };
+  expect(await check(f.run, [receipt, current])).toEqual(['unsupported', true]);
+  expect(readRevisionMetadata).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -99,7 +112,7 @@ it.each([
     });
     await expect(proof!()).rejects.toThrow('receipt_changed');
     f.history.readToolEvidence.mockResolvedValue(receipt);
-    f.authorize.mockResolvedValue(null as never);
+    f.authorize.mockResolvedValue(null);
     await expect(proof!()).rejects.toThrow('source_denied');
     f.authorize.mockResolvedValue([]);
     f.history.getHistorySource.mockResolvedValue({ ...f.origin, tenantId: 'other' });
@@ -115,7 +128,7 @@ it('rejects a changed owner or receipt and rechecks revoked access at disclosure
   });
   await expect(proof!()).rejects.toThrow('receipt_changed');
   f.history.readToolEvidence.mockResolvedValue(f.receipt);
-  f.authorize.mockResolvedValue(null as never);
+  f.authorize.mockResolvedValue(null);
   await expect(proof!()).rejects.toThrow('source_denied');
   f.authorize.mockResolvedValue([]);
   f.history.getHistorySource.mockResolvedValue({ ...f.origin, tenantId: 'other' });

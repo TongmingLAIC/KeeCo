@@ -41,6 +41,8 @@ export interface VideoJob {
   delivery: 'pending' | 'ready' | 'unavailable';
   billing: 'pending' | 'recorded' | 'unconfirmed';
   cancelRequested: boolean;
+  upstreamCanCancel?: boolean;
+  cancellationAccepted?: boolean;
   errorCode: string | null;
   pollFailures: number;
   version: number;
@@ -65,6 +67,11 @@ export interface VideoJobStore {
   save(job: VideoJob, now: number): Promise<boolean>;
   cancel(id: string, principal: ModelPrincipal, now: number): Promise<void>;
 }
+
+export function supportsVideoCancellation(job: VideoJob) {
+  return job.upstreamCanCancel ?? job.binding.route.protocol === 'runway.video';
+}
+
 /** No prompt, credential, raw provider error or signed upstream result URL leaves the task store. */
 export function videoJobView(job: VideoJob) {
   return {
@@ -76,8 +83,7 @@ export function videoJobView(job: VideoJob) {
     cancelRequested: job.cancelRequested,
     canCancel:
       ['queued', 'admitting'].includes(job.state) ||
-      (['running', 'submitting'].includes(job.state) &&
-        job.binding.route.protocol === 'runway.video'),
+      (['running', 'submitting'].includes(job.state) && supportsVideoCancellation(job)),
     delivery: job.delivery,
     billing: job.billing,
     artifactId: job.artifactId ?? null,

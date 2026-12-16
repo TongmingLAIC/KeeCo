@@ -53,6 +53,13 @@ export type GraphDriverPort = {
 };
 
 export interface GraphExecutionPort {
+  decideIntent?(
+    request: GraphNodeRequest,
+    run: RunRecord,
+    callId: string,
+    signal: AbortSignal,
+    validate: (signal: AbortSignal) => Promise<void>
+  ): Promise<import('../execution/target.js').WorkflowIntentDecision | undefined>;
   driver?(plan: GraphPlan, run: RunRecord): GraphDriverPort;
   /** Derive the next call from durable receipts. The driver alone commits
    * intents, under the same generation/version CAS as the node checkpoint.
@@ -116,6 +123,52 @@ export class GraphRunDriver {
       ) => Promise<CallVerdict>;
     }
   ) {}
+
+  // Only the first durable attempt owns this optional inference. Recovery uses the pinned model.
+  intentForDispatch(
+    run: RunRecord,
+    call: CallRecord,
+    signal: AbortSignal
+  ): import('../execution/target.js').ExecutionRuntimeContext['decideIntent'] {
+    const { execution } = this.options;
+    if (
+      !execution.decideIntent ||
+      (call.input.graphRequest as { intentDetector?: unknown } | undefined)?.intentDetector !==
+        true ||
+      !run.binding?.graph ||
+      run.binding.targetRequirements.deploymentTarget !== 'platform' ||
+      call.kind !== 'model' ||
+      call.attemptCount !== 1 ||
+      !graphModelInputCurrent(run, call)
+    )
+      return;
+    return async (validate) => {
+      try {
+        signal.throwIfAborted();
+        const loaded = await execution.load(run);
+        if (!loaded) return;
+        this.checkBinding(run, loaded.plan);
+        const driver = execution.driver?.(loaded.plan, run) ?? new GraphDriver(loaded.plan);
+        const request = (await driver.pendingRequests(run.driverState)).find(
+          (entry) => entry.key === call.idempotencyKey
+        );
+        if (request?.node.kind !== 'IntentDetector' || request.attempt !== 1) return;
+        signal.throwIfAborted();
+        const decision = await execution.decideIntent?.(request, run, call.id, signal, validate);
+        if (
+          decision &&
+          ('fallback' in decision ||
+            request.node.config.intentDetector.intents.some(
+              (intent) => intent.name === decision.selected
+            ))
+        )
+          return decision;
+      } catch {
+        signal.throwIfAborted();
+      }
+      return;
+    };
+  }
 
   /** Rebuild a still-pending model command from the sealed plan and prior receipts.
    * This prepares data only; it never advances the driver or executes a tool. */
@@ -604,6 +657,7 @@ export class GraphRunDriver {
           graphRequest: {
             version: GRAPH_DRIVER_VERSION,
             key: request.key,
+            ...(request.node.kind === 'IntentDetector' ? { intentDetector: true } : {}),
             ...(poll?.kind === 'call' ? { sequence: poll.sequence } : {}),
             attempt: request.attempt,
             planDigest: request.planDigest,

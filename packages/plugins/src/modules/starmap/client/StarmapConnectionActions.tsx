@@ -1,23 +1,26 @@
 import { useCallback, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { Building2, ChevronDown, Link2, Plus, QrCode, Radio, ScanLine } from 'lucide-react';
+import { Building2, ChevronDown, Globe2, Link2, Plus, QrCode, Radio, ScanLine } from 'lucide-react';
 import { desktopConnectionLink, type PeerConnectionsStatus } from '@keeco/contracts';
 import { Button, Dropdown, type MenuProps } from '@keeco/components/basic';
+import { ConnectionActionButton } from '@keeco/components/advanced/market/PluginAccountRow';
 import { AccountConnectionCode } from '@keeco/plugins/connections/client/AccountConnectionCode';
 import { PeerConnectDialog } from '@keeco/plugins/connections/client/PeerConnectDialog';
+import {
+  ConnectionManagement,
+  useConnectionManagement
+} from '@keeco/plugins/connections/client/catalogDetail';
 import {
   AccountConnectionDialog,
   SystemScanDialog
 } from '@keeco/plugins/connections/client/SystemScanDialog';
 import { accountConnectionQueryKey } from '@keeco/shared/hooks/useAccountConnection';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { nativeCodeScanner } from '@keeco/shared/scan/codeScanner';
 
-type ConnectionAction = 'scan' | 'code' | 'nearby' | 'invite' | 'enterprise';
-const connectorHref = (name: string) =>
-  '/settings/capabilities/plugins?plugin=' + encodeURIComponent('@keeco/plugins/' + name);
+type ConnectionAction = 'scan' | 'code' | 'nearby' | 'remote' | 'invite' | 'enterprise';
 
 export function StarmapConnectionActions({
   local,
@@ -33,7 +36,7 @@ export function StarmapConnectionActions({
   webAvailable: boolean;
 }) {
   const client = useQueryClient();
-  const navigate = useNavigate();
+  const management = useConnectionManagement();
   const compact = useMobileForm();
   const [action, setAction] = useState<ConnectionAction | null>(null);
   const close = () => setAction(null);
@@ -45,18 +48,22 @@ export function StarmapConnectionActions({
   }, [client]);
 
   if (!local)
-    return webAvailable ? (
+    return (
       <>
-        {!compact && window.location.protocol === 'https:' && (
+        <ConnectionManagement local={false} {...management} />
+        {webAvailable && !compact && window.location.protocol === 'https:' && (
           <Button href={desktopConnectionLink(window.location.origin)} variant="outlined">
             {copy('连接本机桌面应用')}
           </Button>
         )}
-        <AccountConnectionCode label={copy('出示邀请')} onConnected={refreshAccount} />
+        {webAvailable && (
+          <AccountConnectionCode label={copy('出示邀请')} onConnected={refreshAccount} />
+        )}
       </>
-    ) : null;
+    );
 
-  const canInvite = peer?.available && !peer.clientOnly;
+  const canInvite = peer?.available && !peer.clientOnly && hostCapability('peerHosting');
+  const canJoinRemote = peer?.available && peer.clientOnly && peer.remoteAvailable;
   const items: MenuProps['items'] = [
     compact && canInvite
       ? {
@@ -80,6 +87,14 @@ export function StarmapConnectionActions({
       icon: <Link2 size={16} />,
       onClick: () => setAction('code')
     },
+    canJoinRemote
+      ? {
+          key: 'remote',
+          label: copy('不同网络连接'),
+          icon: <Globe2 size={16} />,
+          onClick: () => setAction('remote')
+        }
+      : null,
     peer?.available
       ? {
           key: 'nearby',
@@ -89,9 +104,9 @@ export function StarmapConnectionActions({
         }
       : peerUnavailable
         ? {
-            key: 'device-link',
+            key: 'devices',
             label: copy('管理设备连接'),
-            onClick: () => navigate(connectorHref('device-link'))
+            onClick: () => management.manage('devices')
           }
         : null,
     {
@@ -99,22 +114,34 @@ export function StarmapConnectionActions({
       label: copy(enterpriseUnavailable ? '管理企业连接' : '连接企业'),
       icon: <Building2 size={16} />,
       onClick: () => {
-        if (enterpriseUnavailable) navigate(connectorHref('enterprise-link'));
+        if (enterpriseUnavailable) management.manage('enterprise');
         else setAction('enterprise');
       }
     }
   ];
   return (
     <>
+      <ConnectionManagement local {...management} />
       {canInvite && !compact && (
         <Button variant="outlined" icon={<QrCode size={16} />} onClick={() => setAction('invite')}>
           {copy('出示邀请')}
         </Button>
       )}
-      <Dropdown trigger={['click']} placement="bottomRight" menu={{ items }}>
-        <Button type="primary" icon={<Plus size={16} />} aria-haspopup="menu">
+      <Dropdown
+        rootClassName={compact ? 'keeco-sheet-actions' : undefined}
+        trigger={['click']}
+        placement="bottomRight"
+        menu={{ items }}
+      >
+        <ConnectionActionButton
+          type="primary"
+          mobileAction={compact ? 'primary' : undefined}
+          icon={<Plus size={16} />}
+          aria-label={copy('添加连接')}
+          aria-haspopup="menu"
+        >
           {copy('添加连接')} <ChevronDown size={14} aria-hidden />
-        </Button>
+        </ConnectionActionButton>
       </Dropdown>
       {(action === 'scan' || action === 'code') && (
         <SystemScanDialog
@@ -124,16 +151,19 @@ export function StarmapConnectionActions({
           onClose={close}
         />
       )}
-      {peer?.available && (action === 'nearby' || (action === 'invite' && canInvite)) && (
-        <PeerConnectDialog
-          name={peer.device?.label ?? peer.defaultDeviceLabel ?? copy('本机设备')}
-          clientOnly={peer.clientOnly}
-          remoteAvailable={Boolean(peer.remoteAvailable)}
-          initialTab={action}
-          onClose={close}
-          onChanged={refreshPeer}
-        />
-      )}
+      {peer?.available &&
+        (action === 'nearby' ||
+          (action === 'invite' && canInvite) ||
+          (action === 'remote' && canJoinRemote)) && (
+          <PeerConnectDialog
+            name={peer.device?.label ?? peer.defaultDeviceLabel ?? copy('本机设备')}
+            clientOnly={peer.clientOnly}
+            remoteAvailable={Boolean(peer.remoteAvailable)}
+            initialTab={action === 'remote' ? 'join' : action}
+            onClose={close}
+            onChanged={refreshPeer}
+          />
+        )}
       {action === 'enterprise' && (
         <AccountConnectionDialog
           open

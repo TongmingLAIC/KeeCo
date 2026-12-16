@@ -400,12 +400,10 @@ it('starts each kind from the create menu, and never offers an import', async ()
   const menu = within(await screen.findByRole('menu'));
   const items = await menu.findAllByRole('menuitem');
   expect(items.map((item) => item.textContent)).toEqual([
-    '手工创建',
-    '使用 KeeCo 创建',
-    '手工创建',
-    '使用 KeeCo 创建',
-    '手工编写',
-    '使用 KeeCo 创建'
+    '智能体手工创建',
+    '技能手工创建',
+    '插件手工编写',
+    '从会话开始使用 KeeCo 创建'
   ]);
   expect(menu.queryByText(/导入/)).toBeNull();
 
@@ -419,12 +417,17 @@ it('starts each kind from the create menu, and never offers an import', async ()
   await openCreatorCenter();
   fireEvent.click(screen.getByRole('button', { name: /新建/ }));
   const again = within(await screen.findByRole('menu'));
-  fireEvent.click(again.getAllByText('使用 KeeCo 创建')[1]!);
+  fireEvent.click(again.getByRole('menuitem', { name: '从会话开始' }));
+  fireEvent.click(again.getByRole('menuitem', { name: '技能' }));
+  const prompt = await screen.findByRole('textbox', { name: '会话输入' });
+  expect((prompt as HTMLTextAreaElement).value).toBe('/skill-creator ');
+  fireEvent.change(prompt, { target: { value: '/skill-creator 从会议记录中提取结论和待办。' } });
+  fireEvent.click(screen.getByRole('button', { name: '进入会话' }));
   await waitFor(() =>
     expect(
       JSON.parse(screen.getByLabelText('navigation-state').textContent ?? 'null')
     ).toMatchObject({
-      launchPrompt: '/skill-creator '
+      launchPrompt: '/skill-creator 从会议记录中提取结论和待办。'
     })
   );
 });
@@ -508,7 +511,7 @@ it('opens the selected enterprise directly and shows its returned version with a
   ).toBeTruthy();
   fireEvent.click(within(plugin).getByRole('button', { name: '发布' }));
   const popup = within(await screen.findByRole('menu'));
-  expect(popup.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+  expect(popup.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual([
     '灵玑社区',
     '企业甲',
     '企业乙'
@@ -572,7 +575,7 @@ it('offers a connection settings action when a listed enterprise becomes unavail
   expect(panel.queryByRole('button', { name: '提交企业审核' })).toBeNull();
   fireEvent.click(within(notice).getByRole('button', { name: '管理企业连接' }));
   expect(screen.getByLabelText('location').textContent).toBe(
-    '/market/plugins?plugin=' + encodeURIComponent('@keeco/plugins/enterprise-link')
+    '/market/plugins?plugin=%40keeco%2Fplugins%2Fstarmap&connections=enterprise'
   );
 });
 
@@ -654,8 +657,8 @@ it('drops creation entries the host cannot provide and has no management view', 
   const menu = within(await screen.findByRole('menu'));
   // Neither a skill nor a plugin by hand needs those.
   expect((await menu.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual([
-    '手工创建',
-    '手工编写'
+    '技能手工创建',
+    '插件手工编写'
   ]);
 });
 
@@ -813,6 +816,11 @@ it('saves a skill and an agent as keeco.yaml packages holding their current cont
   await openCreatorCenter();
   const skill = (await screen.findByText('周报写作')).closest<HTMLElement>('.keeco-list-row')!;
   fireEvent.click(within(skill).getByRole('button', { name: '导出' }));
+  fireEvent.click(
+    within(await screen.findByRole('dialog', { name: '导出作品' })).getByRole('button', {
+      name: '导出'
+    })
+  );
   await waitFor(() =>
     expect(downloadPackage).toHaveBeenCalledWith(
       '周报写作',
@@ -824,6 +832,11 @@ it('saves a skill and an agent as keeco.yaml packages holding their current cont
   );
   const agent = screen.getByRole('link', { name: '周报助手' });
   fireEvent.click(within(agent).getByRole('button', { name: '导出' }));
+  fireEvent.click(
+    within(await screen.findByRole('dialog', { name: '导出作品' })).getByRole('button', {
+      name: '导出'
+    })
+  );
   await waitFor(() =>
     expect(downloadPackage).toHaveBeenCalledWith(
       '周报助手',
@@ -834,6 +847,27 @@ it('saves a skill and an agent as keeco.yaml packages holding their current cont
     )
   );
   expect(screen.queryByText('导出失败')).toBeNull();
+});
+
+it('lists file-backed skill attachments without offering an unsupported save', async () => {
+  developedWorks();
+  const fallback = vi.mocked(pluginApiGet).getMockImplementation()!;
+  vi.mocked(pluginApiGet).mockImplementation(async (path, options) =>
+    path === '/api/self/v1/skill/revisions/detail'
+      ? ({
+          id: id(954),
+          manifest: {
+            entry: 'SKILL.md',
+            assets: [{ path: 'SKILL.md' }, { path: 'references/guide.md' }]
+          }
+        } as never)
+      : fallback(path, options)
+  );
+  await openCreatorCenter();
+  fireEvent.click(await screen.findByText('周报写作'));
+  expect(await dialog().findByText('references/guide.md')).toBeTruthy();
+  expect(dialog().getAllByText('SKILL.md')).toHaveLength(1);
+  expect(dialog().queryByRole('button', { name: '保存' })).toBeNull();
 });
 
 it('exports the file-backed skill entry and attachments from the selected revision', async () => {
@@ -863,6 +897,11 @@ it('exports the file-backed skill entry and attachments from the selected revisi
   await openCreatorCenter();
   const skill = (await screen.findByText('周报写作')).closest<HTMLElement>('.keeco-list-row')!;
   fireEvent.click(within(skill).getByRole('button', { name: '导出' }));
+  fireEvent.click(
+    within(await screen.findByRole('dialog', { name: '导出作品' })).getByRole('button', {
+      name: '导出'
+    })
+  );
   await waitFor(() =>
     expect(downloadPackage).toHaveBeenCalledWith('周报写作', {
       'keeco.yaml': expect.stringContaining('sourceName: weekly-notes'),
@@ -883,6 +922,11 @@ it('reports a failed export where it was asked for', async () => {
   const agent = await screen.findByRole('link', { name: '周报助手' });
   vi.spyOn(agentLifecycleApi, 'getDraft').mockRejectedValue(new Error('offline'));
   fireEvent.click(within(agent).getByRole('button', { name: '导出' }));
+  fireEvent.click(
+    within(await screen.findByRole('dialog', { name: '导出作品' })).getByRole('button', {
+      name: '导出'
+    })
+  );
   expect(await screen.findByText('导出失败')).toBeTruthy();
   expect(downloadPackage).not.toHaveBeenCalled();
 });

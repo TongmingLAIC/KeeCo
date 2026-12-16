@@ -14,6 +14,8 @@ export const HOST_PROTOCOL_VERSION = 1 as const;
 export const HOST_IPC = {
   startupAction: 'keeco-host:startup-action',
   startupProgress: 'keeco-host:startup-progress',
+  getStartupPromotion: 'keeco-host:get-startup-promotion',
+  startupPromotionShown: 'keeco-host:startup-promotion-shown',
   nativeBrowserPages: 'keeco-host:native-browser-pages',
   nativeBrowserPagesChanged: 'keeco-host:native-browser-pages-changed',
   nativeBrowserPresent: 'keeco-host:native-browser-present',
@@ -55,7 +57,10 @@ export const HOST_IPC = {
 export type BackendPhase = 'starting' | 'ready' | 'restarting' | 'stopping' | 'stopped' | 'failed';
 
 export interface DesktopUpdateSnapshot {
-  mode?: 'automatic' | 'manual';
+  notes?: string | null;
+  appImage?: boolean;
+  mode?: 'automatic' | 'manual' | 'store';
+  store?: 'App Store' | 'TestFlight';
   phase:
     | 'disabled'
     | 'idle'
@@ -185,6 +190,8 @@ export interface DesktopHostBridge {
   onWindowActivity?(
     listener: (state: { visible: boolean; capturing: boolean }) => void
   ): () => void;
+  getStartupPromotion?(): Promise<string | null>;
+  startupPromotionShown?(): Promise<void>;
   getLanguage?(): Promise<'zh-CN' | 'en-US'>;
   setLanguage?(language: 'zh-CN' | 'en-US'): Promise<void>;
   getUpdate(): Promise<DesktopUpdateSnapshot>;
@@ -267,6 +274,7 @@ export interface ControlErrorBody {
 }
 
 export interface ControlHostInfo {
+  nativeComputer?: { binaryPath: string; sha256: string; controllerPid: number };
   /** Enables user-only PTYs in this host's managed backend, never renderer IPC execution. */
   userTerminals?: boolean;
   appVersion: string;

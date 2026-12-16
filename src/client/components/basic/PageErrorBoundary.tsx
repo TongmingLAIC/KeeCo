@@ -19,6 +19,8 @@ interface PageErrorBoundaryProps {
   /** Set false to use the enclosing host's failure scope. Otherwise the host positions this pane. */
   collectLoadFailures?: boolean;
   loadingScope?: 'initial' | 'module';
+  loadingSize?: 20 | 32 | 40 | undefined;
+  loadingLabel?: string | undefined;
   onError?: (() => void) | undefined;
 }
 
@@ -82,6 +84,8 @@ export class PageErrorBoundary extends Component<PageErrorBoundaryProps, PageErr
         <ContentLoadingBoundary
           key={retryKey}
           mode={this.props.loadingScope}
+          loadingSize={this.props.loadingSize}
+          loadingLabel={this.props.loadingLabel}
           resetKey={this.props.resetKey}
         >
           {this.props.children}

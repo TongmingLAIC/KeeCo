@@ -368,7 +368,7 @@ describe('WorkflowCanvas render', () => {
     const original = window.matchMedia;
     const media = vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
       ...original.call(window, query),
-      matches: query === MOBILE_FORM_QUERY
+      matches: query === MOBILE_FORM_QUERY || query === '(prefers-reduced-motion: reduce)'
     }));
     try {
       const spec = createGuidedWorkflowSpec({
@@ -393,6 +393,7 @@ describe('WorkflowCanvas render', () => {
       const dialog = await screen.findByRole('dialog');
       expect(within(dialog).getByRole('textbox', { name: '步骤名称 · 简体中文' })).toBeTruthy();
       expect(dialog.textContent).toContain('节点配置');
+      expect(document.querySelector('.workflow-canvas-zoom')?.textContent).toMatch(/^\d+%$/);
     } finally {
       cleanup();
       media.mockRestore();

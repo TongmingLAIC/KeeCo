@@ -256,21 +256,24 @@ export class SqlWorkflowExecutionStore implements WorkflowExecutionStore {
     );
     return result.changes === 1;
   }
-  async listActive(limit: number) {
+  async listActive(limit: number, beforeId?: string) {
     const owns = this.owns();
     return (
       await this.engine.query(
-        `SELECT ${columns()} FROM workflow_executions WHERE ${owns.sql} AND agent_run_id<>'' AND status IN ('pending','running') ORDER BY updated_at,id LIMIT ?`,
-        [...owns.params, limit]
+        `SELECT ${columns()} FROM workflow_executions WHERE ${owns.sql} AND agent_run_id<>'' AND status IN ('pending','running')
+         ${beforeId ? 'AND id<?' : ''} ORDER BY id DESC LIMIT ?`,
+        [...owns.params, ...(beforeId ? [beforeId] : []), limit]
       )
     ).rows.map((row) => workflowExecutionRecord(row));
   }
-  async listCancellationRequests(limit: number) {
+  async listCancellationRequests(limit: number, afterId?: string) {
     const owns = this.owns();
     return (
       await this.engine.query(
-        `SELECT ${columns()} FROM workflow_executions WHERE ${owns.sql} AND agent_run_id<>'' AND status IN ('pending','running') AND cancel_requested_at IS NOT NULL ORDER BY cancel_requested_at,id LIMIT ?`,
-        [...owns.params, limit]
+        `SELECT ${columns()} FROM workflow_executions WHERE ${owns.sql} AND agent_run_id<>'' AND status IN ('pending','running') AND cancel_requested_at IS NOT NULL
+         ${afterId ? 'AND (cancel_requested_at,id) > (SELECT cancel_requested_at,id FROM workflow_executions WHERE id=?)' : ''}
+         ORDER BY cancel_requested_at,id LIMIT ?`,
+        [...owns.params, ...(afterId ? [afterId] : []), limit]
       )
     ).rows.map((row) => workflowExecutionRecord(row));
   }

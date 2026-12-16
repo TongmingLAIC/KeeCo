@@ -1,0 +1,23 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: monitor
+  version: 0.1.0
+  icon: icon.svg
+  title: KeeCo Monitor
+  description: 查看当前账户的任务耗时、模型调用和工具执行情况，定位等待和失败环节。
+  purpose: platform
+  section: builtin
+  i18n:
+    en:
+      title: KeeCo Monitor
+      description: Review task duration, model calls and tool activity for your account. Identify delays and failed steps.
+  tags:
+    zh-CN: [运行监测, 性能, 诊断]
+    en: [Monitoring, Performance, Diagnostics]
+spec:
+  patches:
+    insert:
+      - id: keeco-monitor-panel
+        name: '@keeco/plugins/monitor'
+  platforms: [windows, macos, linux, web]

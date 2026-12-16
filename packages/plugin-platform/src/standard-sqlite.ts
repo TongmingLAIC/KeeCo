@@ -121,7 +121,23 @@ export async function openSqliteStandardPluginStore(
     ]);
   }
   await applyDomainMigrations(db, 'standard-plugin-tables', [
-    { version: 1, statements: standardPluginTableMigration }
+    { version: 1, statements: standardPluginTableMigration },
+    {
+      version: 2,
+      statements: [
+        {
+          sql: `ALTER TABLE plugin_standard_audits ADD COLUMN lifecycle_target_id TEXT
+            GENERATED ALWAYS AS (CASE json_extract(record, '$.action')
+              WHEN 'code_approved' THEN json_extract(record, '$.detail.packageId')
+              WHEN 'code_revoked' THEN json_extract(record, '$.detail.packageId')
+              WHEN 'enable_requested' THEN json_extract(record, '$.installationId')
+            END) VIRTUAL`
+        },
+        {
+          sql: 'CREATE INDEX plugin_standard_audit_target ON plugin_standard_audits(tenant_id, lifecycle_target_id, id)'
+        }
+      ]
+    }
   ]);
   return new SqlStandardPluginStore({
     engine: sqliteEngine(db),

@@ -7,6 +7,7 @@ import {
   parseDelimitedText
 } from '../../components/advanced/resourceDocument/FileVisualPreview';
 import { FilePreviewDialog } from './FilePreviewDialog';
+import { ApiError } from '../../shared/api/errors';
 import { FilePreviewContent } from './FilePreviewContent';
 import { MOBILE_FORM_QUERY } from '../../shared/hooks/useMobileForm';
 const pdfEngine = vi.hoisted(() => ({ getDocument: vi.fn(), destroy: vi.fn() }));
@@ -200,6 +201,50 @@ it('renders HTML in an isolated frame and Markdown without raw HTML execution', 
   expect(await screen.findByRole('heading', { name: 'Notes' })).toBeTruthy();
   expect(document.querySelector('.file-visual-markdown script')).toBeNull();
 });
+it.each([403, 404, 503])(
+  'only exposes attachment actions after a successful read (%i)',
+  async (status) => {
+    let fail!: (reason: Error) => void;
+    readBlob.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = reject;
+      })
+    );
+    const show = (id: string) => (
+      <FilePreviewDialog
+        entry={{
+          id,
+          kind: 'attachment',
+          name: 'notes.txt',
+          mediaType: 'text/plain',
+          version: null
+        }}
+        onClose={vi.fn()}
+        registerCloseGuard={vi.fn()}
+      />
+    );
+    const { rerender } = render(show('first'));
+    const download = () => screen.queryByRole('button', { name: '下载附件' });
+    await waitFor(() => expect(readBlob).toHaveBeenCalledOnce());
+    expect(download()).toBeNull();
+    fail(new ApiError(status, 'internal stack details'));
+    const failure = await screen.findByRole('alert');
+    expect(failure.textContent).not.toContain('internal stack details');
+    expect(download()).toBeNull();
+    const retry = screen.queryByRole('button', { name: '重试文件预览' });
+    readBlob.mockResolvedValueOnce(new NodeBlob(['新内容']));
+    if (status === 503) {
+      fireEvent.click(retry!);
+    } else {
+      expect(retry).toBeNull();
+      expect(failure.textContent).toContain(status === 403 ? '暂无查看权限' : '此文件已移除');
+      rerender(show('another'));
+    }
+    await screen.findByText('新内容');
+    expect(download()).toBeTruthy();
+  }
+);
+
 it('keeps file identity and shared failure actions visible for unsupported formats without reading bytes', () => {
   render(
     <FilePreviewDialog
@@ -217,11 +262,12 @@ it('keeps file identity and shared failure actions visible for unsupported forma
     />
   );
   expect(screen.getByRole('dialog', { name: 'archive.zip' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '下载附件' })).toBeTruthy();
   expect(screen.getByRole('alert').textContent).toContain('暂时无法预览');
   expect(screen.queryByText('此格式暂不支持在线预览，可下载后打开。')).toBeNull();
   expect(readBlob).not.toHaveBeenCalled();
 });
-it('uses a dismissible bottom drawer for phone attachment previews', () => {
+it('opens a phone attachment reader with a labelled back action and Escape support', () => {
   const match = window.matchMedia;
   vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
     ...match(query),
@@ -244,7 +290,10 @@ it('uses a dismissible bottom drawer for phone attachment previews', () => {
     />
   );
   const dialog = screen.getByRole('dialog', { name: 'archive.zip' });
-  expect(dialog.closest('.ant-drawer-bottom')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'archive.zip' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+  expect(close).toHaveBeenCalledOnce();
+  close.mockClear();
   expect(screen.getByRole('alert').textContent).toContain('此文件格式目前无法渲染');
   fireEvent.keyDown(dialog, { key: 'Escape' });
   expect(close).toHaveBeenCalledOnce();

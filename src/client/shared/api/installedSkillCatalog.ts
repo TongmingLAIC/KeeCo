@@ -9,12 +9,16 @@ export { installedSkillCatalogKey };
 export function readInstalledSkillCatalog(signal?: AbortSignal) {
   return apiGet<InstalledSkillCatalog>('/api/v1/skill/installed', { signal });
 }
-export function useInstalledSkillCatalog(enabled: boolean) {
+export function useInstalledSkillCatalog(
+  enabled: boolean,
+  refresh: { refetchOnMount?: 'always'; refetchOnWindowFocus?: 'always' } = {}
+) {
   const { user } = useAuth();
   return useQuery({
     queryKey: [...installedSkillCatalogKey, user?.kind, authSubjectId(user), user?.tenantId],
     queryFn: ({ signal }) => readInstalledSkillCatalog(signal),
     enabled: enabled && !!user,
+    ...refresh,
     retry: false
   });
 }

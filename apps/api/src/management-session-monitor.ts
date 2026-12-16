@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { StorageEngine } from '@keeco/storage';
 import {
   readingPositionOf,
+  visibleSessionTitle,
   contentVisible,
   contentSourceInputSeq,
   encodeCursor,
@@ -56,7 +57,7 @@ export function registerManagementSessionMonitor(
       .refine((q) => Boolean(q.before) === Boolean(q.beforeId))
       .safeParse(request.query);
     if (!parsed.success) return reply.code(400).send({ error: { message: '分页条件无效。' } });
-    const history = await listRunHistory(engine, actor.tenantId, options.workspaceId, {
+    const history = await listRunHistory(engine, actor, options.workspaceId, {
       ...(parsed.data.beforeId ? { beforeId: parsed.data.beforeId } : {}),
       ...(parsed.data.runId ? { runId: parsed.data.runId } : {})
     });
@@ -74,7 +75,7 @@ export function registerManagementSessionMonitor(
     const page = await listEnterpriseSessions(
       engine,
       requests,
-      actor.tenantId,
+      actor,
       options.workspaceId,
       parsed.data
     );
@@ -140,7 +141,15 @@ export function registerManagementSessionMonitor(
         return null;
       const memberships = await options.store.listMemberships(scope, sessionId);
       const position = readingPositionOf(session, memberships, 'human', actor.userId);
-      return { position, session };
+      return {
+        position,
+        session,
+        title: visibleSessionTitle(
+          session.title,
+          session.titleSource,
+          position?.historyFromInputSeq
+        )
+      };
     };
     const before = await access();
     if (!before) return reply.code(404).send({ error: { message: '会话不存在或不可见。' } });
@@ -170,7 +179,7 @@ export function registerManagementSessionMonitor(
       )
         return reply.code(400).send({ error: { message: '执行记录游标与当前会话不匹配。' } });
       if (decoded.authorization !== binding.authorization)
-        return { title: before.session.title, cursor: '', reset: true, events: [] };
+        return { title: before.title, cursor: '', reset: true, events: [] };
       afterSeq = Number(decoded.position);
       if (!Number.isSafeInteger(afterSeq) || afterSeq < -1)
         return reply.code(400).send({ error: { message: '执行记录游标无效。' } });
@@ -190,7 +199,7 @@ export function registerManagementSessionMonitor(
       await listEnterpriseSessions(
         engine,
         requests,
-        actor.tenantId,
+        actor,
         options.workspaceId,
         sessionMonitorQuery.parse({}),
         sessionId
@@ -231,13 +240,13 @@ export function registerManagementSessionMonitor(
       after.session.policyRevision !== before.session.policyRevision ||
       JSON.stringify(before.position) !== JSON.stringify(after.position);
     return {
-      title: after.session.title,
+      title: after.title,
       cursor: encodeCursor({
         ...binding,
         watermark: String(page.lastSeq),
         position: String(page.events.at(-1)?.seq ?? afterSeq)
       }),
-      session: summary,
+      session: summary && { ...summary, title: after.title },
       contentAccess: Boolean(after.position),
       reset,
       events: reset

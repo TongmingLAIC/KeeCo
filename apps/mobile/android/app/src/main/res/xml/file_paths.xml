@@ -1,9 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Constrained export surface: only a dedicated user-mediated export
-     subdirectory is reachable through the FileProvider. The generated
-     template's broad external-path/cache-path "." roots are deliberately
-     removed: private databases, Keystore metadata and secure-storage
-     ciphertext must never be exportable this way. -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <files-path name="keeco_exports" path="exports/" />
+    <cache-path name="keeco_updates" path="updates/" />
 </paths>

@@ -79,7 +79,7 @@ it('does not leak local keys and bounds persisted observations', () => {
 it('never interrupts work when storage, malformed state or emission is unavailable', () => {
   const f = setup();
   f.values.set('keeco.product-interventions.v1', 'broken');
-  expect(() => f.create().begin('decision', 'key')).not.toThrow();
+  expect(() => f.create().begin('approval', 'key')).not.toThrow();
   const subject = createProductMeasurements({
     ...f.options,
     local: () => {

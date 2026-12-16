@@ -31,6 +31,7 @@ import {
   type BrowserDriverProvider,
   type InteractionStore,
   type InteractionScope,
+  type ProvisionResult,
   type ResourceStatus,
   type TrustedExecutionEnvelope,
   type TrustedResourceSpec
@@ -140,6 +141,7 @@ export type OpenResult =
       capabilities: ProviderCapabilities;
       navigation: { url: string; revision: number } | null;
       observation: Observation;
+      closed?: true;
     }
   | {
       opened: false;
@@ -232,6 +234,8 @@ export class BrowserUseService {
     scope: InteractionScope;
     context: RunContext;
     url?: string;
+    temporary?: boolean;
+    signal?: AbortSignal;
     attachRef?: string;
     devServices?: ReadonlyArray<{ host: string; port: number; label: string }>;
     /**
@@ -241,6 +245,19 @@ export class BrowserUseService {
      */
     providerId?: string;
   }): Promise<OpenResult> {
+    if (
+      input.temporary &&
+      (!input.url || input.attachRef !== undefined || input.providerId !== undefined)
+    )
+      return {
+        opened: false,
+        dispatchRefused: true,
+        error: {
+          code: 'invalid_request',
+          message: 'Temporary pages require a public URL and the isolated local browser.',
+          recovery: 'reconfigure'
+        }
+      };
     const opener =
       input.providerId === undefined
         ? this.deps.provider
@@ -313,8 +330,8 @@ export class BrowserUseService {
           dispatchRefused: true,
           error: {
             code: 'capacity_exceeded',
-            message: `this node's live interaction resources are at capacity (${live}/${this.deps.capacity.maxLive}); stop one resource and retry`,
-            recovery: 'retry'
+            message: `This node is at capacity (${live}/${this.deps.capacity.maxLive}). Leave existing tabs open. Use available evidence or another authorized source.`,
+            recovery: input.temporary ? 'stop' : 'retry'
           }
         };
     }
@@ -381,11 +398,13 @@ export class BrowserUseService {
       nodeId: this.deps.node.nodeId,
       ...(executionNodeId ? { executionNodeId } : {}),
       launchMode: input.attachRef === undefined ? 'isolated' : 'attach',
+      ...(input.temporary ? { temporary: true } : {}),
       ...(input.attachRef === undefined ? {} : { attachEndpointRef: input.attachRef }),
       ...(attachUrl === undefined ? {} : { attachEndpointUrl: attachUrl }),
       ...(attachEndpointId === undefined ? {} : { attachEndpointId }),
       ...(attachTenantId === undefined ? {} : { attachTenantId })
     };
+    if (spec.temporary) input.signal?.throwIfAborted();
     const provisioned = await this.resources.provision({
       scope: input.scope,
       ownerSubjectId: admitted.dispatch.subjectId,
@@ -401,6 +420,45 @@ export class BrowserUseService {
           recovery: 'retry'
         }
       };
+    if (!spec.temporary) return this.activate(input, provisioned, capabilities);
+    let result: OpenResult | undefined;
+    let closed: boolean;
+    let cleanup: ReturnType<ResourceManager['close']> | undefined;
+    const release = () =>
+      (cleanup ??= this.resources.close({
+        resourceId: spec.resourceId,
+        reason: result?.opened ? 'drain' : 'error'
+      }));
+    // Closing the isolated page interrupts a pending driver navigation. Await the same cleanup below.
+    const abort = () => void release().catch(() => {});
+    try {
+      input.signal?.throwIfAborted();
+      input.signal?.addEventListener('abort', abort, { once: true });
+      result = await this.activate(input, provisioned, capabilities);
+      input.signal?.throwIfAborted();
+    } finally {
+      input.signal?.removeEventListener('abort', abort);
+      closed = (await release()).status === 'closed';
+    }
+    if (!result.opened) return result;
+    if (!closed)
+      return {
+        opened: false,
+        error: {
+          code: 'resource_busy',
+          message: 'Temporary browser cleanup could not be confirmed.',
+          recovery: 'stop'
+        }
+      };
+    return { ...result, closed: true };
+  }
+
+  private async activate(
+    input: { context: RunContext; url?: string },
+    provisioned: Extract<ProvisionResult, { status: 'ready' }>,
+    capabilities: ProviderCapabilities
+  ): Promise<OpenResult> {
+    const spec = provisioned.resource.launchSpec;
     this.deps.provider.noteBinding(spec.resourceId, {
       activationId: provisioned.activation.id,
       generation: Number(provisioned.activation.generation)
@@ -426,7 +484,7 @@ export class BrowserUseService {
       try {
         navigation = await this.deps.provider.navigate(provisioned.binding, input.url);
       } catch (error) {
-        await this.closeResource(spec.resourceId);
+        if (!spec.temporary) await this.closeResource(spec.resourceId);
         return {
           opened: false,
           error: {
@@ -450,7 +508,7 @@ export class BrowserUseService {
       request: { modes: ['dom'] }
     });
     if ('error' in observation) {
-      await this.closeResource(spec.resourceId);
+      if (!spec.temporary) await this.closeResource(spec.resourceId);
       return { opened: false, error: observation.error };
     }
     return {

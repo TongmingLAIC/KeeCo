@@ -1,39 +1,17 @@
-/**
- * P11 (V94 审批继续): durable bridged tool approvals on the REAL PostgreSQL
- * rows (agent_run_tool_approvals, migration 0155). WRITTEN, NOT RUN — the
- * unified verification phase executes these against
- * `.local/test-database.yaml` (skips silently without it, the repo convention
- * for *.pg.test.ts).
- *
- * What this proves at the durable rows, not in-process maps:
- * - record is idempotent per (run_id, call_id): fresh → recorded, same digest
- *   → resumed, a DIFFERENT digest → refused (one callId names one ask
- *   forever);
- * - the decision entry CAS-guards pending status and digest under the row
- *   lock and derives its refusal reason from the row's actual state;
- * - the crash-window continue semantic: a decided row REPLAYS to the next
- *   holder's re-execution with the same digest (approved and rejected both);
- * - expiry is evaluated against the database clock — an expired ask decides
- *   nothing, waits out as 'expired', and replays as cancelled;
- * - a waiting holder observes a decision committed by "another process"
- *   through the poll loop, and an aborted waiter returns 'cancelled'
- *   without touching the row;
- * - the surface listing orders by requested_at and never shows an expired
- *   row as actionable; terminal-run convergence cancels exactly the pending
- *   rows with decided_by = 'terminal-run'.
- */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { beforeAll, afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, postgresEngine } from '@keeco/storage';
 import { SqlRunToolApprovalPort } from '@keeco/plugin-platform';
 import { newEntityId } from '@keeco/ids';
-import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import {
+  dropTestSchema,
+  migrateTestSchema,
+  testDatabaseConfigPath as configPath
+} from './helpers/bounded-test-database.js';
 
-const configPath = resolve('.local/test-database.yaml');
 const schema = `p11apr_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
 
 const FUTURE_MS = 10 * 60_000;
@@ -121,6 +99,21 @@ describe.skipIf(!existsSync(configPath))('P11 bridged tool approvals (PostgreSQL
       ).outcome
     ).toBe('resumed');
     expect(await port.listApprovals(runId)).toHaveLength(1);
+  });
+
+  it('returns the argument bytes covered by the digest when the request is reloaded', async () => {
+    const argumentsJson = JSON.stringify({
+      destination: '工作区',
+      id: 1,
+      nested: { z: 2, a: 1 }
+    });
+    const digest = createHash('sha256').update(argumentsJson).digest('hex');
+    const input = { ...recordInput(runId, 'ordered', digest), argumentsJson };
+    expect((await port.recordPendingApproval(input)).outcome).toBe('recorded');
+    const reloaded = new SqlRunToolApprovalPort(postgresEngine(pool));
+    expect(await reloaded.listApprovals(runId)).toMatchObject([
+      { argumentsJson, argumentsDigest: digest }
+    ]);
   });
 
   it('records idempotently: fresh → recorded, same digest → resumed, changed digest → refused', async () => {

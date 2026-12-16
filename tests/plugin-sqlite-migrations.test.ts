@@ -116,7 +116,7 @@ describe.each([
   {
     domain: 'sessions',
     previous: 9,
-    latest: 17,
+    latest: 18,
     open(db: SqliteDatabase) {
       return () => migrateSqliteSessions(db);
     }
@@ -241,7 +241,7 @@ it('filters a scoped preparation claim in SQLite before loading operation record
   const candidate = query.mock.calls.findIndex(([sql]) =>
     sql.startsWith('SELECT o.record_json FROM')
   );
-  expect(query.mock.calls[candidate]).toEqual([
+  expect(query.mock.calls[candidate]?.slice(0, 2)).toEqual([
     expect.stringContaining('o.installation_id=?'),
     expect.arrayContaining([selected.installation.id])
   ]);

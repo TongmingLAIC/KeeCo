@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { LocalDataPluginAuthority } from '../apps/api/src/local-data-plugin-authority.js';
@@ -113,11 +113,18 @@ it('runs Data from an owned Bundle with current permissions, restart recovery an
     const db = host.runtime.context.sqliteDatabase;
     await db.query('CREATE TABLE data_authority_probe (value TEXT)');
     const scoped = authority();
+    const changed = { ...recovered, resourceId: newEntityId() };
+    const consume = vi.fn(async () => {});
+    const pending = scoped.withCommit(actor, changed, consume);
+    changed.resourceId = recovered.resourceId;
+    await expect(pending).rejects.toThrow();
+    expect(consume).not.toHaveBeenCalled();
     let releaseDetached!: () => void;
     const detachedGate = new Promise<void>((resolve) => {
       releaseDetached = resolve;
     });
     let detached!: Promise<unknown>;
+    const lookup = vi.spyOn(plugins.store, 'resolveUserComponent');
     await scoped.withCommit(actor, recovered, async () => {
       await scoped.withCommit(actor, recovered, async () => {
         detached = detachedGate.then(() =>
@@ -128,6 +135,9 @@ it('runs Data from an owned Bundle with current permissions, restart recovery an
       releaseDetached();
       await rejected;
     });
+    const calls = lookup.mock.calls.filter((args) => args[4] === recovered.installationId);
+    lookup.mockRestore();
+    expect(calls).toHaveLength(1);
     let entered!: () => void, resume!: () => void;
     const inside = new Promise<void>((resolve) => {
       entered = resolve;
@@ -150,6 +160,7 @@ it('runs Data from an owned Bundle with current permissions, restart recovery an
     resume();
     await rejected;
     expect((await db.query('SELECT * FROM data_authority_probe')).rows).toEqual([]);
+    await expect(scoped.guards(actor, recovered)).rejects.toThrow();
     expect(await authority().resolve(actor)).toBeNull();
     expect((await get('/api/v1/data/sources')).statusCode).toBe(409);
     const enabled = await plugins.service.enable(actor, stopped.id, stopped.controlVersion);

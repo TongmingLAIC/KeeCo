@@ -28,7 +28,8 @@ button.keeco-conversation-content {
   background: var(--sess-surface, var(--ant-color-bg-container));
 }
 button.keeco-conversation-content[data-content-kind='file']:not([data-compact]):hover {
-  border-color: var(--ant-color-border, #d3d6dc);
+  border-color: var(--sess-accent, var(--keeco-color-primary));
+  background: var(--sess-subtle, var(--keeco-color-bg-fill));
   box-shadow: 0 2px 10px #22252b0d;
 }
 .keeco-conversation-content[data-content-kind='file'][data-compact] {

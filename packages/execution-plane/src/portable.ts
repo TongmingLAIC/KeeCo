@@ -31,6 +31,7 @@ export {
   type PersonalLocalSessionLoopOptions
 } from './personal-local-session-execution.js';
 export { createAgentRunSessionExecutionPort } from './session-run-port.js';
+export { createGoalCompletionPreflight } from './goal-completion-preflight.js';
 export { PortableSessionTools } from './portable-session-tools.js';
 export { SESSION_INTERNAL_TOOLS } from './session-internal-tools.js';
 // The ONE US06 live-delta → preview-frame mapping (session-messages.ts is
@@ -90,6 +91,7 @@ export {
 export {
   LocalConnectedModels,
   isConnectedModel,
+  modelCatalogRouteFailure,
   connectedIdentifierOf,
   connectedResourceSchema,
   type ConnectedModel,

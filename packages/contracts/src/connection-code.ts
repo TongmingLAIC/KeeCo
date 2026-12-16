@@ -17,6 +17,7 @@ export type ConnectionCode =
       label?: string;
       expiresAt?: string;
       remote?: boolean;
+      relayService?: { baseUrl: string; instanceId?: string };
       serviceOrigin?: string;
     }
   | { kind: 'service'; origin: string }
@@ -51,6 +52,26 @@ const decode = (value: string): unknown => {
   return JSON.parse(decodeUtf8Bytes(decodeBase64Text(value)));
 };
 
+function deviceInvitation(code: string) {
+  const invitation = PeerAnyInvitationSchema.parse(decode(code));
+  return {
+    kind: 'device' as const,
+    code,
+    deviceId: invitation.deviceId,
+    label: invitation.label,
+    expiresAt: invitation.expiresAt,
+    ...(invitation.version === 2
+      ? {
+          remote: true,
+          relayService: {
+            baseUrl: serviceOrigin(invitation.relay.baseUrl),
+            instanceId: invitation.relay.instanceId
+          }
+        }
+      : {})
+  };
+}
+
 /** Classification only. The existing trusted owners verify and consume every code. */
 export function readConnectionCode(input: string): ConnectionCode {
   const value = input.trim();
@@ -60,7 +81,7 @@ export function readConnectionCode(input: string): ConnectionCode {
     return {
       kind: 'device',
       code: value,
-      ...(reference.relay ? { remote: true } : {}),
+      ...(reference.relay ? { remote: true, relayService: { baseUrl: reference.endpoint } } : {}),
       ...(reference.serviceOrigin ? { serviceOrigin: reference.serviceOrigin } : {})
     };
   if (value.startsWith('keeco-service:')) {
@@ -75,14 +96,8 @@ export function readConnectionCode(input: string): ConnectionCode {
       })
       .parse(JSON.parse(value.slice('keeco-card:'.length)));
     // No recursive cards or embedded account bearer credentials.
-    const invitation = PeerAnyInvitationSchema.parse(decode(card.device));
     return {
-      kind: 'device',
-      code: card.device,
-      deviceId: invitation.deviceId,
-      label: invitation.label,
-      expiresAt: invitation.expiresAt,
-      ...(invitation.version === 2 ? { remote: true } : {}),
+      ...deviceInvitation(card.device),
       ...(card.serviceOrigin ? { serviceOrigin: serviceOrigin(card.serviceOrigin) } : {})
     };
   }
@@ -121,15 +136,7 @@ export function readConnectionCode(input: string): ConnectionCode {
   }
   const code = value.startsWith('keeco-peer:') ? value.slice('keeco-peer:'.length) : value;
   try {
-    const parsed = PeerAnyInvitationSchema.parse(decode(code));
-    return {
-      kind: 'device',
-      code,
-      deviceId: parsed.deviceId,
-      label: parsed.label,
-      expiresAt: parsed.expiresAt,
-      ...(parsed.version === 2 ? { remote: true } : {})
-    };
+    return deviceInvitation(code);
   } catch {
     throw new Error('这不是有效的 KeeCo 企业或设备连接码。');
   }

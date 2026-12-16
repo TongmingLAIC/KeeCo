@@ -492,6 +492,15 @@ jobs:
       - *download-plan
       - run: npm run setup -- --config-only
       - run: npm run build:test
+      - name: Check native computer control on Windows
+        shell: pwsh
+        run: |
+          node scripts/acceptance/computer-use-windows.mjs
+          if ($LASTEXITCODE -eq 2) {
+            Write-Output "::warning::Only locked-session refusal verified. Interactive desktop checks skipped."
+            exit 0
+          }
+          exit $LASTEXITCODE
       - name: Verify local storage and desktop host contracts on Windows
         run: node scripts/ci/run-tests.mjs desktop-windows
       - *upload-reports

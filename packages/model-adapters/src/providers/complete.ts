@@ -1,10 +1,5 @@
 import type { ModelStreamDelta } from '@keeco/agent-protocol';
-import {
-  classifyAbort,
-  ProviderHttpError,
-  ProviderOutputLimitError,
-  providerError
-} from './errors.js';
+import { classifyAbort, ProviderHttpError, ProviderOutputLimitError } from './errors.js';
 import { postProvider } from './http.js';
 import { iterateSse, parseJsonData } from './sse.js';
 import type {
@@ -105,6 +100,8 @@ export async function completeProviderTurn(input: {
     } catch (error) {
       const partial = input.request.acceptTruncatedOutput ? truncatedTurn(error) : undefined;
       if (partial) return withPublishedReasoning(partial);
+      if (error instanceof ProviderHttpError && error.code === 'provider_stream_interrupted')
+        throw new ProviderHttpError(error.code, error.status, error.message, error.usage, false);
       throw error;
     }
   }
@@ -163,16 +160,24 @@ export async function completeProviderTurn(input: {
   } catch (error) {
     const partial = input.request.acceptTruncatedOutput ? truncatedTurn(error) : undefined;
     if (partial) return withPublishedReasoning(partial);
-    if (error instanceof ProviderHttpError) {
-      if (
-        error.code === 'provider_cancelled' ||
-        error.code === 'provider_timeout' ||
-        error.code === 'provider_stream_interrupted'
-      )
-        throw providerError(error.code, error.status, error.message, error.usage ?? seenUsage);
-      throw error;
-    }
-    throw classifyAbort(posted.signal, input.options.timeoutMs);
+    // Once the provider accepted the stream, even a missing usage frame cannot prove zero spend.
+    const failure =
+      error instanceof ProviderHttpError
+        ? error
+        : classifyAbort(posted.signal, input.options.timeoutMs);
+    if (
+      failure.code === 'provider_cancelled' ||
+      failure.code === 'provider_timeout' ||
+      failure.code === 'provider_stream_interrupted'
+    )
+      throw new ProviderHttpError(
+        failure.code,
+        failure.status,
+        failure.message,
+        failure.usage ?? seenUsage,
+        false
+      );
+    throw failure;
   } finally {
     posted.done();
   }

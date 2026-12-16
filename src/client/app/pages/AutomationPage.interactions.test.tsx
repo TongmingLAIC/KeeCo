@@ -5,6 +5,7 @@ import { App as AntdApp } from 'antd';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MOBILE_FORM_QUERY } from '@keeco/shared/hooks/useMobileForm';
 import AutomationPage from './AutomationPage';
 import { AutomationEditorPage } from '@keeco/plugins/automation/client/AutomationEditorPage';
 import { keeAttentionPrompt } from '@keeco/plugins/kee/skills/attention';
@@ -23,6 +24,7 @@ import type {
 // hook module is mocked with an in-memory tenant so the assertions describe
 // what the page sent, not how a store happens to be shaped.
 const tenant = {
+  mobile: false,
   resources: [] as import('@keeco/automation/contracts').AutomationResourceChoice[],
   tasks: [] as AutomationTask[],
   runs: [] as AutomationRun[],
@@ -35,6 +37,8 @@ const tenant = {
   deleted: [] as string[]
 };
 
+const peerDirectory = vi.hoisted(() => vi.fn());
+vi.mock('../session/useRemoteSessionGroups', () => ({ useRemoteSessionGroups: peerDirectory }));
 const refetchTasks = vi.fn();
 const projectId = '01942255-7ab1-7112-8d38-8fbdb6c46512';
 vi.mock('@keeco/shared/auth', () => ({
@@ -512,6 +516,7 @@ function task(overrides: Partial<AutomationTask> = {}): AutomationTask {
 
 describe('AutomationPage interactions', () => {
   beforeEach(() => {
+    tenant.mobile = false;
     tenant.tasks = [];
     tenant.resources = [];
     tenant.runs = [];
@@ -526,7 +531,7 @@ describe('AutomationPage interactions', () => {
     vi.stubGlobal(
       'matchMedia',
       vi.fn().mockImplementation((query: string) => ({
-        matches: false,
+        matches: tenant.mobile && query === MOBILE_FORM_QUERY,
         media: query,
         onchange: null,
         addListener: vi.fn(),
@@ -549,6 +554,104 @@ describe('AutomationPage interactions', () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+  });
+
+  it('opens only authorized live device sessions on a native task link', async () => {
+    tenant.mobile = true;
+    const bridge = vi.fn();
+    vi.stubGlobal('__keecoNativeBridge', { request: bridge });
+    const session = {
+      id: 'session-one',
+      title: '共享的周报',
+      grantId: 'granted',
+      pairingId: 'specific',
+      actions: ['read'],
+      liveRun: { status: 'waiting' }
+    };
+    const group = {
+      deviceId: 'computer',
+      label: '工作电脑',
+      state: 'available',
+      sessionsState: 'ready',
+      pairingId: 'pair',
+      sessions: [session, { ...session, id: 'closed', title: '未授权', actions: [] }]
+    };
+    peerDirectory.mockReturnValue({
+      enabled: true,
+      isSuccess: true,
+      data: {
+        groups: [
+          group,
+          {
+            ...group,
+            deviceId: 'other',
+            state: 'blocked',
+            label: '失效电脑',
+            sessions: [{ ...session, id: 'removed', title: '已撤销' }]
+          }
+        ]
+      }
+    });
+    render(
+      <MemoryRouter initialEntries={['/automations/task?runId=run']}>
+        <AutomationRoutes />
+      </MemoryRouter>
+    );
+    expect(screen.getByText('当前设备尚未接入自动化任务')).toBeTruthy();
+    expect(screen.queryByText('未授权')).toBeNull();
+    expect(screen.queryByText('已撤销')).toBeNull();
+    expect(screen.getByRole('link', { name: /失效电脑/ }).getAttribute('href')).toBe(
+      '/profile/devices?peer=pair'
+    );
+    fireEvent.click(screen.getByRole('link', { name: /共享的周报.*等待处理/ }));
+    expect(screen.getByTestId('location').textContent).toBe(
+      '/session/session-one?device=computer&pairing=specific&grant=granted|return:/automations/task?runId=run'
+    );
+    expect(bridge).not.toHaveBeenCalled();
+  });
+
+  it('opens pending runs from the mobile task tabs and preserves the session return path', async () => {
+    tenant.mobile = true;
+    tenant.tasks = [task()];
+    tenant.runs = [
+      {
+        id: 'pending',
+        taskId: 'automation-daily',
+        tenantId: 'tenant-1',
+        taskName: '每日简报',
+        status: 'running',
+        scheduledAt: '2026-11-12T01:00:00Z',
+        createdAt: '2026-11-12T01:00:00Z',
+        sessionId: 'current',
+        pendingInteraction: true
+      }
+    ];
+    await renderAutomation();
+    fireEvent.click(screen.getByRole('tab', { name: '运行记录' }));
+    fireEvent.click(await screen.findByRole('link', { name: /待你处理/ }));
+    fireEvent.click(await screen.findByRole('button', { name: '前往处理' }));
+    expect((await screen.findByTestId('location')).textContent).toBe(
+      '/session/current|return:/automations?tab=runs&runId=pending'
+    );
+  });
+
+  it('requires confirmation and the displayed revision when pausing from a mobile task', async () => {
+    tenant.mobile = true;
+    tenant.tasks = [task({ version: 7, definitionDigest: 'sha256:mobile' })];
+    await renderAutomation();
+    fireEvent.click(screen.getByRole('button', { name: '管理任务' }));
+    fireEvent.click(await screen.findByRole('button', { name: '暂停任务' }));
+    const dialog = await screen.findByRole('dialog', { name: /暂停「每日简报」/ });
+    expect(tenant.enablement).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole('button', { name: '暂停任务' }));
+    await waitFor(() =>
+      expect(tenant.enablement[0]).toMatchObject({
+        id: 'automation-daily',
+        enabled: false,
+        expectedVersion: 7,
+        expectedDefinitionDigest: 'sha256:mobile'
+      })
+    );
   });
 
   it('keeps task tabs and filters available while the list is loading', async () => {
@@ -633,30 +736,42 @@ describe('AutomationPage interactions', () => {
     expect(document.querySelector('.automation-empty-state')).toBeNull();
   });
 
-  it('opens a completed native result without inventing a conversation ID', async () => {
-    tenant.tasks = [task()];
-    tenant.runs = [
-      {
-        id: 'run',
-        tenantId: 'tenant-1',
-        taskId: 'automation-daily',
-        status: 'succeeded',
-        scheduledAt: '2026-10-11T01:00:00Z',
-        createdAt: '2026-10-11T01:00:00Z',
-        agentExecutionId: 'actual-execution'
-      }
-    ];
-    await renderAutomation('/automations?tab=runs');
-    fireEvent.click(screen.getByRole('link', { name: /查看运行：每日简报/ }));
-    expect(await screen.findByText('来自实际运行的报告')).toBeTruthy();
-    expect(screen.getByRole('region', { name: '运行详情内容' }).textContent).toContain('每日简报');
-    expect(screen.getByRole('link', { name: '真实 HTML' }).getAttribute('href')).toBe(
-      '/api/v1/reports/report/preview'
-    );
-    expect(screen.getByRole('link', { name: '下载报告' }).getAttribute('href')).toBe(
-      '/api/v1/reports/report/download'
-    );
-  });
+  it.each([false, true])(
+    'opens a completed native result without inventing a conversation ID, mobile %s',
+    async (mobile) => {
+      tenant.mobile = mobile;
+      tenant.tasks = [task()];
+      tenant.runs = [
+        {
+          id: 'run',
+          tenantId: 'tenant-1',
+          taskId: 'automation-daily',
+          status: 'succeeded',
+          scheduledAt: '2026-10-11T01:00:00Z',
+          createdAt: '2026-10-11T01:00:00Z',
+          startedAt: '2026-10-11T01:00:00Z',
+          finishedAt: '2026-10-11T01:01:25Z',
+          agentExecutionId: 'actual-execution'
+        }
+      ];
+      await renderAutomation('/automations?tab=runs');
+      fireEvent.click(
+        screen.getByRole('link', { name: mobile ? /每日简报.*已完成/ : /查看运行：每日简报/ })
+      );
+      expect(await screen.findByText('来自实际运行的报告')).toBeTruthy();
+      if (mobile) expect(screen.getByText('1 分 25 秒')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: '打开会话' })).toBeNull();
+      expect(screen.getByRole('region', { name: '运行详情内容' }).textContent).toContain(
+        '每日简报'
+      );
+      expect(screen.getByRole('link', { name: '真实 HTML' }).getAttribute('href')).toBe(
+        '/api/v1/reports/report/preview'
+      );
+      expect(screen.getByRole('link', { name: '下载报告' }).getAttribute('href')).toBe(
+        '/api/v1/reports/report/download'
+      );
+    }
+  );
 
   it('opens the form directly and starts conversation creation from the form header', async () => {
     tenant.tasks = [task()];

@@ -45,6 +45,7 @@ export interface CreateSessionInput {
   ownerType: PrincipalType;
   ownerId: string;
   title: string;
+  titleSource?: 'manual';
   /** Current transport aliases; migration-source aliases are read-only. */
   aliases?: readonly { sourceKind: CurrentSessionAliasSourceKind; sourceId: string }[];
   now: Date;
@@ -139,6 +140,15 @@ export interface SessionStore {
   ): Promise<{ session: SessionRecord; created: boolean }>;
 
   getSession(scope: SessionTenantScope, sessionId: string): Promise<SessionRecord | null>;
+  getSessionAudience?(
+    scope: SessionTenantScope,
+    sessionId: string
+  ): Promise<
+    | (Pick<SessionRecord, 'lifecycle' | 'ownerType' | 'ownerId'> & {
+        activeMembers: Pick<SessionMembershipRecord, 'principalType' | 'principalId'>[];
+      })
+    | null
+  >;
 
   /**
    * Branches (forks) whose origin is this session, newest first — the
@@ -169,6 +179,7 @@ export interface SessionStore {
     scope: SessionScope,
     principalId: string,
     options?: {
+      historyOnly?: boolean;
       runningOnly?: boolean;
       attentionOnly?: boolean;
       sessionIds?: readonly string[];

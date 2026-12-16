@@ -9,7 +9,12 @@ import {
   type SqliteDriverPort,
   type StorageEngine
 } from '@keeco/storage/driver';
-import type { InstalledMcpState, InstalledMcpStore } from './installed-store.js';
+import type {
+  InstalledMcpApproval,
+  InstalledMcpBinding,
+  InstalledMcpState,
+  InstalledMcpStore
+} from './installed-store.js';
 import type { McpIntent, McpIntentStore, NewIntent } from './store.js';
 
 type Row = Record<string, EngineValue>;
@@ -162,6 +167,16 @@ const INSTALLED_TABLES = [
   ['mcp_installed_bindings', 'bindings']
 ] as const;
 
+function verifyLease(lease: string | null) {
+  if (
+    lease !== null &&
+    (typeof lease !== 'string' ||
+      !Number.isFinite(Date.parse(lease)) ||
+      new Date(lease).toISOString() !== lease)
+  )
+    throw new Error('Invalid MCP owner lease');
+}
+
 /**
  * The installed MCP store of every host; the host supplies the engine. One
  * tenant's mutation runs alone and its rows commit together. A row is written
@@ -171,6 +186,29 @@ const INSTALLED_TABLES = [
 export class SqlInstalledMcpStore implements InstalledMcpStore {
   readonly durability = 'durable' as const;
   constructor(private readonly engine: StorageEngine) {}
+  async readBinding(tenantId: string, id: string) {
+    const { rows } = await this.engine.query(
+      `SELECT b.facts AS binding, a.facts AS approval
+       FROM mcp_installed_bindings b LEFT JOIN mcp_installed_approvals a
+         ON a.tenant_id=b.tenant_id AND a.id=(b.facts ->> 'approvalId')
+       WHERE b.tenant_id=? AND b.id=?`,
+      [tenantId, id]
+    );
+    if (!rows[0]) return null;
+    const binding = JSON.parse(String(rows[0]['binding'])) as InstalledMcpBinding;
+    const approval =
+      rows[0]['approval'] === null
+        ? null
+        : (JSON.parse(String(rows[0]['approval'])) as InstalledMcpApproval);
+    if (
+      binding.id !== id ||
+      binding.tenantId !== tenantId ||
+      (approval && (approval.tenantId !== tenantId || approval.id !== binding.approvalId))
+    )
+      throw new Error('Invalid MCP installed binding identity');
+    if ('ownerLeaseUntil' in binding) verifyLease(binding.ownerLeaseUntil);
+    return { binding, approval };
+  }
   transact<T>(tenantId: string, mutate: (state: InstalledMcpState) => T): Promise<T> {
     return this.engine.coordinate(`installed-mcp:${tenantId}`, async () => {
       const state: InstalledMcpState = { approvals: [], bindings: [] };
@@ -192,13 +230,7 @@ export class SqlInstalledMcpStore implements InstalledMcpStore {
         for (const row of state[key]) {
           if (row.tenantId !== tenantId) throw new Error('MCP installed row left its tenant');
           const lease = 'ownerLeaseUntil' in row ? row.ownerLeaseUntil : null;
-          if (
-            lease !== null &&
-            (typeof lease !== 'string' ||
-              !Number.isFinite(Date.parse(lease)) ||
-              new Date(lease).toISOString() !== lease)
-          )
-            throw new Error('Invalid MCP owner lease');
+          verifyLease(lease);
           if (JSON.stringify(before[key].find((old) => old.id === row.id)) === JSON.stringify(row))
             continue;
           const facts = JSON.stringify(row);

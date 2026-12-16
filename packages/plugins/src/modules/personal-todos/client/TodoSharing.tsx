@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { PersonalTodo, TodoSharing as Sharing } from '@keeco/contracts';
 import { Button, UnifiedSearchInput, Select, Modal } from '@keeco/components/basic';
 import { createClientIdempotencyKey, ApiError } from '@keeco/shared/api';
-import { useTodoApi } from './TodoApi';
+import { useTodoApi, type TodoItemFailure } from './TodoApi';
 export type TodoMember = Sharing['members'][number];
 export function TodoMemberPicker({
   value,
@@ -120,10 +120,12 @@ export function TodoMemberPicker({
 export function TodoSharingDialog({
   todo,
   onClose,
+  onFailure,
   onSaved
 }: {
   todo: PersonalTodo;
   onClose: () => void;
+  onFailure: TodoItemFailure;
   onSaved: (todo: PersonalTodo) => void;
 }) {
   const api = useTodoApi(),
@@ -170,6 +172,7 @@ export function TodoSharingDialog({
           onSaved(result.todo);
           onClose();
         } catch (e) {
+          await onFailure(todo.id, e);
           setError(e instanceof Error ? e.message : '保存失败。');
           setConflict(e instanceof ApiError && e.status === 409);
         } finally {
@@ -204,6 +207,7 @@ export function TodoSharingDialog({
               setConflict(false);
               setError('已载入最新人员，请重新确认。');
             } catch (e) {
+              await onFailure(todo.id, e, true);
               setError(e instanceof Error ? e.message : '读取失败。');
             } finally {
               setBusy(false);

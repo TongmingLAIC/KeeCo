@@ -15,28 +15,43 @@
 .capabilities-sidebar {
   min-height: 0;
   overflow-y: auto;
-  padding: var(--keeco-space-4) var(--keeco-space-3);
-  background: var(--keeco-color-bg-fill);
+  padding: 22px 14px var(--keeco-space-4) 15px;
+  border-inline-end: 1px solid var(--keeco-color-border);
+  background: color-mix(in srgb, var(--keeco-color-bg-fill) 65%, var(--keeco-color-bg-container));
 }
 .capabilities-sidebar h2 {
-  margin: 0 var(--keeco-space-2) var(--keeco-space-3);
-  font-size: var(--keeco-font-section);
+  margin: 0 var(--keeco-space-2) 18px;
+  color: var(--keeco-color-text-heading);
+  font-size: calc(var(--keeco-font-title) - 1px);
   font-weight: var(--keeco-weight-strong);
-  line-height: var(--keeco-leading-section);
+  line-height: var(--keeco-leading-content);
 }
 .capabilities-sidebar nav {
   display: grid;
-  gap: var(--keeco-space-1);
+  gap: 2px;
+}
+.catalog-runtime-sidebar:not(:empty) ~ *,
+.capabilities-workspace:has(.catalog-runtime-view) > .catalog-mobile-navigation {
+  display: none;
+}
+.catalog-runtime-sidebar:not(:empty) {
+  height: 100%;
+}
+.capabilities-content:has(.catalog-runtime-view),
+.mobile-directory-content:has(> .catalog-runtime-view) {
+  container-type: size;
 }
 .capabilities-sidebar .keeco-sidebar-link {
-  padding: var(--keeco-space-2);
-  gap: var(--keeco-space-2);
+  min-height: var(--keeco-touch-target);
+  padding: var(--keeco-space-2) 13px;
+  gap: var(--keeco-space-3);
   border-radius: var(--keeco-radius-md);
   font-size: var(--keeco-font-body);
-  color: var(--keeco-color-text-secondary);
+  color: var(--keeco-color-text-body);
 }
 .capabilities-sidebar .keeco-sidebar-link svg {
   flex-shrink: 0;
+  color: var(--keeco-color-text-secondary);
 }
 .capabilities-workspace .capabilities-update-count {
   flex: none;
@@ -46,13 +61,16 @@
   margin-inline-start: var(--keeco-space-2);
 }
 .capabilities-sidebar .keeco-sidebar-link:hover {
-  background: var(--keeco-color-bg-layout);
-  color: var(--keeco-color-text-body);
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-heading);
 }
 .capabilities-sidebar .keeco-sidebar-link[aria-current='page'] {
-  color: var(--keeco-color-text-heading);
-  background: var(--keeco-color-bg-container);
-  font-weight: var(--keeco-weight-strong);
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary-on-soft);
+  font-weight: var(--keeco-weight-medium);
+}
+.capabilities-sidebar .keeco-sidebar-link[aria-current='page'] svg {
+  color: inherit;
 }
 .capabilities-main {
   display: flex;
@@ -74,12 +92,54 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+.capabilities-workspace[data-editor] .capabilities-content {
+  padding: 0;
+  overflow: hidden;
+}
+.capabilities-workspace[data-editor] {
+  container: capabilities-editor / inline-size;
+}
+@container capabilities-editor (max-width: 1104px) {
+  .capabilities-workspace[data-editor] .capabilities-main {
+    grid-column: 1 / -1;
+  }
+  .capabilities-workspace[data-editor] .capabilities-sidebar {
+    display: none;
+  }
+}
+@media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
+  .capabilities-main .catalog-page-header {
+    margin-inline: var(--catalog-gutter);
+  }
+  .capabilities-main .catalog-page-header .keeco-page-header-main {
+    padding-inline: 0;
+  }
+  .capabilities-main .catalog-page-header .keeco-page-actions {
+    gap: var(--keeco-space-3);
+  }
+  .capabilities-main .catalog-page-header .application-search {
+    max-width: 268px;
+  }
+  .capabilities-main .catalog-page-header .keeco-button[data-button-type='primary'] {
+    min-width: 136px;
+  }
+  .capabilities-main .capabilities-content:has(.plugin-catalog-tag-bar) {
+    padding-block-start: 21px;
+  }
+  .capabilities-main .plugin-catalog-tag-bar.keeco-list-toolbar[data-divided] {
+    padding-bottom: 22px;
+    margin-bottom: 19px;
+  }
+  .capabilities-main .marketplace-tag-filter {
+    gap: var(--keeco-space-1);
+  }
+}
 @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .capabilities-workspace {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
   }
-  .capabilities-workspace:has(.plugin-detail-document) {
+  .capabilities-workspace:has(.plugin-detail-document, .catalog-runtime-view) {
     grid-template-rows: minmax(0, 1fr);
   }
   .capabilities-workspace:has(.plugin-detail-document) > .catalog-mobile-navigation {

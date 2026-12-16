@@ -355,6 +355,11 @@ it('lists decisions across every conversation with usage records as their own ro
   ).toBe('/session/A');
   // The reader's single assistant repeats on no row.
   expect(screen.queryByText('KeeCo 内置助手')).toBeNull();
+  fireEvent.click(within(rows[0]).getByRole('button', { name: '浏览器 · 读取网页' }));
+  const detail = await screen.findByRole('dialog', { name: '授权决策详情' });
+  expect(within(detail).getByText('KeeCo 内置助手')).toBeTruthy();
+  fireEvent.click(within(detail).getByRole('button', { name: '返回记录' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 it('shows one conversation with each call, the human decision and its result', async () => {

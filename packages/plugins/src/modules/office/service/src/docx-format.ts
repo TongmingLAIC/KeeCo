@@ -23,6 +23,13 @@ import {
 import { officePlatform } from './platform.js';
 import { OoxmlPackage } from './ooxml-package.js';
 import {
+  editorialColumns,
+  editorialStyles,
+  figureStyle,
+  fitEditorialTitle,
+  minimumCellWidth
+} from './docx-editorial.js';
+import {
   applyWordLink,
   validWordLink,
   wordParagraphRuns,
@@ -1531,7 +1538,9 @@ function packDocx(title: string, template: string): Uint8Array {
     '_rels/.rels': encoder.encode(rootRelations),
     'docProps/core.xml': encoder.encode(core),
     'word/document.xml': encoder.encode(document),
-    'word/styles.xml': encoder.encode(starterStyles()),
+    'word/styles.xml': encoder.encode(
+      template === '' ? editorialStyles(WORD, false) : starterStyles()
+    ),
     'word/_rels/document.xml.rels': encoder.encode(documentRelations)
   });
 }
@@ -4651,22 +4660,25 @@ function splitParagraph(documentPart: Uint8Array, command: SplitParagraphCommand
   return updated;
 }
 
-interface WordTableDesign {
+interface WordDraftDesign {
   tableStyle?: string;
   textStyle?: string;
   headerStyle?: string;
+  editorial?: XmlElement;
 }
 
-function wordTableDesign(archive: OoxmlPackage): WordTableDesign {
+function wordDraftDesign(archive: OoxmlPackage): WordDraftDesign {
   const part = stylePart(archive);
   if (!part) return {};
   const styles = directChildren(parseXml(archive.part(part)), WORD, 'style');
-  const has = (id: string, type: string) =>
-    styles.some((style) => attribute(style, 'styleId') === id && attribute(style, 'type') === type);
+  const find = (id: string, type: string) =>
+    styles.find((style) => attribute(style, 'styleId') === id && attribute(style, 'type') === type);
+  const table = find('ThemeTable', 'table');
   return {
-    ...(has('ThemeTable', 'table') ? { tableStyle: 'ThemeTable' } : {}),
-    ...(has('TableText', 'paragraph') ? { textStyle: 'TableText' } : {}),
-    ...(has('TableHeader', 'paragraph') ? { headerStyle: 'TableHeader' } : {})
+    ...(table ? { tableStyle: 'ThemeTable' } : {}),
+    ...(find('TableText', 'paragraph') ? { textStyle: 'TableText' } : {}),
+    ...(find('TableHeader', 'paragraph') ? { headerStyle: 'TableHeader' } : {}),
+    ...(table && find(figureStyle, 'paragraph') ? { editorial: table } : {})
   };
 }
 
@@ -4674,7 +4686,7 @@ function authoredTableWidths(
   body: XmlElement,
   columns: number,
   available: number,
-  design: WordTableDesign
+  design: WordDraftDesign
 ): number[] {
   // Reuse the document's existing table proportions, never its content or merged-cell structure.
   const sample = design.tableStyle
@@ -4708,7 +4720,7 @@ function authoredTableWidths(
 function applyStructure(
   documentPart: Uint8Array,
   command: InsertParagraphCommand | DeleteParagraphCommand | InsertTableCommand,
-  design: WordTableDesign,
+  design: WordDraftDesign,
   inserted?: (blockId: string) => void
 ): Uint8Array {
   const root = parseXml(documentPart);
@@ -8090,12 +8102,21 @@ function composedTable(
   rows: string[][],
   allocate: () => number,
   prefix: string,
-  widths: number[],
-  design: WordTableDesign,
-  header = true
+  templateWidths: number[],
+  design: WordDraftDesign,
+  header = true,
+  sizingRows = rows
 ): string {
   const name = (local: string): string => xmlName(prefix, local);
-  if (widths.some((width) => width < (11 + 12) * 20))
+  const available = templateWidths.reduce((total, width) => total + width, 0);
+  const layout =
+    design.editorial &&
+    available >= templateWidths.length * minimumCellWidth &&
+    sizingRows.some((row) => row.some(Boolean))
+      ? editorialColumns(sizingRows, available)
+      : undefined;
+  const widths = layout?.widths ?? templateWidths;
+  if (widths.some((width) => width < minimumCellWidth))
     throw new OfficeError(
       'operationInvalid',
       `Word 表格每列至少需要容纳 11pt 正文及单元格边距，当前最窄列仅 ${(Math.min(...widths) / 20).toFixed(1)}pt；请改横向页面、减少列数或拆分表格。原文件未修改。`
@@ -8116,12 +8137,17 @@ function composedTable(
       const isHeader = header && rowIndex === 0;
       const cells = values
         .map((value, column) => {
-          const style = (isHeader ? design.headerStyle : undefined) ?? design.textStyle ?? '';
+          const numeric = layout?.numeric[column];
+          const style =
+            (isHeader ? design.headerStyle : numeric ? figureStyle : undefined) ??
+            design.textStyle ??
+            '';
           let paragraph = composedParagraph(
             {
               type: 'paragraph',
               text: value,
               style,
+              ...(isHeader && numeric ? { align: 'right' } : {}),
               ...(isHeader && !design.headerStyle ? { bold: true } : {})
             },
             allocate(),
@@ -8133,7 +8159,7 @@ function composedTable(
               `</${name('pPr')}>`,
               `<${name('spacing')} w:before="0" w:after="0"/><${name('ind')} w:left="0" w:right="0" w:firstLine="0" w:firstLineChars="0"/></${name('pPr')}>`
             );
-          return `<${name('tc')}><${name('tcPr')}><${name('tcW')} w:w="${widths[column]}" w:type="dxa"/><${name('vAlign')} w:val="center"/></${name('tcPr')}>${paragraph}</${name('tc')}>`;
+          return `<${name('tc')}><${name('tcPr')}><${name('tcW')} w:w="${widths[column]}" w:type="dxa"/><${name('vAlign')} w:val="${design.editorial ? 'top' : 'center'}"/></${name('tcPr')}>${paragraph}</${name('tc')}>`;
         })
         .join('');
       return `<${name('tr')}><${name('trPr')}><${name('cantSplit')}/>${isHeader ? `<${name('tblHeader')}/>` : ''}</${name('trPr')}>${cells}</${name('tr')}>`;
@@ -8141,6 +8167,61 @@ function composedTable(
     .join('');
   const grid = widths.map((width) => `<${name('gridCol')} w:w="${width}"/>`).join('');
   return `<${name('tbl')}><${name('tblPr')}>${tableStyle}<${name('tblW')} w:w="${widths.reduce((sum, width) => sum + width, 0)}" w:type="dxa"/>${borders}<${name('tblLayout')} w:type="fixed"/>${margins}<${name('tblLook')} w:firstRow="${header ? 1 : 0}" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="1" w:noVBand="1"/></${name('tblPr')}><${name('tblGrid')}>${grid}</${name('tblGrid')}>${lines}</${name('tbl')}>`;
+}
+
+function sizeNewTables(
+  documentPart: Uint8Array,
+  design: WordDraftDesign,
+  commands: TextCommand[]
+): Uint8Array {
+  if (!design.editorial) return documentPart;
+  const root = parseXml(documentPart);
+  const body = child(root, 'body');
+  if (!body) return documentPart;
+  const edits = new Map(commands.map((command) => [command.blockId, command.text]));
+  const patches = [];
+  for (const table of directChildren(body, WORD, 'tbl')) {
+    const grid = child(table, 'tblGrid');
+    if (!grid) continue;
+    const widths = directChildren(grid, WORD, 'gridCol').map((col) => Number(attribute(col, 'w')));
+    const ids = paragraphsUnder(table).map((p) =>
+      Number.parseInt(attr(p, 'paraId', WORD14) ?? '', 16)
+    );
+    if (
+      !widths.length ||
+      !ids.length ||
+      ids.length % widths.length ||
+      widths.some((width) => !Number.isSafeInteger(width) || width < minimumCellWidth) ||
+      !ids.every((id) => edits.has(`p${id}`))
+    )
+      continue;
+    const rows = Array.from({ length: ids.length / widths.length }, (_, row) =>
+      widths.map((_, column) => edits.get(`p${ids[row * widths.length + column]}`)!)
+    );
+    const blank = rows.map((row) => row.map(() => ''));
+    const render = (sizingRows: string[][]) => {
+      let index = 0;
+      return composedTable(
+        blank,
+        () => ids[index++]!,
+        body.prefix,
+        widths,
+        design,
+        true,
+        sizingRows
+      );
+    };
+    // Only size a pristine insertTable on its first complete fill. Any prior edit, custom
+    // formatting, merge or foreign XML must survive the ordinary cell-edit path.
+    if (new TextDecoder().decode(documentPart.subarray(table.start, table.end)) !== render(blank))
+      continue;
+    patches.push({
+      start: table.start,
+      end: table.end,
+      bytes: new TextEncoder().encode(render(rows))
+    });
+  }
+  return patches.length ? applyBytePatches(documentPart, patches) : documentPart;
 }
 
 interface WordSegment {
@@ -9690,6 +9771,14 @@ export class DocxFormatEngine {
     };
   }
 
+  prepareEditorialDraft(content: Uint8Array): Uint8Array {
+    const archive = new OoxmlPackage(content);
+    return archive.replace(
+      'word/styles.xml',
+      new TextEncoder().encode(editorialStyles(WORD, archive.has('word/numbering.xml')))
+    );
+  }
+
   compose(content: Uint8Array, rawPlan: unknown): DocxResult {
     const plan = parseWordComposePlan(rawPlan);
     const archive = new OoxmlPackage(content);
@@ -9713,20 +9802,27 @@ export class DocxFormatEngine {
     const allocate = paragraphIdAllocator(paragraphIDs(root, body, documentPart));
     const prefix = body.prefix;
     const first = plan.blocks[0]!;
+    const design = wordDraftDesign(archive);
+    if (
+      design.editorial &&
+      first.type === 'paragraph' &&
+      (!first.style || first.style === 'Normal') &&
+      first.text.trim() === plan.title
+    )
+      first.style = 'Title';
     const hasTitle =
       first.type === 'paragraph' &&
-      ['Title', 'Heading1'].includes(first.style) &&
-      first.text.trim() === plan.title;
+      ((design.editorial && first.style === 'Title' && first.text.trim() !== '') ||
+        (['Title', 'Heading1'].includes(first.style) && first.text.trim() === plan.title));
     const blocks: string[] = [];
     const styles = new Set<string>(['Title', 'Normal']);
-    if (!hasTitle)
-      blocks.push(
-        composedParagraph(
-          { type: 'paragraph', text: plan.title, style: 'Title' },
-          allocate(),
-          prefix
-        )
-      );
+    const title: WordComposeParagraph =
+      hasTitle && first.type === 'paragraph'
+        ? first
+        : { type: 'paragraph', text: plan.title, style: 'Title' };
+    if (design.editorial && title.style === 'Title' && title.fontSizePt === undefined)
+      Object.assign(title, fitEditorialTitle(title.text, availableTwips));
+    if (!hasTitle) blocks.push(composedParagraph(title, allocate(), prefix));
     for (const block of plan.blocks) {
       if (block.type === 'paragraph') {
         blocks.push(composedParagraph(block, allocate(), prefix));
@@ -9737,13 +9833,8 @@ export class DocxFormatEngine {
             block.rows,
             allocate,
             prefix,
-            authoredTableWidths(
-              body,
-              block.rows[0]!.length,
-              availableTwips,
-              wordTableDesign(archive)
-            ),
-            wordTableDesign(archive)
+            authoredTableWidths(body, block.rows[0]!.length, availableTwips, design),
+            design
           )
         );
     }
@@ -9850,6 +9941,11 @@ export class DocxFormatEngine {
     const commands = textCommands(rawCommands);
     let archive = new OoxmlPackage(content);
     let documentPart = ensureParagraphIDs(archive.part('word/document.xml'));
+    if (
+      commands.length > 1 &&
+      commands.every((command): command is TextCommand => command.type === 'setTextBody')
+    )
+      documentPart = sizeNewTables(documentPart, wordDraftDesign(archive), commands);
     // Paragraphs a batch inserts after one anchor keep their command order.
     const lastAfter = new Map<string, string>();
     for (const command of commands) {
@@ -10122,7 +10218,7 @@ export class DocxFormatEngine {
         command.type === 'deleteParagraph' ||
         command.type === 'insertTable'
       ) {
-        const design = wordTableDesign(archive);
+        const design = wordDraftDesign(archive);
         if (command.type === 'deleteParagraph') {
           for (const [key, id] of lastAfter) if (id === command.blockId) lastAfter.delete(key);
           documentPart = applyStructure(documentPart, command, design);
@@ -10352,6 +10448,7 @@ export class DocxFormatEngine {
     };
     const linkTargets = wordLinkTargets(archive);
     const blocks: Array<Record<string, unknown>> = [];
+    let design: WordDraftDesign | undefined;
     let tables = 0;
     let paragraphs = 0;
     let characters = 0;
@@ -10386,7 +10483,13 @@ export class DocxFormatEngine {
         } else if (node.localName === 'tbl') {
           tables += 1;
           const blockId = `t${tables}`;
-          const { view, sources } = wordTableGeometry(node, blockId, owner?.table);
+          design ??= wordDraftDesign(archive);
+          const { view, sources } = wordTableGeometry(
+            node,
+            blockId,
+            owner?.table,
+            design.editorial
+          );
           owner?.cell.children.push({ type: 'table', blockId });
           for (const { source, cell } of sources)
             appendContent(source, { table: blockId, cell }, depth + 1);

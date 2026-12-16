@@ -59,6 +59,28 @@ export type RoleCode = z.infer<typeof roleCodeSchema>;
 export const loginSurfaceSchema = z.enum(['platform', 'admin', 'app']);
 export type LoginSurface = z.infer<typeof loginSurfaceSchema>;
 
+export function isHostOAuthCallbackUrl(
+  provider: 'feishu' | 'dingtalk' | 'wecom',
+  value: string,
+  hostname?: string
+): boolean {
+  try {
+    const url = new URL(value.trim());
+    if (url.protocol !== 'https:' || url.username || url.password || url.hash) return false;
+    if (hostname && url.hostname !== hostname.toLowerCase()) return false;
+    const providers = url.searchParams.getAll('provider');
+    if (providers.length > 1 || providers.some((name) => name !== provider)) return false;
+    if (['state', 'code', 'authCode'].some((key) => url.searchParams.has(key))) return false;
+    return (
+      url.pathname === `/auth/callback/${provider}` ||
+      (providers.length === 1 &&
+        (url.pathname === '/auth/callback' || url.pathname === '/auth/processing'))
+    );
+  } catch {
+    return false;
+  }
+}
+
 export const loginRequestSchema = z.strictObject({
   email: z.email(),
   password: z.string().min(1).max(256),

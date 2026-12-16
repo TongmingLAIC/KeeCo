@@ -18,7 +18,8 @@ export type HumanLaunchInput = (
       replacesResourceId?: string | undefined;
       restartOnly?: true | undefined;
     }
-  | { kind: 'computer'; appRef: string }
+  | { kind: 'computer'; appRef: string; desktop?: never }
+  | { kind: 'computer'; desktop: true; appRef?: never }
 ) & { sessionId?: string | undefined };
 export type HumanInteractionPrincipal =
   | Pick<SessionPrincipal, 'accountId' | 'accountAuthentication'>
@@ -27,6 +28,7 @@ export interface HumanLaunchProvider {
   provider: Provider;
   nodeId: string;
   maxLive: number;
+  desktop?: true;
 }
 /** Explicit human provisioning has session authority, never a fabricated agent run. */
 export function createHumanInteractionLauncher(input: {
@@ -69,6 +71,9 @@ export function createHumanInteractionLauncher(input: {
         throw new ClientPortError('resource_use_forbidden', '本机资源归属不匹配。');
       return owner;
     };
+    const desktop = request.kind === 'computer' && request.desktop === true;
+    if (desktop && (!local || !input.computer?.desktop || request.appRef !== undefined))
+      throw new ClientPortError('resource_use_forbidden', '只有本机用户可以连接当前桌面。');
     const owner = await requireOwner();
     if (request.sessionId) {
       if (!input.assertSession)
@@ -127,8 +132,10 @@ export function createHumanInteractionLauncher(input: {
           providerId: caps.providerId,
           providerVersion: caps.providerVersion,
           nodeId: selected.nodeId,
-          launchMode: 'isolated',
-          ...(request.kind === 'computer' ? { appRef: request.appRef } : {})
+          launchMode: desktop ? 'attach' : 'isolated',
+          ...(request.kind === 'computer' && request.appRef !== undefined
+            ? { appRef: request.appRef }
+            : {})
         }
       });
     });
@@ -163,6 +170,8 @@ export function createHumanInteractionLauncher(input: {
         }
       }
       await requireOwner();
+      if (request.kind === 'computer' && (await input.keecoGrant?.(subjectId!)) !== 'granted')
+        throw new ClientPortError('resource_use_forbidden', computerGrantMessage('revoked'));
       const takeover = await new LeaseManager({ store: input.store }).takeover({
         resourceId,
         subjectId: subjectId!,
@@ -184,6 +193,7 @@ export function createHumanInteractionLauncher(input: {
       return {
         resourceId,
         kind: request.kind,
+        ...(desktop ? { desktop: true as const } : {}),
         ...(url ? { url } : {}),
         status: 'ready',
         fence: Number((await input.store.getResource(resourceId))!.fence),

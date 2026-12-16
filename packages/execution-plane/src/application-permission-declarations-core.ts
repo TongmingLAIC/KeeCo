@@ -52,7 +52,7 @@ export const applicationPermission = isApplicationPermission;
 type ApplicationRunStore = Pick<RunStore, 'getRun' | 'revalidateSessionRun'> & {
   nativeSessionSubjectGuards?(
     run: RunRecord,
-    residentHome?: boolean
+    residentCall?: boolean
   ): Promise<CommitGuard[] | null>;
 };
 type ApplicationPolicy = {
@@ -164,6 +164,13 @@ export class ApplicationPermissionDeclarations {
   bindLocalPathSearch(check: (run: RunRecord) => Promise<boolean>) {
     if (this.canSearchLocalPaths) throw new Error('local_path_search_already_bound');
     this.canSearchLocalPaths = check;
+  }
+  private inspectSelection?: (run: RunRecord, args: Record<string, unknown>) => Promise<boolean>;
+  bindResidentDocumentRead(
+    check: (run: RunRecord, args: Record<string, unknown>) => Promise<boolean>
+  ) {
+    if (this.inspectSelection) throw new Error('resident_document_read_already_bound');
+    this.inspectSelection = check;
   }
   private installationPredicates: ApplicationInstallationPredicates | undefined;
   /** The installation owner supplies atomic use protection; declaration storage must
@@ -631,16 +638,18 @@ export class ApplicationPermissionDeclarations {
       return Promise.resolve(scope.resolution);
     return this.resolveDependencies?.(run, capability, args);
   }
-  private async current(run: RunRecord, capability: string) {
+  private async current(run: RunRecord, capability: string, args?: Record<string, unknown>) {
     const live = await this.runs.getRun(run.id);
-    const residentHome = Boolean(
+    const residentCall = Boolean(
       live?.binding?.agent &&
-      capability === 'local.paths.search' &&
-      (await this.canSearchLocalPaths?.(live))
+      ((capability === 'local.paths.search' && (await this.canSearchLocalPaths?.(live))) ||
+        (capability === 'office.use' &&
+          args?.operation === 'inspect' &&
+          (await this.inspectSelection?.(live, args))))
     );
     const meetingLane = live ? await applicationLaneGuards(this.engine, live, capability) : null;
     const subjectGuards = live
-      ? ((await this.runs.nativeSessionSubjectGuards?.(live, residentHome)) ?? meetingLane)
+      ? ((await this.runs.nativeSessionSubjectGuards?.(live, residentCall)) ?? meetingLane)
       : null;
     if (
       !applicationPermission(capability) ||
@@ -649,7 +658,7 @@ export class ApplicationPermissionDeclarations {
       live.executionKind !== 'harness' ||
       live.status !== 'running' ||
       live.barrier.active ||
-      (live.binding.agent && !(residentHome && subjectGuards?.length)) ||
+      (live.binding.agent && !(residentCall && subjectGuards?.length)) ||
       live.binding.agentDebug ||
       live.parentRunId ||
       !live.input.principal ||
@@ -683,7 +692,7 @@ export class ApplicationPermissionDeclarations {
       run: live,
       scope,
       subjectGuards: subjectGuards ?? [],
-      executorKey: residentHome ? permissionExecutor(live, capability) : 'builtin:assistant'
+      executorKey: residentCall ? permissionExecutor(live, capability) : 'builtin:assistant'
     };
   }
   async declare(
@@ -694,7 +703,7 @@ export class ApplicationPermissionDeclarations {
     offer: PermissionOffer,
     dependencies: readonly ApplicationDependencyInput[] = []
   ): Promise<ApplicationCallDeclaration> {
-    const current = await this.current(run, definition.id);
+    const current = await this.current(run, definition.id, args);
     if (
       !current ||
       !definition.registered ||
@@ -924,7 +933,7 @@ export class ApplicationPermissionDeclarations {
     if (!candidates.rows.length) return false;
     // A candidate grants nothing. The current host, session and exact writer
     // still have to authorize consumption, even after a lease rollover.
-    const current = await this.current(run, capability);
+    const current = await this.current(run, capability, args);
     if (!current || offer.executorKey !== current.executorKey) return false;
     const mapping = (
       await this.engine.query(

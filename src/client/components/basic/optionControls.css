@@ -68,11 +68,24 @@
   color: var(--keeco-color-primary-on-soft);
   font-weight: var(--keeco-weight-medium);
 }
+:is(.keeco-toolbar-options .tm-option-pills, .tm-option-pills.keeco-toolbar-options)
+  > .keeco-button {
+  padding-inline: var(--keeco-space-3);
+  border-color: transparent;
+  border-radius: var(--keeco-radius-md);
+  font-weight: var(--keeco-weight-medium);
+}
+:is(.keeco-toolbar-options .tm-option-pills, .tm-option-pills.keeco-toolbar-options)
+  > .keeco-button:is([aria-pressed='false'], [aria-selected='false']):not(:hover) {
+  background: transparent;
+}
 @container (max-width: 480px) {
   .tm-option-pills {
     gap: var(--keeco-space-1);
   }
-  .tm-option-pills > .keeco-button {
+  .tm-option-pills > .keeco-button,
+  .keeco-toolbar-options .tm-option-pills > .keeco-button,
+  .tm-option-pills.keeco-toolbar-options > .keeco-button {
     padding-inline: var(--keeco-space-2);
   }
 }

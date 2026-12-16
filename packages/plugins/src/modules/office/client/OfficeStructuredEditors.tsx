@@ -27,6 +27,7 @@ import { OFFICE_THEME_EA_FONTS, OFFICE_THEME_LATIN_FONTS } from './OfficeStylePi
 import {
   Select as AntSelect,
   Button as TextButton,
+  Checkbox,
   Popover,
   Dropdown,
   Modal
@@ -137,6 +138,7 @@ import {
   sheetCellInputValue,
   sheetCellTextAlign,
   sheetColumnName,
+  sheetFillPatternImage,
   sheetFormatPatch,
   sheetFindCell,
   sheetFindMatches,
@@ -2440,22 +2442,20 @@ export function OfficeTextEditor({
           ))}
         </div>
         {draftBlock.checkbox ? (
-          <span
-            role="checkbox"
+          <Checkbox
+            checked={draftBlock.checkbox.checked}
             aria-checked={draftBlock.checkbox.checked}
             aria-label={interfaceCopy('待办事项')}
-            tabIndex={0}
+            disabled={formatLocked || block.editable === false || block.truncated}
             className="office-word-todo-box"
-            onClick={() => toggleTodoCheck(block)}
+            onChange={() => toggleTodoCheck(draftBlock)}
             onKeyDown={(event) => {
-              if (event.key === ' ' || event.key === 'Enter') {
+              if (event.key === 'Enter') {
                 event.preventDefault();
-                toggleTodoCheck(block);
+                toggleTodoCheck(draftBlock);
               }
             }}
-          >
-            {draftBlock.checkbox.checked ? '☒' : '☐'}
-          </span>
+          />
         ) : null}
         <OfficeWordText
           block={draftBlock}
@@ -5697,45 +5697,6 @@ function invertCellColor(color: string | undefined, enabled: boolean): string | 
   return `#${inverted.map((value) => value.toString(16).padStart(2, '0')).join('')}`;
 }
 
-/** CSS background for an Excel fill pattern: the cell's own fill shows through
- *  while a repeating gradient paints the pattern's foreground strokes. */
-function cellFillPatternImage(pattern: string | undefined):
-  | {
-      image: string;
-      size?: string;
-    }
-  | undefined {
-  if (!pattern || pattern === 'solid') return undefined;
-  // Strokes use a neutral grey so they read on any fill colour; Excel's
-  // pattern foreground colour is not part of the inspected format.
-  const stroke = 'rgba(0, 0, 0, 0.28)';
-  switch (pattern) {
-    case 'gray125':
-    case 'gray0625':
-    case 'lightGray':
-    case 'mediumGray':
-    case 'darkGray':
-      return {
-        image: 'radial-gradient(circle, rgba(0,0,0,0.32) 1px, transparent 1px)',
-        size: '4px 4px'
-      };
-    case 'lightUp':
-    case 'darkUp':
-      return { image: `repeating-linear-gradient(45deg, ${stroke} 0 1px, transparent 1px 5px)` };
-    case 'lightDown':
-    case 'darkDown':
-      return { image: `repeating-linear-gradient(-45deg, ${stroke} 0 1px, transparent 1px 5px)` };
-    case 'lightHorizontal':
-    case 'darkHorizontal':
-      return { image: `repeating-linear-gradient(0deg, ${stroke} 0 1px, transparent 1px 5px)` };
-    case 'lightVertical':
-    case 'darkVertical':
-      return { image: `repeating-linear-gradient(90deg, ${stroke} 0 1px, transparent 1px 5px)` };
-    default:
-      return undefined;
-  }
-}
-
 function columnName(column: number): string {
   let name = '';
   for (let value = column + 1; value > 0; value = Math.floor((value - 1) / 26))
@@ -5874,13 +5835,13 @@ export function OfficeSheetEditor({
   const setSelectedRange = (selectedRange: string) => setViewport({ selectedRange });
   // Start from the sheet's saved zoom (sheetView@zoomScale) until the user
   // changes it in this session.
-  const sheetZoom = reading.zoom ?? sheet.zoomScale ?? 100;
+  const sheetZoom = reading.zoom ?? sheet?.zoomScale ?? 100;
   const setSheetZoom = (zoom: number) => setReading((current) => ({ ...current, zoom }));
   // Start from the sheet's saved gridline visibility (sheetView@showGridLines)
   // until the user toggles them in this session; absent means they show.
-  const gridlines = reading.gridlines ?? sheet.showGridLines ?? true;
+  const gridlines = reading.gridlines ?? sheet?.showGridLines ?? true;
   // sheetView@showRowColHeaders=false drops the row/column headers from the grid.
-  const hideHeaders = sheet.showRowColHeaders === false;
+  const hideHeaders = sheet?.showRowColHeaders === false;
   const toggleGridlines = () => setReading((current) => ({ ...current, gridlines: !gridlines }));
   const prefersDark = usePrefersDark();
   const themeMode = reading.themeMode ?? (reading.dark === true ? 'dark' : 'light');
@@ -7634,7 +7595,6 @@ export function OfficeSheetEditor({
                               <OfficeSheetFilterMenu
                                 sheet={activeSheet}
                                 column={oneBased}
-                                bounds={{ top: filterBounds!.top }}
                                 current={filterCurrent}
                                 disabled={filterLocked}
                                 onApply={(values) =>
@@ -7776,7 +7736,7 @@ export function OfficeSheetEditor({
                               ? 'sub'
                               : undefined
                       };
-                      const fillPattern = cellFillPatternImage(style.fillPattern);
+                      const fillPattern = sheetFillPatternImage(style.fillPattern);
                       return (
                         <td
                           key={cell}

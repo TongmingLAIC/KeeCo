@@ -10,6 +10,36 @@
   color: var(--keeco-color-text-body);
   background: var(--keeco-color-bg-container);
 }
+.project-management > .keeco-page-header {
+  margin-block-end: 27px;
+}
+.project-management > .keeco-page-header h1 {
+  font-weight: var(--keeco-weight-strong);
+}
+.project-management .project-management-create {
+  min-width: 124px;
+}
+.project-management > .keeco-list-toolbar {
+  margin-block-end: 26px;
+}
+.project-management > .keeco-list-toolbar .tm-option-pills {
+  gap: var(--keeco-space-1);
+}
+.project-management > .keeco-list-toolbar .tm-option-pills > .keeco-button {
+  min-height: 34px;
+}
+.project-management > .keeco-list-toolbar .project-management-search-icon {
+  margin-inline-end: var(--keeco-space-2);
+}
+.project-management-search-icon svg {
+  width: var(--keeco-space-4);
+  height: var(--keeco-space-4);
+}
+@media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
+  .project-management > .keeco-list-toolbar .project-management-search {
+    width: 270px;
+  }
+}
 .project-management-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -23,14 +53,15 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--keeco-space-4);
+  min-height: 88px;
   padding: var(--keeco-space-3) var(--keeco-space-4);
   border: 1px solid transparent;
-  border-block-end-color: var(--keeco-color-split);
+  border-block-end-color: var(--sess-border, var(--keeco-color-split));
   border-radius: var(--keeco-radius-md);
   background: var(--keeco-color-bg-container);
 }
 .project-management-card[data-archived] {
-  background: color-mix(in srgb, var(--keeco-color-bg-fill), var(--keeco-color-bg-container));
+  background: color-mix(in srgb, var(--keeco-color-primary) 4%, var(--keeco-color-bg-container));
 }
 .project-management-card:is(:hover, :focus-within) {
   border-color: color-mix(in srgb, var(--keeco-color-primary) 35%, var(--keeco-color-border));
@@ -39,15 +70,18 @@
   display: flex;
   align-items: center;
   min-width: 0;
-  gap: var(--keeco-space-3);
+  gap: 14px;
   color: inherit;
   text-decoration: none;
 }
 .project-management-project > .sess-project-mark {
   inline-size: var(--keeco-space-12);
   block-size: var(--keeco-space-12);
-  border-radius: var(--keeco-radius-md);
+  border-radius: var(--keeco-radius-lg);
   background: color-mix(in srgb, currentColor 10%, var(--keeco-color-bg-container));
+}
+.project-management-project > .sess-project-mark[data-project-color='default'] {
+  color: var(--keeco-color-primary);
 }
 .project-management-copy {
   display: flex;
@@ -64,13 +98,13 @@
 .project-management-title strong {
   min-width: 0;
   color: var(--keeco-color-text-heading);
-  font-size: var(--keeco-font-section);
-  font-weight: var(--keeco-weight-strong);
-  line-height: var(--keeco-leading-section);
+  font-size: calc(var(--keeco-font-body) + 2px);
+  font-weight: var(--keeco-weight-medium);
+  line-height: 1.5;
   overflow-wrap: anywhere;
 }
 .project-management-title .native-agent-badge {
-  color: var(--keeco-color-text-secondary);
+  color: var(--sess-muted, var(--keeco-color-text-secondary));
   font-size: var(--keeco-font-caption);
   line-height: var(--keeco-leading-caption);
 }
@@ -81,8 +115,7 @@
 .project-management-session-count {
   padding-inline: var(--keeco-space-2);
   border-radius: var(--keeco-radius-sm);
-  color: var(--keeco-color-text-secondary);
-  background: var(--keeco-color-bg-fill);
+  color: var(--sess-muted, var(--keeco-color-text-secondary));
   font-size: var(--keeco-font-caption);
   line-height: var(--keeco-leading-caption);
 }
@@ -98,15 +131,15 @@
   white-space: nowrap;
 }
 .project-management-description {
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-label);
-  line-height: var(--keeco-leading-label);
+  color: var(--sess-muted, var(--keeco-color-text-secondary));
+  font-size: calc(var(--keeco-font-body) - 1px);
+  line-height: var(--keeco-leading-control);
 }
 .project-management-folder {
   display: flex;
   align-items: center;
   gap: var(--keeco-space-1);
-  color: var(--keeco-color-text-secondary);
+  color: var(--sess-muted, var(--keeco-color-text-secondary));
   font-size: var(--keeco-font-caption);
   line-height: var(--keeco-leading-caption);
 }
@@ -117,29 +150,35 @@
 .project-management-card-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--keeco-space-1);
-  padding-inline-start: var(--keeco-space-3);
-  border-inline-start: 1px solid var(--keeco-color-split);
+  gap: var(--keeco-space-4);
+  padding-inline-start: var(--keeco-space-2);
+  border-inline-start: 1px solid var(--sess-border, var(--keeco-color-border));
 }
 .project-management-card-actions a {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--keeco-space-2);
-  min-height: 44px;
+  min-height: 34px;
   padding-inline: var(--keeco-space-3);
   border-radius: var(--keeco-radius-sm);
   color: var(--keeco-color-text-body);
-  font-size: var(--keeco-font-label);
-  font-weight: var(--keeco-weight-medium);
-  line-height: var(--keeco-leading-label);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
+  line-height: var(--keeco-leading-body);
   text-decoration: none;
+}
+.project-management-card-actions svg {
+  color: var(--sess-muted, var(--keeco-color-text-secondary));
 }
 .project-management-card-actions a:is(:hover, :focus-visible) {
   background: var(--keeco-color-bg-fill);
 }
 .project-management-session-count {
   min-inline-size: calc(3ch + var(--keeco-space-4));
+  padding-block: var(--keeco-space-1);
+  background: color-mix(in srgb, var(--keeco-color-primary) 4%, var(--keeco-color-bg-container));
+  font-weight: var(--keeco-weight-medium);
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
@@ -191,7 +230,10 @@
 .project-detail-back {
   grid-area: back;
 }
-.project-detail-heading > .sess-project-mark {
+.project-detail-identity {
+  display: contents;
+}
+.project-detail-identity > .sess-project-mark {
   grid-area: mark;
 }
 .project-management .project-detail-heading .sess-project-title {
@@ -208,7 +250,7 @@
   flex-wrap: wrap;
   gap: var(--keeco-space-2);
   min-width: 0;
-  color: var(--keeco-color-text-secondary);
+  color: var(--sess-muted, var(--keeco-color-text-secondary));
   font-size: var(--keeco-font-caption);
 }
 .project-detail-path {
@@ -259,6 +301,9 @@
 @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .project-management {
     padding: var(--keeco-space-4);
+  }
+  .project-management > .keeco-list-toolbar .tm-option-pills > .keeco-button {
+    min-height: var(--keeco-touch-target);
   }
   .project-management .keeco-list-toolbar {
     align-items: stretch;
@@ -318,5 +363,122 @@
   }
   .project-management-card-actions a {
     flex: 1 0 0;
+    min-height: 44px;
+  }
+}
+
+.project-section-title,
+.project-session-icon {
+  display: none;
+}
+@media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
+  .project-management:has(> .sess-project-overview) {
+    padding-block-start: 0;
+  }
+  .project-management .sess-project-overview {
+    --project-panel-width: 784px;
+  }
+  .project-management .sess-project-overview > .project-detail-heading {
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    grid-template-rows: 70px auto auto;
+    grid-template-areas:
+      'back section tabs menu'
+      'identity identity identity identity'
+      'meta meta meta meta';
+    border-bottom: 0;
+    padding: 0;
+  }
+  .project-management .project-detail-heading::before {
+    content: '';
+    grid-column: 1 / -1;
+    grid-row: 1;
+    align-self: end;
+    margin-inline: calc(-1 * var(--keeco-space-6));
+    border-bottom: 1px solid var(--keeco-color-split);
+  }
+  .project-section-title {
+    display: block;
+    grid-area: section;
+    font-size: var(--keeco-font-section);
+    font-weight: var(--keeco-weight-strong);
+  }
+  .project-management .project-detail-heading > [role='tablist'] {
+    justify-self: end;
+    max-width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .project-detail-identity {
+    grid-area: identity;
+    display: flex;
+    align-items: center;
+    gap: var(--keeco-space-3);
+    min-width: 0;
+    margin-block-start: 34px;
+  }
+  .project-management .project-detail-identity > .sess-project-mark {
+    border-radius: var(--keeco-radius-lg);
+    background: var(--keeco-color-bg-fill);
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .project-management .project-detail-identity .sess-project-title {
+    font-size: var(--keeco-font-title);
+  }
+  .project-management :is(.project-detail-identity, .project-detail-meta, .project-detail-toolbar),
+  .project-management
+    [data-project-view]:is(
+      [data-project-view='files'],
+      [data-project-view='sessions'],
+      [data-project-view='settings']
+    )
+    > .project-detail-panel:not(:has(.material-preview-layout[data-open='true'])) {
+    width: min(100%, var(--project-panel-width));
+    margin-inline: auto;
+  }
+  .project-management .project-detail-meta {
+    padding-block-start: var(--keeco-space-2);
+    font-size: var(--keeco-font-body);
+  }
+  .project-management .project-session-list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .project-management .project-session-card {
+    grid-template-rows: auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--keeco-space-3);
+    min-height: 65px;
+    padding-inline-end: var(--keeco-space-12);
+    border: 0;
+    border-bottom: 1px solid var(--keeco-color-split);
+    border-radius: 0;
+  }
+  .project-management .project-session-card-heading {
+    min-block-size: 0;
+    padding: 0;
+  }
+  .project-management .project-session-card-title {
+    font-size: var(--keeco-font-body);
+    font-weight: var(--keeco-weight-medium);
+  }
+  .project-management .project-session-card-meta {
+    padding: 0;
+    background: transparent;
+    border: 0;
+  }
+  .project-management .project-session-icon {
+    display: block;
+    box-sizing: border-box;
+    width: 34px;
+    height: 34px;
+    padding: var(--keeco-space-2);
+    background: var(--keeco-color-bg-fill);
+    border-radius: var(--keeco-radius-lg);
+  }
+  .project-management .project-session-list .sess-history-row > .sess-history-more {
+    inset-block-start: 50%;
+    translate: 0 -50%;
   }
 }

@@ -76,7 +76,7 @@ export function registerPeerConnectionRoutes(
           const failure = deps.vaultAvailable()
             ? {
                 code: 'plugin_unavailable',
-                message: '设备连接插件暂不可用，请在插件中心查看状态。'
+                message: 'KeeCo 织星暂不可用，请在插件中心查看状态。'
               }
             : { code: 'peer_vault_unavailable', message: '本机密钥库不可用' };
           if (action === 'status')

@@ -24,7 +24,11 @@ import {
   type AuthorizationActor
 } from '@keeco/identity';
 import { registerAdminRoutes } from '../apps/api/src/admin-surfaces.js';
-import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { openIdentityDirectory } from './helpers/identity-directory.js';
 
 function pgMonthlyQuotaAdmin(pool: Pool) {

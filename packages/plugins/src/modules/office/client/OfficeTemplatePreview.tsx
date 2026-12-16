@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { LoadingLogo } from '@keeco/components/basic/LoadingLogo';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 
 /** Render the real source page; a color swatch is not a template preview. */
 export function OfficeTemplatePreview({
@@ -30,8 +32,12 @@ export function OfficeTemplatePreview({
           alt="所选模板页预览"
           src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(current.svg)}`}
         />
+      ) : current?.failed ? (
+        <span>{interfaceCopy('此模板页暂不可预览')}</span>
       ) : (
-        <span>{current?.failed ? '此模板页暂不可预览' : '正在读取模板页…'}</span>
+        <span role="status" aria-busy="true" aria-label={interfaceCopy('正在读取预览')}>
+          <LoadingLogo size={20} />
+        </span>
       )}
     </figure>
   );

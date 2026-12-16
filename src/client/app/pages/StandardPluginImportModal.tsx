@@ -1,3 +1,4 @@
+import { ImportVersionConfirmation } from './ImportVersionConfirmation';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { CapabilityRecordHeader } from '@keeco/components/advanced/market/PluginDetailLayout';
 import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
@@ -12,7 +13,7 @@ import { apiCommand, apiGet } from '../../shared/api/client';
 import { createClientIdempotencyKey } from '../../shared/api/idempotency';
 import { ApiError } from '../../shared/api/errors';
 import { standardPluginFailure } from '../plugins/catalog/standardFailure';
-import { installPersonalPlugin } from './pluginInstallationActions';
+import { installImportedPlugin, modelServiceInstallNotice } from './pluginInstallationActions';
 
 type InstallTarget = { id: string; packageId: string; controlVersion: number };
 type ImportConflict = {
@@ -37,6 +38,7 @@ export function StandardPluginImportModal({
 }) {
   useInterfaceLanguage();
   const [preview, setPreview] = useState<LocalPluginPreview>();
+  const [directory, setDirectory] = useState('');
   const [reading, setReading] = useState(false);
   const readController = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
@@ -49,13 +51,7 @@ export function StandardPluginImportModal({
   const [replacement, setReplacement] = useState<InstallTarget>();
   const [alreadyInstalled, setAlreadyInstalled] = useState(false);
   const pluginImport = preview && preview.format !== 'skill' && !preview.view.standaloneSkill;
-  const submitLabel = head
-    ? pluginImport
-      ? '覆盖导入'
-      : '导入新版本'
-    : pluginImport
-      ? '确认导入并安装'
-      : '确认导入技能';
+  const submitLabel = pluginImport ? '确认导入并安装' : '确认导入技能';
   const select = async (selection: FileList | null) => {
     readController.current?.abort();
     setPreview(undefined);
@@ -65,6 +61,7 @@ export function StandardPluginImportModal({
     setAlreadyInstalled(false);
     key.current = createClientIdempotencyKey('standard-plugin-import');
     const files = Array.from(selection ?? []);
+    setDirectory(files[0]?.webkitRelativePath?.split('/')[0] ?? '');
     setReading(files.length > 0);
     if (!files.length) return;
     const request = new AbortController();
@@ -152,7 +149,7 @@ export function StandardPluginImportModal({
           return;
         }
       } else if (pluginImport) {
-        await installPersonalPlugin(imported.packageId, key.current + ':install');
+        await installImportedPlugin(imported, key.current + ':install');
       }
       if (mounted.current) onImported(imported);
     } catch (cause) {
@@ -235,7 +232,7 @@ export function StandardPluginImportModal({
         )
       }
       open
-      overlaySize="standard"
+      overlaySize={preview ? 'standard' : 'prompt'}
       onCancel={() => {
         if (!busy) onClose();
       }}
@@ -249,16 +246,28 @@ export function StandardPluginImportModal({
               {interfaceCopy('重新选择')}
             </Button>
           )}
-          {preview && !preview.view.assemblyOnly && !alreadyInstalled && (
-            <Button
-              type="primary"
-              loading={busy}
-              disabled={busy || !ready}
-              onClick={() => void submit()}
-            >
-              {interfaceCopy(submitLabel)}
-            </Button>
-          )}
+          {preview &&
+            !preview.view.assemblyOnly &&
+            !alreadyInstalled &&
+            (head ? (
+              <ImportVersionConfirmation
+                name={preview.view.name}
+                skill={!pluginImport}
+                overwrite={!!pluginImport}
+                busy={busy}
+                disabled={!ready}
+                onConfirm={submit}
+              />
+            ) : (
+              <Button
+                type="primary"
+                loading={busy}
+                disabled={busy || !ready}
+                onClick={() => void submit()}
+              >
+                {interfaceCopy(submitLabel)}
+              </Button>
+            ))}
         </>
       }
     >
@@ -266,20 +275,45 @@ export function StandardPluginImportModal({
         <LocalPluginPreviewPanel
           preview={preview}
           notice={
-            head &&
-            !error && (
-              <Alert
-                showIcon
-                type={alreadyInstalled ? 'info' : 'warning'}
-                title={interfaceCopy(
-                  alreadyInstalled
-                    ? '所选安装包与已安装的插件完全一致。'
-                    : pluginImport
-                      ? '已有同名插件，导入发生冲突。请选择覆盖导入或取消。'
-                      : '此技能已有版本。可以保留现有安装并导入新版本。'
+            <>
+              <dl className="capability-import-facts">
+                {directory && (
+                  <div>
+                    <dt>{interfaceCopy('目录')}</dt>
+                    <dd>{directory}</dd>
+                  </div>
                 )}
-              />
-            )
+                <div>
+                  <dt>{interfaceCopy('文件')}</dt>
+                  <dd>
+                    {
+                      {
+                        'keeco-manifest': 'keeco.yaml',
+                        'agent-plugins': 'plugin.json',
+                        bundle: 'package.json',
+                        skill: 'SKILL.md'
+                      }[preview.format]
+                    }
+                  </dd>
+                </div>
+              </dl>
+              {preview.view.rootKind === 'Model' && !alreadyInstalled && (
+                <Alert showIcon type="info" title={interfaceCopy(modelServiceInstallNotice)} />
+              )}
+              {head && !error && (
+                <Alert
+                  showIcon
+                  type={alreadyInstalled ? 'info' : 'warning'}
+                  title={interfaceCopy(
+                    alreadyInstalled
+                      ? '所选安装包与已安装的插件完全一致。'
+                      : pluginImport
+                        ? '已有同名插件，导入发生冲突。请选择覆盖导入或取消。'
+                        : '此技能已有版本。可以保留现有安装并导入新版本。'
+                  )}
+                />
+              )}
+            </>
           }
         />
       ) : (

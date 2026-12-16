@@ -56,6 +56,162 @@
       },
       "required": ["attachmentId"],
       "additionalProperties": false
+    },
+    "status.read": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "file.share": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "attachmentId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        }
+      },
+      "required": ["attachmentId"],
+      "additionalProperties": false
+    },
+    "clipboard.write": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000
+        }
+      },
+      "required": ["text"],
+      "additionalProperties": false
+    },
+    "access.read": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "access.request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "permission": {
+          "type": "string",
+          "enum": [
+            "calendar",
+            "contacts",
+            "photos",
+            "reminders",
+            "location",
+            "sms",
+            "calls",
+            "notifications",
+            "notification-access",
+            "alarms",
+            "settings-write",
+            "do-not-disturb",
+            "usage",
+            "motion",
+            "music",
+            "bluetooth"
+          ]
+        }
+      },
+      "required": ["permission"],
+      "additionalProperties": false
+    },
+    "share.receive": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "scope.read": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "domain": {
+          "type": "string",
+          "enum": ["sms", "calls", "calendar", "location", "notifications", "recipients"]
+        }
+      },
+      "required": ["domain"],
+      "additionalProperties": false
+    },
+    "scope.write": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "domain": {
+          "type": "string",
+          "enum": ["sms", "calls", "calendar", "location", "notifications", "recipients"]
+        },
+        "scope": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        }
+      },
+      "required": ["domain", "scope"],
+      "additionalProperties": false
+    },
+    "wifi.read": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "signals.read": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": ["sms", "calls", "notifications"]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "cursor": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "accesses.read": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "actions": {
+          "minItems": 1,
+          "maxItems": 60,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z.]{1,64}$"
+          }
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "cursor": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+        }
+      },
+      "required": ["actions"],
+      "additionalProperties": false
     }
   }
 }

@@ -1,7 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { gatewaySecurityPolicySchema } from '@keeco/model-gateway';
+import { newEntityId } from '@keeco/ids';
+import { SecretsBox, generateMasterKey } from '@keeco/secrets';
+import { QuotaGuard, createInMemoryRateWindows } from '@keeco/quota';
+import {
+  gatewaySecurityPolicySchema,
+  InMemoryModelCatalogStore,
+  ModelCatalogService,
+  ProviderCredentialResolver,
+  ProviderProbe,
+  PersonalLocalModelAccessPolicy,
+  type GatewayTraceRecord
+} from '@keeco/model-gateway';
 import {
   gatewayTtsMediaSynthesis,
+  gatewayTtsSynthesizeTimeline,
   gatewayTtsSynthesize,
   rejectionReason,
   resolveGatewayTts,
@@ -15,42 +27,210 @@ import {
   pluginHostErrorLogFields
 } from '../apps/api/src/plugin-host-capabilities.js';
 
-// A transport failure used to collapse into one opaque code that the plugin
-// adapter then reported as "the provider refused this voice". These tests pin
-// each failure class to its own code and to the diagnostic facts the operator
-// log needs, and pin that credentials and narration never reach the log.
+const text = '这是一段不应出现在日志里的口播';
+async function fixture(fetchImpl: typeof fetch, baseUrl = 'https://tts.example.test') {
+  const actor = {
+    tenantId: newEntityId(),
+    userId: newEntityId(),
+    admin: false,
+    managementScope: 'own' as const
+  };
+  const store = new InMemoryModelCatalogStore();
+  const credentials = new ProviderCredentialResolver(
+    new SecretsBox({ masterKey: generateMasterKey() })
+  );
+  const service = new ModelCatalogService(
+    store,
+    credentials,
+    new ProviderProbe({ store, credentials, fetchImpl }),
+    new PersonalLocalModelAccessPolicy(store)
+  );
+  const provider = await service.createProvider(actor, {
+    providerKey: 'voice',
+    name: 'Voice',
+    baseUrl,
+    apiKey: 'short-key'
+  });
+  const model = await service.createModel(actor, {
+    providerId: provider.id,
+    protocol: 'openai.audio.speech',
+    name: 'Voice',
+    modelId: 'voice-alias',
+    upstreamModelId: 'speech-model'
+  });
+  const traces: GatewayTraceRecord[] = [];
+  const dispatch = vi.fn(fetchImpl);
+  const assertCurrent = vi.fn(async () => {});
+  const settings: GatewayTtsOptions = {
+    store,
+    credentials,
+    principal: actor,
+    quotaGuard: new QuotaGuard(createInMemoryRateWindows()),
+    usageMeter: null,
+    traceSink: {
+      write: async (record) => {
+        traces.push(record);
+      }
+    },
+    fetchImpl: dispatch,
+    assertCurrent
+  };
+  const resolved = await resolveGatewayTts(settings, model.id);
+  if (!resolved) throw Error('Missing speech route');
+  const speak = gatewayTtsSynthesize(settings, resolved.binding);
+  return {
+    synthesize: (signal = new AbortController().signal) =>
+      speak({ text, voice: 'Cherry', model: resolved.binding.route.upstreamModelId, signal }),
+    disable: () => service.updateProvider(actor, provider.id, { status: 'disabled' }),
+    dispatch,
+    assertCurrent,
+    traces
+  };
+}
+
+it('uses the catalog adapter for each narrated segment, meters it and stops on revocation', async () => {
+  const f = await fixture(
+    async () => Response.json({ audio_data: '//s=' }),
+    'https://api.mistral.ai/v1'
+  );
+  expect(await f.synthesize()).toEqual(new Uint8Array([255, 251]));
+  const [url, init] = f.dispatch.mock.calls[0]!;
+  expect(url).toBe('https://api.mistral.ai/v1/audio/speech');
+  expect(JSON.parse(String(init?.body))).toEqual({
+    input: text,
+    model: 'speech-model',
+    voice_id: 'Cherry',
+    response_format: 'mp3'
+  });
+  expect(f.assertCurrent).toHaveBeenCalled();
+  expect(f.traces.at(-1)).toMatchObject({ status: 'succeeded', protocol: 'openai.audio.speech' });
+  await f.disable();
+  await expect(f.synthesize()).rejects.toThrow('app_host_speech_route_changed');
+  expect(f.dispatch).toHaveBeenCalledTimes(1);
+});
+it('uses the adapter endpoint and authentication for a WAV provider', async () => {
+  const f = await fixture(
+    async () =>
+      Response.json({ outputs: [{ type: 'audio', mime_type: 'audio/wav', data: 'UklGRg==' }] }),
+    'https://generativelanguage.googleapis.com/v1beta'
+  );
+  expect(await f.synthesize()).toEqual(new Uint8Array([82, 73, 70, 70]));
+  const [url, init] = f.dispatch.mock.calls[0]!;
+  expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/interactions');
+  expect(new Headers(init?.headers).get('x-goog-api-key')).toBe('short-key');
+});
+it('keeps native MP3 requests bound to the authorized upstream model', async () => {
+  const f = await fixture(
+    async () =>
+      new Response(new Uint8Array([255, 251]), { headers: { 'content-type': 'audio/mpeg' } })
+  );
+  await f.synthesize();
+  const [url, init] = f.dispatch.mock.calls[0]!;
+  expect(String(url)).toBe('https://tts.example.test/v1/audio/speech');
+  expect(JSON.parse(String(init?.body))).toEqual({
+    model: 'speech-model',
+    input: text,
+    voice: 'Cherry',
+    response_format: 'mp3'
+  });
+});
+it('checks the plugin grant again immediately before sending the segment', async () => {
+  const f = await fixture(async () => new Response(new Uint8Array([255, 251])));
+  f.assertCurrent.mockRejectedValueOnce(new Error('grant revoked'));
+  await expect(f.synthesize()).rejects.toThrow();
+  expect(f.dispatch).not.toHaveBeenCalled();
+});
+it('classifies failures without retaining credentials, provider messages or narration', async () => {
+  const f = await fixture(async () =>
+    Response.json({ error: { message: 'short-key ' + text } }, { status: 400 })
+  );
+  const error = await f.synthesize().catch((e: unknown) => e);
+  expect(error).toMatchObject({
+    message: 'app_host_speech_upstream_rejected_400',
+    speechDiagnostic: { reason: 'provider_http_error', status: 400 }
+  });
+  const logged = JSON.stringify(pluginHostErrorLogFields(error));
+  expect(logged).not.toContain('short-key');
+  expect(logged).not.toContain(text);
+  expect(JSON.stringify(f.traces)).not.toContain(text);
+});
+it('distinguishes transport failure, interrupted audio and caller cancellation', async () => {
+  const f = await fixture(async () => {
+    throw new TypeError('fetch failed');
+  });
+  await expect(f.synthesize()).rejects.toThrow('app_host_speech_upstream_unreachable');
+  const controller = new AbortController();
+  controller.abort();
+  await expect(f.synthesize(controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+  expect(f.dispatch).toHaveBeenCalledTimes(1);
+  const stream = await fixture(
+    async () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.error(new Error('read ECONNRESET'));
+          }
+        })
+      )
+  );
+  await expect(stream.synthesize()).rejects.toThrow('app_host_speech_upstream_interrupted');
+});
+it('refuses empty audio, non-audio content and oversized responses', async () => {
+  for (const response of [
+    new Response(),
+    Response.json({ text }),
+    new Response(new Uint8Array(8_000_001))
+  ]) {
+    const f = await fixture(async () => response);
+    await expect(f.synthesize()).rejects.toThrow('app_host_speech_upstream_');
+  }
+});
 
 const provider = {
   id: '0196a000-0000-7000-8000-000000000001',
   tenantId: '0196a000-0000-7000-8000-000000000002',
   status: 'active',
-  baseUrl: 'https://tts.example.test'
+  credentialRef: 'sealed',
+  baseUrl: 'https://tts.example.test/v1'
 };
 const route = {
   id: '0196a000-0000-7000-8000-000000000003',
-  protocol: 'openai.audio.speech'
+  providerId: provider.id,
+  upstreamModelId: 'seed-tts-2.0',
+  protocol: 'volcengine.tts.http',
+  status: 'enabled'
 };
 const binding = {
-  model: { tenantId: provider.tenantId },
+  model: {
+    id: '0196a000-0000-7000-8000-000000000004',
+    tenantId: provider.tenantId,
+    status: 'enabled',
+    ownerUserId: null
+  },
   provider,
   route
-} as unknown as Parameters<typeof gatewayTtsSynthesize>[1];
+} as unknown as Parameters<typeof gatewayTtsSynthesizeTimeline>[1];
+function speechStore(entry: typeof binding) {
+  return {
+    getProvider: async () => entry.provider,
+    getModel: async () => entry.model,
+    listRoutes: async () => [entry.route],
+    getSecurityPolicy: async () => gatewaySecurityPolicySchema.parse({})
+  };
+}
 const options = {
-  store: {
-    getProvider: async () => provider,
-    getRoute: async () => route
-  } as unknown as GatewayTtsOptions['store'],
+  store: speechStore(binding),
   credentials: { resolve: () => 'sk-live-secret-0123456789abcdef' },
   principal: { tenantId: provider.tenantId, userId: 'owner' }
 } as unknown as GatewayTtsOptions;
 
 const synthesize = (signal = new AbortController().signal) =>
-  gatewayTtsSynthesize(
+  gatewayTtsSynthesizeTimeline(
     options,
     binding
   )({
     text: '这是一段不应出现在日志里的口播',
-    model: 'qwen3-tts-flash',
+    model: 'seed-tts-2.0',
     voice: 'Cherry',
     signal
   });
@@ -160,8 +340,8 @@ describe('gateway TTS failure reporting', () => {
     expect((error as Error).message).toBe('app_host_speech_upstream_unreachable');
     expect((error as { speechDiagnostic: Record<string, unknown> }).speechDiagnostic).toMatchObject(
       {
-        url: 'https://tts.example.test/v1/audio/speech',
-        model: 'qwen3-tts-flash',
+        url: 'https://tts.example.test/v1/tts/unidirectional',
+        model: 'seed-tts-2.0',
         voice: 'Cherry',
         inputChars: 15,
         reason: 'ECONNREFUSED'
@@ -321,28 +501,26 @@ describe('gateway TTS protocol binding', () => {
   });
 });
 
-// Admission, tracing and billing wrap every upstream synthesis, whichever
-// protocol speaks it. Without governance injected nothing of the sort happens.
-describe('gateway TTS governance', () => {
+describe('Volcengine timeline synthesis governance', () => {
   const modelId = '0196a000-0000-7000-8000-000000000004';
   const route = {
     id: '0196a000-0000-7000-8000-000000000005',
     tenantId: provider.tenantId,
     modelCatalogId: modelId,
     providerId: provider.id,
-    upstreamModelId: 'qwen3-tts-flash',
+    upstreamModelId: 'seed-tts-2.0',
     priority: 100,
     weight: 100,
     status: 'enabled',
-    protocol: 'openai.audio.speech'
+    protocol: 'volcengine.tts.http'
   };
   const model = {
     id: modelId,
     tenantId: provider.tenantId,
     ownerUserId: null,
     status: 'enabled',
-    modelId: 'volcengine:qwen3-tts-flash',
-    pricing: { inferencePricing: { 'openai.audio.speech': { unit: 'input_character' } } }
+    modelId: 'volcengine:seed-tts-2.0',
+    pricing: { inferencePricing: { 'volcengine.tts.http': { unit: 'input_character' } } }
   };
   // A platform provider (owner null): its traffic is billed, not provider-direct.
   const owned = {
@@ -353,9 +531,9 @@ describe('gateway TTS governance', () => {
     spendLimitMicros: null
   };
   const binding = { model, route, provider: owned } as unknown as Parameters<
-    typeof gatewayTtsSynthesize
+    typeof gatewayTtsSynthesizeTimeline
   >[1];
-  const audio = () => new Response(new Uint8Array([0xff, 0xfb]));
+  const audio = () => new Response('{"code":0,"data":"//s="}\n{"code":20000000}\n');
 
   function governed(
     overrides: {
@@ -387,8 +565,8 @@ describe('gateway TTS governance', () => {
     };
     const options = {
       store: {
-        getProvider: async () => providerWithLimits,
-        getRoute: async () => route
+        ...speechStore(binding),
+        getProvider: async () => providerWithLimits
       },
       credentials: { resolve: () => 'sk-live-secret-0123456789abcdef' },
       principal: { tenantId: provider.tenantId, userId: 'owner' },
@@ -406,22 +584,22 @@ describe('gateway TTS governance', () => {
       vi.fn(async () => audio())
     );
     const { options, traces } = governed();
-    await gatewayTtsSynthesize(
+    await gatewayTtsSynthesizeTimeline(
       options,
       binding
     )({
       text: '你好，世界。',
-      model: 'qwen3-tts-flash',
+      model: 'seed-tts-2.0',
       voice: 'Cherry',
       signal: new AbortController().signal
     });
     expect(traces).toHaveLength(2);
-    expect(traces[0]).toMatchObject({ status: 'started', protocol: 'openai.audio.speech' });
+    expect(traces[0]).toMatchObject({ status: 'started', protocol: 'volcengine.tts.http' });
     expect(traces[1]).toMatchObject({
       status: 'succeeded',
-      protocol: 'openai.audio.speech',
+      protocol: 'volcengine.tts.http',
       modelCatalogId: modelId,
-      upstreamModel: 'qwen3-tts-flash',
+      upstreamModel: 'seed-tts-2.0',
       requestSummary: { operation: 'speech-synthesis', inputChars: 6, voice: 'Cherry' },
       responseSummary: { estimatedChars: 6 }
     });
@@ -436,12 +614,12 @@ describe('gateway TTS governance', () => {
       vi.fn(async () => audio())
     );
     const { options, meter } = governed();
-    await gatewayTtsSynthesize(
+    await gatewayTtsSynthesizeTimeline(
       options,
       binding
     )({
       text: '你好，世界。',
-      model: 'qwen3-tts-flash',
+      model: 'seed-tts-2.0',
       voice: 'Cherry',
       signal: new AbortController().signal
     });
@@ -466,10 +644,10 @@ describe('gateway TTS governance', () => {
       vi.fn(async () => audio())
     );
     const { options, quota } = governed({ rpmLimit: 30 });
-    const synthesize = gatewayTtsSynthesize(options, binding);
+    const synthesize = gatewayTtsSynthesizeTimeline(options, binding);
     const input = {
       text: '你好',
-      model: 'qwen3-tts-flash',
+      model: 'seed-tts-2.0',
       voice: 'Cherry',
       signal: new AbortController().signal
     };
@@ -487,12 +665,12 @@ describe('gateway TTS governance', () => {
       vi.fn(async () => audio())
     );
     const { options, quota } = governed();
-    await gatewayTtsSynthesize(
+    await gatewayTtsSynthesizeTimeline(
       options,
       binding
     )({
       text: '你好',
-      model: 'qwen3-tts-flash',
+      model: 'seed-tts-2.0',
       voice: 'Cherry',
       signal: new AbortController().signal
     });
@@ -507,12 +685,12 @@ describe('gateway TTS governance', () => {
       tpmLimit: 1000,
       peek: { allowed: false }
     });
-    const error = await gatewayTtsSynthesize(
+    const error = await gatewayTtsSynthesizeTimeline(
       options,
       binding
     )({
       text: '你好',
-      model: 'qwen3-tts-flash',
+      model: 'seed-tts-2.0',
       voice: 'Cherry',
       signal: new AbortController().signal
     }).catch((cause: unknown) => cause);
@@ -538,12 +716,12 @@ describe('gateway TTS governance', () => {
       vi.fn(async () => new Response('{"error":{"message":"no"}}', { status: 400 }))
     );
     const { options, traces, meter } = governed();
-    await gatewayTtsSynthesize(
+    await gatewayTtsSynthesizeTimeline(
       options,
       binding
     )({
       text: '你好',
-      model: 'qwen3-tts-flash',
+      model: 'seed-tts-2.0',
       voice: 'Cherry',
       signal: new AbortController().signal
     }).catch(() => undefined);
@@ -567,20 +745,20 @@ describe('gateway TTS governance', () => {
       vi.fn(async () => audio())
     );
     const options = {
-      store: { getProvider: async () => owned, getRoute: async () => route },
+      store: speechStore(binding),
       credentials: { resolve: () => 'sk-live-secret-0123456789abcdef' },
       principal: { tenantId: provider.tenantId, userId: 'owner' }
     } as unknown as GatewayTtsOptions;
-    const result = await gatewayTtsSynthesize(
+    const result = await gatewayTtsSynthesizeTimeline(
       options,
       binding
     )({
       text: '你好',
-      model: 'qwen3-tts-flash',
+      model: 'seed-tts-2.0',
       voice: 'Cherry',
       signal: new AbortController().signal
     });
-    expect(Array.from(result)).toEqual([0xff, 0xfb]);
+    expect(Array.from(result.audio)).toEqual([0xff, 0xfb]);
   });
 
   it('traces without billing when only a trace sink is injected', async () => {
@@ -590,17 +768,17 @@ describe('gateway TTS governance', () => {
     );
     const traces: unknown[] = [];
     const options = {
-      store: { getProvider: async () => owned, getRoute: async () => route },
+      store: speechStore(binding),
       credentials: { resolve: () => 'sk-live-secret-0123456789abcdef' },
       principal: { tenantId: provider.tenantId, userId: 'owner' },
       traceSink: { write: async (record: unknown) => void traces.push(record) }
     } as unknown as GatewayTtsOptions;
-    await gatewayTtsSynthesize(
+    await gatewayTtsSynthesizeTimeline(
       options,
       binding
     )({
       text: '你好',
-      model: 'qwen3-tts-flash',
+      model: 'seed-tts-2.0',
       voice: 'Cherry',
       signal: new AbortController().signal
     });
@@ -615,12 +793,12 @@ describe('gateway TTS governance', () => {
     const { options, meter } = governed();
     // The person's own connection: metered, but the platform does not price it.
     options.store.getProvider = async () => ({ ...owned, ownerUserId: 'owner' }) as never;
-    await gatewayTtsSynthesize(
+    await gatewayTtsSynthesizeTimeline(
       options,
       binding
     )({
       text: '你好',
-      model: 'qwen3-tts-flash',
+      model: 'seed-tts-2.0',
       voice: 'Cherry',
       signal: new AbortController().signal
     });
@@ -1260,12 +1438,12 @@ it('redacts the actual short credential and echoed narration from a provider ref
     ...options,
     credentials: { resolve: () => key }
   } as unknown as GatewayTtsOptions;
-  const error = await gatewayTtsSynthesize(
+  const error = await gatewayTtsSynthesizeTimeline(
     scoped,
     binding
   )({
     text,
-    model: 'qwen3-tts-flash',
+    model: 'seed-tts-2.0',
     voice: 'Cherry',
     signal: new AbortController().signal
   }).catch((cause) => cause);

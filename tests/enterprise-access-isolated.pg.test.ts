@@ -145,6 +145,7 @@ async function connectDesktop() {
 
 beforeAll(async () => {
   world = await cloudCredentialWorld({
+    tenantClient: process.env.KEECO_ENTERPRISE_BROWSER === '1',
     modelProviderFetch: createModelProviderFetch({ allowPrivate: true })
   });
   origin = await world.app.listen({ host: '127.0.0.1', port: 0 });
@@ -184,6 +185,7 @@ beforeAll(async () => {
     role: 'tenant_admin',
     state: 'active'
   });
+  await world.installConsole(tenantId);
   const issued = await web('/api/v1/auth/management-session', {
     tenantId,
     password: 'isolated-enterprise-password-123'
@@ -515,7 +517,7 @@ it.skipIf(process.env.KEECO_ENTERPRISE_BROWSER !== '1')(
       const page = await context.newPage();
       page.setDefaultTimeout(15000);
       page.on('pageerror', (error) => errors.push(error.message));
-      await page.goto(`${origin}/tenant/enterprise-integration?tid=${tenantId}`);
+      await page.goto(`${origin}/console/enterprise-integration?tid=${tenantId}`);
       const accessTab = page.getByRole('tab', { name: '成员与权限', exact: true });
       await accessTab.waitFor({ timeout: 30000 });
       await page.getByRole('button', { name: '分配权限', exact: true }).click();

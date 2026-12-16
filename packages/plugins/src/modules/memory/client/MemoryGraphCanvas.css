@@ -1,0 +1,155 @@
+.memory-graph-view {
+  display: grid;
+  gap: var(--keeco-space-4);
+}
+.memory-graph-panel {
+  overflow: hidden;
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-lg);
+}
+.memory-graph-heading,
+.memory-graph-detail-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--keeco-space-2) var(--keeco-space-4);
+}
+.memory-graph-heading {
+  padding: var(--keeco-space-3) var(--keeco-space-4);
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.memory-graph-heading h3,
+.memory-graph-detail-heading h3 {
+  margin: 0;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-section);
+  line-height: var(--keeco-leading-section);
+  overflow-wrap: anywhere;
+}
+.memory-graph-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-2) var(--keeco-space-4);
+  list-style: none;
+  margin: 0;
+  padding: var(--keeco-space-2) var(--keeco-space-4);
+  border-top: 1px solid var(--keeco-color-split);
+  font-size: var(--keeco-font-caption);
+  color: var(--keeco-color-text-secondary);
+}
+.memory-graph-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  overflow-wrap: anywhere;
+}
+.memory-graph-legend i {
+  flex: none;
+  width: var(--keeco-space-2);
+  height: var(--keeco-space-2);
+  border-radius: 50%;
+}
+.memory-graph-canvas {
+  height: clamp(19rem, 46svh, 37rem);
+  background: color-mix(in srgb, var(--keeco-color-bg-layout) 40%, var(--keeco-color-bg-container));
+}
+.memory-graph-controls {
+  display: flex;
+  padding: var(--keeco-space-1);
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-container);
+}
+.memory-graph-drawing {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+}
+.memory-graph-edge path {
+  fill: none;
+  stroke: var(--keeco-color-text-tertiary);
+  stroke-width: 1.4;
+}
+.memory-graph-arrow {
+  fill: var(--keeco-color-text-tertiary);
+}
+.memory-graph-edge[data-active='true'] path {
+  stroke: var(--keeco-color-primary);
+  stroke-width: 2.6;
+}
+.memory-graph-arrow[data-active='true'] {
+  fill: var(--keeco-color-primary);
+}
+.memory-graph-drawing text {
+  font-size: var(--keeco-font-label);
+  fill: var(--keeco-color-text-heading);
+  paint-order: stroke;
+  stroke: var(--keeco-color-bg-container);
+  stroke-width: 4;
+  stroke-linejoin: round;
+}
+.memory-graph-edge text {
+  fill: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+.memory-graph-edge[data-active='true'] text {
+  fill: var(--keeco-color-primary);
+}
+.memory-graph-node {
+  pointer-events: auto;
+}
+.memory-graph-dot {
+  stroke: var(--keeco-color-bg-container);
+  stroke-width: 2;
+}
+.memory-graph-hit {
+  fill: transparent;
+}
+.memory-graph-node:is(:focus-visible, :hover, [aria-pressed='true']) .memory-graph-hit {
+  fill: color-mix(in srgb, var(--keeco-color-primary) 12%, transparent);
+  stroke: var(--keeco-color-primary);
+  stroke-width: 1.5;
+}
+.memory-graph-node[data-muted='true'],
+.memory-graph-edge[data-muted='true'] {
+  opacity: 0.2;
+}
+.memory-graph-node:is(:focus-visible, :hover) {
+  opacity: 1;
+}
+.memory-graph-node text[data-auto-hidden='true'] {
+  visibility: hidden;
+}
+.memory-graph-node:is(:focus-visible, :hover) text {
+  visibility: visible;
+}
+.memory-graph-breakdown[open] > summary {
+  margin-bottom: var(--keeco-space-3);
+}
+.memory-graph-detail {
+  min-width: 0;
+  overflow-x: auto;
+}
+.memory-graph-detail table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: start;
+}
+.memory-graph-detail td,
+.memory-graph-detail th {
+  padding: var(--keeco-space-2) var(--keeco-space-3);
+  border-bottom: 1px solid var(--keeco-color-split);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.memory-graph-detail th {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  font-weight: var(--keeco-weight-medium);
+}
+.memory-graph-detail td button {
+  height: auto;
+  max-width: 100%;
+  white-space: normal;
+}

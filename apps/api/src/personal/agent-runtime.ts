@@ -21,17 +21,22 @@ import {
   createCreatorNativeProvenanceReader,
   createGovernedVideoGateway,
   createRunPrincipalReader,
+  memoryQueryFor,
+  replyFeedbackSignal,
   prepareAttachmentInput,
   type ApplicationPermissionScope
 } from '@keeco/execution-plane';
 import { newEntityId } from '@keeco/ids';
 import { ClientPortError } from '@keeco/interaction-view';
+import { SqlReplyFeedbackStore } from '../feedback-store.js';
 import { agendaTools } from '@keeco/plugins/agenda';
 import {
   ExternalSkillPublicationSource,
   shippedPermissionDefinitions,
-  knowledgeRegistration
+  knowledgeRegistration,
+  webSearchRegistration
 } from '@keeco/plugins/composition';
+import { websearchTools } from '@keeco/plugins/websearch';
 import { communitySkillSource } from '@keeco/plugins/linkee-community';
 import { memoryProjection } from '@keeco/plugins/memory';
 import { notificationToolDefinitions, notificationTools } from '@keeco/plugins/notifications';
@@ -71,7 +76,8 @@ import type { RunRecord } from '@keeco/agent-runtime';
 import { installedMemoryGuide } from '../memory-guide.js';
 import { catalogActor, sessionRuntimeSummaries } from '../session-catalog.js';
 import { workspaceSkillProvider } from '../workspace-skill-provider.js';
-import { createAuthoringPluginExecution } from '@keeco/execution-plane';
+import { createAuthoringPluginExecution, runtimeDecisionPlugin } from '@keeco/execution-plane';
+import { modelRoutingStore } from '../model-routing.js';
 import { ResumableMaterialTransfer } from '@keeco/artifacts';
 import { automationCreatorNativeTools, createAutomationCreatorPlugin } from '@keeco/automation';
 import type { Principal, SessionPluginSelection } from '@keeco/contracts';
@@ -135,6 +141,7 @@ import {
 } from '@keeco/plugins/meeting';
 import {
   createMemoryContextPlugin,
+  memoryPreferenceInstructions,
   createMemoryPlugin,
   memoryWriteContributor
 } from '@keeco/plugins/memory';
@@ -193,6 +200,7 @@ import { officeUseRunReader, officeUseSessionReader } from '../office-use-writes
 import { localProjectContextSource, localWorkspaceTargetGuard } from '../local-project-context.js';
 import { LocalRevisionTasks } from '../local-revision-tasks.js';
 import { officeUseAuthorizer } from '@keeco/plugins/documents';
+import { residentDocumentRead } from './resident-document-read.js';
 import { createLocalSkillServices, openLocalSkills } from '../local-skills.js';
 import { openLocalStandardPlugins } from '../local-standard-plugins.js';
 import { pluginPermissionScope } from '../plugin-permission-scope.js';
@@ -205,6 +213,7 @@ import {
 } from '../protocol-agent-registry.js';
 import type { ApplicationsScope } from './applications.js';
 import { applyAkoSchema, applyDataSchema } from '@keeco/local-schema';
+import { personalWebSearchOptions } from './websearch.js';
 import { SqlAkoStore } from '@keeco/plugins/skills';
 
 /** Declared by a later part; read only once that part has run. */
@@ -245,6 +254,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
   // Before anything that reads the data plugin's tables.
   await applyDataSchema(d.database);
   let knowledgeService: Awaited<ReturnType<typeof openKnowledge>>['service'] | undefined;
+  let releaseComputerRun: ((runId: string) => Promise<void>) | undefined;
   const {
     agendaPlugin,
     app,
@@ -651,6 +661,11 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
             )
     );
     if (canSearchLocalPaths) applicationDeclarations.bindLocalPathSearch(canSearchLocalPaths);
+    const officeUse = officeUseAuthorizer(sqliteEngine(d.database));
+    if (residentAgentStore)
+      applicationDeclarations.bindResidentDocumentRead(
+        residentDocumentRead(residentAgentStore, officeUse)
+      );
     applicationDeclarations.bindInstallationPredicates(async (capability, scope) => {
       const domain = applicationDomain(capability);
       if (!domain || !(domain in pluginScopes)) throw new Error('plugin_contribution_unavailable');
@@ -672,7 +687,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
     d.localPermissions.bindSessionOwnership(
       sessionOwnershipPolicy({
         runs: runs.store,
-        officeUse: officeUseAuthorizer(sqliteEngine(d.database)),
+        officeUse,
         sessionOwnedTools: () => [
           ...(d.localAuthoring?.sessionOwnedTools() ?? []),
           ...ownerItemSessionOwnedTools
@@ -687,6 +702,16 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       withLocalBindingCommitGuard,
       observeCalendar ? calendarDecisionGuard(sessions.store, observeCalendar) : undefined
     );
+    const taskContext = memoryQueryFor({
+      runs: runs.store,
+      sessions: sessions.store,
+      admission: sessions.admission,
+      feedbackFor: replyFeedbackSignal(new SqlReplyFeedbackStore(sqliteEngine(d.database))),
+      calls: () =>
+        d.runtime.context.get('memory')?.available
+          ? d.runtime.context.get('memoryCalls')
+          : undefined
+    });
     d.localMemory = await openLocalMemory({
       routes: d.product.coreMemory,
       app,
@@ -698,6 +723,13 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       projects,
       actor: resolveActor
     });
+    await d.runtime.context.plugin(
+      createMemoryContextPlugin({
+        memory: () => (d.runtime.context.get('memory')?.available ? d.localMemory!.provider : null),
+        composer: d.runtime.agentContext,
+        queryFor: taskContext
+      })
+    );
     await d.runtime.composition.mount({
       name: '@keeco/plugins/memory',
       projection: memoryProjection,
@@ -706,14 +738,6 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         createMemoryPlugin({
           core: () => d.localMemory!.reopen(),
           async start(ctx) {
-            await ctx.plugin(
-              createMemoryContextPlugin({
-                memory: d.localMemory!.provider,
-                composer: d.runtime.agentContext,
-                queryFor: async (request) =>
-                  (await runs.store.getRun(request.runId))?.input.prompt ?? ''
-              })
-            );
             ctx.effect(
               () =>
                 d.runtime.agentContext.addContributor(
@@ -755,6 +779,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       },
       {
         kind: 'references',
+        instructions: memoryPreferenceInstructions,
         composer: d.runtime.agentContext,
         requestFor: nativeReferenceRequest(nativeRunFor),
         timeoutMs: config.runtime.context?.contributorTimeoutMs ?? 10_000,
@@ -769,9 +794,19 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
           }
         : undefined;
     const localBuiltins = await mountLocalBuiltinTools({
+      projects,
       workspaceOf,
       canSearchLocalPaths,
       ...(nativeBrowser ? { nativeBrowser } : {}),
+      ...(d.nativeComputer
+        ? {
+            nativeComputer: {
+              binary: d.nativeComputer,
+              ownerId: applicationOwner.ownerId,
+              composition: d.runtime.composition
+            }
+          }
+        : {}),
       ...(d.projectApplicationGuard ? { projectApplication: d.projectApplicationGuard } : {}),
       ...(d.sessionApplicationGuard ? { sessionApplication: d.sessionApplicationGuard } : {}),
       documentAccess,
@@ -787,6 +822,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       root: layout.root,
       documentVersionsRoot: layout.documentVersionsRoot
     });
+    releaseComputerRun = localBuiltins.computer?.releaseRun;
     d.codingRoot = localBuiltins.codingRoot;
     d.restoreBrowserPage = localBuiltins.browserPages.restore;
     d.pluginProjectSource = async (input, value) => {
@@ -934,17 +970,19 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
               ...(localFolders
                 ? { canSearchPaths: (actor, id) => localFolders.canSearchPaths(actor, id) }
                 : {}),
-              sessionCheckpoint: async (actor, rootId, sessionId) =>
+              sessionCheckpoint: async (actor, rootId, sessionId, additional) =>
                 d.runtime.context
                   .get('workspaceExecution')
-                  ?.sessionCheckpoint(actor, rootId, sessionId),
+                  ?.sessionCheckpoint(actor, rootId, sessionId, additional),
               sessionFolder: localFolders
                 ? (actor, id) => localFolders.sessionFolder(actor, id)
                 : undefined,
               runsCommands: localBuiltins.runsCommands,
               ...(localFolders
                 ? {
-                    grantedFolders: (actor, id) => localFolders.sessionDirectories(actor, id)
+                    grantedFolders: (actor, id) => localFolders.sessionDirectories(actor, id),
+                    projectDirectories: (actor, id, revision) =>
+                      localFolders.projectDirectories(actor, id, revision)
                   }
                 : {}),
               ...(d.projectApplicationGuard ? { application: d.projectApplicationGuard } : {}),
@@ -1486,6 +1524,8 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
     if (secrets)
       d.localMcp = await openLocalStandardPlugins({
         product: d.product,
+        credentials: d.credentialStore,
+        consoleOwner: resolveActor,
         onCatalogChange: () => sessionPluginContexts.invalidate(),
         stdioContributions: d.pluginContributions.map((contribution) => contribution.stdio),
         writeMedia: documentModelOutputWriter(d.sessionAttachments),
@@ -2620,6 +2660,25 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
           new ProviderCredentialResolver(await secrets.box())
         )
       : null;
+    if (modelOperations) {
+      const settings = await modelRoutingStore({ sqlite: d.database });
+      d.runtime.harness.registerDecisionPlugin(
+        runtimeDecisionPlugin({
+          call: modelOperations,
+          async resolve(principal) {
+            const actor = await resolveActor();
+            if (
+              !actor?.ownerId ||
+              principal.subject.kind !== 'user' ||
+              principal.tenantId !== actor.tenantId ||
+              principal.subject.id !== actor.userId
+            )
+              return;
+            return settings.read(actor.ownerId);
+          }
+        })
+      );
+    }
     if (modelOperations && secrets)
       d.localVideoGateway = createGovernedVideoGateway({
         store: d.runtime.context.personalLocalModelCatalog.catalog,
@@ -2647,15 +2706,12 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
               signal?: AbortSignal;
             }
           ) => {
-            const { quotaGuard, traceSink, usageMeter } = await localModelGovernance(d.database);
             return gatewayTtsMediaSynthesis(
               {
+                ...(await localModelGovernance(d.database)),
                 store: d.runtime.context.personalLocalModelCatalog.catalog,
                 credentials: new ProviderCredentialResolver(await secrets.box()),
-                principal: actor,
-                quotaGuard,
-                traceSink,
-                usageMeter
+                principal: actor
               },
               { ...input, signal: input.signal ?? new AbortController().signal }
             );
@@ -2733,6 +2789,26 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         )
       : null;
     d.product.knowledge(localKnowledge.service);
+    const webEnabled =
+      options.hostProfile !== 'mobile' &&
+      d.localPermissions &&
+      d.runtime.compositionProfile.entries.some(
+        (entry) => entry.id === 'keeco-websearch' && !entry.disabled
+      );
+    if (webEnabled) {
+      const { quotaGuard } = await localModelGovernance(d.database);
+      await d.runtime.composition.mount(
+        webSearchRegistration(
+          await personalWebSearchOptions(
+            d.database,
+            host,
+            config.websearch,
+            quotaGuard,
+            options.hostKey?.resolveSystemProxy
+          )
+        )
+      );
+    }
     d.localTools = new NativeAgentTools({
       searchAssets: (actor, query) => later.localCatalog(actor, query),
       store: runs.store,
@@ -2780,7 +2856,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       canSearchLocalPaths,
       sourceToolDeferral: async (run) =>
         kleinAnalysisPending(
-          run.binding?.tools.map((tool) => tool.capability) ?? [],
+          run.binding,
           (await runs.store.listSessionNativeToolCalls?.(run.id, kleinAnalysisTools)) ?? []
         )
           ? kleinAnalysisInstruction
@@ -3003,6 +3079,13 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
           : null,
       contributions: [
         ...producerContributions,
+        ...(webEnabled
+          ? websearchTools({
+              web: () => d.runtime.context.get('websearch')?.service ?? null,
+              authorizeRun: async ({ input }) =>
+                !!input.principal && (await connectionActorActive(input.principal))
+            })
+          : []),
         ...(knowledgeFiber?.ctx.knowledge.tools ?? []),
         ...meetingToolContributions(() => meetingOwners),
         ...(modelToolOwners ? modelToolContributions(() => modelToolOwners) : []),
@@ -3115,6 +3198,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
     });
   }
   return {
+    releaseComputerRun,
     get knowledgeService() {
       return knowledgeService;
     }

@@ -57,9 +57,7 @@ test('shows page whitespace on an existing view without dropping its pane', () =
   const source = fixture(
     '<sheetViews><sheetView workbookViewId="0" showWhiteSpace="0"><pane xSplit="1" topLeftCell="B1" activePane="topRight" state="frozen"/></sheetView></sheetViews>'
   );
-  const saved = engine.apply(source, [
-    { type: 'setSheetWhitespace', sheetId: 's1', hide: false }
-  ]);
+  const saved = engine.apply(source, [{ type: 'setSheetWhitespace', sheetId: 's1', hide: false }]);
   const xml = sheetXml(saved.document);
   expect(xml).toContain('showWhiteSpace="1"');
   expect(xml).toContain('<pane');

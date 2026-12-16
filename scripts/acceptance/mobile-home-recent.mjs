@@ -86,7 +86,7 @@ try {
       })),
       title: `最近会话验收 ${index}`
     });
-  const actual = await context.request.get(origin + '/api/v1/sessions?limit=50');
+  const actual = await context.request.get(origin + '/api/v1/sessions?historyOnly=true&limit=50');
   assert.equal(actual.status(), 200);
   const expected = (await actual.json()).sessions.filter((row) =>
     subjects.some((subject) => subject.title === row.title)
@@ -115,16 +115,17 @@ try {
   const skip = page.getByRole('button', { name: '先看看工作台', exact: true });
   if (await skip.isVisible().catch(() => false)) await skip.click();
   const recent = page.getByRole('region', { name: '本机会话', exact: true });
-  await recent.getByRole('link', { name: new RegExp(expected[0].title) }).waitFor();
-  for (const session of expected)
-    await recent.getByRole('link', { name: new RegExp(session.title) }).waitFor();
+  const row = (session) =>
+    recent.locator(`a[href="/session/${session.id}"]`).filter({ hasText: session.title });
+  const first = row(expected[0]);
+  for (const session of expected) await row(session).waitFor();
   assert(
     !requests.some((search) => new URLSearchParams(search).get('limit') === '12'),
     'No duplicate desktop-recent request'
   );
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
-    const box = await recent.boundingBox();
+    const box = await first.boundingBox();
     assert(
       box && box.y >= 0 && box.y + box.height < 650,
       'Recent conversations are on the first phone screen'
@@ -142,22 +143,25 @@ try {
   await page.waitForFunction(
     () => document.activeElement?.getAttribute('aria-label') === '搜索全部内容'
   );
-  await recent.getByRole('link', { name: new RegExp(expected[0].title) }).press('Enter');
+  await first.press('Enter');
   await page.waitForURL((url) => url.pathname === '/session/' + expected[0].id);
   await page.getByRole('textbox', { name: '消息输入' }).waitFor();
   await page.goBack();
   await search.waitFor();
   assert.equal(await input.inputValue(), '返回后继续整理本周安排');
   await page.reload();
-  await recent.getByRole('link', { name: new RegExp(expected[0].title) }).waitFor();
+  await first.waitFor();
   assert.equal(await input.inputValue(), '返回后继续整理本周安排');
   report.checks.push(
     '390/320 first-screen recent; includes project sessions; no duplicate read; keyboard search return; draft survives navigation and reload'
   );
-  await page.getByRole('button', { name: '展开导航', exact: true }).press('Enter');
-  const projectToggle = page
-    .locator('.workspace-mobile-sidebar')
-    .getByRole('button', { name: '项目与会话', exact: true });
+  const menu = page.getByRole('complementary', { name: '主导航' });
+  const openHistory = async () => {
+    await page.getByRole('button', { name: '展开导航', exact: true }).press('Enter');
+    await menu.getByRole('button', { name: '最近使用', exact: true }).press('Enter');
+  };
+  await openHistory();
+  const projectToggle = menu.getByRole('button', { name: '项目与会话', exact: true });
   await projectToggle.waitFor();
   if ((await projectToggle.getAttribute('aria-expanded')) === 'true')
     await projectToggle.press('Enter');
@@ -165,7 +169,7 @@ try {
   await page.keyboard.press('Escape');
   await page.reload();
   await search.waitFor();
-  await page.getByRole('button', { name: '展开导航', exact: true }).press('Enter');
+  await openHistory();
   await projectToggle.waitFor();
   assert.equal(
     await projectToggle.getAttribute('aria-expanded'),
@@ -181,11 +185,15 @@ try {
   );
   blocked = true;
   await page.reload();
-  await recent.getByRole('button', { name: '重试', exact: true }).waitFor({ timeout: 45_000 });
-  assert.equal(await recent.getByText('暂无会话', { exact: true }).count(), 0);
+  const retry = page
+    .getByRole('alert')
+    .filter({ hasText: '历史记录读取失败' })
+    .getByRole('button', { name: '重试', exact: true });
+  await retry.waitFor({ timeout: 45_000 });
+  assert.equal(await recent.getByText('还没有会话', { exact: true }).count(), 0);
   blocked = false;
-  await recent.getByRole('button', { name: '重试', exact: true }).press('Enter');
-  await recent.getByRole('link', { name: new RegExp(expected[0].title) }).waitFor();
+  await retry.press('Enter');
+  await first.waitFor();
   assert.equal(await input.inputValue(), '返回后继续整理本周安排');
   await page.screenshot({ path: join(evidence, 'recovered-320.png') });
   report.checks.push(

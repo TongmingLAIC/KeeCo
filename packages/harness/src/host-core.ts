@@ -35,7 +35,8 @@ import { ToolRuntime } from './runtime/tools.js';
 import { SessionStore, SessionProjectionRegistry } from './runtime/session.js';
 import { AgentRegistry } from './runtime/agent.js';
 import { AgentLoop } from './runtime/agent-loop.js';
-import { agentDecisionPlugin } from './runtime/decision-loop.js';
+import { DecisionService, decisionProjectionDefinition } from './runtime/decision.js';
+import { toolDecisionPlugin } from './runtime/tool-decision.js';
 import { contextPolicyPlugin } from './runtime/context-policy.js';
 import { modelSelectionPlugin } from './runtime/model-selection.js';
 import { HarnessErrorCode, HarnessOperationError, sanitizeReason } from './errors.js';
@@ -109,6 +110,11 @@ export interface GenerationSpec {
   readonly toolsConfig?: { mode?: 'native' | 'ptc' | 'both' };
   readonly systemPromptConfig?: { personaPrefix?: string };
   readonly agentLoopConfig?: { maxParallelToolCalls?: number };
+  /** Disable online inference and all its contributions while retaining readable session history. */
+  readonly decision?: boolean;
+  readonly decisionSupervisor?: import('@keeco/contracts').DecisionSupervisor;
+  readonly decisionGuard?: () => Promise<boolean>;
+  readonly decisionPlugins?: readonly Plugin[];
   /**
    * The production session-persistence backend plugin: mounted
    * as a core service right after `sessions`, so the generation's agent loop
@@ -187,7 +193,7 @@ export class HarnessGeneration {
   private loader: Loader | undefined;
   private readonly preparedModules = new Map<string, Plugin>();
   private readonly entryFibers = new Map<string, Fiber>();
-  private readonly serviceFibers: { name: string; fiber: Fiber }[] = [];
+  private readonly serviceFibers: { name: string; fiber: Fiber; optional?: boolean }[] = [];
   /** P07: in-place config updates by entry id — the live overlay over the mount-time roster. */
   private readonly entryConfigUpdates = new Map<string, unknown>();
   private readonly generationScope: OwnedScope;
@@ -239,7 +245,8 @@ export class HarnessGeneration {
         }`
       );
     };
-    for (const { name, fiber } of this.serviceFibers) inspect(`core ${name}`, fiber);
+    for (const { name, fiber, optional } of this.serviceFibers)
+      if (!optional) inspect(`core ${name}`, fiber);
     inspect('loader', this.loaderFiber);
     for (const entry of this.spec.entries) {
       if (!entry.disabled) inspect(`entry ${entry.id}`, this.entryFibers.get(entry.id));
@@ -325,6 +332,51 @@ export class HarnessGeneration {
     this.entryConfigUpdates.set(entryId, config);
   }
 
+  private decisionTransition = Promise.resolve();
+
+  setSystemOneEnabled(enabled: boolean): Promise<void> {
+    const change = async () => {
+      if (this.releasePromise || !['preparing', 'ready', 'active'].includes(this.state)) return;
+      if (enabled && this.hasService('decision')) return;
+      for (const entry of [...this.serviceFibers].reverse()) {
+        if (!entry.optional) continue;
+        await entry.fiber.dispose();
+        this.serviceFibers.splice(this.serviceFibers.indexOf(entry), 1);
+      }
+      if (
+        !enabled ||
+        !(await this.mountDecisionPlugin('decision', DecisionService, {
+          guard: this.spec.decisionGuard,
+          supervisor: this.spec.decisionSupervisor
+        }))
+      )
+        return;
+      await this.mountDecisionPlugin('toolDecisions', toolDecisionPlugin);
+      for (const [index, contribution] of (this.spec.decisionPlugins ?? []).entries())
+        await this.mountDecisionPlugin(`decision-adapter:${index}`, contribution);
+    };
+    return (this.decisionTransition = this.decisionTransition.then(change, change));
+  }
+
+  private async mountDecisionPlugin(
+    name: string,
+    plugin: Plugin,
+    config?: unknown
+  ): Promise<boolean> {
+    let fiber: Fiber | undefined;
+    try {
+      fiber = this.rootCtx.plugin(plugin, config);
+      await fiber;
+      if (fiber.state !== FIBER_ACTIVE) throw new Error(fiberStateName(fiber.state));
+      this.serviceFibers.push({ name, fiber, optional: true });
+      return true;
+    } catch (cause) {
+      await fiber?.dispose();
+      this.rootCtx.logger.warn('optional plugin %s unavailable: %s', name, sanitizeReason(cause));
+      return false;
+    }
+  }
+
   /**
    * Prepare the generation: mount native services, preload the closure,
    * mount entries through the controlled Loader, and run real readiness
@@ -342,7 +394,6 @@ export class HarnessGeneration {
         ['tools', ToolRuntime, this.spec.toolsConfig],
         ['sessions', SessionStore, undefined],
         ['sessionProjections', SessionProjectionRegistry, undefined],
-        ['decision', agentDecisionPlugin, undefined],
         ['contextPolicy', contextPolicyPlugin, undefined],
         ['modelSelection', modelSelectionPlugin, undefined],
         ['agents', AgentRegistry, undefined],
@@ -355,6 +406,8 @@ export class HarnessGeneration {
         if (fiber.state !== FIBER_ACTIVE)
           throw new Error(`core service ${name} did not become active (state ${fiber.state})`);
       }
+      // Recovery must see outstanding receipts even when no provider is installed.
+      this.rootCtx.sessionProjections.register(decisionProjectionDefinition);
       // 1.5. The production session-persistence backend: a core
       // service, mounted before any entry can depend on it, tracked and
       // released with the other service fibers. Its own apply() registers
@@ -371,6 +424,7 @@ export class HarnessGeneration {
         if (this.rootCtx.get('sessionPersistence') === undefined)
           throw new Error('session persistence plugin did not register ctx.sessionPersistence');
       }
+      if (this.spec.decision !== false) await this.setSystemOneEnabled(true);
       for (const [index, plugin] of (this.spec.hostServices ?? []).entries()) {
         const fiber = this.rootCtx.plugin(plugin);
         this.serviceFibers.push({ name: `host-adapter:${index}`, fiber });
@@ -512,6 +566,7 @@ export class HarnessGeneration {
         errors.push(`${label}: ${sanitizeReason(error)}`);
       }
     };
+    await run('decision transition', () => this.decisionTransition);
     // Loader entries first, reverse creation order.
     if (this.loaderFiber) {
       const loader = this.loader;
@@ -613,7 +668,6 @@ const defaultRequiredServices = [
   'tools',
   'sessions',
   'sessionProjections',
-  'decision',
   'contextPolicy',
   'modelSelection',
   'agents',

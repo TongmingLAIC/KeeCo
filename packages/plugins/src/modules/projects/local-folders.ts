@@ -30,13 +30,36 @@ const within = (root: string, path: string) => {
 const unavailable = () =>
   new ProjectError('project_unavailable', '本地目录不可用或已被替换，请检查原文件夹。');
 type Folder = { path: string; device: string; inode: string };
+type SelectedAuxiliary = { selectionToken: string; access: 'read' | 'write' };
+type SavedAuxiliary = { id: string; access: 'read' | 'write' };
 export type LocalCloneDirectoryReceipt = { parent: Folder; folder: Folder; gitIdentity: string };
 type Selection = {
-  purpose: 'project' | 'session';
+  purpose: 'project' | 'session' | 'auxiliary';
   actor: string;
+  ownerId: string;
   folder: Folder;
   expiresAt: number;
+  claim?: { command: string | symbol; pending: number; committed: boolean };
 };
+
+function requireSeparateFolders(main: Folder, auxiliary: readonly Folder[]) {
+  const checked = [main];
+  for (const folder of auxiliary) {
+    if (
+      checked.some(
+        (other) =>
+          (other.device === folder.device && other.inode === folder.inode) ||
+          within(other.path, folder.path) ||
+          within(folder.path, other.path)
+      )
+    )
+      throw new ProjectError(
+        'project_conflict',
+        '项目文件夹不能重复或相互包含，请选择其他文件夹。'
+      );
+    checked.push(folder);
+  }
+}
 
 /** Desktop authority: HTTP/model arguments cannot supply a filesystem root. */
 export class LocalProjectFolders {
@@ -123,19 +146,20 @@ export class LocalProjectFolders {
       throw unavailable();
     }
   }
-  async choose(actor: ProjectActor, purpose: 'project' | 'session' = 'project') {
+  async choose(actor: ProjectActor, purpose: Selection['purpose'] = 'project') {
     // Native dialogs can remain open while the owner or application permission
     // changes. Revalidate before opening and before issuing a selection token.
     const validate = async () => {
       this.owner(actor);
-      if (purpose === 'session') await this.projects.ownerId(actor);
-      else {
+      if (purpose !== 'session') {
         await this.projects.list(actor);
         await this.assertApplicationPermission(actor, 'projects.manage');
       }
+      const ownerId = await this.projects.ownerId(actor);
       this.owner(actor);
+      return ownerId;
     };
-    await validate();
+    const ownerId = await validate();
     if (this.choosing) throw new ProjectError('project_conflict', '文件夹选择窗口已打开。');
     this.choosing = true;
     try {
@@ -152,14 +176,19 @@ export class LocalProjectFolders {
       this.owner(actor);
       if (!path) return null;
       const folder = await this.identify(path);
-      await validate();
+      if ((await validate()) !== ownerId)
+        throw new ProjectError('project_denied', '本机所有者已变化，请重新选择文件夹。');
       // An opaque, short-lived selection capability, never an entity ID.
       const token = randomBytes(32).toString('base64url');
-      for (const [key, entry] of this.selections)
-        if (entry.actor === this.owner(actor)) this.selections.delete(key);
+      // A project form holds the main selection and multiple independent auxiliary selections.
+      if (purpose !== 'auxiliary')
+        for (const [key, entry] of this.selections)
+          if (entry.actor === this.owner(actor) && entry.purpose !== 'auxiliary')
+            this.selections.delete(key);
       this.selections.set(token, {
         purpose,
         actor: this.owner(actor),
+        ownerId,
         folder,
         expiresAt: Date.now() + 600_000
       });
@@ -168,62 +197,165 @@ export class LocalProjectFolders {
       this.choosing = false;
     }
   }
-  async create(actor: ProjectActor, input: z.infer<typeof projectCreateSchema>, token: string) {
-    return this.withApplicationPermission(actor, 'projects.create', async () => {
-      const selection = this.selections.get(token);
+  private selected(
+    actor: ProjectActor,
+    ownerId: string,
+    token: string,
+    purpose: Selection['purpose']
+  ) {
+    const selection = this.selections.get(token);
+    if (
+      !selection ||
+      selection.purpose !== purpose ||
+      selection.actor !== this.owner(actor) ||
+      selection.ownerId !== ownerId ||
+      selection.expiresAt < Date.now()
+    )
+      throw new ProjectError('project_denied', '文件夹选择已过期，请重新选择。');
+    return selection.folder;
+  }
+  /** A settings selection is single-use. A create selection can retry that same command only. */
+  private async commitSelections<T>(
+    choices: readonly (SelectedAuxiliary | SavedAuxiliary)[],
+    command: string | symbol,
+    commit: () => Promise<T>
+  ) {
+    const entries = choices.flatMap((choice) => {
+      if (!('selectionToken' in choice)) return [];
+      const selection = this.selections.get(choice.selectionToken);
       if (
         !selection ||
-        selection.purpose !== 'project' ||
-        selection.actor !== this.owner(actor) ||
-        selection.expiresAt < Date.now()
+        selection.expiresAt < Date.now() ||
+        (selection.claim && selection.claim.command !== command)
       )
-        throw new ProjectError('project_denied', '文件夹选择已过期，请重新选择。');
-      const folder = await this.validate(selection.folder);
+        throw new ProjectError('project_denied', '请重新选择要添加的辅助文件夹。');
+      return [selection];
+    });
+    const claims = entries.map((selection) => {
+      const claim = (selection.claim ??= { command, pending: 0, committed: false });
+      claim.pending++;
+      return { selection, claim };
+    });
+    try {
+      const result = await commit();
+      for (const { claim } of claims) claim.committed = true;
+      return result;
+    } finally {
+      for (const { selection, claim } of claims)
+        if (--claim.pending === 0 && !claim.committed) delete selection.claim;
+    }
+  }
+  async create(
+    actor: ProjectActor,
+    input: z.infer<typeof projectCreateSchema>,
+    token: string,
+    auxiliary: SelectedAuxiliary[] = []
+  ) {
+    return this.withApplicationPermission(actor, 'projects.create', async () => {
+      const ownerId = await this.projects.ownerId(actor);
+      const folder = await this.validate(this.selected(actor, ownerId, token, 'project'));
       // Retain the token briefly so a lost HTTP response can safely retry the command.
-      return this.projects.create(actor, input, folder);
+      if (!auxiliary.length) return this.projects.create(actor, input, folder);
+      return this.withApplicationPermission(actor, 'projects.manage', async () => {
+        const auxiliaryFolders = auxiliary.map(({ selectionToken, access }) => ({
+          ...this.selected(actor, ownerId, selectionToken, 'auxiliary'),
+          access
+        }));
+        requireSeparateFolders(folder, auxiliaryFolders);
+        await Promise.all(auxiliaryFolders.map((item) => this.validate(item)));
+        return this.commitSelections(auxiliary, input.commandKey, () =>
+          this.projects.create(actor, input, { ...folder, auxiliaryFolders })
+        );
+      });
     });
   }
   async update(actor: ProjectActor, id: string, expectedRevision: number, token: string | null) {
     return this.withApplicationPermission(actor, 'projects.manage', async () => {
       this.owner(actor);
-      await this.projects.get(actor, id);
-      const selection = token === null ? null : this.selections.get(token);
-      if (
-        token !== null &&
-        (!selection ||
-          selection.purpose !== 'project' ||
-          selection.actor !== this.owner(actor) ||
-          selection.expiresAt < Date.now())
-      )
-        throw new ProjectError('project_denied', '文件夹选择已过期，请重新选择。');
+      const project = await this.projects.get(actor, id);
+      if (project.revision !== expectedRevision)
+        throw new ProjectError('project_conflict', '项目已变化，请刷新后重试。');
+      const selection =
+        token === null
+          ? null
+          : this.selected(actor, await this.projects.ownerId(actor), token, 'project');
+      if (selection && project.auxiliaryFolders?.length) {
+        const current = await this.projects.localFolder(actor, id);
+        if (!current || current.projectRevision !== expectedRevision)
+          throw new ProjectError('project_conflict', '项目已变化，请刷新后重试。');
+        requireSeparateFolders(selection, current.auxiliaryFolders);
+      }
       const validate = async () => {
         this.owner(actor);
-        if (selection) await this.validate(selection.folder);
+        if (selection) await this.validate(selection);
         await this.assertApplicationPermission(actor, 'projects.manage');
       };
-      return this.projects.setLocalFolder(
-        actor,
-        id,
-        expectedRevision,
-        selection?.folder ?? null,
-        validate
+      return this.projects.setLocalFolder(actor, id, expectedRevision, selection, validate);
+    });
+  }
+  async updateAuxiliaryFolders(
+    actor: ProjectActor,
+    id: string,
+    expectedRevision: number,
+    choices: (SelectedAuxiliary | SavedAuxiliary)[]
+  ) {
+    return this.withApplicationPermission(actor, 'projects.manage', async () => {
+      const ownerId = await this.projects.ownerId(actor);
+      const main = await this.projects.localFolder(actor, id);
+      if (!main) throw new ProjectError('project_conflict', '请先关联主文件夹。');
+      if (main.projectRevision !== expectedRevision)
+        throw new ProjectError('project_conflict', '项目已变化，请刷新后重试。');
+      const existing = new Map(main.auxiliaryFolders.map((item) => [item.id, item]));
+      // Removing or narrowing a grant must stay possible if a drive is offline.
+      const elevated: Folder[] = [];
+      const auxiliary = choices.map((choice) => {
+        if ('selectionToken' in choice) {
+          const folder = this.selected(actor, ownerId, choice.selectionToken, 'auxiliary');
+          elevated.push(folder);
+          return { ...folder, access: choice.access };
+        }
+        const saved = existing.get(choice.id);
+        if (!saved) throw new ProjectError('project_conflict', '辅助文件夹已变化，请刷新后重试。');
+        if (saved.access === 'read' && choice.access === 'write') elevated.push(saved);
+        return { ...saved, access: choice.access };
+      });
+      requireSeparateFolders(main, auxiliary);
+      const validate = async () => {
+        this.owner(actor);
+        if (elevated.length)
+          await Promise.all([main, ...elevated].map((folder) => this.validate(folder)));
+        await this.assertApplicationPermission(actor, 'projects.manage');
+      };
+      return this.commitSelections(choices, Symbol(), () =>
+        this.projects.setAuxiliaryFolders(actor, id, expectedRevision, auxiliary, validate)
       );
+    });
+  }
+  async projectDirectories(actor: ProjectActor, id: string, revision: number) {
+    return this.withApplicationPermission(actor, 'projects.execute', async () => {
+      this.owner(actor);
+      const main = await this.projects.localFolder(actor, id);
+      if (!main || main.revision !== revision) throw unavailable();
+      await this.validate(main);
+      const valid = await Promise.all(
+        main.auxiliaryFolders.map((folder) =>
+          this.validate(folder).then(
+            () => ({ id: folder.id, path: folder.path, access: folder.access }),
+            () => undefined
+          )
+        )
+      );
+      this.owner(actor);
+      return valid.filter((item) => item !== undefined);
     });
   }
   /** Host-only child creation capability. The API supplies a chooser token, never a path. */
   async prepareChild(actor: ProjectActor, token: string, name: string) {
     await this.assertApplicationPermission(actor, 'projects.create');
     repositoryCloneDirectorySchema.parse(name);
-    const selection = this.selections.get(token);
-    if (
-      !selection ||
-      selection.purpose !== 'project' ||
-      selection.actor !== this.owner(actor) ||
-      selection.expiresAt < Date.now()
-    )
-      throw new ProjectError('project_denied', '文件夹选择已过期，请重新选择。');
+    const selection = this.selected(actor, await this.projects.ownerId(actor), token, 'project');
     await this.projects.list(actor);
-    const parent = await this.validate(selection.folder);
+    const parent = await this.validate(selection);
     const path = join(parent.path, name);
     const validateParent = async () => {
       await this.projects.list(actor);

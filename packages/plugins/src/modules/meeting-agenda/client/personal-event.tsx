@@ -58,7 +58,7 @@ export function PersonalEventDialog({
   local?: boolean;
   canRepeat?: boolean;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (day?: string) => void;
 }) {
   useInterfaceLanguage();
   const [original] = useState(() => draftFrom(event, calendar));
@@ -207,7 +207,13 @@ export function PersonalEventDialog({
           sourceId: event.sourceId
         });
       }
-      onSaved();
+      onSaved(
+        timeChanged && from
+          ? event.allDay
+            ? from
+            : todoWallTime(from, viewerZone().zone).slice(0, 10)
+          : undefined
+      );
       onClose();
     } catch (cause) {
       if (scope && !(cause instanceof ApiError && cause.status === 409)) {

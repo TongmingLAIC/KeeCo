@@ -1,3 +1,4 @@
+import { channel } from 'node:diagnostics_channel';
 import { newEntityId } from '@keeco/ids';
 import { estimateNativeUnitUsage, lookupProtocol } from '@keeco/model-adapters';
 import type { ModelUnitUsage } from '@keeco/contracts/model-usage';
@@ -21,6 +22,9 @@ import {
   reserveProviderUnitBudget,
   boundNativeProviderRequest
 } from './provider-budget.js';
+
+const attempts = channel('keeco.model.attempt');
+const transport = channel('keeco.model.transport');
 
 /** Media and embedding operations share the language gateway's authorization and accounting. */
 export type GovernedNativeOptions = Parameters<typeof createNativeModelCall>[0] & {
@@ -100,6 +104,18 @@ export function createNativeModelLifecycle(
     if (!options.durable?.resuming)
       await enforceSpendGate(options.quotaGuard, binding, options.onError);
     const requestId = context.attemptId;
+    if (attempts.hasSubscribers && !options.durable?.settling)
+      attempts.publish({
+        attemptId: requestId,
+        logicalRequestId: context.logicalRequestId,
+        routeId: binding.route.id,
+        runId: invocation?.runId,
+        sessionId: invocation?.sessionId ?? options.generation?.diagnosticSessionId,
+        purpose: options.generation?.diagnosticPurpose,
+        ...(invocation && !options.generation?.diagnosticPurpose
+          ? { parentCallId: invocation.callId, callId: context.logicalRequestId }
+          : { callId: invocation?.callId ?? options.generation?.auditRequestId })
+      });
     const event = {
       id: options.durable?.eventId ?? newEntityId(),
       tenantId: binding.model.tenantId,
@@ -158,7 +174,9 @@ export function createNativeModelLifecycle(
         ingressProtocol: context.ingressProtocol,
         routingStrategy: context.routingStrategy,
         protocol: binding.route.protocol,
-        operation: request.operation ?? 'inference',
+        ...(request.protocol === 'model.extension' && !(request.body instanceof FormData)
+          ? { operation: request.body['operation'], operationVersion: request.body['version'] }
+          : { operation: request.operation ?? 'inference' }),
         encoding: request.body instanceof FormData ? 'multipart' : 'json'
       },
       responseSummary: {},
@@ -179,6 +197,14 @@ export function createNativeModelLifecycle(
     let unitSettlement: Awaited<ReturnType<typeof reserveProviderUnitBudget>> | undefined;
     let reserved = false;
     return {
+      ...(transport.hasSubscribers
+        ? {
+            observeTransport:
+              (send: typeof fetch): typeof fetch =>
+              (url, init) =>
+                transport.runStores({ attemptId: requestId }, () => send(url, init))
+          }
+        : {}),
       beforeDispatch: async () => {
         if (options.generation && request.operation !== 'count_tokens') {
           const current = { ...options.generation };
@@ -355,15 +381,29 @@ export function createNativeModelLifecycle(
             report('native model token accounting failed');
           }
         }
+        const first = options.firstDeltaAt;
+        const latency = (at?: number) =>
+          at === undefined ? null : Math.max(0, at - startedAt.getTime());
         await trace({
           ...base,
           ...usage,
+          firstChunkLatencyMs: latency(first?.chunk) ?? 0,
           status: receipt.status,
           statusCode: receipt.statusCode,
           errorReason: errorCode,
           completedAt: new Date(),
           latencyMs: Date.now() - startedAt.getTime(),
           responseSummary: {
+            ...(first?.chunk !== undefined
+              ? {
+                  timing: {
+                    firstChunkLatencyMs: latency(first.chunk),
+                    firstReasoningLatencyMs: latency(first.reasoning),
+                    firstTextLatencyMs: latency(first.text),
+                    firstToolCallLatencyMs: latency(first.tool)
+                  }
+                }
+              : {}),
             usageReported: reported,
             measurements: receipt.measurements ?? null,
             receivedBytes: receipt.receivedBytes,

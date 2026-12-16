@@ -11,6 +11,7 @@
 
 export {
   SqliteDatabase,
+  type StorageOperationMetric,
   type SqliteStatement,
   type SqliteResult,
   type SqliteValue,

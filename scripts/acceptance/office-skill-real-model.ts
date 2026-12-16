@@ -45,13 +45,6 @@ interface QuestionRow {
   status: string;
   options?: (string | { id?: string; label?: string; imageAttachmentId?: string })[] | null;
 }
-interface DecisionRow {
-  id: string;
-  status: string;
-  digest: string;
-  candidates: string[];
-  choice: string | null;
-}
 interface RunBody {
   run?: { status?: string; failure?: unknown };
 }
@@ -158,8 +151,7 @@ const report: Record<string, unknown> = {
   templateBlocked: [] as string[],
   structureFailures: [] as string[],
   approvals: [] as { callId: string; capabilityId: string }[],
-  questionsAnswered: [] as string[],
-  decisionsAnswered: [] as string[]
+  questionsAnswered: [] as string[]
 };
 
 await mkdir(evidence, { recursive: true });
@@ -387,12 +379,6 @@ try {
       commandKey: `isolated-office-skill-${taskId}`
     })
   ).project as { id: string };
-  const preferences = await api('/api/v1/account/decision-preferences');
-  await api('/api/v1/account/decision-preferences', {
-    completion: 'automatic',
-    recovery: 'automatic',
-    revision: preferences.revision
-  });
   const scenarioPins = task.scenario
     ? ((await api('/api/v1/session-scenarios/prepare', { id: task.scenario, revision: 1 }))
         .skills as { skillId: string; revisionId: string }[])
@@ -481,7 +467,6 @@ try {
   const seenRuns = new Set<string>();
   const answeredQuestions = new Set<string>();
   let previewChoices = 0;
-  const answeredDecisions = new Set<string>();
   const approvedCalls = new Set<string>();
   const deadline = Date.now() + task.minutes * 60_000;
   let checkpointAt = 0;
@@ -540,19 +525,6 @@ try {
         answeredQuestions.add(question.questionId);
         awaitingFollowupRun = runId;
         (report.questionsAnswered as string[]).push(question.questionId);
-      }
-      const decisions = (
-        ((await api(`/api/v1/sessions/${sessionId}/human-decisions`)).items as
-          DecisionRow[] | undefined) ?? []
-      ).filter((item) => item.status === 'pending' && item.choice === null && item.candidates[0]);
-      for (const decision of decisions) {
-        if (answeredDecisions.has(decision.id)) continue;
-        await api(`/api/v1/sessions/${sessionId}/human-decisions/${decision.id}/answer`, {
-          digest: decision.digest,
-          choice: decision.candidates[0]
-        });
-        answeredDecisions.add(decision.id);
-        (report.decisionsAnswered as string[]).push(decision.id);
       }
       if (runId) {
         const approvals = (

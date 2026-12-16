@@ -3,6 +3,12 @@ import { localProjectContextSource } from '../apps/api/src/local-project-context
 import type { Pool } from 'pg';
 import type { ExecutionPrincipal } from '@keeco/agent-runtime';
 import { ReferenceMaterialChangedError } from '@keeco/agent-runtime';
+import {
+  createAssistantMessage,
+  createToolResultMessage,
+  ToolCallId
+} from '@keeco/harness/runtime/types';
+import { visibleProjectOperations } from '../packages/execution-plane/src/harness/project-operations.js';
 import type { ProjectContextSnapshot } from '@keeco/contracts';
 import {
   pgProjectContextSource,
@@ -39,6 +45,67 @@ const snapshot = (over: Partial<ProjectContextSnapshot> = {}): ProjectContextSna
 });
 
 describe('project context contributor', () => {
+  it('omits only the exact same-run operations proved by visible successful tool results', async () => {
+    const pair = (id: string, name: string, value: unknown, isError = false) => [
+      createAssistantMessage({
+        source: { provider: 'fixture', model: 'model' },
+        content: [{ type: 'tool-call', name, id: ToolCallId(id), arguments: '{}' }]
+      }),
+      createToolResultMessage({
+        callId: ToolCallId(id),
+        isError,
+        content: [{ type: 'text', text: JSON.stringify(value) }]
+      })
+    ];
+    const file = { file: { path: 'app.ts', version: 2 } };
+    const command = { id: 'execution', status: 'completed', result: { exitCode: 0 } };
+    const messages = [
+      ...pair('edit', 'workspace.files.write', file),
+      ...pair('cmd', 'project.process.run', command),
+      ...pair('bad', 'workspace.files.write', file, true),
+      ...pair('read', 'workspace.files.read', file),
+      ...pair('short', 'workspace.files.write', { truncated: true })
+    ];
+    const visible = visibleProjectOperations('run', messages)!;
+    expect(visible.edits).toHaveLength(1);
+    expect(visible.commands).toHaveLength(1);
+    expect(JSON.stringify(visible)).not.toContain('app.ts');
+    const edit = { runId: 'run', callId: 'tool:edit', path: 'app.ts', status: 'committed' };
+    const previous = { ...edit, runId: 'previous' };
+    const state = { runId: 'run', executionId: 'execution', status: 'completed', exitCode: 0 };
+    const folder = {
+      format: 'keeco.session-folder.v1' as const,
+      fileRootId: 'root',
+      folderRevision: 1,
+      instructions: 'workspace',
+      historicalOperations: { edits: [edit, previous], commands: [state] }
+    };
+    const source = vi.fn<ProjectContextSource>(async () => structuredClone(folder));
+    const contributor = projectContextContributor(source);
+    const input = { runId: 'run', principal, scope, sessionId: 'session' };
+    const request = { ...input, visibleProjectOperations: visible };
+    const content = await contributor.contribute(request);
+    expect(source).toHaveBeenCalledWith(
+      { tenantId: 'tenant', userId: 'owner' },
+      'session',
+      undefined,
+      { edits: 1, commands: 1 }
+    );
+    expect(JSON.parse(content!).historicalOperations).toEqual({ edits: [previous], commands: [] });
+    expect(JSON.parse((await contributor.contribute(input))!)).toEqual(folder);
+    edit.status = 'inspect-before-retrying';
+    state.exitCode = 1;
+    expect(JSON.parse((await contributor.contribute(request))!)).toEqual(folder);
+    await expect(contributor.validate!(request, content!)).rejects.toBeInstanceOf(
+      ReferenceMaterialChangedError
+    );
+    folder.fileRootId = 'replacement';
+    await expect(contributor.validate!(request, content!)).rejects.toThrow(
+      'project_context_changed_during_assembly'
+    );
+    source.mockRejectedValueOnce(new Error('revoked'));
+    await expect(contributor.validate!(request, content!)).rejects.toThrow('revoked');
+  });
   it('carries owner context, reports unavailable projects and skips non-user principals', async () => {
     const source: ProjectContextSource = vi.fn(async (_actor, sessionId) =>
       sessionId === 'linked' ? snapshot() : null

@@ -1,6 +1,7 @@
 import type { WorkflowNativeNodeKind } from '@keeco/plugins/agents/client/lifecycle';
 
-export type WorkflowNodeCatalogGroup = '基础' | '智能' | '流程' | '数据' | '安全' | '插件' | '状态';
+export type WorkflowNodeCatalogGroup =
+  '基础' | '智能' | '流程' | '人工协作' | '数据' | '安全' | '插件' | '状态';
 
 /**
  * Single source of catalog group order. Material rails render groups from this
@@ -11,6 +12,7 @@ export const WORKFLOW_NODE_CATALOG_GROUP_ORDER: readonly WorkflowNodeCatalogGrou
   '基础',
   '智能',
   '流程',
+  '人工协作',
   '数据',
   '安全',
   '插件',
@@ -110,12 +112,6 @@ export const WORKFLOW_NODE_CATALOG_DEFINITIONS: readonly WorkflowNodeCatalogDefi
     group: '智能'
   },
   {
-    kind: 'MessageReply',
-    title: '回复消息',
-    description: '把生成内容作为助手消息回复到当前会话',
-    group: '智能'
-  },
-  {
     kind: 'AuthorizationProbe',
     title: '授权探针',
     description: '验证工具调用的权限检查',
@@ -197,13 +193,19 @@ export const WORKFLOW_NODE_CATALOG_DEFINITIONS: readonly WorkflowNodeCatalogDefi
     kind: 'HumanApproval',
     title: '人工审批',
     description: '等待人工确认后继续',
-    group: '流程'
+    group: '人工协作'
   },
   {
     kind: 'Question',
     title: '人机问答',
     description: '向执行发起人提问，收到回答或超时后继续',
-    group: '流程'
+    group: '人工协作'
+  },
+  {
+    kind: 'MessageReply',
+    title: '回复消息',
+    description: '把生成内容作为助手消息回复到当前会话',
+    group: '人工协作'
   },
   {
     kind: 'DocumentOperation',
@@ -239,13 +241,13 @@ export const WORKFLOW_NODE_CATALOG_DEFINITIONS: readonly WorkflowNodeCatalogDefi
     kind: 'SendMessage',
     title: '发送消息',
     description: '按需连接飞书、企业微信、钉钉等消息渠道',
-    group: '插件'
+    group: '人工协作'
   },
   {
     kind: 'SendEmail',
     title: '发送邮件',
     description: '按需选择企业邮箱连接并发送邮件',
-    group: '插件'
+    group: '人工协作'
   },
   {
     kind: 'ArtifactExecution',

@@ -5,13 +5,17 @@ import {
   marketWorkflowEditorPath,
   marketWorkflowsPath
 } from '../shared/menu/marketRoutes';
+import { createTenantConsoleRoutes } from '@keeco/plugins/tenant-console/client/routes';
+import { createPlatformConsoleRoutes } from '@keeco/plugins/platform-console/client/routes';
 import { router } from './routes';
 import { SettingsCenter } from './settings/SettingsCenter';
-import { resolveManagementRoute } from '../shared/menu/resolve';
+import { resolveManagementRoute } from './workspace/menu/resolve';
 
 describe('application routes', () => {
   it('keeps the legacy source-import link inside the agent route in the management console', () => {
-    const routes = router.routes;
+    const routes = [createTenantConsoleRoutes(), createPlatformConsoleRoutes()].flatMap(
+      ({ paths, element, pages }) => paths.map((path) => ({ path, element, children: pages }))
+    );
     const legacy = matchRoutes(routes, '/tenant/agent/sorcestudio')?.at(-1)?.route.element as {
       props?: { to?: string };
     };

@@ -10,6 +10,7 @@ interface ManagementScopePromptProps {
   current?: ManagementScope;
   busy: boolean;
   error?: string;
+  unavailable?: string;
   recovery?: ReactNode;
   inline?: boolean;
   onCancel: () => void;
@@ -23,6 +24,7 @@ export function ManagementScopePrompt({
   current,
   busy,
   error,
+  unavailable,
   recovery,
   inline,
   onCancel,
@@ -50,6 +52,7 @@ export function ManagementScopePrompt({
     ? interfaceCopy('切换管理范围')
     : interfaceCopy('进入{{v0}}', { v0: interfaceCopy(scopeName) });
   if (error) title = interfaceCopy('暂时无法进入管理');
+  else if (unavailable) title = interfaceCopy('控制台暂不可用');
   else if (retry) title = interfaceCopy('暂无{{v0}}权限', { v0: interfaceCopy(scopeName) });
   const action = retry
     ? interfaceCopy('重新读取授权')
@@ -67,7 +70,10 @@ export function ManagementScopePrompt({
     else if (selected) onChoose(selected);
   }
   const content = error ? (
-    <StatusNotice tone="error">{interfaceCopy(error)}</StatusNotice>
+    <div className="management-credential-fields">
+      <StatusNotice tone="error">{interfaceCopy(error)}</StatusNotice>
+      {recovery}
+    </div>
   ) : !scopes ? (
     <ContentState
       busy
@@ -76,11 +82,13 @@ export function ManagementScopePrompt({
   ) : !scopes.length ? (
     <div className="management-credential-fields">
       <StatusNotice tone="warning" role="status">
-        {interfaceCopy(
-          scopeName === '平台管理'
-            ? '当前账号没有平台管理授权。如需使用此功能，请联系平台管理员。'
-            : '当前账号没有此范围的管理授权。如需使用此功能，请联系管理员。'
-        )}
+        {unavailable
+          ? interfaceCopy(unavailable)
+          : interfaceCopy(
+              scopeName === '平台管理'
+                ? '当前账号没有平台管理授权。如需使用此功能，请联系平台管理员。'
+                : '当前账号没有此范围的管理授权。如需使用此功能，请联系管理员。'
+            )}
       </StatusNotice>
       {recovery}
     </div>

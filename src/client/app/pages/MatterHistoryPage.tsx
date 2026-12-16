@@ -46,8 +46,14 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
     return (
       <ContentState
         layout="fill"
-        title={interfaceCopy('历史记录链接不完整。')}
-        actions={<Link to={back}>{interfaceCopy('返回历史事项')}</Link>}
+        title={interfaceCopy('无法打开事项')}
+        description={interfaceCopy('历史记录链接不完整。')}
+        actions={
+          <>
+            <Link to="/">{interfaceCopy('返回会话')}</Link>
+            <Link to={back}>{interfaceCopy('返回历史事项')}</Link>
+          </>
+        }
       />
     );
   if (status !== 'authenticated')

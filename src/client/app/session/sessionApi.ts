@@ -15,6 +15,7 @@ import { type OfficeDocument } from '@keeco/shared/api/types/office';
 
 import type {
   SessionDocumentReference,
+  SessionRecoveryRequest,
   SessionExecutionOptions,
   SessionResourceLink
 } from '@keeco/contracts';
@@ -133,6 +134,7 @@ export interface SessionSubmitInputRequest {
   modelId?: string;
   agentId?: string;
   agentInstallationId?: string;
+  agentInstallationRevisionId?: string;
   externalAgent?: import('@keeco/contracts').ExternalAgentSelection;
   externalProjectGrantId?: string;
   agentDebug?: import('@keeco/contracts').AgentSessionDebugReference;
@@ -275,6 +277,13 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
       mode,
       expectedRevision
     });
+  }
+
+  function changeRunRetryModel(
+    runId: string,
+    input: { sessionId: string; attemptId: string; modelId: string }
+  ): Promise<{ modelId: string }> {
+    return apiCommand(`${BASE}/runs/${encodeURIComponent(runId)}/retry-model`, input);
   }
 
   const replyFeedbackPath = (sessionId: string, itemId: string) =>
@@ -573,7 +582,13 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
   }
 
   function listSessions(
-    options: { cursor?: string; limit?: number; runningOnly?: boolean; signal?: AbortSignal } = {}
+    options: {
+      cursor?: string;
+      limit?: number;
+      historyOnly?: boolean;
+      runningOnly?: boolean;
+      signal?: AbortSignal;
+    } = {}
   ): Promise<{
     sessions: SessionSummary[];
     nextCursor?: string;
@@ -581,6 +596,7 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
     return apiGet<{ sessions: SessionSummary[]; nextCursor?: string }>(`${BASE}/sessions`, {
       ...(options.signal ? { signal: options.signal } : {}),
       query: {
+        ...(options.historyOnly ? { historyOnly: 'true' } : {}),
         ...(options.runningOnly ? { runningOnly: 'true' } : {}),
         ...(options.cursor ? { cursor: options.cursor } : {}),
         ...(options.limit ? { limit: String(options.limit) } : {})
@@ -904,13 +920,7 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
   /** Restore this session's effective conversation, without creating a branch. */
   function recoverSessionConversation(
     sessionId: string,
-    input: {
-      inputSeq: number;
-      expectedRevision: number;
-      expectedControlRevision: number;
-      expectedPolicyRevision: number;
-      expectedEventHead: number;
-    }
+    input: SessionRecoveryRequest
   ): Promise<import('./types').SessionRecoveryView> {
     return apiCommand(BASE + '/sessions/' + encodeURIComponent(sessionId) + '/recovery', input);
   }
@@ -927,6 +937,7 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
     createEmptySession,
     getRunApprovalMode,
     changeRunApprovalMode,
+    changeRunRetryModel,
     getReplyFeedback,
     saveReplyFeedback,
     getSessionSkillUpgrade,
@@ -973,6 +984,7 @@ export const {
   createEmptySession,
   getRunApprovalMode,
   changeRunApprovalMode,
+  changeRunRetryModel,
   getReplyFeedback,
   saveReplyFeedback,
   getSessionSkillUpgrade,

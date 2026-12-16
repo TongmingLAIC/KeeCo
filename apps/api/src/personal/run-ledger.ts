@@ -2,6 +2,7 @@ import { ownerItemSessionOwnedTools } from '../owner-item-tools.js';
 import { localizedAssetField } from '@keeco/contracts';
 import { createSkillMetadataSource, sessionCompactionEvents } from '@keeco/execution-plane';
 import { newEntityId } from '@keeco/ids';
+import { applyMonitorTimingSchema, migrateLegacyDecisionHistory } from '@keeco/local-schema';
 import { createLocalFileModelInputValidator } from '../local-file-model-input.js';
 import {
   SessionEvidenceReader,
@@ -20,6 +21,8 @@ import {
   nativeCurrentRunContext,
   nativeSessionHistoryContext,
   officeEvidenceAuthorizer,
+  officeRunEvidenceAuthorizer,
+  workflowDecisionFor,
   withCoreMemoryEvidence
 } from '@keeco/execution-plane';
 import { ModuleResolver } from '@keeco/harness';
@@ -29,11 +32,7 @@ import {
   ProviderCredentialResolver,
   createAssemblyModelCapacity
 } from '@keeco/model-gateway';
-import {
-  HumanDecisions,
-  SqlRunToolApprovalPort,
-  type LocalRunLedger
-} from '@keeco/plugin-platform';
+import { SqlRunToolApprovalPort, type LocalRunLedger } from '@keeco/plugin-platform';
 import { localRunLedger } from '../local-run-ledger.js';
 import { isDataSelection } from '@keeco/plugins/data';
 import { SessionPreviewHub } from '@keeco/plugins/sessions';
@@ -82,12 +81,12 @@ export async function composeRunLedger(d: SessionPluginsScope) {
   let localRuns: {
     runs: NonNullable<typeof d.runtime.context.personalLocalRuns>;
     ledger: LocalRunLedger;
-    humanDecisions: HumanDecisions;
     governedProviders: Set<string>;
     applyCatalogRoutes: () => Promise<void>;
     previewHub: SessionPreviewHub;
   } | null = null;
   if (options.admissionRuns === true && d.runtime.context.personalLocalRuns) {
+    await applyMonitorTimingSchema(d.database);
     const runs = d.runtime.context.personalLocalRuns;
     const localLedger = d.localFolderRunLedger ?? localRunLedger(d.database);
     const validateNativeFileModelInputs = createLocalFileModelInputValidator({
@@ -125,15 +124,7 @@ export async function composeRunLedger(d: SessionPluginsScope) {
         return (await delegation.peer?.materialOrder(run)) ?? null;
       }
     });
-    const humanDecisions = new HumanDecisions(
-      sqliteEngine(d.database),
-      runs.store,
-      undefined,
-      'local-owner',
-      d.database
-    );
-    await humanDecisions.initialize();
-    d.runtime.harness.registerDecisionProvider(humanDecisions.provider);
+    await migrateLegacyDecisionHistory(d.database);
     if (secrets !== null) {
       // The process capability registry supplies the Cordis-owned builtins.
       // Session persistence and the model gateway share the same local owner.
@@ -199,16 +190,20 @@ export async function composeRunLedger(d: SessionPluginsScope) {
       });
       const connected = await d.connectedModels.list(actor);
       d.localPluginModelClient = client;
+      const checkPeer = async <T extends { id: string; tenantId: string }>(run: T | null) => {
+        if (run) await delegation.peer?.assertRun(run.id, run.tenantId);
+        return run;
+      };
       const registration = catalogRouteRegistration(
         providers,
         client,
         invocation,
         nativeCurrentRunContext(
           {
-            getRun: async (id) => {
-              const run = await runs.store.getRun(id);
-              if (run) await delegation.peer?.assertRun(run.id, run.tenantId);
-              return run;
+            getRun: (id) => runs.store.getRun(id).then(checkPeer),
+            createContextReader: (id) => {
+              const read = runs.store.createRunContextReader(id);
+              return () => read().then(checkPeer);
             },
             revalidateSessionRun: (id) => runs.store.revalidateSessionRun!(id),
             withBindingCommitGuard: withLocalBindingCommitGuard
@@ -261,7 +256,6 @@ export async function composeRunLedger(d: SessionPluginsScope) {
     localRuns = {
       runs,
       ledger: localLedger,
-      humanDecisions,
       governedProviders,
       applyCatalogRoutes,
       previewHub
@@ -330,7 +324,6 @@ export async function composeRunLedger(d: SessionPluginsScope) {
       release: (close) => app.addHook('onClose', close),
       durable: {
         sessions: sessions.store,
-        decisions: humanDecisions,
         orchestrator: {
           ledger: localLedger,
           preview: createPersonalLocalSessionPreviewPort({ hub: previewHub, runs: runs.store }),
@@ -362,7 +355,14 @@ export async function composeRunLedger(d: SessionPluginsScope) {
             ...(d.restoreBrowserPage ? { restoreBrowserPage: d.restoreBrowserPage } : {}),
             ...(d.localConnectionPreparation ? { preparation: d.localConnectionPreparation } : {}),
             maxConcurrentRuns: config.runtime.maxConcurrentAttempts,
-            onReleased: sessionKick,
+            onReleased: (runId) => {
+              void d
+                .releaseComputerRun?.(runId)
+                .catch((err: unknown) =>
+                  app.log.warn({ err }, 'Failed to release live desktop control')
+                );
+              sessionKick();
+            },
             onCapacityAvailable: sessionKick,
             plainReplyContinuation: async (runId) => d.revisionTasks?.plainReplyContinuation(runId),
             completionGuard: async (runId) => {
@@ -416,7 +416,6 @@ export async function composeRunRouting(
     const {
       runs,
       ledger: localLedger,
-      humanDecisions,
       governedProviders,
       applyCatalogRoutes,
       previewHub
@@ -437,6 +436,7 @@ export async function composeRunRouting(
         workerId: newEntityId(),
         sandbox: sandboxLane,
         graph: {
+          workflowDecision: workflowDecisionFor(d.runtime.harness),
           sandbox,
           pins: d.localAgents.pins,
           debug: d.localAgents.debug,
@@ -489,7 +489,6 @@ export async function composeRunRouting(
             ? createSkillMetadataSource(sqliteEngine(d.database)).describe(tenantId, ids)
             : new Map()
       },
-      waitingForDecision: (runId) => humanDecisions.waiting(runId),
       ledger: localLedger,
       runs: runs.store,
       // F01.5 adoption scan: ONLY the ledger's bridge-recoverable face —
@@ -497,32 +496,29 @@ export async function composeRunRouting(
       // which is exactly the set adoption exists to re-find.
       scanRecoverable: (limit) => localLedger.scanBridgeRecoverableRunIds({ limit }),
       generation: () => d.runtime.harness.activeGeneration ?? null,
+      sessionPersistence: () => d.runtime.harness.activeSessionPersistence(),
       agentOptionsOf: async (binding) => {
         const services = catalogServices.get();
         const actor = await actorResolution.resolve();
-        if (!services || !actor || !secrets || !binding.model) return null;
+        if (!binding.model) return null;
+        if (!services || !actor || !secrets || actor.tenantId !== binding.principal.tenantId)
+          return undefined;
+        const options = await boundModelToAgentOptions(
+          binding.model,
+          services.catalog,
+          actor.tenantId
+        );
+        if (!options) return null;
         const providerId = binding.model.providerId;
-        if (!governedProviders.has(providerId)) {
-          // Same whole-set application as the catalog hook — and the same
-          // honest answer when the provider has since been deleted: null, so
-          // the run stays unrouteable instead of dispatching into no route.
-          await applyCatalogRoutes();
-          if (!governedProviders.has(providerId)) return null;
-        }
-        return boundModelToAgentOptions(binding.model, services.catalog, actor.tenantId);
+        if (!governedProviders.has(providerId)) await applyCatalogRoutes();
+        // A temporary route gap (including a disconnected peer) does not invalidate a seal.
+        return governedProviders.has(providerId) ? options : undefined;
       },
       onRoute: (runId, outcome, note) => {
         const line = `personal-local bridge route ${runId}: ${outcome}${note === undefined ? '' : ` (${note})`}`;
         if (outcome === 'refused') app.log.warn(line);
         else app.log.info(line);
       }
-    });
-    // F01.5 restart adoption, ONCE at startup: re-loads every durable fact
-    // per nominee before any side effect (the scan itself starts nothing).
-    // Hosts without a vault still leave nominees unrouted; no legacy fallback.
-    d.product.humanDecisions({
-      decisions: humanDecisions,
-      wake: (runId) => router.route(runId)
     });
     d.bridge = { orchestrator, router, previewHub };
   }
@@ -689,6 +685,21 @@ export async function composeRunRouting(
   });
   if (runsLedger && sessionMessages) {
     const lineage = { runs: runsLedger.store, reader: () => d.localSessionEvidence! };
+    const officeSource = d.sessionDocuments
+      ? officeEvidenceAuthorizer(
+          null,
+          d.sessionDocuments,
+          officeUseAuthorizer(sqliteEngine(d.database)),
+          documentAccess,
+          runsLedger.store,
+          d.sessionAttachments.metadata,
+          d.localOfficeCatalogReader
+        )
+      : undefined;
+    const officeOwner =
+      d.sessionDocuments && officeSource
+        ? officeRunEvidenceAuthorizer(null, d.sessionDocuments, runsLedger.store, officeSource)
+        : undefined;
     const officeMaintenance = d.sessionDocuments
       ? createLocalOfficeMaintenanceAuthorizer({
           db: d.database,
@@ -745,17 +756,7 @@ export async function composeRunRouting(
       authorizeSources: withDataHistoryEvidence(
         withOfficeHistoryEvidence(
           withCoreMemoryEvidence(
-            d.sessionDocuments
-              ? officeEvidenceAuthorizer(
-                  null,
-                  d.sessionDocuments,
-                  officeUseAuthorizer(sqliteEngine(d.database)),
-                  documentAccess,
-                  runsLedger.store,
-                  d.sessionAttachments.metadata,
-                  d.localOfficeCatalogReader
-                )
-              : async (_run, evidence) => evidence.map(() => 'unsupported' as const),
+            officeSource ?? (async (_run, evidence) => evidence.map(() => 'unsupported' as const)),
             () => d.localMemory?.provider ?? null,
             lineage
           ),
@@ -780,7 +781,12 @@ export async function composeRunRouting(
     d.runtime.context.effect(
       () =>
         d.runtime.agentContext.addInputGuard(
-          officeHistoryInputGuard(runsLedger.store, () => d.localSessionEvidence, lineage)
+          officeHistoryInputGuard(
+            runsLedger.store,
+            () => d.localSessionEvidence,
+            lineage,
+            officeOwner
+          )
         ),
       'local-office-history-input'
     );

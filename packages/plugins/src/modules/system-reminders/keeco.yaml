@@ -1,0 +1,77 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: reminders
+  version: 1.0.0
+  icon: icon.svg
+  title: 提醒事项
+  description: 读取系统“提醒事项”里的条目，也可以替你新建一条到点提醒的事项。每次读取和新建都要你在手机上确认，并且先由你在系统里允许访问提醒事项。
+  purpose: tasks
+  section: builtin
+  i18n:
+    en:
+      title: Reminders
+      description: 'Reads items from the system Reminders app and can create a reminder that alerts you at a set time. You confirm each read and each new reminder on the phone, after allowing access to Reminders in the system.'
+  tags:
+    zh-CN:
+      - 提醒事项
+    en:
+      - Reminders
+spec:
+  patches:
+    insert:
+      - id: keeco-system-reminders
+        name: '@keeco/plugins/reminders'
+  platforms: [ios]
+  operations:
+    reminders.read:
+      kind: application
+      entry: keeco-system-reminders
+      version: 1.0.0
+      title: 读取提醒事项
+
+      description: 列出系统“提醒事项”里的条目，每次读取都由你在手机上确认。
+
+      operation: reminders.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/reminders.read
+      permissions:
+        device:
+          resourceType: device
+          action: reminders.read
+    reminder.create:
+      kind: application
+      entry: keeco-system-reminders
+      version: 1.0.0
+      title: 新建提醒事项
+
+      description: 在系统“提醒事项”里新建一条，由你在手机上确认。
+
+      operation: reminder.create
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/reminder.create
+      permissions:
+        device:
+          resourceType: device
+          action: reminder.create
+    reminder.complete:
+      kind: application
+      entry: keeco-system-reminders
+      version: 1.0.0
+      title: 完成提醒事项
+
+      description: 把一条提醒事项标为已完成，由你在手机上确认。
+
+      operation: reminder.complete
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/reminder.complete
+      permissions:
+        device:
+          resourceType: device
+          action: reminder.complete

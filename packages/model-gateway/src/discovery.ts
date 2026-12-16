@@ -3,9 +3,13 @@ import { PROVIDER_MODEL_CAPABILITIES, type ProviderModelCapability } from '@keec
 import {
   connectionModelService,
   connectionModelServiceRoute,
-  connectionModelServiceSetup
+  connectionModelServiceSetup,
+  matchModelServiceRoute,
+  modelServiceBinding,
+  modelServiceRoutesForEndpoint
 } from '@keeco/contracts/omniroute/model-service-setup';
 import {
+  adapterAuthentication,
   modelApiKeyHeaders,
   modelDirectoryProtocols,
   modelProtocolAuthentication,
@@ -15,6 +19,7 @@ import {
   type ModelProviderFoundationModel,
   type ModelProviderModelDirectory,
   type ModelProviderQueryProtocol,
+  type ModelProviderQueryResult,
   type ModelProviderSpendSnapshot,
   type ModelServiceQuery
 } from '@keeco/contracts/model-service-interfaces';
@@ -22,16 +27,23 @@ import {
   normalizedProviderEndpoint,
   runtimeProviderBase
 } from '@keeco/contracts/provider-endpoint';
+import { decodeUtf8Bytes } from '@keeco/contracts/utf8';
+import { modelAdapterSource } from '@keeco/model-adapters/model-services/compile';
+import { runModelAdapter } from '@keeco/model-adapters/providers/adapter-sandbox';
+import { MODEL_ADAPTER_MAX_BYTES } from '@keeco/contracts/model-operation-schema';
+import { readResponseLimited } from '@keeco/model-adapters/providers/http';
 import type { ModelCatalogStore } from './catalog/port.js';
 import type {
   CatalogActor,
   DiscoveredModel,
+  ModelProviderTransportOptions,
   ProtocolCheckRecord,
   ProviderRecord,
   ProviderProbePort
 } from './catalog/types.js';
 import { CatalogError, providerDiscoveryProtocol } from './catalog/types.js';
 import { ProviderCredentialResolver } from './credentials.js';
+import { readProviderAdministration } from './provider-administration.js';
 
 type FetchLike = typeof fetch;
 
@@ -134,11 +146,70 @@ function declaredCapabilities(metadata: Record<string, unknown>): ProviderModelC
   });
 }
 
-function headersFor(protocol: string, method: ProbeSpec['method'], key: string) {
+function headersFor(protocol: string, method: ProbeSpec['method'], key: string, auth?: 'bearer') {
   return {
-    ...modelApiKeyHeaders(modelProtocolAuthentication(protocol), key),
+    ...modelApiKeyHeaders(modelProtocolAuthentication(protocol, auth), key),
     ...modelProtocolHeaders(protocol),
     ...(method === 'POST' ? { 'content-type': 'application/json' } : {})
+  };
+}
+
+function adapterDirectory(
+  provider: ProviderRecord,
+  language: LanguageProtocol,
+  signal: AbortSignal
+) {
+  const route = matchModelServiceRoute(provider.baseUrl, language, provider.tenantId);
+  const binding = modelServiceBinding(provider);
+  if (binding?.state === 'unavailable' || binding?.state === 'changed')
+    throw new CatalogError('modelhub_conflict', 409, '模型服务已变更，请重新配置连接。');
+  if (
+    !route &&
+    binding &&
+    modelServiceRoutesForEndpoint(binding.id, binding.endpoint, provider.tenantId).some(
+      (candidate) => candidate.adapter?.directoryPath
+    )
+  )
+    throw new CatalogError('modelhub_protocol_unsupported', 422, '请选择此连接声明的语言协议。');
+  if (!route?.adapter) return;
+  const assertPinned = () => {
+    if (
+      provider.status !== 'active' ||
+      !provider.modelService?.digest ||
+      connectionModelService(provider)?.service.digest !== provider.modelService.digest
+    )
+      throw new CatalogError(
+        'modelhub_conflict',
+        409,
+        '模型适配器已变更或连接已停用，请检查连接。'
+      );
+  };
+  assertPinned();
+  const { directoryPath, authentication } = route.adapter;
+  if (!directoryPath) return;
+  const source = modelAdapterSource(route);
+  const discovery = route.modelService.discovery;
+  if (
+    !source ||
+    discovery.mode !== 'list' ||
+    discovery.protocol !== 'openai.models' ||
+    discovery.endpoint !== route.modelService.endpoint
+  )
+    throw new CatalogError('modelhub_protocol_unsupported', 422, '模型目录适配器不可用。');
+  return {
+    path: directoryPath,
+    authentication: adapterAuthentication(authentication),
+    assertPinned,
+    async decode(response: Response) {
+      if (!response.ok) {
+        await response.body?.cancel();
+        return null;
+      }
+      const bytes = await readResponseLimited(response, MODEL_ADAPTER_MAX_BYTES);
+      const body: unknown = JSON.parse(decodeUtf8Bytes(bytes));
+      assertPinned();
+      return runModelAdapter(source, 'directory', { body }, signal);
+    }
   };
 }
 
@@ -313,7 +384,7 @@ function parseSpendSnapshot(
 type GatewayQueryProtocol = {
   [
     P in ModelProviderQueryProtocol
-  ]: (typeof modelProviderQueryProtocols)[P]['execution'] extends 'gateway' ? P : never;
+  ]: (typeof modelProviderQueryProtocols)[P]['credentialPurpose'] extends 'inference' ? P : never;
 }[ModelProviderQueryProtocol];
 
 /** The gateway sends one unpaginated GET that carries only the declared API key. */
@@ -355,7 +426,7 @@ const gatewayQueries: {
   }
 };
 
-export interface ProviderProbeOptions {
+export interface ProviderProbeOptions extends ModelProviderTransportOptions {
   readonly store: ModelCatalogStore;
   readonly credentials: ProviderCredentialResolver;
   readonly fetchImpl: FetchLike;
@@ -375,9 +446,10 @@ export type { DiscoveredModel } from './catalog/types.js';
  * catalog service accepts any conforming object.
  */
 export class ProviderProbe implements ProviderProbePort {
-  private readonly fetchImpl: FetchLike;
-  constructor(private readonly options: ProviderProbeOptions) {
-    this.fetchImpl = options.fetchImpl;
+  constructor(private readonly options: ProviderProbeOptions) {}
+
+  get supportsAdministration() {
+    return !!globalThis.crypto?.subtle;
   }
 
   async discoverModels(
@@ -386,6 +458,8 @@ export class ProviderProbe implements ProviderProbePort {
     onPage?: (size: number) => void
   ): Promise<DiscoveredModel[]> {
     const language = providerDiscoveryProtocol(provider, protocol);
+    const signal = AbortSignal.timeout(this.options.timeoutMs ?? 15_000);
+    const adapter = adapterDirectory(provider, language, signal);
     const endpoint = normalizedProviderEndpoint(provider.baseUrl) ?? provider.baseUrl;
     const base = runtimeProviderBase(language, endpoint);
     const registered =
@@ -412,24 +486,39 @@ export class ProviderProbe implements ProviderProbePort {
         ? discovery.baseUrl
         : endpoint;
     const directoryBase = runtimeProviderBase(directoryProtocol, directoryEndpoint);
-    const url = new URL(directoryBase + directory.path);
+    const url = new URL(adapter ? endpoint + adapter.path : directoryBase + directory.path);
     const reportsRouteCapabilities =
-      directoryBase === base && directoryProtocol === (registered?.protocol ?? language);
+      !!adapter ||
+      (directoryBase === base && directoryProtocol === (registered?.protocol ?? language));
     const credential = this.options.credentials.resolve(provider);
-    const headers = headersFor(directoryProtocol, directory.method, credential);
-    const signal = AbortSignal.timeout(this.options.timeoutMs ?? 15_000);
+    const headers = adapter
+      ? modelApiKeyHeaders(adapter.authentication, credential)
+      : headersFor(
+          directoryProtocol,
+          directory.method,
+          credential,
+          registered && 'wire' in registered ? registered.wire?.authentication : undefined
+        );
     const models = new Map<string, DiscoveredModel>();
     const visited = new Set<string>();
     while (true) {
-      const { json } = await this.fetchJson(url.href, {
-        method: directory.method,
-        headers,
-        redirect: 'error',
-        signal
-      });
+      const { json } = await this.fetchJson(
+        provider,
+        url.href,
+        { method: directory.method, headers, redirect: 'error', signal },
+        adapter?.decode
+      );
+      adapter?.assertPinned();
       const payload = record(json);
       const list = gemini ? payload.models : (payload.data ?? json);
-      if (!Array.isArray(list))
+      if (
+        !Array.isArray(list) ||
+        (adapter &&
+          list.some((entry) => {
+            const id = record(entry).id;
+            return typeof id !== 'string' || !id.trim() || id.length > 256;
+          }))
+      )
         throw new CatalogError('modelhub_unavailable', 502, '供应商返回的模型列表格式无效。');
       onPage?.(list.length);
       // A sibling directory identifies available models, while capabilities belong to the inference endpoint.
@@ -452,24 +541,71 @@ export class ProviderProbe implements ProviderProbePort {
 
   async readProviderQuery(
     provider: ProviderRecord,
-    query: ModelServiceQuery
-  ): Promise<ModelProviderSpendSnapshot | ModelProviderModelDirectory> {
+    query: ModelServiceQuery,
+    administration?: Parameters<NonNullable<ProviderProbePort['readProviderQuery']>>[2]
+  ): Promise<ModelProviderQueryResult> {
+    const registered = connectionModelService(provider);
+    const declared =
+      registered &&
+      [...registered.service.modelQueries, ...registered.service.usageQueries].find(
+        (entry) =>
+          entry.id === query.id &&
+          entry.protocol === query.protocol &&
+          entry.version === query.version &&
+          entry.endpoint === query.endpoint &&
+          entry.baseUrl === query.baseUrl &&
+          entry.credential.id === query.credential.id
+      );
+    if (
+      !registered ||
+      !declared ||
+      provider.status !== 'active' ||
+      modelServiceBinding(provider)?.state !== 'registered' ||
+      declared.credential.kind !== modelProviderQueryProtocols[declared.protocol].credentialKind ||
+      declared.credential.purpose !==
+        modelProviderQueryProtocols[declared.protocol].credentialPurpose
+    )
+      throw new CatalogError('modelhub_protocol_unsupported', 422, '此查询需要有效的供应商注册。');
+    if (administration) {
+      if (!this.supportsAdministration)
+        throw new CatalogError('modelhub_unavailable', 503, '当前宿主不支持管理查询。');
+      const codec = modelProviderQueryProtocols[declared.protocol];
+      if (
+        codec.credentialPurpose !== 'administration' ||
+        declared.endpoint === registered.endpoint.id ||
+        declared.baseUrl !== codec.administrationBaseUrl
+      )
+        throw new CatalogError('modelhub_protocol_unsupported', 422, '此接口不接受管理凭据。');
+      const signal = AbortSignal.timeout(this.options.timeoutMs ?? 15_000);
+      return readProviderAdministration(
+        provider.id,
+        declared.id,
+        codec,
+        administration.request,
+        async (url, init) => {
+          await administration.assertCurrent();
+          // Private network grants for inference never authorize a management endpoint.
+          const { json } = await this.fetchJson(
+            null,
+            url,
+            { ...init, redirect: 'error', signal },
+            async (response) =>
+              JSON.parse(decodeUtf8Bytes(await readResponseLimited(response, 2 * 1024 * 1024)))
+          );
+          return json;
+        }
+      );
+    }
     const gateway = Object.hasOwn(gatewayQueries, query.protocol)
       ? gatewayQueries[query.protocol as GatewayQueryProtocol]
       : undefined;
     const codec = gateway?.codec;
-    const registered = connectionModelService(provider);
     // The gateway runs a query only on the endpoint the connection's own registration declares it.
     if (
       !gateway ||
       !codec ||
-      !registered ||
       query.endpoint !== registered.endpoint.id ||
-      query.baseUrl !== registered.endpoint.baseUrl ||
-      ![...registered.service.modelQueries, ...registered.service.usageQueries].some(
-        ({ id, protocol, baseUrl }) =>
-          id === query.id && protocol === query.protocol && baseUrl === query.baseUrl
-      )
+      query.baseUrl !== registered.endpoint.baseUrl
     )
       throw new CatalogError(
         'modelhub_protocol_unsupported',
@@ -477,6 +613,7 @@ export class ProviderProbe implements ProviderProbePort {
         '此查询接口需要对应的供应商连接。'
       );
     const { json } = await this.fetchJson(
+      provider,
       query.baseUrl + codec.path,
       {
         method: codec.method,
@@ -509,10 +646,16 @@ export class ProviderProbe implements ProviderProbePort {
     let upstreamRequestId: string | null = null;
     let networkFailure = false;
     try {
-      const response = await this.fetchImpl(url, {
+      const response = await this.providerFetch(provider)(url, {
         method: spec.method,
         redirect: 'error',
-        headers: headersFor(protocol, spec.method, credential),
+        headers: headersFor(
+          protocol,
+          spec.method,
+          credential,
+          matchModelServiceRoute(provider.baseUrl, protocol, provider.tenantId)?.wire
+            ?.authentication
+        ),
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
         signal: AbortSignal.timeout(this.options.timeoutMs ?? 15_000)
       });
@@ -541,22 +684,32 @@ export class ProviderProbe implements ProviderProbePort {
     });
   }
 
+  private providerFetch(provider: ProviderRecord): FetchLike {
+    return this.options.fetchForProvider?.(provider) ?? this.options.fetchImpl;
+  }
+
   private async fetchJson(
+    provider: ProviderRecord | null,
     url: string,
     init: RequestInit,
     decode: (response: Response) => Promise<unknown> = (response) => response.json()
   ): Promise<{ json: unknown; status: number }> {
     let response: Response;
     try {
-      response = await this.fetchImpl(url, {
+      const fetchImpl = provider ? this.providerFetch(provider) : this.options.fetchImpl;
+      response = await fetchImpl(url, {
         ...init,
         signal: init.signal ?? AbortSignal.timeout(this.options.timeoutMs ?? 15_000)
       });
-    } catch {
+    } catch (error) {
+      const denied =
+        error instanceof Error && 'code' in error && error.code === 'provider_permission_denied';
       throw new CatalogError(
         'modelhub_unavailable',
         502,
-        `provider endpoint unreachable: ${new URL(url).host}`
+        denied
+          ? '此供应商地址未获当前部署的出站授权。'
+          : `provider endpoint unreachable: ${new URL(url).host}`
       );
     }
     let json: unknown = null;

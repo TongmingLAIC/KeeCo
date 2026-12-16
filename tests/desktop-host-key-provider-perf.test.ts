@@ -164,6 +164,21 @@ function mockProxyTransport(request: HostControlTransport['request']) {
   return { request: vi.fn(request), close: vi.fn(async () => {}) };
 }
 
+it('accepts only the native computer helper name for this host', async () => {
+  const filename = process.platform === 'win32' ? 'computer-use.exe' : 'computer-use';
+  const nativeComputer = {
+    binaryPath: join(tmpdir(), 'native', filename),
+    controllerPid: process.pid,
+    sha256: 'a'.repeat(64)
+  };
+  const provider = new HostKeyProvider({
+    transport: { request: async () => ({ nativeComputer }), close: async () => undefined }
+  });
+  expect(await provider.nativeComputer()).toEqual(nativeComputer);
+  nativeComputer.binaryPath += '.other';
+  expect(await provider.nativeComputer()).toBeNull();
+});
+
 describe('HostKeyProvider agenda reminder dedup and proxy caching', () => {
   const dirs: string[] = [];
 
@@ -1033,11 +1048,13 @@ describe('HostKeyProvider agenda reminder dedup and proxy caching', () => {
     expect(routeCalls).toBe(3);
 
     // Network interface change (e.g. VPN connected) invalidates immediately.
+    const previousGeneration = provider.systemProxyGeneration;
     netDigest = 'en0=IPv4:10.0.0.2:0;utun4=IPv4:100.64.0.1:0';
     expect(await provider.resolveSystemProxy('https://api.example.com/d')).toEqual({
       proxyUrl: 'http://127.0.0.1:7894/'
     });
     expect(routeCalls).toBe(4);
+    expect(provider.systemProxyGeneration).toBeGreaterThan(previousGeneration);
     await provider.close();
   });
 });

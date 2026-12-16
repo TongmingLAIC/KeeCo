@@ -9,12 +9,13 @@ import { resolve } from 'node:path';
 import { randomBytes, createHash, createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { loadConfig, configSchema } from '@keeco/config';
+import { newEntityId } from '@keeco/ids';
 import { createPool } from '@keeco/storage';
 import { buildApp } from '../apps/api/src/app.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
-describePg('legacy application and Coding tokens in the assembled API', () => {
-  it('keeps original tokens usable after migration and upgrade, then enforces revocation', async () => {
+describePg('model grants in the assembled API', () => {
+  it('rejects purpose-only requests and unbound legacy credentials', async () => {
     const loaded = await loadConfig('.local/test-database.yaml');
     if (!loaded.database) throw Error('Test database required');
     const schema = `legacy_keys_${randomBytes(8).toString('hex')}`;
@@ -51,42 +52,21 @@ describePg('legacy application and Coding tokens in the assembled API', () => {
             headers: { cookie },
             payload: { name: `${purpose}-${scheme}`, purpose }
           });
-          expect(created.statusCode, created.body).toBe(201);
+          expect(created.statusCode).toBe(400);
           const token = `sk-tl-${randomBytes(32).toString('base64url')}`;
           const digest =
             scheme === 'legacy-sha256-hex'
               ? createHash('sha256').update(token).digest('hex')
               : `v2:${createHmac('sha256', pepper).update(token).digest('base64').replace(/=+$/, '')}`;
-          const { rows } = await pool.query(
-            'UPDATE gateway_api_keys SET token_hash=$1,hash_scheme=$2 WHERE token_hash=$3 RETURNING id',
-            [
-              digest,
-              scheme,
-              `v2:${createHash('sha256').update(created.json().token).digest('base64url')}`
-            ]
-          );
-          expect(rows).toHaveLength(1);
-          for (let attempt = 0; attempt < 2; attempt++) {
-            const authenticated = await api.app.inject({
-              url: '/api/gateway/v1/models',
-              headers: { authorization: `Bearer ${token}` }
-            });
-            expect(authenticated.statusCode, authenticated.body).toBe(200);
-          }
-          const upgraded = await pool.query(
-            'SELECT hash_scheme FROM gateway_api_keys WHERE id=$1',
-            [rows[0].id]
-          );
-          expect(upgraded.rows[0].hash_scheme).toBe('sha256-b64url');
           await pool.query(
-            "UPDATE gateway_api_keys SET status='revoked',revoked_at=now() WHERE id=$1",
-            [rows[0].id]
+            "INSERT INTO gateway_api_keys(id,tenant_id,name,token_preview,token_hash,hash_scheme) VALUES ($1,'tenant','test','masked',$2,$3)",
+            [newEntityId(), digest, scheme]
           );
-          const revoked = await api.app.inject({
+          const response = await api.app.inject({
             url: '/api/gateway/v1/models',
-            headers: { authorization: `Bearer ${token}` }
+            headers: { authorization: 'Bearer ' + token }
           });
-          expect(revoked.statusCode).toBe(401);
+          expect(response.statusCode).toBe(401);
         }
       }
     } finally {

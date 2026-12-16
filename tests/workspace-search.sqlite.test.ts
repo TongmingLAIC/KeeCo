@@ -10,7 +10,7 @@ import { SqliteDocumentStore, documentDigest } from '@keeco/document';
 import { openSqliteArtifactMetaStore } from '@keeco/artifacts';
 import { SqliteFileCatalog } from '@keeco/files';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
-import { SqliteWorkspaceSearch } from '../apps/api/src/workspace-search-sqlite.js';
+import { SqlSessionSearch } from '@keeco/session';
 import { registerWorkspaceSearchRoutes } from '../apps/api/src/workspace-search.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -27,7 +27,7 @@ async function world() {
   const actor = { tenantId: owner.tenantId, userId: owner.userId };
   const store = await openSqliteSessionStore(db);
   const projects = await openSqliteProjects(db);
-  const search = new SqliteWorkspaceSearch(db, 'personal');
+  const search = new SqlSessionSearch(projects, 'personal');
   const create = async (title: string, index = 0) => {
     const id = newEntityId();
     await store.createSession({

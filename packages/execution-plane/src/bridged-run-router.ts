@@ -3,6 +3,7 @@ import {
   routeBeforeHarness,
   type ExecutionBinding,
   type ExecutionInstructionProvider,
+  type RunRecord,
   type RunStore
 } from '@keeco/agent-runtime';
 import type { LocalRunLedger } from '@keeco/plugin-platform';
@@ -22,80 +23,20 @@ import {
   type SkillMetadataPort
 } from './session-advance.js';
 
-/**
- * The bridged run router both hosts drive: it claims a durable run onto the
- * harness bridge loop through the host's AgentRunOrchestrator and run ledger.
- *
- * What this router owns:
- *
- *  - R09.2: a sealed/bridge run whose model binding resolves to nothing on
- *    this host is refused TERMINALLY at routing (refuseQueuedRun,
- *    model_unavailable) — no process can ever serve it, so waiting would be a
- *    lie. A legacy-identity run with no resolution stays legacy.
- *  - Publication pinning: the ownership seals the run's OWN sealed
- *    publication when it has one, else the active generation's; a sealed
- *    publication the active generation cannot serve routes 'unrouted' — a
- *    visible recovery wait, never a legacy fallback and never
- *    a refusal (the sealing process may come back).
- *  - R09.5: a binding with skill pins (or an agent recipe) fails CLOSED when
- *    the instruction authority is absent or refuses — zero model requests,
- *    terminal refusal with the refusal's own reason.
- *  - F02.1 typed claim refusals branch on `detail.reason`, never on message
- *    text: writer-conflict means another holder's bridge loop owns the run
- *    ('bridge'), already-advancing means the legacy loop owns it (a
- *    bridge-sealed run cannot legally be there, so it waits 'unrouted'),
- *    wrong-publication and terminal wait/stop as 'unrouted', and 'not-found'
- *    is a ledger integrity problem that throws.
- *  - R01.3/F02.3: the accepted prompt is delivered as the run's first durable
- *    input AFTER the bridge claim; the orchestrator arms receipt-driven
- *    settlement on that delivery. Settlement writes through
- *    settleBridgedRun under the holder's immutable claim-time fence; a
- *    `run-not-running` block means the row is already terminal (a user
- *    cancel) and returns so the orchestrator releases cleanly;
- *    every other blocked verdict throws so the orchestrator retries with
- *    backoff instead of swallowing it.
- *
- * What deliberately stays OUT (each is its own later slice, never a silent
- * behavior): nothing of the run routing itself remains. US06 preview
- * publication is composition-side, not router-side — the orchestrator's
- * optional `preview` port now has a personal-local twin
- * (createPersonalLocalSessionPreviewPort in personal-local-execution.ts) that
- * the composition passes to the SAME orchestrator this router drives.
- *
- * Native session history context (this slice): the composition-built
- * NativeSessionHistoryContext (nativeSessionHistoryContext(store, composer))
- * rides the bridge start whenever the run carries a sessionContext — exactly
- * the API lane's pairing. Absent ⇒ the harness's own honest fallback: the
- * sealed sections render as their raw JSON, durable and complete, just not
- * projected through the history composer.
- *
- * Session skill-adoption writes (this slice): when the composition provides
- * the session event writer, a bridged run whose verified skill documents
- * were applied to a session-bound context leaves one idempotent
- * `skill.applied` timeline event per pinned revision — the same
- * recordSessionSkillAdoption fact the API lane registers, fired from the
- * harness's own onApplied hook (end of the agent setup, create AND resume —
- * the deterministic event id makes replay a no-op). Absent seam ⇒ no fact,
- * exactly like the API lane without its pool. A throwing write fails the
- * routing loudly rather than being swallowed: the adoption evidence is part
- * of the run's contract, not decoration.
- */
-
 /** One routing verdict — the same vocabulary the API's router returns. */
 export type BridgedRunRoute = RunPathSelection['path'] | 'unrouted';
 
 export interface BridgedRunRouterOptions {
-  /**
-   * The orchestrator the composition built over the host's harness bootstrap
-   * and LocalRunLedger (structural pick — the router drives exactly two
-   * methods).
-   */
-  readonly orchestrator: Pick<AgentRunOrchestrator, 'selectOrCreate' | 'deliver'>;
-  /**
-   * The host's run ledger (LocalRunLedger satisfies this structurally):
-   * receipt-driven bridged-run settlement under the writer fence.
-   */
-  readonly ledger: Pick<LocalRunLedger, 'settleBridgedRun'>;
+  readonly orchestrator: Pick<
+    AgentRunOrchestrator,
+    'selectOrCreate' | 'deliver' | 'canServeBinding'
+  >;
+  readonly ledger: Pick<
+    LocalRunLedger,
+    'settleBridgedRun' | 'resolveSessionForRun' | 'claimQueuedRun' | 'releaseWriter'
+  >;
+  readonly toolPreparation?: AgentRunStartInput['toolPreparation'];
+  readonly canServe?: (run: RunRecord) => boolean;
   /** Run facts and terminal refusal. */
   readonly runs: Pick<RunStore, 'getRun' | 'refuseQueuedRun'>;
   /**
@@ -111,20 +52,14 @@ export interface BridgedRunRouterOptions {
    */
   readonly generation: () => { readonly id: string; readonly publicationId: string } | null;
   /**
-   * Model resolution for the sealed binding (the host's model authority —
-   * the same directory+credentials the submission resolver and dispatch
-   * target use). Null = unresolvable on this host; combined with a sealed or
-   * bridge-kind run that is the R09.2 terminal refusal.
-   */
-  readonly waitingForDecision?: (runId: string) => Promise<boolean>;
-  /**
    * Whether the active generation can persist a bridged session. While it
    * cannot, a bridge-sealed run waits for an owner that can.
    */
   readonly sessionPersistence?: () => boolean;
+  /** Null means an invalid seal. Undefined leaves work for a ready host. */
   readonly agentOptionsOf: (
     binding: ExecutionBinding
-  ) => AgentOptions | null | Promise<AgentOptions | null>;
+  ) => AgentOptions | null | undefined | Promise<AgentOptions | null | undefined>;
   /**
    * Verified skill instruction documents for pinned bindings. The
    * ExecutionBindingAuthority the composition already built satisfies this
@@ -192,15 +127,45 @@ export function createBridgedRunRouter(options: BridgedRunRouterOptions): Bridge
       // must not change the routing outcome.
     }
   };
-  const refuse = async (runId: string, message: string): Promise<void> => {
-    const refusal = await options.runs.refuseQueuedRun(runId, new Date(), {
-      code: 'model_unavailable',
-      message
-    });
+  const refuse = async (
+    run: RunRecord,
+    ownership: AgentRunStartInput['ownership'],
+    message: string
+  ): Promise<void> => {
+    let refused = false;
+    if (run.status === 'pending') {
+      ({ refused } = await options.runs.refuseQueuedRun(run.id, new Date(), {
+        code: 'model_unavailable',
+        message
+      }));
+    } else if (run.status === 'running' && run.executionKind === 'harness' && run.binding) {
+      // Only the successor of this exact binding can fail an orphaned run.
+      const claim = await options.ledger.claimQueuedRun(ownership, {
+        expectedExecution: {
+          generation: run.leaseGeneration,
+          bindingDigest: run.binding.closureDigest
+        }
+      });
+      if (claim.claimed) {
+        try {
+          const verdict = await options.ledger.settleBridgedRun(run.id, {
+            output: null,
+            failureCode: 'recovery_unavailable',
+            failureMessage: message,
+            forceFailure: true,
+            abandonUnresolved: true,
+            writerFence: claim.fence
+          });
+          refused = verdict.settled;
+        } finally {
+          await options.ledger.releaseWriter({ ...ownership, writerFence: claim.fence });
+        }
+      }
+    }
     note(
-      runId,
-      'refused',
-      `terminal refusal (${refusal.refused ? 'applied' : 'no longer pending'}): ${message}`
+      run.id,
+      refused ? 'refused' : 'unrouted',
+      refused ? `terminal refusal (applied): ${message}` : 'run was not claimed for refusal'
     );
   };
   // Receipt-driven settlement — the same callback
@@ -214,8 +179,8 @@ export function createBridgedRunRouter(options: BridgedRunRouterOptions): Bridge
       ...(context.failureRetryCount === undefined
         ? {}
         : { failureRetryCount: context.failureRetryCount }),
-      ...(context.controlFailure ? { failureMessage: context.controlFailure } : {}),
-      forceFailure: !!context.controlFailure,
+      ...(context.controlFailure === undefined ? {} : { failureMessage: context.controlFailure }),
+      forceFailure: context.controlFailure !== undefined,
       writerFence: context.writerFence
     });
     if (!verdict.settled) {
@@ -239,7 +204,6 @@ export function createBridgedRunRouter(options: BridgedRunRouterOptions): Bridge
         note(runId, 'unrouted', 'run row missing at routing');
         return 'unrouted';
       }
-      if (await options.waitingForDecision?.(runId)) return 'unrouted';
       const sealed = run.composition?.publicationId ?? null;
       const bridgeSealed = run.executionKind === 'harness';
       // Sealed-publication wait FIRST (mirroring the API lane's order): a run
@@ -260,33 +224,58 @@ export function createBridgedRunRouter(options: BridgedRunRouterOptions): Bridge
       if (driverRoute) return driverRoute;
       if (bridgeSealed && options.sessionPersistence && !options.sessionPersistence())
         return 'unrouted';
+      if (!generation) {
+        note(runId, bridgeSealed ? 'unrouted' : 'legacy', 'no active harness generation');
+        return bridgeSealed ? 'unrouted' : 'legacy';
+      }
+      if (
+        (run.binding && !options.orchestrator.canServeBinding(run.binding)) ||
+        options.canServe?.(run) === false
+      ) {
+        note(runId, 'unrouted', 'waiting for a host with the required session capabilities');
+        return 'unrouted';
+      }
+      const mapping =
+        run.status === 'running' && bridgeSealed
+          ? await options.ledger.resolveSessionForRun(runId)
+          : null;
+      const publicationId = sealed ?? generation.publicationId;
+      if (
+        run.status === 'running' &&
+        bridgeSealed &&
+        (!mapping || mapping.tenantId !== run.tenantId || mapping.publicationId !== publicationId)
+      ) {
+        note(runId, 'unrouted', 'no matching runtime session on this publication');
+        return 'unrouted';
+      }
+      const ownership: AgentRunStartInput['ownership'] = {
+        tenantId: run.tenantId,
+        conversationId: mapping?.conversationId ?? `${prefix}:${runId}`,
+        runId,
+        runtimeSessionId: mapping?.runtimeSessionId ?? `${prefix}-${runId}`,
+        ...(mapping?.parentSessionId !== undefined
+          ? { parentSessionId: mapping.parentSessionId }
+          : {}),
+        publicationId,
+        generationId: generation.id,
+        createdAt: mapping?.createdAt ?? run.createdAt.toISOString()
+      };
       const agentOptions = run.binding ? await options.agentOptionsOf(run.binding) : null;
+      if (agentOptions === undefined) {
+        note(runId, 'unrouted', 'model authority not ready');
+        return 'unrouted';
+      }
       if (!agentOptions) {
-        // R09.2: a durable condition, not a topology one — for a sealed or
-        // bridge-kind run no process can ever serve this binding.
         if (sealed !== null || bridgeSealed) {
           await refuse(
-            runId,
-            `run ${runId} has a sealed composition but no resolvable model binding on this host; refused at routing (R09.2)`
+            run,
+            ownership,
+            `run ${runId} has no resolvable sealed model binding (R09.2)`
           );
           return 'unrouted';
         }
-        note(
-          runId,
-          'legacy',
-          'no sealed identity and no resolvable binding; the legacy loop owns it'
-        );
+        note(runId, 'legacy', 'no sealed identity and no resolvable binding');
         return 'legacy';
-      }
-      if (!generation) {
-        note(
-          runId,
-          bridgeSealed ? 'unrouted' : 'legacy',
-          bridgeSealed
-            ? 'bridge-sealed run with no active harness generation; awaiting one'
-            : 'no active harness generation; the legacy loop owns it'
-        );
-        return bridgeSealed ? 'unrouted' : 'legacy';
       }
       // R09.5: pinned skills (or an agent recipe) join the bridge as the SAME
       // verified documents the legacy loop would load — fail closed, zero
@@ -305,15 +294,36 @@ export function createBridgedRunRouter(options: BridgedRunRouterOptions): Bridge
         run.binding?.agent
       ) {
         if (!options.instructions || !run.binding) {
-          await refuse(runId, 'Skill instruction authority unavailable; run refused (fail closed)');
+          if (run.status === 'pending')
+            await refuse(
+              run,
+              ownership,
+              'Skill instruction authority unavailable; run refused (fail closed)'
+            );
+          else note(runId, 'unrouted', 'skill instruction authority unavailable');
           return 'unrouted';
         }
         const resolved = await options.instructions.instructionsFor(run.binding, { runId });
         if (!resolved.ok) {
-          await refuse(
-            runId,
-            `Skill instruction refusal (${resolved.reason}): ${resolved.message}`
-          );
+          const message = `Skill instruction refusal (${resolved.reason}): ${resolved.message}`;
+          // An installed Skill's admission check also reports transient store errors as
+          // skill_revoked. Missing bytes can mean an unavailable read, even on retry.
+          const invalid =
+            [
+              'release_revoked',
+              'installation_uninstalled',
+              'agent_pin_drift',
+              'binding_digest_drift'
+            ].includes(resolved.reason) ||
+            (resolved.reason === 'skill_revoked' &&
+              (run.binding.applicationInstructions?.length ||
+                !pinnedSkills.some((skill) => skill.storeInstallation))) ||
+            (resolved.reason === 'skill_bytes_missing' &&
+              pinnedSkills.some(
+                (skill) => skill.manifestDigest === null || skill.entryContentDigest === null
+              ));
+          if (invalid) await refuse(run, ownership, message);
+          else note(runId, 'unrouted', message);
           return 'unrouted';
         }
         skillDocuments = resolved.instructions;
@@ -331,17 +341,8 @@ export function createBridgedRunRouter(options: BridgedRunRouterOptions): Bridge
               }
             : {}),
           resume: false,
-          // The publication the run's whole life pins: its OWN seal when it
-          // has one, never the process's current active one.
-          ownership: {
-            tenantId: run.tenantId,
-            conversationId: `${prefix}:${runId}`,
-            runId,
-            runtimeSessionId: `${prefix}-${runId}`,
-            publicationId: sealed ?? generation.publicationId,
-            generationId: generation.id,
-            createdAt: run.createdAt.toISOString()
-          },
+          ownership,
+          ...(options.toolPreparation ? { toolPreparation: options.toolPreparation } : {}),
           ...(skillDocuments !== null
             ? {
                 skills: {
@@ -421,6 +422,7 @@ export function createBridgedRunRouter(options: BridgedRunRouterOptions): Bridge
             );
             return 'unrouted';
           }
+          if (error.detail.reason === 'binding-changed') return 'unrouted';
           if (error.detail.reason === 'terminal') {
             note(runId, 'unrouted', 'reached a terminal state before bridge routing');
             return 'unrouted';

@@ -1,7 +1,9 @@
 /** One admission controller for desktop and Session. Only server credentials name sends. */
 import { parseLeadingSessionCommand } from '@keeco/contracts';
 import { ApiError } from '@keeco/shared/api';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { productMeasurements } from '@keeco/shared/telemetry/product';
+import { trackMonitorSubmission } from '@keeco/shared/telemetry/monitorDelivery';
 import { sessionCapabilityRefusalText } from './executionFailure';
 
 import {
@@ -15,7 +17,12 @@ import type { SessionSubmissionAccepted, SessionSubmissionStatus } from './types
 
 type Body = Omit<SessionSubmitInputRequest, 'submissionToken'>;
 
-type PendingSubmission = { text: string; goalLaunch?: true; goalLaunchFailed?: true };
+type PendingSubmission = {
+  text: string;
+  sessionId?: string;
+  goalLaunch?: true;
+  goalLaunchFailed?: true;
+};
 
 type Attempt = {
   body: string;
@@ -137,7 +144,10 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
     try {
       const { text } = JSON.parse(attempt.body) as Body;
       const objective = goalObjective(text);
-      if (objective === undefined) return { text };
+      if (objective === undefined)
+        return attempt.recoveredSessionId
+          ? { text, sessionId: attempt.recoveredSessionId }
+          : { text };
       return {
         text: objective,
         goalLaunch: true,
@@ -179,6 +189,7 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
     const attempt = readAttempt(key);
     if (!attempt) return null;
     const status = await submissionStatus(attempt.token, attempt);
+    if (readAttempt(key) !== attempt) return null;
     if (status.status === 'accepted' && status.sessionId) {
       attempt.recoveredSessionId = status.sessionId;
       saveAttempt(key, attempt);
@@ -214,7 +225,10 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
   }
 
   async function admitInput(body: Body, attempt: Attempt): Promise<SessionSubmissionAccepted> {
+    const startedAt = performance.now();
     const result = await submitSessionInput({ ...body, submissionToken: attempt.token });
+    if (body.kind === 'advance' && !attempt.unknownOutcome)
+      trackMonitorSubmission(result, startedAt);
     if (body.kind === 'advance') productMeasurements.firstMessageAccepted();
     return result;
   }
@@ -283,8 +297,14 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
         return '没有可用于本次会话的模型，请在输入框选择模型后重新发送。';
       if (refusalCode(error) === 'mobile_native_runtime_not_ready')
         return 'KeeCo 正在恢复本机会话，草稿已保留。';
+      if (refusalCode(error) === 'mobile_session_prepare_failed')
+        return interfaceCopy('未能连接本机服务，请重试。');
+      if (refusalCode(error) === 'mobile_session_input_too_large')
+        return interfaceCopy('消息过长，请分段发送。');
+      if (refusalCode(error) === 'mobile_session_input_invalid')
+        return interfaceCopy('请检查消息内容和所选项。');
       if (refusalCode(error) === 'mobile_native_transport_failed')
-        return '暂时未收到本机的发送回执，正在核对发送结果。';
+        return interfaceCopy('暂未确认送达，请重试');
       if (refusalCode(error) === 'model_not_authorized')
         return '当前模型无法用于这次请求，请检查模型权限或智能体的已发布配置后重试。';
       if (error.status === 401) return '登录已失效，请重新登录后发送。';
@@ -348,6 +368,11 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
         const refused =
           error instanceof ApiError &&
           ([400, 401, 403, 404, 422].includes(error.status) ||
+            (error.status === 413 && refusalCode(error) === 'mobile_session_input_too_large') ||
+            (error.status === 503 &&
+              ['mobile_native_runtime_not_ready', 'mobile_session_prepare_failed'].includes(
+                refusalCode(error) ?? ''
+              )) ||
             (error.status === 409 &&
               ['target_settled', 'control_revision_conflict', 'session_not_writable'].includes(
                 refusalCode(error) ?? ''

@@ -1,5 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import {
   Alert,
   App,
@@ -9,6 +10,7 @@ import {
   Input,
   List,
   Radio,
+  Select,
   Space,
   Tag,
   Typography
@@ -48,6 +50,7 @@ export function OpenSkillImportDrawer({ open, onClose }: { open: boolean; onClos
 }
 
 function ImportForm({ onClose }: { onClose: () => void }) {
+  const compact = useMobileForm();
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const { message } = App.useApp();
@@ -162,6 +165,22 @@ function ImportForm({ onClose }: { onClose: () => void }) {
     }
   }
 
+  const marketOptions =
+    markets.length > 0
+      ? markets.map((item) => ({ label: item.displayName, value: item.id }))
+      : [
+          { label: 'SkillHub', value: 'skillhub' },
+          { label: 'ClawHub', value: 'clawhub' },
+          { label: 'Skills.sh', value: 'skillssh' },
+          { label: 'SkillsMP', value: 'skillsmp' },
+          { label: 'URL / SKILL.md', value: 'url' }
+        ];
+  function changeMarket(next: OpenSkillMarket) {
+    setMarket(next);
+    setListings([]);
+    invalidatePreview();
+  }
+
   return (
     <Drawer
       title={interfaceCopy('导入开源技能')}
@@ -187,28 +206,25 @@ function ImportForm({ onClose }: { onClose: () => void }) {
         <div>
           <Text type="secondary">{interfaceCopy('市场')}</Text>
           <div style={{ marginTop: 8 }}>
-            <Radio.Group
-              aria-label={interfaceCopy('技能来源市场')}
-              disabled={importMutation.isPending}
-              value={market}
-              onChange={(event) => {
-                setMarket(event.target.value);
-                setListings([]);
-                invalidatePreview();
-              }}
-              optionType="button"
-              options={
-                markets.length > 0
-                  ? markets.map((item) => ({ label: item.displayName, value: item.id }))
-                  : [
-                      { label: 'SkillHub', value: 'skillhub' },
-                      { label: 'ClawHub', value: 'clawhub' },
-                      { label: 'Skills.sh', value: 'skillssh' },
-                      { label: 'SkillsMP', value: 'skillsmp' },
-                      { label: 'URL / SKILL.md', value: 'url' }
-                    ]
-              }
-            />
+            {compact ? (
+              <Select
+                style={{ width: '100%' }}
+                aria-label={interfaceCopy('技能来源市场')}
+                disabled={importMutation.isPending}
+                value={market}
+                onChange={changeMarket}
+                options={marketOptions}
+              />
+            ) : (
+              <Radio.Group
+                aria-label={interfaceCopy('技能来源市场')}
+                disabled={importMutation.isPending}
+                value={market}
+                onChange={(event) => changeMarket(event.target.value)}
+                optionType="button"
+                options={marketOptions}
+              />
+            )}
           </div>
         </div>
 

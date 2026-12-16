@@ -189,15 +189,19 @@ export class NativeRouteScheduler {
   private key(binding: AuthorizedNativeBinding): string {
     return `${binding.model.tenantId}/${binding.route.id ?? binding.provider.id}`;
   }
+  readyAt(binding: AuthorizedNativeBinding): number {
+    return this.cooldown.get(this.key(binding)) ?? 0;
+  }
   order(
     candidates: AuthorizedNativeBinding[],
-    graph: ProtocolRouteGraph | null
+    graph: ProtocolRouteGraph | null,
+    options?: { includeCooling: boolean }
   ): AuthorizedNativeBinding[] {
     const now = Date.now();
     for (const [key, until] of this.cooldown) if (until <= now) this.cooldown.delete(key);
     const healthy = candidates.filter(
       (binding) =>
-        !this.cooldown.has(this.key(binding)) &&
+        (options?.includeCooling || !this.cooldown.has(this.key(binding))) &&
         (graph?.routing?.strategy !== 'weighted' || 'kind' in binding || binding.route.weight > 0)
     );
     if (!healthy.length)

@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -72,5 +72,6 @@ it.each(['account', 'local-owner'])('opens explicit model setup for %s', async (
     </QueryClientProvider>
   );
   await waitFor(() => expect(readiness).toHaveBeenCalled());
+  await act(() => vi.dynamicImportSettled());
   expect(await screen.findByRole('dialog')).toBeTruthy();
 });

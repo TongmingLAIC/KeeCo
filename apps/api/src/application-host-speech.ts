@@ -185,7 +185,8 @@ export async function synthesizeApplicationSpeech(
       files: string[] = [];
     for (const [index, text] of segments.entries()) {
       await options.assertCurrent();
-      const audio = join(root, `${index}.${gateway ? 'mp3' : 'aiff'}`);
+      // The gateway can return several audio formats. Let ffprobe detect each segment.
+      const audio = join(root, `${index}.${gateway ? 'audio' : 'aiff'}`);
       if (gateway) {
         const speech = await gateway
           .synthesize({

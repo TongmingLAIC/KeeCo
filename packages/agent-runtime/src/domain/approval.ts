@@ -180,10 +180,7 @@ export function callApprovalActionable(run: RunRecord, call: CallRecord, now: nu
  * are mandatory asks, never waivers.
  */
 export type ApprovalWaiver =
-  | 'session-owned'
-  | 'authorization-required'
-  | 'authorization-denied'
-  | 'confirmation-required';
+  'session-owned' | 'authorization-required' | 'authorization-denied' | 'confirmation-required';
 
 export const APPROVAL_POLICY_PREFIX = 'policy:';
 

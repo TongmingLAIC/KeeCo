@@ -117,8 +117,7 @@ export class AutomationDispatcher {
       const outcome = await this.execution.outcome(work);
       if (!outcome || outcome.status === 'running') {
         await this.store.release(work, this.options.pollMs ?? 2000);
-      } else {
-        await this.store.finish(work, outcome.status, outcome.reason ?? null);
+      } else if (await this.store.finish(work, outcome.status, outcome.reason ?? null)) {
         await this.notifySettled(work, outcome.status, outcome.reason ?? null);
       }
       return;
@@ -138,8 +137,12 @@ export class AutomationDispatcher {
       await this.store.started(work, executionId);
     } catch (error) {
       if (!(error instanceof AutomationAdmissionRefused)) throw error;
-      await this.store.finish(work, error.skipped ? 'skipped' : 'failed', error.code);
-      if (!error.skipped) await this.notifySettled(work, 'failed', error.code);
+      const settled = await this.store.finish(
+        work,
+        error.skipped ? 'skipped' : 'failed',
+        error.code
+      );
+      if (settled && !error.skipped) await this.notifySettled(work, 'failed', error.code);
     }
   }
   /** Best-effort after the durable outcome: a notify failure never fails the run. */

@@ -14,7 +14,9 @@ type LegacyMessageCall = Awaited<ReturnType<HydrationSources['runs']['listCalls'
 
 /** Resolve the public name of the revision that executed, including after a later rename. */
 export async function localSessionAgentProfile(
-  run: RunRecord,
+  run: Pick<RunRecord, 'tenantId'> & {
+    binding: Pick<NonNullable<RunRecord['binding']>, 'agent'> | null;
+  },
   store?: Pick<SqlAgentPlatformStore, 'getRevision'>
 ) {
   const agent = run.binding?.agent;
@@ -94,6 +96,7 @@ export async function hydratePgSessionItems(
     ),
     pool.query<NativeMessageCall & { runId: string }>(
       `SELECT c.run_id AS "runId", c.call_id AS "callId", c.kind, c.dispatch_state AS "dispatchState", c.receipt,
+        CASE WHEN c.kind = 'model' THEN c.request_purpose END AS "requestPurpose",
         jsonb_build_object(
           'executionPin', c.intent->'executionPin',
           'applicationDeclaration', c.intent->'applicationDeclaration',

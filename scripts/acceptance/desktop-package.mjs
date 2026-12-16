@@ -325,10 +325,8 @@ try {
   assert.deepEqual(me.accountLinks, []);
   assert.notEqual(me.deviceId, me.ownerId);
   report.readiness = await request('/health/ready');
-  const preferences = await request('/api/v1/account/decision-preferences');
-  await request('/api/v1/account/decision-preferences', { ...preferences, completion: 'human' });
   report.pluginCatalog = await request('/api/v1/session-plugins');
-  report.checks.push('authenticated_settings_and_plugin_catalog');
+  report.checks.push('authenticated_plugin_catalog');
   const highlights = await request('/api/v1/highlights');
   assert.equal(highlights.total, 0);
   assert.deepEqual(highlights.highlights, []);
@@ -361,8 +359,8 @@ try {
   await verifyQuit();
   report.checks.push('quit_drains_bundled_backend');
   assert.equal(await boot(), ownerId);
-  assert.equal((await request('/api/v1/account/decision-preferences')).completion, 'human');
-  report.checks.push('relaunch_preserves_local_owner_and_preferences');
+  assert.equal((await request('/api/v1/me')).deviceId, me.deviceId);
+  report.checks.push('relaunch_preserves_local_owner_and_device');
   if (design)
     await design.relaunch({
       page: reviewPage,

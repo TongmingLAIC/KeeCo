@@ -21,7 +21,8 @@ import {
   type McpRoutedTool,
   type McpToolVariant
 } from './mcp-tool-selection.js';
-import type { ToolDefinition } from '@keeco/harness/runtime/tools';
+import { ToolExecutionError, type ToolDefinition } from '@keeco/harness/runtime/tools';
+import { HarnessError } from '@keeco/harness/runtime/types';
 import type { NativeRunResolver } from './native-tool-bridge.js';
 import { ownedToolMediaBlocks } from './tool-media.js';
 import { modelMcpResult } from './mcp-result.js';
@@ -241,15 +242,30 @@ function definitionFor(
         args as Record<string, unknown>,
         exec.signal
       );
-      const result = mapMcpOutcome(outcome);
-      if (outcome.record.state !== 'succeeded' && outcome.record.state !== 'tool-error')
-        throw Object.assign(new Error('external side effect state unknown'), {
-          code: 'EXTERNAL_UNKNOWN',
-          detail: result
-        });
-      // A tool-error is an observed response, not an unknown external effect.
-      // Preserve its actionable content and isError flag for the next model turn.
-      return modelMcpResult({ ...result }, run, options.writeMedia, exec.signal);
+      const { state, result, failure, failureDetail } = outcome.record;
+      if (state === 'refused')
+        throw new ToolExecutionError('MCP call refused before dispatch.', 'MCP_REFUSED', [
+          {
+            type: 'text',
+            text: `mcp_refused:${failure ?? 'refused'}${failureDetail ? `: ${failureDetail}` : ''}`
+          }
+        ]);
+      if (state === 'tool-error') {
+        // The owner retains the complete intent. Only the peer's diagnostic and
+        // normalized media may enter the model-facing failure receipt.
+        const report =
+          result && typeof result === 'object' && !Array.isArray(result)
+            ? { content: result['content'] ?? [], structuredContent: result['structuredContent'] }
+            : { content: [] };
+        const view = await modelMcpResult({ result: report }, run, options.writeMedia, exec.signal);
+        throw new ToolExecutionError('MCP tool reported an error.', 'MCP_TOOL_ERROR', [
+          { type: 'text', text: safeText({ state, isError: true, result: view['result'] }) },
+          ...ownedToolMediaBlocks(view)
+        ]);
+      }
+      if (state !== 'succeeded')
+        throw new HarnessError('MCP tool outcome requires reconciliation.', 'EXTERNAL_UNKNOWN');
+      return modelMcpResult({ ...mapMcpOutcome(outcome) }, run, options.writeMedia, exec.signal);
     }
   };
 }

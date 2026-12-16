@@ -2,13 +2,25 @@ import { lazy, Suspense } from 'react';
 import { HostFeatureBoundary } from '@keeco/components/advanced/HostFeatureBoundary';
 import './capabilities/CapabilityOverlays.css';
 import { entityIdSchema } from '@keeco/contracts/interaction/identity';
+import { bundledCatalogWorkspaces } from '@keeco/plugins/catalog/client';
 import { memoryMarketRoute } from '@keeco/plugins/memory/client/marketRoute';
 import { officeMarketRoute } from '@keeco/plugins/office/client/marketRoute';
+import { catalogPackageRedirect } from '../plugins/catalog/managementContributions';
 import { Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@keeco/shared/auth';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
+import { marketRootPath } from '@keeco/shared/menu/marketRoutes';
+import { MobilePluginDetail } from './capabilities/MobilePluginDetail';
+import { MobileCapabilities } from './capabilities/MobileCapabilities';
+import { TemplateUnavailable } from './TemplateUnavailable';
+import {
+  MobileInstalledCapabilities,
+  MobileMemberDetail
+} from './capabilities/MobileInstalledCapabilities';
 import { ConfigProvider, ContentState } from '@keeco/components/basic';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { CapabilitiesWorkspace } from '../workspace/CapabilitiesWorkspace';
+import { CapabilitiesWorkspace, CapabilityCatalogHeader } from '../workspace/CapabilitiesWorkspace';
 import { capabilitySection } from '../workspace/capabilitySections';
 import { capabilityHref, capabilityMarketPath } from './capabilities/capabilityNavigation';
 import { PluginAuthorizationList } from './PluginAuthorizationList';
@@ -39,6 +51,8 @@ export default function CapabilitiesPage() {
 function CapabilityPageContent() {
   useInterfaceLanguage();
   const { user, status } = useAuth();
+  const native = hostCapability('mobileRuntime');
+  const mobile = useMobileForm() || native;
   const location = useLocation();
   const [params] = useSearchParams();
   const owner = authSubjectId(user);
@@ -60,10 +74,60 @@ function CapabilityPageContent() {
       return <Navigate replace to={`/session${session ? '/' + session : ''}?${query}`} />;
   }
   const management = location.pathname.startsWith('/settings/capabilities/');
+  if (
+    native &&
+    (location.pathname === '/market/templates' || params.get('section') === 'templates')
+  )
+    return <TemplateUnavailable />;
   const pluginPage =
     !management && (memoryMarketRoute(location, params) ?? officeMarketRoute(location, params));
   if (pluginPage) return <CapabilitiesWorkspace>{pluginPage}</CapabilitiesWorkspace>;
+  if (mobile && location.pathname === marketRootPath && !params.has('plugin'))
+    return <MobileCapabilities key={JSON.stringify([owner, user?.tenantId])} />;
   const category = capabilitySection(capabilityMarketPath(location.pathname))?.key;
+  if (!category && !management) {
+    const workspace = bundledCatalogWorkspaces.find(({ path }) => path === location.pathname);
+    if (workspace)
+      return (
+        <CapabilitiesWorkspace>
+          <Suspense fallback={<ContentState layout="fill" busy title={copy('正在读取目录')} />}>
+            <workspace.Page
+              key={JSON.stringify([owner, user?.tenantId])}
+              Header={CapabilityCatalogHeader}
+            />
+          </Suspense>
+        </CapabilitiesWorkspace>
+      );
+  }
+  if (native && category !== 'plugins' && category !== 'workflows' && params.has('plugin'))
+    return (
+      <Navigate replace state={location.state} to={capabilityHref(params, {}, '/market/plugins')} />
+    );
+  if (native && !params.has('plugin')) {
+    if (category === 'creator' || category === 'workflows')
+      return <Navigate replace to={marketRootPath} />;
+    if (category === 'models')
+      return (
+        <Navigate
+          replace
+          to="/settings/models?tab=services"
+          state={{ settingsReturnTo: marketRootPath }}
+        />
+      );
+    if (
+      category === 'skills' ||
+      category === 'mcp' ||
+      category === 'agents' ||
+      (category === 'plugins' && !management)
+    ) {
+      return (
+        <MobileInstalledCapabilities
+          key={JSON.stringify([owner, user?.tenantId, category])}
+          category={category}
+        />
+      );
+    }
+  }
   if (category === 'models') {
     return (
       <CapabilitiesWorkspace>
@@ -107,6 +171,22 @@ function CapabilityPageContent() {
       </CapabilitiesWorkspace>
     );
   }
+  const panel = params.get('panel');
+  if (
+    native &&
+    category === 'plugins' &&
+    params.has('plugin') &&
+    (panel === 'skill' || panel === 'mcp' || panel === 'sharing')
+  )
+    return (
+      <MobileMemberDetail
+        key={JSON.stringify([owner, user?.tenantId, location.search])}
+        category={panel === 'skill' ? 'skills' : 'mcp'}
+      />
+    );
+  const plugin = category === 'plugins' && params.get('plugin');
+  const redirect = plugin && catalogPackageRedirect(plugin);
+  if (redirect) return <Navigate replace state={location.state} to={redirect} />;
   if (management && category === 'plugins' && params.get('plugin') === modelRoutingManagement.key)
     return <Navigate replace state={location.state} to={modelRoutingManagement.href} />;
   if (management && category === 'plugins' && params.get('plugin'))
@@ -114,6 +194,8 @@ function CapabilityPageContent() {
       <Navigate replace state={location.state} to={capabilityHref(params, {}, '/market/plugins')} />
     );
   if (management && category === 'plugins') return <PluginAuthorizationList />;
+  if (native && category === 'plugins' && params.has('plugin'))
+    return <MobilePluginDetail key={JSON.stringify([owner, user?.tenantId, location.search])} />;
   if (!category)
     return (
       <Navigate

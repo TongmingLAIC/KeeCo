@@ -1,5 +1,5 @@
-import { CapabilityRecordHeader } from '@keeco/components/advanced/market/PluginDetailLayout';
 import { useId, useRef, useState } from 'react';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { Network, Terminal } from 'lucide-react';
@@ -35,6 +35,7 @@ export function AgentProtocolDialog({
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const pending = useRef(false);
+  const mobile = useMobileForm();
   const a2a = protocol === 'A2A';
   async function submit() {
     if (pending.current || !source.trim()) return;
@@ -74,15 +75,9 @@ export function AgentProtocolDialog({
   return (
     <Modal
       open
-      title={
-        <CapabilityRecordHeader
-          compact
-          name={copy(a2a ? 'A2A 接入' : 'ACP 接入')}
-          icon={a2a ? <Network size={22} /> : <Terminal size={22} />}
-        />
-      }
+      title={copy(a2a ? '接入远程智能体' : '接入本机智能体')}
       onCancel={onClose}
-      overlaySize="compact"
+      overlaySize="prompt"
       closable={!saving}
       maskClosable={!saving}
       keyboard={!saving}
@@ -98,12 +93,20 @@ export function AgentProtocolDialog({
             loading={saving}
             disabled={!source.trim()}
           >
-            {copy('添加智能体')}
+            {copy('接入')}
           </Button>
         </>
       }
     >
-      <Form id={form} layout="vertical" onFinish={() => void submit()}>
+      <Form
+        id={form}
+        layout={mobile ? 'vertical' : 'horizontal'}
+        labelCol={mobile ? undefined : { flex: '136px' }}
+        labelAlign="left"
+        labelWrap
+        colon={false}
+        onFinish={() => void submit()}
+      >
         <Form.Item
           label={copy(a2a ? 'Agent Card 地址' : '本地启动命令')}
           required
@@ -146,6 +149,7 @@ export function AgentProtocolDialog({
             placeholder={copy(a2a ? '使用 Agent Card 中的名称' : '使用启动程序名称')}
           />
         </Form.Item>
+        {a2a && <Form.Item label={copy('接入方式')}>{protocol}</Form.Item>}
         {error && <Alert type="error" showIcon title={error} />}
       </Form>
     </Modal>
@@ -228,6 +232,12 @@ export function ProtocolAgentsList({
           }}
         >
           <p>{copy('移除后可以重新接入此智能体。')}</p>
+          <dl className="capability-import-facts">
+            <div>
+              <dt>{copy('接入方式')}</dt>
+              <dd>{removing.protocol}</dd>
+            </div>
+          </dl>
           {error && <Alert type="error" title={error} />}
         </Modal>
       )}

@@ -1,3 +1,5 @@
+import { Users } from 'lucide-react';
+import { MaterialsState, MaterialsHeadingTools } from './MaterialsCatalog';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { useHostFeature } from '../../shared/host/useHostFeature';
 import { useAuth } from '@keeco/shared/auth';
@@ -170,6 +172,17 @@ function SharedKnowledgeBrowser({
       }
       centerEmpty
       emptyText={emptyText}
+      emptyContent={
+        expanded &&
+        knowledgeAvailable &&
+        !search && (
+          <MaterialsState
+            icon={Users}
+            title={interfaceCopy('还没有共享资料')}
+            description={interfaceCopy('他人与你共享的资料会显示在这里。')}
+          />
+        )
+      }
       emptyActions={
         knowledgeAvailable &&
         search && <Button onClick={() => setSearch('')}>{interfaceCopy('清除搜索')}</Button>
@@ -184,5 +197,10 @@ function SharedKnowledgeBrowser({
       </div>
     );
   }
-  return <div className="materials-library">{browser}</div>;
+  return (
+    <div className="materials-library">
+      {(items.length > 0 || search) && <MaterialsHeadingTools>{searchField}</MaterialsHeadingTools>}
+      {browser}
+    </div>
+  );
 }

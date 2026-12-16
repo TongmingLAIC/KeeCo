@@ -23,9 +23,13 @@ const BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/;
 /** A version segment the person named: `v` plus digits, such as `/api/v3`. */
 const VERSION_SEGMENT = /\/v\d+(?:[a-z]+\d*)?$/i;
 
-export interface VolcengineStreamOptions {
+export interface VolcengineTransport {
   baseUrl: string;
   apiKey: string;
+  fetchImpl?: typeof fetch;
+}
+
+export interface VolcengineStreamOptions extends VolcengineTransport {
   text: string;
   signal: AbortSignal;
   /** What the diagnostic calls the upstream model: a resource id, or a model id. */
@@ -174,7 +178,7 @@ export async function readVolcengineStream(input: {
         ...detail
       } satisfies SpeechDiagnostic
     });
-  const response = await fetch(input.url, {
+  const response = await (options.fetchImpl ?? fetch)(input.url, {
     method: 'POST',
     headers: input.headers,
     body: input.body,

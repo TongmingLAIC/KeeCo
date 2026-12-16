@@ -1,3 +1,4 @@
+import { consoleFixture } from './helpers/console-plugins.js';
 import { newEntityId } from '@keeco/ids';
 import { managementCookie } from './helpers/account-world.js';
 import { randomBytes } from 'node:crypto';
@@ -120,6 +121,7 @@ async function appWithPgIdentity(roles: string[] = ['tenant_admin'], tenantId = 
   const blobDir = sharedBlobDir;
   const built = await buildApp(
     configSchema.parse({
+      consolePlugins: (await consoleFixture(blobDir)).config,
       logging: { level: 'silent' },
       runtime: { tenantId },
       database,

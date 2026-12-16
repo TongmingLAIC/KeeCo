@@ -69,6 +69,7 @@ describe('office scenario skills', () => {
       'presentation'
     ] as const) {
       const keys = recommendedSkillKeys(id);
+      expect(keys).not.toContain('goal-decision-review');
       // Every scenario opens with the shared intake skill, and the pick
       // beyond its core pair comes from the extended library — one pool,
       // not per-scenario assets.

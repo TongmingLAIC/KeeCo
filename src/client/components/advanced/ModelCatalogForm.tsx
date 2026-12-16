@@ -33,7 +33,7 @@ import type {
   ModelSpecView
 } from '../../shared/api';
 import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
-import { modelTypeLabel } from '@keeco/shared/modelConfiguration';
+import { modelConnectionOptions, modelTypeLabel } from '@keeco/shared/modelConfiguration';
 import { resolveModelProviderLogo } from '@keeco/shared/brandLogos';
 import { MEDIA_INFERENCE_INTERFACES } from '../../shared/domain/protocolRouteGraph';
 import { formatTokenWindow } from '../../shared/format';
@@ -136,6 +136,7 @@ export interface ModelCatalogFormProps<T extends object> {
   sections?: readonly ModelCatalogFormSection[];
   /** Steps or a surrounding editor may already label the active section. */
   showSectionTitles?: boolean;
+  renderAssetDetails?: (spec: ModelSpecView | undefined, fields: ReactNode) => ReactNode;
   /**
    * When true, render section fields only (parent owns the Ant Design Form).
    * Used by multi-step create pages.
@@ -291,6 +292,7 @@ export function ModelCatalogForm<T extends object>({
   pricingSource,
   sections,
   showSectionTitles = true,
+  renderAssetDetails,
   omitFormWrapper = false
 }: ModelCatalogFormProps<T>) {
   const interfaceLanguage = useInterfaceLanguage();
@@ -305,6 +307,7 @@ export function ModelCatalogForm<T extends object>({
   const providerBaseUrl = providerOptions.find((option) => option.value === providerId)?.baseUrl;
   // A directory read only while configuring a connection cannot confirm an ID entered here.
   const manualRegistration =
+    (providerBaseUrl && !modelConnectionOptions({ baseUrl: providerBaseUrl }).languages.length) ||
     requiresManualModelRegistration(providerBaseUrl) ||
     !readsModelDirectoryOnSelection(providerBaseUrl);
   const upstreamModelField = (
@@ -335,6 +338,25 @@ export function ModelCatalogForm<T extends object>({
     });
   };
 
+  const assetDetails = (
+    <>
+      {selectedModelSpec && (
+        <FormFull>
+          <ModelSpecSummary
+            spec={selectedModelSpec}
+            onReplace={() => {
+              catalogForm.setFieldValue('modelSpecId', undefined);
+              onModelSpecChange?.(undefined, undefined);
+            }}
+          />
+        </FormFull>
+      )}
+
+      <FormFull>
+        <AssetLocalizationFields placeholderName="Model" layout="model" />
+      </FormFull>
+    </>
+  );
   const body = (
     <>
       {showSection('asset') ? (
@@ -395,24 +417,15 @@ export function ModelCatalogForm<T extends object>({
                 description={interfaceCopy('请联系平台超级管理员添加模型资产后再配置渠道模型。')}
               />
             </FormFull>
-          ) : selectedModelSpec ? (
-            <FormFull>
-              <ModelSpecSummary
-                spec={selectedModelSpec}
-                onReplace={() => {
-                  catalogForm.setFieldValue('modelSpecId', undefined);
-                  onModelSpecChange?.(undefined, undefined);
-                }}
-              />
-            </FormFull>
           ) : null}
-
           <Form.Item name="baseModelName" hidden>
             <Input />
           </Form.Item>
-          <FormFull>
-            <AssetLocalizationFields placeholderName="Model" layout="model" />
-          </FormFull>
+          {renderAssetDetails ? (
+            <FormFull>{renderAssetDetails(selectedModelSpec, assetDetails)}</FormFull>
+          ) : (
+            assetDetails
+          )}
           <Form.Item name="modelVendor" hidden>
             <Input />
           </Form.Item>

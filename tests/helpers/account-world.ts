@@ -1,3 +1,4 @@
+import { consoleFixture } from './console-plugins.js';
 import { dropTestSchema, migrateTestSchema } from './bounded-test-database.js';
 import { createSessionGuard } from '../../apps/api/src/session-auth.js';
 import { randomBytes } from 'node:crypto';
@@ -54,7 +55,9 @@ export async function accountWorld(
   const store = new SqlIdentityStore(postgresEngine(pool, { detached: true }), {
     purgeHost: purgePersonalHostData
   });
+  const consoles = await consoleFixture(directory);
   const config = configSchema.parse({
+    consolePlugins: consoles.config,
     ...settings,
     database,
     artifacts: { directory },
@@ -65,7 +68,17 @@ export async function accountWorld(
   const built = await buildApp(config, options);
   const { app } = built;
   cleanup.push(() => app.close());
-  return { app, built, pool, config, accounts, identity, store, directory };
+  return {
+    app,
+    built,
+    pool,
+    config,
+    accounts,
+    identity,
+    store,
+    directory,
+    installConsole: (tenantId: string) => consoles.install(pool, tenantId)
+  };
 }
 
 export function accountCookie(response: { headers: Record<string, unknown> }): string {
@@ -85,9 +98,39 @@ export async function managementCookie(
   password: string,
   tenantId: string
 ) {
+  const endpoint = '/api/v1/auth/management-session';
+  const headers = { cookie, origin: 'http://localhost' };
+  const status = (await app.inject({ url: endpoint, headers })).json();
+  const target = status.consoleInstallations?.find(
+    (item: { tenantId: string }) => item.tenantId === tenantId
+  );
+  if (target && !target.installed) {
+    const offer = status.consolePlugins.find(
+      (item: { installationScope: string }) => item.installationScope === 'enterprise'
+    );
+    const installer = await app.inject({
+      method: 'POST',
+      url: endpoint,
+      headers,
+      payload: { tenantId, purpose: 'console-installation' }
+    });
+    const changed = await app.inject({
+      method: 'POST',
+      url: endpoint + '/tenant-console',
+      headers: { ...headers, cookie: cookie + '; ' + accountCookie(installer) },
+      payload: {
+        tenantId,
+        installed: true,
+        expectedRevision: target.revision,
+        digest: offer.digest
+      }
+    });
+    if (changed.statusCode !== 200)
+      throw Error('Test console installation failed: ' + changed.body);
+  }
   const response = await app.inject({
     method: 'POST',
-    url: '/api/v1/auth/management-session',
+    url: endpoint,
     headers: { cookie, origin: 'http://localhost' },
     payload: { password, tenantId }
   });

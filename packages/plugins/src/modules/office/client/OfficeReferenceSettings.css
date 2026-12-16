@@ -1,3 +1,22 @@
+.office-comparison {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-1);
+  color: var(--keeco-color-text-secondary);
+}
+.office-comparison [role='status'] {
+  flex-basis: 100%;
+  line-height: var(--keeco-leading-caption);
+  margin-block-end: var(--keeco-space-2);
+  overflow-wrap: anywhere;
+}
+.office-reference-card > p {
+  margin: var(--keeco-space-2) 0 0;
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+  color: var(--keeco-color-text-secondary);
+}
 .office-reference-badge {
   flex: none;
   gap: var(--keeco-space-1);

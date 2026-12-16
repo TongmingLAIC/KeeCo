@@ -6,9 +6,32 @@
   /* QR symbols retain scan contrast in both light and dark themes. */
   --keeco-color-qr-ink: #171717;
   --keeco-color-qr-paper: #ffffff;
+  --keeco-shadow-menu:
+    var(--keeco-shadow-modal),
+    0 0 0 100vmax color-mix(in srgb, var(--keeco-color-media-backdrop) 8%, transparent);
   /* Overlay controls retain contrast against video frames in either theme. */
   --keeco-color-media-backdrop: #10131a;
   --keeco-color-on-media: #ffffff;
+  --keeco-color-popup-muted: color-mix(
+    in srgb,
+    var(--keeco-color-text-secondary) 80%,
+    var(--keeco-color-tag)
+  );
+  --keeco-color-popup-text: color-mix(
+    in srgb,
+    var(--keeco-color-text-body) 68%,
+    var(--keeco-color-popup-muted)
+  );
+  --keeco-color-popup-border: color-mix(
+    in srgb,
+    var(--keeco-color-tag) 14%,
+    var(--keeco-color-bg-elevated)
+  );
+  --keeco-color-popup-fill: color-mix(
+    in srgb,
+    var(--keeco-color-tag) 4%,
+    var(--keeco-color-bg-elevated)
+  );
   --keeco-font-caption: 12px;
   --keeco-leading-caption: 18px;
   --keeco-font-label: var(--keeco-font-body);
@@ -59,6 +82,7 @@
   --keeco-ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --keeco-motion-rise: 6px;
 
+  --keeco-width-detail: 784px;
   --keeco-width-reading: 880px;
   --keeco-width-form: 720px;
   --keeco-width-page: 1280px;
@@ -70,10 +94,10 @@
   --keeco-workspace-inset: var(--keeco-workspace-gutter);
   --keeco-width-side: 320px;
   --keeco-page-padding: 24px;
-  --keeco-safe-top: env(safe-area-inset-top, 0px);
-  --keeco-safe-right: env(safe-area-inset-right, 0px);
-  --keeco-safe-bottom: env(safe-area-inset-bottom, 0px);
-  --keeco-safe-left: env(safe-area-inset-left, 0px);
+  --keeco-safe-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --keeco-safe-right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
+  --keeco-safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --keeco-safe-left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
   --keeco-touch-target: 40px;
   --keeco-mobile-bar-height: 56px;
   /* Published by useMobileViewport while a soft keyboard or browser chrome covers the page. */
@@ -108,6 +132,51 @@
     --keeco-section-gap: 16px;
 
     --keeco-conversation-gutter: 20px;
+  }
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  :root {
+    --keeco-mobile-paper: var(--keeco-color-bg-container);
+    --keeco-mobile-compact-radius: 14px;
+    --keeco-mobile-radius: 15px;
+    --keeco-mobile-composer-radius: 22px;
+    --keeco-mobile-tile-radius: 18px;
+    --keeco-mobile-sheet-radius: 28px;
+    --keeco-mobile-highlight: #ffffff36;
+    --keeco-mobile-voice: linear-gradient(#4586ff, #3347df);
+    --keeco-weight-bold: 700;
+    --keeco-shadow-input: 0 5px 24px #0f1f4d1a;
+    --keeco-shadow-selected: 0 2px 8px color-mix(in srgb, var(--keeco-mobile-ink) 6%, transparent);
+    --keeco-shadow-focus: inset 0 0 0 1px var(--keeco-mobile-accent);
+    --keeco-shadow-ring: inset 0 0 0 2px var(--keeco-mobile-accent);
+    --keeco-mobile-hero-overlay: linear-gradient(to right, #08163cdb, #3147900d);
+    --keeco-mobile-hero-base: #192a59;
+    --keeco-shadow-mobile: 0 4px 17px color-mix(in srgb, var(--keeco-mobile-ink) 5%, transparent);
+    --keeco-mobile-ink: #07132f;
+    --keeco-mobile-body: #253650;
+    --keeco-mobile-secondary: #566989;
+    --keeco-mobile-canvas: #f6f9fe;
+    --keeco-mobile-soft: #f3f7ff;
+    --keeco-mobile-selected: #eaf1ff;
+    --keeco-mobile-accent: #1549ed;
+    --keeco-mobile-online: #00836b;
+    --keeco-mobile-split: #edf1f8;
+    --keeco-mobile-gradient: linear-gradient(100deg, #356dff, #344fe5);
+    --keeco-mobile-label: calc(var(--keeco-font-body) * 13 / 14);
+    --keeco-mobile-section: calc(var(--keeco-font-body) * 16 / 14);
+  }
+  :root.theme-dark {
+    --keeco-mobile-paper: #14171d;
+    --keeco-mobile-ink: var(--keeco-color-text-heading);
+    --keeco-mobile-body: var(--keeco-color-text-body);
+    --keeco-mobile-secondary: #afb9c9;
+    --keeco-mobile-canvas: var(--keeco-color-bg-layout);
+    --keeco-mobile-soft: #21252d;
+    --keeco-mobile-selected: #253552;
+    --keeco-mobile-accent: #99b6ff;
+    --keeco-mobile-online: #4dd5b7;
+    --keeco-mobile-split: #2f353f;
   }
 }
 
@@ -184,4 +253,13 @@ textarea {
   background: currentColor;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7v6m0 3v1'/%3E%3C/svg%3E")
     center / contain no-repeat;
+}
+
+svg.keeco-list-glyph {
+  box-sizing: content-box;
+  flex: none;
+  padding: var(--keeco-space-2);
+  border-radius: var(--keeco-radius-lg);
+  color: var(--keeco-color-popup-text);
+  background: var(--keeco-color-popup-fill);
 }

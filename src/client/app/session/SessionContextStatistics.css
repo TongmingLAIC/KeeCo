@@ -9,11 +9,12 @@
 
 .sess-context-statistics {
   padding: var(--keeco-space-3);
-  color: var(--keeco-color-text-body);
+  color: var(--keeco-color-popup-text);
   font-size: var(--keeco-font-control);
   line-height: var(--keeco-leading-body);
-  max-height: min(640px, calc(100dvh - 32px));
+  max-height: min(640px, calc(100dvh - 96px));
   overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
 }
 
@@ -36,14 +37,15 @@
 }
 .sess-context-statistics h3 {
   margin: 0;
-  font-size: var(--keeco-font-section);
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-content);
   font-weight: var(--keeco-weight-strong);
 }
 .sess-context-heading {
   font-weight: var(--keeco-weight-medium);
 }
 .sess-context-basis {
-  color: var(--keeco-color-text-secondary);
+  color: var(--keeco-color-popup-muted);
   font-size: var(--keeco-font-caption);
   font-weight: var(--keeco-weight-regular);
 }
@@ -60,8 +62,8 @@
 .sess-context-bar {
   display: flex;
   gap: 2px;
-  height: 6px;
-  margin-top: var(--keeco-space-4);
+  height: var(--keeco-space-2);
+  margin-top: var(--keeco-space-3);
   border-radius: var(--keeco-radius-pill);
   overflow: hidden;
 }
@@ -77,9 +79,11 @@
   display: flex;
   align-items: center;
   gap: var(--keeco-space-2);
+  font-weight: var(--keeco-weight-regular);
 }
 .sess-context-categories dd {
   margin: 0;
+  font-weight: var(--keeco-weight-medium);
   font-variant-numeric: tabular-nums;
 }
 .sess-context-dot {
@@ -108,15 +112,16 @@
 }
 .sess-context-cache {
   margin-top: var(--keeco-space-5);
-  padding-top: var(--keeco-space-4);
-  border-top: 1px solid var(--keeco-color-split);
+  padding: var(--keeco-space-3);
+  background: var(--keeco-color-popup-fill);
+  border-radius: var(--keeco-radius-md);
 }
 .sess-context-cache-value {
-  margin: var(--keeco-space-3) 0 var(--keeco-space-2);
+  margin-top: var(--keeco-space-2);
   font-variant-numeric: tabular-nums;
 }
 .sess-context-cache-value > span {
-  color: var(--keeco-color-text-secondary);
+  color: var(--keeco-color-popup-muted);
 }
 .sess-context-cache-value strong {
   font-weight: var(--keeco-weight-medium);

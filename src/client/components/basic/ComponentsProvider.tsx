@@ -24,6 +24,7 @@ export function ComponentsProvider({
   const solidInk = theme?.token?.colorPrimary
     ? themeForeground(theme.token.colorPrimary)
     : undefined;
+  const menuHeight = theme?.components?.Menu?.itemHeight ?? 40;
   const controls = {
     controlHeight: (density === 'management' ? 40 : compact ? 32 : 36) + typeGrowth,
     controlHeightSM: 28 + typeGrowth,
@@ -98,7 +99,10 @@ export function ComponentsProvider({
             headerColor: theme?.token?.colorText,
             rowSelectedBg: theme?.token?.colorPrimaryBg
           },
-          Menu: { ...theme?.components?.Menu, itemHeight: 40 + typeGrowth },
+          Menu: {
+            ...theme?.components?.Menu,
+            itemHeight: typeof menuHeight === 'number' ? menuHeight + typeGrowth : menuHeight
+          },
           Tabs: {
             ...theme?.components?.Tabs,
             titleFontSize: type.body,

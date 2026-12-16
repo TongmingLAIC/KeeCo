@@ -437,7 +437,9 @@ describe('XLSX native formatting', () => {
     const superscript = engine.apply(fixture(), [
       { type: 'setCellStyle', sheetId: 's5', cell: 'C1', vertAlign: 'superscript' }
     ]);
-    expect(partText(superscript.document, 'xl/styles.xml')).toContain('vertAlign val="superscript"');
+    expect(partText(superscript.document, 'xl/styles.xml')).toContain(
+      'vertAlign val="superscript"'
+    );
     expect(readCell(superscript.document).format['vertAlign']).toBe('superscript');
     const subscript = engine.apply(superscript.document, [
       { type: 'setCellStyle', sheetId: 's5', cell: 'C1', vertAlign: 'subscript' }
@@ -2354,7 +2356,7 @@ describe('XLSX worksheet structure edits', () => {
         type: 'setCellFormula',
         sheetId: 's6',
         cell: 'A2',
-        formula: "SUM(Data!B2:B3)+SUM(Data!A:A)+SUM(Data!1:3)+Data!A1#"
+        formula: 'SUM(Data!B2:B3)+SUM(Data!A:A)+SUM(Data!1:3)+Data!A1#'
       },
       { type: 'setCellFormula', sheetId: 's6', cell: 'A3', formula: "'Data'!A1+OtherData!A1" }
     ]);
@@ -2372,9 +2374,11 @@ describe('XLSX worksheet structure edits', () => {
     expect(formulasOf(result.document, 'xl/worksheets/sheet1.xml')).toEqual([
       '#REF!+#REF!',
       'SUM(#REF!)+SUM(#REF!)+SUM(#REF!)+#REF!',
-      "#REF!+OtherData!A1"
+      '#REF!+OtherData!A1'
     ]);
-    const names = new TextDecoder().decode(new OoxmlPackage(result.document).part('xl/workbook.xml'));
+    const names = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('xl/workbook.xml')
+    );
     expect(names).toContain('<definedName name="Dead">#REF!</definedName>');
   });
 

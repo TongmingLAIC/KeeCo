@@ -1,0 +1,7 @@
+@container admin-content (min-width:768px) {
+  .console-home .enterprise-model-ranking .keeco-panel-header h2 {
+    font-size: var(--keeco-font-title);
+    font-weight: var(--keeco-weight-strong);
+    line-height: var(--keeco-leading-title);
+  }
+}

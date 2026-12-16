@@ -8,7 +8,7 @@ import {
   type ReactNode
 } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ChevronRight } from 'lucide-react';
+import next from '@keeco/shared/assets/mobile/chevronRight.svg';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { MobileChromeScope, useMobilePageChrome } from '../mobile/MobileShell';
 import { MobileTopBar } from '../mobile/MobileTopBar';
@@ -23,6 +23,7 @@ export interface SettingsNavigationItem {
   href: string;
   onClick?: React.MouseEventHandler<HTMLAnchorElement>;
   icon: ReactNode;
+  detail?: ReactNode;
   keywords?: string;
 }
 
@@ -68,7 +69,14 @@ export function SettingsLayout({
   workspace?: boolean;
   hideHeading?: boolean;
   /** Route-owned mobile level. Without it the layout keeps the level itself. */
-  mobile?: { level: 'index' | 'panel'; onBack: () => void; indexHeader?: ReactNode } | undefined;
+  mobile?:
+    | {
+        level: 'index' | 'panel';
+        onBack: () => void;
+        indexHeader?: ReactNode;
+        indexTitle?: ReactNode;
+      }
+    | undefined;
   children: ReactNode;
 }) {
   useInterfaceLanguage();
@@ -94,7 +102,7 @@ export function SettingsLayout({
     level === 'panel'
       ? { onBack: mobile?.onBack ?? (() => setBrowsing(true)), label: interfaceCopy('返回设置') }
       : undefined;
-  const barTitle = level === 'index' ? title : heading;
+  const barTitle = level === 'index' ? (mobile?.indexTitle ?? title) : heading;
   const { hoisted, chrome } = useMobilePageChrome({ title: barTitle, back }, Boolean(level));
   const index = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -106,6 +114,7 @@ export function SettingsLayout({
       <div
         className={`settings-layout${workspace ? ' settings-layout-workspace' : ''}`}
         data-mobile-level={level}
+        data-section={activeId}
         data-sidebar-collapsed={sidebarCollapsed || undefined}
       >
         {chrome}
@@ -121,21 +130,25 @@ export function SettingsLayout({
             {groups.map((group) => (
               <section className="settings-layout-group" key={group.label} aria-label={group.label}>
                 <h2>{group.label}</h2>
-                {group.items.map((item) => (
-                  <Link
-                    key={item.id}
-                    to={item.href}
-                    state={location.state}
-                    onClick={(event) => {
-                      item.onClick?.(event);
-                      if (!event.defaultPrevented) setBrowsing(false);
-                    }}
-                  >
-                    <span aria-hidden="true">{item.icon}</span>
-                    <span className="settings-layout-nav-label">{item.label}</span>
-                    <ChevronRight size={17} aria-hidden />
-                  </Link>
-                ))}
+                <div className="settings-layout-items">
+                  {group.items.map((item) => (
+                    <Link
+                      key={item.id}
+                      to={item.href}
+                      state={location.state}
+                      aria-label={item.detail ? item.label : undefined}
+                      onClick={(event) => {
+                        item.onClick?.(event);
+                        if (!event.defaultPrevented) setBrowsing(false);
+                      }}
+                    >
+                      <span aria-hidden="true">{item.icon}</span>
+                      <span className="settings-layout-nav-label">{item.label}</span>
+                      {item.detail}
+                      <img src={next} alt="" />
+                    </Link>
+                  ))}
+                </div>
               </section>
             ))}
           </nav>

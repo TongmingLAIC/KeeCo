@@ -14,6 +14,30 @@ import {
  * correctable by committed snapshots.
  */
 
+export const sessionItemsQuerySchema = z.strictObject({
+  after: z.number().int().nonnegative().nullish(),
+  before: z.number().int().nonnegative().nullish(),
+  limit: z.number().int().min(1).max(1000).nullish(),
+  conversation: z.boolean().nullish(),
+  roundBoundary: z.boolean().nullish(),
+  history: z.boolean().nullish()
+});
+export type SessionItemsQuery = z.infer<typeof sessionItemsQuerySchema>;
+
+const sequence = z.string().regex(/^\d+$/).transform(Number);
+const flag = z.enum(['0', '1']).transform((value) => value === '1');
+export const sessionItemsHttpQuerySchema = z
+  .strictObject({
+    // The empty timeline has watermark -1, immediately before event zero.
+    after: z.union([sequence, z.literal('-1').transform(() => undefined)]).nullish(),
+    before: sequence.nullish(),
+    limit: sequence.nullish(),
+    conversation: flag.nullish(),
+    roundBoundary: flag.nullish(),
+    history: flag.nullish()
+  })
+  .pipe(sessionItemsQuerySchema);
+
 // ---- Event source and cause ---------------------------------------------------------
 
 export const sessionEventSourceSchema = z.strictObject({

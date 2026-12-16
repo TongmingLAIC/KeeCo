@@ -3,7 +3,7 @@ kind: Model
 metadata:
   namespace: keeco
   name: siliconflow
-  version: 0.1.0
+  version: 0.2.0
   title: '硅基流动 SiliconFlow'
   i18n: { en-US: { title: SiliconFlow } }
 spec:
@@ -37,3 +37,311 @@ spec:
           operations: { model.language.generate: 1.0.0 }
           discovery: { mode: list, protocol: openai.models }
           setup: { order: 28 }
+        messages:
+          endpoint: siliconflow
+          protocol: anthropic.messages
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: manual }
+        messages-cn:
+          endpoint: mainland
+          protocol: anthropic.messages
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: manual }
+    embeddings:
+      routes:
+        embed:
+          endpoint: siliconflow
+          protocol: openai.embeddings
+          operations: { model.embed: 1.0.0 }
+          discovery: { mode: manual }
+        embed-cn:
+          endpoint: mainland
+          protocol: openai.embeddings
+          operations: { model.embed: 1.0.0 }
+          discovery: { mode: manual }
+    rerank:
+      routes:
+        rank:
+          endpoint: siliconflow
+          protocol: cohere.rerank
+          operations: { model.rerank: 1.0.0 }
+          discovery: { mode: manual }
+        rank-cn:
+          endpoint: mainland
+          protocol: cohere.rerank
+          operations: { model.rerank: 1.0.0 }
+          discovery: { mode: manual }
+    audio:
+      routes:
+        synthesize:
+          endpoint: siliconflow
+          protocol: openai.audio.speech
+          operations: { model.audio.synthesize: 1.0.0 }
+          discovery: { mode: manual }
+        transcribe:
+          endpoint: siliconflow
+          protocol: openai.audio.transcriptions
+          operations: { model.audio.transcribe: 1.0.0 }
+          discovery: { mode: manual }
+        synthesize-cn:
+          endpoint: mainland
+          protocol: openai.audio.speech
+          operations: { model.audio.synthesize: 1.0.0 }
+          discovery: { mode: manual }
+        transcribe-cn:
+          endpoint: mainland
+          protocol: openai.audio.transcriptions
+          operations: { model.audio.transcribe: 1.0.0 }
+          discovery: { mode: manual }
+    image:
+      routes:
+        generate:
+          endpoint: siliconflow
+          protocol: openai.images.generations
+          operations: { model.image.generate: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            { module: siliconflow.js, protocol: siliconflow.images, path: /images/generations }
+        edit:
+          endpoint: siliconflow
+          protocol: openai.images.edits
+          operations: { model.image.edit: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            { module: siliconflow.js, protocol: siliconflow.images, path: /images/generations }
+        generate-cn:
+          endpoint: mainland
+          protocol: openai.images.generations
+          operations: { model.image.generate: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            { module: siliconflow.js, protocol: siliconflow.images, path: /images/generations }
+        edit-cn:
+          endpoint: mainland
+          protocol: openai.images.edits
+          operations: { model.image.edit: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            { module: siliconflow.js, protocol: siliconflow.images, path: /images/generations }
+    video:
+      routes:
+        video:
+          endpoint: siliconflow
+          protocol: video.generations
+          operations: { model.video.generate: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            module: siliconflow.js
+            protocol: siliconflow.video
+            path: /video/submit
+            video: { statusPath: /video/status, statusMethod: POST, statusField: requestId }
+        video-cn:
+          endpoint: mainland
+          protocol: video.generations
+          operations: { model.video.generate: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            module: siliconflow.js
+            protocol: siliconflow.video
+            path: /video/submit
+            video: { statusPath: /video/status, statusMethod: POST, statusField: requestId }
+    extension:
+      routes:
+        completion:
+          endpoint: siliconflow
+          protocol: model.extension
+          operations:
+            {
+              model.siliconflow.completion: 1.0.0,
+              model.siliconflow.judgment: 1.0.0,
+              model.siliconflow.choice: 1.0.0,
+              model.siliconflow.score: 1.0.0
+            }
+          discovery: { mode: manual }
+          adapter: { module: siliconflow.js, protocol: siliconflow.tools, path: /completions }
+          operationSchemas:
+            model.siliconflow.completion:
+              description: 按给定前缀补全文本。
+              path: /completions
+              input:
+                type: object
+                additionalProperties: false
+                required: [prompt]
+                properties:
+                  prompt: { type: string, minLength: 1, maxLength: 1000000 }
+                  max_tokens: { type: integer, minimum: 1, maximum: 4096 }
+                  temperature: { type: number, minimum: 0, maximum: 2 }
+                  stop:
+                    type: array
+                    items: { type: string, minLength: 1, maxLength: 256 }
+                    minItems: 1
+                    maxItems: 4
+              output:
+                type: object
+                additionalProperties: false
+                required: [text]
+                properties:
+                  text: { type: string, maxLength: 300000 }
+            model.siliconflow.judgment:
+              description: 用 System One 对给定内容进行是非判断，返回肯定概率。
+              path: /systemone
+              input:
+                type: object
+                additionalProperties: false
+                required: [state, question]
+                properties:
+                  state: { type: string, minLength: 1, maxLength: 64000 }
+                  question: { type: string, minLength: 1, maxLength: 8192 }
+              output:
+                type: object
+                additionalProperties: false
+                required: [score]
+                properties:
+                  score: { type: number, minimum: 0, maximum: 1 }
+            model.siliconflow.choice:
+              description: 用 System One 根据各选项的含义选择一项并返回其名称。
+              path: /systemone
+              input:
+                type: object
+                additionalProperties: false
+                required: [state, question, criteria]
+                properties:
+                  state: { type: string, minLength: 1, maxLength: 64000 }
+                  question: { type: string, minLength: 1, maxLength: 8192 }
+                  criteria:
+                    type: array
+                    minItems: 2
+                    maxItems: 64
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [name, description]
+                      properties:
+                        name: { type: string, minLength: 1, maxLength: 128 }
+                        description: { type: string, minLength: 1, maxLength: 4096 }
+              output:
+                type: object
+                additionalProperties: false
+                required: [choice]
+                properties:
+                  choice: { type: string, minLength: 1, maxLength: 128 }
+            model.siliconflow.score:
+              description: 用 System One 按顺序排列的等级描述评分。
+              path: /systemone
+              input:
+                type: object
+                additionalProperties: false
+                required: [state, question, criteria]
+                properties:
+                  state: { type: string, minLength: 1, maxLength: 64000 }
+                  question: { type: string, minLength: 1, maxLength: 8192 }
+                  criteria:
+                    type: array
+                    minItems: 2
+                    maxItems: 64
+                    items: { type: string, minLength: 1, maxLength: 4096 }
+              output:
+                type: object
+                additionalProperties: false
+                required: [score]
+                properties:
+                  score: { type: number }
+        completion-cn:
+          endpoint: mainland
+          protocol: model.extension
+          operations:
+            {
+              model.siliconflow.completion: 1.0.0,
+              model.siliconflow.judgment: 1.0.0,
+              model.siliconflow.choice: 1.0.0,
+              model.siliconflow.score: 1.0.0
+            }
+          discovery: { mode: manual }
+          adapter: { module: siliconflow.js, protocol: siliconflow.tools, path: /completions }
+          operationSchemas:
+            model.siliconflow.completion:
+              description: 按给定前缀补全文本。
+              path: /completions
+              input:
+                type: object
+                additionalProperties: false
+                required: [prompt]
+                properties:
+                  prompt: { type: string, minLength: 1, maxLength: 1000000 }
+                  max_tokens: { type: integer, minimum: 1, maximum: 4096 }
+                  temperature: { type: number, minimum: 0, maximum: 2 }
+                  stop:
+                    type: array
+                    items: { type: string, minLength: 1, maxLength: 256 }
+                    minItems: 1
+                    maxItems: 4
+              output:
+                type: object
+                additionalProperties: false
+                required: [text]
+                properties:
+                  text: { type: string, maxLength: 300000 }
+            model.siliconflow.judgment:
+              description: 用 System One 对给定内容进行是非判断，返回肯定概率。
+              path: /systemone
+              input:
+                type: object
+                additionalProperties: false
+                required: [state, question]
+                properties:
+                  state: { type: string, minLength: 1, maxLength: 64000 }
+                  question: { type: string, minLength: 1, maxLength: 8192 }
+              output:
+                type: object
+                additionalProperties: false
+                required: [score]
+                properties:
+                  score: { type: number, minimum: 0, maximum: 1 }
+            model.siliconflow.choice:
+              description: 用 System One 根据各选项的含义选择一项并返回其名称。
+              path: /systemone
+              input:
+                type: object
+                additionalProperties: false
+                required: [state, question, criteria]
+                properties:
+                  state: { type: string, minLength: 1, maxLength: 64000 }
+                  question: { type: string, minLength: 1, maxLength: 8192 }
+                  criteria:
+                    type: array
+                    minItems: 2
+                    maxItems: 64
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [name, description]
+                      properties:
+                        name: { type: string, minLength: 1, maxLength: 128 }
+                        description: { type: string, minLength: 1, maxLength: 4096 }
+              output:
+                type: object
+                additionalProperties: false
+                required: [choice]
+                properties:
+                  choice: { type: string, minLength: 1, maxLength: 128 }
+            model.siliconflow.score:
+              description: 用 System One 按顺序排列的等级描述评分。
+              path: /systemone
+              input:
+                type: object
+                additionalProperties: false
+                required: [state, question, criteria]
+                properties:
+                  state: { type: string, minLength: 1, maxLength: 64000 }
+                  question: { type: string, minLength: 1, maxLength: 8192 }
+                  criteria:
+                    type: array
+                    minItems: 2
+                    maxItems: 64
+                    items: { type: string, minLength: 1, maxLength: 4096 }
+              output:
+                type: object
+                additionalProperties: false
+                required: [score]
+                properties:
+                  score: { type: number }

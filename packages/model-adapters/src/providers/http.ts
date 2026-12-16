@@ -4,6 +4,9 @@ import {
   ProviderHttpError,
   ProviderOutputLimitError
 } from './errors.js';
+import { isLanguageProtocol } from './catalog.js';
+import { asRecord, usageFromUnknown } from './parse.js';
+import { isTransientProviderRefusal } from './recovery.js';
 import type { AdapterGenerateRequest } from './types.js';
 import { decodeUtf8Bytes } from '@keeco/contracts/utf8';
 import { MODEL_EXECUTION_TIMEOUT_MS, validateModelDispatch } from '@keeco/agent-protocol';
@@ -165,16 +168,133 @@ function rejectedOutputMaximum(error: unknown, envelope: unknown): number | unde
   return range ? Number(range[1]) : undefined;
 }
 
-export async function classifyHttpFailure(response: Response): Promise<ProviderHttpError> {
+function zhipuRefusal(url: string, code: unknown): ProviderHttpError | undefined {
+  if (typeof code !== 'string' && typeof code !== 'number') return;
+  const endpoint = new URL(url);
+  if (endpoint.origin !== 'https://open.bigmodel.cn') return;
+  const operation = endpoint.pathname.startsWith('/api/anthropic/v1/models/')
+    ? '查询模型参数'
+    : '调用模型';
+  const reason = String(code);
+  const refusal = (
+    kind:
+      'provider_permission_denied' | 'provider_subscription_invalid' | 'provider_quota_exceeded',
+    message: string
+  ) =>
+    new ProviderHttpError(
+      kind,
+      429,
+      `智谱${operation}失败（${reason}）。${message}`,
+      undefined,
+      false
+    );
+  switch (reason) {
+    case '1302':
+    case '1305':
+      return new ProviderHttpError(
+        'provider_http_error',
+        429,
+        `智谱${operation}失败（${reason}）。${reason === '1302' ? '请求频率超限。' : '模型当前繁忙。'}`
+      );
+    case '1113':
+      return refusal('provider_quota_exceeded', '账户欠费，请检查账户余额。');
+    case '1309':
+    case '1314':
+      return refusal('provider_subscription_invalid', '编程套餐已失效，请检查订阅状态。');
+    case '1311':
+      return refusal('provider_permission_denied', '当前套餐未开放此模型，请更换模型。');
+    case '1313':
+      return refusal('provider_permission_denied', '账户使用受限，请在编程套餐总览查看限制。');
+    case '1315':
+      return refusal('provider_permission_denied', '此密钥仅适用于企业编程套餐，请核对连接。');
+    case '1308':
+    case '1310':
+    case '1316':
+    case '1317':
+    case '1318':
+    case '1319':
+    case '1320':
+    case '1321':
+      return refusal('provider_quota_exceeded', '已达到用量上限，请查看套餐用量和重置时间。');
+  }
+}
+
+function retryAfterMs(value: string | null): number | undefined {
+  const raw = value?.trim();
+  if (!raw) return;
+  // Even a delay too large to represent must exceed the caller's remaining budget.
+  if (/^\d+$/.test(raw)) return Math.min(Number.MAX_SAFE_INTEGER, Number(raw) * 1000);
+  if (raw.length !== 29) return;
+  const date = Date.parse(raw);
+  if (Number.isFinite(date) && new Date(date).toUTCString() === raw)
+    return Math.max(0, date - Date.now());
+}
+
+export async function classifyHttpFailure(
+  response: Response,
+  url: string,
+  protocol?: string
+): Promise<ProviderHttpError> {
+  let parsed: Record<string, unknown> | undefined;
+  if ([400, 402, 403, 408, 429, 500, 502, 503, 504, 529].includes(response.status)) {
+    try {
+      parsed = asRecord(JSON.parse(decodeUtf8Bytes(await readLimited(response, 8192))));
+    } catch {
+      // Malformed or oversized bodies keep the HTTP status without exposing their contents.
+    }
+  } else await discardBody(response);
+  const failure = classifyRejection(response.status, url, parsed);
+  const rawUsage = parsed?.['usage'] ?? parsed?.['usageMetadata'];
+  if (rawUsage != null && protocol && isLanguageProtocol(protocol)) {
+    const usage = usageFromUnknown(
+      rawUsage,
+      protocol === 'anthropic.messages'
+        ? 'anthropic'
+        : protocol.startsWith('gemini.')
+          ? 'gemini'
+          : 'openai'
+    );
+    // A usage receipt also rules out pre-inference parameter correction.
+    const valid = usage && Object.values(usage).every((n) => Number.isSafeInteger(n) && n >= 0);
+    return new ProviderHttpError(
+      failure.code,
+      failure.status,
+      failure.message,
+      valid ? usage : undefined,
+      false
+    );
+  }
+  if (!isTransientProviderRefusal(failure)) return failure;
+  const delay = retryAfterMs(response.headers.get('retry-after'));
+  return delay === undefined
+    ? failure
+    : new ProviderHttpError(
+        failure.code,
+        failure.status,
+        failure.message,
+        undefined,
+        undefined,
+        delay
+      );
+}
+
+function classifyRejection(
+  status: number,
+  url: string,
+  parsed: Record<string, unknown> | undefined
+): ProviderHttpError {
   // Inspect only bounded structured codes. Upstream messages can echo account
   // IDs, credentials or prompts; never propagate them into public run history.
-  if ([400, 402, 403, 429, 502].includes(response.status)) {
+  if (parsed) {
     try {
-      const parsed: unknown = JSON.parse(decodeUtf8Bytes(await readLimited(response, 8192)));
-      const error = parsed && typeof parsed === 'object' && 'error' in parsed ? parsed.error : null;
+      const error = parsed['error'];
       if (error && typeof error === 'object') {
         const code = 'code' in error ? error.code : undefined;
         const type = 'type' in error ? error.type : undefined;
+        if (status === 429) {
+          const refusal = zhipuRefusal(url, code);
+          if (refusal) return refusal;
+        }
         if (
           code === 'insufficient_quota' ||
           code === 'billing_hard_limit_reached' ||
@@ -182,13 +302,9 @@ export async function classifyHttpFailure(response: Response): Promise<ProviderH
           code === 'provider_quota_exceeded' ||
           type === 'insufficient_quota'
         )
-          return new ProviderHttpError(
-            'provider_quota_exceeded',
-            response.status,
-            '模型服务额度不足。'
-          );
+          return new ProviderHttpError('provider_quota_exceeded', status, '模型服务额度不足。');
       }
-      if (response.status === 400) {
+      if (status === 400) {
         const maximum = rejectedOutputMaximum(error, parsed);
         if (maximum !== undefined) return new ProviderOutputLimitError(maximum);
         if (
@@ -213,7 +329,7 @@ export async function classifyHttpFailure(response: Response): Promise<ProviderH
       ) {
         return new ProviderHttpError(
           error.code,
-          response.status,
+          status,
           error.code === 'provider_authentication_failed'
             ? '模型认证失败，请检查模型连接凭据。'
             : '当前账号无权调用此模型。'
@@ -233,7 +349,7 @@ export async function classifyHttpFailure(response: Response): Promise<ProviderH
       ) {
         return new ProviderHttpError(
           'provider_context_exceeded',
-          response.status,
+          status,
           '会话内容超过了模型的上下文容量。请先压缩历史上下文后重试；切换到容量相同的模型无法解决。'
         );
       }
@@ -245,18 +361,15 @@ export async function classifyHttpFailure(response: Response): Promise<ProviderH
       ) {
         return new ProviderHttpError(
           'provider_subscription_invalid',
-          response.status,
-          `模型供应商拒绝调用：Coding Plan 订阅无效或已过期。请检查供应商订阅，或选择其他可用模型。（HTTP ${response.status}）`
+          status,
+          `模型供应商拒绝调用：Coding Plan 订阅无效或已过期。请检查供应商订阅，或选择其他可用模型。（HTTP ${status}）`
         );
       }
     } catch {
-      // Malformed, oversized, aborted and non-JSON error bodies retain the
-      // original HTTP failure, without exposing arbitrary upstream data.
+      // A malformed nested rejection cannot authorize correction.
     }
-  } else {
-    await discardBody(response);
   }
-  return classifyHttpStatus(response.status);
+  return classifyHttpStatus(status);
 }
 
 export interface ProviderJsonResult {
@@ -361,7 +474,7 @@ async function send(
     throw classifyHttpStatus(response.status || 302);
   }
   if (!response.ok) {
-    throw await classifyHttpFailure(response);
+    throw await classifyHttpFailure(response, input.url, input.protocol);
   }
   const stream = input.request.stream === true;
   const media = (response.headers.get('content-type') ?? '').toLowerCase();

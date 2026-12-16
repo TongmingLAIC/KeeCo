@@ -1,9 +1,18 @@
+import { useTabletForm } from '@keeco/shared/hooks/useTabletForm';
+import { UnifiedSearchInput } from '@keeco/components/basic';
+import { useFileBrowserNavigation } from '@keeco/shared/pluginUI/fileNavigation';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { canRetainQueryData } from '@keeco/components/basic/QueryState';
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
+import { isReportedOutageText, useServiceUnavailable } from '@keeco/shared/api/serviceAvailability';
 import type { MenuProps } from '@keeco/components/basic';
 import { useCatalogClipboard } from './FileCatalogClipboard';
 import { useFileCatalogDrag } from './FileCatalogDrag';
 import { FilePreviewContent } from './FilePreviewContent';
+import { MobileFilesHeader } from './MobileFilesHeader';
 import { MaterialDetailHeader } from './MaterialsCatalog';
+import { useMaterialHistory } from './MaterialsNavigation';
 import { NewDocumentButton } from '@keeco/plugins/documents/client/NewDocumentButton';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
@@ -17,6 +26,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { apiQuery } from '@keeco/shared/api';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import { FILE_CATALOG_CHANGED, useFileCatalogOperation } from './fileCatalogOperations';
 import { useFileCatalogSync } from './useFileCatalogSync';
@@ -26,6 +36,7 @@ import { useFileOpen } from '../../shared/pluginUI/fileNavigation';
 import { downloadFileEntry } from '@keeco/plugins/documents/client/FileDownloadButton';
 import {
   FileEntryArtwork,
+  fileAccessFailure,
   nativeFileMenu,
   readFileDirectory,
   type FileEntry,
@@ -63,11 +74,13 @@ function dropFolderPath({ path, folder }: FileDropLocation<Item>) {
 }
 export function PersonalFilesBrowser({
   compact = false,
+  catalog = false,
   onLocationChange,
   compactView,
   onCompactViewChange
 }: {
   compact?: boolean;
+  catalog?: boolean;
   onLocationChange?: (href: string) => void;
   compactView?: PersonalFilesView;
   onCompactViewChange?: (view: Partial<PersonalFilesView>) => void;
@@ -77,6 +90,7 @@ export function PersonalFilesBrowser({
   const go = useNavigate();
   const location = useLocation();
   const openInWorkspace = useFileOpen();
+  const forget = useMaterialHistory()?.forget;
   const catalogOperation = useFileCatalogOperation();
   const [clipboard, setClipboard] = useCatalogClipboard();
   const drag = useFileCatalogDrag();
@@ -112,6 +126,12 @@ export function PersonalFilesBrowser({
         ? 'attachment'
         : 'all';
   const folderId = params.get('folderId') ?? '';
+  const mobile = useMobileForm();
+  const tablet = useTabletForm();
+  const fileNavigation = useFileBrowserNavigation();
+  const split = tablet && catalog && !compact && Boolean(fileNavigation?.activeFile);
+  const catalogRoot = catalog && !mobile && !folderId && !split;
+  const mobileCatalog = catalog && !compact && mobile && readOnly;
   const [deliveryId, setDeliveryId] = useState<string>();
   const fileId = params.get('fileId') ?? '';
   const fileKind = params.get('fileKind') ?? '';
@@ -120,16 +140,21 @@ export function PersonalFilesBrowser({
     params.get('layout') === 'grid' || (compact && params.get('layout') !== 'list')
       ? 'grid'
       : 'list';
-  const [offset, setOffset] = useState(0);
+  const [page, setPage] = useState<{ offset: number; syncVersion: string | undefined }>();
+  const offset = page?.offset ?? 0;
   const [sort, setSort] = useState<FileOrder>('modified');
   const [directory, setDirectory] = useState<FileList>();
-  const deliveries = useSessionDeliveries(!folderId && !directory?.syncVersion);
+  const deliveries = useSessionDeliveries(
+    !folderId && (!directory?.syncVersion || hostCapability('mobileRuntime'))
+  );
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
+  const interrupted = useServiceUnavailable() && isReportedOutageText(error);
   const [revision, setRevision] = useState(0);
   const [diskRevision, setDiskRevision] = useState(0);
   const refreshDisk = useCallback(() => {
-    setOffset(0);
+    setPage(undefined);
     setDiskRevision((value) => value + 1);
   }, []);
   useFileCatalogSync(directory?.syncVersion, refreshDisk);
@@ -144,7 +169,7 @@ export function PersonalFilesBrowser({
     };
   useEffect(() => {
     const changed = () => {
-      setOffset(0);
+      setPage(undefined);
       setRevision((value) => value + 1);
     };
     window.addEventListener(FILE_CATALOG_CHANGED, changed);
@@ -164,7 +189,7 @@ export function PersonalFilesBrowser({
     onLocationChange?.(`/files?${params}`);
   }, [params, onLocationChange]);
   useEffect(() => {
-    setOffset(0);
+    setPage(undefined);
     setDirectory(undefined);
     setLoading(true);
   }, [folderId, type, keyword]);
@@ -172,63 +197,76 @@ export function PersonalFilesBrowser({
     const controller = new AbortController();
     setLoading(true);
     setError('');
-    void readFileDirectory(folderId, offset, controller.signal, type, keyword)
+    void readFileDirectory(folderId, page?.offset ?? 0, controller.signal, type, keyword)
       .then((data) => {
-        if (!controller.signal.aborted)
-          setDirectory((current) =>
-            offset && current ? { ...data, data: [...current.data, ...data.data] } : data
-          );
+        if (controller.signal.aborted) return;
+        if (page && page.syncVersion !== data.syncVersion) {
+          setDirectory(undefined);
+          setPage(undefined);
+          return;
+        }
+        setDirectory((current) =>
+          page && current ? { ...data, data: [...current.data, ...data.data] } : data
+        );
       })
       .catch((reason: unknown) => {
         if (controller.signal.aborted) return;
-        if (
-          folderId &&
-          recoverMissingDirectory.current &&
-          reason &&
-          typeof reason === 'object' &&
-          'status' in reason &&
-          reason.status === 404
-        ) {
+        const failure = fileAccessFailure(reason);
+        if (!canRetainQueryData(reason)) {
+          setDirectory(undefined);
+          setQuickPreview(undefined);
+        }
+        if (folderId && recoverMissingDirectory.current && failure === 'missing') {
           recoverMissingDirectory.current();
           return;
         }
-        if (!offset) setDirectory(undefined);
         setError(reason instanceof Error ? reason.message : interfaceCopy('文件列表暂时无法加载'));
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       });
     return () => controller.abort();
-  }, [folderId, offset, revision, diskRevision, type, keyword]);
+  }, [folderId, page, revision, diskRevision, type, keyword]);
   useEffect(() => {
     setOpened(undefined);
     if (!fileId || (fileKind !== 'attachment' && fileKind !== 'document')) return;
     const controller = new AbortController();
+    const consumeLink = () => {
+      const removeTarget = (current: URLSearchParams) => {
+        const next = new URLSearchParams(current);
+        next.delete('fileId');
+        next.delete('fileKind');
+        return next;
+      };
+      if (compact) setLocalParams(removeTarget);
+      else setRouteParams(removeTarget, { replace: true });
+    };
     void apiQuery<FileEntry>('/api/v1/files/entry', {
       query: { kind: fileKind, id: fileId },
       signal: controller.signal
     })
       .then((value) => {
-        if (!controller.signal.aborted) {
-          if (openInWorkspace) {
-            openInWorkspace(value);
-            const consumeLink = (current: URLSearchParams) => {
-              const next = new URLSearchParams(current);
-              next.delete('fileId');
-              next.delete('fileKind');
-              return next;
-            };
-            if (compact) setLocalParams(consumeLink);
-            else setRouteParams(consumeLink, { replace: true });
-          } else setOpened(value);
-        }
+        if (controller.signal.aborted) return;
+        if (value.id !== fileId || value.kind !== fileKind)
+          throw new Error(interfaceCopy('来源返回的文件不匹配'));
+        if (openInWorkspace) {
+          openInWorkspace(value);
+          consumeLink();
+        } else setOpened(value);
       })
       .catch((reason: unknown) => {
-        if (!controller.signal.aborted)
-          setError(reason instanceof Error ? reason.message : interfaceCopy('文件无法打开'));
+        if (controller.signal.aborted) return;
+        if (fileAccessFailure(reason)) {
+          forget?.({ kind: fileKind, id: fileId });
+          consumeLink();
+        }
+        setError(reason instanceof Error ? reason.message : interfaceCopy('文件无法打开'));
       });
     return () => controller.abort();
-  }, [fileId, fileKind, revision, openInWorkspace, compact, setRouteParams]);
+  }, [fileId, fileKind, revision, openInWorkspace, compact, setRouteParams, forget]);
   async function navigate(id: string, signal?: AbortSignal) {
     if (!(await canLeave())) return;
     signal?.throwIfAborted();
@@ -244,7 +282,7 @@ export function PersonalFilesBrowser({
     setParams(next);
     if (id !== folderId) {
       setDirectory(undefined);
-      setOffset(0);
+      setPage(undefined);
       setLoading(true);
     }
   }
@@ -311,8 +349,13 @@ export function PersonalFilesBrowser({
   }
   function refresh() {
     if (deliveries.isEnabled) void deliveries.refetch();
-    setOffset(0);
+    setRefreshing(true);
+    setPage(undefined);
     setRevision((value) => value + 1);
+  }
+  function retryRead() {
+    if (page && directory && !fileId) setPage({ ...page });
+    else refresh();
   }
   async function operate(operation: FileSystemOperation<Item>) {
     return catalogOperation(
@@ -332,7 +375,7 @@ export function PersonalFilesBrowser({
     folder: entry.kind === 'folder',
     canDraft: !entry.localOnly,
     entry,
-    icon: <FileEntryArtwork entry={entry} size={layout === 'grid' ? 48 : 24} />,
+    icon: <FileEntryArtwork entry={entry} size={mobileCatalog || layout === 'grid' ? 48 : 24} />,
     source: interfaceCopy('产物'),
     modified: entry.updatedAt ? formatMaterialTime(entry.updatedAt) : '—',
     type:
@@ -347,7 +390,7 @@ export function PersonalFilesBrowser({
   const catalogRows = (directory?.data ?? []).map(catalogRow);
   const term = keyword.trim().toLocaleLowerCase();
   const deliveredRows: Item[] = [];
-  if (deliveries.isEnabled) {
+  if (deliveries.isEnabled && canRetainQueryData(deliveries.error)) {
     for (const page of deliveries.data?.pages ?? []) {
       for (const result of page.results) {
         const kind = result.id.startsWith('document:') ? 'document' : 'attachment';
@@ -362,7 +405,7 @@ export function PersonalFilesBrowser({
             <FileTypeIcon
               name={result.name}
               mediaType={result.description?.mediaType}
-              size={layout === 'grid' ? 48 : 24}
+              size={mobileCatalog || layout === 'grid' ? 48 : 24}
             />
           ),
           type: interfaceCopy(fileTypeName(result.name, kind)),
@@ -392,7 +435,7 @@ export function PersonalFilesBrowser({
   };
   const activeDelivery = items.find((item) => item.id === deliveryId)?.delivery;
   const nextFileOffset =
-    !loading && directory?.hasMore && directory.data.length > offset
+    !loading && !error && directory?.hasMore && directory.data.length > offset
       ? directory.data.length
       : undefined;
   const hasMoreDeliveries =
@@ -417,7 +460,7 @@ export function PersonalFilesBrowser({
         if (value === 'all') next.delete('type');
         else next.set('type', value);
         setDirectory(undefined);
-        setOffset(0);
+        setPage(undefined);
         setLoading(true);
         setParams(next);
       }}
@@ -463,7 +506,11 @@ export function PersonalFilesBrowser({
           onClick: showDocument
         });
       return items.length || operationsLoading ? (
-        <FileSystemCreateMenu items={items} disabled={disabled || !items.length} />
+        <FileSystemCreateMenu
+          items={items}
+          primary={catalogRoot}
+          disabled={disabled || !items.length}
+        />
       ) : null;
     };
     return canCreate ? newDocument(trigger) : trigger();
@@ -475,9 +522,23 @@ export function PersonalFilesBrowser({
     next.delete('type');
     setParams(next);
   }
+  const directorySearch = {
+    value: keyword,
+    change: (value: string) => {
+      const next = new URLSearchParams(params);
+      if (value) next.set('q', value);
+      else next.delete('q');
+      setPage(undefined);
+      if (compact) setParams(next);
+      else setRouteParams(next, { replace: true });
+    }
+  };
   const explorer = (
     <DocumentBrowser
       presentation="workbench"
+      catalogHeading={catalogRoot}
+      {...(catalogRoot ? { columns: ['info', 'modified'] } : {})}
+      columnLabels={{ info: interfaceCopy('文件信息') }}
       label={title}
       onNavigateAddress={navigateAddress}
       preview={
@@ -530,9 +591,63 @@ export function PersonalFilesBrowser({
       renderCreateMenu={compact ? undefined : renderCreateMenu}
       typeFilter={typeFilter}
       sort={{ value: sort, onChange: setSort }}
+      renderMobileHeader={(search, tools, refreshBusy) =>
+        mobileCatalog && (
+          <MobileFilesHeader
+            search={search}
+            tools={tools}
+            refreshing={refreshBusy}
+            folder={directory?.ancestors.at(-1)?.name ?? (folderId ? interfaceCopy('文件夹') : '')}
+            onBack={() => void navigate(directory?.ancestors.at(-2)?.id ?? '')}
+            value={{ type, layout, sort }}
+            rows={directory?.hasMore || !directory ? [] : items}
+            filtered={filtered}
+            onSort={setSort}
+            onChange={(value) => {
+              setSort(value.sort);
+              if (value.type !== type) setPage(undefined);
+              if (value.type === type && value.layout === layout) return;
+              const next = new URLSearchParams(params);
+              if (value.type === 'all') next.delete('type');
+              else next.set('type', value.type);
+              next.set('layout', value.layout);
+              setParams(next);
+            }}
+          />
+        )
+      }
       compactActions={create}
       compact={compact}
-      items={items}
+      items={
+        catalogRoot
+          ? items.map((row) => ({
+              ...row,
+              icon:
+                layout === 'list' ? (
+                  <FileTypeIcon
+                    name={row.name}
+                    mediaType={row.entry?.mediaType ?? row.delivery?.description?.mediaType}
+                    folder={row.folder}
+                    line
+                    size={24}
+                  />
+                ) : (
+                  row.icon
+                ),
+              secondaryText: row.source,
+              cells: {
+                info: [row.type, row.size === '—' ? null : row.size].filter(Boolean).join(' · ')
+              }
+            }))
+          : mobileCatalog
+            ? items.map((row) => ({
+                ...row,
+                secondaryText:
+                  [row.modified, row.size].filter((text) => text && text !== '—').join(' · ') ||
+                  row.type
+              }))
+            : items
+      }
       clipboardState={[
         clipboard && { cut: clipboard.cut, items: clipboard.items.map(catalogRow) },
         (update) =>
@@ -578,7 +693,7 @@ export function PersonalFilesBrowser({
           : undefined
       }
       onDraft={
-        !compact
+        !compact && !readOnly
           ? (selected) =>
               go('/files?section=templates', {
                 state: {
@@ -609,21 +724,28 @@ export function PersonalFilesBrowser({
         next.set('layout', value);
         setParams(next);
       }}
+      refreshing={refreshing && Boolean(directory)}
       loading={
-        loading || (deliveries.isEnabled && (deliveries.isLoading || deliveries.isFetchingNextPage))
+        ((loading || interrupted) && !directory) ||
+        (loading && Boolean(page)) ||
+        (deliveries.isEnabled &&
+          (deliveries.isFetchingNextPage ||
+            (deliveries.isLoading && (!mobileCatalog || !items.length))))
       }
       onLoadMore={
         nextFileOffset !== undefined || hasMoreDeliveries
           ? () => {
-              if (nextFileOffset !== undefined) setOffset(nextFileOffset);
+              if (nextFileOffset !== undefined)
+                setPage({ offset: nextFileOffset, syncVersion: directory?.syncVersion });
               if (hasMoreDeliveries) void deliveries.fetchNextPage({ cancelRefetch: false });
             }
           : undefined
       }
-      error={error}
+      error={interrupted ? '' : error}
+      appendError={Boolean(page && directory && !fileId)}
       errorAction={
         <>
-          <ControlButton onClick={refresh}>{interfaceCopy('重试')}</ControlButton>
+          <ControlButton onClick={retryRead}>{interfaceCopy('重试')}</ControlButton>
           {folderId && !directory && (
             <ControlButton onClick={() => void navigate('')}>
               {interfaceCopy('返回产物')}
@@ -631,17 +753,7 @@ export function PersonalFilesBrowser({
           )}
         </>
       }
-      directorySearch={{
-        value: keyword,
-        change: (value) => {
-          const next = new URLSearchParams(params);
-          if (value) next.set('q', value);
-          else next.delete('q');
-          setOffset(0);
-          if (compact) setParams(next);
-          else setRouteParams(next, { replace: true });
-        }
-      }}
+      directorySearch={directorySearch}
       footer={
         <>
           {drag?.notice && (
@@ -669,6 +781,19 @@ export function PersonalFilesBrowser({
   return (
     <>
       <DocumentNavigationGuard active={Boolean(opened)} canLeave={canLeave} />
+      {interrupted && <LoadFailure title={error} onRetry={retryRead} />}
+      {split && (
+        <div className="tablet-files-search">
+          <UnifiedSearchInput
+            type="search"
+            aria-label={interfaceCopy('搜索文件')}
+            placeholder={interfaceCopy('搜索文件')}
+            value={keyword}
+            onChange={directorySearch.change}
+            allowClear
+          />
+        </div>
+      )}
       {explorer}
       {opened && (
         <FilePreviewDialog
@@ -694,6 +819,11 @@ const fileTypeNames: Record<string, string> = {
   csv: '电子表格',
   ppt: '演示文稿',
   pptx: '演示文稿',
+  png: '图片',
+  jpg: '图片',
+  jpeg: '图片',
+  webp: '图片',
+  gif: '图片',
   pdf: 'PDF 文档',
   mp3: '音频',
   m4a: '音频',

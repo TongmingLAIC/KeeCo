@@ -1,0 +1,37 @@
+@import '@keeco/components/advanced/styles/compatibility/OverviewWorkspace.css';
+
+.tenant-workspace-page {
+  align-content: start;
+}
+
+.tenant-drawer-facts span,
+.tenant-drawer-resource-grid span {
+  display: grid;
+  min-width: 0;
+  gap: var(--keeco-space-1);
+  padding: var(--keeco-space-3);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--keeco-color-split);
+  border-radius: 0;
+}
+
+.tenant-drawer-facts small,
+.tenant-drawer-resource-grid small {
+  min-width: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-strong);
+}
+
+.tenant-drawer-facts strong,
+.tenant-drawer-resource-grid strong {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

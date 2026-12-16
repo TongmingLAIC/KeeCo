@@ -121,6 +121,15 @@ it('issues a fresh management tab selector for a tab without stored state', asyn
     undefined
   );
   const previous = first['X-KeeCo-Management-Tab']!;
+  for (const plugin of ['tenant-console', 'platform-console']) {
+    expect(
+      (await import('./credentialAudience')).managementRequestHeaders(
+        '/api/v1/auth/management-session/' + plugin,
+        'use',
+        undefined
+      )
+    ).toEqual(first);
+  }
   sessionStorage.clear();
   vi.resetModules();
   const fresh = (await import('./credentialAudience')).managementRequestHeaders(

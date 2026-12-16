@@ -19,12 +19,14 @@ it('resolves the carrier before the principal', () => {
 
 it('answers from the resolved host', () => {
   carrier.present = false;
+  expect(hostCapability('mobileRuntime')).toBe(false);
   expect(hostCapability('hostProcesses')).toBe(true);
   expect(hostCapability('deviceActions')).toBe(false);
   expect(hostCapability('localIdentity', account)).toBe(false);
   expect(hostCapability('localIdentity', owner)).toBe(true);
 
   carrier.present = true;
+  expect(hostCapability('mobileRuntime')).toBe(true);
   expect(hostCapability('hostProcesses')).toBe(false);
   expect(hostCapability('deviceActions')).toBe(true);
   expect(hostCapability('localIdentity', null)).toBe(true);

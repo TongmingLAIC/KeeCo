@@ -123,3 +123,31 @@ export type SessionGoalCompletion =
       evidence: SessionGoalCompletionEvidence[];
     }
   | { kind: 'user_confirmed'; confirmedBy: string; reportedAt: string };
+
+export const sessionGoalCreateRequestSchema = z.strictObject({
+  creationToken: z.string().min(16).max(200),
+  draftId: z.string().uuid().optional(),
+  objective: z.string().trim().min(1).max(20_000),
+  execution: sessionGoalExecutionSchema.optional(),
+  calendarWatch: sessionGoalCalendarWatchSchema.optional(),
+  sourceInput: sessionGoalSourceSchema.optional(),
+  nextWake: z.iso.datetime().optional(),
+  // Without a quota the goal is natural: it starts now and ends when the objective is achieved.
+  quota: z
+    .strictObject({
+      maxWakes: z.number().int().min(1).max(1000),
+      maxTokens: z.number().int().min(1).max(1_000_000_000).optional(),
+      maxElapsedMs: z.number().int().min(60_000).max(2_592_000_000).optional()
+    })
+    .optional(),
+  continuationPolicy: z
+    .strictObject({
+      intervalMs: z.number().int().min(1000).max(86_400_000),
+      maxWakes: z.number().int().min(1).max(1000).optional()
+    })
+    .optional()
+});
+export const sessionGoalControlRequestSchema = z.strictObject({
+  expectedRevision: z.number().int().nonnegative(),
+  status: z.enum(['active', 'paused', 'complete', 'stopped'])
+});

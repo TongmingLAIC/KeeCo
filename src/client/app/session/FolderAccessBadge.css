@@ -1,0 +1,19 @@
+.sess-folder-access {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--keeco-space-1);
+  padding: 2px var(--keeco-space-2);
+  border-radius: var(--keeco-radius-sm);
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-medium);
+  line-height: var(--keeco-leading-caption);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.sess-folder-access[data-access='write'] {
+  background: var(--keeco-color-info-soft);
+  color: var(--keeco-color-info-on-soft);
+}

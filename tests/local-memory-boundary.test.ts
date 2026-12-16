@@ -105,6 +105,14 @@ it('excludes personal memory from shared/delegated work, rechecks live task auth
     });
     const request = { ...actor, sessionId, runId };
     expect((await memory.provider.readMaterials(request)).materials[0]?.text).toBe('OWNER-PRIVATE');
+    const preference = 'KeeBot · 试点复盘 · 引导思考\n\n只问一个问题。';
+    await memory.core.writePersonalEntry(source, {
+      commandId: 'add-preference',
+      change: { operation: 'create', kind: 'preference', text: preference }
+    });
+    expect((await memory.provider.readMaterials(request)).materials).toContainEqual(
+      expect.objectContaining({ visibility: 'private', text: preference })
+    );
     expect(await memory.provider.readDocument(request, 'personal')).toMatchObject({
       text: 'OWNER-PRIVATE',
       revision: 1

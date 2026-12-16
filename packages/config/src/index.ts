@@ -21,6 +21,29 @@ const communityOrigin = z.url({ protocol: /^https?$/ }).refine((value) => {
 const host = z.enum(['127.0.0.1', '::1', '0.0.0.0']);
 const port = z.number().int().min(1).max(65535);
 
+const modelProviderBaseUrl = z.url({ protocol: /^https?$/ }).refine((value) => {
+  const url = URL.parse(value);
+  return !!url && !url.username && !url.password && !url.search && !url.hash;
+}, 'Expected an HTTP(S) provider base without credentials, query or fragment');
+const privateModelProvider = z
+  .strictObject({
+    tenantId: z.uuid(),
+    providerId: z.uuid(),
+    baseUrl: modelProviderBaseUrl,
+    addresses: z
+      .array(z.union([z.ipv4(), z.ipv6()]))
+      .min(1)
+      .max(64)
+      .optional()
+  })
+  .refine(
+    (value) => {
+      const hostname = URL.parse(value.baseUrl)?.hostname.replace(/^\[|\]$/g, '');
+      return value.addresses !== undefined || (hostname !== undefined && isIP(hostname) !== 0);
+    },
+    { path: ['addresses'], message: 'List the private IP addresses allowed for this hostname' }
+  );
+
 // Trusted desktop launch metadata only. Native runtimes retain credential/model ownership.
 const nativeAcpPath = z
   .string()
@@ -179,32 +202,23 @@ export const configSchema = z.strictObject({
   /** Persistent encrypted online Cordis settings, shared by all service roles.
    * Only deployment configuration can set this path. */
   pluginConfigurationFile: z.string().refine(isAbsolute).optional(),
-  /** Additional provider counting is opt-in and shares the authorized generation destination. */
+  consolePlugins: z
+    .strictObject({
+      directory: z.string().refine(isAbsolute),
+      publicKey: z.string().refine(isAbsolute),
+      operators: z.array(z.string().trim().min(1).max(200)).max(256).default([])
+    })
+    .optional(),
   modelGateway: z
     .strictObject({
-      contextBudget: z.strictObject({
-        providerCountingBaseUrls: z
-          .array(
-            z
-              .string()
-              .url()
-              .refine((value) => {
-                const url = URL.parse(value);
-                return (
-                  !!url &&
-                  ['http:', 'https:'].includes(url.protocol) &&
-                  !url.username &&
-                  !url.password &&
-                  !url.search &&
-                  !url.hash
-                );
-              }, 'Expected an HTTP(S) provider base without credentials, query or fragment')
-          )
-          .max(128)
-          .default([]),
-        reservedOutputTokens: z.number().int().nonnegative().optional(),
-        countingTimeoutMs: z.number().int().min(1).max(60_000).default(5000)
-      })
+      contextBudget: z
+        .strictObject({
+          providerCountingBaseUrls: z.array(modelProviderBaseUrl).max(128).default([]),
+          reservedOutputTokens: z.number().int().nonnegative().optional(),
+          countingTimeoutMs: z.number().int().min(1).max(60_000).default(5000)
+        })
+        .prefault({}),
+      privateProviders: z.array(privateModelProvider).optional()
     })
     .optional(),
   downloadPublisher: downloadPublisherSchema.optional(),

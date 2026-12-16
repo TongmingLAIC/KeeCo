@@ -88,7 +88,11 @@ export function isWithdrawnBuiltinPackage(name: string): boolean {
     name === 'h2h' ||
     name === 'keeco-h2h' ||
     /^@keeco\/(?:plugins\/|bundle-)?lingji-community$/.test(name) ||
-    storedBuiltinPackageName(name) === '@keeco/plugins/http-request'
+    [
+      '@keeco/plugins/http-request',
+      '@keeco/plugins/device-link',
+      '@keeco/plugins/enterprise-link'
+    ].includes(storedBuiltinPackageName(name))
   );
 }
 

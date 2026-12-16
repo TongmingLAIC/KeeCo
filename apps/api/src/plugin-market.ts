@@ -32,7 +32,6 @@ import {
   pluginPackageNameSchema,
   UnsupportedManifestPluginDeclaration
 } from '@keeco/contracts';
-import { buildPluginTarget, pluginTargetDigest } from '@keeco/plugins/compatibility/dsh';
 import { SafeWebTransport, type ACLPolicy } from '@keeco/websearch';
 import {
   StandardPluginError,
@@ -339,6 +338,8 @@ export class PluginMarketAcquisition {
       const name = native
         ? source.name
         : `@keeco-adapted/dsh-${createHash('sha256').update(source.name).digest('hex').slice(0, 24)}`;
+      const { buildPluginTarget, pluginTargetDigest } =
+        await import('@keeco/plugins/compatibility/dsh');
       const digest = native ? pluginTargetDigest(rawFiles) : null;
       const target = digest
         ? { files: rawFiles, sourceDigest: digest, targetDigest: digest, findings: [] }

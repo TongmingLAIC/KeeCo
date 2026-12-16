@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { emptyMeetingDraft } from '@keeco/contracts';
 import {
@@ -646,6 +647,13 @@ it('recovers backlink reads and drops an old confirmation after the authoritativ
   read.mockResolvedValueOnce({ todos: [todo] });
   const create = vi.spyOn(api, 'apiCommand').mockResolvedValueOnce({ todo });
   fireEvent.click(screen.getAllByRole('button', { name: '加入我的待办' })[0]!);
+  const preview = within(await screen.findByRole('dialog', { name: '加入我的待办' }));
+  expect(preview.getByText('会议行动项 · 转写 2')).toBeTruthy();
+  expect(preview.getByText(/负责人 · 小林/)).toBeTruthy();
+  expect(preview.getByText(/会议期限 · 下次会前/)).toBeTruthy();
+  expect(preview.getByRole<HTMLInputElement>('textbox', { name: /我的截止日期/ }).value).toBe('');
+  expect(create).not.toHaveBeenCalled();
+  fireEvent.click(preview.getByRole('button', { name: '确认加入' }));
   expect(await screen.findByRole('link', { name: '查看待办 ' + title })).toBeTruthy();
   expect(create).toHaveBeenCalledWith('/api/v1/personal-todos', {
     fromMeeting: {
@@ -658,6 +666,49 @@ it('recovers backlink reads and drops an old confirmation after the authoritativ
   await waitFor(() => expect(read.mock.calls.length).toBeGreaterThanOrEqual(3));
   fireEvent.focus(window);
   await waitFor(() => expect(screen.queryByRole('link', { name: '查看待办 ' + title })).toBeNull());
+  create.mockRestore();
+});
+
+it('submits only the personal edits after preview and keeps them available after failure', async () => {
+  const user = userEvent.setup();
+  const create = vi.spyOn(api, 'apiCommand').mockRejectedValue(new Error('暂时无法创建待办'));
+  render(<MeetingRecordPane meeting={meeting()} embedded />);
+  const open = (await screen.findAllByRole('button', { name: '加入我的待办' }))[0]!;
+  fireEvent.click(open);
+  fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape', keyCode: 27 });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(create).not.toHaveBeenCalled();
+  fireEvent.click(open);
+  const preview = within(await screen.findByRole('dialog'));
+  const title = preview.getByRole('textbox', { name: '待办名称' });
+  const submit = preview.getByRole<HTMLButtonElement>('button', { name: '确认加入' });
+  fireEvent.change(title, { target: { value: '  ' } });
+  expect(submit.disabled).toBe(true);
+  fireEvent.change(title, { target: { value: '核对配置错误报告' } });
+  fireEvent.change(preview.getByRole('textbox', { name: /验收目标/ }), {
+    target: { value: '报告附上复现日志' }
+  });
+  const date = preview.getByRole('textbox', { name: /我的截止日期/ });
+  await user.click(date);
+  await user.paste('2026-02-30');
+  await user.tab();
+  expect(submit.disabled).toBe(true);
+  await user.click(date);
+  await user.keyboard('{Control>}a{/Control}');
+  await user.paste('2026-11-13');
+  await user.tab();
+  expect(create).not.toHaveBeenCalled();
+  fireEvent.click(submit);
+  fireEvent.click(submit);
+  expect(await preview.findByText('暂时无法创建待办')).toBeTruthy();
+  expect(create).toHaveBeenCalledOnce();
+  expect(create).toHaveBeenCalledWith('/api/v1/personal-todos', {
+    fromMeeting: { meetingId: 'meeting', sessionId: 'session', revision: 1, index: 0 },
+    title: '核对配置错误报告',
+    acceptance: '报告附上复现日志',
+    confirmedDue: { date: '2026-11-13', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }
+  });
+  expect(preview.getByDisplayValue('报告附上复现日志')).toBeTruthy();
   create.mockRestore();
 });
 
@@ -699,4 +750,78 @@ it('shows saved segment duration before metadata and pauses playback during capt
   expect((screen.getByRole('slider', { name: '播放进度' }) as HTMLInputElement).disabled).toBe(
     false
   );
+});
+
+it('uses one recording on mobile while pausing, resuming and returning from the final notes', async () => {
+  const form = await import('@keeco/shared/hooks/useMobileForm');
+  const mobile = vi.spyOn(form, 'useMobileForm').mockReturnValue(true);
+  const m = {
+    ...meeting(),
+    open: true,
+    start: vi.fn(),
+    stop: vi.fn(),
+    transcriptionModel: 'speech'
+  };
+  const pane = (status: 'recording' | 'paused' | 'ended') => {
+    const current = { ...m, recording: status === 'recording', record: { ...m.record!, status } };
+    return (
+      <MeetingRecordPane
+        embedded
+        meeting={current}
+        controls={<MeetingControls meeting={current} />}
+      />
+    );
+  };
+  try {
+    const view = render(pane('recording'));
+    fireEvent.click(screen.getByRole('button', { name: '暂停录音' }));
+    expect(m.stop).toHaveBeenCalledWith('paused');
+    view.rerender(pane('paused'));
+    expect(screen.getByText('录音已暂停')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '继续录音' }));
+    expect(m.start).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole('button', { name: '回顾决定' }));
+    fireEvent.click(screen.getByRole('tab', { name: '原始转写' }));
+    view.rerender(pane('ended'));
+    expect(screen.getByRole('tab', { name: '会议纪要' }).getAttribute('aria-selected')).toBe(
+      'true'
+    );
+    fireEvent.click(screen.getByRole('button', { name: '返回会话' }));
+    expect(m.setOpen).toHaveBeenCalledWith(false);
+  } finally {
+    mobile.mockRestore();
+  }
+});
+
+it('checks native export access before staging a file and never reports cancellation as saved', async () => {
+  const carrier = await import('@keeco/shared/api/mobileNativeTransport');
+  const device = await import('@keeco/shared/api/mobileDevice');
+  const { exportMeetingFile } =
+    await import('../../../../packages/plugins/src/modules/meeting/client/meetingExport');
+  const native = vi.spyOn(carrier, 'hasMobileNativeCarrier').mockReturnValue(true);
+  const capabilities = vi
+    .spyOn(device, 'mobileDeviceCapabilities')
+    .mockResolvedValueOnce([])
+    .mockResolvedValue(['file.export']);
+  const upload = vi
+    .spyOn(api, 'uploadAgentAttachment')
+    .mockResolvedValue({ id: 'local-id' } as Awaited<ReturnType<typeof api.uploadAgentAttachment>>);
+  const action = vi
+    .spyOn(device, 'performMobileDeviceAction')
+    .mockResolvedValueOnce({ status: 'cancelled' })
+    .mockResolvedValueOnce({ status: 'completed' });
+  const transcript = new File(['[]'], '未保存转写.json', { type: 'application/json' });
+  const signal = new AbortController().signal;
+  try {
+    await expect(exportMeetingFile(transcript, signal)).rejects.toThrow('此设备暂不支持文件导出');
+    expect(upload).not.toHaveBeenCalled();
+    await expect(exportMeetingFile(transcript, signal)).resolves.toBe(false);
+    await expect(exportMeetingFile(transcript, signal)).resolves.toBe(true);
+    expect(action).toHaveBeenLastCalledWith('file.export', { attachmentId: 'local-id' }, signal);
+  } finally {
+    native.mockRestore();
+    capabilities.mockRestore();
+    upload.mockRestore();
+    action.mockRestore();
+  }
 });

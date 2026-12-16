@@ -5,6 +5,7 @@ import { isLocalOwner } from '../auth/subject';
 export type HostProfile = 'web' | 'desktop' | 'mobile';
 
 export type HostCapability =
+  | 'mobileRuntime'
   | 'codeEditor'
   | 'workflowCanvas'
   | 'fileEditing'
@@ -21,6 +22,7 @@ export type HostCapability =
   | 'keeApplication'
   | 'loginDevices'
   | 'peerHosting'
+  | 'automationTasks'
   | 'meetingTodos'
   | 'realtimeCollaboration'
   | 'deviceActions'
@@ -29,6 +31,7 @@ export type HostCapability =
 /** What each host offers. Availability only: operations still require live backend authorization. */
 export const HOST_CAPABILITIES = {
   web: {
+    mobileRuntime: false,
     codeEditor: true,
     workflowCanvas: true,
     fileEditing: true,
@@ -45,12 +48,14 @@ export const HOST_CAPABILITIES = {
     keeApplication: true,
     loginDevices: true,
     peerHosting: true,
+    automationTasks: true,
     meetingTodos: true,
     realtimeCollaboration: true,
     deviceActions: false,
     localIdentity: false
   },
   desktop: {
+    mobileRuntime: false,
     codeEditor: true,
     workflowCanvas: true,
     fileEditing: true,
@@ -67,12 +72,14 @@ export const HOST_CAPABILITIES = {
     keeApplication: true,
     loginDevices: true,
     peerHosting: true,
+    automationTasks: true,
     meetingTodos: true,
     realtimeCollaboration: true,
     deviceActions: false,
     localIdentity: true
   },
   mobile: {
+    mobileRuntime: true,
     codeEditor: false,
     workflowCanvas: false,
     fileEditing: false,
@@ -89,6 +96,7 @@ export const HOST_CAPABILITIES = {
     keeApplication: false,
     loginDevices: false,
     peerHosting: false,
+    automationTasks: false,
     meetingTodos: false,
     realtimeCollaboration: false,
     deviceActions: true,

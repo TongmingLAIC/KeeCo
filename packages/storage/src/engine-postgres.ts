@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { Pool, PoolClient, QueryResult } from 'pg';
+import pg, { type CustomTypesConfig, type Pool, type PoolClient, type QueryResult } from 'pg';
 import {
   StorageEngineError,
   createTableSql,
@@ -59,6 +59,15 @@ const STORED: Record<ColumnType, readonly string[]> = {
 const INT8 = 20;
 const NUMERIC = 1700;
 const DATE = 1082;
+
+// Preserve JSON scalars before pg can turn JSON null and SQL NULL into the same value.
+const engineTypes: CustomTypesConfig = {
+  getTypeParser(oid, format) {
+    if (oid === pg.types.builtins.JSON || oid === pg.types.builtins.JSONB)
+      return (value: string) => value;
+    return pg.types.getTypeParser(oid, format);
+  }
+};
 
 /** Rewrites the contract's `?` parameters to `$n`, leaving quoted text and comments alone. */
 export function numberedParameters(sql: string): string {
@@ -130,7 +139,7 @@ function run(
   params: readonly EngineValue[] = []
 ): Promise<QueryResult> {
   return executor.query(
-    numberedParameters(sql),
+    { text: numberedParameters(sql), types: engineTypes },
     params.map((value) => (value instanceof Uint8Array ? Buffer.from(value) : value))
   );
 }
@@ -263,6 +272,14 @@ const LEGACY_LOCK_NAMESPACES: readonly {
     name: 'session-goal',
     of: 'hashtext($1), hashtext($2)',
     params: (namespace, rest) => [namespace, rest]
+  },
+  {
+    name: 'resident-agent',
+    of: 'hashtext($1), hashtext($2)',
+    params: (_namespace, rest) => {
+      const [tenant, ...key] = JSON.parse(rest) as string[];
+      return ['resident-agent:' + tenant, JSON.stringify(key)];
+    }
   },
   {
     name: 'session-management',
@@ -481,8 +498,13 @@ function engineOver(
     now: async () => String((await commands.query(NOW)).rows[0]!['now']),
     async describe(table) {
       const { rows } = await commands.query(
-        `SELECT column_name, data_type, is_nullable, numeric_precision, numeric_scale, is_generated
-           FROM information_schema.columns
+        `SELECT column_name, data_type, is_nullable, numeric_precision, numeric_scale, is_generated,
+                EXISTS (
+                  SELECT 1 FROM pg_constraint p
+                   WHERE p.contype = 'p' AND p.conrelid = to_regclass(format('%I.%I', c.table_schema, c.table_name))
+                     AND c.ordinal_position = ANY(p.conkey)
+                ) AS is_primary
+           FROM information_schema.columns c
           WHERE table_schema = current_schema() AND table_name = ? ORDER BY ordinal_position`,
         [table]
       );
@@ -490,13 +512,14 @@ function engineOver(
         name: String(row['column_name']),
         native: String(row['data_type']),
         nullable: row['is_nullable'] === 'YES',
+        ...(row['is_primary'] ? { primaryKey: true as const } : {}),
         ...(row['data_type'] === 'numeric' && row['numeric_scale'] !== null
           ? { precision: Number(row['numeric_precision']), scale: Number(row['numeric_scale']) }
           : {}),
         ...(row['is_generated'] === 'ALWAYS' ? { generated: true as const } : {})
       }));
     },
-    async indexes(table) {
+    async indexes(table, options) {
       const { rows } = await commands.query(
         `SELECT i.relname AS name, x.indisunique AS is_unique,
                 x.indpred IS NOT NULL AS partial, a.attname AS column_name
@@ -508,9 +531,12 @@ function engineOver(
            LEFT JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum
           WHERE n.nspname = current_schema() AND t.relname = ?
             AND k.position <= x.indnkeyatts
-            AND NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conindid = x.indexrelid)
+            AND x.indisvalid
+            AND (? = 1 OR NOT EXISTS (
+              SELECT 1 FROM pg_constraint c WHERE c.conindid = x.indexrelid AND c.contype IN ('p', 'u', 'x')
+            ))
           ORDER BY i.relname, k.position`,
-        [table]
+        [table, options?.includeConstraints ? 1 : 0]
       );
       return groupIndexes(rows);
     },

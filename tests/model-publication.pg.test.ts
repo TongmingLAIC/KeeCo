@@ -1,3 +1,4 @@
+import { temporaryConsoleSource } from './helpers/console-plugins.js';
 import { managementCookie } from './helpers/account-world.js';
 import {
   boundedTestDatabase,
@@ -60,6 +61,7 @@ async function world() {
   });
   await migrateTestSchema(pool, schema);
   const config = configSchema.parse({
+    consolePlugins: await temporaryConsoleSource(cleanup),
     database,
     logging: { level: 'silent' },
     secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }

@@ -194,6 +194,8 @@ export interface CallCorrelationRecord {
   readonly providerOrTool: string;
   readonly intent?: ToolDispatchIntent;
   readonly modelInput?: import('./model-input.js').ModelDispatchInput;
+  /** A receipt-only view still distinguishes internal reviews from public replies. */
+  readonly requestPurpose?: string;
   /** `model` or `tool` — the durable dispatch protocol covers both. */
   readonly kind?: 'model' | 'tool';
   readonly dispatchState?: DispatchState;
@@ -367,7 +369,7 @@ export function foldInputProcessing(events: readonly SessionEvent[]): {
         claims.set(turn, ids);
       }
     }
-    if (event.type === 'decision/settled' && event.data.outcome !== 'continued') {
+    if (event.type === 'decision/settled' && event.data.outcome === 'completed') {
       for (const id of claims.get(event.data.turn) ?? []) {
         completed.set(id, event.seq);
         unresolved.delete(id);
@@ -564,7 +566,8 @@ export interface RunLedgerPort {
   /** Optional native authority proof. A host selects this explicitly; absence is not a legacy fallback. */
   readModelDispatch?(
     ownership: SessionOwnershipRecord,
-    callId: string
+    callId: string,
+    previousRequest?: import('./model-input.js').ModelDispatchInput['request']
   ): Promise<{
     generation: number;
     bindingDigest: string;
@@ -641,6 +644,12 @@ export interface RunLedgerPort {
   /** Read intents/receipts (with payload) for recovery.
    * Omitted callIds reads the Run; an explicit list bounds evidence reads. */
   loadCorrelations(
+    runId: string,
+    callIds?: readonly string[]
+  ): Promise<readonly CallCorrelationRecord[]>;
+  hasCorrelation?(runId: string, callId: string): Promise<boolean>;
+  /** Prompt reminders and page hydration only. Recovery requires the original sealed input. */
+  loadProgressCorrelations?(
     runId: string,
     callIds?: readonly string[]
   ): Promise<readonly CallCorrelationRecord[]>;

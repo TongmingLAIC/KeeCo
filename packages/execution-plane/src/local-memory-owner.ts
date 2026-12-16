@@ -1,4 +1,4 @@
-import type { RunStore } from '@keeco/agent-runtime/portable';
+import { readRunScope, type RunStore } from '@keeco/agent-runtime/portable';
 import {
   CoreMemoryError,
   openLinkeeMem,
@@ -31,10 +31,11 @@ export async function openLocalMemoryOwner(options: {
   openStore(
     authority: (actor: ScopedMemoryActor, write: boolean) => Promise<MemoryScopeAccess[]>
   ): Promise<CoreMemoryPort<ScopedMemoryActor>>;
-  runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>;
+  runs: Pick<RunStore, 'getRun' | 'getRunScope' | 'revalidateSessionRun'>;
   sessions: SessionStore;
   permissions: Pick<CapabilityPermissions, 'identity'>;
-  projects: SqlProjects;
+  projects: Pick<SqlProjects, 'list' | 'sessionProjects'> &
+    Partial<Pick<SqlProjects, 'sessionMemoryProject'>>;
   actor(): Promise<{ ownerId?: string; tenantId: string; userId: string } | null>;
 }) {
   const resolve = async (source: ScopedMemoryActor) => {
@@ -55,14 +56,43 @@ export async function openLocalMemoryOwner(options: {
   };
   const resourceRequests = new WeakMap<
     ScopedMemoryActor,
-    { request: ResourceMemoryRequest; inspection: boolean }
+    { request: ResourceMemoryRequest; inspection: boolean; write: boolean }
   >();
+  async function visibleProjects(
+    actor: Awaited<ReturnType<typeof resolve>>,
+    access?: { sessionId: string | null }
+  ) {
+    if (access && options.projects.sessionMemoryProject) {
+      const project = await options.projects.sessionMemoryProject(actor, access.sessionId);
+      return project ? [project] : [];
+    }
+    const { projects } = await options.projects.list(actor);
+    const active = projects.filter((p) => p.lifecycle === 'active');
+    if (!access) return active;
+    const { sessionId } = access;
+    if (!sessionId) return [];
+    const links = await options.projects.sessionProjects(actor, [sessionId]);
+    return active.filter((p) => p.id === links[sessionId]);
+  }
   const openCore = () =>
     options
       .openStore(async (source, write) => {
         const actor = await resolve(source);
-        const projects = await options.projects.list(actor);
-        const scopes = [
+        const binding = resourceRequests.get(source);
+        const access =
+          binding &&
+          (await boundAccess(binding.request, actor, write || binding.write, binding.inspection));
+        const projects = await visibleProjects(actor, access);
+        binding?.request.signal?.throwIfAborted();
+        if (access && !access.allowed) return [];
+        // A write may have waited for project ownership checks while the Run or audience changed.
+        if (write && binding) {
+          const current = await boundAccess(binding.request, actor, true, binding.inspection);
+          binding.request.signal?.throwIfAborted();
+          if (!current.allowed || current.sessionId !== access?.sessionId)
+            throw new CoreMemoryError('memory_denied');
+        }
+        return [
           {
             kind: 'personal' as const,
             id: actor.ownerId,
@@ -71,106 +101,87 @@ export async function openLocalMemoryOwner(options: {
             ownerId: actor.ownerId,
             tenantId: actor.tenantId
           },
-          ...projects.projects
-            .filter((p) => p.lifecycle === 'active')
-            .map((p) => ({
-              kind: 'project' as const,
-              id: p.id,
-              label: p.name,
-              writable: true,
-              ownerId: actor.ownerId,
-              tenantId: actor.tenantId
-            }))
+          ...projects.map((p) => ({
+            kind: 'project' as const,
+            id: p.id,
+            label: p.name,
+            writable: true,
+            ownerId: actor.ownerId,
+            tenantId: actor.tenantId
+          }))
         ];
-        const request = resourceRequests.get(source);
-        return request
-          ? boundScopes(request.request, actor, scopes, write, request.inspection)
-          : scopes;
       })
       .then(openLinkeeMem);
-  async function boundScopes(
+  async function sessionAudience(tenantId: string, sessionId: string) {
+    const scope = { tenantId };
+    if (options.sessions.getSessionAudience)
+      return options.sessions.getSessionAudience(scope, sessionId);
+    const session = await options.sessions.getSession(scope, sessionId);
+    if (!session) return null;
+    const members = await options.sessions.listMemberships(scope, sessionId);
+    return { ...session, activeMembers: members.filter((m) => m.status === 'active') };
+  }
+  async function boundAccess(
     request: ResourceMemoryRequest,
     actor: { tenantId: string; userId: string },
-    scopes: MemoryScopeAccess[],
     write: boolean,
     inspection = false
   ) {
     request.signal?.throwIfAborted();
-    const run = request.runId ? await options.runs.getRun(request.runId) : null;
+    const run = request.runId ? await readRunScope(options.runs, request.runId) : null;
     if (
       request.runId &&
       (!run ||
+        run.id !== request.runId ||
         run.status !== 'running' ||
         run.tenantId !== request.tenantId ||
         run.input.principal?.subject.kind !== 'user' ||
+        run.input.principal.accountAuthentication ||
         run.input.principal.subject.id !== request.userId ||
         (run.input.sessionContext?.sessionId ?? null) !== request.sessionId ||
-        (run.input.sessionContext && !(await options.runs.revalidateSessionRun?.(run.id))?.ok))
+        (run.input.sessionContext &&
+          !(await options.runs.revalidateSessionRun?.(run.id, run.input.sessionContext.sessionId))
+            ?.ok))
     )
       throw new CoreMemoryError('memory_denied');
     if (actor.userId !== request.userId || actor.tenantId !== request.tenantId)
       throw new CoreMemoryError('memory_denied');
-    let privateTask = false,
-      projectId: string | null = null;
+    const delegated = request.delegated || !!run?.input.principal?.delegatedBy;
+    let privateTask: boolean;
     if (request.sessionId) {
-      const session = await options.sessions.getSession(
-        { tenantId: request.tenantId },
-        request.sessionId
-      );
-      const members = session
-        ? (
-            await options.sessions.listMemberships(
-              { tenantId: request.tenantId },
-              request.sessionId
-            )
-          ).filter((m) => m.status === 'active')
-        : [];
+      const session = await sessionAudience(request.tenantId, request.sessionId);
       if (
         !session ||
         (session.lifecycle !== 'open' && !(inspection && session.lifecycle === 'archived')) ||
-        !members.some((m) => m.principalType === 'human' && m.principalId === request.userId)
+        !session.activeMembers.some(
+          (m) => m.principalType === 'human' && m.principalId === request.userId
+        )
       )
         throw new CoreMemoryError('memory_denied');
       privateTask =
         session.ownerType === 'human' &&
         session.ownerId === request.userId &&
-        members.every((m) => m.principalType === 'human' && m.principalId === request.userId);
-      if (privateTask && !request.delegated)
-        projectId =
-          (await options.projects.sessionProjects(actor, [request.sessionId]))[request.sessionId] ??
-          null;
+        session.activeMembers.every(
+          (m) => m.principalType === 'human' && m.principalId === request.userId
+        );
     } else privateTask = !!run && !run.input.context;
     const directlySubmitted =
       !!run &&
-      !run.input.principal?.delegatedBy &&
       !run.input.context &&
       ['http-session', 'ws-session'].includes(run.input.principal?.source ?? '');
-    const allowed = scopes.filter(
-      (s) =>
-        !request.delegated &&
-        (s.kind === 'personal' ? privateTask : s.kind === 'project' && s.id === projectId)
-    );
-    return write && !directlySubmitted ? [] : allowed;
+    const allowed = privateTask && !delegated && (!write || directlySubmitted);
+    return { allowed, sessionId: allowed ? request.sessionId : null };
   }
   // The local owner's personal scope and active projects, bound to the
   // request's live Run and Session. CoreMemory asks this authority again
   // immediately before each write's transaction; a model write adds no check.
   const policy: MemoryAuthorityPolicy = {
     async destination(core, request, { write, inspection }) {
-      const run = request.runId ? await options.runs.getRun(request.runId) : null;
-      if (run?.input.principal?.accountAuthentication) throw new CoreMemoryError('memory_denied');
       const source: ScopedMemoryActor = {
         user: { id: request.userId, tenantId: request.tenantId }
       };
-      resourceRequests.set(source, { request, inspection });
-      const actor = await resolve(source);
-      const scopes = await boundScopes(
-        request,
-        actor,
-        await core.scopes(source),
-        write,
-        inspection
-      );
+      resourceRequests.set(source, { request, inspection, write });
+      const scopes = await core.scopes(source);
       return { actor: source, scopes, privateTask: scopes.some((s) => s.kind === 'personal') };
     },
     write: (_request, _target, _commandId, write) => write(async () => {})

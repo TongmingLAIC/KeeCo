@@ -5,6 +5,12 @@ import type { AccountConnection } from '@keeco/identity/portable';
 import { ConnectedPeerSessions } from '../packages/connections/src/connected-peer-sessions.js';
 import type { PeerSessionRequest } from '../packages/connections/src/peer-sessions.js';
 
+const composer = {
+  models: [{ modelId: 'remote' }],
+  defaultModelId: 'remote',
+  projectCreation: true
+};
+
 // Transport/authority contract only. Real HTTP, no model or model substitute.
 async function world() {
   let directoryStatus = 200,
@@ -12,6 +18,8 @@ async function world() {
   let accountDirectory:
     { accountPairingId: string; nextCursor: string | null; canCreateSession?: boolean } | undefined;
   let rejectContext = false;
+  let composerMode: 'owner' | 'legacy' | 'unscoped' = 'owner';
+  const creates: unknown[] = [];
   let beforeBusinessReply = () => {};
   let verifying = () => {};
   const requests: string[] = [];
@@ -36,13 +44,19 @@ async function world() {
     actions: ['read']
   };
   const server = createServer(async (req, res) => {
-    for await (const chunk of req) void chunk;
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk);
     const url = new URL(req.url!, 'http://loopback');
     requests.push(url.pathname);
     const discovery = url.pathname.endsWith('/sessions');
+    if (url.pathname.endsWith('/sessions-create'))
+      creates.push(JSON.parse(Buffer.concat(chunks).toString()));
+    const wantsComposer = url.searchParams.get('composer') === 'true';
     if (!discovery) beforeBusinessReply();
     const status =
-      discovery && rejectContext && url.searchParams.has('context')
+      discovery &&
+      ((rejectContext && url.searchParams.has('context')) ||
+        (composerMode === 'legacy' && wantsComposer))
         ? 400
         : discovery
           ? directoryStatus
@@ -60,6 +74,9 @@ async function world() {
                 accountId: connection.accountId,
                 sourceDeviceId: connection.deviceId,
                 ...accountDirectory,
+                ...(wantsComposer && (accountDirectory || composerMode === 'unscoped')
+                  ? { composer }
+                  : {}),
                 canCreateSession:
                   req.headers['x-keeco-peer-session-create'] === '1'
                     ? accountDirectory?.canCreateSession
@@ -73,7 +90,15 @@ async function world() {
                           ...(accountDirectory && url.searchParams.get('context') === 'true'
                             ? {
                                 liveRun: { status: 'waiting' },
-                                project: { id: session.pairingId, name: 'Remote project' }
+                                project: { id: session.pairingId, name: 'Remote project' },
+                                ...(url.searchParams.get('metadata') === 'true'
+                                  ? {
+                                      scheduledTask: true,
+                                      scheduledTaskId: session.id,
+                                      scheduledTaskName: '日报',
+                                      scheduledAt: session.updatedAt
+                                    }
+                                  : {})
                               }
                             : {})
                         }
@@ -133,6 +158,10 @@ async function world() {
       };
     },
     requests,
+    creates,
+    composerMode: (mode: typeof composerMode) => {
+      composerMode = mode;
+    },
     setLinks: (value: AccountConnection[]) => {
       links = value;
     },
@@ -212,12 +241,17 @@ it('projects paginated account access and sends a saved account link through the
     const [first] = await w.client.list(w.connection.ownerId);
     expect(first).toMatchObject({
       pairingId: w.session.pairingId,
+      composer,
       nextCursor: 'next-page',
       sessions: [
         {
           ...w.session,
           liveRun: { status: 'waiting' },
-          project: { id: w.session.pairingId, name: 'Remote project' }
+          project: { id: w.session.pairingId, name: 'Remote project' },
+          scheduledTask: true,
+          scheduledTaskId: w.session.id,
+          scheduledTaskName: '日报',
+          scheduledAt: w.session.updatedAt
         }
       ]
     });
@@ -226,6 +260,36 @@ it('projects paginated account access and sends a saved account link through the
       cursor: first!.nextCursor
     });
     expect(next).toMatchObject({ sessionsState: 'empty', sessions: [] });
+    expect(next?.composer).toBeUndefined();
+  } finally {
+    await w.close();
+  }
+});
+
+it('keeps cloud project creation on the advertised account and rejects legacy or unscoped metadata', async () => {
+  const w = await world();
+  try {
+    const { ownerId, accountId, deviceId: sourceDeviceId } = w.connection;
+    w.composerMode('unscoped');
+    expect(await w.client.list(ownerId)).toMatchObject([{ state: 'blocked', sessions: [] }]);
+    w.useAccountDirectory(true);
+    const input = {
+      deviceId: w.connection.instanceId!,
+      pairingId: w.session.pairingId,
+      projectId: newEntityId(),
+      commandKey: newEntityId()
+    };
+    w.composerMode('legacy');
+    const [legacy] = await w.client.list(ownerId);
+    expect(legacy?.composer).toBeUndefined();
+    expect(legacy?.sessions[0]?.scheduledTask).toBe(true);
+    await expect(w.client.create(ownerId, input)).rejects.toMatchObject({
+      code: 'peer_resource_denied'
+    });
+    expect(w.creates).toEqual([]);
+    w.composerMode('owner');
+    expect(await w.client.create(ownerId, input)).toEqual({ sessionId: w.session.id });
+    expect(w.creates).toEqual([{ ...input, accountId, sourceDeviceId }]);
   } finally {
     await w.close();
   }

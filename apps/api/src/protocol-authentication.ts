@@ -294,12 +294,12 @@ export function createMachineCredentialAuthority(deps: {
           `Gateway credential rejected (${code}).`
         );
       }
-      if (!view.serviceAccountId) {
+      if (!view.serviceAccountId || view.recoverable) {
         fail('authenticate', 'machine_credential_invalid', { tenantId: view.tenantId });
         throw new MachineCredentialError(
           'invalid',
           'machine_credential_invalid',
-          'Personal gateway keys are user credentials, not machine credentials.'
+          'A machine credential is required for this protocol.'
         );
       }
       const account = await readAccount(view.tenantId, view.serviceAccountId);

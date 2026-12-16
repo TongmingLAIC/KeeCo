@@ -1,9 +1,11 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { OfficeReadOnlyPreview, WordReader } from './OfficeReadOnlyPreview';
+import { OfficeBytesPreview } from './OfficeBytesPreview';
 import { FileVisualPreview } from '@keeco/components/advanced/resourceDocument/FileVisualPreview';
 import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeDocument } from '@keeco/shared/api/types/office';
+import { ApiError } from '@keeco/shared/api/errors';
 
 vi.mock('@keeco/plugins/documents/client/api/office', async (original) => ({
   ...(await original<typeof import('@keeco/plugins/documents/client/api/office')>()),
@@ -18,6 +20,44 @@ const base: OfficeDocument = {
 afterEach(cleanup);
 beforeEach(() => {
   vi.mocked(invokeOffice).mockReset();
+});
+
+it('limits byte preview loading to the sheet while retaining its paging controls', () => {
+  const worker = { postMessage: vi.fn(), terminate: vi.fn(), onmessage: vi.fn() };
+  vi.stubGlobal(
+    'Worker',
+    vi.fn(function () {
+      return worker;
+    })
+  );
+  const show = (row: number) => {
+    const sheet = { name: '汇总', rowCount: 45, cells: [{ cell: 'A' + row, value: '数据' + row }] };
+    act(() => worker.onmessage({ data: { result: { targets: [sheet.name], sheet } } }));
+  };
+  try {
+    render(<OfficeBytesPreview bytes={new Uint8Array(1)} format="xlsx" onFailure={vi.fn()} />);
+    expect(screen.getByRole('status', { name: '正在读取文件…' })).toBeTruthy();
+    show(1);
+    expect(screen.getByText('数据1')).toBeTruthy();
+    const next = screen.getByRole('button', { name: '下一页' });
+    fireEvent.click(next);
+    expect(screen.getByRole('button', { name: '下一页' })).toBe(next);
+    expect(next.hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('status', { name: '正在读取文件…' })).toBeTruthy();
+    show(41);
+    expect(screen.getByText('数据41')).toBeTruthy();
+    expect(screen.queryByRole('status', { name: '正在读取文件…' })).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('keeps delivery unavailable while opening or after access loss', async () => {
+  vi.mocked(invokeOffice).mockRejectedValueOnce(new ApiError(403, 'access revoked'));
+  render(<OfficeReadOnlyPreview name="review.docx" attachmentId="source" allowDelivery />);
+  expect(screen.queryByRole('button', { name: '下载附件' })).toBeNull();
+  await screen.findByText('暂无查看权限');
+  expect(screen.queryByRole('button', { name: /下载|转发/ })).toBeNull();
 });
 
 it('reads paginated source without an editor or any mutation request', async () => {
@@ -354,7 +394,6 @@ it('paints the document background behind the read-only Word body', async () => 
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,
     format: 'docx',
-    documentBackground: '#F2F2F2',
     result: {
       inspect: {
         documentBackground: '#F2F2F2',
@@ -939,7 +978,7 @@ it('lists only the visible worksheets in the read-only page picker', async () =>
     rowCount: 1,
     columnCount: 1,
     window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
-    cells: [{ cell: 'A1', value: name, calculation: '' }],
+    cells: [{ cell: 'A1', value: name, calculation: '' as const }],
     ...extra
   });
   vi.mocked(invokeOffice).mockResolvedValue({

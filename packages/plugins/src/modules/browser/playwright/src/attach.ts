@@ -16,7 +16,7 @@
  * disconnects, it never kills the host process.
  */
 
-import { chromium, type BrowserContext, type Page } from 'playwright';
+import type { BrowserContext, Page } from 'playwright';
 import type { BrowserSession } from './launch.js';
 
 /** One operator-registered attach target. The ref is all a model may quote. */
@@ -57,6 +57,7 @@ export async function attachRegisteredBrowser(input: {
   signal?: AbortSignal;
   timeoutMs?: number;
 }): Promise<AttachedSession> {
+  const { chromium } = await import('playwright');
   input.signal?.throwIfAborted();
   const browser = await chromium.connectOverCDP(input.endpoint.url, {
     timeout: input.timeoutMs ?? 30_000

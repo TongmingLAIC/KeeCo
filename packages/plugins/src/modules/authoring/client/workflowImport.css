@@ -29,3 +29,30 @@
   padding-top: 16px;
   border-top: 1px solid var(--keeco-color-split);
 }
+.workflow-import-help {
+  margin: 0 0 var(--keeco-space-4);
+  color: var(--keeco-color-text-secondary);
+}
+.workflow-import-file {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--keeco-space-2);
+  flex-wrap: wrap;
+}
+.enterprise-workflow-import .agent-create-actions {
+  gap: var(--keeco-space-3);
+}
+@media (min-width: 768px) {
+  .enterprise-workflow-import .workflow-import-form form > * {
+    margin-bottom: var(--keeco-space-2);
+  }
+  .enterprise-workflow-import .workflow-import-form .agent-create-advanced,
+  .enterprise-workflow-import .workflow-import-form .workflow-import-property {
+    margin-bottom: 0;
+  }
+  .enterprise-workflow-import .workflow-import-form form > .agent-create-actions {
+    margin-bottom: 0;
+    padding-top: var(--keeco-space-5);
+  }
+}

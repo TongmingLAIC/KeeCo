@@ -1,15 +1,16 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
 import { i18n } from '../../shared/i18n';
 import { CreateProjectDialog, ProjectPicker } from './ProjectControls';
 
 const layout = vi.hoisted(() => ({ openProjectFiles: vi.fn() }));
-vi.mock('./SessionLayout', () => ({ useSharedSessionLayout: () => layout }));
+vi.mock('./SessionLayoutContext', () => ({ useSharedSessionLayout: () => layout }));
 
 const api = vi.hoisted(() => ({
   list: vi.fn(),
   choose: vi.fn(),
+  chooseAuxiliary: vi.fn(),
   createFolder: vi.fn(),
   create: vi.fn(),
   get: vi.fn(),
@@ -21,6 +22,7 @@ vi.mock('@keeco/plugins/projects/client/projectApi', async (original) => ({
   ...(await original<typeof import('@keeco/plugins/projects/client/projectApi')>()),
   listProjects: api.list,
   chooseProjectFolder: api.choose,
+  chooseProjectAuxiliaryFolder: api.chooseAuxiliary,
   createFolderProject: api.createFolder,
   createProject: api.create,
   getProject: api.get,
@@ -37,7 +39,10 @@ beforeEach(() => {
   });
   api.createFolder.mockResolvedValue({ project: { id: 'server-project', name: 'project' } });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 it('keeps project creation in the selector menu without projects', async () => {
   render(<ProjectPicker projectId={null} onSelect={vi.fn()} />);
@@ -49,8 +54,12 @@ it('keeps project creation in the selector menu without projects', async () => {
   const menuAction = await screen.findByRole('button', { name: '新建项目' });
   expect(menuAction.classList.contains('ant-btn-variant-text')).toBe(true);
   fireEvent.click(menuAction);
-  const addFolder = await screen.findByRole('button', { name: '添加文件夹' });
+  const addFolder = await screen.findByRole('button', {
+    name: '添加文件夹',
+    description: '可选。选择主文件夹后，可继续添加辅助文件夹。'
+  });
   expect(addFolder.classList.contains('ant-btn-variant-text')).toBe(true);
+  expect(screen.getByRole('group', { name: '主文件夹 可读写' })).toBeTruthy();
   const appearance = screen.getByRole('button', { name: '选择项目图标和颜色' });
   expect(appearance.classList.contains('ant-btn-variant-text')).toBe(true);
   const submit = screen.getByRole('button', { name: '创建并使用' });
@@ -91,6 +100,76 @@ it('uses the host selection token, preserves the proposed folder name and return
   );
   expect(api.createFolder.mock.calls[0]![0]).not.toHaveProperty('path');
   expect(api.create).not.toHaveBeenCalled();
+});
+
+const chooseAuxiliary = async (name: string) => {
+  api.chooseAuxiliary.mockResolvedValueOnce({
+    selection: { token: 'host-' + name, name, path: '/code/' + name }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '添加辅助文件夹' }));
+};
+const permissions = async () => within(await screen.findByRole('dialog', { name: '文件夹权限' }));
+
+it('stages per-folder access in the project draft and sends only confirmed grants with opaque tokens', async () => {
+  const onCreated = vi.fn();
+  render(<CreateProjectDialog open onClose={vi.fn()} onCreated={onCreated} />);
+  fireEvent.click(await screen.findByRole('button', { name: '添加文件夹' }));
+  await screen.findByRole('button', { name: '添加辅助文件夹' });
+  await chooseAuxiliary('reference');
+  const read = await permissions();
+  expect((read.getByRole('radio', { name: '只读' }) as HTMLInputElement).checked).toBe(true);
+  expect(read.getByText(/创建项目后/)).toBeTruthy();
+  fireEvent.click(read.getByRole('button', { name: '确认授权' }));
+  await screen.findByRole('button', { name: '更改权限：/code/reference' });
+  await chooseAuxiliary('delivery');
+  const write = await permissions();
+  fireEvent.click(write.getByRole('radio', { name: '可读写' }));
+  fireEvent.click(write.getByRole('button', { name: '确认授权' }));
+  const edit = await screen.findByRole('button', { name: '更改权限：/code/delivery' });
+  expect(edit.textContent).toContain('可读写');
+  fireEvent.click(edit);
+  const dialog = await permissions();
+  expect((dialog.getByRole('radio', { name: '可读写' }) as HTMLInputElement).checked).toBe(true);
+  fireEvent.click(dialog.getByRole('radio', { name: '只读' }));
+  fireEvent.click(dialog.getByRole('button', { name: '取消' }));
+  expect(api.createFolder).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '创建项目' }));
+  await waitFor(() => expect(onCreated).toHaveBeenCalledOnce());
+  expect(api.createFolder.mock.calls[0]![0]).toMatchObject({
+    name: 'project',
+    selectionToken: 'host-selection',
+    auxiliaryFolders: [
+      { selectionToken: 'host-reference', access: 'read' },
+      { selectionToken: 'host-delivery', access: 'write' }
+    ]
+  });
+  expect(JSON.stringify(api.createFolder.mock.calls[0]![0])).not.toContain('/code/');
+});
+
+it('rejects overlapping folders and clears staged permissions with the main folder', async () => {
+  render(<CreateProjectDialog open onClose={vi.fn()} onCreated={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: '添加文件夹' }));
+  await screen.findByRole('button', { name: '添加辅助文件夹' });
+  await chooseAuxiliary('project/docs');
+  expect((await screen.findByRole('alert')).textContent).toContain('不能重复');
+  await chooseAuxiliary('notes');
+  fireEvent.click((await permissions()).getByRole('button', { name: '确认授权' }));
+  await screen.findByRole('button', { name: '更改权限：/code/notes' });
+  api.choose.mockResolvedValueOnce({
+    selection: { token: 'next', name: 'notes', path: '/code/notes' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '更换文件夹' }));
+  await screen.findByRole('alert');
+  expect((screen.getByRole('button', { name: '创建项目' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
+  fireEvent.click(screen.getByRole('button', { name: '清除文件夹选择' }));
+  expect(await screen.findByText(/将同时清除所有辅助文件夹/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '确认' }));
+  expect(screen.queryByRole('button', { name: '添加辅助文件夹' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '添加文件夹' }));
+  await screen.findByRole('button', { name: '添加辅助文件夹' });
+  expect(screen.queryByText('/code/notes')).toBeNull();
 });
 
 it('does not create a project when the native folder picker is canceled', async () => {
@@ -256,6 +335,7 @@ it('updates folder-derived names but preserves names edited by the user', async 
   await waitFor(() => expect(screen.queryByRole('button', { name: '正在选择…' })).toBeNull());
   expect(screen.getByText('/code/third')).toBeTruthy();
   const changeFolder = screen.getByRole('button', { name: '更换文件夹' });
+  expect(document.activeElement).toBe(changeFolder);
   expect(changeFolder.classList.contains('ant-btn-variant-text')).toBe(true);
   const clearFolder = screen.getByRole('button', { name: '清除文件夹选择' });
   expect(clearFolder.classList.contains('ant-btn-variant-text')).toBe(true);
@@ -293,6 +373,7 @@ it('separates folder waiting from saving and blocks duplicate creation and dismi
   expect(onClose).not.toHaveBeenCalled();
   expect(api.create).not.toHaveBeenCalled();
   await act(async () => resolveSelection({ selection: null }));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '添加文件夹' }));
   expect((screen.getByRole('button', { name: '创建项目' }) as HTMLButtonElement).disabled).toBe(
     false
   );
@@ -311,6 +392,7 @@ it('preserves failed submissions and reuses the command key until the draft is e
     fireEvent.click(screen.getByRole('button', { name: '创建项目' }));
   });
   await screen.findByRole('alert');
+  expect(document.activeElement).toBe(screen.getByLabelText('项目名称'));
   const first = api.createFolder.mock.calls[0]![0];
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: '创建项目' }));
@@ -387,6 +469,24 @@ it.each([false, true])(
     expect(layout.openProjectFiles).toHaveBeenCalledWith('project', '当前项目');
   }
 );
+
+it('identifies a phone project as local without offering desktop folder or Git actions', async () => {
+  vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
+  const project = { id: 'project', name: '手机项目', lifecycle: 'active' };
+  api.get.mockResolvedValue({ project });
+  api.list.mockResolvedValue({
+    available: true,
+    localFoldersAvailable: false,
+    projects: [project]
+  });
+  render(<ProjectPicker projectId="project" onSelect={vi.fn()} />);
+  expect(await screen.findByText('当前设备')).toBeTruthy();
+  expect(screen.queryByText('远程环境')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '选择项目' }));
+  expect(await screen.findByRole('button', { name: '浏览项目文件' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '打开本地文件夹' })).toBeNull();
+  expect(api.branches).not.toHaveBeenCalled();
+});
 
 const localProject = {
   id: 'project',

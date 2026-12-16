@@ -1,5 +1,7 @@
 import { ChannelError } from './types.js';
 
+export const MAX_CHANNEL_TEXT_LENGTH = 32 * 1024;
+
 /** Transport content, independent of a provider's card JSON. GenUI remains a
  * Session surface: the link opens its existing authenticated renderer. */
 export type ChannelContent =
@@ -67,7 +69,7 @@ export function validateChannelContent(value: unknown): ChannelContent {
       !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(c['format']) ||
       typeof c['fallbackText'] !== 'string' ||
       !c['fallbackText'].trim() ||
-      c['fallbackText'].length > 32 * 1024
+      c['fallbackText'].length > MAX_CHANNEL_TEXT_LENGTH
     )
       throw invalid();
     return {
@@ -78,7 +80,11 @@ export function validateChannelContent(value: unknown): ChannelContent {
     };
   }
   if (c['type'] === 'text' || c['type'] === 'markdown') {
-    if (typeof c['text'] !== 'string' || !c['text'].trim() || c['text'].length > 32 * 1024)
+    if (
+      typeof c['text'] !== 'string' ||
+      !c['text'].trim() ||
+      c['text'].length > MAX_CHANNEL_TEXT_LENGTH
+    )
       throw invalid();
     return { type: c['type'], text: c['text'] };
   }

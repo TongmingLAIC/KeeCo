@@ -21,6 +21,7 @@ export function startComputerFrames(input: {
   const capture = async () => {
     for (const resourceId of input.provider.activeResourceIds()) {
       if (stopped) break;
+      if (input.hub.viewerCount(resourceId) === 0) continue;
       const resource = await input.store.getResource(resourceId);
       if (
         !resource ||
@@ -64,14 +65,17 @@ export function startComputerFrames(input: {
       if (!image) continue;
       // The attachment store deduplicates identical pixels. Repeated frames
       // must not evict/delete an attachment still referenced by the live ring.
-      const prior = retained.ids.indexOf(image.attachmentRef);
-      if (prior >= 0) retained.ids.splice(prior, 1);
-      retained.ids.push(image.attachmentRef);
+      if (!image.pixels) {
+        const prior = retained.ids.indexOf(image.attachmentRef);
+        if (prior >= 0) retained.ids.splice(prior, 1);
+        retained.ids.push(image.attachmentRef);
+      }
       frames.set(resourceId, retained);
       const current = await input.store.getResource(resourceId);
       const currentActivation = await input.store.currentActivation(resourceId);
       if (
         !stopped &&
+        input.hub.viewerCount(resourceId) > 0 &&
         current &&
         ['ready', 'active'].includes(current.status) &&
         Number(current.fence) === Number(lease.fence) &&
@@ -79,15 +83,19 @@ export function startComputerFrames(input: {
         Date.parse(lease.deadlineAt) > Date.now() &&
         (await input.authorize(resource.ownerSubjectId, resourceId))
       )
-        input.hub.ingest(resourceId, {
-          revision: ++retained.revision,
-          frameRef: image.frameRef,
-          mimeType: image.mimeType as 'image/png',
-          byteSize: image.byteSize,
-          dataRef: image.attachmentRef,
-          transform: image.transform,
-          capturedAt: new Date().toISOString()
-        });
+        input.hub.ingest(
+          resourceId,
+          {
+            revision: ++retained.revision,
+            frameRef: image.frameRef,
+            mimeType: image.mimeType === 'image/jpeg' ? 'image/jpeg' : 'image/png',
+            byteSize: image.byteSize,
+            dataRef: image.attachmentRef,
+            transform: image.transform,
+            capturedAt: new Date().toISOString()
+          },
+          image.pixels
+        );
       for (const attachmentId of retained.ids.splice(0, Math.max(0, retained.ids.length - 16)))
         await input.attachments.remove?.({ attachmentId, ownerSubjectId: retained.owner });
     }
@@ -95,25 +103,31 @@ export function startComputerFrames(input: {
       if (input.provider.activeResourceIds().includes(resourceId)) continue;
       for (const attachmentId of retained.ids)
         await input.attachments.remove?.({ attachmentId, ownerSubjectId: retained.owner });
+      if (input.provider.nativePreview) input.hub.ring(resourceId)?.clear();
       frames.delete(resourceId);
     }
   };
-  const timer = setInterval(() => {
-    if (pending || stopped) return;
-    pending = capture()
-      .catch(input.onError)
-      .finally(() => {
-        pending = null;
-      });
-  }, 1000);
+  const timer = setInterval(
+    () => {
+      if (pending || stopped) return;
+      pending = capture()
+        .catch(input.onError)
+        .finally(() => {
+          pending = null;
+        });
+    },
+    input.provider.nativePreview ? 125 : 1000
+  );
   timer.unref();
   return async () => {
     stopped = true;
     clearInterval(timer);
     await pending;
-    for (const retained of frames.values())
+    for (const [resourceId, retained] of frames) {
+      if (input.provider.nativePreview) input.hub.ring(resourceId)?.clear();
       for (const attachmentId of retained.ids)
         await input.attachments.remove?.({ attachmentId, ownerSubjectId: retained.owner });
+    }
     frames.clear();
   };
 }

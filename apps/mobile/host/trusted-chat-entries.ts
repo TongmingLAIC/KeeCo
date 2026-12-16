@@ -1,3 +1,4 @@
+import type { SessionItemsQuery } from '@keeco/contracts/session-events';
 import type { BuiltinToolContribution } from '@keeco/plugins/catalog';
 import type { ContextPolicyService } from '@keeco/harness';
 import { boundedNativeEventPage, boundedNativeSnapshot } from './native-event-page.js';
@@ -31,13 +32,26 @@ import { buildTrustedCapabilityEntries } from './trusted-capability-entries.js';
  */
 import {
   SessionService,
+  SessionError,
+  SessionGoalContinuation,
+  sessionGoalRoutes,
+  type SessionGoalRouteContext,
   SessionPreviewHub,
   SessionEventReader,
   SessionItemProjection,
+  readSessionItems,
   readingPositionOf,
-  answerContinuationOf,
+  sessionAccess,
+  sameSessionAccess,
+  sessionRunPreviewVisibility,
+  contentVisible,
+  sessionDetailRoute,
+  type SessionManagementContext,
+  prepareSessionSubmission,
+  withSessionPermissions,
   createSessionDraftRoute,
   sessionControlRoute,
+  sessionRecoveryRoute,
   sessionSubmissionStatusRoute,
   type SessionAdmissionStore,
   type SessionActorRef,
@@ -45,6 +59,12 @@ import {
   type SessionInputRouteContext,
   type ServiceSubmitResult
 } from '@keeco/session/portable';
+import {
+  mobileSessionGoalPayloads,
+  mobileSessionItemsSchema,
+  mobileSessionRecoverySchema
+} from '@keeco/contracts/mobile-native-bridge';
+import { sessionCommandDefinitions } from '@keeco/plugins/session-commands';
 import { sessionSubmissionRequestSchema } from '@keeco/contracts/session-inputs';
 import { RouteError, type HostRoute } from '@keeco/contracts/host-route';
 import { refused, trustedRouteEntry } from './trusted-route-entry.js';
@@ -57,6 +77,7 @@ import {
   type MeetingService
 } from '@keeco/plugins/meeting/portable';
 import {
+  createGoalCompletionPreflight,
   createPersonalLocalModelTarget,
   createPersonalLocalModelClient,
   createPersonalLocalSubmissionResolver,
@@ -75,7 +96,7 @@ import {
 import { buildTrustedControlEntries } from './trusted-control-entries.js';
 import { openMobileHarness } from './harness-runtime.js';
 import { createSessionSteerDelivery } from '@keeco/execution-plane/harness-portable';
-import { capabilityDiscoveryTool } from '@keeco/plugins/sessions';
+import { capabilityDiscoveryTool, sessionProgressTools } from '@keeco/plugins/sessions';
 import { PersonalLocalModelAccessPolicy } from '@keeco/model-gateway/portable';
 import { localRunLedger } from './local-run-ledger.js';
 import { sqliteEngine } from '@keeco/storage/driver';
@@ -84,6 +105,7 @@ import type { AccountConnections, DeviceTrustStore } from '@keeco/identity/porta
 import { TrustedEntryFailure, type TrustedEntryHandler } from './trusted-engine-core.js';
 import type { MobileSqliteDriver } from './sqlite-driver.js';
 import type { TrustedLocalOwnerView } from './trusted-entries.js';
+import type { TrustedPluginRegistry } from './trusted-plugin-registry.js';
 import type { TrustedSessionStores } from './trusted-session-entries.js';
 
 /**
@@ -104,12 +126,6 @@ export interface TrustedSessionReadRefusal {
 }
 
 /** One honest refusal value per verdict, shared by every owner read below. */
-const sessionNotFound = (): TrustedSessionReadRefusal => ({
-  ok: false,
-  code: 'session_not_found',
-  status: 404,
-  message: '会话不存在。'
-});
 const sessionForbidden = (): TrustedSessionReadRefusal => ({
   ok: false,
   code: 'permission_denied',
@@ -120,11 +136,6 @@ const sessionForbidden = (): TrustedSessionReadRefusal => ({
 /** Narrow an unknown read result to the typed refusal verdict. */
 const isSessionReadRefusal = (value: unknown): value is TrustedSessionReadRefusal =>
   typeof value === 'object' && value !== null && (value as Record<string, unknown>)['ok'] === false;
-
-/** The session row type every owner read below shares (null already split). */
-type TrustedSessionRecord = NonNullable<
-  Awaited<ReturnType<TrustedSessionStores['sessions']['getSession']>>
->;
 
 /**
  * The enterprise connection lane's OWNERS, handed to the chat composition so
@@ -139,8 +150,14 @@ export interface TrustedEnterpriseConnections {
   readonly credentials: DeviceTrustStore;
 }
 
+const sessionCommands = sessionCommandDefinitions.filter(
+  ({ action }) =>
+    action.type === 'task-mode' || action.type === 'goal' || action.type === 'permission'
+);
+
 /** The chat lane opened on the same driver (admission + REAL execution). */
 export interface TrustedChatServices {
+  activateSystemOne(guard: () => Promise<boolean>): Promise<() => Promise<void>>;
   registerDeviceCapabilities(
     definitions: Parameters<SystemCapabilityCatalog['register']>[0]
   ): () => void;
@@ -155,9 +172,7 @@ export interface TrustedChatServices {
   readonly admission: SessionAdmissionStore;
   readonly service: SessionService;
   readonly submitLocalInput: (
-    scope: Parameters<SessionService['submit']>[0],
-    actor: SessionActorRef,
-    body: Parameters<SessionService['submit']>[2]
+    submit: (onScheduled: Parameters<SessionService['submit']>[4]) => Promise<ServiceSubmitResult>
   ) => Promise<ServiceSubmitResult>;
   /** US06 transient preview frames; the bridge subscription lane reads here. */
   readonly previewHub: SessionPreviewHub;
@@ -235,6 +250,21 @@ export interface TrustedChatServices {
       }
     | TrustedSessionReadRefusal
   >;
+  goalContext(
+    sessionId: string,
+    tenantId: string,
+    actor: SessionActorRef
+  ): Promise<SessionGoalRouteContext>;
+  readonly readSessionProjection: (
+    operation: 'session.planReview' | 'session.contextStatistics',
+    sessionId: string,
+    tenantId: string,
+    actor: SessionActorRef
+  ) => Promise<
+    | { plan: Awaited<ReturnType<SessionService['planForReview']>> }
+    | Awaited<ReturnType<SessionEventReader['contextStatistics']>>
+    | TrustedSessionReadRefusal
+  >;
   /**
    * The authoritative session page (GET /api/v1/sessions/:id semantics): the
    * SAME store/admission owners the desktop reads, shaped to the shared
@@ -257,18 +287,10 @@ export interface TrustedChatServices {
       }
     | TrustedSessionReadRefusal
   >;
-  /**
-   * The semantic timeline page (GET /api/v1/sessions/:id/items semantics):
-   * projection advance BEFORE the read (items must never trail the log the
-   * client just paged through), then the SAME reader page with a resumable
-   * cursor. Missing/foreign sessions answer the typed refusal.
-   */
-  readonly readItems: (input: {
-    sessionId: string;
-    after?: number;
-    before?: number;
-    limit?: number;
-  }) => Promise<
+  readonly readItems: (
+    input: SessionItemsQuery & { sessionId: string },
+    actor: { tenantId: string; userId: string }
+  ) => Promise<
     | {
         items: readonly unknown[];
         through: number;
@@ -278,6 +300,7 @@ export interface TrustedChatServices {
         cursor: string;
       }
     | TrustedSessionReadRefusal
+    | { ok: false; status: 409; code: 'policy_changed'; message: string }
   >;
 }
 
@@ -312,12 +335,13 @@ export async function openTrustedChatServices(
   ) => Promise<import('@keeco/asr/portable').AsrStreamClient>,
   runtimeOptions: {
     deviceTools?: readonly BuiltinToolContribution[];
+    sessionContext?: () => Promise<SessionManagementContext>;
+    withSessions?: (task: () => Promise<void>) => Promise<void>;
     components?: import('@keeco/agent-runtime/portable').ExecutionBindingAuthorityDeps['components'];
     onUnhandledRejection?: () => void;
     memory?: ResourceMemoryProvider & MemoryCommands & MemoryWritePolicySource;
   } = {}
 ): Promise<TrustedChatServices> {
-  const projects = stores.projects;
   const admission = stores.admission;
   const ledger = localRunLedger(driver, { now: () => new Date(now()) });
   const messages = new SessionModelMessages(
@@ -344,6 +368,10 @@ export async function openTrustedChatServices(
   const meetingTools = meetingToolContributions(() => meetingOwners);
   const tools = [
     capabilityDiscoveryTool({ describeCapability: (id) => toolTarget.describeCapability(id) }),
+    ...sessionProgressTools({
+      store: stores.runs,
+      goalCompletionPreflight: createGoalCompletionPreflight({ admission, goals: stores.sessions })
+    }),
     ...meetingTools,
     ...(runtimeOptions.deviceTools ?? []),
     ...(runtimeOptions.memory
@@ -452,6 +480,8 @@ export async function openTrustedChatServices(
   // is FROZEN at whatever exists: closing can never mint a fresh unfenced
   // service out of a late submission racing the shutdown.
   let harness: Awaited<ReturnType<typeof openMobileHarness>> | null = null;
+  // A Cordis installation outlives the lazy Harness and its suspend/resume cycles.
+  let decisionGuard: (() => Promise<boolean>) | undefined;
   let agent: AgentRunService | null = null;
   let agentInit: Promise<AgentRunService | null> | null = null;
   let closing = false;
@@ -523,6 +553,10 @@ export async function openTrustedChatServices(
             scope
           });
           harness = await openMobileHarness({
+            decisionGuard: async () => {
+              const guard = decisionGuard;
+              return !!guard && (await guard()) && guard === decisionGuard;
+            },
             driver,
             stores,
             ledger,
@@ -530,7 +564,6 @@ export async function openTrustedChatServices(
             tools,
             target: toolTarget,
             instructions: resolver,
-            now,
             permissions,
             capabilityCatalog: permissionCatalog,
             messages,
@@ -551,6 +584,7 @@ export async function openTrustedChatServices(
               recordPreview(frame);
             }
           });
+          if (decisionGuard) await harness.setSystemOneEnabled(true);
           const service = new AgentRunService({
             defaultExecutionKind: () => 'harness',
             store: stores.runs,
@@ -679,17 +713,49 @@ export async function openTrustedChatServices(
   const service = new SessionService({
     store: stores.sessions,
     admission,
+    application: {
+      async withPermissions(principal, required, task) {
+        const ctx = await runtimeOptions.sessionContext?.();
+        if (!ctx || ctx.tenantId !== principal.tenantId || ctx.actor.id !== principal.userId)
+          throw new SessionError('permission_denied', '会话权限主体已变更。');
+        return withSessionPermissions(
+          required,
+          (permission, next) => ctx.withPermission(permission, next),
+          task
+        );
+      }
+    },
     execution,
     now: () => new Date(now()),
-    kick: () => kickLoop()
+    kick: () => kickLoop(),
+    leadingCommands: async () => sessionCommands
+  });
+  const goals = new SessionGoalContinuation({
+    store: stores.sessions,
+    goals: stores.sessions,
+    sessions: service,
+    now: () => new Date(now()),
+    async canWake(goal) {
+      const owner = await resolveOwner();
+      const grant = goal.authorization;
+      return Boolean(
+        !closing &&
+        !suspended &&
+        owner?.scope &&
+        owner.scope.tenantId === goal.tenantId &&
+        owner.scope.userId === grant?.principalId &&
+        owner.ownerId === grant.localOwnerAuthentication?.ownerId &&
+        owner.deviceId === grant.localOwnerAuthentication.deviceId
+      );
+    }
   });
 
   // A scheduled input already has a durable receipt. Delivery may still be
   // opening the model connection when the renderer's request deadline expires.
   const localDeliveries = new Set<Promise<ServiceSubmitResult>>();
-  const submitLocalInput: TrustedChatServices['submitLocalInput'] = (scope, actor, body) =>
+  const submitLocalInput: TrustedChatServices['submitLocalInput'] = (submit) =>
     new Promise((resolve, reject) => {
-      const delivery = service.submit(scope, actor, body, undefined, resolve);
+      const delivery = submit(resolve);
       localDeliveries.add(delivery);
       void delivery.then(resolve, reject).finally(() => localDeliveries.delete(delivery));
     });
@@ -700,16 +766,21 @@ export async function openTrustedChatServices(
   // desktop reads (T11). Goals ride the same sessions store; skill display
   // metadata stays honestly unpinned (no skills owner on this host).
   const loop = createPersonalLocalSessionLoop({
+    async recoverCapabilities() {
+      if (closing || suspended || !(await stores.sessions.listDueGoals(new Date(now()), 1)).length)
+        return;
+      const wake = async () => {
+        await goals.wakeDue();
+      };
+      if (runtimeOptions.withSessions) await runtimeOptions.withSessions(wake);
+      else await wake();
+    },
     runs: {
       recover: async (limit?: number) => {
         const service = await resolveAgent();
         if (!service) return 0;
         let count = await service.recover(limit);
-        if (harness) {
-          for (const runId of await harness.decisions.readyRunIds())
-            await harness.router.route(runId);
-          count += await harness.router.adopt(limit);
-        }
+        if (harness) count += await harness.router.adopt(limit);
         return count;
       },
       dispatchReady: async (limit?: number) => {
@@ -812,6 +883,17 @@ export async function openTrustedChatServices(
     begin();
   };
 
+  const previewVisible = sessionRunPreviewVisibility(async (scope, sessionId, runId, access) => {
+    const run = await stores.runs.getRun(runId);
+    return (
+      !!run &&
+      run.tenantId === scope.tenantId &&
+      run.sessionId === sessionId &&
+      run.runRole !== 'child' &&
+      contentVisible(access, 'members', run.input.sessionContext?.sourceInputSeq ?? null)
+    );
+  });
+
   // The poll the bridge lane drives: durable page + preview tail in ONE
   // settlement. Ownership is checked against the session row with the SAME
   // verdict split the desktop readRole answers: missing/tombstoned → 404,
@@ -847,12 +929,19 @@ export async function openTrustedChatServices(
       limit: Math.min(Math.max(input.limit ?? 50, 1), 100)
     });
     const after = input.from === 'head' ? previewSeq : (input.previewSeq ?? 0);
-    const mine =
+    const candidates =
       input.from === 'head'
         ? previewHub.currentModelRetries(input.sessionId).map((frame) => ({ seq: after, frame }))
         : previewTail.filter(
             (entry) => entry.seq > after && entry.frame.sessionId === input.sessionId
           );
+    const mine: typeof candidates = [];
+    const visibility = new Map<string, boolean>();
+    for (const entry of candidates) {
+      if (await previewVisible(owned.scope, input.sessionId, entry.frame, access, visibility))
+        mine.push(entry);
+      if (mine.length > PREVIEW_BATCH_MAX) break;
+    }
     // Ordered bounded delivery from the cursor: the OLDEST pending frames go
     // first and `nextPreviewSeq` advances only past frames actually DELIVERED
     // — frames carry incremental deltas, so a newest-only slice would skip
@@ -867,7 +956,7 @@ export async function openTrustedChatServices(
       previewTail[0]!.seq > after + 1 &&
       mine.length > 0 &&
       mine[0]!.seq > after + 1;
-    return boundedNativeEventPage({
+    const result = await boundedNativeEventPage({
       events: page.events,
       cursor: page.cursor,
       resyncRequired: page.resyncRequired,
@@ -878,6 +967,10 @@ export async function openTrustedChatServices(
       previewsTruncated,
       cursorAt: (seq) => eventReader.cursorAt(owned.scope, input.sessionId, access, seq)
     });
+    const current = await readOwnedSession(input.sessionId);
+    if (!current.ok) return current.refusal;
+    if (!sameSessionAccess(owned, current)) return sessionForbidden();
+    return result;
   };
 
   // The item projection the items lane advances — the SAME class the desktop
@@ -885,172 +978,65 @@ export async function openTrustedChatServices(
   // idempotent reconciliation over the durable log).
   const itemProjection = new SessionItemProjection({ store: stores.sessions });
 
-  // Ownership with the desktop readRole verdict split: missing/tombstoned →
-  // 404 session_not_found, foreign owner → 403 permission_denied, no live
-  // owner → 403 (nothing is readable for this local owner; the entries normally
-  // refuse earlier through requireActor). Every owner read below shares this
-  // one honest verdict.
-  const readOwnedSession = async (
-    sessionId: string
-  ): Promise<
-    | {
-        ok: true;
-        scope: { tenantId: string };
-        record: TrustedSessionRecord;
-        userId: string;
-        access: NonNullable<ReturnType<typeof readingPositionOf>>;
-      }
-    | { ok: false; refusal: TrustedSessionReadRefusal }
-  > => {
-    const localOwner = await resolveOwnerLive();
-    const owner = localOwner?.scope ?? null;
-    if (owner === null) return { ok: false, refusal: sessionForbidden() };
-    const scope = { tenantId: owner.tenantId };
-    const record = await stores.sessions.getSession(scope, sessionId);
-    if (record === null || record.lifecycle === 'tombstoned') {
-      return { ok: false, refusal: sessionNotFound() };
-    }
-    if (record.ownerId !== owner.userId) {
-      return { ok: false, refusal: sessionForbidden() };
-    }
-    const access = readingPositionOf(
-      record,
-      await stores.sessions.listMemberships(scope, sessionId),
-      'human',
-      owner.userId
+  const readOwnedSession = async (sessionId: string) => {
+    const owner = (await resolveOwnerLive())?.scope;
+    if (!owner) return { ok: false, refusal: sessionForbidden() } as const;
+    const result = await sessionAccess(
+      {
+        actor: { type: 'human', id: owner.userId },
+        tenantId: owner.tenantId,
+        workspaceId: 'personal',
+        localOwnerOnly: true,
+        store: stores.sessions
+      },
+      sessionId
     );
-    if (!access) return { ok: false, refusal: sessionForbidden() };
-    return { ok: true, scope, record, userId: owner.userId, access };
+    return result.ok ? result : ({ ok: false, refusal: result } as const);
   };
 
-  // The authoritative detail page the shared SessionPage loads first: the
-  // SAME inputs/liveRun/eventHead the desktop GET /sessions/:id serves. Fork
-  // origin and external-agent source/history are absent
-  // here. Project membership comes from the same authorized SQLite owner.
-  const readDetail = async (input: {
-    sessionId: string;
-    afterInputSeq?: number;
-    limit?: number;
-    pendingOnly?: boolean;
-  }) => {
-    const owned = await readOwnedSession(input.sessionId);
-    if (!owned.ok) return owned.refusal;
-    return boundedNativeSnapshot(async (limit) => {
-      // A page must not acknowledge events newer than the facts it read.
-      // In particular, settlement during this read requires another detail
-      // refresh instead of preserving an earlier liveRun at the settled head.
-      const eventHead = await stores.sessions.eventHead(owned.scope, input.sessionId);
-      const current = await readOwnedSession(input.sessionId);
-      if (!current.ok) return current.refusal;
-      const { scope, record } = current;
-      const inputs = await admission.listInputs(scope, input.sessionId, {
-        pendingOnly: input.pendingOnly === true,
-        afterSeq: Math.max(input.afterInputSeq ?? 0, current.access.historyFromInputSeq - 1, 0),
-        limit,
-        withAuthorityCeiling: true
-      });
-      const lastAuthorityInput = (
-        await admission.listInputs(scope, input.sessionId, {
-          afterSeq: record.nextInputSeq - 2,
-          historyFromInputSeq: current.access.historyFromInputSeq,
-          limit: 1,
-          withAuthorityCeiling: true
-        })
-      )[0];
-      const taskModeOf = (ceiling: unknown) =>
-        (ceiling as { executionOptions?: { taskMode?: string } } | null | undefined)
-          ?.executionOptions?.taskMode;
-      const liveRun = await admission.liveRootRun(scope, input.sessionId);
-      const projectIds = await projects.sessionProjects(
-        { tenantId: scope.tenantId, userId: current.userId },
-        [record.id]
-      );
-      return {
-        session: {
-          id: record.id,
-          // The mode the next send continues from — the same desktop derivation.
-          lastTaskMode: lastAuthorityInput
-            ? ((await service.turnTaskMode(
-                scope,
-                lastAuthorityInput,
-                current.access.historyFromInputSeq
-              )) ?? null)
-            : null,
-          projectId: projectIds[record.id] ?? null,
-          title: record.title,
-          lifecycle: record.lifecycle,
-          revision: record.revision,
-          controlRevision: record.controlRevision,
-          policyRevision: record.policyRevision,
-          stopEpoch: record.stopEpoch,
-          dispatchPaused: record.dispatchPaused ?? false,
-          mainRunId: record.mainRunId,
-          createdAt: record.createdAt.toISOString(),
-          updatedAt: record.updatedAt.toISOString()
-        },
-        role: 'owner',
-        liveRun,
-        hasMoreInputs: inputs.length === limit,
-        inputs: inputs.map((row) => ({
-          taskMode: taskModeOf(row.authorityCeiling) ?? null,
-          id: row.id,
-          inputSeq: row.inputSeq,
-          kind: row.kind,
-          text:
-            typeof row.content === 'string'
-              ? row.content
-              : ((row.content as { text?: string } | null)?.text ?? ''),
-          attachmentVersionIds: row.attachmentVersionIds,
-          status: row.status,
-          targetRunId: row.targetRunId,
-          claim: row.claim,
-          questionContinuation:
-            answerContinuationOf(
-              {
-                type: row.actorType,
-                id: row.actorId,
-                authorityCeiling: row.authorityCeiling
-              },
-              row.content
-            ) ?? null,
-          blockedReason: row.blockedReason,
-          createdAt: row.createdAt.toISOString()
-        })),
-        eventHead
-      };
-    }, input.limit ?? 100);
+  const readDetail: TrustedChatServices['readDetail'] = async ({ sessionId, ...query }) => {
+    if (!runtimeOptions.sessionContext) return sessionForbidden();
+    try {
+      const ctx = { ...(await runtimeOptions.sessionContext()), service };
+      return await boundedNativeSnapshot(async (limit) => {
+        const view = await sessionDetailRoute.handler(ctx, {
+          params: { sessionId },
+          query: { ...query, limit },
+          body: undefined
+        });
+        return JSON.parse(JSON.stringify(view)) as typeof view;
+      }, query.limit ?? 100);
+    } catch (error) {
+      if (error instanceof RouteError && error.status === 404)
+        return { ok: false, status: 404, code: 'session_not_found', message: error.message };
+      if (error instanceof RouteError && (error.status === 401 || error.status === 403))
+        return sessionForbidden();
+      throw error;
+    }
   };
 
-  const readItems = async (input: {
-    sessionId: string;
-    after?: number;
-    before?: number;
-    limit?: number;
-  }) => {
-    const owned = await readOwnedSession(input.sessionId);
-    if (!owned.ok) return owned.refusal;
-    const { scope, record } = owned;
-    const access = owned.access;
-    // Items must never trail the log the client just paged through: advance
-    // the rebuildable projection BEFORE reading (the desktop items route's
-    // invariant, over the same projection class and store).
-    const projected = await itemProjection.advance(scope, input.sessionId);
-    return boundedNativeSnapshot(async (limit) => {
-      const page = await eventReader.items(scope, input.sessionId, access, stores.sessions, {
-        ...(input.after !== undefined ? { afterSeq: input.after } : {}),
-        ...(input.before !== undefined ? { beforeSeq: input.before } : {}),
-        limit
-      });
-      return {
-        items: await stores.hydrateItems(scope, page.items),
-        through:
-          input.before !== undefined ? Math.max(page.through, projected.throughSeq) : page.through,
-        hasMore: page.hasMore,
-        ...(page.before !== undefined ? { before: page.before } : {}),
-        policyRevision: record.policyRevision,
-        cursor: await eventReader.cursorAt(scope, input.sessionId, access, projected.throughSeq)
-      };
-    }, input.limit ?? 100);
+  const readItems: TrustedChatServices['readItems'] = async ({ sessionId, ...query }, actor) => {
+    const scope = { tenantId: actor.tenantId };
+    const result = await readSessionItems<TrustedSessionReadRefusal>({
+      scope,
+      sessionId,
+      query,
+      store: stores.sessions,
+      reader: eventReader,
+      projection: itemProjection,
+      fitPage: boundedNativeSnapshot,
+      async authorize() {
+        const owned = await readOwnedSession(sessionId);
+        if (!owned.ok) return owned.refusal;
+        if (owned.scope.tenantId !== actor.tenantId || owned.userId !== actor.userId)
+          return sessionForbidden();
+        return { access: owned.access, policyRevision: owned.record.policyRevision };
+      },
+      reconcileMessages: () => messages.reconcile(scope, sessionId),
+      refreshActivity: () => pump.refreshActivity(scope, sessionId),
+      hydrateItems: (items) => stores.hydrateItems(scope, items)
+    });
+    return 'status' in result ? { ...result, ok: false } : result;
   };
 
   const authorizeResultTransfer = async (
@@ -1058,7 +1044,15 @@ export async function openTrustedChatServices(
     payload: unknown
   ): Promise<null | (() => Promise<void>)> => {
     if (
-      !['session.events.poll', 'session.items', 'session.detail', 'run.approvals'].includes(entry)
+      ![
+        'session.events.poll',
+        'session.items',
+        'session.detail',
+        'session.planReview',
+        'session.contextStatistics',
+        'session.goals.list',
+        'run.approvals'
+      ].includes(entry)
     )
       return null;
     // Reading retains the existing identifier contract; allocation remains v7.
@@ -1149,6 +1143,16 @@ export async function openTrustedChatServices(
 
   return {
     authorizeResultTransfer,
+    async activateSystemOne(guard) {
+      if (closing) throw new Error('plugin_host_unavailable');
+      if (!suspended && harness) await harness.setSystemOneEnabled(true);
+      decisionGuard = guard;
+      return async () => {
+        if (decisionGuard !== guard) return;
+        decisionGuard = undefined;
+        if (!closing && !suspended) await harness?.setSystemOneEnabled(false);
+      };
+    },
     registerDeviceCapabilities: (definitions) => permissionCatalog.register(definitions),
     permissions,
     get memoryCalls() {
@@ -1188,6 +1192,47 @@ export async function openTrustedChatServices(
     resume,
     begin,
     pollEvents,
+    async goalContext(sessionId, tenantId, actor) {
+      const owned = await readOwnedSession(sessionId);
+      if (!owned.ok) {
+        const { status, code, message } = owned.refusal;
+        throw new RouteError(status, code, message);
+      }
+      if (owned.scope.tenantId !== tenantId || owned.userId !== actor.id)
+        throw new RouteError(403, 'permission_denied', '无权访问该会话。');
+      return {
+        actor,
+        scope: owned.scope,
+        goals,
+        now: () => new Date(now()),
+        kick: () => pump.kick()
+      };
+    },
+    async readSessionProjection(operation, sessionId, tenantId, actor) {
+      const owned = await readOwnedSession(sessionId);
+      if (!owned.ok) return owned.refusal;
+      if (owned.scope.tenantId !== tenantId || owned.userId !== actor.id) return sessionForbidden();
+      if (operation === 'session.contextStatistics')
+        await itemProjection.advance(owned.scope, sessionId);
+      const result =
+        operation === 'session.planReview'
+          ? { plan: await service.planForReview(owned.scope, actor, sessionId) }
+          : await eventReader.contextStatistics(
+              owned.scope,
+              sessionId,
+              owned.access,
+              stores.sessions
+            );
+      const current = await readOwnedSession(sessionId);
+      if (!current.ok) return current.refusal;
+      if (
+        current.scope.tenantId !== tenantId ||
+        current.userId !== actor.id ||
+        !sameSessionAccess(owned, current)
+      )
+        return sessionForbidden();
+      return result;
+    },
     readDetail,
     readItems
   };
@@ -1231,6 +1276,7 @@ export function buildTrustedChatEntries(
   services: () => TrustedChatServices,
   resolveOwner: () => Promise<TrustedLocalOwnerView | null>,
   workspaceId: string,
+  plugins: Pick<TrustedPluginRegistry, 'retain'> | undefined,
   authority?: () => Promise<SessionActorRef['authorityCeiling']>
 ): Map<string, TrustedEntryHandler> {
   const requireActor = async (): Promise<{
@@ -1279,7 +1325,13 @@ export function buildTrustedChatEntries(
           throw new RouteError(401, 'AUTHENTICATION_REQUIRED', '需要登录后使用会话。');
         const { tenantId, actor } = await requireActor();
         // The service holds this host's Sessions application authority.
-        return { tenantId, actor, service: services().service, sending: (task) => task() };
+        return {
+          tenantId,
+          actor,
+          service: services().service,
+          recover: (command) => services().admission.recoverConversation(command),
+          sending: (task) => task()
+        };
       }
     });
   const sessionDraftCreate = inputRoute(
@@ -1316,58 +1368,25 @@ export function buildTrustedChatEntries(
         `session.input.submit failed the canonical submission contract${where}: ${issue?.message ?? 'unknown'}`
       );
     }
-    const submission = parsed.data;
-    // The SAME admission normalization the desktop route performs after its
-    // canonical parse (apps/api/src/sessions.ts): interactions are answered
-    // through their own owner (a block cannot claim a response credential),
-    // text is derived from whichever content shape carried it, and the run
-    // body seals ONE content object + merged attachment ids — one canonical
-    // semantic path, not a mobile variant.
-    const blocks = Array.isArray(submission.content) ? submission.content : [];
-    if (blocks.some((block) => block.type === 'interaction_response')) {
-      failInvalid('interaction responses are submitted through their own interaction owner');
-    }
-    const blockText = blocks
-      .filter((block) => block.type === 'text')
-      .map((block) => block.text)
-      .join('\n');
-    const contentObject = Array.isArray(submission.content) ? undefined : submission.content;
-    const text =
-      submission.text ??
-      (Array.isArray(submission.content) ? blockText : contentObject?.text) ??
-      '';
-    if (
-      !text.trim() &&
-      !(submission.kind === 'steer' && (contentObject?.annotations?.length ?? 0) > 0)
-    ) {
-      failInvalid('session.input.submit input content is empty');
-    }
-    const normalized = {
-      ...submission,
-      text,
-      content: {
-        text,
-        ...(contentObject?.annotations?.length ? { annotations: contentObject.annotations } : {})
-      },
-      attachmentVersionIds: [
-        ...new Set([
-          ...submission.attachmentVersionIds,
-          ...blocks.filter((block) => block.type === 'attachment').map((block) => block.versionId)
-        ])
-      ]
-    };
-    const { tenantId, actor } = await requireActor();
-    // The full canonical body forwards VERBATIM: plugins/connectors/skills/
-    // resources/documents/external agents are refused by the REAL preflight
-    // authority (null plugin/skill/service authorities compose the honest
-    // typed verdicts) — never silently dropped here. The service's own typed
-    // verdict crosses unsoftened.
+    const normalized = prepareSessionSubmission(parsed.data);
+    if (normalized instanceof RouteError) return refused(normalized);
     const chat = services();
-    const scope = { tenantId, workspaceId };
-    // Remote access keeps its authorization/commit guard until delivery settles.
-    const result = authority
-      ? await chat.service.submit(scope, actor, normalized)
-      : await chat.submitLocalInput(scope, actor, normalized);
+    const use = await plugins?.retain('sessions');
+    // Keep the same commit guard alive through delivery, even after the receipt crosses the bridge.
+    const result = await chat.submitLocalInput((onScheduled) => {
+      const submit = async () => {
+        const { tenantId, actor } = await requireActor();
+        return chat.service.submit(
+          { tenantId, workspaceId },
+          actor,
+          normalized,
+          undefined,
+          onScheduled
+        );
+      };
+      return use ? use.run(submit) : submit();
+    });
+    if (result.ok && result.disposition === 'scheduled' && !result.replayed) await use?.check();
     if (!result.ok) {
       // The service's OWN typed verdict, verbatim — the entry invents no
       // policy and never softens a refusal into success.
@@ -1380,6 +1399,7 @@ export function buildTrustedChatEntries(
       inputSeq: result.inputSeq,
       disposition: result.disposition,
       cursor: result.cursor,
+      ...(result.goalId ? { goalId: result.goalId } : {}),
       replayed: result.replayed
     };
   };
@@ -1480,46 +1500,61 @@ export function buildTrustedChatEntries(
   };
 
   const sessionItems: TrustedEntryHandler = async (raw) => {
-    if (!isObject(raw)) failInvalid('session.items requires { sessionId }');
-    for (const key of Object.keys(raw)) {
-      if (key !== 'sessionId' && key !== 'after' && key !== 'before' && key !== 'limit') {
-        failInvalid('session.items accepts only sessionId/after/before/limit');
-      }
-    }
-    const sessionId = optionalSessionId(raw);
-    if (sessionId === undefined) failInvalid('session.items requires sessionId');
-    const optionalCount = (key: string): number | undefined => {
-      const value = raw[key];
-      if (value === undefined || value === null) return undefined;
-      if (!Number.isSafeInteger(value) || (value as number) < 0) {
-        failInvalid(`session.items ${key} must be a non-negative integer when present`);
-      }
-      return value as number;
-    };
-    const after = optionalCount('after');
-    const before = optionalCount('before');
-    const limit = optionalCount('limit');
-    if (limit !== undefined && (limit < 1 || limit > 1000)) {
-      failInvalid('session.items limit must be an integer between 1 and 1000');
-    }
-    await requireActor();
-    const page = await services().readItems({
-      sessionId,
-      ...(after !== undefined ? { after } : {}),
-      ...(before !== undefined ? { before } : {}),
-      ...(limit !== undefined ? { limit } : {})
-    });
-    if (isSessionReadRefusal(page)) return page;
-    return page;
+    const parsed = mobileSessionItemsSchema.safeParse(raw);
+    if (!parsed.success || !optionalSessionId(parsed.data))
+      failInvalid('Invalid session.items query');
+    const { tenantId, userId } = await requireActor();
+    return services().readItems(parsed.data, { tenantId, userId });
   };
 
+  const projectionEntry =
+    (operation: 'session.planReview' | 'session.contextStatistics'): TrustedEntryHandler =>
+    async (raw) => {
+      if (!isObject(raw) || Object.keys(raw).length !== 1)
+        failInvalid(`${operation} requires { sessionId }`);
+      const sessionId = optionalSessionId(raw);
+      if (!sessionId) failInvalid(`${operation} requires sessionId`);
+      const { tenantId, actor } = await requireActor();
+      return services().readSessionProjection(operation, sessionId, tenantId, actor);
+    };
   return new Map<string, TrustedEntryHandler>([
     ['session.draft.create', sessionDraftCreate],
+    [
+      'session.commands',
+      async (raw) => {
+        if (raw !== null && raw !== undefined) failInvalid('session.commands takes no payload');
+        await requireActor();
+        return {
+          commands: sessionCommands,
+          reservedCommands: sessionCommandDefinitions.map(({ command }) => command)
+        };
+      }
+    ],
+    ...sessionGoalRoutes.map(
+      (route) =>
+        [
+          route.operation,
+          trustedRouteEntry<SessionGoalRouteContext>(route, {
+            payload: mobileSessionGoalPayloads[route.operation],
+            invalid: refused(new RouteError(400, 'invalid_request', '目标配置不合法。')),
+            failure(error) {
+              throw error;
+            },
+            async context(payload) {
+              const { tenantId, actor } = await requireActor();
+              return services().goalContext(String(payload.sessionId), tenantId, actor);
+            }
+          })
+        ] as const
+    ),
     ['session.input.submit', sessionInputSubmit],
     ['session.submission.status', sessionSubmissionStatus],
     ['session.control', sessionControl],
+    [sessionRecoveryRoute.operation, inputRoute(sessionRecoveryRoute, mobileSessionRecoverySchema)],
     ['session.events.poll', sessionEventsPoll],
-    ['session.detail', sessionDetail],
+    [sessionDetailRoute.operation, sessionDetail],
+    ['session.planReview', projectionEntry('session.planReview')],
+    ['session.contextStatistics', projectionEntry('session.contextStatistics')],
     ['session.items', sessionItems],
     ...services().controlEntries
   ]);

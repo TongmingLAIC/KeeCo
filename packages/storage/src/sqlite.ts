@@ -1,7 +1,8 @@
 import { Worker } from 'node:worker_threads';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdir, mkdtemp, realpath, open, rm, statfs } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, realpath, open, rm, rmdir, statfs } from 'node:fs/promises';
+import { setupRevision } from './sqlite-statements.js';
 import {
   recordMigrationBackup,
   pruneMigrationBackups,
@@ -36,6 +37,30 @@ export interface SqliteResult {
   changes: number;
 }
 
+/** Caller payloads, excluding SQL, column names and internal guards. Write
+ * parameters count when submitted, including statements later rolled back. */
+export interface StorageOperationMetric {
+  readonly source: 'host' | 'items' | 'reconcile' | 'activity' | 'hydrate';
+  readonly operation: 'query' | 'transaction' | 'begin' | 'run' | 'commit' | 'rollback';
+  readonly label: string;
+  readonly startedAt: number;
+  readonly elapsedMs: number;
+  readonly gateMs?: number;
+  readonly prepareMs?: number;
+  readonly workerMs?: number;
+  readonly statements: number;
+  readonly readBytes: number;
+  readonly writeBytes: number;
+  readonly failed: boolean;
+}
+
+interface DispatchTiming {
+  gateMs: number;
+  prepareMs: number;
+  workerMs?: number;
+  statements: number;
+}
+
 // Document history and idempotency receipts are persisted together as one
 // indexed state value. Keep worker IPC bounded, while allowing that value to
 // grow to the document host's existing 32 MiB transfer limit.
@@ -55,7 +80,8 @@ export interface SqliteOpenOptions {
 
 /** The handle of one open `transact` transaction. */
 export interface SqliteTransaction {
-  run(statements: SqliteStatement[]): Promise<SqliteResult[]>;
+  run(statements: SqliteStatement[], label?: string): Promise<SqliteResult[]>;
+  runInSavepoint?(statements: SqliteStatement[]): Promise<SqliteResult[]>;
 }
 const WRITE_VERBS = new Set([
   'INSERT',
@@ -222,6 +248,24 @@ function isMutatingSql(sql: string): boolean {
 const mutatesDatabase = (statement: SqliteStatement) =>
   statement.script === true || isMutatingSql(statement.sql);
 
+function valueBytes(value: SqliteValue): number {
+  if (value === null) return 0;
+  if (typeof value === 'number') return 8;
+  return typeof value === 'string' ? Buffer.byteLength(value) : value.byteLength;
+}
+
+// Only emit fixed categories. Neither SQL fragments nor arbitrary identifiers
+// from a query belong in an acceptance report.
+const measuredTables =
+  /\b(?:FROM|INTO|UPDATE)\s+(agent_runs|agent_call_correlations|agent_run_inputs|agent_run_events|agent_session_events|agent_session_mappings|agent_session_logs|session_events|session_items|session_inputs|session_memberships|sessions|usage_events|request_traces|host_owners|host_owner_migration_receipts|keeco_schema_versions|keeco_domain_migrations|projects|project_sessions|memory_records|memory_entries|identity_accounts|identity_users|identity_tenants|plugin_installations)\b/i;
+
+function statementLabel(sql: string, write: boolean): string {
+  if (/^\s*SELECT\s+\*\s+FROM\s+agent_runs\s+WHERE\s+id\s*=\s*\?\s*$/i.test(sql)) return 'run.get';
+  if (/^\s*SELECT\s+1\s*$/i.test(sql)) return 'storage.probe';
+  const table = measuredTables.exec(sql)?.[1]?.toLowerCase() ?? 'other';
+  return table + (write ? '.write' : '.read');
+}
+
 /** Worker messages use structured clone. Count BLOBs and string parameters as
  * their payload bytes, without JSON-expanding binary arrays or re-escaping an
  * already serialized model intent. Metadata and all guards still share the cap. */
@@ -326,10 +370,96 @@ export interface SqliteBackupManifest {
   hostFacts?: SqliteBackupHostFacts;
 }
 
+class SnapshotChanged extends SqliteOwnerError {}
+interface MigrationPoint {
+  directory: string;
+  record: MigrationBackupRecord;
+}
+
+async function snapshotIdentity(point: MigrationPoint): Promise<string> {
+  const file = await lstat(resolve(point.directory, 'before.sqlite'), { bigint: true });
+  if (!file.isFile() || file.nlink !== 1n || file.size !== BigInt(point.record.bytes))
+    throw new SqliteOwnerError('sqlite_corrupt');
+  return `${file.dev}:${file.ino}:${file.ctimeNs}`;
+}
+
 /** Desktop-lite authority: one OS-locked owner, bounded IPC, real transactions.
  * Mobile implementations implement domain ports, not this Node transport. */
 export class SqliteDatabase {
+  readonly supportsTextSha256 = true;
   private readonly commitListeners = new Set<(statements: readonly SqliteStatement[]) => void>();
+
+  private readonly operationListeners = new Set<(metric: StorageOperationMetric) => void>();
+  private readonly operationSource = new AsyncLocalStorage<StorageOperationMetric['source']>();
+
+  observeOperations(listener: (metric: StorageOperationMetric) => void): () => void {
+    this.operationListeners.add(listener);
+    return () => this.operationListeners.delete(listener);
+  }
+
+  withOperationLabel<T>(source: StorageOperationMetric['source'], work: () => T): T {
+    return this.operationListeners.size ? this.operationSource.run(source, work) : work();
+  }
+
+  private measure(
+    operation: StorageOperationMetric['operation'],
+    statements: SqliteStatement[],
+    send: (timing?: DispatchTiming) => Promise<{ results: SqliteResult[] }>,
+    label?: string,
+    queuedAt?: number
+  ) {
+    if (!this.operationListeners.size) return send();
+    const source = this.operationSource.getStore() ?? 'host';
+    const listeners = [...this.operationListeners];
+    let writeBytes = 0;
+    let category: string | undefined;
+    for (const statement of statements) {
+      const write = mutatesDatabase(statement);
+      if (write) for (const value of statement.params ?? []) writeBytes += valueBytes(value);
+      const current = statementLabel(statement.sql, write);
+      category = category && category !== current ? 'mixed' : current;
+    }
+    const startedAt = queuedAt ?? performance.now();
+    const timing: DispatchTiming = {
+      gateMs: queuedAt === undefined ? 0 : performance.now() - queuedAt,
+      prepareMs: 0,
+      statements: statements.length
+    };
+    const publish = (results?: SqliteResult[]) => {
+      const elapsedMs = performance.now() - startedAt;
+      let readBytes = 0;
+      for (const result of results ?? [])
+        for (const row of result.rows)
+          for (const value of Object.values(row)) readBytes += valueBytes(value);
+      const metric = {
+        source,
+        operation,
+        label: label && /^[a-z][a-zA-Z.]{0,63}$/.test(label) ? label : (category ?? operation),
+        startedAt,
+        elapsedMs,
+        ...timing,
+        readBytes,
+        writeBytes,
+        failed: !results
+      };
+      for (const listener of listeners) {
+        if (!this.operationListeners.has(listener)) continue;
+        try {
+          const pending: unknown = listener(metric);
+          if (pending && typeof (pending as PromiseLike<unknown>).then === 'function')
+            void Promise.resolve(pending).catch(() => {});
+        } catch {
+          // A broken collector cannot change a dispatch or a durable write.
+        }
+      }
+    };
+    const pending = send(timing);
+    void pending.then(
+      ({ results }) => publish(results),
+      () => publish()
+    );
+    return pending;
+  }
 
   private readonly commitGuards = new AsyncLocalStorage<
     readonly { active: boolean; guards: readonly SqliteStatement[] }[]
@@ -465,6 +595,8 @@ export class SqliteDatabase {
   // An observation epoch, not a data entity ID. A restart conservatively dirties the backup.
   private readonly observationEpoch = randomBytes(16).toString('hex');
   private hasMigrationBaseline = false;
+  private freshSetup: 'eligible' | 'active' | undefined;
+  private setupPoint: { point: MigrationPoint; revision: string; identity: string } | undefined;
   private lastTotalChanges = 0;
   private writeGeneration = 0;
   /** Host-set write headroom in bytes; 0 = admission off (default). */
@@ -477,8 +609,11 @@ export class SqliteDatabase {
   private readonly pending = new Map<
     number,
     {
-      resolve(value: { results: SqliteResult[]; manifest?: SqliteBackupManifest }): void;
-      reject(error: Error): void;
+      resolve(
+        value: { results: SqliteResult[]; manifest?: SqliteBackupManifest },
+        workerMs?: number
+      ): void;
+      reject(error: Error, savepointStatements?: number): void;
       timer: ReturnType<typeof setTimeout>;
     }
   >();
@@ -556,11 +691,12 @@ export class SqliteDatabase {
         () => reject(new SqliteOwnerError('sqlite_open_deadline')),
         Math.max(DEFAULT_REQUEST_DEADLINE_MS, requestDeadlineMs)
       );
-      worker.once('message', (message) =>
-        message.ready
+      worker.once('message', (message) => {
+        if (message.fresh) database.freshSetup = 'eligible';
+        return message.ready
           ? resolveReady()
-          : reject(workerError(message.error, message.code ?? message.error, 'sqlite_open_failed'))
-      );
+          : reject(workerError(message.error, message.code ?? message.error, 'sqlite_open_failed'));
+      });
       worker.once('error', reject);
       worker.once('exit', (code) =>
         reject(
@@ -581,9 +717,15 @@ export class SqliteDatabase {
         database.lastTotalChanges = message.totalChanges;
         database.writeGeneration++;
       }
-      if (message.error)
-        waiting.reject(workerError(message.error, message.code, 'sqlite_query_failed'));
-      else waiting.resolve({ results: message.result, manifest: message.manifest });
+      if (message.snapshotChanged)
+        waiting.reject(new SnapshotChanged('sqlite_compare_and_swap_failed'));
+      else if (message.error)
+        waiting.reject(
+          workerError(message.error, message.code, 'sqlite_query_failed'),
+          message.savepointStatements
+        );
+      else
+        waiting.resolve({ results: message.result, manifest: message.manifest }, message.workerMs);
     });
     worker.on('error', (error) => database.fail(error));
     worker.on('exit', () => database.fail(new SqliteOwnerError('sqlite_owner_closed')));
@@ -630,16 +772,31 @@ export class SqliteDatabase {
 
   private async send(
     statements: SqliteStatement[],
-    transaction = false,
-    close = false,
-    backupPath?: string,
-    hostFacts?: SqliteBackupHostFacts,
-    deadlineMs = this.requestDeadlineMs,
-    tx?: { id: number; phase: 'begin' | 'run' | 'commit' | 'rollback' },
-    rebuild = false
+    {
+      transaction = false,
+      close = false,
+      backupPath,
+      hostFacts,
+      deadlineMs = this.requestDeadlineMs,
+      tx,
+      rebuild = false,
+      expectedRevision,
+      timing
+    }: {
+      transaction?: boolean;
+      close?: boolean;
+      backupPath?: string;
+      hostFacts?: SqliteBackupHostFacts | undefined;
+      deadlineMs?: number;
+      tx?: { id: number; phase: 'begin' | 'run' | 'commit' | 'rollback'; savepoint?: boolean };
+      rebuild?: boolean;
+      expectedRevision?: string | undefined;
+      timing?: DispatchTiming | undefined;
+    } = {}
   ): Promise<{ results: SqliteResult[]; manifest?: SqliteBackupManifest }> {
+    const preparingAt = timing ? performance.now() : 0;
     const scoped =
-      !close && !backupPath && tx?.phase !== 'rollback'
+      !close && !backupPath && tx?.phase !== 'rollback' && tx?.phase !== 'run'
         ? compactCommitGuards(
             (this.commitGuards.getStore() ?? [])
               .filter((scope) => scope.active)
@@ -688,13 +845,16 @@ export class SqliteDatabase {
       if (Number(stats.bsize) * Number(stats.bavail) < this.writeReservationBytes)
         throw new SqliteOwnerError('sqlite_write_reservation_exhausted');
     }
+    if (timing) timing.prepareMs = performance.now() - preparingAt;
     // Nothing may be awaited between this wait and postMessage: a command that
     // yielded there could reach the worker inside a later transaction.
     if (!tx && this.gate) {
+      const waitingAt = timing ? performance.now() : 0;
       this.waiting++;
       try {
         await this.gate;
       } finally {
+        if (timing) timing.gateMs += performance.now() - waitingAt;
         this.waiting--;
       }
       if (this.closed) throw new SqliteOwnerError('sqlite_owner_closed');
@@ -706,7 +866,10 @@ export class SqliteDatabase {
         void this.worker.terminate();
       }, deadlineMs);
       this.pending.set(id, {
-        resolve: (answer) =>
+        resolve: (answer, workerMs) => {
+          if (timing && workerMs !== undefined) timing.workerMs = workerMs;
+          // Moving SAVEPOINT and RELEASE to the worker saves messages, not SQL.
+          if (timing && tx?.savepoint) timing.statements += 2;
           resolveRequest(
             guarded
               ? {
@@ -717,15 +880,24 @@ export class SqliteDatabase {
                   )
                 }
               : answer
-          ),
-        reject,
+          );
+        },
+        reject:
+          timing && tx?.savepoint
+            ? (error, extra = 0) => {
+                timing.statements += extra;
+                reject(error);
+              }
+            : reject,
         timer
       });
       this.worker.postMessage({
         id,
+        ...(timing && { measure: true }),
         statements,
         transaction,
         rebuild,
+        expectedRevision,
         close,
         backupPath,
         hostFacts,
@@ -734,9 +906,11 @@ export class SqliteDatabase {
       });
     });
   }
-  async query(sql: string, params: SqliteValue[] = []): Promise<SqliteResult> {
+  async query(sql: string, params: SqliteValue[] = [], label?: string): Promise<SqliteResult> {
     const statements = [{ sql, params }];
-    const result = (await this.send(statements)).results[0]!;
+    const result = (
+      await this.measure('query', statements, (timing) => this.send(statements, { timing }), label)
+    ).results[0]!;
     if (mutatesDatabase(statements[0]!)) this.notifyCommit(statements);
     return result;
   }
@@ -755,17 +929,30 @@ export class SqliteDatabase {
       throw new SqliteOwnerError('sqlite_transaction_reentered');
     if (this.pending.size + this.waiting >= 128) throw new SqliteOwnerError('sqlite_queue_full');
     const previous = this.gate;
+    const queuedAt = previous && this.operationListeners.size ? performance.now() : undefined;
     let release!: () => void;
     const gate = new Promise<void>((resolveGate) => (release = resolveGate));
     this.gate = gate;
     const id = ++this.transactions;
     const scope = { open: false };
     const mutations: SqliteStatement[] = [];
-    const phase = (name: 'begin' | 'run' | 'commit' | 'rollback', statements: SqliteStatement[]) =>
-      this.send(statements, false, false, undefined, undefined, this.requestDeadlineMs, {
-        id,
-        phase: name
-      });
+    const phase = (
+      name: 'begin' | 'run' | 'commit' | 'rollback',
+      statements: SqliteStatement[],
+      label?: string,
+      savepoint = false
+    ) =>
+      this.measure(
+        name,
+        statements,
+        (timing) =>
+          this.send(statements, {
+            tx: { id, phase: name, ...(savepoint && { savepoint }) },
+            timing
+          }),
+        label,
+        name === 'begin' ? queuedAt : undefined
+      );
     let inFlight = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let expire!: (error: SqliteOwnerError) => void;
@@ -791,21 +978,23 @@ export class SqliteDatabase {
       await phase('begin', []);
       scope.open = true;
       idle();
+      const run = async (statements: SqliteStatement[], label?: string, savepoint = false) => {
+        if (!scope.open) throw new SqliteOwnerError('sqlite_transaction_ended');
+        clearTimeout(timer);
+        inFlight++;
+        try {
+          const answer = await phase('run', statements, label, savepoint);
+          mutations.push(...statements.filter(mutatesDatabase));
+          return answer.results;
+        } finally {
+          if (--inFlight === 0 && scope.open) idle();
+        }
+      };
       const result = await Promise.race([
         this.transacting.run(scope, () =>
           work({
-            run: async (statements) => {
-              if (!scope.open) throw new SqliteOwnerError('sqlite_transaction_ended');
-              clearTimeout(timer);
-              inFlight++;
-              try {
-                const answer = await phase('run', statements);
-                mutations.push(...statements.filter(mutatesDatabase));
-                return answer.results;
-              } finally {
-                if (--inFlight === 0 && scope.open) idle();
-              }
-            }
+            run,
+            runInSavepoint: (statements) => run(statements, undefined, true)
           })
         ),
         expired
@@ -833,17 +1022,11 @@ export class SqliteDatabase {
   private executeTransaction(
     statements: SqliteStatement[],
     deadlineMs: number,
-    rebuild = false
+    rebuild = false,
+    expectedRevision?: string
   ): Promise<SqliteResult[]> {
-    return this.send(
-      statements,
-      true,
-      false,
-      undefined,
-      undefined,
-      deadlineMs,
-      undefined,
-      rebuild
+    return this.measure('transaction', statements, (timing) =>
+      this.send(statements, { transaction: true, deadlineMs, rebuild, expectedRevision, timing })
     ).then((answer) => {
       if (statements.some(mutatesDatabase)) this.notifyCommit(statements);
       return answer.results;
@@ -872,7 +1055,7 @@ export class SqliteDatabase {
     const file = await open(target, 'wx', 0o600);
     await file.close();
     try {
-      await this.send([], false, false, target);
+      await this.send([], { backupPath: target });
     } catch (error) {
       await rm(target, { force: true });
       throw error;
@@ -897,7 +1080,7 @@ export class SqliteDatabase {
     const file = await open(target, 'wx', 0o600);
     await file.close();
     try {
-      const answer = await this.send([], false, false, target, hostFacts, deadlineMs);
+      const answer = await this.send([], { backupPath: target, hostFacts, deadlineMs });
       if (!answer.manifest || answer.manifest.integrity !== 'ok')
         throw new SqliteOwnerError('sqlite_corrupt', 'backup verification failed');
       return answer.manifest;
@@ -907,6 +1090,55 @@ export class SqliteDatabase {
     }
   }
 
+  beginInitialSchema(): void {
+    if (this.freshSetup === 'eligible' && !this.hasMigrationBaseline) this.freshSetup = 'active';
+  }
+
+  async finishInitialSchema(): Promise<void> {
+    await this.coordinate('schema:migrations', async () => {
+      this.freshSetup = undefined;
+      const previous = this.setupPoint;
+      this.setupPoint = undefined;
+      if (previous) {
+        if ((await snapshotIdentity(previous.point)) !== previous.identity)
+          throw new SqliteOwnerError('sqlite_corrupt');
+        await this.commitMigrationPoint(previous.point);
+      }
+    });
+  }
+
+  private async createMigrationPoint(): Promise<MigrationPoint> {
+    const directory = await mkdtemp(this.path + '.migration-');
+    const backup = await this.verifiedBackup(
+      resolve(directory, 'before.sqlite'),
+      undefined,
+      this.migrationDeadlineMs
+    );
+    const point: MigrationPoint = {
+      directory,
+      record: {
+        version: 1,
+        database: this.path,
+        integrity: 'ok',
+        state: 'pending',
+        kind: this.hasMigrationBaseline ? 'step' : 'baseline',
+        ...(this.freshSetup === 'active' && { scope: 'initial-schema' as const }),
+        createdAt: Date.now(),
+        bytes: backup.bytes
+      }
+    };
+    await recordMigrationBackup(point.directory, point.record);
+    this.hasMigrationBaseline = true;
+    return point;
+  }
+
+  private async commitMigrationPoint(point: MigrationPoint): Promise<void> {
+    point.record.state = 'committed';
+    await recordMigrationBackup(point.directory, point.record);
+    // Retention failure must not change the truth of the committed migration.
+    await pruneMigrationBackups(this.path, point.directory).catch(() => undefined);
+  }
+
   async migrate(
     domain: string,
     version: number,
@@ -914,63 +1146,87 @@ export class SqliteDatabase {
     options: SqliteMigrationOptions = {}
   ): Promise<void> {
     await this.coordinate('schema:migrations', async () => {
-      const previous = Number(
-        (await this.query('SELECT version FROM keeco_schema_versions WHERE domain=?', [domain]))
-          .rows[0]?.['version'] ?? 0
-      );
+      const deadline = performance.now() + this.migrationDeadlineMs;
+      const setup = this.freshSetup === 'active';
       const checksum = createHash('sha256').update(JSON.stringify(statements)).digest('hex');
-      const recorded = (
-        await this.query(
-          'SELECT checksum FROM keeco_domain_migrations WHERE domain=? AND version=?',
-          [domain, version]
+      for (let attempt = 0; ; attempt++) {
+        const state = (
+          await this.query(
+            `SELECT (SELECT version FROM keeco_schema_versions WHERE domain=?) AS version,
+                  (SELECT checksum FROM keeco_domain_migrations WHERE domain=? AND version=?) AS checksum${setup ? `, ${setupRevision} AS revision` : ''}`,
+            [domain, domain, version],
+            'schema.migrationState'
+          )
+        ).rows[0]!;
+        const previous = Number(state['version'] ?? 0);
+        if (previous === version && state['checksum'] !== checksum)
+          throw new SqliteOwnerError('sqlite_migration_checksum_mismatch');
+        if (previous > version)
+          throw new SqliteOwnerError('sqlite_domain_schema_newer_than_runtime');
+        if (previous === version) return;
+        if (version !== previous + 1) throw new SqliteOwnerError('sqlite_domain_migration_gap');
+        const revision = String(state['revision']);
+        const previousPoint = this.setupPoint;
+        this.setupPoint = undefined;
+        if (
+          previousPoint &&
+          (await snapshotIdentity(previousPoint.point)) !== previousPoint.identity
         )
-      ).rows[0];
-      if (previous === version && (!recorded || recorded['checksum'] !== checksum))
-        throw new SqliteOwnerError('sqlite_migration_checksum_mismatch');
-      if (previous > version) throw new SqliteOwnerError('sqlite_domain_schema_newer_than_runtime');
-      if (previous === version) return;
-      if (version !== previous + 1) throw new SqliteOwnerError('sqlite_domain_migration_gap');
-      // Domains can migrate lazily after user writes. Keep the immediate pre-migration
-      // state rather than reusing a startup snapshot that could omit those writes.
-      const directory = await mkdtemp(this.path + '.migration-');
-      const backup = await this.verifiedBackup(
-        resolve(directory, 'before.sqlite'),
-        undefined,
-        this.migrationDeadlineMs
-      );
-      const point: { directory: string; record: MigrationBackupRecord } = {
-        directory,
-        record: {
-          version: 1,
-          database: this.path,
-          integrity: 'ok',
-          state: 'pending',
-          kind: this.hasMigrationBaseline ? 'step' : 'baseline',
-          createdAt: Date.now(),
-          bytes: backup.bytes
-        }
-      };
-      await recordMigrationBackup(point.directory, point.record);
-      this.hasMigrationBaseline = true;
-      await this.executeTransaction(
-        [
-          ...statements,
-          {
-            sql: 'INSERT INTO keeco_domain_migrations(domain,version,checksum) VALUES(?,?,?)',
-            params: [domain, version, checksum]
-          },
-          {
-            sql: 'INSERT INTO keeco_schema_versions(domain,version) VALUES (?,?) ON CONFLICT(domain) DO UPDATE SET version=excluded.version',
-            params: [domain, version]
+          throw new SqliteOwnerError('sqlite_corrupt');
+        const reuse = previousPoint && previousPoint.revision === revision;
+        if (previousPoint && !reuse) await this.commitMigrationPoint(previousPoint.point);
+        const point = reuse ? previousPoint.point : await this.createMigrationPoint();
+        const identity = setup
+          ? previousPoint && reuse
+            ? previousPoint.identity
+            : await snapshotIdentity(point)
+          : '';
+        const results = await this.executeTransaction(
+          [
+            ...statements,
+            {
+              sql: 'INSERT INTO keeco_domain_migrations(domain,version,checksum) VALUES(?,?,?)',
+              params: [domain, version, checksum]
+            },
+            {
+              sql: 'INSERT INTO keeco_schema_versions(domain,version) VALUES (?,?) ON CONFLICT(domain) DO UPDATE SET version=excluded.version',
+              params: [domain, version]
+            },
+            ...(setup ? [{ sql: `SELECT ${setupRevision} AS revision` }] : [])
+          ],
+          this.migrationDeadlineMs,
+          options.rebuild === true,
+          setup ? revision : undefined
+        ).catch(async (error: unknown) => {
+          if (!(error instanceof SnapshotChanged)) throw error;
+          if ((await snapshotIdentity(point)) !== identity)
+            throw new SqliteOwnerError('sqlite_corrupt');
+          if (reuse) await this.commitMigrationPoint(point);
+          else {
+            // This point was never used. Leave every other pending recovery point intact.
+            for (const file of [
+              'before.sqlite-shm',
+              'before.sqlite-wal',
+              'before.sqlite',
+              'migration.json'
+            ])
+              await rm(resolve(point.directory, file), { force: true });
+            await rmdir(point.directory);
+            if (point.record.kind === 'baseline') this.hasMigrationBaseline = false;
           }
-        ],
-        this.migrationDeadlineMs,
-        options.rebuild === true
-      );
-      point.record.state = 'committed';
-      await recordMigrationBackup(point.directory, point.record);
-      // Retention failure must not change the truth of the committed migration.
-      await pruneMigrationBackups(this.path, point.directory).catch(() => undefined);
+          if (attempt >= 15 || performance.now() >= deadline) throw error;
+          return undefined;
+        });
+        if (!results) continue;
+        if (setup) {
+          this.setupPoint = {
+            point,
+            revision: String(results.at(-1)!.rows[0]!['revision']),
+            identity
+          };
+        } else await this.commitMigrationPoint(point);
+        return;
+      }
     });
   }
 
@@ -1024,7 +1280,7 @@ export class SqliteDatabase {
       // was queued behind it, finishes before the worker is asked to close.
       this.closing = (async () => {
         while (this.gate) await this.gate;
-        await this.send([], false, true);
+        await this.send([], { close: true });
       })();
       try {
         await this.closing;

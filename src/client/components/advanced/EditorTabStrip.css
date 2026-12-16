@@ -253,3 +253,55 @@
     pointer-events: auto;
   }
 }
+
+.keeco-editor-tab-header[data-variant='pill'] {
+  flex: 1;
+  gap: var(--keeco-space-3);
+  height: calc(var(--keeco-space-12) - var(--keeco-space-1));
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.keeco-editor-tab-header[data-variant='pill'] .keeco-editor-tab-list {
+  gap: var(--keeco-space-1);
+  align-items: center;
+}
+.keeco-editor-tab-header[data-variant='pill'] .keeco-editor-tab {
+  min-width: 0;
+  max-width: min(100cqw, calc(var(--keeco-space-12) * 5));
+  height: calc(var(--keeco-space-12) - var(--keeco-space-1));
+  padding-inline: var(--keeco-space-4) var(--keeco-space-1);
+  border-radius: var(--keeco-radius-lg);
+  color: var(--keeco-color-text-body);
+  touch-action: auto;
+}
+.keeco-editor-tab-header[data-variant='pill'] .keeco-editor-tab:first-child {
+  padding-inline: var(--keeco-space-4);
+}
+.keeco-editor-tab-header[data-variant='pill']
+  .keeco-editor-tab:first-child
+  .keeco-editor-tab-select {
+  margin-inline-end: 0;
+}
+.keeco-editor-tab-header[data-variant='pill'] .keeco-editor-tab:is(:hover, :focus-within) {
+  background: var(--keeco-color-bg-fill);
+}
+.keeco-editor-tab-header[data-variant='pill'] .keeco-editor-tab[data-active='true'] {
+  color: var(--keeco-color-primary-on-soft);
+  background: var(--keeco-color-primary-soft);
+}
+.keeco-editor-tab-header[data-variant='pill'] .keeco-editor-tab-select.keeco-button {
+  color: inherit;
+  font-weight: var(--keeco-weight-medium);
+  border-radius: var(--keeco-radius-md);
+}
+.keeco-editor-tab-header[data-variant='pill'] .keeco-editor-tab-select[aria-selected='true'] {
+  font-weight: var(--keeco-weight-strong);
+}
+.keeco-editor-tab-header[data-variant='pill'] .keeco-editor-tab-close {
+  color: inherit;
+  height: var(--keeco-touch-target);
+}
+.keeco-editor-tab-header[data-variant='pill'] .keeco-editor-tab-select:focus-visible {
+  outline-offset: -2px;
+}

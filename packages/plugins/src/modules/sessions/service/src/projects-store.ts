@@ -1,4 +1,5 @@
 import { newEntityId } from '@keeco/ids';
+import { z } from 'zod';
 import {
   StorageEngineError,
   defineTable,
@@ -12,6 +13,7 @@ import {
 import {
   projectAppearanceSchema,
   projectSessionBatchSchema,
+  type ProjectAuxiliaryFolder,
   type ProjectCatalogView,
   type ProjectRepositoryLink,
   type ProjectSessionQuery,
@@ -60,6 +62,17 @@ export interface ProjectFolder {
   inode: string;
 }
 
+type AuxiliarySelection = ProjectFolder & Pick<ProjectAuxiliaryFolder, 'access'>;
+const auxiliaryFolderSchema = z.array(
+  z.strictObject({
+    id: z.uuidv7(),
+    path: z.string().min(1),
+    device: z.string().min(1),
+    inode: z.string().min(1),
+    access: z.enum(['read', 'write'])
+  })
+);
+
 export interface ProjectPublication {
   repository: ProjectRepositoryLink;
   statements: (projectId: string) => EngineStatement[];
@@ -83,6 +96,9 @@ const listedProjectSessionsSql = `FROM project_sessions ps JOIN sessions s ON s.
   WHERE ps.project_id=p.id AND ps.tenant_id=p.tenant_id AND s.lifecycle<>'tombstoned'
     AND s.owner_type='human' AND s.owner_id=p.owner_user_id AND ${listedSessionSql}`;
 const listedProjectSql = `(NOT p.external_history OR p.revision>1 OR EXISTS (SELECT 1 ${listedProjectSessionsSql}))`;
+const projectRowsSql = (owner: ProjectOwner, byId = false) =>
+  `FROM projects p WHERE p.tenant_id=? AND p.owner_user_id=? AND p.${owner.column}=?
+   AND ${byId ? 'p.id=?' : listedProjectSql} ORDER BY p.updated_at DESC,p.id LIMIT 200`;
 
 /** A run, queued input, goal, delegation or open question that a project change must wait for. */
 const sessionBusySql = `SELECT 1 AS busy FROM agent_runs WHERE session_id=? AND tenant_id=? AND status IN ('pending','running','canceling')
@@ -99,6 +115,30 @@ const sessionBusyParams = (sessionId: string, tenantId: string) =>
 const text = (value: EngineValue | undefined) => String(value ?? '');
 const instant = (value: EngineValue | undefined) => new Date(String(value)).toISOString();
 
+function auxiliaryFolders(row: Row) {
+  return row['local_path'] && row['auxiliary_folders']
+    ? auxiliaryFolderSchema.parse(JSON.parse(text(row['auxiliary_folders'])))
+    : [];
+}
+
+function encodeAuxiliaryFolders(
+  folders: readonly (AuxiliarySelection & { id?: string })[],
+  existing: readonly (ProjectFolder & ProjectAuxiliaryFolder)[] = []
+) {
+  if (!folders.length) return null;
+  const prior = new Map(existing.map((folder) => [folder.id, folder]));
+  const grants = folders.map(({ id, path, device, inode, access }) => {
+    if (id !== undefined) {
+      const saved = prior.get(id);
+      if (!saved || saved.path !== path || saved.device !== device || saved.inode !== inode)
+        throw new ProjectError('project_conflict', '辅助文件夹已变化，请刷新后重试。');
+      prior.delete(id);
+    }
+    return { id: id ?? newEntityId(), path, device, inode, access };
+  });
+  return JSON.stringify(auxiliaryFolderSchema.parse(grants));
+}
+
 const view = (r: Row): ProjectView => ({
   id: text(r['id']),
   name: text(r['name']),
@@ -114,6 +154,11 @@ const view = (r: Row): ProjectView => ({
   updatedAt: instant(r['updated_at']),
   ...(r['repository_link']
     ? { repository: JSON.parse(text(r['repository_link'])) as ProjectRepositoryLink }
+    : {}),
+  ...(r['auxiliary_folders']
+    ? {
+        auxiliaryFolders: auxiliaryFolders(r).map(({ id, path, access }) => ({ id, path, access }))
+      }
     : {}),
   ...(r['local_path'] ? { localFolder: { path: text(r['local_path']) } } : {})
 });
@@ -152,10 +197,11 @@ export class SqlProjects implements ProjectRepository {
       typeof this.options.owner === 'function' ? await this.options.owner() : this.options.owner;
     if (kind === 'local-owner') await this.options.prepare?.();
     const rows = (
-      await this.engine.query(kind === 'account' ? ACCOUNT_OWNER : LOCAL_OWNER, [
-        actor.tenantId,
-        actor.userId
-      ])
+      await this.engine.query(
+        kind === 'account' ? ACCOUNT_OWNER : LOCAL_OWNER,
+        [actor.tenantId, actor.userId],
+        'project.ownership'
+      )
     ).rows;
     if (rows.length !== 1) return null;
     const id = text(rows[0]!['id']);
@@ -262,8 +308,7 @@ export class SqlProjects implements ProjectRepository {
     return (
       await reader.query(
         `SELECT p.*,(SELECT count(*) ${listedProjectSessionsSql}) AS session_count
-        FROM projects p WHERE p.tenant_id=? AND p.owner_user_id=? AND p.${owner.column}=?
-        ${id ? 'AND p.id=?' : `AND ${listedProjectSql}`} ORDER BY p.updated_at DESC,p.id LIMIT 200`,
+        ${projectRowsSql(owner, !!id)}`,
         [actor.tenantId, actor.userId, owner.id, ...(id ? [id] : [])]
       )
     ).rows;
@@ -279,6 +324,24 @@ export class SqlProjects implements ProjectRepository {
       throw new ProjectError('project_denied', '当前主体不可访问项目。');
     }
     return { available: true, projects: (await this.rows(this.engine, actor, owner)).map(view) };
+  }
+
+  async sessionMemoryProject(actor: ProjectActor & { ownerId: string }, sessionId: string | null) {
+    if (!(await this.available())) return null;
+    const owner = await this.requireOwner(actor);
+    if (owner.kind !== 'local-owner' || owner.id !== actor.ownerId) throw denied();
+    if (!sessionId) return null;
+    // Match the editor's catalog window before filtering by lifecycle or Session link.
+    const { rows } = await this.engine.query(
+      `SELECT visible.id,visible.name
+       FROM (SELECT p.id,p.name,p.tenant_id,p.lifecycle ${projectRowsSql(owner)}) visible
+       JOIN project_sessions ps ON ps.project_id=visible.id AND ps.tenant_id=visible.tenant_id
+       WHERE ps.session_id=? AND visible.lifecycle='active'`,
+      [actor.tenantId, actor.userId, owner.id, sessionId],
+      'project.sessionMemory'
+    );
+    const row = rows[0];
+    return row ? { id: text(row['id']), name: text(row['name']) } : null;
   }
 
   async get(actor: ProjectActor, id: string): Promise<ProjectView> {
@@ -325,7 +388,7 @@ export class SqlProjects implements ProjectRepository {
     actor: ProjectActor,
     input: Parameters<ProjectRepository['create']>[1],
     /** Trusted host binding only; never parsed from the normal create request. */
-    folder?: ProjectFolder,
+    folder?: ProjectFolder & { auxiliaryFolders?: readonly AuxiliarySelection[] },
     /** Trusted clone owner: publish the project, link and receipt in one transaction. */
     publication?: ProjectPublication
   ): Promise<ProjectView> {
@@ -337,11 +400,15 @@ export class SqlProjects implements ProjectRepository {
       const appearance = input.appearance
         ? JSON.stringify(projectAppearanceSchema.parse(input.appearance))
         : null;
+      const folderReceipt =
+        folder?.auxiliaryFolders?.length === 0
+          ? { path: folder.path, device: folder.device, inode: folder.inode }
+          : folder;
       const digest = requireDefaultSessionsHash().sha256Hex(
         JSON.stringify([
           input.name,
           input.description,
-          ...(folder ? [folder] : []),
+          ...(folderReceipt ? [folderReceipt] : []),
           ...(publication ? [publication.repository] : []),
           ...(input.appearance ? [projectAppearanceSchema.parse(input.appearance)] : [])
         ])
@@ -379,7 +446,7 @@ export class SqlProjects implements ProjectRepository {
           )
         ).rows[0];
         if (bound) {
-          if (publication)
+          if (publication || folder.auxiliaryFolders?.length)
             throw new ProjectError(
               'project_conflict',
               '目标目录已经关联另一个项目，请打开已有项目。'
@@ -400,8 +467,8 @@ export class SqlProjects implements ProjectRepository {
         await tx.guard(owner.guards);
         await tx.transaction([
           {
-            sql: `INSERT INTO projects(id,tenant_id,${owner.column},owner_user_id,name,description,revision,created_at,updated_at,local_path,local_device,local_inode,repository_link,appearance)
-              VALUES(?,?,?,?,?,?,1,?,?,?,?,?,?,?)`,
+            sql: `INSERT INTO projects(id,tenant_id,${owner.column},owner_user_id,name,description,revision,created_at,updated_at,local_path,local_device,local_inode,repository_link,appearance,auxiliary_folders)
+              VALUES(?,?,?,?,?,?,1,?,?,?,?,?,?,?,?)`,
             params: [
               id,
               actor.tenantId,
@@ -415,7 +482,8 @@ export class SqlProjects implements ProjectRepository {
               folder?.device ?? null,
               folder?.inode ?? null,
               publication ? JSON.stringify(publication.repository) : null,
-              appearance
+              appearance,
+              encodeAuxiliaryFolders(folder?.auxiliaryFolders ?? [])
             ]
           },
           {
@@ -461,8 +529,55 @@ export class SqlProjects implements ProjectRepository {
       path: text(row['local_path']),
       device: text(row['local_device']),
       inode: text(row['local_inode']),
+      auxiliaryFolders: auxiliaryFolders(row),
+      projectRevision: Number(row['revision']),
       revision: Number(row['folder_revision'] ?? 0)
     };
+  }
+
+  async setAuxiliaryFolders(
+    actor: ProjectActor,
+    id: string,
+    expectedRevision: number,
+    folders: readonly (AuxiliarySelection & { id?: string })[],
+    validate: () => Promise<void>
+  ): Promise<ProjectView> {
+    const owner = await this.requireOwner(actor);
+    const row = (await this.rows(this.engine, actor, owner, id))[0];
+    if (!row) throw denied();
+    if (row['lifecycle'] !== 'active')
+      throw new ProjectError('project_archived', '项目已归档，请先恢复项目。');
+    if (Number(row['revision']) !== expectedRevision || !row['local_path'])
+      throw new ProjectError('project_conflict', '项目已变化，请刷新后重试。');
+    const encoded = encodeAuxiliaryFolders(folders, auxiliaryFolders(row));
+    await validate();
+    try {
+      await this.engine.transact(async (tx) => {
+        await tx.guard(owner.guards);
+        await tx.transaction([
+          {
+            sql: `UPDATE projects SET auxiliary_folders=?,revision=revision+1,updated_at=?
+              WHERE id=? AND tenant_id=? AND owner_user_id=? AND ${owner.column}=?
+                AND revision=? AND lifecycle='active' AND local_path IS NOT NULL RETURNING id`,
+            params: [
+              encoded,
+              new Date().toISOString(),
+              id,
+              actor.tenantId,
+              actor.userId,
+              owner.id,
+              expectedRevision
+            ],
+            expectRows: 1
+          }
+        ]);
+      });
+    } catch (error) {
+      if (!isExpectationFailure(error)) throw error;
+      await this.get(actor, id);
+      throw new ProjectError('project_conflict', '项目已变化，请刷新后重试。');
+    }
+    return this.get(actor, id);
   }
 
   /** Only the trusted folder owner supplies a validated path and filesystem identity. */
@@ -505,7 +620,7 @@ export class SqlProjects implements ProjectRepository {
             await tx.guard(owner.guards);
             await tx.transaction([
               {
-                sql: `UPDATE projects SET local_path=?,local_device=?,local_inode=?,folder_revision=folder_revision+1,revision=revision+1,updated_at=?
+                sql: `UPDATE projects SET local_path=?,local_device=?,local_inode=?,${folder ? '' : 'auxiliary_folders=NULL,'}folder_revision=folder_revision+1,revision=revision+1,updated_at=?
                   WHERE id=? AND tenant_id=? AND owner_user_id=? AND ${owner.column}=? AND revision=? AND lifecycle='active' RETURNING id`,
                 params: [
                   folder?.path ?? null,
@@ -967,6 +1082,7 @@ export const projectsTable = defineTable({
     local_path: { type: 'text', nullable: true },
     local_device: { type: 'text', nullable: true },
     local_inode: { type: 'text', nullable: true },
+    auxiliary_folders: { type: 'json', nullable: true },
     folder_revision: { type: 'integer' },
     external_history: { type: 'boolean' }
   }

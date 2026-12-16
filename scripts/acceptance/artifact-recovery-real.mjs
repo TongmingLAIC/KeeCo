@@ -380,8 +380,6 @@ try {
   const officePlugin = catalogPlugins.items.find((x) => x.packageKey === 'office' && x.selectable);
   assert.ok(officePlugin?.selection);
   plugins = [officePlugin.selection];
-  const preferences = await req('/api/v1/account/decision-preferences');
-  await req('/api/v1/account/decision-preferences', { ...preferences, completion: 'automatic' });
   console.log('Generating a real Word artifact in isolated storage');
   const receipts = toolsOnly
     ? [

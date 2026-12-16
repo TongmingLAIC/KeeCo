@@ -79,7 +79,12 @@ function integer(element: XmlElement | undefined, fallback: number, minimum = 0)
 /** Native grid addresses are independent of the number of physical tc nodes.
  * Keep every source cell, including merge continuations, without rewriting XML.
  */
-export function wordTableGeometry(table: XmlElement, blockId: string, parentTable?: string) {
+export function wordTableGeometry(
+  table: XmlElement,
+  blockId: string,
+  parentTable?: string,
+  style?: XmlElement
+) {
   const rows = directChildren(table, WORD, 'tr');
   const budget = documentByteBudget();
   assertDocumentResources(rows.length * 128, 'Word 表格行读取');
@@ -99,6 +104,23 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
       : {})
   };
   const props = child(table, 'tblPr');
+  const inherited =
+    style && value(props && child(props, 'tblStyle')) === attr(style, 'styleId', WORD)
+      ? style
+      : undefined;
+  const styleProps = inherited && child(inherited, 'tblPr');
+  const defaultMargins =
+    inherited &&
+    ((props && child(props, 'tblCellMar')) ?? (styleProps && child(styleProps, 'tblCellMar')));
+  const look = props && child(props, 'tblLook');
+  const firstRow =
+    inherited && look && attr(look, 'firstRow', WORD) === '1'
+      ? directChildren(inherited, WORD, 'tblStylePr').find(
+          (row) => attr(row, 'type', WORD) === 'firstRow'
+        )
+      : undefined;
+  const headerStyle = firstRow && child(firstRow, 'tcPr');
+  const headerFill = headerStyle && child(headerStyle, 'shd');
   const width = props && child(props, 'tblW');
   const widthType = width ? attr(width, 'type', WORD) : '';
   const widthPt = width ? Number(attr(width, 'w', WORD)) / 20 : 0;
@@ -203,7 +225,8 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
         rowSpan: 1,
         children: []
       };
-      const fill = props && child(props, 'shd');
+      const fill =
+        (props && child(props, 'shd')) ?? (rowIndex === 0 && !tableFill ? headerFill : undefined);
       const background = fill && attr(fill, 'fill', WORD);
       if (background && /^[a-f0-9]{6}$/i.test(background)) cell.background = background;
       const align = value(props && child(props, 'vAlign'));
@@ -221,7 +244,7 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
       }
       const noWrap = props && child(props, 'noWrap');
       if (noWrap && !['0', 'false', 'off', 'none'].includes(value(noWrap))) cell.noWrap = true;
-      const margins = props && child(props, 'tcMar');
+      const margins = (props && child(props, 'tcMar')) ?? defaultMargins;
       const topMargin = margins ? child(margins, 'top') : undefined;
       const marginTwips = topMargin ? Number(attr(topMargin, 'w', WORD)) : NaN;
       if (Number.isFinite(marginTwips) && marginTwips >= 0) cell.cellMarginPt = marginTwips / 20;

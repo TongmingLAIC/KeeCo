@@ -227,4 +227,32 @@ describe('attachment preparation uses native media and Document structure', () =
     ).rejects.toThrow('denied');
     expect(office.renderAttachmentPages).toHaveBeenCalledTimes(1);
   });
+  it('preserves PDF identity across native routes and text-only review', async () => {
+    const understand = vi.fn(async () =>
+      understandingFromInspection({
+        attachmentId: attachment.id,
+        name: attachment.name,
+        contentDigest,
+        format: 'pdf',
+        metadata: { text: 'page one', textTruncated: true }
+      })
+    );
+    const prepare = (protocol: string) =>
+      prepareAttachmentInput({ attachment, protocol, understand });
+    const source = { attachmentId: attachment.id, digest: contentDigest };
+    const native = await prepare('openai.responses');
+    expect(native.contentParts[1]).toMatchObject({ type: 'file', source });
+    expect(understand).not.toHaveBeenCalled();
+    const review = await prepare('');
+    expect(review).toMatchObject({
+      contentDigest,
+      partial: true,
+      contentParts: [{ type: 'text', source: { ...source, processing: 'document-parse-v1' } }]
+    });
+    expect(JSON.parse(review.text)).toMatchObject({ text: 'page one', coverage: 'partial' });
+    expect(await prepare('anthropic.messages')).toEqual(native);
+    expect(understand).toHaveBeenCalledOnce();
+    understand.mockRejectedValueOnce(new Error('access revoked'));
+    await expect(prepare('')).rejects.toThrow('access revoked');
+  });
 });

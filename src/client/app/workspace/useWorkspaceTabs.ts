@@ -53,6 +53,7 @@ export type SessionTab =
       title: string;
       resourceId: string;
       resourceKind: 'browser' | 'computer';
+      desktop?: true;
       url?: string;
     }
   | { key: string; kind: 'document'; title: string; file: PreviewFile }

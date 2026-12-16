@@ -2,7 +2,11 @@ import { jsonDomainDeepEqual as isDeepStrictEqual } from '@keeco/contracts/json-
 import { Service, type Context, type Plugin } from '@keeco/cordis';
 import type { MemoryCallRecord } from '@keeco/contracts';
 import { validNativeModelEntry, validModelDispatchInput, type RunLedgerPort } from '@keeco/harness';
-import type { RunStore } from '@keeco/agent-runtime/portable';
+import {
+  projectReferenceAssembly,
+  type AgentReferenceAssembly,
+  type RunStore
+} from '@keeco/agent-runtime/portable';
 import {
   contentVisible,
   SessionItemProjection,
@@ -11,7 +15,9 @@ import {
   type SessionProjectionStore
 } from '@keeco/plugins/sessions';
 import {
+  hasSkillContext,
   memoryMaterialDigest,
+  memorySkillContinuity,
   parseResourceMemoryMaterials,
   type ResourceMemoryProvider,
   type ResourceMemoryMaterials
@@ -66,6 +72,39 @@ export class MemoryCallService extends Service implements MemoryCallReader {
     sessionId: string,
     itemId: string
   ): Promise<MemoryCallRecord> {
+    return (await this.inspect(actor, sessionId, itemId)).record;
+  }
+  async readForRecall(
+    actor: { tenantId: string; userId: string },
+    sessionId: string,
+    itemId: string,
+    skillEntries: readonly string[]
+  ) {
+    const { record, assembly, run } = await this.inspect(actor, sessionId, itemId);
+    const principal = run.input.principal;
+    if (
+      record.state !== 'entered' ||
+      record.outcome !== 'succeeded' ||
+      record.restricted ||
+      principal?.subject.kind !== 'user' ||
+      principal.subject.id !== actor.userId
+    )
+      return null;
+    if (!assembly || !hasSkillContext(skillEntries)) return { record, continuity: undefined };
+    try {
+      const scope = { tenantId: run.tenantId, workspaceId: run.workspaceId };
+      projectReferenceAssembly({ runId: run.id, sessionId, scope, principal }, assembly);
+      return { record, continuity: await memorySkillContinuity(skillEntries, assembly.references) };
+    } catch {
+      // An invalid optional reference cannot supply continuity or affect inspection of memory.
+      return { record, continuity: undefined };
+    }
+  }
+  private async inspect(
+    actor: { tenantId: string; userId: string },
+    sessionId: string,
+    itemId: string
+  ) {
     const signal = this.lifetime.signal;
     signal.throwIfAborted();
     const { sessions, runs, ledger } = this.options;
@@ -127,14 +166,17 @@ export class MemoryCallService extends Service implements MemoryCallReader {
       materials: []
     };
     const input = call?.modelInput;
+    const entry = input && Object.getOwnPropertyDescriptor(input, 'entry');
+    if (entry && !('value' in entry)) throw new MemoryCallError('memory_call_invalid');
     if (
       input &&
-      (!validModelDispatchInput(input) || (input.entry && !validNativeModelEntry(input)))
+      !(entry?.value === undefined ? validModelDispatchInput(input) : validNativeModelEntry(input))
     )
       throw new MemoryCallError('memory_call_invalid');
     const proofs: ResourceMemoryMaterials[] = [];
     const owner = this.options.memory();
-    if (input?.entry) {
+    let assembly: AgentReferenceAssembly | undefined;
+    if (input && entry?.value !== undefined) {
       result.state = input.entry!.phase;
       const evidence = input.request['contextEvidence'];
       if (evidence !== undefined && !Array.isArray(evidence))
@@ -143,7 +185,8 @@ export class MemoryCallService extends Service implements MemoryCallReader {
         .map(object)
         .filter((e) => e?.['kind'] === 'keeco.references');
       if (assemblies.length > 1) throw new MemoryCallError('memory_call_invalid');
-      const references = object(assemblies[0]?.['value'])?.['references'];
+      assembly = assemblies[0]?.['value'] as AgentReferenceAssembly | undefined;
+      const references = assembly?.references;
       const entries = (Array.isArray(references) ? references : [])
         .map(object)
         .filter((e) => e?.['id'] === 'keeco.core-memory');
@@ -229,7 +272,7 @@ export class MemoryCallService extends Service implements MemoryCallReader {
     )
       throw new MemoryCallError('memory_call_changed');
     signal.throwIfAborted();
-    return result;
+    return { record: result, assembly, run: first.run };
   }
   private async allowed(
     owner: ResourceMemoryProvider,

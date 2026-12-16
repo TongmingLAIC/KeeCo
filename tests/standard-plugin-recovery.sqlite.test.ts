@@ -15,6 +15,24 @@ import {
 import { PLUGIN_SCHEMA, parseAgentPluginPackage, toStandardPackageSupply } from '@keeco/imports';
 import { readHostBundle } from '@keeco/plugins/composition';
 
+function recoverySupply(instruction: string) {
+  const parsed = parseAgentPluginPackage({
+    market: 'agent-plugins',
+    files: [
+      {
+        path: 'plugin.json',
+        content: Buffer.from(JSON.stringify({ $schema: PLUGIN_SCHEMA, name: 'recovery' }))
+      },
+      {
+        path: 'skills/hello/SKILL.md',
+        content: Buffer.from(`---\nname: hello\ndescription: Say hello\n---\n${instruction}`)
+      }
+    ]
+  });
+  if (!parsed.ok) throw new Error(parsed.error);
+  return toStandardPackageSupply(parsed.pkg);
+}
+
 // A real Cordis owner verifies lifecycle/storage behavior; no model is involved.
 async function fixture() {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-plugin-recovery-'));
@@ -59,25 +77,7 @@ async function fixture() {
   };
   let store = await openSqliteStandardPluginStore(db, async () => identity);
   let service = new StandardPluginService(store, options);
-  const parsed = parseAgentPluginPackage({
-    market: 'agent-plugins',
-    files: [
-      {
-        path: 'plugin.json',
-        content: Buffer.from(JSON.stringify({ $schema: PLUGIN_SCHEMA, name: 'recovery' }))
-      },
-      {
-        path: 'skills/hello/SKILL.md',
-        content: Buffer.from('---\nname: hello\ndescription: Say hello\n---\nHello.')
-      }
-    ]
-  });
-  if (!parsed.ok) throw new Error(parsed.error);
-  const revision = await service.importPackage(
-    actor,
-    toStandardPackageSupply(parsed.pkg),
-    'import'
-  );
+  const revision = await service.importPackage(actor, recoverySupply('Hello.'), 'import');
   const installed = await service.install(actor, {
     packageId: revision.packageId,
     idempotencyKey: 'install'
@@ -647,6 +647,117 @@ it('returns an activation the system cleaned up, once per process', async () => 
       'enabled'
     ]);
     expect(await f.service.restoreSystemStop(f.actor, f.active.id)).toBeNull();
+  } finally {
+    await f.close();
+  }
+});
+
+it('does not spend the automatic restore before the installation authority is ready', async () => {
+  const f = await fixture();
+  try {
+    await f.service.disable(f.actor, f.active.id, f.active.controlVersion);
+    await interruptActivation(f);
+    const authorize = f.authority.authorize;
+    f.authority.authorize = async () => {
+      throw new Error('installation store unavailable');
+    };
+    await f.service.reconcileTransitions();
+    f.authority.authorize = authorize;
+    await f.service.recoverSystemStopped(f.actor);
+    expect((await f.service.inspect(f.actor, f.active.id)).installation.observedState).toBe(
+      'active'
+    );
+    expect(f.live).toBe(1);
+  } finally {
+    await f.close();
+  }
+});
+
+it('retries an uncommitted restore request without duplicating the activation', async () => {
+  const f = await fixture();
+  try {
+    await f.service.disable(f.actor, f.active.id, f.active.controlVersion);
+    await interruptActivation(f);
+    const authorize = f.authority.authorize;
+    f.authority.authorize = async () => false;
+    await f.service.reconcileTransitions();
+    f.authority.authorize = authorize;
+    const unavailable = new Error('audit write unavailable');
+    vi.spyOn(f.store, 'transactStandard').mockRejectedValueOnce(unavailable);
+    await expect(f.service.restoreSystemStop(f.actor, f.active.id)).rejects.toBe(unavailable);
+    const attempts = await Promise.all([
+      f.service.restoreSystemStop(f.actor, f.active.id),
+      f.service.restoreSystemStop(f.actor, f.active.id)
+    ]);
+    expect(attempts.filter(Boolean)).toMatchObject([{ observedState: 'active' }]);
+    expect(f.live).toBe(1);
+  } finally {
+    await f.close();
+  }
+});
+
+it('skips manually disabled installations in the initial recovery snapshot', async () => {
+  const f = await fixture();
+  try {
+    await f.service.disable(f.actor, f.active.id, f.active.controlVersion);
+    const read = vi.spyOn(f.store, 'readStandard');
+    await f.service.recoverSystemStopped(f.actor);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(f.live).toBe(0);
+  } finally {
+    await f.close();
+  }
+});
+
+async function denyRestore(f: Awaited<ReturnType<typeof fixture>>) {
+  const { actor, active, service } = f;
+  await service.disable(actor, active.id, active.controlVersion);
+  await interruptActivation(f);
+  const authorize = f.authority.authorize;
+  f.authority.authorize = async (_, action) => action !== 'enable';
+  await service.reconcileTransitions();
+  f.authority.authorize = authorize;
+  expect(await service.stoppedByActivationCleanup(actor, active.id)).toBe(true);
+  return service.inspect(actor, active.id);
+}
+
+it('keeps a manually upgraded revision disabled after cleanup of the old one', async () => {
+  const f = await fixture();
+  try {
+    const { actor, active, service } = f;
+    const cleaned = await denyRestore(f);
+    const target = await service.importPackage(
+      actor,
+      recoverySupply('Hello again.'),
+      'upgrade',
+      cleaned.revision.digest
+    );
+    await service.upgrade(actor, active.id, cleaned.installation.controlVersion, target.packageId);
+    await f.reopen();
+    await f.service.recoverSystemStopped(actor);
+    expect((await f.service.inspect(actor, active.id)).installation).toMatchObject({
+      packageId: target.packageId,
+      desiredState: 'disabled',
+      observedState: 'installed_disabled'
+    });
+    expect(f.live).toBe(0);
+  } finally {
+    await f.close();
+  }
+});
+
+it('does not retry a manual enable after a denied restore', async () => {
+  const f = await fixture();
+  try {
+    const { actor, active, service } = f;
+    const cleaned = await denyRestore(f);
+    f.refuse(true);
+    await service.enable(actor, active.id, cleaned.installation.controlVersion);
+    await f.reopen();
+    f.refuse(false);
+    await f.service.recoverSystemStopped(actor);
+    expect((await f.service.inspect(actor, active.id)).installation.observedState).toBe('failed');
+    expect(f.live).toBe(0);
   } finally {
     await f.close();
   }

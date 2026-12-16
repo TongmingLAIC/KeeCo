@@ -1,7 +1,22 @@
+export function peerDirectoryView(params: URLSearchParams) {
+  const view = params.get('homeView');
+  return view === 'projects' || view === 'search' ? view : undefined;
+}
+
+export function peerHomePath(device: string, view?: 'projects' | 'search') {
+  const params = homeDeviceParams('', device);
+  if (view) params.set('homeView', view);
+  return '/?' + params.toString();
+}
+
 export function homeDeviceParams(search: string | URLSearchParams, device: string) {
   const params = new URLSearchParams(search);
+  if (!device || params.get('homeDevice') !== device) params.delete('homeProject');
   if (device) params.set('homeDevice', device);
-  else params.delete('homeDevice');
+  else {
+    params.delete('homeDevice');
+    if (peerDirectoryView(params)) params.delete('homeView');
+  }
   return params;
 }
 
@@ -29,6 +44,7 @@ export function isDesktopHome(location: {
     'homeDate',
     'homeSpan',
     'homeView',
+    'homeProject',
     'todoConnectionId',
     'todoId'
   ]);

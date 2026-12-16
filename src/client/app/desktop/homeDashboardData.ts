@@ -4,7 +4,6 @@ import type {
   ConnectionInteractionView,
   AgendaEvent,
   AgendaSnapshot,
-  HumanDecisionView,
   SessionAttentionDetail,
   SessionAttentionPage
 } from '@keeco/contracts';
@@ -40,7 +39,7 @@ export interface HomeTodo {
   itemId: string;
   sessionId: string;
   sessionTitle: string;
-  kind: 'question' | 'approval' | 'failure' | 'connection';
+  kind: 'question' | 'approval' | 'connection';
   connection?: ConnectionInteractionView;
   title: string;
   description?: string;
@@ -49,7 +48,6 @@ export interface HomeTodo {
   approvalInput?: string;
   question?: SessionItemView;
   questions?: SessionItemView[];
-  decision?: HumanDecisionView;
   display?: ApprovalDisplay;
 }
 
@@ -168,40 +166,6 @@ export async function loadHomeTodos(
           }
           const writable =
             detail.session.lifecycle === 'open' && ['owner', 'editor'].includes(detail.role);
-          const decisionItems = entries.filter((item) => {
-            const decision = record(record(item.payload)?.decision);
-            return (
-              decision?.providerKind === 'human' &&
-              decision.point === 'agent.failure.recover' &&
-              ['pending', 'answered'].includes(String(decision.status))
-            );
-          });
-          if (writable && decisionItems.length) {
-            const decisions = await apiGet<{ items: HumanDecisionView[] }>(
-              '/api/v1/sessions/' + encodeURIComponent(session.id) + '/human-decisions',
-              { signal }
-            );
-            for (const decision of decisions.items) {
-              if (
-                decision.point !== 'agent.failure.recover' ||
-                !['pending', 'answered'].includes(decision.status)
-              )
-                continue;
-              const item = decisionItems.find(
-                (item) => record(record(item.payload)?.decision)?.id === decision.id
-              );
-              if (item)
-                nextTodos.push({
-                  sessionId: session.id,
-                  sessionTitle: session.title,
-                  itemId: item.itemId,
-                  kind: 'failure',
-                  title: session.title,
-                  description: decision.context,
-                  decision
-                });
-            }
-          }
           if (writable) {
             nextTodos.push(
               ...(connections ?? [])

@@ -1,4 +1,6 @@
 import type { EngineValue, StorageEngine } from '@keeco/storage';
+import type { ManagementScope } from '@keeco/identity';
+import { EXPLICIT_SESSION_TITLE_SOURCES, visibleSessionTitle } from '@keeco/session';
 import { z } from 'zod';
 
 const timestamp = z.string().datetime({ offset: true }).optional();
@@ -82,15 +84,25 @@ async function people(engine: StorageEngine, tenantId: string, ids: readonly str
 const humanOwners = (rows: readonly Record<string, EngineValue>[]) =>
   rows.flatMap((row) => (row.owner_type === 'human' ? [String(row.owner_id)] : []));
 
+// Enterprise monitoring grants metadata access independently of the session's history grant.
+const titleReader = `LEFT JOIN session_memberships reader
+  ON reader.tenant_id=s.tenant_id AND reader.session_id=s.id
+  AND reader.principal_type='human' AND reader.principal_id=? AND reader.status='active'
+  AND (reader.history_grant OR reader.history_from_input_seq=0)`;
+const titleColumns = 's.title, s.title_source, reader.session_id AS full_history_for';
+const titleOf = (row: Record<string, EngineValue>) =>
+  visibleSessionTitle(String(row.title), row.title_source, row.full_history_for ? 0 : undefined);
+type MonitorReader = Pick<ManagementScope, 'tenantId' | 'userId'>;
+
 export async function listEnterpriseSessions(
   engine: StorageEngine,
   requests: SessionMonitorRequests | undefined,
-  tenantId: string,
+  { tenantId, userId }: MonitorReader,
   workspaceId: string,
   query: z.infer<typeof sessionMonitorQuery>,
   exactSessionId?: string
 ) {
-  const values: EngineValue[] = [tenantId, workspaceId];
+  const values: EngineValue[] = [userId, tenantId, workspaceId];
   const where = ['s.tenant_id=?', 's.workspace_id=?', "s.lifecycle<>'tombstoned'"];
   if (exactSessionId) {
     where.push('s.id=?');
@@ -100,9 +112,10 @@ export async function listEnterpriseSessions(
     const pattern = contains(query.q);
     const bound = requests ? await requests.sessionsFor(tenantId, workspaceId, query.q) : [];
     where.push(
-      `(LOWER(s.title) LIKE ? ESCAPE '\\' OR LOWER(s.id) LIKE ? ESCAPE '\\'${bound.length ? ` OR s.id IN (${marks(bound.length)})` : ''})`
+      `(((reader.session_id IS NOT NULL OR s.title_source IN (${marks(EXPLICIT_SESSION_TITLE_SOURCES.length)}))
+         AND LOWER(s.title) LIKE ? ESCAPE '\\') OR LOWER(s.id) LIKE ? ESCAPE '\\'${bound.length ? ` OR s.id IN (${marks(bound.length)})` : ''})`
     );
-    values.push(pattern, pattern, ...bound);
+    values.push(...EXPLICIT_SESSION_TITLE_SOURCES, pattern, pattern, ...bound);
   }
   if (query.owner) {
     const pattern = contains(query.owner);
@@ -128,9 +141,9 @@ export async function listEnterpriseSessions(
   const latest = (column: string) => `(SELECT r.${column} FROM agent_runs r
     WHERE r.tenant_id=s.tenant_id AND r.session_id=s.id AND r.workspace_id=s.workspace_id
     ORDER BY r.created_at DESC, r.id DESC LIMIT 1)`;
-  const matching = `SELECT * FROM (SELECT s.id, s.title, s.owner_id, s.owner_type, s.lifecycle,
+  const matching = `SELECT * FROM (SELECT s.id, ${titleColumns}, s.owner_id, s.owner_type, s.lifecycle,
       s.created_at, s.updated_at, ${latest('id')} AS run_id, COALESCE(${latest('status')},'idle') AS status
-    FROM sessions s WHERE ${where.join(' AND ')}) x${query.status ? ' WHERE x.status=?' : ''}`;
+    FROM sessions s ${titleReader} WHERE ${where.join(' AND ')}) x${query.status ? ' WHERE x.status=?' : ''}`;
   if (query.status) values.push(query.status);
   // The window count keeps the total aligned with the returned rows during live updates.
   const { rows } = await engine.query(
@@ -155,7 +168,7 @@ export async function listEnterpriseSessions(
       const owner = row.owner_type === 'human' ? owners.get(String(row.owner_id)) : undefined;
       return {
         id: String(row.id),
-        title: String(row.title),
+        title: titleOf(row),
         ownerId: String(row.owner_id),
         ownerType: String(row.owner_type),
         ownerName: owner?.name ?? null,
@@ -178,14 +191,14 @@ const TERMINAL = new Set(['succeeded', 'failed', 'canceled']);
 
 export async function listRunHistory(
   engine: StorageEngine,
-  tenantId: string,
+  { tenantId, userId }: MonitorReader,
   workspaceId: string,
   options: { beforeId?: string; runId?: string }
 ) {
   const now = await engine.now();
   // The cursor compares with the stored instant so its precision never skips a run.
   const { rows } = await engine.query(
-    `SELECT r.id, r.session_id, s.title, r.status, r.created_at, r.updated_at, r.binding, r.failure,
+    `SELECT r.id, r.session_id, ${titleColumns}, r.status, r.created_at, r.updated_at, r.binding, r.failure,
        s.owner_id, s.owner_type,
        CASE WHEN r.status='running' AND EXISTS(SELECT 1 FROM session_questions q WHERE q.tenant_id=r.tenant_id
          AND q.session_id=s.id AND q.asked_by_run=r.id AND q.status='asked') THEN 1 ELSE 0 END AS awaits_answer,
@@ -195,6 +208,7 @@ export async function listRunHistory(
          AND earlier.workspace_id=r.workspace_id AND earlier.session_id=r.session_id
          AND (earlier.created_at<r.created_at OR (earlier.created_at=r.created_at AND earlier.id<=r.id))) AS session_round
      FROM agent_runs r JOIN sessions s ON s.id=r.session_id AND s.tenant_id=r.tenant_id AND s.workspace_id=r.workspace_id
+     ${titleReader}
      LEFT JOIN agent_runs cursor_run ON cursor_run.id=? AND cursor_run.tenant_id=r.tenant_id
      WHERE r.tenant_id=? AND r.workspace_id=? AND s.lifecycle<>'tombstoned'
        AND (CAST(? AS TEXT) IS NULL OR r.created_at<cursor_run.created_at
@@ -203,6 +217,7 @@ export async function listRunHistory(
      ORDER BY r.created_at DESC, r.id DESC LIMIT 101`,
     [
       now,
+      userId,
       options.beforeId ?? null,
       tenantId,
       workspaceId,
@@ -219,7 +234,7 @@ export async function listRunHistory(
     return {
       id: String(row.id),
       sessionId: String(row.session_id),
-      title: String(row.title),
+      title: titleOf(row),
       status: String(row.status),
       createdAt: String(row.created_at),
       updatedAt: String(row.updated_at),

@@ -12,11 +12,6 @@ export function authoringIdentity(product?: { sourceNamespace: string; packageKe
   return product?.sourceNamespace === 'bundled' ? plugins.get(product.packageKey) : undefined;
 }
 
-export function isLegacyCreatorSelection(selection?: SessionPluginSelection) {
-  if (!selection || !('cordis' in selection)) return false;
-  const { sourceNamespace, packageKey } = selection.cordis;
-  return (
-    sourceNamespace === 'bundled' &&
-    (packageKey === 'skill-creator' || packageKey === 'agent-creator')
-  );
+export function isLegacyAuthoringSelection(selection?: SessionPluginSelection) {
+  return !!selection && 'cordis' in selection && !!authoringIdentity(selection.cordis);
 }

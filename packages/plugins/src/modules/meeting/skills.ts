@@ -19,7 +19,6 @@ export const meetingSkillDefinitions: readonly MeetingSkillDefinition[] = hosted
   'keeco-meeting'
 ).map((skill) => ({
   ...skill,
-  key: `builtin.meeting.${skill.slug}`,
   pluginKeys: ['keeco-meeting']
 }));
 

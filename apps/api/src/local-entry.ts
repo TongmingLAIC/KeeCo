@@ -219,6 +219,7 @@ export interface PersonalLocalRuntime {
    * `facts()` is the same snapshot the status route reads.
    */
   readonly maintenance: LocalMaintenanceSweep;
+  waitForSessionTitles?(): Promise<void>;
   /** Actual loopback port after listen (dynamic unless configured). */
   readonly port: number;
   close(): Promise<void>;
@@ -338,11 +339,13 @@ export function localCapabilities(
  * class's private fields must not leak into the composition contract.
  */
 export type LocalHostKeyChannel = HostMasterKeyProvider & {
+  nativeComputer?(): Promise<{ binaryPath: string; sha256: string; controllerPid: number } | null>;
   nativeBrowserAvailable?(): Promise<boolean>;
   nativeBrowserRequest?(input: import('@keeco/contracts').NativeBrowserRequest): Promise<unknown>;
   deferHeavyMaintenance?(): Promise<boolean>;
   userTerminalsAvailable?(): Promise<boolean>;
   resolveSystemProxy?: import('@keeco/contracts').HostNetworkResolver;
+  readonly systemProxyGeneration?: number;
   close(): Promise<void>;
   chooseProjectDirectory?(): Promise<string | null>;
   openManagedDocument?: import('@keeco/contracts').OpenDesktopManagedFile;
@@ -446,6 +449,9 @@ export interface PersonalLocalOptions {
   readonly admissionRuns?: boolean;
   /** Host admission control for bounded conversation plans. */
   readonly sessionPlans?: boolean;
+  readonly sessionGuidanceVersion?: 1 | 2;
+  readonly sessionContinuityVersion?: 1;
+  readonly reuseModelTransport?: boolean;
   readonly projectDependencies?: () => import('@keeco/plugins/project-files').ProjectDependencyRuntimePort;
   /**
    * EC-06a target side (interfaces.md §9.6): present ⇒ this host accepts
@@ -652,6 +658,9 @@ export async function startPersonalLocal(
       ...(d.bridge === undefined ? {} : { bridge: d.bridge }),
       materials: d.materials,
       maintenance: d.maintenance,
+      waitForSessionTitles: async () => {
+        await d.sessionTitleGeneration?.waitForPending();
+      },
       ...(d.hostKey === null ? {} : { hostKey: d.hostKey }),
       ...(d.secrets === null ? {} : { secrets: d.secrets }),
       ...(d.hostIdentity === null ? {} : { hostIdentity: d.hostIdentity }),
@@ -778,6 +787,7 @@ export async function main(args: readonly string[] = process.argv.slice(2)): Pro
   process.on('SIGINT', onSigint);
   process.on('SIGTERM', onSigterm);
   if (process.connected) process.once('disconnect', onParentDisconnect);
+  if (hostKey && process.connected) process.send?.({ type: 'local-ready' }, () => {});
 }
 
 function localStartupFailure(

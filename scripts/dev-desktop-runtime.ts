@@ -4,7 +4,9 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync
@@ -136,22 +138,49 @@ function registerDevelopmentBundle(bundle: string): void {
   );
 }
 
-/** Compile only trusted workspace sources; no calendar access or permission request at startup. */
-export function prepareDevSystemCalendar(root = process.cwd()): void {
-  if (process.platform !== 'darwin') return;
-  const source = resolve(root, 'apps/desktop/native/system-calendar.swift');
-  const plist = resolve(root, 'apps/desktop/native/system-calendar-info.plist');
-  const builder = resolve(root, 'scripts/release/build-system-calendar.mjs');
-  const output = resolve(root, 'apps/desktop/dist/native/system-calendar');
+export function prepareDevNativeHelpers(root = process.cwd()): void {
+  const native = resolve(root, 'apps/desktop/native');
+  if (process.platform === 'win32') {
+    const dir = join(native, 'computer-use-windows');
+    const sources = readdirSync(dir, { withFileTypes: true })
+      .filter((item) => item.isFile() && item.name.endsWith('.cs'))
+      .map((item) => join(dir, item.name))
+      .sort();
+    prepareHelper(root, 'computer-use.exe', 'build-computer-windows.mjs', sources);
+  } else if (process.platform === 'darwin') {
+    for (const name of ['system-calendar', 'computer-use']) {
+      prepareHelper(
+        root,
+        name,
+        'build-system-calendar.mjs',
+        [join(native, `${name}.swift`), join(native, `${name}-info.plist`)],
+        [process.arch, name]
+      );
+    }
+  }
+}
+
+function prepareHelper(
+  root: string,
+  name: string,
+  script: string,
+  sources: string[],
+  args: string[] = []
+) {
+  const builder = realpathSync(resolve(root, 'scripts/release', script));
+  const output = resolve(root, `apps/desktop/dist/native/${name}`);
   const stamp = `${output}.sha256`;
   const digest = createHash('sha256').update(process.arch);
-  for (const file of [source, plist, builder]) digest.update(readFileSync(file));
+  for (const file of [...sources, builder]) digest.update(readFileSync(file));
   const expected = digest.digest('hex');
   if (existsSync(output) && existsSync(stamp) && readFileSync(stamp, 'utf8') === expected) return;
   mkdirSync(dirname(output), { recursive: true });
-  const pending = `${output}.building`;
+  const pending = `${output}.building${process.platform === 'win32' ? '.exe' : ''}`;
   try {
-    execFileSync(process.execPath, [builder, pending, process.arch], { stdio: 'inherit' });
+    execFileSync(process.execPath, [builder, pending, ...args], {
+      stdio: 'inherit',
+      windowsHide: true
+    });
     renameSync(pending, output);
     writeFileSync(stamp, expected);
   } finally {

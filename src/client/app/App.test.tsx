@@ -175,7 +175,7 @@ describe('AppRoot site preferences', () => {
   it('persists and restores a custom primary color theme', async () => {
     renderRoot();
 
-    fireEvent.click(screen.getByRole('button', { name: '切换自定义主题' }));
+    fireEvent.click(await screen.findByRole('button', { name: '切换自定义主题' }));
 
     await waitFor(() => expect(screen.getByText('system:custom:#123456:yahei:2')).toBeTruthy());
     expect(window.localStorage.getItem('tlaic.app.themePackageId')).toBe('custom');

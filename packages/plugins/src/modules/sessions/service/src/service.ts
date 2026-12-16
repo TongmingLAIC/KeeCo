@@ -495,12 +495,12 @@ export class SessionService {
   > {
     const existing = await this.admission.getSubmission(tenantId, actorId, token);
     if (existing) return existing;
-    // A live draft means "not yet accepted"; an absent token can never land
-    // (F06: never report a maybe-send as accepted).
     if (await this.admission.draftIsLive(tenantId, actorId, token, this.now())) {
       return { status: 'pending' };
     }
-    return { status: 'not_found' };
+    // A concurrent admission can commit its receipt and consume the draft between the two reads.
+    const committed = await this.admission.getSubmission(tenantId, actorId, token);
+    return committed ?? { status: 'not_found' };
   }
 
   /** Reconcile a persisted stop after process loss; cancellation is idempotent. */

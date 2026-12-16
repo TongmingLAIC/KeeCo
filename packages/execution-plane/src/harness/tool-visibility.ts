@@ -1,8 +1,9 @@
 import type { CallCorrelationRecord } from '@keeco/harness';
-import type { ToolDefinition } from '@keeco/harness/runtime/tools';
+import type { PreToolDecision, ToolDefinition } from '@keeco/harness/runtime/tools';
 import type { ExecutionBinding } from '@keeco/agent-runtime';
 import type { ToolSchema } from '@keeco/harness/runtime/types';
-import type { SessionCatalogItem } from '@keeco/contracts';
+import type { SessionCatalogItem, SessionTaskMode } from '@keeco/contracts';
+import { taskModeAllowsTool } from './task-mode.js';
 
 type DiscoveryFilter = (
   runId: string,
@@ -118,6 +119,7 @@ export async function discoverContinuedTools(
  */
 export class NativeToolVisibility {
   private readonly names = new Set<string>();
+  private presented?: Set<string>;
   private readonly order = new Map<string, number>();
   private readonly core = new Set([
     'tools.load',
@@ -140,6 +142,10 @@ export class NativeToolVisibility {
     return this.names.has(name);
   }
 
+  loaded(name: string) {
+    return this.core.has(name) || (this.presented ?? this.names).has(name);
+  }
+
   observe(capability: string | undefined, operation: string | undefined, result: unknown) {
     if (
       capability !== 'tools.load' ||
@@ -151,7 +157,10 @@ export class NativeToolVisibility {
     const value = result as { toolDiscovery?: unknown; loadedTools?: unknown };
     if (value.toolDiscovery !== 'catalog-v2' || !Array.isArray(value.loadedTools)) return;
     for (const name of value.loadedTools) {
-      if (typeof name === 'string' && name.length <= 256) this.names.add(name);
+      if (typeof name === 'string' && name.length <= 256) {
+        this.names.add(name);
+        this.presented?.add(name);
+      }
     }
   }
 
@@ -174,6 +183,7 @@ export class NativeToolVisibility {
             const name = (schema as Partial<ToolSchema> | null)?.name;
             if (typeof name === 'string') names.add(name);
           }
+          this.presented = names;
           this.remember(names);
           // Older Runs can have recorded a different order on a later request.
           // Keep that request replayable while retaining the slots of retracted tools.
@@ -207,7 +217,67 @@ export class NativeToolVisibility {
     );
     const position = (schema: ToolSchema) => this.order.get(schema.name) ?? this.order.size;
     visible.sort((a, b) => position(a) - position(b));
-    if (record) this.remember(visible.map((schema) => schema.name));
+    if (record) {
+      this.presented = new Set(visible.map((schema) => schema.name));
+      this.remember(this.presented);
+    }
     return visible;
   }
+}
+
+function nearName(a: string, b: string) {
+  if (a.length < 4 || a.length > 256 || Math.abs(a.length - b.length) > 1) return false;
+  if (a.replace(/[_.-]/g, '') === b.replace(/[_.-]/g, '')) return true;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  return a.slice(i + Number(a.length >= b.length)) === b.slice(i + Number(b.length >= a.length));
+}
+
+/** Suggestions are a fresh discovery read. A denied name and a missing name must look alike. */
+export async function toolAvailabilityRefusal(input: {
+  name: string;
+  binding: ExecutionBinding;
+  mode: SessionTaskMode | undefined;
+  runId: string;
+  lookup: (name: string) => ToolDefinition | undefined;
+  names: () => Iterable<string>;
+  loaded: boolean;
+  signal: AbortSignal;
+}): Promise<Extract<PreToolDecision, { kind: 'deny' }> | undefined> {
+  const { name, binding, runId, lookup, signal } = input;
+  const discovery = lookup('tools.load');
+  const canLoad =
+    hasDiscoveryFilter(discovery) &&
+    discovery?.executionPin?.capability === 'tools.load' &&
+    binding.tools.some((tool) => tool.capability === 'tools.load');
+  const modeAllows = (id: string) => taskModeAllowsTool(input.mode, lookup(id));
+  const nearby = canLoad
+    ? [...new Set(input.names())].filter(
+        (item) => item !== name && nearName(name, item) && modeAllows(item)
+      )
+    : [];
+  const allowed = canLoad
+    ? await discoverContinuedTools([name, ...nearby], binding, runId, lookup, signal)
+    : new Set<string>();
+  if (canLoad && allowed.has(name)) {
+    if (input.loaded || !modeAllows(name)) return;
+    return {
+      kind: 'deny',
+      reason:
+        '当前会话尚未加载此工具。请用 tools.load 的 names 加载准确名称，核对定义后再调用。本次未执行。',
+      info: { name: 'ToolNotLoadedError', code: 'TOOL_NOT_LOADED' }
+    };
+  }
+  const suggestion = nearby.find((item) => allowed.has(item));
+  return {
+    kind: 'deny',
+    reason:
+      '当前会话找不到可用的同名工具，本次未执行。' +
+      (suggestion
+        ? `请用 tools.load 核对相近名称 ${JSON.stringify(suggestion)} 的用途和参数。`
+        : canLoad
+          ? '请用 tools.load 的 query 按用途查找。'
+          : '请核对当前可用的工具定义。'),
+    info: { name: 'ToolNotFoundError', code: 'UNKNOWN_TOOL' }
+  };
 }

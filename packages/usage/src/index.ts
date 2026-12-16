@@ -63,7 +63,7 @@ export {
   POLICY_COLUMNS
 } from './account-budget.js';
 export type { ChargeAttribution, FundingSource } from './account-budget.js';
-export { decimalToPicos, formatPicos, picosToMicros } from './money.js';
+export { decimalToPicos, formatPicos, picosToMicros, reportedCosts } from './money.js';
 export {
   computeCostMicros,
   computeCostPicos,

@@ -1,4 +1,5 @@
 import Capacitor
+import Darwin
 import Foundation
 import ObjectiveC
 import WebKit
@@ -150,7 +151,7 @@ public final class KeePublicAssetSchemeHandler: NSObject, WKURLSchemeHandler {
     }
     // The public root itself must be a real directory, not a symlink —
     // checked per request so a swapped root can never start serving.
-    guard isConfinedDirectory(publicRoot) else {
+    guard fileType(publicRoot) == S_IFDIR else {
       return .refused(.symlink)
     }
     let split = path.split(separator: "/").map(String.init)
@@ -179,35 +180,25 @@ public final class KeePublicAssetSchemeHandler: NSObject, WKURLSchemeHandler {
    */
   private func confine(components: [String]) -> Resolution {
     var candidate = publicRoot
-    let fileManager = FileManager.default
-    for component in components {
-      candidate = candidate.appendingPathComponent(component)
-      let attributes = try? fileManager.attributesOfItem(atPath: candidate.path)
-      guard let type = attributes?[.type] as? FileAttributeType else {
-        // A missing intermediate component: app route or 404, decided below.
+    for (index, component) in components.enumerated() {
+      let isDirectory = index < components.count - 1
+      candidate = candidate.appendingPathComponent(component, isDirectory: isDirectory)
+      guard let type = fileType(candidate) else {
         return classifyMissing(components: components)
       }
-      if type == .typeSymbolicLink {
-        return .refused(.symlink)
+      if type == S_IFLNK { return .refused(.symlink) }
+      guard type == (isDirectory ? S_IFDIR : S_IFREG) else {
+        return classifyMissing(components: components)
       }
-    }
-    let finalAttributes = try? fileManager.attributesOfItem(atPath: candidate.path)
-    guard let finalType = finalAttributes?[.type] as? FileAttributeType else {
-      return classifyMissing(components: components)
-    }
-    guard finalType == .typeRegular else {
-      // Directories are not assets; a route-like path still gets the SPA
-      // fallback, anything else is a 404.
-      return classifyMissing(components: components)
     }
     return .file(candidate)
   }
 
-  /** `true` only for a real (non-symlink) directory at `url`. */
-  private func isConfinedDirectory(_ url: URL) -> Bool {
-    let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
-    guard let type = attributes?[.type] as? FileAttributeType else { return false }
-    return type == .typeDirectory
+  // lstat keeps links visible without resolving owner/group names for every asset.
+  private func fileType(_ url: URL) -> mode_t? {
+    var info = stat()
+    guard lstat(url.path, &info) == 0 else { return nil }
+    return info.st_mode & S_IFMT
   }
 
   /** SPA fallback only for route-like paths (no extension in the leaf);
@@ -239,7 +230,7 @@ public final class KeePublicAssetSchemeHandler: NSObject, WKURLSchemeHandler {
     // All disk access (including the per-component stat walks in resolve)
     // happens off the main thread; only WKURLSchemeTask callbacks return to it.
     ioQueue.async { [weak self] in
-      guard let self else { return }
+      guard let self, !self.isStopped(urlSchemeTask) else { return }
       switch self.resolve(url: url) {
       case .refused(let refusal):
         self.fail(urlSchemeTask, refusal: refusal)

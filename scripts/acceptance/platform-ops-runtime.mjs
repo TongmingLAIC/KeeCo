@@ -14,6 +14,7 @@ import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { buildApp } from '../../apps/api/dist/app.js';
+import { consoleFixture } from '../../tests/helpers/console-plugins.ts';
 
 await access(resolve('dist/client/index.html'));
 const loaded = await loadConfig('.local/test-database.yaml');
@@ -56,6 +57,7 @@ const snap = async (page, name, fullPage = true) => {
 };
 try {
   await migrate(pool, resolve('migrations'), schema);
+  const consoles = await consoleFixture(directory, ['platform-console']);
   await mkdir(evidence, { recursive: true });
   const socket = createServer();
   await new Promise((done) => socket.listen(0, '127.0.0.1', done));
@@ -64,6 +66,7 @@ try {
   const origin = `http://127.0.0.1:${port}`;
   const cookieName = `ops_page_${schema}`;
   const config = configSchema.parse({
+    consolePlugins: consoles.config,
     database,
     artifacts: { directory },
     server: { host: '127.0.0.1', port },
@@ -107,6 +110,7 @@ try {
     "INSERT INTO identity_account_memberships(user_id,account_id,tenant_id) VALUES($1,$2,'')",
     [memberId, accountId]
   );
+  await consoles.install(pool, '');
   const management = await context.request.post(origin + '/api/v1/auth/management-session', {
     headers: { origin },
     data: { password, tenantId: '' }
@@ -178,7 +182,7 @@ try {
   check('匿名读取 service-monitor 返回 401');
 
   // ---- 场景 1：正常采集 ----
-  await page.goto(origin + '/center/instances', { waitUntil: 'domcontentloaded' });
+  await page.goto(origin + '/platform/instances', { waitUntil: 'domcontentloaded' });
   await page.getByText('服务清单更新于', { exact: false }).waitFor();
   await page.getByRole('button', { name: /node/ }).waitFor();
   check('页面加载并显示服务清单');
@@ -264,7 +268,7 @@ try {
 
   // 窄屏 390
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(origin + '/center/instances', { waitUntil: 'domcontentloaded' });
+  await page.goto(origin + '/platform/instances', { waitUntil: 'domcontentloaded' });
   await page.getByText('服务清单更新于', { exact: false }).waitFor();
   await snap(page, 'normal-collection-390');
   check('390 窄屏布局');
@@ -332,7 +336,7 @@ try {
 
   if (!report.dockerAtStart?.available) {
     // Docker 一开始就不可用：直接验证真实状态
-    await page.goto(origin + '/center/instances', { waitUntil: 'domcontentloaded' });
+    await page.goto(origin + '/platform/instances', { waitUntil: 'domcontentloaded' });
     await page.getByText('服务清单更新于', { exact: false }).waitFor({ timeout: 20_000 });
     await page.getByRole('button', { name: /node/ }).click();
     await page
@@ -345,7 +349,7 @@ try {
   }
 
   // ---- 场景 4：刷新恢复（传输失败保留旧数据，恢复后继续采样） ----
-  await page.goto(origin + '/center/instances', { waitUntil: 'domcontentloaded' });
+  await page.goto(origin + '/platform/instances', { waitUntil: 'domcontentloaded' });
   await page.getByText('CPU 使用率').waitFor();
   await page.waitForTimeout(16_000); // 确保 CPU 曲线已有数据
   const cpuBefore = await page

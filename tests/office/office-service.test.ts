@@ -2468,6 +2468,48 @@ describe('input budgets and authorized image assets', () => {
 });
 
 describe('generation state machine', () => {
+  test('uses the matching opening as a cover and keeps it when revising its subtitle', async () => {
+    const { service } = makeService();
+    const title = '两地配送试行结果';
+    const { documentId } = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({ title, format: 'pptx' }),
+      'new-slide-deck'
+    )) as { documentId: string };
+    const outline = {
+      title,
+      designMode: 'newTheme',
+      replaceExisting: true,
+      pages: [
+        { title, purpose: '介绍试行范围' },
+        { title: '配送费减少', purpose: '说明变化' }
+      ]
+    };
+    await service.invoke(
+      actor,
+      'startgeneration',
+      JSON.stringify({ documentId, outline }),
+      'start'
+    );
+    for (const [pageIndex, sentence] of [
+      [1, '配送记录'],
+      [2, '减少一次中转。'],
+      [1, '本周配送记录']
+    ] as const)
+      await service.invoke(
+        actor,
+        'generatepage',
+        JSON.stringify({ documentId, pageIndex, plan: { slides: [{ bullets: [sentence] }] } }),
+        sentence
+      );
+    const { slides } = (await inspectView({ service, documentId })).metadata;
+    expect(slides).toMatchObject([
+      { layout: 'cover', elements: [{ text: title }, { text: '本周配送记录' }] },
+      { layout: 'bullets' }
+    ]);
+  });
+
   test.each(['studio', 'launch', 'plain'])(
     'installs the %s outline theme when create used the default',
     async (theme) => {

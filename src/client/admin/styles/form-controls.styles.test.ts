@@ -15,7 +15,9 @@ describe('shared form control style boundaries', () => {
     expect(shell).not.toContain('.ant-select-selector');
   });
   it('does not overwrite validation or disabled fields in dark mode', () => {
-    const styles = read('dark-mode-safety.css');
+    const styles = read(
+      '../../../../packages/plugins/src/modules/console-ui/client/styles/dark-mode-safety.css'
+    );
     expect(styles).not.toContain('.admin-console-shell .ant-input-affix-wrapper,');
     expect(styles).not.toContain('.admin-console-shell .ant-select-selector,');
   });

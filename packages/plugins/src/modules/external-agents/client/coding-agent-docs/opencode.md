@@ -4,7 +4,7 @@ OpenCode 是开源编程代理，更适合终端和配置文件场景。接入 {
 
 ## 准备平台参数
 
-在 [**个人中心 → API Keys**](/profile/api-keys)创建专用 Key，然后准备：
+在 [**个人中心 → API Keys**](/profile/api-keys)创建 API Key 并选择模型，然后准备：
 
 ```text
 Base URL: {{PLATFORM_ORIGIN}}/api/gateway/v1
@@ -15,13 +15,13 @@ Model ID: <authorized-model-id>
 OpenCode 配置文件里不要直接写真实 Key。把真实 Key 放进环境变量：
 
 ```bash
-export KEECO_MAAS_API_KEY="<your-coding-agent-api-key>"
+export KEECO_MAAS_API_KEY="<your-api-key>"
 ```
 
 PowerShell：
 
 ```powershell
-$env:KEECO_MAAS_API_KEY="<your-coding-agent-api-key>"
+$env:KEECO_MAAS_API_KEY="<your-api-key>"
 ```
 
 ## 安装 OpenCode
@@ -98,7 +98,7 @@ opencode
 当前项目有哪些 package scripts？不要修改文件。
 ```
 
-如果 OpenCode 能正常返回，并且 Coding Agent Key 的最后使用时间更新，就说明已经走通平台。
+如果 OpenCode 能正常返回，并且 API Key 的最近使用时间更新，就说明已经走通平台。
 
 ## 常见问题
 

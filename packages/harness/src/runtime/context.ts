@@ -23,6 +23,7 @@
  */
 
 import { Context, Service } from '@keeco/cordis';
+import { startHarnessTiming } from '../timings.js';
 import z from '@keeco/schemastery';
 import {
   AnonymousEntries,
@@ -32,7 +33,8 @@ import {
   type ScopeKey,
   scopeTarget
 } from './scope.js';
-import type { ContextSnapshotSection, ToolSchema } from './types.js';
+import type { SessionEvent } from './session.js';
+import type { ContextSnapshotSection, Message, ToolSchema } from './types.js';
 import { snapshotJsonValue } from './values.js';
 
 declare module '@keeco/cordis' {
@@ -235,6 +237,12 @@ export interface ToolProviderResult {
  */
 export interface PromptAssembly {
   validate?: (signal?: AbortSignal) => Promise<void>;
+  /** Host reminders only. Revocable references must stay in validated snapshots. */
+  notices?: (
+    messages: readonly Message[],
+    events: readonly SessionEvent[],
+    boundarySeq: number | undefined
+  ) => readonly ContextSnapshotSection[];
   evidence?: readonly NonNullable<PromptContextResolution['evidence']>[];
   sections: AssembledSection[];
   contexts: AssembledContext[];
@@ -683,7 +691,12 @@ export class SystemPrompt extends Service {
    * @returns the post-waterfall assembly with any complete prompt enforced.
    */
   async assemble(context: AssembleContext = {}): Promise<PromptAssembly> {
-    return (await this.buildAssembly(context, false, false)).assembly;
+    const end = startHarnessTiming('systemPrompt.assemble');
+    try {
+      return (await this.buildAssembly(context, false, false)).assembly;
+    } finally {
+      end?.();
+    }
   }
 
   private async buildAssembly(
@@ -879,6 +892,7 @@ export class SystemPrompt extends Service {
         sections: completeSection === undefined ? transformed.sections : [completeSection],
         contexts: runtimeContextSuppressed ? [] : transformed.contexts
       };
+    if (runtimeContextSuppressed) delete transformed.notices;
     return { assembly: transformed, sections: sectionByName, contexts: contextByName };
   }
 }

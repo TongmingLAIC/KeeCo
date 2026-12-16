@@ -8,7 +8,10 @@ import {
 } from '@keeco/model-gateway';
 import { ExternalContentScanner } from '@keeco/plugin-platform/resources';
 import { authMethodRegistration, externalSkillPackageAccess } from '@keeco/plugins/composition';
-import { createLocalDeviceLinkPlugin } from '@keeco/plugins/device-link';
+import {
+  createEnterpriseLinkPlugin,
+  createLocalDeviceLinkPlugin
+} from '@keeco/plugins/starmap/host';
 import { createStarmapPlugin, starmapPackage, starmapProjection } from '@keeco/plugins/starmap';
 import { migrateLocalConnectorCredentials } from '../local-connector-migration.js';
 import { createLocalGoalCalendarObserver } from '../local-goal-calendar.js';
@@ -17,7 +20,7 @@ import { managementRequestContext } from '../management-credentials.js';
 import { PluginUnavailableError } from '../plugin-errors.js';
 import { externalArtifactCipher } from '../plugin-resource-external.js';
 import { createRemoteConnectionTargets } from '../remote-connection-targets.js';
-import { openRuntimePluginControls } from '../runtime-plugin-management.js';
+import { mountSystemOne, openRuntimePluginControls } from '../runtime-plugin-management.js';
 import {
   ArtifactService,
   FsBlobStore,
@@ -77,7 +80,6 @@ import {
 } from '@keeco/plugins/connections';
 import { SqlCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
 import { applyCredentialsSchema } from '@keeco/local-schema';
-import { createEnterpriseLinkPlugin } from '@keeco/plugins/enterprise-link';
 import {
   openSqliteAccountClaimStore,
   openSqliteHandoffStore,
@@ -130,13 +132,22 @@ export async function composeRuntime(d: BootScope) {
     workspacePlugins
   } = d;
   const later = d as unknown as Later;
+  const nativeComputer =
+    options.admissionRuns && options.hostProfile !== 'mobile'
+      ? await options.hostKey?.nativeComputer?.()
+      : null;
   const runtime = await createLocalPlatformRuntime({
+    patches: config.composition.api.filter((entry) => entry.id === 'keeco-websearch'),
     workspaceEntries: [
+      ...(nativeComputer ? [{ id: 'keeco-computer', name: '@keeco/plugins/computer-use' }] : []),
       ...workspacePlugins.map(({ id, name }) => ({ id, name })),
       ...desktopAgents.map(({ entry }) => ({ ...entry, disabled: true }))
     ],
     sqliteFilename: layout.databaseFile,
-    beforeDatabaseMigrations: (db) => pinLegacyOwnerDatabase(db, layout.backupsDir),
+    beforeDatabaseMigrations: async (db) => {
+      await pinLegacyOwnerDatabase(db, layout.backupsDir);
+      db.beginInitialSchema();
+    },
     localOwner: {
       sessionTtlMs: config.identity.sessionTtlMs,
       deviceName: hostname(),
@@ -264,10 +275,12 @@ export async function composeRuntime(d: BootScope) {
   const personalProxy = config.personal?.proxy;
   const localProviderFetch = createModelProviderFetch({
     allowPrivate: true,
+    reuseModelTransport: options.reuseModelTransport === true,
     ...(options.hostKey?.resolveSystemProxy
       ? {
           systemProxy: async (url: string) =>
-            (await options.hostKey!.resolveSystemProxy!(url)).proxyUrl
+            (await options.hostKey!.resolveSystemProxy!(url)).proxyUrl,
+          systemProxyGeneration: () => options.hostKey!.systemProxyGeneration ?? 0
         }
       : personalProxy
         ? {
@@ -280,6 +293,7 @@ export async function composeRuntime(d: BootScope) {
         : {})
   });
   configureLocalModelTransport(database, localProviderFetch);
+  database.beforeClose(async () => localProviderFetch.close());
   const ownerSettings = await SqliteCapabilityPermissionStorage.openOwnerSettings(database);
   const businessPermissions: Pick<CapabilityPermissions, 'withApplicationPolicy'> = {
     async withApplicationPolicy(source, capability, task) {
@@ -304,6 +318,7 @@ export async function composeRuntime(d: BootScope) {
     { sqlite: database },
     config.runtime.workspaceId
   );
+  await mountSystemOne(runtime, runtimePluginControls);
   // S23 backup sweep (A01 composition, 2026-10-18): verified same-disk
   // snapshots of THIS owner database into `<dataRoot>/backups/`, with a
   // bounded retention set and a measured recovery point. A restart scans the
@@ -751,42 +766,32 @@ export async function composeRuntime(d: BootScope) {
     name: '@keeco/plugins/connections/device-discovery',
     plugin: createDeviceDiscoveryPlugin(createMdnsDeviceDiscoveryDriver())
   });
-  await runtime.composition.mountAll([
-    {
-      name: '@keeco/plugins/enterprise-link',
-      plugin: createEnterpriseLinkPlugin({
-        links: openSqliteAccountConnections(database, outboundSealer),
-        credentials: deviceTrust,
-        newDeviceKey: newSessionToken,
-        deviceName: 'KeeCo 桌面应用',
-        userAgent: 'KeeCo Desktop',
-        ...(options.outboundEnrollment?.fetchImpl
-          ? { fetchImpl: options.outboundEnrollment.fetchImpl }
-          : {})
-      })
-    }
-  ]);
-  if (outboundSealer) {
-    const peerTrust = await openSqlitePeerTrustStore(database, outboundSealer);
-    await runtime.composition.mountAll([
-      {
-        name: '@keeco/plugins/device-link',
-        plugin: createLocalDeviceLinkPlugin(
-          peerTrust,
-          options.peerAdvertisement ?? createPeerAdvertisement()
-        )
-      }
-    ]);
-  }
+  const enterprise = createEnterpriseLinkPlugin({
+    links: openSqliteAccountConnections(database, outboundSealer),
+    credentials: deviceTrust,
+    newDeviceKey: newSessionToken,
+    deviceName: 'KeeCo 桌面应用',
+    userAgent: 'KeeCo Desktop',
+    ...(options.outboundEnrollment?.fetchImpl
+      ? { fetchImpl: options.outboundEnrollment.fetchImpl }
+      : {})
+  });
+  const device = outboundSealer
+    ? createLocalDeviceLinkPlugin(
+        await openSqlitePeerTrustStore(database, outboundSealer),
+        options.peerAdvertisement ?? createPeerAdvertisement()
+      )
+    : undefined;
   await runtime.composition.mountAll([
     {
       name: starmapPackage,
-      plugin: createStarmapPlugin(),
+      plugin: createStarmapPlugin({ enterprise, ...(device ? { device } : {}) }),
       projection: starmapProjection
     }
   ]);
   return {
     runtime,
+    nativeComputer,
     commandPlugins,
     database,
     localProviderFetch,

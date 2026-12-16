@@ -1,3 +1,4 @@
+import { matchModelServiceRoute } from '@keeco/contracts/omniroute/model-service-setup';
 import type { ProtocolRouteEdge, ProtocolRouteGraph, ProtocolRouteStrategy } from '../api/types';
 
 export const PROTOCOL_ROUTE_PROTOCOLS = [
@@ -27,7 +28,9 @@ export const PROTOCOL_ROUTE_PROTOCOLS = [
   'volcengine.tts-3.http',
   'openai.audio.transcriptions',
   'dashscope.asr.realtime',
-  'openai.audio.translations'
+  'openai.audio.translations',
+  'model.extension',
+  'model.realtime'
 ] as const;
 
 export type ProtocolRouteProtocol = (typeof PROTOCOL_ROUTE_PROTOCOLS)[number];
@@ -368,6 +371,7 @@ export function changedOpenProtocolRoutePairs(
 
 /** Client-facing gateway path for an ingress protocol (relative). */
 export const MEDIA_INFERENCE_INTERFACES = [
+  { protocol: 'model.realtime', label: '实时双向流', path: '/realtime' },
   { protocol: 'video.generations', label: '视频生成', path: '/videos' },
   { protocol: 'omniroute.video-job', label: '兼容视频任务', path: '/videos' },
   { protocol: 'runway.video', label: 'Runway 视频', path: '/videos' },
@@ -375,7 +379,7 @@ export const MEDIA_INFERENCE_INTERFACES = [
 
   {
     protocol: 'dashscope.asr.realtime',
-    label: '实时语音识别（Paraformer）',
+    label: '实时语音识别',
     path: '/api/self/v1/asr-stream'
   },
   {
@@ -429,6 +433,8 @@ export function protocolRouteIngressPath(protocol?: string | null): string | und
   if (normalizeProtocolRouteProtocol(protocol) === 'multimodal.embeddings')
     return '/api/gateway/v1/multimodal-embeddings';
   switch (normalizeProtocolRouteProtocol(protocol)) {
+    case 'model.extension':
+      return '/api/gateway/v1/operations';
     case 'openai.chat':
       return '/api/gateway/v1/chat/completions';
     case 'openai.responses':
@@ -536,10 +542,17 @@ export function protocolRouteIngressEndpoint(
   protocol?: string | null,
   options?: { origin?: string | null }
 ): string | undefined {
-  return joinProtocolRouteAbsoluteUrl(
+  const url = joinProtocolRouteAbsoluteUrl(
     defaultGatewayOrigin(options?.origin),
     protocolRouteIngressPath(protocol)
   );
+  return websocketUrl(normalizeProtocolRouteProtocol(protocol), url);
+}
+
+function websocketUrl(protocol: string | null | undefined, url: string | undefined) {
+  return protocol === 'model.realtime' || protocol === 'dashscope.asr.realtime'
+    ? url?.replace(/^http/, 'ws')
+    : url;
 }
 
 /** Full upstream provider URL for a protocol (display / verify bubble). */
@@ -547,6 +560,14 @@ export function protocolRouteUpstreamEndpoint(
   protocol?: string | null,
   options?: { baseUrl?: string | null }
 ): string | undefined {
+  const normalized = normalizeProtocolRouteProtocol(protocol);
+  const registered =
+    normalized && matchModelServiceRoute(options?.baseUrl ?? undefined, normalized);
+  if (registered?.adapter)
+    return websocketUrl(
+      normalized,
+      joinProtocolRouteAbsoluteUrl(options?.baseUrl, registered.adapter.path)
+    );
   return joinProtocolRouteAbsoluteUrl(
     ensureProviderBaseApiVersion(options?.baseUrl, protocol),
     protocolRouteUpstreamPath(protocol)
@@ -559,6 +580,8 @@ export function protocolRouteProtocolLabel(protocol: string): string {
   );
   if (media) return media.label;
   switch (normalizeProtocolRouteProtocol(protocol) ?? protocol) {
+    case 'model.extension':
+      return '模型扩展';
     case 'openai.chat':
       return 'OpenAI Chat';
     case 'openai.responses':

@@ -5,6 +5,7 @@ import { App as AntdApp } from 'antd';
 import { lazy, useEffect, type ReactNode } from 'react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { storeLoginContexts } from '@keeco/shared/auth';
 import SettingsPage from '../pages/SettingsPage';
 import { userTaskDefaultsStorageKey } from '../pages/userTaskDefaults';
 import { useAppFrame } from './AppFrame';
@@ -927,59 +928,34 @@ describe('AppLayout', () => {
     expect(within(sidebar).getByRole('button', { name: '搜索' })).toBeTruthy();
   });
 
-  it('does not offer management entries when the signed-in user only has the app role', async () => {
+  it('keeps only workspace switches when a web administrator has saved login contexts', async () => {
     const activateLogin = vi.fn(() => new Promise(() => {}));
     sharedMock.useAuth.mockReturnValue({
       ...sharedMock.useAuth(),
+      user: {
+        ...sharedMock.useAuth().user,
+        roles: ['member', 'tenant_admin', 'system_admin'],
+        productSurface: 'web'
+      },
       activateLogin
     });
-
+    storeLoginContexts([
+      { surface: 'admin', tenantId: 'tenant-b', role: 'tenant_admin', tenantName: '管理企业' },
+      { surface: 'platform', tenantId: 'platform', role: 'system_admin', tenantName: '管理平台' },
+      { surface: 'app', tenantId: 'tenant-b', role: 'member', tenantName: '其他工作区' }
+    ]);
     renderAt('/market');
-
-    expect(screen.queryByRole('navigation', { name: '网站功能导航' })).toBeNull();
     fireEvent.click(
       within(screen.getByRole('complementary', { name: '业务导航' })).getByRole('button', {
         name: '张小明，账户菜单'
       })
     );
-    const card = await screen.findByLabelText(/^账户菜单$/);
-    expect(within(card).queryByRole('button', { name: '控制台' })).toBeNull();
-    expect(within(card).queryByRole('button', { name: '平台管理' })).toBeNull();
-    expect(activateLogin).not.toHaveBeenCalled();
+    const card = within(await screen.findByLabelText(/^账户菜单$/));
+    for (const name of ['控制台', '平台管理', '管理企业', '管理平台'])
+      expect(card.queryByRole('button', { name })).toBeNull();
+    fireEvent.click(card.getByRole('button', { name: '其他工作区' }));
+    expect(activateLogin).toHaveBeenCalledWith('app', 'tenant-b');
   });
-
-  it.each(['application', 'web'] as const)(
-    'limits management entries to the Web account card (%s)',
-    async (productSurface) => {
-      const activateLogin = vi.fn();
-      sharedMock.useAuth.mockReturnValue({
-        ...sharedMock.useAuth(),
-        user: {
-          ...sharedMock.useAuth().user,
-          roles: ['member', 'tenant_admin', 'system_admin'],
-          productSurface
-        },
-        activateLogin
-      });
-
-      renderAt('/market');
-
-      expect(screen.queryByRole('navigation', { name: '网站功能导航' })).toBeNull();
-      fireEvent.click(
-        within(screen.getByRole('complementary', { name: '业务导航' })).getByRole('button', {
-          name: '张小明，账户菜单'
-        })
-      );
-      const card = await screen.findByLabelText(/^账户菜单$/);
-      expect(Boolean(within(card).queryByRole('button', { name: '控制台' }))).toBe(
-        productSurface === 'web'
-      );
-      expect(Boolean(within(card).queryByRole('button', { name: '平台管理' }))).toBe(
-        productSurface === 'web'
-      );
-      expect(activateLogin).not.toHaveBeenCalled();
-    }
-  );
 
   it('closes the logout confirmation dialog after confirming sign-out', async () => {
     const logout = vi.fn();

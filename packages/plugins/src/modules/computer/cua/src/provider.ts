@@ -29,8 +29,6 @@
  * Honesty rules encoded here:
  * - Multi-value select is refused `capability_unavailable` (native macOS
  *   popups are single-select; a silent first-value pick would lie).
- * - Desktop-scope pixel actions are refused `capability_unavailable` in this
- *   slice (window-scoped captures only) rather than guessed.
  * - `dom` observation mode is refused on native surfaces.
  * - After every executed action the surface revision bumps, every element
  *   token dies, and a consumed pixel capture is dropped — the driver's own
@@ -96,6 +94,7 @@ interface ElementDescriptor {
 
 interface FrameCapture {
   readonly displayOnly: boolean;
+  readonly revision: number;
   readonly transformRevision: number;
   readonly scale: number;
   readonly pid: number | null;
@@ -103,7 +102,24 @@ interface FrameCapture {
   readonly captureId?: string;
 }
 
+function desktopPaused(mode: 'blocked' | 'interrupted') {
+  return interactionError(
+    'permission_required',
+    mode === 'interrupted'
+      ? '实时接管已中断。停止操作，等待用户在电脑操作标签页重新交接。'
+      : '后台协作遇到前台冲突。请用户接管处理，或主动选择实时接管。',
+    false
+  );
+}
+
 interface ResourceSession {
+  readonly desktop: boolean;
+  pendingRealtime?: { fence: number; prepared?: true };
+  control?: {
+    mode: 'ready' | 'realtime' | 'interrupted' | 'blocked';
+    fence: number;
+    runId?: string;
+  };
   readonly closeOwnedApplication?: () => Promise<void>;
   readonly resourceId: string;
   pid: number | null;
@@ -131,7 +147,15 @@ export interface CuaProviderDeps {
     signal: AbortSignal
   ) => Promise<{ pid: number; close(): Promise<void> }>;
   /** Client over the pinned binary (transport seams stay testable). */
-  readonly client: CuaDriverCliClient;
+  readonly client: Pick<CuaDriverCliClient, 'call' | 'stageDir' | 'readStaged' | 'dropStaged'>;
+  readonly native?: {
+    readonly os: 'macos' | 'windows';
+    runAction<T>(
+      envelope: TrustedExecutionEnvelope,
+      signal: AbortSignal,
+      dispatch: () => Promise<T>
+    ): Promise<T>;
+  };
   /** Resolved provider version — the manifest pin (0.34.1 today). */
   readonly version: string;
   /** Owner-scoped attachment store for image observations. */
@@ -171,10 +195,108 @@ export class CuaProvider implements Provider {
 
   constructor(private readonly deps: CuaProviderDeps) {}
 
-  /** Probe TCC through the driver itself (check_permissions is read-only). */
+  get providerId() {
+    return this.deps.native ? 'keeco-' + this.deps.native.os : 'cua';
+  }
+  get windows() {
+    return this.deps.native?.os === 'windows';
+  }
+
+  prepareRealtime(resourceId: string, fence: number) {
+    const session = this.sessions.get(resourceId);
+    const pending = session?.pendingRealtime;
+    if (!session?.desktop || !pending || pending.fence !== fence || pending.prepared) return null;
+    pending.prepared = true;
+    return async (next: number, runId?: string) => {
+      if (session.pendingRealtime !== pending || next !== fence + 1) return;
+      delete session.pendingRealtime;
+      if (runId) {
+        session.control = { mode: 'realtime', fence: next, runId };
+        return;
+      }
+      const waiting = { mode: 'interrupted' as const, fence: next };
+      session.control = waiting;
+      const result = await this.deps.client.call('await_desktop_task', {
+        desktop_id: resourceId,
+        fence: next
+      });
+      if (session.control === waiting && result.ok && unwrap(result.json).state === 'ready')
+        session.control = { mode: 'ready', fence: next };
+    };
+  }
+
+  async clearDesktopControl(resourceId: string, fence: number) {
+    const session = this.sessions.get(resourceId);
+    if (!session?.desktop) return;
+    // Hold new agent input until the post-transfer observation and lease negotiation finish.
+    if (session.pendingRealtime?.prepared && session.pendingRealtime.fence + 1 === fence) {
+      session.control = { mode: 'interrupted', fence };
+    } else {
+      const previous = session.pendingRealtime
+        ? session.pendingRealtime.fence + 1
+        : session.control?.fence;
+      delete session.pendingRealtime;
+      delete session.control;
+      if (previous !== undefined)
+        await this.deps.client.call('cancel_desktop_control', {
+          desktop_id: resourceId,
+          fence: previous
+        });
+    }
+  }
+
+  realtimeRun(resourceId: string) {
+    const control = this.sessions.get(resourceId)?.control;
+    return control?.mode === 'realtime' && control.runId
+      ? { runId: control.runId, fence: control.fence }
+      : null;
+  }
+
+  async desktopMode(resourceId: string, fence: number, runId?: string) {
+    const session = this.sessions.get(resourceId);
+    if (!session?.desktop) return undefined;
+    const control = session.control;
+    if (!control) return 'background' as const;
+    if (control.mode === 'blocked' || control.mode === 'interrupted') return control.mode;
+    if (control.fence !== fence) return 'interrupted' as const;
+    if (control.runId && runId !== control.runId) return 'background' as const;
+    const result = await this.deps.client.call('get_control_state', {
+      desktop_id: resourceId,
+      fence
+    });
+    if (session.control !== control) return 'interrupted' as const;
+    const state = result.ok ? unwrap(result.json).state : null;
+    if (state !== 'realtime' && state !== 'ready') control.mode = 'interrupted';
+    return control.mode;
+  }
+
+  agentDesktopMode(resourceId: string, runId: string) {
+    const session = this.sessions.get(resourceId);
+    if (!session?.desktop) return undefined;
+    const control = session.control;
+    if (!control || (control.mode === 'realtime' && control.runId && control.runId !== runId))
+      return 'background';
+    return control.mode;
+  }
+
+  private desktopArgs(session: ResourceSession, envelope: TrustedExecutionEnvelope) {
+    const human = envelope.initiator === 'human';
+    const args = { desktop_id: session.resourceId, human, fence: envelope.fence };
+    const control = session.control;
+    if (human || !control) return args;
+    if (control.mode === 'blocked' || control.mode === 'interrupted')
+      throw desktopPaused(control.mode);
+    if (control.fence !== envelope.fence) throw desktopPaused('interrupted');
+    control.runId ??= envelope.runId;
+    if (control.runId !== envelope.runId) return args;
+    control.mode = 'realtime';
+    return { ...args, desktop_mode: 'realtime' };
+  }
+
   private async probePermissions(): Promise<{
     accessibility: 'granted' | 'denied' | 'prompt' | 'unknown';
     screenCapture: 'granted' | 'denied' | 'prompt' | 'unknown';
+    sessionAvailable?: boolean;
     message: string;
   }> {
     const result = await this.deps.client.call('check_permissions', { prompt: false });
@@ -191,6 +313,7 @@ export class CuaProvider implements Provider {
       return {
         accessibility: state(body['accessibility']),
         screenCapture: state(body['screen_recording'] ?? body['screen_capture']),
+        sessionAvailable: body['session_available'] !== false,
         message: text(body['reason'], 400) ?? ''
       };
     }
@@ -211,29 +334,35 @@ export class CuaProvider implements Provider {
   /** Capture the time of the permissions check together with its result, including cache hits. */
   async describeSnapshot(): Promise<{ at: number; value: ProviderCapabilities }> {
     const cached = this.capabilitiesCache;
-    if (cached && Date.now() - cached.at < 5_000) return cached;
+    if (!this.deps.native && cached && Date.now() - cached.at < 5_000) return cached;
     const probe = await this.probePermissions();
-    const available = probe.accessibility === 'granted' && probe.screenCapture === 'granted';
-    const reason =
-      `cua-driver TCC gate: Accessibility=${probe.accessibility}, Screen Recording=${probe.screenCapture}` +
-      (probe.message === '' ? '' : ` (${probe.message})`) +
-      ' — grant both to KeeComputerUse.app in System Settings > Privacy & Security (user action)';
+    const available =
+      probe.sessionAvailable !== false &&
+      probe.accessibility === 'granted' &&
+      probe.screenCapture === 'granted';
+    const reason = this.windows
+      ? '请解锁 Windows 并返回普通桌面，检查电脑操作服务。'
+      : this.deps.native
+        ? probe.sessionAvailable === false
+          ? '请先解锁这台 Mac，然后重新检查。'
+          : probe.message || '请在 KeeCo 的电脑操作标签页检查辅助功能和屏幕录制权限。'
+        : `cua-driver TCC gate: Accessibility=${probe.accessibility}, Screen Recording=${probe.screenCapture}` +
+          (probe.message === '' ? '' : ` (${probe.message})`) +
+          ' — grant both to KeeComputerUse.app in System Settings > Privacy & Security (user action)';
     const capabilities: ProviderCapabilities = {
       protocolVersion: { major: 1, minor: 0 },
-      providerId: 'cua',
+      providerId: this.providerId,
       providerVersion: this.deps.version,
       surfaceKinds: ['native-window'],
       observationModes: ['ax', 'image'],
       actions: ['activate', 'set_text', 'select', 'scroll', 'key', 'pointer', 'drag'],
-      executionModes: ['foreground'],
+      executionModes: this.deps.native ? ['background', 'foreground'] : ['foreground'],
       backgroundActions: [],
-      // Frame streaming (native-frame) lands with the view-lane slice; the
-      // honest empty list is why computer resources expose no view tickets yet.
       viewTransports: ['native-frame'],
       fileTransfer: { download: false, upload: false },
       inputModalities: ['mouse', 'keyboard'],
       platform: {
-        os: 'macos',
+        os: this.deps.native?.os ?? 'macos',
         arch: process.arch === 'x64' ? 'x64' : process.arch === 'arm64' ? 'arm64' : 'other'
       },
       permissionStates: [
@@ -254,10 +383,19 @@ export class CuaProvider implements Provider {
         'the cua provider serves computer resources only',
         false
       );
-    if (spec.launchMode === 'attach')
+    const desktop =
+      !!this.deps.native &&
+      spec.launchMode === 'attach' &&
+      spec.appRef === undefined &&
+      !spec.executionNodeId &&
+      !spec.attachTenantId &&
+      !spec.attachEndpointId &&
+      !spec.attachEndpointUrl &&
+      !spec.attachEndpointRef;
+    if (spec.launchMode === 'attach' && !desktop)
       throw interactionError(
         'capability_unavailable',
-        'attach launch mode is not implemented for the cua provider in this slice — use isolated',
+        'Only an explicitly connected local desktop can be attached',
         false
       );
     // Desktop scope (no appRef): no launch, the resource observes the whole
@@ -268,6 +406,14 @@ export class CuaProvider implements Provider {
     let launched = false;
     let closeOwnedApplication: (() => Promise<void>) | undefined;
     const appRef = spec.appRef ?? null;
+    if (this.windows && !desktop)
+      throw interactionError(
+        'capability_unavailable',
+        '请先在 Windows 桌面打开应用，然后连接当前桌面。',
+        false
+      );
+    if (this.deps.native && !appRef && !desktop)
+      throw interactionError('invalid_request', '请选择要操作的应用。', false);
     if (appRef !== null) {
       const owned = await this.deps.launchOwnedApplication?.(appRef, _signal);
       closeOwnedApplication = owned?.close;
@@ -303,12 +449,19 @@ export class CuaProvider implements Provider {
       }
       // The window may not exist the instant the process does (launch_state);
       // observe() resolves it lazily via list_windows before first use.
+    } else if (desktop) {
+      await this.expect(
+        'attach_desktop',
+        { desktop_id: spec.resourceId },
+        'desktop connection refused'
+      );
     } else {
       const size = await this.expect('get_screen_size', {}, 'desktop probe refused');
       if (numberOr(unwrap(size)['width'], null) === null)
         throw new Error('get_screen_size returned no width');
     }
     const session: ResourceSession = {
+      desktop,
       resourceId: spec.resourceId,
       pid,
       windowId,
@@ -352,6 +505,9 @@ export class CuaProvider implements Provider {
     };
   }
 
+  get nativePreview() {
+    return !!this.deps.native;
+  }
   activeResourceIds(): string[] {
     return [...this.sessions.keys()];
   }
@@ -380,12 +536,21 @@ export class CuaProvider implements Provider {
                 display_only: true
               }
             : {}),
+          ...(session.desktop
+            ? {
+                desktop_id: session.resourceId,
+                display_only: true,
+                include_accessibility_tree: false
+              }
+            : {}),
           max_image_dimension: OBSERVATION_IMAGE_MAX_EDGE_PX,
           screenshot_out_file: `${staged}/shot.png`
         },
         'live capture refused'
       );
-      return await this.imagePart(staged, unwrap(result), session, envelope, true);
+      const body = unwrap(result);
+      if (session.desktop && body.unchanged === true) return null;
+      return await this.imagePart(staged, body, session, envelope, true);
     } finally {
       await this.deps.client.dropStaged(staged);
     }
@@ -418,6 +583,15 @@ export class CuaProvider implements Provider {
       session.transformRevision !== action.transformRevision
     )
       throw interactionError('observation_stale', 'display frame is no longer current', false);
+    if (session.desktop && envelope.initiator === 'human' && frame.displayOnly && frame.captureId) {
+      // The native host checks the actual displayed frame's hit target again at input time.
+      const observationId = newEntityId();
+      this.rememberObservation(session, observationId);
+      return {
+        ...action,
+        target: { observationId, revision: session.surfaceRevision, targetRef: 'desktop' }
+      };
+    }
     await this.focusWindow(session);
     const fresh = await this.observe(
       envelope.binding,
@@ -451,8 +625,9 @@ export class CuaProvider implements Provider {
   ): Promise<Observation> {
     const session = this.requireSession(binding.resourceId);
     await this.resolveWindow(session);
-    const wantsImage = request.modes.includes('image');
-    const wantsAx = request.modes.includes('ax');
+    const catalogOnly = session.desktop && envelope.initiator === 'human';
+    const wantsImage = !catalogOnly && request.modes.includes('image');
+    const wantsAx = catalogOnly || request.modes.includes('ax');
     if (!wantsAx && !wantsImage)
       throw interactionError(
         'capability_unavailable',
@@ -461,12 +636,13 @@ export class CuaProvider implements Provider {
       );
     const parts: ObservationPart[] = [];
 
-    if (session.pid !== null && session.windowId !== null) {
+    if (session.desktop || (session.pid !== null && session.windowId !== null)) {
       const staged = wantsImage ? await this.deps.client.stageDir() : null;
       try {
         const snapshotArgs = {
-          pid: session.pid,
-          window_id: session.windowId,
+          ...(session.desktop
+            ? { ...this.desktopArgs(session, envelope), catalog_only: catalogOnly }
+            : { pid: session.pid, window_id: session.windowId }),
           ...(wantsAx ? { max_elements: OBSERVATION_NODES_MAX, timeout_ms: 5000 } : {}),
           ...(!wantsAx ? { include_accessibility_tree: false } : {}),
           ...(!wantsImage ? { include_screenshot: false } : {}),
@@ -478,11 +654,15 @@ export class CuaProvider implements Provider {
         let snapshot: unknown;
         for (let attempt = 0; ; attempt++) {
           try {
-            snapshot = await this.expect(
-              'get_window_state',
-              snapshotArgs,
-              'window snapshot refused'
-            );
+            const read = () =>
+              this.expect(
+                session.desktop ? 'get_desktop_state' : 'get_window_state',
+                snapshotArgs,
+                'window snapshot refused'
+              );
+            snapshot = await (this.deps.native && session.desktop && !catalogOnly
+              ? this.deps.native.runAction(envelope, _signal, read)
+              : read());
             break;
           } catch (error) {
             // ScreenCaptureKit can temporarily return no frame during a
@@ -528,8 +708,8 @@ export class CuaProvider implements Provider {
         }
         const body = unwrap(snapshot);
         session.surfaceRevision += 1;
-        if (wantsAx) parts.push(this.axPart(body, session));
-        if (wantsImage && staged !== null) {
+        if (wantsAx) parts.push(this.axPart(body, session, request.textBudgetBytes));
+        if (wantsImage && staged !== null && body.surface_closed !== true) {
           const imagePart = await this.imagePart(staged, body, session, envelope);
           if (imagePart !== null) parts.push(imagePart);
         }
@@ -591,10 +771,24 @@ export class CuaProvider implements Provider {
   ): Promise<ActionReceipt> {
     const session = this.requireSession(envelope.binding.resourceId);
     const action = validated.action;
-    const failure = this.checkTarget(session, action);
+    const failure = this.checkTarget(session, action, envelope.initiator === 'human');
     if (failure) throw failure;
 
-    const dispatch = await this.dispatchAction(session, action);
+    const human = envelope.initiator === 'human';
+    const target = action.target.targetRef;
+    const handoff = session.desktop && target === 'handoff-desktop';
+    if (handoff && (!human || action.kind !== 'activate'))
+      throw interactionError('permission_required', '只有用户可以允许前台操作。', false);
+    if (human) {
+      delete session.pendingRealtime;
+      delete session.control;
+    }
+    const send = () => this.dispatchAction(session, action, envelope);
+    const dispatch = await (this.deps.native
+      ? this.deps.native.runAction(envelope, _signal, send)
+      : send());
+    if (handoff && dispatch.effect === 'confirmed')
+      session.pendingRealtime = { fence: envelope.fence };
     // Driver invariant: the next snapshot replaces element tokens, and the
     // world changed — the surface revision bumps so any action quoting an
     // older observation is honestly stale until a fresh observe. A consumed
@@ -603,7 +797,8 @@ export class CuaProvider implements Provider {
     session.surfaceRevision += 1;
     session.elements.clear();
     session.byDescriptor.clear();
-    if (action.kind === 'pointer') session.captures.delete(action.frameRef);
+    if (action.kind === 'pointer' && !(session.desktop && envelope.initiator === 'human'))
+      session.captures.delete(action.frameRef);
     return {
       operationId: envelope.operationId,
       execution: 'completed',
@@ -628,6 +823,17 @@ export class CuaProvider implements Provider {
       ? (reason as CloseReceipt['reason'])
       : 'user_stop';
     const leftovers: CloseReceipt['leftovers'] = [];
+    if (session.desktop) {
+      const detached = await this.deps.client.call('detach_desktop', {
+        desktop_id: session.resourceId
+      });
+      if (!detached.ok)
+        leftovers.push({
+          kind: 'process',
+          ref: session.resourceId,
+          note: 'desktop disconnect unconfirmed'
+        });
+    }
     if (session.launched && session.pid !== null) {
       const kill = session.closeOwnedApplication
         ? await session
@@ -655,6 +861,7 @@ export class CuaProvider implements Provider {
   }
 
   async applications(): Promise<Array<{ appRef: string; name: string }>> {
+    if (this.windows) return [];
     const body = unwrap(await this.expect('list_apps', {}, 'application list refused'));
     const apps = Array.isArray(body['apps']) ? body['apps'] : [];
     const seen = new Set<string>();
@@ -687,6 +894,12 @@ export class CuaProvider implements Provider {
     this.sessions.clear();
     let leftovers = 0;
     for (const session of sessions) {
+      if (session.desktop) {
+        const detached = await this.deps.client.call('detach_desktop', {
+          desktop_id: session.resourceId
+        });
+        if (!detached.ok) leftovers++;
+      }
       if (session.launched && session.pid !== null) {
         const kill = session.closeOwnedApplication
           ? await session
@@ -773,6 +986,36 @@ export class CuaProvider implements Provider {
           'native input requires a fresh window capture',
           false
         );
+      if (
+        typeof args.desktop_id === 'string' &&
+        args.human === false &&
+        typeof args.fence === 'number' &&
+        /"(?:foreground_revoked|user_active|foreground_required|session_locked)"/.test(
+          result.message
+        )
+      ) {
+        const session = this.sessions.get(args.desktop_id);
+        const mode = args.desktop_mode === 'realtime' ? 'interrupted' : 'blocked';
+        if (session && (!session.control || session.control.fence === args.fence))
+          session.control = { mode, fence: args.fence };
+        throw desktopPaused(mode);
+      }
+      if (this.deps.native && result.message.includes('"session_locked"'))
+        throw interactionError('permission_required', '请解锁电脑并返回普通桌面。', false);
+      if (this.windows && result.message.includes('"unsupported_key"'))
+        throw interactionError(
+          'capability_unavailable',
+          '这个窗口不支持定向发送该按键。请使用窗口控件或让用户接管。',
+          false
+        );
+      if (this.deps.native && result.message.includes('"user_active"'))
+        throw interactionError(
+          'target_changed',
+          '用户正在操作电脑，本次输入已暂停。请等用户停下后重新观察。',
+          false
+        );
+      if (this.deps.native && result.message.includes('"window_focus_changed"'))
+        throw interactionError('target_changed', '请重新选择窗口，必要时将它切到前台。', false);
       throw interactionError('target_changed', `${what}: ${result.message}`, false);
     }
     throw interactionError('node_offline', `${what}: ${result.message}`, true);
@@ -789,15 +1032,18 @@ export class CuaProvider implements Provider {
   /** Register driver elements → bounded ref registry with descriptor reuse. */
   private axPart(
     body: Record<string, unknown>,
-    session: ResourceSession
+    session: ResourceSession,
+    textBudgetBytes = 32_768
   ): Extract<ObservationPart, { mode: 'ax' }> {
     const raw = Array.isArray(body['elements']) ? (body['elements'] as unknown[]) : [];
     const reported = numberOr(body['element_count'], raw.length) ?? raw.length;
     const truncated = body['truncated'] === true || raw.length < reported;
     // Driver AX frames are global screen points; rebase to window-local
     // logical coordinates — the space this observation's transform defines.
-    const windowBounds = frameOf(body['window_bounds']);
+    const windowBounds = frameOf(body['window_bounds'], true);
     const nodes: Array<Record<string, unknown>> = [];
+    session.elements.clear();
+    session.byDescriptor.clear();
     const refByIndex = new Map<number, string>();
     const parentLinks: Array<{ node: Record<string, unknown>; parentIndex: number }> = [];
     for (const entry of raw) {
@@ -807,7 +1053,7 @@ export class CuaProvider implements Provider {
       const token = text(element['element_token'], 256);
       const role = text(element['role'], 64);
       if (token === undefined || role === undefined) continue;
-      const box = rebase(frameOf(element['frame']), windowBounds);
+      const box = rebase(frameOf(element['frame'], !!windowBounds), windowBounds);
       const descriptor: ElementDescriptor = {
         token,
         role,
@@ -875,12 +1121,20 @@ export class CuaProvider implements Provider {
         supportedActions: []
       });
     }
+    let used = 2;
+    let count = 0;
+    for (const node of nodes) {
+      used += Buffer.byteLength(JSON.stringify(node)) + (count ? 1 : 0);
+      if (used > textBudgetBytes) break;
+      count++;
+    }
+    for (const excluded of nodes.slice(count)) session.elements.delete(String(excluded.ref));
     return {
       mode: 'ax',
       ...(session.windowId !== null ? { windowRef: `win:${session.pid}:${session.windowId}` } : {}),
       ...(session.appRef !== null ? { appRef: session.appRef } : {}),
-      nodes: nodes as Extract<ObservationPart, { mode: 'ax' }>['nodes'],
-      truncated
+      nodes: nodes.slice(0, count) as Extract<ObservationPart, { mode: 'ax' }>['nodes'],
+      truncated: truncated || count < nodes.length || raw.length > OBSERVATION_NODES_MAX
     };
   }
 
@@ -923,26 +1177,36 @@ export class CuaProvider implements Provider {
     session: ResourceSession,
     envelope: TrustedExecutionEnvelope,
     displayOnly = false
-  ): Promise<Extract<ObservationPart, { mode: 'image' }> | null> {
+  ): Promise<(Extract<ObservationPart, { mode: 'image' }> & { pixels?: Uint8Array }) | null> {
     const bytes = await this.deps.client.readStaged(`${staged}/shot.png`);
     // The image-part contract ceiling (768 KiB) is enforced at admission so
     // an oversized capture is a precise result_too_large refusal, never a
     // silently dropped part.
+    const inMemory = !!this.deps.native && displayOnly;
+    const mimeType = inMemory && body.mime === 'image/jpeg' ? 'image/jpeg' : 'image/png';
     const admitted = await admitMedia({
       ownerSubjectId: envelope.subjectId,
       runId: envelope.runId,
-      mimeType: 'image/png',
+      mimeType,
       base64: Buffer.from(bytes).toString('base64'),
-      attachments: this.deps.attachments,
+      attachments: inMemory
+        ? {
+            write: async () => ({ attachmentId: newEntityId() }),
+            open: async () => ({ refused: 'not-found' })
+          }
+        : this.deps.attachments,
       limits: {
         maxBytes: OBSERVATION_IMAGE_MAX_BYTES,
         maxPixels: DEFAULT_MEDIA_MAX_PIXELS,
         maxDecodedBytes: DEFAULT_MEDIA_MAX_DECODED_BYTES,
-        allowedMimeTypes: ['image/png']
+        allowedMimeTypes: [mimeType]
       }
     });
     if (admitted.outcome === 'refused') throw admitted.error;
-    const windowBounds = session.windowId !== null ? frameOf(body['window_bounds']) : undefined;
+    const windowBounds =
+      session.desktop || session.windowId !== null
+        ? frameOf(body['window_bounds'], true)
+        : undefined;
     // Self-consistent scale: captured PNG px per logical px, correct whether
     // or not the driver capped the long edge (native backing vs downscaled).
     const scale =
@@ -954,14 +1218,13 @@ export class CuaProvider implements Provider {
     const transformKey = JSON.stringify([
       session.pid,
       session.windowId,
+      session.desktop ? body.surface_id : null,
       // Inputs are window-local: moving the window changes neither their
       // origin nor their scale. Resizes and capture scale changes still fence.
       // Display-only driver captures may omit window_bounds. Their pixel
       // dimensions and screenshot_scale describe the same local transform.
       { width: logicalWidth, height: logicalHeight },
-      scale,
-      admitted.width,
-      admitted.height
+      ...(session.desktop ? [] : [scale, admitted.width, admitted.height])
     ]);
     if (session.transformKey !== transformKey) {
       session.transformRevision += 1;
@@ -969,12 +1232,15 @@ export class CuaProvider implements Provider {
     }
     const frameRef = `f${String(++session.frameSequence)}`;
     if (session.captures.size >= CAPTURE_REGISTRY_MAX) {
-      const oldest = session.captures.keys().next().value;
+      const oldest =
+        Array.from(session.captures).find(([, entry]) => entry.displayOnly)?.[0] ??
+        session.captures.keys().next().value;
       if (oldest !== undefined) session.captures.delete(oldest);
     }
     const captureId = text(body['capture_id'], 256);
     session.captures.set(frameRef, {
       displayOnly,
+      revision: session.surfaceRevision,
       transformRevision: session.transformRevision,
       scale,
       pid: session.pid,
@@ -985,7 +1251,8 @@ export class CuaProvider implements Provider {
       mode: 'image',
       attachmentRef: admitted.attachmentId,
       frameRef,
-      mimeType: 'image/png',
+      ...(inMemory ? { pixels: bytes } : {}),
+      mimeType,
       byteSize: admitted.byteSize,
       widthPx: admitted.width,
       heightPx: admitted.height,
@@ -1008,16 +1275,33 @@ export class CuaProvider implements Provider {
    * (pointer/drag) must quote the CURRENT surface revision — one pixel action
    * per observation, mirroring the driver's atomic capture admission.
    */
-  private checkTarget(session: ResourceSession, action: SemanticAction): InteractionError | null {
+  private checkTarget(
+    session: ResourceSession,
+    action: SemanticAction,
+    human = false
+  ): InteractionError | null {
     if (action.kind === 'scroll' && action.at)
-      return this.checkTarget(session, {
-        kind: 'pointer',
-        target: action.target,
-        ...action.at,
-        action: 'click'
-      });
+      return this.checkTarget(
+        session,
+        {
+          kind: 'pointer',
+          target: action.target,
+          ...action.at,
+          action: 'click'
+        },
+        human
+      );
     const target = action.target;
     const capturedAt = session.observations.get(target.observationId);
+    if (
+      capturedAt !== undefined &&
+      (capturedAt !== target.revision || capturedAt !== session.surfaceRevision)
+    )
+      return interactionError(
+        'observation_stale',
+        'use one current observation for the entire target',
+        false
+      );
     if (capturedAt === undefined)
       return interactionError(
         'target_changed',
@@ -1025,12 +1309,6 @@ export class CuaProvider implements Provider {
         false
       );
     if (action.kind === 'pointer' || action.kind === 'drag') {
-      if (capturedAt !== session.surfaceRevision || target.revision !== session.surfaceRevision)
-        return interactionError(
-          'observation_stale',
-          'the surface changed since this observation — pixel actions need the current frame',
-          false
-        );
       const capture = session.captures.get(action.frameRef);
       if (!capture)
         return interactionError(
@@ -1038,10 +1316,22 @@ export class CuaProvider implements Provider {
           'frame capture no longer live — re-observe for a fresh image part',
           false
         );
-      if (capture.displayOnly)
+      const liveDesktop = human && session.desktop && capture.displayOnly && !!capture.captureId;
+      if (capture.displayOnly && !liveDesktop)
         return interactionError(
           'observation_stale',
           'preview frames must be freshly grounded before input',
+          false
+        );
+      if (
+        (!liveDesktop && capture.revision !== capturedAt) ||
+        (this.deps.native &&
+          target.targetRef !==
+            (session.desktop ? 'desktop' : `win:${session.pid}:${session.windowId}`))
+      )
+        return interactionError(
+          'observation_stale',
+          'use the window and frame from a single observation',
           false
         );
       if (capture.transformRevision !== action.transformRevision)
@@ -1050,10 +1340,10 @@ export class CuaProvider implements Provider {
           'coordinate transform superseded — the frame was resized/recaptured',
           false
         );
-      if (capture.windowId === null)
+      if (capture.windowId === null && (!session.desktop || !capture.captureId))
         return interactionError(
           'capability_unavailable',
-          'pixel actions need a window-scoped frame capture in this slice — desktop-scope captures are observation-only',
+          'pixel actions require a trusted capture of the selected surface',
           false
         );
       return null;
@@ -1085,8 +1375,15 @@ export class CuaProvider implements Provider {
 
   private async dispatchAction(
     session: ResourceSession,
-    action: SemanticAction
+    action: SemanticAction,
+    envelope: TrustedExecutionEnvelope
   ): Promise<{ effect: 'confirmed' | 'possible' }> {
+    const send = (tool: string, args: Record<string, unknown>, what: string) =>
+      this.expect(
+        tool,
+        session.desktop ? { ...args, ...this.desktopArgs(session, envelope) } : args,
+        what
+      );
     const pid = session.pid;
     const targetWindow = {
       pid: pid ?? undefined,
@@ -1099,7 +1396,7 @@ export class CuaProvider implements Provider {
         throw interactionError('capability_unavailable', 'browser action on native window', false);
       case 'activate': {
         const descriptor = this.descriptorOf(session, action.target.targetRef);
-        const result = await this.expect(
+        const result = await send(
           'click',
           { ...targetWindow, delivery_mode: 'background', element_token: descriptor.token },
           'activate refused'
@@ -1109,9 +1406,10 @@ export class CuaProvider implements Provider {
       case 'set_text': {
         if (
           action.mode === 'append' &&
-          action.target.targetRef === `win:${session.pid}:${session.windowId}`
+          action.target.targetRef ===
+            (session.desktop ? 'desktop' : `win:${session.pid}:${session.windowId}`)
         ) {
-          const result = await this.expect(
+          const result = await send(
             'type_text',
             {
               target: { kind: 'window', pid, window_id: session.windowId },
@@ -1125,7 +1423,7 @@ export class CuaProvider implements Provider {
         const descriptor = this.descriptorOf(session, action.target.targetRef);
         const result =
           action.mode === 'replace'
-            ? await this.expect(
+            ? await send(
                 'set_value',
                 {
                   pid: pid ?? undefined,
@@ -1135,7 +1433,7 @@ export class CuaProvider implements Provider {
                 },
                 'set_text refused'
               )
-            : await this.expect(
+            : await send(
                 'type_text',
                 { ...targetWindow, element_token: descriptor.token, text: action.text },
                 'set_text refused'
@@ -1146,11 +1444,11 @@ export class CuaProvider implements Provider {
         if (action.values.length > 1)
           throw interactionError(
             'capability_unavailable',
-            'multi-value select is not implemented for native macOS surfaces',
+            'multi-value select is not implemented for native surfaces',
             false
           );
         const descriptor = this.descriptorOf(session, action.target.targetRef);
-        const result = await this.expect(
+        const result = await send(
           'set_value',
           {
             pid: pid ?? undefined,
@@ -1164,12 +1462,13 @@ export class CuaProvider implements Provider {
       }
       case 'scroll': {
         const capture = action.at ? session.captures.get(action.at.frameRef) : undefined;
-        if (action.at && (!capture || capture.windowId === null))
+        if (action.at && (!capture || (capture.windowId === null && !session.desktop)))
           throw interactionError('target_changed', 'frame not live', false);
         const target =
           action.at && capture
             ? {
                 target: { kind: 'window', pid: capture.pid, window_id: capture.windowId },
+                ...(this.deps.native ? { capture_id: capture.captureId } : {}),
                 x: Math.round(action.at.x * capture.scale),
                 y: Math.round(action.at.y * capture.scale)
               }
@@ -1186,7 +1485,7 @@ export class CuaProvider implements Provider {
           50,
           Math.max(1, Math.ceil(Math.abs(action.delta) / PIXELS_PER_NOTCH))
         );
-        const result = await this.expect(
+        const result = await send(
           'scroll',
           {
             ...(action.at ? { delivery_mode: 'background' } : targetWindow),
@@ -1201,7 +1500,7 @@ export class CuaProvider implements Provider {
       case 'key': {
         for (const token of action.keys) {
           const parsed = parseKeyToken(token);
-          await this.expect(
+          await send(
             parsed.tool,
             {
               target: { kind: 'window', pid, window_id: session.windowId },
@@ -1216,9 +1515,9 @@ export class CuaProvider implements Provider {
       }
       case 'pointer': {
         const capture = session.captures.get(action.frameRef);
-        if (!capture || capture.windowId === null)
+        if (!capture || (capture.windowId === null && !session.desktop))
           throw interactionError('target_changed', 'frame not live', false);
-        const result = await this.expect(
+        const result = await send(
           'click',
           {
             target: { kind: 'window', pid: capture.pid, window_id: capture.windowId },
@@ -1235,13 +1534,14 @@ export class CuaProvider implements Provider {
       }
       case 'drag': {
         const capture = session.captures.get(action.frameRef);
-        if (!capture || capture.windowId === null)
+        if (!capture || (capture.windowId === null && !session.desktop))
           throw interactionError('target_changed', 'frame not live', false);
-        const result = await this.expect(
+        const result = await send(
           'drag',
           {
             pid: pid ?? undefined,
             window_id: capture.windowId,
+            ...(this.deps.native ? { capture_id: capture.captureId } : {}),
             from_x: Math.round(action.from.x * capture.scale),
             from_y: Math.round(action.from.y * capture.scale),
             to_x: Math.round(action.to.x * capture.scale),
@@ -1266,7 +1566,8 @@ export class CuaProvider implements Provider {
 
 /** Driver frame field: {x, y, w, h} (or width/height) → contract box. */
 function frameOf(
-  value: unknown
+  value: unknown,
+  allowNegativeOrigin = false
 ): { x: number; y: number; width: number; height: number } | undefined {
   if (value === null || typeof value !== 'object') return undefined;
   const record = value as Record<string, unknown>;
@@ -1275,10 +1576,10 @@ function frameOf(
   const width = numberOr(record['width'] ?? record['w'], null);
   const height = numberOr(record['height'] ?? record['h'], null);
   if (x === null || y === null || width === null || height === null) return undefined;
-  // Contract boxes are min-0; a negative-coordinates frame (secondary display
-  // left of the main one) is dropped rather than clamped into a lie.
-  if (x < 0 || y < 0 || width < 0 || height < 0) return undefined;
-  if (x > 100_000 || y > 100_000 || width > 32_768 || height > 32_768) return undefined;
+  // Global points on a secondary display can be negative until rebased onto its window.
+  if ((!allowNegativeOrigin && (x < 0 || y < 0)) || width < 0 || height < 0) return undefined;
+  if (Math.abs(x) > 100_000 || Math.abs(y) > 100_000 || width > 32_768 || height > 32_768)
+    return undefined;
   return { x, y, width, height };
 }
 
@@ -1291,7 +1592,7 @@ function rebase(
   if (windowBounds === undefined) return frame;
   const x = frame.x - windowBounds.x;
   const y = frame.y - windowBounds.y;
-  if (x < 0 || y < 0) return undefined;
+  if (x < 0 || y < 0 || x > 100_000 || y > 100_000) return undefined;
   return { x, y, width: frame.width, height: frame.height };
 }
 

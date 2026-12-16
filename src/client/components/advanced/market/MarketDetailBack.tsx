@@ -5,25 +5,37 @@ import { useLocation, useNavigate, type Location } from 'react-router-dom';
 import './MarketDetailBack.css';
 import { WindowToolbar } from '../WindowToolbar';
 
+function originLabel(path: string, search?: string) {
+  if (path.startsWith('/session/')) return interfaceCopy('返回会话');
+  if (path === '/settings/capabilities/plugins') return interfaceCopy('返回插件设置');
+  if (path === '/settings/device-data') return interfaceCopy('返回手机数据');
+  if (path === '/market/plugins') {
+    const params = new URLSearchParams(search);
+    if (params.has('plugin'))
+      return interfaceCopy(params.has('panel') ? '返回上一详情' : '返回插件详情');
+  }
+  if (path.endsWith('/detail') || ['/market/skill', '/market/plugin'].includes(path))
+    return interfaceCopy('返回上一详情');
+  return interfaceCopy('返回目录');
+}
+
 /** Keep resource drill-downs in the same store window and restore their originating tab. */
 export function useMarketDetailBack(onBack: (() => void) | undefined, label?: string) {
   useInterfaceLanguage();
   const location = useLocation();
   const navigate = useNavigate();
   const returnTo = location.state?.marketReturnTo;
-  const fromSession =
-    typeof returnTo?.pathname === 'string' && /^\/session\/[^/]+$/.test(returnTo.pathname);
+  const path = typeof returnTo?.pathname === 'string' ? returnTo.pathname : '';
+  const fromSession = /^\/session\/[\w-]+$/.test(path);
+  const fromSettings = /^\/settings\/(capabilities\/(plugins|skills|mcp|agents)|device-data)$/.test(
+    path
+  );
   const hasOrigin =
-    typeof returnTo?.pathname === 'string' &&
-    (returnTo.pathname.startsWith('/market/') || fromSession) &&
-    !returnTo.pathname.includes('..');
+    (/^\/market(?:\/[\w-]+)*\/?$/.test(path) || fromSettings || fromSession) &&
+    (returnTo.search == null ||
+      (typeof returnTo.search === 'string' && /^(?:\?[^#]*)?$/.test(returnTo.search)));
   const title = hasOrigin
-    ? fromSession
-      ? interfaceCopy('返回会话')
-      : returnTo.pathname.endsWith('/detail') ||
-          ['/market/skill', '/market/plugin'].includes(returnTo.pathname)
-        ? interfaceCopy('返回上一详情')
-        : interfaceCopy('返回目录')
+    ? originLabel(path, returnTo.search)
     : (label ?? interfaceCopy('返回目录'));
   const goBack = () => {
     if (hasOrigin)

@@ -1,5 +1,7 @@
 import { projectSessionFixture } from '../../shared/test/session-process';
+import { renderWithQueryClient } from '../../shared/test/renderWithQueryClient';
 import { projectSessionProcess } from '@keeco/session/process-projection';
+import { ConversationAssembler } from '@keeco/session/conversation';
 import { createApplicationUI } from '../plugins/runtime';
 import { UISurfaceProvider } from '@keeco/shared/pluginUI/index';
 /**
@@ -21,6 +23,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import SessionTimeline from './SessionTimeline';
+import { SessionConversationPane } from './SessionConversationPane';
 import { SessionStatusRow } from './SessionStatusRow';
 import { SessionAccessProvider, remoteSessionLink, useRemoteSession } from './SessionAccess';
 import { externalAgentNames } from '@keeco/contracts';
@@ -428,6 +431,17 @@ function mockQuestionRects(entries: unknown[]) {
 }
 
 describe('SessionTimeline', () => {
+  it('shows one read status until the conversation has content', () => {
+    const props = { draft: false, onSurfaceApplied: vi.fn() };
+    const view = render(<SessionTimeline {...props} state={initialSessionViewState} />);
+    const timeline = screen.getByLabelText('会话时间线');
+    expect(within(timeline).getByRole('status').getAttribute('aria-busy')).toBe('true');
+    expect(screen.queryByText('还没有消息')).toBeNull();
+    view.rerender(<SessionTimeline {...props} state={stateWith([])} />);
+    expect(within(timeline).queryByRole('status')).toBeNull();
+    expect(within(timeline).getByText('还没有消息')).toBeTruthy();
+  });
+
   it.each([
     { desktop: true, remote: false, canBrowse: true },
     { desktop: false, remote: false, canBrowse: false },
@@ -1274,6 +1288,72 @@ describe('SessionTimeline', () => {
       ).map((node) => node.textContent)
     ).toEqual(['先发送的消息', '后发送的历史消息']);
   });
+  it('opens mobile actions from the recorded author and time of a reply', async () => {
+    const onOpen = vi.fn();
+    const timelineAt = '2026-09-29T01:41:00.000Z';
+    const state = stateWith([
+      item('q', 'user_message', { inputSeq: 1, text: '起草说明' }),
+      item('plan:draft', 'plan', {
+        runId: 'draft',
+        answeringInputSeq: 1,
+        steps: [
+          { text: '阅读资料', status: 'completed' },
+          { text: '等待校对', status: 'pending' }
+        ]
+      }),
+      item('a', 'agent_message', {
+        runId: 'draft',
+        answeringInputSeq: 1,
+        text: '说明已整理。',
+        agentProfile: { agentId: 'writing-agent', name: '写作助手' },
+        timelineAt
+      }),
+      item('run:draft', 'notice', {
+        runId: 'draft',
+        answeringInputSeq: 1,
+        lastEventType: 'run.settled',
+        status: 'succeeded'
+      })
+    ]);
+    render(
+      <SessionConversationPane desktop={false} onMobileActions={onOpen}>
+        <SessionTimeline state={state} draft={false} onSurfaceApplied={vi.fn()} />
+      </SessionConversationPane>
+    );
+    const reply = screen.getByRole('article', { name: '写作助手 的回复' });
+    expect(within(reply).getByText('写作助手')).toBeTruthy();
+    expect(reply.querySelector('time')?.dateTime).toBe(timelineAt);
+    fireEvent.click(within(reply).getByRole('button', { name: '更多操作' }));
+    expect(onOpen).toHaveBeenCalledOnce();
+    const plan = within(reply).getByRole('region', { name: '计划' });
+    expect(within(reply).queryByText('已完成', { selector: ':not(.sess-sr-only)' })).toBeNull();
+    expect(within(reply).getByText('说明已整理。').compareDocumentPosition(plan)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    );
+    expect(plan.textContent).toContain('1/2');
+    expect(within(plan).getAllByRole('listitem')).toHaveLength(2);
+    const tools = within(within(reply).getByRole('group', { name: '回复操作' }));
+    expect(tools.getByRole('button', { name: '复制回复' })).toBeTruthy();
+  });
+
+  it('keeps the checkpoint action beside a mobile message', () => {
+    const restore = vi.fn();
+    const state = stateWith([item('q', 'user_message', { inputSeq: 1, text: '起草说明' })]);
+    render(
+      <SessionConversationPane desktop={false} onMobileActions={vi.fn()}>
+        <SessionTimeline
+          state={state}
+          draft={false}
+          onSurfaceApplied={vi.fn()}
+          onRestore={restore}
+        />
+      </SessionConversationPane>
+    );
+    const tools = within(screen.getByRole('group', { name: '消息操作' }));
+    fireEvent.click(tools.getByRole('button', { name: '回到此检查点' }));
+    expect(restore).toHaveBeenCalledWith(1);
+  });
+
   it('keeps reply authors accessible without heading rows across steers and paginated history', () => {
     const agentProfile = { agentId: 'writing-agent', name: '写作助手' };
     const messages = [
@@ -2006,7 +2086,7 @@ describe('SessionTimeline', () => {
     expect(screen.getAllByText(text)).toHaveLength(1);
   });
 
-  it('keeps a normal reply uninterrupted by its automatic completion receipt', () => {
+  it('keeps an applied tool review out of the reply', () => {
     const items = [
       item('input1', 'user_message', { text: '你好', inputSeq: 1 }),
       item('decision1', 'notice', {
@@ -2014,9 +2094,9 @@ describe('SessionTimeline', () => {
         sourceInputSeq: 1,
         lastEventType: 'decision.recorded',
         decision: {
-          point: 'agent.turn.complete',
-          providerKind: 'rule',
-          choice: 'complete',
+          point: 'tool.execution.admit',
+          providerKind: 'llm',
+          choice: 'allow',
           status: 'applied'
         }
       }),
@@ -2030,36 +2110,8 @@ describe('SessionTimeline', () => {
       <SessionTimeline state={stateWith(items)} draft={false} onSurfaceApplied={vi.fn()} />
     );
     expect(screen.getByText('你好！有什么可以帮你的吗？')).toBeTruthy();
-    expect(screen.queryByText(/完成判断|确认完成/)).toBeNull();
     expect(container.querySelector('[data-kind="decision"]')).toBeNull();
     expect(container.querySelectorAll('.sess-turn')).toHaveLength(1);
-  });
-
-  it('keeps the applied human completion receipt below the answer it confirmed', () => {
-    const answer = '会议录音已保存，负责人待确认。';
-    const items = [
-      item('reply1', 'agent_message', { runId: 'r1', text: answer }),
-      item('decision1', 'notice', {
-        runId: 'r1',
-        lastEventType: 'decision.recorded',
-        decision: {
-          id: 'd1',
-          point: 'agent.turn.complete',
-          providerKind: 'human',
-          choice: 'complete',
-          status: 'applied'
-        }
-      })
-    ];
-    const { container } = render(
-      <SessionTimeline state={stateWith(items)} draft={false} onSurfaceApplied={vi.fn()} />
-    );
-    const receipt = container.querySelector('[data-kind="decision"]');
-    expect(receipt).not.toBeNull();
-    expect(
-      screen.getByText(answer).compareDocumentPosition(receipt!) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy();
-    expect(receipt!.closest('.sess-process')).toBeNull();
   });
 
   it('shows an unavailable connected model as a status without adding a reply', () => {
@@ -2072,17 +2124,6 @@ describe('SessionTimeline', () => {
         status: 'failed',
         modelName: 'DeepSeek-V3.2',
         enterpriseProvided: true
-      }),
-      item('decision1', 'notice', {
-        runId: 'r1',
-        sourceInputSeq: 1,
-        lastEventType: 'decision.recorded',
-        decision: {
-          point: 'agent.failure.recover',
-          providerKind: 'rule',
-          choice: 'propagate',
-          status: 'applied'
-        }
       }),
       item('run1', 'notice', {
         runId: 'r1',
@@ -3760,7 +3801,7 @@ describe('SessionTimeline', () => {
     expect(screen.getByText('需要核对来源。')).toBeTruthy();
   });
   it('keeps tool tool rows within their reply boundaries and opens details in place', () => {
-    render(
+    renderWithQueryClient(
       <SessionTimeline
         state={stateWith([
           item('c1', 'call', { runId: 'r1', tool: 'memory.read', status: 'succeeded' }),
@@ -3823,7 +3864,7 @@ describe('SessionTimeline', () => {
       compile
     ];
     const props = { draft: false, onSurfaceApplied: vi.fn() };
-    const live = render(
+    const live = renderWithQueryClient(
       <SessionTimeline {...props} state={stateWith(entries, { liveRun: { id: 'r1' } })} />
     );
     const step = screen.getByRole('button', { name: '编译项目，已完成' });
@@ -3834,7 +3875,7 @@ describe('SessionTimeline', () => {
     fireEvent.click(step);
     live.unmount();
 
-    render(
+    renderWithQueryClient(
       <SessionTimeline
         {...props}
         state={stateWith([
@@ -5566,7 +5607,7 @@ it('keeps graph branches and the contributing member in the ordinary reply proce
   expect(within(history).getByText(/版本复核员 · Run member-run/)).toBeTruthy();
 });
 
-it('skips re-rendering settled historical rounds during preview deltas and re-renders when restore/items change', () => {
+it('updates live text without reassembling settled rounds and refreshes restore controls', async () => {
   const settledItems = [
     item('q1', 'user_message', { inputSeq: 1, text: '第一轮问题' }),
     item('call:1', 'call', { runId: 'r1', tool: 'web.search', status: 'succeeded' }),
@@ -5608,6 +5649,7 @@ it('skips re-rendering settled historical rounds during preview deltas and re-re
   const initialCalls = call1Renders();
   expect(initialCalls).toBe(1);
 
+  const assemble = vi.spyOn(ConversationAssembler.prototype, 'replace');
   let streaming = baseState;
   for (let i = 0; i < 4; i++) {
     streaming = sessionViewReducer(streaming, {
@@ -5640,6 +5682,8 @@ it('skips re-rendering settled historical rounds during preview deltas and re-re
       />
     );
   }
+  expect(assemble).toHaveBeenCalledTimes(1);
+  expect(await screen.findByText('流式片段0 流式片段1 流式片段2 流式片段3')).toBeTruthy();
   expect(document.querySelector('[data-timeline-anchor="q1"]')).toBe(round1Node);
   expect(call1Renders()).toBe(initialCalls);
 
@@ -5756,7 +5800,7 @@ it('updates navigation excerpt when a settled round continues into a new run pre
   fireEvent.mouseEnter(targetButton());
   expect(within(nav).queryByText('第六轮已结束答案')).toBeNull();
 
-  // Policy revision change resets navCacheRef cleanly without retaining stale settled excerpts.
+  // A policy revision must not retain excerpts from a previous view.
   const policyUpdated = {
     ...continued,
     policyRevision: continued.policyRevision + 1

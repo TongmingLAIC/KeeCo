@@ -867,6 +867,43 @@ it('checks compact QR expiry, revocation, secret and local network scope at the 
   });
 });
 
+it.each([false, true])(
+  'rechecks a nearby address on a phone during scan cooldown (reassigned %s)',
+  async (reassigned) => {
+    const phone = await host('手机', 'client-only');
+    const pc = await host('电脑');
+    const { pairingId } = await connected(pc, phone);
+    const before = await pc.status();
+    const move = () =>
+      pc.command('configure', { ...before.settings, label: '电脑', port: 0, enabled: true });
+    await move();
+    const endpoint = (await pc.status()).endpoint!;
+    const port = Number(new URL(endpoint).port);
+    await expect(phone.command('check-connection', { pairingId })).rejects.toThrow();
+    await expect(
+      phone.command('nearby-verify', { candidates: [{ address: '127.0.0.1', port }] })
+    ).resolves.toMatchObject({ identified: [{ pairingId, endpoint }] });
+    expect((await phone.trust.pair(pairingId)).endpoint).toBe(before.endpoint);
+    if (reassigned) {
+      await move();
+      const other = await host('其他设备');
+      await other.command('configure', {
+        ...(await other.status()).settings,
+        label: '其他设备',
+        port,
+        enabled: true
+      });
+      await expect(phone.command('check-connection', { pairingId })).rejects.toThrow();
+      expect((await phone.trust.pair(pairingId)).endpoint).toBe(before.endpoint);
+    } else {
+      await expect(phone.command('check-connection', { pairingId })).resolves.toEqual({
+        label: '电脑'
+      });
+      expect((await phone.trust.pair(pairingId)).endpoint).toBe(endpoint);
+    }
+  }
+);
+
 it('identifies a nearby candidate only when the already-paired pinned certificate answers hello', async () => {
   const a = await host('发起方'),
     b = await host('已配对方');

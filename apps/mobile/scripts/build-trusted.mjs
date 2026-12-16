@@ -26,8 +26,23 @@ const { output, sourceMap, moduleCount } = await buildTrustedBundle({
   alias: trustedAliases(repoRoot)
 });
 
+// quickjs-kt checks the native eval result against Zone's public Promise.
+// Keep both constructors recognizable within this same evaluation.
+const promiseInterop = `
+;(() => {
+  const native = globalThis.__zone_symbol__Promise;
+  const tracked = globalThis.Promise;
+  if (native && tracked !== native) {
+    const test = Function.prototype[Symbol.hasInstance];
+    Object.defineProperty(tracked, Symbol.hasInstance, {
+      value(value) { return test.call(tracked, value) || test.call(native, value); }
+    });
+  }
+})();
+`;
+
 await mkdir(outDir, { recursive: true });
-await writeFile(outFile, output, 'utf8');
+await writeFile(outFile, output + promiseInterop, 'utf8');
 await writeFile(`${outFile}.map`, sourceMap, 'utf8');
 console.log(`trusted bundle written: ${outFile}`);
 console.log(

@@ -17,14 +17,14 @@ Codex 适合在本地仓库里做下面这些事：
 
 ## 准备平台参数
 
-先打开 [**个人中心 → API Keys**](/profile/api-keys)，新建 API Key，用途选择「接入 Coding 工具」。
+先打开 [**个人中心 → API Keys**](/profile/api-keys)，新建 API Key，选择需要调用的模型。
 
-创建成功后立刻保存完整 Key。列表里之后只会显示掩码，平台不会再展示完整值。
+在「接入信息」中复制密钥和模型 ID。有效密钥可随时再次复制。
 
 你需要准备：
 
 - Base URL：`{{PLATFORM_ORIGIN}}/api/gateway/v1`
-- API Key：`<your-coding-agent-api-key>`
+- API Key：`<your-api-key>`
 - 模型 ID：从本页顶部“当前可用于 Codex 的模型”中复制真实 ID
 
 模型 ID 不仅要来自你账号已授权的模型目录，其调用协议还必须是 `openai.responses`。直接复制本页顶部列出的真实模型 ID；不要填写模型展示名称，也不要把 Anthropic Messages 或仅支持 Chat Completions 的模型用于 Codex。
@@ -63,14 +63,14 @@ codex
 如果只是先验证能不能连通平台，可以先在当前终端设置环境变量：
 
 ```bash
-export OPENAI_API_KEY="<your-coding-agent-api-key>"
+export OPENAI_API_KEY="<your-api-key>"
 export OPENAI_API_BASE="{{PLATFORM_ORIGIN}}/api/gateway/v1/"
 ```
 
 Windows PowerShell：
 
 ```powershell
-$env:OPENAI_API_KEY="<your-coding-agent-api-key>"
+$env:OPENAI_API_KEY="<your-api-key>"
 $env:OPENAI_API_BASE="{{PLATFORM_ORIGIN}}/api/gateway/v1/"
 ```
 
@@ -103,7 +103,7 @@ wire_api = "responses"
 再把 Key 放进终端环境：
 
 ```bash
-export KEECO_MAAS_API_KEY="<your-coding-agent-api-key>"
+export KEECO_MAAS_API_KEY="<your-api-key>"
 ```
 
 `wire_api = "responses"` 时，Codex 会访问平台的 `/responses` 端点。平台会把请求归到 Coding Agent 用量中。
@@ -132,7 +132,7 @@ export KEECO_MAAS_API_KEY="<your-coding-agent-api-key>"
 
 ### 401 或 403
 
-通常是 Key 复制错了、Key 已被删除，或者当前账号没有这个模型的授权。先重新创建一个 Coding Agent 专用 Key，再确认模型 ID 来自授权模型目录。
+通常是 Key 复制错了、Key 已被删除，或者当前账号没有这个模型的授权。请核对密钥状态和「接入信息」中的模型 ID。
 
 ### 404 models
 

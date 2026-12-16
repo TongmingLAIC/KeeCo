@@ -1,3 +1,4 @@
+import { Star } from 'lucide-react';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { useEffect, useState } from 'react';
@@ -5,9 +6,13 @@ import { useNavigate } from 'react-router-dom';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 
 import type { HighlightView } from '@keeco/contracts';
-import { Button, UnifiedSearchInput } from '@keeco/components/basic';
+import { Button, ConfirmActionButton, UnifiedSearchInput } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { MaterialDetailHeader, MaterialsHeadingTools } from '../../workspace/MaterialsCatalog';
+import {
+  MaterialDetailHeader,
+  MaterialsHeadingTools,
+  MaterialsState
+} from '../../workspace/MaterialsCatalog';
 import { DocumentBrowser } from '@keeco/components/advanced/fileExplorer/DocumentBrowser';
 import { formatMaterialTime } from '../../workspace/PersonalFilesBrowser';
 import { dismissHighlight, listPersonalHighlights } from '../../../shared/api/highlights';
@@ -33,8 +38,6 @@ export default function HighlightsPage() {
   const [search, setSearch] = useState('');
   const [term, setTerm] = useState('');
   const [selectedId, setSelectedId] = useState<string>();
-  const [busy, setBusy] = useState(false);
-  const [actionError, setActionError] = useState('');
   useEffect(() => {
     const timer = setTimeout(() => setTerm(search.trim()), 250);
     return () => clearTimeout(timer);
@@ -62,17 +65,9 @@ export default function HighlightsPage() {
   const emptyCatalog = list.isSuccess && !rows.length && !list.hasNextPage && !search && !term;
   const active = rows.find((view) => view.id === selectedId);
   async function unfavorite(id: string) {
-    setBusy(true);
-    setActionError('');
-    try {
-      await dismissHighlight(id);
-      setSelectedId(undefined);
-      await list.refetch();
-    } catch (reason) {
-      setActionError(reason instanceof Error ? reason.message : interfaceCopy('操作失败，请重试'));
-    } finally {
-      setBusy(false);
-    }
+    await dismissHighlight(id);
+    setSelectedId(undefined);
+    await list.refetch();
   }
   const items = rows.map((view) => ({
     id: view.id,
@@ -87,7 +82,7 @@ export default function HighlightsPage() {
     cells: { flag: flagLabel(view) }
   }));
   return (
-    <div className="materials-library" data-empty-catalog={emptyCatalog || undefined}>
+    <div className="materials-library">
       {!emptyCatalog && (
         <MaterialsHeadingTools>
           <UnifiedSearchInput
@@ -140,23 +135,26 @@ export default function HighlightsPage() {
                   </Button>
                 )}
                 {active.canDismiss && (
-                  <Button
+                  <ConfirmActionButton
+                    key={active.id}
                     variant="outlined"
-                    loading={busy}
-                    onClick={() => void unfavorite(active.id)}
+                    confirmTitle={interfaceCopy('移出收藏夹？')}
+                    confirmLabel={interfaceCopy('取消收藏')}
+                    confirmContent={
+                      <>
+                        <p>{active.title}</p>
+                        {interfaceCopy('移除后会保留原内容。')}
+                      </>
+                    }
+                    describeError={(reason) =>
+                      reason instanceof Error ? reason.message : interfaceCopy('操作失败，请重试')
+                    }
+                    onConfirm={() => unfavorite(active.id)}
                   >
                     {interfaceCopy('取消收藏')}
-                  </Button>
+                  </ConfirmActionButton>
                 )}
               </div>
-              {actionError && (
-                <StatusNotice as="p" tone="error" role="alert" className="materials-detail-note">
-                  {actionError}{' '}
-                  <Button onClick={() => void unfavorite(active.id)}>
-                    {interfaceCopy('重试')}
-                  </Button>
-                </StatusNotice>
-              )}
             </>
           )
         }}
@@ -172,7 +170,16 @@ export default function HighlightsPage() {
         loading={list.isLoading}
         error={list.error instanceof Error ? list.error.message : undefined}
         centerEmpty
-        emptyText={interfaceCopy(term ? '没有匹配的收藏' : '在会话中收藏的内容会显示在这里。')}
+        emptyContent={
+          emptyCatalog && (
+            <MaterialsState
+              icon={Star}
+              title={interfaceCopy('还没有收藏的内容')}
+              description={interfaceCopy('在会话中收藏的内容会显示在这里。')}
+            />
+          )
+        }
+        emptyText={interfaceCopy('没有匹配的收藏')}
         emptyActions={
           term && <Button onClick={() => setSearch('')}>{interfaceCopy('清除搜索')}</Button>
         }

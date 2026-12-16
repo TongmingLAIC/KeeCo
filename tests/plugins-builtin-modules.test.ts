@@ -1878,7 +1878,7 @@ describe('builtin browser module', () => {
     expect(Object.hasOwn(requests[1] as object, 'imageLongEdgePx')).toBe(false);
   });
 
-  it('takes any UUID as the invocation idempotency key and refuses other text first', async () => {
+  it('requires a host UUID for actions and keeps the invocation key out of the model schema', async () => {
     let acts = 0;
     const invoke = createBrowserUseToolAccess({
       async act() {
@@ -1887,8 +1887,6 @@ describe('builtin browser module', () => {
       }
     } as never);
     const context = { scope: {} as never, run: {} as never, resourceId: newEntityId() };
-    // The operation ledger dedupes on the exact text only: no UUID version is
-    // required, so a model is not asked to hand-craft a v7 identifier.
     for (const invocationId of [newEntityId(), '11111111-1111-4111-8111-111111111111'])
       await invoke('browser.act', { invocationId, action: {} }, context);
     expect(acts).toBe(2);
@@ -2002,12 +2000,9 @@ describe('builtin computer module', () => {
       invoke('computer.act', { invocationId: 'action-1', action: {} }, context)
     ).rejects.toThrow();
     expect(acts).toBe(2);
-    // The published description states that contract and shows an example.
     const act = COMPUTER_TOOL_WHITELIST.find((tool) => tool.id === 'computer.act')!;
-    const published = (act.schema as { properties: { invocationId: { description: string } } })
-      .properties.invocationId;
-    expect(published.description).toContain('UUID');
-    expect(published.description).not.toContain('v7');
+    expect(act.schema.properties).not.toHaveProperty('invocationId');
+    expect(act.schema.required).toEqual(['action']);
   });
 
   it('mounts as a Cordis service and releases the provider on fiber disposal', async () => {

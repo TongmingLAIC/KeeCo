@@ -3,6 +3,7 @@
 // text).digest('hex')) — the same contracts module the trusted bundle and
 // every other ported package use. Portable hosts load this module without Node.
 import { sha256Hex } from '@keeco/contracts/sha256';
+import { startHarnessTiming } from './timings.js';
 import type { SessionEvent } from './runtime/session.js';
 
 export interface NativeModelBoundary {
@@ -20,7 +21,8 @@ export function nativeModelBoundary(
     const event = events[i]!;
     const message =
       event.type === 'user/message'
-        ? event.data.source.kind === 'runtime-context'
+        ? event.data.source.kind === 'runtime-context' ||
+          event.data.source.kind === 'runtime-notice'
           ? undefined
           : event.data
         : event.type === 'assistant/message' || event.type === 'tool/result'
@@ -123,47 +125,109 @@ export function validNativeModelEntry(
   );
 }
 
-function canonical(value: unknown): unknown {
+type Request = ModelDispatchInput['request'];
+
+// Only detached data built here owns a cached digest. Neither Object.freeze on a
+// caller's object nor a previous validation of a decoded ledger row proves that.
+const sealedDigests = new WeakMap<Request, string>();
+
+function dataProperty(value: object, key: string | number): unknown {
+  const descriptor = Object.getOwnPropertyDescriptor(value, key);
+  if (!descriptor || !('value' in descriptor)) throw new Error('native_model_input_not_json');
+  return descriptor.value;
+}
+
+function plain(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== 'object') return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function canonicalValue(value: unknown): unknown {
   if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
   if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (Array.isArray(value)) return value.map(canonical);
-  if (
-    value &&
-    typeof value === 'object' &&
-    [Object.prototype, null].includes(Object.getPrototypeOf(value))
-  )
-    return Object.fromEntries(
-      Object.keys(value)
-        .sort()
-        .flatMap((key) => {
-          const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
-          if (!('value' in descriptor)) throw new Error('native_model_input_not_json');
-          return descriptor.value === undefined ? [] : [[key, canonical(descriptor.value)]];
-        })
-    );
-  throw new Error('native_model_input_not_json');
+  if (Array.isArray(value)) {
+    const copy = [];
+    for (let i = 0; i < value.length; i++) copy.push(canonicalValue(dataProperty(value, i)));
+    return Object.freeze(copy);
+  }
+  if (!plain(value)) throw new Error('native_model_input_not_json');
+  const entries: [string, unknown][] = [];
+  for (const key of Object.keys(value).sort()) {
+    const item = dataProperty(value, key);
+    if (item !== undefined) entries.push([key, canonicalValue(item)]);
+  }
+  return Object.freeze(Object.fromEntries(entries));
 }
 
-function digest(request: Readonly<Record<string, unknown>>): string {
-  // Transport message IDs can be regenerated on replay. Roles, content,
-  // provenance and tool result IDs still participate in request identity.
-  const identity = {
-    ...request,
-    messages: Array.isArray(request.messages)
-      ? request.messages.map((message: Record<string, unknown>) => {
-          const { id: _id, ...rest } = message;
-          return rest;
-        })
-      : request.messages
-  };
-  return `sha256:${sha256Hex(JSON.stringify(canonical(identity)))}`;
+// A match includes transport IDs. They are ignored only by the v1 digest,
+// never when deciding whether a snapshot can stand in for the current input.
+function matchesSnapshot(value: unknown, snapshot: unknown): boolean {
+  if (value === snapshot) return true;
+  if (Array.isArray(value)) {
+    if (!Array.isArray(snapshot) || snapshot.length !== value.length) return false;
+    for (let i = 0; i < value.length; i++)
+      if (!matchesSnapshot(dataProperty(value, i), snapshot[i])) return false;
+    return true;
+  }
+  if (!plain(value) || !plain(snapshot)) return false;
+  let count = 0;
+  for (const key of Object.keys(value)) {
+    const item = dataProperty(value, key);
+    if (item === undefined) continue;
+    if (!Object.hasOwn(snapshot, key) || !matchesSnapshot(item, snapshot[key])) return false;
+    count++;
+  }
+  return count === Object.keys(snapshot).length;
 }
 
-export function sealModelDispatchInput(
-  request: Readonly<Record<string, unknown>>
-): ModelDispatchInput {
-  const snapshot = canonical(request) as Record<string, unknown>;
-  return { version: 'native-model-input-v1', requestDigest: digest(snapshot), request: snapshot };
+function canonical(request: Request): Request {
+  const end = startHarnessTiming('modelInput.canonical');
+  try {
+    if (!plain(request)) throw new Error('native_model_input_not_json');
+    return canonicalValue(request) as Request;
+  } finally {
+    end?.();
+  }
+}
+
+function digestCanonical(request: Request): string {
+  const end = startHarnessTiming('modelInput.digest');
+  try {
+    // Removing each message's transport ID preserves the sorted key order.
+    const identity = Array.isArray(request.messages)
+      ? { ...request, messages: request.messages.map(({ id: _id, ...rest }) => rest) }
+      : request;
+    return `sha256:${sha256Hex(JSON.stringify(identity))}`;
+  } finally {
+    end?.();
+  }
+}
+
+function digest(request: Request): string {
+  return sealedDigests.get(request) ?? digestCanonical(canonical(request));
+}
+
+export function sealModelDispatchInput(request: Request, previous?: Request): ModelDispatchInput {
+  let snapshot = request;
+  let requestDigest = sealedDigests.get(request);
+  if (!requestDigest && previous && sealedDigests.has(previous)) {
+    const end = startHarnessTiming('modelInput.compare');
+    try {
+      if (matchesSnapshot(request, previous)) {
+        snapshot = previous;
+        requestDigest = sealedDigests.get(previous);
+      }
+    } finally {
+      end?.();
+    }
+  }
+  if (!requestDigest) {
+    snapshot = canonical(request);
+    requestDigest = digestCanonical(snapshot);
+    sealedDigests.set(snapshot, requestDigest);
+  }
+  return { version: 'native-model-input-v1', requestDigest, request: snapshot };
 }
 
 export function validModelDispatchInput(value: unknown): value is ModelDispatchInput {

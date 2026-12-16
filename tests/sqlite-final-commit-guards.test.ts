@@ -25,6 +25,15 @@ it('checks an explicitly final predicate after the body and rolls back without c
         db.query('UPDATE original_authority SET value=2')
       )
     ).rejects.toThrow('sqlite_compare_and_swap_failed');
+    await expect(
+      db.withCommitGuard([predicate, final], () =>
+        db.transact(async (tx) => {
+          await tx.run([{ sql: 'UPDATE original_authority SET value=2' }]);
+          const [read] = await tx.run([{ sql: 'SELECT value FROM original_authority' }]);
+          expect(read?.rows).toEqual([{ value: 2 }]);
+        })
+      )
+    ).rejects.toThrow('sqlite_compare_and_swap_failed');
     expect((await db.query('SELECT value FROM original_authority')).rows).toEqual([{ value: 1 }]);
   } finally {
     await db.close();

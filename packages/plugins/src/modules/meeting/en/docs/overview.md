@@ -10,7 +10,9 @@ Once recording starts, Yousheng appears at the top right of the screen:
 - **Card**: when a remark is worth a look, a card opens by itself and closes after about half a minute. "Look closer" opens the panel; "Fewer like this" silences that kind of remark for the rest of the session.
 - **Panel**: press the capsule to open it. The top lists the topics covered so far in order, with remarks below. Type a question and Yousheng answers from this session's record. "Stay quiet" pauses remarks, and "Flag this moment" leaves a mark you can find later in the transcript and the export. The bottom shows how much of the session's remark allowance is left, and "Stop listening".
 
-When the session ends, a closing card lists what was decided, what is to be done and what is still open; actions can be added to your to-dos from there.
+When the session ends, a closing card lists decisions, next steps and open questions.
+
+Choose “Add to my to-dos” on the card or in the meeting record. Check the action and transcript references, then edit the title if needed. The meeting owner and deadline are shown for reference. Choose your own due date or leave it blank. An optional acceptance criterion becomes a subtask you can check off. Confirming creates a personal to-do without assigning it to anyone else or sending notifications.
 
 On the desktop, Yousheng floats above other windows while you are in another application, such as a meeting client, and returns into the KeeCo window when you come back.
 

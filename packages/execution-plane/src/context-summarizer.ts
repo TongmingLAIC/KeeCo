@@ -139,6 +139,7 @@ async function abortable<T>(signal: AbortSignal, operation: () => Promise<T>): P
  * so a revoked or changed source never reaches the model. */
 export async function summarizeParts(options: {
   call: GovernedAdHocModelCall;
+  sessionId?: string;
   voice: SummaryVoice;
   parts: readonly string[];
   summaryLimit: number;
@@ -175,6 +176,12 @@ export async function summarizeParts(options: {
           stream: true,
           signal,
           auditRequestId,
+          ...(options.sessionId
+            ? {
+                diagnosticPurpose: 'session-summary' as const,
+                diagnosticSessionId: options.sessionId
+              }
+            : { diagnosticPurpose: 'compaction' as const }),
           ...(options.callBudget ? { callBudget: options.callBudget } : {}),
           beforeDispatch: async () => {
             signal.throwIfAborted();

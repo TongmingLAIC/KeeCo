@@ -158,6 +158,16 @@ interface Session {
   readonly secrets: Set<string>;
   close(): Promise<void>;
 }
+interface BorrowedSession {
+  session: Session;
+  release(reusable: boolean): Promise<void>;
+}
+type BorrowSession = (
+  invocation: InvocationContext,
+  approved: ApprovedMcpConnection,
+  scope: ApprovalScope,
+  signal: AbortSignal
+) => Promise<BorrowedSession | undefined>;
 /**
  * What every message send re-approves against. Per-call sessions fix one
  * scope for their lifetime; a stateful session's scope moves with the call
@@ -165,6 +175,7 @@ interface Session {
  * the operation actually being performed.
  */
 interface ApprovalScope {
+  readonly signal?: AbortSignal;
   readonly invocation?: InvocationContext;
   readonly operation: McpOperation;
   readonly toolName?: string;
@@ -242,6 +253,7 @@ export class McpClientRuntime {
   private readonly stop = new AbortController();
   private readonly active = new Set<Promise<unknown>>();
   private readonly sessions = new Set<Session>();
+  private scopedConnections = 0;
   private readonly lateOwned = new Set<Promise<void>>();
   private readonly validators = new AjvJsonSchemaValidator();
   private closing: Promise<void> | undefined;
@@ -341,7 +353,8 @@ export class McpClientRuntime {
     approved: ApprovedMcpConnection,
     scope: () => ApprovalScope,
     signal: AbortSignal,
-    onToolsChanged?: () => void
+    onToolsChanged?: () => void,
+    keepAlive = false
   ): Promise<Session> {
     await this.connections.enter(signal);
     let released = false;
@@ -357,7 +370,8 @@ export class McpClientRuntime {
         scope,
         signal,
         release,
-        onToolsChanged
+        onToolsChanged,
+        keepAlive
       );
     } catch (error) {
       release();
@@ -370,7 +384,8 @@ export class McpClientRuntime {
     scope: () => ApprovalScope,
     signal: AbortSignal,
     release: () => void,
-    onToolsChanged?: () => void
+    onToolsChanged?: () => void,
+    keepAlive = false
   ): Promise<Session> {
     const secrets = new Set<string>();
     let environment: Readonly<Record<string, string>> = {};
@@ -527,7 +542,7 @@ export class McpClientRuntime {
       }
       transport = new McpStdioTransport(owned, this.limits.maxFrameBytes);
     } else {
-      http = new McpPinnedHttp(approved.transport, this.limits, refresh, signal);
+      http = new McpPinnedHttp(approved.transport, this.limits, refresh, signal, keepAlive);
       transport = new StreamableHTTPClientTransport(new URL(approved.transport.url), {
         fetch: http.fetch,
         ...(profile !== 'auto' ? { protocolVersion: profile } : {}),
@@ -1070,7 +1085,103 @@ export class McpClientRuntime {
       result: null
     });
   }
-  private async execute(input: McpCall, signal: AbortSignal): Promise<McpCallOutcome> {
+  /** A bounded group of reads may share handshakes. Each lane carries exactly one call's authority. */
+  createCallScope() {
+    type Lane = { active?: ApprovalScope; session?: Session };
+    const lanes = new Set<Lane>();
+    const work = new Set<Promise<McpCallOutcome>>();
+    const stop = new AbortController();
+    let owner: string | undefined;
+    let closing: Promise<void> | undefined;
+    const release = async (lane: Lane) => {
+      if (!lanes.delete(lane)) return;
+      try {
+        await lane.session?.close();
+      } finally {
+        this.scopedConnections--;
+      }
+    };
+    const borrow: BorrowSession = async (invocation, approved, scope, signal) => {
+      if (approved.transport.kind !== 'http') return undefined;
+      const key = digest([
+        approved,
+        invocation.principal,
+        invocation.runId,
+        invocation.bindingDigest,
+        invocation.tool
+      ]);
+      owner ??= key;
+      if (key !== owner) throw new McpBoundaryError('connection_changed');
+      let lane = [...lanes].find((candidate) => !candidate.active);
+      if (lane) {
+        lane.active = scope;
+      } else {
+        // Keep room for unrelated active calls and the owner's catalog subscription.
+        const capacity = this.limits.maxConnections - this.limits.maxActive - 1;
+        if (this.scopedConnections >= capacity) return undefined;
+        const next: Lane = { active: scope };
+        lane = next;
+        lanes.add(next);
+        this.scopedConnections++;
+        const opening = new AbortController();
+        const abortOpen = () => opening.abort();
+        signal.addEventListener('abort', abortOpen, { once: true });
+        try {
+          signal.throwIfAborted();
+          next.session = await this.open(
+            invocation,
+            approved,
+            () => {
+              if (!next.active) throw new McpBoundaryError('session_idle');
+              next.active.signal?.throwIfAborted();
+              return next.active;
+            },
+            AbortSignal.any([this.stop.signal, stop.signal, opening.signal]),
+            undefined,
+            true
+          );
+        } catch (error) {
+          await release(next);
+          throw error;
+        } finally {
+          signal.removeEventListener('abort', abortOpen);
+        }
+      }
+      const held = lane;
+      return {
+        session: held.session!,
+        release: async (reusable) => {
+          if (reusable) delete held.active;
+          else await release(held);
+        }
+      };
+    };
+    return {
+      call: (input: McpCall) => {
+        if (closing) return Promise.reject(new McpBoundaryError('closed'));
+        const active = this.track((signal) => this.execute(input, signal, borrow), input.signal);
+        work.add(active);
+        void active.then(
+          () => work.delete(active),
+          () => work.delete(active)
+        );
+        return active;
+      },
+      close: () =>
+        (closing ??= (async () => {
+          await Promise.allSettled([...work]);
+          stop.abort();
+          const results = await Promise.allSettled([...lanes].map(release));
+          if (results.some((r) => r.status === 'rejected'))
+            throw new McpBoundaryError('cleanup_failed');
+        })())
+    };
+  }
+  private async execute(
+    input: McpCall,
+    signal: AbortSignal,
+    borrow?: BorrowSession
+  ): Promise<McpCallOutcome> {
     const invocation = structuredClone(input.invocation);
     const approved = await this.approve(
       invocation,
@@ -1083,22 +1194,27 @@ export class McpClientRuntime {
     const args = checkedJson(input.arguments, this.limits.maxFrameBytes);
     const admitted = await this.admitCall(invocation, approved, input.toolName, args, signal);
     if ('replay' in admitted) return admitted.replay;
-    let session: Session | undefined;
+    let session: Session;
+    let lease: BorrowedSession | undefined;
     try {
       const scope: ApprovalScope = {
         operation: 'call',
+        invocation,
+        signal,
         toolName: input.toolName,
         intentId: admitted.claimed.id
       };
-      session = await this.open(invocation, approved, () => scope, signal);
+      lease = await borrow?.(invocation, approved, scope, signal);
+      session = lease?.session ?? (await this.open(invocation, approved, () => scope, signal));
     } catch (error) {
       return {
         replay: false,
         record: await this.failRecord(admitted.claimed.id, error, signal, false)
       };
     }
+    let reusable = false;
     try {
-      return await this.dispatchToolCall(
+      const result = await this.dispatchToolCall(
         session,
         invocation,
         approved,
@@ -1107,8 +1223,11 @@ export class McpClientRuntime {
         admitted.claimed,
         signal
       );
+      reusable = !signal.aborted && result.record.state === 'succeeded';
+      return result;
     } finally {
-      await session.close();
+      if (lease) await lease.release(reusable);
+      else await session.close();
     }
   }
   /**

@@ -12,11 +12,13 @@ import {
   sessionCompactionEvents
 } from '@keeco/execution-plane';
 import { runtimeManagementEntries } from '@keeco/plugins/composition';
+import { PluginUnavailableError } from '../plugin-errors.js';
 import { NativeRunningAgents } from '@keeco/plugins/external-agents';
 import { GenuiInteractions } from '@keeco/plugins/interactions';
 import { knowledgeAutomationResources } from '@keeco/plugins/knowledge-subscription/host/plans';
 import { peerAccessGuard, peerAccessHold } from '@keeco/session';
 import { localPeerSessions } from '../local-peer-sessions.js';
+import { localPeerProjectNavigation } from '../project-navigation.js';
 import { interruptedPluginRelease } from '../session-plugin-lifecycle.js';
 import { memoryLibraryUIBindings } from '../memory-library-content.js';
 import { LocalNativeRunningAgents } from '../native-running-agents.js';
@@ -41,7 +43,7 @@ import {
   sessionResultHistoryStrategy
 } from '@keeco/execution-plane';
 import { PersonalLocalModelAccessPolicy, ProviderCredentialResolver } from '@keeco/model-gateway';
-import { SqlRunToolApprovalPort } from '@keeco/plugin-platform';
+import { SqlRunToolApprovalPort, StandardPluginError } from '@keeco/plugin-platform';
 import { localRunLedger } from '../local-run-ledger.js';
 import { permissionSource } from '@keeco/plugins/catalog';
 import { isDataSelection } from '@keeco/plugins/data';
@@ -65,7 +67,7 @@ import {
   ownerItemSignals,
   sqliteAutomationSignalReader
 } from '@keeco/execution-plane';
-import { sqliteResidentBackgroundFence } from '../resident-agent-store.js';
+import { applyResidentBackgroundFence } from '@keeco/local-schema';
 import { openLocalAutomation } from '../local-automation.js';
 import { isConnectedModel } from '../local-connected-models.js';
 import { createLocalDataHistoryRefresh } from '../local-data-history-refresh.js';
@@ -76,7 +78,7 @@ import {
   createLocalSessionAutoCompaction,
   createLocalSessionMaintenanceSourceValidator
 } from '../local-session-compaction.js';
-import { officeUseAuthorizer, verifySessionDocumentReferences } from '@keeco/plugins/documents';
+import { officeUseAuthorizer, createSessionDocumentVerifier } from '@keeco/plugins/documents';
 import { memoryChangeSourcePlugin } from '../memory-changes.js';
 import {
   createSessionTitleDispatchGuard,
@@ -227,7 +229,29 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
       options,
       d.residentAgents
         ? { dialect: 'sqlite', read: sqliteAutomationSignalReader(d.database) }
-        : null
+        : null,
+      {
+        monitor: d.runtime.monitor,
+        admit: async (actor) => {
+          if (!actor.ownerId || actor.ownerId !== (await resolveActor())?.ownerId) return null;
+          const principal = {
+            tenantId: actor.tenantId,
+            subjectKind: 'user' as const,
+            subjectId: actor.userId
+          };
+          const unavailable = (error: unknown): never => {
+            if (error instanceof StandardPluginError) throw new PluginUnavailableError('Monitor');
+            throw error;
+          };
+          const binding = await d.monitorPanel.resolve(principal).catch(unavailable);
+          if (!binding) return null;
+          return async () => {
+            if (actor.ownerId !== (await resolveActor())?.ownerId)
+              throw new PluginUnavailableError('Monitor');
+            await d.monitorPanel.assert(principal, binding).catch(unavailable);
+          };
+        }
+      }
     );
   };
   let peerRunRoutes: import('../runs.js').RunRoutesOptions | undefined;
@@ -296,7 +320,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
               questions: sessions.delegations,
               runs: {
                 getRun: async (id) => {
-                  const run = await runsLedger.store.getRun(id);
+                  const run = await runsLedger.store.getSessionItemRun(scope.tenantId, id);
                   if (!run || run.tenantId !== scope.tenantId) return null;
                   return {
                     ...run,
@@ -306,14 +330,16 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
                 listCalls: (id) => runsLedger.store.listCalls(id)
               },
               ledger: d.messageLedger,
-              admission: sessions.admission,
+              admission: {
+                getInput: (...args) => sessions.admission.getSessionItemInput(...args)
+              },
               resources: {
                 getSurface: (scope, id) =>
                   d.localSessionCapabilities?.surfaces.getSurface(scope, id) ??
                   Promise.resolve(null)
               },
               runBelongsToSession: async (runId, sessionId) => {
-                const run = await runsLedger.store.getRun(runId);
+                const run = await runsLedger.store.getSessionItemRun(scope.tenantId, runId);
                 return (
                   run?.tenantId === scope.tenantId &&
                   run.sessionId === sessionId &&
@@ -338,6 +364,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
         : {}),
       service: {
         submit: async (...args) => (await agent()).submit(...args),
+        prepareModelSelection: async (...args) => (await agent()).prepareModelSelection(...args),
         cancel: async (...args) => (await agent()).cancel(...args),
         rewind: async (...args) => (await agent()).rewind(...args)
       },
@@ -364,7 +391,11 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
       kickExecution: sessionKick,
       routeRun: async (run) => (await d.bridge?.router.route(run.id)) ?? 'unrouted',
       ...(d.bridge
-        ? { cancelBridgedRun: (id) => d.bridge!.orchestrator.cancelBridgedRun(id) }
+        ? {
+            cancelBridgedRun: (id) => d.bridge!.orchestrator.cancelBridgedRun(id),
+            retryModel: (id, attemptId, binding) =>
+              d.bridge!.orchestrator.retryModel(id, attemptId, binding)
+          }
         : {}),
       bridgedApprovals: new SqlRunToolApprovalPort(sqliteEngine(d.database)),
       callProgress: ({ run, callId, principal }) =>
@@ -408,6 +439,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
             // agent() needs to construct).
             if (agent === null) return null;
             real = createAgentRunSessionExecutionPort({
+              timing: d.runtime.monitor.timing,
               refreshHistory: createLocalDataHistoryRefresh(validateMaintenanceSources),
               ...(d.localModelRouting
                 ? {
@@ -591,8 +623,9 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
                   : {}),
                 ...(d.sessionDocuments
                   ? {
-                      verifyDocumentReferences: (actor, references) =>
-                        verifySessionDocumentReferences(d.sessionDocuments!, actor, references)
+                      verifyDocumentReferences: createSessionDocumentVerifier(
+                        () => d.sessionDocuments!
+                      )
                     }
                   : {})
               },
@@ -779,6 +812,8 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
                 userId,
                 modelIdentifier,
                 generate: {
+                  diagnosticPurpose: 'session-title',
+                  diagnosticSessionId: sourceSessionId,
                   transcript: [{ role: 'user', content: prompt }],
                   tools: [],
                   instructions: [instruction],
@@ -1095,10 +1130,30 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
     const routes = peerSessionRoutes;
     await d.runtime.context.inject(['peerConnections'], async (ctx) => {
       const peer = ctx.peerConnections.service;
+      const modelService = d.localModelService;
       const closePeerSessions = await localPeerSessions({
         attachments: new DocumentHostAttachments(artifacts, meta),
+        ...(modelService
+          ? {
+              catalog: {
+                service: modelService,
+                connected: {
+                  list: (actor) => d.connectedModels.views(actor, 'language'),
+                  defaultView: (actor) =>
+                    d.connectedModels.defaultView(
+                      actor,
+                      modelService,
+                      d.runtime.context.personalLocalModelCatalog.catalog
+                    )
+                }
+              }
+            }
+          : {}),
         peer,
         clouds: cloudPeerSessions,
+        ...(d.localFolders
+          ? { projectNavigation: localPeerProjectNavigation(projects, nativeCatalogLinks) }
+          : {}),
         ...(projectFiles ? { projectFiles } : {}),
         ...(d.projectApplicationGuard ? { projectApplication: d.projectApplicationGuard } : {}),
         db: d.database,
@@ -1133,7 +1188,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
     });
   }
   if (runsLedger !== undefined) {
-    if (residentAgentStore) await sqliteResidentBackgroundFence(d.database);
+    if (residentAgentStore) await applyResidentBackgroundFence(d.database);
     const localAutomationSignals = automationSignals(
       sqliteAutomationSignalReader(d.database),
       'sqlite',

@@ -5,10 +5,10 @@ import {
   CURRENT_HASH_SCHEME,
   GatewayKeyError,
   type GatewayApiKeyRecord,
-  type GatewayApiKeyView,
-  type GatewayKeyPurpose
+  type GatewayApiKeyView
 } from './types.js';
-import { toGatewayKeyView } from './service.js';
+import type { SecretsBox } from '@keeco/secrets';
+import { gatewayKeyContext, toGatewayKeyView } from './service.js';
 
 /**
  * Governed service-account keys, a statement-level port of the
@@ -37,7 +37,6 @@ import { toGatewayKeyView } from './service.js';
 export interface GovernedKeyCommand {
   readonly serviceAccountId: string;
   readonly name?: string;
-  readonly purpose?: GatewayKeyPurpose;
   readonly expiresAt?: string | null;
   readonly scopes?: readonly string[];
   readonly endpointScope?: readonly string[];
@@ -80,6 +79,8 @@ export interface GatewayServiceAccountGrant {
 
 export type GatewayKeyAuditAction =
   | 'gateway.tenant_api_key.create'
+  | 'gateway.tenant_api_key.copy'
+  | 'gateway.personal_api_key.copy'
   | 'gateway.tenant_api_key.revoke'
   | 'gateway.tenant_api_key.rotate'
   | 'gateway.tenant_api_key.rotation_link_rejected';
@@ -169,6 +170,7 @@ export interface GovernedKeyStore {
 }
 
 export interface GovernedGatewayKeyServiceDeps {
+  readonly secrets?: SecretsBox | null;
   readonly store: GovernedKeyStore;
   readonly accounts: GatewayServiceAccountAuthority;
   readonly permissions: GatewayPermissionAuthority;
@@ -246,7 +248,7 @@ export class GovernedGatewayKeyService {
   private active = 0;
   private readonly idle: Array<() => void> = [];
 
-  constructor(deps: GovernedGatewayKeyServiceDeps) {
+  constructor(private readonly deps: GovernedGatewayKeyServiceDeps) {
     this.store = deps.store;
     this.accounts = deps.accounts;
     this.permissions = deps.permissions;
@@ -295,7 +297,8 @@ export class GovernedGatewayKeyService {
   /** api.manage gate + active-account grant (legacy AuthorizeKeyManagement). */
   private async authorizeManagement(
     actor: GatewayActor,
-    serviceAccountId: string
+    serviceAccountId: string,
+    allowDisabled = false
   ): Promise<GatewayServiceAccountGrant> {
     const verdict = await this.permissions.authorize({
       tenantId: actor.tenantId,
@@ -309,13 +312,12 @@ export class GovernedGatewayKeyService {
       tenantId: actor.tenantId,
       subjectId: serviceAccountId
     });
-    if (!grant || grant.status === 'disabled') {
+    if (!grant || (!allowDisabled && grant.status === 'disabled')) {
       throw new GatewayKeyError('gateway_key_not_found', 'Gateway API key was not found.');
     }
     return grant;
   }
 
-  /** Mint a key for an account; the plaintext returns exactly once. */
   async create(
     actor: GatewayActor,
     command: GovernedKeyCommand
@@ -337,9 +339,9 @@ export class GovernedGatewayKeyService {
       const ipAllowlist = subsetOrInherited(command.ipAllowlist ?? [], grant.ipAllowlist);
       const token = generateToken();
       const now = this.now().toISOString();
-      const purpose = command.purpose ?? 'general';
+      const id = newEntityId();
       const record: GatewayApiKeyRecord = {
-        id: newEntityId(),
+        id,
         tenantId: actor.tenantId,
         // Attribution: the grant's owner, never the acting principal.
         userId: grant.ownerUserId,
@@ -357,8 +359,15 @@ export class GovernedGatewayKeyService {
         createdAt: now,
         updatedAt: now,
         serviceAccountId: command.serviceAccountId,
-        purpose,
-        appKind: purpose === 'coding_agent' ? 'coding_agent' : 'api_key',
+        tokenCiphertext:
+          this.deps.secrets?.encrypt(
+            token,
+            gatewayKeyContext({
+              id,
+              tenantId: actor.tenantId,
+              serviceAccountId: command.serviceAccountId
+            })
+          ) ?? null,
         rotationDueAt: null,
         replacementKeyId: null,
         hashScheme: CURRENT_HASH_SCHEME
@@ -386,7 +395,7 @@ export class GovernedGatewayKeyService {
   async revoke(actor: GatewayActor, keyId: string): Promise<GatewayApiKeyView> {
     return this.track(async () => {
       const serviceAccountId = await this.locate(actor.tenantId, keyId);
-      await this.authorizeManagement(actor, serviceAccountId);
+      await this.authorizeManagement(actor, serviceAccountId, true);
       const revokedAt = this.now().toISOString();
       const revoked = await this.transactor.within(async (tx) => {
         const key = await this.store.revokeTenantKey(
@@ -417,17 +426,6 @@ export class GovernedGatewayKeyService {
     });
   }
 
-  /**
-   * Rotate with an overlap window: the old key stays valid until
-   * `overlapHours` (default 24, maximum 720 = the legacy 30-day bound)
-   * after which verification rejects it and the sweeper revokes it. The
-   * replacement is active immediately, resets purpose to general, takes
-   * the fixed legacy name — and RE-ISSUES THE OLD KEY'S EFFECTIVE SCOPES
-   * (plan §5 round 2): the governed rotation must be a non-expanding
-   * successor of the held key so its own rotation link verifies. Widening
-   * is a deliberate act that goes through an explicit governed create, not
-   * a rotate.
-   */
   async rotate(
     actor: GatewayActor,
     keyId: string,
@@ -444,7 +442,6 @@ export class GovernedGatewayKeyService {
       const now = this.now();
       const deadline = new Date(now.getTime() + hours * 3_600_000);
       const token = generateToken();
-      const purpose: GatewayKeyPurpose = 'general';
       const successorId = newEntityId();
       const rotated = await this.transactor.within(async (tx) => {
         // Round 20 FK ordering: gateway_api_keys_replacement_key_id_fkey is
@@ -455,7 +452,13 @@ export class GovernedGatewayKeyService {
         // transactor rolls the insert back, preserving one-transaction
         // atomicity exactly as before.
         const held = await this.store.findKey(actor.tenantId, keyId, tx);
-        if (!held || held.serviceAccountId !== serviceAccountId) {
+        if (
+          !held ||
+          held.serviceAccountId !== serviceAccountId ||
+          held.rotationDueAt ||
+          held.status !== 'active' ||
+          (held.expiresAt && Date.parse(held.expiresAt) <= now.getTime())
+        ) {
           throw new GatewayKeyError('gateway_key_not_found', 'Gateway API key was not found.');
         }
         // The successor re-issues what the held key actually held, dimension
@@ -464,19 +467,22 @@ export class GovernedGatewayKeyService {
           id: successorId,
           tenantId: actor.tenantId,
           userId: grant.ownerUserId,
-          name: 'Rotated API Key',
+          name: held.name,
           tokenPreview: previewOf(token),
           tokenHash: hashGatewayToken(token),
           scopes: held.scopes,
           status: 'active',
-          expiresAt: null,
+          expiresAt: held.expiresAt,
           lastUsedAt: null,
           revokedAt: null,
           createdAt: now.toISOString(),
           updatedAt: now.toISOString(),
           serviceAccountId,
-          purpose,
-          appKind: 'api_key',
+          tokenCiphertext:
+            this.deps.secrets?.encrypt(
+              token,
+              gatewayKeyContext({ id: successorId, tenantId: actor.tenantId, serviceAccountId })
+            ) ?? null,
           rotationDueAt: null,
           replacementKeyId: null,
           hashScheme: CURRENT_HASH_SCHEME

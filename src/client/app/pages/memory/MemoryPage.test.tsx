@@ -94,6 +94,28 @@ it.each(kinds)(
     );
   }
 );
+const method = ':::keeco-method\n方法 · 交接复核\n场景 · 试点复盘、交接检查\n\n逐项核对。\n:::';
+const second = ':::keeco-method\n方法 · 周报\n场景 · 进度汇报\n\n先写结论。\n:::';
+const teamText = '# 约定\n\n' + method + '\n\n保留其他正文。\n\n' + second;
+const teamMemory = {
+  revision: 4,
+  enabled: false,
+  private: false,
+  updatedAt: null,
+  memory: { text: teamText }
+};
+
+it.each(['team', 'personal'])(
+  'preserves stored Markdown in %s memory without an extension',
+  async (kind) => {
+    api.read.mockResolvedValue(teamMemory);
+    page(kind);
+    await screen.findByRole('heading', { name: '约定' });
+    expect(screen.getByText(/方法 · 交接复核/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '编辑记忆' }));
+    expect((screen.getByLabelText('记忆正文') as HTMLTextAreaElement).value).toBe(teamText);
+  }
+);
 it('offers only the first write when the scope has never stored a revision', async () => {
   api.read.mockResolvedValue({
     memory: { text: '' },

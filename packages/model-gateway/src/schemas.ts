@@ -91,11 +91,7 @@ export const grantCreateSchema = z.object({
   subjectId: z.string().min(1).max(256)
 });
 
-export const preferenceUpdateSchema = z.object({
-  modelScope: z.enum(['tenant', 'personal']),
-  defaultModelId: z.string().min(1).max(256),
-  defaultModelName: z.string().max(256).nullable().optional()
-});
+export { modelPreferenceUpdateSchema as preferenceUpdateSchema } from '@keeco/contracts';
 
 export const paginationQuery = z.object({
   current: z.coerce.number().int().min(1).default(1),

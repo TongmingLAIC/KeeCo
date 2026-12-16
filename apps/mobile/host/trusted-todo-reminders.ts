@@ -10,12 +10,15 @@ export function openTrustedTodoReminders(
   facility: TrustedFacilities['reminders']
 ) {
   let closed = false,
+    active = false,
     dirty = false,
     flight: Promise<void> | undefined,
+    timer: ReturnType<typeof setTimeout> | undefined,
+    nextDue: number | undefined,
     lastOwner = '',
     systemState: unknown = { status: facility ? 'unknown' : 'unavailable' };
   async function native(
-    operation: 'status' | 'request' | 'replace' | 'take',
+    operation: 'status' | 'request' | 'replace' | 'pending' | 'take',
     payload: unknown = {}
   ) {
     if (!facility) return { status: 'unavailable' };
@@ -29,7 +32,7 @@ export function openTrustedTodoReminders(
     if (result.error) throw new Error('reminders_native_failed');
     return result;
   }
-  async function synchronize() {
+  async function synchronize(refresh: boolean) {
     let access: Awaited<ReturnType<typeof todos.access>>;
     try {
       access = await todos.access();
@@ -37,9 +40,16 @@ export function openTrustedTodoReminders(
       if (lastOwner && facility) await native('replace', { ownerId: lastOwner, reminders: [] });
       throw error;
     }
+    // While a native schedule is live, keep checking admission. Only writes,
+    // foreground return and due dates need a fresh projection of the tasks.
+    if (!refresh && lastOwner === access.owner && nextDue !== undefined && Date.now() < nextDue)
+      return nextDue;
     lastOwner = access.owner;
     const now = Date.now(),
       candidates: { key: string; title: string; at: number; route: string }[] = [];
+    let earliest = Infinity;
+    let pending: Set<string> | undefined;
+    const retain: string[] = [];
     let cursor: string | undefined;
     do {
       const page = await access.repo.list(access.owner, cursor);
@@ -51,9 +61,22 @@ export function openTrustedTodoReminders(
           const at = Date.parse(due) - offset * 60000,
             sourceKey = `todo:${todo.id}:${new Date(due).toISOString()}:${offset}`,
             route = '/?homeView=todos&todoId=' + encodeURIComponent(todo.id);
-          if (at > now)
-            candidates.push({ key: sha256Hex(sourceKey), title: todo.title, at, route });
-          else await deliver(todo, sourceKey, route);
+          if (at > now) {
+            earliest = Math.min(earliest, at);
+            if (facility)
+              candidates.push({ key: sha256Hex(sourceKey), title: todo.title, at, route });
+          } else {
+            await deliver(todo, sourceKey, route);
+            if (facility) {
+              // An inexact native alarm may still be queued after its due
+              // instant. Keep it only while the same live todo still asks for it.
+              pending ??= new Set((await native('pending', { ownerId: access.owner })).keys);
+              if (pending.size) {
+                const key = sha256Hex(sourceKey);
+                if (pending.delete(key)) retain.push(key);
+              }
+            }
+          }
         }
       }
       cursor = page.nextCursor;
@@ -88,44 +111,62 @@ export function openTrustedTodoReminders(
     if (facility) {
       const selected = candidates
         .sort((a, b) => a.at - b.at || a.key.localeCompare(b.key))
-        .slice(0, 60);
+        .slice(0, 60 - retain.length);
       // Revalidate owner and current application policy after scanning, before crossing the OS boundary.
       const fresh = await todos.access();
       if (fresh.owner !== access.owner) throw new Error('reminders_owner_changed');
+      const result = await native('replace', {
+        ownerId: access.owner,
+        reminders: selected,
+        ...(retain.length ? { retain } : {})
+      });
       systemState = {
-        ...(await native('replace', { ownerId: access.owner, reminders: selected })),
-        pending: selected.length,
+        ...result,
+        pending: selected.length + retain.length,
         remaining: Math.max(0, candidates.length - selected.length)
       };
+      if (result.status === 'failed') return undefined;
+      if (retain.length) earliest = Math.min(earliest, Date.now() + 15000);
     }
+    return earliest;
   }
-  const tick = () => {
+  function clearWake() {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+  }
+  const tick = (refresh = true): Promise<void> => {
     if (closed) return Promise.resolve();
+    clearWake();
     dirty = true;
     if (flight) return flight;
     return (flight = (async () => {
       do {
         dirty = false;
         try {
-          await synchronize();
+          nextDue = await synchronize(refresh);
         } catch {
+          nextDue = undefined;
           systemState = { status: facility ? 'failed' : 'unavailable' };
         }
+        refresh = true;
       } while (dirty && !closed);
-    })().finally(() => {
       flight = undefined;
-    }));
+      if (!active || nextDue === Infinity || typeof setTimeout !== 'function') return;
+      const delay = nextDue === undefined ? 15000 : Math.max(0, nextDue - Date.now());
+      timer = setTimeout(() => void tick(false), Math.min(facility ? 15000 : 2147483647, delay));
+      timer.unref?.();
+    })());
   };
 
-  let timer: ReturnType<typeof setInterval> | undefined;
   return {
     tick,
     start() {
-      if (!timer && typeof setInterval === 'function') {
-        timer = setInterval(() => void tick(), 15000);
-        timer.unref?.();
-      }
-      void tick();
+      active = true;
+      return tick();
+    },
+    suspend() {
+      active = false;
+      clearWake();
     },
     async opened() {
       const { owner, repo } = await todos.access();
@@ -164,7 +205,8 @@ export function openTrustedTodoReminders(
     },
     async close() {
       closed = true;
-      if (timer) clearInterval(timer);
+      active = false;
+      clearWake();
       await flight;
     }
   };

@@ -56,6 +56,8 @@ import {
 } from '../../../host/native-bridge-host.js';
 import {
   MOBILE_NATIVE_CAPABILITY_NAMES,
+  mobileMeetingPayloads,
+  mobileFilesPayloads,
   mobilePersonalPayloads,
   mobileTodoPayloads,
   type MobileNativeCapabilityName,
@@ -123,6 +125,7 @@ interface CarrierNativeEdges {
    * the handshake-only dispatcher, never to an invented capability.
    */
   bridgeContext?(): string;
+  appUpdate?(action: string): string | null;
   /**
    * Phase 4C2R1: the SAME injectable monotonic clock (ms) the engine's own
    * deadline arithmetic uses, exposed as a narrowly scoped synchronous
@@ -161,6 +164,7 @@ const BRIDGE_DOMAIN_OPERATIONS: readonly string[] = [
   ...Object.keys(mobilePersonalPayloads).filter((name) => name !== 'account.todos'),
   'session.list',
   'session.create',
+  'session.edit',
   'session.history',
   'memory.recall.preview',
   'memory.scopes',
@@ -177,15 +181,8 @@ const BRIDGE_DOMAIN_OPERATIONS: readonly string[] = [
   'run.approval.decide',
   'run.approval.mode.get',
   'run.approval.mode.set',
-  'decision.list',
-  'decision.answer',
-  'decision.preferences.get',
-  'decision.preferences.set',
-  'decision.account.preferences.get',
-  'decision.account.preferences.set',
   'office.read',
-  'files.list',
-  'files.get',
+  ...Object.keys(mobileFilesPayloads),
   'device.execution.status',
   'device.execution.permission.request',
   'device.execution.disconnect',
@@ -215,11 +212,13 @@ const BRIDGE_DOMAIN_OPERATIONS: readonly string[] = [
   'speech.close',
   'speech.preference.get',
   'speech.preference.save',
-  'meeting.get',
-  'meeting.command',
+  ...Object.keys(mobileMeetingPayloads),
   'project.list',
   'project.get',
   'project.create',
+  'project.update',
+  'project.materials',
+  'project.assign',
   'project.sessions',
   'project.sessionPages',
   'session.search',
@@ -228,6 +227,13 @@ const BRIDGE_DOMAIN_OPERATIONS: readonly string[] = [
   'session.submission.status',
   'session.control',
   'session.detail',
+  'session.planReview',
+  'session.contextStatistics',
+  'session.recover',
+  'session.commands',
+  'session.goals.list',
+  'session.goals.create',
+  'session.goals.control',
   'session.items',
   'session.events',
   'result.read',
@@ -588,6 +594,15 @@ function dispatchBridgeRequest(
   }, deadlineMs);
   const operations: Partial<Record<MobileNativeOperation, MobileNativeHostHandler>> = {};
   if (admissible) {
+    const appUpdate = edges.appUpdate;
+    if (appUpdate) {
+      operations['app.update'] = async (request) => {
+        if (delivered || dueAt <= clockNow()) throw new Error('bridge deadline consumed');
+        const state = appUpdate((request.payload as { action: string }).action);
+        if (!state) throw new Error('app update unavailable');
+        return { data: JSON.parse(state) };
+      };
+    }
     for (const operation of BRIDGE_DOMAIN_OPERATIONS) {
       operations[operation as MobileNativeOperation] = async (request) => {
         // Absolute monotonic due date: only the REMAINING budget reaches

@@ -5,6 +5,8 @@ import {
   PROVIDER_MODEL_CAPABILITIES
 } from '@keeco/contracts';
 import type { ContextModelCapacity } from '@keeco/agent-protocol';
+import { RouteError } from '@keeco/contracts/host-route';
+import { CatalogError } from '@keeco/model-gateway/portable';
 import { generateWithEmptyCompletionRetry } from '@keeco/model-adapters';
 import { verifyConnectionInstance } from './device-authorization.js';
 import { assetI18nSchema } from '@keeco/contracts';
@@ -83,6 +85,18 @@ export type ConnectedModel = {
   identifier: string;
 };
 export type ConnectedPrincipal = { tenantId: string; userId: string };
+export function modelCatalogRouteFailure(error: unknown): RouteError {
+  if (error instanceof CatalogError)
+    return new RouteError(error.httpStatus, error.code, error.message);
+  if (error instanceof ModelAuthorityError)
+    return new RouteError(
+      error.code === 'model_not_authorized' ? 403 : 409,
+      error.code,
+      error.message
+    );
+  throw error;
+}
+
 const prefix = 'connected/';
 export const isConnectedModel = (identifier: string) => identifier.startsWith(prefix);
 // This is an external resource locator, never a local entity ID. Device identity
@@ -702,7 +716,7 @@ export class LocalConnectedModels {
       { tenantId: actor.tenantId, userId: actor.userId! },
       identifier
     );
-    await store.savePreference({
+    return store.savePreference({
       tenantId: actor.tenantId,
       userId: actor.userId!,
       modelScope: 'personal',

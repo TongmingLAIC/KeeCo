@@ -1,22 +1,37 @@
 import { createMobilePlugin as agenda } from '@keeco/plugins/agenda/mobile';
+import { createMobilePlugin as alarms } from '@keeco/plugins/alarms/mobile';
 import { createMobilePlugin as calendar } from '@keeco/plugins/calendar/mobile';
+import { createMobilePlugin as calls } from '@keeco/plugins/calls/mobile';
+import { createMobilePlugin as appUsage } from '@keeco/plugins/app-usage/mobile';
+import { createMobilePlugin as bluetooth } from '@keeco/plugins/bluetooth/mobile';
+import { createMobilePlugin as motion } from '@keeco/plugins/motion/mobile';
+import { createMobilePlugin as music } from '@keeco/plugins/music/mobile';
+import { createMobilePlugin as folders } from '@keeco/plugins/folders/mobile';
+import { createMobilePlugin as weather } from '@keeco/plugins/weather/mobile';
+import { createMobilePlugin as home } from '@keeco/plugins/home/mobile';
 import { createMobilePlugin as computer } from '@keeco/plugins/computer/mobile';
 import { createMobilePlugin as contacts } from '@keeco/plugins/contacts/mobile';
 import { createMobilePlugin as deviceActions } from '@keeco/plugins/device-actions/mobile';
-import { createMobilePlugin as deviceLink } from '@keeco/plugins/device-link/mobile';
 import { createMobilePlugin as directory } from '@keeco/plugins/directory/mobile';
 import { createMobilePlugin as documents } from '@keeco/plugins/documents/mobile';
-import { createMobilePlugin as enterpriseLink } from '@keeco/plugins/enterprise-link/mobile';
+import { createMobilePlugin as location } from '@keeco/plugins/location/mobile';
 import { createMobilePlugin as meeting } from '@keeco/plugins/meeting/mobile';
+import { createMobilePlugin as notificationAccess } from '@keeco/plugins/notification-access/mobile';
 import { createMobilePlugin as notifications } from '@keeco/plugins/notifications/mobile';
+import { createMobilePlugin as phoneSettings } from '@keeco/plugins/phone-settings/mobile';
 import { createMobilePlugin as photos } from '@keeco/plugins/photos/mobile';
 import { createMobilePlugin as projects } from '@keeco/plugins/projects/mobile';
+import { createMobilePlugin as reminders } from '@keeco/plugins/reminders/mobile';
 import { createMobilePlugin as sessions } from '@keeco/plugins/sessions/mobile';
 import { createMobilePlugin as sms } from '@keeco/plugins/sms/mobile';
 import { createStarmapPlugin, starmapProjection } from '@keeco/plugins/starmap';
+import { createMobilePlugin as systemOne } from '@keeco/plugins/system-one/mobile';
 import { createMobilePlugin as todos } from '@keeco/plugins/todos/mobile';
 import {
+  componentAssetLocalization,
   documentAssetLocalization,
+  hostedSkillKey,
+  hostedSkillPresentation,
   pluginCatalogTags,
   pluginReleaseIcons,
   releasePluginReferences,
@@ -56,7 +71,9 @@ import {
 } from '@keeco/plugins/composition/portable';
 import {
   SqliteApplicationPermissionDeclarations,
+  applicationDomain,
   applicationDomains,
+  applicationPolicyCapability,
   type CapabilityPermissions,
   type ApplicationPermissionScope
 } from '@keeco/execution-plane/harness-portable';
@@ -71,6 +88,20 @@ import type { PluginComponentBinding } from '@keeco/contracts';
 import type { TrustedLocalOwnerView } from './trusted-entries.js';
 import { openBundleArtifacts } from './bundle-artifacts.js';
 
+function starmap(host: Host): ReturnType<typeof createStarmapPlugin> {
+  const plugin = createStarmapPlugin();
+  return {
+    ...plugin,
+    async apply(ctx, config) {
+      if (!host.active()) throw new Error('plugin_host_unavailable');
+      await host.probe();
+      const activate = host.activate;
+      if (activate) await ctx.effect(() => activate(ctx));
+      await plugin.apply(ctx, config);
+    }
+  };
+}
+
 /** One entry for each shipped plugin whose manifest admits a mobile system. */
 const mobileEntries = {
   todos,
@@ -83,21 +114,44 @@ const mobileEntries = {
   calendar,
   sms,
   'device-actions': deviceActions,
+  location,
+  reminders,
+  alarms,
+  calls,
+  'notification-access': notificationAccess,
+  'phone-settings': phoneSettings,
+  'app-usage': appUsage,
+  bluetooth,
+  motion,
+  music,
+  folders,
+  weather,
+  home,
   meeting,
   documents,
   sessions,
   projects,
-  'enterprise-link': enterpriseLink,
-  'device-link': deviceLink,
-  starmap: createStarmapPlugin
+  'system-one': systemOne,
+  starmap
 } satisfies Record<(typeof hostRosters.mobile)[number], unknown>;
 
-type PolicyDomain = 'todos' | 'directory' | 'agenda' | 'notifications' | 'computer';
+const policyDomains = [
+  'sessions',
+  'projects',
+  'documents',
+  'todos',
+  'directory',
+  'agenda',
+  'notifications',
+  'computer'
+] as const;
+type PolicyDomain = (typeof policyDomains)[number] | 'files';
 type Domain = keyof typeof mobileEntries;
 type Host = {
   /** An original Cordis owner already mounted by the host. */
   mounted?: boolean;
   capabilities?: readonly string[];
+  deviceOperations?: readonly string[];
   destination: string;
   active(): boolean;
   probe(): Promise<void>;
@@ -117,6 +171,7 @@ export async function openTrustedPluginRegistry(input: {
     }>;
   runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>;
   permissions: Pick<CapabilityPermissions, 'attachApplications'>;
+  filesOwnerId?: string;
   resolve(): Promise<TrustedLocalOwnerView | null>;
   context?: import('@keeco/cordis').Context;
   composition: Composition;
@@ -126,7 +181,10 @@ export async function openTrustedPluginRegistry(input: {
   const platform = input.platform ?? 'mobile';
   const available = new Map(
     await Promise.all(
-      domains.map(async (domain) => [domain, await readHostBundle(domain)] as const)
+      domains.map(
+        async (domain) =>
+          [domain, await readHostBundle(domain, { deferFileDecoding: true })] as const
+      )
     )
   );
   for (const [domain, bundle] of available)
@@ -195,7 +253,19 @@ export async function openTrustedPluginRegistry(input: {
   });
   const eligibleForRestore = hostBundleRestoreFilter(bundles);
   const restorations = new Map<Domain, Promise<void>>();
-  function restore(domain: Domain) {
+  let recovery: Promise<void> | undefined;
+  async function recoverInterruptedBundles() {
+    const { failed } = await service.reconcileTransitions();
+    // Finishing an older upgrade can itself leave an interrupted activation
+    // when that release has since been replaced by the shipped bundle.
+    if (failed.length) await service.reconcileTransitions();
+  }
+  async function restore(domain: Domain) {
+    // Provisioning caches the installation id. Settle durable transitions first.
+    await (recovery ??= recoverInterruptedBundles().catch((error: unknown) => {
+      recovery = undefined;
+      throw error;
+    }));
     let pending = restorations.get(domain);
     if (!pending) {
       const packageKey = available.get(domain)!.supply.packageKey;
@@ -218,9 +288,11 @@ export async function openTrustedPluginRegistry(input: {
   // Remember installation identity only. Every use reads the live admission row, so
   // disabling, replacing or revoking a component takes effect on the next check.
   const installations = new Map<string, Promise<string>>();
+  const installationKey = (actor: StandardActor, domain: Domain) =>
+    JSON.stringify([actor.tenantId, actor.subjectId, domain]);
   const ensureInstallation = (actor: StandardActor, domain: Domain) => {
     if (!available.has(domain)) throw new Error('plugin_platform_unsupported');
-    const key = JSON.stringify([actor.tenantId, actor.subjectId, domain]);
+    const key = installationKey(actor, domain);
     let pending = installations.get(key);
     if (!pending) {
       pending = initializeHostBundle(service, actor, available.get(domain)!)
@@ -238,7 +310,8 @@ export async function openTrustedPluginRegistry(input: {
       if (!implementation.active()) continue;
       // Native SQLite work resolves within the same JavaScript turn. Give other
       // requests a chance to run between bundles while the catalog is assembled.
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      if (!restorations.has(domain) || !installations.has(installationKey(actor, domain)))
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
       await restore(domain);
       await ensureInstallation(actor, domain);
     }
@@ -255,6 +328,8 @@ export async function openTrustedPluginRegistry(input: {
     return actor;
   };
   const policies: { ownerId: string; itemId: string; domain: PolicyDomain }[] = [];
+  if (input.filesOwnerId)
+    policies.push({ ownerId: input.filesOwnerId, itemId: input.filesOwnerId, domain: 'files' });
   async function current(domain: Domain, capability?: string) {
     const implementation = hosts.get(domain);
     if (
@@ -285,7 +360,7 @@ export async function openTrustedPluginRegistry(input: {
     if (!implementation.active() || !owner.ready(installationId, binding.resourceId))
       throw new Error('plugin_host_unavailable');
     if (
-      ['todos', 'directory', 'agenda', 'notifications', 'computer'].includes(domain) &&
+      policyDomains.some((entry) => entry === domain) &&
       !policies.some((row) => row.itemId === installationId)
     )
       policies.push({
@@ -307,13 +382,23 @@ export async function openTrustedPluginRegistry(input: {
     Object.entries(expected).every(
       ([key, value]) => actual[key as keyof ApplicationPermissionScope] === value
     );
+  const currentApplication = async (capability: string) => {
+    const resource = applicationDomain(capability);
+    const domain = domains.find((name) => name === resource);
+    if (!domain) return null;
+    const host = hosts.get(domain);
+    const permission = applicationPolicyCapability(capability);
+    // Only a tool explicitly mounted by this owner may use its permission alias.
+    if (!host || (capability !== permission && !host.capabilities?.includes(capability)))
+      return null;
+    return current(domain, permission);
+  };
   const declarations = await SqliteApplicationPermissionDeclarations.open(
     input.driver,
     input.runs,
     async (run, capability, retained) => {
-      const domain = capability.split('.')[0] as Domain;
-      if (!hosts.has(domain)) return null;
-      const use = await current(domain, capability);
+      const use = await currentApplication(capability);
+      if (!use) return null;
       const proof = run.input.principal?.localOwnerAuthentication;
       if (proof?.ownerId !== use.live.ownerId || proof.deviceId !== use.live.deviceId) return null;
       const scope = scopeOf(use);
@@ -322,8 +407,8 @@ export async function openTrustedPluginRegistry(input: {
     policies
   );
   declarations.bindInstallationPredicates(async (capability, expected) => {
-    const use = await current(capability.split('.')[0] as Domain, capability);
-    if (!sameScope(scopeOf(use), expected)) throw new Error('plugin_component_changed');
+    const use = await currentApplication(capability);
+    if (!use || !sameScope(scopeOf(use), expected)) throw new Error('plugin_component_changed');
     return [await store.componentUseGuard(use.actor.tenantId, use.binding)];
   });
   input.permissions.attachApplications(declarations);
@@ -398,14 +483,49 @@ export async function openTrustedPluginRegistry(input: {
           bundles.some((bundle) => bundle.supply.packageKey === revision.packageKey)
         )
         .map((revision) => {
-          const bundled = bundles.find(
-            (b) =>
+          const shipped = [...available].find(
+            ([, b]) =>
               b.supply.packageKey === revision.packageKey && b.supply.digest === revision.digest
           );
+          const bundled = shipped?.[1];
+          const deviceOperations = shipped && hosts.get(shipped[0])?.deviceOperations;
+          const display = revision.components.some((part) => part.kind === 'bundle-host')
+            ? pluginDeclarationDisplay(revision)
+            : undefined;
+          if (display && deviceOperations) {
+            display.declaredCapabilities = display.declaredCapabilities.filter((operation) =>
+              deviceOperations.includes(operation.id)
+            );
+          }
           const icons = bundled
             ? pluginReleaseIcons(bundled.supply, bundled.supply.files)
             : pluginReleaseIcons(revision);
           const fields = documentAssetLocalization(revision.originalManifest);
+          // Only the exact shipped release can supply host-owned members. Never send
+          // execution instructions or package files to the catalog.
+          const index = bundled?.supply.manifestIndex;
+          const skills = index?.members.flatMap((member) => {
+            if (
+              member.kind !== 'Skill' ||
+              member.owner !== index.root ||
+              !member.hostEntry ||
+              !bundled?.entries.some((entry) => entry.id === member.hostEntry)
+            )
+              return [];
+            const display = componentAssetLocalization(
+              revision.originalManifest,
+              'skills',
+              member.name,
+              { name: member.name }
+            );
+            return [
+              hostedSkillPresentation({
+                ...display,
+                key: hostedSkillKey(member.hostEntry, member.name),
+                slug: member.name
+              })
+            ];
+          });
           const references = releasePluginReferences(revision);
           const description = localizedAssetField(fields, 'description');
           return {
@@ -414,6 +534,7 @@ export async function openTrustedPluginRegistry(input: {
             originalVersion: revision.originalVersion,
             digest: revision.digest,
             ...pluginCatalogTags(fields),
+            ...(skills?.length ? { contents: { skills, tools: [] } } : {}),
             ...(icons.root ? { icon: icons.root } : {}),
             ...(references.root ? { references: references.root } : {}),
             ...(bundled
@@ -432,9 +553,7 @@ export async function openTrustedPluginRegistry(input: {
                     en: localizedAssetField(fields, 'description', 'en')
                   }
                 }),
-            ...(revision.components.some((part) => part.kind === 'bundle-host')
-              ? pluginDeclarationDisplay(revision)
-              : {}),
+            ...display,
             components: revision.components.map(({ id, name, kind, descriptor }) => ({
               id,
               name,
@@ -511,8 +630,8 @@ export async function openTrustedPluginRegistry(input: {
     components,
     supports: (domain: Domain) => available.has(domain),
     async authorizeResultTransfer(entry: string, raw: unknown) {
-      if (entry !== 'plugin.installations.list') return null;
-      mobilePluginPayloads['plugin.installations.list'].parse(raw ?? null);
+      if (entry !== 'plugin.installations.list' && entry !== 'plugin.packages.list') return null;
+      mobilePluginPayloads[entry].parse(raw ?? null);
       const { live, actor } = await identities();
       return async () => {
         const current = await identities();

@@ -221,7 +221,10 @@ export default function InteractionDock({
           owner={{
             scopeKey: approvalKey,
             inline: presentation === 'inline',
-            allowTaskPermission: allowTaskPermission && hostCapability('taskPermissions'),
+            allowTaskPermission:
+              current.request.category !== 'device' &&
+              allowTaskPermission &&
+              hostCapability('taskPermissions'),
             request: current.request,
             pager,
             busy: !!pending[approvalKey] || !!submitted[approvalKey],
@@ -232,6 +235,7 @@ export default function InteractionDock({
                 async () => {
                   if (
                     submitted[approvalKey] ||
+                    (decision === 'task' && current.request.category === 'device') ||
                     (decision !== 'rejected' && current.request.unavailable)
                   )
                     return;

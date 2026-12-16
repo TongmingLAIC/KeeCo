@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { selectPeerNetwork } from '@keeco/connections';
 import { mobileDiscovery } from '../apps/mobile/host/mobile-discovery.js';
 import { mobilePeerPlatform } from '../apps/mobile/host/peer-platform.js';
 import type { TrustedPeerFacility } from '../apps/mobile/src/trusted-peer.js';
@@ -76,6 +77,44 @@ function native(script: {
 
 afterEach(() => vi.useRealTimers());
 describe('mobile mDNS discovery adapter', () => {
+  it.each(['ios', 'android'] as const)(
+    'limits personal hotspot routing on %s to its own subnet',
+    (os) => {
+      const transport = mobilePeerPlatform(native({}).facility, os);
+      const hotspot = {
+        ...interfaceAddress,
+        interfaceName: 'bridge100',
+        address: '172.20.10.1',
+        cidr: '172.20.10.1/28'
+      };
+      const options = {
+        contains: transport.platform.containsAddress,
+        isPersonalHotspot: transport.network.isPersonalHotspot
+      };
+      try {
+        const local = { ...options, target: '172.20.10.2' };
+        expect(selectPeerNetwork([hotspot], local)).toBe(os === 'ios' ? hotspot : undefined);
+        expect(selectPeerNetwork([hotspot], options)).toBe(os === 'ios' ? hotspot : undefined);
+        expect(
+          selectPeerNetwork([hotspot], { ...options, target: '172.20.10.16' })
+        ).toBeUndefined();
+        expect(selectPeerNetwork([hotspot], { contains: options.contains })).toBeUndefined();
+        expect(
+          selectPeerNetwork(
+            [
+              { ...hotspot, interfaceName: 'bridge0' },
+              { ...hotspot, interfaceName: 'utun0' },
+              { ...hotspot, cidr: '172.20.10.1/24' },
+              { ...hotspot, internal: true }
+            ],
+            local
+          )
+        ).toBeUndefined();
+      } finally {
+        transport.close();
+      }
+    }
+  );
   it('reports native scan failures instead of returning an empty successful result', async () => {
     vi.useFakeTimers();
     const host = native({ endAfterPolls: 0, endError: 'discovery_network_failed' });
@@ -123,6 +162,8 @@ describe('mobile mDNS discovery adapter', () => {
     });
     const transport = mobilePeerPlatform(host.facility);
     const discovery = mobileDiscovery(transport);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(host.calls).toHaveLength(0);
     const scanning = discovery.scan({ interfaceName: 'wlan0', address: '192.0.2.30' });
     await vi.advanceTimersByTimeAsync(100);
     const result = await scanning;
@@ -140,6 +181,9 @@ describe('mobile mDNS discovery adapter', () => {
       result.candidates.find((c) => c.serviceName === 'KeeCo-old')!.supportedDiscoveryVersion
     ).toBe(false);
     expect(host.calls.some((call) => call.operation === 'discovery-stop')).toBe(true);
+    const count = host.calls.length;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(host.calls).toHaveLength(count);
     transport.close();
   });
   it('keeps only IPv4 candidates from the selected interface and subnet', async () => {

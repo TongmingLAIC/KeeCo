@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { LocalFolderSelection } from '@keeco/plugins/projects/client/projectApi';
 import { apiCommand, apiGet } from '../../shared/api/client';
 
 type Folder = { id: string; path: string };
-type Selection = { name: string; token: string };
 
 export function useSessionLocalFolder(
   ownerId: string | undefined,
@@ -28,7 +28,8 @@ export function useSessionLocalFolder(
     folder: available ? binding.data?.folder : undefined,
     canChoose: available && (!sessionId || binding.data?.folder === null),
     error: enabled ? (availability.error ?? (available ? binding.error : null)) : null,
-    choose: () => apiCommand<{ selection: Selection | null }>('/api/v1/session-folders/choose', {}),
+    choose: () =>
+      apiCommand<{ selection: LocalFolderSelection | null }>('/api/v1/session-folders/choose', {}),
     async bind(target: string, selectionToken: string) {
       const result = await apiCommand<{ folder: Folder }>(
         `/api/v1/sessions/${target}/coding-folder`,

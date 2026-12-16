@@ -1,0 +1,182 @@
+[
+  {
+    "expected": "appweave.skills.export",
+    "zh": "织语里那套报销技能已经收卷了，帮我打成能带到另一台电脑上安装的包，先别在这台装。",
+    "en": "The expense skill is signed off in AppWeave. Package it so I can install it on my other laptop. Leave this machine as is."
+  },
+  {
+    "expected": "external.claude-code.run",
+    "zh": "这次重构我已经授权了，让 Claude Code 把两处重复的日期处理逻辑抽成一个函数。",
+    "en": "Have Claude Code take care of the refactor I approved. Both date handlers should share one function."
+  },
+  {
+    "expected": "data.index.status",
+    "zh": "织数里那本设备手册建索引建到哪儿了？我想知道已经跑完多少块，占了多少空间。",
+    "en": "How far along is DataMind with indexing the equipment manual? Give me the chunk count so far and the space it’s using."
+  },
+  {
+    "expected": "computer.act",
+    "zh": "安卓手机的筛选菜单已经展开了，在屏幕上点一下“仅看有货”。",
+    "en": "The filters are open on my Android phone. Tap “In stock only” on the screen."
+  },
+  {
+    "expected": null,
+    "zh": "“点一下就能搞定”放在按钮上有点长，帮我想三个更短的说法。",
+    "en": "“Get it done in one tap” feels long for a button. Give me three shorter options."
+  },
+  {
+    "expected": "external.codex.status",
+    "zh": "刚换了电脑，帮我看看这台机子上的 Codex 装好了没，KeeCo 能连上吗？",
+    "en": "I’m on a new computer. Can you check whether Codex is installed here and reachable from KeeCo?"
+  },
+  {
+    "expected": "project.sessions.search",
+    "zh": "“春季展会”项目里，之前哪几次聊天提过展位押金？",
+    "en": "Which conversations in the Spring Expo project mentioned a booth deposit?"
+  },
+  {
+    "expected": "knowledge.sources.update",
+    "zh": "把订阅目录里我自己加的“芯片周报”改名叫“芯片观察”，网址照旧。",
+    "en": "Rename my custom news feed from Chip Weekly to Chip Watch in my subscriptions. Keep the same URL."
+  },
+  {
+    "expected": "external.cursor.reconcile",
+    "zh": "刚才断线了，这个对话里交给 Cursor 的活儿一直显示结果未知。查查到底做完了没，别再跑一遍。",
+    "en": "We got disconnected and the Cursor job in this chat still says “outcome unknown.” Find out if it finished without rerunning it."
+  },
+  {
+    "expected": "office.use",
+    "zh": "用 KeeCo Office 做个能下载的 Excel 报价单，留出品名、单价、数量三列，最后一列用公式算小计。",
+    "en": "Build me a downloadable Excel quote sheet in KeeCo Office with item, unit price and quantity columns. Put a formula for each line total in the last column."
+  },
+  {
+    "expected": "data.graph.traverse",
+    "zh": "在织数的供应关系图上，从北港仓沿着供货方向往下找两层，把每条路径的出处也带上。",
+    "en": "Start at North Harbor Warehouse in DataMind’s supply graph. Follow outgoing supply links for two hops and show the source behind each path."
+  },
+  {
+    "expected": null,
+    "zh": "用开咖啡店的例子给我讲讲，表格里单价和小计有什么区别？",
+    "en": "Can you explain unit price versus line total using a coffee shop as an example?"
+  },
+  {
+    "expected": "klein.validate",
+    "zh": "拓镜保存的退货流程草稿里有没有步骤没绑好，或者缺了页面证据？先帮我查一遍，别打包。",
+    "en": "Check the saved returns workflow in Klein for broken step bindings or missing page evidence. Hold off on building the plugin."
+  },
+  {
+    "expected": "external.deepseek-harness.run",
+    "zh": "请把这次已批准的修复交给 DeepSeek Harness，让它解决导入空文件时报错的问题。",
+    "en": "Send the approved fix to DeepSeek Harness. It should handle empty imports without throwing an error."
+  },
+  {
+    "expected": "meeting.transcript.wait",
+    "zh": "友声还在转写这场会，等下一段文字出来再告诉我。",
+    "en": "Yousheng is still transcribing this meeting. Let me know when the next bit of transcript comes through."
+  },
+  {
+    "expected": "local.paths.search",
+    "zh": "我忘了“旧海报”那个文件夹放在哪儿了。按名字在这台电脑的个人主目录下找找。",
+    "en": "I’ve lost track of a folder called Old Posters. Look for that name under my home directory on this computer."
+  },
+  {
+    "expected": "model.embed",
+    "zh": "我想拿“雨后的街道”和“湿漉漉的马路”做相似度实验。用获准的模型把这两句话分别转成向量给我。",
+    "en": "I’m testing text similarity. Use the approved model to give me separate embeddings for “a street after the rain” and “a soaking wet road.”"
+  },
+  {
+    "expected": null,
+    "zh": "只用一句大白话告诉我，为什么含义接近的两个句子用向量表示后也可能很接近？",
+    "en": "In one plain-English sentence, why might sentences with similar meanings end up close together as vectors?"
+  },
+  {
+    "expected": "external.hermes-agent.status",
+    "zh": "我想在 KeeCo 里用 Hermes Agent，先替我确认一下本机有没有装，连接通不通。",
+    "en": "Before I use Hermes Agent in KeeCo, see if it’s installed on this machine and responding."
+  },
+  {
+    "expected": "data.table.describe",
+    "zh": "织数已经接入了那张退货明细表。都有哪些列，一共多少行？顺带给我看几条样本。",
+    "en": "What columns are in the returns table we loaded into DataMind, and how many rows does it have? Show me a few sample records too."
+  },
+  {
+    "expected": "knowledge.plans.remove",
+    "zh": "内容订阅里的“周末读物”那套方案不用了，把它删掉，里面的新闻源我还要留着。",
+    "en": "Retire the Weekend Reads plan from my content subscriptions. I still want the individual news feeds in my library."
+  },
+  {
+    "expected": "appweave.tasks.list",
+    "zh": "我手上有好几项织语的活，帮我列一下这台机器上都有哪些，各自进展到哪一步了？",
+    "en": "I’ve got several things going in AppWeave. Can you give me a rundown of the jobs on this machine and where each one stands?"
+  },
+  {
+    "expected": "external.openclaw.reconcile",
+    "zh": "这个聊天里 OpenClaw 那次自动整理的结果成了“未知”。帮我核实一下那一趟最后怎么样了，别重复整理。",
+    "en": "The OpenClaw cleanup job in this conversation ended up with an unknown outcome. Track down what happened to that run without starting another one."
+  },
+  {
+    "expected": null,
+    "zh": "“任务结果未知”听起来有点吓人，帮我把这条提示写得温和些，别暗示任务已经失败。",
+    "en": "Can you soften the message “Task outcome unknown” without implying that the job failed?"
+  },
+  {
+    "expected": "project.materials.list",
+    "zh": "“门店改造”项目里都挂了哪些资料？先给我一份清单，内容不用展开。",
+    "en": "What materials are attached to the Store Remodel project? Just list them for now."
+  },
+  {
+    "expected": "external.opencode.run",
+    "zh": "让 OpenCode 在这次授权的任务目录里跑一下单元测试，把失败的用例报回来。",
+    "en": "Ask OpenCode to run the unit tests in the task folder I’ve authorized and report which ones fail."
+  },
+  {
+    "expected": "data.workspace.protect",
+    "zh": "织数里上周五发布的那版数据月底还要用，给它加个保护，清理历史时得留着。",
+    "en": "I’ll need last Friday’s DataMind release at month-end. Mark that version as protected so it survives history cleanup."
+  },
+  {
+    "expected": "model.media",
+    "zh": "用图像模型给我画一张横版水彩插画，画面里只有一座白塔和一片芦苇荡。",
+    "en": "Generate a landscape-format watercolor with the image model. Keep the scene to a white tower in a bed of reeds."
+  },
+  {
+    "expected": "klein.observe",
+    "zh": "拓镜的流程图里缺了“确认收货”这一步的页面结构。就从当前会话选中的网页标签采一份，挂到这个节点上。",
+    "en": "The Confirm Delivery node in Klein is missing page structure evidence. Capture it from the web tab selected in this chat for that node."
+  },
+  {
+    "expected": null,
+    "zh": "白塔旁边有片芦苇荡，帮我给这幅水彩画起两个有秋意的名字。",
+    "en": "Suggest two autumnal titles for a watercolor of a white tower by a reed bed."
+  },
+  {
+    "expected": "external.workbuddy.status",
+    "zh": "装完 WorkBuddy 我还没用过。帮我试试 KeeCo 现在能不能连到本机这个程序，先别派活。",
+    "en": "I just installed WorkBuddy. See if KeeCo can reach the local app before we send it any work."
+  },
+  {
+    "expected": "session.attachment.read",
+    "zh": "读一下我刚在这段对话里附上的 notes.txt，把开头两行原样贴出来。",
+    "en": "Open notes.txt from my last message here and quote the first two lines exactly."
+  },
+  {
+    "expected": "knowledge.speech.verify",
+    "zh": "内容订阅做视频用的这个音色还没验证过。现在就合成一小段试试，少量用量我同意。",
+    "en": "Run a short synthesis test to verify the current voice for my subscription videos. I’m fine with the small usage charge."
+  },
+  {
+    "expected": "external.zcode.reconcile",
+    "zh": "上回让 ZCode 排查闪退，这个会话里的那次执行到现在还显示状态不明。能帮我追一下最终结果吗？",
+    "en": "ZCode was looking into a crash for me. That run still shows up as unknown in this chat. Can you check how it turned out?"
+  },
+  {
+    "expected": "data.directory.sync",
+    "zh": "用织数预览一下项目里“调研记录”目录跟上次同步相比增删改了哪些文件，包含子目录，先不实际同步。",
+    "en": "Preview what’s changed under the project’s Research Notes folder since the last DataMind sync. Include subfolders and show additions, edits and deletions without applying them."
+  },
+  {
+    "expected": null,
+    "zh": "我在写培训材料。给我举一个文件夹和子文件夹的例子，用文字描述就好。",
+    "en": "For a training handout, give me a simple written example of a folder and a subfolder."
+  }
+]

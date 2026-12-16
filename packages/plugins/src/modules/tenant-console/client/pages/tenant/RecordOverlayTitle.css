@@ -1,0 +1,87 @@
+.record-overlay-title {
+  display: flex;
+  gap: var(--keeco-space-3);
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.record-overlay-title > span:first-child {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: calc(var(--keeco-space-8) + var(--keeco-space-2));
+  height: calc(var(--keeco-space-8) + var(--keeco-space-2));
+  color: var(--keeco-color-primary);
+  background: var(--keeco-color-primary-soft);
+  border-radius: var(--keeco-radius-lg);
+}
+.record-overlay-title[data-tone='warning'] > span:first-child {
+  color: var(--keeco-color-warning-on-soft);
+  background: var(--keeco-color-warning-soft);
+}
+.record-overlay-title[data-tone='danger'] > span:first-child {
+  color: var(--keeco-color-error-on-soft);
+  background: var(--keeco-color-error-soft);
+}
+@media (min-width: 768px) {
+  .keeco-overlay-modal:has(.record-overlay-title[data-tone]) {
+    --keeco-modal-standard-width: var(--keeco-modal-compact-width, 30.75rem);
+  }
+  .keeco-overlay-modal .enterprise-modal-panel:has(.record-overlay-title) {
+    --record-inset: calc(var(--keeco-space-6) + var(--keeco-space-1));
+    padding: 0;
+  }
+  .keeco-overlay-modal .enterprise-modal-heading:has(.record-overlay-title) {
+    padding: var(--record-inset);
+    margin: 0;
+    border-bottom: 1px solid var(--keeco-color-split);
+    border-radius: var(--keeco-radius-xl) var(--keeco-radius-xl) 0 0;
+  }
+  .keeco-overlay-modal .enterprise-modal-panel:has(.record-overlay-title) .enterprise-modal-close {
+    top: var(--keeco-space-8);
+    inset-inline-end: var(--keeco-space-6);
+  }
+  .keeco-overlay-modal .enterprise-modal-panel:has(.record-overlay-title) .enterprise-modal-body {
+    padding: var(--keeco-space-6) var(--record-inset);
+  }
+  .keeco-overlay-modal
+    .enterprise-modal-panel:has(.record-overlay-title)
+    .enterprise-modal-actions {
+    padding: var(--keeco-space-6) var(--record-inset);
+    margin: 0;
+    border-top: 1px solid var(--keeco-color-split);
+  }
+  .keeco-overlay-modal
+    .enterprise-modal-panel:has(.record-overlay-title[data-tone])
+    .keeco-field-grid {
+    gap: 0;
+  }
+  .keeco-overlay-modal .enterprise-modal-panel:has(.record-overlay-title[data-tone]) .keeco-field {
+    align-content: center;
+    grid-template-columns: minmax(0, 29%) minmax(0, 1fr);
+    min-height: calc(var(--keeco-space-12) + var(--keeco-space-1));
+    align-items: center;
+  }
+  .keeco-overlay-modal
+    .enterprise-modal-panel:has(.record-overlay-title[data-tone])
+    .keeco-field
+    + .keeco-field {
+    align-content: center;
+    border-top: 1px solid var(--keeco-color-split);
+  }
+  .keeco-overlay-modal .enterprise-modal-panel:has(.record-overlay-title[data-tone]) p {
+    margin-block: 0 var(--keeco-space-3);
+  }
+}
+@media (max-width: 767px) {
+  .record-overlay-title > span:first-child {
+    width: var(--keeco-space-8);
+    height: var(--keeco-space-8);
+  }
+}
+@media (min-width: 768px) {
+  .keeco-overlay-modal
+    .enterprise-modal-panel:has(.record-overlay-title .enterprise-foreground)
+    .enterprise-modal-body {
+    padding-block: calc(var(--keeco-space-5) - 1px);
+  }
+}

@@ -1,3 +1,4 @@
+import './AgentWorkspacePage.css';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button, Flex, Tabs } from '@keeco/components/basic';
 import { useEffect, useMemo, useState } from 'react';
@@ -76,9 +77,15 @@ export default function AgentWorkspacePage() {
       <ProPageContainer workspace>
         <ContentState
           layout="fill"
+          className="agent-workspace-unavailable"
+          tone="warning"
           title={interfaceCopy('工作区不可用')}
           description={interfaceCopy('未找到可见的安装记录，或当前账号无权访问该智能体。')}
-          actions={<Link to="/market/agents">{interfaceCopy('返回智能体目录')}</Link>}
+          actions={
+            <Link className="agent-workspace-return" to="/market/agents">
+              {interfaceCopy('返回智能体目录')}
+            </Link>
+          }
         />
       </ProPageContainer>
     );

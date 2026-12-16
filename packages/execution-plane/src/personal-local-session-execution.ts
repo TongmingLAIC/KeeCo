@@ -40,6 +40,8 @@ import type { SessionTitleGeneration } from './session-title-generation.js';
  */
 
 export interface PersonalLocalSubmissionResolverOptions {
+  readonly sessionGuidanceVersion?: ExecutionBindingAuthorityDeps['sessionGuidanceVersion'];
+  readonly sessionContinuityVersion?: ExecutionBindingAuthorityDeps['sessionContinuityVersion'];
   readonly applicationSources?: ExecutionBindingAuthorityDeps['applicationSources'];
   readonly components?: ExecutionBindingAuthorityDeps['components'];
   readonly connectionTools?: ExecutionBindingAuthorityDeps['connectionTools'];
@@ -110,6 +112,8 @@ export function createPersonalLocalSubmissionResolver(
       options.subjects ?? (async (principal) => [principal])
     );
   return new ExecutionBindingAuthority({
+    sessionGuidanceVersion: options.sessionGuidanceVersion ?? 1,
+    sessionContinuityVersion: options.sessionContinuityVersion,
     ...(options.sessionPluginContext ? { sessionPluginContext: options.sessionPluginContext } : {}),
     directExternalDelegation: true,
     ...(options.applicationSources ? { applicationSources: options.applicationSources } : {}),

@@ -202,6 +202,15 @@ const recordColumns = (of = '') =>
   `${inputColumns(of)},${of}queue_position,CAST(${of}authority_ceiling AS TEXT) AS authority_ceiling`;
 const INPUT_COLUMNS = inputColumns();
 const RECORD_COLUMNS = recordColumns();
+const ITEM_CEILING_KEYS = [
+  'peerAccess',
+  'localOwnerAuthentication',
+  'accountAuthentication',
+  'onBehalfOf'
+];
+const ITEM_CEILING_COLUMNS = ITEM_CEILING_KEYS.map(
+  (key) => `CAST(authority_ceiling -> '${key}' AS TEXT) AS "${key}"`
+).join(', ');
 
 type InputCeilingMode = 'full' | 'continuation' | 'detail' | 'none';
 
@@ -1504,6 +1513,31 @@ export class SqlSessionAdmission implements SessionAdmissionStore {
       )
     ).rows[0];
     return row ? mapInput(row) : null;
+  }
+
+  /** Timeline display only. Admission and execution require the complete stored ceiling. */
+  async getSessionItemInput(
+    scope: { tenantId: string },
+    sessionId: string,
+    inputId: string
+  ): Promise<SessionInputRecord | null> {
+    const row = (
+      await this.engine.query(
+        `SELECT ${INPUT_COLUMNS},queue_position,${ITEM_CEILING_COLUMNS},
+                CASE WHEN authority_ceiling <> 'null' THEN 1 ELSE 0 END AS has_ceiling
+         FROM session_inputs WHERE id=? AND session_id=? AND tenant_id=?`,
+        [inputId, sessionId, scope.tenantId]
+      )
+    ).rows[0];
+    if (!row) return null;
+    return {
+      ...mapInput(row, 'none'),
+      authorityCeiling: flag(row['has_ceiling'])
+        ? Object.fromEntries(
+            ITEM_CEILING_KEYS.filter((key) => row[key] != null).map((key) => [key, json(row[key])])
+          )
+        : null
+    };
   }
 
   async listInputs(

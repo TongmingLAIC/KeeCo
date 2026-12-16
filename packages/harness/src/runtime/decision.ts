@@ -2,9 +2,16 @@
 import { decisionRequestDigest } from './decision-protocol.js';
 export { decisionRequestDigest } from './decision-protocol.js';
 import { Context, Service, type Plugin } from '@keeco/cordis';
+import type { DecisionSupervisor } from '@keeco/contracts';
 import { newEntityId, isEntityId } from '@keeco/ids';
 import type { Session, SessionEvent, ProjectionDefinition } from './session.js';
-import { deepFreeze, snapshotJsonValue, type JsonValue } from './values.js';
+import { deepEqualJson, deepFreeze, snapshotJsonValue, type JsonValue } from './values.js';
+import {
+  assertDecisionQuestions,
+  assertDecisionValues,
+  type DecisionQuestions,
+  type DecisionValues
+} from './decision-questions.js';
 
 export type DecisionProviderKind = 'rule' | 'human' | 'learned' | 'llm' | 'specialized';
 
@@ -14,6 +21,13 @@ export interface DecisionPoint {
   readonly version: string;
   readonly choices: readonly string[];
   validateState(state: JsonValue): void;
+  questionnaire?: {
+    questions(input: Pick<DecisionRequest, 'state' | 'candidates'>): DecisionQuestions;
+    suggest(
+      answers: DecisionValues,
+      input: Pick<DecisionRequest, 'state' | 'candidates'>
+    ): readonly string[];
+  };
 }
 
 export interface DecisionPolicy {
@@ -21,8 +35,6 @@ export interface DecisionPolicy {
   readonly provider: { readonly id: string; readonly version: string };
   readonly mode: 'enforce' | 'shadow';
   readonly timeoutMs: number;
-  /** Bound repeated continuations/retries, not a grant to repeat external effects. */
-  readonly maxContinuations: number;
 }
 
 export interface DecisionBinding {
@@ -36,6 +48,8 @@ export interface DecisionBinding {
 
 export interface DecisionRequest {
   readonly point: string;
+  readonly modelBinding?: string;
+  readonly questions?: DecisionQuestions;
   /** Stable host-owned boundary within the session, including attempt/revision. */
   readonly occurrence: string;
   readonly turn: number;
@@ -53,6 +67,7 @@ export interface DecisionUncertainty {
 }
 
 export type DecisionAnswer =
+  | { readonly status: 'answered'; readonly answers: DecisionValues }
   | {
       readonly status: 'resolved';
       readonly choice: string;
@@ -68,7 +83,13 @@ export type DecisionAnswer =
   | { readonly status: 'abstained'; readonly reason: string };
 
 export type DecisionOutcome =
-  DecisionAnswer | { readonly status: 'failed' | 'cancelled' | 'expired'; readonly reason: string };
+  | Exclude<DecisionAnswer, { status: 'answered' }>
+  | {
+      readonly status: 'answered';
+      readonly answers: DecisionValues;
+      readonly suggestions: readonly string[];
+    }
+  | { readonly status: 'failed' | 'cancelled' | 'expired'; readonly reason: string };
 
 export interface DecisionProvider {
   readonly id: string;
@@ -92,7 +113,7 @@ export interface DecisionProvider {
   }): Promise<DecisionAnswer>;
 }
 
-/** Future human UI/authorization adapter: pending is durable, but does not itself resume a loop. */
+/** A pending answer is durable and grants no authority to act. */
 export interface HumanDecisionProvider extends DecisionProvider {
   readonly kind: 'human';
 }
@@ -113,7 +134,7 @@ export interface JevDecisionProvider extends DecisionProvider {
   readonly kind: 'specialized';
   readonly model: {
     readonly revision: string;
-    readonly protocol: 'typesafe.system-one';
+    readonly protocol: 'typesafe.system-one' | 'novita.decision';
     readonly calibrationVersion?: string;
   };
 }
@@ -138,6 +159,7 @@ export interface DecisionRecord {
   readonly outcome?: DecisionOutcome;
   /** This acknowledges a committed caller control fact, not an exactly-once external effect. */
   readonly applied?: { readonly choice: string; readonly evidenceSeq: number };
+  readonly consumed?: { readonly selected: readonly string[]; readonly evidenceSeq: number };
 }
 
 export interface DecisionProjection {
@@ -155,6 +177,11 @@ declare module './session.js' {
     'decision/bound': { readonly bindings: readonly DecisionBinding[] };
     'decision/requested': DecisionRecord;
     'decision/resolved': { readonly id: string; readonly outcome: DecisionOutcome };
+    'decision/consumed': {
+      readonly id: string;
+      readonly selected: readonly string[];
+      readonly evidenceSeq: number;
+    };
     'decision/settled': {
       readonly id: string;
       readonly turn: number;
@@ -201,16 +228,15 @@ function validateBinding(binding: DecisionBinding): void {
     !['enforce', 'shadow'].includes(binding.policy.mode) ||
     !Number.isSafeInteger(binding.policy.timeoutMs) ||
     binding.policy.timeoutMs < 1 ||
-    binding.policy.timeoutMs > 60_000 ||
-    !Number.isSafeInteger(binding.policy.maxContinuations) ||
-    binding.policy.maxContinuations < 0 ||
-    binding.policy.maxContinuations > 10
+    binding.policy.timeoutMs > 60_000
   )
     throw new Error('decision_invalid_policy');
 }
 
 function validateRequest(request: DecisionRequest, binding: DecisionBinding): void {
   nonempty(request.occurrence);
+  if (request.modelBinding !== undefined) nonempty(request.modelBinding);
+  if (request.questions !== undefined) assertDecisionQuestions(request.questions);
   if (
     request.point !== binding.point.id ||
     !Number.isSafeInteger(request.turn) ||
@@ -225,9 +251,36 @@ function validateRequest(request: DecisionRequest, binding: DecisionBinding): vo
     throw new Error('decision_invalid_request');
 }
 
+function subset(selected: readonly string[], candidates: readonly string[]): boolean {
+  return (
+    Array.isArray(selected) &&
+    new Set(selected).size === selected.length &&
+    selected.every((key) => candidates.includes(key))
+  );
+}
+
+function validateConsumption(
+  record: DecisionRecord,
+  consumption: NonNullable<DecisionRecord['consumed']>
+): void {
+  if (
+    record.binding.policy.mode !== 'enforce' ||
+    record.outcome?.status !== 'answered' ||
+    !subset(consumption.selected, record.outcome.suggestions) ||
+    !Number.isSafeInteger(consumption.evidenceSeq) ||
+    consumption.evidenceSeq < 0
+  )
+    throw new Error('decision_invalid_consumption');
+}
+
 function validateOutcome(outcome: DecisionOutcome, record: DecisionRecord): void {
   if (!outcome || typeof outcome !== 'object') throw new Error('decision_invalid_outcome');
-  if (outcome.status === 'resolved') {
+  if (outcome.status === 'answered') {
+    if (!record.request.questions || !subset(outcome.suggestions, record.request.candidates))
+      throw new Error('decision_invalid_suggestions');
+    assertDecisionValues(record.request.questions, outcome.answers);
+  } else if (outcome.status === 'resolved') {
+    if (record.request.questions) throw new Error('decision_answer_mismatch');
     if (!record.request.candidates.includes(outcome.choice))
       throw new Error('decision_invalid_choice');
     if (
@@ -291,6 +344,7 @@ function projectionSchema(value: unknown): DecisionProjection {
     if (record.digest !== decisionRequestDigest(record.request, record.binding))
       throw new Error('decision_digest_mismatch');
     if (record.outcome) validateOutcome(record.outcome, record);
+    if (record.consumed) validateConsumption(record, record.consumed);
     if (
       record.applied &&
       (record.outcome?.status !== 'resolved' ||
@@ -323,7 +377,8 @@ export const decisionProjectionDefinition: ProjectionDefinition<'decisions', Dec
         !binding ||
         decisionRequestDigest(record.request, binding) !== record.digest ||
         record.outcome ||
-        record.applied
+        record.applied ||
+        record.consumed
       )
         throw new Error('decision_unbound_request');
       if (
@@ -337,11 +392,22 @@ export const decisionProjectionDefinition: ProjectionDefinition<'decisions', Dec
         throw new Error('decision_duplicate_request');
       return { ...state, records: [...state.records, record] };
     }
-    if (event.type !== 'decision/resolved' && event.type !== 'decision/applied') return state;
+    if (
+      event.type !== 'decision/resolved' &&
+      event.type !== 'decision/applied' &&
+      event.type !== 'decision/consumed'
+    )
+      return state;
     const record = state.records.find((item) => item.id === event.data.id);
     if (!record) throw new Error('decision_record_missing');
     let next: DecisionRecord;
-    if (event.type === 'decision/resolved') {
+    if (event.type === 'decision/consumed') {
+      if (record.consumed || event.data.evidenceSeq >= event.seq)
+        throw new Error('decision_invalid_consumption');
+      const { selected, evidenceSeq } = event.data;
+      validateConsumption(record, event.data);
+      next = { ...record, consumed: { selected, evidenceSeq } };
+    } else if (event.type === 'decision/resolved') {
       if (
         record.outcome &&
         !(
@@ -375,6 +441,23 @@ export const decisionProjectionDefinition: ProjectionDefinition<'decisions', Dec
   }
 };
 
+function readProjection(
+  ctx: Pick<Context, 'sessionProjections'>,
+  session: Session
+): DecisionProjection {
+  const value = ctx.sessionProjections.stateOf(session, 'decisions');
+  if (!value) throw new Error('decision_projection_unavailable');
+  return value;
+}
+
+/** Recovery must still see durable waits after the inference plugin is removed. */
+export function readSessionDecisions(
+  ctx: Pick<Context, 'sessionProjections'>,
+  session: Session
+): readonly DecisionRecord[] {
+  return snapshot(readProjection(ctx, session).records);
+}
+
 /** A store is scoped to an exclusively owned session. Its flush is a durability barrier. */
 export interface DecisionStore {
   read(): DecisionProjection;
@@ -389,13 +472,10 @@ export interface DecisionStore {
 export class SessionDecisionStore implements DecisionStore {
   constructor(
     private readonly context: Context,
-    private readonly session: Session,
-    private readonly checkpoint?: () => Promise<void>
+    private readonly session: Session
   ) {}
   read(): DecisionProjection {
-    const value = this.context.sessionProjections.stateOf(this.session, 'decisions');
-    if (!value) throw new Error('decision_projection_unavailable');
-    return snapshot(value);
+    return snapshot(readProjection(this.context, this.session));
   }
   async bind(bindings: readonly DecisionBinding[]): Promise<void> {
     if (this.read().bindings.length) throw new Error('decision_already_bound');
@@ -410,7 +490,8 @@ export class SessionDecisionStore implements DecisionStore {
       !binding ||
       record.digest !== decisionRequestDigest(record.request, binding) ||
       record.outcome ||
-      record.applied
+      record.applied ||
+      record.consumed
     )
       throw new Error('decision_unbound_request');
     projectionSchema({ bindings: state.bindings, records: [...state.records, record] });
@@ -450,8 +531,7 @@ export class SessionDecisionStore implements DecisionStore {
     await this.flush();
   }
   async flush(): Promise<void> {
-    if (this.checkpoint) await this.checkpoint();
-    else await this.context.sessions.flush(this.session);
+    await this.context.sessions.flush(this.session);
   }
 }
 
@@ -462,6 +542,7 @@ type ProviderRegistration = {
 
 /** Registration is Cordis-owned; one session pins policies before its first turn. */
 export class DecisionService extends Service {
+  static inject = ['sessions', 'sessionProjections'];
   private readonly providers = new Map<string, ProviderRegistration>();
   private readonly points = new Map<string, DecisionPoint>();
   private readonly policies = new Map<string, DecisionPolicy>();
@@ -471,11 +552,46 @@ export class DecisionService extends Service {
     Session,
     Readonly<Record<string, DecisionPolicy>>
   >();
-  private readonly recoveryCheckpoints = new WeakMap<Session, () => Promise<void>>();
 
-  constructor(ctx: Context) {
+  private readonly guard: (() => Promise<boolean>) | undefined;
+  private readonly supervisor: DecisionSupervisor | undefined;
+  private stopped = false;
+
+  async enabled(): Promise<boolean> {
+    if (this.stopped) return false;
+    try {
+      return (!this.guard || (await this.guard())) && !this.stopped;
+    } catch {
+      return false;
+    }
+  }
+
+  constructor(
+    ctx: Context,
+    config?: { guard?: () => Promise<boolean>; supervisor?: DecisionSupervisor }
+  ) {
     super(ctx, 'decision');
-    ctx.sessionProjections.register(decisionProjectionDefinition);
+    this.guard = config?.guard;
+    this.supervisor = config?.supervisor;
+    // Providers can be owned by longer-lived host fibers.
+    ctx.effect(
+      () => () => {
+        this.stopped = true;
+        for (const { lifetime } of this.providers.values())
+          lifetime.abort(new Error('decision_provider_unloaded'));
+        this.providers.clear();
+      },
+      'decision.providers'
+    );
+    ctx.on('agent/turn-starting', async ({ agent }) => {
+      if (!(await this.enabled())) return;
+      try {
+        await this.pin(agent.session);
+      } catch (cause) {
+        return { reason: 'decision_binding_not_durable', cause };
+      }
+      return;
+    });
   }
 
   registerPoint(point: DecisionPoint, defaultPolicy: DecisionPolicy): () => void {
@@ -486,6 +602,14 @@ export class DecisionService extends Service {
       id: point.id,
       version: point.version,
       choices: snapshot(point.choices),
+      ...(point.questionnaire
+        ? {
+            questionnaire: Object.freeze({
+              questions: point.questionnaire.questions.bind(point.questionnaire),
+              suggest: point.questionnaire.suggest.bind(point.questionnaire)
+            })
+          }
+        : {}),
       validateState: point.validateState.bind(point)
     });
     this.points.set(point.id, stable);
@@ -573,6 +697,7 @@ export class DecisionService extends Service {
   /** Read a durable human response; never repeat machine inference for a pending request. */
   refreshHuman(session: Session, id: string, signal: AbortSignal): Promise<DecisionRecord> {
     return this.serial(session, async () => {
+      if (!(await this.enabled())) throw new Error('decision_unavailable');
       const store = this.store(session);
       const record = store.read().records.find((item) => item.id === id);
       if (!record || record.providerKind !== 'human') throw new Error('decision_not_human');
@@ -588,7 +713,69 @@ export class DecisionService extends Service {
   }
 
   records(session: Session): readonly DecisionRecord[] {
-    return this.store(session).read().records;
+    return readSessionDecisions(this.ctx, session);
+  }
+
+  /** A proposal never authorizes an operation. The owner rechecks live constraints before consumption. */
+  async ask(session: Session, input: Omit<DecisionRequest, 'questions'>, signal: AbortSignal) {
+    signal.throwIfAborted();
+    try {
+      const point = this.points.get(input.point);
+      if (!point?.questionnaire) return;
+      const frozen = snapshot(input);
+      point.validateState(frozen.state);
+      const questions = point.questionnaire.questions({
+        state: frozen.state,
+        candidates: frozen.candidates
+      });
+      const record = await this.evaluate(session, { ...frozen, questions }, signal);
+      signal.throwIfAborted();
+      if (
+        record.outcome?.status !== 'answered' ||
+        record.binding.policy.mode !== 'enforce' ||
+        !(await this.enabled())
+      )
+        return;
+      return {
+        id: record.id,
+        answers: record.outcome.answers,
+        suggestions: record.consumed?.selected ?? record.outcome.suggestions
+      };
+    } catch {
+      signal.throwIfAborted();
+      return;
+    }
+  }
+
+  consume(
+    session: Session,
+    id: string,
+    selected: readonly string[],
+    evidenceSeq: number,
+    signal: AbortSignal
+  ): Promise<void> {
+    const consumption = snapshot({ selected, evidenceSeq });
+    return this.serial(session, async () => {
+      signal.throwIfAborted();
+      const store = this.store(session);
+      const record = store.read().records.find((item) => item.id === id);
+      if (!record || evidenceSeq >= session.seq || !(await this.enabled()))
+        throw new Error('decision_not_applicable');
+      const provider = record.binding.policy.provider;
+      if (
+        !this.providers.has(JSON.stringify([provider.id, provider.version])) ||
+        this.points.get(record.request.point)?.version !== record.binding.point.version
+      )
+        throw new Error('decision_provider_version_unavailable');
+      validateConsumption(record, consumption);
+      signal.throwIfAborted();
+      if (record.consumed) {
+        if (!deepEqualJson(snapshotJsonValue(record.consumed)!, snapshotJsonValue(consumption)!))
+          throw new Error('decision_application_conflict');
+      } else session.append('decision/consumed', { id, ...consumption });
+      await store.flush();
+      signal.throwIfAborted();
+    });
   }
 
   pin(session: Session): Promise<void> {
@@ -617,6 +804,7 @@ export class DecisionService extends Service {
 
   markApplied(session: Session, id: string, choice: string, evidenceSeq: number): Promise<void> {
     return this.serial(session, async () => {
+      if (!(await this.enabled())) throw new Error('decision_not_applicable');
       const store = this.store(session);
       const record = store.read().records.find((item) => item.id === id);
       if (
@@ -638,23 +826,8 @@ export class DecisionService extends Service {
     });
   }
 
-  /** Factory-only durability scope before publication; the acquired writer retains its fence. */
-  async withRecoveryCheckpoint<T>(
-    session: Session,
-    checkpoint: () => Promise<void>,
-    operation: () => Promise<T>
-  ): Promise<T> {
-    if (this.recoveryCheckpoints.has(session)) throw new Error('decision_recovery_already_active');
-    this.recoveryCheckpoints.set(session, checkpoint);
-    try {
-      return await operation();
-    } finally {
-      this.recoveryCheckpoints.delete(session);
-    }
-  }
-
   private store(session: Session): SessionDecisionStore {
-    return new SessionDecisionStore(this.ctx, session, this.recoveryCheckpoints.get(session));
+    return new SessionDecisionStore(this.ctx, session);
   }
 
   private serial<T>(session: Session, operation: () => Promise<T>): Promise<T> {
@@ -691,6 +864,7 @@ export class DecisionService extends Service {
     policies?: Readonly<Record<string, DecisionPolicy>>
   ): Promise<DecisionRecord> {
     signal.throwIfAborted();
+    if (!(await this.enabled())) throw new Error('decision_unavailable');
     await this.pinStore(store, policies);
     const binding = store.read().bindings.find((item) => item.point.id === request.point);
     const point = this.points.get(request.point);
@@ -703,6 +877,17 @@ export class DecisionService extends Service {
       throw new Error('decision_point_version_unavailable');
     validateRequest(request, binding);
     point.validateState(request.state);
+    if (point.questionnaire) {
+      const expected = point.questionnaire.questions({
+        state: request.state,
+        candidates: request.candidates
+      });
+      if (
+        !request.questions ||
+        !deepEqualJson(snapshotJsonValue(expected)!, snapshotJsonValue(request.questions)!)
+      )
+        throw new Error('decision_question_mismatch');
+    } else if (request.questions) throw new Error('decision_question_mismatch');
     const digest = decisionRequestDigest(request, binding);
     const registration = this.providers.get(
       JSON.stringify([binding.policy.provider.id, binding.policy.provider.version])
@@ -740,13 +925,53 @@ export class DecisionService extends Service {
     return this.performEvaluation(store, record, registration, signal, sessionId);
   }
 
-  private async performEvaluation(
-    store: DecisionStore,
+  /** A graph dispatch owns its existing call intent, replay fence and final receipt. */
+  async askForDispatch(
+    runId: string,
+    callId: string,
+    input: Omit<DecisionRequest, 'questions'>,
+    signal: AbortSignal
+  ) {
+    signal.throwIfAborted();
+    const point = this.points.get(input.point);
+    const policy = this.overrides.get(input.point)?.at(-1) ?? this.policies.get(input.point);
+    if (!point?.questionnaire || !policy || !(await this.enabled())) return;
+    const registration = this.providers.get(
+      JSON.stringify([policy.provider.id, policy.provider.version])
+    );
+    if (!registration || registration.provider.kind === 'human') return;
+    const binding = snapshot({
+      point: { id: point.id, version: point.version, choices: point.choices },
+      policy
+    });
+    const facts = snapshot(input);
+    point.validateState(facts.state);
+    const request = snapshot({ ...facts, questions: point.questionnaire.questions(facts) });
+    validateRequest(request, binding);
+    const record: DecisionRecord = snapshot({
+      id: callId,
+      request,
+      binding,
+      providerKind: registration.provider.kind,
+      requestedAt: new Date().toISOString(),
+      digest: decisionRequestDigest(request, binding)
+    });
+    const outcome = await this.infer(record, registration, signal, runId);
+    signal.throwIfAborted();
+    if (policy.mode !== 'enforce' || !(await this.enabled())) return;
+    return {
+      protocol: registration.provider.model?.protocol,
+      suggestions: outcome.status === 'answered' ? outcome.suggestions : [],
+      reason: 'reason' in outcome ? outcome.reason : undefined
+    };
+  }
+
+  private async infer(
     record: DecisionRecord,
     registration: ProviderRegistration,
     signal: AbortSignal,
     sessionId: string
-  ): Promise<DecisionRecord> {
+  ): Promise<DecisionOutcome> {
     const { request, binding } = record;
     const timeout = new AbortController();
     const active = AbortSignal.any([signal, timeout.signal, registration.lifetime.signal]);
@@ -757,11 +982,24 @@ export class DecisionService extends Service {
     timer.unref?.();
     let listener: (() => void) | undefined;
     let outcome: DecisionOutcome;
+    let observation: ReturnType<DecisionSupervisor> | undefined;
     try {
       active.throwIfAborted();
-      outcome = snapshot(
+      try {
+        observation = this.supervisor?.({
+          point: binding.point.id,
+          provider: binding.policy.provider.id,
+          ...(request.modelBinding && { model: request.modelBinding }),
+          optional: !!request.questions
+        });
+      } catch {
+        // A diagnostic failure must not suppress review or change authorization.
+      }
+      if (observation?.blocked && request.questions) throw new Error('decision_monitor_cooldown');
+      const answer = snapshot(
         await Promise.race([
-          Promise.resolve().then(() => {
+          Promise.resolve().then(async () => {
+            if (!(await this.enabled())) throw new Error('decision_unavailable');
             active.throwIfAborted();
             return registration.provider.evaluate({
               decisionId: record.id,
@@ -779,6 +1017,22 @@ export class DecisionService extends Service {
         ])
       );
       active.throwIfAborted();
+      if (!(await this.enabled())) throw new Error('decision_unavailable');
+      active.throwIfAborted();
+      if (answer.status === 'answered') {
+        const point = this.points.get(request.point);
+        if (!request.questions || !point?.questionnaire || point.version !== binding.point.version)
+          throw new Error('decision_question_mismatch');
+        assertDecisionValues(request.questions, answer.answers);
+        outcome = snapshot({
+          status: 'answered' as const,
+          answers: answer.answers,
+          suggestions: point.questionnaire.suggest(answer.answers, {
+            state: request.state,
+            candidates: request.candidates
+          })
+        });
+      } else outcome = answer;
       validateOutcome(outcome, record);
       if (outcome.status === 'pending' && Date.parse(outcome.expiresAt) <= Date.now())
         outcome = { status: 'expired', reason: 'decision_expired' };
@@ -799,6 +1053,22 @@ export class DecisionService extends Service {
       clearTimeout(timer);
       if (listener) active.removeEventListener('abort', listener);
     }
+    try {
+      observation?.finish(outcome.status, 'reason' in outcome ? outcome.reason : undefined);
+    } catch {
+      // Telemetry must not invalidate a provider receipt.
+    }
+    return outcome;
+  }
+
+  private async performEvaluation(
+    store: DecisionStore,
+    record: DecisionRecord,
+    registration: ProviderRegistration,
+    signal: AbortSignal,
+    sessionId: string
+  ): Promise<DecisionRecord> {
+    const outcome = await this.infer(record, registration, signal, sessionId);
     // A saved answer is not permanent authority: re-read the human inbox before
     // applying it after a crash, preserving the original immutable receipt.
     if (record.outcome?.status === 'resolved') {
@@ -825,9 +1095,8 @@ export class DecisionService extends Service {
 export function createDecisionProviderPlugin(provider: DecisionProvider): Plugin.Object {
   return {
     name: `decision-provider:${provider.id}:${provider.version}`,
-    inject: ['decision'],
     apply(ctx) {
-      ctx.decision.registerProvider(provider);
+      ctx.get('decision')?.registerProvider(provider);
     }
   };
 }

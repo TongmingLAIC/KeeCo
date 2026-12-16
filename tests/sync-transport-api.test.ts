@@ -5,6 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  syncEnqueueIntentResponseSchema,
+  syncReconnectResponseSchema,
+  syncSettleIntentResponseSchema
+} from '@keeco/contracts';
 import { resolvePersonalDataRoot, SqliteDatabase } from '@keeco/storage/local';
 import {
   AccountClaimExecutor,
@@ -361,7 +366,8 @@ describe('sync transport routes (local wiring)', () => {
       }
     });
     expect(enqueue.statusCode).toBe(200);
-    expect(['queued', 'replayed']).toContain(enqueue.json().outcome);
+    const initial = syncEnqueueIntentResponseSchema.parse(enqueue.json());
+    expect(initial.outcome).toBe('queued');
 
     const replay = await app.inject({
       method: 'POST',
@@ -376,8 +382,7 @@ describe('sync transport routes (local wiring)', () => {
       }
     });
     // An unfinished intent remains queued; replay must reuse the same durable intent.
-    expect(replay.json().outcome).toBe('queued');
-    expect(replay.json().intent).toEqual(enqueue.json().intent);
+    expect(syncEnqueueIntentResponseSchema.parse(replay.json())).toEqual(initial);
 
     const open = await app.inject({
       method: 'POST',
@@ -385,7 +390,10 @@ describe('sync transport routes (local wiring)', () => {
       headers: AUTH,
       payload: { scope: scopeOf('artifact', 'art-x'), requestKey: 'rk-1' }
     });
-    expect(open.json().decision).toBe('open');
+    expect(syncReconnectResponseSchema.parse(open.json())).toEqual({
+      decision: 'open',
+      intent: initial.intent
+    });
 
     const settle = await app.inject({
       method: 'POST',
@@ -398,7 +406,8 @@ describe('sync transport routes (local wiring)', () => {
       }
     });
     expect(settle.statusCode).toBe(200);
-    expect(settle.json().intent.settled.status).toBe('applied');
+    const settled = syncSettleIntentResponseSchema.parse(settle.json());
+    expect(settled.intent?.settled?.status).toBe('applied');
 
     const after = await app.inject({
       method: 'POST',
@@ -406,7 +415,10 @@ describe('sync transport routes (local wiring)', () => {
       headers: AUTH,
       payload: { scope: scopeOf('artifact', 'art-x'), requestKey: 'rk-1' }
     });
-    expect(after.json().decision).toBe('settled');
+    expect(syncReconnectResponseSchema.parse(after.json())).toEqual({
+      decision: 'settled',
+      intent: settled.intent
+    });
   });
 
   it('records a tombstone and projects the frozen conflict strategies', async () => {

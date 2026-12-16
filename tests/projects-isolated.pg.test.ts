@@ -7,7 +7,11 @@ import { loadConfig, configSchema } from '@keeco/config';
 import { createPool } from '@keeco/storage';
 import { isEntityId } from '@keeco/ids';
 import { pgProjects, PgSessionAdmission, pgSessionStore } from '@keeco/session';
-import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { buildApp } from '../apps/api/src/app.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;

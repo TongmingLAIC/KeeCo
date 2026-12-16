@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { ChevronRight, Search, Waypoints } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { ChevronRight, Search, Share2, Waypoints } from 'lucide-react';
 import { Button, ListItemButton, Modal, UnifiedSearchInput } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { topologyNodeKinds, topologyRoles, type TopologyNode } from './connectionTopology';
@@ -36,10 +36,16 @@ export function StarmapTrail({
       <ol>
         <li>
           {canReset ? (
-            <button onClick={reset} title={copy('返回网络全景')}>
-              <Waypoints size={17} aria-hidden />
+            <Button
+              type="text"
+              size="small"
+              hoverStyle="highlight"
+              onClick={reset}
+              title={copy('返回网络全景')}
+              icon={<Waypoints size={17} aria-hidden />}
+            >
               {copy('网络全景')}
-            </button>
+            </Button>
           ) : (
             <span aria-current="location">
               <Waypoints size={17} aria-hidden />
@@ -55,9 +61,15 @@ export function StarmapTrail({
                 {node.name}
               </span>
             ) : (
-              <button title={node.name} onClick={() => visit(node)}>
+              <Button
+                type="text"
+                size="small"
+                hoverStyle="highlight"
+                title={node.name}
+                onClick={() => visit(node)}
+              >
                 {node.name}
-              </button>
+              </Button>
             )}
           </li>
         ))}
@@ -67,6 +79,7 @@ export function StarmapTrail({
 }
 
 export function StarmapSearch({
+  enterprise,
   byId,
   language,
   open,
@@ -75,6 +88,7 @@ export function StarmapSearch({
   onOpenChange,
   choose
 }: {
+  enterprise?: boolean;
   byId: ReadonlyMap<string, TopologyNode>;
   language: string;
   open: boolean;
@@ -83,6 +97,7 @@ export function StarmapSearch({
   onOpenChange(open: boolean): void;
   choose(node: TopologyNode): void;
 }) {
+  const searchId = useId();
   const [value, setValue] = useState('');
   const [limit, setLimit] = useState(50);
   const trigger = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
@@ -100,6 +115,10 @@ export function StarmapSearch({
         return tokens.every((token) => words.includes(token)) ? [{ node, context }] : [];
       })
     : [];
+  const nameCounts = new Map<string, number>();
+  if (enterprise) {
+    for (const { node } of matches) nameCounts.set(node.name, (nameCounts.get(node.name) ?? 0) + 1);
+  }
   function close() {
     onOpenChange(false);
     requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
@@ -140,9 +159,45 @@ export function StarmapSearch({
         <span className="starmap-search-label">{copy('查找节点')}</span>
       </Button>
       {open && (
-        <Modal open title={copy('查找节点')} overlaySize="compact" footer={null} onCancel={close}>
-          <div className="connection-topology-search-dialog" onKeyDown={move}>
+        <Modal
+          open
+          title={
+            enterprise ? (
+              <span className="starmap-search-heading">
+                <Share2 size={20} aria-hidden />
+                {copy('查找节点')}
+              </span>
+            ) : (
+              copy('查找节点')
+            )
+          }
+          overlaySize={enterprise ? 'standard' : 'compact'}
+          footer={
+            enterprise ? (
+              <>
+                <Button onClick={close}>{copy('取消')}</Button>
+                <Button type="primary" onClick={close}>
+                  {copy('返回织星')}
+                </Button>
+              </>
+            ) : null
+          }
+          onCancel={close}
+        >
+          <div
+            className="connection-topology-search-dialog"
+            data-enterprise={enterprise || undefined}
+            onKeyDown={move}
+          >
+            {enterprise && (
+              <label htmlFor={searchId}>
+                {copy('查找')}
+                {matches.length > 2 && <span aria-hidden> ({matches.length})</span>}
+              </label>
+            )}
             <UnifiedSearchInput
+              id={searchId}
+              showLeadingIcon={!enterprise}
               autoFocus
               placeholder={copy('搜索实体、群或成员')}
               value={value}
@@ -151,7 +206,14 @@ export function StarmapSearch({
                 if (matches.length === 1) select(matches[0]!.node);
               }}
             />
-            <p role="status">
+            <p
+              role="status"
+              className={
+                enterprise && matches.length && !loading && !incomplete
+                  ? 'keeco-visually-hidden'
+                  : undefined
+              }
+            >
               {loading
                 ? copy('正在读取智能体群…')
                 : matches.length
@@ -168,14 +230,32 @@ export function StarmapSearch({
                 {matches.slice(0, limit).map(({ node, context }) => (
                   <li key={node.id}>
                     <ListItemButton variant="row" onClick={() => select(node)}>
-                      <TopologyNodeIcon kind={node.kind} />
-                      <span className="connection-topology-list-name">
+                      {enterprise ? (
+                        <span className="starmap-result-kind">
+                          {copy(topologyNodeKinds[node.kind])}
+                        </span>
+                      ) : (
+                        <TopologyNodeIcon kind={node.kind} />
+                      )}
+                      <span className="connection-topology-list-name" title={context}>
                         <strong>{node.name}</strong>
-                        <small>{context}</small>
+                        <small
+                          className={
+                            enterprise && nameCounts.get(node.name) === 1
+                              ? 'keeco-visually-hidden'
+                              : undefined
+                          }
+                        >
+                          {context}
+                        </small>
                       </span>
-                      <span className="starmap-result-kind">
-                        {copy(topologyNodeKinds[node.kind])}
-                      </span>
+                      {enterprise ? (
+                        <ChevronRight size={16} aria-hidden />
+                      ) : (
+                        <span className="starmap-result-kind">
+                          {copy(topologyNodeKinds[node.kind])}
+                        </span>
+                      )}
                     </ListItemButton>
                   </li>
                 ))}

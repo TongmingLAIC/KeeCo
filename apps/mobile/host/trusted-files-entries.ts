@@ -1,22 +1,38 @@
 import { mobileFilesPayloads } from '@keeco/contracts/mobile-native-bridge';
 import type { DocumentActor, SqliteDocumentStore } from '@keeco/document/portable';
+import { applyProjectMaterialsSchema } from '@keeco/local-schema';
+import {
+  migrateIsoTimestamps,
+  SqlProjectMaterials,
+  type SqlProjects
+} from '@keeco/session/portable';
 import { RouteError } from '@keeco/contracts/host-route';
 import {
   SqliteFileCatalog,
   fileReadRoutes,
   fileRefusal,
+  fileVersionRoute,
+  withFileReadPolicy,
+  type FileVersionRouteContext,
   type FileRouteContext
 } from '@keeco/files';
+import type { CapabilityPermissions } from '@keeco/execution-plane/harness-portable';
 import type { SqliteDriverPort } from '@keeco/storage/driver';
 import type { TrustedLocalOwnerView } from './trusted-entries.js';
 import type { TrustedEntryHandler } from './trusted-engine-core.js';
-import { refused, trustedRouteEntry } from './trusted-route-entry.js';
+import { refused, sameTrustedOwner, trustedRouteEntry } from './trusted-route-entry.js';
 
 export function buildTrustedFilesEntries(
   driver: SqliteDriverPort,
   documents: SqliteDocumentStore,
-  resolve: () => Promise<TrustedLocalOwnerView | null>
-): Map<string, TrustedEntryHandler> {
+  projects: SqlProjects,
+  resolve: () => Promise<TrustedLocalOwnerView | null>,
+  permissions: () => Pick<CapabilityPermissions, 'withApplicationPolicy'> | undefined
+): {
+  entries: Map<string, TrustedEntryHandler>;
+  search: SqliteFileCatalog['search'];
+  listProjectMaterials: SqlProjectMaterials['list'];
+} {
   let opening: Promise<SqliteFileCatalog> | undefined;
   const catalog = () =>
     (opening ??= documents
@@ -27,46 +43,80 @@ export function buildTrustedFilesEntries(
         throw error;
       }));
 
+  async function read<T>(
+    capability: 'files.list' | 'files.read',
+    task: (files: SqliteFileCatalog, actor: DocumentActor) => Promise<T>
+  ) {
+    const owner = await resolve();
+    if (!owner) throw new RouteError(401, 'authentication_required', '请重新打开 KeeCo。');
+    const authority = permissions();
+    if (!authority) throw new RouteError(503, 'file_operation_failed', '文件权限服务暂不可用。');
+    const check = async () => {
+      if (!sameTrustedOwner(owner, await resolve()))
+        throw new RouteError(403, 'file_access_revoked', '文件访问权限已变更。');
+    };
+    const result = await withFileReadPolicy(
+      capability,
+      (permission, next) => authority.withApplicationPolicy(owner.scope.userId, permission, next),
+      async () => {
+        const files = await catalog();
+        await check();
+        return task(files, owner.scope);
+      }
+    );
+    await check();
+    return result;
+  }
+
   const entries = new Map<string, TrustedEntryHandler>();
-  for (const route of fileReadRoutes)
+  for (const route of [...fileReadRoutes, fileVersionRoute])
     entries.set(
       route.operation,
-      trustedRouteEntry<FileRouteContext>(route, {
+      trustedRouteEntry<FileRouteContext & FileVersionRouteContext>(route, {
         payload: mobileFilesPayloads[route.operation],
         invalid: refused(new RouteError(400, 'file_operation_failed', '目录或文件参数无效')),
-        failure: (error) => ({ ok: false, ...fileRefusal(error) }),
+        failure(error) {
+          const failure = fileRefusal(error);
+          if (!failure) throw error;
+          return { ok: false, ...failure };
+        },
         async context() {
-          const owner = await resolve();
-          if (!owner) throw new RouteError(401, 'authentication_required', '请重新打开 KeeCo。');
-          const files = await catalog();
-          const actor: DocumentActor = owner.scope;
           return {
-            async read(_capability, action) {
-              const result = await action({
-                list: async ({ parentId, view, ...input }) => ({
-                  ...(await files.list(actor, {
-                    ...input,
-                    ...(parentId ? { parentId } : {}),
-                    ...(view ? { view } : {})
-                  })),
-                  access: { manage: false }
-                }),
-                get: (input) => files.get(actor, input, false)
-              });
-              const current = await resolve();
-              // A read that outlives the owner it started under is not delivered.
-              if (
-                current?.ownerId !== owner.ownerId ||
-                current.deviceId !== owner.deviceId ||
-                current.scope.tenantId !== owner.scope.tenantId ||
-                current.scope.userId !== owner.scope.userId
+            version: (capability) =>
+              read(capability, (files, actor) => files.version(actor, { listedOnly: true })),
+            read: (capability, action) =>
+              read(capability, (files, actor) =>
+                action({
+                  list: async (input) => ({
+                    ...(await files.list(actor, input, { syncVersion: true })),
+                    access: { manage: false }
+                  }),
+                  get: (input) => files.get(actor, input, false)
+                })
               )
-                throw new RouteError(403, 'file_access_revoked', '文件访问权限已变更。');
-              return result;
-            }
           };
         }
       })
     );
-  return entries;
+  let materials: Promise<SqlProjectMaterials> | undefined;
+  return {
+    entries,
+    search: (actor, input) =>
+      read('files.list', (files, current) => {
+        if (actor.tenantId !== current.tenantId || actor.userId !== current.userId)
+          throw new RouteError(403, 'file_access_revoked', '文件访问权限已变更。');
+        return files.search(current, input);
+      }),
+    async listProjectMaterials(actor, projectId) {
+      materials ??= documents
+        .initialize()
+        .then(() => applyProjectMaterialsSchema(driver, migrateIsoTimestamps))
+        .then(() => new SqlProjectMaterials(projects))
+        .catch((error: unknown) => {
+          materials = undefined;
+          throw error;
+        });
+      return (await materials).list(actor, projectId);
+    }
+  };
 }

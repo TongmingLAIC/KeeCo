@@ -4,8 +4,8 @@ import { useState } from 'react';
 import type { Location } from 'react-router-dom';
 import { SystemCard } from '@keeco/components/basic/SystemCard';
 import { WindowControls } from '@keeco/components/advanced/WindowControls';
-import { menuApplicationById } from '../../shared/menu/registry';
-import { resolveManagementRoute } from '../../shared/menu/resolve';
+import { personalRegistry, type MenuRegistry } from './menu/registry';
+import { resolveManagementRoute } from './menu/resolve';
 import { ApplicationGlyph, type DesktopApplication } from './applications';
 import './MinimizedApplicationCard.css';
 
@@ -37,24 +37,26 @@ const settingsPages: Record<string, string> = {
 export function MinimizedApplicationCard({
   application,
   location,
+  registry = personalRegistry,
   hasUnsavedChanges,
   onRestore,
   onClose
 }: {
   application: DesktopApplication;
   location: Location;
+  registry?: MenuRegistry;
   hasUnsavedChanges: boolean;
   onRestore: () => void;
   onClose: () => void;
 }) {
   useInterfaceLanguage();
   const [collapsed, setCollapsed] = useState(false);
-  const resolution = resolveManagementRoute(location.pathname);
+  const resolution = resolveManagementRoute(location.pathname, registry);
   const page =
     resolution &&
-    menuApplicationById(resolution.applicationId)?.pages.find(
-      (item) => item.id === resolution.pageId
-    );
+    registry
+      .menuApplicationById(resolution.applicationId)
+      ?.pages.find((item) => item.id === resolution.pageId);
   const settingsPage =
     application.id === 'settings'
       ? (settingsPages[new URLSearchParams(location.search).get('section') ?? 'appearance'] ??

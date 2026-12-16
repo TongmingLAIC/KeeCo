@@ -4,7 +4,7 @@ TRAE 是智能 IDE。接入 {{PRODUCT_NAME}} 时，重点不是写配置文件�
 
 ## 准备平台参数
 
-在 [**个人中心 → API Keys**](/profile/api-keys)创建专用 Key。
+在 [**个人中心 → API Keys**](/profile/api-keys)创建 API Key 并选择模型。
 
 准备：
 
@@ -12,7 +12,7 @@ TRAE 是智能 IDE。接入 {{PRODUCT_NAME}} 时，重点不是写配置文件�
 Provider Name: {{PRODUCT_NAME}}
 Provider Type: OpenAI Compatible
 Base URL: {{PLATFORM_ORIGIN}}/api/gateway/v1
-API Key: <your-coding-agent-api-key>
+API Key: <your-api-key>
 Chat Model: <authorized-model-id>
 Agent Model: <authorized-model-id>
 ```
@@ -37,7 +37,7 @@ Settings → Models → Provider
 Name: {{PRODUCT_NAME}}
 Type: OpenAI Compatible
 Base URL: {{PLATFORM_ORIGIN}}/api/gateway/v1
-API Key: <your-coding-agent-api-key>
+API Key: <your-api-key>
 ```
 
 保存后，检查 Chat、Agent、Completion 三类模型是否都切换到这个 Provider。

@@ -1,4 +1,7 @@
 import { officeAnnotationMatches } from '@keeco/plugins/documents/client/api/office';
+import type { SessionDocumentReference } from '@keeco/contracts';
+import type { DocumentOperationMode } from '@keeco/shared/systemAppearance/documentOperationMode';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import {
   type OfficeModificationAnnotation,
   type OfficeSelection
@@ -9,6 +12,72 @@ export function isPdfSourceRange(selection: OfficeSelection): boolean {
   return (
     selection.format === 'pdf' && (Boolean(selection.region) || Boolean(selection.endCharacter))
   );
+}
+
+export function officeComparisonPrompt() {
+  return interfaceCopy('请对照基准核对各处引用，列出差异、依据和受影响的结论。');
+}
+
+export function setComparisonSource(
+  references: readonly SessionDocumentReference[],
+  sourceId?: string
+): SessionDocumentReference[] {
+  const readOnly =
+    sourceId && references.every((entry) => entry.comparisonRole && entry.intent === 'analyze');
+  return references.map(({ selection, annotations }) => ({
+    selection,
+    annotations,
+    ...(readOnly && { intent: 'analyze' as const }),
+    ...(sourceId
+      ? {
+          comparisonRole:
+            selection.documentId === sourceId ? ('source' as const) : ('target' as const)
+        }
+      : {})
+  }));
+}
+
+export function extendComparison(
+  prior: readonly SessionDocumentReference[],
+  next: SessionDocumentReference[]
+): SessionDocumentReference[] {
+  const sourceId = prior.find((entry) => entry.comparisonRole === 'source')?.selection.documentId;
+  const readOnly = prior.every((entry) => entry.intent === 'analyze');
+  return next.map(({ selection, annotations }) => ({
+    selection,
+    annotations,
+    comparisonRole: selection.documentId === sourceId ? 'source' : 'target',
+    ...(readOnly && { intent: 'analyze' as const })
+  }));
+}
+
+export function officeDraftReferences(
+  references: readonly SessionDocumentReference[],
+  mode: DocumentOperationMode
+): SessionDocumentReference[] {
+  const comparing = references.some((entry) => entry.comparisonRole);
+  const source = references.find((entry) => entry.comparisonRole === 'source')?.selection
+    .documentId;
+  return references.map((entry) => {
+    if (!comparing)
+      return {
+        ...entry,
+        intent: isPdfSourceRange(entry.selection) ? 'analyze' : mode
+      };
+    const baseline = entry.selection.documentId === source;
+    return {
+      ...entry,
+      comparisonRole: baseline ? 'source' : 'target',
+      intent:
+        !source ||
+        baseline ||
+        entry.intent === 'analyze' ||
+        mode === 'analyze' ||
+        isPdfSourceRange(entry.selection)
+          ? 'analyze'
+          : 'suggest'
+    };
+  });
 }
 
 export function officeAgentGrant(selection: OfficeSelection) {

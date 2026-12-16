@@ -21,7 +21,7 @@ export function SessionHistoryLabel({
   projectName,
   timeOnly
 }: {
-  session: { title: string; scheduledAt?: string };
+  session: { title: string; scheduledAt?: string | undefined };
   projectName?: string | undefined;
   /** The row sits under its task, so the run time alone identifies it. */
   timeOnly?: boolean;

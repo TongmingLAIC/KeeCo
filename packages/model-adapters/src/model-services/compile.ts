@@ -1,6 +1,16 @@
 import { packageIconSource, parseResourceIcon } from '@keeco/contracts';
 import { isSetupLanguageProtocol } from '@keeco/contracts/language-protocol';
 import {
+  assertModelOperationSchema,
+  isModelAdapterModule,
+  isModelAdapterRequestPath,
+  validAdapterOptions,
+  modelAdapterQuerySchema,
+  isModelAdapterPath,
+  type ModelAdapterDeclaration,
+  type ModelOperationDescription
+} from '@keeco/contracts/model-operation-schema';
+import {
   modelCatalogQueries,
   modelDirectoryProtocols,
   modelRequestUsageProtocols,
@@ -23,7 +33,14 @@ import {
   runtimeProviderBase
 } from '@keeco/contracts/provider-endpoint';
 import { sha256Hex } from '@keeco/contracts/sha256';
-import { lookupProtocol, protocolContracts } from '../providers/catalog.js';
+import { z } from 'zod';
+import {
+  lookupProtocol,
+  PROTOCOL_CATALOG,
+  protocolContracts,
+  type ProtocolDescriptor
+} from '../providers/catalog.js';
+import { builtinAdapterModules } from './adapter-modules.generated.js';
 
 type Named<T> = Readonly<Record<string, T>>;
 type Localized<Field extends string = 'title'> = Named<Partial<Record<Field, string>>>;
@@ -48,6 +65,8 @@ interface DeclaredRoute {
   readonly endpoint: string;
   readonly protocol: string;
   readonly operations: Named<string>;
+  readonly operationSchemas?: Named<ModelOperationDescription>;
+  readonly adapter?: ModelAdapterDeclaration;
   readonly discovery:
     | { readonly mode: 'manual' }
     | { readonly mode: 'list'; readonly protocol: string; readonly endpoint?: string };
@@ -68,14 +87,16 @@ interface ModelServiceSpec {
 }
 
 interface QueryCodec {
+  readonly scope: string;
   readonly credentialKind: string;
   readonly credentialPurpose: string;
-  readonly execution: string;
+  readonly administrationBaseUrl?: string;
 }
 
 /** A parsed `kind: Model` resource; the manifest parser has already applied the schema. */
 export interface ModelServiceResource {
   readonly id: string;
+  readonly adapterModules?: Named<string>;
   readonly metadata: {
     readonly name: string;
     readonly version: string;
@@ -96,6 +117,160 @@ export class ModelServiceDeclarationError extends Error {
 
 function fail(message: string): never {
   throw new ModelServiceDeclarationError(message);
+}
+
+// Registrations travel to clients. Installed code belongs only to the live route object.
+const adapterSources = new WeakMap<RegisteredModelServiceRoute, string>();
+
+export function modelAdapterSource(route: RegisteredModelServiceRoute): string | undefined {
+  return route.adapter
+    ? (adapterSources.get(route) ?? builtinAdapterModules[route.adapter.digest])
+    : undefined;
+}
+
+const adapterPath = z.string().refine(isModelAdapterPath);
+const multipartAdapters = new Set([
+  'openai.images.edits',
+  'openai.images.variations',
+  'openai.audio.transcriptions',
+  'openai.audio.translations'
+]);
+const parameterName = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/);
+const adapterSchema = z.strictObject({
+  requestEncoding: z.enum(['multipart', 'form']).optional(),
+  binary: z.literal('audio').optional(),
+  modelQuery: z.literal('model').optional(),
+  inputSampleRate: z.literal(24000).optional(),
+  queryCredential: z.literal('apikey').optional(),
+  clientId: z.literal('anonymous').optional(),
+  query: modelAdapterQuerySchema.optional(),
+  sockets: z
+    .record(
+      z.string().regex(/^[a-z][a-z0-9-]{0,63}$/),
+      z.strictObject({
+        path: adapterPath,
+        modelQuery: z.literal('model').optional(),
+        query: modelAdapterQuerySchema.optional()
+      })
+    )
+    .optional(),
+  headers: z
+    .strictObject({
+      'X-Runway-Version': z.literal('2024-11-06').optional(),
+      'X-DashScope-Async': z.literal('enable').optional(),
+      'OpenAI-Beta': z.literal('realtime=v1').optional(),
+      'anthropic-version': z.literal('2023-06-01').optional()
+    })
+    .optional(),
+  module: z.string().refine(isModelAdapterModule),
+  path: z.string().refine(isModelAdapterRequestPath),
+  directoryPath: adapterPath.optional(),
+  video: z
+    .strictObject({
+      statusPath: adapterPath,
+      filePath: adapterPath.optional(),
+      statusMethod: z.literal('POST').optional(),
+      statusField: parameterName.optional(),
+      statusQuery: parameterName.optional(),
+      cancelPath: adapterPath.optional(),
+      contentPath: adapterPath.optional(),
+      contentSuffix: z.literal('content').optional()
+    })
+    .optional(),
+  protocol: z
+    .string()
+    .max(127)
+    .regex(/^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/),
+  authentication: z.enum(['bearer', 'x-api-key', 'api-key', 'x-goog-api-key']).optional(),
+  stream: z.enum(['sse', 'json']).optional(),
+  poll: z
+    .strictObject({
+      path: adapterPath,
+      method: z.literal('GET').optional(),
+      filePath: adapterPath.optional(),
+      query: parameterName.optional(),
+      intervalMs: z.number().int().min(500).max(30000),
+      maxAttempts: z.number().int().min(1).max(60)
+    })
+    .optional()
+});
+
+function compileAdapter(
+  resource: ModelServiceResource,
+  adapter: ModelAdapterDeclaration | undefined,
+  descriptor: ProtocolDescriptor,
+  where: string
+) {
+  if (!adapter) {
+    if (
+      descriptor.role === 'extension' ||
+      descriptor.transport === 'websocket' ||
+      descriptor.id === 'video.generations'
+    )
+      fail('Expected a model adapter in ' + where);
+    return;
+  }
+  if (
+    !adapterSchema.safeParse(adapter).success ||
+    !validAdapterOptions(adapter, descriptor.id) ||
+    (descriptor.encoding !== 'json' && !multipartAdapters.has(descriptor.id)) ||
+    (descriptor.response === 'binary' && descriptor.id !== 'openai.audio.speech') ||
+    (descriptor.role === 'video' && descriptor.id !== 'video.generations') ||
+    (descriptor.id === 'video.generations') !== Boolean(adapter.video) ||
+    (adapter.directoryPath && descriptor.role !== 'language') ||
+    (adapter.stream && descriptor.role !== 'language') ||
+    (adapter.poll && !['extension', 'image', 'audio'].includes(descriptor.role))
+  )
+    fail('Unsupported model adapter in ' + where);
+  const source = resource.adapterModules?.[adapter.module];
+  if (
+    typeof source !== 'string' ||
+    !source.trim() ||
+    source.includes('\0') ||
+    new TextEncoder().encode(source).byteLength > 64 * 1024
+  )
+    fail('Missing or invalid adapter module in ' + where);
+  return { source, declaration: { ...adapter, digest: 'sha256:' + sha256Hex(source) } };
+}
+
+const reservedOperations = new Set([
+  'model.media',
+  'model.extension',
+  ...PROTOCOL_CATALOG.flatMap(protocolContracts)
+]);
+
+function checkRouteOperations(route: DeclaredRoute, descriptor: ProtocolDescriptor, where: string) {
+  const entries = Object.entries(route.operations);
+  if (!entries.length) fail('Expected model operations in ' + where);
+  if (descriptor.role !== 'extension' && route.operationSchemas)
+    fail('Only extension routes declare operation schemas in ' + where);
+  for (const [name, version] of entries) {
+    if (descriptor.role === 'extension') {
+      if (
+        !name.startsWith('model.') ||
+        reservedOperations.has(name) ||
+        !Object.hasOwn(route.operationSchemas ?? {}, name)
+      )
+        fail('Expected a new model.* operation and its schema in ' + where);
+    } else if (version !== '1.0.0' || !protocolContracts(descriptor).includes(name))
+      fail('Expected host-implemented operation contracts in ' + where);
+  }
+  for (const [name, schema] of Object.entries(route.operationSchemas ?? {})) {
+    if (!Object.hasOwn(route.operations, name) || !schema.description?.trim())
+      fail('Expected a declared operation and description in ' + where);
+    if (
+      (schema.path !== undefined && !isModelAdapterRequestPath(schema.path)) ||
+      (schema.requestEncoding !== undefined &&
+        !['multipart', 'form'].includes(schema.requestEncoding))
+    )
+      fail('Expected a fixed operation path for ' + name + ' in ' + where);
+    try {
+      assertModelOperationSchema(schema.input);
+      assertModelOperationSchema(schema.output);
+    } catch {
+      fail('Invalid input or output schema for ' + name + ' in ' + where);
+    }
+  }
 }
 
 function credentialOption(
@@ -216,6 +391,13 @@ function discoveryOf(
   label: string
 ): RegisteredModelServiceRoute['modelService']['discovery'] {
   const discovery = route.discovery;
+  if (
+    route.adapter?.directoryPath &&
+    (discovery.mode !== 'list' ||
+      discovery.protocol !== 'openai.models' ||
+      (discovery.endpoint ?? route.endpoint) !== route.endpoint)
+  )
+    fail('Expected an openai.models directory on the adapter endpoint in ' + label);
   if (discovery.mode === 'manual') return { mode: 'manual' as const };
   const directoryEndpoint = discovery.endpoint ? endpoints[discovery.endpoint] : endpoint;
   if (
@@ -251,8 +433,13 @@ function serviceQuery<Codecs extends Named<QueryCodec>>(
     query.version !== '1.0.0' ||
     credential.kind !== codec.credentialKind ||
     credential.purpose !== codec.credentialPurpose ||
-    (codec.execution === 'gateway' &&
-      (!inferenceEndpoints.has(query.endpoint) || endpoint.credentialOptions.length !== 1))
+    !endpoint.credentialOptions.includes(query.credential) ||
+    (credential.purpose === 'administration'
+      ? inferenceEndpoints.has(query.endpoint) ||
+        endpoint.credentialOptions.length !== 1 ||
+        normalizedProviderEndpoint(endpoint.baseUrl) !== codec.administrationBaseUrl
+      : codec.scope !== 'request' &&
+        (!inferenceEndpoints.has(query.endpoint) || endpoint.credentialOptions.length !== 1))
   )
     fail(`Unsupported query or credential binding in ${label}: ${id}`);
   return {
@@ -287,20 +474,19 @@ export function compileModelService(
       routeIds.add(routeId);
       const endpoint = spec.endpoints[route.endpoint];
       const descriptor = lookupProtocol(route.protocol);
-      if (
-        !endpoint ||
-        !descriptor ||
-        descriptor.role !== modality ||
-        !Object.entries(route.operations).every(
-          ([operation, version]) =>
-            version === '1.0.0' && protocolContracts(descriptor).includes(operation)
-        )
-      )
+      if (!endpoint || !descriptor || descriptor.role !== modality)
         fail('Expected a fixed endpoint and host-implemented operation contracts in ' + where);
+      checkRouteOperations(route, descriptor, where);
+      const adapter = compileAdapter(resource, route.adapter, descriptor, where);
+      if (
+        (descriptor.transport === 'websocket' || adapter?.declaration.video) &&
+        route.discovery.mode !== 'manual'
+      )
+        fail('Expected manual model discovery in ' + where);
       const url = httpsEndpoint(endpoint.baseUrl, where);
       const baseUrl = normalizedProviderEndpoint(endpoint.baseUrl)!;
       const aliases = (endpoint.aliases ?? []).map((alias) => normalizedProviderEndpoint(alias)!);
-      if (![baseUrl, ...aliases].includes(runtimeProviderBase(route.protocol, baseUrl)))
+      if (!adapter && ![baseUrl, ...aliases].includes(runtimeProviderBase(route.protocol, baseUrl)))
         fail('Expected the runtime address to be a registered endpoint address in ' + where);
       const credentials = endpoint.credentialOptions.map((option) =>
         credentialOption(option, spec.credentials)
@@ -312,6 +498,7 @@ export function compileModelService(
       targets.add(target);
       endpoints.set(route.endpoint, {
         id: route.endpoint,
+        ...(endpoint.title && { title: endpoint.title, ...localized('titles', endpoint.i18n) }),
         baseUrl,
         aliases,
         credentials,
@@ -320,18 +507,22 @@ export function compileModelService(
       const setup = route.setup;
       if (setup && (!endpoint.title || !isSetupLanguageProtocol(route.protocol)))
         fail('Expected a titled language setup preset in ' + where);
-      const { retryParameterRefusalModels: _retry, ...chatWire } = route.wire ?? {};
+      const { retryParameterRefusalModels: _retry, authentication, ...chatWire } = route.wire ?? {};
       if (
         route.wire &&
         (modality !== 'language' ||
+          (authentication !== undefined &&
+            (authentication !== 'bearer' || route.protocol !== 'anthropic.messages' || adapter)) ||
           (Object.keys(chatWire).length && route.protocol !== 'openai.chat'))
       )
         fail('Expected chat wire options only on an OpenAI chat route in ' + where);
-      routes.push({
+      const registered: RegisteredModelServiceRoute = {
         id: routeId,
         baseUrl,
         protocol: route.protocol,
         operations: route.operations,
+        ...(route.operationSchemas && { operationSchemas: route.operationSchemas }),
+        ...(adapter && { adapter: adapter.declaration }),
         ...(route.wire && { wire: route.wire }),
         modelService: {
           id,
@@ -348,7 +539,9 @@ export function compileModelService(
               ...setup
             }
           })
-      });
+      };
+      if (adapter) adapterSources.set(registered, adapter.source);
+      routes.push(registered);
     }
   }
   const service = {

@@ -11,13 +11,17 @@ import { useMobileForm } from '../../shared/hooks/useMobileForm';
 export function AccountSubmenu({
   label,
   icon,
+  detail,
   open,
   onOpenChange,
+  onActivate,
   children
 }: {
   label: string;
   icon: ReactNode;
+  detail?: string;
   open: boolean;
+  onActivate?: () => void;
   onOpenChange: (open: boolean) => void;
   children: ReactNode;
 }) {
@@ -43,11 +47,15 @@ export function AccountSubmenu({
       aria-haspopup="menu"
       aria-expanded={open}
       aria-controls={open ? id : undefined}
-      onClick={() => onOpenChange(compact ? !open : true)}
+      onClick={onActivate ?? (() => onOpenChange(compact ? !open : true))}
       onKeyDown={(event) => {
         if (['ArrowRight', 'Enter', ' '].includes(event.key)) {
           event.preventDefault();
           event.stopPropagation();
+          if (onActivate && event.key !== 'ArrowRight') {
+            onActivate();
+            return;
+          }
           enterWithKeyboard.current = true;
           onOpenChange(true);
           if (open && panel.current) focusPanel(panel.current);
@@ -58,6 +66,7 @@ export function AccountSubmenu({
     >
       {icon}
       <span>{label}</span>
+      {detail && <small aria-hidden>{detail}</small>}
       <ChevronRight className="workspace-submenu-chevron" size={16} aria-hidden />
     </SidebarMenuButton>
   );
@@ -102,6 +111,7 @@ export function AccountSubmenu({
           align={{ offset: [6, 0], overflow: { adjustX: true, adjustY: true, shiftY: true } }}
           mouseLeaveDelay={0.18}
           arrow={false}
+          fresh
           destroyOnHidden
           getPopupContainer={(node) => node.parentElement!}
           content={content}

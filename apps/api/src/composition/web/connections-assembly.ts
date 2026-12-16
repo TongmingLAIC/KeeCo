@@ -39,11 +39,12 @@ import {
   createSecretInputAuthMethod,
   WEB_HOST_FACTS
 } from '@keeco/plugins/connections';
-import { createWebDeviceLinkPlugin } from '@keeco/plugins/device-link';
 import { createFeishuAppAuthMethod, createFeishuPlugin } from '@keeco/plugins/feishu';
 import { createGiteeProviderPlugin } from '@keeco/plugins/gitee';
 import { createGithubProviderPlugin } from '@keeco/plugins/github';
 import { SqlHandoffStore } from '@keeco/plugins/sessions';
+import { createStarmapPlugin, starmapPackage } from '@keeco/plugins/starmap';
+import { createWebDeviceLinkPlugin } from '@keeco/plugins/starmap/host';
 import { RepositorySubmissions } from '@keeco/repository-hosting';
 import type { AppConfig } from '@keeco/config';
 import { pgTransaction, postgresEngine, type createPool } from '@keeco/storage';
@@ -65,6 +66,7 @@ type RuntimePluginControls = Awaited<ReturnType<typeof openRuntimePluginControls
 export interface ConnectionsPlaneDeps {
   readonly pool: Pool | null;
   readonly runtime: PlatformRuntime;
+  readonly standardPluginsAvailable: boolean;
   readonly secretsBox: ModelCatalogCore['secretsBox'];
   readonly nativePluginAdmission: WebPluginAdmission | null;
   readonly deviceTrustForPrincipal: IdentityAssembly['deviceTrustForPrincipal'];
@@ -123,16 +125,6 @@ export interface ConnectorProvidersAssembly {
   readonly connectorTarget: ConnectorToolTarget;
 }
 
-/**
- * Connections and device-trust plane (EC-06b): the durable pairing registry /
- * device-credential authority / sealed outbound registry in ONE PG object,
- * the cloud handoff stores, the authorization port + host facts + egress +
- * connections host mounts, the auth methods and the device-link plugin. The
- * connector providers (github/gitee/feishu) and the connector tool target
- * mount separately so the project repository hosts keep their original
- * position between the two phases. Missing credentials or database leave
- * every surface honestly unmounted — no in-memory credential fallback.
- */
 export async function assembleConnectionsPlane(
   deps: ConnectionsPlaneDeps
 ): Promise<ConnectionsPlaneAssembly> {
@@ -167,7 +159,8 @@ export async function assembleConnectionsPlane(
         ...(secretsBox ? { outboundSealer: new SecretsBoxOutboundSealer(secretsBox) } : {}),
         principalEngine: postgresEngine(pool),
         pairingAdmission: async (accountId) => {
-          if (!nativePluginAdmission) throw new PluginUnavailableError();
+          if (!nativePluginAdmission || !credentialStore || !accountIdentity)
+            throw new PluginUnavailableError();
           const admitted = await nativePluginAdmission.devicePairing(accountId);
           // The admission lock and the pairing write commit in one transaction.
           return (work) =>
@@ -348,18 +341,17 @@ export async function assembleConnectionsPlane(
       })
     });
   }
-  // The device connector reads live Cordis state through the SAME port; it
-  // is mounted only where an account authority can resolve the presented
-  // token — otherwise the list would be an always-empty fabrication. It also
-  // declares `inject: ['connections']`, so it can only mount where the
-  // connections host above exists (i.e. with a credential store).
-  if (credentialStore && deviceTrust && accountIdentity)
+  const device =
+    credentialStore && deviceTrust && accountIdentity
+      ? createWebDeviceLinkPlugin(
+          deviceTrust,
+          async (token) => (await accountIdentity.resolve(token))?.authentication.accountId ?? null
+        )
+      : null;
+  if (device || deps.standardPluginsAvailable)
     await runtime.composition.mount({
-      name: '@keeco/plugins/device-link',
-      plugin: createWebDeviceLinkPlugin(
-        deviceTrust,
-        async (token) => (await accountIdentity!.resolve(token))?.authentication.accountId ?? null
-      )
+      name: starmapPackage,
+      plugin: createStarmapPlugin(device ? { device } : {})
     });
   return {
     deviceTrust,

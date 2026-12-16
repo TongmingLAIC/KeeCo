@@ -3,9 +3,8 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { copyTextToClipboard as copyText } from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
-import { App, Alert, Button, Card, Skeleton, Typography } from '@keeco/components/basic';
+import { App, Alert, Button, Card, Skeleton } from '@keeco/components/basic';
 import {
-  BookOpen,
   Bot,
   Code2,
   Copy,
@@ -38,8 +37,6 @@ import openclawTutorial from './coding-agent-docs/openclaw.md?raw';
 import otherTutorial from './coding-agent-docs/other.md?raw';
 import qoderTutorial from './coding-agent-docs/qoder.md?raw';
 import traeTutorial from './coding-agent-docs/trae.md?raw';
-
-const { Text } = Typography;
 
 type CodingAgentDocKey =
   | 'config'
@@ -77,7 +74,7 @@ const DOC_ANTHROPIC_GATEWAY_PATH = '/api/gateway/anthropic';
 const DOC_FALLBACK_PLATFORM_ORIGIN = 'https://gateway.example.org';
 const DOC_API_KEY_ENV_NAME = 'KEECO_MAAS_API_KEY';
 const DOC_API_KEY_ENV_REF = '$KEECO_MAAS_API_KEY';
-const DOC_API_KEY_PLACEHOLDER = '<your-coding-agent-api-key>';
+const DOC_API_KEY_PLACEHOLDER = '<your-api-key>';
 const DOC_MODEL_PLACEHOLDER = '<authorized-model-id>';
 const DOC_CLAUDE_MODEL_PLACEHOLDER = '<authorized-model-id>';
 export const CODING_AGENT_CONFIG_ANCHOR = 'coding-agent-config';
@@ -215,8 +212,8 @@ export default function CodingAgentPage() {
   );
   const activeKey = normalizeCodingAgentSection(section);
   const codingUsage = useMemo(
-    () => aggregateCodingAgentUsage(usageQuery.data?.byApplication),
-    [usageQuery.data?.byApplication]
+    () => aggregateKeyUsage(usageQuery.data?.byApiKey),
+    [usageQuery.data?.byApiKey]
   );
 
   useEffect(() => {
@@ -433,38 +430,20 @@ function CodingAgentConfig({
     <section id={CODING_AGENT_CONFIG_ANCHOR} className="coding-agent-config-card">
       <h1>{interfaceCopy('API Key 与用量')}</h1>
       <section id={CODING_AGENT_API_KEYS_ANCHOR} className="coding-agent-key-panel">
-        <div className="coding-agent-key-table-head">
-          <span className="maas-card-title">
-            <KeyRound size={17} />
-            API Keys
-          </span>
-          <div className="coding-agent-key-actions">
-            <Button
-              className="maas-action-button"
-              icon={<BookOpen size={14} />}
-              href="/docs/app/coding-agent"
-            >
-              {interfaceCopy('配置文档')}
-            </Button>
-            <Button
-              className="maas-action-button maas-action-primary"
-              icon={<KeyRound size={14} />}
-              onClick={() => navigate(PROFILE_API_KEYS_PATH)}
-            >
-              {interfaceCopy('前往个人中心')}
-            </Button>
-          </div>
+        <h2>{interfaceCopy('接入 Coding 工具')}</h2>
+        <p className="maas-card-description">
+          {interfaceCopy('在个人中心创建 API Key，选择需要调用的模型。')}
+        </p>
+        <div className="coding-agent-key-actions">
+          <Button type="primary" onClick={() => navigate(PROFILE_API_KEYS_PATH)}>
+            {interfaceCopy('前往个人中心')}
+          </Button>
+          <Button href="/docs/app/coding-agent">{interfaceCopy('配置文档')}</Button>
         </div>
-
-        <Text className="maas-card-description" type="secondary">
-          {interfaceCopy('API Key 由个人中心管理，新建时选择用途「接入 Coding 工具」。')}
-        </Text>
       </section>
 
       <section className="coding-agent-usage-panel">
-        <div>
-          <strong>{interfaceCopy('本结算周期 Coding Agent 用量')}</strong>
-        </div>
+        <h2>{interfaceCopy('本结算周期 API Key 用量')}</h2>
         {usageLoading ? (
           <div className="coding-agent-usage-skeleton" aria-busy="true" role="status">
             {Array.from({ length: 3 }).map((_, index) => (
@@ -476,7 +455,7 @@ function CodingAgentConfig({
         ) : (
           <div className="coding-agent-usage-grid">
             <Metric label={interfaceCopy('请求数')} value={usage.requestCount} />
-            <Metric label="Token" value={formatTokens(usage.totalTokens)} />
+            <Metric label={interfaceCopy('Token 用量')} value={formatTokens(usage.totalTokens)} />
             <Metric
               label={interfaceCopy('费用')}
               value={formatCostByCurrency(usage.costByCurrency, usage.costCents)}
@@ -768,7 +747,7 @@ function Metric({ label, value }: { label: string; value: string | number }) {
   );
 }
 
-function aggregateCodingAgentUsage(items?: UsageBreakdown[]): UsageTotalsLite {
+function aggregateKeyUsage(items?: UsageBreakdown[]): UsageTotalsLite {
   const out: UsageTotalsLite = {
     requestCount: 0,
     totalTokens: 0,
@@ -777,7 +756,6 @@ function aggregateCodingAgentUsage(items?: UsageBreakdown[]): UsageTotalsLite {
   };
   const costs = new Map<string, number>();
   for (const item of items ?? []) {
-    if (item.label !== 'coding_agent' && item.id !== 'coding_agent') continue;
     out.requestCount += item.requestCount;
     out.totalTokens += item.totalTokens;
     out.costCents += item.costCents;
@@ -851,8 +829,7 @@ env_key = "${DOC_API_KEY_ENV_NAME}"
 wire_api = "responses"
 
 	# Codex CLI 0.142.5 posts to:
-	responses_url = "${baseUrl}/responses"
-	# Usage and request traces are attributed to app_kind=coding_agent.`;
+	responses_url = "${baseUrl}/responses"`;
     case 'claude-code':
       return `# ${displayBrandName} / ${doc.name}
 provider: anthropic-messages-compatible
@@ -963,7 +940,7 @@ Supports streaming: true`;
       return `${common}
 
 # Generic OpenAI-compatible client
-Authorization: Bearer <your-coding-agent-api-key>
+Authorization: Bearer <your-api-key>
 GET ${baseUrl}/models
 POST ${baseUrl}/chat/completions
 body.model: ${DOC_MODEL_PLACEHOLDER}

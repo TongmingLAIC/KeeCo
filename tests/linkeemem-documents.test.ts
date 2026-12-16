@@ -61,10 +61,23 @@ it('offers only complete read views for partially admitted tool catalogs', () =>
     createExperience: false,
     saveSkill: false
   });
+  expect(scoped('dream_status').evolutionStatus).toBeUndefined();
+  expect(scoped('db_query_sql', 'db_list_tables', 'dream_status').evolutionStatus).toBe(true);
+  const summary = { enabled: false, configured: false, pendingSessions: 0, pendingMaterials: 2 };
+  expect(projectLibraryContent('evolutionStatus', { ...summary, profile: 'private' })).toEqual({
+    view: 'evolutionStatus',
+    ...summary
+  });
   expect(scoped('graph_schema', 'graph_search_entities', 'graph_neighbors').sections).toEqual([
     'graph'
   ]);
   expect(scoped('kb_list_documents', 'kb_search').sections).toEqual(['passages']);
+  expect(scoped('kb_list_documents', 'kb_search').documentIndex).toBeUndefined();
+  expect(scoped('kb_list_documents', 'kb_search', 'kb_count').documentIndex).toBe(true);
+  expect(projectLibraryContent('documentIndex', { chunks: 0, profile: 'private' })).toEqual({
+    view: 'documentIndex',
+    chunks: 0
+  });
   expect(scoped('kb_list_documents', 'raw_file_read')).toMatchObject({
     sections: ['passages'],
     readDocuments: true,

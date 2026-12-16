@@ -101,33 +101,35 @@ export function PinnedSessions({
       {visiblePins.some((id) => !rows[id]) && (
         <SidebarLoading label={interfaceCopy('读取置顶会话…')} />
       )}
-      {visiblePins.map((id) => {
-        const session = rows[id]?.session;
-        if (!session) return null;
-        return (
-          <SessionProjectMenu key={id} session={session}>
-            <BrowserActivityRow sessionId={id}>
-              <SidebarLink
-                draggable={false}
-                className="sess-history-entry"
-                to={`/session/${encodeURIComponent(id)}`}
-                onClick={onOpen}
-                aria-current={id === activeId ? 'page' : undefined}
-              >
-                <Pin size={14} />
-                <NativeAgentBadge
-                  iconOnly
-                  fallback={session.scheduledTask ? 'automation' : 'keeco'}
-                  source={session.externalAgent}
-                />
-                <SessionHistoryLabel session={session} />
-                <SessionActivityIndicator sessionId={session.id} />
-                {session.lifecycle === 'archived' ? <small>{interfaceCopy('归档')}</small> : null}
-              </SidebarLink>
-            </BrowserActivityRow>
-          </SessionProjectMenu>
-        );
-      })}
+      <div className="sess-history-list">
+        {visiblePins.map((id) => {
+          const session = rows[id]?.session;
+          if (!session) return null;
+          return (
+            <SessionProjectMenu key={id} session={session}>
+              <BrowserActivityRow sessionId={id}>
+                <SidebarLink
+                  draggable={false}
+                  className="sess-history-entry"
+                  to={`/session/${encodeURIComponent(id)}`}
+                  onClick={onOpen}
+                  aria-current={id === activeId ? 'page' : undefined}
+                >
+                  <Pin size={14} />
+                  <NativeAgentBadge
+                    iconOnly
+                    fallback={session.scheduledTask ? 'automation' : 'keeco'}
+                    source={session.externalAgent}
+                  />
+                  <SessionHistoryLabel session={session} />
+                  <SessionActivityIndicator sessionId={session.id} />
+                  {session.lifecycle === 'archived' ? <small>{interfaceCopy('归档')}</small> : null}
+                </SidebarLink>
+              </BrowserActivityRow>
+            </SessionProjectMenu>
+          );
+        })}
+      </div>
       {unavailable.length > 0 && (
         <Disclosure className="sess-unavailable-pins">
           <Disclosure.Summary>{interfaceCopy('管理无法读取的置顶会话')}</Disclosure.Summary>

@@ -1,0 +1,60 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: notification-access
+  version: 1.0.0
+  icon: icon.svg
+  title: 系统通知
+  description: 读取通知栏里别的应用发来的通知：来源应用、标题和正文。要你先在系统设置里给 KeeCo 打开“通知使用权”，每次读取还要你在手机上确认。通知里的验证码不会交给智能体。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: System notifications
+      description: 'Reads notifications other apps have posted to the notification shade: the app, the title and the text. You first turn on notification access for KeeCo in system settings, and confirm each read on the phone. Verification codes in notifications are never handed to the agent.'
+  tags:
+    zh-CN:
+      - 系统通知
+    en:
+      - System notifications
+spec:
+  patches:
+    insert:
+      - id: keeco-system-notification-access
+        name: '@keeco/plugins/notification-access'
+  platforms: [android]
+  operations:
+    systemNotifications.read:
+      kind: application
+      entry: keeco-system-notification-access
+      version: 1.0.0
+      title: 读取系统通知
+
+      description: 列出通知栏里现有的通知，每次读取都由你在手机上确认。
+
+      operation: systemNotifications.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/systemNotifications.read
+      permissions:
+        device:
+          resourceType: device
+          action: systemNotifications.read
+    apps.read:
+      kind: application
+      entry: keeco-system-notification-access
+      version: 1.0.0
+      title: 列出已安装的应用
+
+      description: 列出手机上装了哪些应用，供你在本页选择读取哪些应用的通知。智能体不能调用。
+
+      operation: apps.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/apps.read
+      permissions:
+        device:
+          resourceType: device
+          action: apps.read

@@ -3,8 +3,8 @@ import {
   PeerSessionCreateInputSchema,
   PeerSessionCreateResultSchema,
   PeerSessionResponseSchema,
-  peerSessionLiveRunSchema,
-  peerSessionProjectSchema,
+  peerSessionComposerSchema,
+  peerSessionOverviewSchema,
   omitRetiredKeeGrantFields,
   type PeerSessionDirectoryGroup
 } from '@keeco/contracts';
@@ -24,17 +24,12 @@ const directorySchema = z.preprocess(
     accountId: z.uuidv7(),
     sourceDeviceId: z.uuidv7(),
     accountPairingId: z.uuidv7().optional(),
+    composer: peerSessionComposerSchema.optional(),
     canCreateSession: z.boolean().optional(),
     nextCursor: z.string().min(1).max(256).nullable().optional(),
     sessions: z
       .array(
-        z.strictObject({
-          id: z.uuidv7(),
-          title: z.string(),
-          lifecycle: z.string(),
-          updatedAt: z.string(),
-          project: peerSessionProjectSchema.optional(),
-          liveRun: peerSessionLiveRunSchema.optional(),
+        peerSessionOverviewSchema.safeExtend({
           pairingId: z.uuidv7(),
           grantId: z.uuidv7(),
           actions: z.array(
@@ -179,18 +174,33 @@ export class ConnectedPeerSessions {
     cursor?: string,
     includeContext = false
   ) {
-    const read = (context: boolean) => {
+    const read = (context: boolean, composer = false) => {
       const query = new URLSearchParams({
         scope: 'account',
-        ...(context ? { context: 'true' } : {}),
+        ...(context ? { context: 'true', metadata: 'true' } : {}),
+        ...(composer ? { composer: 'true' } : {}),
         ...(cursor ? { cursor } : {})
       });
       return this.call(connection, '/api/v1/device-resources/sessions?' + query, {
         targetDeviceId: connection.instanceId
       }).then((body) => directorySchema.parse(body));
     };
+    const overview = async () => {
+      if (!cursor) {
+        try {
+          return await read(true, true);
+        } catch (error) {
+          if (!(
+            error instanceof z.ZodError ||
+            (error instanceof PeerTrustError && [400, 413].includes(error.statusCode))
+          ))
+            throw error;
+        }
+      }
+      return read(true);
+    };
     const result = includeContext
-      ? await read(true).catch((error: unknown) => {
+      ? await overview().catch((error: unknown) => {
           if (
             error instanceof z.ZodError ||
             (error instanceof PeerTrustError &&
@@ -204,6 +214,8 @@ export class ConnectedPeerSessions {
       result.deviceId !== connection.instanceId ||
       result.accountId !== connection.accountId ||
       result.sourceDeviceId !== connection.deviceId ||
+      (!result.accountPairingId &&
+        (result.composer || result.sessions.some((session) => session.scheduledTask))) ||
       (result.accountPairingId &&
         result.sessions.some(
           (session) =>
@@ -251,6 +263,8 @@ export class ConnectedPeerSessions {
         const result = await this.readDirectory(connection, selection.cursor, true);
         group.sessions = result.sessions;
         if (result.accountPairingId) group.pairingId = result.accountPairingId;
+        if (result.accountPairingId && !selection.cursor && result.composer)
+          group.composer = result.composer;
         if (result.accountPairingId && result.canCreateSession) group.canCreateSession = true;
         if (result.nextCursor) group.nextCursor = result.nextCursor;
         group.sessionsState = result.sessions.length
@@ -299,8 +313,12 @@ export class ConnectedPeerSessions {
     const request = PeerSessionCreateInputSchema.parse(input);
     const connection = await this.pairingConnection(accountId, request.deviceId, request.pairingId);
     if (!connection) return null;
-    const directory = await this.readDirectory(connection);
-    if (directory.accountPairingId !== request.pairingId || !directory.canCreateSession)
+    const directory = await this.readDirectory(connection, undefined, !!request.projectId);
+    if (
+      directory.accountPairingId !== request.pairingId ||
+      !directory.canCreateSession ||
+      (request.projectId && !directory.composer?.projectCreation)
+    )
       throw new PeerTrustError('peer_resource_denied');
     return PeerSessionCreateResultSchema.parse(
       await this.call(connection, '/api/v1/device-resources/sessions-create', {

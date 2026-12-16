@@ -1112,7 +1112,7 @@ export function sheetFillPatternImage(
   pattern: string | undefined
 ): { image: string; size?: string } | undefined {
   if (!pattern || pattern === 'solid') return undefined;
-  const stroke = 'rgba(0, 0, 0, 0.28)';
+  const stroke = 'rgba(0, 0, 0, 0.28)'; // token-exempt: Excel pattern ink must match the printed sheet across app themes.
   switch (pattern) {
     case 'gray125':
     case 'gray0625':

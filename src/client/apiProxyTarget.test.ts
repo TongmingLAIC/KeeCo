@@ -1,6 +1,7 @@
+import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
-import { createServer } from 'vite';
-import { describe, expect, it } from 'vitest';
+import { createServer, loadConfigFromFile } from 'vite';
+import { describe, expect, it, vi } from 'vitest';
 import {
   allowHttpDevelopmentSessionCookies,
   localDevelopmentEntryPlugin,
@@ -12,7 +13,9 @@ describe('personal-local development entry', () => {
     const server = await createServer({
       configFile: false,
       plugins: [localDevelopmentEntryPlugin(hostOrigin)],
-      server: { middlewareMode: true, hmr: false },
+      // HTML-only probes must leave the running workspace's dependency cache intact.
+      optimizeDeps: { noDiscovery: true },
+      server: { middlewareMode: true, hmr: false, watch: null },
       appType: 'custom'
     });
     try {
@@ -38,6 +41,20 @@ describe('personal-local development entry', () => {
       await server.close();
     }
   }
+
+  it('reloads the dev resolver when workspace exports change', async ({ onTestFinished }) => {
+    const root = import.meta.dirname;
+    vi.stubEnv('KEECO_DEV_API_CONFIG', resolve(root, '../../config/example.yaml'));
+    onTestFinished(() => vi.unstubAllEnvs());
+    const config = await loadConfigFromFile(
+      { command: 'serve', mode: 'development' },
+      resolve(root, 'vite.config.ts')
+    );
+    const watched = config?.dependencies.map((file) => resolve(file));
+    for (const name of ['plugins', 'contracts']) {
+      expect(watched).toContain(resolve(root, '../../packages', name, 'package.json'));
+    }
+  });
 
   it('opens the host browser origin from the Vite port while preserving navigation', async () => {
     expect(

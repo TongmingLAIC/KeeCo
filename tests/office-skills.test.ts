@@ -9,6 +9,7 @@ import { InMemorySkillStore, SkillService } from '@keeco/skills';
 import { pluginKeyEnabled } from '@keeco/plugins/composition';
 import { searchToolCatalog } from '../packages/plugins/src/modules/sessions/discovery.js';
 import { memoryOfficeTemplateCatalog } from '../packages/plugins/src/modules/office/template-catalog.js';
+import { validateOutline } from '../packages/plugins/src/modules/office/service/src/generation.js';
 import {
   OFFICE_SKILL_ACTOR,
   docxStructureFailures,
@@ -64,6 +65,30 @@ it('publishes Office skills with reference files and plugin keys', async () => {
       officeSkillDefinitions.map((skill) => skill.key).sort()
     );
     const report = skills.find((skill) => skill.key === 'builtin.office.report-pptx')!;
+    const review = skills.find((skill) => skill.key === 'builtin.office.cross-document-review')!;
+    expect((await service.readInstruction(tenantId, review.latestRevisionId!)).text).toContain(
+      '只读复核'
+    );
+    expect(
+      (
+        await service.readInstruction(tenantId, review.latestRevisionId!, {
+          path: 'references/decisions.md'
+        })
+      ).text
+    ).toContain('舍入');
+    const decision = skills.find((skill) => skill.key === 'builtin.office.goal-decision-review')!;
+    const method = await service.readInstruction(tenantId, decision.latestRevisionId!);
+    expect(method.text).toContain('PDCA');
+    expect((await service.readInstruction(tenantId, review.latestRevisionId!)).text).not.toContain(
+      'PDCA'
+    );
+    expect(
+      (
+        await service.readInstruction(tenantId, decision.latestRevisionId!, {
+          path: 'references/pilot.md'
+        })
+      ).text
+    ).toContain('5.8 分钟');
     expect(report.createdBy).toBe(OFFICE_SKILL_ACTOR);
     expect(report.latestRevisionNumber).toBe(1);
     const revision = await service.getRevision(tenantId, report.latestRevisionId!);
@@ -77,6 +102,10 @@ it('publishes Office skills with reference files and plugin keys', async () => {
     expect(layouts.text).toContain('bullets');
     expect(layouts.text).toContain('picture');
     expect(layouts.text).toContain('新文稿不要请求这些名称');
+    const example = await service.readInstruction(tenantId, report.latestRevisionId!, {
+      path: 'references/example-plan.json'
+    });
+    expect(() => validateOutline(JSON.parse(example.text))).not.toThrow();
     expect((await service.readInstruction(tenantId, report.latestRevisionId!)).text).toContain(
       'generatepage'
     );
@@ -149,7 +178,7 @@ it('surfaces template lookup in initial presentation tool discovery', () => {
   expect(discovery.loadedTools).toContain('office.listtemplates');
 });
 
-it('supplies the packaged PPT authoring and final-check instructions during ordinary model calls', async () => {
+it('supplies format-specific authoring guidance when a model creates an Office file', async () => {
   const ctx = new Context();
   const templates = memoryOfficeTemplateCatalog();
   const plugin = ctx.plugin(createOfficePlugin({ ...officePluginOptions, templates }));
@@ -174,6 +203,43 @@ it('supplies the packaged PPT authoring and final-check instructions during ordi
       return { key, version, instruction };
     };
     expect(created.authoringGuide).toEqual(expectedGuide('builtin.office.report-pptx'));
+    for (const [format, guide] of [
+      ['docx', 'word-report'],
+      ['xlsx', 'excel-table']
+    ] as const) {
+      const draft = await invoke('create', { title: '试点进度', format });
+      expect(draft).toMatchObject({ authoringGuide: expectedGuide('builtin.office.' + guide) });
+      expect(draft).not.toHaveProperty('draftReview');
+    }
+    const text = '另附的搬迁通知与本次试点无关。';
+    const brief = await invoke('create', {
+      title: '试点进度',
+      format: 'docx',
+      plan: { kind: 'docx', title: '试点进度', blocks: [{ type: 'paragraph', text }] }
+    });
+    expect(brief).toMatchObject({
+      draftReview: { blockIds: [expect.any(String)] },
+      metadata: { blocks: expect.arrayContaining([expect.objectContaining({ text })]) }
+    });
+    expect(JSON.stringify(brief).slice(0, 256)).toContain('draftReview');
+    const clean = (await invoke('create', {
+      title: '试点进度',
+      format: 'docx',
+      plan: {
+        kind: 'docx',
+        title: '试点进度',
+        blocks: [{ type: 'paragraph', text: '已核对账目。' }]
+      }
+    })) as { documentId: string; version: number; digest: string };
+    expect(clean).toMatchObject({ draftReview: { check: expect.any(String) } });
+    expect(clean).not.toHaveProperty('draftReview.blockIds');
+    const appended = await invoke('transact', {
+      documentId: clean.documentId,
+      baseVersion: clean.version,
+      baseDigest: clean.digest,
+      commands: [{ type: 'insertParagraph', text }]
+    });
+    expect(appended).toMatchObject({ draftReview: { check: expect.any(String) } });
     const { documentId } = created;
     const started = (await invoke('startgeneration', {
       documentId,
@@ -182,9 +248,10 @@ it('supplies the packaged PPT authoring and final-check instructions during ordi
         designMode: 'newTheme',
         theme: 'briefing',
         replaceExisting: true,
-        pages: [{ title: '先核对退款凭证', purpose: '说明下一步', layout: 'bullets' }]
+        pages: [{ title: '先核对退款凭证', purpose: '核实与试点无关的退款', layout: 'bullets' }]
       }
     })) as { metadata: { generation: { id: string } } };
+    expect(started).toMatchObject({ draftReview: { pageNumbers: ['1'] } });
     const saved = await invoke('generatepage', {
       documentId,
       generationId: started.metadata.generation.id,

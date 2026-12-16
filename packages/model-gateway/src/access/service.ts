@@ -1,3 +1,4 @@
+import type { SecretsBox } from '@keeco/secrets';
 import { randomBytes } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import type { GatewayApiKeyStore } from './port.js';
@@ -6,27 +7,26 @@ import {
   CURRENT_HASH_SCHEME,
   GatewayKeyError,
   type GatewayApiKeyRecord,
-  type GatewayApiKeyView,
-  type GatewayKeyPurpose
+  type GatewayApiKeyView
 } from './types.js';
 
 export { hashGatewayToken } from './hashing.js';
 
-/**
- * Gateway key lifecycle (P09; P01c extends it for service-account-bound
- * keys and legacy hash schemes). Mirrors the legacy scheme's essentials:
- * versioned hash with direct lookup, masked preview for display,
- * expiry/revocation/rotation, verification-only legacy schemes with a
- * compare-and-swap upgrade on first successful use (legacy v1→v2 parity,
- * generalized: any legacy scheme upgrades to CURRENT).
- *
- * Differences from legacy are deliberate: plain `rotate` replaces the hash
- * atomically on the row (the legacy CAS window is not needed for a
- * single-writer admin action) and — like the legacy personal-key SQL —
- * refuses to touch keys bound to a service account, which rotate through
- * the governed path with an overlap window (governed.ts). Plaintext is
- * returned exactly once, in the create/rotate response.
- */
+type KeyBinding = Pick<
+  GatewayApiKeyRecord,
+  'tenantId' | 'id' | 'ownerAccountId' | 'serviceAccountId'
+>;
+export function gatewayKeyContext(key: KeyBinding): Uint8Array {
+  return new TextEncoder().encode(
+    JSON.stringify([
+      'gateway_api_keys',
+      key.tenantId,
+      key.id,
+      key.ownerAccountId ?? null,
+      key.serviceAccountId ?? null
+    ])
+  );
+}
 
 const TOKEN_PREFIX = 'lkdg_';
 
@@ -39,9 +39,9 @@ function previewOf(token: string): string {
 }
 
 export function toGatewayKeyView(record: GatewayApiKeyRecord): GatewayApiKeyView {
-  const { tokenHash, ...view } = record;
-  void tokenHash; // the hash never leaves the store boundary
-  return view;
+  const { tokenHash, tokenCiphertext, ...view } = record;
+  void tokenHash;
+  return { ...view, recoverable: Boolean(tokenCiphertext) };
 }
 
 export interface CreateGatewayKeyInput {
@@ -53,7 +53,7 @@ export interface CreateGatewayKeyInput {
   readonly expiresAt?: string | null;
   /** P01c: bind to an identity service account (governed path only). */
   readonly serviceAccountId?: string | null;
-  readonly purpose?: GatewayKeyPurpose;
+  readonly ownerAccountId?: string;
 }
 
 /**
@@ -67,6 +67,7 @@ export interface GatewayServiceAccountReader {
 }
 
 export interface GatewayKeyServiceOptions {
+  readonly secrets?: SecretsBox | null;
   readonly now?: () => Date;
   readonly accounts?: GatewayServiceAccountReader | null;
   /** ≥32-byte legacy deployment pepper, or null when none is configured. */
@@ -83,11 +84,15 @@ export class GatewayKeyService {
 
   constructor(
     private readonly store: GatewayApiKeyStore,
-    options: GatewayKeyServiceOptions = {}
+    private readonly options: GatewayKeyServiceOptions = {}
   ) {
     this.now = options.now ?? (() => new Date());
     this.accounts = options.accounts ?? null;
     this.legacyPepper = options.legacyPepper ?? null;
+  }
+
+  get canSeal() {
+    return !!this.options.secrets;
   }
 
   get closed(): boolean {
@@ -124,14 +129,13 @@ export class GatewayKeyService {
     }
   }
 
-  /** Returns the view plus the plaintext token — shown once, then lost. */
   async create(input: CreateGatewayKeyInput): Promise<{ key: GatewayApiKeyView; token: string }> {
     return this.track(async () => {
       const token = generateToken();
       const now = this.now().toISOString();
-      const purpose = input.purpose ?? 'general';
+      const id = newEntityId();
       const record: GatewayApiKeyRecord = {
-        id: newEntityId(),
+        id,
         tenantId: input.tenantId,
         userId: input.userId ?? null,
         name: input.name,
@@ -145,8 +149,9 @@ export class GatewayKeyService {
         createdAt: now,
         updatedAt: now,
         serviceAccountId: input.serviceAccountId ?? null,
-        purpose,
-        appKind: purpose === 'coding_agent' ? 'coding_agent' : 'api_key',
+        ownerAccountId: input.ownerAccountId ?? null,
+        tokenCiphertext:
+          this.options.secrets?.encrypt(token, gatewayKeyContext({ ...input, id })) ?? null,
         rotationDueAt: null,
         replacementKeyId: null,
         hashScheme: CURRENT_HASH_SCHEME
@@ -264,35 +269,73 @@ export class GatewayKeyService {
     });
   }
 
+  async copy(
+    tenantId: string,
+    id: string,
+    owner: { accountId: string } | { serviceAccountId: string }
+  ): Promise<string> {
+    return this.track(async () => {
+      const key = await this.store.findById(tenantId, id);
+      if (
+        !key ||
+        ('accountId' in owner
+          ? !!key.serviceAccountId || !owner.accountId || key.ownerAccountId !== owner.accountId
+          : !owner.serviceAccountId || key.serviceAccountId !== owner.serviceAccountId)
+      )
+        throw new GatewayKeyError('gateway_key_not_found', 'API Key 不存在');
+      this.assertUsable(key, this.now());
+      await this.assertAccountAlive(key);
+      if (!key.tokenCiphertext || !this.options.secrets)
+        throw new GatewayKeyError('gateway_key_unavailable', '密钥无法取回，请重新创建');
+      try {
+        const token = this.options.secrets.decrypt(key.tokenCiphertext, gatewayKeyContext(key));
+        if (hashGatewayToken(token) === key.tokenHash) return token;
+      } catch {
+        /* Do not expose keyring details. */
+      }
+      throw new GatewayKeyError('gateway_key_unavailable', '无法读取密钥，请联系管理员');
+    });
+  }
+
   async revoke(tenantId: string, id: string): Promise<GatewayApiKeyView> {
     return this.track(async () => {
       const record = await this.requirePersonalKey(tenantId, id);
       const now = this.now().toISOString();
-      await this.store.update(tenantId, id, { status: 'revoked', revokedAt: now, updatedAt: now });
-      return toGatewayKeyView({ ...record, status: 'revoked', revokedAt: now, updatedAt: now });
+      await this.store.update(tenantId, id, {
+        status: 'revoked',
+        tokenCiphertext: null,
+        revokedAt: now,
+        updatedAt: now
+      });
+      return toGatewayKeyView({
+        ...record,
+        status: 'revoked',
+        tokenCiphertext: null,
+        revokedAt: now,
+        updatedAt: now
+      });
     });
   }
 
-  /**
-   * Replace the secret in place: same key id/scopes, new token. The old token
-   * stops authenticating as soon as the update commits. Returns the new
-   * plaintext exactly once. Service-account-bound keys are not personal:
-   * they rotate through the governed overlap path (governed.ts), so this
-   * port reports them as not found exactly like the legacy self-key SQL.
-   */
+  /** Personal keys rotate in place. Only governed service keys allow overlap. */
   async rotate(tenantId: string, id: string): Promise<{ key: GatewayApiKeyView; token: string }> {
     return this.track(async () => {
       const record = await this.requirePersonalKey(tenantId, id);
+      this.assertUsable(record, this.now());
       const token = generateToken();
       const now = this.now().toISOString();
       const next: GatewayApiKeyRecord = {
         ...record,
+        tokenCiphertext: this.options.secrets?.encrypt(token, gatewayKeyContext(record)) ?? null,
+        hashScheme: CURRENT_HASH_SCHEME,
         tokenHash: hashGatewayToken(token),
         tokenPreview: previewOf(token),
         updatedAt: now
       };
       await this.store.update(tenantId, id, {
         tokenHash: next.tokenHash,
+        tokenCiphertext: next.tokenCiphertext ?? null,
+        hashScheme: CURRENT_HASH_SCHEME,
         tokenPreview: next.tokenPreview,
         updatedAt: now
       });
@@ -300,8 +343,10 @@ export class GatewayKeyService {
     });
   }
 
-  async list(tenantId: string): Promise<GatewayApiKeyView[]> {
-    return this.track(async () => (await this.store.list(tenantId)).map(toGatewayKeyView));
+  async list(tenantId: string, ownerAccountId?: string): Promise<GatewayApiKeyView[]> {
+    return this.track(async () =>
+      (await this.store.list(tenantId, ownerAccountId)).map(toGatewayKeyView)
+    );
   }
 
   /**

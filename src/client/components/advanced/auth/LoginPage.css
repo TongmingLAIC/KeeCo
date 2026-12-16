@@ -1366,3 +1366,91 @@
     animation: none !important;
   }
 }
+
+.tm-login-dialog-title {
+  margin: 0 0 var(--keeco-space-4);
+  color: var(--tm-login-card-heading);
+  font-size: var(--keeco-font-title);
+  font-weight: var(--keeco-weight-strong);
+}
+.tm-login-screen--dialog .tm-login-mode-tabs {
+  display: inline-flex;
+  width: auto;
+  padding: 0;
+  background: transparent;
+  border: none;
+  gap: var(--keeco-space-2);
+  margin-bottom: var(--keeco-space-5);
+}
+.tm-login-screen--dialog .tm-login-mode-tab.ant-btn {
+  padding-inline: var(--keeco-space-4);
+  min-height: 36px;
+  border-radius: var(--keeco-radius-sm);
+  color: var(--tm-login-card-muted);
+  white-space: nowrap;
+}
+.tm-login-screen--dialog .tm-login-mode-tab.ant-btn.is-active {
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary-on-soft);
+  box-shadow: none;
+}
+.tm-login-screen--dialog .tm-login-form .ant-form-item {
+  margin-bottom: var(--keeco-space-4);
+}
+.tm-login-screen--dialog .tm-login-options {
+  padding-top: var(--keeco-space-4);
+  border-top: 1px solid var(--tm-login-card-split);
+  margin-bottom: var(--keeco-space-6);
+  gap: var(--keeco-space-4);
+}
+.tm-login-remember {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  justify-content: space-between;
+  gap: var(--keeco-space-3);
+  color: var(--tm-login-card-muted);
+  cursor: pointer;
+}
+.tm-login-screen--dialog .tm-login-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--keeco-space-3);
+}
+.tm-login-screen--dialog .tm-login-actions .ant-btn {
+  min-width: 80px;
+}
+.tm-login-screen--dialog .tm-login-actions .ant-btn-primary {
+  min-width: 100px;
+}
+@media (min-width: 768px) {
+  .tm-login-screen--dialog .tm-login-form .ant-form-item-label {
+    flex-basis: 26%;
+  }
+}
+
+.tm-login-screen--dialog .tm-login-language-button {
+  position: static;
+  display: flex;
+  margin: var(--keeco-space-2) auto 0;
+  color: var(--keeco-color-text-secondary);
+}
+.tm-login-authorization {
+  margin-block: var(--keeco-space-4) 0;
+}
+.tm-login-authorization > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--keeco-space-3);
+  padding-block: var(--keeco-space-3);
+}
+.tm-login-authorization > div + div {
+  border-top: 1px solid var(--keeco-color-split);
+}
+.tm-login-authorization dt {
+  color: var(--keeco-color-text-secondary);
+}
+.tm-login-authorization dd {
+  margin: 0;
+  font-weight: var(--keeco-weight-medium);
+}

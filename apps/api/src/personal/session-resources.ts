@@ -250,7 +250,9 @@ export async function composeSessionResources(d: HostServicesScope) {
     later.whiteboardMaterial.read(actor, id, () =>
       later.meetingAudio.read(actor, id, () => personalArtifactRead(actor, id, action))
     );
-  const validateMeetingModelContext = async (run: import('@keeco/agent-runtime').RunRecord) => {
+  const validateMeetingModelContext = async (
+    run: Pick<import('@keeco/agent-runtime').RunRecord, 'tenantId' | 'input'>
+  ) => {
     if (!run.input.sessionContext?.sections.some(isMeetingContextSection)) return;
     const actor = await actorResolution.resolve();
     if (
@@ -264,7 +266,7 @@ export async function composeSessionResources(d: HostServicesScope) {
     await meeting.validateContext({ ...actor, ownerId: actor.ownerId }, run.input.sessionContext);
   };
   const guardSessionModelInputs = async <T>(
-    run: import('@keeco/agent-runtime').RunRecord,
+    run: import('@keeco/agent-runtime').RunInputSnapshot,
     task: () => Promise<T>
   ): Promise<T> => {
     if (!run.input.sessionContext) return d.database.withReadConsumerGuard(task);

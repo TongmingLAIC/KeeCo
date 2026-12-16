@@ -9,6 +9,7 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SecretsAccess } from '@keeco/secrets';
 import {
+  PeerTrustError,
   openSqliteLocalOwnerStore,
   openSqliteAccountConnections,
   openSqliteDeviceTrustStore,
@@ -16,12 +17,20 @@ import {
 } from '@keeco/identity';
 import {
   PeerConnectionsService,
+  PeerConnectionsCore,
+  PeerRelayTransport,
+  generatePeerCertificate,
+  readPeerCertificate,
   PeerRelayHub,
   PeerRelayClient,
   peerTlsRequest
 } from '@keeco/connections';
 import { RTCIceTransport } from 'werift';
 import type { PeerConnectionsStatus } from '@keeco/contracts';
+import { verifyConnectionInstance } from '@keeco/execution-plane/portable';
+import { mobilePeerPlatform } from '../apps/mobile/host/peer-platform.js';
+import { mobileRelaySocketFactory } from '../apps/mobile/host/mobile-relay.js';
+import { nativeSockets } from './helpers/mobile-relay-sockets.js';
 import { LocalPeerRelay } from '../apps/api/src/local-peer-relay.js';
 import { SecretsAccessOutboundSealer } from '../apps/api/src/outbound-enrollment.js';
 
@@ -71,7 +80,8 @@ async function world() {
 async function host(
   server: Awaited<ReturnType<typeof world>>,
   label: string,
-  hasInterface = false
+  hasInterface = false,
+  phone?: ReturnType<typeof nativeSockets>
 ) {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-remote-isolated-'));
   const db = await SqliteDatabase.open(join(directory, 'identity.sqlite'));
@@ -83,7 +93,7 @@ async function host(
   });
   const sealer = new SecretsAccessOutboundSealer(secrets);
   const accounts = await openSqliteLocalOwnerStore(db, {
-    sessionTtlMs: 86400000,
+    sessionTtlMs: 48 * 3600_000,
     deviceName: label,
     sealer
   });
@@ -120,26 +130,80 @@ async function host(
     sha256Hex: (text) => createHash('sha256').update(text).digest('hex'),
     randomUrlSafeToken: () => randomBytes(32).toString('base64url')
   });
-  let service: PeerConnectionsService;
-  let relay: LocalPeerRelay;
+  let service: PeerConnectionsCore;
+  let relay: PeerRelayTransport;
+  let native: ReturnType<typeof mobilePeerPlatform> | undefined;
+  const addresses = () =>
+    hasInterface
+      ? [
+          {
+            interfaceName: 'isolated',
+            address: '127.0.0.1',
+            cidr: '127.0.0.1/8',
+            family: 'IPv4' as const,
+            internal: false,
+            discoveryAvailable: true
+          }
+        ]
+      : [];
   const start = async () => {
-    service = new PeerConnectionsService(trust, {
-      addresses: () =>
-        hasInterface
-          ? [
-              {
-                interfaceName: 'isolated',
-                address: '127.0.0.1',
-                cidr: '127.0.0.1/8',
-                family: 'IPv4',
-                internal: false,
-                discoveryAvailable: true
-              }
-            ]
-          : []
-    });
-    await service.ensureIdentity(token, label);
-    relay = new LocalPeerRelay({ peer: service, credentials, links });
+    if (phone) {
+      await trust.ensureLocal(token, label, generatePeerCertificate);
+      const events: unknown[] = [];
+      let sequence = 0;
+      native = mobilePeerPlatform({
+        call(operation, raw) {
+          const input = JSON.parse(raw);
+          switch (operation) {
+            case 'capabilities':
+              return JSON.stringify({ value: { relayTls: true } });
+            case 'addresses':
+              if (!hasInterface) throw new Error('Wi-Fi unavailable');
+              return JSON.stringify({ value: addresses() });
+            case 'certificate-read':
+              return JSON.stringify({ value: readPeerCertificate(input.certificate) });
+            case 'poll':
+              return JSON.stringify({ value: events.splice(0) });
+            case 'close':
+              return JSON.stringify({ value: true });
+            case 'request':
+            case 'request-channel': {
+              if (operation === 'request' && !hasInterface) throw new Error('Wi-Fi unavailable');
+              const id = ++sequence;
+              const socket =
+                operation === 'request-channel' ? phone.channel(input.socketId) : undefined;
+              void peerTlsRequest({ ...input, socket }).then(
+                (value) => events.push({ kind: 'result', id, value }),
+                (error) =>
+                  events.push({ kind: 'error', id, code: error.code, status: error.statusCode })
+              );
+              return JSON.stringify({ value: id });
+            }
+            default:
+              throw new Error('unexpected phone transport: ' + operation);
+          }
+        }
+      });
+      service = new PeerConnectionsCore(
+        native.platform,
+        trust,
+        native.network,
+        undefined,
+        undefined,
+        { clientOnly: true }
+      );
+      relay = new PeerRelayTransport({
+        peer: service,
+        credentials,
+        links,
+        verifyInstance: verifyConnectionInstance,
+        socketFactory: mobileRelaySocketFactory(phone.facility)
+      });
+    } else {
+      service = new PeerConnectionsService(trust, { addresses });
+      await service.ensureIdentity(token, label);
+      relay = new LocalPeerRelay({ peer: service, credentials, links });
+    }
     service.attachTransport(relay);
     await service.restore();
     await relay.refresh();
@@ -147,6 +211,7 @@ async function host(
   await start();
   cleanup.push(async () => {
     await service.close();
+    native?.close();
     await db.close();
     await rm(directory, { recursive: true, force: true });
   });
@@ -157,6 +222,9 @@ async function host(
     deviceId,
     deviceKey,
     links,
+    leaveLan() {
+      hasInterface = false;
+    },
     get service() {
       return service;
     },
@@ -166,8 +234,10 @@ async function host(
     command: <T = unknown>(action: string, input: unknown = {}) =>
       service.command(token, action, input) as Promise<T>,
     status: () => service.command(token, 'status') as Promise<PeerConnectionsStatus>,
-    async restart() {
+    async restart(offlineMs = 0) {
       await service.close();
+      native?.close();
+      clock += offlineMs;
       await start();
     },
     async advance(ms: number) {
@@ -176,6 +246,74 @@ async function host(
     }
   };
 }
+
+async function grantStatus(computer: Awaited<ReturnType<typeof host>>, pairingId: string) {
+  const resourceId = (await computer.status()).device!.deviceId;
+  await computer.command('grant', {
+    pairingId,
+    resourceId,
+    action: 'device.status.read',
+    purpose: '设备状态',
+    ttlSeconds: 7200
+  });
+  return resourceId;
+}
+
+it('lets an outbound-only phone join by QR over a relay, renew after suspension and stop access', async () => {
+  const server = await world();
+  const computer = await host(server, '家里的电脑');
+  const sockets = nativeSockets();
+  const phone = await host(server, '手机', false, sockets);
+  const consent = { ttlSeconds: 3600, autoRenew: true };
+  const connectionId = phone.connection.id;
+  expect(await phone.status()).toMatchObject({
+    clientOnly: true,
+    remoteAvailable: true,
+    directAvailable: false,
+    listener: 'off'
+  });
+  await expect(phone.command('remote-invite', { connectionId, ...consent })).rejects.toThrow(
+    'peer_operation_unavailable'
+  );
+  const { qrCode } = await computer.command<{ qrCode: string }>('remote-invite', {
+    connectionId: computer.connection.id,
+    ...consent
+  });
+  const input = { code: qrCode, connectionId };
+  expect(await phone.command('preview', input)).toMatchObject({
+    remote: true,
+    label: '家里的电脑'
+  });
+  const { pairingId } = await phone.command<{ pairingId: string }>('remote-join', {
+    ...input,
+    ...consent
+  });
+  await computer.command('decide', { pairingId, approve: true });
+  await phone.command('sync', { pairingId });
+  expect((await phone.status()).pairs[0]).toMatchObject({
+    state: 'paired',
+    networkMutualAutoRenew: true,
+    grants: []
+  });
+  await expect(phone.command('inspect', { pairingId })).rejects.toThrow('peer_grant_unavailable');
+  const resourceId = await grantStatus(computer, pairingId);
+  sockets.loseNetworkOnNextWrite();
+  expect(await phone.command('inspect', { pairingId })).toMatchObject({ deviceId: resourceId });
+  await phone.restart(3601_000);
+  await computer.advance(3601_000);
+  expect(await phone.command('inspect', { pairingId })).toMatchObject({ deviceId: resourceId });
+  expect((await phone.status()).pairs[0]?.connection?.path).toBe('wss-relay');
+  expect(sockets.extraPolls).toEqual([]);
+  expect(server.packets.join('')).not.toContain('家里的电脑');
+  await phone.command('remote-configure', {
+    pairingId,
+    connectionId: null,
+    ttlSeconds: 3600,
+    mode: 'relay-only'
+  });
+  await expect(phone.command('check-connection', { pairingId })).rejects.toThrow();
+}, 30000);
+
 it('pairs across an authenticated relay without any LAN interface, retains identity on restart and never grants resources implicitly', async () => {
   const server = await world(),
     a = await host(server, '家里的电脑'),
@@ -297,21 +435,360 @@ it('rejects bootstrap resource calls, canceled invitations, expired consent and 
   ).rejects.toThrow();
 }, 40000);
 
-it('delivers remote revocation over a restricted control channel and rejects resource traffic afterwards', async () => {
+async function approvedHosts(autoRenew = false, phone?: ReturnType<typeof nativeSockets>) {
   const server = await world(),
     a = await host(server, 'A'),
-    b = await host(server, 'B');
+    b = await host(server, 'B', false, phone);
   const invitation = await a.command<{ code: string }>('remote-invite', {
     connectionId: a.connection.id,
+    ...(autoRenew ? { autoRenew } : {}),
     ttlSeconds: 3600
   });
   const { pairingId } = await b.command<{ pairingId: string }>('remote-join', {
     code: invitation.code,
     connectionId: b.connection.id,
+    ...(autoRenew ? { autoRenew } : {}),
     ttlSeconds: 3600
   });
   await a.command('decide', { pairingId, approve: true });
+  return { server, a, b, pairingId, invitation };
+}
+
+async function pairedHosts(autoRenew = false, phone?: ReturnType<typeof nativeSockets>) {
+  const peers = await approvedHosts(autoRenew, phone);
+  await peers.b.command('sync', { pairingId: peers.pairingId });
+  return peers;
+}
+
+async function enableAutoRenew(peer: Awaited<ReturnType<typeof host>>, pairingId: string) {
+  await peer.command('remote-configure', {
+    pairingId,
+    connectionId: peer.connection.id,
+    ttlSeconds: 3600,
+    mode: 'relay-only',
+    autoRenew: true
+  });
+}
+
+it('renews a mutually approved relay after a day offline and stops when either peer disables it', async () => {
+  const { a, b, pairingId } = await pairedHosts();
+  for (const peer of [a, b]) await enableAutoRenew(peer, pairingId);
+  for (const peer of [a, b])
+    expect((await peer.status()).pairs[0]).toMatchObject({
+      networkAutoRenew: true,
+      networkMutualAutoRenew: true
+    });
+  for (const peer of [a, b]) await peer.restart(25 * 3600_000);
+  expect(await b.command('check-connection', { pairingId })).toEqual({ label: 'A' });
+  for (const peer of [a, b]) {
+    const pair = (await peer.status()).pairs[0]!;
+    expect(pair).toMatchObject({ id: pairingId, state: 'paired', grants: [] });
+    const remainingMs =
+      Date.parse(pair.relayRoutes![0]!.expiresAt) - Date.parse(await peer.trust.time());
+    expect(remainingMs).toBeGreaterThan(0);
+    expect(remainingMs).toBeLessThanOrEqual(3600_000);
+  }
+  await expect(b.command('inspect', { pairingId })).rejects.toThrow('peer_grant_unavailable');
+  await a.command('remote-configure', { pairingId, connectionId: null, ttlSeconds: 3600 });
+  await a.restart();
+  for (const peer of [a, b])
+    await expect(peer.command('check-connection', { pairingId })).rejects.toThrow();
+}, 30000);
+
+it('keeps the invitation short-lived and can revoke a renewable pair after its route expires', async () => {
+  const { a, b, pairingId, invitation } = await pairedHosts(true);
+  const code = JSON.parse(Buffer.from(invitation.code, 'base64url').toString());
+  expect(code.relay).not.toHaveProperty('autoRenew');
+  expect(Date.parse(code.expiresAt) - Date.parse(await a.trust.time())).toBe(600_000);
+  for (const peer of [a, b]) {
+    expect((await peer.status()).pairs[0]?.networkMutualAutoRenew).toBe(true);
+    await peer.advance(3601_000);
+  }
+  const pair = await b.trust.pair(pairingId);
+  await expect(b.relay.connect(pair)).rejects.toThrow('peer_relay_unavailable');
+  const keys = await b.trust.key(pair.localDeviceId);
+  const socket = await b.relay.connect(pair, true);
+  try {
+    await expect(
+      peerTlsRequest({
+        socket,
+        endpoint: 'https://127.0.0.1:1',
+        certificate: keys.device.certificate,
+        privateKey: keys.privateKey,
+        peerCertificate: pair.peerCertificate,
+        path: '/v1/hello',
+        body: { version: 1 }
+      })
+    ).rejects.toThrow('peer_resource_denied');
+  } finally {
+    socket.destroy();
+  }
+  await b.command('revoke', { pairingId });
+  for (const peer of [a, b]) {
+    expect((await peer.status()).pairs[0]).toMatchObject({
+      state: 'revoked',
+      revocationPending: false,
+      networkMutualAutoRenew: false
+    });
+  }
+}, 30000);
+
+async function pairedLanHosts(phone?: ReturnType<typeof nativeSockets>) {
+  const server = await world();
+  const a = await host(server, 'A', true);
+  const b = await host(server, 'B', true, phone);
+  const settings = { interfaceName: 'isolated', address: '127.0.0.1', port: 0 };
+  for (const peer of [a, b])
+    await peer.command('configure', {
+      ...settings,
+      label: peer === a ? 'A' : 'B',
+      enabled: true
+    });
+  const { code } = await a.command<{ code: string }>('invite');
+  const { pairingId } = await b.command<{ pairingId: string }>('join', { code });
+  await a.command('decide', { pairingId, approve: true });
   await b.command('sync', { pairingId });
+  return { a, b, pairingId, settings };
+}
+
+it('keeps the original LAN failure for a phone without an approved relay route', async () => {
+  const { b, pairingId } = await pairedLanHosts(nativeSockets());
+  const failure = new PeerTrustError('peer_tls_connection_failed', 503);
+  const request = vi.spyOn(b.service.platform, 'request').mockRejectedValueOnce(failure);
+  try {
+    await expect(b.command('check-connection', { pairingId })).rejects.toBe(failure);
+    expect((await b.status()).pairs[0]?.connection?.error).toBe(failure.code);
+  } finally {
+    request.mockRestore();
+  }
+});
+
+it.each(['desktop', 'phone'])(
+  'upgrades a local %s pairing to a renewable relay before leaving the LAN',
+  async (device) => {
+    const { a, b, pairingId, settings } = await pairedLanHosts(
+      device === 'phone' ? nativeSockets() : undefined
+    );
+    for (const peer of [a, b]) await enableAutoRenew(peer, pairingId);
+    for (const peer of [a, b]) {
+      expect((await peer.status()).pairs[0]?.networkMutualAutoRenew).toBe(true);
+      if (device === 'phone' && peer === b) peer.leaveLan();
+      else
+        await peer.command('configure', {
+          ...settings,
+          label: peer === a ? 'A' : 'B',
+          enabled: false
+        });
+      await peer.advance(3601_000);
+    }
+    await b.command('check-connection', { pairingId });
+    expect((await b.status()).pairs[0]?.connection?.path).toBe('wss-relay');
+  },
+  30000
+);
+
+it.each(['stopped relay', 'LAN'])(
+  'uses a fresh QR to reconnect a phone with a %s pairing without changing its grants',
+  async (source) => {
+    const { a, b, pairingId } =
+      source === 'LAN'
+        ? await pairedLanHosts(nativeSockets())
+        : await pairedHosts(true, nativeSockets());
+    const ref = { pairingId };
+    const deviceId = await grantStatus(a, pairingId);
+    const grants = (await a.status()).pairs[0]!.grants;
+    expect(grants).toHaveLength(1);
+    if (source === 'LAN') b.leaveLan();
+    else {
+      for (const peer of [a, b])
+        await peer.command('remote-configure', { ...ref, connectionId: null, ttlSeconds: 3600 });
+    }
+    await expect(b.command('check-connection', ref)).rejects.toThrow();
+    const consent = { ttlSeconds: 3600, autoRenew: true };
+    const { qrCode } = await a.command<{ qrCode: string }>('remote-invite', {
+      connectionId: a.connection.id,
+      ...consent
+    });
+    const joined = await b.command('remote-join', {
+      code: qrCode,
+      connectionId: b.connection.id,
+      ...consent
+    });
+    expect(joined).toMatchObject(ref);
+    expect(await b.command('inspect', ref)).toMatchObject({ deviceId });
+    for (const peer of [a, b])
+      expect((await peer.status()).pairs).toMatchObject([
+        { id: pairingId, state: 'paired', acknowledged: true, networkMutualAutoRenew: true }
+      ]);
+    expect((await a.status()).pairs[0]!.grants).toEqual(grants);
+    expect((await b.status()).pairs[0]!.connection?.path).toBe('wss-relay');
+    await expect(
+      b.command('preview', { code: qrCode, connectionId: b.connection.id })
+    ).rejects.toThrow();
+  },
+  30000
+);
+
+it('fences old codes at stop without canceling another phone’s invitation', async () => {
+  const { server, a, b, pairingId } = await pairedHosts(true, nativeSockets());
+  const { qrCode } = await a.command<{ qrCode: string }>('remote-invite', {
+    connectionId: a.connection.id,
+    ttlSeconds: 900
+  });
+  await a.command('remote-configure', { pairingId, connectionId: null, ttlSeconds: 3600 });
+  await expect(
+    b.command('remote-join', { code: qrCode, connectionId: b.connection.id, ttlSeconds: 900 })
+  ).rejects.toThrow('peer_invitation_unavailable');
+  expect((await a.status()).pairs[0]).toMatchObject({ networkStopped: true, relayRoutes: [] });
+  const other = await host(server, 'C', false, nativeSockets());
+  const ref = await other.command('remote-join', {
+    code: qrCode,
+    connectionId: other.connection.id,
+    ttlSeconds: 900
+  });
+  expect(ref).toHaveProperty('pairingId');
+  expect((await other.status()).pairs[0]?.state).toBe('pending');
+}, 30000);
+
+it('requires each side to opt in again after both stopped the relay', async () => {
+  const { a, b, pairingId } = await pairedHosts(true, nativeSockets());
+  for (const peer of [a, b])
+    await peer.command('remote-configure', { pairingId, connectionId: null, ttlSeconds: 3600 });
+  await enableAutoRenew(b, pairingId);
+  expect((await b.status()).pairs[0]).toMatchObject({ networkNegotiating: true, relayRoutes: [] });
+  await enableAutoRenew(a, pairingId);
+  expect(await b.command('check-connection', { pairingId })).toEqual({ label: 'A' });
+  for (const peer of [a, b])
+    expect((await peer.status()).pairs[0]).toMatchObject({
+      networkNegotiating: false,
+      networkMutualAutoRenew: true
+    });
+}, 40000);
+
+it('lets a phone re-enable its stopped relay while the desktop still permits it', async () => {
+  const { a, b, pairingId } = await pairedHosts(true, nativeSockets());
+  await b.command('remote-configure', { pairingId, connectionId: null, ttlSeconds: 3600 });
+  await expect(b.command('check-connection', { pairingId })).rejects.toThrow();
+  await enableAutoRenew(b, pairingId);
+  expect(await b.command('check-connection', { pairingId })).toEqual({ label: 'A' });
+  for (const peer of [a, b])
+    expect((await peer.status()).pairs[0]?.networkMutualAutoRenew).toBe(true);
+}, 30000);
+
+it('negotiates a relay when the phone opts in before the desktop on the LAN', async () => {
+  const { a, b, pairingId } = await pairedLanHosts(nativeSockets());
+  await enableAutoRenew(b, pairingId);
+  expect((await b.status()).pairs[0]?.networkMutualAutoRenew).toBe(false);
+  expect(await b.command('check-connection', { pairingId })).toEqual({ label: 'A' });
+  expect((await b.status()).pairs[0]).toMatchObject({
+    networkNegotiating: true,
+    connection: { path: 'lan' }
+  });
+  await enableAutoRenew(a, pairingId);
+  expect(await b.command('check-connection', { pairingId })).toEqual({ label: 'A' });
+  b.leaveLan();
+  expect(await b.command('check-connection', { pairingId })).toEqual({ label: 'A' });
+  expect((await b.status()).pairs[0]).toMatchObject({
+    networkMutualAutoRenew: true,
+    connection: { path: 'wss-relay' }
+  });
+}, 30000);
+
+it.each([false, true])(
+  'recovers an interrupted renewal exchange (phone sleeps first=%s)',
+  async (sleepFirst) => {
+    const { a, b, pairingId } = await approvedHosts(true, nativeSockets());
+    const platform = b.service.platform;
+    const original = platform.request.bind(platform);
+    const request = vi.spyOn(platform, 'request').mockImplementation(async (input) => {
+      if (input.path === '/v1/transports/network')
+        throw new PeerTrustError('peer_tls_connection_failed', 503);
+      return original(input);
+    });
+    try {
+      await b.command('sync', { pairingId });
+      expect(request).toHaveBeenCalledWith(
+        expect.objectContaining({ path: '/v1/transports/network' })
+      );
+      expect((await b.status()).pairs[0]).toMatchObject({
+        acknowledged: true,
+        networkMutualAutoRenew: false
+      });
+    } finally {
+      request.mockRestore();
+    }
+    if (!sleepFirst) {
+      await b.command('check-connection', { pairingId });
+      for (const peer of [a, b])
+        expect((await peer.status()).pairs[0]?.networkMutualAutoRenew).toBe(true);
+    }
+    await b.restart(3601_000);
+    await a.advance(3601_000);
+    expect(await b.command('check-connection', { pairingId })).toEqual({ label: 'A' });
+    for (const peer of [a, b])
+      expect((await peer.status()).pairs[0]?.networkMutualAutoRenew).toBe(true);
+  },
+  30000
+);
+
+it('lets a phone retrieve desktop revocation and closes access to a granted resource', async () => {
+  const { a, b, pairingId } = await pairedHosts(true, nativeSockets());
+  const ref = { pairingId };
+  const deviceId = await grantStatus(a, pairingId);
+  expect(await b.command('inspect', ref)).toMatchObject({ deviceId });
+  await a.command('revoke', ref);
+  await b.restart(601_000);
+  await a.advance(601_000);
+  expect(await b.command('sync', ref)).toMatchObject({ state: 'revoked' });
+  expect((await a.status()).pairs[0]).toMatchObject({ state: 'revoked', revocationPending: false });
+  expect((await b.status()).pairs[0]).toMatchObject({ id: pairingId, state: 'revoked' });
+  await expect(b.command('inspect', ref)).rejects.toThrow('peer_not_authorized');
+}, 30000);
+
+it('resumes an approved phone after invitation expiry without allowing a new join', async () => {
+  const { server, a, b, pairingId, invitation } = await approvedHosts(true, nativeSockets());
+  await b.restart(601_000);
+  await a.advance(601_000);
+  const other = await host(server, 'C', false, nativeSockets());
+  await other.advance(601_000);
+  await expect(
+    other.command('remote-join', {
+      code: invitation.code,
+      connectionId: other.connection.id,
+      ttlSeconds: 3600
+    })
+  ).rejects.toThrow('peer_invitation_expired');
+  expect((await other.status()).pairs).toEqual([]);
+  expect((await b.status()).pairs[0]).toMatchObject({ state: 'pending', awaitingReceipt: true });
+  expect(await b.command('sync', { pairingId })).toMatchObject({ state: 'paired' });
+  expect(await b.command('check-connection', { pairingId })).toEqual({ label: 'A' });
+  for (const peer of [a, b])
+    expect((await peer.status()).pairs).toMatchObject([
+      { id: pairingId, state: 'paired', acknowledged: true, networkMutualAutoRenew: true }
+    ]);
+}, 30000);
+
+it('honors the shorter temporary permission when only one peer enables renewal', async () => {
+  const { a, b, pairingId } = await pairedHosts();
+  await a.command('remote-configure', {
+    pairingId,
+    connectionId: a.connection.id,
+    ttlSeconds: 900,
+    mode: 'relay-only'
+  });
+  await enableAutoRenew(b, pairingId);
+  expect((await b.status()).pairs[0]).toMatchObject({
+    networkAutoRenew: true,
+    networkMutualAutoRenew: false,
+    networkExpiresAt: (await a.status()).pairs[0]!.networkExpiresAt
+  });
+  expect(await b.command('check-connection', { pairingId })).toEqual({ label: 'A' });
+  for (const peer of [a, b]) await peer.advance(901_000);
+  await expect(b.command('check-connection', { pairingId })).rejects.toThrow();
+}, 30000);
+
+it('delivers remote revocation over a restricted control channel and rejects resource traffic afterwards', async () => {
+  const { a, b, pairingId } = await pairedHosts();
   await b.command('revoke', { pairingId });
   expect((await b.status()).pairs[0]).toMatchObject({ state: 'revoked', revocationPending: false });
   expect((await a.status()).pairs[0]).toMatchObject({ state: 'revoked', revocationPending: false });
@@ -368,20 +845,7 @@ it('recovers the original pairing after the real request succeeded but its recei
 }, 30000);
 
 it('persists relay-only consent and reports the actual encrypted route without starting ICE', async () => {
-  const server = await world(),
-    a = await host(server, 'A'),
-    b = await host(server, 'B');
-  const invitation = await a.command<{ code: string }>('remote-invite', {
-    connectionId: a.connection.id,
-    ttlSeconds: 3600
-  });
-  const { pairingId } = await b.command<{ pairingId: string }>('remote-join', {
-    code: invitation.code,
-    connectionId: b.connection.id,
-    ttlSeconds: 3600
-  });
-  await a.command('decide', { pairingId, approve: true });
-  await b.command('sync', { pairingId });
+  const { b, pairingId, invitation } = await pairedHosts();
   await b.command('remote-configure', {
     pairingId,
     connectionId: b.connection.id,

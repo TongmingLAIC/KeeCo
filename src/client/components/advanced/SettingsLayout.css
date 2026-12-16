@@ -21,12 +21,22 @@
 .settings-layout-sidebar {
   display: flex;
   flex-direction: column;
-  gap: var(--keeco-space-4);
+  gap: calc(var(--keeco-space-3) + 2px);
   min-height: 0;
   min-width: 0;
-  padding: var(--keeco-space-6) var(--keeco-space-4) var(--keeco-space-4);
-  border-right: 1px solid var(--keeco-color-split);
-  background: var(--keeco-color-bg-container);
+  padding: calc(var(--keeco-space-5) + 2px) calc(var(--keeco-space-4) - 1px) var(--keeco-space-4);
+  border-inline-end: 1px solid var(--keeco-color-split);
+  padding-inline-end: calc(var(--keeco-space-4) - 2px);
+  background: var(--keeco-color-bg-layout);
+}
+.settings-layout-sidebar > .tm-search-input {
+  min-height: 38px;
+  width: calc(100% - 2px);
+  margin-inline: 1px;
+  gap: var(--keeco-space-1);
+}
+.settings-layout-sidebar input::placeholder {
+  color: var(--keeco-color-text-secondary);
 }
 .settings-layout-sidebar[hidden] {
   display: none;
@@ -39,21 +49,25 @@
 .settings-layout-group {
   display: grid;
   gap: 2px;
-  margin-bottom: var(--keeco-space-6);
+  margin-bottom: 2px;
 }
 .settings-layout-group h2 {
-  margin: 0 0 6px;
-  padding: 0 var(--keeco-space-3);
+  display: flex;
+  align-items: center;
+  min-height: 43px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 10px var(--keeco-space-3) 0;
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-caption);
-  font-weight: var(--keeco-weight-regular);
+  font-weight: var(--keeco-weight-medium);
 }
 .settings-layout-group a {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--keeco-space-3);
   min-height: 40px;
-  padding: var(--keeco-space-1) var(--keeco-space-3);
+  padding: var(--keeco-space-1) calc(var(--keeco-space-3) + 1px);
   border-radius: var(--keeco-radius-md);
   color: var(--keeco-color-text-body);
   text-decoration: none;
@@ -88,12 +102,10 @@
 .settings-layout-panel-inner {
   display: flex;
   flex-direction: column;
-  /* Reading width on a normal pane. A large pane keeps the page centered and
-     gives it more of the column, instead of a fixed strip in a wide margin. */
-  width: min(100%, max(var(--keeco-width-reading), 72%));
+  width: min(100%, var(--keeco-width-reading));
   margin-inline: auto;
   min-height: 100%;
-  padding: var(--keeco-page-padding) var(--keeco-workspace-inset);
+  padding: 0 var(--keeco-workspace-inset) var(--keeco-page-padding);
   box-sizing: border-box;
 }
 .settings-layout-heading {
@@ -104,12 +116,25 @@
   gap: var(--keeco-space-3) var(--keeco-space-5);
   margin-bottom: var(--keeco-space-5);
 }
-.settings-layout-heading h1 {
+.settings-layout:not([data-mobile-level])
+  :is(.settings-layout-heading, .capability-settings .keeco-page-header) {
+  padding-block: var(--keeco-space-5);
+  margin-bottom: var(--keeco-space-6);
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.settings-layout:not([data-mobile-level])[data-section='general'] .settings-layout-panel-inner {
+  width: min(100%, calc(var(--keeco-width-reading) + 2 * var(--keeco-workspace-inset)));
+}
+.settings-layout:not([data-mobile-level])[data-section='general'] .settings-layout-heading {
+  padding-block: var(--keeco-space-2) var(--keeco-space-3);
+  margin: 0;
+  border: 0;
+}
+.settings-layout .keeco-page-header h1 {
   margin: 0;
   font-size: var(--keeco-font-title);
   line-height: 1.4;
-  font-weight: var(--keeco-weight-medium);
-  letter-spacing: -0.025em;
+  font-weight: var(--keeco-weight-strong);
 }
 .settings-layout-toolbar:empty {
   display: none;
@@ -300,8 +325,15 @@
 .settings-layout-index .settings-layout-group a:active {
   color: var(--keeco-color-primary);
 }
+.settings-layout-index .settings-layout-group {
+  margin-bottom: var(--keeco-space-6);
+}
 .settings-layout-index .settings-layout-group h2 {
-  padding-inline: 0;
+  display: block;
+  min-height: 0;
+  padding: 0;
+  margin-bottom: 6px;
+  font-weight: var(--keeco-weight-regular);
 }
 .settings-layout-index .settings-layout-nav-label {
   flex: 1;

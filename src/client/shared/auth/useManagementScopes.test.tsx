@@ -14,7 +14,41 @@ const user: AuthUser = {
   roles: ['system_admin'],
   productSurface: 'web'
 };
-afterEach(() => vi.resetAllMocks());
+afterEach(() => {
+  vi.resetAllMocks();
+  vi.unstubAllGlobals();
+});
+
+it('broadcasts local changes once, verifies remote changes without echo and releases the channel', async () => {
+  const postMessage = vi.fn();
+  const close = vi.fn();
+  let channel!: BroadcastChannel;
+  vi.stubGlobal(
+    'BroadcastChannel',
+    class {
+      constructor() {
+        channel = this as unknown as BroadcastChannel;
+      }
+      postMessage = postMessage;
+      close = close;
+    }
+  );
+  vi.mocked(apiRequest).mockResolvedValue({ scopes: [] });
+  const view = renderHook(() => useManagementScopes(user));
+  await waitFor(() => expect(view.result.current.loading).toBe(false));
+  await act(async () => {
+    view.result.current.reload();
+  });
+  expect(postMessage).toHaveBeenCalledWith('changed');
+  await act(async () => {
+    channel.onmessage?.(new MessageEvent('message', { data: 'changed' }));
+  });
+  expect(postMessage).toHaveBeenCalledTimes(1);
+  expect(apiRequest).toHaveBeenCalledTimes(3);
+  view.unmount();
+  expect(channel.onmessage).toBeNull();
+  expect(close).toHaveBeenCalledTimes(1);
+});
 
 it('reads actual grants and clears them when authority is revoked', async () => {
   vi.mocked(apiRequest)

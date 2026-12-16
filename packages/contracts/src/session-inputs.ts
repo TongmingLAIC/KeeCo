@@ -1,11 +1,20 @@
 import { z } from 'zod';
 import { externalAgentSelectionSchema } from './external-agents.js';
 import { projectIdSchema } from './projects.js';
-import { sessionDocumentReferenceSchema } from './session-document.js';
+import { sessionDocumentReferencesSchema } from './session-document.js';
 import { sessionExecutionOptionsSchema } from './execution-options.js';
 import { sessionPluginSelectionSchema } from './session-plugins.js';
 import { sessionConnectorSelectionSchema } from './session-connectors.js';
 import { productSessionIdSchema, sessionRunRefSchema } from './session.js';
+
+export const sessionRecoveryRequestSchema = z.strictObject({
+  inputSeq: z.number().int().positive(),
+  expectedRevision: z.number().int().nonnegative(),
+  expectedControlRevision: z.number().int().nonnegative(),
+  expectedPolicyRevision: z.number().int().nonnegative(),
+  expectedEventHead: z.number().int().nonnegative()
+});
+export type SessionRecoveryRequest = z.infer<typeof sessionRecoveryRequestSchema>;
 
 export interface SessionSenderDevice {
   id: string;
@@ -182,7 +191,7 @@ export const sessionSubmissionRequestSchema = z
       )
       .max(16)
       .optional(),
-    documentReferences: z.array(sessionDocumentReferenceSchema).max(16).optional(),
+    documentReferences: sessionDocumentReferencesSchema.optional(),
     runtimeMode: z
       .strictObject({ id: z.string().min(1).max(200), revision: z.string().min(1).max(200) })
       .optional(),

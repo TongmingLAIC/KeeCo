@@ -837,15 +837,19 @@ export class SqlInteractionStore implements InteractionStore {
     );
   }
 
-  async expireLease(input: { leaseId: string; now: Date }): Promise<LeaseRecord | null> {
+  async expireLease(input: {
+    leaseId: string;
+    now: Date;
+    expectedDeadlineAt?: string;
+  }): Promise<LeaseRecord | null> {
     const now = input.now.toISOString();
     return this.engine.transact(async (tx) => {
       const lease = await one(
         tx,
         `UPDATE interaction_leases SET status = 'expired', revoked_reason = 'deadline-expired',
             revoked_at = ?
-          WHERE id = ? AND status = 'active' RETURNING *`,
-        [now, input.leaseId],
+          WHERE id = ? AND status = 'active' AND deadline_at = COALESCE(?, deadline_at) RETURNING *`,
+        [now, input.leaseId, input.expectedDeadlineAt ?? null],
         leaseOf
       );
       if (!lease) return null;

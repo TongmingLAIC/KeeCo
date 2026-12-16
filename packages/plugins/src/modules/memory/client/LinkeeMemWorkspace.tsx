@@ -149,30 +149,29 @@ function MemoryWorkspaceHome({ librariesOnly }: { librariesOnly: boolean }) {
     setParams(next, { state: location.state });
   };
   return (
-    <section className="memory-catalog memory-catalog-section">
+    <section
+      className={`memory-catalog memory-catalog-section${materials ? ' keeco-toolbar-options' : ''}`}
+      data-materials={materials || undefined}
+    >
       <header className="memory-heading">
-        {(!materials || !mobile) && (
+        {materials ? (
+          !mobile && <h1>{copy('记忆')}</h1>
+        ) : (
           <nav className="memory-library-path" aria-label={copy('记忆库路径')}>
             <ol>
               <li>
                 <Link
-                  to={
-                    materials
-                      ? '/files'
-                      : { pathname: '/market/plugins', search: location.state?.pluginCatalogSearch }
-                  }
+                  to={{ pathname: '/market/plugins', search: location.state?.pluginCatalogSearch }}
                 >
-                  {copy(materials ? '资料' : '插件')}
+                  {copy('插件')}
                 </Link>
               </li>
-              {!materials && (
-                <li>
-                  <ChevronRight size={14} aria-hidden />
-                  <Link to="/market/plugins?plugin=linkeemem" state={location.state}>
-                    LinkeeMem
-                  </Link>
-                </li>
-              )}
+              <li>
+                <ChevronRight size={14} aria-hidden />
+                <Link to="/market/plugins?plugin=linkeemem" state={location.state}>
+                  LinkeeMem
+                </Link>
+              </li>
               <li>
                 <ChevronRight size={14} aria-hidden />
                 <h1 aria-current="page">{copy('记忆库')}</h1>
@@ -180,14 +179,16 @@ function MemoryWorkspaceHome({ librariesOnly }: { librariesOnly: boolean }) {
             </ol>
           </nav>
         )}
-        {selected === 'memories' && connections.some((row) => !row.hostedMemory) && (
-          <Link
-            to={pluginMemoryLibraryHref(undefined, undefined, materials)}
-            state={location.state}
-          >
-            {copy('全部记忆库')}
-          </Link>
-        )}
+        {selected === 'memories' &&
+          supportsLibraries &&
+          (materials || connections.some((row) => !row.hostedMemory)) && (
+            <Link
+              to={pluginMemoryLibraryHref(undefined, undefined, materials)}
+              state={location.state}
+            >
+              {copy('全部记忆库')}
+            </Link>
+          )}
       </header>
       <ViewTabs
         appearance="pills"

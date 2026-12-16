@@ -14,7 +14,7 @@ import {
 import { enableProviderModels, enableProviderModelsSchema } from './enable-provider-models.js';
 import { isGatewayTtsProtocol } from './gateway-tts.js';
 import { registerModelVideoManagementRoutes } from './model-video-management.js';
-import { RouteError } from '@keeco/contracts/host-route';
+import { modelCatalogRouteFailure } from '@keeco/execution-plane/portable';
 import { mountHostRoutes, type HostRouteMount } from './host-routes.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest, RouteHandlerMethod } from 'fastify';
 import type { ModelGraphStore } from './storage/model-graph-store.js';
@@ -29,7 +29,8 @@ import type {
 import {
   CatalogError,
   authorizedModelRoutes,
-  availableModelsRoute,
+  defaultModelRoute,
+  invalidModelCatalogRequest,
   managedModelCatalogRoutes,
   modelCheckRoute,
   modelDiscoveryPayload,
@@ -40,7 +41,7 @@ import {
   grantCreateSchema,
   modelRouteCreateSchema,
   modelRouteUpdateSchema,
-  preferenceUpdateSchema,
+  modelPreferenceRoutes,
   personalModelConnectionCheckSchema
 } from '@keeco/model-gateway';
 
@@ -79,7 +80,10 @@ export interface ModelCatalogRouteOptions {
       displayName: import('@keeco/contracts').AssetText | null;
       available: boolean;
     }>;
-    saveDefault(actor: CatalogActor, identifier: string): Promise<void>;
+    saveDefault(
+      actor: CatalogActor,
+      identifier: string
+    ): Promise<import('@keeco/model-gateway').ModelPreferenceRecord>;
   };
   /**
    * Actor resolution is P01/P00 territory (session/token identity → tenant +
@@ -234,8 +238,8 @@ export function registerModelCatalogRoutes(
   const fixedQueries = new Map<string, Record<string, string>>([
     ...ownModelCatalogRoutes.map((route) => [route.path, { scope: 'own' }] as const),
     ...managedModelCatalogRoutes.map((route) => [route.path, {}] as const),
-    [availableModelsRoute.path, {}],
-    ['/api/v1/models/available', {}]
+    ...authorizedModelRoutes.map((route) => [route.path, {}] as const),
+    ...modelPreferenceRoutes.map((route) => [route.path, {}] as const)
   ]);
   // Runs before the source author is captured, so both see the mapped scope.
   app.addHook('preValidation', async (request, reply) => {
@@ -260,17 +264,13 @@ export function registerModelCatalogRoutes(
           : {})
       };
     },
-    invalid: () =>
-      new RouteError(400, 'modelhub_invalid_request', 'Request body failed validation'),
-    failure(error) {
-      if (error instanceof CatalogError)
-        return new RouteError(error.httpStatus, error.code, error.message);
-      throw error;
-    }
+    invalid: invalidModelCatalogRequest,
+    failure: modelCatalogRouteFailure
   };
   mountHostRoutes(app, ownModelCatalogRoutes, catalogMount);
   mountHostRoutes(app, managedModelCatalogRoutes, catalogMount);
   mountHostRoutes(app, authorizedModelRoutes, catalogMount);
+  mountHostRoutes(app, modelPreferenceRoutes, catalogMount);
 
   // ---- /api/v1/model-providers (tenant admin, platform scope) ----
 
@@ -313,30 +313,60 @@ export function registerModelCatalogRoutes(
   const providerIntrospection =
     (kind: 'interfaces' | 'models' | 'usage'): RouteHandlerMethod =>
     async (request, reply) => {
+      reply.header('cache-control', 'private, no-store');
+      const administration = request.method === 'POST' ? (request.body ?? null) : undefined;
+      if (administration !== undefined) {
+        request.body = undefined;
+        if (
+          Object.keys(request.query as QueryParams).some(
+            (key) => !['id', 'query', 'scope', 'enterpriseId', 'tenantId'].includes(key)
+          )
+        )
+          return invalidBody(request, reply);
+      }
       const who = await actor(request);
       if (who.managementScope === 'platform' && !requireAdmin(who, request, reply)) return reply;
       const id = requireQueryId(request, reply, 'id');
       if (!id) return reply;
-      reply.header('cache-control', 'private, no-store');
       if (kind === 'interfaces')
         return handle(request, reply, async () => ({
           data: await service.providerInterfaces(who, id)
         }));
       const queryId = requireQueryId(request, reply, 'query');
       if (!queryId) return reply;
+      const assertAuthorized = async () => {
+        const current = await actor(request);
+        if (
+          reply.raw.destroyed ||
+          current.userId !== who.userId ||
+          current.tenantId !== who.tenantId ||
+          current.managementScope !== who.managementScope ||
+          (current.managementScope === 'platform' && !current.admin)
+        )
+          throw new CatalogError('modelhub_unauthorized', 403, '查询授权已失效。');
+      };
       return handle(request, reply, async () => ({
-        data: await service.readProviderQuery(who, id, kind, queryId)
+        data: await service.readProviderQuery(
+          who,
+          id,
+          kind,
+          queryId,
+          administration,
+          assertAuthorized
+        )
       }));
     };
 
   for (const kind of ['interfaces', 'models', 'usage'] as const) {
     const handler = providerIntrospection(kind);
-    app.get(`/api/v1/model-providers/${kind}`, { preValidation: mapCatalogQuery() }, handler);
-    app.get(
-      `/api/self/v1/maas/providers/${kind}`,
-      { preValidation: mapCatalogQuery({ scope: 'own' }) },
-      handler
-    );
+    for (const [prefix, preValidation] of [
+      ['/api/v1/model-providers', mapCatalogQuery()],
+      ['/api/self/v1/maas/providers', mapCatalogQuery({ scope: 'own' })]
+    ] as const) {
+      const path = `${prefix}/${kind}`;
+      app.get(path, { preValidation }, handler);
+      if (kind !== 'interfaces') app.post(path, { preValidation, bodyLimit: 16 * 1024 }, handler);
+    }
   }
 
   registerArkConnectionRoutes(app, {
@@ -772,67 +802,18 @@ export function registerModelCatalogRoutes(
   app.get('/api/v1/models/detail', { preValidation: mapCatalogQuery() }, onGETModelsDetail);
   app.get('/api/self/v1/models/detail', { preValidation: mapCatalogQuery() }, onGETModelsDetail);
 
-  // Account default; legacy runtime preference routes below are compatibility aliases.
   mountHostRoutes(app, [modelCheckRoute], {
     async context(request): Promise<ModelCheckRouteContext> {
-      const who = await actor(request);
+      const catalog = await catalogMount.context(request);
+      const who = catalog.actor;
       const check = options.checkModel;
       return {
         caller: [who.tenantId, who.userId, who.accountAuthentication ?? null],
-        defaults: () =>
-          options.connected
-            ? options.connected.defaultView(who)
-            : service.defaultPreferenceView(who),
+        defaults: () => defaultModelRoute.handler(catalog),
         checker: (identifier) => (check ? (signal) => check(who, identifier, signal) : null)
       };
     },
-    invalid: () =>
-      new RouteError(400, 'modelhub_invalid_request', 'Request body failed validation'),
-    failure(error) {
-      if (error instanceof CatalogError)
-        return new RouteError(error.httpStatus, error.code, error.message);
-      throw error;
-    }
+    invalid: catalogMount.invalid,
+    failure: catalogMount.failure
   });
-  // ---- Runtime model preferences ----
-
-  const onPOSTModelsPreferenceUpdate: RouteHandlerMethod = async (request, reply) => {
-    const who = await actor(request);
-    const body = parseBody(preferenceUpdateSchema, request, reply);
-    if (!body) return reply;
-    return handle(request, reply, async () => {
-      const preference = await service.savePreference(who, {
-        modelScope: body.modelScope,
-        defaultModelId: body.defaultModelId,
-        defaultModelName: body.defaultModelName ?? null
-      });
-      return { data: preference };
-    });
-  };
-  app.post(
-    '/api/v1/models/preference/update',
-    { preValidation: mapCatalogQuery() },
-    onPOSTModelsPreferenceUpdate
-  );
-  app.post(
-    '/api/self/v1/runtime/model-preference/update',
-    { preValidation: mapCatalogQuery() },
-    onPOSTModelsPreferenceUpdate
-  );
-
-  const onGETModelsPreference: RouteHandlerMethod = async (request, reply) => {
-    const who = await actor(request);
-    const query = request.query as QueryParams;
-    const modelScope = query['modelScope'] === 'tenant' ? 'tenant' : 'personal';
-    return handle(request, reply, async () => {
-      const preference = await service.getPreference(who, modelScope);
-      return { data: preference };
-    });
-  };
-  app.get('/api/v1/models/preference', { preValidation: mapCatalogQuery() }, onGETModelsPreference);
-  app.get(
-    '/api/self/v1/runtime/model-preference',
-    { preValidation: mapCatalogQuery() },
-    onGETModelsPreference
-  );
 }

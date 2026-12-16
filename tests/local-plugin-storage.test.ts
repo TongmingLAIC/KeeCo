@@ -152,6 +152,32 @@ describe('local plugin durable owners', () => {
       provision.activation.id
     );
   });
+  it('does not expire a desktop lease that was renewed during an expiry check', async () => {
+    const store = await openSqliteInteractionStore(db);
+    const resources = new ResourceManager({ store, provider: new DeterministicProvider() });
+    const spec = makeSpec({ kind: 'computer', launchMode: 'attach' });
+    const subjectId = newEntityId();
+    await resources.provision({
+      scope: testScope(),
+      ownerSubjectId: subjectId,
+      spec,
+      exclusivityKey: null
+    });
+    const leases = new LeaseManager({ store });
+    const result = await leases.takeover({ resourceId: spec.resourceId, subjectId, ttlMs: 10000 });
+    if (result.status !== 'granted') throw Error('takeover failed');
+    const { id, fence, deadlineAt } = result.lease;
+    await leases.renew({ leaseId: id, expectedFence: fence, ttlMs: 60000 });
+    const now = new Date(Date.now() + 65000);
+    expect(
+      await store.expireLease({ leaseId: id, now, expectedDeadlineAt: deadlineAt })
+    ).toBeNull();
+    const renewed = await store.getLease(id);
+    expect(renewed?.status).toBe('active');
+    expect(
+      await store.expireLease({ leaseId: id, now, expectedDeadlineAt: renewed!.deadlineAt })
+    ).toMatchObject({ status: 'expired' });
+  });
   it("sees another adapter's committed control epoch on the next read", async () => {
     const store = await openSqliteInteractionStore(db);
     const other = await openSqliteInteractionStore(db);

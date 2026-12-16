@@ -45,7 +45,7 @@ import { createKnowledgeService } from '@keeco/plugins/knowledge';
 import { type WebSearchService } from '@keeco/plugins/websearch';
 import type { FastifyRequest } from 'fastify';
 import { ResidentAgents, residentOwnerOf } from '../resident-agents.js';
-import { pgResidentAgentStore } from '../resident-agent-store.js';
+import { residentAgentStore as createResidentAgentStore } from '../resident-agent-store.js';
 import { installedMemoryGuide } from '../memory-guide.js';
 import type { PluginPlatformScope } from './plugin-platform.js';
 
@@ -264,7 +264,9 @@ export async function composeCatalogs(d: PluginPlatformScope) {
     : null;
   const agentPlatform = agentPlatformStore ? new AgentAuthoringService(agentPlatformStore) : null;
   let residentAgents: ResidentAgents | null = null;
-  const residentAgentStore = pool ? pgResidentAgentStore(pool) : null;
+  const residentAgentStore = pool
+    ? createResidentAgentStore(postgresEngine(pool, { detached: true }))
+    : null;
   const residentOwnerForRequest = (request: FastifyRequest) =>
     residentOwnerOf(d.host.principal(request));
   const agentLifecycle = agentPlatformStore ? new AgentLifecycleService(agentPlatformStore) : null;

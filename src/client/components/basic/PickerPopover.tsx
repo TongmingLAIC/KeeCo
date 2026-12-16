@@ -1,6 +1,25 @@
 import { Popover, type PopoverProps } from 'antd';
-import type { ComponentPropsWithoutRef } from 'react';
+import { forwardRef, type ComponentPropsWithoutRef } from 'react';
+import { Button } from './Controls';
 import './PickerPopover.css';
+
+export const PickerTrigger = forwardRef<
+  HTMLButtonElement | HTMLAnchorElement,
+  Omit<ComponentPropsWithoutRef<typeof Button>, 'type' | 'aria-haspopup'> & {
+    emphasis?: 'heading' | 'label' | 'default' | 'pill' | 'row' | 'identity';
+  }
+>(function PickerTrigger({ emphasis = 'default', className, ...props }, ref) {
+  return (
+    <Button
+      {...props}
+      ref={ref}
+      type="text"
+      aria-haspopup="dialog"
+      className={['keeco-picker-trigger', className].filter(Boolean).join(' ')}
+      data-emphasis={emphasis}
+    />
+  );
+});
 
 /** Compact searchable menus share their surface and responsive capacity. */
 export function PickerPopover({

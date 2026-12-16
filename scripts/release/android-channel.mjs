@@ -5,10 +5,12 @@ import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArgs, promisify } from 'node:util';
+import { isDeepStrictEqual, parseArgs, promisify } from 'node:util';
 import {
   downloadPublisherPath,
-  downloadPublisherSchema
+  downloadPublisherSchema,
+  mobileUpdateManifestSchema,
+  mobileUpdateManifestUrl
 } from '../../packages/contracts/src/download-publisher.ts';
 
 // Public certificate from the first KeeCo Android production release (0.6.0).
@@ -81,7 +83,7 @@ function checksumLine(release) {
   return `${release.sha256}  ${release.filename}`;
 }
 
-async function stage(apk, release, output) {
+export async function stageAndroidApk(apk, release, output) {
   // A new directory prevents a retry from overwriting a prior release.
   await mkdir(output);
   try {
@@ -105,14 +107,17 @@ async function get(url) {
   return response;
 }
 
-export function assertAndroidPublisher(response, origin, path) {
+export function assertAndroidPublisher(response, origin, path, manifest) {
   const publisher = response?.publisher;
+  const active = manifest && mobileUpdateManifestSchema.parse(manifest);
   if (
     publisher?.origin !== origin ||
     publisher.channel !== 'stable' ||
     !Array.isArray(publisher.mobilePlatforms) ||
     !publisher.mobilePlatforms.includes('android') ||
-    publisher.androidApkPath !== path
+    (active
+      ? active.platform !== 'android' || active.channel !== 'stable' || active.path !== path
+      : publisher.androidApkPath !== path)
   ) {
     throw new Error(`The official stable publisher must advertise ${origin}${path}.`);
   }
@@ -171,10 +176,22 @@ async function verifyMenuQr(origin, apkUrl, work) {
   }
 }
 
-async function verify(release, origin, work) {
+export async function verifyAndroidRelease(release, origin, work, expectedManifest) {
   const apkUrl = origin + release.path;
-  const publisher = await get(origin + downloadPublisherPath);
-  assertAndroidPublisher(await publisher.json(), origin, release.path);
+  const publisher = await (await get(origin + downloadPublisherPath)).json();
+  let manifest;
+  if (expectedManifest || publisher?.publisher?.androidApkPath !== release.path) {
+    const url = mobileUpdateManifestUrl({ origin, channel: 'stable' }, 'android');
+    manifest = mobileUpdateManifestSchema.parse(await (await get(url)).json());
+    if (
+      manifest.sha256 !== release.sha256 ||
+      manifest.build !== release.versionCode ||
+      manifest.version !== release.version ||
+      (expectedManifest && !isDeepStrictEqual(manifest, expectedManifest))
+    )
+      throw new Error('The official Android update manifest differs from the staged release.');
+  }
+  assertAndroidPublisher(publisher, origin, release.path, manifest);
 
   const checksums = await get(new URL(checksumsFilename, apkUrl).href);
   if (!(await checksums.text()).split(/\r?\n/).includes(checksumLine(release))) {
@@ -222,8 +239,8 @@ async function main([command, ...args]) {
     const apk = join(work, 'candidate.apk');
     await copyFile(resolve(values.apk), apk);
     const release = await inspectAndroidApk(apk);
-    if (staging) await stage(apk, release, resolve(values.output));
-    else await verify(release, origin.data, work);
+    if (staging) await stageAndroidApk(apk, release, resolve(values.output));
+    else await verifyAndroidRelease(release, origin.data, work);
     console.log(JSON.stringify({ ...release, checked: command }, null, 2));
   } finally {
     await rm(work, { recursive: true, force: true });

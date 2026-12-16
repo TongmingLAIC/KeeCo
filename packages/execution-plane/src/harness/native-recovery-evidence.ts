@@ -6,6 +6,28 @@ import {
 } from '@keeco/harness';
 import type { SessionEvent } from '@keeco/harness/runtime/session';
 import type { UserMessage } from '@keeco/harness/runtime/types';
+import type { StreamResult } from './native-model-receipt.js';
+
+/** A retry can change the response source without changing the original dispatch evidence. */
+export function nativeResponseRoute(
+  call: CallCorrelationRecord,
+  expected?: StreamResult['retryRoute']
+): StreamResult['retryRoute'] {
+  const request = call.modelInput?.request;
+  if (!request || request.provider !== call.providerOrTool || typeof request.model !== 'string')
+    return;
+  const retry = (call.receipt?.result as Partial<StreamResult> | undefined)?.retryRoute;
+  const route = retry === undefined ? request : retry;
+  if (
+    typeof route?.provider !== 'string' ||
+    !route.provider ||
+    typeof route.model !== 'string' ||
+    !route.model ||
+    (expected && (expected.provider !== route.provider || expected.model !== route.model))
+  )
+    return;
+  return { provider: route.provider, model: route.model };
+}
 
 /** Recovered responses retain the original request boundary even when a
  * correction was accepted into the session before the response was consumed. */

@@ -119,8 +119,55 @@ it('exposes durable document review state through the authenticated local owner 
     expect(secondWrite.statusCode, secondWrite.body).toBe(200);
     expect(secondWrite.json()).toEqual({ revision: 2 });
 
+    const target = await host.app.inject({
+      method: 'POST',
+      url: '/api/self/v1/plugins/deployment%3Akeeco.office.office/tools/create',
+      headers: { ...headers, 'idempotency-key': newEntityId() },
+      payload: { input: { format: 'docx', title: '本机核对目标' } }
+    });
+    expect(target.statusCode, target.body).toBe(200);
+    const { documentId, version, digest } = target.json();
+    const watches = '/api/v1/documents/comparisons';
+    const tracking = await host.app.inject({
+      method: 'POST',
+      url: watches,
+      headers,
+      payload: {
+        references: [
+          { selection, comparisonRole: 'source', intent: 'analyze', annotations: [] },
+          {
+            selection: { ...selection, documentId, version, digest },
+            comparisonRole: 'target',
+            intent: 'analyze',
+            annotations: []
+          }
+        ]
+      }
+    });
+    expect(tracking.statusCode, tracking.body).toBe(200);
+    const { id } = tracking.json();
+    const owners = await host.runtime.context.sqliteDatabase.query(
+      'SELECT owner_kind,owner_id FROM office_comparison_watches WHERE id=?',
+      [id]
+    );
+    expect(owners.rows).toEqual([{ owner_kind: 'local-owner', owner_id: boot.owner.ownerId }]);
+    const current = await host.app.inject({ url: watches, headers });
+    expect(current.json().items[0].heads).toHaveLength(2);
     const application = await hostPluginBinding(host, 'documents');
     await setHostPluginEnabled(host, application.installationId, false);
+    expect((await host.app.inject({ url: watches, headers })).json().items).toEqual([
+      { id, revision: 1, unavailable: true, references: [], heads: [] }
+    ]);
+    expect(
+      (
+        await host.app.inject({
+          method: 'DELETE',
+          url: watches + '/' + id,
+          headers,
+          payload: { expectedRevision: 1 }
+        })
+      ).json()
+    ).toEqual({ id });
     const deniedWrite = await host.app.inject({
       method: 'PATCH',
       url,

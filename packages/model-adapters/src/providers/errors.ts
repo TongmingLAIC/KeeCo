@@ -18,8 +18,11 @@ export type ProviderErrorCode =
   | 'provider_quota_exceeded'
   | 'provider_subscription_invalid'
   | 'provider_timeout'
+  | 'provider_adapter_busy'
+  | 'provider_adapter_unavailable'
   | 'provider_unreachable'
   | 'provider_redirect'
+  | 'provider_request_too_large'
   | 'provider_response_too_large'
   | 'provider_invalid_response'
   | 'provider_invalid_tool_history'
@@ -38,7 +41,9 @@ export class ProviderHttpError extends Error {
     readonly code: ProviderErrorCode,
     readonly status: number,
     message: string,
-    readonly usage?: ProviderUsage
+    readonly usage?: ProviderUsage,
+    readonly retryable?: boolean,
+    readonly retryAfterMs?: number
   ) {
     super(message);
   }

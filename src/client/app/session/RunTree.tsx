@@ -16,6 +16,7 @@ import { useContext, useId, useState, type JSX, type ReactNode } from 'react';
 import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
 import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
 import type { SessionCallOwner } from '@keeco/client-ui';
+import { DeviceCodeCopy } from '../genui/DeviceCodeCopy';
 import type { SessionItemView } from './types';
 import {
   callFamily,
@@ -462,6 +463,9 @@ function ToolCallTree({
       <div hidden={!expanded}>
         <ApprovalResult item={item} items={descendants} />
       </div>
+      {expanded && view.status === 'succeeded' ? (
+        <DeviceCodeCopy tool={payload.tool} result={view.callResult} />
+      ) : null}
       {expanded ? (
         <div className={css.bodyWrap}>
           {record(payload.externalActivity)?.evidence === 'external-agent-reported' ? (

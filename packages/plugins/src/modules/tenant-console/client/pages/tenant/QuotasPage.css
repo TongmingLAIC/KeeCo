@@ -1,0 +1,81 @@
+.tenant-budget-panel .keeco-panel-header {
+  min-height: calc(var(--keeco-space-12) + var(--keeco-space-6));
+  padding-inline: var(--keeco-space-6);
+}
+.tenant-budget-table td {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.tenant-budget-item {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  min-block-size: calc(var(--keeco-space-12) + var(--keeco-space-3));
+}
+.tenant-budget-item > svg {
+  flex-shrink: 0;
+  color: var(--keeco-color-primary);
+}
+.tenant-budget-item strong {
+  color: var(--keeco-color-text-heading);
+  font-weight: var(--keeco-weight-medium);
+}
+.tenant-budget-table small {
+  display: block;
+}
+.tenant-budget-table small,
+.tenant-budget-scope,
+.tenant-budget-footer {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+.tenant-budget-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--keeco-space-1) var(--keeco-space-4);
+  padding: var(--keeco-space-2) var(--keeco-space-6);
+}
+@container admin-content (max-width: 767px) {
+  .tenant-budget-panel .keeco-panel-header,
+  .tenant-budget-footer {
+    padding-inline: var(--keeco-space-4);
+  }
+  .tenant-budget-item > svg {
+    display: none;
+  }
+}
+@container admin-content (min-width:768px) {
+  .enterprise-budget-overview.keeco-cost-page {
+    gap: var(--console-gap);
+  }
+  .enterprise-budget-overview .keeco-metric-grid .keeco-metric-card {
+    padding-block: calc(var(--keeco-space-4) - var(--keeco-space-1) / 2);
+  }
+  .enterprise-budget-overview .tenant-budget-table tbody tr {
+    height: calc(2 * var(--keeco-space-12) - var(--keeco-space-2));
+  }
+  .enterprise-budget-overview .tenant-budget-footer {
+    box-sizing: border-box;
+    min-height: calc(var(--keeco-space-6) + var(--keeco-space-1) / 2);
+    align-items: center;
+    padding-block: var(--keeco-space-1);
+  }
+}
+@container admin-content (min-width: 960px) {
+  .enterprise-detail-grid .quota-form-heading {
+    margin-bottom: var(--keeco-space-1);
+  }
+  .enterprise-detail-grid .quota-form .enterprise-detail-actions {
+    margin-top: var(--console-nav-inset);
+  }
+  .enterprise-detail-grid > .tenant-risk-details .keeco-field-grid {
+    gap: 0;
+  }
+  .enterprise-detail-grid > .tenant-risk-details .keeco-field {
+    min-height: calc(var(--keeco-space-12) + var(--keeco-space-8) + var(--keeco-space-1) * 1.375);
+    box-sizing: border-box;
+    align-content: center;
+  }
+}

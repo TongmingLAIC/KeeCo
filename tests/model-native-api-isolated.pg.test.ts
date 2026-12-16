@@ -96,6 +96,7 @@ describePg('native gateway in the actual API assembly (isolated DB/files/cookie)
         }
       });
       expect(provider.statusCode, provider.body).toBe(201);
+      const modelScope: string[] = [];
       for (const [name, protocol] of [
         ['vision', 'openai.responses'],
         ['embedding', 'openai.embeddings']
@@ -113,14 +114,21 @@ describePg('native gateway in the actual API assembly (isolated DB/files/cookie)
           }
         });
         expect(created.statusCode, created.body).toBe(201);
+        modelScope.push(created.json().data.id);
       }
       const key = await api.app.inject({
         method: 'POST',
         url: '/api/self/v1/gateway/api-keys',
         headers,
-        payload: { name: 'isolated-key' }
+        payload: { name: 'isolated-key', modelScope: modelScope, expiresAt: null }
       });
       expect(key.statusCode, key.body).toBe(201);
+      const copied = await api.app.inject({
+        method: 'POST',
+        headers,
+        url: '/api/self/v1/gateway/api-keys/copy?id=' + key.json().id
+      });
+      expect(copied.statusCode).toBe(200);
       // Historical active model slots must no longer block the real API assembly.
       const providerSubject = (
         await pool.query('SELECT id,tenant_id,owner_user_id FROM model_providers')
@@ -161,7 +169,7 @@ describePg('native gateway in the actual API assembly (isolated DB/files/cookie)
       const response = await api.app.inject({
         method: 'POST',
         url: '/api/gateway/v1/responses',
-        headers: { authorization: `Bearer ${key.json().token}` },
+        headers: { authorization: `Bearer ${copied.json().token}` },
         payload: { model: 'vision', input }
       });
       expect(response.statusCode, response.body).toBe(200);

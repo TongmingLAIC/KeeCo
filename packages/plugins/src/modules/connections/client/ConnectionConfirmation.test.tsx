@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
 import { expect, it, vi } from 'vitest';
 import { ConnectionConfirmation } from './ConnectionConfirmation';
 const request = vi.hoisted(() => vi.fn());
@@ -79,6 +80,45 @@ it.each(['local', 'remote'])(
     expect(request.mock.calls.some(([path]) => path.endsWith('/join'))).toBe(false);
   }
 );
+
+it('opens the verified device sessions from the mobile pairing result', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query.includes('max-width: 767px'),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn()
+  }));
+  request.mockReset();
+  request.mockImplementation(async (path: string) =>
+    path.endsWith('/status')
+      ? {
+          available: true,
+          device: { deviceId: 'local' },
+          pairs: [{ id: 'pair', peerDeviceId: 'verified', state: 'paired', acknowledged: true }]
+        }
+      : { deviceId: 'verified', label: '工作室 Mac', expiresAt: '2030-01-01T00:00:00Z' }
+  );
+  try {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <ConnectionConfirmation
+            open
+            onClose={() => {}}
+            connection={{ kind: 'device', code: 'compact-invitation', label: 'unverified' }}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    const link = await screen.findByRole('link', { name: '查看设备会话' });
+    expect(link.getAttribute('href')).toBe('/?homeDevice=verified');
+    expect(screen.getByText('工作室 Mac')).toBeTruthy();
+    expect(screen.queryByText('unverified')).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 it('resumes a paired request until the other device acknowledges it', async () => {
   request.mockImplementation(async (path: string) =>

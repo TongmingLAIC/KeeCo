@@ -7,6 +7,7 @@ export interface MigrationBackupRecord {
   integrity: 'ok';
   state: 'pending' | 'committed';
   kind?: 'baseline' | 'step';
+  scope?: 'initial-schema';
   createdAt: number;
   bytes: number;
 }

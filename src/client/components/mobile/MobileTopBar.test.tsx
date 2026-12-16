@@ -16,6 +16,8 @@ it('opens navigation at the first level and returns from a pushed level', () => 
     <MobileTopBar title="能力" navigation={{ open: false, onToggle: toggle, controls: 'nav' }} />
   );
   const trigger = screen.getByRole('button', { name: '展开导航' });
+  expect(trigger.querySelector('svg[width="24"][height="24"][aria-hidden="true"]')).toBeTruthy();
+  expect(trigger.textContent).toBe('');
   expect(trigger.getAttribute('aria-expanded')).toBe('false');
   expect(trigger.getAttribute('aria-controls')).toBe('nav');
   fireEvent.click(trigger);

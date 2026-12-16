@@ -199,5 +199,8 @@ it('folds setTodo commands into the draft checkbox state', () => {
   const remove: OfficeCommand = { type: 'setTodo', blockId: 'p1', present: false };
   expect(wordDraftBlock(block, { a: [add] }).checkbox).toEqual({ checked: false });
   expect(wordDraftBlock(block, { a: [add, check] }).checkbox).toEqual({ checked: true });
-  expect(wordDraftBlock(block, { a: [add, remove] }).checkbox).toBeUndefined();
+  expect(wordDraftBlock(block, { a: [add, remove] })).not.toHaveProperty('checkbox');
+  const original = { ...block, checkbox: { checked: true } };
+  expect(wordDraftBlock(original, { a: [remove] })).not.toHaveProperty('checkbox');
+  expect(original.checkbox).toEqual({ checked: true });
 });

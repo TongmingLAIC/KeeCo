@@ -1,12 +1,16 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
 import { Badge } from '@keeco/components/basic';
 import { ContentLoadingIsolation } from '@keeco/components/basic/ContentLoadingBoundary';
-import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
+import { Bot, Layers, Plug, Puzzle, Sparkles, SquarePen, Workflow } from 'lucide-react';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { capabilitySection, capabilitySections } from './capabilitySections';
+import { useMobileCapabilitySections } from './useMobileCapabilitySections';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
+import { marketRootPath } from '@keeco/shared/menu/marketRoutes';
+import { CatalogRuntimeSidebar } from '@keeco/shared/pluginUI/catalogDetail';
 import { PageHeader } from '@keeco/components/advanced/PageSkeletons';
 import { MobileChromeScope, useMobilePageChrome } from '@keeco/components/mobile/MobileShell';
 import type { MobileBack } from '@keeco/components/mobile/MobileTopBar';
@@ -15,6 +19,16 @@ import { usePluginUpdates } from '../pages/usePluginUpdates';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { useWorkspaceSidebar } from './WorkspaceSidebarContext';
 import './CapabilitiesWorkspace.css';
+
+const categoryIcons = {
+  agents: Bot,
+  workflows: Workflow,
+  plugins: Puzzle,
+  skills: Sparkles,
+  mcp: Plug,
+  models: Layers,
+  creator: SquarePen
+};
 
 const HeadingSlot = createContext<HTMLDivElement | null>(null);
 
@@ -52,21 +66,37 @@ export function CapabilitySidebarContent({ children }: { children: ReactNode }) 
   const slot = useContext(SidebarSlot);
   return slot ? createPortal(children, slot) : null;
 }
-export function CapabilitiesWorkspace({ children }: { children: ReactNode }) {
+export function CapabilitiesWorkspace({
+  children,
+  editor
+}: {
+  children: ReactNode;
+  editor?: 'agents' | 'workflows';
+}) {
   const [heading, setHeading] = useState<HTMLDivElement | null>(null);
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const [runtimeSlot, setRuntimeSlot] = useState<HTMLDivElement | null>(null);
   useInterfaceLanguage();
   const location = useLocation();
+  const navigate = useNavigate();
   const compact = useMobileForm();
+  const mobileSections = useMobileCapabilitySections();
+  const sidebarSections = hostCapability('mobileRuntime') ? mobileSections : capabilitySections;
   const sidebar = useWorkspaceSidebar('capabilities');
   const sidebarCollapsed = !compact && sidebar?.open === false;
-  const selected = capabilitySection(location.pathname);
+  const selected = capabilitySection(editor ? '/market/' + editor : location.pathname);
   const updates = usePluginUpdates(true);
   const updateCount = updates.data?.packageKeys?.length ?? 0;
   const updateLabel = updateCount
     ? interfaceCopy('{{count}} 个插件可更新', { count: updateCount })
     : undefined;
-  const { hoisted, chrome } = useMobilePageChrome({ title: interfaceCopy('能力') }, compact);
+  const { hoisted, chrome } = useMobilePageChrome(
+    {
+      title: interfaceCopy(selected?.label ?? '能力中心'),
+      back: editor ? undefined : { onBack: () => navigate(marketRootPath) }
+    },
+    compact
+  );
   const updateBadge = updateLabel && (
     <Badge
       className="capabilities-update-count"
@@ -77,18 +107,23 @@ export function CapabilitiesWorkspace({ children }: { children: ReactNode }) {
     />
   );
   return (
-    <div className="capabilities-workspace" data-sidebar-collapsed={sidebarCollapsed || undefined}>
+    <div
+      className="capabilities-workspace"
+      data-category={selected?.key}
+      data-editor={editor}
+      data-sidebar-collapsed={sidebarCollapsed || undefined}
+    >
       {chrome}
       {compact ? (
         <CatalogMobileNavigation
-          title={hoisted ? undefined : <strong>{interfaceCopy('能力')}</strong>}
+          title={hoisted ? undefined : <Link to={marketRootPath}>{interfaceCopy('能力中心')}</Link>}
           label={interfaceCopy('能力分类')}
           current={selected?.key}
         >
-          {capabilitySections.map(({ key, label }) => (
+          {mobileSections.map(({ key, label }) => (
             <Link
               key={key}
-              to={key === selected?.key ? location : `/market/${key}`}
+              to={!editor && key === selected?.key ? location : `/market/${key}`}
               aria-current={key === selected?.key ? 'page' : undefined}
               aria-description={key === 'plugins' ? updateLabel : undefined}
             >
@@ -99,31 +134,43 @@ export function CapabilitiesWorkspace({ children }: { children: ReactNode }) {
         </CatalogMobileNavigation>
       ) : (
         <aside className="capabilities-sidebar" id={sidebar?.id} hidden={sidebarCollapsed}>
+          <div className="catalog-runtime-sidebar" ref={setRuntimeSlot} />
           <h2>{interfaceCopy('能力')}</h2>
           <nav aria-label={interfaceCopy('能力分类')}>
-            {capabilitySections.map(({ key, label }) => (
-              <SidebarLink
-                key={key}
-                to={key === selected?.key ? location : `/market/${key}`}
-                aria-current={key === selected?.key ? 'page' : undefined}
-                aria-description={key === 'plugins' ? updateLabel : undefined}
-              >
-                <NavigationIcon name={key} active={key === selected?.key} />
-                <span>{interfaceCopy(label)}</span>
-                {key === 'plugins' && updateBadge}
-              </SidebarLink>
-            ))}
+            {sidebarSections.map(({ key, label }) => {
+              const Icon = categoryIcons[key];
+              return (
+                <SidebarLink
+                  key={key}
+                  to={!editor && key === selected?.key ? location : `/market/${key}`}
+                  aria-current={key === selected?.key ? 'page' : undefined}
+                  aria-description={key === 'plugins' ? updateLabel : undefined}
+                >
+                  <Icon size={17} aria-hidden />
+                  <span>{interfaceCopy(label)}</span>
+                  {key === 'plugins' && updateBadge}
+                </SidebarLink>
+              );
+            })}
           </nav>
           <div ref={setSlot} />
         </aside>
       )}
       <div className="capabilities-main">
         <div ref={setHeading} />
-        <div className="capabilities-content">
+        <div
+          className={
+            compact ? 'capabilities-content' : 'capabilities-content keeco-toolbar-options'
+          }
+        >
           <ContentLoadingIsolation>
             <HeadingSlot.Provider value={heading}>
               <SidebarSlot.Provider value={slot}>
-                <MobileChromeScope>{children}</MobileChromeScope>
+                <CatalogRuntimeSidebar.Provider
+                  value={sidebarCollapsed || compact ? null : runtimeSlot}
+                >
+                  <MobileChromeScope>{children}</MobileChromeScope>
+                </CatalogRuntimeSidebar.Provider>
               </SidebarSlot.Provider>
             </HeadingSlot.Provider>
           </ContentLoadingIsolation>

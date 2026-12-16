@@ -1,3 +1,4 @@
+import { CircleCheck, TriangleAlert } from 'lucide-react';
 import { LoadFailureScope } from './LoadFailure';
 import { ContentLoadingBoundary, ContentLoadingIsolation } from './ContentLoadingBoundary';
 import { ButtonDefaultType } from './Controls';
@@ -18,14 +19,29 @@ import { useSwipeDownToClose } from '../mobile/useSwipeDownToClose';
 import { ServiceStatusNotice } from './ServiceStatusNotice';
 import './Overlays.css';
 
+export { DialogSurface } from './DialogSurface';
+
 /** Business callers choose a content capacity, never a viewport calculation. */
 export type OverlaySize =
-  'compact' | 'standard' | 'form' | 'wide' | 'full' | 'navigation' | 'screen' | 'square';
+  | 'compact'
+  | 'picker'
+  | 'prompt'
+  | 'reading'
+  | 'standard'
+  | 'form'
+  | 'wide'
+  | 'full'
+  | 'navigation'
+  | 'screen'
+  | 'square';
 const widths: Record<OverlaySize, string> = {
   square: '52rem',
   screen: '100%',
   navigation: '20rem',
   compact: '30rem',
+  picker: '23.25rem',
+  prompt: '35rem',
+  reading: 'var(--keeco-width-reading)',
   standard: '40rem',
   form: 'var(--keeco-width-form)',
   wide: '60rem',
@@ -35,9 +51,13 @@ export function overlayWidth(size: OverlaySize = 'compact', kind: 'modal' | 'dra
   if (size === 'screen') return '100%';
   if (size === 'square' && kind === 'modal')
     return 'min(52rem, calc(100dvh - 48px), calc(100% - var(--keeco-overlay-gutter, 2rem)))';
+  const width =
+    size === 'standard' || size === 'compact' || size === 'prompt'
+      ? `var(--keeco-${kind}-${size}-width, ${widths[size]})`
+      : widths[size];
   return kind === 'drawer'
-    ? `var(--keeco-drawer-width, min(${widths[size]}, 100%))`
-    : `min(${widths[size]}, calc(100% - var(--keeco-overlay-gutter, 2rem)))`;
+    ? `var(--keeco-drawer-width, min(${width}, 100%))`
+    : `min(${width}, calc(100% - var(--keeco-overlay-gutter, 2rem)))`;
 }
 export function overlayClass(kind: 'modal' | 'drawer', className?: string) {
   return [`keeco-overlay-${kind}`, className].filter(Boolean).join(' ');
@@ -114,6 +134,7 @@ function drawerBackClosePath(
 
 export interface ModalProps extends Omit<AntModalProps, 'width' | 'style' | 'styles'> {
   overlaySize?: OverlaySize;
+  confirmationTone?: 'warning' | 'danger' | 'success' | undefined;
   bodyLayout?: 'scroll' | 'canvas' | 'fixed' | 'long-form';
   /**
    * Below the mobile breakpoint a dialog is a bottom sheet, or a full page when
@@ -134,6 +155,7 @@ export const OverlayLifecycleContext = createContext(0);
 
 function ResponsiveModal({
   overlaySize = 'compact',
+  confirmationTone,
   mobileFullscreen,
   bodyLayout = 'scroll',
   headerHidden = false,
@@ -197,6 +219,22 @@ function ResponsiveModal({
   return (
     <AntModal
       {...props}
+      title={
+        confirmationTone ? (
+          <>
+            <span className="keeco-confirm-symbol" data-tone={confirmationTone} aria-hidden>
+              {confirmationTone === 'success' ? (
+                <CircleCheck size={20} />
+              ) : (
+                <TriangleAlert size={20} />
+              )}
+            </span>
+            {props.title}
+          </>
+        ) : (
+          props.title
+        )
+      }
       key={lifecycle}
       open={open}
       keyboard={keyboard}
@@ -237,13 +275,17 @@ function ResponsiveModal({
         { ...okButtonProps, danger: okButtonProps?.danger ?? okType === 'danger' },
         true
       )}
-      cancelButtonProps={overlayButtonProps(cancelButtonProps)}
+      cancelButtonProps={overlayButtonProps(
+        confirmationTone ? { variant: 'outlined', ...cancelButtonProps } : cancelButtonProps
+      )}
       className={overlayClass(
         'modal',
         [
           className,
           fullPage && 'keeco-overlay-form',
           sheet && 'keeco-overlay-sheet',
+          overlaySize === 'picker' && 'keeco-overlay-picker',
+          (overlaySize === 'prompt' || confirmationTone) && 'keeco-overlay-prompt',
           overlaySize === 'screen' && 'keeco-overlay-screen',
           overlaySize === 'square' && 'keeco-overlay-square',
           bodyLayout === 'canvas' && 'keeco-overlay-canvas',

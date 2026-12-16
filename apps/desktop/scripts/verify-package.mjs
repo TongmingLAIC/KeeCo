@@ -26,6 +26,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
+  desktopCatalogUrl,
+  downloadPublisherSchema,
+  linuxCatalogUrl,
+  macStoreConfigSchema,
+  macStoreManifestUrl
+} from '../../../packages/contracts/src/download-publisher.ts';
+import {
   parseManifest,
   verifyManifestAgainstRoot,
   verifyManifestSignature
@@ -371,13 +378,68 @@ async function checkSignature(report, appPath) {
 async function checkUpdateChannel(report, resources) {
   const feed = join(resources, 'app-update.yml');
   const configPath = join(resources, 'desktop-update.json');
-  if (!(await exists(feed)) || !(await exists(configPath))) {
+  const manualPath = join(resources, 'desktop-manual-publisher.json');
+  const hasSignedConfig = await exists(configPath);
+  const storePath = join(resources, 'desktop-store-publisher.json');
+  if (await exists(storePath)) {
+    try {
+      const publisher = macStoreConfigSchema.parse(JSON.parse(await readFile(storePath, 'utf8')));
+      if (
+        report.platform !== 'darwin' ||
+        hasSignedConfig ||
+        (await exists(manualPath)) ||
+        (await exists(feed))
+      )
+        throw new Error('Incompatible distribution');
+      record(
+        report,
+        'update-channel',
+        'pass',
+        'Apple channel configured at ' + macStoreManifestUrl(publisher)
+      );
+    } catch {
+      record(report, 'update-channel', 'fail', 'Invalid Apple publisher configuration');
+    }
     record(
       report,
-      'update-channel',
+      'update-failure-drill',
       'blocked',
-      'update_channel_not_configured: feed configuration and pinned public key are both required'
+      'requires an installed Apple distribution build'
     );
+    return;
+  }
+  if (!hasSignedConfig || !(await exists(feed))) {
+    if (!hasSignedConfig && (await exists(manualPath))) {
+      try {
+        const publisher = downloadPublisherSchema.parse(
+          JSON.parse(await readFile(manualPath, 'utf8'))
+        );
+        const catalog =
+          report.platform === 'linux' ? linuxCatalogUrl(publisher) : desktopCatalogUrl(publisher);
+        record(
+          report,
+          'update-channel',
+          'pass',
+          `Manual installer catalog configured at ${catalog}`
+        );
+      } catch {
+        record(
+          report,
+          'update-channel',
+          'fail',
+          'Invalid manual installer publisher configuration'
+        );
+      }
+    } else {
+      record(
+        report,
+        'update-channel',
+        'blocked',
+        hasSignedConfig
+          ? 'Signed channel requires app-update.yml'
+          : 'update_channel_not_configured: no manual publisher or signed update configuration'
+      );
+    }
     record(
       report,
       'update-failure-drill',

@@ -33,10 +33,10 @@ import {
   Clock,
   Folder,
   List,
+  ListFilter,
   ListTree,
   MessageSquare,
   Monitor,
-  MoreHorizontal,
   Pin,
   Plus,
   SquarePen
@@ -69,38 +69,13 @@ import {
 } from './sessionOrganization';
 import { isLocalOwner } from '@keeco/shared/auth/subject';
 
-export type ProjectDisplayMode = 'project' | 'recent';
-interface NavigationPreferences {
-  mode: ProjectDisplayMode;
-  sort: 'activity' | 'name' | 'manual';
-  order: string[];
-  pinned: string[];
-  collapsed: string[];
-  sectionCollapsed?: boolean;
-}
-function readPreferences(key: string): NavigationPreferences {
-  try {
-    const raw = JSON.parse(localStorage.getItem(key) ?? '{}');
-    return {
-      mode: raw.mode === 'recent' ? 'recent' : 'project',
-      sectionCollapsed: raw.sectionCollapsed === true,
-      sort: raw.sort === 'manual' ? 'manual' : raw.sort === 'name' ? 'name' : 'activity',
-      order: Array.isArray(raw.order)
-        ? ([
-            ...new Set(raw.order.filter((id: unknown): id is string => typeof id === 'string'))
-          ] as string[])
-        : [],
-      pinned: Array.isArray(raw.pinned)
-        ? raw.pinned.filter((id: unknown) => typeof id === 'string')
-        : [],
-      collapsed: Array.isArray(raw.collapsed)
-        ? raw.collapsed.filter((id: unknown) => typeof id === 'string')
-        : []
-    };
-  } catch {
-    return { mode: 'project', sort: 'activity', order: [], pinned: [], collapsed: [] };
-  }
-}
+import {
+  projectNavigationKey,
+  readProjectNavigation,
+  type NavigationPreferences,
+  type ProjectDisplayMode
+} from './projectNavigationPreferences';
+export type { ProjectDisplayMode } from './projectNavigationPreferences';
 
 interface ProjectNavigationProps {
   onOpen: () => void;
@@ -111,6 +86,7 @@ interface ProjectNavigationProps {
   reload?: number;
   compactEmpty?: boolean;
   home?: boolean;
+  refreshingHistory?: boolean;
   knownSessions?: SessionSummary[];
 }
 
@@ -137,6 +113,7 @@ export function SidebarProjects({
   reload = 0,
   compactEmpty = false,
   home = false,
+  refreshingHistory = false,
   knownSessions = []
 }: ProjectNavigationProps & { catalog: ReturnType<typeof useProjectsCatalog> }) {
   useInterfaceLanguage();
@@ -156,8 +133,8 @@ export function SidebarProjects({
   const isCollapsed = (project: NavigationProject) =>
     project.members.some((member) => preferences.collapsed.includes(member.id));
   const { user } = useAuth();
-  const preferenceKey = `keeco.project.navigation.${user?.tenantId}:${user?.id}`;
-  const [preferences, setPreferences] = useState(() => readPreferences(preferenceKey));
+  const preferenceKey = projectNavigationKey(user);
+  const [preferences, setPreferences] = useState(() => readProjectNavigation(preferenceKey));
   const [creating, setCreating] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [limit, setLimit] = useState(8);
@@ -262,12 +239,14 @@ export function SidebarProjects({
   );
   const otherProjects = projects.filter((project) => !pinnedProjects.includes(project));
   const visible = otherProjects.slice(0, limit);
-  const emptyCatalog =
-    compactEmpty &&
-    !catalog.loading &&
-    catalog.available &&
-    !catalog.error &&
-    !catalog.projects.length;
+  const noProjects = compactEmpty && !catalog.projects.length;
+  const emptyCatalog = noProjects && catalog.available && !catalog.error;
+  if (noProjects && !knownSessions.length && !creating) {
+    if (emptyCatalog && !activeId && !currentProject) return null;
+    if (catalog.loading && !emptyCatalog) {
+      return <SidebarLoading label={interfaceCopy('正在读取项目…')} />;
+    }
+  }
   if (currentProject && !visible.some((project) => project.id === currentProject)) {
     const active = otherProjects.find((project) => project.id === currentProject);
     if (active) visible.push(active);
@@ -326,6 +305,12 @@ export function SidebarProjects({
       />
     );
   }
+  const refreshStatus = refreshingHistory && (
+    <span className="sess-project-refresh" role="status">
+      <StateIcon tone="loading" />
+      <span className="sess-sr-only">{interfaceCopy('正在读取会话…')}</span>
+    </span>
+  );
   return (
     <>
       {pinnedProjects.length ? (
@@ -343,6 +328,7 @@ export function SidebarProjects({
               <Plus size={16} aria-hidden />
               {interfaceCopy('新建项目')}
             </ControlButton>
+            {refreshStatus}
             <BrowserActivityIndicator />
           </div>
         ) : (
@@ -363,6 +349,7 @@ export function SidebarProjects({
                 )}
               </SidebarSectionButton>
             </h2>
+            {refreshStatus}
             <BrowserActivityIndicator />
             <div className="sess-project-row-actions">
               <Dropdown
@@ -445,7 +432,7 @@ export function SidebarProjects({
                   className="sess-icon-button"
                   aria-label={interfaceCopy('整理项目侧栏')}
                 >
-                  <MoreHorizontal size={16} />
+                  <ListFilter size={16} />
                 </SidebarIconButton>
               </Dropdown>
               <SidebarIconButton
@@ -543,7 +530,7 @@ function MenuCheck() {
 function isProjectSessionDenied(error: unknown): boolean {
   return (
     (error instanceof ProjectSessionReadError && error.code === 'project_denied') ||
-    (error instanceof ApiError && [401, 403].includes(error.status))
+    (error instanceof ApiError && [401, 403, 404].includes(error.status))
   );
 }
 
@@ -791,7 +778,7 @@ function ProjectTreeRow({
             >
               <SidebarItemButton
                 kind="disclosure"
-                type={mobile ? 'text' : undefined}
+                type="text"
                 className="sess-project-tree-name"
                 aria-labelledby={titleId}
                 aria-describedby={collapsedActivity ? activityId : undefined}
@@ -802,10 +789,10 @@ function ProjectTreeRow({
                 <span className="sess-project-tree-mark" data-loading={showRowLoading || undefined}>
                   <ProjectMark
                     appearance={project.appearance}
-                    size={15}
+                    size={mobile ? 16 : 18}
                     state={expanded ? 'expanded' : 'collapsed'}
                   />
-                  {showRowLoading && <StateIcon tone="loading" size={15} />}
+                  {showRowLoading && <StateIcon tone="loading" />}
                 </span>
                 <span className="sess-project-title" id={titleId}>
                   {project.name}
@@ -815,6 +802,9 @@ function ProjectTreeRow({
                 {project.lifecycle === 'archived' ? <small>{interfaceCopy('已归档')}</small> : null}
                 {collapsedActivity && (
                   <ActivityIndicator id={activityId} activity={collapsedActivity} />
+                )}
+                {!mobile && !collapsedActivity && (
+                  <ChevronDown className="sess-project-disclosure" size={14} aria-hidden />
                 )}
               </SidebarItemButton>
               <BrowserActivityIndicator projectIds={project.members.map((member) => member.id)} />
@@ -856,35 +846,41 @@ function ProjectTreeRow({
       ) : null}
       {expanded && (visible.length > 0 || showMore) ? (
         <div className="sess-project-children">
-          {visible.map((session) => (
-            <SessionProjectMenu key={session.id} session={session}>
-              <BrowserActivityRow sessionId={session.id}>
-                <SidebarLink
-                  nested
-                  draggable={false}
-                  className="sess-history-entry"
-                  to={'/session/' + encodeURIComponent(session.id)}
-                  state={home ? { sessionReturnTo: '/' } : undefined}
-                  onClick={onOpen}
-                  aria-current={session.id === activeId ? 'page' : undefined}
-                  title={sessionTitle(session)}
-                >
-                  <NativeAgentBadge
-                    iconOnly
-                    fallback={session.scheduledTask ? 'automation' : 'keeco'}
-                    source={session.externalAgent}
-                  />
-                  <SessionHistoryLabel session={session} />
-                  <SessionActivityIndicator sessionId={session.id} />
-                </SidebarLink>
-              </BrowserActivityRow>
-            </SessionProjectMenu>
-          ))}
+          <ul>
+            {visible.map((session) => (
+              <li key={session.id}>
+                <SessionProjectMenu session={session}>
+                  <BrowserActivityRow sessionId={session.id}>
+                    <SidebarLink
+                      nested
+                      draggable={false}
+                      className="sess-history-entry"
+                      to={'/session/' + encodeURIComponent(session.id)}
+                      state={home ? { sessionReturnTo: '/' } : undefined}
+                      onClick={onOpen}
+                      aria-current={session.id === activeId ? 'page' : undefined}
+                      title={sessionTitle(session)}
+                    >
+                      <NativeAgentBadge
+                        iconOnly
+                        fallback={session.scheduledTask ? 'automation' : 'keeco'}
+                        source={session.externalAgent}
+                      />
+                      <SessionHistoryLabel session={session} />
+                      <SessionActivityIndicator sessionId={session.id} />
+                    </SidebarLink>
+                  </BrowserActivityRow>
+                </SessionProjectMenu>
+              </li>
+            ))}
+          </ul>
           {showMore ? (
             <SidebarItemButton
               kind="pagination"
+              nested
               className="sess-text-button sess-history-pagination"
               disabled={loading}
+              loading={loading}
               onClick={() =>
                 matching.length > limit ? setLimit((value) => value + 10) : void loadNextPage()
               }

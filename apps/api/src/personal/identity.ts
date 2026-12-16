@@ -19,6 +19,7 @@ import { createLinkeeCommunityPlugin, defaultCommunity } from '@keeco/plugins/li
 import { hostManagementAuthentication } from '../host-management-authentication.js';
 import { LocalBootstrapProofs } from '../local-host-auth.js';
 import type { HostManagement, ManagementTx } from '../management.js';
+import { openConsoleReleases } from '../console-releases.js';
 import { ensureApplicationLoginHost } from '../management-bootstrap.js';
 import { managementRequestContext } from '../management-credentials.js';
 import { LocalPluginCredentialAuthority } from '../plugin-credential-authority.js';
@@ -36,7 +37,7 @@ import { createGithubProviderPlugin } from '@keeco/plugins/github';
 import { ProjectError } from '@keeco/plugins/sessions';
 import type { FastifyRequest } from 'fastify';
 import { existsSync } from 'node:fs';
-import { dirname, join, resolve as resolvePath } from 'node:path';
+import { basename, dirname, join, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createLocalHttpApp } from '../app-core.js';
 import { registerCordisAdmission } from '../cordis-admission.js';
@@ -282,26 +283,16 @@ export async function composeIdentity(d: RuntimeScope) {
       ? header.slice('Bearer '.length)
       : readSessionToken(request.headers.cookie, config.identity.cookieName);
   };
-  // UI static root (A05 desktop protocol): an injected packaged-host root
-  // wins; otherwise BOTH layouts the entry can serve are probed, packaged
-  // first — the tighter relationship. Compiled to
-  // <resources>/backend/apps/api/dist in a packaged host, four levels up is
-  // <resources> and the electron-builder extraResources drop lands exactly
-  // <resources>/dist/client. Compiled to <repo>/apps/api/dist in a bare
-  // repo, four levels up overshoots into the repo's PARENT, so the bare
-  // form is three levels up: <repo>/dist/client (build:client's output —
-  // A05 2026-10-18 static finding: probing only the packaged depth left a
-  // built bare-repo host JSON-only and the desktop dev renderer probe
-  // failing `desktop_renderer_missing` despite a built client). Neither
-  // candidate carrying an index.html keeps the host honestly JSON-only.
-  const moduleDir = dirname(fileURLToPath(import.meta.url));
-  const staticRootCandidates = [
-    resolvePath(moduleDir, '../../../../dist/client'),
-    resolvePath(moduleDir, '../../../dist/client')
-  ];
+  // Vendor paths are relative to the API entry. In a desktop package only
+  // the backend lives under Resources/backend, with the UI beside it.
+  const moduleDir = dirname(fileURLToPath(new URL('../local-entry.js', import.meta.url)));
+  const backendRoot = resolvePath(moduleDir, '../../..');
+  const client = join(
+    basename(backendRoot) === 'backend' ? dirname(backendRoot) : backendRoot,
+    'dist/client'
+  );
   const staticRoot =
-    options.staticRoot ??
-    staticRootCandidates.find((candidate) => existsSync(join(candidate, 'index.html')));
+    options.staticRoot ?? (existsSync(join(client, 'index.html')) ? client : undefined);
   const calendarProductApps = resolveCalendarProductApps(config.calendarConnections);
   const bootstrapProofs = new LocalBootstrapProofs();
   const app = createLocalHttpApp({
@@ -354,11 +345,13 @@ export async function composeIdentity(d: RuntimeScope) {
   if (options.hostProfile !== 'mobile') {
     const managementSessions = new ManagementSessionService(
       await openSqliteHostManagementSessions(d.database),
-      managementAuthority
+      managementAuthority,
+      async () => []
     );
     management = {
       stores: managementStores,
       sessions: managementSessions,
+      releases: openConsoleReleases(),
       tagPermits: async ({ permission }) => {
         const scope = managementRequestContext.getStore()?.scope;
         return !!scope && managementSessions.permits(scope, permission);

@@ -48,6 +48,8 @@ export const clientTailEventSchema = z.object({
 export type ClientTailEvent = z.infer<typeof clientTailEventSchema>;
 
 export const stateResponseSchema = z.strictObject({
+  desktop: z.literal(true).optional(),
+  desktopMode: z.enum(['background', 'ready', 'realtime', 'blocked', 'interrupted']).optional(),
   agentHasControl: z.boolean().optional(),
   status: z.string().optional(),
   hostRestarted: z.boolean().optional(),

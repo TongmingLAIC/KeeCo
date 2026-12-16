@@ -204,17 +204,19 @@ it.each([true, false])(
   }
 );
 
-it('resolves exact line spacing against the inherited font instead of treating twips as line multiples', () => {
+it('keeps the notice template’s fixed line spacing in points alongside its font sizes', () => {
   const engine = new DocxFormatEngine();
   const blocks = engine.inspect(asset('notice.docx')).metadata['blocks'] as {
     style: string;
-    format: { fontSizePt: number; lineSpacingPercent: number };
+    format: Record<string, unknown>;
   }[];
-  expect(blocks.find((b) => b.style === 'Normal')?.format.lineSpacingPercent).toBeCloseTo(
-    (29 / 16) * 100
-  );
-  expect(blocks.find((b) => b.style === 'Letterhead')?.format.lineSpacingPercent).toBeCloseTo(
-    (38 / 32) * 100
-  );
+  for (const [style, fontSizePt, lineSpacingPt] of [
+    ['Normal', 16, 29],
+    ['Letterhead', 32, 38]
+  ] as const) {
+    const format = blocks.find((b) => b.style === style)?.format;
+    expect(format).toMatchObject({ fontSizePt, lineSpacingRule: 'exact', lineSpacingPt });
+    expect(format).not.toHaveProperty('lineSpacingPercent');
+  }
   expect(JSON.stringify(blocks)).not.toContain('_lineSpacingTwips');
 });

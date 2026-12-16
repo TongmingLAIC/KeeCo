@@ -1,11 +1,19 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Trans } from 'react-i18next';
 import { Link, useInRouterContext, useLocation } from 'react-router-dom';
 import type { PermissionLevelOwner } from '@keeco/shared/pluginUI/permissionControl';
 import { capabilityHref } from '@keeco/shared/pluginUI/catalogLinks';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button, Popover } from '@keeco/components/basic';
-import { Hand, Pencil, ShieldAlert, ShieldCheck, Check, ChevronDown } from 'lucide-react';
+import {
+  CircleHelp,
+  Pencil,
+  TriangleAlert,
+  ShieldAlert,
+  ShieldCheck,
+  Check,
+  ChevronDown
+} from 'lucide-react';
 import { AgentFullAccessConfirmation } from '@keeco/components/advanced/AgentFullAccessConfirmation';
 import { marketDetailOrigin } from '@keeco/components/advanced/market/MarketDetailBack';
 import { agentPermissionOptions } from './options';
@@ -17,6 +25,13 @@ const permissionPluginHref = capabilityHref(
   { plugin: '@keeco/plugins/permission-control' },
   '/market/plugins'
 );
+
+const permissionIcons = {
+  always_ask: CircleHelp,
+  on_demand: Pencil,
+  on_risk: ShieldCheck,
+  full_access: TriangleAlert
+};
 
 function PermissionPluginLink({
   children,
@@ -48,6 +63,19 @@ export function PermissionLevel({
   useInterfaceLanguage();
   const [defaults] = useUserTaskDefaults();
   const inRouter = useInRouterContext();
+  const trigger = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!permissionOpen) return;
+    const frame = requestAnimationFrame(() => {
+      const panel = menu.current;
+      if (!panel || panel.contains(document.activeElement)) return;
+      const current = panel.querySelector<HTMLButtonElement>('[aria-checked="true"]:enabled');
+      const first = panel.querySelector<HTMLButtonElement>('[role="menuitemradio"]:enabled');
+      (current ?? first)?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [permissionOpen]);
   if (permissionStatus === 'remote')
     return (
       <span className="agent-home-permission" title={interfaceCopy('执行权限由远端设备管理')}>
@@ -82,16 +110,21 @@ export function PermissionLevel({
         onOpenChange={setPermissionOpen}
         trigger="click"
         placement="topLeft"
+        align={{ overflow: { adjustX: true, adjustY: true, shiftX: true, shiftY: true } }}
         arrow={false}
         classNames={{ root: 'agent-home-permission-popover' }}
         content={
           <div
+            ref={menu}
             className="agent-home-permission-panel"
             role="menu"
             aria-label={interfaceCopy('执行权限')}
             onKeyDown={(event) => {
               if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
                 setPermissionOpen(false);
+                trigger.current?.focus();
                 return;
               }
               if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
@@ -135,8 +168,8 @@ export function PermissionLevel({
             <p className="agent-home-permission-intro">
               {interfaceCopy('选择 KeeCo 什么时候先问你。')}
             </p>
-            {agentPermissionOptions.map((option, index) => {
-              const Icon = [Hand, Pencil, ShieldCheck, ShieldAlert][index]!;
+            {agentPermissionOptions.map((option) => {
+              const Icon = permissionIcons[option.value];
               return (
                 <Button
                   key={option.value}
@@ -189,8 +222,10 @@ export function PermissionLevel({
         }
       >
         <Button
+          ref={trigger}
           className={`agent-home-permission${!permissionStatus && permission === 'full_access' ? ' danger' : ''}`}
           htmlType="button"
+          aria-haspopup="menu"
           aria-label={interfaceCopy('选择执行权限')}
           aria-expanded={permissionOpen}
           title={permissionPending ? interfaceCopy('正在更新当前任务权限…') : label}

@@ -1,0 +1,131 @@
+.workflow-execution-detail .execution-monitor-banner {
+  padding: var(--keeco-space-3) var(--keeco-space-4);
+  gap: var(--keeco-space-3);
+  grid-template-columns: auto minmax(0, 1fr);
+  font-size: var(--keeco-font-label);
+  border-radius: var(--keeco-radius-md);
+}
+.workflow-execution-detail .execution-monitor-banner.is-warning {
+  background: var(--keeco-color-warning-soft);
+}
+.workflow-execution-detail .execution-monitor-banner.is-error {
+  background: var(--keeco-color-error-soft);
+}
+.workflow-execution-detail .enterprise-detail-header {
+  margin-block-end: calc(var(--keeco-space-2) - 1px);
+  padding-block-end: calc(var(--keeco-space-5) + 1px);
+}
+.workflow-execution-steps {
+  min-width: 0;
+}
+.workflow-execution-steps > * + * {
+  border-block-start: 1px solid var(--keeco-color-split);
+}
+.workflow-execution-steps
+  :is(.workflow-execution-fact, .workflow-execution-step > .keeco-disclosure-summary) {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 34fr) minmax(0, 66fr);
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-height: 4.3125rem;
+}
+.workflow-execution-steps .workflow-execution-fact {
+  padding: var(--keeco-space-3) 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--console-label-size);
+  line-height: var(--keeco-leading-label);
+  overflow-wrap: anywhere;
+}
+.workflow-execution-detail .workflow-execution-steps .workflow-execution-fact {
+  min-height: 4.375rem;
+  padding-block: var(--keeco-space-2);
+}
+.workflow-execution-step[open] {
+  padding-bottom: var(--keeco-space-4);
+}
+.workflow-execution-step .keeco-field-grid {
+  padding: var(--keeco-space-4);
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-fill);
+}
+.workflow-execution-badge {
+  display: inline-flex;
+  place-self: center start;
+  align-items: center;
+  min-height: 1.625rem;
+  padding-inline: var(--console-label-size);
+  border-radius: var(--keeco-radius-sm);
+  color: var(--keeco-color-text-secondary);
+  background: var(--keeco-color-bg-fill);
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-medium);
+}
+.workflow-execution-badge[data-tone='success'] {
+  color: var(--keeco-color-success-on-soft);
+  background: var(--keeco-color-success-soft);
+}
+.workflow-execution-badge[data-tone='warning'] {
+  color: var(--keeco-color-warning-on-soft);
+  background: var(--keeco-color-warning-soft);
+}
+.workflow-execution-badge[data-tone='error'] {
+  color: var(--keeco-color-error);
+  background: var(--keeco-color-error-soft);
+}
+.workflow-execution-badge[data-tone='info'] {
+  color: var(--keeco-color-primary);
+  background: var(--keeco-color-primary-soft);
+}
+.workflow-execution-fact strong {
+  font-weight: var(--keeco-weight-medium);
+  font-size: var(--keeco-font-body);
+  color: var(--keeco-color-text-heading);
+}
+.workflow-execution-warning {
+  margin: var(--keeco-space-1) 0 0;
+  font-size: var(--keeco-font-caption);
+  color: color-mix(
+    in srgb,
+    var(--keeco-color-warning-on-soft) 70%,
+    var(--keeco-color-text-heading)
+  );
+}
+.workflow-execution-detail .execution-monitor-banner > div:last-child {
+  grid-column: 2;
+}
+.workflow-execution-tools {
+  display: flex;
+  gap: var(--keeco-space-2);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  margin-top: var(--keeco-space-3);
+}
+.workflow-execution-more {
+  border-block-start: 1px solid var(--keeco-color-split);
+}
+.workflow-execution-detail .keeco-panel-extra > button {
+  margin-block: calc(-1 * var(--keeco-space-2));
+  margin-inline-end: calc(-1 * var(--keeco-space-3));
+}
+@container admin-content (min-width: 960px) {
+  .workflow-execution-steps {
+    padding-inline: 0.1875rem;
+  }
+  .workflow-execution-steps
+    :is(.workflow-execution-fact, .workflow-execution-step > .keeco-disclosure-summary) {
+    grid-template-columns: 9.5rem minmax(0, 1fr);
+    column-gap: 0.625rem;
+  }
+  .workflow-execution-detail .enterprise-detail-actions {
+    margin: 1.9375rem calc(-1 * var(--keeco-space-6)) -0.0625rem;
+    padding: 1.0625rem 1.5625rem 0;
+    gap: 0.625rem;
+  }
+  .workflow-execution-detail .enterprise-detail-actions > .keeco-button {
+    min-width: 7.625rem;
+    height: 2.375rem;
+    min-height: 2.375rem;
+  }
+}

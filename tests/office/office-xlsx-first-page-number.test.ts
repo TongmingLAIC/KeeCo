@@ -70,9 +70,7 @@ test('clears the first page number back to default numbering', () => {
   const numbered = engine.apply(fixture(), [
     { type: 'setFirstPageNumber', sheetId: 's1', firstPageNumber: 7 }
   ]);
-  const cleared = engine.apply(numbered.document, [
-    { type: 'setFirstPageNumber', sheetId: 's1' }
-  ]);
+  const cleared = engine.apply(numbered.document, [{ type: 'setFirstPageNumber', sheetId: 's1' }]);
   expect(firstNumberOf(cleared.document)).toBeUndefined();
   const xml = sheetXml(cleared.document);
   expect(xml).not.toContain('firstPageNumber');
@@ -93,8 +91,6 @@ test('rejects zero, fractional and out-of-range values', () => {
     engine.apply(fixture(), [{ type: 'setFirstPageNumber', sheetId: 's1', firstPageNumber: 1.5 }])
   ).toThrow();
   expect(() =>
-    engine.apply(fixture(), [
-      { type: 'setFirstPageNumber', sheetId: 's1', firstPageNumber: 10000 }
-    ])
+    engine.apply(fixture(), [{ type: 'setFirstPageNumber', sheetId: 's1', firstPageNumber: 10000 }])
   ).toThrow();
 });

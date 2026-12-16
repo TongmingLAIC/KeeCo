@@ -15,17 +15,10 @@ import {
   type PDFObject,
   type PDFPage
 } from 'pdf-lib';
+import { PDF_NOTE_COMMANDS } from './pdf-commands.js';
 
 const name = PDFName.of;
 const LOCKED_FLAGS = 64 | 128 | 512;
-export const PDF_NOTE_COMMANDS = [
-  'addPdfNote',
-  'setPdfNote',
-  'removePdfNote',
-  'rotatePdfPage',
-  'deletePdfPage',
-  'insertPdfPage'
-] as const;
 
 export type PdfWriteState = { editable: boolean; readOnlyCode?: string; readOnlyReason?: string };
 function unsupported(message: string): never {

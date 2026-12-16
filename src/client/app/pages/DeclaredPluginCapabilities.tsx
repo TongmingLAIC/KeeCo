@@ -93,10 +93,12 @@ function ActionList({
 
 export function DeclaredPluginCapabilities({
   pkg,
-  compact = false
+  compact = false,
+  mobile = false
 }: {
   pkg: PluginPackage;
   compact?: boolean;
+  mobile?: boolean;
 }) {
   const language = useInterfaceLanguage();
   const [search, setSearch] = useState('');
@@ -157,6 +159,7 @@ export function DeclaredPluginCapabilities({
           <span aria-live="polite">{copy('{{count}} 项操作', { count })}</span>
           <UnifiedSearchInput
             className="plugin-capability-search"
+            {...(mobile ? { presentation: 'mobile' as const, type: 'search' } : {})}
             value={search}
             onChange={setSearch}
             allowClear

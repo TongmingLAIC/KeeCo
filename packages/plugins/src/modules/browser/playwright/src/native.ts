@@ -1,4 +1,4 @@
-import { chromium, type Page } from 'playwright';
+import type { Page } from 'playwright';
 import {
   nativeBrowserOpenedSchema,
   nativeBrowserGrantSchema,
@@ -17,6 +17,7 @@ export async function openNativeBrowser(input: {
   signal: AbortSignal;
 }): Promise<BrowserSession> {
   const { resourceId, activationId, host, signal } = input;
+  const { chromium } = await import('playwright');
   signal.throwIfAborted();
   const close = () => host.request({ action: 'close', resourceId, activationId });
   const opened = nativeBrowserOpenedSchema.parse(

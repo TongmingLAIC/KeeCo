@@ -1,0 +1,340 @@
+.mobile-home-composer .agent-input-composer-context-bar:has(> [hidden]:only-child) {
+  display: none;
+}
+
+.mobile-home-composer
+  .agent-input-composer[data-mobile]
+  .agent-home-composer.agent-composer__surface {
+  min-height: 64px;
+  padding: 7px 9px;
+  background: var(--keeco-mobile-paper);
+  border: 1px solid var(--keeco-mobile-split);
+  border-radius: var(--keeco-mobile-composer-radius);
+  box-shadow: none;
+}
+
+.mobile-home-composer
+  .agent-input-composer[data-mobile-expanded]
+  .agent-home-composer.agent-composer__surface {
+  min-height: min(141px, 24dvh);
+  padding: 8px 13px 13px;
+  column-gap: var(--keeco-space-1);
+  align-content: start;
+  border-radius: var(--keeco-mobile-composer-radius);
+  box-shadow: var(--keeco-shadow-input);
+}
+
+.mobile-home-composer .agent-input-composer[data-mobile-expanded] .agent-composer__text-surface {
+  margin-bottom: 7px;
+}
+
+.mobile-home-composer
+  .agent-input-composer[data-mobile]
+  .agent-home-composer
+  :is(.agent-composer__input, .agent-composer__tag-mirror) {
+  padding-inline: var(--keeco-space-2);
+  color: var(--keeco-mobile-ink);
+  border-block-width: 12px;
+}
+
+.mobile-home-composer
+  .agent-input-composer[data-mobile-expanded]
+  .agent-home-composer
+  :is(.agent-composer__input, .agent-composer__tag-mirror) {
+  padding: 6px 0;
+  color: var(--keeco-mobile-body);
+  border-block: none;
+}
+
+.mobile-home-composer .agent-home-composer textarea::placeholder {
+  color: var(--keeco-mobile-secondary);
+}
+
+.mobile-home-composer
+  .agent-input-composer
+  .agent-home-composer-actions
+  .agent-home-extension-trigger {
+  background: var(--keeco-mobile-soft);
+  border-radius: var(--keeco-radius-pill);
+}
+
+.mobile-home-composer .mobile-home-composer-plus {
+  width: 21px;
+  height: 21px;
+  background: url('../../shared/assets/mobile/composer/plus.svg') center no-repeat;
+}
+
+.mobile-home-composer .agent-input-composer .agent-home-mobile-options .agent-home-model-config {
+  flex: 0 1 auto;
+  gap: 6px;
+  min-height: 37px;
+  width: max-content;
+  max-width: min(172px, 100%);
+  padding: var(--keeco-space-1) var(--keeco-space-3);
+  border-radius: var(--keeco-radius-pill);
+  background: var(--keeco-mobile-selected);
+  color: var(--keeco-mobile-accent);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
+}
+
+.mobile-home-composer .agent-home-mobile-options {
+  container-type: inline-size;
+}
+
+@container (max-width: 276px) {
+  .mobile-home-composer
+    .agent-home-mobile-options:has(.agent-home-task-mode-selection)
+    .agent-home-model-config-name {
+    display: none;
+  }
+}
+
+.mobile-home-composer .agent-home-mobile-options .agent-home-model-config-name {
+  padding-inline-end: 2px;
+}
+
+.mobile-home-composer-model {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  mask: url('../../shared/assets/mobile/composer/sparkles.svg') center no-repeat;
+  background: currentColor;
+}
+
+html.theme-dark .mobile-home-composer .mobile-home-composer-plus {
+  background-image: url('../../shared/assets/mobile/composer/plus-dark.svg');
+}
+
+.mobile-home-composer
+  .agent-input-composer[data-mobile]
+  .agent-home-composer-actions
+  .agent-composer__actions {
+  gap: 2px;
+}
+
+.mobile-home-composer
+  .agent-input-composer
+  .agent-home-composer-actions
+  :is(.agent-home-send, button[data-mobile-primary-action]) {
+  color: var(--keeco-color-on-media);
+  background: var(--keeco-mobile-voice);
+  border-radius: var(--keeco-radius-pill);
+}
+
+.mobile-home-composer
+  .agent-composer__actions:has([data-mobile-primary-action])
+  .agent-home-send:disabled {
+  display: none;
+}
+
+.mobile-home-composer .agent-input-composer .agent-home-composer-actions .agent-home-send:enabled {
+  background: var(--keeco-mobile-gradient);
+}
+
+.mobile-composer-preview:empty,
+.mobile-composer-preview:not(:empty) + :is(.mobile-home-overview, .sess-composer) {
+  display: none;
+}
+
+.mobile-composer-preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-5);
+  min-width: 0;
+  padding-block: var(--keeco-space-5);
+}
+
+.agent-conversation-welcome[data-mobile-start] {
+  padding: var(--keeco-space-5);
+}
+
+.agent-conversation-welcome[data-mobile-start] .sess-project-context {
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  min-height: min(157px, 25dvh);
+  color: var(--keeco-mobile-secondary);
+}
+
+.agent-conversation-welcome[data-mobile-start] .sess-project-context .sess-project-trigger {
+  flex-direction: column;
+  max-width: 100%;
+  height: auto;
+  color: var(--keeco-mobile-ink);
+  font-size: var(--keeco-font-title);
+  font-weight: var(--keeco-weight-strong);
+}
+
+.agent-conversation-welcome[data-mobile-start] .sess-project-trigger > svg {
+  display: none;
+}
+
+.agent-conversation-welcome[data-mobile-start] .sess-project-mark[data-project-symbol='folder'] {
+  width: 41px;
+  height: 41px;
+  background: url('../../shared/assets/mobile/composer/project.svg') center / 35px 30px no-repeat;
+}
+.agent-conversation-welcome[data-mobile-start]
+  .sess-project-mark[data-project-symbol='folder']
+  > * {
+  display: none;
+}
+
+.mobile-attachment-list {
+  display: grid;
+  min-width: 0;
+  gap: var(--keeco-space-2);
+}
+
+.mobile-attachment-list > span {
+  text-align: center;
+  color: var(--keeco-mobile-secondary);
+  margin-bottom: var(--keeco-space-3);
+}
+
+.mobile-attachment-row,
+.mobile-attachment-file {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  color: var(--keeco-mobile-ink);
+}
+
+.mobile-attachment-row {
+  min-height: 72px;
+}
+.mobile-attachment-row + .mobile-attachment-row {
+  border-top: 1px solid var(--keeco-mobile-split);
+}
+
+.mobile-attachment-file,
+.mobile-attachment-remove,
+.mobile-attachment-error button {
+  min-height: 44px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+}
+
+.mobile-attachment-file {
+  flex: 1;
+  gap: var(--keeco-space-3);
+  text-align: start;
+  min-height: 64px;
+}
+
+.mobile-attachment-file > span {
+  display: grid;
+  min-width: 0;
+  gap: var(--keeco-space-1);
+  flex: 1;
+}
+
+.mobile-attachment-file strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--keeco-mobile-section);
+  font-weight: var(--keeco-weight-medium);
+}
+
+.mobile-attachment-file .file-type-icon {
+  width: 30px;
+  height: 30px;
+}
+
+.mobile-attachment-file small {
+  color: var(--keeco-mobile-secondary);
+  font-size: var(--keeco-mobile-label);
+}
+
+.mobile-attachment-remove {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  flex: none;
+  color: var(--keeco-mobile-secondary);
+}
+
+.mobile-attachment-error {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--keeco-space-1);
+  color: var(--keeco-color-warning);
+  overflow-wrap: anywhere;
+}
+
+.mobile-attachment-error .mobile-attachment-remove {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+
+.mobile-attachment-error strong {
+  font-size: var(--keeco-font-title);
+  color: var(--keeco-mobile-ink);
+}
+
+.mobile-attachment-error button:not(.mobile-attachment-remove) {
+  margin-top: var(--keeco-space-4);
+  width: 100%;
+  background: var(--keeco-mobile-selected);
+  border-radius: var(--keeco-mobile-radius);
+  min-height: 50px;
+  padding: var(--keeco-space-2);
+  color: var(--keeco-mobile-accent);
+  font-weight: var(--keeco-weight-medium);
+  font-size: var(--keeco-mobile-section);
+  overflow-wrap: anywhere;
+}
+
+.mobile-recovery-inline,
+.mobile-recovery-status {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+}
+
+.mobile-recovery-inline {
+  justify-content: space-between;
+  padding-inline: var(--keeco-space-2);
+  color: var(--keeco-mobile-secondary);
+  font-size: var(--keeco-mobile-label);
+  line-height: var(--keeco-leading-label);
+}
+
+.mobile-recovery-status > svg {
+  flex: none;
+}
+
+.mobile-recovery-status > div {
+  min-width: 0;
+  max-height: 24dvh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.mobile-recovery-status q {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--keeco-mobile-body);
+}
+
+.mobile-recovery-inline .keeco-button {
+  flex: none;
+  min-width: 44px;
+  max-width: 48%;
+  min-height: 44px;
+  gap: var(--keeco-space-1);
+  font-size: inherit;
+  font-weight: var(--keeco-weight-medium);
+  color: var(--keeco-mobile-accent);
+}

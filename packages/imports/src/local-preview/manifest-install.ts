@@ -124,16 +124,17 @@ export function composedManifestSupply(
       }
     }
     if (asset.kind === 'Model') {
-      // The host compiles the declaration against its protocols when the component is acquired.
+      const modules = Object.keys(asset.adapterModules);
       components.push({
         id: key,
         kind: 'model-service',
         name: member.metadata.title ?? member.metadata.name,
-        assetPaths: ['keeco.yaml'],
+        assetPaths: ['keeco.yaml', ...modules],
         descriptor: {
           display,
           declaration: {
             id: key,
+            ...(modules.length && { adapterModules: asset.adapterModules }),
             metadata: { ...member.metadata, ...modelServiceIcon(member.metadata.icon, files) },
             spec: member.spec
           }

@@ -677,7 +677,7 @@ export function deriveSemanticScale(
 export function createThemeCssVars(
   packageOrPalette: ThemePackageId | ThemePalette | string,
   resolvedMode: ResolvedThemeMode
-): ThemeCssVars {
+) {
   if (typeof packageOrPalette === 'string') {
     return createThemePackageCssVars(packageOrPalette, resolvedMode);
   }
@@ -696,7 +696,7 @@ export function createThemePackageCssVars(
   packageId: string | null | undefined,
   resolvedMode: ResolvedThemeMode,
   brandColor?: string
-): ThemeCssVars {
+) {
   const halfTokens = getThemeHalf(packageId, resolvedMode);
   const primary = resolveBrandAccent(brandColor, halfTokens.semanticBases.primary);
   const bases =
@@ -706,10 +706,49 @@ export function createThemePackageCssVars(
   return buildCssVars(halfTokens.surfaces, bases, resolvedMode);
 }
 
-function createThemePaletteCssVars(
-  paletteValue: ThemePalette,
-  resolvedMode: ResolvedThemeMode
-): ThemeCssVars {
+type BrandAccent = { profileKey: string; revision: number; themeColor: string };
+
+export function platformBrandAccent(profile: BrandAccent, defaults: BrandAccent) {
+  if (
+    profile.profileKey === defaults.profileKey &&
+    profile.revision === defaults.revision &&
+    [defaults.themeColor.toUpperCase(), '#7C3AED'].includes(profile.themeColor?.toUpperCase())
+  )
+    return undefined;
+  return profile.themeColor;
+}
+
+export function enterpriseConsoleTheme(mode: ResolvedThemeMode, accent?: string) {
+  const { surfaces, semanticBases } = getThemeHalf(defaultThemePackageId, mode);
+  const primary = resolveBrandAccent(accent, mode === 'light' ? '#1549ed' : '#8eafff');
+  const palette = { ...semanticBases, primary, info: primary, model: primary, runtime: primary };
+  const chrome =
+    mode === 'light'
+      ? {
+          ...surfaces,
+          bgLayout: '#f6f9fe',
+          bgFill: '#f6f9fe',
+          textHeading: '#07132f',
+          textBody: '#253650',
+          textSecondary: '#566989',
+          textTertiary: '#657795',
+          border: '#dfe8f6',
+          split: '#edf1f8'
+        }
+      : surfaces;
+  const cssVars = buildCssVars(chrome, palette, mode);
+  if (mode === 'light') {
+    cssVars['--keeco-color-success-soft'] = '#def8f0';
+    cssVars['--keeco-color-success-on-soft'] = '#00836b';
+  }
+  if (mode === 'light' && primary === '#1549ed') {
+    cssVars['--keeco-color-primary-soft'] = '#eaf1ff';
+    cssVars['--keeco-color-primary-on-soft'] = primary;
+  }
+  return { palette, surfaces: chrome, cssVars };
+}
+
+function createThemePaletteCssVars(paletteValue: ThemePalette, resolvedMode: ResolvedThemeMode) {
   const palette = normalizeThemePalette(paletteValue);
   const surfaces = adminThemeTokens[resolvedMode];
   const bases: ThemeSemanticBases = {
@@ -728,7 +767,7 @@ function buildCssVars(
   surfaces: ThemeSurfaceTokens,
   bases: ThemeSemanticBases,
   resolvedMode: ResolvedThemeMode
-): ThemeCssVars {
+) {
   // Status error + action danger are platform-fixed; theme packages cannot override them.
   const lockedBases: ThemeSemanticBases = {
     ...bases,
@@ -750,7 +789,7 @@ function buildCssVars(
   const softAlpha = resolvedMode === 'dark' ? 0.16 : 0.11;
   const accentAlpha = resolvedMode === 'dark' ? 0.2 : 0.13;
 
-  const keeco: ThemeCssVars = {
+  const keeco = {
     '--keeco-color-primary': scales.primary.base,
     '--keeco-color-on-primary': themeForeground(scales.primary.base),
     '--keeco-color-primary-hover': scales.primary.hover,
@@ -831,9 +870,9 @@ function buildCssVars(
     '--keeco-shadow-modal': surfaces.shadowModal,
     '--keeco-radius-card': '8px',
     '--keeco-radius-control': '8px'
-  };
+  } satisfies ThemeCssVars;
 
-  const adminMirror: ThemeCssVars = {
+  const adminMirror = {
     '--admin-color-primary': keeco['--keeco-color-primary'],
     '--admin-color-primary-hover': keeco['--keeco-color-primary-hover'],
     '--admin-color-primary-muted': keeco['--keeco-color-primary-muted'],
@@ -877,7 +916,7 @@ function buildCssVars(
     '--admin-color-info-soft': keeco['--keeco-color-info-soft'],
     '--admin-color-model-soft': keeco['--keeco-color-model-soft'],
     '--admin-color-runtime-soft': keeco['--keeco-color-runtime-soft']
-  };
+  } satisfies ThemeCssVars;
 
   return {
     ...keeco,
@@ -893,7 +932,7 @@ function buildCssVars(
     '--aurora-accent-mint': scales.success.base,
     '--aurora-soft': hexToRgba(scales.info.base, softAlpha),
     '--aurora-accent-soft': hexToRgba(scales.primary.base, accentAlpha)
-  };
+  } satisfies ThemeCssVars;
 }
 
 function parseThemePalette(value: unknown): Partial<ThemePalette> | null {
@@ -939,10 +978,10 @@ function hexToRgba(hex: string, alpha: number): string {
 /** Choose readable ink for solid accents, including light accents in dark mode. */
 export function themeForeground(background: string): string {
   const hex = normalizeCustomThemeColor(background).slice(1);
-  const channels = [0, 2, 4].map((offset) => {
+  const channel = (offset: number) => {
     const value = Number.parseInt(hex.slice(offset, offset + 2), 16) / 255;
     return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-  });
-  const luminance = channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+  };
+  const luminance = channel(0) * 0.2126 + channel(2) * 0.7152 + channel(4) * 0.0722;
   return luminance > 0.179 ? '#000000' : '#ffffff';
 }

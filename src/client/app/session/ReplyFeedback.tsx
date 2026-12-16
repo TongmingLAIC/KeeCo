@@ -5,8 +5,8 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { MessageActionButton } from '@keeco/components/advanced/MessageActionButton';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useRef, useState } from 'react';
-import { Button, Input, Modal } from '@keeco/components/basic';
-import { Check, Plus, ThumbsDown, ThumbsUp } from 'lucide-react';
+import { App, Button, Input, Modal } from '@keeco/components/basic';
+import { Info, ThumbsDown, ThumbsUp } from 'lucide-react';
 import {
   replyFeedbackReasons,
   type ReplyFeedbackInput,
@@ -26,6 +26,7 @@ export default function ReplyFeedback({
   itemId: string;
   completedRunId?: string;
 }) {
+  const { message } = App.useApp();
   const { getReplyFeedback, saveReplyFeedback } = useSessionApi();
 
   const interfaceLanguage = useInterfaceLanguage();
@@ -83,7 +84,9 @@ export default function ReplyFeedback({
       setRating(undefined);
       if (feedback.rating === 'down' && completedRunId)
         productMeasurements.taskProblemReported(completedRunId);
-      setNotice('反馈已提交，感谢你的反馈。');
+      const confirmation = '反馈已提交，感谢你的反馈。';
+      if (message?.success) void message.success(interfaceCopy(confirmation));
+      else setNotice(confirmation);
     } catch {
       setError('提交未确认，请重试。你的反馈内容已保留。');
     } finally {
@@ -115,24 +118,21 @@ export default function ReplyFeedback({
       </MessageActionButton>
       {notice ? (
         <span className="sess-sr-only" role="status">
-          {notice}
+          {interfaceCopy(notice)}
         </span>
       ) : null}
       <Modal
         open={!!rating}
-        title={interfaceCopy('提交反馈')}
+        title={rating === 'up' ? interfaceCopy('回复优秀') : interfaceCopy('回复不佳')}
         onCancel={close}
         footer={null}
-        overlaySize="standard"
+        overlaySize="prompt"
         className="sess-feedback-modal"
         centered
         closable={!busy}
         keyboard={!busy}
         mask={{ closable: !busy }}
       >
-        <p className="sess-feedback-rating">
-          {rating === 'up' ? interfaceCopy('回复优秀') : interfaceCopy('回复不佳')}
-        </p>
         {loading ? <ContentState busy title={interfaceCopy('正在读取反馈…')} /> : null}
         <div
           className="sess-feedback-reasons"
@@ -142,33 +142,41 @@ export default function ReplyFeedback({
           {(rating ? replyFeedbackReasons[rating] : []).map((reason) => {
             const selected = reasons.includes(reason);
             return (
-              <ControlButton
-                htmlType="button"
-                key={reason}
-                aria-pressed={selected}
-                disabled={busy || loading}
-                onClick={() =>
-                  setReasons((current) =>
-                    selected ? current.filter((value) => value !== reason) : [...current, reason]
-                  )
-                }
-              >
-                {selected ? <Check size={16} aria-hidden /> : <Plus size={16} aria-hidden />}
-                {reason}
-              </ControlButton>
+              <div className="sess-feedback-option keeco-action-list" key={reason}>
+                <ControlButton
+                  htmlType="button"
+                  type="text"
+                  inline
+                  block
+                  aria-pressed={selected}
+                  disabled={busy || loading}
+                  onClick={() =>
+                    setReasons((current) =>
+                      selected ? current.filter((value) => value !== reason) : [...current, reason]
+                    )
+                  }
+                >
+                  {reason}
+                  <span className="sess-feedback-switch" aria-hidden />
+                </ControlButton>
+              </div>
             );
           })}
         </div>
-        <Input.TextArea
-          aria-label={interfaceCopy('反馈详情（选填）')}
-          placeholder={interfaceCopy('填写详情（选填）')}
-          value={details}
-          onChange={(event) => setDetails(event.target.value)}
-          maxLength={4000}
-          rows={5}
-          disabled={busy || loading}
-        />
+        <label className="sess-feedback-details">
+          {interfaceCopy('反馈详情（选填）')}
+          <Input.TextArea
+            aria-label={interfaceCopy('反馈详情（选填）')}
+            placeholder={interfaceCopy('填写详情（选填）')}
+            value={details}
+            onChange={(event) => setDetails(event.target.value)}
+            maxLength={4000}
+            rows={3}
+            disabled={busy || loading}
+          />
+        </label>
         <p className="sess-feedback-hint">
+          <Info size={16} aria-hidden />
           {interfaceCopy('你的反馈将用于改进 KeeCo 的回复体验。')}
         </p>
         {error ? (
@@ -181,17 +189,23 @@ export default function ReplyFeedback({
             ) : null}
           </StatusNotice>
         ) : null}
-        <Button
-          type="primary"
-          aria-label={interfaceCopy('提交')}
-          color="primary"
-          block
-          loading={busy}
-          disabled={loading || error.startsWith('反馈读取') || (!reasons.length && !details.trim())}
-          onClick={() => void submit()}
-        >
-          {interfaceCopy('提交')}
-        </Button>
+        <div className="sess-feedback-actions">
+          <Button variant="outlined" onClick={close} disabled={busy}>
+            {interfaceCopy('取消')}
+          </Button>
+          <Button
+            type="primary"
+            aria-label={interfaceCopy('提交')}
+            color="primary"
+            loading={busy}
+            disabled={
+              loading || error.startsWith('反馈读取') || (!reasons.length && !details.trim())
+            }
+            onClick={() => void submit()}
+          >
+            {interfaceCopy('提交反馈')}
+          </Button>
+        </div>
       </Modal>
     </>
   );

@@ -83,9 +83,10 @@ describe.skipIf(!configPath)('video and multimodal embedding in native API assem
     });
     const key = await post('/api/self/v1/gateway/api-keys', {
       name: 'video-key',
-      scopes: { models: [video.data.id], endpoints: ['video.generations'] }
+      modelScope: [video.data.id],
+      expiresAt: null
     });
-    const token = key.token ?? key.data?.token;
+    const { token } = await post('/api/self/v1/gateway/api-keys/copy?id=' + key.id, {});
     expect(typeof token).toBe('string');
     const denied = await api.app.inject({
       method: 'POST',

@@ -762,20 +762,36 @@ export async function migrateSqliteSessions(database: SessionSqliteDatabase): Pr
           sql: 'CREATE INDEX session_project_file_receipt_idx ON session_items(tenant_id,session_id,through_seq) WHERE project_file_receipt'
         }
       ]);
-    await database.migrate('sessions', 17, [
-      { sql: 'DROP INDEX session_project_file_receipt_idx' },
+    if (version <= 17)
+      await database.migrate('sessions', 17, [
+        { sql: 'DROP INDEX session_project_file_receipt_idx' },
+        generated(
+          'session_items',
+          'workspace_file_receipt',
+          'INTEGER',
+          jsonTest(
+            'payload',
+            "kind = 'call' AND json_extract(payload, '$.status') = 'succeeded' AND json_extract(payload, '$.tool') IN ('workspace.files.write','workspace.files.edit','project.files.write','project.files.edit')"
+          )
+        ),
+        {
+          sql: 'CREATE INDEX session_workspace_file_receipt_idx ON session_items(tenant_id,session_id,through_seq) WHERE workspace_file_receipt'
+        }
+      ]);
+    await database.migrate('sessions', 18, [
+      { sql: 'ALTER TABLE session_items DROP COLUMN needs_attention' },
       generated(
         'session_items',
-        'workspace_file_receipt',
+        'needs_attention',
         'INTEGER',
         jsonTest(
           'payload',
-          "kind = 'call' AND json_extract(payload, '$.status') = 'succeeded' AND json_extract(payload, '$.tool') IN ('workspace.files.write','workspace.files.edit','project.files.write','project.files.edit')"
+          `(kind = 'question' AND COALESCE(${jsonScalar('payload', '$.answered')}, '') NOT IN ('true', '1')
+        AND COALESCE(${jsonScalar('payload', '$.status')}, '') NOT IN
+          ('answered', 'resolved', 'cancelled', 'canceled', 'expired'))
+      OR (kind = 'call' AND ${jsonScalar('payload', '$.approval.status')} = 'pending')`
         )
-      ),
-      {
-        sql: 'CREATE INDEX session_workspace_file_receipt_idx ON session_items(tenant_id,session_id,through_seq) WHERE workspace_file_receipt'
-      }
+      )
     ]);
   });
 }

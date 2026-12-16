@@ -8,6 +8,6 @@ export function pluginScenarios(
 ): string[] {
   if (product.sourceNamespace !== 'bundled') return [];
   return (bundledCatalogDisplay(product.packageKey)?.examples ?? []).map((text) =>
-    interfaceCopy(text)
+    interfaceCopy(typeof text === 'string' ? text : text.prompt)
   );
 }

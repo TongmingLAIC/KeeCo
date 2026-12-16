@@ -116,8 +116,6 @@ function keyRecord(id: string, token: string): GatewayApiKeyRecord {
     createdAt: FIXED_NOW.toISOString(),
     updatedAt: FIXED_NOW.toISOString(),
     serviceAccountId: ACCOUNT,
-    purpose: 'general',
-    appKind: 'api_key',
     rotationDueAt: null,
     hashScheme: CURRENT_HASH_SCHEME
   };

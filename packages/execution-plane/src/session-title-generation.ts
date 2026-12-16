@@ -435,10 +435,14 @@ export class SessionTitleGeneration {
       : commit();
   }
 
+  async waitForPending(): Promise<void> {
+    await Promise.allSettled([...this.jobs]);
+  }
+
   async close(): Promise<void> {
     this.closed = true;
     for (const controller of this.controllers) controller.abort();
-    await Promise.allSettled([...this.jobs]);
+    await this.waitForPending();
   }
 
   private eligible(run: TitleTurnFacts): boolean {

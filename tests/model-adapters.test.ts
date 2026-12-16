@@ -1036,6 +1036,86 @@ describe('gemini generateContent adapter', () => {
 });
 
 describe('provider failure behavior', () => {
+  const binding = {
+    protocol: 'openai.chat',
+    baseUrl: 'https://provider.invalid',
+    model: 'm',
+    apiKey: 'k'
+  };
+
+  it.each([
+    [429, '12', 12_000],
+    [503, 'Thu, 01 Jan 1970 00:00:05 GMT', 4_000],
+    [529, '999999999999999999999999', Number.MAX_SAFE_INTEGER],
+    [503, 'Thu, 01 Jan 1970 00:00:00 GMT', 0],
+    [429, '-1', undefined],
+    [429, '1e5', undefined],
+    [503, '2026-12-20', undefined],
+    [503, 'private-token', undefined],
+    [401, '12', undefined]
+  ] as const)('parses Retry-After on HTTP %i (%s)', async (status, header, delay) => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1000);
+    try {
+      const result = await executeNativeModel({
+        binding,
+        request: { protocol: 'openai.chat', body: {} },
+        beforeDispatch: async () => {},
+        onSettled: async () => {},
+        fetchImpl: async () => new Response(null, { status, headers: { 'retry-after': header } })
+      }).catch((error: unknown) => error);
+      expect(result).toBeInstanceOf(ProviderHttpError);
+      expect((result as ProviderHttpError).retryAfterMs).toBe(delay);
+      expect(JSON.stringify(result)).not.toContain('private-token');
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('keeps reported usage on a refusal and does not advertise a retry', async () => {
+    const onSettled = vi.fn(async () => {});
+    const failure = executeNativeModel({
+      binding,
+      request: { protocol: 'openai.chat', body: {} },
+      beforeDispatch: async () => {},
+      onSettled,
+      fetchImpl: async () =>
+        Response.json(
+          { usage: { prompt_tokens: 5, completion_tokens: 1 } },
+          { status: 503, headers: { 'retry-after': '2' } }
+        )
+    });
+    const usage = { promptTokens: 5, completionTokens: 1, totalTokens: 6 };
+    await expect(failure).rejects.toMatchObject({
+      status: 503,
+      usage,
+      retryable: false,
+      retryAfterMs: undefined
+    });
+    expect(onSettled).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ status: 'failed', usage })
+    );
+  });
+
+  it('settles a pre-cancelled native request without admission or delivery', async () => {
+    const beforeDispatch = vi.fn(async () => {});
+    const fetchImpl = vi.fn(async () => new Response());
+    const onSettled = vi.fn(async () => {});
+    await expect(
+      executeNativeModel({
+        binding,
+        request: { protocol: 'openai.chat', body: {}, signal: AbortSignal.abort() },
+        beforeDispatch,
+        onSettled,
+        fetchImpl
+      })
+    ).rejects.toMatchObject({ code: 'provider_cancelled' });
+    expect(beforeDispatch).not.toHaveBeenCalled();
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(onSettled).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ dispatched: false, status: 'cancelled' })
+    );
+  });
+
   it.each([
     { code: 'context_length_exceeded', message: 'private prompt sk-private' },
     {
@@ -1081,13 +1161,14 @@ describe('provider failure behavior', () => {
   ])(
     'classifies structured HTTP %i / %j without exposing upstream details',
     async (status, detail, expected) => {
-      const mock = await mockServer((_request, response) =>
+      const mock = await mockServer((_request, response) => {
+        response.setHeader('retry-after', '2');
         respondJson(
           response,
           { error: { ...detail, message: 'sk-private and private-prompt' } },
           status
-        )
-      );
+        );
+      });
       const adapter = new OpenAIChatModelAdapter({
         baseUrl: mock.baseUrl,
         model: 'm',
@@ -1100,9 +1181,59 @@ describe('provider failure behavior', () => {
         (error: unknown) => {
           expectPublicFailure(error, expected, ['sk-private', 'private-prompt']);
           expect(error).toMatchObject({ status });
+          expect(error.retryAfterMs).toBe(expected === 'provider_http_error' ? 2000 : undefined);
         }
       );
       expect(mock.requests).toHaveLength(1);
+    }
+  );
+
+  it.each([
+    ['provider_permission_denied', [1311, '1313', 1315]],
+    ['provider_subscription_invalid', ['1309', 1314]],
+    ['provider_quota_exceeded', [1308, '1310', 1316]],
+    ['provider_http_error', ['1302', 1305, 9999]],
+    ['provider_http_error', [1311, '1309', 1308], 'open.bigmodel.cn.example.org']
+  ] as const)(
+    'classifies Zhipu HTTP 429 as %s for %j',
+    async (expected, codes, host: string = 'open.bigmodel.cn') => {
+      const baseUrl = `https://${host}/api`;
+      const options = { model: 'glm', apiKey: 'sk-private' };
+      const protocol = 'openai.chat';
+      const messages = [{ role: 'user' as const, content: 'x' }];
+      const adapter = new AnthropicMessagesModelAdapter({
+        ...options,
+        baseUrl: baseUrl + '/anthropic',
+        modelOutputCapacity: 8192
+      });
+      for (const code of codes) {
+        const error = { code, message: 'private-prompt sk-private' };
+        const remote = vi
+          .spyOn(globalThis, 'fetch')
+          .mockImplementation(async () => Response.json({ error }, { status: 429 }));
+        try {
+          const requests = [
+            adapter.generate({ transcript: messages, tools: [] }),
+            executeNativeModel({
+              binding: { ...options, protocol, baseUrl: baseUrl + '/coding/paas/v4' },
+              request: { protocol, body: { messages } },
+              beforeDispatch: async () => {},
+              onSettled: async () => {}
+            })
+          ];
+          const responses = await Promise.all(requests.map((r) => r.catch((e: unknown) => e)));
+          for (const response of responses) {
+            expectPublicFailure(response, expected, ['private-prompt', options.apiKey]);
+            expect(response.status).toBe(429);
+          }
+          expect(remote.mock.calls.map(([url]) => String(url)).sort()).toEqual([
+            baseUrl + '/anthropic/v1/messages',
+            baseUrl + '/coding/paas/v4/chat/completions'
+          ]);
+        } finally {
+          remote.mockRestore();
+        }
+      }
     }
   );
 
@@ -3249,6 +3380,70 @@ describe('streaming SSE per protocol', () => {
         cacheWriteTokens: 2
       }
     });
+  });
+
+  async function streamAnthropicBytes(bytes: Uint8Array, deltas: ModelStreamDelta[]) {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+        controller.close();
+      }
+    });
+    const remote = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(body, { headers: { 'content-type': 'text/event-stream' } }));
+    try {
+      const adapter = new AnthropicMessagesModelAdapter({
+        baseUrl: 'https://provider.invalid/api/anthropic',
+        model: 'glm',
+        modelOutputCapacity: 8192,
+        apiKey: 'fixture'
+      });
+      return await adapter.generate({
+        transcript: [{ role: 'user', content: '制作 PPT' }],
+        tools: [{ id: 'office.use' }],
+        stream: true,
+        onDelta: (delta) => deltas.push(delta)
+      });
+    } finally {
+      remote.mockRestore();
+    }
+  }
+
+  function anthropicOfficeStream() {
+    const text = '正在制作演示文稿 📊，缺失值标记为 \uFFFD。';
+    const args = JSON.stringify({
+      operation: 'create',
+      arguments: { title: '季度汇报', format: 'pptx' }
+    });
+    const frames = [
+      eventFrame('content_block_start', { index: 0, content_block: { type: 'text', text: '' } }),
+      eventFrame('content_block_delta', { index: 0, delta: { type: 'text_delta', text } }),
+      eventFrame('content_block_stop', { index: 0 }),
+      eventFrame('content_block_start', {
+        index: 1,
+        content_block: { type: 'tool_use', id: 'tu_ppt', name: 'office.use', input: {} }
+      }),
+      eventFrame('content_block_delta', {
+        index: 1,
+        delta: { type: 'input_json_delta', partial_json: args }
+      }),
+      eventFrame('content_block_stop', { index: 1 }),
+      eventFrame('message_delta', { delta: { stop_reason: 'tool_use' } }),
+      eventFrame('message_stop', {})
+    ];
+    const bytes = Buffer.from(frames.map(({ data }) => `data: ${data}\n\n`).join(''));
+    return { bytes, text, args };
+  }
+
+  it('keeps Office arguments out of Anthropic text split inside UTF-8 characters', async () => {
+    const { bytes, text, args } = anthropicOfficeStream();
+    const deltas: ModelStreamDelta[] = [];
+    const result = await streamAnthropicBytes(bytes, deltas);
+    expect(deltas.map((delta) => delta.text).join('')).toBe(text);
+    expect(deltas.map((delta) => delta.toolCall?.arguments).join('')).toBe(args);
+    expect(result.content).toBe(text);
+    expect(result.toolCalls).toEqual([{ id: 'tu_ppt', name: 'office.use', arguments: args }]);
   });
 
   it('assembles Gemini streamGenerateContent chunks with usage', async () => {

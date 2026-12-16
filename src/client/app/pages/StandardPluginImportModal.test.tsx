@@ -81,6 +81,38 @@ it('imports immutable folder bytes, retaining the idempotency key when retrying 
   expect(apiCommand).toHaveBeenCalledTimes(3);
 });
 
+it('imports the Model directory unchanged and installs for the organization pending approval', async () => {
+  const imported = vi.fn();
+  const revision = { packageId: 'atlas', components: [{ kind: 'model-service' }] };
+  vi.mocked(apiCommand).mockResolvedValueOnce({ revision });
+  const dir = resolve(import.meta.dirname, '../../../../examples/model-provider');
+  const files = ['keeco.yaml', 'adapter.js'].map((path) => {
+    const file = new File([readFileSync(resolve(dir, path), 'utf8')], path);
+    Object.defineProperty(file, 'webkitRelativePath', { value: 'model-provider/' + path });
+    return file;
+  });
+  render(<StandardPluginImportModal onClose={vi.fn()} onImported={imported} />);
+  const input = screen.getByLabelText('插件目录') as HTMLInputElement;
+  await waitFor(() => expect(input.disabled).toBe(false));
+  fireEvent.change(input, { target: { files } });
+  await screen.findByText(/模型服务将安装到当前组织/);
+  fireEvent.click(screen.getByRole('button', { name: '确认导入并安装' }));
+  await waitFor(() => expect(imported).toHaveBeenCalledWith(revision));
+  expect(apiCommand).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(apiCommand).mock.calls[0]![1]).toMatchObject({
+    format: 'keeco-manifest',
+    files: files.map(({ name }) => ({
+      path: name,
+      contentBase64: readFileSync(resolve(dir, name), 'base64')
+    }))
+  });
+  expect(apiCommand).toHaveBeenNthCalledWith(2, '/api/v1/standard-plugins/installations', {
+    packageId: 'atlas',
+    scopeKind: 'tenant',
+    idempotencyKey: expect.stringMatching(/:install$/)
+  });
+});
+
 it.each([
   [403, '插件已导入。当前账号没有安装权限。'],
   [409, '插件已导入。请在安装管理中检查现有版本，再决定是否升级。'],
@@ -372,6 +404,8 @@ it('requires explicit confirmation against the current digest before importing a
   const update = await screen.findByRole('button', { name: '导入新版本' });
   expect(apiCommand).toHaveBeenCalledTimes(1);
   fireEvent.click(update);
+  expect(apiCommand).toHaveBeenCalledTimes(1);
+  fireEvent.click(await screen.findByRole('button', { name: '确认导入' }));
   await waitFor(() => expect(imported).toHaveBeenCalled());
   expect(vi.mocked(apiCommand).mock.calls[1]![1]).toMatchObject({
     format: 'skill',
@@ -486,6 +520,8 @@ it.each(['cancel', 'replace', 'identical'])(
       .mockResolvedValueOnce({ revision })
       .mockResolvedValueOnce({ observedState: 'installed_disabled' });
     fireEvent.click(screen.getByRole('button', { name: '覆盖导入' }));
+    expect(apiCommand).toHaveBeenCalledTimes(1);
+    fireEvent.click(await screen.findByRole('button', { name: '覆盖' }));
     await waitFor(() => expect(imported).toHaveBeenCalledWith(revision));
     expect(vi.mocked(apiCommand).mock.calls[1]![1]).toMatchObject({
       checkForReplacement: true,

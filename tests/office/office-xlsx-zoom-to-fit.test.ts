@@ -43,9 +43,7 @@ function sheetXml(document: Uint8Array): string {
 
 test('fits the sheet to the window, creating the sheetViews group when absent', () => {
   const engine = new XlsxFormatEngine();
-  const saved = engine.apply(fixture(), [
-    { type: 'setSheetZoomToFit', sheetId: 's1', fit: true }
-  ]);
+  const saved = engine.apply(fixture(), [{ type: 'setSheetZoomToFit', sheetId: 's1', fit: true }]);
   expect(fitOf(saved.document)).toBe(true);
   expect(sheetXml(saved.document)).toContain('zoomToFit="1"');
 });

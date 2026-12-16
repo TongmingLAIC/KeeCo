@@ -31,6 +31,7 @@ export function routeModule<Props extends object>(
 }
 
 export const desktopHomeRoute = routeModule(() => import('../desktop/DesktopHome'));
+export const desktopWorkspaceRoute = routeModule(() => import('../workspace/DesktopWorkspace'));
 export const appLayoutRoute = routeModule(() => import('../shells/AppLayout'));
 export const sessionLayoutRoute = routeModule(() => import('./SessionLayout'));
 export const sessionPageRoute = routeModule<SessionPageProps>(() => import('./SessionPage'));

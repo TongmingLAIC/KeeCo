@@ -1,0 +1,77 @@
+.mobile-remote-return {
+  flex: none;
+  margin: 0 var(--keeco-space-5);
+}
+.mobile-remote-origin {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 47px;
+  padding: var(--keeco-space-2) var(--keeco-space-3);
+  color: var(--keeco-mobile-secondary);
+  background: var(--keeco-mobile-canvas);
+  border-radius: var(--keeco-radius-md);
+  font-size: var(--keeco-mobile-label);
+  text-align: start;
+}
+.mobile-remote-origin > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.mobile-remote-origin small {
+  font-size: var(--keeco-font-caption);
+}
+.mobile-remote-footer {
+  flex: none;
+  padding: var(--keeco-space-3) var(--keeco-space-5)
+    calc(var(--keeco-safe-bottom) + var(--keeco-space-2));
+}
+.mobile-remote-footer p {
+  margin: 0 0 var(--keeco-space-3);
+  color: var(--keeco-mobile-secondary);
+  font-size: var(--keeco-mobile-label);
+}
+.sess-conversation .mobile-remote-failure {
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  overflow-y: auto;
+  background: var(--keeco-mobile-canvas);
+  color: var(--keeco-mobile-secondary);
+  padding: var(--keeco-space-5) var(--keeco-space-5)
+    calc(var(--keeco-space-2) + var(--keeco-safe-bottom));
+}
+.mobile-remote-failure .content-state-symbol {
+  margin-block-start: auto;
+}
+.mobile-remote-failure .content-state-heading h2 {
+  color: var(--keeco-mobile-ink);
+  font-size: var(--keeco-font-display);
+  font-weight: var(--keeco-weight-bold);
+}
+.mobile-remote-failure .content-state-actions {
+  width: 100%;
+  margin-top: auto;
+  padding-top: var(--keeco-space-6);
+}
+.mobile-remote-failure .content-state-actions > :is(a, button.keeco-button) {
+  min-height: 50px;
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.mobile-remote-failure .content-state-actions > a {
+  border-radius: var(--keeco-mobile-radius);
+  font-size: var(--keeco-mobile-section);
+  font-weight: var(--keeco-weight-medium);
+  flex-grow: 2;
+  background: var(--keeco-mobile-gradient);
+  color: var(--keeco-color-on-media);
+  text-decoration: none;
+}

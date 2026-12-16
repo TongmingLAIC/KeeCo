@@ -11,7 +11,7 @@ const sections = {
   plugin: 'available_plugins'
 } as const;
 
-type Entry = Pick<SessionCatalogItem, 'id' | 'name' | 'description'> & {
+export type CapabilityEntry = Pick<SessionCatalogItem, 'id' | 'name' | 'description'> & {
   kind: keyof typeof sections;
 };
 
@@ -19,7 +19,7 @@ export function boundProductSummaries(
   products: readonly SessionCatalogItem[],
   binding: Pick<ExecutionBinding, 'tools'>,
   registered: readonly ToolDefinition[]
-): Entry[] {
+): CapabilityEntry[] {
   return products.flatMap((item) => {
     const { kind, id, name } = item;
     if ((kind !== 'mcp' && kind !== 'plugin') || item.status !== 'ready') return [];
@@ -50,8 +50,12 @@ const maxDescriptionCharacters = 96;
 const capabilityGuidance =
   'If an answer depends on information the user or project already has, check the available capabilities below for a relevant source before searching generic locations or asking where the information is.';
 
-export function capabilityContexts(entries: readonly Entry[], query?: string): AssembledContext[] {
-  const groups = (Object.keys(sections) as Entry['kind'][]).map((kind) => {
+export function capabilityContexts(
+  entries: readonly CapabilityEntry[],
+  query?: string,
+  preferred?: CapabilityEntry
+): AssembledContext[] {
+  const groups = (Object.keys(sections) as CapabilityEntry['kind'][]).map((kind) => {
     const tag = sections[kind];
     const items = [
       ...new Map(entries.filter((row) => row.kind === kind).map((row) => [row.id, row])).values()
@@ -67,6 +71,10 @@ export function capabilityContexts(entries: readonly Entry[], query?: string): A
       ...ranked,
       ...rankSessionCatalog(items, undefined).rows.filter((row) => !matched.has(row.id))
     ];
+    if (preferred?.kind === kind) {
+      const index = ordered.findIndex((item) => item.id === preferred.id);
+      if (index > 0) ordered.unshift(...ordered.splice(index, 1));
+    }
     const pending = ordered.flatMap((item) => {
       const name = item.name.trim();
       const label =

@@ -12,10 +12,50 @@ import {
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
 // @ts-expect-error plain-JS release tooling
 import { materializeWorkspaceLinks } from '../scripts/release/desktop-build.mjs';
+
+it('checks the Windows computer helper before signing the packaged copy', async () => {
+  const afterPack = createRequire(import.meta.url)('../scripts/release/desktop-after-pack.cjs');
+  const root = await mkdtemp(join(tmpdir(), 'keeco-windows-helper-'));
+  try {
+    const stage = join(root, 'staging');
+    const resources = join(root, 'resources');
+    for (const dir of [stage, resources]) {
+      for (const part of ['backend', 'node', 'native'])
+        await mkdir(join(dir, part), { recursive: true });
+    }
+    const helper = 'native/computer-use.exe';
+    const packaged = join(resources, helper);
+    const signIf = vi.fn(async () => true);
+    const context = {
+      electronPlatformName: 'win32',
+      appOutDir: root,
+      arch: 'x64',
+      packager: {
+        appInfo: { version: '0.1.0' },
+        config: {
+          extraResources: ['backend', 'node', helper].map((to) => ({ from: join(stage, to), to })),
+          forceCodeSigning: true
+        },
+        signIf
+      }
+    };
+    await writeFile(join(stage, helper), 'compiled');
+    await writeFile(packaged, 'stale');
+    await expect(afterPack(context)).rejects.toThrow('native/computer-use.exe differs');
+    expect(signIf).not.toHaveBeenCalled();
+    await copyFile(join(stage, helper), packaged);
+    await afterPack(context);
+    expect(signIf).toHaveBeenCalledWith(packaged);
+    signIf.mockResolvedValueOnce(false);
+    await expect(afterPack(context)).rejects.toThrow('native/computer-use.exe was not signed');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 it('applies the Windows installer patch without modifying electron-builder templates', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-nsis-'));

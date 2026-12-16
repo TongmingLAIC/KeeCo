@@ -833,7 +833,6 @@ it.each([false, true])(
       },
       undefined,
       undefined,
-      undefined,
       preparation
     );
     cleanup.push(() => bridge.dispose());
@@ -1053,7 +1052,6 @@ it.each([
         policy: async () =>
           mode === 'denied' ? { kind: 'deny', reason: 'isolated-policy-denial' } : { kind: 'allow' }
       },
-      undefined,
       undefined,
       undefined,
       perRun ? undefined : preparation

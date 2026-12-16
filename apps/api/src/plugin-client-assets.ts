@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import { pluginClientModuleSchema, type PluginClientModule } from '@keeco/contracts';
 import type { ArtifactService } from '@keeco/artifacts';
-import type {
-  StandardActor,
-  StandardResourceContext,
-  StandardResourceOwner,
-  StandardPluginService
+import {
+  StandardPluginError,
+  type StandardActor,
+  type StandardResourceContext,
+  type StandardResourceOwner,
+  type StandardPluginService
 } from '@keeco/plugin-platform';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 
@@ -93,14 +94,30 @@ export class PluginClientAssets implements StandardResourceOwner {
           (value) => value.componentId === component.id && !value.released && value.resourceId
         );
         if (!acquisition) continue;
-        const context = await service.authorizeComponent(
-          actor,
-          installation.id,
-          component.id,
-          installation.controlVersion,
-          revision.digest
-        );
-        if (await this.options.approved(context)) contexts.push(context);
+        try {
+          const context = await service.authorizeComponent(
+            actor,
+            installation.id,
+            component.id,
+            installation.controlVersion,
+            revision.digest
+          );
+          if (await this.options.approved(context)) contexts.push(context);
+        } catch (error) {
+          // A stale or broken installation can be omitted from discovery only.
+          if (
+            installationId ||
+            !(error instanceof StandardPluginError) ||
+            ![
+              'cas_conflict',
+              'conflict',
+              'not_found',
+              'asset_unavailable',
+              'invalid_package'
+            ].includes(error.code)
+          )
+            throw error;
+        }
       }
     }
     return contexts;

@@ -268,6 +268,8 @@
 }
 
 .agent-studio-avatar-current img {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
@@ -1123,52 +1125,6 @@
   border-radius: var(--ant-border-radius);
   outline: 2px solid var(--ant-color-primary-border);
   outline-offset: 2px;
-}
-
-.agent-workbench-connection-picker-item {
-  display: grid;
-  width: 100%;
-  min-width: 0;
-  grid-template-columns: 30px minmax(0, 1fr) 16px;
-  align-items: center;
-  gap: 8px;
-  text-align: left;
-  transition:
-    color 140ms ease,
-    background-color 140ms ease;
-}
-
-.agent-workbench-connection-picker-icon {
-  display: inline-flex;
-  width: 30px;
-  height: 30px;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--ant-border-radius);
-  background: var(--ant-color-primary-bg);
-  color: var(--ant-color-primary);
-}
-
-.agent-workbench-connection-picker-item > span:nth-child(2) {
-  display: grid;
-  min-width: 0;
-  gap: 1px;
-}
-
-.agent-workbench-connection-picker-item strong,
-.agent-workbench-connection-picker-item small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.agent-workbench-connection-picker-item strong {
-  font-size: 12px;
-}
-
-.agent-workbench-connection-picker-item small {
-  color: var(--ant-color-text-tertiary);
-  font-size: 10px;
 }
 
 .agent-workbench-connection-picker > footer {
@@ -3349,12 +3305,6 @@
   padding-block-start: 4px;
 }
 
-.agent-workbench-responsive-drawer .agent-workbench-catalog {
-  height: 100%;
-  padding: 0;
-  border: 0;
-}
-
 @media (max-width: 1199px) {
   .agent-workbench-layout--design-canvas.is-debug-open {
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
@@ -4159,13 +4109,46 @@
   min-height: 0;
 }
 
-.workflow-console-canvas-commands {
+.workflow-canvas-command-stack {
   position: absolute;
-  z-index: 29;
-  inset-block-start: var(--workflow-canvas-inset);
-  inset-inline-start: var(--workflow-canvas-inset);
-  max-width: calc(100% - 2 * var(--workflow-canvas-inset));
+  z-index: 34;
+  inset: var(--workflow-canvas-inset);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--keeco-space-2);
+  pointer-events: none;
+}
+
+.workflow-console-canvas-commands {
+  flex: none;
+  max-width: 100%;
   overflow-x: auto;
+  pointer-events: auto;
+}
+
+.workflow-canvas-catalog-panel {
+  display: flex;
+  flex-direction: column;
+  block-size: 640px;
+  min-block-size: 0;
+  inline-size: min(396px, 100%);
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-elevated);
+  box-shadow: var(--keeco-shadow-popup);
+  pointer-events: auto;
+}
+
+.workflow-catalog-drawer-body,
+.workflow-catalog-drawer-body > .content-loading-boundary,
+.workflow-catalog-drawer-body .content-loading-body {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .workflow-console-canvas-commands,
@@ -4204,8 +4187,6 @@
 .workflow-canvas-command-group .keeco-button {
   min-height: var(--keeco-space-8);
   gap: var(--keeco-space-2);
-  padding-inline: var(--keeco-space-2);
-  font-size: var(--keeco-font-label);
   white-space: nowrap;
 }
 
@@ -4232,8 +4213,16 @@
   text-align: center;
 }
 
+@container workflow-canvas (max-width: 45rem) {
+  .workflow-canvas-command-stack {
+    inset-block-end: calc(
+      var(--workflow-canvas-inset) + var(--keeco-space-12) + var(--keeco-space-1)
+    );
+  }
+}
+
 @container workflow-canvas (max-width: 600px) {
-  .workflow-console-canvas-commands,
+  .workflow-canvas-command-stack,
   .workflow-console-canvas-frame .keeco-floating-controls[data-placement='end'] {
     --workflow-canvas-inset: var(--keeco-space-2);
   }
@@ -4244,7 +4233,6 @@
 
   .workflow-canvas-command-group .keeco-button:has(.workflow-canvas-command-label) {
     width: var(--keeco-space-8);
-    padding: 0;
     gap: 0;
   }
 }
@@ -4311,4 +4299,74 @@
 .agent-flow-node-runtime-failure > .status-notice-content {
   display: grid;
   gap: var(--keeco-space-2);
+}
+
+.agent-studio-question {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--keeco-space-3);
+  margin-bottom: var(--keeco-space-4);
+}
+.agent-studio-question .agent-studio-question-field {
+  margin: 0;
+}
+.agent-conversation-primary .asset-translation-fields {
+  margin-block: var(--keeco-space-1) var(--keeco-space-2);
+}
+.agent-conversation-primary .asset-translation-fields > .keeco-disclosure-summary {
+  width: fit-content;
+  min-height: var(--keeco-space-6);
+  padding-block: 2px;
+  padding-inline: 0 30px;
+  font-size: calc(var(--keeco-font-body) - 1px);
+}
+.agent-studio-identity-copy:has(.asset-translation-fields) > .asset-localization-description,
+.agent-conversation-primary .agent-studio-greeting {
+  margin-bottom: var(--keeco-space-2);
+}
+.agent-conversation-primary .agent-conversation-prompt {
+  margin-top: var(--keeco-space-6);
+}
+@container agent-studio (min-width: 54rem) {
+  .agent-studio-workspace-split:has(> .agent-studio-pane-preview) {
+    grid-template-columns: minmax(0, 56fr) minmax(0, 44fr);
+  }
+  .agent-studio-workspace-split:has(> .agent-studio-pane-preview) .agent-studio-config-bar,
+  .agent-studio-pane-preview .sess-debug-column > .sess-header {
+    min-height: 70px;
+  }
+  .agent-studio-pane-preview,
+  .agent-studio-pane-preview :is(.sess-root, .sess-debug-column, .sess-header, .sess-conversation) {
+    background: var(--keeco-color-bg-fill);
+  }
+  .agent-studio-pane-preview .sess-composer-wrap {
+    padding-inline: var(--keeco-space-5);
+  }
+  .agent-studio-pane-preview .agent-console-note {
+    margin: var(--keeco-space-2) var(--keeco-space-5);
+    font-size: var(--keeco-font-caption);
+  }
+  .agent-studio-workspace-split:not(.agent-studio-workspace-page) .agent-conversation-form {
+    padding: 26px 28px;
+  }
+  .agent-studio-actionbar {
+    min-height: 68px;
+    padding-inline: 28px;
+  }
+  .agent-studio-identity {
+    grid-template-columns: 104px minmax(0, 1fr);
+    gap: var(--keeco-space-3);
+    margin-bottom: var(--keeco-space-3);
+  }
+  .agent-studio-identity-avatar {
+    padding-top: var(--keeco-space-2);
+  }
+  .agent-studio-identity .agent-studio-avatar-current.keeco-button {
+    width: 68px;
+    height: 68px;
+  }
+  .agent-studio-avatar-current img {
+    border-radius: var(--keeco-radius-xl);
+  }
 }

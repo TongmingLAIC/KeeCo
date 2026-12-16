@@ -1,14 +1,17 @@
 import type { TrustedFacilities } from '../apps/mobile/src/trusted-abi.js';
 import { mobileTestSecrets } from './helpers/mobile-secrets.js';
-import { describe, expect, it } from 'vitest';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { nativeBytes } from './helpers/mobile-artifact-native.js';
+import { describe, expect, it, vi } from 'vitest';
+import { mkdtemp, readFile, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createContext, runInContext } from 'node:vm';
 import { createHash, randomBytes, webcrypto } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
-import { isEntityId } from '@keeco/ids';
+import { receiveMobileTransferredResult } from '@keeco/contracts/mobile-transfer';
+import { builtinModelServiceRegistrations } from '@keeco/contracts/omniroute/model-service-setup.generated';
+import { isEntityId, newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { openSqliteSessionStore } from '@keeco/session';
 import {
@@ -19,6 +22,8 @@ import {
   type TrustedHostTimer
 } from '../apps/mobile/host/trusted-engine-host.js';
 import { NodeSqliteBinding } from './helpers/mobile-sqlite-binding.js';
+import { openTrustedTodoReminders } from '../apps/mobile/host/trusted-todo-reminders.js';
+import { readHostBundle } from '../packages/plugins/src/composition/host-bundle.js';
 
 /**
  * Phase 5b durable conversation-slice verification (2026-10-23): the trusted
@@ -93,6 +98,14 @@ async function ok(
   return settlement.result as Record<string, unknown>;
 }
 
+async function readCatalog(host: TrustedEngineHost, entry: string) {
+  return receiveMobileTransferredResult(await ok(host, entry, null), {
+    expectedEntry: entry,
+    read: (payload) => ok(host, 'result.read', payload),
+    release: (payload) => ok(host, 'result.release', payload)
+  });
+}
+
 /** One settlement kept whole, for the no-secrets scan. */
 async function raw(host: TrustedEngineHost, entry: string, payload: unknown): Promise<unknown> {
   return host.invoke(entry, payload);
@@ -102,7 +115,10 @@ async function raw(host: TrustedEngineHost, entry: string, payload: unknown): Pr
 async function freshHost(
   path: string,
   clockMs: number,
-  reminders?: TrustedFacilities['reminders']
+  reminders?: TrustedFacilities['reminders'],
+  files?: TrustedFacilities['files'],
+  platform?: TrustedFacilities['platform'],
+  device?: TrustedFacilities['device']
 ): Promise<{ host: TrustedEngineHost; close: () => Promise<void> }> {
   const source = await readFile(BUNDLE_FILE, 'utf8');
   // The native realm installs the standard structured clone facility. Keep
@@ -143,6 +159,9 @@ async function freshHost(
       sqlite: binding,
       clock: { now: () => clockMs },
       secrets: secretsFacility,
+      ...(files ? { files } : {}),
+      ...(platform ? { platform } : {}),
+      ...(device ? { device } : {}),
       ...(reminders ? { reminders } : {})
     },
     settings: SETTINGS
@@ -181,6 +200,190 @@ const readSessions = (value: unknown): { sessionId: string; title: string }[] =>
 };
 
 describe('trusted session/model entries are durable and authorized (phase 5b)', () => {
+  it.each(['ios', 'android'] as const)(
+    'binds the read-only file listing, version and search to the active owner on %s',
+    async (platform) => {
+      await withFile(async (path) => {
+        const engine = await freshHost(
+          path,
+          Date.now(),
+          undefined,
+          nativeBytes().facility,
+          platform
+        );
+        const call = (operation: string, payload: unknown) => ok(engine.host, operation, payload);
+        try {
+          expect(await call('files.version', {})).toMatchObject({ ok: false, status: 401 });
+          await call('owner.bootstrap', null);
+          expect(await call('files.version', { userId: 'other' })).toMatchObject({
+            ok: false,
+            status: 400
+          });
+          const initial = await call('files.version', {});
+          expect(initial.version).toMatch(/^[a-f0-9]{64}$/);
+          const { uploadId } = await call('attachment.begin', {
+            name: '目录同步.txt',
+            mediaType: 'text/plain',
+            sizeBytes: 3
+          });
+          await call('attachment.append', { uploadId, offset: 0, data: 'YWJj' });
+          const { id } = await call('attachment.commit', { uploadId });
+          expect(isEntityId(id)).toBe(true);
+          const after = await call('files.version', {});
+          expect(after.version).not.toBe(initial.version);
+          expect(await call('files.list', { view: 'library', query: '目录' })).toMatchObject({
+            syncVersion: after.version,
+            access: { manage: false },
+            data: [{ id, kind: 'attachment', name: '目录同步.txt' }]
+          });
+          expect(await call('files.get', { kind: 'attachment', id })).toMatchObject({
+            id,
+            name: '目录同步.txt'
+          });
+          expect(
+            await call('session.search', { category: 'files', query: '', offset: 0, limit: 1 })
+          ).toMatchObject({ items: [{ id }], unavailable: [] });
+          expect(
+            await call('session.search', { category: 'files', query: '目录', offset: 0, limit: 5 })
+          ).toMatchObject({
+            items: [{ href: expect.stringContaining(String(id)) }]
+          });
+        } finally {
+          await engine.close();
+        }
+      });
+    }
+  );
+
+  it.each(['ios', 'android'] as const)(
+    'lists declared Office and meeting skills on %s without their instructions',
+    async (platform) => {
+      await withFile(async (path) => {
+        const engine = await freshHost(
+          path,
+          Date.now(),
+          undefined,
+          nativeBytes().facility,
+          platform,
+          {
+            call(operation) {
+              if (operation === 'close') return '{}';
+              if (operation !== 'describe') throw new Error('unexpected device action');
+              return JSON.stringify({
+                value: {
+                  actions: [
+                    'media.pick',
+                    'contact.pick',
+                    'calendar.list',
+                    'sms.compose',
+                    'phone.dial'
+                  ]
+                }
+              });
+            }
+          }
+        );
+        try {
+          await ok(engine.host, 'owner.bootstrap', null);
+          type Release = { packageKey: string; packageId: string; digest: string };
+          const { packages } = (await readCatalog(engine.host, 'plugin.packages.list')) as {
+            packages: (Release & {
+              declaredCapabilities: { id: string }[];
+              contents?: { skills: { key: string }[] };
+            })[];
+          };
+          const installed = (await readCatalog(engine.host, 'plugin.installations.list')) as {
+            revision: Release;
+            installation: { observedState: string };
+          }[];
+          const operations = (key: string) =>
+            packages
+              .find((pkg) => pkg.packageKey === '@keeco/plugins/' + key)
+              ?.declaredCapabilities.map((c) => c.id);
+          expect(operations('photos')).toEqual(['media.pick']);
+          expect(operations('calendar')).toEqual(['calendar.list']);
+          expect(operations('device-actions')).toEqual([
+            'phone.dial',
+            'scope.read',
+            'scope.write',
+            'accesses.read'
+          ]);
+          for (const [key, skill, title] of [
+            ['documents', 'builtin.office.excel-table', 'Excel 数据表'],
+            ['meeting', 'builtin.meeting.meeting-review', '会议纪要核对']
+          ]) {
+            const row = installed.find(
+              ({ revision }) => revision.packageKey === '@keeco/plugins/' + key
+            );
+            expect(row?.installation.observedState).toBe('active');
+            const entry = packages
+              .find(
+                (pkg) =>
+                  pkg.packageId === row?.revision.packageId && pkg.digest === row.revision.digest
+              )
+              ?.contents?.skills.find((item) => item.key === skill);
+            expect(entry).toMatchObject({
+              name: { 'zh-CN': title },
+              summary: { en: expect.any(String) }
+            });
+            expect(entry).not.toHaveProperty('instruction');
+          }
+        } finally {
+          await engine.close();
+        }
+      });
+    }
+  );
+
+  it('resumes a bundle activation interrupted by an app restart', async () => {
+    await withFile(async (path) => {
+      const snapshot = path + '.interrupted';
+      const first = await freshHost(path, Date.now());
+      const execute = NodeSqliteBinding.prototype.executeScript;
+      const observer = new DatabaseSync(path);
+      let captured = false;
+      const commits = vi
+        .spyOn(NodeSqliteBinding.prototype, 'executeScript')
+        .mockImplementation(function (this: NodeSqliteBinding, sql) {
+          execute.call(this, sql);
+          if (this.path !== path || captured || sql !== 'COMMIT') return;
+          if (
+            !observer
+              .prepare("SELECT 1 FROM plugin_standard_controls WHERE phase = 'activating'")
+              .get()
+          )
+            return;
+          observer.prepare('VACUUM INTO ?').run(snapshot);
+          captured = true;
+        });
+      try {
+        await ok(first.host, 'owner.bootstrap', null);
+        expect(captured).toBe(true);
+      } finally {
+        commits.mockRestore();
+        observer.close();
+        await first.close();
+      }
+      await rename(snapshot, path);
+      const next = await freshHost(path, Date.now());
+      try {
+        await ok(next.host, 'owner.bootstrap', null);
+        const rows = await readCatalog(next.host, 'plugin.installations.list');
+        expect(rows).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              revision: expect.objectContaining({ packageKey: '@keeco/plugins/starmap' }),
+              installation: expect.objectContaining({ observedState: 'active' }),
+              control: expect.objectContaining({ phase: 'idle' })
+            })
+          ])
+        );
+      } finally {
+        await next.close();
+      }
+    });
+  });
+
   it('enables Starmap by default and preserves the user’s choice across restarts', async () => {
     await withFile(async (path) => {
       let engine = await freshHost(path, Date.now());
@@ -221,7 +424,7 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
         expect(
           next.every((row, index) => row.active && row.generation !== first[index]!.generation)
         ).toBe(true);
-        const catalog = await ok(engine.host, 'plugin.installations.list', null);
+        const catalog = await readCatalog(engine.host, 'plugin.installations.list');
         const starmap = (
           catalog as unknown as {
             installation: { id: string; controlVersion: number };
@@ -344,6 +547,53 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
       }
     });
   });
+  it('checks owner and revision on session edits and hides tombstones from history', async () => {
+    await withFile(async (path) => {
+      const engine = await freshHost(path, Date.now());
+      try {
+        await ok(engine.host, 'owner.bootstrap', null);
+        const created = await ok(engine.host, 'session.create', { title: '草稿' });
+        const sessionId = created['sessionId'];
+        const expectedRevision = created['revision'];
+        const edit = (input: Record<string, unknown>) =>
+          ok(engine.host, 'session.edit', { sessionId, expectedRevision, ...input });
+        const renamed = await edit({ action: 'rename', title: '周报' });
+        expect(renamed['title']).toBe('周报');
+        expect(await edit({ action: 'delete' })).toMatchObject({
+          status: 409,
+          code: 'revision_conflict'
+        });
+        expect(await edit({ action: 'delete', sessionId: 'unknown' })).toMatchObject({
+          status: 404
+        });
+        const archived = await edit({
+          action: 'archive',
+          archive: true,
+          expectedRevision: renamed['revision']
+        });
+        expect(archived['lifecycle']).toBe('archived');
+        expect(
+          await edit({ action: 'delete', expectedRevision: archived['revision'] })
+        ).toMatchObject({ lifecycle: 'tombstoned' });
+        expect(await edit({ action: 'rename', title: '已删除' })).toMatchObject({ status: 404 });
+        expect(await raw(engine.host, 'session.history', { sessionId })).toMatchObject({
+          ok: false,
+          failure: { code: 'trusted_entry_failed' }
+        });
+        expect(await ok(engine.host, 'session.detail', { sessionId })).toMatchObject({
+          ok: false,
+          status: 404,
+          code: 'session_not_found'
+        });
+        expect(readSessions(await ok(engine.host, 'session.list', { historyOnly: true }))).toEqual(
+          []
+        );
+      } finally {
+        await engine.close();
+      }
+    });
+  });
+
   it('session.create mints UUID v7 inside the owner and survives a real engine restart', async () => {
     await withFile(async (path) => {
       const first = await freshHost(path, Date.now());
@@ -490,16 +740,34 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
           status: 201,
           body: { data: { modelId: 'gpt-test-1', name: 'GPT Test' } }
         });
+        const id = (model['body'] as { data: { id: string } }).data.id;
+        const directory = await ok(first.host, 'model.settings.get', { view: 'services' });
+        expect(directory['data']).toEqual({
+          builtinRefs: builtinModelServiceRegistrations.map(({ service: { id, digest } }) => ({
+            id,
+            digest
+          })),
+          installed: [],
+          disabled: []
+        });
+        expect(JSON.stringify(directory)).not.toContain('sk-test-1234567890abcdef');
+        for (const status of ['disabled', 'enabled']) {
+          const change = await ok(first.host, 'model.model.save', { id, status });
+          expect(change).toMatchObject({
+            data: { id, name: 'GPT Test', modelId: 'gpt-test-1', status }
+          });
+        }
 
         // no-dead-defaults is REAL: a model that does not resolve is refused.
         const dead = (await raw(first.host, 'model.settings.save', {
           defaultModelId: 'model-that-was-never-created'
         })) as Settlement;
-        expect(dead.ok).toBe(false);
-        expect(dead.failure?.code).toBe('trusted_entry_failed');
+        expect(dead.ok).toBe(true);
+        expect(dead.result).toMatchObject({ ok: false, status: 404, code: 'modelhub_not_found' });
 
         const saved = await ok(first.host, 'model.settings.save', {
-          defaultModelId: 'gpt-test-1'
+          defaultModelId: 'gpt-test-1',
+          defaultModelName: 'Untrusted label'
         });
         expect(saved['defaultModelId']).toBe('gpt-test-1');
         // The display name is DERIVED by the service from the resolved model.
@@ -746,6 +1014,11 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
         for (const [entry, payload] of [
           ['session.create', { title: 42 }],
           ['session.create', { extra: 'x' }],
+          [
+            'session.edit',
+            { sessionId: 's', action: 'delete', expectedRevision: 1, ownerId: 'other' }
+          ],
+          ['session.edit', { sessionId: 's', action: 'delete' }],
           ['session.history', { limit: 10 }],
           ['model.settings.save', { defaultModelName: 'no-id' }],
           ['agent.catalog', { any: 'thing' }]
@@ -769,10 +1042,9 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
     await withFile(async (path) => {
       const engine = await freshHost(path, Date.now());
       try {
-        // No bootstrap: the durable entries must not serve anyone.
-        const settlement = (await raw(engine.host, 'session.list', null)) as Settlement;
-        expect(settlement.ok).toBe(false);
-        expect(settlement.failure?.code).toBe('trusted_entry_failed');
+        const result = await ok(engine.host, 'session.list', null);
+        expect(result).toMatchObject({ ok: false, status: 401, code: 'AUTHENTICATION_REQUIRED' });
+        expect(result).not.toHaveProperty('sessions');
       } finally {
         await engine.close();
       }
@@ -792,8 +1064,7 @@ describe('trusted todo entries', () => {
           commandKey: 'plugin-project'
         });
         await ok(engine.host, 'meeting.list', {});
-        const rows = ((await raw(engine.host, 'plugin.installations.list', null)) as Settlement)
-          .result as {
+        const rows = (await readCatalog(engine.host, 'plugin.installations.list')) as {
           installation: { id: string; controlVersion: number };
           revision: { packageKey: string };
         }[];
@@ -1061,6 +1332,85 @@ describe('mobile personal applications', () => {
       }
     });
   });
+});
+
+it('keeps deferred mobile bundle bytes identical, stable, and private to each host', async () => {
+  const original = await readHostBundle('todos');
+  const mobile = await readHostBundle('todos', { deferFileDecoding: true });
+  expect(structuredClone(mobile)).toEqual(original);
+  const file = mobile.supply.files.find((item) => item.path === 'keeco.yaml')!;
+  const bytes = file.content;
+  expect(file.content).toBe(bytes);
+  bytes.fill(0);
+  const fresh = await readHostBundle('todos', { deferFileDecoding: true });
+  expect(structuredClone(fresh)).toEqual(original);
+});
+
+it('skips idle reminder scans, rechecks live admission and reconciles on resume', async () => {
+  vi.useFakeTimers();
+  const due = new Date(Date.now() + 80_000).toISOString();
+  const list = vi.fn().mockResolvedValue({ todos: [] });
+  const transaction = vi
+    .fn()
+    .mockResolvedValue([{}, { rows: [{ created_at: due, updated_at: due }] }]);
+  const access = vi.fn().mockResolvedValue({
+    owner: 'owner',
+    repo: { list },
+    live: { scope: { tenantId: newEntityId(), userId: newEntityId() } },
+    driver: { transaction }
+  });
+  const call = vi.fn().mockReturnValue('{"status":"scheduled"}');
+  const reminders = openTrustedTodoReminders({ entries: new Map(), access }, { call });
+  try {
+    await reminders.start();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(list).toHaveBeenCalledOnce();
+    list.mockResolvedValue({
+      todos: [
+        {
+          id: newEntityId(),
+          title: 'test',
+          details: { due: { kind: 'instant', value: due }, reminders: [0] }
+        }
+      ]
+    });
+    await reminders.tick();
+    access.mockClear();
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(access).toHaveBeenCalledOnce();
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(call).toHaveBeenCalledTimes(2);
+    const key = JSON.parse(call.mock.calls[1]![1]).reminders[0].key;
+    call.mockImplementation((operation) =>
+      JSON.stringify(operation === 'pending' ? { keys: [key] } : { status: 'scheduled' })
+    );
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(transaction).toHaveBeenCalledOnce();
+    expect(call).toHaveBeenLastCalledWith(
+      'replace',
+      JSON.stringify({ ownerId: 'owner', reminders: [], retain: [key] })
+    );
+    access.mockRejectedValueOnce(new Error('revoked'));
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(call).toHaveBeenLastCalledWith(
+      'replace',
+      JSON.stringify({ ownerId: 'owner', reminders: [] })
+    );
+    access.mockClear();
+    reminders.suspend();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(access).not.toHaveBeenCalled();
+    list.mockResolvedValue({ todos: [] });
+    await reminders.start();
+    expect(list).toHaveBeenCalledTimes(4);
+    expect(call).toHaveBeenLastCalledWith(
+      'replace',
+      JSON.stringify({ ownerId: 'owner', reminders: [] })
+    );
+  } finally {
+    await reminders.close();
+    vi.useRealTimers();
+  }
 });
 
 it('projects native reminder replacement/cancellation and verifies notification navigation against the local owner', async () => {

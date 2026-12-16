@@ -12,7 +12,7 @@ import { ownedToolMediaBlocks } from './tool-media.js';
  */
 
 import { ToolArgsError } from '@keeco/harness/runtime/tools';
-import type { ContentBlock } from '@keeco/harness/runtime/types';
+import { HarnessError, type ContentBlock } from '@keeco/harness/runtime/types';
 import type {
   ToolDefinition,
   ToolExecution,
@@ -92,6 +92,20 @@ function refuseTrustedKeys(args: Record<string, unknown>): void {
   }
 }
 
+/** ToolRuntime accepts only HarnessError codes. A trusted owner can report an
+ * uncertain effect without exposing its internal error details to the model. */
+export function rethrowNativeToolError(error: unknown): never {
+  if (
+    error instanceof Error &&
+    !(error instanceof HarnessError) &&
+    Object.getOwnPropertyDescriptor(error, 'code')?.value === 'EXTERNAL_UNKNOWN'
+  )
+    throw new HarnessError('external side effect state unknown', 'EXTERNAL_UNKNOWN', {
+      cause: error
+    });
+  throw error;
+}
+
 /**
  * Bridge one KeeCo executor operation into a native tool definition. The
  * definition's execute resolves the trusted invocation through `context`
@@ -159,12 +173,15 @@ export function defineOperationTool(
           // The side effect happened but its terminal state is unobservable:
           // settle as an error carrying the unknown reason so retries are
           // refused upstream.
-          throw Object.assign(new Error(`external side effect state unknown: ${result.reason}`), {
-            externalUnknown: true,
-            detail: result.detail
-          });
+          throw new HarnessError(
+            `external side effect state unknown: ${result.reason}`,
+            'EXTERNAL_UNKNOWN',
+            { cause: result }
+          );
         }
         return result;
+      } catch (error) {
+        rethrowNativeToolError(error);
       } finally {
         await trusted.release().catch(() => {
           // Release failure is recorded by the drain controller; it must not

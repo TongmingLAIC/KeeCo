@@ -1,4 +1,7 @@
 import { isDeviceSetupProtocol, isSetupLanguageProtocol } from './language-protocol.js';
+import { mobileBuildSchema } from './download-publisher.js';
+import { sessionItemsQuerySchema } from './session-events.js';
+import { mobileModelDefaultSaveSchema, mobileModelSettingsSaveSchema } from './model-preference.js';
 import { mobilePluginPayloads, type MobilePluginOperation } from './mobile-plugins.js';
 import { starmapGroupCommandSchema } from './starmap-agent-groups.js';
 export { mobilePluginPayloads } from './mobile-plugins.js';
@@ -20,26 +23,34 @@ export { mobileFilesPayloads } from './mobile-files.js';
 import { mobileDevicePayloads, type MobileDeviceOperation } from './mobile-device.js';
 import { z } from 'zod';
 
-export const mobileSessionListSchema = z.strictObject({
-  cursor: z.string().min(1).max(512).nullish(),
-  limit: z.number().int().min(1).max(100).nullish(),
-  runningOnly: z.boolean().nullish()
+import {
+  sessionArchiveRequestSchema,
+  sessionCreateRequestSchema,
+  sessionDeleteRequestSchema,
+  sessionListQuerySchema,
+  sessionRenameRequestSchema
+} from './session.js';
+
+export const mobileSessionListSchema = sessionListQuerySchema.extend({
+  limit: z.number().int().min(1).max(100).nullish()
 });
 
-export const mobileSessionCreateSchema = z
-  .strictObject({
-    title: z.string().max(200).optional(),
-    commandKey: z.string().min(8).max(200).optional(),
-    projectId: z.string().uuid().optional()
-  })
-  .refine(
-    (value) => !value.commandKey || Boolean(value.title?.trim()),
-    'Managed sessions require a title'
-  )
-  .refine(
-    (value) => !value.projectId || Boolean(value.commandKey),
-    'Project sessions require an idempotency key'
-  );
+const sessionId = z.string().min(1).max(128);
+export const mobileSessionHistorySchema = z.strictObject({
+  sessionId: z.string().min(1),
+  limit: z.number().int().min(1).max(200).nullish()
+});
+export const mobileSessionEditSchema = z.discriminatedUnion('action', [
+  sessionRenameRequestSchema.extend({ sessionId, action: z.literal('rename') }),
+  sessionArchiveRequestSchema.extend({ sessionId, action: z.literal('archive') }),
+  sessionDeleteRequestSchema.extend({ sessionId, action: z.literal('delete') })
+]);
+
+// Earlier native clients could create an unassigned empty session without a command key.
+export const mobileSessionCreateSchema = z.union([
+  sessionCreateRequestSchema,
+  z.strictObject({ title: z.string().max(200).optional() })
+]);
 import {
   mobileResultTransferSchema,
   mobileTransferPayloads,
@@ -129,7 +140,25 @@ export { mobileNavigationPayloads } from './mobile-navigation.js';
  * is a thin compatibility re-export, never a second implementation.
  */
 
-import { sessionSubmissionRequestSchema } from './session-inputs.js';
+import { sessionSubmissionRequestSchema, sessionRecoveryRequestSchema } from './session-inputs.js';
+import { productSessionIdSchema } from './session.js';
+import {
+  sessionGoalCreateRequestSchema,
+  sessionGoalControlRequestSchema
+} from './session-goals.js';
+
+const sessionPath = { sessionId: productSessionIdSchema };
+export const mobileSessionRecoverySchema = sessionRecoveryRequestSchema.extend(sessionPath);
+export const mobileSessionGoalPayloads = {
+  'session.goals.list': z.strictObject(sessionPath),
+  'session.goals.create': sessionGoalCreateRequestSchema
+    .extend(sessionPath)
+    .refine((goal) => !goal.calendarWatch && goal.quota?.maxTokens === undefined),
+  'session.goals.control': sessionGoalControlRequestSchema.extend({
+    ...sessionPath,
+    goalId: z.uuidv7().lowercase()
+  })
+};
 
 /**
  * Capability vocabulary a host may report over `host.describe`. This mirrors
@@ -229,7 +258,36 @@ export type MobileHostCapability = MobileNativeCapabilityName;
  * v1.23 adds native file directory and entry reads.
  */
 export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MAJOR = 1;
-export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR = 24;
+export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR = 31;
+
+export const mobileUpdateRequestSchema = z.strictObject({
+  action: z.enum(['status', 'check', 'download', 'install'])
+});
+
+export const mobileUpdateStateSchema = z.strictObject({
+  platform: z.enum(['android', 'ios']),
+  currentVersion: z.string().min(1).max(64),
+  currentBuild: z.union([z.literal(0), mobileBuildSchema]),
+  channel: z.enum(['stable', 'beta']),
+  phase: z.enum([
+    'idle',
+    'checking',
+    'current',
+    'available',
+    'downloading',
+    'downloaded',
+    'permission',
+    'opened',
+    'error'
+  ]),
+  version: z.string().min(1).max(64).optional(),
+  build: mobileBuildSchema.optional(),
+  notes: z.string().max(2000).optional(),
+  percent: z.number().min(0).max(100).optional(),
+  error: z.enum(['check', 'download', 'install', 'unavailable', 'unsupported']).optional()
+});
+export type MobileUpdateState = z.infer<typeof mobileUpdateStateSchema>;
+export type MobileUpdateAction = z.infer<typeof mobileUpdateRequestSchema>['action'];
 
 /**
  * The decision window BOTH sides of the hardware-BACK adapter share: the
@@ -327,15 +385,8 @@ export const MOBILE_NATIVE_OPERATIONS = [
   'run.approval.decide',
   'run.approval.mode.get',
   'run.approval.mode.set',
-  'decision.list',
-  'decision.answer',
-  'decision.preferences.get',
-  'decision.preferences.set',
-  'decision.account.preferences.get',
-  'decision.account.preferences.set',
   'office.read',
-  'files.list',
-  'files.get',
+  ...(Object.keys(mobileFilesPayloads) as MobileFilesOperation[]),
   'device.execution.status',
   'device.execution.permission.request',
   'device.execution.disconnect',
@@ -370,6 +421,7 @@ export const MOBILE_NATIVE_OPERATIONS = [
   'meeting.command',
   'peer.command',
   'host.describe',
+  'app.update',
   'host.events',
   'owner.bootstrap',
   'owner.current',
@@ -387,16 +439,27 @@ export const MOBILE_NATIVE_OPERATIONS = [
   'project.list',
   'project.get',
   'project.create',
+  'project.update',
+  'project.materials',
+  'project.assign',
   'project.sessions',
   'project.sessionPages',
   'session.search',
   'session.create',
+  'session.edit',
   'session.history',
   'session.draft.create',
   'session.input.submit',
   'session.submission.status',
   'session.control',
   'session.detail',
+  'session.planReview',
+  'session.contextStatistics',
+  'session.recover',
+  'session.commands',
+  'session.goals.list',
+  'session.goals.create',
+  'session.goals.control',
   'session.items',
   'session.events',
   'result.read',
@@ -504,6 +567,9 @@ export class MobileNativeBridgeError extends Error {
     this.name = 'MobileNativeBridgeError';
   }
 }
+
+/** Only the original request failed validation. A failed response cannot prove non-delivery. */
+export class MobileNativeRequestValidationError extends MobileNativeBridgeError {}
 
 const MAX_DETAIL_CHARS = 200;
 
@@ -802,44 +868,6 @@ export function isValidNativeBridgeChannel(value: unknown): value is string {
   return typeof value === 'string' && CHANNEL_PATTERN.test(value);
 }
 
-/**
- * v1.5 canonical submission vocabulary — the EXACT top-level key set of
- * `sessionSubmissionRequestSchema` (session-inputs.ts). The bridge freezes
- * only this finite top-level allowlist on top of the whole-envelope bounds
- * (256 KiB UTF-8 + node/depth budgets) and then validates the payload with
- * the SAME shared zod schema the trusted entry and the desktop route parse —
- * one business schema, no hand-mirrored nested duplicate that can drift.
- * `kind` is REQUIRED (the shared composer always sends it; `session.input.
- * submit` did not exist in v1.4, so there is no older wire to stay optional
- * for).
- */
-const SESSION_SUBMIT_FIELDS = [
-  'submissionToken',
-  'sessionId',
-  'projectId',
-  'kind',
-  'targetRunId',
-  'expectedControlRevision',
-  'plugins',
-  'connectors',
-  'skills',
-  'modelId',
-  'externalAgent',
-  'externalProjectGrantId',
-  'agentId',
-  'agentDebug',
-  'agents',
-  'knowledgeBaseIds',
-  'resourceReferences',
-  'documentReferences',
-  'runtimeMode',
-  'text',
-  'content',
-  'executionOptions',
-  'reviewedPlan',
-  'attachmentVersionIds'
-] as const;
-
 const includesValue = <T extends string>(list: readonly T[], value: unknown): value is T =>
   typeof value === 'string' && (list as readonly string[]).includes(value);
 
@@ -861,13 +889,26 @@ const isNonNegativeInt = (value: unknown): value is number =>
  * refused (no such cursor can exist in the shared domain).
  */
 const SESSION_SEQ_MAX = Number.MAX_SAFE_INTEGER;
+export const mobileSessionItemsSchema = sessionItemsQuerySchema.extend({
+  sessionId: z.string().min(8).max(64)
+});
+
+export const mobileModelStatusSchema = z.strictObject({
+  id: z
+    .string()
+    .min(1)
+    .max(255)
+    .refine((id) => id.trim().length > 0),
+  status: z.enum(['enabled', 'disabled'])
+});
 
 /**
  * Strict per-operation payload schema. `host.describe` takes NO payload;
  * `host.events` takes null or `{ topic }` only; `owner.bootstrap` takes
  * null, `{}`, or `{ userAgent }` (≤256 chars, the only audit metadata a
  * device host may honestly attach); `owner.current` takes null.
- * v1.2: `session.list` / `model.settings.get` / `agent.catalog` take null;
+ * `model.settings.get` takes null or `{ view: 'services' }`;
+ * v1.2: `session.list` / `agent.catalog` take null;
  * `session.create` takes null or `{ title?, commandKey?, projectId? }`;
  * managed creation keeps the shared owner's retry and project authorization rules.
  * `session.history`
@@ -879,7 +920,8 @@ const SESSION_SEQ_MAX = Number.MAX_SAFE_INTEGER;
  * `{ providerKey, name, alias?, baseUrl }` to create or `{ providerId, ...patch }` to
  * update, with an OPTIONAL WRITE-ONLY `apiKey` (sealed in the native OS
  * keystore, never read back); `model.model.save` takes
- * `{ providerId, modelId, displayName?, contextLength?, maxOutputTokens? }`.
+ * `{ providerId, modelId, displayName?, contextLength?, maxOutputTokens? }`
+ * or an isolated `{ id, status }` change.
  * v1.3: `navigation.back.consume` takes EXACTLY `{ requestId, consumed }`,
  * where `requestId` is a host-minted `nbk-` token being echoed back — the
  * page invents no token and attaches nothing else to the reply.
@@ -889,7 +931,7 @@ const SESSION_SEQ_MAX = Number.MAX_SAFE_INTEGER;
  * `session.control` takes `{ sessionId, controlToken, action, ... }` with the
  * frozen control vocabulary (stop/continue/cancel_queued/edit_queued/steer_queued);
  * `session.detail` takes `{ sessionId, afterInputSeq?, limit?, pendingOnly? }`;
- * `session.items` takes `{ sessionId, after?, before?, limit? }`;
+ * `session.items` takes a sessionId and the shared timeline query;
  * `session.events` takes `{ sessionId, cursor?, previewSeq?, limit? }` (the
  * merged durable-page + bounded-preview poll); and `session.input.submit`
  * takes the CANONICAL submission body: after the finite transport bounds and
@@ -1074,6 +1116,14 @@ export function validateMobileNativeOperationPayload(
           nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid navigation request')
         );
   }
+  if (operation === 'app.update') {
+    const parsed = mobileUpdateRequestSchema.safeParse(payload);
+    return parsed.success
+      ? { ok: true, value: parsed.data }
+      : invalidDetail(
+          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid update request')
+        );
+  }
   if (operation === 'host.describe') {
     if (payload !== null) {
       return invalidDetail(
@@ -1094,8 +1144,15 @@ export function validateMobileNativeOperationPayload(
         );
   }
   if (
+    operation === 'model.settings.get' &&
+    payload?.['view'] === 'services' &&
+    Object.keys(payload).length === 1
+  )
+    return { ok: true, value: payload };
+  if (
     operation === 'owner.current' ||
     operation === 'session.draft.create' ||
+    operation === 'session.commands' ||
     operation === 'runtime.ui.snapshot' ||
     operation === 'runtime.modes' ||
     operation === 'model.settings.get' ||
@@ -1200,6 +1257,18 @@ export function validateMobileNativeOperationPayload(
     }
     return { ok: true, value: payload };
   }
+  if (operation === 'session.recover' || Object.hasOwn(mobileSessionGoalPayloads, operation)) {
+    const schema =
+      operation === 'session.recover'
+        ? mobileSessionRecoverySchema
+        : mobileSessionGoalPayloads[operation as keyof typeof mobileSessionGoalPayloads];
+    const parsed = schema.safeParse(payload);
+    return parsed.success
+      ? { ok: true, value: parsed.data }
+      : invalidDetail(
+          nativeBridgeFailure('mobile_bridge_malformed_envelope', `Invalid ${operation} request`)
+        );
+  }
   if (operation === 'session.list') {
     if (!mobileSessionListSchema.safeParse(payload ?? {}).success) {
       return invalidDetail(
@@ -1220,45 +1289,18 @@ export function validateMobileNativeOperationPayload(
     }
     return { ok: true, value: payload };
   }
+  if (operation === 'session.edit') {
+    if (!mobileSessionEditSchema.safeParse(payload).success)
+      return invalidDetail(
+        nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid session edit')
+      );
+    return { ok: true, value: payload };
+  }
   if (operation === 'session.history') {
-    if (payload === null) {
+    if (!mobileSessionHistorySchema.safeParse(payload).success)
       return invalidDetail(
-        nativeBridgeFailure(
-          'mobile_bridge_malformed_envelope',
-          'session.history requires { sessionId }'
-        )
+        nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid session history request')
       );
-    }
-    const keys = Object.keys(payload);
-    const allowed = keys.every((key) => key === 'sessionId' || key === 'limit');
-    if (
-      keys.length === 0 ||
-      keys.length > 2 ||
-      !allowed ||
-      typeof payload['sessionId'] !== 'string' ||
-      payload['sessionId'].length === 0
-    ) {
-      return invalidDetail(
-        nativeBridgeFailure(
-          'mobile_bridge_malformed_envelope',
-          'session.history requires { sessionId } and at most an integer limit'
-        )
-      );
-    }
-    const limit = payload['limit'];
-    // null equals absent (mirrored by the native validator).
-    if (
-      limit !== undefined &&
-      limit !== null &&
-      (!Number.isSafeInteger(limit) || (limit as number) < 1 || (limit as number) > 200)
-    ) {
-      return invalidDetail(
-        nativeBridgeFailure(
-          'mobile_bridge_malformed_envelope',
-          'session.history limit must be an integer between 1 and 200'
-        )
-      );
-    }
     return { ok: true, value: payload };
   }
   if (operation === 'session.submission.status') {
@@ -1397,6 +1439,8 @@ export function validateMobileNativeOperationPayload(
     return { ok: true, value: payload };
   }
   if (
+    operation === 'session.contextStatistics' ||
+    operation === 'session.planReview' ||
     operation === 'session.detail' ||
     operation === 'session.items' ||
     operation === 'session.events'
@@ -1412,12 +1456,20 @@ export function validateMobileNativeOperationPayload(
     const fail = (detail: string): MobileNativeValidation<MobileNativePayload | null> =>
       invalidDetail(nativeBridgeFailure('mobile_bridge_malformed_envelope', detail));
     const keys = Object.keys(payload);
+    if (operation === 'session.items') {
+      return mobileSessionItemsSchema.safeParse(payload).success
+        ? { ok: true, value: payload }
+        : fail('Invalid session.items query');
+    }
+    if (operation === 'session.planReview' || operation === 'session.contextStatistics') {
+      if (keys.length !== 1 || !isBoundedString(payload['sessionId'], 8, 64))
+        return fail(`${operation} accepts only a bounded sessionId`);
+      return { ok: true, value: payload };
+    }
     const allowed =
       operation === 'session.detail'
         ? ['sessionId', 'afterInputSeq', 'limit', 'pendingOnly']
-        : operation === 'session.items'
-          ? ['sessionId', 'after', 'before', 'limit']
-          : ['sessionId', 'cursor', 'previewSeq', 'limit', 'from'];
+        : ['sessionId', 'cursor', 'previewSeq', 'limit', 'from'];
     if (keys.some((key) => !allowed.includes(key))) {
       return fail(`${operation} accepts only ${allowed.join('/')}`);
     }
@@ -1438,14 +1490,6 @@ export function validateMobileNativeOperationPayload(
       const pendingOnly = payload['pendingOnly'];
       if (pendingOnly !== undefined && pendingOnly !== null && typeof pendingOnly !== 'boolean') {
         return fail('session.detail pendingOnly must be a boolean when present');
-      }
-    } else if (operation === 'session.items') {
-      if (
-        !optionalInt('after', 0, SESSION_SEQ_MAX) ||
-        !optionalInt('before', 0, SESSION_SEQ_MAX) ||
-        !optionalInt('limit', 1, 1000)
-      ) {
-        return fail('session.items after/before/limit must be bounded integers');
       }
     } else {
       if (!optionalInt('previewSeq', 0, SESSION_SEQ_MAX) || !optionalInt('limit', 1, 100)) {
@@ -1474,20 +1518,12 @@ export function validateMobileNativeOperationPayload(
     const submitFail = (detail: string): MobileNativeValidation<MobileNativePayload | null> =>
       invalidDetail(nativeBridgeFailure('mobile_bridge_malformed_envelope', detail));
     const keys = Object.keys(payload);
-    if (keys.some((key) => !(SESSION_SUBMIT_FIELDS as readonly string[]).includes(key))) {
+    if (keys.some((key) => !Object.hasOwn(sessionSubmissionRequestSchema.shape, key))) {
       return submitFail(
         'session.input.submit accepts only the canonical submission fields (sessionSubmissionRequestSchema)'
       );
     }
-    // Business validation is the ONE canonical schema (`session-inputs.ts`),
-    // parsed here over the payload that has already passed the finite
-    // transport bounds (whole-envelope UTF-8 budget + node/depth budgets +
-    // the top-level allowlist above). No nested hand-mirrored duplicate is
-    // kept on this path: it drifted once (plugin presence) and the desktop
-    // route, the trusted entry and this bridge now all enforce the SAME zod
-    // contract. The payload crosses VERBATIM — nothing is stripped, defaulted
-    // or mutated here; `kind` is required exactly as the shared composer
-    // sends it.
+    // Forward the original body so schema defaults cannot alter a retry's payload digest.
     const parsed = sessionSubmissionRequestSchema.safeParse(payload);
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
@@ -1609,6 +1645,14 @@ export function validateMobileNativeOperationPayload(
     return { ok: true, value: payload };
   }
   if (operation === 'model.model.save') {
+    if (payload && 'status' in payload) {
+      const parsed = mobileModelStatusSchema.safeParse(payload);
+      return parsed.success
+        ? { ok: true, value: parsed.data }
+        : invalidDetail(
+            nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid model status change')
+          );
+    }
     if (
       payload &&
       (['id', 'upstreamModelId'].some(
@@ -1706,42 +1750,17 @@ export function validateMobileNativeOperationPayload(
     }
     return { ok: true, value: payload };
   }
-  if (operation === 'model.settings.save') {
-    if (payload === null) {
-      return invalidDetail(
-        nativeBridgeFailure(
-          'mobile_bridge_malformed_envelope',
-          'model.settings.save requires { defaultModelId }'
-        )
-      );
-    }
-    const keys = Object.keys(payload);
-    if (keys.some((key) => key !== 'defaultModelId' && key !== 'defaultModelName')) {
-      return invalidDetail(
-        nativeBridgeFailure(
-          'mobile_bridge_malformed_envelope',
-          'model.settings.save payload accepts only defaultModelId/defaultModelName'
-        )
-      );
-    }
-    if (typeof payload['defaultModelId'] !== 'string' || payload['defaultModelId'].length === 0) {
-      return invalidDetail(
-        nativeBridgeFailure(
-          'mobile_bridge_malformed_envelope',
-          'model.settings.save requires a non-empty defaultModelId string'
-        )
-      );
-    }
-    const name = payload['defaultModelName'];
-    if (name !== undefined && typeof name !== 'string') {
-      return invalidDetail(
-        nativeBridgeFailure(
-          'mobile_bridge_malformed_envelope',
-          'model.settings.save defaultModelName must be a string when present'
-        )
-      );
-    }
-    return { ok: true, value: payload };
+  if (operation === 'model.settings.save' || operation === 'model.default.save') {
+    const schema =
+      operation === 'model.settings.save'
+        ? mobileModelSettingsSaveSchema
+        : mobileModelDefaultSaveSchema;
+    const parsed = schema.safeParse(payload);
+    return parsed.success
+      ? { ok: true, value: parsed.data }
+      : invalidDetail(
+          nativeBridgeFailure('mobile_bridge_malformed_envelope', `${operation} invalid payload`)
+        );
   }
   if (operation === 'model.check') {
     if (payload === null) return { ok: true, value: null };
@@ -1801,37 +1820,6 @@ export function validateMobileNativeOperationPayload(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
           'model.catalog operation must be language, embedding or all when present'
-        )
-      );
-    }
-    return { ok: true, value: payload };
-  }
-  if (operation === 'model.default.save') {
-    // The shared preferenceUpdateSchema bound (min 1, max 256), frozen here;
-    // whether the identifier names an authorized personal or connected model
-    // is the trusted entry's verdict, never this validator's.
-    if (payload === null) {
-      return invalidDetail(
-        nativeBridgeFailure(
-          'mobile_bridge_malformed_envelope',
-          'model.default.save requires { defaultModelId }'
-        )
-      );
-    }
-    const keys = Object.keys(payload);
-    if (keys.length !== 1 || keys[0] !== 'defaultModelId') {
-      return invalidDetail(
-        nativeBridgeFailure(
-          'mobile_bridge_malformed_envelope',
-          'model.default.save accepts only defaultModelId'
-        )
-      );
-    }
-    if (!isBoundedString(payload['defaultModelId'], 1, 256)) {
-      return invalidDetail(
-        nativeBridgeFailure(
-          'mobile_bridge_malformed_envelope',
-          'model.default.save requires a bounded defaultModelId string (1..256 chars)'
         )
       );
     }
@@ -2667,7 +2655,14 @@ export function createMobileNativeBridge(
       const deadlineMs = resolveDeadlineMs(options.timeoutMs);
       const absoluteDeadline = Date.now() + deadlineMs;
       const key = requireValidKey(newKey());
-      const envelope = buildEnvelope(operation, payload, undefined, key);
+      let envelope: MobileNativeRequestEnvelope;
+      try {
+        envelope = buildEnvelope(operation, payload, undefined, key);
+      } catch (error) {
+        if (error instanceof MobileNativeBridgeError)
+          throw new MobileNativeRequestValidationError(error.code, error.failure);
+        throw error;
+      }
       const response = await runGuarded(envelope, options.signal, deadlineMs, key);
       if (response.kind === 'failure') throwFailure(response.failure);
       if (operation === 'host.describe') {

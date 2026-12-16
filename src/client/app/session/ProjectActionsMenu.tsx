@@ -32,7 +32,7 @@ import {
   updateProject
 } from '@keeco/plugins/projects/client/projectApi';
 import { projectMessage } from './ProjectControls';
-import { useSharedSessionLayout } from './SessionLayout';
+import { useSharedSessionLayout } from './SessionLayoutContext';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 
 /** Project rows expose the same commands through context and keyboard menus. */

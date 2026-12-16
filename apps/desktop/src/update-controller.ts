@@ -1,6 +1,8 @@
 import type { AppUpdater, UpdateInfo } from 'electron-updater';
 import type { DesktopUpdateSnapshot } from './protocol.js';
-import type { ManualRelease, ManualUpdatePort } from './manual-update.js';
+import type { MacStoreUpdatePort, ManualUpdatePort } from './manual-update.js';
+
+type UserUpdatePort = ManualUpdatePort | MacStoreUpdatePort;
 
 export type UpdatePort = Pick<
   AppUpdater,
@@ -13,7 +15,7 @@ export class DesktopUpdateController {
   private busy = false;
   private timer: ReturnType<typeof setInterval> | null = null;
   private stopped = false;
-  private manualRelease: ManualRelease | null = null;
+  private manualRelease: Awaited<ReturnType<UserUpdatePort['check']>> = null;
 
   constructor(
     currentVersion: string,
@@ -22,11 +24,12 @@ export class DesktopUpdateController {
     private readonly prepareInstall: () => Promise<void>,
     private readonly recoverInstall: () => Promise<void>,
     disabledReason: string | null = null,
-    private readonly manual: ManualUpdatePort | null = null
+    private readonly manual: UserUpdatePort | null = null
   ) {
     this.state = {
       phase: updater || manual ? 'idle' : 'disabled',
-      mode: manual ? 'manual' : 'automatic',
+      mode: manual ? ('store' in manual ? 'store' : 'manual') : 'automatic',
+      ...(manual && 'store' in manual && { store: manual.store }),
       currentVersion,
       version: null,
       percent: 0,
@@ -35,10 +38,15 @@ export class DesktopUpdateController {
     };
     if (!updater) return;
     updater.on('update-available', (info: UpdateInfo) =>
-      this.set({ phase: 'available', version: info.version, percent: 0 })
+      this.set({
+        phase: 'available',
+        version: info.version,
+        percent: 0,
+        notes: typeof info.releaseNotes === 'string' ? info.releaseNotes.slice(0, 2000) : null
+      })
     );
     updater.on('update-not-available', () =>
-      this.set({ phase: 'idle', version: null, percent: 0 })
+      this.set({ phase: 'idle', version: null, percent: 0, notes: null })
     );
     updater.on('download-progress', (info) =>
       this.set({
@@ -92,13 +100,18 @@ export class DesktopUpdateController {
     )
       return this.snapshot();
     this.busy = true;
-    this.set({ phase: 'checking', error: null, retry: null });
+    this.set({ phase: 'checking', version: null, notes: null, error: null, retry: null });
     try {
       if (this.manual) {
         this.manualRelease = await this.manual.check(this.state.currentVersion);
         this.set({
           phase: this.manualRelease ? 'available' : 'idle',
           version: this.manualRelease?.version ?? null,
+          notes: this.manualRelease?.notes ?? null,
+          appImage:
+            !!this.manualRelease &&
+            'url' in this.manualRelease &&
+            this.manualRelease.url.endsWith('.AppImage'),
           percent: 0
         });
       } else {
@@ -124,12 +137,22 @@ export class DesktopUpdateController {
     )
       return this.snapshot();
     this.busy = true;
-    this.set({ phase: 'downloading', percent: 0, error: null, retry: null });
+    this.set({
+      phase: this.state.store ? 'checking' : 'downloading',
+      percent: 0,
+      error: null,
+      retry: null
+    });
     try {
       if (this.manual) {
         if (!this.manualRelease) throw new Error('update_unavailable');
-        await this.manual.open(this.manualRelease.url);
-        this.set({ phase: 'available', percent: 0 });
+        if ('open' in this.manualRelease) await this.manualRelease.open();
+        else if ('download' in this.manual) {
+          await this.manual.download(this.manualRelease, (percent) => {
+            if (percent !== this.state.percent) this.set({ percent });
+          });
+        } else throw new Error('update_unavailable');
+        this.set({ phase: 'available', percent: 100 });
       } else {
         await this.updater!.downloadUpdate();
       }

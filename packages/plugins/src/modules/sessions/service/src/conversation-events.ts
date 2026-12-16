@@ -39,14 +39,23 @@ export function conversationEvent(row: SessionEventRow): SessionConversationEven
   if (!row.itemId) return null;
   if (!sessionEventItemShape(row)) return null;
   const original = object(row.payload);
-  const projected = object(prepareConversationEvent(row, row.sessionId).payload);
   const parsed = sessionProcessSchema.safeParse(
     row.type === 'process.updated'
       ? original['process']
-      : (original['conversation'] ?? projected['conversation'])
+      : (original['conversation'] ??
+          object(prepareConversationEvent(row, row.sessionId).payload)['conversation'])
   );
   if (!parsed.success) return null;
   const { title: _title, summary: _summary, nextStep: _nextStep, ...process } = parsed.data;
+  const runId = object(row.cause)['runId'];
+  if (
+    !process.runId &&
+    row.type === 'knowledge.retrieved' &&
+    typeof runId === 'string' &&
+    runId.length > 0 &&
+    runId.length <= 200
+  )
+    process.runId = runId;
   return sessionConversationEventSchema.parse({
     eventId: row.eventId,
     seq: String(row.seq),

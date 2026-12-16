@@ -881,8 +881,7 @@
 .profile-model-table tr[id]:not([hidden]) > td {
   background: var(--keeco-color-bg-fill);
 }
-.profile-model-breakdown,
-.profile-key-meta {
+.profile-model-breakdown {
   display: flex;
   flex-wrap: wrap;
   gap: var(--keeco-space-2) var(--keeco-space-5);
@@ -898,12 +897,10 @@
   font-size: var(--keeco-font-caption);
   text-align: start;
 }
-.profile-model-breakdown dt,
-.profile-key-meta dt {
+.profile-model-breakdown dt {
   color: var(--keeco-color-text-secondary);
 }
-.profile-model-breakdown dd,
-.profile-key-meta dd {
+.profile-model-breakdown dd {
   margin: var(--keeco-space-1) 0 0;
   overflow-wrap: anywhere;
 }
@@ -1212,138 +1209,41 @@ team path and personal quota in one card. */
     --name-avatar-font-size: 27px;
   }
 }
-.profile-api-keys-page {
-  container: profile-keys / inline-size;
-}
-.profile-key-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 30rem), 1fr));
-  align-items: start;
-  gap: var(--keeco-space-3);
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.profile-key-list > li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas: 'identity identity' 'secret actions' 'meta meta';
-  align-items: center;
-  gap: var(--keeco-space-3);
-  min-width: 0;
-  padding: var(--keeco-space-4);
-  border: 1px solid var(--keeco-color-border);
-  border-radius: var(--keeco-radius-lg);
-  background: var(--keeco-color-bg-container);
-}
-.profile-key-identity {
-  grid-area: identity;
-  display: flex;
-  align-items: center;
-  gap: var(--keeco-space-3);
-  min-width: 0;
-}
-.profile-key-icon {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  color: var(--keeco-color-text-secondary);
-  background: var(--keeco-color-bg-fill);
-  border-radius: var(--keeco-radius-md);
-}
-.profile-key-info {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--keeco-space-1) var(--keeco-space-3);
-  min-width: 0;
-}
-.profile-key-info h3 {
-  margin: 0;
-  color: var(--keeco-color-text-heading);
-  font-size: var(--keeco-font-body);
-  font-weight: var(--keeco-weight-strong);
-  overflow-wrap: anywhere;
-}
-.profile-key-purpose {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--keeco-space-1);
-  padding: 2px var(--keeco-space-2);
-  border-radius: var(--keeco-radius-sm);
-  background: var(--keeco-color-primary-soft);
-  color: var(--keeco-color-primary-on-soft);
-  font-size: var(--keeco-font-caption);
-  overflow-wrap: anywhere;
-}
-.profile-key-secret {
-  grid-area: secret;
-  min-width: 0;
-}
-.profile-key-secret code {
-  display: inline-block;
-  box-sizing: border-box;
-  max-width: 100%;
-  padding: var(--keeco-space-1) var(--keeco-space-2);
-  border-radius: var(--keeco-radius-sm);
-  background: var(--keeco-color-bg-fill);
-  color: var(--keeco-color-text-body);
-  font-size: var(--keeco-font-label);
-  overflow-wrap: anywhere;
-}
-.profile-key-secret p {
-  margin: var(--keeco-space-1) 0 0;
-}
-.profile-key-actions {
-  grid-area: actions;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--keeco-space-1);
-}
-.profile-key-meta {
-  grid-area: meta;
-  margin: 0;
-  padding-top: var(--keeco-space-2);
-  border-top: 1px solid var(--keeco-color-split);
-}
-.profile-key-meta > div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--keeco-space-1) var(--keeco-space-2);
-}
-.profile-key-meta dd {
-  margin: 0;
-  font-variant-numeric: tabular-nums;
-}
-@container profile-keys (max-width: 480px) {
-  .profile-key-list > li {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: 'identity' 'secret' 'actions' 'meta';
-    padding: var(--keeco-space-3);
-  }
-}
-.profile-api-key-purpose-group {
-  display: grid;
-  gap: 10px;
-}
-.profile-api-key-purpose-option {
-  display: grid;
-  gap: 2px;
-}
-.profile-api-key-purpose-option strong {
-  color: var(--app-heading);
-}
-.profile-api-key-created-body {
-  display: grid;
-  gap: 10px;
-}
-.profile-api-key-created-body p {
-  margin: 0;
-} /* The desktop host owns navigation; content never renders a second sidebar. */
 .profile-center-page.profile-center-page-embedded {
   grid-template-columns: minmax(0, 1fr);
   min-height: 0;
   padding: var(--keeco-page-padding, 24px);
+}
+
+.settings-layout-content .profile-postcard {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  align-items: center;
+  gap: var(--keeco-space-5);
+  padding: 0;
+}
+.settings-layout-content .profile-postcard-main {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.settings-layout-content .profile-postcard-avatar.name-avatar {
+  --profile-postcard-avatar-size: 48px;
+  --name-avatar-font-size: var(--keeco-font-title);
+}
+.settings-layout-content .profile-postcard-quota {
+  grid-column: 1 / -1;
+  padding: var(--keeco-space-5);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-fill);
+}
+.settings-layout-content .profile-token-summary-grid > .profile-usage-metric {
+  border-color: transparent;
+  background: var(--keeco-color-bg-fill);
+}
+.settings-layout-content .profile-usage-page .profile-report-card {
+  padding-inline: 0;
+  border: 0;
+  border-top: 1px solid var(--keeco-color-split);
+  border-radius: 0;
+}
+.settings-layout-content .profile-usage-page .profile-report-card h2 {
+  font-weight: var(--keeco-weight-strong);
 }

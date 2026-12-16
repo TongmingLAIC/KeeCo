@@ -99,8 +99,8 @@ export interface WorkflowExecutionStore {
     claim: WorkflowExecutionClaim,
     outcome: { status: 'failed' | 'cancelled'; failureCode?: string }
   ): Promise<boolean>;
-  listActive(limit: number): Promise<WorkflowExecutionRecord[]>;
-  listCancellationRequests(limit: number): Promise<WorkflowExecutionRecord[]>;
+  listActive(limit: number, beforeId?: string): Promise<WorkflowExecutionRecord[]>;
+  listCancellationRequests(limit: number, afterId?: string): Promise<WorkflowExecutionRecord[]>;
   requestCancel(tenantId: string, id: string): Promise<WorkflowExecutionRecord | null>;
   settle(outcome: WorkflowExecutionOutcome): Promise<boolean>;
 }

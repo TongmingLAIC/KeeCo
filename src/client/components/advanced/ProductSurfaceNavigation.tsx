@@ -1,9 +1,7 @@
 import { useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import './ProductSurfaceNavigation.css';
 
-export type ProductSurfaceNavigationKey =
-  'app' | 'profile' | 'admin' | 'platform' | 'docs' | 'settings';
+export type ProductSurfaceNavigationKey = 'app' | 'profile' | 'docs' | 'settings';
 
 interface ProductSurfaceDefinition {
   key: ProductSurfaceNavigationKey;
@@ -13,8 +11,6 @@ interface ProductSurfaceDefinition {
 const productSurfaceDefinitions: ProductSurfaceDefinition[] = [
   { key: 'app', href: '/' },
   { key: 'profile', href: '/profile' },
-  { key: 'admin', href: '/console' },
-  { key: 'platform', href: '/platform' },
   { key: 'docs', href: '/docs/' },
   { key: 'settings', href: '/settings?section=appearance' }
 ];
@@ -28,8 +24,6 @@ const navigationCopy: Record<
     labels: {
       app: '桌面',
       profile: '个人中心',
-      admin: '控制台',
-      platform: '平台管理',
       docs: '文档中心',
       settings: '系统设置'
     }
@@ -39,8 +33,6 @@ const navigationCopy: Record<
     labels: {
       app: '使用者首頁',
       profile: '個人中心',
-      admin: '控制台',
-      platform: '平台管理',
       docs: '文件中心',
       settings: '設定'
     }
@@ -50,8 +42,6 @@ const navigationCopy: Record<
     labels: {
       app: 'Home',
       profile: 'Profile',
-      admin: 'Console',
-      platform: 'Platform',
       docs: 'Documentation',
       settings: 'Settings'
     }
@@ -61,8 +51,6 @@ const navigationCopy: Record<
     labels: {
       app: 'ホーム',
       profile: '個人センター',
-      admin: 'コンソール',
-      platform: 'プラットフォーム管理',
       docs: 'ドキュメント',
       settings: '設定'
     }
@@ -72,8 +60,6 @@ const navigationCopy: Record<
     labels: {
       app: '홈',
       profile: '개인 센터',
-      admin: '콘솔',
-      platform: '플랫폼 관리',
       docs: '문서 센터',
       settings: '설정'
     }
@@ -83,8 +69,6 @@ const navigationCopy: Record<
 export interface ProductSurfaceNavigationProps {
   current: ProductSurfaceNavigationKey;
   locale?: string;
-  showAdmin?: boolean;
-  showPlatform?: boolean;
   docsHref?: string;
   className?: string;
 }
@@ -92,26 +76,18 @@ export interface ProductSurfaceNavigationProps {
 export function ProductSurfaceNavigation({
   current,
   locale,
-  showAdmin = true,
-  showPlatform = true,
   docsHref,
   className = ''
 }: ProductSurfaceNavigationProps) {
   const interfaceLanguage = useInterfaceLanguage();
   const copy = resolveNavigationCopy(locale ?? interfaceLanguage);
-  const desktop = Boolean(readHostBridge());
-  const surfaces = productSurfaceDefinitions.filter(
-    (surface) =>
-      (surface.key !== 'admin' || (showAdmin && !desktop)) &&
-      (surface.key !== 'platform' || (showPlatform && !desktop))
-  );
 
   return (
     <nav
       className={`product-surface-navigation${className ? ` ${className}` : ''}`}
       aria-label={copy.ariaLabel}
     >
-      {surfaces.map((surface) => {
+      {productSurfaceDefinitions.map((surface) => {
         const active = surface.key === current;
         return (
           <a

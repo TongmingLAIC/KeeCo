@@ -769,14 +769,6 @@ async function turn(
       status: last?.status,
       failure: last?.failure,
       usage: last?.usage,
-      decisions: last
-        ? (
-            await runtime.runtime.context.sqliteDatabase.query(
-              'SELECT point,status FROM human_decision_requests WHERE run_id=?',
-              [last.id]
-            )
-          ).rows
-        : [],
       nativeEvents: last
         ? (
             await runtime.runtime.context.sqliteDatabase.query(

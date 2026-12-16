@@ -1,4 +1,4 @@
-import { migrateTestSchema, dropTestSchema } from './helpers/bounded-test-database.js';
+import { migrateTestSchema, dropTestSchema, queryText } from './helpers/bounded-test-database.js';
 import { testDocumentContent } from './helpers/document-content.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -173,7 +173,7 @@ it.skipIf(!existsSync(configPath))(
       expect(heads).toHaveLength(257);
       expect(heads.every((head) => head.version === 2)).toBe(true);
       expect(heads[0]).toEqual(revisions[1]);
-      expect(documentQueries.mock.calls[0]![0]).not.toMatch(/\bcontent\b/);
+      expect(queryText(documentQueries.mock.calls[0]![0])).not.toMatch(/\bcontent\b/);
       for (const denied of [
         { tenantId: 'other', userId: 'owner' },
         { tenantId: 'tenant', userId: 'other' }

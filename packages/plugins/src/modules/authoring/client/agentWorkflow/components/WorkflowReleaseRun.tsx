@@ -42,7 +42,7 @@ type RunProps = (
       installation: WorkflowInstallation;
       release?: never;
     }
-) & { onSessionOpened?: (() => void) | undefined };
+) & { onSessionOpened?: (() => void) | undefined; onDismiss?: () => void };
 
 export function WorkflowReleaseRun(props: RunProps) {
   const viewer = useCurrentUser();
@@ -60,6 +60,7 @@ function WorkflowReleaseRunForViewer({
   release,
   installation,
   viewerId,
+  onDismiss,
   onSessionOpened
 }: RunProps & { viewerId: string }) {
   useInterfaceLanguage();
@@ -359,15 +360,22 @@ function WorkflowReleaseRunForViewer({
             </pre>
           ) : null}
           {(intent ? [] : fields).map((field) => (
-            <label key={field.name} style={{ display: 'block' }}>
-              {localizedAssetField(field.schema.presentation, 'label', i18n.language) ||
-                fieldLabel(field.name)}
-              {field.required ? interfaceCopy('（必填）') : ''}
-              {field.schema.presentation?.help ? (
-                <p>{localizedAssetField(field.schema.presentation, 'help', i18n.language)}</p>
-              ) : null}
+            <label
+              key={field.name}
+              className={onDismiss ? 'workflow-enterprise-run-field' : undefined}
+              style={onDismiss ? undefined : { display: 'block' }}
+            >
+              <span>
+                {localizedAssetField(field.schema.presentation, 'label', i18n.language) ||
+                  fieldLabel(field.name)}
+                {field.required ? interfaceCopy('（必填）') : ''}
+                {field.schema.presentation?.help ? (
+                  <p>{localizedAssetField(field.schema.presentation, 'help', i18n.language)}</p>
+                ) : null}
+              </span>
               <WorkflowInput
                 schema={field.schema}
+                minRows={onDismiss ? 3 : 2}
                 label={
                   localizedAssetField(field.schema.presentation, 'label', i18n.language) ||
                   fieldLabel(field.name)
@@ -450,9 +458,20 @@ function WorkflowReleaseRunForViewer({
               ) : null}
             </>
           ) : (
-            <PrimaryActionButton loading={busy} onClick={() => void start()}>
-              {intent ? interfaceCopy('重试本次启动') : interfaceCopy('在会话中运行')}
-            </PrimaryActionButton>
+            <div className={onDismiss ? 'workflow-enterprise-run-actions' : undefined}>
+              {onDismiss && (
+                <Button disabled={busy} onClick={onDismiss}>
+                  {interfaceCopy('取消')}
+                </Button>
+              )}
+              <PrimaryActionButton loading={busy} onClick={() => void start()}>
+                {intent
+                  ? interfaceCopy('重试本次启动')
+                  : onDismiss
+                    ? interfaceCopy('开始运行')
+                    : interfaceCopy('在会话中运行')}
+              </PrimaryActionButton>
+            </div>
           )}
         </Space>
       )}
@@ -462,12 +481,14 @@ function WorkflowReleaseRunForViewer({
 
 function WorkflowInput({
   schema,
+  minRows,
   label,
   value,
   disabled,
   onChange
 }: {
   schema: ValueSchema;
+  minRows: number;
   label: string;
   value: string | number | boolean | undefined;
   disabled: boolean;
@@ -525,7 +546,7 @@ function WorkflowInput({
       aria-label={label}
       value={String(value ?? '')}
       disabled={disabled}
-      autoSize={{ minRows: 2, maxRows: 8 }}
+      autoSize={{ minRows, maxRows: 8 }}
       placeholder={
         placeholder ||
         (schema.type === 'object' || schema.type === 'array'

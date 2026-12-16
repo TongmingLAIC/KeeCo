@@ -1,22 +1,15 @@
 import { createHash, webcrypto } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { build } from 'esbuild';
 import { expect, it } from 'vitest';
-import { SqliteDatabase } from '@keeco/storage';
-import { ensureTestLocalOwner } from './helpers/local-owner.js';
-import type { HumanDecisions } from '@keeco/plugin-platform/portable';
-import type { sqliteEngine } from '@keeco/storage/driver';
 import { trustedAliases } from '../apps/mobile/scripts/trusted-aliases.mjs';
 
-it('loads the same human decision and approval owners without Node or a runtime host', async () => {
+it('loads tool approvals and verifies decision digests without Node or a runtime host', async () => {
   const bundle = await build({
     stdin: {
-      contents: `export { HumanDecisions, SqlRunToolApprovalPort } from '@keeco/plugin-platform/portable';
-        export { sqliteEngine } from '@keeco/storage/driver';
-        export { decisionRequestDigest } from '@keeco/harness/portable';`,
+      contents: `export { SqlRunToolApprovalPort } from '@keeco/plugin-platform/portable';
+        export { decisionRequestDigest, TOOL_EXECUTION_DECISION } from '@keeco/harness/portable';`,
       resolveDir: resolve('.')
     },
     bundle: true,
@@ -45,25 +38,25 @@ it('loads the same human decision and approval owners without Node or a runtime 
     setTimeout,
     clearTimeout
   }) as {
-    HumanDecisions: typeof HumanDecisions;
-    sqliteEngine: typeof sqliteEngine;
+    SqlRunToolApprovalPort: unknown;
+    TOOL_EXECUTION_DECISION: string;
     decisionRequestDigest(request: unknown, binding: unknown): string;
   };
-  // Historical Node SHA-256 identity must remain byte-identical after the extraction.
+  expect(owners.SqlRunToolApprovalPort).toBeTypeOf('function');
+  const candidates = ['allow', 'ask', 'deny'];
   const request = {
-    candidates: ['complete', 'continue'],
-    occurrence: 'boundary',
-    point: 'agent.turn.complete',
-    state: { summary: '稳定性', nested: [1, true] },
+    candidates,
+    occurrence: 'tool:call:1:authority',
+    point: owners.TOOL_EXECUTION_DECISION,
+    state: { facts: { task: '查看文件', tool: 'workspace.files.glob' } },
     step: 1,
     turn: 1
   };
   const binding = {
-    point: { choices: ['complete', 'continue'], id: 'agent.turn.complete', version: '1' },
+    point: { choices: candidates, id: request.point, version: '1' },
     policy: {
-      maxContinuations: 2,
       mode: 'enforce',
-      provider: { id: 'human', version: '1' },
+      provider: { id: 'keeco.session-tool-review', version: '1' },
       timeoutMs: 5000,
       version: '1'
     }
@@ -83,26 +76,4 @@ it('loads the same human decision and approval owners without Node or a runtime 
   expect(owners.decisionRequestDigest(request, binding)).toBe(
     createHash('sha256').update(canonical({ request, binding })).digest('hex')
   );
-  const root = await mkdtemp(join(tmpdir(), 'keeco-portable-decisions-'));
-  const db = await SqliteDatabase.open(join(root, 'owner.sqlite3'));
-  try {
-    const owner = await ensureTestLocalOwner(db);
-    const decisions = new owners.HumanDecisions(
-      owners.sqliteEngine(db),
-      { getRun: async () => null },
-      undefined,
-      'local-owner',
-      db
-    );
-    await decisions.initialize();
-    expect(await decisions.readAccountPreferences(owner)).toEqual({
-      completion: 'automatic',
-      recovery: 'automatic',
-      revision: 0
-    });
-    expect(decisions.provider.kind).toBe('human');
-  } finally {
-    await db.close();
-    await rm(root, { recursive: true, force: true });
-  }
 });

@@ -156,7 +156,26 @@ function languageIngress(path: string): ProtocolIngress[] {
 
 export const PROTOCOL_CATALOG: readonly ProtocolDescriptor[] = [
   {
+    id: 'model.realtime',
+    contract: 'model.realtime.stream',
+    registeredEndpoint: true,
+    role: 'realtime',
+    transport: 'websocket',
+    path: '/realtime',
+    encoding: 'json',
+    response: 'json',
+    streaming: true,
+    nonStreaming: false,
+    tools: false,
+    modalities: [],
+    modelClient: false,
+    ingress: languageIngress('/realtime'),
+    operations: [],
+    nativeClients: []
+  },
+  {
     id: 'dashscope.asr.realtime',
+    contract: 'model.audio.transcribe.realtime',
     role: 'audio',
     transport: 'websocket',
     path: '/api-ws/v1/inference',
@@ -266,6 +285,22 @@ export const PROTOCOL_CATALOG: readonly ProtocolDescriptor[] = [
     nativeClients: []
   },
   {
+    id: 'model.extension',
+    registeredEndpoint: true,
+    role: 'extension',
+    path: '/operations',
+    encoding: 'json',
+    response: 'json',
+    streaming: false,
+    nonStreaming: true,
+    tools: false,
+    modalities: [],
+    modelClient: false,
+    ingress: languageIngress('/operations'),
+    operations: [{ name: 'inference', path: '/operations', billable: true }],
+    nativeClients: []
+  },
+  {
     id: 'openai.embeddings',
     role: 'embeddings',
     path: '/embeddings',
@@ -353,8 +388,10 @@ export const PROTOCOL_CATALOG: readonly ProtocolDescriptor[] = [
   ...(['video.generations', 'omniroute.video-job', 'runway.video', 'ark.video'] as const).map(
     (id): ProtocolDescriptor => ({
       id,
-      ...(id === 'ark.video' ? { registeredEndpoint: true as const } : {}),
-      ...(id === 'video.generations' ? {} : { contract: 'model.video.generate' }),
+      ...(id === 'ark.video' || id === 'video.generations'
+        ? { registeredEndpoint: true as const }
+        : {}),
+      contract: 'model.video.generate',
       role: 'video',
       path: id === 'ark.video' ? '/contents/generations/tasks' : '/videos',
       encoding: 'json',
@@ -404,6 +441,7 @@ export const PROTOCOL_CATALOG: readonly ProtocolDescriptor[] = [
   },
   {
     id: 'openai.images.variations',
+    contract: 'model.image.variation',
     role: 'image',
     path: '/images/variations',
     encoding: 'multipart',
@@ -505,6 +543,7 @@ export const PROTOCOL_CATALOG: readonly ProtocolDescriptor[] = [
   },
   {
     id: 'openai.audio.translations',
+    contract: 'model.audio.translate',
     role: 'audio',
     path: '/audio/translations',
     encoding: 'multipart',

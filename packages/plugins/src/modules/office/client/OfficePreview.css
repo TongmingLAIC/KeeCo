@@ -28,102 +28,141 @@
   user-select: none;
 }
 
-/* Proposal decisions belong to the conversation. This compact tray remains
- * available when the document pane is closed and gives the canvas only a
- * locate/inspect role. */
 .office-conversation-review {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  width: 100%;
+  box-sizing: border-box;
   min-width: 0;
-  min-height: 42px;
-  gap: 8px;
-  padding: 8px 10px;
-  color: var(--app-text, #273142);
-  background: color-mix(in srgb, var(--app-primary, #3264d6) 5%, var(--app-surface, #fff));
-  border: 1px solid
-    color-mix(in srgb, var(--app-primary, #3264d6) 22%, var(--app-border-soft, #e5e7eb));
-  border-radius: 11px;
-}
-.office-conversation-review.is-stale {
-  background: color-mix(in srgb, var(--app-warning, #d97706) 6%, var(--app-surface, #fff));
-  border-color: color-mix(
-    in srgb,
-    var(--app-warning, #d97706) 28%,
-    var(--app-border-soft, #e5e7eb)
-  );
+  gap: var(--keeco-space-2) var(--keeco-space-3);
+  padding: var(--keeco-space-3);
+  color: var(--keeco-color-text-body);
+  background: var(--keeco-color-bg-elevated);
+  border: 1px solid var(--sess-border, var(--keeco-color-split));
+  border-radius: var(--keeco-radius-lg);
+  box-shadow: var(--keeco-shadow-popup);
 }
 .office-conversation-review.is-decision {
   display: flex;
-  min-height: 34px;
-  color: color-mix(in srgb, var(--app-success, #16a34a) 82%, var(--app-text, #273142));
-  font-size: 12px;
+}
+.office-conversation-review.is-decision > .status-notice {
+  align-items: center;
+  gap: var(--keeco-space-3);
 }
 .office-conversation-review-icon {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
-  color: var(--app-primary, #3264d6);
-  background: color-mix(in srgb, var(--app-primary, #3264d6) 11%, var(--app-surface, #fff));
-  border-radius: 8px;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  color: var(--keeco-color-primary-on-soft);
+  background: var(--keeco-color-primary-soft);
+  border-radius: var(--keeco-radius-lg);
+}
+.office-conversation-review.is-stale .office-conversation-review-icon {
+  color: var(--keeco-color-warning-on-soft);
+  background: var(--keeco-color-warning-soft);
+}
+.office-conversation-review.is-decision .office-conversation-review-icon {
+  color: var(--keeco-color-success-on-soft);
+  background: var(--keeco-color-success-soft);
 }
 .office-conversation-review-copy {
   display: grid;
   min-width: 0;
-  gap: 1px;
+  gap: var(--keeco-space-1);
 }
-.office-conversation-review-copy strong,
-.office-conversation-review-copy small {
+.office-conversation-review-copy small,
+.office-conversation-review:not(.is-decision) strong {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .office-conversation-review-copy strong {
-  font-size: 13px;
-  font-weight: 700;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-content);
+  line-height: var(--keeco-leading-content);
+  font-weight: var(--keeco-weight-medium);
 }
 .office-conversation-review-copy small,
 .office-conversation-review-pagination small {
-  color: var(--app-muted, #64748b);
-  font-size: 11px;
+  color: var(--sess-muted, var(--keeco-color-text-secondary));
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-control);
+}
+.office-conversation-review-copy small {
+  font-size: calc((var(--keeco-font-caption) + var(--keeco-font-body)) / 2);
 }
 .office-conversation-review-pagination,
 .office-conversation-review-tools,
 .office-conversation-review-actions {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: var(--keeco-space-1);
   white-space: nowrap;
-}
-.office-conversation-review-pagination {
-  grid-column: 3;
 }
 .office-conversation-review-footer {
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   flex-wrap: wrap;
-  gap: 4px 8px;
+  gap: var(--keeco-space-1) var(--keeco-space-2);
   min-width: 0;
 }
 .office-conversation-review-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
   margin-inline-start: auto;
 }
-.office-conversation-review button {
-  flex-shrink: 0;
-  min-height: 30px;
+.office-conversation-review-footer .keeco-button {
+  min-height: 38px;
   white-space: nowrap;
-}
-.office-conversation-review-footer button {
-  column-gap: 5px;
 }
 .office-conversation-review-decision {
   grid-column: 1 / -1;
-  color: color-mix(in srgb, var(--app-success, #16a34a) 82%, var(--app-text, #273142));
-  font-size: 11px;
+}
+.office-preview-dock > .office-conversation-review {
+  position: absolute;
+  z-index: 3;
+  inset-inline: var(--keeco-space-3);
+  bottom: calc(40px + var(--keeco-space-3));
+  margin-inline: auto;
+  max-width: 733px;
+  max-height: 50%;
+  overflow: auto;
+}
+.office-preview-dock:has(> .office-conversation-review) .office-word-pages {
+  padding-bottom: 160px;
+  scroll-padding-bottom: 160px;
+}
+@container document-pane (min-width: 680px) {
+  .office-preview-dock > .office-conversation-review {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    min-height: 87px;
+    padding: var(--keeco-space-4);
+    column-gap: var(--keeco-space-4);
+  }
+  .office-conversation-review-footer {
+    grid-column: auto;
+  }
+  .office-conversation-review-footer .keeco-button:not(.office-conversation-review-locate) {
+    min-width: 88px;
+  }
+  .office-conversation-review-footer .keeco-button[data-button-type='primary'] {
+    min-width: 106px;
+  }
+}
+@media (min-width: 768px) {
+  .office-preview-dock[data-tab-host] .office-word-pages.is-pages {
+    padding-top: 27px;
+    padding-inline: clamp(var(--keeco-space-4), 20cqi - 98px, 68px);
+    background: color-mix(in srgb, var(--keeco-color-primary) 4%, var(--keeco-color-bg-container));
+  }
+  .office-preview-dock[data-tab-host] .office-word-pages.is-pages .office-word-paper {
+    border-color: var(--sess-border, var(--keeco-color-split));
+    border-radius: 3px;
+    box-shadow: var(--keeco-shadow-card);
+  }
 }
 
 .office-preview-surface {
@@ -538,4 +577,25 @@
   .office-preview-stage {
     padding: 12px;
   }
+}
+
+.office-proposal-feedback,
+.office-proposal-feedback label {
+  display: grid;
+  gap: var(--keeco-space-2);
+  overflow-wrap: anywhere;
+}
+.office-proposal-feedback-context {
+  max-height: 24dvh;
+  overflow: auto;
+  border-inline-start: 2px solid var(--keeco-color-primary);
+  padding-inline-start: var(--keeco-space-3);
+}
+.office-proposal-feedback-context p {
+  margin-block: var(--keeco-space-1) 0;
+  white-space: pre-wrap;
+}
+.office-proposal-feedback small {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
 }

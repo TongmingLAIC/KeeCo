@@ -233,6 +233,9 @@ it('retains real bottom thumbnails and exports the current version instead of do
     vi.mocked(invokeOffice).mock.calls.filter(([operation]) => operation === 'render')
   ).toHaveLength(2);
   fireEvent.click(screen.getByRole('button', { name: '下载 交接培训.pptx' }));
+  const exportDialog = await screen.findByRole('dialog', { name: '导出文档' });
+  expect(downloadOfficeAttachment).not.toHaveBeenCalled();
+  fireEvent.click(within(exportDialog).getByRole('button', { name: /下\s*载/ }));
   await waitFor(() =>
     expect(downloadOfficeAttachment).toHaveBeenCalledWith('current-export', '交接培训.pptx')
   );
@@ -1421,7 +1424,7 @@ it('keeps local proposal decisions in the conversation when the document pane is
     <OfficePreviewProvider>
       <Launcher />
       <OfficeConversationReview />
-      <OfficePreviewDock />
+      <OfficePreviewDock files={[]} />
     </OfficePreviewProvider>
   );
   fireEvent.click(screen.getByRole('button', { name: 'open' }));
@@ -1434,9 +1437,9 @@ it('keeps local proposal decisions in the conversation when the document pane is
   expect(screen.getByRole('region', { name: 'AI 修改核对' })).toBe(review);
   fireEvent.click(within(review).getByRole('button', { name: /采\s*纳/ }));
   await waitFor(() => expect(confirmed).toBe(true));
-  expect((await screen.findByRole('status', { name: '提案处理结果' })).textContent).toContain(
-    '已采纳 AI 修改'
-  );
+  const result = await screen.findByRole('status', { name: '提案处理结果' });
+  expect(result.textContent).toContain('已采纳 AI 修改');
+  expect(result.textContent).toContain('精简封面标题');
 });
 
 it('rejects a proposal without changing the document or resolving the source annotation', async () => {
@@ -2326,6 +2329,11 @@ it('shares a document action row without covering content or duplicating documen
   // Issue #93: the former "more" popover items sit inline in the statusbar.
   expect(within(statusbar).getByRole('button', { name: '刷新文档' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '下载 交接培训.pptx' }));
+  const exportDialog = await screen.findByRole('dialog', { name: '导出文档' });
+  expect(within(exportDialog).getByText('交接培训.pptx')).toBeTruthy();
+  expect(within(exportDialog).getByText('PPTX')).toBeTruthy();
+  expect(downloadOfficeAttachment).not.toHaveBeenCalled();
+  fireEvent.click(within(exportDialog).getByRole('button', { name: /下\s*载/ }));
   await waitFor(() =>
     expect(downloadOfficeAttachment).toHaveBeenCalledWith('current-export', '交接培训.pptx')
   );

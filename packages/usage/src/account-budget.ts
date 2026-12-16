@@ -24,26 +24,32 @@ export async function resolveBudgetAccount(
   userId: string,
   expectedAccountId?: string
 ): Promise<ChargeAttribution> {
-  const row = (
-    await tx.query(
-      `SELECT m.id AS membership_id,m.account_id,s.account_id AS historical_account,t.kind
+  const { rows } = await tx.query(
+    `SELECT m.id AS membership_id,m.linked_at_epoch,m.account_id,s.account_id AS historical_account,t.kind
      FROM identity_account_memberships m
      JOIN identity_accounts a ON a.id=m.account_id AND a.status='active'
      JOIN identity_users u ON u.id=m.user_id AND u.tenant_id=m.tenant_id AND u.status='active'
      JOIN identity_tenants t ON t.id=m.tenant_id AND t.status='active'
      LEFT JOIN billing_account_subjects s ON s.user_id=m.user_id AND s.tenant_id=m.tenant_id
-     WHERE m.user_id=? AND m.tenant_id=? AND m.status='linked'`,
-      [userId, tenantId]
-    )
-  ).rows[0];
-  if (!row) throw new MonthlyBudgetError('billing_subject_unavailable', 403);
+     WHERE m.user_id=? AND m.tenant_id=? AND m.status='linked' LIMIT 2`,
+    [userId, tenantId]
+  );
+  const row = rows[0];
+  if (!row || rows.length !== 1) throw new MonthlyBudgetError('billing_subject_unavailable', 403);
+  // Some membership writers only persist the link instant. Never fall back from an assigned ID.
+  const withoutId = row['membership_id'] === null;
+  const binding = withoutId ? row['linked_at_epoch'] : row['membership_id'];
+  if (typeof binding !== 'string' || !binding.trim())
+    throw new MonthlyBudgetError('billing_subject_unavailable', 403);
   const accountId = String(row['account_id']);
   // The charge stays bound to this membership, account, user and tenant until commit.
   try {
     await tx.guard([
       {
-        sql: "SELECT id FROM identity_account_memberships WHERE id=? AND user_id=? AND tenant_id=? AND account_id=? AND status='linked'",
-        params: [String(row['membership_id']), userId, tenantId, accountId],
+        sql: `SELECT id FROM identity_account_memberships
+          WHERE ${withoutId ? 'id IS NULL AND linked_at_epoch=?' : 'id=?'}
+            AND user_id=? AND tenant_id=? AND account_id=? AND status='linked'`,
+        params: [binding, userId, tenantId, accountId],
         expectRows: 1
       },
       {

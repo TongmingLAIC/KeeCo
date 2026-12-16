@@ -4,7 +4,7 @@ CodeBuddy 的特点是通过 `models.json` 管理模型。它不像 Cursor 那�
 
 ## 准备 Key 和模型 ID
 
-在 [**个人中心 → API Keys**](/profile/api-keys)创建专用 Key。建议命名为：
+在 [**个人中心 → API Keys**](/profile/api-keys)创建 API Key 并选择模型。建议命名为：
 
 ```text
 CodeBuddy - 本机终端
@@ -15,7 +15,7 @@ CodeBuddy - 本机终端
 ```text
 Base URL: {{PLATFORM_ORIGIN}}/api/gateway/v1
 Chat URL: {{PLATFORM_ORIGIN}}/api/gateway/v1/chat/completions
-API Key: <your-coding-agent-api-key>
+API Key: <your-api-key>
 Model ID: <authorized-model-id>
 ```
 
@@ -44,13 +44,13 @@ codebuddy --version
 真实 Key 不要写进 `models.json`。先放到环境变量里：
 
 ```bash
-export KEECO_MAAS_API_KEY="<your-coding-agent-api-key>"
+export KEECO_MAAS_API_KEY="<your-api-key>"
 ```
 
 PowerShell：
 
 ```powershell
-$env:KEECO_MAAS_API_KEY="<your-coding-agent-api-key>"
+$env:KEECO_MAAS_API_KEY="<your-api-key>"
 ```
 
 ## 配置 models.json

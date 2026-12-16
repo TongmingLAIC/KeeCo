@@ -7,7 +7,7 @@
  * flushes (FLUSHDB/FLUSHALL) an instance; every key it touches is namespaced
  * and individually addressed.
  */
-import { createClient, type RedisClientType } from 'redis';
+import type { RedisClientType } from 'redis';
 
 export type RedisErrorCode = 'redis_unavailable' | 'redis_closed' | 'redis_invalid_key';
 
@@ -64,6 +64,7 @@ function parseAddress(address: string): { host: string; port: number } {
  */
 export async function connectRedis(options: RedisConnectionOptions): Promise<RedisConnection> {
   const { host, port } = parseAddress(options.address);
+  const { createClient } = await import('redis');
   const maxDelay = options.maxReconnectDelayMs ?? 3_000;
   const connectTimeout = options.connectTimeoutMs ?? 5_000;
   const client: RedisClientType = createClient({

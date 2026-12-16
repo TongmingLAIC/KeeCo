@@ -73,14 +73,26 @@ export async function executeExperienceAction(
   switch (input.action) {
     case 'list': {
       if (!(await tableExists(call))) return { items: [], next: null };
+      const memoryOrigin = "content ->> '$.sourceMemoryId' IS NOT NULL";
+      const filters: string[] = [];
+      if (input.before) filters.push("id < '" + input.before + "'");
+      if (input.origin)
+        filters.push(input.origin === 'memory' ? memoryOrigin : 'NOT (' + memoryOrigin + ')');
       const sql =
-        'SELECT DISTINCT id,title FROM ' +
+        "SELECT DISTINCT id, title, SUBSTR(content ->> '$.context', 1, 180), " +
+        'CASE WHEN ' +
+        memoryOrigin +
+        " THEN 'memory' ELSE 'manual' END FROM " +
         table +
-        (input.before ? " WHERE id < '" + input.before + "'" : '') +
+        (filters.length ? ' WHERE ' + filters.join(' AND ') : '') +
         ' ORDER BY id DESC LIMIT 31';
       const result = await call('db_query_sql', { sql });
-      const page = z.array(z.tuple([z.uuidv7(), z.string()])).parse(result.rows);
-      const items = page.slice(0, 30).map(([id, title]) => ({ id, title }));
+      const page = z
+        .array(z.tuple([z.uuidv7(), z.string(), z.string(), z.enum(['memory', 'manual'])]))
+        .parse(result.rows);
+      const items = page
+        .slice(0, 30)
+        .map(([id, title, excerpt, origin]) => ({ id, title, excerpt, origin }));
       return { items, next: page.length > 30 ? items.at(-1)!.id : null } satisfies ExperienceList;
     }
     case 'detail':

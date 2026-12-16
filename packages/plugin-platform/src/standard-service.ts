@@ -104,6 +104,13 @@ function assertCurrentBundleFormat(rev: StandardRevision): void {
     throw new StandardPluginError('invalid_package', error.message, error.reason);
   }
 }
+function assertModelServiceScope(
+  rev: StandardRevision,
+  scope: PluginInstallationRecord['scopeKind']
+) {
+  if (scope !== 'tenant' && rev.components.some(({ kind }) => kind === 'model-service'))
+    fail('invalid_package', 'Install a Model service for the organization');
+}
 function requiresBundleVerification(rev: StandardRevision, owner?: StandardResourceOwner): boolean {
   const contract = releasePluginDeclaration(rev);
   if (!contract) return false;
@@ -819,9 +826,7 @@ export class StandardPluginService {
       scopeId
     };
     await this.authorize(actor, 'install', authorizationTarget);
-    // A Model service registers for every member of the tenant, so only the tenant installs it.
-    if (scopeKind !== 'tenant' && target.components.some(({ kind }) => kind === 'model-service'))
-      fail('invalid_package', 'Install a Model service for the organization');
+    assertModelServiceScope(target, scopeKind);
     assertCurrentBundleFormat(target);
     await this.checkAssets(actor, target.assets);
     await this.authorize(actor, 'install', authorizationTarget);
@@ -1191,6 +1196,35 @@ export class StandardPluginService {
       })
     );
   }
+  /** A replacement must not reopen a stopped or untrusted host service on first provisioning. */
+  async hasStoppedPredecessor(
+    actor: StandardActor,
+    scopeKind: 'user' | 'tenant',
+    packageKeys: readonly string[]
+  ): Promise<boolean> {
+    await this.authorize(actor, 'read');
+    return this.readStandard(actor.tenantId, (state) => {
+      const choices = new Map<string, boolean>();
+      for (const row of state.installations) {
+        if (row.scopeKind !== scopeKind || !standardInstallationInScope(row, actor)) continue;
+        const installed = revision(state, row.packageId);
+        const name = storedBuiltinPackageName(installed.packageKey);
+        if (
+          !packageKeys.includes(name) ||
+          !isWithdrawnBuiltinPackage(name) ||
+          !installed.components.some((part) => part.kind === 'bundle-host') ||
+          !row.idempotencyKey.startsWith('host:')
+        )
+          continue;
+        if (row.observedState === 'tombstoned' && choices.has(name)) continue;
+        choices.set(
+          name,
+          row.desiredState !== 'enabled' || codeDecision(state, installed) !== 'code_approved'
+        );
+      }
+      return [...choices.values()].includes(true);
+    });
+  }
   async listInstallations(
     actor: StandardActor,
     componentKind?: StandardComponent['kind'],
@@ -1262,6 +1296,7 @@ export class StandardPluginService {
         const control = state.controls.find((value) => value.installationId === row.id);
         if (
           !control ||
+          (kind === 'model-service' && row.scopeKind !== 'tenant') ||
           row.desiredState !== 'enabled' ||
           !['active', 'partially_active'].includes(row.observedState)
         )
@@ -1271,7 +1306,10 @@ export class StandardPluginService {
           const component = installed.components.find(
             (value) => value.id === acquisition.componentId
           );
-          return !acquisition.released && !acquisition.failure && component?.kind === kind
+          return !acquisition.released &&
+            !acquisition.failure &&
+            component?.kind === kind &&
+            (kind !== 'model-service' || codeDecision(state, installed) === 'code_approved')
             ? [{ installationId: row.id, acquisitionKey: acquisition.key, component }]
             : [];
         });
@@ -1337,6 +1375,9 @@ export class StandardPluginService {
                   componentId: ctx.component.id
                 });
                 assertCurrentBundleFormat(snapshot.revision);
+                assertModelServiceScope(snapshot.revision, snapshot.row.scopeKind);
+                if (ctx.component.kind === 'model-service' && !(await this.codeApproved(ctx)))
+                  fail('conflict', 'Model service approval is no longer current');
                 await this.checkAssets(snapshot.actor, ctx.assets);
                 receipt = await owner.acquire(ctx);
                 if (!receipt.resourceId || receipt.acquisitionKey !== acquisition.key)
@@ -1467,6 +1508,15 @@ export class StandardPluginService {
     expectedControlVersion: number,
     approvedDigest?: string
   ): Promise<PluginInstallationRecord> {
+    return this.activate(actor, id, expectedControlVersion, approvedDigest);
+  }
+  private async activate(
+    actor: StandardActor,
+    id: string,
+    expectedControlVersion: number,
+    approvedDigest: string | undefined,
+    restoreOperationId?: string
+  ): Promise<PluginInstallationRecord> {
     await this.authorize(actor, 'enable', { installationId: id });
     await this.authorize(actor, 'read', { installationId: id });
     const snapshot = await this.readStandard(actor.tenantId, (state) => {
@@ -1492,12 +1542,17 @@ export class StandardPluginService {
       snapshot.revision.components.every((component) => !this.options.owners?.[component.kind])
     )
       this.owner(snapshot.revision.components[0]!.kind);
-    const operationId = newEntityId();
+    const operationId = restoreOperationId ?? newEntityId();
     return this.store.withStandardTransitionLock(actor.tenantId, id, async () => {
       await this.store.transactStandard(actor.tenantId, (state) => {
         const { row, control } = installation(state, id);
         cas(row, expectedControlVersion);
         if (row.observedState === 'tombstoned') fail('conflict', 'Installation revoked');
+        if (
+          restoreOperationId &&
+          !this.systemStop(state, row, control, row.observedState === 'failed')
+        )
+          fail('conflict', 'Automatic restore superseded');
         if (
           control.phase !== 'idle' ||
           ['active', 'partially_active'].includes(row.observedState) ||
@@ -1535,6 +1590,7 @@ export class StandardPluginService {
   ) {
     const rev = revision(state, row.packageId);
     assertCurrentBundleFormat(rev);
+    assertModelServiceScope(rev, row.scopeKind);
     row.controlVersion++;
     row.desiredState = 'enabled';
     row.observedState = 'activating';
@@ -1867,6 +1923,7 @@ export class StandardPluginService {
         const previous = revision(state, row.packageId).packageKey;
         const target = revision(state, targetPackageId);
         assertCurrentBundleFormat(target);
+        assertModelServiceScope(target, row.scopeKind);
         const next = target.packageKey;
         const renamed =
           storedBuiltinPackageName(previous) === next &&
@@ -1912,6 +1969,7 @@ export class StandardPluginService {
       this.audit(state, actor, `${operation}_requested`, row, {
         operationId,
         targetPackageId,
+        ...(shippedDigest !== undefined ? { initiatedBy: 'system' } : {}),
         reason
       });
     });
@@ -2145,12 +2203,20 @@ export class StandardPluginService {
     if (enabled < 0) return null;
     if (unrestored) {
       // Only the system's own restore is retried; an actor's failed enable is theirs to retry.
-      if (own[enabled - 1]?.action !== 'system_restore_requested') return null;
+      const restore = own[enabled - 1];
+      if (
+        restore?.action !== 'system_restore_requested' ||
+        (restore.detail.operationId !== undefined &&
+          restore.detail.operationId !== own[enabled]!.detail.operationId)
+      )
+        return null;
     } else {
-      const stop = own.findLast((audit) =>
-        ['disable_requested', 'revoke_requested', 'activation_cleanup_requested'].includes(
-          audit.action
-        )
+      const stop = own.findLast(
+        (audit) =>
+          ['disable_requested', 'revoke_requested', 'activation_cleanup_requested'].includes(
+            audit.action
+          ) ||
+          (audit.action === 'upgrade_requested' && audit.detail.initiatedBy !== 'system')
       );
       if (stop?.action !== 'activation_cleanup_requested' || stop.detail.initiatedBy !== 'system')
         return null;
@@ -2186,22 +2252,43 @@ export class StandardPluginService {
   private async restoreStopped(
     tenantId: string,
     id: string,
-    approvedDigest?: string
+    source: 'cleanup' | { approvedDigest: string | undefined }
   ): Promise<PluginInstallationRecord | null> {
     const key = JSON.stringify([tenantId, id]);
     if (this.restores.has(key)) return null;
     const stop = await this.readStandard(tenantId, (state) => {
       const { row, control } = installation(state, id);
-      return this.systemStop(state, row, control, row.observedState === 'failed');
+      if (
+        source === 'cleanup' &&
+        revision(state, row.packageId).components.some(
+          (component) => component.kind === 'bundle-host'
+        )
+      )
+        return null;
+      const actor = this.systemStop(state, row, control, row.observedState === 'failed');
+      return actor && { actor, version: row.controlVersion };
     });
     if (!stop) return null;
+    await this.authorize(stop.actor, 'read', { installationId: id });
+    if (this.restores.has(key)) return null;
+    const operationId = newEntityId();
     this.restores.add(key);
-    const { installation: current } = await this.inspect(stop, id);
-    await this.store.transactStandard(tenantId, (state) => {
-      const { row } = installation(state, id);
-      this.audit(state, stop, 'system_restore_requested', row, { initiatedBy: 'system' });
-    });
-    return this.enable(stop, id, current.controlVersion, approvedDigest);
+    try {
+      await this.store.transactStandard(tenantId, (state) => {
+        const { row } = installation(state, id);
+        cas(row, stop.version);
+        this.audit(state, stop.actor, 'system_restore_requested', row, {
+          initiatedBy: 'system',
+          operationId
+        });
+      });
+    } catch (error) {
+      // A rolled-back request never reached the component owner.
+      this.restores.delete(key);
+      throw error;
+    }
+    const approvedDigest = source === 'cleanup' ? undefined : source.approvedDigest;
+    return this.activate(stop.actor, id, stop.version, approvedDigest, operationId);
   }
   /** Re-enable what the system stopped, under the actor that last enabled it. Only a Bundle's
    * shipped digest may be approved here; nothing else about trust changes. */
@@ -2211,31 +2298,37 @@ export class StandardPluginService {
     approvedDigest?: string
   ): Promise<PluginInstallationRecord | null> {
     await this.authorize(actor, 'read', { installationId: id });
-    return this.restoreStopped(actor.tenantId, id, approvedDigest);
+    return this.restoreStopped(actor.tenantId, id, { approvedDigest });
   }
   /** Restore, once per process, every installation in the actor's tenant that the system stopped
    * and no actor keeps stopped. A host calls this once its owners have resumed. */
   async recoverSystemStopped(actor: StandardActor): Promise<void> {
     await this.authorize(actor, 'read');
-    const stopped = await this.readStandard(actor.tenantId, (state) =>
-      state.installations.flatMap((row) =>
-        row.observedState !== 'tombstoned' &&
-        (row.desiredState === 'disabled' || row.observedState === 'failed')
+    const stopped = await this.readStandard(actor.tenantId, (state) => {
+      const candidates = new Set<string>();
+      for (const audit of state.audits) {
+        if (!audit.installationId) continue;
+        if (
+          audit.action === 'activation_cleanup_requested' ||
+          audit.action === 'system_restore_requested'
+        )
+          candidates.add(audit.installationId);
+        else if (audit.action === 'disable_requested' || audit.action === 'revoke_requested')
+          candidates.delete(audit.installationId);
+      }
+      return state.installations.flatMap((row) =>
+        candidates.has(row.id) &&
+        (row.observedState === 'installed_disabled' || row.observedState === 'failed')
           ? [row.id]
           : []
-      )
-    );
+      );
+    });
     for (const id of stopped) await this.restoreCleaned(actor.tenantId, id);
   }
   /** A Bundle returns through provisioning, which knows its shipped digest. */
   private async restoreCleaned(tenantId: string, id: string): Promise<void> {
     try {
-      const bundle = await this.readStandard(tenantId, (state) =>
-        revision(state, installation(state, id).row.packageId).components.some(
-          (component) => component.kind === 'bundle-host'
-        )
-      );
-      if (!bundle) await this.restoreStopped(tenantId, id);
+      await this.restoreStopped(tenantId, id, 'cleanup');
     } catch {
       // The durable system stop stands, and the next start tries again.
     }

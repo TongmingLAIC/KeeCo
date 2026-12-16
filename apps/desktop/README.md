@@ -16,11 +16,12 @@ Data root (0700): keeco.sqlite3, artifacts/, templates/, plugins/, skills/, agen
 
 ## App downloads and updates (2026-10-20)
 
-**Mac full-desktop testing uses DMG**.
-iPhone/iPad continue through TestFlight. The iOS-on-Mac compatibility app is not
-the desktop product. No separate companion host or Mac TestFlight release is planned.
-The retained `mas-dev`/`mas` paths are experimental signing research, not supported
-release channels.
+Use [client release publishing](../../docs/release-updates.md) to sync installers,
+update feeds, release notes and mobile QR links. Mac DMG and direct PKG installs
+use the same desktop app and update channel. Mac store builds use a separate
+`macos.json` feed to open App Store or TestFlight after checking version and
+build. Use `KEECO_UPDATE_CHANNEL=beta` for a TestFlight upload. The default
+is stable for `mas` and beta for `mas-dev`.
 
 Web and desktop users can choose an installer in the lower-left **应用程序** menu.
 To enable downloads, set the optional `downloadPublisher` section in the API's YAML
@@ -37,22 +38,15 @@ downloadPublisher:
 
 Supply a canonical HTTPS origin with no trailing slash, credentials, path, query
 or fragment. Publish the desktop catalog at
-`/downloads/desktop/channels/<stable-or-beta>/downloads.json` and its immutable
-installers at the paths produced by `desktop-channel.mjs`. For cross-origin
-deployments, allow unauthenticated catalog GETs from the Web application's
-origin using CORS. Only the configured desktop directory is added to the API's
-`connect-src` policy. If a reverse proxy also sets CSP, allow that exact HTTPS
-desktop directory in its `connect-src` directive as well (including the
-optional Nginx or Caddy edge templates). The menu offers retry when a catalog request fails
-and marks downloads as unavailable when there is no publisher.
+`/downloads/desktop/channels/<channel>/downloads.json`, with Linux in the adjacent
+`linux.json`. For cross-origin deployments, allow unauthenticated catalog GETs
+from the Web application using CORS. A proxy that sets CSP must allow the HTTPS
+desktop directory and each enabled `/downloads/mobile/channels/<channel>/<platform>.json`
+in `connect-src`.
 
-For Android, set `androidApkPath` to the published APK under `/downloads/mobile/android/`
-on the configured origin. Serve the file with `Content-Type: application/vnd.android.package-archive`
-and `Content-Disposition: attachment`. For iPhone and iPad, set `iosTestFlightUrl` to the
-public TestFlight invitation once it opens. The **应用程序** menu shows these
-mobile targets as clickable QR codes. Desktop installers have direct download buttons for each
-published architecture. A listed platform with no target displays
-**暂未提供**. Omit `mobilePlatforms` for desktop-only distribution.
+The **应用程序** menu reads the mobile manifests for its clickable QR codes.
+`androidApkPath`, `iosAppStoreUrl` and `iosTestFlightUrl` provide fallback links
+while migrating existing sites. Omit `mobilePlatforms` for desktop-only distribution.
 
 Configure production with the `stable` channel and test with `beta`. Give each deployment its
 own release origin, installers and TestFlight invitation. The Web API advertises the
@@ -65,7 +59,7 @@ uses `https://app.example.com` and its own files. Leave a platform's target unse
 that environment has published its build. The personal desktop host uses its local
 `downloadPublisher` configuration.
 
-Update-enabled installed hosts check after startup and every four hours. Only a
+Installed hosts with a signed update feed check after startup and every four hours. Only a
 new version shows **下载更新** at the lower left; a click starts differential
 download (full download fallback), progress replaces the label, and completion
 shows **重启更新**. The second click drains the backend and starts native install.
@@ -74,15 +68,19 @@ Closing the app does not opt into installing. Development hosts and ordinary
 one manual installation. Settings → About and KeeCo → 检查更新… offer manual checks
 with explicit results.
 
-For manual installer notifications, build the direct-distribution desktop app
-with `--manual-publisher-origin https://downloads.example.com`. The build
-bundles this trusted origin and selects the beta catalog for prerelease versions
-or stable for release versions. The packaged host checks at startup and every
-30 minutes. It offers a newer compatible installer from the exact versioned
-path on that origin. Clicking **下载更新** opens the installer in the system
-browser for the user to install. This option is exclusive with `--update-config`
-and Apple Store distribution. Without either packaged channel, checks are
-disabled. Development and normal acceptance runs do not poll the release catalog.
+Direct builds without a signed feed use `https://platform.tlaic.ac.cn` by default.
+Override it with `KEECO_UPDATE_ORIGIN` or `--manual-publisher-origin`. Prerelease
+versions select beta, other versions select stable. Checks run at startup and
+every 30 minutes. **下载更新** downloads the matching installer, checks its size
+and SHA-256 and reveals it in Downloads for the user to install. Development
+and ordinary acceptance runs skip these checks.
+
+Add `--pkg` to a signed direct macOS build for a PKG alongside the DMG. This
+also requires a Developer ID Installer identity. For Linux run
+`npm run desktop:package -- --platform linux --arch x64 --version <version>`
+on matching Linux hardware with the native build tools available. Use `arm64`
+on ARM. Both AppImage and deb are built. Enable execution on a downloaded
+AppImage in its file properties before opening it.
 
 The updater verifies an Ed25519-signed JSON envelope against a **bundled public
 key**, then checks platform, architecture, channel, HTTPS origin and SHA-512.
@@ -109,9 +107,8 @@ blockmap alongside DMG, require Developer ID signing and notarization. Windows
 uses NSIS with differential packages; set `KEECO_WINDOWS_PUBLISHER` to the exact
 certificate publisher for update verification. Missing signing resources fail
 the signed build. The existing ad-hoc/unsigned test pipeline remains available
-without these flags. To enable manual catalog checks, specify the manual publisher option above.
-Do not bundle a
-private signing key or create a development key for a public release.
+without these flags. `KEECO_UPDATE_CONFIG` can supply the public configuration path
+for a signed direct build. Keep the signing key on the release machine.
 
 ### Mac Developer ID signing and notarization
 
@@ -237,7 +234,30 @@ Add `--catalog-only --version <version>` to that live invocation to verify only 
 published installer links in the application menu and require all links to target that version,
 without simulated update transport.
 
-### Computer Use helper app
+### Computer Use
+
+The direct desktop builds for Windows and macOS 14+ include the native Computer
+Use plugin. In a session, open **Computer use**, enable access and choose
+**Connect to this desktop**. You control the desktop first. Use **Switch display
+or window** to view open apps. Both modes allow the session model to read
+desktop content and screenshots. **Disconnect desktop** leaves open apps running.
+
+- **Background collaboration** is the default. The agent uses available controls
+  in background windows and pauses when it needs focus or encounters your input.
+- **Live control** lets one task switch between apps and use the foreground.
+  Confirm to resume a running task, or stay in KeeCo and send a task in this
+  conversation. Switching apps during standby cancels it. Once control starts,
+  move the mouse or press a key to interrupt. Live control lasts until the task
+  ends or you interrupt it. A new task needs its own confirmation for live control.
+
+On Windows, display previews mask the area occupied by KeeCo. Select an individual
+app window to see behind it.
+
+On macOS, grant Accessibility and Screen Recording when prompted. Some desktop
+actions change focus. You can also open a dedicated app window. Save any work
+in that window before disabling computer control, which closes it.
+
+### Standalone helper for the authoring fixture
 
 `KeeComputerUse.app` is a separate per-machine macOS artifact; it is not part of
 the DMG and is not installed by the desktop installer. From the release checkout,
@@ -438,6 +458,15 @@ electron apps/desktop --node-binary /path/to/node-24/bin/node
 `--node-binary` is required in development on purpose: Electron's embedded Node
 is not assumed to match Node 24 / `node:sqlite` ABI. In a packaged build the
 bundled runtime is used.
+
+Windows development and packaging automatically build `native/computer-use.exe`
+with the .NET Framework 4.8 C# compiler. To build just the helper for a manual
+desktop launch, run
+`node scripts/release/build-computer-windows.mjs apps/desktop/dist/native/computer-use.exe`.
+To cross-compile, set `DOTNET_ROOT` to a local .NET SDK installation and
+`FrameworkPathOverride` to the .NET Framework 4.8 reference assembly directory
+containing `mscorlib.dll`. Run `node scripts/acceptance/computer-use-windows.mjs`
+on an unlocked Windows desktop to check two temporary test windows.
 
 日常本地开发使用根目录的 `scripts/dev.ts`。它从当前工作区启动桌面应用，
 自动复制并监听 sandbox preload，继续负责 TypeScript 编译、后端重启与 Vite 热更新。

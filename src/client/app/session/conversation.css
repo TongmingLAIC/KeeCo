@@ -122,7 +122,6 @@
     justify-self: start;
     width: 44px;
     min-height: 44px;
-    padding: 0;
   }
   .sess-conversation-actions:has(> .sess-mobile-detail-back) {
     grid-template-columns: minmax(62px, 1fr) minmax(0, auto) minmax(62px, 1fr);
@@ -199,4 +198,256 @@
 /* Final reply text stays visible while its reasoning follows the turn disclosure. */
 [data-turn-process-answer] .sess-reasoning[data-variant='think'] {
   display: none;
+}
+
+.sess-conversation[data-desktop-session] {
+  --keeco-conversation-width: calc(
+    var(--keeco-width-reading) - var(--keeco-space-2) - 2 * var(--keeco-composer-inset)
+  );
+  --sess-detail-size: calc(var(--keeco-font-body) - 1px);
+  --sess-warning-text: color-mix(
+    in srgb,
+    var(--keeco-color-warning-on-soft) 62%,
+    var(--keeco-color-text-heading)
+  );
+
+  .sess-conversation-header {
+    min-height: 51px;
+    border-color: color-mix(in srgb, var(--sess-accent) 8%, var(--sess-surface));
+  }
+  .sess-conversation-title,
+  .sess-project-title {
+    color: var(--sess-muted);
+    line-height: var(--keeco-leading-body);
+    font-weight: var(--keeco-weight-regular);
+  }
+  .sess-conversation-title > svg {
+    flex: none;
+  }
+  .sess-conversation-title:has(h1) > .sess-project-title {
+    flex: none;
+  }
+  .sess-project-title:hover {
+    color: var(--sess-accent);
+  }
+  .sess-scroll > .sess-column:first-child {
+    padding-block-start: clamp(
+      var(--keeco-space-6),
+      5.4vh,
+      calc(var(--keeco-space-12) + var(--keeco-space-1))
+    );
+  }
+  .sess-message[data-role='user']:not([data-peer]) .sess-user-stack .sess-message-bubble,
+  .sess-round-pin-card {
+    --sess-text: var(--keeco-color-text-heading);
+    color: var(--sess-text);
+    background: var(--keeco-color-primary-soft);
+    border-radius: var(--keeco-radius-lg);
+    padding: calc(var(--keeco-space-3) - 1px) calc(var(--keeco-space-4) - 1px);
+  }
+  .sess-round-pin-mask {
+    background: linear-gradient(to bottom, transparent, var(--keeco-color-primary-soft) 82%);
+  }
+  .sess-round-pin-undo .keeco-message-action {
+    --ant-color-text-secondary: var(--sess-muted);
+    --ant-color-text: var(--sess-text);
+    --ant-color-primary: var(--keeco-color-primary);
+  }
+  .sess-turn-heading {
+    display: flex;
+    align-items: center;
+    gap: var(--keeco-space-2);
+    min-height: 36px;
+    color: var(--keeco-color-text-heading);
+    font-weight: var(--keeco-weight-medium);
+    line-height: var(--keeco-leading-content);
+  }
+  .sess-turn-heading > span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sess-turn-heading + .sess-process:has(> [data-turn-process]) {
+    margin-block-start: var(--keeco-space-2);
+  }
+  .sess-process > [data-turn-process] {
+    min-height: 36px;
+    gap: var(--keeco-space-2);
+    color: var(--sess-muted);
+    font-size: var(--sess-detail-size);
+  }
+  [data-turn-process] > svg {
+    flex: none;
+    margin: 0;
+  }
+  [data-turn-process] > .lucide-circle-check {
+    color: var(--keeco-color-success);
+  }
+  [data-turn-process] > .lucide-triangle-alert {
+    color: var(--keeco-color-warning);
+  }
+  [data-turn-process]:hover:not(:disabled) {
+    color: var(--sess-accent);
+  }
+  .sess-process > [data-turn-process-answer] {
+    --dsh-chat-flow-gap: var(--keeco-space-4);
+  }
+  [data-turn-process][data-open] ~ [data-step-process],
+  .sess-dock-page[data-kind='approval'] .sess-dock-changes {
+    border: 1px solid var(--keeco-color-border);
+    border-radius: var(--keeco-radius-md);
+    background: var(--sess-subtle);
+    padding: var(--keeco-space-3) var(--keeco-space-4);
+  }
+  [data-turn-process][data-open] ~ [data-step-process] [data-step-process-content] {
+    --dsh-chat-flow-gap: var(--keeco-space-3);
+  }
+  .sess-turn .sess-plan:not([data-live]),
+  .sess-turn-files[data-list] {
+    border: 1px solid var(--sess-card-border);
+    border-radius: var(--keeco-radius-lg);
+    background: var(--sess-card-bg);
+    box-shadow: var(--keeco-shadow-session);
+  }
+  .sess-turn .sess-plan:not([data-live]) {
+    min-width: 0;
+    padding: var(--keeco-space-5);
+  }
+  .sess-plan-summary {
+    min-width: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .sess-plan-summary progress {
+    height: 6px;
+    color: var(--keeco-color-success);
+  }
+  .sess-plan-summary progress::-webkit-progress-value {
+    background: var(--keeco-color-success);
+  }
+  .sess-plan-summary progress::-moz-progress-bar {
+    background: var(--keeco-color-success);
+  }
+  .sess-plan-steps li[data-status='completed'] .sess-plan-mark {
+    border-color: var(--keeco-color-success);
+    background: var(--keeco-color-success);
+  }
+  .sess-dock[data-kind='approval'][data-presentation='inline'] {
+    max-width: none;
+  }
+  .sess-dock-page[data-kind='approval'][data-inline] {
+    width: 100%;
+  }
+  .sess-dock-page[data-kind='approval'][data-inline] .sess-dock-actions {
+    background: transparent;
+    border-color: var(--keeco-color-warning-border);
+  }
+  .sess-dock-page[data-kind='approval'][data-inline],
+  .sess-process-node[data-state='waiting'] {
+    padding: var(--keeco-space-4);
+    border: 1px solid var(--keeco-color-warning-border);
+    border-radius: var(--keeco-radius-lg);
+    background: var(--keeco-color-warning-soft);
+  }
+  .sess-dock-page[data-kind='approval'][data-inline]
+    :is(.sess-dock-icon, .sess-dock-title strong, .sess-decision-status),
+  .sess-process-node[data-state='waiting']
+    :is(.sess-process-node-heading, .sess-process-node-status) {
+    color: var(--sess-warning-text);
+  }
+  .sess-tool-file-failure {
+    margin-block-start: var(--keeco-space-2);
+    padding: var(--keeco-space-2) var(--keeco-space-3);
+    border-radius: var(--keeco-radius-md);
+    background: var(--keeco-color-warning-soft);
+    color: var(--sess-warning-text);
+  }
+  .sess-failure {
+    max-width: none;
+    padding: var(--keeco-space-5);
+    border-radius: var(--keeco-radius-lg);
+    background: var(--keeco-color-danger-soft);
+    overflow-wrap: anywhere;
+  }
+  .sess-failure-heading,
+  .sess-failure-heading > svg {
+    color: var(--keeco-color-danger-on-soft);
+  }
+  .sess-failure-description {
+    margin: var(--keeco-space-4) 0;
+    color: var(--sess-text);
+  }
+  .sess-message[data-role='agent'] .sess-message-bubble {
+    line-height: calc(var(--keeco-leading-content) + 1px);
+  }
+  .sess-turn-files:not([data-list]) .sess-file-card:not([data-visual]) .sess-file-line {
+    min-height: 66px;
+    gap: var(--keeco-space-3);
+    padding: var(--keeco-space-2) var(--keeco-space-4);
+  }
+  .sess-turn-files:not([data-list]) .sess-file-name {
+    font-size: var(--keeco-font-content);
+  }
+  .sess-turn-files:not([data-list]) :is(.sess-file-chevron, .sess-project-file-open) {
+    color: var(--keeco-color-primary-on-soft);
+  }
+  .sess-artifact-glyph:has(img) {
+    width: auto;
+    height: auto;
+    background: none;
+  }
+  .sess-file-name {
+    font-weight: var(--keeco-weight-medium);
+    line-height: var(--keeco-leading-content);
+    color: var(--keeco-color-text-heading);
+  }
+  .sess-file-meta {
+    font-size: var(--sess-detail-size);
+    line-height: var(--keeco-leading-control);
+  }
+  .sess-file-chevron,
+  .sess-turn-actions
+    > .keeco-message-action:not([data-state='copied'], [data-state='failed']):not(:hover) {
+    color: var(--sess-muted);
+  }
+  .sess-turn > .sess-turn-actions {
+    min-height: var(--keeco-space-8);
+    margin-inline-start: calc(-1 * var(--keeco-space-1));
+    gap: var(--keeco-space-1);
+  }
+  .sess-turn-actions .keeco-message-action-glyph svg {
+    width: var(--keeco-space-4);
+    height: var(--keeco-space-4);
+  }
+  @media (max-height: 700px) {
+    .sess-scroll > .sess-column:first-child {
+      padding-block: var(--keeco-space-3);
+    }
+    .sess-round {
+      --sess-round-gap: var(--keeco-space-2);
+    }
+    .sess-turn {
+      gap: var(--keeco-space-2);
+    }
+    .sess-turn-heading + .sess-process:has(> [data-turn-process]) {
+      margin-block-start: 0;
+    }
+    .sess-process > [data-turn-process-answer] {
+      --dsh-chat-flow-gap: var(--keeco-space-2);
+    }
+  }
+}
+
+.sess-conversation[data-mobile-detail] .sess-message > .sess-message-actions,
+.sess-conversation[data-mobile-detail] .sess-turn > .sess-turn-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.sess-plan-document {
+  padding: var(--keeco-space-4);
+  border: 1px solid var(--keeco-color-popup-border);
+  border-radius: var(--keeco-radius-lg);
+  color: var(--keeco-color-text-body);
+  line-height: var(--keeco-leading-content);
+  overflow-wrap: anywhere;
 }

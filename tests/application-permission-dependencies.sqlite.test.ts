@@ -31,11 +31,7 @@ it('refuses a retired installation pin on declaration, delegation and approval, 
       permissions.declareApplicationCall(f.reference, f.run, retired, {}, oldOffer)
     ).rejects.toThrow('retired_application_binding');
     expect(await permissions.allowsTaskDelegation(f.run, oldOffer)).toBe(false);
-    const policy = withCapabilityApprovalPolicy(
-      { waiver: async () => null },
-      f.store,
-      permissions
-    );
+    const policy = withCapabilityApprovalPolicy({ waiver: async () => null }, f.store, permissions);
     expect(
       await policy.waiver({
         runId: f.run.id,

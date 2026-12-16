@@ -58,10 +58,9 @@
   gap: var(--keeco-space-2);
   min-width: 0;
   font-size: var(--keeco-font-label);
-  font-weight: var(--keeco-weight-medium);
 }
-.connection-scan-field textarea {
-  font-weight: var(--keeco-weight-regular);
+.connection-scan-field > span {
+  font-weight: var(--keeco-weight-medium);
 }
 .connection-scan-dialog .connection-scan-actions {
   border-block-start: 1px solid var(--keeco-color-split);

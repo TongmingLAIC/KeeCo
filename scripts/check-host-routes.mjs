@@ -58,6 +58,11 @@ const DESKTOP_PLUGIN = 'its plugin manifest declares the capabilities for deskto
 const src = (file, declaration) => `apps/api/src/${file}.ts#${declaration}`;
 
 export const ONE_HOST = {
+  [src('a2a-cards', 'registerPublicAgentCards')]: [
+    'web',
+    TEAM,
+    'public cards for agents published by the inbound A2A service'
+  ],
   [src('a2a-peers', 'registerA2APeersRoutes')]: [
     'web',
     TEAM,
@@ -94,7 +99,6 @@ export const ONE_HOST = {
   [src('identity-authorization', 'registerIdentityAuthorizationRoutes')]: ['web', TEAM],
   [src('imports', 'registerImportRoutes')]: ['web', TEAM],
   [src('intent-router', 'registerIntentRouterRoutes')]: ['web', PENDING],
-  [src('interaction-computer-use', 'registerInteractionComputerUseStatusRoute')]: ['web', TEAM],
   [src('interaction-enterprise-devices', 'registerInteractionEnterpriseDeviceRoutes')]: [
     'web',
     TEAM
@@ -119,6 +123,11 @@ export const ONE_HOST = {
   [src('plugin-harness-status', 'registerHarnessLifecycleStatusRoutes')]: ['web', PENDING],
   [src('plugin-online-configuration', 'registerPluginOnlineConfiguration')]: ['web', TEAM],
   [src('plugin-platform', 'registerPluginPlatformRoutes')]: ['web', TEAM],
+  [src('plugin-runtime-lifecycle', 'registerPluginRuntimeLifecycleRoutes')]: [
+    'web',
+    TEAM,
+    'administration of the deployment’s runtime plugins'
+  ],
   [src('residual', 'registerResidualRoutes')]: [
     'web',
     'compatibility routes; each moves to its owning module or is retired'
@@ -149,12 +158,14 @@ export const ONE_HOST = {
   [src('keeco-creation', 'registerKeeCoCreationRoutes')]: ['local', PENDING],
   [src('knowledge-subscription-routes', 'registerKnowledgePlanRoutes')]: ['local', PENDING],
   [src('knowledge-subscription-routes', 'registerKnowledgeTtsModelsRoute')]: ['local', PENDING],
+  [src('local-account-connection', 'registerLocalAccountConnection')]: ['local', PERSONAL],
   [src('local-account-resources', 'registerLocalAccountResources')]: ['local', PERSONAL],
   [src('local-authoring', 'openLocalAuthoring')]: ['local', PENDING],
   [src('local-creator-reviews', 'registerLocalCreatorReviews')]: ['local', PERSONAL],
   [src('local-data-chat', 'mountLocalDataChat')]: ['local', DESKTOP_PLUGIN],
   [src('personal/account-routes', 'mountAccountRoutes')]: ['local', SHELL],
   [src('personal/host-services', 'composeHostServices')]: ['local', SHELL],
+  [src('personal-contacts', 'registerPersonalContactRoutes')]: ['local', PERSONAL],
   [src('local-host-auth', 'registerLocalHostAuth')]: ['local', IDENTITY],
   [src('local-product-routes', 'registerLocalProductRoutes')]: ['local', SHELL],
   [src('local-resource-directory', 'registerLocalResourceVersions')]: ['local', PERSONAL],

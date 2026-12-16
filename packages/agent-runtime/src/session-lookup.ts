@@ -64,7 +64,10 @@ interface PreviewMessage {
  * Runtime-context snapshots also have the user role and may describe search tools. */
 export function lookupPreviewTurn(messages: readonly PreviewMessage[]) {
   const index = messages.findLastIndex(
-    (m) => m.role === 'user' && m.source?.kind !== 'runtime-context'
+    (m) =>
+      m.role === 'user' &&
+      m.source?.kind !== 'runtime-context' &&
+      m.source?.kind !== 'runtime-notice'
   );
   if (index < 0) return false;
   const turn = messages.slice(index + 1);

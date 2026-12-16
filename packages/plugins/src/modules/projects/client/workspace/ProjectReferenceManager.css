@@ -43,12 +43,17 @@
 .sess-material-status-muted {
   opacity: 0.7;
 }
-.sess-project-material-option {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
+.project-reference-form .sess-project-material-option {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  height: auto;
+  min-height: 44px;
+  gap: var(--keeco-space-2);
+  white-space: normal;
+  overflow-wrap: anywhere;
   text-align: left;
-  cursor: pointer;
 }
 .sess-project-material-option small {
   color: var(--keeco-color-text-muted);

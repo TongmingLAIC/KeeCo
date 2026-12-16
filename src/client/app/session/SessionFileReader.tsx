@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useSessionDeliveries } from './useSessionDeliveries';
 import { isTransientSessionReadError } from './sessionReadRecovery';
-import { ContentState, Drawer, Button } from '@keeco/components/basic';
+import { ContentState, Drawer, Button, ListItemButton } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { readProjectFileBlob } from '@keeco/plugins/projects/client/projectApi';
 import { FileVisualPreview } from '../../components/advanced/resourceDocument/FileVisualPreview';
@@ -42,18 +42,20 @@ function FileRow({
   );
   return (
     <li ref={row}>
-      <button type="button" className="sess-artifact-row" onClick={() => open(file)}>
-        <ArtifactIcon
-          kind={artifactKind(projectName ?? description?.name, description?.mediaType)}
-          size={20}
-        />
-        <span className="sess-artifact-row-text">
-          <span className="sess-artifact-row-name">
-            {projectName || description?.name || interfaceCopy(failed ? '文件不可读取' : '文件')}
+      <ListItemButton variant="cell" className="sess-artifact-row" onClick={() => open(file)}>
+        <span className="sess-artifact-row-content">
+          <ArtifactIcon
+            kind={artifactKind(projectName ?? description?.name, description?.mediaType)}
+            size={20}
+          />
+          <span className="sess-artifact-row-text">
+            <span className="sess-artifact-row-name">
+              {projectName || description?.name || interfaceCopy(failed ? '文件不可读取' : '文件')}
+            </span>
           </span>
+          <ChevronRight size={16} className="sess-artifact-row-chevron" aria-hidden />
         </span>
-        <ChevronRight size={16} className="sess-artifact-row-chevron" aria-hidden />
-      </button>
+      </ListItemButton>
     </li>
   );
 }
@@ -146,6 +148,13 @@ export function SessionFileReader({
       overlaySize="wide"
       onClose={back}
       rootClassName="sess-remote-files"
+      classNames={{
+        section: 'sess-remote-files-section',
+        header: 'sess-remote-files-header',
+        close: 'sess-remote-files-close',
+        title: 'sess-remote-files-title',
+        body: 'sess-remote-files-body'
+      }}
     >
       {!focus && !projectFile && (
         <div hidden={Boolean(file)} className="sess-remote-file-list">

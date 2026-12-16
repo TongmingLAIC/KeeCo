@@ -5,12 +5,20 @@ import { fetchUpdateFeed } from './update-feed.js';
 import {
   desktopCatalogUrl,
   desktopDownloadRoot,
+  linuxCatalogUrl,
+  macStoreConfigSchema,
+  macStoreManifestSchema,
+  macStoreManifestUrl,
+  parseLinuxDownloads,
   type DownloadPublisher
 } from '@keeco/contracts/download-publisher';
 
 export interface ManualRelease {
   version: string;
   url: string;
+  notes?: string;
+  bytes: number;
+  sha256: string;
 }
 
 /** Only a host-selected installer can be opened; this does not authorize installation. */
@@ -19,8 +27,29 @@ export function selectManualRelease(
   currentVersion: string,
   platform: string,
   arch: string,
-  publisher: DownloadPublisher
+  publisher: DownloadPublisher,
+  linuxFormat: 'AppImage' | 'deb' = process.env.APPIMAGE ? 'AppImage' : 'deb'
 ): ManualRelease | null {
+  if (platform === 'linux') {
+    const item = parseLinuxDownloads(value, publisher).find(
+      (entry) => entry.arch === arch && entry.format === linuxFormat
+    );
+    if (
+      !item ||
+      !isDesktopVersion(item.version) ||
+      !isDesktopVersion(currentVersion) ||
+      (!semver.prerelease(currentVersion) && semver.prerelease(item.version)) ||
+      !semver.gt(item.version, currentVersion)
+    )
+      return null;
+    return {
+      version: item.version,
+      url: item.url,
+      bytes: Number(item.bytes),
+      sha256: item.sha256,
+      ...(item.notes && { notes: item.notes })
+    };
+  }
   const catalog = value as { schemaVersion?: number; downloads?: unknown[] } | null;
   if (
     !catalog ||
@@ -41,6 +70,7 @@ export function selectManualRelease(
       !['darwin', 'win32'].includes(String(item.platform)) ||
       !['arm64', 'x64'].includes(String(item.arch)) ||
       typeof item.url !== 'string' ||
+      (item.notes !== undefined && (typeof item.notes !== 'string' || item.notes.length > 2000)) ||
       typeof item.sha256 !== 'string' ||
       !/^[a-f0-9]{64}$/.test(item.sha256) ||
       !Number.isSafeInteger(item.bytes) ||
@@ -59,31 +89,64 @@ export function selectManualRelease(
       (semver.prerelease(currentVersion) !== null || semver.prerelease(item.version) === null) &&
       semver.gt(item.version, currentVersion)
     )
-      selected = { version: item.version, url: item.url };
+      selected = {
+        version: item.version,
+        url: item.url,
+        bytes: Number(item.bytes),
+        sha256: item.sha256,
+        ...(item.notes && { notes: item.notes })
+      };
   }
   return selected;
 }
 
 export interface ManualUpdatePort {
   check(currentVersion: string): Promise<ManualRelease | null>;
-  open(url: string): Promise<void>;
+  download(release: ManualRelease, progress: (percent: number) => void): Promise<void>;
 }
+
+export function macStoreUpdatePort(config: unknown, open: (url: string) => Promise<void>) {
+  const publisher = macStoreConfigSchema.parse(config);
+  const store: 'TestFlight' | 'App Store' =
+    publisher.channel === 'beta' ? 'TestFlight' : 'App Store';
+  return {
+    store,
+    async check(currentVersion: string) {
+      const raw = await fetchUpdateFeed(macStoreManifestUrl(publisher));
+      const item = macStoreManifestSchema.parse(JSON.parse(raw));
+      if (item.channel !== publisher.channel) throw new Error('update_metadata_invalid');
+      const order = semver.compare(item.version, currentVersion);
+      if (order < 0 || (order === 0 && item.build <= publisher.build)) return null;
+      return {
+        version: item.version + ' (' + item.build + ')',
+        notes: item.notes,
+        open: () => open(item.url)
+      };
+    }
+  };
+}
+
+export type MacStoreUpdatePort = ReturnType<typeof macStoreUpdatePort>;
 
 export function manualUpdatePort(
   platform: string,
   arch: string,
-  open: ManualUpdatePort['open'],
+  download: ManualUpdatePort['download'],
   publisher: DownloadPublisher
 ): ManualUpdatePort {
   return {
     check: async (currentVersion) =>
       selectManualRelease(
-        JSON.parse(await fetchUpdateFeed(desktopCatalogUrl(publisher))),
+        JSON.parse(
+          await fetchUpdateFeed(
+            platform === 'linux' ? linuxCatalogUrl(publisher) : desktopCatalogUrl(publisher)
+          )
+        ),
         currentVersion,
         platform,
         arch,
         publisher
       ),
-    open
+    download
   };
 }

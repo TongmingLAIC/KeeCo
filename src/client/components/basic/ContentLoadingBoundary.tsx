@@ -100,19 +100,29 @@ function PendingModule() {
 export function ContentLoadingBoundary({
   children,
   layout = 'fill',
+  loadingSize,
+  loadingLabel,
   mode = 'initial',
   resetKey,
   enabled = true
 }: {
   children: ReactNode;
   layout?: 'fill' | 'section' | 'inline';
+  loadingSize?: 20 | 32 | 40 | undefined;
+  loadingLabel?: string | undefined;
   /** Interactive shells keep their useful controls visible while sections read data. */
   mode?: 'initial' | 'module';
   resetKey?: string;
   enabled?: boolean;
 }) {
   return enabled ? (
-    <LoadingRegion layout={layout} mode={mode} resetKey={resetKey}>
+    <LoadingRegion
+      layout={layout}
+      mode={mode}
+      resetKey={resetKey}
+      loadingSize={loadingSize}
+      loadingLabel={loadingLabel}
+    >
       {children}
     </LoadingRegion>
   ) : (
@@ -125,11 +135,15 @@ export function ContentLoadingBoundary({
 function LoadingRegion({
   children,
   layout,
+  loadingSize,
+  loadingLabel,
   mode,
   resetKey
 }: {
   children: ReactNode;
   layout: 'fill' | 'section' | 'inline';
+  loadingSize?: 20 | 32 | 40 | undefined;
+  loadingLabel?: string | undefined;
   mode: 'initial' | 'module';
   resetKey?: string;
 }) {
@@ -156,9 +170,9 @@ function LoadingRegion({
           <Tag
             className="content-loading-indicator"
             role="status"
-            aria-label={interfaceCopy('加载中')}
+            aria-label={loadingLabel ?? interfaceCopy('加载中')}
           >
-            <LoadingLogo size={layout === 'inline' ? 18 : 32} />
+            <LoadingLogo size={layout === 'inline' ? 18 : (loadingSize ?? 32)} />
           </Tag>
         )}
       </Tag>

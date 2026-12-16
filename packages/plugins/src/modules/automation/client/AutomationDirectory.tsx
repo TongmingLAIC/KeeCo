@@ -2,7 +2,16 @@ import { currentTimezone, timezoneLabel } from './automationTimezones';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import dayjs from 'dayjs';
-import { ChevronRight, Clock3, History } from 'lucide-react';
+import {
+  Bell,
+  CalendarDays,
+  CalendarRange,
+  ChevronRight,
+  Clock3,
+  FileText,
+  History,
+  MessageSquare
+} from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { PrimaryActionButton } from '@keeco/components/basic/Controls';
 import {
@@ -93,6 +102,16 @@ export function TaskTable({
         </thead>
         <tbody>
           {tasks.map((task) => {
+            const TaskIcon =
+              task.source === 'conversation'
+                ? MessageSquare
+                : task.frequency.kind === 'change'
+                  ? Bell
+                  : task.frequency.kind === 'daily'
+                    ? CalendarDays
+                    : task.frequency.kind === 'weekly'
+                      ? FileText
+                      : CalendarRange;
             const next = nextOccurrenceText(task);
             const condition = formatFrequency(task.frequency);
             const source = interfaceCopy(
@@ -110,6 +129,7 @@ export function TaskTable({
             return (
               <tr key={task.id}>
                 <th scope="row">
+                  <TaskIcon className="automation-task-icon" size={20} aria-hidden />
                   <Link className="automation-row-link" to={detailPath(task.id)}>
                     {task.name}
                   </Link>

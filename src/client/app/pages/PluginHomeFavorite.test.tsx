@@ -1,5 +1,13 @@
 import { Context } from '@keeco/cordis';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  within
+} from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -11,7 +19,11 @@ import { HomeWelcome } from '../desktop/HomeWelcome';
 import { i18n } from '../../shared/i18n';
 import { UISurfaceProvider, UISurfaceRegistry } from '../../shared/pluginUI/index';
 import { readHomeFavorites } from '../../shared/systemAppearance/homeFavorites';
-import { homeRecentScope, recordHomeUsage } from '../../shared/systemAppearance/homeRecentUsage';
+import {
+  homeRecentScope,
+  recordHomeUsage,
+  useRecordHomeWorkspace
+} from '../../shared/systemAppearance/homeRecentUsage';
 import { PluginHomeFavoriteButton } from './PluginHomeFavorite';
 
 const apiGet = vi.hoisted(() => vi.fn());
@@ -118,6 +130,24 @@ it('shows recommendations when the saved history contains only host applications
   const recommended = await screen.findByRole('region', { name: '推荐应用' });
   expect(within(recommended).queryByRole('link', { name: '白板' })).toBeNull();
   expect(screen.queryByRole('region', { name: '最近常用' })).toBeNull();
+});
+
+it('links successfully opened workspaces in order of recent use without a session plugin', async () => {
+  const { rerender } = renderHook((ready) => useRecordHomeWorkspace(owner, 'kee', ready), {
+    initialProps: false
+  });
+  renderHook(() => useRecordHomeWorkspace(owner, 'meeting-records', true));
+  renderHome(<HomeWelcome />);
+  const recent = within(await screen.findByRole('region', { name: '最近常用' }));
+  expect(recent.queryByRole('link', { name: /KeeBot/ })).toBeNull();
+  expect(recent.getByRole('link', { name: /会议记录/ }).getAttribute('href')).toBe(
+    '/files/meetings'
+  );
+  rerender(true);
+  expect(recent.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
+    '/kee',
+    '/files/meetings'
+  ]);
 });
 
 it('waits for catalog entries and lets the user retry a failed recommendation read', async () => {
@@ -258,11 +288,13 @@ it('shows catalog summary and tags for a plugin remembered by its short key', as
 });
 
 it.each(['unused', 'catalog', 'composer'])(
-  'hides the bundled creator shortcuts and keeps the recorded KeeCo Creation action (%s)',
+  'hides the bundled creator and optimizer shortcuts and keeps the recorded KeeCo Creation action (%s)',
   async (action) => {
     const items = [
       ['agent-creator', '智能体创建', 'agent_creator_catalog'],
       ['skill-creator', '技能创建', 'skill_creator_catalog'],
+      ['agent-optimizer', '智能体优化', 'agent_optimize_catalog'],
+      ['skill-optimizer', '技能优化', 'skill_optimize_catalog'],
       ['keeco-creation', 'KeeCo 创作', 'creation.catalog']
     ].map(([packageKey, name, operation]) => {
       const cordis = { sourceNamespace: 'bundled', packageKey };
@@ -289,6 +321,8 @@ it.each(['unused', 'catalog', 'composer'])(
         { kind: 'plugin', packageKey: 'skill-creator' },
         { kind: 'agent', id: 'assistant', name: '我的助手', entry: 'card' },
         { kind: 'plugin', packageKey: 'agent-creator' },
+        { kind: 'plugin', packageKey: 'agent-optimizer' },
+        { kind: 'plugin', packageKey: 'skill-optimizer' },
         ...(action === 'unused' ? [] : [{ kind: 'plugin', packageKey: 'keeco-creation' }])
       ])
     );
@@ -311,6 +345,8 @@ it.each(['unused', 'catalog', 'composer'])(
     );
     expect(recent.queryByRole('link', { name: '技能创建' })).toBeNull();
     expect(recent.queryByRole('link', { name: '智能体创建' })).toBeNull();
+    expect(recent.queryByRole('link', { name: '技能优化' })).toBeNull();
+    expect(recent.queryByRole('link', { name: '智能体优化' })).toBeNull();
     if (action === 'composer') {
       fireEvent.click(recent.getByRole('button', { name: creation.name }));
       expect(select).toHaveBeenCalledOnce();

@@ -115,6 +115,17 @@ describe('AgentInputComposer', () => {
     expect(onPermissionChange).not.toHaveBeenCalled();
   });
 
+  it('focuses the selected permission and returns to the trigger on Escape', async () => {
+    render(<ComposerHarness />);
+    const trigger = screen.getByRole('button', { name: '选择执行权限' });
+    fireEvent.click(trigger);
+    const selected = await screen.findByRole('menuitemradio', { checked: true });
+    await waitFor(() => expect(document.activeElement).toBe(selected));
+    fireEvent.keyDown(selected, { key: 'Escape' });
+    expect(document.activeElement).toBe(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  });
+
   it('links the execution permission menu to the plugin detail from the current session', async () => {
     const sessionPath = '/session/session-1';
     const router = createMemoryRouter(
@@ -233,6 +244,20 @@ describe('AgentInputComposer', () => {
     );
     expect(within(trigger).queryByRole('img', { name: '云端企业模型' })).toBeNull();
     expect(within(trigger).getByText('工作模型')).toBeTruthy();
+  });
+
+  it('shows the active question mode and lets the user return to execution', () => {
+    const onChange = vi.fn();
+    render(
+      <AgentInputComposer
+        value=""
+        onValueChange={vi.fn()}
+        onSubmit={vi.fn()}
+        taskMode={{ value: 'ask', onChange }}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '移除指令 问答' }));
+    expect(onChange).toHaveBeenCalledWith('execute');
   });
 
   it('describes full access as applying immediately to the active task', () => {
@@ -735,6 +760,7 @@ describe('AgentInputComposer', () => {
 
   it('selects the first available model when the default is missing', async () => {
     const changeModel = vi.fn();
+    const fallback = vi.fn();
     render(
       <AntdApp>
         <AgentInputComposer
@@ -744,6 +770,7 @@ describe('AgentInputComposer', () => {
           modelId="auto"
           modelUnavailableReason="默认模型暂不可用"
           onModelChange={changeModel}
+          onModelFallback={fallback}
           models={[
             {
               modelId: 'gone',
@@ -757,7 +784,8 @@ describe('AgentInputComposer', () => {
         />
       </AntdApp>
     );
-    await waitFor(() => expect(changeModel).toHaveBeenCalledWith('glm-5.4'));
+    await waitFor(() => expect(fallback).toHaveBeenCalledWith('glm-5.4'));
+    expect(changeModel).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: '配置模型与执行偏好' }).textContent).toContain(
       '模型'
     );
@@ -1970,6 +1998,28 @@ describe('AgentInputComposer', () => {
     expect(onAttachmentRemove).toHaveBeenCalledWith('image-1');
   });
 
+  it('summarizes image sizes separately from other composer references', () => {
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          actionLayout="single"
+          value=""
+          onValueChange={vi.fn()}
+          onSubmit={vi.fn()}
+          attachments={['one.png', 'two.png', 'notes.md'].map((name) => ({
+            localId: name,
+            name,
+            mediaType: name.endsWith('.png') ? 'image/png' : 'text/markdown',
+            sizeBytes: 2048,
+            state: 'ready'
+          }))}
+        />
+      </AntdApp>
+    );
+    const attachments = screen.getByLabelText('本轮附件');
+    expect(within(attachments).getByRole('status').textContent).toBe('2 张图片 · 4 KB');
+  });
+
   it('surfaces a failed attachment as an alert without hiding send', () => {
     const onSubmit = vi.fn();
     render(
@@ -2003,6 +2053,39 @@ describe('AgentInputComposer', () => {
     expect(send.disabled).toBe(false);
     fireEvent.click(send);
     expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a failed attachment until the user chooses a replacement', () => {
+    const onAttachmentRemove = vi.fn();
+    const onFilesSelected = vi.fn();
+    const { container } = render(
+      <AgentInputComposer
+        value=""
+        onValueChange={vi.fn()}
+        onSubmit={vi.fn()}
+        onFilesSelected={onFilesSelected}
+        onAttachmentRemove={onAttachmentRemove}
+        attachments={[
+          {
+            localId: 'failed',
+            name: 'notes.txt',
+            mediaType: 'text/plain',
+            sizeBytes: 11,
+            state: 'error'
+          }
+        ]}
+      />
+    );
+    const input = container.querySelector('input[type="file"][multiple]')!;
+    const retry = screen.getByRole('button', { name: '重新选择文件' });
+    fireEvent.click(retry);
+    fireEvent.change(input, { target: { files: [] } });
+    expect(onAttachmentRemove).not.toHaveBeenCalled();
+    fireEvent.click(retry);
+    const file = new File(['hello'], 'new.txt');
+    fireEvent.change(input, { target: { files: [file] } });
+    expect(onAttachmentRemove).toHaveBeenCalledWith('failed');
+    expect(onFilesSelected).toHaveBeenCalledWith([file]);
   });
 
   it('lets ready attachments send without typed text and keeps them above the input', () => {

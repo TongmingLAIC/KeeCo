@@ -286,7 +286,17 @@ describe('native shared history policy', () => {
         childAssembly.tools.find((tool) => tool.name === 'test.operations')?.parameters
       ).toMatchObject(multiplexedSchema);
       ledger.seedRun('sibling-run');
+      let historyTools: string[] | undefined;
       const sibling = await orchestrator.selectOrCreate({
+        historyContext: {
+          async assemble({ tools }) {
+            historyTools = tools.map((tool) => tool.id);
+            const parameters = tools.find((tool) => tool.id === 'test.operations')!.inputSchema!;
+            const properties = parameters.properties as Record<string, unknown>;
+            properties.operation = { enum: ['history-only'] };
+            return { text: '', async validate() {} };
+          }
+        },
         agentOptions: start.agentOptions,
         sessionContext: start.sessionContext,
         resume: false,
@@ -315,6 +325,8 @@ describe('native shared history policy', () => {
         siblingAssembly.tools.find((tool) => tool.name === 'test.operations')?.parameters
       ).toMatchObject({ properties: { operation: { enum: ['write'] } } });
       expect(siblingAssembly.tools.some((tool) => tool.name === 'test.fixed')).toBe(false);
+      expect(historyTools).toEqual(siblingAssembly.tools.map((tool) => tool.name));
+      expect(historyTools).not.toContain('session.evidence.read');
       expect(
         childAssembly.contexts
           .filter((entry) => entry.name.startsWith('keeco-session:'))
@@ -361,7 +373,7 @@ describe('native shared history policy', () => {
         const guidance = request.instructions?.join('\n');
         expect(guidance).toContain('tools.load with names');
         expect(guidance).toContain('use catalog.search');
-        expect(guidance).toContain('skill.read for a selected skill');
+        expect(guidance).toContain('Follow the use or setup action supplied in the catalog result');
         expect(guidance).toContain('agent.finish after checking');
         expect(
           request.tools.find((tool) => tool.id === 'test.operations')?.inputSchema

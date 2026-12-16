@@ -96,10 +96,16 @@ export interface InstalledMcpState {
   approvals: InstalledMcpApproval[];
   bindings: InstalledMcpBinding[];
 }
+export interface InstalledMcpBindingSnapshot {
+  binding: InstalledMcpBinding;
+  approval: InstalledMcpApproval | null;
+}
 export interface InstalledMcpStore {
   readonly durability: 'memory' | 'durable';
   /** Synchronous mutation under one tenant-scoped durable transaction; throwing rolls back. */
   transact<T>(tenantId: string, mutate: (state: InstalledMcpState) => T): Promise<T>;
+  /** Read a binding and its named approval from the same committed snapshot. */
+  readBinding?(tenantId: string, id: string): Promise<InstalledMcpBindingSnapshot | null>;
   /** Startup index of clean suspensions and lease-expired live owners. */
   listRecoverable(at: string): Promise<{ tenantId: string; id: string }[]>;
 }

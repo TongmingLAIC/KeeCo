@@ -209,7 +209,7 @@ it('reads the current assembled introduction when projecting the same archived i
 
 it('projects the LinkeeOS tags of all five shipped products', async () => {
   const bundles = await Promise.all(
-    (['linkee-community', 'appweave', 'data', 'klein'] as const).map(readHostBundle)
+    (['linkee-community', 'appweave', 'data', 'klein'] as const).map((name) => readHostBundle(name))
   );
   for (const supply of [linkeeMemOffer.agentPlugin, ...bundles.map((bundle) => bundle.supply)]) {
     expect(standardPluginCatalogEntry(supply, bundles).localizedTags).toMatchObject({

@@ -1,0 +1,27 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: system-one
+  version: 0.1.0
+  icon: icon.svg
+  title: System One 决策
+  description: 在任务执行中提供判断，帮助选择资料来源和审查工具操作。停用后，任务继续运行，需要审查的操作会等你确认。
+  purpose: agents
+  section: builtin
+  i18n:
+    en:
+      title: System One Decisions
+      description: Helps agents make decisions during tasks, including selecting sources and reviewing tool actions. When disabled, tasks continue and actions requiring review wait for your confirmation.
+  tags:
+    zh-CN:
+      - 决策
+      - 自动审查
+    en:
+      - Decisions
+      - Automatic review
+spec:
+  patches:
+    insert:
+      - id: keeco-system-one
+        name: '@keeco/plugins/system-one'
+  platforms: [windows, macos, linux, ios, android, web]

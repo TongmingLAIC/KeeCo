@@ -1,4 +1,5 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { useEffect, useRef, useState } from 'react';
@@ -83,9 +84,12 @@ export function PdfContent({
       ) : null}
       <div className="pdf-content-frame" ref={frame}>
         {!pageReady && !error && !renderError ? (
-          <StatusNotice as="p" tone="loading" role="status">
-            {interfaceCopy('正在载入 PDF 页面…')}
-          </StatusNotice>
+          <ContentState
+            busy
+            layout="fill"
+            loadingSize={40}
+            title={interfaceCopy('正在载入 PDF 页面…')}
+          />
         ) : null}
         <div
           className="pdf-content-page"

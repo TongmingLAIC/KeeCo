@@ -1,6 +1,8 @@
 import { shippedSessionToolRole } from './session-tool-roles.js';
 import {
   historyContentDigest,
+  nativeToolReceiptLocator,
+  SESSION_TOOL_RESULT_BYTES,
   type RunToolEvidence,
   type SessionToolEvidence
 } from '@keeco/agent-runtime/portable';
@@ -148,6 +150,34 @@ function preview(value: unknown, original: string, read: Record<string, string>)
   return utf8ByteLength(indexed) <= 4096 ? indexed : null;
 }
 
+export function initialRunResultView(
+  tool: string,
+  callId: string,
+  value: unknown,
+  text: string
+): string | null {
+  if (tool === 'web.fetch' && record(value) && record(value.result)) {
+    const status = value.result.statusCode;
+    if (typeof status === 'number' && (status < 200 || status >= 300)) return null;
+  }
+  if (
+    utf8ByteLength(text) + utf8ByteLength(nativeToolReceiptLocator(callId)) <=
+      SESSION_TOOL_RESULT_BYTES ||
+    text !== JSON.stringify(value ?? {})
+  )
+    return null;
+  return runResultPreview(value, text, 'tool:' + callId);
+}
+
+function runResultPreview(value: unknown, content: string, callId: string) {
+  return preview(value, content, {
+    tool: 'agent.result',
+    callId,
+    part: 'result',
+    expectedDigest: historyContentDigest(content)
+  });
+}
+
 export function budgetedRunResultView(evidence: RunToolEvidence): string | null {
   let value: unknown = evidence.result.content;
   try {
@@ -155,12 +185,7 @@ export function budgetedRunResultView(evidence: RunToolEvidence): string | null 
   } catch {
     if (evidence.result.encoding !== 'text') return null;
   }
-  return preview(value, evidence.result.content, {
-    tool: 'agent.result',
-    callId: evidence.callId,
-    part: 'result',
-    expectedDigest: historyContentDigest(evidence.result.content)
-  });
+  return runResultPreview(value, evidence.result.content, evidence.callId);
 }
 
 export function budgetedSessionResultView(evidence: SessionToolEvidence): string | null {

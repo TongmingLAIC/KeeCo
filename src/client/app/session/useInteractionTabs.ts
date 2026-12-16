@@ -8,8 +8,11 @@ export function interactionResourceTab(resource: InteractionResourceSummary): Se
     kind: 'interaction-resource',
     resourceId: resource.resourceId,
     resourceKind: resource.kind,
+    ...(resource.desktop ? { desktop: true as const } : {}),
     ...(resource.kind === 'browser' && resource.url ? { url: resource.url } : {}),
-    title: resource.title || (resource.kind === 'browser' ? '浏览器' : '电脑操作')
+    title:
+      resource.title ||
+      (resource.desktop ? '当前桌面' : resource.kind === 'browser' ? '浏览器' : '电脑操作')
   };
 }
 

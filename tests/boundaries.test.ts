@@ -303,6 +303,24 @@ describe('shared browser exports and host configuration', () => {
       name,
       exports: { './client': { browser: entry, import: entry } }
     });
+  it('keeps console pages private to each plugin while allowing shared UI and host assembly', async () => {
+    const modules = 'packages/plugins/src/modules';
+    const root = await fixture('console-owner', {
+      'src/client/admin/pages/Old.ts': 'export const Old = 1;',
+      'src/client/admin/routes.ts': `
+        import '../../../packages/plugins/src/modules/platform-console/client/routes';
+        import '../../../packages/plugins/src/modules/tenant-console/client/pages/Users';
+      `,
+      [`${modules}/platform-console/client/routes.ts`]: `
+        import '../../console-ui/client/Layout';
+        import '../../tenant-console/client/pages/Users';
+      `,
+      [`${modules}/tenant-console/client/pages/Users.ts`]: 'export const Users = 1;',
+      [`${modules}/console-ui/client/Layout.ts`]: "import '../../platform-console/client/routes';"
+    });
+    const violations = (await rendered(root)).filter((line) => line.includes('console-owner'));
+    expect(violations).toHaveLength(4);
+  });
   it('keeps browser plugin implementations independent of application pages', async () => {
     const root = await fixture('plugin-browser-page', {
       'packages/plugin/package.json': browserManifest('@keeco/plugin'),

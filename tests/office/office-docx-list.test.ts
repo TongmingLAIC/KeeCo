@@ -9,7 +9,7 @@ type Block = {
   blockId: string;
   text: string;
   list?: { label: string; level: number; format: string };
-  format?: { numberingId?: string };
+  format?: { numberingId?: string; listLevel?: number };
 };
 
 function paragraphIds(content: Uint8Array): string[] {

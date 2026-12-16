@@ -1,0 +1,52 @@
+.sess-folder-grant {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--keeco-space-3);
+  padding-block: var(--keeco-space-3) var(--keeco-space-2);
+  color: var(--keeco-color-text-body);
+}
+.sess-folder-grant-path,
+.sess-folder-grant-current,
+.sess-granted-folder {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+}
+.sess-folder-grant-path {
+  background: var(--keeco-color-bg-fill);
+  padding: var(--keeco-space-3);
+  border-radius: var(--keeco-radius-lg);
+  overflow-wrap: anywhere;
+}
+.sess-folder-grant-path strong {
+  font-weight: var(--keeco-weight-medium);
+}
+.sess-folder-grant-path > svg,
+.sess-granted-folder > svg {
+  flex: none;
+}
+.sess-folder-grant p {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+}
+.sess-folder-grant .sess-folder-grant-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--keeco-space-2);
+}
+.sess-granted-folder {
+  max-width: 100%;
+  min-height: 32px;
+  padding-inline-start: var(--keeco-space-2);
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-lg);
+}
+.sess-granted-folder:has(> .sess-folder-access:last-child) {
+  padding-inline-end: var(--keeco-space-2);
+}
+.sess-granted-folder-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

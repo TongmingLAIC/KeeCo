@@ -97,8 +97,13 @@
   font-size: 14px;
 }
 
-.app-settings-page .keeco-appearance-choice-grid {
-  gap: 10px;
+.settings-permission-hint {
+  display: block;
+  margin-top: var(--keeco-space-1);
+  white-space: normal;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
 }
 .app-settings-page .app-settings-subheading {
   margin: 28px 0 4px;
@@ -371,41 +376,6 @@
   list-style: none;
 }
 
-.settings-resource-links li + li {
-  border-top: 1px solid var(--app-border-soft, #e2e8f0);
-}
-
-.settings-resource-links a {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 16px 10px;
-  border-radius: 8px;
-  color: inherit;
-  text-decoration: none;
-}
-
-.settings-resource-links a > span {
-  display: grid;
-  flex: 1;
-  gap: 5px;
-}
-
-.settings-resource-links strong {
-  font-size: 14px;
-  font-weight: 500;
-}
-
-.settings-resource-links small,
-.settings-resource-links svg {
-  color: var(--app-muted, #64748b);
-  font-size: 12px;
-}
-
-.settings-resource-links a:hover {
-  background: var(--app-surface-soft, #f8fafc);
-}
-
 .settings-resource-links a:focus-visible {
   outline: 2px solid var(--app-primary, #3264d6);
   outline-offset: 2px;
@@ -440,7 +410,7 @@
   gap: var(--keeco-space-4);
   min-width: 0;
   margin: 0 0 var(--keeco-space-6);
-  padding: var(--keeco-space-5);
+  padding: calc(var(--keeco-space-5) - 1px);
   border: 1px solid var(--keeco-color-split);
   border-radius: var(--keeco-radius-md);
   background: var(--keeco-color-bg-container);
@@ -474,105 +444,301 @@
   }
 }
 
-/* About panel: brand header, update row and resource list share the card rhythm. */
+@media (min-width: 768px) {
+  .app-settings-page .general-settings-card .keeco-appearance-row-panel {
+    padding-bottom: calc(var(--keeco-space-4) - 1px);
+  }
+  .app-settings-page .general-settings-card .keeco-appearance-row-panel:not(:last-child) {
+    border-bottom-color: var(--keeco-color-split);
+  }
+  .app-settings-page
+    .general-settings-card:has(#settings-task-preferences)
+    .keeco-appearance-row-panel:not(:first-child) {
+    padding-top: calc(var(--keeco-space-3) + 1px);
+  }
+  .app-settings-page
+    .general-settings-card:has(#settings-task-preferences)
+    .keeco-appearance-row-panel:not(:last-child) {
+    padding-bottom: calc(var(--keeco-space-3) + 2px);
+  }
+}
 .about-settings {
   display: grid;
-  gap: var(--keeco-space-4);
+  gap: var(--keeco-space-12);
 }
-
 .about-settings-identity {
+  display: grid;
+  align-content: start;
+  gap: var(--keeco-space-8);
+  min-height: 156px;
+  padding: var(--keeco-space-8) var(--keeco-space-6);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-secondary);
+}
+.about-settings-identity strong {
   display: flex;
   align-items: center;
-  gap: var(--keeco-space-4);
-}
-
-.about-settings-logo {
-  flex: none;
-  width: 44px;
-  height: 44px;
-  border-radius: var(--keeco-radius-md);
-}
-
-.about-settings-name {
-  display: grid;
-  gap: var(--keeco-space-1);
-  min-width: 0;
-}
-
-.about-settings-name strong {
+  gap: var(--keeco-space-2);
   color: var(--keeco-color-text-heading);
-  font-size: var(--keeco-font-title);
-  line-height: var(--keeco-leading-title);
+  font-size: var(--keeco-font-display);
+  line-height: var(--keeco-leading-display);
   font-weight: var(--keeco-weight-strong);
+  letter-spacing: -0.04em;
 }
-
-.about-settings-name span {
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-caption);
-  line-height: var(--keeco-leading-caption);
+.about-settings-identity strong::before {
+  content: '';
+  width: 33.6px;
+  height: 21px;
+  background: var(--keeco-color-primary);
+  mask: url('./about-keeco.svg') center no-repeat;
 }
-
+.about-settings h2 {
+  color: var(--keeco-color-text-heading);
+  font-size: calc(var(--keeco-font-body) + 2px);
+  font-weight: var(--keeco-weight-strong);
+  margin: 0 0 var(--keeco-space-8);
+}
 .about-settings-update {
+  padding: var(--keeco-space-3) 0 calc(var(--keeco-space-8) + var(--keeco-space-1));
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.about-settings-update .desktop-update-details {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--keeco-space-4);
-  padding-block: var(--keeco-space-4);
-  border-top: 1px solid var(--keeco-color-split);
+  flex-wrap: wrap;
+  gap: var(--keeco-space-3);
 }
-
-.about-settings-update-label {
-  color: var(--keeco-color-text-body);
-  font-size: var(--keeco-font-body);
-  line-height: var(--keeco-leading-body);
+.about-settings-update .desktop-update-details p {
+  margin: 0;
+}
+.about-settings-update-value {
+  display: flex;
+  align-items: center;
+  min-height: calc(var(--keeco-space-8) + var(--keeco-space-1));
+}
+.settings-resource-links a {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-4);
+  min-height: 93px;
+  padding-block: var(--keeco-space-4);
+  border-bottom: 1px solid var(--keeco-color-split);
+  color: var(--keeco-color-text-secondary);
+  text-decoration: none;
+}
+.settings-resource-links a > svg:first-child {
+  flex: none;
+  box-sizing: content-box;
+  padding: 10px;
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-layout);
+}
+.settings-resource-links a > span {
+  display: grid;
+  flex: 1;
+  gap: var(--keeco-space-1);
+}
+.settings-resource-links strong {
+  color: var(--keeco-color-text-heading);
+  font-size: calc(var(--keeco-font-body) + 2px);
   font-weight: var(--keeco-weight-medium);
 }
-
-.about-settings-update-value {
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-caption);
-  line-height: var(--keeco-leading-caption);
+.settings-resource-links small {
+  font-size: var(--keeco-font-label);
 }
-
-.about-settings-update .desktop-update-details {
-  margin: 0;
-}
-
-.about-settings-resources {
-  display: grid;
-  gap: var(--keeco-space-2);
-}
-
-.about-settings-resources h3 {
-  margin: 0;
-  color: var(--keeco-color-text-heading);
-  font-size: var(--keeco-font-body);
-  line-height: var(--keeco-leading-body);
-  font-weight: var(--keeco-weight-strong);
-}
-
-/* Resource rows reuse the shared link list, retinted through current tokens. */
-.about-settings .settings-resource-links a {
-  border-radius: var(--keeco-radius-sm);
-}
-
-.about-settings .settings-resource-links a:hover {
+.settings-resource-links a:hover {
   background: var(--keeco-color-bg-fill);
 }
 
-.about-settings .settings-resource-links strong {
-  color: var(--keeco-color-text-heading);
-  font-weight: var(--keeco-weight-medium);
-}
-
-.about-settings .settings-resource-links svg {
-  color: var(--keeco-color-text-tertiary);
-}
-
-@media (max-width: 767px) {
-  .about-settings-update {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: var(--keeco-space-2);
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .settings-layout:has(.mobile-theme-modes)
+    :is(.keeco-mobile-top-bar, .settings-layout-panel, .app-settings-page) {
+    background: var(--keeco-mobile-canvas);
+    border: 0;
+    color: var(--keeco-mobile-ink);
+  }
+  .app-settings-page .app-settings-page-body:has(.mobile-theme-modes) {
+    padding: 0 max(20px, var(--keeco-safe-right)) max(32px, var(--keeco-safe-bottom))
+      max(20px, var(--keeco-safe-left));
+    .mobile-theme-modes,
+    .general-settings-card > .keeco-appearance,
+    .general-settings-card > #settings-document-operations {
+      background: var(--keeco-mobile-paper);
+      box-shadow: var(--keeco-shadow-mobile);
+      border-radius: var(--keeco-radius-xl);
+      padding: 4px 16px;
+    }
+    .mobile-theme-modes {
+      padding: 18px 14px;
+      .keeco-appearance-row-panel {
+        padding: 0;
+        border: 0;
+      }
+      .keeco-settings-row-heading,
+      .keeco-appearance-selected-check {
+        display: none;
+      }
+      .keeco-appearance-theme-choice-grid {
+        width: 100%;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: var(--keeco-space-2);
+      }
+      .keeco-appearance-theme-card {
+        --sample-light: color-mix(
+          in srgb,
+          var(--keeco-color-on-media) 94%,
+          var(--keeco-mobile-hero-base)
+        );
+        --sample-dark: var(--keeco-mobile-hero-base);
+        --sample-ink: var(--keeco-mobile-secondary);
+        min-height: 0;
+        padding: 0;
+        background: transparent;
+        border: none;
+        color: var(--keeco-mobile-ink);
+        gap: 6px;
+        strong {
+          font-size: var(--keeco-mobile-label);
+          line-height: 1.5;
+          font-weight: var(--keeco-weight-medium);
+        }
+        &.is-light {
+          --sample-dark: var(--sample-light);
+        }
+        &.is-dark {
+          --sample-light: var(--sample-dark);
+        }
+        &[aria-pressed='true'] {
+          color: var(--keeco-mobile-accent);
+          .keeco-appearance-theme-tone {
+            box-shadow: var(--keeco-shadow-focus);
+          }
+        }
+      }
+      .keeco-appearance-theme-tone {
+        position: relative;
+        display: block;
+        width: min(78px, 100%);
+        height: auto;
+        aspect-ratio: 1;
+        border-radius: var(--keeco-radius-lg);
+        background: linear-gradient(to right, var(--sample-light) 50%, var(--sample-dark) 50%);
+        &::before,
+        &::after {
+          content: '';
+          position: absolute;
+          width: 22%;
+          height: 22%;
+          left: 10%;
+          background: center / contain no-repeat;
+        }
+        &::before {
+          top: 10%;
+          background-image: url('../../shared/assets/mobile/keeCo.png');
+        }
+        &::after {
+          bottom: 7%;
+          background-image: url('../../shared/assets/spectrum/project-24.svg');
+        }
+      }
+      .mobile-theme-sample {
+        position: absolute;
+        inset: 38% 10% 32%;
+        border-radius: var(--keeco-radius-sm);
+        background: color-mix(in srgb, var(--keeco-mobile-accent) 54%, var(--keeco-color-on-media));
+        &::before,
+        &::after {
+          content: '';
+          position: absolute;
+          left: 36%;
+          width: 46%;
+          height: 20%;
+          border-radius: var(--keeco-radius-pill);
+          background: var(--sample-ink);
+        }
+        &::before {
+          top: -68%;
+        }
+        &::after {
+          bottom: -60%;
+        }
+      }
+    }
+    .general-settings-card {
+      margin: 0;
+      border: 0;
+      padding: 0;
+      gap: 0;
+      background: transparent;
+      & > h2 {
+        display: flex;
+        align-items: center;
+        min-height: 53px;
+        color: var(--keeco-mobile-ink);
+        font-size: var(--keeco-mobile-section);
+        font-weight: var(--keeco-weight-bold);
+      }
+      .keeco-appearance-row-panel {
+        padding: 0;
+        border: 0;
+        &.pref-language {
+          order: 1;
+        }
+        &.pref-palette {
+          --pref-icon: url('../../shared/assets/spectrum/template-24.svg');
+        }
+        &.pref-font {
+          --pref-icon: url('../../shared/assets/spectrum/file-text-24.svg');
+        }
+        &.pref-size {
+          --pref-icon: url('../../shared/assets/spectrum/file-word-24.svg');
+        }
+        &:is(.pref-append, .pref-language) {
+          --pref-icon: url('../../shared/assets/spectrum/chat-24.svg');
+        }
+        &#settings-task-preferences {
+          --pref-icon: url('../../shared/assets/spectrum/shield-24.svg');
+        }
+        .keeco-settings-row {
+          grid-template-columns: minmax(0, 1fr) minmax(0, 49%);
+          align-items: center;
+          min-height: 61px;
+          gap: var(--keeco-space-2);
+          padding-block: 6px;
+        }
+        .keeco-settings-row-heading > label {
+          display: flex;
+          align-items: center;
+          font-size: var(--keeco-mobile-section);
+          line-height: 1.4;
+          overflow-wrap: anywhere;
+          color: var(--keeco-mobile-ink);
+          gap: var(--keeco-space-3);
+          &::before {
+            content: '';
+            flex: none;
+            width: 28px;
+            height: 28px;
+            background: var(--pref-icon, url('../../shared/assets/spectrum/settings-24.svg'))
+              center / contain no-repeat;
+          }
+        }
+        .keeco-appearance-select {
+          background: transparent;
+          min-height: 44px;
+          color: var(--keeco-mobile-secondary);
+          font-size: var(--keeco-mobile-label);
+          text-align: end;
+        }
+      }
+      @container appearance-settings (max-width: 288px) {
+        .keeco-appearance-row-panel .keeco-settings-row {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 0;
+        }
+      }
+    }
   }
 }

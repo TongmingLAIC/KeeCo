@@ -2,6 +2,8 @@ import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { useEffect, useRef, useState } from 'react';
+import { pollWhileVisible } from '@keeco/shared/hooks/pollWhileVisible';
+import { useQueryFocus } from '@keeco/shared/hooks/useQueryFocus';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
@@ -37,10 +39,11 @@ import {
 } from '@keeco/plugins/connections/client/peerConnectionFlow';
 import { SystemScanDialog } from '@keeco/plugins/connections/client/SystemScanDialog';
 import { nativeCodeScanner } from '../../shared/scan/codeScanner';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { ProfileUnifiedConnection } from './ProfileUnifiedConnection';
 import { AccountWorkContexts } from '@keeco/components/advanced/auth/AccountWorkContexts';
 import { AccountLoginMethods } from '@keeco/components/advanced/auth/AccountLoginMethods';
-import { nativeLinkSettings } from './ProfileDeviceConnections';
+import { starmapConnectionHref } from '@keeco/plugins/starmap/client';
 import './ConnectionCardPage.css';
 import { ConnectionVerification } from '@keeco/plugins/connections/client/ConnectionVerification';
 
@@ -144,13 +147,13 @@ export default function ConnectionCardPage() {
                   )}
                 </strong>
               </div>
-              <Link className="profile-action-link" to={nativeLinkSettings('device-link')}>
+              <Link className="profile-action-link" to={starmapConnectionHref('devices')}>
                 {interfaceCopy('管理设备')}
                 <ChevronRight size={15} aria-hidden />
               </Link>
             </div>
           </section>
-          {local && (
+          {local && !account.isError && (
             <section
               className="profile-card-enterprises profile-overview-card"
               aria-label={interfaceCopy('企业')}
@@ -160,7 +163,7 @@ export default function ConnectionCardPage() {
                   <Building2 size={19} aria-hidden />
                   {interfaceCopy('企业')}
                 </h2>
-                <Link className="profile-action-link" to={nativeLinkSettings('enterprise-link')}>
+                <Link className="profile-action-link" to={starmapConnectionHref('enterprise')}>
                   <Plus size={16} aria-hidden />
                   {interfaceCopy('连接企业')}
                 </Link>
@@ -198,8 +201,12 @@ export default function ConnectionCardPage() {
             <ContentState busy title={interfaceCopy('正在读取名片…')} />
           ) : account.isError ? (
             <>
-              <Alert type="error" title={interfaceCopy('名片暂不可用')} />
-              <Button variant="outlined" onClick={() => void account.refetch()}>
+              <Alert type="error" title={interfaceCopy('连接暂时无法加载')} />
+              <Button
+                variant="outlined"
+                loading={account.isFetching}
+                onClick={() => void account.refetch()}
+              >
                 {interfaceCopy('重试')}
               </Button>
             </>
@@ -248,11 +255,12 @@ function CurrentDeviceName() {
 function LocalConnectionCard({ account }: { account: AccountConnectionView }) {
   const client = useQueryClient();
   const [pairing, setPairing] = useState(false);
+  const focused = useQueryFocus();
   const status = useQuery({
     queryKey: ['local-peer-connections'],
     queryFn: () => peerCommand<PeerConnectionsStatus>('status'),
     retry: false,
-    refetchInterval: pairing ? 2000 : false
+    refetchInterval: pairing && focused ? 2000 : false
   });
   const [issued, setIssued] = useState<{ code: string; qrCode?: string; expiresAt: string } | null>(
     null
@@ -303,18 +311,20 @@ function LocalConnectionCard({ account }: { account: AccountConnectionView }) {
       setBusy(false);
     }
   };
+  const canHost = hostCapability('peerHosting') && !status.data?.clientOnly;
   const issue = () =>
     run(async () => {
+      if (!canHost) return;
       const ready = await preparePeerConnection();
       client.setQueryData(['local-peer-connections'], ready);
+      if (ready.clientOnly) return;
       baseline.current = new Set(ready.pairs.map((pair) => pair.id));
       setIssued(await peerCommand<{ code: string; qrCode?: string; expiresAt: string }>('invite'));
       await status.refetch();
     });
   useEffect(() => {
     if (!pairing) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
+    return pollWhileVisible(() => setNow(Date.now()), 1000);
   }, [pairing]);
   useEffect(() => {
     if (!issued || busy || error || renewed.current === issued.code) return;
@@ -347,6 +357,16 @@ function LocalConnectionCard({ account }: { account: AccountConnectionView }) {
       <StatusNotice as="p" tone="warning" role="status">
         {interfaceCopy('当前设备暂不支持安全配对。')}
       </StatusNotice>
+    );
+  if (!canHost)
+    return (
+      <p>
+        {interfaceCopy(
+          data.remoteAvailable
+            ? '使用蜂窝网络时，请在电脑上选择「不同网络连接」，再扫码或粘贴连接码。'
+            : '在另一台设备上打开 KeeCo 的「设备名片」，然后扫码或粘贴对方的连接码。'
+        )}
+      </p>
     );
   const requests = data.pairs.filter(
     (pair) => pair.direction === 'incoming' && pair.state === 'pending'

@@ -32,6 +32,8 @@ vi.mock('@keeco/shared/api', () => ({
 }));
 vi.mock('@keeco/plugins/speech/client/api/asrStream', () => ({
   fetchAsrPreference: async () => ({ mode: 'stream', configured: true }),
+  speechModelSelections: (models: { modelId: string }[]) =>
+    models.map((item) => ({ value: item.modelId })),
   fetchSpeechModels: mocks.speechModels
 }));
 vi.mock('../../../../packages/plugins/src/modules/meeting/client/runtime', () => {
@@ -910,4 +912,41 @@ it('keeps server access for a failed pre-disable save but releases devices on fo
     await expect(close()).resolves.toBeUndefined();
   });
   view.unmount();
+});
+
+it('rechecks native speech permissions before opening the microphone and retries with the updated catalog', async () => {
+  const carrier = await import('@keeco/shared/api/mobileNativeTransport');
+  const capture =
+    await import('../../../../packages/plugins/src/modules/speech/client/streamingSpeechCapture');
+  const native = vi.spyOn(carrier, 'hasMobileNativeCarrier').mockReturnValue(true);
+  const supported = vi.spyOn(capture, 'streamingSpeechCaptureSupported').mockReturnValue(true);
+  vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
+  vi.stubGlobal('indexedDB', {});
+  const locks = Object.getOwnPropertyDescriptor(navigator, 'locks');
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: {} });
+  const { result, unmount } = hook();
+  try {
+    await waitFor(() => expect(result.current.record?.sessionId).toBe('A'));
+    await act(() => result.current.start());
+    expect(result.current.startError).toContain('所选语音模型暂不可用');
+    expect(mocks.acquire).not.toHaveBeenCalled();
+    expect(mocks.command).not.toHaveBeenCalled();
+    mocks.speechModels.mockResolvedValue([{ modelId: 'test-speech-model' }]);
+    mocks.acquire.mockRejectedValueOnce(
+      new Error('request failed', { cause: new DOMException('Denied', 'NotAllowedError') })
+    );
+    await act(() => result.current.start());
+    expect(result.current.startError).toContain('允许 KeeCo 使用麦克风');
+    expect(mocks.command).not.toHaveBeenCalled();
+    await act(() => result.current.start());
+    expect(result.current.recording).toBe(true);
+    expect(mocks.captures).toHaveLength(1);
+    await act(() => result.current.stop('paused'));
+  } finally {
+    unmount();
+    if (locks) Object.defineProperty(navigator, 'locks', locks);
+    else Reflect.deleteProperty(navigator, 'locks');
+    supported.mockRestore();
+    native.mockRestore();
+  }
 });

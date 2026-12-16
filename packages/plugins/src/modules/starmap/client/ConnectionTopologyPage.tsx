@@ -1,21 +1,35 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, List, MousePointer2, Network } from 'lucide-react';
-import { useHref, useLinkClickHandler, useLocation, useNavigate } from 'react-router-dom';
+import { type ReactNode, useContext, useEffect, useId, useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft, List, MousePointer2, Network, RefreshCw } from 'lucide-react';
+import { useHref, useLinkClickHandler } from 'react-router-dom';
 import type {
   PeerConnectionsStatus,
   StarmapAgentDirectory,
   StarmapAgentGroup
 } from '@keeco/contracts';
-import { ContentState, IconButton, StatusNotice } from '@keeco/components/basic';
+import {
+  Button,
+  ContentState,
+  Drawer,
+  ListItemButton,
+  IconButton,
+  StatusNotice
+} from '@keeco/components/basic';
 import { ViewTabs } from '@keeco/components/basic/ViewTabs';
-import { PageHeader } from '@keeco/components/advanced/PageSkeletons';
+import {
+  ManagementScopeContext,
+  ManagementToolbarContext
+} from '@keeco/shared/auth/ManagementScopeContext';
+import { PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
+import { ConnectionActionPlacement } from '@keeco/components/advanced/market/PluginAccountRow';
 import { isResourceConnectionAvailable } from '@keeco/shared/api/accountResourceCatalog';
 import { apiRequest } from '@keeco/shared/api/client';
 import { useProtocolAgents } from '@keeco/shared/api/protocolAgents';
 import { useAccountConnection } from '@keeco/shared/hooks/useAccountConnection';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useHostStatus } from '@keeco/shared/host/useHostStatus';
+import { peerCommand } from '../../connections/client/peerConnectionFlow';
+import { usePeerRecovery } from '../../connections/client/usePeerRecovery';
 import { ConnectionTopologyGraph } from './ConnectionTopologyGraph';
 import {
   ConnectionTopologyDetails,
@@ -27,15 +41,34 @@ import {
   addTopologyAgentGroups,
   connectionTopology,
   topologyGroupNodeId,
+  topologyNodeKinds,
+  ungroupedAgents,
   type TopologyNode,
   type TopologySelection
 } from './connectionTopology';
 import { StarmapDirectory } from './StarmapDirectory';
 import { StarmapSearch, StarmapTrail, topologyTrail } from './StarmapNavigation';
-import { StarmapGroupEditor } from './StarmapGroupEditor';
+import { RemoveStarmapGroup, StarmapGroupEditor } from './StarmapGroupEditor';
 import { useStarmapAgentGroups } from './useStarmapAgentGroups';
-import { starmapMarketHref } from './index';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
+import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
+import {
+  ConnectionManagement,
+  useConnectionManagement
+} from '@keeco/plugins/connections/client/catalogDetail';
+import { useStarmapBack } from './marketRoute';
 import './ConnectionTopology.css';
+import { DeviceTopology } from './DeviceTopology';
+import { groupDirectoryMessage } from './starmapGroupDirectoryMessage';
+
+export function MobileConnectionManagement({ local }: { local: boolean }) {
+  const management = useConnectionManagement();
+  return (
+    <ConnectionActionPlacement.Provider value="standalone">
+      <ConnectionManagement local={local} {...management} />
+    </ConnectionActionPlacement.Provider>
+  );
+}
 
 function StarmapHeader({
   embedded,
@@ -45,16 +78,23 @@ function StarmapHeader({
   embedded: boolean;
   summary: string | undefined;
 }) {
-  const { state } = useLocation();
-  const back = state?.fromDevices ? '/profile/devices?view=topology' : starmapMarketHref;
-  const href = useHref(back);
-  const goBack = useLinkClickHandler(back);
-  const navigate = useNavigate();
+  const { path, replace, onBack } = useStarmapBack();
+  const href = useHref(path);
+  const goBack = useLinkClickHandler(path, { replace });
   const host = useHostStatus();
+  const compact = useMobileForm();
   return (
     <PageHeader
-      title={embedded ? null : copy('KeeCo 织星')}
-      back={embedded ? undefined : { onBack: () => navigate(back), label: copy('返回') }}
+      title={
+        embedded ? null : compact ? (
+          <span className="starmap-mobile-title" data-android={androidPresentation() || undefined}>
+            {copy('KeeCo 织星')}
+          </span>
+        ) : (
+          copy('KeeCo 织星')
+        )
+      }
+      back={embedded ? undefined : { onBack, label: copy('返回') }}
       leading={
         !embedded && (
           <IconButton
@@ -79,7 +119,9 @@ function StarmapHeader({
               {host.label}
             </span>
           )}
-          <StarmapConnectionActions {...props} />
+          <ConnectionActionPlacement.Provider value={compact && !embedded ? 'toolbar' : undefined}>
+            <StarmapConnectionActions {...props} />
+          </ConnectionActionPlacement.Provider>
         </>
       }
     />
@@ -88,20 +130,25 @@ function StarmapHeader({
 
 export default function ConnectionTopologyPage({
   local,
+  launch,
   workspace
 }: {
   local: boolean;
+  launch?: ReactNode;
   workspace?: 'page' | 'embedded';
 }) {
   const language = useInterfaceLanguage();
   const viewId = useId();
-  const [view, setView] = useState<'graph' | 'list'>('graph');
+  const scope = useContext(ManagementScopeContext);
+  const toolbar = useContext(ManagementToolbarContext);
+  const enterprise = !local && workspace === 'embedded' && Boolean(scope?.tenantId);
+  const [view, setView] = useState<'graph' | 'list'>(enterprise ? 'list' : 'graph');
   const [selection, select] = useState<TopologySelection | null>(null);
   const [inspectNode, setInspectNode] = useState(false);
   const edgeOrigin = useRef<string | undefined>(undefined);
   const [searchOpen, setSearchOpen] = useState(false);
   const [navigationRevision, revisit] = useState(0);
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const [opened, setExpanded] = useState<ReadonlySet<string>>();
   const [editor, setEditor] = useState<{ scope: string; group?: StarmapAgentGroup } | null>(null);
   const queryClient = useQueryClient();
   const surfaceRef = useRef<HTMLDivElement>(null);
@@ -121,10 +168,28 @@ export default function ConnectionTopologyPage({
     refetchInterval: (query) =>
       query.state.status === 'error' || query.state.data?.available === false ? 15000 : 5000
   });
+  usePeerRecovery(queryClient, local && !peer.isError ? peer.data : undefined, peer.refetch);
+  const check = useMutation({
+    mutationFn: (pairingId: string) => peerCommand('check-connection', { pairingId }),
+    networkMode: 'always',
+    onSettled: async () => {
+      await peer.refetch();
+    }
+  });
+  const refresh = useMutation({
+    networkMode: 'always',
+    mutationFn: () =>
+      Promise.all([
+        account.refetch(),
+        local && peer.refetch(),
+        workspace && local && protocolAgents.supported && protocolAgents.query.refetch()
+      ])
+  });
   const base = connectionTopology({
     local,
     account: account.isError ? undefined : account.data,
     peer: !local || peer.isError ? undefined : peer.data,
+    checking: check.isPending ? check.variables : undefined,
     ...(workspace && protocolAgents.supported && protocolAgents.query.isSuccess
       ? { registrations: protocolAgents.query.data }
       : {})
@@ -134,17 +199,28 @@ export default function ConnectionTopologyPage({
       ? account.data.connections.filter((connection) => connection.state !== 'revoked')
       : []
   );
-  const groups = useStarmapAgentGroups(base, supplySources, expanded, searchOpen);
+  const expanded = opened ?? new Set(enterprise ? [base.current.id] : []);
+  const groups = useStarmapAgentGroups(
+    base,
+    supplySources,
+    expanded,
+    searchOpen,
+    !workspace || enterprise
+  );
+  const ownDirectory = groups.own?.isSuccess ? groups.own.data : undefined;
   const { current, neighbors } = addTopologyAgentGroups(base, groups.directories);
+  if (enterprise && ownDirectory) neighbors.push(...ungroupedAgents(current.id, ownDirectory));
   const allNodes = [current, ...neighbors.map(({ node }) => node)];
   const allById = new Map(allNodes.map((node) => [node.id, node]));
-  const visible = neighbors.filter(
-    ({ node }) =>
-      (node.kind !== 'agent-group' && node.kind !== 'agent-member') ||
-      topologyTrail(node, allById)
-        .slice(0, -1)
-        .every((parent) => expanded.has(parent.id))
-  );
+  const visible = !workspace
+    ? neighbors
+    : neighbors.filter(
+        ({ node }) =>
+          (node.kind !== 'agent-group' && node.kind !== 'agent-member') ||
+          topologyTrail(node, allById)
+            .slice(0, -1)
+            .every((parent) => expanded.has(parent.id))
+      );
   const nodes = new Map(
     [current, ...visible.map(({ node }) => node)].map((node) => [node.id, node])
   );
@@ -157,7 +233,7 @@ export default function ConnectionTopologyPage({
       inspectorTrigger.current = document.activeElement as HTMLElement | null;
     if (mode !== 'toggle') revisit((revision) => revision + 1);
     if (node) {
-      setExpanded((previous) => {
+      setExpanded((previous = expanded) => {
         const next = new Set(previous);
         if (mode !== 'toggle')
           for (const parent of topologyTrail(node, allById).slice(0, -1)) next.add(parent.id);
@@ -183,6 +259,7 @@ export default function ConnectionTopologyPage({
     revisit((revision) => revision + 1);
   }
   function inspect(node: TopologyNode) {
+    if (!workspace) setExpanded(new Set(topologyTrail(node, allById).map((parent) => parent.id)));
     inspectorTrigger.current = document.activeElement as HTMLElement | null;
     select({ kind: 'node', id: node.id });
     setInspectNode(true);
@@ -219,7 +296,6 @@ export default function ConnectionTopologyPage({
     account.isError ||
     (local && peer.isError) ||
     (workspace && local && protocolAgents.supported && protocolAgents.query.isError);
-  const ownDirectory = groups.own?.isSuccess ? groups.own.data : undefined;
   const editableGroups = new Map(ownDirectory?.groups.map((group) => [group.id, group]));
   const editorScope = JSON.stringify(groups.queryKey);
   const currentSupply =
@@ -249,18 +325,26 @@ export default function ConnectionTopologyPage({
       </section>
     ) : undefined;
   const detailsNode = inspectNode ? selectedNode : undefined;
+  const detailChildren =
+    !workspace && detailsNode
+      ? neighbors.filter(({ node }) => node.parentId === detailsNode.id)
+      : [];
+  const detailMessage =
+    !workspace && detailsNode
+      ? groupDirectoryMessage(detailsNode, groups.states.get(detailsNode.id))
+      : undefined;
   const detailsOpen = Boolean(edge || detailsNode);
   useEffect(() => {
     if (detailsOpen)
       surfaceRef.current?.parentElement
         ?.querySelector<HTMLElement>('.connection-topology-details')
         ?.focus();
-  }, [detailsOpen]);
+  }, [detailsOpen, detailsNode?.id]);
   const nodeConnections = detailsNode
     ? visible
         .flatMap(({ edges }) => edges)
         .flatMap((link) => {
-          if (link.kind === 'group' || link.kind === 'member') return [];
+          if (!enterprise && (link.kind === 'group' || link.kind === 'member')) return [];
           if (link.source !== detailsNode.id && link.target !== detailsNode.id) return [];
           const other = nodes.get(link.source === detailsNode.id ? link.target : link.source)!;
           return [{ edge: link, other }];
@@ -286,6 +370,29 @@ export default function ConnectionTopologyPage({
     const group = editableGroups.get(node.groupId);
     if (group) return () => setEditor({ scope: editorScope, group });
   }
+
+  function removeGroup(id: string) {
+    queryClient.setQueryData<StarmapAgentDirectory>(
+      groups.queryKey,
+      (old) =>
+        old && {
+          ...old,
+          groups: old.groups.filter((item) => item.id !== id)
+        }
+    );
+    setEditor(null);
+    setInspectNode(false);
+    select({ kind: 'node', id: current.id });
+    void groups.own?.refetch();
+  }
+
+  const groupToEdit =
+    detailsNode?.kind === 'agent-group' &&
+    detailsNode.parentId === current.id &&
+    detailsNode.groupId &&
+    ownDirectory?.canManage
+      ? editableGroups.get(detailsNode.groupId)
+      : undefined;
 
   function closeDetails() {
     if (selection?.kind === 'edge') {
@@ -317,6 +424,132 @@ export default function ConnectionTopologyPage({
             0
           )
         });
+  const scopeName = (
+    <div className="connection-topology-fact-wide">
+      <dt>{copy('连接范围')}</dt>
+      <dd>{toolbar?.name || current.name}</dd>
+    </div>
+  );
+  const directoryCounts = (
+    <>
+      <div>
+        <dt>{copy('智能体群')}</dt>
+        <dd>{ownDirectory?.groups.length ?? '—'}</dd>
+      </div>
+      <div>
+        <dt>{copy('智能体')}</dt>
+        <dd>{ownDirectory?.candidates.length ?? '—'}</dd>
+      </div>
+    </>
+  );
+  const details =
+    selected && edge ? (
+      <ConnectionTopologyDetails
+        edge={edge}
+        check={check.mutate}
+        checking={check.isPending}
+        checkFailed={
+          check.isError &&
+          edge.kind === 'peer' &&
+          check.variables === edge.pair.id &&
+          (edge.phase !== 'connected' || Date.parse(edge.observedAt ?? '') < check.submittedAt)
+        }
+        links={selected.edges}
+        source={nodes.get(edge.source)!.name}
+        target={nodes.get(edge.target)!.name}
+        now={Math.max(Date.now(), Date.parse(peer.data?.observedAt ?? '') || 0)}
+        resources={
+          edgeSource && (
+            <EnterpriseSupply
+              key={edge.id}
+              sources={[edgeSource]}
+              recipient={current.name}
+              language={language}
+            />
+          )
+        }
+        select={(id) => select({ kind: 'edge', id })}
+        onClose={enterprise ? undefined : closeDetails}
+      />
+    ) : detailsNode ? (
+      <ConnectionTopologyNodeDetails
+        node={detailsNode}
+        related={
+          enterprise && detailsNode.id === current.id ? (
+            <dl className="connection-topology-card connection-topology-facts">
+              {scopeName}
+              {directoryCounts}
+            </dl>
+          ) : (
+            !workspace && (
+              <>
+                {detailMessage && <p role="status">{detailMessage}</p>}
+                {detailChildren.length > 0 && (
+                  <dl className="connection-topology-facts">
+                    <div>
+                      <dt>{copy(detailsNode.kind === 'agent-group' ? '成员' : '智能体群')}</dt>
+                      <dd>
+                        {detailChildren.map(({ node }) => (
+                          <ListItemButton
+                            className="device-topology-child"
+                            key={node.id}
+                            variant="cell"
+                            onClick={() => inspect(node)}
+                          >
+                            {node.name}
+                          </ListItemButton>
+                        ))}
+                      </dd>
+                    </div>
+                  </dl>
+                )}
+                {groupToEdit && (
+                  <dl className="connection-topology-facts">
+                    <div>
+                      <dt>{copy('群成员')}</dt>
+                      <dd>
+                        <Button inline onClick={editGroupAction(detailsNode)}>
+                          {copy('编辑智能体群')}
+                        </Button>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{copy('管理')}</dt>
+                      <dd>
+                        <RemoveStarmapGroup
+                          key={editorScope + groupToEdit.id + groupToEdit.version}
+                          original={groupToEdit}
+                          onRemoved={removeGroup}
+                        />
+                      </dd>
+                    </div>
+                  </dl>
+                )}
+              </>
+            )
+          )
+        }
+        parent={detailsNode.parentId ? nodes.get(detailsNode.parentId) : undefined}
+        connections={nodeConnections}
+        resources={
+          detailsNode.id === current.id
+            ? currentSupply
+            : nodeSources.length > 0 && (
+                <EnterpriseSupply
+                  key={detailsNode.id}
+                  sources={nodeSources}
+                  recipient={current.name}
+                  language={language}
+                />
+              )
+        }
+        onSelect={(id) => {
+          edgeOrigin.current = detailsNode.id;
+          select({ kind: 'edge', id });
+        }}
+        onClose={enterprise ? undefined : closeDetails}
+      />
+    ) : null;
   const content = (
     <section
       className="connection-topology"
@@ -330,9 +563,13 @@ export default function ConnectionTopologyPage({
         <StatusNotice tone="warning">{copy('设备连接暂不可用，请在设备管理中查看。')}</StatusNotice>
       )}
       <div
-        className="connection-topology-workspace"
+        className={
+          enterprise
+            ? 'connection-topology-workspace enterprise-detail-grid'
+            : 'connection-topology-workspace'
+        }
         data-view={view}
-        data-has-details={detailsOpen || undefined}
+        data-has-details={(!enterprise && detailsOpen) || undefined}
       >
         <div
           ref={surfaceRef}
@@ -341,14 +578,38 @@ export default function ConnectionTopologyPage({
           data-view={view}
         >
           <div className="starmap-canvas-toolbar">
-            <StarmapTrail
-              path={path}
-              canReset={Boolean(path.length || expanded.size || edge)}
-              visit={(node) => activate({ kind: 'node', id: node.id }, 'ancestor')}
-              reset={resetNetwork}
-            />
+            {workspace && !enterprise ? (
+              <StarmapTrail
+                path={path}
+                canReset={Boolean(path.length || expanded.size || edge)}
+                visit={(node) => activate({ kind: 'node', id: node.id }, 'ancestor')}
+                reset={resetNetwork}
+              />
+            ) : (
+              <ViewTabs
+                id={viewId}
+                panelId={viewId + '-panel'}
+                appearance="segmented"
+                value={view}
+                onChange={setView}
+                label={copy('连接视图')}
+                items={[
+                  { key: 'list', label: copy('列表') },
+                  { key: 'graph', label: copy(enterprise ? '链图' : '拓扑图') }
+                ]}
+              />
+            )}
             <div className="starmap-view-actions">
+              <IconButton
+                className="starmap-refresh"
+                icon={<RefreshCw size={16} aria-hidden />}
+                label={copy(refresh.isPending ? '正在刷新连接状态' : '刷新连接状态')}
+                aria-busy={refresh.isPending}
+                disabled={pending || refresh.isPending}
+                onClick={() => refresh.mutate()}
+              />
               <StarmapSearch
+                enterprise={enterprise}
                 byId={allById}
                 language={language}
                 open={searchOpen}
@@ -357,13 +618,17 @@ export default function ConnectionTopologyPage({
                   (state) => state === 'error' || state === 'partial'
                 )}
                 onOpenChange={setSearchOpen}
-                choose={(node) => activate({ kind: 'node', id: node.id }, 'locate')}
+                choose={(node) =>
+                  workspace ? activate({ kind: 'node', id: node.id }, 'locate') : inspect(node)
+                }
               />
-              {workspace && (
+              {launch}
+              {workspace && !enterprise && (
                 <ViewTabs
                   id={viewId}
                   panelId={viewId + '-panel'}
                   appearance="segmented"
+                  layout={workspace === 'page' ? 'toolbar' : 'default'}
                   value={view}
                   onChange={setView}
                   label={copy('连接视图')}
@@ -393,13 +658,10 @@ export default function ConnectionTopologyPage({
           </div>
           <div
             className="starmap-panel"
-            {...(workspace
-              ? {
-                  id: `${viewId}-panel`,
-                  role: 'tabpanel',
-                  'aria-labelledby': `${viewId}-${view}-tab`
-                }
-              : {})}
+            aria-busy={pending || refresh.isPending}
+            id={viewId + '-panel'}
+            role="tabpanel"
+            aria-labelledby={viewId + '-' + view + '-tab'}
           >
             {pending && !neighbors.length ? (
               <ContentState
@@ -407,8 +669,18 @@ export default function ConnectionTopologyPage({
                 busy
                 title={copy('正在读取连接…')}
               />
+            ) : !workspace ? (
+              <DeviceTopology
+                current={current}
+                neighbors={neighbors}
+                view={view}
+                local={local}
+                inspect={inspect}
+                create={editGroupAction(current)}
+              />
             ) : view === 'graph' ? (
               <ConnectionTopologyGraph
+                fitOverview={enterprise}
                 current={current}
                 neighbors={visible}
                 selection={selection}
@@ -431,7 +703,7 @@ export default function ConnectionTopologyPage({
                 onSelect={activate}
               />
             )}
-            {view === 'graph' && !pending && !expanded.size && !selection && (
+            {workspace && view === 'graph' && !pending && !expanded.size && !selection && (
               <p className="starmap-canvas-guide">
                 <MousePointer2 size={14} aria-hidden />
                 {copy('点开实体，查看其中的智能体群')}
@@ -439,50 +711,94 @@ export default function ConnectionTopologyPage({
             )}
           </div>
         </div>
-        {selected && edge ? (
-          <ConnectionTopologyDetails
-            edge={edge}
-            links={selected.edges}
-            source={nodes.get(edge.source)!.name}
-            target={nodes.get(edge.target)!.name}
-            now={Math.max(Date.now(), Date.parse(peer.data?.observedAt ?? '') || 0)}
-            resources={
-              edgeSource && (
-                <EnterpriseSupply
-                  key={edge.id}
-                  sources={[edgeSource]}
-                  recipient={current.name}
-                  language={language}
-                />
-              )
-            }
-            select={(id) => select({ kind: 'edge', id })}
-            onClose={closeDetails}
-          />
-        ) : detailsNode ? (
-          <ConnectionTopologyNodeDetails
-            node={detailsNode}
-            parent={detailsNode.parentId ? nodes.get(detailsNode.parentId) : undefined}
-            connections={nodeConnections}
-            resources={
-              detailsNode.id === current.id
-                ? currentSupply
-                : nodeSources.length > 0 && (
-                    <EnterpriseSupply
-                      key={detailsNode.id}
-                      sources={nodeSources}
-                      recipient={current.name}
-                      language={language}
-                    />
-                  )
-            }
-            onSelect={(id) => {
-              edgeOrigin.current = detailsNode.id;
-              select({ kind: 'edge', id });
-            }}
-            onClose={closeDetails}
-          />
-        ) : null}
+        {enterprise ? (
+          <>
+            <PagePanel title={location?.name ?? copy('连接信息')}>
+              <dl className="connection-topology-facts">
+                {scopeName}
+                {!location || location.id === current.id ? (
+                  directoryCounts
+                ) : (
+                  <>
+                    <div>
+                      <dt>{copy('节点类型')}</dt>
+                      <dd>{copy(topologyNodeKinds[location.kind])}</dd>
+                    </div>
+                    {location.kind === 'agent-group' && (
+                      <div>
+                        <dt>{copy('群成员')}</dt>
+                        <dd>{location.childCount}</dd>
+                      </div>
+                    )}
+                    {location.kind === 'agent-member' && (
+                      <div>
+                        <dt>{copy('所属群')}</dt>
+                        <dd>
+                          {location.parentId ? nodes.get(location.parentId)?.name : copy('未分组')}
+                        </dd>
+                      </div>
+                    )}
+                  </>
+                )}
+              </dl>
+              <div className="starmap-enterprise-actions">
+                <Button onClick={() => inspect(location ?? current)}>{copy('节点详情')}</Button>
+                {location?.kind === 'agent-group' && editGroupAction(location) && (
+                  <Button onClick={editGroupAction(location)}>{copy('编辑智能体群')}</Button>
+                )}
+                {location &&
+                  (location.kind === 'agent-member' || location.kind === 'agent-group') && (
+                    <Button
+                      type="link"
+                      onClick={() => {
+                        const edge = visible.find(({ node }) => node.id === location.id)?.edges[0];
+                        if (edge) activate({ kind: 'edge', id: edge.id });
+                      }}
+                    >
+                      {copy('关系详情')}
+                    </Button>
+                  )}
+              </div>
+            </PagePanel>
+            <Drawer
+              title={copy(edge ? '关系详情' : '节点详情')}
+              rootClassName="starmap-enterprise-details"
+              footer={
+                <div className="starmap-enterprise-actions">
+                  <Button type="primary" onClick={closeDetails}>
+                    {copy(edge ? '完成' : '返回织星')}
+                  </Button>
+                </div>
+              }
+              overlaySize="standard"
+              open={detailsOpen}
+              onClose={closeDetails}
+              destroyOnHidden
+            >
+              {edge && (
+                <dl className="connection-topology-facts">
+                  {scopeName}
+                  <div>
+                    <dt>{copy('来源节点')}</dt>
+                    <dd>{nodes.get(edge.source)?.name}</dd>
+                  </div>
+                  <div>
+                    <dt>{copy('目标节点')}</dt>
+                    <dd>{nodes.get(edge.target)?.name}</dd>
+                  </div>
+                </dl>
+              )}
+              {details}
+            </Drawer>
+          </>
+        ) : (
+          details
+        )}
+        {!workspace && detailsOpen && (
+          <Button type="primary" className="device-topology-action" onClick={closeDetails}>
+            {copy('返回链图')}
+          </Button>
+        )}
       </div>
       {editor?.scope === editorScope && ownDirectory?.canManage && (
         <StarmapGroupEditor
@@ -490,19 +806,7 @@ export default function ConnectionTopologyPage({
           candidates={ownDirectory.candidates}
           onClose={() => setEditor(null)}
           refresh={async () => (await groups.own?.refetch({ throwOnError: true }))?.data}
-          onRemoved={(id) => {
-            queryClient.setQueryData<StarmapAgentDirectory>(
-              groups.queryKey,
-              (old) =>
-                old && {
-                  ...old,
-                  groups: old.groups.filter((item) => item.id !== id)
-                }
-            );
-            setEditor(null);
-            select({ kind: 'node', id: current.id });
-            void groups.own?.refetch();
-          }}
+          onRemoved={removeGroup}
           onSaved={(group) => {
             queryClient.setQueryData<StarmapAgentDirectory>(
               groups.queryKey,
@@ -515,7 +819,7 @@ export default function ConnectionTopologyPage({
                 }
             );
             const id = topologyGroupNodeId(current.id, group.id);
-            setExpanded((previous) => new Set(previous).add(current.id).add(id));
+            setExpanded((previous = expanded) => new Set(previous).add(current.id).add(id));
             select({ kind: 'node', id });
             setInspectNode(false);
             revisit((revision) => revision + 1);

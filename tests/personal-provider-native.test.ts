@@ -131,6 +131,39 @@ async function fixture(scheduler?: FairScheduler) {
   };
 }
 
+async function messagesFixture(reuseProviderMetadata = true) {
+  const f = await fixture();
+  const nativeCall = createNativeModelCall({
+    store: f.store,
+    policy: f.policy,
+    credentials: f.credentials,
+    reuseProviderMetadata,
+    fetchImpl: fetch
+  });
+  const metadata = vi.fn(async () => Response.json({ max_tokens: 8192 }));
+  const messages = vi.fn(f.upstream.getMockImplementation()!);
+  const validateInput = vi.fn(async () => {});
+  const limits: number[] = [];
+  f.upstream.mockImplementation((url, init) => {
+    if (String(url).endsWith('/v1/models/glm-5.3')) return metadata();
+    limits.push(JSON.parse((init as RequestInit).body as string).max_tokens);
+    return messages(url, init);
+  });
+  const send = async (maxTokens?: number) => {
+    const result = await nativeCall({
+      ...f.actor,
+      modelIdentifier: 'zai/glm-5.3',
+      request: {
+        protocol: 'anthropic.messages',
+        validateInput,
+        body: { model: 'zai/glm-5.3', messages: [], max_tokens: maxTokens }
+      }
+    });
+    await new Response(result.body).text();
+  };
+  return { ...f, metadata, messages, validateInput, limits, send };
+}
+
 describe('personal provider native addresses', () => {
   it('correlates monthly admission errors with the real native trace and never sends upstream', async () => {
     const fixtureState = await fixture();
@@ -238,35 +271,70 @@ describe('personal provider native addresses', () => {
     });
   });
 
-  it('bounds a default Messages request by the selected upstream model metadata', async () => {
-    const f = await fixture();
-    const nativeCall = createNativeModelCall({
-      store: f.store,
-      policy: f.policy,
-      credentials: f.credentials,
-      fetchImpl: fetch
+  it('keeps per-call Messages lookups when metadata reuse is disabled', async () => {
+    const f = await messagesFixture(false);
+    await f.send();
+    await f.send();
+    expect(f.metadata).toHaveBeenCalledTimes(2);
+    expect(f.limits).toEqual([8192, 8192]);
+  });
+
+  it('reuses Messages metadata only for defaults and rechecks live membership on hits', async () => {
+    const f = await messagesFixture();
+    await f.send();
+    const validations = f.validateInput.mock.calls.length;
+    await f.send();
+    expect(f.validateInput).toHaveBeenCalledTimes(2 * validations);
+    await f.send(32768);
+    f.validateInput.mockImplementationOnce(async () => f.setSubjects([]));
+    await expect(f.send()).rejects.toMatchObject({ code: 'model_not_authorized' });
+    expect(f.metadata).toHaveBeenCalledTimes(1);
+    expect(f.limits).toEqual([8192, 8192, 32768]);
+  });
+
+  it('does not persist missing, invalid or failed capacity lookups', async () => {
+    const f = await messagesFixture();
+    f.metadata
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(Response.json({ max_tokens: 0 }))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }));
+    await f.send();
+    await f.send();
+    await expect(f.send()).rejects.toMatchObject({ status: 503 });
+    await f.send();
+    expect(f.metadata).toHaveBeenCalledTimes(4);
+    expect(f.limits).toEqual([25_600, 25_600, 8192]);
+  });
+
+  it('refuses credential rotation during lookup and refreshes the new connection', async () => {
+    const f = await messagesFixture();
+    f.metadata.mockImplementationOnce(async () => {
+      await f.service.updateProvider(f.actor, f.provider.id, { apiKey: 'rotated-secret' });
+      return Response.json({ max_tokens: 1024 });
     });
-    const respond = f.upstream.getMockImplementation()!;
-    f.upstream.mockImplementation((url, init) =>
-      String(url).endsWith('/v1/models/glm-5.3')
-        ? Promise.resolve(Response.json({ max_tokens: 8192 }))
-        : respond(url, init)
+    await expect(f.send()).rejects.toMatchObject({ code: 'model_revision_drift' });
+    await f.send();
+    expect(f.metadata).toHaveBeenCalledTimes(2);
+    expect(f.limits).toEqual([8192]);
+  });
+
+  it.each([true, false])('retains a correction only after a successful retry (%s)', async (ok) => {
+    const f = await messagesFixture();
+    f.messages.mockResolvedValueOnce(
+      Response.json(
+        { error: { code: '1210', message: 'max_tokens参数非法：限制数值范围[1,4096]' } },
+        { status: 400 }
+      )
     );
-    const result = await nativeCall({
-      ...f.actor,
-      modelIdentifier: 'zai/glm-5.3',
-      request: {
-        protocol: 'anthropic.messages',
-        body: { model: 'zai/glm-5.3', messages: [] }
-      }
-    });
-    await new Response(result.body).text();
-    expect(f.upstream.mock.calls.map(([url]) => String(url).split('/v1/').at(-1))).toEqual([
-      'models/glm-5.3',
-      'messages'
-    ]);
-    const [, init] = f.upstream.mock.calls[1]!;
-    expect(JSON.parse((init as RequestInit).body as string).max_tokens).toBe(8192);
+    if (ok) await f.send();
+    else {
+      f.messages.mockResolvedValueOnce(new Response(null, { status: 503 }));
+      await expect(f.send()).rejects.toMatchObject({ status: 503 });
+      f.metadata.mockResolvedValueOnce(Response.json({ max_tokens: 6144 }));
+    }
+    await f.send();
+    expect(f.metadata).toHaveBeenCalledTimes(ok ? 1 : 2);
+    expect(f.limits).toEqual([8192, 4096, ok ? 4096 : 6144]);
   });
 
   it('enforces key model/endpoint scopes and revocation before transmission', async () => {

@@ -69,17 +69,13 @@ export function OfficeSheetFunctionDialog({
             <div key={group.key} className="office-sheet-function-group">
               <p className="office-sheet-function-category">{interfaceCopy(group.label)}</p>
               {group.functions.map((fn) => (
-                <button
-                  key={fn.name}
-                  type="button"
-                  className="office-sheet-function-row"
-                  role="listitem"
-                  onClick={() => choose(fn)}
-                >
-                  <strong>{fn.name}</strong>
-                  <span>{interfaceCopy(fn.label)}</span>
-                  {fn.signature ? <code>{fn.signature}</code> : null}
-                </button>
+                <span key={fn.name} role="listitem">
+                  <Button size="small" type="text" onClick={() => choose(fn)}>
+                    <strong>{fn.name}</strong>
+                    <span>{interfaceCopy(fn.label)}</span>
+                    {fn.signature ? <code>{fn.signature}</code> : null}
+                  </Button>
+                </span>
               ))}
             </div>
           ))}

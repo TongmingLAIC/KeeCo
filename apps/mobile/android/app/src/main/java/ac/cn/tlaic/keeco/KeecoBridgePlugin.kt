@@ -520,14 +520,21 @@ class KeecoBridgePlugin : Plugin() {
                     // and every answer (sync or async) is posted through the
                     // SAME serialization on the UI thread.
                     val documentGeneration = currentFrameGeneration()
-                    val request = runCatching { org.json.JSONObject(raw) }.getOrNull()
                     val invokeTrusted = ac.cn.tlaic.keeco.trusted.TrustedHostHolder.captureInvoker()
-                    KeecoNativeBridge.handleMessage(raw, invokeTrusted) { response ->
+                    KeecoNativeBridge.handleMessage(raw, invokeTrusted, update = { action, respond ->
+                        KeecoAppUpdate.handle(activity, action, { documentGeneration == currentFrameGeneration() }, respond)
+                    }) { response ->
                         replyHandler.post {
-                            val outer = runCatching { org.json.JSONObject(response) }.getOrNull()
+                            // Only canonical native responses can carry transfer bookkeeping.
+                            // Never pre-filter the caller's JSON, which can contain escaped keys.
+                            val outer = if (response.contains("\"keeco.result-transfer\"") || response.contains("\"released\""))
+                                runCatching { org.json.JSONObject(response) }.getOrNull()
+                            else null
                             val result = outer?.optJSONObject("result")
-                            if (request?.optString("operation") == "result.release" && outer?.optString("kind") == "result" && result?.optBoolean("released", false) == true) {
-                                request.optJSONObject("payload")?.let { frameTransfers.forget(it.optString("transferId"), it.optString("sourceCallId")) }
+                            if (outer?.optString("kind") == "result" && result?.optBoolean("released", false) == true) {
+                                val request = runCatching { org.json.JSONObject(raw) }.getOrNull()
+                                if (request?.optString("operation") == "result.release")
+                                    request.optJSONObject("payload")?.let { frameTransfers.forget(it.optString("transferId"), it.optString("sourceCallId")) }
                             }
                             val descriptor = result?.takeIf { it.optString("kind") == "keeco.result-transfer" }
                             if (descriptor != null && !frameTransfers.observe(documentGeneration, descriptor.optString("transferId"), descriptor.optString("sourceCallId")) {

@@ -1,18 +1,54 @@
 apiVersion: keeco.dev/v1alpha1
 kind: Model
-metadata:
-  namespace: keeco
-  name: novita
-  version: 0.1.0
-  title: 'Novita AI'
+metadata: { namespace: keeco, name: novita, version: 0.2.0, title: 'Novita AI' }
 spec:
   credentials:
     api-key: { label: API Key, secret: true }
   endpoints:
     novita:
-      title: 'Novita AI'
-      baseUrl: https://api.novita.ai/openai/v1
-      credentialOptions: [api-key]
+      { title: 'Novita AI', baseUrl: https://api.novita.ai/openai/v1, credentialOptions: [api-key] }
+    minimax:
+      {
+        title: Novita · MiniMax Speech,
+        baseUrl: https://api.novita.ai/v3/minimax-en/v1,
+        credentialOptions: [api-key]
+      }
+    h3:
+      {
+        title: Novita · MiniMax H3,
+        baseUrl: https://api.novita.ai/v3/minimax-en/v2,
+        credentialOptions: [api-key]
+      }
+    fish:
+      {
+        title: Novita · Fish Audio,
+        baseUrl: https://api.novita.ai/v4beta,
+        credentialOptions: [api-key]
+      }
+    inworld:
+      {
+        title: Novita · Inworld TTS 2,
+        baseUrl: https://api.novita.ai/v3/inworld-tts-2/tts/v1,
+        credentialOptions: [api-key]
+      }
+    bland:
+      {
+        title: Novita · Bland BTTS,
+        baseUrl: https://api.novita.ai/v3/bland-tts/v2,
+        credentialOptions: [api-key]
+      }
+    decision:
+      {
+        title: Novita · AutoTrust JEV-27B-VL,
+        baseUrl: https://api.novita.ai/v3/autotrust/v1,
+        credentialOptions: [api-key]
+      }
+    web:
+      {
+        title: Novita · Exa / Tavily,
+        baseUrl: https://api.novita.ai/v3,
+        credentialOptions: [api-key]
+      }
   services:
     language:
       routes:
@@ -49,3 +85,531 @@ spec:
               - { id: openai/gpt-oss-120b, reasoning: true, contextLength: 131072 }
               - { id: google/gemma-4-31b-it, vision: true, reasoning: true, contextLength: 262144 }
               - { id: meta-llama/llama-3.1-8b-instruct, contextLength: 16384 }
+    embeddings:
+      routes:
+        embed:
+          endpoint: novita
+          protocol: openai.embeddings
+          operations: { model.embed: 1.0.0 }
+          discovery: { mode: manual }
+    rerank:
+      routes:
+        rank:
+          endpoint: novita
+          protocol: cohere.rerank
+          operations: { model.rerank: 1.0.0 }
+          discovery: { mode: manual }
+    image:
+      routes:
+        design:
+          endpoint: novita
+          protocol: openai.images.generations
+          operations: { model.image.generate: 1.0.0 }
+          discovery: { mode: manual }
+        layers:
+          endpoint: novita
+          protocol: openai.images.edits
+          operations: { model.image.edit: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            {
+              module: novita.js,
+              protocol: novita.layer,
+              path: /images/edits,
+              requestEncoding: multipart
+            }
+    video:
+      routes:
+        h3:
+          endpoint: h3
+          protocol: video.generations
+          operations: { model.video.generate: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            module: h3.js
+            protocol: h3.video
+            path: /video_generation
+            video: { statusPath: /query/video_generation }
+    audio:
+      routes:
+        minimax-tts:
+          endpoint: minimax
+          protocol: openai.audio.speech
+          operations: { model.audio.synthesize: 1.0.0 }
+          discovery: { mode: manual }
+          adapter: { module: voices.js, protocol: voices.minimax, path: /t2a_v2 }
+        minimax-asr:
+          endpoint: minimax
+          protocol: openai.audio.transcriptions
+          operations: { model.audio.transcribe: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            {
+              module: voices.js,
+              protocol: voices.asr,
+              path: /speech_to_text,
+              requestEncoding: multipart
+            }
+        fish-tts:
+          endpoint: fish
+          protocol: openai.audio.speech
+          operations: { model.audio.synthesize: 1.0.0 }
+          discovery: { mode: manual }
+          adapter: { module: voices.js, protocol: voices.fish, path: /txt2speech, binary: audio }
+        inworld-tts:
+          endpoint: inworld
+          protocol: openai.audio.speech
+          operations: { model.audio.synthesize: 1.0.0 }
+          discovery: { mode: manual }
+          adapter: { module: voices.js, protocol: voices.inworld, path: /voice }
+        bland-tts:
+          endpoint: bland
+          protocol: openai.audio.speech
+          operations: { model.audio.synthesize: 1.0.0 }
+          discovery: { mode: manual }
+          adapter: { module: voices.js, protocol: voices.bland, path: /tts, binary: audio }
+    extension:
+      routes:
+        completion:
+          endpoint: novita
+          protocol: model.extension
+          operations: { model.novita.completion: 1.0.0 }
+          discovery: { mode: manual }
+          adapter: { module: novita.js, protocol: novita.completion, path: /completions }
+          operationSchemas:
+            model.novita.completion:
+              description: 按给定前缀补全文本。
+              path: /completions
+              input:
+                type: object
+                additionalProperties: false
+                required: [prompt]
+                properties:
+                  prompt: { type: string, minLength: 1, maxLength: 1000000 }
+                  max_tokens: { type: integer, minimum: 1, maximum: 4096 }
+                  temperature: { type: number, minimum: 0, maximum: 2 }
+                  stop:
+                    type: array
+                    items: { type: string, minLength: 1, maxLength: 256 }
+                    minItems: 1
+                    maxItems: 4
+              output:
+                type: object
+                additionalProperties: false
+                required: [text]
+                properties:
+                  text: { type: string, maxLength: 300000 }
+        video-tools:
+          endpoint: h3
+          protocol: model.extension
+          operations:
+            {
+              model.novita.rewrite: 1.0.0,
+              model.novita.regenerate: 1.0.0,
+              model.novita.reference: 1.0.0
+            }
+          discovery: { mode: manual }
+          adapter:
+            module: h3.js
+            protocol: h3.tools
+            path: /h3_context_ir
+            poll: { path: /query/video_generation, method: GET, maxAttempts: 60, intervalMs: 10000 }
+          operationSchemas:
+            model.novita.rewrite:
+              description: 由 H3-Context-IR 结合文本和可选参考图编写视频提示词。
+              path: /h3_context_ir
+              input:
+                type: object
+                additionalProperties: false
+                required: [prompt]
+                properties:
+                  prompt: { type: string, minLength: 1, maxLength: 7000 }
+                  image:
+                    type: object
+                    additionalProperties: false
+                    required: [data, mediaType]
+                    properties:
+                      data: { type: string, minLength: 1, maxLength: 16000000 }
+                      mediaType: { type: string, minLength: 1, maxLength: 128 }
+                      name: { type: string, minLength: 1, maxLength: 200 }
+                  duration: { type: integer, minimum: 4, maximum: 15 }
+              output:
+                type: object
+                additionalProperties: false
+                required: [prompt]
+                properties:
+                  prompt: { type: string, minLength: 1, maxLength: 100000 }
+            model.novita.regenerate:
+              description: 用 MiniMax-H3 将自有的 768P 视频补生成 2K 版本。需提供原始提示词和带音轨的 MP4。
+              path: /video_regeneration
+              input:
+                type: object
+                additionalProperties: false
+                required: [prompt, file]
+                properties:
+                  prompt: { type: string, minLength: 1, maxLength: 7000 }
+                  file:
+                    type: object
+                    additionalProperties: false
+                    required: [data, mediaType]
+                    properties:
+                      data: { type: string, minLength: 1, maxLength: 16000000 }
+                      mediaType: { type: string, minLength: 1, maxLength: 128 }
+                      name: { type: string, minLength: 1, maxLength: 200 }
+              output:
+                type: object
+                additionalProperties: false
+                required: [url]
+                properties:
+                  url: { type: string, minLength: 1, maxLength: 8192 }
+            model.novita.reference:
+              description: 使用参考图、参考音频或参考视频生成视频，返回临时地址。
+              path: /video_generation
+              input:
+                type: object
+                additionalProperties: false
+                required: [prompt, duration]
+                properties:
+                  prompt: { type: string, minLength: 1, maxLength: 7000 }
+                  image:
+                    type: object
+                    additionalProperties: false
+                    required: [data, mediaType]
+                    properties:
+                      data: { type: string, minLength: 1, maxLength: 16000000 }
+                      mediaType: { type: string, minLength: 1, maxLength: 128 }
+                      name: { type: string, minLength: 1, maxLength: 200 }
+                  reference_audio:
+                    type: object
+                    additionalProperties: false
+                    required: [data, mediaType]
+                    properties:
+                      data: { type: string, minLength: 1, maxLength: 16000000 }
+                      mediaType: { type: string, minLength: 1, maxLength: 128 }
+                      name: { type: string, minLength: 1, maxLength: 200 }
+                  file:
+                    type: object
+                    additionalProperties: false
+                    required: [data, mediaType]
+                    properties:
+                      data: { type: string, minLength: 1, maxLength: 16000000 }
+                      mediaType: { type: string, minLength: 1, maxLength: 128 }
+                      name: { type: string, minLength: 1, maxLength: 200 }
+                  duration: { type: integer, minimum: 4, maximum: 15 }
+                  resolution: { type: string, enum: [768P, 480P, 2K] }
+                  ratio: { type: string, enum: [16:9, 9:16, 1:1, 3:4, 4:3, 21:9, adaptive] }
+              output:
+                type: object
+                additionalProperties: false
+                required: [url]
+                properties:
+                  url: { type: string, minLength: 1, maxLength: 8192 }
+        voice-tools:
+          endpoint: minimax
+          protocol: model.extension
+          operations: { model.novita.voice.design: 1.0.0, model.novita.speech.long: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            module: voices.js
+            protocol: voices.tools
+            path: /voice_design
+            poll:
+              {
+                path: /query/t2a_async_query_v2,
+                filePath: /files/retrieve,
+                method: GET,
+                query: task_id,
+                maxAttempts: 60,
+                intervalMs: 2000
+              }
+          operationSchemas:
+            model.novita.voice.design:
+              description: 由文本描述创建 MiniMax 音色，返回供应商音色 ID 与 Base64 试听音频。
+              path: /voice_design
+              input:
+                type: object
+                additionalProperties: false
+                required: [prompt, preview_text]
+                properties:
+                  prompt: { type: string, minLength: 1, maxLength: 1000 }
+                  preview_text: { type: string, minLength: 1, maxLength: 500 }
+              output:
+                type: object
+                additionalProperties: false
+                required: [voice_id, data]
+                properties:
+                  voice_id: { type: string, minLength: 1, maxLength: 256 }
+                  data: { type: string, minLength: 1, maxLength: 15000000 }
+            model.novita.speech.long:
+              description: 异步合成长文本，返回任务 ID、文件 ID 及临时下载链接。
+              path: /t2a_async_v2
+              input:
+                type: object
+                additionalProperties: false
+                required: [text, voice_id]
+                properties:
+                  text: { type: string, minLength: 1, maxLength: 100000 }
+                  voice_id: { type: string, minLength: 1, maxLength: 256 }
+                  speed: { type: number, minimum: 0.5, maximum: 2 }
+              output:
+                type: object
+                additionalProperties: false
+                required: [task_id, file_id, url]
+                properties:
+                  task_id: { type: string, minLength: 1, maxLength: 128 }
+                  file_id: { type: string, minLength: 1, maxLength: 128 }
+                  url: { type: string, minLength: 1, maxLength: 16384 }
+        web-tools:
+          endpoint: web
+          protocol: model.extension
+          operations:
+            model.novita.exa.search: 1.0.0
+            model.novita.exa.contents: 1.0.0
+            model.novita.exa.answer: 1.0.0
+            model.novita.tavily.search: 1.0.0
+            model.novita.tavily.extract: 1.0.0
+            model.novita.tavily.map: 1.0.0
+            model.novita.tavily.crawl: 1.0.0
+          discovery: { mode: manual }
+          adapter: { module: novita.js, protocol: novita.web, path: /exa/search }
+          operationSchemas:
+            model.novita.exa.search:
+              description: 用 Exa 搜索公开网页。
+              path: /exa/search
+              input:
+                type: object
+                additionalProperties: false
+                required: [query]
+                properties:
+                  query: { type: string, minLength: 1, maxLength: 4096 }
+                  limit: { type: integer, minimum: 1, maximum: 20 }
+              output:
+                type: object
+                additionalProperties: false
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [url]
+                      properties:
+                        url: { type: string, minLength: 1, maxLength: 8192 }
+                        title: { type: string, maxLength: 8000 }
+                        content: { type: string, maxLength: 1300000 }
+                    minItems: 0
+                    maxItems: 50
+            model.novita.exa.contents:
+              description: 用 Exa 获取公开网页内容。
+              path: /exa/contents
+              input:
+                type: object
+                additionalProperties: false
+                required: [urls]
+                properties:
+                  urls:
+                    type: array
+                    items: { type: string, minLength: 1, maxLength: 8192 }
+                    minItems: 1
+                    maxItems: 10
+              output:
+                type: object
+                additionalProperties: false
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [url]
+                      properties:
+                        url: { type: string, minLength: 1, maxLength: 8192 }
+                        title: { type: string, maxLength: 8000 }
+                        content: { type: string, maxLength: 1300000 }
+                    minItems: 0
+                    maxItems: 50
+            model.novita.exa.answer:
+              description: 用 Exa 回答问题并列出引用。
+              path: /exa/answer
+              input:
+                type: object
+                additionalProperties: false
+                required: [query]
+                properties:
+                  query: { type: string, minLength: 1, maxLength: 4096 }
+              output:
+                type: object
+                additionalProperties: false
+                required: [answer, citations]
+                properties:
+                  answer: { type: string, maxLength: 250000 }
+                  citations:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [url]
+                      properties:
+                        url: { type: string, minLength: 1, maxLength: 8192 }
+                        title: { type: string, maxLength: 8000 }
+                        content: { type: string, maxLength: 1300000 }
+                    minItems: 0
+                    maxItems: 50
+            model.novita.tavily.search:
+              description: 用 Tavily 搜索公开网页。
+              path: /tavily/search
+              input:
+                type: object
+                additionalProperties: false
+                required: [query]
+                properties:
+                  query: { type: string, minLength: 1, maxLength: 4096 }
+                  limit: { type: integer, minimum: 1, maximum: 20 }
+              output:
+                type: object
+                additionalProperties: false
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [url]
+                      properties:
+                        url: { type: string, minLength: 1, maxLength: 8192 }
+                        title: { type: string, maxLength: 8000 }
+                        content: { type: string, maxLength: 1300000 }
+                    minItems: 0
+                    maxItems: 50
+            model.novita.tavily.extract:
+              description: 由 Tavily 提取公开网页文本。
+              path: /tavily/extract
+              input:
+                type: object
+                additionalProperties: false
+                required: [urls]
+                properties:
+                  urls:
+                    type: array
+                    items: { type: string, minLength: 1, maxLength: 8192 }
+                    minItems: 1
+                    maxItems: 10
+              output:
+                type: object
+                additionalProperties: false
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [url]
+                      properties:
+                        url: { type: string, minLength: 1, maxLength: 8192 }
+                        title: { type: string, maxLength: 8000 }
+                        content: { type: string, maxLength: 1300000 }
+                    minItems: 0
+                    maxItems: 50
+            model.novita.tavily.map:
+              description: 由 Tavily 列出公开网站的页面链接。
+              path: /tavily/map
+              input:
+                type: object
+                additionalProperties: false
+                required: [url]
+                properties:
+                  url: { type: string, minLength: 1, maxLength: 8192 }
+                  limit: { type: integer, minimum: 1, maximum: 20 }
+              output:
+                type: object
+                additionalProperties: false
+                required: [urls]
+                properties:
+                  urls:
+                    type: array
+                    items: { type: string, minLength: 1, maxLength: 8192 }
+                    minItems: 0
+                    maxItems: 20
+            model.novita.tavily.crawl:
+              description: 由 Tavily 读取公开网站页面的文本。
+              path: /tavily/crawl
+              input:
+                type: object
+                additionalProperties: false
+                required: [url]
+                properties:
+                  url: { type: string, minLength: 1, maxLength: 8192 }
+                  limit: { type: integer, minimum: 1, maximum: 20 }
+              output:
+                type: object
+                additionalProperties: false
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [url]
+                      properties:
+                        url: { type: string, minLength: 1, maxLength: 8192 }
+                        title: { type: string, maxLength: 8000 }
+                        content: { type: string, maxLength: 1300000 }
+                    minItems: 0
+                    maxItems: 50
+        decide:
+          endpoint: decision
+          protocol: model.extension
+          operations: { model.novita.decide: 1.0.0 }
+          discovery: { mode: manual }
+          adapter: { module: novita.js, protocol: novita.decision, path: /decide }
+          operationSchemas:
+            model.novita.decide:
+              description: 让 JEV-27B-VL 根据文字和可选图片做是非题、评分或单项选择。
+              path: /decide
+              input:
+                type: object
+                additionalProperties: false
+                required: [kind, question]
+                properties:
+                  state: { type: string, minLength: 1, maxLength: 1000000 }
+                  image:
+                    type: object
+                    additionalProperties: false
+                    required: [data, mediaType]
+                    properties:
+                      data: { type: string, minLength: 1, maxLength: 16000000 }
+                      mediaType: { type: string, minLength: 1, maxLength: 128 }
+                      name: { type: string, minLength: 1, maxLength: 200 }
+                  kind: { type: string, enum: [noul, score, choice] }
+                  question: { type: string, minLength: 1, maxLength: 16000 }
+                  options:
+                    type: array
+                    items: { type: string, minLength: 1, maxLength: 1024 }
+                    minItems: 2
+                    maxItems: 256
+                  thinking: { type: string, enum: [off, auto, on] }
+                  threshold: { type: number, minimum: 0, maximum: 1 }
+                  reasoning_effort: { type: string, enum: [xhigh, medium, low] }
+                  think_budget: { type: integer, minimum: 1, maximum: 32000 }
+              output:
+                type: object
+                additionalProperties: false
+                required: [choice, choice_index, options, probabilities]
+                properties:
+                  choice: { type: string, minLength: 1, maxLength: 1024 }
+                  choice_index: { type: integer, minimum: 0, maximum: 255 }
+                  options:
+                    type: array
+                    items: { type: string, minLength: 1, maxLength: 1024 }
+                    minItems: 2
+                    maxItems: 256
+                  probabilities:
+                    type: array
+                    items: { type: number, minimum: 0, maximum: 1 }
+                    minItems: 2
+                    maxItems: 256

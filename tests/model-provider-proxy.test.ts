@@ -1,6 +1,10 @@
+import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, expect, it, vi } from 'vitest';
+import { InMemoryModelCatalogStore } from '../packages/model-gateway/src/catalog/memory.js';
+import { ProviderConnections } from '../packages/model-gateway/src/provider-connections.js';
+import { providerTransports } from '../packages/model-gateway/src/provider-scope.js';
 // Import from source rather than the built package: this test introduces the
 // new configuredProxyForUrl export in the same change, so a stale dist would
 // otherwise hide it and fail with "configuredProxyForUrl is not a function".
@@ -11,6 +15,44 @@ import {
 const cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
+});
+
+it('retires old proxy routes and idle connections without interrupting active responses', () => {
+  vi.useFakeTimers();
+  const pool = new ProviderConnections();
+  try {
+    const scope = {
+      catalog: new InMemoryModelCatalogStore(),
+      partition: 'owner',
+      revision: 'current',
+      revalidate: async () => true
+    };
+    const url = new URL('https://provider.example/v1');
+    const acquire = (port: number, generation = 0) =>
+      pool.acquire(scope, url, 'http://127.0.0.1:' + port, undefined, generation);
+    const first = acquire(8001);
+    first.release(true);
+    const second = acquire(8001);
+    expect(second.agent).toBe(first.agent);
+    assert(second.agent);
+    const retired = vi.spyOn(second.agent, 'destroy');
+    const switched = acquire(8002);
+    expect(switched.agent).not.toBe(second.agent);
+    expect(retired).not.toHaveBeenCalled();
+    second.release(true);
+    expect(retired).toHaveBeenCalledOnce();
+    switched.release(true);
+    const refreshed = acquire(8002, 1);
+    expect(refreshed.agent).not.toBe(switched.agent);
+    refreshed.release(true);
+    vi.advanceTimersByTime(15_000);
+    const next = acquire(8002, 1);
+    expect(next.agent).not.toBe(refreshed.agent);
+    next.release(true);
+  } finally {
+    pool.close();
+    vi.useRealTimers();
+  }
 });
 
 it('uses a trusted personal HTTPS proxy without resolving a virtual origin IP or retrying direct', async () => {
@@ -77,6 +119,51 @@ it('cancels a stalled host proxy lookup before a request is dispatched', async (
   const result = transport('https://provider.example/', { signal: controller.signal });
   controller.abort();
   await expect(result).rejects.toMatchObject({ name: 'AbortError' });
+});
+
+it('rejects unstable proxy decisions before connecting or falling back to DNS', async () => {
+  let generation = 0;
+  const resolve = vi.fn(async () => []);
+  const transport = createModelProviderFetch({
+    allowPrivate: true,
+    resolve: resolve as never,
+    systemProxyGeneration: () => generation,
+    systemProxy: async () => {
+      generation++;
+      return null;
+    }
+  });
+  await expect(transport('https://provider.example/')).rejects.toMatchObject({
+    code: 'provider_permission_denied',
+    dispatched: false
+  });
+  expect(generation).toBe(2);
+  expect(resolve).not.toHaveBeenCalled();
+});
+
+it('cancels an outstanding authorization check as unsent without changing the abort reason', async () => {
+  const controller = new AbortController();
+  const transport = createModelProviderFetch({
+    allowPrivate: true,
+    reuseModelTransport: true,
+    resolve: (async () => [{ address: '127.0.0.1', family: 4 }]) as never
+  });
+  const send = providerTransports.get(transport)!({
+    catalog: new InMemoryModelCatalogStore(),
+    partition: 'owner',
+    revision: 'current',
+    revalidate: async () => {
+      controller.abort();
+      return new Promise<boolean>(() => {});
+    }
+  });
+  await expect(
+    send('http://fixture.example/', { signal: controller.signal })
+  ).rejects.toMatchObject({
+    name: 'AbortError',
+    dispatched: false
+  });
+  expect(controller.signal.reason).not.toHaveProperty('dispatched');
 });
 
 it('routes a headless personal host through its configured proxy when no desktop channel exists', async () => {

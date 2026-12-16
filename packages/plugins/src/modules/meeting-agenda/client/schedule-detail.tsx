@@ -1,3 +1,6 @@
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
+import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
+import { AddToPhoneCalendar } from './mobile-agenda';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useRef, useState } from 'react';
@@ -25,6 +28,7 @@ export function ScheduleDetail({
   due,
   busy,
   canOpenSession,
+  canAddToPhone = false,
   sessionDisabled = false,
   onClose,
   onEdit,
@@ -37,6 +41,7 @@ export function ScheduleDetail({
   due: boolean;
   busy: boolean;
   canOpenSession: boolean;
+  canAddToPhone?: boolean;
   sessionDisabled?: boolean;
   onClose: () => void;
   onEdit: () => void;
@@ -58,6 +63,17 @@ export function ScheduleDetail({
   const deleteKey = useRef(createClientIdempotencyKey('agenda-delete'));
   const local = source?.provider === 'keeco';
   const locked = busy || working;
+  const mobile = useMobileForm();
+  const edit = (
+    <Button
+      type="primary"
+      mobileAction={mobile ? 'primary' : undefined}
+      disabled={locked || event.status === 'cancelled'}
+      onClick={onEdit}
+    >
+      {interfaceCopy('编辑')}
+    </Button>
+  );
   async function remove(scope?: AgendaSeriesScope) {
     if (locked) return;
     setWorking(true);
@@ -106,18 +122,19 @@ export function ScheduleDetail({
         open
         title={interfaceCopy('日程详情')}
         overlaySize="form"
+        rootClassName={mobile ? 'mobile-agenda-detail' : undefined}
+        classNames={mobile ? { body: 'mobile-agenda-detail-body' } : {}}
+        footer={mobile ? <div className="mobile-agenda-actions">{edit}</div> : undefined}
         onClose={() => !locked && onClose()}
       >
         <div className="keeco-agenda-detail">
-          <h2>{event.title}</h2>
+          <h2>
+            {mobile && <SpectrumIcon name="calendar" size={36} fitArtwork aria-hidden />}
+            {event.title}
+          </h2>
           <div className="keeco-agenda-detail-actions">
-            <Button
-              type="primary"
-              disabled={locked || event.status === 'cancelled'}
-              onClick={onEdit}
-            >
-              {interfaceCopy('编辑')}
-            </Button>
+            {!mobile && edit}
+            {mobile && canAddToPhone && <AddToPhoneCalendar event={event} disabled={locked} />}
             {canOpenSession && (
               <Button
                 variant="outlined"
@@ -137,31 +154,46 @@ export function ScheduleDetail({
                 assertActive={meeting.assertActive}
               />
             )}
-            <Dropdown
-              menu={{
-                items: [
-                  {
-                    key: 'dismiss',
-                    label: interfaceCopy('10 分钟后提醒'),
-                    disabled: !due || locked
-                  },
-                  {
-                    key: 'cancel',
-                    label: interfaceCopy('取消日程'),
-                    danger: true,
-                    disabled: !local || locked || event.status === 'cancelled'
+            {mobile ? (
+              <>
+                {due && (
+                  <Button disabled={locked} onClick={() => void dismiss()}>
+                    {interfaceCopy('10 分钟后提醒')}
+                  </Button>
+                )}
+                {local && event.status !== 'cancelled' && (
+                  <Button type="text" disabled={locked} onClick={() => setConfirm(true)}>
+                    {interfaceCopy('取消日程')}
+                  </Button>
+                )}
+              </>
+            ) : (
+              <Dropdown
+                menu={{
+                  items: [
+                    {
+                      key: 'dismiss',
+                      label: interfaceCopy('10 分钟后提醒'),
+                      disabled: !due || locked
+                    },
+                    {
+                      key: 'cancel',
+                      label: interfaceCopy('取消日程'),
+                      danger: true,
+                      disabled: !local || locked || event.status === 'cancelled'
+                    }
+                  ],
+                  onClick: ({ key }) => {
+                    if (key === 'dismiss') void dismiss();
+                    if (key === 'cancel') setConfirm(true);
                   }
-                ],
-                onClick: ({ key }) => {
-                  if (key === 'dismiss') void dismiss();
-                  if (key === 'cancel') setConfirm(true);
-                }
-              }}
-            >
-              <Button aria-label={interfaceCopy('更多')} disabled={locked}>
-                ···
-              </Button>
-            </Dropdown>
+                }}
+              >
+                <Button aria-label={interfaceCopy('更多')} disabled={locked}>
+                  ···
+                </Button>
+              </Dropdown>
+            )}
           </div>
           <dl className="keeco-agenda-properties">
             <div>

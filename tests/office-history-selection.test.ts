@@ -33,10 +33,13 @@ it.each([
   ['a whole-document run', []],
   ['a selection of a later revision', [selection]],
   ['a selection of another document', [{ ...selection, documentId: 'other' }]]
-] as const)('reads whole-document history from %s', async (_name, current) => {
-  const f = await world(structuredClone(current) as ReviewScope[]);
-  expect(await f.access(f.run, [f.evidence])).toEqual([true]);
-});
+] satisfies [string, ReviewScope[]][])(
+  'reads whole-document history from %s',
+  async (_name, current) => {
+    const f = await world(current);
+    expect(await f.access(f.run, [f.evidence])).toEqual([true]);
+  }
+);
 
 it('refuses history under a selection once the revision belongs to someone else', async () => {
   const f = await world([selection]);

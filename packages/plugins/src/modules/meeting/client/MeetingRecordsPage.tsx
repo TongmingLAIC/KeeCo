@@ -1,7 +1,9 @@
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
+import { MobileMeetingRecords } from './MobileMeetingRecords';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './MeetingRecordsPage.css';
-import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
+import { Mic, ChevronRight } from 'lucide-react';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useRef } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
@@ -14,6 +16,7 @@ import { queryErrorPresentation } from '@keeco/components/basic/QueryState';
 import { useAuth } from '@keeco/shared/auth';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
+import { useRecordHomeWorkspace } from '@keeco/shared/systemAppearance/homeRecentUsage';
 import { listProjects } from '@keeco/plugins/projects/client/projectApi';
 
 function dateBoundary(value: string, nextDay = false): string | undefined {
@@ -28,6 +31,7 @@ function dateBoundary(value: string, nextDay = false): string | undefined {
 export default function MeetingRecordsPage() {
   useInterfaceLanguage();
   const { user } = useAuth();
+  const mobile = useMobileForm();
   const [params, setParams] = useSearchParams();
   const pendingParams = useRef(new URLSearchParams(params));
   const projectId = params.get('projectId') || undefined;
@@ -86,58 +90,78 @@ export default function MeetingRecordsPage() {
     enabled: !!user && !invalidDates,
     retry: false
   });
+  useRecordHomeWorkspace(user, 'meeting-records', !invalidDates && query.isSuccess);
   const items = invalidDates ? [] : (query.data?.pages.flatMap((page) => page.items) ?? []);
+  const filters = (
+    <div className="meeting-records-filters">
+      {!mobile && <h1>{interfaceCopy('会议记录')}</h1>}
+      <label>
+        <span>{interfaceCopy('项目')}</span>
+        <Select
+          aria-label={interfaceCopy('筛选会议项目')}
+          value={projectId ?? ''}
+          loading={projects.isPending}
+          showSearch
+          optionFilterProp="label"
+          options={[
+            { value: '', label: interfaceCopy('全部项目') },
+            { value: 'none', label: interfaceCopy('未归入项目') },
+            ...projectOptions
+          ]}
+          onChange={(value) => setFilter('projectId', value)}
+        />
+      </label>
+      <label>
+        <span>{interfaceCopy('开始日期')}</span>
+        <Input
+          type="date"
+          aria-label={interfaceCopy('开始日期')}
+          value={fromDate}
+          max={untilDate || undefined}
+          onChange={(event) => setFilter('from', event.target.value)}
+        />
+      </label>
+      <label>
+        <span>{interfaceCopy('结束日期')}</span>
+        <Input
+          type="date"
+          aria-label={interfaceCopy('结束日期')}
+          value={untilDate}
+          min={fromDate || undefined}
+          onChange={(event) => setFilter('until', event.target.value)}
+        />
+      </label>
+      {(projectId || fromDate || untilDate) && (
+        <Button
+          type="text"
+          onClick={() => {
+            pendingParams.current = new URLSearchParams();
+            setParams({}, { replace: true });
+          }}
+        >
+          {interfaceCopy('清除筛选')}
+        </Button>
+      )}
+    </div>
+  );
   return (
-    <section className="meeting-records-page" aria-label={interfaceCopy('会议记录')}>
-      <div className="meeting-records-filters">
-        <label>
-          <span>{interfaceCopy('项目')}</span>
-          <Select
-            aria-label={interfaceCopy('筛选会议项目')}
-            value={projectId ?? ''}
-            loading={projects.isPending}
-            showSearch
-            optionFilterProp="label"
-            options={[
-              { value: '', label: interfaceCopy('全部项目') },
-              { value: 'none', label: interfaceCopy('未归入项目') },
-              ...projectOptions
-            ]}
-            onChange={(value) => setFilter('projectId', value)}
-          />
-        </label>
-        <label>
-          <span>{interfaceCopy('开始日期')}</span>
-          <Input
-            type="date"
-            aria-label={interfaceCopy('开始日期')}
-            value={fromDate}
-            max={untilDate || undefined}
-            onChange={(event) => setFilter('from', event.target.value)}
-          />
-        </label>
-        <label>
-          <span>{interfaceCopy('结束日期')}</span>
-          <Input
-            type="date"
-            aria-label={interfaceCopy('结束日期')}
-            value={untilDate}
-            min={fromDate || undefined}
-            onChange={(event) => setFilter('until', event.target.value)}
-          />
-        </label>
-        {(projectId || fromDate || untilDate) && (
-          <Button
-            type="text"
-            onClick={() => {
-              pendingParams.current = new URLSearchParams();
-              setParams({}, { replace: true });
-            }}
-          >
-            {interfaceCopy('清除筛选')}
-          </Button>
-        )}
-      </div>
+    <section
+      className="meeting-records-page"
+      data-mobile={mobile}
+      aria-label={interfaceCopy('会议记录')}
+    >
+      {mobile ? (
+        <MobileMeetingRecords
+          key={JSON.stringify([authSubjectId(user), user?.tenantId])}
+          canOpenAgenda={!user?.unavailableFeatures?.includes('meetingAgenda')}
+          filters={filters}
+          invalidDates={invalidDates}
+          filtered={!!(projectId || fromDate || untilDate)}
+          project={projects.data?.projects.find((item) => item.id === projectId)}
+        />
+      ) : (
+        filters
+      )}
       {invalidDates && (
         <StatusNotice as="p" tone="error" role="alert">
           {interfaceCopy('请选择有效的日期范围。')}
@@ -170,12 +194,9 @@ export default function MeetingRecordsPage() {
         {items.map((item) => (
           <li key={item.sessionId}>
             <Link to={`/session/${encodeURIComponent(item.sessionId)}?meeting=1`}>
-              <spectrumIcons.meeting size={24} aria-hidden />
+              <Mic className="meeting-record-icon" size={20} aria-hidden />
               <span className="meeting-record-copy">
                 <strong>{item.title}</strong>
-                <time dateTime={item.createdAt}>
-                  {new Date(item.createdAt).toLocaleString(interfaceLocale())}
-                </time>
                 {item.projectId &&
                   projects.data?.projects.find((project) => project.id === item.projectId)
                     ?.name && (
@@ -192,7 +213,11 @@ export default function MeetingRecordsPage() {
                   </StatusNotice>
                 )}
               </span>
+              <time dateTime={item.createdAt}>
+                {new Date(item.createdAt).toLocaleString(interfaceLocale())}
+              </time>
               <ProductStatus domain="meeting" value={item.status} />
+              <ChevronRight size={16} aria-hidden />
             </Link>
           </li>
         ))}

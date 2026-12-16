@@ -72,6 +72,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       const employee = await cloudAccount('desktop-employee', 'member', tenantId);
       const admin = await cloudAccount('desktop-reviewer', 'tenant_admin', tenantId);
       const outsider = await cloudAccount('other-employee', 'member', otherTenantId);
+      await world.installConsole(tenantId);
       const activated = await app.inject({
         method: 'POST',
         url: '/api/v1/auth/management-session',

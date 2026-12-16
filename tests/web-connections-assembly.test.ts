@@ -3,9 +3,12 @@ import { configSchema, type AppConfig } from '@keeco/config';
 import type { createPool } from '@keeco/storage';
 import {
   assembleConnectionsPlane,
-  assembleConnectorProviders
+  assembleConnectorProviders,
+  type ConnectorProvidersDeps
 } from '../apps/api/src/composition/web/connections-assembly.js';
+import { PluginUnavailableError } from '../apps/api/src/plugin-errors.js';
 import type { PlatformRuntime } from '../apps/api/src/runtime.js';
+import { webFeishuInstallation } from '../apps/api/src/web-feishu-installation.js';
 
 type Pool = ReturnType<typeof createPool>;
 
@@ -24,7 +27,11 @@ function fakePool(rows: Array<Record<string, unknown>> = []) {
 
 const testConfig: AppConfig = configSchema.parse({ logging: { level: 'silent' } });
 
-function harness(overrides: { pool: Pool | null; credentials?: boolean }) {
+function harness(overrides: {
+  pool: Pool | null;
+  credentials?: boolean;
+  standardPlugins?: boolean;
+}) {
   const mounted: string[] = [];
   const mountAllNames: string[][] = [];
   const context: Record<string, unknown> = {
@@ -51,6 +58,7 @@ function harness(overrides: { pool: Pool | null; credentials?: boolean }) {
   const planeDeps = {
     pool: overrides.pool,
     runtime,
+    standardPluginsAvailable: !!overrides.standardPlugins,
     secretsBox: null,
     nativePluginAdmission: null,
     deviceTrustForPrincipal: deviceTrustForPrincipal as never,
@@ -63,7 +71,7 @@ function harness(overrides: { pool: Pool | null; credentials?: boolean }) {
     runtimePluginControls: null,
     accountIdentity: overrides.credentials ? ({ resolve: async () => null } as never) : null
   };
-  const providerDeps = {
+  const providerDeps: ConnectorProvidersDeps = {
     pool: overrides.pool,
     runtime,
     config: testConfig,
@@ -73,7 +81,11 @@ function harness(overrides: { pool: Pool | null; credentials?: boolean }) {
     repositoryHosting: undefined,
     feishuChannel: undefined,
     secretsBox: null,
-    captureFeishu: async () => null,
+    captureFeishu: overrides.pool
+      ? webFeishuInstallation(overrides.pool, 'fixture-feishu', () => false)
+      : async () => {
+          throw new PluginUnavailableError('飞书');
+        },
     runtimePluginControls: null,
     runStore: {} as never,
     runActorActive: async () => true,
@@ -119,9 +131,16 @@ describe('assembleConnectionsPlane', () => {
     expect(h.mounted).toEqual([]);
   });
 
-  it('mounts the connections host, auth methods and device link with credentials', async () => {
+  it('keeps Starmap available without a device connector when credentials are absent', async () => {
     const { pool } = fakePool([{ id: 'node-1' }]);
-    const h = harness({ pool, credentials: true });
+    const h = harness({ pool, standardPlugins: true });
+    await h.plane();
+    expect(h.mounted).toEqual(['@keeco/plugins/starmap']);
+  });
+
+  it('mounts Starmap once after the connections host and auth methods', async () => {
+    const { pool } = fakePool([{ id: 'node-1' }]);
+    const h = harness({ pool, credentials: true, standardPlugins: true });
     await h.plane();
     expect(h.mounted).toEqual([
       '@keeco/identity/authorization',
@@ -133,7 +152,7 @@ describe('assembleConnectionsPlane', () => {
       '@keeco/connections/auth-secret-input',
       '@keeco/connections/auth-mcp',
       '@keeco/connections/tools',
-      '@keeco/plugins/device-link'
+      '@keeco/plugins/starmap'
     ]);
   });
 });

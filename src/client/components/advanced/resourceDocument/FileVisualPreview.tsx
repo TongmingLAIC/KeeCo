@@ -1,3 +1,4 @@
+import { fileReadFailure, type FileAccessFailure } from '@keeco/shared/domain/fileAccess';
 import { OfficePreviewContext } from '@keeco/shared/pluginUI/officePreview';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
@@ -27,6 +28,7 @@ export function FileVisualPreview({
   sizeBytes,
   loadBlob,
   onFailure,
+  onRead,
   mode: requestedMode,
   controls = true
 }: {
@@ -36,7 +38,8 @@ export function FileVisualPreview({
   mediaType: string;
   sizeBytes?: number | undefined;
   loadBlob: (signal: AbortSignal) => Promise<Blob>;
-  onFailure?: (message: string) => void;
+  onFailure?: (message: string, access?: FileAccessFailure) => void;
+  onRead?: (() => void) | undefined;
   mode?: 'preview' | 'source';
   controls?: boolean;
 }) {
@@ -63,10 +66,14 @@ export function FileVisualPreview({
     identity: object;
     content?: { url?: string; text?: string; bytes?: Uint8Array };
     error?: string;
+    access?: FileAccessFailure | undefined;
     renderFailure?: boolean;
   }>();
   const current = state?.identity === identity ? state : undefined;
   const content = current?.content;
+  useEffect(() => {
+    if (content) onRead?.();
+  }, [content, onRead]);
   useEffect(() => {
     const controller = new AbortController();
     let url: string | undefined;
@@ -113,17 +120,10 @@ export function FileVisualPreview({
         }
       })
       .catch((error: unknown) => {
-        if (!controller.signal.aborted)
-          fail(
-            error &&
-              typeof error === 'object' &&
-              'status' in error &&
-              [401, 403].includes(Number(error.status))
-              ? interfaceCopy('访问权限已撤销或尚未授予。')
-              : error instanceof Error
-                ? error.message
-                : interfaceCopy('文件读取失败，无法渲染。')
-          );
+        if (controller.signal.aborted) return;
+        const { message, access } = fileReadFailure(error);
+        setState({ identity, error: message, access });
+        failureCallback.current?.(message, access);
       });
     return () => {
       controller.abort();
@@ -156,17 +156,29 @@ export function FileVisualPreview({
         }
         description={current.error}
         actions={
-          <Button onClick={() => setAttempt((value) => value + 1)}>
-            {interfaceCopy('重试文件预览')}
-          </Button>
+          !current.access && (
+            <Button onClick={() => setAttempt((value) => value + 1)}>
+              {interfaceCopy('重试文件预览')}
+            </Button>
+          )
         }
       />
     );
-  if (!content) return <ContentState layout="fill" busy title={interfaceCopy('正在渲染文件…')} />;
+  if (!content)
+    return (
+      <ContentState layout="fill" loadingSize={40} busy title={interfaceCopy('正在渲染文件…')} />
+    );
   if (OfficeBytesPreview && officeFormat && content.bytes)
     return (
       <Suspense
-        fallback={<ContentState layout="fill" busy title={interfaceCopy('正在读取文件…')} />}
+        fallback={
+          <ContentState
+            layout="fill"
+            loadingSize={40}
+            busy
+            title={interfaceCopy('正在读取文件…')}
+          />
+        }
       >
         <OfficeBytesPreview bytes={content.bytes} format={officeFormat} onFailure={fail} />
       </Suspense>

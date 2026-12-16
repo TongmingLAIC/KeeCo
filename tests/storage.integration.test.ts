@@ -6,9 +6,11 @@ import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate, databaseStatus } from '@keeco/storage';
-import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
-
-const filename = resolve('.local/test-database.yaml');
+import {
+  dropTestSchema,
+  migrateTestSchema,
+  testDatabaseConfigPath as filename
+} from './helpers/bounded-test-database.js';
 it.skipIf(!existsSync(filename))(
   'real PostgreSQL: a blocked migration does not block another installation schema',
   async () => {
@@ -85,6 +87,10 @@ it.skipIf(!existsSync(filename))(
       await migrate(scoped, resolve('migrations'), schema, { throughVersion: '0202' });
       expect(await databaseStatus(scoped, schema)).toBe('migration-required');
       await migrateTestSchema(scoped, schema);
+      expect(await databaseStatus(scoped, schema)).toBe('ready');
+      await scoped.query('ALTER TABLE session_memory RENAME COLUMN revision TO hidden_revision');
+      expect(await databaseStatus(scoped, schema)).toBe('migration-required');
+      await scoped.query('ALTER TABLE session_memory RENAME COLUMN hidden_revision TO revision');
       expect(await databaseStatus(scoped, schema)).toBe('ready');
       await scoped.query('ALTER TABLE sessions RENAME TO missing_sessions');
       expect(await databaseStatus(scoped, schema)).toBe('migration-required');

@@ -23,9 +23,7 @@ function blockOf(source: Uint8Array, blockId: string) {
 it('toggles pageBreakBefore on a paragraph and reads it back', () => {
   const source = engine.create('分页', 'blank').document;
   const blockId = firstParagraphId(source);
-  const on = engine.apply(source, [
-    { type: 'setParagraphStyle', blockId, pageBreakBefore: true }
-  ]);
+  const on = engine.apply(source, [{ type: 'setParagraphStyle', blockId, pageBreakBefore: true }]);
   expect(blockOf(on.document, blockId).pageBreakBefore).toBe(true);
   expect(blockOf(on.document, blockId).format?.pageBreakBefore).toBe(true);
 

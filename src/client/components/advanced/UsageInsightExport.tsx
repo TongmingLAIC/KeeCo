@@ -27,13 +27,16 @@ import {
   buildUsageInsightExportHtml,
   downloadBlob,
   formatUsageInsightExportPeriodCaption,
+  preparePlatformLedger,
   sameUsageInsightExportRange,
   usageInsightExportFetchingDetail,
   usageInsightExportOnDemandHint,
   usageInsightExportPhaseLabel,
   type UsageInsightExportFormat,
   type UsageInsightExportPayload,
-  type UsageInsightExportPhase
+  type UsageInsightExportPhase,
+  type UsageInsightExportSheet,
+  type UsageLedgerProgress
 } from './usageInsightExportBuilders';
 import './UsageInsightExport.css';
 
@@ -89,7 +92,7 @@ function ExportRouteLeaveGuard({ when }: { when: boolean }) {
   );
 }
 
-export function UsageInsightExportButton({
+export function useUsageInsightExport({
   subject,
   ledger,
   period,
@@ -105,7 +108,6 @@ export function UsageInsightExportButton({
   apiKeyBreakdownTitle = 'API Key 用量',
   insightLoading = false,
   refreshBeforeExport = false,
-  disabled = false,
   fetchInsight
 }: UsageInsightExportButtonProps) {
   const interfaceLanguage = useInterfaceLanguage();
@@ -117,17 +119,20 @@ export function UsageInsightExportButton({
   const [exportAnchorDate, setExportAnchorDate] = useState<Date>(anchorDate);
   const [selectedMetrics, setSelectedMetrics] = useState<UsageInsightMetric[]>(DEFAULT_METRICS);
   const [phase, setPhase] = useState<UsageInsightExportPhase>('idle');
+  const [ledgerProgress, setLedgerProgress] = useState<UsageLedgerProgress>();
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [fetchElapsedSec, setFetchElapsedSec] = useState(0);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewPayload, setPreviewPayload] = useState<UsageInsightExportPayload>();
   const [previewFilename, setPreviewFilename] = useState<string | null>(null);
   const dataRouter = useContext(UNSAFE_DataRouterContext);
-  const mounted = useRef(false);
+  const operation = useRef(0);
+  const confirmation = useRef<Promise<void> | null>(null);
+  const [confirmLeave, setConfirmLeave] = useState<((leave: boolean) => void) | null>(null);
   const exportHost = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
-    mounted.current = true;
     return () => {
-      mounted.current = false;
+      operation.current++;
       exportHost.current?.remove();
     };
   }, []);
@@ -170,6 +175,7 @@ export function UsageInsightExportButton({
   const clearPreview = useCallback(() => {
     setPreviewUrl(null);
     setPreviewFilename(null);
+    setPreviewPayload(undefined);
   }, []);
 
   const openModal = useCallback(
@@ -187,14 +193,32 @@ export function UsageInsightExportButton({
     [anchorDate, clearPreview, period]
   );
 
-  const closeModal = useCallback(() => {
-    if (isBusy) return;
+  const resetExport = useCallback(() => {
+    operation.current++;
+    exportHost.current?.remove();
+    exportHost.current = null;
     setOpen(false);
     setPhase('idle');
     setErrorMessage(null);
     setFetchElapsedSec(0);
     clearPreview();
-  }, [clearPreview, isBusy]);
+  }, [clearPreview]);
+
+  const closeModal = () => {
+    if (!isBusy) resetExport();
+  };
+
+  function requestLeave() {
+    if (!isBusy || confirmation.current) return;
+    confirmation.current = new Promise<void>((resolve) => {
+      setConfirmLeave(() => (leave: boolean) => {
+        if (leave) resetExport();
+        confirmation.current = null;
+        setConfirmLeave(null);
+        resolve();
+      });
+    });
+  }
 
   const backToConfig = useCallback(() => {
     if (isBusy) return;
@@ -216,9 +240,18 @@ export function UsageInsightExportButton({
     [apiKeyBreakdown, billingPeriod, breakdown, ledger, modelBreakdown, summary, trend]
   );
 
+  // Hold any completed file until the user resolves the leave confirmation.
+  const canFinish = useCallback(async (id: number) => {
+    if (operation.current !== id) return false;
+    if (confirmation.current) await confirmation.current;
+    return operation.current === id;
+  }, []);
+
   const runExport = useCallback(async () => {
-    if (selectedMetrics.length === 0) return;
+    if (selectedMetrics.length === 0 || isBusy) return;
+    const id = ++operation.current;
     setErrorMessage(null);
+    setLedgerProgress(undefined);
     clearPreview();
 
     try {
@@ -235,7 +268,7 @@ export function UsageInsightExportButton({
         payload = await fetchInsight(exportPeriod, exportAnchorDate);
       }
 
-      if (!mounted.current) return;
+      if (operation.current !== id) return;
       setPhase('building');
       const buildInput = {
         brandName: branding.productName,
@@ -257,16 +290,28 @@ export function UsageInsightExportButton({
         payload.billingPeriod ?? billingPeriod
       );
 
+      let sheets: UsageInsightExportSheet[] | undefined;
+      if (payload.ledger) {
+        const ledger = preparePlatformLedger(buildInput);
+        let step = ledger.next();
+        while (!step.done) {
+          setLedgerProgress(step.value);
+          if (document.visibilityState !== 'hidden') await waitForPaint();
+          if (!(await canFinish(id))) return;
+          step = ledger.next();
+        }
+        sheets = step.value;
+      }
       if (format === 'excel') {
-        const blob = await buildUsageInsightExportExcel(buildInput);
-        if (!mounted.current) return;
+        const blob = await buildUsageInsightExportExcel(buildInput, sheets);
+        if (!(await canFinish(id))) return;
         setPhase('downloading');
         downloadBlob(blob, filename);
         setPhase('done');
         return;
       }
 
-      const html = buildUsageInsightExportHtml(buildInput);
+      const html = buildUsageInsightExportHtml(buildInput, sheets);
       setPhase('rendering');
       const host = document.createElement('div');
       host.className = 'usage-insight-export-offscreen';
@@ -279,21 +324,23 @@ export function UsageInsightExportButton({
         if (!(root instanceof HTMLElement)) throw new Error('长图内容生成失败，请重试。');
         await waitForPaint();
         const { toPng } = await import('html-to-image');
-        if (!mounted.current) return;
+        if (operation.current !== id) return;
         const dataUrl = await toPng(root, {
           cacheBust: true,
           pixelRatio: 2,
           backgroundColor: '#ffffff'
         });
-        if (!mounted.current) return;
+        if (!(await canFinish(id))) return;
         setPreviewUrl(dataUrl);
       } finally {
         host.remove();
-        exportHost.current = null;
+        if (exportHost.current === host) exportHost.current = null;
       }
       setPreviewFilename(filename);
+      setPreviewPayload(payload);
       setPhase('preview');
     } catch (error) {
+      if (!(await canFinish(id))) return;
       setPhase('error');
       setErrorMessage(error instanceof Error ? error.message : '导出失败，请稍后重试。');
     }
@@ -302,6 +349,7 @@ export function UsageInsightExportButton({
     billingPeriod,
     branding.productName,
     breakdownTitle,
+    canFinish,
     clearPreview,
     currentPayload,
     exportAnchorDate,
@@ -309,6 +357,7 @@ export function UsageInsightExportButton({
     fetchInsight,
     format,
     insightLoading,
+    isBusy,
     modelBreakdownTitle,
     needsOnDemandFetch,
     selectedMetrics,
@@ -317,21 +366,79 @@ export function UsageInsightExportButton({
 
   const confirmDownloadPreview = async () => {
     if (!previewUrl || !previewFilename || isBusy) return;
+    const id = ++operation.current;
     try {
       if (refreshBeforeExport && fetchInsight) {
         setPhase('fetching');
         await fetchInsight(exportPeriod, exportAnchorDate);
-        if (!mounted.current) return;
       }
+      if (!(await canFinish(id))) return;
       setPhase('downloading');
       downloadDataUrl(previewUrl, previewFilename);
       setPhase('done');
     } catch (error) {
+      if (!(await canFinish(id))) return;
       clearPreview();
       setPhase('error');
       setErrorMessage(error instanceof Error ? error.message : '导出失败，请稍后重试。');
     }
   };
+
+  return {
+    open,
+    format,
+    setFormat,
+    exportPeriod,
+    setExportPeriod,
+    exportAnchorDate,
+    setExportAnchorDate,
+    selectedMetrics,
+    setSelectedMetrics,
+    phase,
+    ledgerProgress: phase === 'building' || phase === 'rendering' ? ledgerProgress : undefined,
+    errorMessage,
+    fetchElapsedSec,
+    previewUrl,
+    isBusy,
+    isProgress,
+    needsOnDemandFetch,
+    openModal,
+    closeModal,
+    backToConfig,
+    runExport,
+    confirmDownloadPreview,
+    requestLeave,
+    confirmLeave,
+    previewPayload,
+    guard: dataRouter && isBusy ? <ExportRouteLeaveGuard when={isBusy} /> : null
+  };
+}
+
+export function UsageInsightExportButton(props: UsageInsightExportButtonProps) {
+  const { disabled = false, billingPeriod } = props;
+  const {
+    open,
+    format,
+    exportPeriod,
+    setExportPeriod,
+    exportAnchorDate,
+    setExportAnchorDate,
+    selectedMetrics,
+    setSelectedMetrics,
+    phase,
+    errorMessage,
+    fetchElapsedSec,
+    previewUrl,
+    isBusy,
+    isProgress,
+    needsOnDemandFetch,
+    openModal,
+    closeModal,
+    backToConfig,
+    runExport,
+    confirmDownloadPreview,
+    guard
+  } = useUsageInsightExport(props);
 
   const menuItems = [
     {
@@ -358,7 +465,7 @@ export function UsageInsightExportButton({
         : '开始导出';
   return (
     <>
-      {dataRouter && isBusy ? <ExportRouteLeaveGuard when={isBusy} /> : null}
+      {guard}
       <Dropdown
         disabled={disabled || isBusy}
         menu={{ items: menuItems }}

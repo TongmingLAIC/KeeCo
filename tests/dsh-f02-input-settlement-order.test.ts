@@ -16,7 +16,8 @@
  *   delivered by the claim itself and arms settlement — an input the agent
  *   consumed is never stranded behind a missing terminal projection.
  */
-import { beforeAll, afterAll, describe, expect, it } from 'vitest';
+import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
+import { ExecutionCapacity } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
 import type { HarnessGeneration, SessionClaimInput } from '@keeco/harness';
 import { AgentRunOrchestrator, HarnessBootstrap } from '@keeco/execution-plane';
@@ -44,9 +45,11 @@ describe('F02.3 — settlement arms after the first delivered input, retries bou
   const client = new GatedGovernedClient(ledger.events);
   const bootstrap = new HarnessBootstrap({ role: 'api', ownerId: 'f02s-owner' });
   const completionFailures = new Map<string, string>();
+  const capacity = new ExecutionCapacity(4);
   const orchestrator = new AgentRunOrchestrator({
     bootstrap,
     ledger,
+    executionSlots: capacity,
     completionGuard: async (runId) => completionFailures.get(runId)
   });
   const backends: MemorySessionPersistence[] = [];
@@ -104,6 +107,52 @@ describe('F02.3 — settlement arms after the first delivered input, retries bou
     );
     await bootstrap.close();
   });
+
+  it.each(['observe', 'deliver'])(
+    'releases an unwatched writer after a failed %s',
+    async (stage) => {
+      const ownership = ownershipFor(stage);
+      ledger.seedRun(ownership.runId);
+      const start = { ownership, agentOptions: AGENT_OPTIONS, resume: false };
+      const settle = vi.fn(async () => {});
+      const error = new Error('temporary storage failure');
+      const calls = client.calls.length;
+      const slots = capacity.inFlight;
+      if (stage === 'observe') {
+        const read = vi
+          .spyOn(ledger, 'loadRunInputs')
+          .mockResolvedValueOnce([])
+          .mockRejectedValueOnce(error);
+        try {
+          await expect(orchestrator.selectOrCreate(start, settle)).rejects.toBe(error);
+        } finally {
+          read.mockRestore();
+        }
+      } else {
+        await orchestrator.selectOrCreate(start, settle);
+        const record = vi.spyOn(ledger, 'recordRunInput').mockRejectedValueOnce(error);
+        try {
+          await expect(orchestrator.deliver(ownership.runId, 'initial', 'work')).rejects.toBe(
+            error
+          );
+        } finally {
+          record.mockRestore();
+        }
+      }
+      const previous = (await ledger.resolveRunForSession(ownership.runtimeSessionId))!;
+      expect(await ledger.renewWriter(previous)).toBe(false);
+      expect(orchestrator.bridgedRunIds()).not.toContain(ownership.runId);
+      expect(capacity.inFlight).toBe(slots);
+      expect(settle).not.toHaveBeenCalled();
+      await orchestrator.selectOrCreate(start, settle);
+      await orchestrator.deliver(ownership.runId, 'initial', 'work');
+      await until(() => client.inFlight);
+      client.release();
+      await until(() => !orchestrator.bridgedRunIds().includes(ownership.runId));
+      expect(client.calls).toHaveLength(calls + 1);
+      expect(settle).toHaveBeenCalledOnce();
+    }
+  );
 
   it('does not project model-only completion as a confirmed external execution', async () => {
     const ownership = ownershipFor('external');

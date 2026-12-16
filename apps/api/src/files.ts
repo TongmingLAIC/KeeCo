@@ -4,8 +4,11 @@ import {
   fileEntrySchema,
   fileOperation,
   fileReadRoutes,
+  fileRefusal,
+  fileVersionRoute,
   filename,
   type FileRouteContext,
+  type FileVersionRouteContext,
   type SqlFileCatalog
 } from '@keeco/files';
 import { RouteError } from '@keeco/contracts/host-route';
@@ -90,32 +93,13 @@ export function registerFileRoutes(
           error: { code: error.code, message: error.pluginPublicMessage, requestId: request.id }
         });
       const code = error && typeof error === 'object' && 'code' in error ? error.code : '';
-      const publicError =
-        error instanceof Error && 'statusCode' in error && 'applicationPublicMessage' in error
-          ? (error as Error & { statusCode: number; applicationPublicMessage: string })
-          : undefined;
-      const status = publicError
-        ? publicError.statusCode
-        : error instanceof FileError
-          ? error.status
-          : error instanceof z.ZodError
-            ? 400
-            : code === '23505'
-              ? 409
-              : code === '42P01'
-                ? 503
-                : 500;
-      const message = publicError
-        ? publicError.applicationPublicMessage
-        : error instanceof FileError
-          ? error.message
-          : status === 400
-            ? '目录或文件参数无效'
-            : status === 409
-              ? '同名目录已存在'
-              : status === 503
-                ? '文件目录尚未初始化，请完成数据库升级'
-                : '文件操作失败';
+      const { status, message } =
+        fileRefusal(error) ??
+        (code === '23505'
+          ? { status: 409, message: '同名目录已存在' }
+          : code === '42P01'
+            ? { status: 503, message: '文件目录尚未初始化，请完成数据库升级' }
+            : { status: 500, message: '文件操作失败' });
       if (status === 500) request.log.error({ err: error }, 'file operation failed');
       return reply.code(status).send({
         error: {
@@ -125,15 +109,24 @@ export function registerFileRoutes(
         }
       });
     });
-    if (options.commandsForRequest) {
-      routes.get('/api/v1/files/version', async (request) => {
-        const actor = await options.resolveActor(request);
-        const version = async () => ({
-          version: await options.commandsForRequest!(request).version(actor)
-        });
-        return options.withRead
-          ? options.withRead(request, actor, 'files.list', version)
-          : version();
+    const fileErrors = {
+      invalid: () => new RouteError(400, 'file_operation_failed', '目录或文件参数无效'),
+      // The scope's error handler names every file failure.
+      failure(error: unknown): never {
+        throw error;
+      }
+    };
+    const commands = options.commandsForRequest;
+    if (commands) {
+      mountHostRoutes(routes, [fileVersionRoute], {
+        ...fileErrors,
+        context: (request): FileVersionRouteContext => ({
+          async version(capability) {
+            const actor = await options.resolveActor(request);
+            const read = () => commands(request).version(actor);
+            return options.withRead ? options.withRead(request, actor, capability, read) : read();
+          }
+        })
       });
       routes.post('/api/v1/files/commands', async (request) => {
         const actor = await options.resolveActor(request);
@@ -144,7 +137,7 @@ export function registerFileRoutes(
             operation: fileOperation
           })
           .parse(request.body);
-        const write = () => options.commandsForRequest!(request).command(actor, command);
+        const write = () => commands(request).command(actor, command);
         return options.withManage ? options.withManage(request, actor, write) : write();
       });
       routes.get('/api/v1/files/commands/:commandId', async (request) => {
@@ -154,11 +147,12 @@ export function registerFileRoutes(
           .min(1)
           .max(200)
           .parse((request.params as { commandId: string }).commandId);
-        const lookup = () => options.commandsForRequest!(request).lookupReceipt(actor, commandId);
+        const lookup = () => commands(request).lookupReceipt(actor, commandId);
         return options.withManage ? options.withManage(request, actor, lookup) : lookup();
       });
     }
     mountHostRoutes(routes, fileReadRoutes, {
+      ...fileErrors,
       context: (request): FileRouteContext => ({
         read: (capability, action) =>
           execute(
@@ -173,12 +167,7 @@ export function registerFileRoutes(
               }),
             capability
           ) as ReturnType<typeof action>
-      }),
-      invalid: () => new RouteError(400, 'file_operation_failed', '目录或文件参数无效'),
-      // The scope's error handler names every file failure.
-      failure(error) {
-        throw error;
-      }
+      })
     });
     const openNative = options.nativeOpen;
     if (openNative) {

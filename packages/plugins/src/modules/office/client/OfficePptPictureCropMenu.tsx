@@ -1,6 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
-import { Button, InputNumber, Modal } from '@keeco/components/basic';
+import { Button, InputNumber, Modal, StatusNotice } from '@keeco/components/basic';
 import { Crop } from 'lucide-react';
 import type { OfficeElement } from '@keeco/shared/api/types/office';
 import type { OfficeSession } from './useOfficeSession';
@@ -100,9 +100,9 @@ export function OfficePptPictureCropMenu({
               </label>
             ))}
             {error ? (
-              <p className="office-ppt-crop-error" role="alert">
+              <StatusNotice as="p" tone="error" className="office-ppt-crop-error" role="alert">
                 {error}
-              </p>
+              </StatusNotice>
             ) : null}
             <Button type="text" disabled={!canEdit} onClick={() => save(ZERO)}>
               {interfaceCopy('重置裁剪')}

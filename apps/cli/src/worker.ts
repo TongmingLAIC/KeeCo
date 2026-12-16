@@ -1,9 +1,12 @@
+import { createDecisionSupervisor } from '@keeco/monitor';
+import { followSystemOneControl } from './system-one.js';
 import { effectiveApprovalMode } from '@keeco/agent-runtime';
+import { createMonitorTimingStore } from '@keeco/monitor/timings';
 import { authorizeOfficeUse } from '@keeco/plugins/documents';
 import { meetingServiceFirstInputTools, meetingServiceToolScope } from '@keeco/plugins/meeting';
 import { readResourceIdentity } from '@keeco/identity';
 import { createMeetingContextReader, createMeetingStore } from '@keeco/plugins/meeting';
-import { executionCapacity, ExecutionCapacityExceededError } from '@keeco/agent-runtime';
+import { executionCapacity } from '@keeco/agent-runtime';
 import {
   createGenuiPlugin,
   SqlGenuiStore,
@@ -25,7 +28,11 @@ import {
 } from '@keeco/storage';
 import { automationRunNotifier, SqlAutomationStore } from '@keeco/automation';
 import { NotificationService, SqlNotificationStore } from '@keeco/plugins/notifications';
-import { composeExecutionWorker, runExecutionWorker } from '@keeco/execution-plane';
+import {
+  composeExecutionWorker,
+  runExecutionWorker,
+  workflowDecisionFor
+} from '@keeco/execution-plane';
 import {
   AgentRunOrchestrator,
   CapabilityPermissions,
@@ -33,14 +40,13 @@ import {
   sessionOwnershipPolicy,
   DocumentHostAttachments,
   HarnessBootstrap,
-  QueuedRunClaimError,
+  createBridgedRunRouter,
   SessionAdvance,
   SessionTitleGeneration,
   SessionModelMessages,
   SessionArtifacts,
   SqlSessionMessageEvidenceSource,
   SqlOfficeCallEvidenceSource,
-  recordSessionSkillAdoption,
   recordSessionDecisions,
   createSessionModelReceiptProjector,
   describeSessionSkills,
@@ -53,7 +59,6 @@ import {
   createSessionKnowledgePort,
   createInstallationLifecycleSurface,
   createCapabilityGatedAdmission,
-  adoptBridgeRecoverableRuns,
   scanBridgeRecoverableRuns,
   type RunFacts,
   createSessionSteerDelivery
@@ -61,13 +66,7 @@ import {
 import { BROWSER_TOOL_WHITELIST } from '@keeco/plugins/browser';
 import { COMPUTER_TOOL_WHITELIST } from '@keeco/plugins/computer-use';
 import { permissionControl } from '@keeco/plugins/permission-control';
-import {
-  isDriverState,
-  LiveExecutorRegistry,
-  PgRunStore,
-  routeBeforeHarness,
-  type RunSessionContext
-} from '@keeco/agent-runtime';
+import { isDriverState, LiveExecutorRegistry, PgRunStore } from '@keeco/agent-runtime';
 import {
   PgSessionAdmission,
   pgSessionStore,
@@ -90,7 +89,6 @@ import { boundCatalogRouteRegistration } from '@keeco/execution-plane';
 import {
   PgRunLedgerPort,
   SqlRunToolApprovalPort,
-  HumanDecisions,
   createSessionPersistencePlugin
 } from '@keeco/plugin-platform';
 import { boundRunModelOptions, catalogInvocationResolver } from '@keeco/execution-plane';
@@ -219,6 +217,7 @@ export async function workerCommand(
   // HarnessHost per process, closed after every composition and before the
   // pool (the release receipt still needs the database).
   const harness = new HarnessBootstrap({
+    decisionSupervisor: createDecisionSupervisor(onObservation),
     role: 'worker',
     ownerId: config.runtime.workerId,
     lifecycleOwner: context
@@ -366,6 +365,9 @@ export async function workerCommand(
         config.runtime.authority
       )
     : null;
+  const refreshSystemOne = bootstrapPool
+    ? await followSystemOneControl(harness, bootstrapPool, config.runtime.workspaceId)
+    : undefined;
   // F01: the production session-persistence backend, attached BEFORE
   // any generation mounts (the lifecycle surface's remount below, and the
   // published default generation further down) — every generation this worker
@@ -453,14 +455,23 @@ export async function workerCommand(
   const workerToolApprovals = bootstrapPool
     ? new SqlRunToolApprovalPort(postgresEngine(bootstrapPool))
     : null;
-  const workerDecisionRuns = bootstrapPool ? new PgRunStore(bootstrapPool) : null;
-  const workerDecisions = bootstrapPool
-    ? new HumanDecisions(postgresEngine(bootstrapPool), workerDecisionRuns!, undefined, 'account')
+  const workerRunStore = bootstrapPool ? new PgRunStore(bootstrapPool) : null;
+  const monitorStore = bootstrapPool
+    ? createMonitorTimingStore(postgresEngine(bootstrapPool, { detached: true }), (message) =>
+        onObservation({
+          layer: 'L3',
+          level: 'warn',
+          component: 'monitor',
+          name: 'timings.dropped',
+          message
+        })
+      )
     : null;
-  if (workerDecisions) harness.registerDecisionProvider(workerDecisions.provider);
+  const timings = monitorStore ? { timing: monitorStore.timing } : {};
   const workerRunOrchestrator =
     lifecycleSurface && workerRunLedger
       ? new AgentRunOrchestrator({
+          ...timings,
           executionSlots: executionCapacity(
             config.runtime.authority,
             config.runtime.maxConcurrentAttempts + (config.runtime.maxConcurrentDebugAttempts ?? 1)
@@ -469,13 +480,11 @@ export async function workerCommand(
           ledger: workerRunLedger,
           committedModel: createSessionModelReceiptProjector(
             pgSessionStore(bootstrapPool!),
-            workerDecisionRuns!,
+            workerRunStore!,
             workerRunLedger
           ),
-          decisionSetup: (agent, runId) => workerDecisions!.setup(agent, runId),
           decisionIdle: async (agent, runId) => {
-            await workerDecisions!.sync(agent);
-            const run = await workerDecisionRuns!.getRun(runId);
+            const run = await workerRunStore!.getRun(runId);
             if (run) await recordSessionDecisions(pgSessionStore(bootstrapPool!), run, agent);
           },
           ...(workerToolApprovals
@@ -568,6 +577,7 @@ export async function workerCommand(
         ...(workerRunOrchestrator ? { bridge: workerRunOrchestrator } : {})
       });
       const sessionExecutionPort = createAgentRunSessionExecutionPort({
+        ...timings,
         sessionNotices: async (principal, sessionId) => {
           if (principal.subject.kind !== 'user') return [];
           const identity = await readResourceIdentity(bootstrapPool!, {
@@ -995,281 +1005,53 @@ export async function workerCommand(
         );
     }
   };
-  /**
-   * B08 automation routing: the run's OWN sealed composition is the routing
-   * authority. A run sealed with a publication joins the
-   * bridge's single loop only on a generation running exactly that
-   * publication — the current active publication is never written as the
-   * run's sealed one — and when this worker cannot serve it, the run is
-   * refused or left to a legitimate recovery wait, never silently handed to
-   * the legacy loop; only explicitly null-sealed runs may fall back.
-   * Settlement writeback projects the terminal status from the durable
-   * receipts when the loop quiesces.
-   */
-  const routeAutomationRun = async (
-    run: { readonly id: string },
-    authority: {
-      instructions: import('@keeco/agent-runtime').ExecutionInstructionProvider | null;
-      historyContext?: import('@keeco/execution-plane').NativeSessionHistoryContext;
-      toolPreparation: import('@keeco/execution-plane').BridgeToolPreparation;
-    }
-  ): Promise<'bridge' | 'legacy' | 'unrouted'> => {
-    if (!workerRunOrchestrator || !workerRunLedger || !bootstrapPool) return 'legacy';
-    if (await workerDecisions?.waiting(run.id)) return 'unrouted';
-    // The run's sealed binding carries the bound model facts; load them from
-    // the ledger row (tenant + binding.model) — never from any caller input.
-    const row = await bootstrapPool.query<{
-      tenant_id: string;
-      lease_generation: string;
-      input: { prompt?: string; sessionContext?: RunSessionContext | null } | null;
-      binding: import('@keeco/agent-runtime').ExecutionBinding | null;
-      composition_publication_id: string | null;
-      execution_kind: string | null;
-    }>(
-      'SELECT tenant_id, lease_generation, input, binding, composition_publication_id, execution_kind FROM agent_runs WHERE id = $1',
-      [run.id]
-    );
-    const facts = row.rows[0];
-    if (!facts)
-      // The durable row the automation accept just created is gone — a
-      // ledger integrity problem, not a routing decision.
-      throw new Error(`route_run_facts_missing: run ${run.id} has no ledger row to route`);
-    const sealed = facts.composition_publication_id;
-    // F02.1: a bridge-sealed run may NEVER fall back to the legacy loop —
-    // the old loop excludes it at the SQL level, so a 'legacy' answer here
-    // would orphan it. Bridged, terminally refused, or pending for a
-    // matching owner (the adoption scan, F01) — nothing else.
-    const bridgeSealed = facts.execution_kind === 'harness';
-    const generation = harness.activeGeneration;
-    const route = sealed === null ? 'legacy-or-bridge' : 'sealed';
-    const warnRoute = (reason: string): void => {
-      console.error(
-        JSON.stringify({
-          layer: 'L3',
-          component: 'agent-runs',
-          name: 'route.automation_sealed_unavailable',
-          message: `automation run ${run.id}: ${reason}`
-        })
-      );
-    };
-    if (route === 'sealed' && (!generation || generation.publicationId !== sealed)) {
-      // No mounted generation runs the run's sealed publication: the run
-      // stays pending for a process that does (legitimate recovery wait,
-      // R09.2/R09.3) — visible, never silent.
-      warnRoute(
-        `sealed to publication ${sealed} with no matching generation on this worker (active: ${generation?.publicationId ?? 'none'}); awaiting a matching execution owner`
-      );
-      return 'unrouted';
-    }
-    const driverRoute = routeBeforeHarness(facts.execution_kind, facts.binding);
-    if (driverRoute) return driverRoute;
-    if (bridgeSealed && !harness.activeSessionPersistence()) return 'unrouted';
-    const agentOptions = boundRunModelOptions(facts.binding);
-    if (!agentOptions) {
-      if (route === 'sealed' || bridgeSealed) {
-        // Durable condition: no process can ever resolve this sealed
-        // binding. Refuse terminally and visibly. A bridge-sealed
-        // run takes the same refusal — the legacy loop cannot serve it
-        // (F02.1).
-        const runStore = new PgRunStore(bootstrapPool);
-        const refusal = await runStore.refuseQueuedRun(run.id, new Date(), {
-          code: 'model_unavailable',
-          message: `automation run ${run.id} has a sealed composition but no resolvable model binding; refused at routing (R09.2)`
-        });
-        warnRoute(
-          `sealed model binding resolves to nothing; refused (${refusal.refused ? 'terminal' : 'no longer pending'})`
-        );
-        return 'unrouted';
-      }
-      return 'legacy';
-    }
-    // Sealed runs already returned 'unrouted' without a generation; a
-    // legacy-identity run without one stays legacy — except a bridge-sealed
-    // one, which waits for an owner.
-    if (!generation) return bridgeSealed ? 'unrouted' : 'legacy';
-    // R09.5: sealed Skills pins join the bridge with the SAME verified entry
-    // documents the legacy loop loads — byte-verified through
-    // this worker's binding authority, never "latest" — and an unavailable
-    // authority or refused read fails the queued run terminally with the
-    // legacy loop's exact semantics (fail closed, zero model requests).
-    const pinnedSkills = facts.binding?.skills ?? [];
-    let skillDocuments:
-      | readonly {
-          revisionId: string;
-          text: string;
-          sourceTrust?: 'hub' | 'external';
-        }[]
-      | null = null;
-    if (pinnedSkills.length > 0 || facts.binding?.agent) {
-      const refuseSkillPinnedRun = async (message: string, name: string): Promise<void> => {
-        const runStore = new PgRunStore(bootstrapPool!);
-        const refusal = await runStore.refuseQueuedRun(run.id, new Date(), {
-          code: 'model_unavailable',
-          message
-        });
-        console.error(
-          JSON.stringify({
-            layer: 'L3',
-            component: 'agent-runs',
-            name,
-            message: `automation run ${run.id} refused (${refusal.refused ? 'terminal' : 'no longer pending'}) at routing: ${message}`
-          })
-        );
-      };
-      if (!authority.instructions) {
-        await refuseSkillPinnedRun(
-          'Skill instruction authority unavailable; run refused (fail closed)',
-          'route.skill_instructions_unavailable'
-        );
-        return 'unrouted';
-      }
-      const resolved = await authority.instructions.instructionsFor(facts.binding!, {
-        runId: run.id
-      });
-      if (!resolved.ok) {
-        await refuseSkillPinnedRun(
-          `Skill instruction refusal (${resolved.reason}): ${resolved.message}`,
-          'route.skill_instructions_refused'
-        );
-        return 'unrouted';
-      }
-      skillDocuments = resolved.instructions;
-    }
-    let selection: Awaited<ReturnType<typeof workerRunOrchestrator.selectOrCreate>>;
-    try {
-      selection = await workerRunOrchestrator.selectOrCreate(
-        {
-          toolPreparation: authority.toolPreparation,
-          executionGeneration: Number(facts.lease_generation),
-          agentOptions: { provider: agentOptions.provider, model: agentOptions.model },
-          ...(facts.binding ? { executionBinding: facts.binding } : {}),
-          ...(facts.input?.sessionContext
-            ? {
-                sessionContext: facts.input.sessionContext,
-                ...(authority.historyContext ? { historyContext: authority.historyContext } : {})
-              }
-            : {}),
-          resume: false,
-          ownership: {
-            tenantId: facts.tenant_id,
-            conversationId: `automation:${run.id}`,
-            runId: run.id,
-            runtimeSessionId: `automation-${run.id}`,
-            // The run's OWN sealed publication when it has one — never the
-            // process's current active publication.
-            publicationId: sealed ?? generation.publicationId,
-            generationId: generation.id,
-            createdAt: new Date().toISOString()
-          },
-          // R09.5: the pre-verified pinned documents ride the bridge start.
-          ...(skillDocuments !== null
-            ? {
-                skills: {
-                  pinned: pinnedSkills.map((skill) => ({
-                    skillId: skill.skillId,
-                    revisionId: skill.revisionId
-                  })),
-                  load: async () => skillDocuments!,
-                  onApplied: async () =>
-                    recordSessionSkillAdoption(pgSessionStore(bootstrapPool!), {
-                      tenantId: facts.tenant_id,
-                      runId: run.id,
-                      skills: await describeSessionSkills(
-                        createSkillMetadataSource(
-                          postgresEngine(bootstrapPool!, { detached: true })
-                        ),
-                        facts.tenant_id,
-                        pinnedSkills
-                      ),
-                      ...(facts.input?.sessionContext
-                        ? { context: facts.input.sessionContext }
-                        : {})
-                    })
-                }
-              }
-            : {})
-        },
-        async (runId: string, settlement) => {
-          // Terminal projection: settle the ledger run row from its durable
-          // receipts (last recorded model receipt decides failed vs
-          // succeeded); only a 'running' run settles and the settlement is
-          // itself an audited correlation row. F02.6/F03: under the
-          // holder's immutable claim-time fence; a blocked verdict throws so
-          // the orchestrator retries with backoff instead of swallowing it.
-          // P11/V94 exception: `run-not-running` means the row is already
-          // terminal (a user cancel settled it) — return and let the
-          // orchestrator release cleanly; retrying can never apply.
-          const verdict = await workerRunLedger.settleBridgedRun(runId, {
-            output: null,
-            failureCode: 'bridge_settled_failed',
-            writerFence: settlement.writerFence
-          });
-          if (!verdict.settled) {
-            if (verdict.blocked === 'run-not-running') return;
-            throw new Error(
-              `run ${runId} settlement blocked (${verdict.blocked}); awaiting durable convergence`
-            );
-          }
-        }
-      );
-    } catch (error) {
-      // F02.1 typed refusals: the atomic claim already decided ownership
-      // durably — entries branch on the reason, never on message text.
-      if (error instanceof ExecutionCapacityExceededError) return 'unrouted';
-      if (error instanceof QueuedRunClaimError) {
-        if (error.detail.reason === 'writer-conflict') {
-          // A live fence holds the session: another bridge holder owns the
-          // run (the legacy loop is durably excluded from any mapped run).
-          warnRoute(
-            `held by live fence ${error.detail.currentFence ?? '(unknown)'} on another holder`
-          );
-          return 'bridge';
-        }
-        if (error.detail.reason === 'already-advancing') {
-          // A mapping-less advancing run belongs to the legacy dispatch loop
-          // (I-12); unreachable for a bridge-sealed run, guarded anyway.
-          warnRoute('advancing without a session mapping; the ledger loop continues it');
-          return bridgeSealed ? 'unrouted' : 'legacy';
-        }
-        if (error.detail.reason === 'wrong-publication') {
-          warnRoute(
-            `sealed to publication ${error.detail.sealedPublicationId ?? '(unknown)'} cannot be claimed by a ${error.detail.publicationId} generation; awaiting a matching execution owner`
-          );
-          return 'unrouted';
-        }
-        if (error.detail.reason === 'terminal') {
-          warnRoute('reached a terminal state before bridge routing');
-          return 'unrouted';
-        }
-        // 'not-found': ledger integrity problem, never a routing decision.
-        throw error;
-      }
-      throw error;
-    }
-    if (selection.path === 'bridge') {
-      // R01.3: the accepted prompt is the run's first durable input —
-      // recorded before delivery; a duplicate submission is a no-op.
-      // F02.3: the first successful delivery arms settlement. A refused
-      // delivery means this holder lost its writer lease — the persisted
-      // input reconciles at the next holder's claim, visibly.
-      const prompt = facts.input?.prompt ?? '';
-      if (prompt !== '') {
-        const delivered = await workerRunOrchestrator.deliver(run.id, 'initial', prompt);
-        if (!delivered)
-          warnRoute(
-            "initial input persisted but not delivered (writer lease lost); the next holder's claim reconciles it"
+  const workerRouter = (
+    authority: Parameters<NonNullable<ExecutionWorkerOptions['adoptRecoverableRuns']>>[0]
+  ) => {
+    if (!workerRunOrchestrator || !workerRunLedger || !workerRunStore || !bootstrapPool)
+      return null;
+    return createBridgedRunRouter({
+      prefix: 'automation',
+      orchestrator: workerRunOrchestrator,
+      ledger: workerRunLedger,
+      runs: workerRunStore,
+      generation: () => harness.activeGeneration ?? null,
+      sessionPersistence: () => harness.activeSessionPersistence(),
+      canServe: ({ binding }) =>
+        !!authority.instructions ||
+        !(binding?.skills.length || binding?.agent || binding?.applicationInstructions?.length),
+      agentOptionsOf: boundRunModelOptions,
+      toolPreparation: authority.toolPreparation,
+      ...(authority.instructions ? { instructions: authority.instructions } : {}),
+      ...(authority.historyContext ? { historyContext: authority.historyContext } : {}),
+      sessions: pgSessionStore(bootstrapPool),
+      skillMetadata: createSkillMetadataSource(postgresEngine(bootstrapPool, { detached: true })),
+      scanRecoverable: async (limit) => {
+        const generation = harness.activeGeneration;
+        if (!generation || !harness.activeSessionPersistence()) return [];
+        return (
+          await scanBridgeRecoverableRuns(bootstrapPool, generation.publicationId, { limit })
+        ).map((entry) => entry.runId);
+      },
+      onRoute: (runId, outcome, message) => {
+        if (outcome === 'unrouted' || outcome === 'refused')
+          console.error(
+            JSON.stringify({
+              layer: 'L3',
+              component: 'agent-runs',
+              name: 'harness.worker_adoption',
+              runId,
+              outcome,
+              message
+            })
           );
       }
-      return 'bridge';
-    }
-    if (route === 'sealed' || bridgeSealed) {
-      // The generation switched mid-routing: same recovery wait as above —
-      // and a bridge-sealed run takes the same wait, never a legacy fallback.
-      warnRoute(`sealed to publication ${sealed} but lost its matching generation mid-routing`);
-      return 'unrouted';
-    }
-    return 'legacy';
+    });
   };
+  const routeAutomationRun: NonNullable<ExecutionWorkerOptions['routeAutomationRun']> = async (
+    run,
+    authority
+  ) => workerRouter(authority)?.route(run.id) ?? 'legacy';
   const sealWorkerExecutionKind = ({
     binding
   }: {
@@ -1281,42 +1063,11 @@ export async function workerCommand(
     harness.durableDefaultConfigured(publicationId)
       ? 'harness'
       : 'legacy';
-  const adoptWorkerRecoverableRuns = async (authority: {
-    instructions: import('@keeco/agent-runtime').ExecutionInstructionProvider | null;
-    historyContext?: import('@keeco/execution-plane').NativeSessionHistoryContext;
-    toolPreparation: import('@keeco/execution-plane').BridgeToolPreparation;
-  }): Promise<void> => {
-    const generation = harness.activeGeneration;
-    if (
-      !workerRunOrchestrator ||
-      !bootstrapPool ||
-      !generation ||
-      !harness.activeSessionPersistence()
-    )
-      return;
-    await adoptBridgeRecoverableRuns({
-      scan: () => scanBridgeRecoverableRuns(bootstrapPool, generation.publicationId),
-      route: async (entry) => {
-        const outcome = await routeAutomationRun({ id: entry.runId }, authority);
-        console.error(
-          JSON.stringify({
-            layer: 'L3',
-            component: 'agent-runs',
-            name: 'harness.worker_adoption',
-            message: `adoption routed run ${entry.runId} (${entry.tenantId}): ${outcome}`
-          })
-        );
-      },
-      onFailed: (entry, error) =>
-        console.error(
-          JSON.stringify({
-            layer: 'L3',
-            component: 'agent-runs',
-            name: 'harness.worker_adoption_failed',
-            message: `adoption failed for run ${entry.runId} (${entry.tenantId}); the remaining runs are still adopted: ${error instanceof Error ? error.message : String(error)}`
-          })
-        )
-    });
+  const adoptWorkerRecoverableRuns: NonNullable<
+    ExecutionWorkerOptions['adoptRecoverableRuns']
+  > = async (authority) => {
+    await refreshSystemOne?.();
+    await workerRouter(authority)?.adopt();
   };
   const stopHarnessMaintenance = lifecycleSurface?.service.startMaintenance(() => {
     console.error(
@@ -1437,11 +1188,14 @@ export async function workerCommand(
         workerOptions: {
           context,
           config,
+          ...timings,
           mountCapability,
           mountAutomation,
           mountOffice,
           onObservation,
           registerModelRoutes: registerWorkerModelRoutes,
+          registerDecisionPlugin: (plugin) => harness.registerDecisionPlugin(plugin),
+          workflowDecision: workflowDecisionFor(harness),
           capabilityCatalog: harness.capabilityCatalog.list,
           permissionControl,
           registerCapabilityTools: (definitions) => harness.registerCapabilityTools(definitions),
@@ -1504,6 +1258,7 @@ export async function workerCommand(
       const worker = await composeExecutionWorker({
         context,
         config,
+        ...timings,
         ...hostResources,
         ...(bootstrapPool ? { pool: bootstrapPool } : {}),
         compositionAdmission: {
@@ -1517,6 +1272,8 @@ export async function workerCommand(
         mountOffice,
         onObservation,
         registerModelRoutes: registerWorkerModelRoutes,
+        registerDecisionPlugin: (plugin) => harness.registerDecisionPlugin(plugin),
+        workflowDecision: workflowDecisionFor(harness),
         capabilityCatalog: harness.capabilityCatalog.list,
         permissionControl,
         registerCapabilityTools: (definitions) => harness.registerCapabilityTools(definitions),
@@ -1540,6 +1297,7 @@ export async function workerCommand(
       const code = await runExecutionWorker({
         context,
         config,
+        ...timings,
         ...hostResources,
         ...(bootstrapPool ? { pool: bootstrapPool } : {}),
         compositionAdmission: {
@@ -1553,6 +1311,8 @@ export async function workerCommand(
         mountOffice,
         onObservation,
         registerModelRoutes: registerWorkerModelRoutes,
+        registerDecisionPlugin: (plugin) => harness.registerDecisionPlugin(plugin),
+        workflowDecision: workflowDecisionFor(harness),
         capabilityCatalog: harness.capabilityCatalog.list,
         permissionControl,
         registerCapabilityTools: (definitions) => harness.registerCapabilityTools(definitions),
@@ -1602,6 +1362,7 @@ export async function workerCommand(
       rateRedisFailure = error;
     }
     let poolFailure: unknown;
+    await monitorStore?.close();
     try {
       await bootstrapPool?.end();
     } catch (error) {

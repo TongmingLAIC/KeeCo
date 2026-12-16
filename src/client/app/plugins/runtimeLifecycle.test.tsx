@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import {
   UIAvailabilityContext,
   UISurfaceProvider,
@@ -15,6 +16,13 @@ import { createApplicationUI, type UIPluginSnapshot } from './runtime';
 import type { ClientModuleDescriptor } from './clientModules';
 import { Context } from '@keeco/cordis';
 import { pluginMemberViewKey } from '@keeco/shared/pluginUI/members';
+import PermissionActivityRoute from '../permissions/PermissionActivityRoute';
+
+const permissionActivity = vi.hoisted(() => ({ loaded: false }));
+vi.mock(import('@keeco/plugins/permission-control/client/activity'), async (original) => {
+  permissionActivity.loaded = true;
+  return original();
+});
 
 it('loads root runtime contributions without placing a pending item in the application layout', async () => {
   const root = new Context();
@@ -90,14 +98,30 @@ it('disposes only changed bindings, restores stopped plugins, and rejects unknow
     const memory = runtime.registry.snapshot().find((b) => b.id === 'memory.calls');
     const route = routing()!;
     expect(permissionEntries().map((entry) => entry.id)).toEqual(['link', 'activity']);
+    expect(permissionActivity.loaded).toBe(false);
     await runtime.reconcile(state(false));
     expect(route.signal.aborted).toBe(true);
     expect(permissionEntries()).toEqual([]);
+    const disabled = render(
+      <MemoryRouter initialEntries={['/permission-control']}>
+        <UISurfaceProvider value={runtime.registry}>
+          <PermissionActivityRoute />
+        </UISurfaceProvider>
+      </MemoryRouter>
+    );
+    expect(screen.getByRole('link', { name: '插件设置' }).getAttribute('href')).toBe(
+      '/market/plugins?plugin=%40keeco%2Fplugins%2Fpermission-control'
+    );
+    expect(permissionActivity.loaded).toBe(false);
+    disabled.unmount();
     expect(routing()).toBeUndefined();
     expect(runtime.registry.snapshot().find((b) => b.id === 'memory.calls')).toBe(memory);
     expect(memory?.signal.aborted).toBe(false);
     await runtime.reconcile(state(true, 'two'));
     expect(permissionEntries()).toHaveLength(2);
+    const activity = permissionEntries().find((entry) => entry.id === 'activity')!;
+    expect(await activity.value.load()).toEqual(expect.any(Function));
+    expect(permissionActivity.loaded).toBe(true);
     expect(routing()?.signal.aborted).toBe(false);
     const unsupported = state(true, 'three');
     unsupported.bindings[2]!.version = '99.0.0';

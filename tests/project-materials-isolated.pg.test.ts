@@ -1,4 +1,8 @@
-import { boundedTestDatabase, migrateTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  migrateTestSchema,
+  testDatabaseConfigPath
+} from './helpers/bounded-test-database.js';
 import { createDocumentContentStore } from '@keeco/document';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -8,14 +12,14 @@ import { describe, expect, it } from 'vitest';
 import { loadConfig, configSchema } from '@keeco/config';
 import { createPool, postgresEngine } from '@keeco/storage';
 import { SqlDocumentStore, documentDigest, type DocumentActor } from '@keeco/document';
-import { pgProjectMaterials, pgProjects, projectContextSnapshot } from '@keeco/session';
+import { SqlProjectMaterials, pgProjects, projectContextSnapshot } from '@keeco/session';
 import { createProjectToolsAccess } from '@keeco/execution-plane';
 import { buildApp } from '../apps/api/src/app.js';
 
-const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
+const describePg = existsSync(testDatabaseConfigPath) ? describe : describe.skip;
 describePg('project materials pinning, context index and cross-session search', () => {
   it('enforces ownership, replays commands, pins versions and reports source drift honestly', async () => {
-    const config = await loadConfig('.local/test-database.yaml');
+    const config = await loadConfig(testDatabaseConfigPath);
     if (!config.database) throw Error('Dedicated test database required');
     const schema = 'materials_' + randomBytes(8).toString('hex');
     const directory = mkdtempSync(resolve(tmpdir(), 'keeco-materials-'));
@@ -180,7 +184,8 @@ describePg('project materials pinning, context index and cross-session search', 
       expect((await pool.query('SELECT id FROM project_materials')).rowCount).toBe(1);
 
       // The context snapshot carries the bounded index, not document bodies.
-      const snapshot = await projectContextSnapshot(pgProjects(pool), owner.actor, currentSession);
+      const projects = pgProjects(pool);
+      const snapshot = await projectContextSnapshot(projects, owner.actor, currentSession);
       expect(snapshot).toMatchObject({
         format: 'keeco.project-context.v1',
         projectId: project.id,
@@ -199,12 +204,8 @@ describePg('project materials pinning, context index and cross-session search', 
       });
       expect(JSON.stringify(snapshot)).not.toContain('第一版内容');
       // Other principals and unlinked sessions resolve null — no shared leakage.
-      expect(
-        await projectContextSnapshot(pgProjects(pool), other.actor, currentSession)
-      ).toBeNull();
-      expect(
-        await projectContextSnapshot(pgProjects(pool), owner.actor, 'unlinked-session')
-      ).toBeNull();
+      expect(await projectContextSnapshot(projects, other.actor, currentSession)).toBeNull();
+      expect(await projectContextSnapshot(projects, owner.actor, 'unlinked-session')).toBeNull();
 
       // Revising the document leaves the pin at v1 and reports the drift.
       await commit(v2, 'rev-2');
@@ -220,11 +221,12 @@ describePg('project materials pinning, context index and cross-session search', 
         currentVersion: 2
       });
       expect(
-        (await projectContextSnapshot(pgProjects(pool), owner.actor, currentSession))!.materials[0]
+        (await projectContextSnapshot(projects, owner.actor, currentSession))!.materials[0]
       ).toMatchObject({ pinnedVersion: 1, source: 'revised' });
 
       // The tool reads the PINNED version and rechecks everything per call.
-      const tools = createProjectToolsAccess(pool, documents);
+      const materials = new SqlProjectMaterials(projects);
+      const tools = createProjectToolsAccess(materials, documents);
       const pinnedRead = await tools.readMaterial({
         actor: owner.actor,
         sessionId: currentSession,
@@ -267,12 +269,7 @@ describePg('project materials pinning, context index and cross-session search', 
           JSON.stringify({ detail: '私密备注：固定版本。' })
         ]
       );
-      const search = await pgProjectMaterials(pool).searchSessions(
-        owner.actor,
-        currentSession,
-        '50% 完成',
-        10
-      );
+      const search = await materials.searchSessions(owner.actor, currentSession, '50% 完成', 10);
       expect(search).toMatchObject({ project: { id: project.id } });
       if (!search || 'unavailable' in search) throw new Error('Expected project search results');
       expect(search!.hits).toHaveLength(1);
@@ -283,10 +280,10 @@ describePg('project materials pinning, context index and cross-session search', 
       });
       expect(search!.hits[0]!.excerpt).toContain('固定版本');
       await expect(
-        pgProjectMaterials(pool).searchSessions(other.actor, currentSession, '固定版本')
+        materials.searchSessions(other.actor, currentSession, '固定版本')
       ).resolves.toBeNull();
       await expect(
-        pgProjectMaterials(pool).searchSessions(owner.actor, 'unlinked-session', '固定版本')
+        materials.searchSessions(owner.actor, 'unlinked-session', '固定版本')
       ).resolves.toBeNull();
 
       // Removing is idempotent and revokes both index and tool access.
@@ -307,7 +304,7 @@ describePg('project materials pinning, context index and cross-session search', 
         ).json().materials[0]
       ).toMatchObject({ id: material.id, lifecycle: 'removed' });
       expect(
-        (await projectContextSnapshot(pgProjects(pool), owner.actor, currentSession))!.materials
+        (await projectContextSnapshot(projects, owner.actor, currentSession))!.materials
       ).toEqual([]);
       await expect(
         tools.readMaterial({

@@ -60,7 +60,7 @@ beforeEach(() => {
     email: '',
     roles: []
   };
-  vi.mocked(apiRequest).mockReset().mockResolvedValue({ scopes: [] });
+  vi.mocked(apiRequest).mockClear();
   state.logout.mockReset();
   state.login.mockReset();
 });
@@ -83,28 +83,6 @@ it('offers device and connection entry points without an account or logout actio
   expect(screen.queryByRole('menuitem', { name: '连接' })).toBeNull();
   expect(state.logout).not.toHaveBeenCalled();
   expect(state.login).not.toHaveBeenCalled();
-});
-it('opens authorized management entries when the local owner uses a browser', async () => {
-  state.user = {
-    ...state.user!,
-    productSurface: 'application',
-    managementAvailable: true,
-    roles: ['system_admin']
-  };
-  vi.mocked(apiRequest).mockResolvedValue({
-    scopes: [
-      { tenantId: 'local-scope', userId: 'internal-user', roles: ['tenant_admin'] },
-      { tenantId: '', userId: 'internal-user', roles: ['system_admin'] }
-    ]
-  });
-  show();
-  fireEvent.click(screen.getByRole('button', { name: '应用菜单' }));
-  expect((await screen.findByRole('menuitem', { name: '控制台' })).getAttribute('href')).toBe(
-    '/console'
-  );
-  expect(screen.getByRole('menuitem', { name: '平台管理' }).getAttribute('href')).toBe('/platform');
-  expect(screen.queryByText('登录 KeeCo')).toBeNull();
-  expect(screen.queryByText('退出登录')).toBeNull();
 });
 it('supports keyboard traversal and restores focus on Escape', async () => {
   show();
@@ -136,100 +114,6 @@ it('retains Web account identity and explicit logout confirmation', async () => 
   fireEvent.click(screen.getByRole('menuitem', { name: '退出登录' }));
   expect(await screen.findByText('确定退出当前账号？')).toBeTruthy();
   expect(state.logout).not.toHaveBeenCalled();
-});
-
-it.each([
-  { scopes: [{ tenantId: '', roles: ['system_admin'] }], platform: true, console: false },
-  { scopes: [{ tenantId: 'enterprise', roles: ['tenant_admin'] }], platform: false, console: true },
-  {
-    scopes: [
-      { tenantId: '', roles: ['system_admin'] },
-      { tenantId: 'enterprise', roles: ['tenant_admin'] }
-    ],
-    platform: true,
-    console: true
-  },
-  { scopes: [], platform: false, console: false }
-])(
-  'exposes only live authorized management entries: $platform / $console',
-  async ({ scopes, platform, console: consoleAccess }) => {
-    state.user = {
-      kind: 'account',
-      accountId: 'account',
-      id: 'user',
-      name: '小林',
-      email: '',
-      roles: ['system_admin'],
-      productSurface: 'web'
-    };
-    vi.mocked(apiRequest).mockResolvedValue({ scopes });
-    show();
-    fireEvent.click(screen.getByRole('button', { name: '应用菜单' }));
-    await waitFor(() => expect(screen.queryByText('读取管理权限')).toBeNull());
-    expect(Boolean(screen.queryByRole('menuitem', { name: '平台管理' }))).toBe(platform);
-    expect(Boolean(screen.queryByRole('menuitem', { name: '控制台' }))).toBe(consoleAccess);
-    if (platform || consoleAccess) {
-      fireEvent.click(screen.getByRole('menuitem', { name: platform ? '平台管理' : '控制台' }));
-      expect(screen.getByLabelText('当前位置').textContent).toBe(
-        platform ? '/platform' : '/console'
-      );
-      expect(screen.getByRole('button', { name: '应用菜单' }).getAttribute('aria-expanded')).toBe(
-        'false'
-      );
-    }
-  }
-);
-it('recovers a failed management lookup without granting access from account roles', async () => {
-  state.user = {
-    kind: 'account',
-    accountId: 'account',
-    id: 'user',
-    name: '小林',
-    email: '',
-    roles: ['system_admin'],
-    productSurface: 'web'
-  };
-  vi.mocked(apiRequest)
-    .mockRejectedValueOnce(new Error('offline'))
-    .mockResolvedValue({ scopes: [{ tenantId: '', roles: ['system_admin'] }] });
-  show();
-  fireEvent.click(screen.getByRole('button', { name: '应用菜单' }));
-  const retry = await screen.findByRole('menuitem', { name: '重新读取管理权限' });
-  expect(screen.queryByRole('menuitem', { name: '平台管理' })).toBeNull();
-  fireEvent.click(retry);
-  expect(await screen.findByRole('menuitem', { name: '平台管理' })).toBeTruthy();
-});
-
-it('chooses among enterprises over the originating workspace before navigating', async () => {
-  state.user = { ...state.user!, managementAvailable: true };
-  vi.mocked(apiRequest).mockResolvedValue({
-    active: null,
-    scopes: [
-      { tenantId: 'first', userId: 'one', name: '研发团队', roles: ['tenant_admin'] },
-      { tenantId: 'second', userId: 'two', name: '设计团队', roles: ['tenant_admin'] }
-    ]
-  });
-  show();
-  const trigger = screen.getByRole('button', { name: '应用菜单' });
-  async function enterConsole() {
-    fireEvent.click(trigger);
-    fireEvent.click(await screen.findByRole('menuitem', { name: '控制台' }));
-    return screen.findByRole('dialog', { name: '进入企业管理' });
-  }
-  await enterConsole();
-  expect(screen.getByLabelText('当前位置').textContent).toBe('/files');
-  fireEvent.keyDown(screen.getByRole('button', { name: '取消' }), { key: 'Escape' });
-  expect(screen.queryByRole('dialog')).toBeNull();
-  await waitFor(() => expect(document.activeElement).toBe(trigger));
-  expect(screen.getByLabelText('当前位置').getAttribute('data-search')).toBe('?q=doc');
-  const dialog = await enterConsole();
-  fireEvent.mouseDown(screen.getByRole('combobox', { name: '管理范围' }));
-  fireEvent.click(await screen.findByText('设计团队'));
-  fireEvent.click(screen.getByRole('button', { name: '进入管理' }));
-  expect(screen.getByLabelText('当前位置').textContent).toBe('/console');
-  expect(screen.getByLabelText('当前位置').getAttribute('data-search')).toBe('?tid=second');
-  expect(dialog.isConnected).toBe(false);
-  expect(vi.mocked(apiRequest).mock.calls.every(([, options]) => !options?.method)).toBe(true);
 });
 
 it('keeps a refused navigation in place and preserves the file location when settings opens', async () => {
@@ -271,6 +155,7 @@ it.each([
     const iosTestFlightUrl = `https://testflight.apple.com/join/${invitation}`;
     const fetcher = vi
       .fn()
+      .mockResolvedValue({ status: 404 })
       .mockResolvedValueOnce({
         ok: true,
         json: async () => ({
@@ -311,7 +196,10 @@ it.each([
     const installer = await screen.findByRole('menuitem', { name: '下载 macOS Apple 芯片' });
     expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
       '/api/public/v1/download-publisher',
-      `${origin}/downloads/desktop/channels/${channel}/downloads.json`
+      `${origin}/downloads/desktop/channels/${channel}/downloads.json`,
+      `${origin}/downloads/desktop/channels/${channel}/linux.json`,
+      `${origin}/downloads/mobile/channels/${channel}/android.json`,
+      `${origin}/downloads/mobile/channels/${channel}/ios.json`
     ]);
     expect(installer.getAttribute('href')).toBe(url);
     expect(installer.hasAttribute('download')).toBe(true);
@@ -342,6 +230,15 @@ it.each([
     expect(document.activeElement).toBe(apps);
     expect(apps.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(apps);
+    for (const name of ['iOS', 'Android']) {
+      const platform = await screen.findByRole('menuitem', { name });
+      platform.focus();
+      fireEvent.keyDown(platform, { key: 'Enter' });
+      const back = await screen.findByRole('button', { name: '返回应用程序' });
+      expect(document.activeElement).toBe(back);
+      fireEvent.click(back);
+      expect(document.activeElement).toBe(screen.getByRole('menuitem', { name }));
+    }
     fireEvent.click(await screen.findByRole('menuitem', { name: '下载 macOS Apple 芯片' }));
     expect(guard).not.toHaveBeenCalled();
   }
@@ -369,6 +266,17 @@ it('rejects installers from another release origin and duplicate catalog targets
     ...download,
     url: download.url.replace(publisher.origin, 'https://downloads.example.test')
   };
+  const pkg = { url: download.url.replace('.dmg', '.pkg'), bytes: 10, sha256: 'b'.repeat(64) };
+  const withPkg = (url: string) =>
+    parseDesktopDownloads(
+      { schemaVersion: 1, downloads: [{ ...download, pkg: { ...pkg, url } }] },
+      publisher
+    );
+  expect(withPkg(pkg.url).map((item) => [item.format, item.url])).toEqual([
+    ['DMG', download.url],
+    ['PKG', pkg.url]
+  ]);
+  expect(() => withPkg(foreign.url.replace('.dmg', '.pkg'))).toThrow('invalid_download_catalog');
   expect(() =>
     parseDesktopDownloads({ schemaVersion: 1, downloads: [foreign] }, publisher)
   ).toThrow('invalid_download_catalog');
@@ -391,7 +299,8 @@ it('keeps mobile QR codes usable when the desktop installer catalog fails', asyn
         }
       })
     })
-    .mockResolvedValueOnce({ ok: false });
+    .mockResolvedValueOnce({ ok: false })
+    .mockResolvedValue({ status: 404 });
   vi.stubGlobal('fetch', fetcher);
   show();
   fireEvent.click(screen.getByRole('button', { name: '应用菜单' }));
@@ -409,7 +318,7 @@ it('keeps mobile QR codes usable when the desktop installer catalog fails', asyn
     true
   );
   expect(screen.queryByRole('menuitem', { name: /macOS|Windows|Linux|TestFlight/ })).toBeNull();
-  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(fetcher).toHaveBeenCalledTimes(5);
   expect(screen.getByRole('menuitem', { name: '重试' })).toBeTruthy();
 });
 
@@ -451,25 +360,51 @@ it('reports a request timeout and can retry without AbortSignal.any or timeout',
   }
 });
 
-it('omits management entries on a desktop host even when the backend offers management', async () => {
-  vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
+it('keeps management actions out of the account menu for an authorized user', async () => {
   state.user = {
     ...state.user!,
     productSurface: 'application',
     managementAvailable: true,
     roles: ['system_admin']
   };
-  vi.mocked(apiRequest).mockResolvedValue({
-    scopes: [
-      { tenantId: 'local-scope', userId: 'internal-user', roles: ['tenant_admin'] },
-      { tenantId: '', userId: 'internal-user', roles: ['system_admin'] }
-    ]
-  });
   show();
   fireEvent.click(screen.getByRole('button', { name: '应用菜单' }));
   await screen.findByRole('menu', { name: '应用菜单' });
   expect(screen.queryByRole('menuitem', { name: '控制台' })).toBeNull();
   expect(screen.queryByRole('menuitem', { name: '平台管理' })).toBeNull();
-  expect(screen.queryByText('读取管理权限')).toBeNull();
+  expect(screen.queryByRole('menuitem', { name: '控制台插件' })).toBeNull();
   expect(apiRequest).not.toHaveBeenCalled();
+});
+
+it('uses the published mobile versions for downloads and preserves the fallback on an older site', async () => {
+  const origin = 'https://downloads.example.test';
+  const path = '/downloads/mobile/android/v1.2.4/KeeCo-1.2.4-android-production.apk';
+  const url = 'https://apps.apple.com/cn/app/keeco/id123456789';
+  const common = { schemaVersion: 1, channel: 'stable', version: '1.2.4', build: 14 };
+  const fetcher = vi.fn(async (input: string) => {
+    if (input === '/api/public/v1/download-publisher')
+      return Response.json({
+        publisher: {
+          origin,
+          channel: 'stable',
+          mobilePlatforms: ['android', 'ios'],
+          androidApkPath: '/downloads/mobile/android/v1.2.3/previous.apk'
+        }
+      });
+    if (input.endsWith('/android.json'))
+      return Response.json({
+        ...common,
+        platform: 'android',
+        bytes: 2000,
+        sha256: 'c'.repeat(64),
+        path
+      });
+    if (input.endsWith('/ios.json')) return Response.json({ ...common, platform: 'ios', url });
+    return new Response(null, { status: 404 });
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const { result } = renderHook(() => useApplicationDownloads());
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(result.current.failed).toBe(false);
+  expect(result.current.publisher).toMatchObject({ androidApkPath: path, iosAppStoreUrl: url });
 });

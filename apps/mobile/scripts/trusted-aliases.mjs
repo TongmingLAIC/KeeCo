@@ -236,9 +236,21 @@ export function trustedAliases(repoRoot) {
     '@keeco/model-adapters': resolve(repoRoot, 'packages/model-adapters/src/index.ts'),
     // Deep subpaths the portable agent-runtime closure reaches (exact-match
     // alias semantics — pinned to src like the registry entry above).
+    '@keeco/model-adapters/providers/adapter-exchange': resolve(
+      repoRoot,
+      'packages/model-adapters/src/providers/adapter-exchange.ts'
+    ),
+    '@keeco/model-adapters/providers/adapter-sandbox': resolve(
+      repoRoot,
+      'packages/model-adapters/src/providers/adapter-sandbox.ts'
+    ),
     '@keeco/model-adapters/providers/generation-parameters': resolve(
       repoRoot,
       'packages/model-adapters/src/providers/generation-parameters.ts'
+    ),
+    '@keeco/model-adapters/providers/http': resolve(
+      repoRoot,
+      'packages/model-adapters/src/providers/http.ts'
     ),
     '@keeco/contracts/omniroute/match-setup-provider': resolve(
       repoRoot,
@@ -289,6 +301,7 @@ export function trustedAliases(repoRoot) {
     // Node-crypto host-token module.
     '@keeco/document/portable': resolve(repoRoot, 'packages/document/src/portable.ts'),
     '@keeco/document': resolve(repoRoot, 'packages/document/src/portable.ts'),
+    '@keeco/contracts/file-catalog': resolve(repoRoot, 'packages/contracts/src/file-catalog.ts'),
     '@keeco/files': resolve(repoRoot, 'packages/files/src/index.ts'),
     '@keeco/contracts/language-protocol': resolve(
       repoRoot,

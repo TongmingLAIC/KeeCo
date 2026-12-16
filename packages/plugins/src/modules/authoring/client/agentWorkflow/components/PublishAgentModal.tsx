@@ -1,7 +1,7 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import { LocalizedTextInput } from '@keeco/components/advanced/LocalizedTextInput';
-import { PrimaryActionButton } from '@keeco/components/basic';
+import { FieldGrid } from '@keeco/components/advanced/DetailLayout';
 import {
   Alert,
   Button,
@@ -9,13 +9,16 @@ import {
   Flex,
   Form,
   Modal,
+  PrimaryActionButton,
+  StatusNotice,
   Result,
   Tag,
   Typography
 } from '@keeco/components/basic';
-import { Rocket } from 'lucide-react';
+import { Bot, Rocket } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AgentPublishFlowError, type AgentPublishProgress } from '../model/agentPublishFlow';
+import './PublishAgentModal.css';
 
 const { Paragraph, Text } = Typography;
 
@@ -90,11 +93,50 @@ export function PublishAgentModal({
     }
   }
 
+  const notes = (
+    <Form form={form} layout="vertical" requiredMark={false}>
+      <Form.Item
+        name="releaseNotes"
+        noStyle={enterprise}
+        label={enterprise ? undefined : interfaceCopy('发布说明（可选）')}
+      >
+        <LocalizedTextInput
+          field="releaseNotes"
+          label={interfaceCopy('版本说明')}
+          {...(enterprise ? { translationLabel: interfaceCopy('多语言设置') } : {})}
+          multiline
+        />
+      </Form.Item>
+    </Form>
+  );
+  const feedback = (
+    <>
+      {progress ? <Alert type="info" showIcon title={progress.title} /> : null}
+      {error ? (
+        <Alert type="error" showIcon title={interfaceCopy('发布没有完成')} description={error} />
+      ) : null}
+    </>
+  );
+  const notice = interfaceCopy('发布会保存当前配置。成员可见范围保持原设置。');
+  const memory = memoryEnabled ? interfaceCopy('记忆已配置') : interfaceCopy('未配置记忆');
+  const sandbox = sandboxEnabled ? interfaceCopy('沙箱已开启') : interfaceCopy('沙箱未开启');
   return (
     <Modal
       open={open}
-      title={interfaceCopy('发布智能体')}
-      overlaySize="compact"
+      className={enterprise ? 'enterprise-agent-publish' : undefined}
+      title={
+        enterprise ? (
+          <span className="record-overlay-title">
+            <span aria-hidden>
+              <Bot size={21} />
+            </span>
+            <span>{interfaceCopy('发布智能体')}</span>
+          </span>
+        ) : (
+          interfaceCopy('发布智能体')
+        )
+      }
+      overlaySize={enterprise ? 'standard' : 'compact'}
       closable={!publishing}
       mask={{ closable: !publishing }}
       keyboard={!publishing}
@@ -108,8 +150,7 @@ export function PublishAgentModal({
               </Button>,
               <PrimaryActionButton
                 key="publish"
-
-                icon={<Rocket size={15} />}
+                icon={enterprise ? undefined : <Rocket size={15} />}
                 loading={publishing}
                 disabled={publishing}
                 onClick={() => void publish()}
@@ -158,13 +199,36 @@ export function PublishAgentModal({
             </>
           }
         />
+      ) : enterprise ? (
+        <div className="agent-publish-summary">
+          <FieldGrid
+            columns={1}
+            items={[
+              { label: interfaceCopy('智能体'), value: agentName },
+              {
+                label: interfaceCopy('发布目标'),
+                value: <span className="agent-publish-target">{interfaceCopy('正式版本')}</span>
+              },
+              {
+                label: interfaceCopy('运行插件'),
+                value: (
+                  <Flex gap="small" wrap>
+                    <span>{sandbox}</span>
+                    <span>{memory}</span>
+                  </Flex>
+                )
+              },
+              { label: interfaceCopy('发布说明'), value: notes }
+            ]}
+          />
+          <StatusNotice tone="info">{notice}</StatusNotice>
+          {feedback}
+        </div>
       ) : (
         <Flex vertical gap="middle">
           <div>
             <Text strong>{agentName}</Text>
-            <Paragraph type="secondary">
-              {interfaceCopy('发布会保存当前配置。成员可见范围保持原设置。')}
-            </Paragraph>
+            <Paragraph type="secondary">{notice}</Paragraph>
           </div>
 
           <Descriptions
@@ -181,37 +245,16 @@ export function PublishAgentModal({
                 label: interfaceCopy('运行插件'),
                 children: (
                   <Flex gap="small" wrap>
-                    <Tag color={memoryEnabled ? 'processing' : 'default'}>
-                      {memoryEnabled ? interfaceCopy('记忆已配置') : interfaceCopy('未配置记忆')}
-                    </Tag>
-                    <Tag color={sandboxEnabled ? 'processing' : 'default'}>
-                      {sandboxEnabled ? interfaceCopy('沙箱已开启') : interfaceCopy('沙箱未开启')}
-                    </Tag>
+                    <Tag color={memoryEnabled ? 'processing' : 'default'}>{memory}</Tag>
+                    <Tag color={sandboxEnabled ? 'processing' : 'default'}>{sandbox}</Tag>
                   </Flex>
                 )
               }
             ]}
           />
 
-          <Form form={form} layout="vertical" requiredMark={false}>
-            <Form.Item name="releaseNotes" label={interfaceCopy('发布说明（可选）')}>
-              <LocalizedTextInput
-                field="releaseNotes"
-                label={interfaceCopy('版本说明')}
-                multiline
-              />
-            </Form.Item>
-          </Form>
-
-          {progress ? <Alert type="info" showIcon title={progress.title} /> : null}
-          {error ? (
-            <Alert
-              type="error"
-              showIcon
-              title={interfaceCopy('发布没有完成')}
-              description={error}
-            />
-          ) : null}
+          {notes}
+          {feedback}
         </Flex>
       )}
     </Modal>

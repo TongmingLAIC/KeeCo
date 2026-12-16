@@ -1,5 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button } from './Controls';
+import { LockKeyhole, FileQuestion } from 'lucide-react';
 import type { ReactNode } from 'react';
 import './QueryState.css';
 import type { ApiError } from '../../shared/api';
@@ -8,14 +9,17 @@ import { isOutageError, useServiceUnavailable } from '../../shared/api/serviceAv
 import { ProductStatus } from './ProductStatus';
 import { useContentLoading } from './ContentLoadingBoundary';
 
-/**
- * Standard loading / error / empty wrapper for query-backed content. Renders
- * children only when data is present. Used across the H4–H11 pages so every
- * data surface degrades gracefully when the API is unreachable or returns no
- * rows — the shared acceptance bar for "无接口时显示加载/错误/空态".
- */
+/** Only transport and server failures can leave previously authorized data on screen. */
+export function canRetainQueryData(error: unknown): boolean {
+  if (error == null) return true;
+  if (typeof error !== 'object' || !('status' in error)) return false;
+  const { status } = error;
+  return status === 0 || (typeof status === 'number' && status >= 500 && status < 600);
+}
+
 export function QueryState<T>({
   isLoading,
+  loadingLabel,
   error,
   data,
   isEmpty,
@@ -31,6 +35,7 @@ export function QueryState<T>({
   children
 }: {
   isLoading: boolean;
+  loadingLabel?: string;
   error: ApiError | null;
   data: T | undefined;
   isEmpty: (data: T) => boolean;
@@ -47,13 +52,10 @@ export function QueryState<T>({
   children: (data: T) => ReactNode;
 }) {
   useInterfaceLanguage();
-  // Only transport and server failures permit already-authorized content to remain.
-  // Revoked access, removed resources and other domain errors clear it immediately.
-  const retainData =
-    data != null && (!error || (retainDataOnError && (error.status === 0 || error.status >= 500)));
-  const pending = isLoading && (data == null || isEmpty(data));
+  const retainData = !error || (retainDataOnError && canRetainQueryData(error));
   const showContent = data != null && retainData && !isEmpty(data);
-  useContentLoading(pending && !showContent);
+  const pending = isLoading && retainData && !showContent;
+  useContentLoading(pending);
   const scoped = useInLoadFailureScope();
   // The shell is reporting this outage; the area waits for it instead of repeating it.
   const waiting = useServiceUnavailable() && isOutageError(error);
@@ -61,7 +63,9 @@ export function QueryState<T>({
   if ((pending || waiting) && !showContent) {
     state = (
       <>
-        {skeleton ?? <ProductStatus domain="load" value="loading" layout={layout} />}
+        {skeleton ?? (
+          <ProductStatus domain="load" value="loading" layout={layout} title={loadingLabel} />
+        )}
         {waiting && <LoadFailure title={interfaceCopy('无法连接服务')} onRetry={onRetry} />}
       </>
     );
@@ -74,11 +78,19 @@ export function QueryState<T>({
         title={errorMessage ?? presentation.message}
         description={detail ?? presentation.description}
         onRetry={onRetry}
+        isFetching={isLoading}
       />
     ) : (
       <ProductStatus
         domain="load"
         value="failed"
+        icon={
+          error.status === 403 ? (
+            <LockKeyhole />
+          ) : error.status === 404 ? (
+            <FileQuestion />
+          ) : undefined
+        }
         layout={layout}
         title={errorMessage ?? presentation.message}
         description={detail ?? presentation.description}
@@ -110,7 +122,10 @@ export function QueryState<T>({
     </>
   );
   return (
-    <div className={`query-state query-state--${layout}`} aria-busy={isLoading || undefined}>
+    <div
+      className={`query-state query-state--${layout}`}
+      aria-busy={pending || (waiting && !showContent) || undefined}
+    >
       {scoped ? content : <LoadFailureScope placement="overlay">{content}</LoadFailureScope>}
     </div>
   );
@@ -120,6 +135,10 @@ export function queryErrorPresentation(error: ApiError): {
   message: string;
   description: string;
 } {
+  if (error.status === 403)
+    return { message: interfaceCopy('暂无查看权限'), description: error.message };
+  if (error.status === 404)
+    return { message: interfaceCopy('内容已移除或不存在'), description: error.message };
   if (error.status === 0) {
     return {
       message: interfaceCopy('无法连接服务'),

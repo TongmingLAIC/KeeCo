@@ -14,3 +14,12 @@
 .query-state > .content-state {
   min-height: inherit;
 }
+.query-state > .content-state:not(.content-state--busy) .content-state-symbol,
+.file-system-content > .content-state:not(.content-state--busy) .content-state-symbol {
+  box-sizing: border-box;
+  width: calc(var(--keeco-space-12) + var(--keeco-space-2));
+  aspect-ratio: 1;
+  border-radius: var(--keeco-radius-lg);
+  color: var(--keeco-color-text-secondary);
+  background: var(--keeco-color-bg-fill);
+}

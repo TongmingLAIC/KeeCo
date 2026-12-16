@@ -1,8 +1,10 @@
+import { legacyDecisionTables } from '../packages/local-schema/src/legacy-decision-history.js';
+import { residentAgentsTable } from '../apps/api/src/resident-agent-store.js';
 import { newEntityId } from '@keeco/ids';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import {
@@ -15,6 +17,7 @@ import {
   type TableDefinition
 } from '@keeco/storage';
 import { documentCollaborationStatesTable } from '../apps/api/src/document-collaboration.js';
+import { officeComparisonWatchesTable } from '@keeco/plugins/office/host/comparisons';
 import {
   SqliteDocumentStore,
   documentHandoffStagingTable,
@@ -47,10 +50,7 @@ import {
 } from '../apps/api/src/standard-skill-owner-store.js';
 import { openSqliteStandardPluginStore, standardPluginTables } from '@keeco/plugin-platform';
 import { openSqliteOpsStore, opsAuditTrailTable } from '../apps/api/src/storage/ops-store.js';
-import {
-  openSqliteSessionMemoryStore,
-  sessionMemoryTable
-} from '../apps/api/src/session-memory.js';
+import { sessionMemoryTable } from '../apps/api/src/session-memory.js';
 import {
   globalTagsTable,
   openSqliteTags,
@@ -283,9 +283,11 @@ import {
   teamsTable,
   tenantQuotasTable,
   usageEventsTable,
+  usageNonModelEventsTable,
   usageOutboxTable,
   usageRollupsTable
 } from '@keeco/usage';
+import { webSearchAuditTable } from '@keeco/websearch';
 import { openSqliteMonthlyBudget } from '../apps/api/src/storage/budget-store-sqlite.js';
 import { openSqliteUsageStore } from '../apps/api/src/storage/usage-store-sqlite.js';
 import {
@@ -343,12 +345,17 @@ import {
 import {
   boundedTestDatabase,
   dropTestSchema,
-  migrateTestSchema
+  migrateTestSchema,
+  testDatabaseConfigPath
 } from './helpers/bounded-test-database.js';
 import { testDocumentContent } from './helpers/document-content.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
-import { openSqliteProjects } from '../packages/plugins/src/modules/sessions/service/src/projects-sqlite.js';
+import {
+  openSqliteProjects,
+  migrateIsoTimestamps
+} from '../packages/plugins/src/modules/sessions/service/src/projects-sqlite.js';
+import { projectMaterialsTable, projectMaterialCommandsTable } from '@keeco/session';
 import {
   projectCommandsTable,
   projectSessionsTable,
@@ -378,10 +385,14 @@ import {
   applyModelPublicationRevisionSchema,
   applyNotificationsSchema,
   applyOptimizationSchema,
+  applyProjectMaterialsSchema,
+  applyResidentAgentsSchema,
   applySessionDelegationSchema,
+  applySessionMemorySchema,
   applySkillHubContributionSchema,
   applySkillHubSchema,
   applySkillPublicationSchema,
+  applyWebSearchSchema,
   applyWhiteboardSchema,
   applyCoreMemorySchema,
   applyDataSchema,
@@ -430,7 +441,7 @@ export const declaredStores: readonly {
   },
   { tables: [agentSessionLogsTable, agentSessionEventsTable], open: migrateSessionLogs },
   { tables: [sessionDelegationCommandsTable], open: openSqliteDelegationCommands },
-  { tables: [sessionMemoryTable], open: openSqliteSessionMemoryStore },
+  { tables: [sessionMemoryTable], open: applySessionMemorySchema },
   {
     tables: [peerGrantsTable],
     open: (db) =>
@@ -617,7 +628,7 @@ export const declaredStores: readonly {
     open: (db) => SqliteFileCatalog.open(db, new SqliteDocumentStore(db, testDocumentContent(db)))
   },
   {
-    tables: [documentCollaborationStatesTable],
+    tables: [documentCollaborationStatesTable, officeComparisonWatchesTable],
     open: applyDocumentCollaborationSchema
   },
   { tables: [enterpriseAuthSettingsTable], open: openSqliteEnterpriseAuthStore },
@@ -735,6 +746,10 @@ export const declaredStores: readonly {
     tables: [usageEventsTable, usageOutboxTable, usageRollupsTable],
     open: (db) => openSqliteUsageStore(db)
   },
+  {
+    tables: [usageNonModelEventsTable, webSearchAuditTable],
+    open: (db) => applyWebSearchSchema(db, usageNonModelEventsTable, webSearchAuditTable)
+  },
   { tables: agentPlatformTables, open: openSqliteAgentPlatformTables },
   {
     tables: [standardSkillOwnersTable, ...standardPluginTables],
@@ -760,6 +775,8 @@ export const declaredStores: readonly {
   {
     tables: [
       projectsTable,
+      projectMaterialsTable,
+      projectMaterialCommandsTable,
       projectCommandsTable,
       projectSessionsTable,
       sessionManagementCreationsTable,
@@ -773,8 +790,13 @@ export const declaredStores: readonly {
     ],
     open: async (db) => {
       await openSqliteSessionStore(db);
-      return openSqliteProjects(db);
+      await openSqliteProjects(db);
+      await applyProjectMaterialsSchema(db, migrateIsoTimestamps);
     }
+  },
+  {
+    tables: [residentAgentsTable],
+    open: applyResidentAgentsSchema
   },
   {
     tables: [modelVideoJobsTable],
@@ -809,11 +831,9 @@ it('declares every table as the SQLite hosts store it, on a new host and a reope
   }
 });
 
-const databaseConfig = resolve('.local/test-database.yaml');
-
-describe.skipIf(!existsSync(databaseConfig))('PostgreSQL', () => {
+describe.skipIf(!existsSync(testDatabaseConfigPath))('PostgreSQL', () => {
   it('declares every table as the Web host stores it', async () => {
-    const fileConfig = await loadConfig(databaseConfig);
+    const fileConfig = await loadConfig(testDatabaseConfigPath);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
     const schema = `schema_parity_${newEntityId().replaceAll('-', '')}`;
     const pool = createPool(boundedTestDatabase(fileConfig.database, schema), () => {});
@@ -825,6 +845,9 @@ describe.skipIf(!existsSync(databaseConfig))('PostgreSQL', () => {
       }
     });
     await migrateTestSchema(pool, schema);
-    expect(await mismatches(postgresEngine(pool))).toEqual([]);
+    const engine = postgresEngine(pool);
+    expect(await mismatches(engine)).toEqual([]);
+    for (const table of legacyDecisionTables('account'))
+      expect(await schemaMismatches(engine, table)).toEqual([]);
   });
 });

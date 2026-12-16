@@ -27,6 +27,15 @@ describe.each(['driver', 'harness'])('%s session preview', (format) => {
       : { role: 'assistant', content: calls.map((call) => ({ type: 'tool-call', ...call })) };
   }
 
+  it('keeps a lookup preview deferred when a host progress reminder follows the result', () => {
+    const notice = {
+      role: 'user',
+      source: { kind: 'runtime-notice' },
+      content: 'Update progress.'
+    };
+    expect(lookupPreviewTurn([user, assistant(lookup), result(lookup.id), notice])).toBe(true);
+  });
+
   it('streams the answer after a write even if the turn started with a lookup', () => {
     const preview = new SessionLookupPreview(
       lookupPreviewTurn([

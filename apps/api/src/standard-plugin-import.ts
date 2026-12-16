@@ -26,6 +26,7 @@ import {
   StandardPluginRefusal,
   standardPluginControlRoutes,
   standardPluginRefusal,
+  publicPluginRevision,
   type StandardActor,
   type StandardPluginRouteContext,
   type StandardPackageSupply,
@@ -434,7 +435,7 @@ export function registerStandardPluginRoutes(
                 ...(await host.presentation?.(actor))
               }
             : {}),
-          ...standardPluginCatalogEntry(revision, bundles, host?.supply)
+          ...standardPluginCatalogEntry(publicPluginRevision(revision), bundles, host?.supply)
         };
       })
     );
@@ -787,6 +788,7 @@ export function registerStandardPluginRoutes(
       );
       const inventoryRow = {
         ...row,
+        revision: publicPluginRevision(revision),
         ...(options.service.canRemoveLocalFiles(actor, installation, revision)
           ? { localFilesRemovable: true }
           : {}),
@@ -796,7 +798,10 @@ export function registerStandardPluginRoutes(
           : {}),
         ...(revision.components.some((part) => part.kind === 'bundle-host')
           ? {
-              revision: { ...revision, packageKey: storedBuiltinPackageName(revision.packageKey) }
+              revision: {
+                ...publicPluginRevision(revision),
+                packageKey: storedBuiltinPackageName(revision.packageKey)
+              }
             }
           : {}),
         ...(memory?.installationId === installation.id && memory.endpoint
@@ -1082,15 +1087,31 @@ export function registerStandardPluginRoutes(
           : released[0]?.digest;
       };
       const conflict = async (expectedHeadDigest: string) => {
-        const installed = checkForReplacement
+        const model = supply.components.some(({ kind }) => kind === 'model-service');
+        let installed = checkForReplacement
           ? (await options.service.listInstallations(actor)).find(
               ({ installation, revision }) =>
                 revision.packageKey === supply.packageKey &&
-                installation.scopeKind === 'user' &&
-                installation.scopeId === actor.subjectId &&
+                (model
+                  ? installation.scopeKind === 'tenant' &&
+                    revision.components.some(({ kind }) => kind === 'model-service')
+                  : installation.scopeKind === 'user' &&
+                    installation.scopeId === actor.subjectId) &&
                 installation.observedState !== 'tombstoned'
             )
           : undefined;
+        if (model && installed) {
+          try {
+            await options.service.assertAction(actor, 'upgrade', {
+              installationId: installed.installation.id,
+              scopeKind: 'tenant'
+            });
+          } catch (cause) {
+            if (!(cause instanceof StandardPluginError && cause.code === 'unauthorized'))
+              throw cause;
+            installed = undefined;
+          }
+        }
         return reply.code(409).send({
           error: {
             code: standaloneSkill ? 'skill_version_exists' : 'archive_version_exists',
@@ -1138,7 +1159,7 @@ export function registerStandardPluginRoutes(
         if (!expectedHeadDigest) throw cause;
         return conflict(expectedHeadDigest);
       }
-      return { revision, executable: false };
+      return { revision: publicPluginRevision(revision), executable: false };
     })
   );
   app.post(

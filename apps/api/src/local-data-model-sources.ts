@@ -1,8 +1,10 @@
 import {
   withoutNativeToolReceipt,
+  type ExecutionBinding,
   type RunStore,
   type RunToolEvidence
 } from '@keeco/agent-runtime';
+import { budgetedRunResultView } from '@keeco/execution-plane';
 import {
   dataChatSchemas,
   versionRefSchema,
@@ -130,17 +132,37 @@ export function recordedDataResultSources(
     };
   } else return { tool, args, sources: historicalSources(tool, output), evidence: undefined };
 }
+
+type ModelSourceRun = {
+  id: string;
+  binding?: Pick<ExecutionBinding, 'sessionContinuityVersion'> | null;
+};
+type ModelSourcePorts<Run extends ModelSourceRun> = DataModelSourcePorts<Run> &
+  ({ format?: 'native' } | { format: 'legacy'; listCalls: RunStore['listCalls'] });
+
+export function createNativeDataModelSourceValidator<Run extends ModelSourceRun>(
+  ports: DataModelSourcePorts<Run>
+) {
+  return modelSourceValidator(ports, (ref: { id: string; read(): Promise<Run> }) => ref.read());
+}
+
+export function createLocalDataModelSourceValidator<Run extends ModelSourceRun>(
+  ports: ModelSourcePorts<Run>
+) {
+  return modelSourceValidator(ports, (run: Run) => run);
+}
+
 /** Messages must come from a validated model-dispatch ledger proof. Tool
  * names are original ledger capability names,
  * never normalized provider-wire names or inferred from user prose. */
-export function createLocalDataModelSourceValidator<Run extends { id: string }>(
-  ports: DataModelSourcePorts<Run> &
-    ({ format?: 'native' } | { format: 'legacy'; listCalls: RunStore['listCalls'] })
+function modelSourceValidator<Run extends ModelSourceRun, Ref extends { id: string }>(
+  ports: ModelSourcePorts<Run>,
+  load: (ref: Ref) => Run | Promise<Run>
 ) {
-  return async (run: Run, messages: readonly unknown[], signal?: AbortSignal): Promise<void> => {
+  return async (ref: Ref, messages: readonly unknown[], signal?: AbortSignal): Promise<void> => {
     signal?.throwIfAborted();
     if (ports.format === 'legacy') {
-      messages = legacyDataMessages(run.id, messages, await ports.listCalls(run.id));
+      messages = legacyDataMessages(ref.id, messages, await ports.listCalls(ref.id));
       signal?.throwIfAborted();
     }
     const calls = new Map<string, { tool: string; args: string }>();
@@ -173,18 +195,24 @@ export function createLocalDataModelSourceValidator<Run extends { id: string }>(
         calls.set(block.id, { tool: block.name, args: block.arguments });
       }
     }
+    let run: Run | undefined;
     for (const message of messages) {
       if (!record(message) || message.role !== 'tool' || message.isError === true) continue;
       const callId = message.toolCallId;
       if (typeof callId !== 'string' || !callId) throw invalid();
       const declaration = calls.get(callId);
       // Ask the original run ledger even if a projected history omitted its call.
-      const receipt = await ports.readToolEvidence(run.id, callId);
+      const receipt = await ports.readToolEvidence(ref.id, callId);
+      signal?.throwIfAborted();
       // An unidentifiable successful tool result may contain data. Only the
       // original ledger can prove that it belongs to a different tool domain.
       if (!receipt || (receipt.callId !== callId && receipt.callId !== `tool:${callId}`))
         throw invalid();
       const toolName = receipt.tool;
+      if (!isDataSourceCandidate(toolName)) continue;
+      run ??= await load(ref);
+      if (run.id !== ref.id) throw invalid();
+      signal?.throwIfAborted();
       const operation = await resolveDataSourceOperation(run, toolName, ports.resolveOperation);
       signal?.throwIfAborted();
       if (operation === null) continue;
@@ -224,14 +252,24 @@ export function createLocalDataModelSourceValidator<Run extends { id: string }>(
           throw invalid();
         const value: unknown = JSON.parse(withoutNativeToolReceipt(receipt, callId, text)),
           original: unknown = JSON.parse(receipt.result.content);
-        if (
-          !record(value) ||
-          !isDeepStrictEqual(value, original) ||
-          (receipt.result.encoding === 'text' && text !== receipt.result.content)
-        )
-          throw invalid();
+        if (!record(value) || !record(original)) throw invalid();
+        const full =
+          isDeepStrictEqual(value, original) &&
+          (receipt.result.encoding !== 'text' || text === receipt.result.content);
+        if (!full) {
+          // The preview carries no authority. Only the original declares all protected sources.
+          if (
+            ports.format === 'legacy' ||
+            run.binding?.sessionContinuityVersion !== 1 ||
+            receipt.callId !== `tool:${callId}` ||
+            receipt.result.encoding !== 'stored-json' ||
+            message.content.length !== 1 ||
+            text !== budgetedRunResultView(receipt)
+          )
+            throw invalid();
+        }
         args = requestedArgs;
-        output = value;
+        output = original;
       } catch {
         throw invalid();
       }

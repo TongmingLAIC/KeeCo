@@ -1,3 +1,12 @@
+export function canReadClipboardText(): boolean {
+  return typeof navigator !== 'undefined' && typeof navigator.clipboard?.readText === 'function';
+}
+
+export async function readTextFromClipboard(): Promise<string> {
+  if (!canReadClipboardText()) throw new Error('Clipboard reading unavailable');
+  return navigator.clipboard.readText();
+}
+
 /** Call during the user gesture; deferred data preserves WebKit clipboard activation. */
 export function copyDeferredTextToClipboard(
   content: Promise<string>,

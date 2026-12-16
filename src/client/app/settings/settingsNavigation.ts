@@ -72,6 +72,14 @@ export const settingsGroups = [
   }
 ] as const;
 
+/** Only the phone app holds phone data, so only its settings list this page. */
+const phoneData = {
+  id: 'device-data',
+  label: '手机数据',
+  href: '/settings/device-data',
+  navigationIcon: 'device'
+} as const;
+
 export function isSettingsManagedPath(path: string): boolean {
   if (/^\/(market|memory|knowledge)(\/|$)/.test(path) || path === '/authorizations') return false;
   return /^\/(settings|notifications|profile)(\/|$)/.test(path);
@@ -80,6 +88,7 @@ export function isSettingsManagedPath(path: string): boolean {
 export function settingsSectionFor(path: string, search = '', hash = ''): string {
   if (path.startsWith('/settings/capabilities/')) return `capability-${path.split('/')[3]}`;
   if (path === '/settings/models' || path === '/profile/model-access') return 'models';
+  if (path === '/settings/device-data') return 'device-data';
   if (path === '/settings') {
     if (hash === '#settings-about') return 'about';
     const section = new URLSearchParams(search).get('section') || 'general';
@@ -93,36 +102,18 @@ export function settingsSectionFor(path: string, search = '', hash = ''): string
   return path.split('/')[1] || 'general';
 }
 
-export function translatedSettingsGroups(options?: {
-  native?: boolean;
-  local?: boolean;
-  managementScopes?: ReadonlyArray<{ tenantId: string }>;
-}) {
+export function translatedSettingsGroups(options?: { native?: boolean; local?: boolean }) {
   const local = options?.local || options?.native;
   return settingsGroups
     .map((group) => ({
       label: interfaceCopy(local && group.label === '账号与设备' ? '设备' : group.label),
-      items: [
-        ...group.items,
-        ...(group.label === '账号与设备' && options?.managementScopes?.length && !options.native
-          ? [
-              {
-                id: 'management',
-                label: '管理后台',
-                href: options.managementScopes.some((scope) => scope.tenantId)
-                  ? '/console'
-                  : '/platform',
-                navigationIcon: 'console' as const
-              }
-            ]
-          : [])
-      ]
+      items: [...group.items, ...(options?.native && group.label === '基础设置' ? [phoneData] : [])]
         // Personal hosts use their own device page; account credentials and billing need a cloud account.
         .filter((item) => !(local && ['account', 'api-keys', 'token', 'billing'].includes(item.id)))
         .filter(
           (item) =>
             !options?.native ||
-            ['general', 'models', 'about'].includes(item.id) ||
+            ['general', 'models', 'about', 'device-data'].includes(item.id) ||
             item.id.startsWith('capability-')
         )
         .map((item) => ({ ...item, label: interfaceCopy(item.label) }))
@@ -142,9 +133,9 @@ export function settingsPageTitle(path: string, search = '', hash = ''): string 
   };
   if (path === '/settings' && detail && details[detail]) return interfaceCopy(details[detail]);
   if (path === '/settings' && !search && !hash) return interfaceCopy('设置');
-  return (
-    translatedSettingsGroups()
-      .flatMap((group) => group.items)
-      .find((item) => item.id === id)?.label ?? interfaceCopy('设置')
+  return interfaceCopy(
+    [...settingsGroups.flatMap((group) => [...group.items]), phoneData].find(
+      (item) => item.id === id
+    )?.label ?? '设置'
   );
 }

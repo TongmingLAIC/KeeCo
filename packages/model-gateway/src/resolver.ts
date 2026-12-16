@@ -8,6 +8,7 @@ import {
 } from '@keeco/model-adapters';
 import type { ResolvedModelBinding } from '@keeco/model-adapters';
 import { utf8ByteLength } from '@keeco/contracts/utf8';
+import { connectionModelServiceRoute } from '@keeco/contracts/omniroute/model-service-setup';
 import { requireDefaultAgentProtocolDeepEqual } from '@keeco/agent-protocol/platform-facilities';
 import {
   validateModelDispatch,
@@ -34,6 +35,7 @@ import { DEFAULT_GATEWAY_MAX_BODY_BYTES } from './security-policy.js';
 // are NOT redundant with the re-export: `export *` does not bind names into
 // this module's scope, and the Node client half uses them directly.
 import { createDispatchModelClient } from './dispatch.js';
+import { protocolAllowsProvider } from './resolver-core.js';
 import type { AuthorizedModelBinding, ModelAccessPolicy, ModelPrincipal } from './resolver-core.js';
 export * from './resolver-core.js';
 
@@ -62,6 +64,7 @@ export function createDatabaseModelClient(deps: DatabaseModelClientDeps): ModelC
 }
 
 export interface BoundModelClientDeps {
+  readonly firstDeltaAt?: import('./operations.js').NativeModelCallDeps['firstDeltaAt'];
   /** Protocol-only facade; all routing, credentials and sends belong to the shared gateway. */
   readonly dispatch?: import('@keeco/model-adapters/providers/types').ProviderProtocolDispatch;
   readonly ingressProtocol?: string;
@@ -227,8 +230,15 @@ export async function currentProviderOrFail(
     );
   }
   const drift: string[] = [];
+  if (current.id !== binding.provider.id) drift.push('id');
   if (current.tenantId !== binding.provider.tenantId) drift.push('tenantId');
   if (current.baseUrl !== binding.provider.baseUrl) drift.push('baseUrl');
+  if (
+    current.modelService?.digest !== binding.provider.modelService?.digest ||
+    current.modelService?.id !== binding.provider.modelService?.id ||
+    current.modelService?.endpoint !== binding.provider.modelService?.endpoint
+  )
+    drift.push('modelService');
   for (const key of ['ownerUserId', 'rpmLimit', 'tpmLimit', 'spendLimitMicros'] as const)
     if (current[key] !== binding.provider[key]) drift.push(key);
   if (drift.length > 0) {
@@ -292,6 +302,15 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
         const provider = deps.currentProvider
           ? await currentProviderOrFail(deps.currentProvider, binding)
           : binding.provider;
+        if (
+          !protocolAllowsProvider(binding.route.protocol, provider) ||
+          connectionModelServiceRoute(provider, binding.route.protocol)?.adapter
+        )
+          throw new CatalogError(
+            'model_route_unavailable',
+            503,
+            'Model adapters require gateway dispatch'
+          );
         const apiKey = deps.credentials.resolve(provider);
         return {
           ...output,
@@ -376,6 +395,7 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
       };
       const countingEnabled =
         supportsProviderInputCount(binding.route.protocol) &&
+        !connectionModelServiceRoute(binding.provider, binding.route.protocol)?.adapter &&
         (deps.contextBudget?.providerCountingBaseUrls ?? []).some(
           (base) => base.replace(/\/+$/, '') === binding.provider.baseUrl.replace(/\/+$/, '')
         );
@@ -399,6 +419,13 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
           {
             ...request,
             onDelta: (delta) => {
+              const first = deps.firstDeltaAt;
+              if (first && !delta.reset) {
+                first.chunk ??= Date.now();
+                if (delta.text) first.text ??= Date.now();
+                if (delta.reasoning || delta.reasoningSummary) first.reasoning ??= Date.now();
+                if (delta.toolCall || delta.toolCallComplete) first.tool ??= Date.now();
+              }
               // A policy-buffered declaration cannot authorize an early read,
               // even if the buffered previews are released after inspection.
               if (

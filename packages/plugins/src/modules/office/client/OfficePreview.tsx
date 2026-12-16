@@ -1,11 +1,13 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { FileEditingTab } from './FileEditingState';
 import { EditorDraftScope, EditorDraftContinuation } from './editorDraftStorage';
 import { SplitHandle } from '@keeco/components/basic';
 import type { DocumentCollaborationState } from '@keeco/contracts';
-import { Button, Popover } from '@keeco/components/basic';
-import { Check, ChevronLeft, ChevronRight, FileSearch, Sparkles } from 'lucide-react';
+import { Button, Modal, Popover } from '@keeco/components/basic';
+import { CircleCheck, ChevronLeft, ChevronRight, FileSearch, Sparkles } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import {
   createContext,
   useCallback,
@@ -40,7 +42,8 @@ import {
   type OfficeProposalReviewState
 } from './OfficeDocumentEditor';
 import { OfficeProposalChanges, officeProposalChanges } from './OfficeProposalChanges';
-import { OfficeReferenceSettingsProvider } from './OfficeReferenceSettings';
+import { OfficeReferenceSettingsProvider, useOfficeDraftControls } from './OfficeReferenceSettings';
+import { OfficeProposalFeedback } from './OfficeProposalFeedback';
 import './OfficePreview.css';
 
 export interface PreviewFile {
@@ -135,9 +138,15 @@ interface WorkspaceValue {
   clearAgentRequest: () => void;
   proposalReview?: OfficeProposalReviewState;
   setProposalReview: (state?: OfficeProposalReviewState) => void;
+  reviewContainer: HTMLElement | null;
+  setReviewContainer: (element: HTMLElement | null) => void;
   registerProposalReviewActions: (actions?: OfficeProposalReviewActions) => void;
   confirmOfficeProposal: (proposalId: string) => Promise<boolean>;
-  rejectOfficeProposal: (proposalId: string) => Promise<boolean>;
+  rejectOfficeProposal: (proposalId: string, feedback?: boolean) => Promise<boolean>;
+  stageProposalFeedback: (
+    created: OfficeModificationAnnotation[],
+    originals: OfficeModificationAnnotation[]
+  ) => void;
   focusOfficeProposal: (proposalId: string) => void;
   focusOfficeProposalChange: (proposalId: string, changeKey: string) => void;
 }
@@ -355,6 +364,7 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
   const [annotations, setAnnotations] = useState<OfficeModificationAnnotation[]>([]);
   const [submittedAnnotationsRevision, setSubmittedAnnotationsRevision] = useState(0);
   const [proposalReview, setProposalReview] = useState<OfficeProposalReviewState>();
+  const [reviewContainer, setReviewContainer] = useState<HTMLElement | null>(null);
   const closeGuard = useRef<(() => boolean | Promise<boolean>) | undefined>(undefined);
   const retaining = useRef(false);
   const documentGuards = useRef(new Map<string, () => boolean | Promise<boolean>>());
@@ -724,26 +734,34 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
     []
   );
   const rejectOfficeProposal = useCallback(
-    (proposalId: string) =>
-      proposalReviewActions.current?.reject(proposalId) ?? Promise.resolve(false),
+    (proposalId: string, feedback?: boolean) =>
+      proposalReviewActions.current?.reject(proposalId, feedback) ?? Promise.resolve(false),
     []
   );
-  const focusOfficeProposal = useCallback((proposalId: string) => {
-    const currentFile = fileRef.current;
-    if (currentFile) {
-      setPreviewVisible(true);
-      writePreviewFile(collaborationIdRef.current, currentFile);
-    }
-    proposalReviewActions.current?.focus(proposalId);
-  }, []);
-  const focusOfficeProposalChange = useCallback((proposalId: string, changeKey: string) => {
-    const currentFile = fileRef.current;
-    if (currentFile) {
-      setPreviewVisible(true);
-      writePreviewFile(collaborationIdRef.current, currentFile);
-    }
-    proposalReviewActions.current?.navigate(proposalId, changeKey);
-  }, []);
+  const stageProposalFeedback = useCallback(
+    (created: OfficeModificationAnnotation[], originals: OfficeModificationAnnotation[]) => {
+      updateAnnotations((current) => [...current, ...created]);
+      requestAgentEdits(
+        created.map((item) => item.selection),
+        [...originals, ...created]
+      );
+    },
+    [requestAgentEdits, updateAnnotations]
+  );
+  const focusOfficeProposal = useCallback(
+    (proposalId: string) => {
+      if (fileRef.current) void openOfficePreview(fileRef.current);
+      proposalReviewActions.current?.focus(proposalId);
+    },
+    [openOfficePreview]
+  );
+  const focusOfficeProposalChange = useCallback(
+    (proposalId: string, changeKey: string) => {
+      if (fileRef.current) void openOfficePreview(fileRef.current);
+      proposalReviewActions.current?.navigate(proposalId, changeKey);
+    },
+    [openOfficePreview]
+  );
   const getCollaborationState = useCallback(
     (documentId: string): DocumentCollaborationState => ({
       annotations: annotationsRef.current.filter(
@@ -825,9 +843,12 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
       clearAgentRequest,
       proposalReview,
       setProposalReview,
+      reviewContainer,
+      setReviewContainer,
       registerProposalReviewActions,
       confirmOfficeProposal,
       rejectOfficeProposal,
+      stageProposalFeedback,
       focusOfficeProposal,
       focusOfficeProposalChange
     }),
@@ -870,9 +891,11 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
       agentRequest,
       clearAgentRequest,
       proposalReview,
+      reviewContainer,
       registerProposalReviewActions,
       confirmOfficeProposal,
       rejectOfficeProposal,
+      stageProposalFeedback,
       focusOfficeProposal,
       focusOfficeProposalChange
     ]
@@ -899,6 +922,7 @@ export function OfficePreviewDock({
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const hostActive = useContext(OfficeViewActive);
+  const mobile = useMobileForm();
   const workspace = useContext(WorkspaceContext);
   const draftScope = useContext(EditorDraftScope) ?? workspace?.collaborationId;
   const continuation = useContext(EditorDraftContinuation);
@@ -921,6 +945,14 @@ export function OfficePreviewDock({
   }, [retain, hasTabHost]);
   if (!workspace || (!workspace.docFile && !files?.length)) return null;
   const visible = hostActive && workspace.previewVisible;
+  const reviewInPane =
+    visible &&
+    hasTabHost &&
+    !mobile &&
+    agentEditing &&
+    workspace.proposalReview?.format === 'docx' &&
+    workspace.proposalReview.documentId ===
+      (workspace.docFile?.documentId || workspace.resolvedDocumentId);
   const retainedFiles =
     files &&
     (workspace.docFile
@@ -934,6 +966,8 @@ export function OfficePreviewDock({
       : files.filter((file) => file.documentId));
   return (
     <aside
+      ref={reviewInPane ? workspace.setReviewContainer : undefined}
+      data-tab-host={hasTabHost && !mobile ? true : undefined}
       className={`office-preview-dock${dragging ? ' is-resizing' : ''}`}
       aria-label={interfaceCopy('文档工作区')}
       hidden={!visible}
@@ -1044,8 +1078,15 @@ function RetainedOfficeDocument({
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  const current = useRef({ workspace, active });
-  current.current = { workspace, active };
+  // A collapsed tab still owns the pending decision shown in the conversation.
+  const reviewing =
+    active ||
+    (agentEditing &&
+      !!file.documentId &&
+      file.documentId === workspace.docFile?.documentId &&
+      file.documentId === workspace.proposalReview?.documentId);
+  const current = useRef({ workspace, active, reviewing });
+  current.current = { workspace, active, reviewing };
   const cache = useRef<{
     id?: string;
     selection?: OfficeSelection;
@@ -1063,11 +1104,11 @@ function RetainedOfficeDocument({
   }, []);
   const setProposalReview = useCallback((review?: OfficeProposalReviewState) => {
     cache.current.review = review;
-    if (current.current.active) current.current.workspace.setProposalReview(review);
+    if (current.current.reviewing) current.current.workspace.setProposalReview(review);
   }, []);
   const registerProposalReviewActions = useCallback((actions?: OfficeProposalReviewActions) => {
     cache.current.actions = actions;
-    if (current.current.active) current.current.workspace.registerProposalReviewActions(actions);
+    if (current.current.reviewing) current.current.workspace.registerProposalReviewActions(actions);
   }, []);
   const registerGuard = workspace.registerDocumentGuard;
   const registerCloseGuard = useCallback(
@@ -1212,27 +1253,42 @@ export function OfficeConversationReview() {
   void interfaceLanguage;
   const workspace = useContext(WorkspaceContext);
   const review = workspace?.proposalReview;
+  const [detailsId, setDetailsId] = useState<string>();
+  const [feedbackId, setFeedbackId] = useState<string>();
+  const draft = useOfficeDraftControls();
   const proposals = review?.proposals ?? [];
   const { index, selectProposal } = useOfficeProposalReviewIndex(
     review,
     workspace?.collaborationId
   );
   if (!workspace || !review || (!proposals.length && !review.decision)) return null;
+  const { reviewContainer } = workspace;
+  const placeReview = (card: ReactNode) =>
+    reviewContainer ? createPortal(card, reviewContainer) : card;
   const proposal = proposals[index];
   if (!proposal) {
-    return (
+    return placeReview(
       <section
         className="office-conversation-review is-decision"
         aria-label={interfaceCopy('AI 修改核对')}
       >
-        <Check size={15} aria-hidden />
         <StatusNotice
           as="span"
-          tone="info"
+          tone="success"
+          icon={
+            <span className="office-conversation-review-icon" aria-hidden>
+              <CircleCheck size={23} />
+            </span>
+          }
           role="status"
           aria-label={interfaceCopy('提案处理结果')}
         >
-          {review.decision}
+          <span className="office-conversation-review-copy">
+            <strong>{review.decision}</strong>
+            {review.decisionSummary && (
+              <small title={review.decisionSummary}>{review.decisionSummary}</small>
+            )}
+          </span>
         </StatusNotice>
       </section>
     );
@@ -1243,22 +1299,96 @@ export function OfficeConversationReview() {
       ? officeProposalChanges(review.before, proposal.candidate).length
       : 0;
   const disabled = review.dirty || review.locked;
-  return (
+  const canAdjust = Boolean(
+    draft &&
+    workspace.collaborationId &&
+    review.canRequestChanges &&
+    ['docx', 'xlsx', 'pptx'].includes(review.format) &&
+    workspace.docFile?.documentId === review.documentId &&
+    proposal.reviewScopes?.length
+  );
+  const summary = stale
+    ? interfaceCopy('请在当前文档中重新选择范围，再请求修改。')
+    : officeProposalSummary(proposal);
+  const details = (
+    <section aria-label={interfaceCopy('提案修改详情')}>
+      <OfficeProposalChanges
+        before={review.before}
+        after={proposal.candidate}
+        stale={stale}
+        activeChangeKey={
+          review.focusedChange?.proposalId === proposal.proposalId
+            ? review.focusedChange.changeKey
+            : undefined
+        }
+        onNavigate={(key) => {
+          setDetailsId(undefined);
+          workspace.focusOfficeProposalChange(proposal.proposalId, key);
+        }}
+      />
+    </section>
+  );
+  const actions = (expanded: boolean) => (
+    <>
+      {' '}
+      <Button
+        type={expanded ? 'default' : 'text'}
+        size={expanded ? 'middle' : 'small'}
+        disabled={disabled}
+        loading={review.busy === 'reject'}
+        danger={stale}
+        onClick={() => void workspace.rejectOfficeProposal(proposal.proposalId)}
+      >
+        {stale ? interfaceCopy('移除') : interfaceCopy('不采用')}
+      </Button>
+      {canAdjust && !stale ? (
+        <Button
+          type={expanded ? 'default' : 'text'}
+          size={expanded ? 'middle' : 'small'}
+          disabled={disabled || draft?.disabled || Boolean(workspace.agentRequest)}
+          onClick={() => {
+            setDetailsId(undefined);
+            setFeedbackId(proposal.proposalId);
+          }}
+        >
+          {interfaceCopy('要求调整')}
+        </Button>
+      ) : null}
+      {!stale ? (
+        <Button
+          size={expanded ? 'middle' : 'small'}
+          type="primary"
+          disabled={disabled}
+          loading={review.busy === 'confirm'}
+          onClick={() => void workspace.confirmOfficeProposal(proposal.proposalId)}
+        >
+          {interfaceCopy('采纳')}
+        </Button>
+      ) : null}
+    </>
+  );
+  return placeReview(
     <section
       className={`office-conversation-review${stale ? ' is-stale' : ''}`}
       aria-label={interfaceCopy('AI 修改核对')}
       aria-live="polite"
     >
       <span className="office-conversation-review-icon" aria-hidden>
-        <Sparkles size={15} />
+        <Sparkles size={23} />
       </span>
       <span className="office-conversation-review-copy">
-        <strong>{stale ? interfaceCopy('AI 修改已过期') : interfaceCopy('局部修改待核对')}</strong>
-        <small title={officeProposalSummary(proposal)}>
-          {workspace.docFile?.name} · {officeProposalSummary(proposal)}
+        <strong>
+          {stale
+            ? interfaceCopy('AI 修改已过期')
+            : reviewContainer
+              ? interfaceCopy('AI 修改待确认')
+              : interfaceCopy('局部修改待核对')}
+        </strong>
+        <small title={summary}>
+          {reviewContainer ? summary : `${workspace.docFile?.name} · ${summary}`}
         </small>
       </span>
-      {proposals.length > 1 ? (
+      {proposals.length > 1 || reviewContainer ? (
         <span
           className="office-conversation-review-pagination"
           aria-label={interfaceCopy('第 {{v0}} 个，共 {{v1}} 个提案', {
@@ -1266,25 +1396,29 @@ export function OfficeConversationReview() {
             v1: proposals.length
           })}
         >
-          <Button
-            type="text"
-            size="small"
-            aria-label={interfaceCopy('上一个待核对修改')}
-            disabled={index === 0 || Boolean(review.busy)}
-            onClick={() => selectProposal(Math.max(0, index - 1))}
-            icon={<ChevronLeft size={14} />}
-          />
+          {proposals.length > 1 && (
+            <Button
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('上一个待核对修改')}
+              disabled={index === 0 || Boolean(review.busy)}
+              onClick={() => selectProposal(Math.max(0, index - 1))}
+              icon={<ChevronLeft size={14} />}
+            />
+          )}
           <small>
             {index + 1}/{proposals.length}
           </small>
-          <Button
-            type="text"
-            size="small"
-            aria-label={interfaceCopy('下一个待核对修改')}
-            disabled={index === proposals.length - 1 || Boolean(review.busy)}
-            onClick={() => selectProposal(Math.min(proposals.length - 1, index + 1))}
-            icon={<ChevronRight size={14} />}
-          />
+          {proposals.length > 1 && (
+            <Button
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('下一个待核对修改')}
+              disabled={index === proposals.length - 1 || Boolean(review.busy)}
+              onClick={() => selectProposal(Math.min(proposals.length - 1, index + 1))}
+              icon={<ChevronRight size={14} />}
+            />
+          )}
         </span>
       ) : null}
       <div className="office-conversation-review-footer">
@@ -1292,68 +1426,82 @@ export function OfficeConversationReview() {
           <Button
             type="text"
             size="small"
+            className="office-conversation-review-locate"
             onClick={() => workspace.focusOfficeProposal(proposal.proposalId)}
-            icon={<FileSearch size={14} />}
+            title={interfaceCopy('在文档中查看')}
+            aria-label={interfaceCopy('在文档中查看')}
+            icon={<FileSearch size={16} />}
           >
-            {interfaceCopy('在文档中查看')}
+            {reviewContainer ? null : interfaceCopy('在文档中查看')}
           </Button>
-          <Popover
-            trigger="click"
-            placement="top"
-            destroyOnHidden
-            classNames={{ root: 'office-float-overlay office-ppt-proposal-popover' }}
-            title={interfaceCopy('修改详情')}
-            content={
-              <section aria-label={interfaceCopy('提案修改详情')}>
-                <OfficeProposalChanges
-                  before={review.before}
-                  after={proposal.candidate}
-                  stale={stale}
-                  activeChangeKey={
-                    review.focusedChange?.proposalId === proposal.proposalId
-                      ? review.focusedChange.changeKey
-                      : undefined
-                  }
-                  onNavigate={(key) =>
-                    workspace.focusOfficeProposalChange(proposal.proposalId, key)
-                  }
-                />
-              </section>
-            }
-          >
-            <Button type="text" size="small">
-              {stale
-                ? interfaceCopy('查看候选内容')
-                : changeCount
-                  ? interfaceCopy('{{v0}} 处改动', { v0: changeCount })
-                  : interfaceCopy('查看改动')}
-            </Button>
-          </Popover>
-        </span>
-        <span className="office-conversation-review-actions">
-          <Button
-            size="small"
-            disabled={disabled}
-            loading={review.busy === 'reject'}
-            danger={stale}
-            onClick={() => void workspace.rejectOfficeProposal(proposal.proposalId)}
-          >
-            {stale ? interfaceCopy('移除') : interfaceCopy('不采用')}
-          </Button>
-          {!stale ? (
-            <Button
-              size="small"
-              color="primary"
-              disabled={disabled}
-              loading={review.busy === 'confirm'}
-              onClick={() => void workspace.confirmOfficeProposal(proposal.proposalId)}
-              icon={<Check size={14} />}
+          {reviewContainer ? (
+            <>
+              <Button type="text" size="small" onClick={() => setDetailsId(proposal.proposalId)}>
+                {stale ? interfaceCopy('查看候选内容') : interfaceCopy('查看修改')}
+              </Button>
+              <Modal
+                open={detailsId === proposal.proposalId}
+                overlaySize="wide"
+                rootClassName="office-float-modal"
+                title={interfaceCopy('核对文档修改')}
+                onCancel={() => setDetailsId(undefined)}
+                footer={actions(true)}
+                destroyOnHidden
+              >
+                <div className="office-review-details">
+                  <dl className="office-document-metadata">
+                    <dt>{interfaceCopy('文件')}</dt>
+                    <dd>{workspace.docFile?.name}</dd>
+                  </dl>
+                  {details}
+                </div>
+              </Modal>
+            </>
+          ) : (
+            <Popover
+              trigger="click"
+              placement="top"
+              destroyOnHidden
+              classNames={{ root: 'office-float-overlay office-ppt-proposal-popover' }}
+              title={interfaceCopy('修改详情')}
+              content={details}
             >
-              {interfaceCopy('采纳')}
-            </Button>
-          ) : null}
+              <Button type="text" size="small">
+                {stale
+                  ? interfaceCopy('查看候选内容')
+                  : changeCount
+                    ? interfaceCopy('{{v0}} 处改动', { v0: changeCount })
+                    : interfaceCopy('查看改动')}
+              </Button>
+            </Popover>
+          )}
         </span>
+        <span className="office-conversation-review-actions">{actions(false)}</span>
       </div>
+      {canAdjust && (
+        <OfficeProposalFeedback
+          key={JSON.stringify([
+            workspace.collaborationId,
+            draft?.subjectId,
+            review.documentId,
+            proposal.proposalId,
+            proposal.proposalDigest
+          ])}
+          review={review}
+          proposal={proposal}
+          name={workspace.docFile?.name ?? ''}
+          annotations={workspace.annotations}
+          capacity={maxAnnotations - workspace.annotations.length}
+          pendingDraft={Boolean(workspace.agentRequest)}
+          open={feedbackId === proposal.proposalId}
+          onClose={() => setFeedbackId(undefined)}
+          onStage={(created, originals) => {
+            workspace.stageProposalFeedback(created, originals);
+            setFeedbackId(undefined);
+            void workspace.rejectOfficeProposal(proposal.proposalId, true);
+          }}
+        />
+      )}
       {review.decision ? (
         <StatusNotice
           as="span"

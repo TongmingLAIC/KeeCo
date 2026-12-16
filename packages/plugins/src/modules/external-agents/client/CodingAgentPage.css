@@ -161,15 +161,24 @@
 
 .coding-agent-usage-grid span {
   display: grid;
-  gap: 6px;
-  padding: 12px 0;
-  background: transparent;
-  border: 0;
+  min-width: 0;
+  align-content: space-between;
+  gap: var(--keeco-space-4);
+  padding: var(--keeco-space-5);
+  min-height: 124px;
+  background: var(--keeco-color-bg-fill);
+  border-radius: var(--keeco-radius-md);
+  overflow-wrap: anywhere;
 }
 
 .coding-agent-usage-grid small {
-  color: var(--app-muted);
-  font-size: 12px;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-body);
+}
+.coding-agent-usage-grid strong {
+  font-size: var(--keeco-font-display);
+  line-height: var(--keeco-leading-display);
+  font-variant-numeric: tabular-nums;
 }
 
 .coding-agent-usage-grid strong,
@@ -183,13 +192,22 @@
 
 .coding-agent-config-card {
   display: grid;
-  gap: 24px;
+  gap: var(--keeco-space-12);
+}
+.coding-agent-config-card :is(h1, h2) {
+  margin: 0;
+  color: var(--keeco-color-text-heading);
+  font-weight: var(--keeco-weight-strong);
 }
 .coding-agent-config-card h1 {
-  margin: 0;
-  color: var(--app-heading);
-  font-size: var(--keeco-page-title-size, 24px);
-  font-weight: 600;
+  padding-bottom: var(--keeco-space-6);
+  border-bottom: 1px solid var(--keeco-color-split);
+  font-size: var(--keeco-font-title);
+  line-height: var(--keeco-leading-title);
+}
+.coding-agent-config-card h2 {
+  font-size: calc(var(--keeco-font-body) + 2px);
+  line-height: var(--keeco-leading-content);
 }
 .coding-agent-config-card,
 .coding-agent-docs-card {
@@ -230,26 +248,17 @@
 
 .coding-agent-key-panel {
   display: grid;
-  gap: 14px;
+  gap: var(--keeco-space-6);
   min-width: 0;
-  padding-bottom: 0;
-}
-
-.coding-agent-key-table-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
 }
 
 .coding-agent-page .maas-card-description {
   margin: 0;
-  font-size: 13px;
-  line-height: 1.65;
+  color: var(--keeco-color-text-body);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
 }
 
-.coding-agent-page .maas-action-button,
 .coding-agent-page .maas-api-copy-button {
   min-height: 34px;
 }
@@ -290,38 +299,20 @@
 
 .coding-agent-key-actions {
   display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-4);
 }
-
 .coding-agent-usage-panel {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 0.58fr);
-  align-items: center;
-  gap: 16px;
-  padding: 20px 0;
-  background: transparent;
-  border: 0;
-  border-top: 1px solid var(--coding-agent-border);
+  gap: var(--keeco-space-8);
+  padding-top: var(--keeco-space-8);
+  border-top: 1px solid var(--keeco-color-split);
 }
-
-.coding-agent-usage-panel strong {
-  color: var(--app-heading);
-  font-size: 15px;
-}
-
-.coding-agent-usage-panel p {
-  margin: 6px 0 0;
-  color: var(--app-muted);
-  font-size: 13px;
-}
-
 .coding-agent-usage-skeleton,
 .coding-agent-usage-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  gap: var(--keeco-space-4);
 }
 
 .coding-agent-usage-skeleton-card {
@@ -582,10 +573,6 @@
   .maas-page.coding-agent-page {
     grid-template-columns: 190px minmax(0, 1fr);
   }
-
-  .coding-agent-usage-panel {
-    grid-template-columns: 1fr;
-  }
 }
 
 @container app-content (max-width: 900px) {
@@ -615,7 +602,6 @@
   }
 
   .coding-agent-doc-toolbar,
-  .coding-agent-key-table-head,
   .coding-agent-page-error-action {
     flex-direction: column;
     align-items: stretch;

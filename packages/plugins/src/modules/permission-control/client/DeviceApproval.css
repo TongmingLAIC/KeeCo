@@ -1,0 +1,73 @@
+.sess-dock-page[data-device] {
+  .device-message,
+  .device-review dd {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .device-review {
+    margin: var(--keeco-space-3) 0;
+    display: grid;
+    gap: var(--keeco-space-4);
+    & > div {
+      display: grid;
+      grid-template-columns: minmax(0, min(32%, 7rem)) minmax(0, 1fr);
+      gap: var(--keeco-space-2);
+    }
+    dd {
+      text-align: end;
+      font-weight: var(--keeco-weight-medium);
+    }
+    .device-masked {
+      display: block;
+      text-align: end;
+      color: var(--keeco-color-primary);
+    }
+  }
+  dt,
+  .device-hint {
+    color: var(--keeco-color-text-secondary);
+    font-size: var(--keeco-font-label);
+  }
+}
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .sess-dock .sess-dock-page[data-kind='approval'][data-device] {
+    padding: var(--keeco-space-5) 18px;
+    border: 0;
+    border-radius: var(--keeco-radius-xl);
+    background: var(--keeco-mobile-canvas);
+    color: var(--keeco-mobile-ink);
+    .sess-dock-title strong {
+      font-size: calc(var(--keeco-mobile-section) + 2px);
+    }
+    .sess-dock-icon {
+      width: 42px;
+      height: 42px;
+    }
+    .device-message {
+      color: var(--keeco-mobile-body);
+      font-size: var(--keeco-mobile-section);
+      line-height: 1.65;
+    }
+    .device-review {
+      padding: var(--keeco-space-4);
+      border-radius: var(--keeco-mobile-radius);
+      background: var(--keeco-mobile-paper);
+      .device-masked {
+        text-decoration: underline;
+      }
+    }
+    .sess-dock-actions {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+      border: 0;
+      gap: var(--keeco-space-2);
+      & > button {
+        width: 100%;
+        height: auto;
+        min-height: 48px;
+        white-space: normal;
+      }
+    }
+  }
+}

@@ -370,11 +370,30 @@ it('sends only the selected patch index for partial proposal acceptance', async 
   expect(onConfirmProposal).toHaveBeenLastCalledWith();
 });
 
+it('releases the file loading state and keeps the toolbar when the source cannot be read', async () => {
+  render(<OfficeSourceEditor session={session(view(1, 'invalid', 8))} />);
+  expect(screen.getByRole('status', { name: '正在读取文件…' })).toBeTruthy();
+  expect((await screen.findByRole('alert')).textContent).toContain('原文窗口不完整');
+  expect(screen.queryByRole('status')).toBeNull();
+  expect(screen.getByRole('button', { name: '保存' })).toBeTruthy();
+});
+
 it('reads a later source window against the current immutable version', async () => {
-  vi.mocked(invokeOffice).mockResolvedValue(view(5, 'world', 10));
+  let finish!: (page: OfficeDocument) => void;
+  vi.mocked(invokeOffice).mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    })
+  );
   render(<OfficeSourceEditor session={session(view(0, 'hello', 10))} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑文档原文' });
   const next = await screen.findByRole('button', { name: '下一段原文' });
   fireEvent.click(next);
+  expect(screen.getByRole('textbox', { name: '编辑文档原文' })).toBe(editor);
+  expect((editor as HTMLTextAreaElement).value).toBe('hello');
+  expect((editor as HTMLTextAreaElement).readOnly).toBe(true);
+  expect(screen.queryByRole('status', { name: '正在读取文件…' })).toBeNull();
+  finish(view(5, 'world', 10));
   await waitFor(() =>
     expect(
       (screen.getByRole('textbox', { name: '编辑文档原文' }) as HTMLTextAreaElement).value

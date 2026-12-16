@@ -13,7 +13,8 @@ import {
   UpstreamRejected,
   volcengineEndpoint,
   volcengineHeaders,
-  type VolcengineStreamState
+  type VolcengineStreamState,
+  type VolcengineTransport
 } from './volcengine-tts-stream.js';
 import type { TimedWord } from './speech-cues.js';
 
@@ -141,15 +142,14 @@ function readFrame(line: Record<string, unknown>, state: VolcengineStreamState):
  */
 export async function synthesizeVolcengineTts(
   input: VolcengineTtsInput,
-  options: { baseUrl: string; apiKey: string }
+  options: VolcengineTransport
 ): Promise<VolcengineTtsResult> {
   if (!isVolcengineTtsResource(input.resource)) throw new Error('app_host_speech_route_changed');
   const url = volcengineTtsEndpoint(options.baseUrl);
   const request = volcengineTtsRequest(input, options.apiKey);
   const state = await readVolcengineStream({
     options: {
-      baseUrl: options.baseUrl,
-      apiKey: options.apiKey,
+      ...options,
       text: input.text,
       signal: input.signal,
       model: input.resource,

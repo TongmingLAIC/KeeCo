@@ -155,7 +155,7 @@ export function registerUsageStatisticsRoutes(
             ...(!platform && billingPeriod ? { billingPeriod } : {})
           };
           if (wanted.has('totals')) response.totals = currencyTotals(data.totals);
-          function currencyGroups(rows: UsageGroup[]) {
+          function currencyGroups(rows: UsageGroup[], dimension?: string) {
             const groups = new Map<string, { label: string; rows: CurrencyRow[] }>();
             for (const row of rows) {
               const group = groups.get(row.id) ?? { label: row.label, rows: [] };
@@ -165,6 +165,9 @@ export function registerUsageStatisticsRoutes(
             return Array.from(groups, ([id, g]) => ({
               id,
               label: g.label,
+              ...(platform && dimension === 'tenant'
+                ? { activeUserCount: data.tenantActiveUsers.get(id) ?? 0 }
+                : {}),
               ...currencyTotals(g.rows)
             }));
           }
@@ -175,7 +178,7 @@ export function registerUsageStatisticsRoutes(
               .map((s) => s[0]!.toUpperCase() + s.slice(1))
               .join('');
           for (const [dimension, rows] of Object.entries(data.currencies))
-            response[key(dimension)] = currencyGroups(rows);
+            response[key(dimension)] = currencyGroups(rows, dimension);
           for (const [dimension, rows] of Object.entries(data.breakdowns)) {
             const cents =
               dimension === 'model' || dimension === 'agent' ? allocateUsageCents(rows) : undefined;

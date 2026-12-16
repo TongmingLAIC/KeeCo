@@ -1102,7 +1102,16 @@
           "type": "object",
           "minProperties": 1,
           "propertyNames": {
-            "enum": ["language", "embeddings", "rerank", "image", "audio", "video"]
+            "enum": [
+              "language",
+              "embeddings",
+              "rerank",
+              "image",
+              "audio",
+              "video",
+              "extension",
+              "realtime"
+            ]
           },
           "additionalProperties": {
             "type": "object",
@@ -1275,9 +1284,122 @@
       "maxLength": 127,
       "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$"
     },
+    "adapterPath": {
+      "type": "string",
+      "maxLength": 1024,
+      "pattern": "^/"
+    },
+    "modelAdapter": {
+      "type": "object",
+      "properties": {
+        "protocol": { "$ref": "#/$defs/modelProtocol" },
+        "path": { "$ref": "#/$defs/adapterPath" },
+        "directoryPath": { "$ref": "#/$defs/adapterPath" },
+        "video": {
+          "type": "object",
+          "properties": {
+            "statusPath": { "$ref": "#/$defs/adapterPath" },
+            "cancelPath": { "$ref": "#/$defs/adapterPath" },
+            "contentPath": { "$ref": "#/$defs/adapterPath" },
+            "contentSuffix": { "const": "content" },
+            "statusMethod": { "const": "POST" },
+            "statusQuery": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$" },
+            "statusField": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$" },
+            "filePath": { "$ref": "#/$defs/adapterPath" }
+          },
+          "required": ["statusPath"],
+          "additionalProperties": false
+        },
+        "module": { "$ref": "#/$defs/path", "maxLength": 1024, "pattern": "\\.m?js$" },
+        "authentication": { "enum": ["bearer", "x-api-key", "api-key", "x-goog-api-key"] },
+        "stream": { "enum": ["sse", "json"] },
+        "poll": {
+          "type": "object",
+          "properties": {
+            "path": { "$ref": "#/$defs/adapterPath" },
+            "intervalMs": { "type": "integer", "minimum": 500, "maximum": 30000 },
+            "maxAttempts": { "type": "integer", "minimum": 1, "maximum": 60 },
+            "method": { "const": "GET" },
+            "filePath": { "$ref": "#/$defs/adapterPath" },
+            "query": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$" }
+          },
+          "required": ["path", "intervalMs", "maxAttempts"],
+          "additionalProperties": false
+        },
+        "requestEncoding": { "enum": ["multipart", "form"] },
+        "binary": { "const": "audio" },
+        "modelQuery": { "const": "model" },
+        "sockets": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 32,
+          "propertyNames": { "pattern": "^[a-z][a-z0-9-]{0,63}$" },
+          "additionalProperties": {
+            "type": "object",
+            "required": ["path"],
+            "properties": {
+              "path": { "$ref": "#/$defs/adapterPath" },
+              "modelQuery": { "const": "model" },
+              "query": { "$ref": "#/$defs/modelSocketQuery" }
+            },
+            "additionalProperties": false
+          }
+        },
+        "inputSampleRate": { "const": 24000 },
+        "queryCredential": { "const": "apikey" },
+        "clientId": { "const": "anonymous" },
+        "headers": {
+          "type": "object",
+          "properties": {
+            "X-Runway-Version": { "const": "2024-11-06" },
+            "X-DashScope-Async": { "const": "enable" },
+            "OpenAI-Beta": { "const": "realtime=v1" },
+            "anthropic-version": { "const": "2023-06-01" }
+          },
+          "additionalProperties": false,
+          "minProperties": 1
+        },
+        "query": { "$ref": "#/$defs/modelSocketQuery" }
+      },
+      "required": ["protocol", "path", "module"],
+      "additionalProperties": false
+    },
+    "modelSocketQuery": {
+      "type": "object",
+      "properties": {
+        "input_audio_format": { "const": "pcm_s16le_16000" },
+        "voice": { "const": "af_alloy" },
+        "isProxy": { "const": "1" },
+        "intent": { "const": "transcription" },
+        "format": { "const": "pcm" },
+        "sample_rate": { "const": "16000" },
+        "heartbeat": { "const": "true" }
+      },
+      "additionalProperties": false,
+      "minProperties": 1
+    },
+    "modelOperationDescription": {
+      "type": "object",
+      "properties": {
+        "path": { "$ref": "#/$defs/adapterPath" },
+        "description": { "type": "string", "pattern": "\\S", "maxLength": 4096 },
+        "input": { "type": "object" },
+        "output": { "type": "object" },
+        "requestEncoding": { "enum": ["multipart", "form"] }
+      },
+      "required": ["description", "input", "output"],
+      "additionalProperties": false
+    },
     "modelRoute": {
       "type": "object",
       "properties": {
+        "adapter": { "$ref": "#/$defs/modelAdapter" },
+        "operationSchemas": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "$ref": "#/$defs/name" },
+          "additionalProperties": { "$ref": "#/$defs/modelOperationDescription" }
+        },
         "endpoint": {
           "$ref": "#/$defs/name"
         },
@@ -1379,6 +1501,7 @@
           "type": "object",
           "minProperties": 1,
           "properties": {
+            "authentication": { "const": "bearer" },
             "outputTokens": {
               "enum": ["max_tokens", "max_completion_tokens"]
             },

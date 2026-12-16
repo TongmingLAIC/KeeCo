@@ -300,6 +300,13 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
         'client-owner-location',
         `Implementation belongs to ${retiredClientPaths[rel]}; retired paths must not contain implementations or forwarding modules.`
       );
+    if (/^src\/client\/admin\/(?:pages|shells)\//.test(rel) && !CLIENT_TEST_NOISE.test(rel))
+      push(
+        rel,
+        0,
+        'console-owner',
+        'Keep console pages and layouts inside their plugins. Use console-ui for shared presentation.'
+      );
     if (/^src\/client\/features\//.test(rel) && !CLIENT_TEST_NOISE.test(rel))
       push(
         rel,
@@ -720,6 +727,27 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
         );
       const browserTarget =
         resolved?.type === 'workspace' ? resolved.browserTarget : resolved?.target;
+      if (browserTarget && !CLIENT_TEST_NOISE.test(rel)) {
+        const owner =
+          /^packages\/plugins\/src\/modules\/(platform-console|tenant-console)\/client\/(.*)$/.exec(
+            relPath(rootDir, browserTarget)
+          );
+        if (
+          owner &&
+          !rel.startsWith(`packages/plugins/src/modules/${owner[1]}/client/`) &&
+          (/^packages\/plugins\/src\/modules\/(?:platform-console|tenant-console|console-ui)\/client\//.test(
+            rel
+          ) ||
+            (rel.startsWith('src/client/') &&
+              rel !== 'src/client/app/workspace/menu/fixtures.test-support.ts'))
+        )
+          push(
+            rel,
+            ref.line,
+            'console-owner',
+            'Console implementations are loaded only from verified plugin releases.'
+          );
+      }
       if (
         rel.startsWith('src/client/shared/') &&
         !CLIENT_TEST_NOISE.test(rel) &&

@@ -434,7 +434,7 @@ export class SessionItemProjection {
       });
       if (batch.events.length === 0) break;
       for (const row of batch.events) {
-        const fold = this.foldOf(row);
+        const fold = sessionItemFold(row);
         if (fold) await this.store.foldItemEvent(scope, sessionId, { ...fold, now });
         foldedEvents += 1;
       }
@@ -471,7 +471,7 @@ export class SessionItemProjection {
         const rows = events.filter((row) => row.seq < session.nextEventSeq);
         if (!rows.length) break;
         for (const row of rows) {
-          const fold = this.foldOf(row);
+          const fold = sessionItemFold(row);
           if (fold) {
             const updated = foldProjectedItem(items.get(fold.itemId), fold);
             if (updated) items.set(fold.itemId, updated);
@@ -491,38 +491,38 @@ export class SessionItemProjection {
         return { foldedEvents, throughSeq: through };
     }
   }
+}
 
-  /**
-   * Derive one event's item fold. `input.*` and `run.settled` map to their
-   * timeline kinds; `run.started` and goal activity fold as notices so the
-   * timeline shows work without a second authority; events without an item
-   * identity advance the watermark only.
-   */
-  private foldOf(row: SessionEventRow): Omit<ItemFoldInput, 'now'> | null {
-    const audience = row.audience ?? 'members';
-    if (row.itemId !== null && row.itemId !== undefined) {
-      const shape = sessionEventItemShape(row);
-      if (!shape) return null;
-      const { kind, payload } = shape;
-      return {
-        itemId: row.itemId,
-        kind,
-        parentItemId: typeof payload['parentItemId'] === 'string' ? payload['parentItemId'] : null,
-        audience,
-        throughSeq: row.seq,
-        payload: kind === 'call' ? compactModelCallPayload(payload) : payload
-      };
-    }
-    if (NOTICE_EVENT_TYPES.has(row.type)) {
-      return {
-        itemId: `${row.type}:${row.eventId}`,
-        kind: 'notice',
-        parentItemId: null,
-        audience,
-        throughSeq: row.seq,
-        payload: { ...(row.payload as Record<string, unknown>), type: row.type }
-      };
-    }
-    return null;
+/**
+ * Derive one event's item fold. `input.*` and `run.settled` map to their
+ * timeline kinds; `run.started` and goal activity fold as notices so the
+ * timeline shows work without a second authority; events without an item
+ * identity advance the watermark only.
+ */
+export function sessionItemFold(row: SessionEventRow): Omit<ItemFoldInput, 'now'> | null {
+  const audience = row.audience ?? 'members';
+  if (row.itemId !== null && row.itemId !== undefined) {
+    const shape = sessionEventItemShape(row);
+    if (!shape) return null;
+    const { kind, payload } = shape;
+    return {
+      itemId: row.itemId,
+      kind,
+      parentItemId: typeof payload['parentItemId'] === 'string' ? payload['parentItemId'] : null,
+      audience,
+      throughSeq: row.seq,
+      payload: kind === 'call' ? compactModelCallPayload(payload) : payload
+    };
   }
+  if (NOTICE_EVENT_TYPES.has(row.type)) {
+    return {
+      itemId: `${row.type}:${row.eventId}`,
+      kind: 'notice',
+      parentItemId: null,
+      audience,
+      throughSeq: row.seq,
+      payload: { ...(row.payload as Record<string, unknown>), type: row.type }
+    };
+  }
+  return null;
 }

@@ -1,5 +1,6 @@
+import { Files, FileText, FolderOpen, LayoutGrid, Monitor, Paperclip } from 'lucide-react';
+import { useHostFeature } from '@keeco/shared/host/useHostFeature';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
-import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
 import { apiQuery } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -12,21 +13,32 @@ import {
   useState,
   type ReactNode
 } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { CatalogMobileNavigation } from './CatalogMobileNavigation';
 
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { readHostBridge } from '@keeco/shared/host/hostBridge';
-import type { FileEntry } from './FileEntries';
+import { fileAccessFailure, type FileEntry } from './FileEntries';
 import type { WorkspaceSidebar } from './WorkspaceSidebarContext';
 import { fileSections, knowledgeSections, type MaterialArea } from './materialSections';
 export { personalFileHref } from '@keeco/shared/domain/personalFileHref';
 
-type Recent = { href: string; name: string };
+type Recent = Pick<FileEntry, 'name' | 'mediaType' | 'updatedAt' | 'sizeBytes'> & { href: string };
+export function recentFile(href: string, entry: FileEntry): Recent {
+  const { name, mediaType, updatedAt, sizeBytes } = entry;
+  return {
+    href,
+    name,
+    mediaType,
+    ...(updatedAt ? { updatedAt } : {}),
+    ...(sizeBytes !== undefined ? { sizeBytes } : {})
+  };
+}
 const RecentContext = createContext<{
   items: Recent[];
   remember: (row: Recent) => void;
-  forget: (href: string) => void;
+  forget: (entry: Pick<FileEntry, 'kind' | 'id'>) => void;
 } | null>(null);
 export const useMaterialHistory = () => useContext(RecentContext);
 export function MaterialHistory({ children }: { children: ReactNode }) {
@@ -44,6 +56,17 @@ export function MaterialHistory({ children }: { children: ReactNode }) {
       }
     },
     [storageKey]
+  );
+  const forget = useCallback(
+    ({ kind, id }: Pick<FileEntry, 'kind' | 'id'>) => {
+      const keep = (href: string) => {
+        const query = new URLSearchParams(href.split('?')[1]);
+        return query.get('fileKind') !== kind || query.get('fileId') !== id;
+      };
+      save(refs.current.filter(keep));
+      setItems((previous) => previous.filter((item) => keep(item.href)));
+    },
+    [save]
   );
   useEffect(() => {
     const controller = new AbortController();
@@ -69,9 +92,9 @@ export function MaterialHistory({ children }: { children: ReactNode }) {
             query: { kind, id },
             signal: controller.signal
           });
-          if (entry.id === id && entry.kind === kind) return { href, name: entry.name };
-        } catch {
-          /* Show only entries their owner still permits reading. */
+          if (entry.id === id && entry.kind === kind) return recentFile(href, entry);
+        } catch (error) {
+          if (!controller.signal.aborted && fileAccessFailure(error)) forget({ kind, id });
         }
       })
     ).then((rows) => {
@@ -90,20 +113,13 @@ export function MaterialHistory({ children }: { children: ReactNode }) {
       );
     });
     return () => controller.abort();
-  }, [storageKey]);
+  }, [storageKey, forget]);
   const remember = useCallback(
     (row: Recent) => {
       save([row.href, ...refs.current.filter((href) => href !== row.href)].slice(0, 8));
       setItems((previous) =>
         [row, ...previous.filter((item) => item.href !== row.href)].slice(0, 8)
       );
-    },
-    [save]
-  );
-  const forget = useCallback(
-    (href: string) => {
-      save(refs.current.filter((item) => item !== href));
-      setItems((previous) => previous.filter((item) => item.href !== href));
     },
     [save]
   );
@@ -117,16 +133,75 @@ function visibleSections(area: MaterialArea) {
   return fileSections.filter((item) => item.key !== 'local' || readHostBridge()?.localFiles);
 }
 
+function useSections(area: MaterialArea, current: string) {
+  const [params] = useSearchParams();
+  const devices = useHostFeature('lanSessions');
+  if (!hostCapability('mobileRuntime'))
+    return { sections: visibleSections(area), selected: current };
+  if (area === 'files') {
+    const sections = [
+      { key: 'self', label: '最近产物', icon: Files },
+      { key: 'document', label: '文档', icon: FileText },
+      { key: 'attachment', label: '附件', icon: Paperclip }
+    ].map((item) => {
+      const next = new URLSearchParams({ section: 'self' });
+      if (current === 'self') {
+        for (const key of ['folderId', 'q', 'layout']) {
+          const value = params.get(key);
+          if (value) next.set(key, value);
+        }
+      }
+      if (item.key !== 'self') next.set('type', item.key);
+      return { ...item, href: '/files?' + next };
+    });
+    const type = params.get('type');
+    const selected =
+      current === 'self' && (type === 'document' || type === 'attachment') ? type : current;
+    return { sections, selected };
+  }
+  const query = params.get('q')?.slice(0, 200);
+  const sections = [
+    { key: 'knowledge', label: '资料来源', icon: LayoutGrid },
+    { key: 'files', label: '本机文件', icon: Files },
+    { key: 'projects', label: '项目', icon: FolderOpen },
+    ...(devices ? [{ key: 'devices', label: '设备', icon: Monitor }] : [])
+  ].map((section) => {
+    const next = new URLSearchParams();
+    if (section.key !== 'knowledge') next.set('sources', section.key);
+    if (query) next.set('q', query);
+    return { ...section, href: '/knowledge' + (next.size ? '?' + next : '') };
+  });
+  const selected =
+    current === 'knowledge'
+      ? (sections.find((item) => item.key === params.get('sources'))?.key ?? current)
+      : current;
+  return { sections, selected };
+}
+
 export function MaterialsMobileHead({ area, current }: { area: MaterialArea; current: string }) {
+  const { sections, selected } = useSections(area, current);
+  if (current === 'meetings') return null;
   return (
     <CatalogMobileNavigation
       label={interfaceCopy(area === 'files' ? '文件位置' : '知识分类')}
-      current={current}
-      className="materials-mobile-head"
+      current={selected}
+      className={
+        area === 'files'
+          ? 'materials-mobile-head mobile-file-tabs'
+          : 'materials-mobile-head mobile-knowledge-tabs'
+      }
     >
-      {visibleSections(area).map(({ key, label, href }) => (
-        <Link key={key} to={href} aria-current={key === current ? 'page' : undefined}>
-          {interfaceCopy(label)}
+      {sections.map(({ key, label, href }) => (
+        <Link key={key} to={href} aria-current={key === selected ? 'page' : undefined}>
+          {interfaceCopy(
+            key === 'self'
+              ? '最近产物'
+              : key === 'tenant'
+                ? '共享'
+                : key === 'sources'
+                  ? '已接入'
+                  : label
+          )}
         </Link>
       ))}
     </CatalogMobileNavigation>
@@ -143,6 +218,7 @@ export function MaterialsNavigation({
   sidebar?: WorkspaceSidebar | undefined;
 }) {
   const recent = useMaterialHistory()?.items ?? [];
+  const { sections, selected } = useSections(area, current);
   return (
     <nav
       className="materials-navigation"
@@ -150,10 +226,17 @@ export function MaterialsNavigation({
       hidden={sidebar?.open === false}
       aria-label={interfaceCopy(area === 'files' ? '文件位置' : '知识分类')}
     >
+      <h2>{interfaceCopy(area === 'files' ? '文件' : '知识')}</h2>
       <div className="materials-places">
-        {visibleSections(area).map(({ key, label, icon, href }) => (
-          <Link key={key} to={href} aria-current={key === current ? 'page' : undefined}>
-            <NavigationIcon name={icon} active={key === current} />
+        {sections.map(({ key, label, icon: Icon, href }) => (
+          <Link key={key} to={href} aria-current={key === selected ? 'page' : undefined}>
+            <Icon
+              data-icon={key}
+              data-active={key === selected || undefined}
+              size={17}
+              strokeWidth={1.7}
+              aria-hidden
+            />
             {interfaceCopy(label)}
           </Link>
         ))}
@@ -163,7 +246,7 @@ export function MaterialsNavigation({
           <h2>{interfaceCopy('最近')}</h2>
           {recent.map((item) => (
             <Link key={item.href} to={item.href} title={item.name}>
-              <FileTypeIcon name={item.name} size={24} />
+              <FileTypeIcon name={item.name} line size={16} />
               <span>{item.name}</span>
             </Link>
           ))}

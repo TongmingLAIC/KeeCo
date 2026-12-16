@@ -14,22 +14,15 @@
   margin: 0;
   padding: 0;
 }
-.starmap-directory :where(button:not(.keeco-button)) {
-  font: inherit;
-  color: inherit;
-}
 .starmap-dir-origin-pick,
-.starmap-dir-index button,
+.starmap-dir-jump,
 .starmap-dir-identity,
 .starmap-dir-link,
 .starmap-dir-pick,
 .starmap-dir-member {
-  border: 0;
-  background: transparent;
-  cursor: pointer;
+  box-sizing: border-box;
   text-align: start;
 }
-.starmap-directory button:focus-visible,
 .starmap-dir-section-head h3:focus-visible {
   outline: 2px solid var(--keeco-color-tag);
   outline-offset: -2px;
@@ -123,7 +116,7 @@
   justify-self: end;
   gap: var(--keeco-space-2) var(--keeco-space-6);
 }
-.starmap-dir-index button {
+.starmap-dir-jump {
   display: inline-flex;
   align-items: center;
   gap: var(--keeco-space-3);
@@ -132,13 +125,10 @@
   border-inline-start: 1px solid var(--keeco-color-border);
   font-size: var(--keeco-font-label);
 }
-.starmap-dir-index button > span {
+.starmap-dir-jump > span {
   display: inline-flex;
   align-items: center;
   gap: var(--keeco-space-2);
-}
-.starmap-dir-index button:is(:hover, :focus-visible) {
-  background: var(--keeco-color-tag-soft);
 }
 .starmap-dir-index svg {
   color: var(--keeco-color-tag);
@@ -245,14 +235,14 @@
   border-radius: var(--keeco-radius-sm);
   font-size: var(--keeco-font-label);
 }
-.starmap-dir-link + .starmap-dir-link {
+.starmap-dir-links > * + * > .starmap-dir-link {
   border-block-start: 1px dashed var(--keeco-color-border);
 }
 .starmap-dir-link:hover .starmap-dir-transport > span {
   text-decoration: underline;
   text-underline-offset: 0.2em;
 }
-.starmap-dir-link[aria-pressed='true'] {
+[aria-pressed='true'] > .starmap-dir-link {
   background: var(--keeco-color-tag-soft);
 }
 .starmap-dir-transport {
@@ -261,25 +251,6 @@
   gap: var(--keeco-space-1);
   overflow-wrap: anywhere;
 }
-.starmap-dir-status {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--keeco-space-2);
-}
-.starmap-dir-status i {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--keeco-color-text-tertiary);
-}
-.starmap-dir-status[data-tone='success'] i {
-  background: var(--keeco-color-success);
-}
-.starmap-dir-status[data-tone='warning'] i {
-  background: var(--keeco-color-warning);
-}
-
 .starmap-dir-branch {
   position: relative;
   padding: var(--keeco-space-2) var(--keeco-space-4) var(--keeco-space-4);
@@ -353,12 +324,13 @@
 }
 .starmap-dir-members li {
   position: relative;
+  display: flex;
   padding-inline-start: var(--keeco-space-3);
 }
 .starmap-dir-member svg {
   color: var(--keeco-color-tag);
 }
-.starmap-dir-member:is(:hover, [aria-pressed='true']) {
+:is(:hover, [aria-pressed='true']) > .starmap-dir-member {
   background: var(--keeco-color-tag-soft);
 }
 .starmap-directory .starmap-dir-registrations {
@@ -438,8 +410,7 @@
     justify-self: start;
     gap: var(--keeco-space-2);
   }
-  .starmap-dir-index button {
-    min-height: 40px;
+  .starmap-dir-jump {
     gap: var(--keeco-space-2);
     border-inline-start: 0;
   }
@@ -481,5 +452,6 @@
 @media (pointer: coarse) {
   .starmap-directory button {
     min-height: 44px;
+    justify-content: center;
   }
 }

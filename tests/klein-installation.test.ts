@@ -160,9 +160,7 @@ it.skipIf(!workflowRoot)(
       // What the host asks before it offers the project file tools to a run of this session.
       const analysisPending = async () =>
         kleinAnalysisPending(
-          (await runtime.runs!.store.getRun(lastRun))!.binding?.tools.map(
-            (tool) => tool.capability
-          ) ?? [],
+          (await runtime.runs!.store.getRun(lastRun))!.binding,
           await runtime.runs!.store.listSessionNativeToolCalls!(lastRun, kleinAnalysisTools)
         );
 

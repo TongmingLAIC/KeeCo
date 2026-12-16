@@ -1,6 +1,6 @@
 import { PluginUnavailableError } from './plugin-errors.js';
 import {
-  desktopDownloadRoot,
+  downloadConnectSources,
   downloadPublisherPath,
   type DownloadPublisher
 } from '@keeco/contracts/download-publisher';
@@ -118,7 +118,7 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
         // The SPA reads the public release catalog without credentials.
         connectSrc: [
           "'self'",
-          ...(options.downloadPublisher ? [desktopDownloadRoot(options.downloadPublisher)] : []),
+          ...(options.downloadPublisher ? downloadConnectSources(options.downloadPublisher) : []),
           ...(devUi ? [`ws://${devUi.host}`, `wss://${devUi.host}`] : [])
         ],
         workerSrc: ["'self'", 'blob:'],

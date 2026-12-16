@@ -369,6 +369,7 @@ export function OfficePptTemplateMenu({
                 <Button
                   key={item.id}
                   htmlType="button"
+                  size="small"
                   disabled={disabled || !onInsert}
                   aria-label={interfaceCopy('从模板新建 {{v0}}', { v0: item.label })}
                   onClick={() => insert(item.id)}

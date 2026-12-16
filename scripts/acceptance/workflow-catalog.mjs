@@ -199,8 +199,9 @@ try {
     import { App } from 'antd';
     import '/components/basic/reset.css';
     import '/admin/styles.css';
+    import '@keeco/plugins/console-ui/client/styles.css';
     import { setupI18n } from '/shared/i18n.ts';
-    import Page from '/admin/pages/tenant/agents/AgentObservabilityPage.tsx';
+    import Page from '/@fs/${resolve('packages/plugins/src/modules/tenant-console/client/pages/tenant/agents/AgentObservabilityPage.tsx')}';
     await setupI18n('zh-CN');
     createRoot(document.getElementById('root')).render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><MemoryRouter><App><main className="admin-console-shell" style={{padding:16}}><Page /></main></App></MemoryRouter></QueryClientProvider>);
   `

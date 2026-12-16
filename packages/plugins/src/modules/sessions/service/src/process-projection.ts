@@ -112,12 +112,7 @@ export function projectSessionProcess(item: SessionItemView): SessionProcess {
   const approval = object(p['approval']);
   const external = object(p['externalActivity']);
   let status = statuses[String(p['status'])] ?? 'unknown';
-  if (
-    !['succeeded', 'failed', 'cancelled'].includes(status) &&
-    (approval['status'] === 'pending' ||
-      (decision['providerKind'] === 'human' &&
-        ['pending', 'answered'].includes(String(decision['status']))))
-  )
+  if (!['succeeded', 'failed', 'cancelled'].includes(status) && approval['status'] === 'pending')
     status = 'waiting';
   let kind: string = item.kind;
   let role: SessionProcess['role'] = 'progress';
@@ -183,14 +178,8 @@ export function projectSessionProcess(item: SessionItemView): SessionProcess {
   }
   if (decision['providerKind']) {
     kind = 'decision';
-    title = decision['point'] === 'agent.failure.recover' ? '失败恢复' : '执行决策';
-    status =
-      decision['providerKind'] === 'human' &&
-      ['pending', 'answered'].includes(String(decision['status']))
-        ? 'waiting'
-        : (statuses[String(decision['status'])] ?? 'unknown');
-    if (decision['providerKind'] === 'human') role = 'result';
-    else if (decision['point'] === 'agent.failure.recover') role = 'control';
+    title = '执行决策';
+    status = statuses[String(decision['status'])] ?? 'unknown';
   }
   if (item.kind === 'artifact_version') {
     role = 'result';
@@ -244,8 +233,7 @@ export function projectSessionProcess(item: SessionItemView): SessionProcess {
   const receipt = object(p['receipt']);
   const internal =
     (kind === 'decision' &&
-      decision['providerKind'] !== 'human' &&
-      decision['status'] === 'applied') ||
+      (decision['point'] !== 'tool.execution.admit' || decision['status'] === 'applied')) ||
     (kind === 'model' && status !== 'failed' && status !== 'unknown') ||
     p['lastEventType'] === 'graph.sealed' ||
     p['tool'] === 'agent.plan' ||

@@ -9,6 +9,7 @@ import http from 'node:http';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { buildApp } from '../../apps/api/dist/app.js';
+import { consoleFixture } from '../../tests/helpers/console-plugins.ts';
 const schema = `ui_system_${randomBytes(8).toString('hex')}`;
 const uiUpstream = process.env.UI_SYSTEM_VITE_ORIGIN || 'http://127.0.0.1:5173';
 assert.equal(new URL(uiUpstream).hostname, '127.0.0.1');
@@ -48,8 +49,10 @@ try {
   };
   pool = createPool(database, () => {});
   await migrate(pool, resolve('migrations'), schema);
+  const consoles = await consoleFixture(directory, ['platform-console', 'tenant-console']);
   ({ app } = await buildApp(
     configSchema.parse({
+      consolePlugins: consoles.config,
       database,
       server: { host: '127.0.0.1', port: 4346 },
       artifacts: { directory },
@@ -115,16 +118,11 @@ try {
     ['enterprise', 'tenant_admin']
   ]) {
     const memberId = newEntityId();
-    tenants[role] = organizationId;
+    const tenantId = role === 'admin' ? '' : organizationId;
+    tenants[role] = tenantId;
     await pool.query(
       `INSERT INTO identity_users(id,tenant_id,email,display_name,status,roles,password_hash,created_at,updated_at) VALUES($1,$2,$3,$4,'active',$5,'!',now(),now())`,
-      [
-        memberId,
-        organizationId,
-        `member-${role}@example.test`,
-        `界面验收${role}`,
-        JSON.stringify([code])
-      ]
+      [memberId, tenantId, `member-${role}@example.test`, `界面验收${role}`, JSON.stringify([code])]
     );
     await pool.query(
       `INSERT INTO identity_user_roles(user_id,role_id) SELECT $1,id FROM identity_roles WHERE code=$2 AND NOT deleted`,
@@ -132,8 +130,9 @@ try {
     );
     await pool.query(
       `INSERT INTO identity_account_memberships(user_id,account_id,tenant_id) VALUES($1,$2,$3)`,
-      [memberId, accountIds[role], organizationId]
+      [memberId, accountIds[role], tenantId]
     );
+    await consoles.install(pool, tenantId);
   }
   await app.listen({ host: '127.0.0.1', port: 4346 });
   bridge = http.createServer(async (req, res) => {
@@ -155,20 +154,15 @@ try {
       sessions[role] = (Array.isArray(cookies) ? cookies : [cookies])
         .map((c) => c.split(';')[0])
         .join('; ');
-      if (role !== 'personal')
-        sessions[role] = await managementSession(
-          role,
-          sessions[role],
-          role === 'enterprise' ? organizationId : tenants[role]
-        );
+      if (role !== 'personal') sessions[role] = await managementSession(role, sessions[role]);
       res.writeHead(302, {
         'Set-Cookie': sessions[role].split('; ').map((c) => `${c}; Path=/; HttpOnly; SameSite=Lax`),
         Location:
-          role !== 'personal'
-            ? `/tenant?tid=${organizationId}`
-            : role === 'personal'
-              ? '/'
-              : '/applications'
+          role === 'admin'
+            ? '/platform'
+            : role === 'enterprise'
+              ? `/console?tid=${organizationId}`
+              : '/'
       });
       res.end();
       return;

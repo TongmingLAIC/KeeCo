@@ -16,6 +16,7 @@ import {
   type VersionRef
 } from '@keeco/plugins/data';
 import { openUnifiedDataStore, openDataPublications } from './helpers/local-stores.js';
+import { createDataReaderSweep } from '../apps/api/src/local-data-chat.js';
 
 let root: string,
   db: SqliteDatabase,
@@ -89,6 +90,37 @@ async function begin(revisionId?: string) {
     revisionId: string;
   }>;
 }
+
+it('keeps idle reader sweeps read-only and rechecks leases at deletion', async () => {
+  await db.query('CREATE TABLE agent_runs(id TEXT PRIMARY KEY, status TEXT NOT NULL)');
+  await db.query("INSERT INTO agent_runs VALUES (?, 'running')", [inv.operationId]);
+  await publish([(await source('Live reader')).generationId]);
+  const read = await begin();
+  const sweep = createDataReaderSweep(db);
+  const committed = vi.fn();
+  const unsubscribe = db.onCommit(committed);
+  await sweep();
+  unsubscribe();
+  expect(committed).not.toHaveBeenCalled();
+
+  const expire = () => db.query('UPDATE data_publication_readers SET expires_at=0');
+  await expire();
+  const transaction = db.transaction.bind(db);
+  vi.spyOn(db, 'transaction').mockImplementationOnce(async (statements) => {
+    await db.query('UPDATE data_publication_readers SET expires_at=?', [Date.now() + 60_000]);
+    return transaction(statements);
+  });
+  await sweep();
+  const readers = async () => (await db.query('SELECT id FROM data_publication_readers')).rows;
+  expect(await readers()).toEqual([{ id: read.readId }]);
+  await expire();
+  await sweep();
+  expect(await readers()).toEqual([]);
+  await begin();
+  await db.query("UPDATE agent_runs SET status='succeeded'");
+  await sweep();
+  expect(await readers()).toEqual([]);
+});
 
 it('selects pinned read references without renewing the lease or consuming authorized content', async () => {
   const first = await source('Pinned source');

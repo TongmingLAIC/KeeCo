@@ -22,6 +22,7 @@ export default tseslint.config(
       '**/node_modules/**',
       'public/**',
       '.local/**',
+      '.vitest/**',
       // Immutable task review snapshots are evidence, not application sources.
       '.superpowers/sdd/**',
       // Local investigation scratch files are not application sources.

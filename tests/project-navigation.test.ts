@@ -5,7 +5,11 @@ import Fastify from 'fastify';
 import { afterEach, expect, it } from 'vitest';
 import type { ProjectView } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
-import { groupLocalProjectNavigation } from '../apps/api/src/project-navigation.js';
+import {
+  groupLocalProjectNavigation,
+  localPeerProjectNavigation
+} from '../apps/api/src/project-navigation.js';
+import { peerSessionOverview } from '../apps/api/src/peer-session-overview.js';
 import { registerProjectRoutes } from '../apps/api/src/projects.js';
 
 const roots: string[] = [];
@@ -109,4 +113,136 @@ it('groups only local responses and never across resource actors', async () => {
   } finally {
     await app.close();
   }
+});
+
+it('projects local owner sessions onto the desktop group without sending paths or changing ownership', async () => {
+  const actor = { tenantId: newEntityId(), userId: newEntityId() };
+  const path = join(process.cwd(), 'apps', 'api');
+  const representative = project(path, {
+    appearance: { kind: 'icon', color: 'blue', value: 'star' }
+  });
+  const member = project(undefined, {
+    name: '外部代理',
+    createdAt: '2026-10-23T00:00:00Z',
+    appearance: { kind: 'emoji', value: '📊', color: 'green' }
+  });
+  const separate = project(join(process.cwd(), 'apps', 'mobile'));
+  const empty = project(undefined, { name: '空项目', sessionCount: 0 });
+  const memberSession = newEntityId();
+  const separateSession = newEntityId();
+  const sessions = [memberSession, separateSession].map((id) => ({ id, lifecycle: 'open' }));
+  const summaries = {
+    [memberSession]: { id: member.id, name: member.name },
+    [separateSession]: { id: separate.id, name: separate.name }
+  };
+  const navigation = localPeerProjectNavigation(
+    {
+      async list(subject) {
+        expect(subject).toEqual(actor);
+        return { available: true, projects: [member, separate, representative, empty] };
+      }
+    },
+    {
+      async sources(subject, kind, ids) {
+        expect(subject).toEqual(actor);
+        expect(kind).toBe('project');
+        expect(ids).toContain(representative.id);
+        return { [member.id]: { provider: 'codex', projectPath: path, resumeSupported: false } };
+      }
+    }
+  );
+  const run = {
+    title: '每日简报',
+    scheduledTask: true,
+    scheduledTaskId: newEntityId(),
+    scheduledTaskName: '每日简报',
+    scheduledAt: '2026-12-14T00:00:00.000Z'
+  };
+  const routes = {
+    admission: { liveRootRun: async () => null },
+    projects: {
+      sessionProjectSummaries: async () => summaries,
+      list: async () => ({ available: true, projects: [member, separate] })
+    },
+    automationSessions: async (subject: typeof actor, ids: string[]) => {
+      expect(subject).toEqual(actor);
+      expect(ids).toEqual([memberSession, separateSession]);
+      return { [memberSession]: run };
+    }
+  } as unknown as Parameters<typeof peerSessionOverview>[0];
+  const withProjectRead = <T>(task: () => Promise<T>) => task();
+  const local = (includeMetadata = false) =>
+    peerSessionOverview(routes, undefined, actor, sessions, {
+      withProjectRead,
+      projectNavigation: navigation,
+      includeProjects: true,
+      includeMetadata
+    });
+  const legacy = await local();
+  expect(legacy.projects).toBeUndefined();
+  expect(legacy.sessions).toEqual({
+    [memberSession]: { project: { id: representative.id, name: representative.name } },
+    [separateSession]: { project: { id: separate.id, name: separate.name } }
+  });
+  representative.name = '电脑上的新标题';
+  const first = await local(true);
+  expect(first.sessions[memberSession]).toEqual({
+    ...run,
+    project: {
+      id: representative.id,
+      name: representative.name,
+      appearance: representative.appearance
+    }
+  });
+  expect(first.projects).toEqual([
+    first.sessions[memberSession]?.project,
+    first.sessions[separateSession]?.project,
+    { id: empty.id, name: empty.name }
+  ]);
+  const cloud = await peerSessionOverview(routes, undefined, actor, sessions, {
+    withProjectRead,
+    includeMetadata: true
+  });
+  expect(cloud.projects).toBeUndefined();
+  expect(cloud.sessions[memberSession]).toEqual({
+    ...run,
+    project: { id: member.id, name: member.name, appearance: member.appearance }
+  });
+
+  const denied = await peerSessionOverview(routes, undefined, actor, sessions, {
+    withProjectRead: async (task) => {
+      await task();
+      throw Object.assign(new Error(), { applicationPublicMessage: '访问已撤销', statusCode: 403 });
+    },
+    projectNavigation: navigation,
+    includeProjects: true,
+    includeMetadata: true
+  });
+  expect(denied.projects).toBeUndefined();
+  expect(denied.sessions).toEqual({ [memberSession]: run, [separateSession]: {} });
+});
+
+it('reads at most 64 active projects once for an authorized owner with no sessions', async () => {
+  const actor = { tenantId: newEntityId(), userId: newEntityId() };
+  const entries = Array.from({ length: 66 }, () => project(undefined, { sessionCount: 0 }));
+  entries[0]!.lifecycle = 'archived';
+  let reads = 0;
+  const routes = {
+    projects: {
+      async list() {
+        reads++;
+        return { available: true, projects: entries };
+      }
+    }
+  } as unknown as Parameters<typeof peerSessionOverview>[0];
+  const read = (includeProjects: boolean) =>
+    peerSessionOverview(routes, undefined, actor, [], {
+      withProjectRead: (task) => task(),
+      includeMetadata: true,
+      includeProjects
+    });
+  const first = await read(true);
+  expect(first.projects).toEqual(entries.slice(1, 65).map(({ id, name }) => ({ id, name })));
+  expect((await read(false)).projects).toBeUndefined();
+  expect(reads).toBe(1);
 });

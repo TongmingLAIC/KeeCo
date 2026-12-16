@@ -5,7 +5,7 @@ import { displayList } from '../../packages/plugins/src/modules/office/kernel/sr
 import { zipFromParts } from '../../packages/plugins/src/modules/office/kernel/src/zip.js';
 import { testHost } from './host.js';
 
-const tableStyle = (flags: string) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+const tableStyle = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="{A7C3E1B2-4D55-4F10-9B6E-0C8F2A91D4E7}">
 <a:tblStyle styleId="{A7C3E1B2-4D55-4F10-9B6E-0C8F2A91D4E7}" styleName="ThemeTable">
 <a:wholeTbl><a:tcStyle><a:fill><a:solidFill><a:schemeClr val="lt1"/></a:solidFill></a:fill></a:tcStyle></a:wholeTbl>
@@ -38,7 +38,7 @@ function deckWithTable(flags: string) {
     'ppt/slides/slide1.xml',
     new TextEncoder().encode(slide.replace('</p:spTree>', tableFrame(flags) + '</p:spTree>'))
   );
-  parts.set('ppt/tableStyles.xml', new TextEncoder().encode(tableStyle(flags)));
+  parts.set('ppt/tableStyles.xml', new TextEncoder().encode(tableStyle));
   const types = new TextDecoder().decode(parts.get('[Content_Types].xml')!);
   parts.set(
     '[Content_Types].xml',

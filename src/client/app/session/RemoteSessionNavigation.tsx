@@ -107,6 +107,7 @@ export function RemoteSessionNavigation({
             {!query.isError &&
               group.state === 'available' &&
               !group.sessions.length &&
+              !group.projects?.length &&
               group.sessionsState !== 'partial' &&
               group.sessionsState !== 'unavailable' && (
                 <StatusNotice as="p" tone="neutral" className="remote-session-status">

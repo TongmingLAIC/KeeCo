@@ -21,8 +21,10 @@ import {
   ContentState,
   GlobalTagList,
   IconButton,
+  Modal,
   Popover,
   PrimaryActionButton,
+  Switch,
   Select
 } from '@keeco/components/basic';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
@@ -50,9 +52,12 @@ import {
 } from '@keeco/shared/api/installedSkillCatalog';
 import { pluginResourcesApi } from '@keeco/shared/api/pluginResources';
 import { useProtocolAgents } from '@keeco/shared/api/protocolAgents';
+import { RuntimePluginManagement } from '../plugins/RuntimePluginManagement';
 import { runtimePluginControlsKey, runtimePluginsApi } from '@keeco/shared/api/runtimePlugins';
 import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import { externalAgentIcons } from '@keeco/shared/assets/logos/coding-agents';
+import { ScopedCatalogContext } from '@keeco/shared/pluginUI/scopedCatalog';
+import { useScopedPluginCatalog } from '../plugins/catalog/scopedPlugins';
 import { useAuth } from '@keeco/shared/auth';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { hasPermission } from '@keeco/shared/auth/rbac';
@@ -65,6 +70,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { marketAgentEditorHref } from '../../shared/menu/marketRoutes';
 import {
+  catalogAccountConnectionHref,
   catalogConnectionManagementHref,
   catalogHiddenPackages,
   catalogPackageSelection
@@ -94,7 +100,6 @@ import {
   capabilityMembers,
   inventoryMatches,
   pluginInventory,
-  type CatalogInstall,
   type InventoryRow
 } from './capabilityInventory';
 import { CapabilityMemberSection, StandaloneSkillRecord } from './CapabilityMemberRecord';
@@ -128,7 +133,12 @@ import { CatalogEnableSwitch, PluginEnableSwitch } from './PluginEnableSwitch';
 import { PluginHomeFavoriteButton } from './PluginHomeFavorite';
 import { homePanelScope, useHomePanels } from '@keeco/shared/pluginUI/homePanels';
 import { favoriteOwnsPanel } from '@keeco/shared/systemAppearance/homeFavorites';
-import { installPersonalPlugin, refreshPluginInstallations } from './pluginInstallationActions';
+import {
+  installImportedPlugin,
+  isModelServicePackage,
+  modelServiceInstallNotice,
+  refreshPluginInstallations
+} from './pluginInstallationActions';
 import { PluginMark } from './PluginLibraryMark';
 import './PluginLibraryPage.css';
 import { loadAuthoredAgents } from './authoredAgents';
@@ -142,7 +152,7 @@ import {
   suppliesCategory,
   type PluginPackage as Package
 } from './pluginLibraryPresentation';
-import { loadStandardPluginPackages } from './standardPluginPackages';
+import { usePluginCatalog, usePublishedCatalog } from './usePluginCatalog';
 import { PluginLibraryRecord } from './PluginLibraryRecord';
 import { PluginMarketActions } from './PluginMarketActions';
 import { PluginMarketSource } from './PluginMarketSource';
@@ -150,7 +160,6 @@ import { PluginMemberManagement } from './PluginMemberManagement';
 import { PublishedPluginResourceRecord } from './PublishedPluginResourceRecord';
 import {
   canTogglePublishedResource,
-  loadPublishedPluginResources,
   resourceStatus,
   setPublishedResourceEnabled,
   type PublishedPluginKind
@@ -243,6 +252,7 @@ export function PluginLibraryPage({
   const connection = useCommunityConnection(!management && category !== 'mcp');
   const canBrowseCommunity = !connection.isError && canAccessCommunityMarkets(connection.data);
   const community = !requestedPackage && !management && params.get('view') === 'community';
+  const scopedCatalog = useScopedPluginCatalog(category === 'plugins' && !management && !community);
   const frameworkOwner =
     category === 'skills' && isLocalOwner(user) && !management
       ? `local-owner:${user.ownerId}`
@@ -285,43 +295,14 @@ export function PluginLibraryPage({
   const externalDirectory = useExternalAgentDirectory(category === 'agents', externalSelected);
   const frameworkOrigin = frameworkBookmark ? params.get('origin') : null;
   const [importing, setImporting] = useState(false);
+  const [runtimePlugin, setRuntimePlugin] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [source, setSource] = useState(false);
   const key = ['plugin-installations', authSubjectId(user), user?.tenantId];
   const skillList =
     category === 'skills' && (!requestedPackage || requestedPackage.startsWith('skill:'));
-  const query = useQuery({
-    queryKey: [...key, inventoryCategory, skillList],
-    retry: false,
-    queryFn: async ({ signal }) => {
-      const [packages, installations, capabilities] = await Promise.all([
-        loadStandardPluginPackages(signal),
-        skillList
-          ? []
-          : apiGet<CatalogInstall[]>('/api/v1/standard-plugins/installations', {
-              signal,
-              ...(inventoryCategory ? { query: { inventory: inventoryCategory } } : {})
-            }),
-        apiGet<{ import: boolean; catalog: boolean }>('/api/v1/standard-plugins/capabilities', {
-          signal
-        }).catch((cause: unknown) => {
-          if (cause instanceof ApiError && cause.status === 403)
-            return { import: false, catalog: true };
-          throw cause;
-        })
-      ]);
-      return {
-        packages: packages.packages,
-        offers: packages.offers,
-        connections: packages.connections,
-        capabilities,
-        installations: installations.filter(
-          (row) => row.installation.observedState !== 'tombstoned'
-        )
-      };
-    }
-  });
+  const query = usePluginCatalog(inventoryCategory, skillList);
   const panel = params.get('panel');
   const memberPanel =
     category === 'plugins' &&
@@ -351,11 +332,6 @@ export function PluginLibraryPage({
             ? ['skill', 'agent']
             : ['skill']
           : [];
-  const resourceScope = [
-    'published-plugin-resources',
-    authSubjectId(user) ?? '',
-    user?.tenantId ?? ''
-  ];
   const installedSkillsQuery = useInstalledSkillCatalog(category === 'skills');
   const installedSkills =
     category === 'skills' && user
@@ -370,15 +346,7 @@ export function PluginLibraryPage({
       : [];
   const completeSkillCatalog =
     installedSkillsQuery.isSuccess && !installedSkillsQuery.data.unavailable.length;
-  const resources = useQuery({
-    queryKey: [...resourceScope, category, skillList, ...resourceKinds],
-    enabled:
-      !!user &&
-      resourceKinds.length > 0 &&
-      !user.unavailableFeatures?.includes('publishedPluginResources'),
-    retry: false,
-    queryFn: ({ signal }) => loadPublishedPluginResources(resourceKinds, signal, !skillList)
-  });
+  const { resources, resourceScope } = usePublishedCatalog(category, skillList, resourceKinds);
   const base = management ? `/settings/capabilities/${category}` : `/market/${category}`;
   const href = (
     plugin: string | null,
@@ -396,7 +364,7 @@ export function PluginLibraryPage({
         ...(params.get('panel') === 'settings' || memberPanel ? { panel: null } : {}),
         ...(plugin && plugin === selected
           ? {}
-          : { installation: null, member: null, service: null, packageId: null })
+          : { installation: null, member: null, service: null, packageId: null, connections: null })
       },
       settings ? `/settings/capabilities/${category}` : `/market/${category}`
     );
@@ -454,7 +422,7 @@ export function PluginLibraryPage({
           ...(endpoint ? { endpoint } : {})
         }
       );
-    else await installPersonalPlugin(pkg.packageId);
+    else await installImportedPlugin(pkg);
     if (!management)
       go(
         capabilityHref(
@@ -465,8 +433,20 @@ export function PluginLibraryPage({
         { state: context(pkg.packageKey) }
       );
   };
-  const installPackage = (pkg: Package, endpoint?: string) =>
-    operate(() => install(pkg, endpoint), pkg);
+  const installPackage = (pkg: Package, endpoint?: string) => {
+    const run = () => operate(() => install(pkg, endpoint), pkg);
+    if (!pkg.builtin && isModelServicePackage(pkg)) {
+      Modal.confirm({
+        title: copy('安装{{v0}}', { v0: pluginName(pkg, language) }),
+        content: copy(modelServiceInstallNotice),
+        okText: copy('安装'),
+        cancelText: copy('取消'),
+        onOk: run
+      });
+      return;
+    }
+    return run();
+  };
   const toggleInstalledSkill = (row: InstalledSkillRow, enabled: boolean) => {
     if (!row.installation || !installedSkillCanEnable(row)) return;
     const installationId = row.installation;
@@ -502,7 +482,10 @@ export function PluginLibraryPage({
     if (control) void operate(() => setPluginEnabled(control, enabled), row.pkg);
   };
   const hiddenPackages = catalogHiddenPackages(query.data?.installations ?? []);
-  const standardPackages = pluginCatalog(query.data?.packages ?? [], query.data?.offers ?? []);
+  const standardPackages = pluginCatalog(query.data?.packages ?? [], [
+    ...scopedCatalog.offers,
+    ...(query.data?.offers ?? [])
+  ]);
   const packages = [...standardPackages, ...(resources.data?.packages ?? [])].filter(
     (pkg) =>
       suppliesCategory(pkg, category) &&
@@ -575,15 +558,18 @@ export function PluginLibraryPage({
       : [];
 
   const selectedDigest = params.get('digest');
+  const pinnedSettings =
+    mobile && category === 'plugins' && panel === 'settings' && params.has('installation');
   const selectedInstall =
-    memberPanel && params.get('installation')
+    (memberPanel || pinnedSettings) && params.get('installation')
       ? query.data?.installations.find(
           (row) =>
             row.installation.id === params.get('installation') &&
             row.revision.packageKey === selected
         )
       : undefined;
-  const requestedRelease = params.get('packageId');
+  const requestedRelease =
+    params.get('packageId') ?? (pinnedSettings ? selectedInstall?.revision.packageId : null);
   const lookupDigest = selectedDigest ?? selectedInstall?.revision.digest;
   const selectedPackage =
     lookupDigest || requestedRelease
@@ -634,7 +620,16 @@ export function PluginLibraryPage({
     : legacyMembers.length === 1
       ? legacyMembers[0]
       : undefined;
-  const detail = memberSelected ? pinned?.pkg : selectedPackage;
+  // A settings link must never fall through to another installation of the same package.
+  const detail = memberSelected
+    ? pinned?.pkg
+    : pinnedSettings &&
+        (!selectedInstall ||
+          !query.isSuccess ||
+          selectedInstall.revision.packageId !== selectedPackage?.packageId ||
+          selectedInstall.revision.digest !== selectedPackage?.digest)
+      ? undefined
+      : selectedPackage;
   const resourceInstalls = (pkg: Package) =>
     resources.data?.installations.filter((row) => row.itemId === pkg.resource?.item.id) ?? [];
   const installs = (pkg: Package) =>
@@ -653,12 +648,16 @@ export function PluginLibraryPage({
               revision: pkg
             }))
           : (query.data?.installations.filter(
-              (row) => row.revision.packageKey === pkg.packageKey
+              (row) =>
+                row.revision.packageKey === pkg.packageKey &&
+                (!pinnedSettings || pkg !== detail || row === selectedInstall)
             ) ?? []);
   const installed = catalog.filter(
     (pkg) =>
       (!inventoryCategory || pkg.resource) &&
-      (pkg.platformState || pkg.runtimeControl || installs(pkg).length)
+      (pkg.platformState
+        ? pkg.platformState !== 'not-installed'
+        : pkg.runtimeControl || installs(pkg).length)
   );
   const search = params.get('q') ?? params.get('search') ?? '';
   const skillRecords = useSkillRegistry(
@@ -680,7 +679,11 @@ export function PluginLibraryPage({
           checked={control.active}
           busy={busy || control.status === 'changing'}
           disabled={query.isError}
-          onChange={(enabled) =>
+          onChange={(enabled) => {
+            if (!isLocalOwner(user)) {
+              setRuntimePlugin(control.key);
+              return;
+            }
             void operate(async () => {
               try {
                 const result = await runtimePluginsApi.change({
@@ -696,8 +699,8 @@ export function PluginLibraryPage({
               } finally {
                 await client.invalidateQueries({ queryKey: runtimePluginControlsKey });
               }
-            }, pkg)
-          }
+            }, pkg);
+          }}
         />
       );
   };
@@ -950,6 +953,7 @@ export function PluginLibraryPage({
     browsing &&
     resultCount === 0 &&
     (query.isPending ||
+      scopedCatalog.grants.loading ||
       resources.isLoading ||
       (!enterpriseIssue && enterpriseDirectory.status === 'loading') ||
       (showInstalledSkills && installedSkillsQuery.isLoading));
@@ -1399,14 +1403,7 @@ export function PluginLibraryPage({
     !!user &&
     hasPermission(user.roles, 'agent.manage') &&
     !user.unavailableFeatures?.includes('agentCatalog');
-  const openEnterpriseConnection = () =>
-    go(
-      capabilityHref(
-        new URLSearchParams(),
-        { plugin: '@keeco/plugins/enterprise-link' },
-        '/market/plugins'
-      )
-    );
+  const openEnterpriseConnection = () => go(catalogAccountConnectionHref('enterprise'));
   // The one next step of an empty state is the view's primary action.
   const sourceEmptyAction = (origin: CapabilityOrigin) =>
     origin === 'community' ? (
@@ -1489,12 +1486,14 @@ export function PluginLibraryPage({
       divided
       className="plugin-catalog-tag-bar mcp-registry-filters"
       actions={
-        <MarketplaceTagFilter
-          ariaLabel={copy('状态')}
-          value={mcpConnected ? 'connected' : ''}
-          options={[{ value: 'connected', label: copy('已连接') }]}
-          onChange={() => filterMcpRegistry(mcpSource, !mcpConnected)}
-        />
+        <label className="mcp-connected-filter">
+          {copy('仅显示已连接')}
+          <Switch
+            aria-label={copy('仅显示已连接')}
+            checked={mcpConnected}
+            onChange={(checked) => filterMcpRegistry(mcpSource, checked)}
+          />
+        </label>
       }
     >
       {searchInToolbar && (
@@ -1540,6 +1539,12 @@ export function PluginLibraryPage({
       )}
       {(browsing || registry) && query.isError && (
         <LoadFailure title={copy('无法读取目录')} onRetry={query.refetch} />
+      )}
+      {scopedCatalog.grants.error && (
+        <LoadFailure
+          title={copy('暂时无法读取管理授权，请重试。')}
+          onRetry={scopedCatalog.grants.reload}
+        />
       )}
       {readCordis && cordisQuery.isError && (
         <LoadFailure title={copy('无法读取 Cordis 插件')} onRetry={cordisQuery.refetch} />
@@ -1666,51 +1671,59 @@ export function PluginLibraryPage({
             )}
           </>
         ) : detail ? (
-          <PluginLibraryRecord
-            key={JSON.stringify([selected, management, pluginSettings])}
-            pkg={detail}
-            updateAvailable={
-              updateKeys.has(detail.packageKey) &&
-              standardPackages.some(
-                (pkg) => pkg.packageKey === detail.packageKey && pkg.digest === detail.digest
-              )
-            }
-            category={category}
-            installations={installs(detail)}
-            management={management || pluginSettings}
-            onBack={() =>
-              pluginSettings ? change({ panel: null }, true) : go(href(null), { state })
-            }
-            onManage={() => (isPluginDirectory ? change({ panel: 'settings' }) : manage(detail))}
-            onDetail={() => navigate(detail.packageKey)}
-            onInstall={(endpoint) => void installPackage(detail, endpoint)}
-            builtinEnablement={builtinEnablement(detail, pluginName(detail, language))}
-            enablement={
-              !management && !detail.resource && preferredInstall(installs(detail))
-                ? describeInstall(preferredInstall(installs(detail))!, detail.hostRequirement)
-                : undefined
-            }
-            onSetEnabled={
-              !management && !detail.resource
-                ? (enabled) => {
-                    const row = preferredInstall(installs(detail));
-                    if (row)
-                      void operate(
-                        () =>
-                          setPluginEnabled(describeInstall(row, detail.hostRequirement), enabled),
-                        detail
-                      );
-                  }
-                : undefined
-            }
-            busy={busy || query.isError}
-          />
+          <ScopedCatalogContext.Provider value={scopedCatalog}>
+            <PluginLibraryRecord
+              key={JSON.stringify([selected, management, pluginSettings])}
+              pkg={detail}
+              updateAvailable={
+                updateKeys.has(detail.packageKey) &&
+                standardPackages.some(
+                  (pkg) => pkg.packageKey === detail.packageKey && pkg.digest === detail.digest
+                )
+              }
+              category={category}
+              installations={installs(detail)}
+              {...(pinnedSettings &&
+                selectedInstall && { pinnedInstallation: selectedInstall.installation.id })}
+              management={management || pluginSettings}
+              onBack={() =>
+                pluginSettings ? change({ panel: null }, true) : go(href(null), { state })
+              }
+              onManage={() => (isPluginDirectory ? change({ panel: 'settings' }) : manage(detail))}
+              onDetail={() => navigate(detail.packageKey)}
+              onInstall={(endpoint) => void installPackage(detail, endpoint)}
+              builtinEnablement={builtinEnablement(detail, pluginName(detail, language))}
+              enablement={
+                !management && !detail.resource && preferredInstall(installs(detail))
+                  ? describeInstall(preferredInstall(installs(detail))!, detail.hostRequirement)
+                  : undefined
+              }
+              onSetEnabled={
+                !management && !detail.resource
+                  ? (enabled) => {
+                      const row = preferredInstall(installs(detail));
+                      if (row)
+                        void operate(
+                          () =>
+                            setPluginEnabled(describeInstall(row, detail.hostRequirement), enabled),
+                          detail
+                        );
+                    }
+                  : undefined
+              }
+              busy={busy || query.isError}
+            />
+          </ScopedCatalogContext.Provider>
         ) : selectionQuery.isError ? (
           <Button onClick={() => go(href(null), { state })}>{copy('返回目录')}</Button>
         ) : (
           <ContentState
-            busy={selectionQuery.isFetching}
-            title={copy(selectionQuery.isFetching ? '正在读取目录' : '找不到此资源')}
+            busy={selectionQuery.isFetching || scopedCatalog.grants.loading}
+            title={copy(
+              selectionQuery.isFetching || scopedCatalog.grants.loading
+                ? '正在读取目录'
+                : '找不到此资源'
+            )}
             actions={<Button onClick={() => go(href(null), { state })}>{copy('返回目录')}</Button>}
           />
         )
@@ -1937,14 +1950,25 @@ export function PluginLibraryPage({
                   />
                 )}
                 {authoredRows.length > 0 && (
-                  <CapabilityList title={copy('我创建的智能体')}>
+                  <CapabilityList
+                    title={copy('我创建的智能体')}
+                    heading={resultCount !== authoredRows.length}
+                  >
                     {authoredRows.map((row) => (
                       <CapabilityListItem
                         key={row.id}
                         name={row.name}
-                        icon={<Bot size={20} />}
+                        icon={<Bot size={18} />}
+                        meta={copy('我创建的')}
                         description={row.description ?? ''}
-                        link={{ to: marketAgentEditorHref(row.id) }}
+                        link={{
+                          to: marketAgentEditorHref(row.id),
+                          'aria-label': row.name,
+                          'aria-description': [copy('我创建的'), row.description]
+                            .filter(Boolean)
+                            .join(' · '),
+                          state: marketDetailOrigin(location)
+                        }}
                       />
                     ))}
                   </CapabilityList>
@@ -2006,7 +2030,8 @@ export function PluginLibraryPage({
                       const installations = installs(pkg);
                       const hasInstall = installations.length > 0;
                       const enablement = builtinEnablement(pkg, name);
-                      const updateAvailable = updateKeys.has(pkg.packageKey);
+                      const scoped = scopedCatalog.presentation.get(pkg.packageKey);
+                      const updateAvailable = scoped?.update || updateKeys.has(pkg.packageKey);
                       const panelPlugin = {
                         packageKey: pkg.packageKey,
                         hostKey: pkg.hostKey ?? pkg.builtin,
@@ -2091,7 +2116,12 @@ export function PluginLibraryPage({
                                 (!enablement ||
                                   !['active', 'installed_disabled'].includes(
                                     pkg.platformState
-                                  )) && <PluginCatalogStatus state={pkg.platformState} />}
+                                  )) && (
+                                  <PluginCatalogStatus
+                                    state={pkg.platformState}
+                                    label={scoped?.status}
+                                  />
+                                )}
                               {!pkg.platformState && !hasInstall && !enablement && (
                                 <IconButton
                                   label={copy('安装{{v0}}', { v0: name })}
@@ -2195,6 +2225,7 @@ export function PluginLibraryPage({
                 !skillRecords.created.isLoading &&
                 !skillRecords.created.isError)) &&
             !query.isPending &&
+            !scopedCatalog.grants.loading &&
             !query.isError &&
             !resources.isError &&
             !resources.isFetching &&
@@ -2245,6 +2276,15 @@ export function PluginLibraryPage({
             void query.refetch();
             void client.invalidateQueries({ queryKey: ['mcp-registry'] });
             void client.invalidateQueries({ queryKey: ['custom-mcp-connectors'] });
+          }}
+        />
+      )}
+      {runtimePlugin && (
+        <RuntimePluginManagement
+          pluginKey={runtimePlugin}
+          onClose={() => {
+            setRuntimePlugin(undefined);
+            void query.refetch();
           }}
         />
       )}

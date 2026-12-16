@@ -37,7 +37,7 @@ function managementTabSelector(): string {
 
 export function managementRequestHeaders(path: string, audience: string, enterpriseId: unknown) {
   const headers: Record<string, string> = {};
-  if (path.split('?')[0] === '/api/v1/auth/management-session' || audience === 'management') {
+  if (/^\/api\/v1\/auth\/management-session(?:\/|\?|$)/.test(path) || audience === 'management') {
     headers['X-KeeCo-Management-Tab'] = managementTabSelector();
     if (audience === 'management') {
       const tenant = typeof enterpriseId === 'string' ? enterpriseId : selectedTenant;

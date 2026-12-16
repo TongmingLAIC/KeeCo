@@ -71,7 +71,7 @@ export class SqlGovernedKeyStore implements GovernedKeyStore {
       `INSERT INTO gateway_api_keys
          (id, tenant_id, user_id, name, token_preview, token_hash, scopes, status,
           expires_at, last_used_at, revoked_at, created_at, updated_at,
-          service_account_id, purpose, app_kind, rotation_due_at, replacement_key_id, hash_scheme)
+          service_account_id, token_ciphertext, owner_account_id, rotation_due_at, replacement_key_id, hash_scheme)
        VALUES (?,?,?,?,?,?,?,'active',?,NULL,NULL,?,?,?,?,?,NULL,NULL,?)`,
       [
         record.id,
@@ -85,8 +85,8 @@ export class SqlGovernedKeyStore implements GovernedKeyStore {
         record.createdAt,
         record.createdAt,
         record.serviceAccountId ?? null,
-        record.purpose ?? 'general',
-        record.appKind ?? 'api_key',
+        record.tokenCiphertext ?? null,
+        record.ownerAccountId ?? null,
         record.hashScheme ?? CURRENT_HASH_SCHEME
       ]
     );
@@ -101,7 +101,7 @@ export class SqlGovernedKeyStore implements GovernedKeyStore {
     tx: GatewayKeyTx
   ): Promise<GatewayApiKeyRecord | null> {
     const { rows } = await transactionOf(tx, 'SqlGovernedKeyStore').query(
-      `UPDATE gateway_api_keys SET status = 'revoked', revoked_at = ?, updated_at = ?
+      `UPDATE gateway_api_keys SET status = 'revoked', token_ciphertext = NULL, revoked_at = ?, updated_at = ?
         WHERE tenant_id = ? AND service_account_id = ? AND id = ?
           AND status = 'active' AND NOT deleted
         RETURNING ${GATEWAY_KEY_COLUMNS}`,
@@ -120,7 +120,7 @@ export class SqlGovernedKeyStore implements GovernedKeyStore {
   ): Promise<GatewayApiKeyRecord | null> {
     const { rows } = await transactionOf(tx, 'SqlGovernedKeyStore').query(
       `UPDATE gateway_api_keys SET rotation_due_at = ?, replacement_key_id = ?, updated_at = ?
-        WHERE tenant_id = ? AND service_account_id = ? AND id = ?
+        WHERE rotation_due_at IS NULL AND tenant_id = ? AND service_account_id = ? AND id = ?
           AND status = 'active' AND NOT deleted
         RETURNING ${GATEWAY_KEY_COLUMNS}`,
       [rotationDueAt, replacementKeyId, rotationDueAt, tenantId, serviceAccountId, keyId]
@@ -151,7 +151,7 @@ export class SqlGovernedKeyStore implements GovernedKeyStore {
 
   async revokeDueRotations(now: string): Promise<number> {
     const { changes } = await this.engine.query(
-      `UPDATE gateway_api_keys SET status = 'revoked', revoked_at = COALESCE(revoked_at, ?), updated_at = ?
+      `UPDATE gateway_api_keys SET status = 'revoked', token_ciphertext = NULL, revoked_at = COALESCE(revoked_at, ?), updated_at = ?
         WHERE status = 'active' AND NOT deleted
           AND rotation_due_at IS NOT NULL AND rotation_due_at <= ?`,
       [now, now, now]

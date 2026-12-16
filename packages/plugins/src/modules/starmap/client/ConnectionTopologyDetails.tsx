@@ -1,21 +1,43 @@
 import type { ReactNode } from 'react';
 import { ArrowLeft, ArrowLeftRight, ArrowRight, X } from 'lucide-react';
-import { IconButton, ListItemButton, Select } from '@keeco/components/basic';
+import { Link } from 'react-router-dom';
+import { Button, IconButton, ListItemButton, Select, StatusNotice } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { isResourceConnectionAvailable } from '@keeco/shared/api/accountResourceCatalog';
 import {
+  activePeerPair,
+  peerNetworkPhase,
   topologyNodeKinds,
   topologyRelationship,
   topologyRoles,
   type TopologyEdge,
-  type TopologyNode
+  type TopologyNode,
+  type TopologyPhase
 } from './connectionTopology';
 import { PeerSharing } from './PeerSharing';
 import { TopologyNodeIcon } from './TopologyNodeIcon';
+import { TopologyStatus } from './TopologyStatus';
+import { starmapConnectionHref } from './marketRoute';
+
+const peerHints: Partial<Record<TopologyPhase, string>> = {
+  pending: '请在本机核对验证码，再确认配对。',
+  waiting: '请在对方设备上确认配对。',
+  receipt: '请求已提交，正在取回配对结果。',
+  revoking: '本机已撤销授权，等待对方设备确认。',
+  negotiating: '请在对方设备上开启跨网络连接，或等待双方重新协商。',
+  unprobed: '设备已配对，尚未检测连接。',
+  blocked: '请检查设备身份和访问权限。',
+  unavailable: '请确认对方设备在线，再重试连接。',
+  stopped: '如需跨网连接，请在设备连接中重新开启。',
+  expired: '请在设备连接中重新设置跨网许可。'
+};
 
 export function ConnectionTopologyDetails({
   edge,
+  check,
+  checking,
+  checkFailed,
   links,
   source,
   target,
@@ -25,15 +47,24 @@ export function ConnectionTopologyDetails({
   onClose
 }: {
   edge: TopologyEdge;
+  check(pairingId: string): void;
+  checking: boolean;
+  checkFailed: boolean;
   links: TopologyEdge[];
   source: string;
   target: string;
   now: number;
   resources?: ReactNode;
   select(id: string): void;
-  onClose(): void;
+  onClose?: (() => void) | undefined;
 }) {
   const Arrow = edge.kind === 'peer' ? ArrowLeftRight : ArrowRight;
+  const pair = edge.kind === 'peer' ? edge.pair : undefined;
+  const paired = pair && activePeerPair(pair);
+  const network = paired ? peerNetworkPhase(pair, now) : undefined;
+  const hint = edge.phase && peerHints[edge.phase];
+  const probing = edge.phase === 'probing' || edge.phase === 'retrying';
+  const failed = edge.phase === 'unavailable' || edge.phase === 'blocked';
   return (
     <aside tabIndex={-1} className="connection-topology-details" aria-label={copy('关系详情')}>
       <div className="connection-topology-card connection-topology-summary">
@@ -43,7 +74,9 @@ export function ConnectionTopologyDetails({
             <Arrow size={17} aria-hidden />
             <span>{target}</span>
           </h3>
-          <IconButton icon={<X size={16} />} label={copy('关闭详情')} onClick={onClose} />
+          {onClose && (
+            <IconButton icon={<X size={16} />} label={copy('关闭详情')} onClick={onClose} />
+          )}
         </div>
         {links.length > 1 && (
           <Select
@@ -59,15 +92,38 @@ export function ConnectionTopologyDetails({
         <dl className="connection-topology-facts">
           <div>
             <dt>{copy('关系类型')}</dt>
-            <dd>{copy(topologyRelationship(edge))}</dd>
+            <dd>{copy(paired ? '设备已配对' : topologyRelationship(edge))}</dd>
           </div>
           <div>
             <dt>{copy('连接状态')}</dt>
-            <dd className="connection-topology-link-status" data-tone={edge.tone}>
-              {copy(edge.status)}
+            <dd role="status">
+              <TopologyStatus edge={edge} />
             </dd>
           </div>
         </dl>
+        {pair && (
+          <div className="topology-peer-actions">
+            {checkFailed ? (
+              <StatusNotice as="div" tone="error">
+                {copy(failed && hint ? hint : '连接检查失败')}
+              </StatusNotice>
+            ) : (
+              hint && <p>{copy(hint)}</p>
+            )}
+            {network && network !== edge.phase && <p>{copy(peerHints[network]!)}</p>}
+            {paired && (!network || pair.endpoint) && (
+              <Button
+                disabled={checking || edge.phase === 'connecting'}
+                onClick={() => check(pair.id)}
+              >
+                {copy(
+                  probing ? '正在检查连接…' : edge.phase === 'unavailable' ? '重试连接' : '检查连接'
+                )}
+              </Button>
+            )}
+            <Link to={starmapConnectionHref('devices')}>{copy('管理设备连接')}</Link>
+          </div>
+        )}
       </div>
       {(edge.medium || edge.protocol || edge.observedAt) && (
         <dl className="connection-topology-card connection-topology-facts">
@@ -123,6 +179,7 @@ export function ConnectionTopologyDetails({
 
 export function ConnectionTopologyNodeDetails({
   node,
+  related,
   parent,
   connections,
   resources,
@@ -130,11 +187,12 @@ export function ConnectionTopologyNodeDetails({
   onClose
 }: {
   node: TopologyNode;
+  related?: ReactNode;
   parent: TopologyNode | undefined;
   connections: { edge: TopologyEdge; other: TopologyNode }[];
   resources?: ReactNode;
   onSelect(id: string): void;
-  onClose(): void;
+  onClose?: (() => void) | undefined;
 }) {
   return (
     <aside tabIndex={-1} className="connection-topology-details" aria-label={copy('节点详情')}>
@@ -144,7 +202,9 @@ export function ConnectionTopologyNodeDetails({
             <TopologyNodeIcon kind={node.kind} size={18} />
             {node.name}
           </h3>
-          <IconButton icon={<X size={16} />} label={copy('关闭详情')} onClick={onClose} />
+          {onClose && (
+            <IconButton icon={<X size={16} />} label={copy('关闭详情')} onClick={onClose} />
+          )}
         </div>
         <dl className="connection-topology-facts">
           <div>
@@ -169,6 +229,7 @@ export function ConnectionTopologyNodeDetails({
           )}
         </dl>
       </div>
+      {related}
       {resources}
       {(connections.length > 0 ||
         (node.kind !== 'agent-group' && node.kind !== 'agent-member')) && (
@@ -191,9 +252,7 @@ export function ConnectionTopologyNodeDetails({
                         <strong>{other.name}</strong>
                         <small>{copy(topologyRelationship(edge))}</small>
                       </span>
-                      <span className="connection-topology-link-status" data-tone={edge.tone}>
-                        {copy(edge.status)}
-                      </span>
+                      <TopologyStatus edge={edge} />
                     </ListItemButton>
                   </li>
                 );

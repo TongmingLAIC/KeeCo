@@ -1,3 +1,4 @@
+import { modelRealtimeGateway } from '@keeco/contracts/model-protocol';
 import { syncModelServicePolicy } from '../model-service-policy.js';
 import { isProviderEndpoint } from '@keeco/contracts/provider-endpoint';
 import type { LanguageProtocol } from '@keeco/contracts/language-protocol';
@@ -23,7 +24,11 @@ import {
   type ModelServiceBinding,
   type ModelServiceConnection
 } from '@keeco/contracts/omniroute/model-service-setup';
-import { modelProviderQueryProtocols } from '@keeco/contracts/model-service-interfaces';
+import {
+  modelProviderQueryProtocols,
+  type ModelProviderAdministrationRequest
+} from '@keeco/contracts/model-service-interfaces';
+import { z } from 'zod';
 import { lookupProtocol } from '@keeco/model-adapters/providers/catalog';
 import { newEntityId } from '@keeco/ids';
 import type { ProviderProbePort, DiscoveredModel } from './types.js';
@@ -51,6 +56,54 @@ import type { ListPage, ModelCatalogStore, RoutePatch } from './port.js';
 
 /** List scoping: platform rows are admin-managed, own rows are the self/MaaS scope. */
 export type CatalogScope = 'platform' | 'own';
+
+const administrationKey = z
+  .string()
+  .max(4096)
+  .regex(/^[\x21-\x7e]+$/);
+const usageWindow = z
+  .strictObject({
+    adminKey: administrationKey,
+    from: z.iso.datetime(),
+    to: z.iso.datetime()
+  })
+  .refine(({ from, to }) => {
+    const start = Date.parse(from);
+    const end = Date.parse(to);
+    return (
+      start >= 0 &&
+      start % 1000 === 0 &&
+      end % 1000 === 0 &&
+      start < end &&
+      end - start <= 31 * 86_400_000
+    );
+  });
+const endpointDirectory = z.strictObject({
+  accessKeyId: z
+    .string()
+    .max(256)
+    .regex(/^[A-Za-z0-9_-]+$/),
+  secretAccessKey: administrationKey,
+  projectName: z
+    .string()
+    .max(128)
+    .regex(/^[A-Za-z0-9_.-]+$/)
+    .optional()
+});
+
+function administrationRequest(body: unknown, pair: boolean): ModelProviderAdministrationRequest {
+  if (pair) {
+    const result = endpointDirectory.safeParse(body);
+    if (result.success) {
+      const { accessKeyId, secretAccessKey, projectName } = result.data;
+      return { accessKeyId, secretAccessKey, ...(projectName && { projectName }) };
+    }
+  } else {
+    const result = usageWindow.safeParse(body);
+    if (result.success) return result.data;
+  }
+  throw new CatalogError('modelhub_invalid_request', 400, '请检查管理凭据与查询参数。');
+}
 
 export interface ProviderInput {
   readonly providerKey: string;
@@ -352,10 +405,12 @@ export class ModelCatalogService {
   }
 
   async providerInterfaces(actor: CatalogActor, id: string) {
+    await syncModelServicePolicy(this.store, actor.tenantId, true);
     return describeProviderInterfaces(
       await this.getProvider(actor, id),
       actor.tenantId,
-      !!this.probe.readProviderQuery
+      !!this.probe.readProviderQuery,
+      !!this.probe.supportsAdministration
     );
   }
 
@@ -363,8 +418,12 @@ export class ModelCatalogService {
     actor: CatalogActor,
     id: string,
     group: 'models' | 'usage',
-    queryId: string
+    queryId: string,
+    body?: unknown,
+    assertAuthorized?: () => Promise<void>
   ) {
+    requireUserId(actor);
+    await syncModelServicePolicy(this.store, actor.tenantId, true);
     const provider = await this.mustSeeProvider(actor, id);
     const registration = connectionModelService(provider);
     const queries =
@@ -382,16 +441,52 @@ export class ModelCatalogService {
       );
     if (!this.probe.readProviderQuery)
       throw new CatalogError('modelhub_unavailable', 503, '当前宿主不支持供应商查询。');
-    if (provider.status !== 'active' || query.endpoint !== registration.endpoint.id)
+    const codec = modelProviderQueryProtocols[query.protocol];
+    const administration = codec.credentialPurpose === 'administration';
+    if (administration && !this.probe.supportsAdministration)
+      throw new CatalogError('modelhub_unavailable', 503, '当前宿主不支持管理查询。');
+    if (administration !== (body !== undefined))
+      throw new CatalogError(
+        'modelhub_protocol_unsupported',
+        422,
+        administration ? '此查询需要单独提交管理凭据。' : '此查询仅支持使用已保存的推理凭据。'
+      );
+    if (
+      provider.status !== 'active' ||
+      modelServiceBinding(provider)?.state !== 'registered' ||
+      (administration
+        ? query.endpoint === registration.endpoint.id ||
+          query.baseUrl !== codec.administrationBaseUrl
+        : query.endpoint !== registration.endpoint.id)
+    )
       throw new CatalogError('modelhub_conflict', 409, '请使用已启用的对应供应商连接查询。');
 
-    const result = await this.probe.readProviderQuery(provider, query);
-    const current = await this.mustSeeProvider(actor, id);
-    if (
-      providerConnectionDigest(provider) !== providerConnectionDigest(current) ||
-      current.status !== 'active'
-    )
-      throw new CatalogError('modelhub_conflict', 409, '供应商连接已变更，请重新查询。');
+    const assertCurrent = async () => {
+      await syncModelServicePolicy(this.store, actor.tenantId, true);
+      await assertAuthorized?.();
+      const current = await this.mustSeeProvider(actor, id);
+      const binding = modelServiceBinding(current);
+      if (
+        providerConnectionDigest(provider) !== providerConnectionDigest(current) ||
+        current.status !== 'active' ||
+        binding?.state !== 'registered' ||
+        binding.id !== registration.service.id ||
+        binding.endpoint !== registration.endpoint.id ||
+        binding.digest !== registration.service.digest
+      )
+        throw new CatalogError('modelhub_conflict', 409, '供应商连接已变更，请重新查询。');
+    };
+    const result = await this.probe.readProviderQuery(
+      provider,
+      query,
+      administration
+        ? {
+            request: administrationRequest(body, codec.credentialKind === 'access-key-pair'),
+            assertCurrent
+          }
+        : undefined
+    );
+    await assertCurrent();
     return result;
   }
 
@@ -495,10 +590,21 @@ export class ModelCatalogService {
     protocol?: LanguageProtocol,
     onPage?: (size: number) => void
   ): Promise<DiscoveredModel[]> {
+    await syncModelServicePolicy(this.store, actor.tenantId, true);
     const provider = await this.mustSeeProvider(actor, providerId);
+    const language = providerDiscoveryProtocol(provider, protocol);
+    if (!protocolAllowsProvider(language, provider))
+      throw new CatalogError(
+        'modelhub_protocol_unsupported',
+        422,
+        '当前连接未授权使用该模型目录，请检查服务和连接配置。'
+      );
     const models = await this.probe.discoverModels(provider, protocol, onPage);
+    await syncModelServicePolicy(this.store, actor.tenantId, true);
     const current = await this.mustSeeProvider(actor, providerId);
     if (
+      !protocolAllowsProvider(language, current) ||
+      current.modelService?.digest !== provider.modelService?.digest ||
       providerConnectionDigest(provider) !== providerConnectionDigest(current) ||
       provider.status !== current.status
     )
@@ -520,7 +626,17 @@ export class ModelCatalogService {
     protocol: string,
     upstreamModelId?: string
   ): Promise<ProtocolCheckRecord> {
+    await syncModelServicePolicy(this.store, actor.tenantId, true);
     const provider = await this.mustSeeProvider(actor, providerId);
+    if (
+      !protocolAllowsProvider(protocol, provider) ||
+      connectionModelServiceRoute(provider, protocol)?.adapter
+    )
+      throw new CatalogError(
+        'modelhub_protocol_unsupported',
+        422,
+        '该连接不支持通用协议探测，请使用模型测试或调用插件声明的操作。'
+      );
     return this.probe.checkProtocol(actor, provider, protocol, upstreamModelId);
   }
 
@@ -711,6 +827,7 @@ export class ModelCatalogService {
       )
     )[0];
     if (!record) throw new CatalogError('modelhub_not_found', 404, 'Model not found');
+    await syncModelServicePolicy(this.store, record.tenantId);
     const declared =
       model.protocolCapabilities && typeof model.protocolCapabilities === 'object'
         ? (model.protocolCapabilities as Record<string, unknown>)
@@ -737,22 +854,32 @@ export class ModelCatalogService {
             version: registered.modelService.version,
             endpoint: registered.modelService.endpoint,
             route: registered.id,
-            operations: registered.operations
+            operations: registered.operations,
+            ...(registered.adapter && { adapterProtocol: registered.adapter.protocol }),
+            ...(registered.operationSchemas && { operationSchemas: registered.operationSchemas })
           }
         }),
         gateway: descriptor
           ? {
               native: true,
-              execution: descriptor.role === 'video' ? 'task' : 'request',
+              execution:
+                descriptor.transport === 'websocket'
+                  ? 'websocket'
+                  : descriptor.role === 'video' || registered?.adapter?.poll
+                    ? 'task'
+                    : 'request',
               internalLanguage: descriptor.modelClient,
-              operations: descriptor.operations.map((operation) => ({
-                name: operation.name,
-                billable: operation.billable
-              })),
+              operations: descriptor.operations.length
+                ? descriptor.operations.map(({ name, billable }) => ({ name, billable }))
+                : Object.keys(registered?.operations ?? {}).map((name) => ({
+                    name,
+                    billable: true
+                  })),
               requestEncoding: descriptor.encoding,
               responseEncoding: descriptor.response,
               inputModalities: descriptor.modalities,
-              websocket: false,
+              websocket: descriptor.transport === 'websocket',
+              ...(descriptor.id === 'model.realtime' && { realtime: modelRealtimeGateway }),
               providerFileLifecycle: false
             }
           : null
@@ -779,6 +906,7 @@ export class ModelCatalogService {
     };
     const subjects = (await this.policy.subjects?.(principal)) ?? [principal];
     const tenants = [...new Set(subjects.map((subject) => subject.tenantId))];
+    await Promise.all(tenants.map((tenantId) => syncModelServicePolicy(this.store, tenantId)));
     const rows = (
       await Promise.all(tenants.map((tenantId) => this.store.listModels(tenantId, {})))
     ).flat();

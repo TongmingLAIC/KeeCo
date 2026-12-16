@@ -7,7 +7,7 @@ import { createClientIdempotencyKey } from '@keeco/shared/api';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
-import { Modal, Button as TextButton } from '@keeco/components/basic';
+import { ListItemButton, Modal, Button as TextButton } from '@keeco/components/basic';
 import { Link2 } from 'lucide-react';
 import type { FileEntry } from '@keeco/shared/api/types/files';
 import { useProjectOpen } from '@keeco/shared/pluginUI/fileNavigation';
@@ -40,6 +40,7 @@ export function ProjectReferences({ projectId, active }: { projectId: string; ac
   const [materials, setMaterials] = useState<ProjectMaterialView[] | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [selectedId, setSelectedId] = useState('');
   const [picking, setPicking] = useState(false);
   const [candidates, setCandidates] = useState<FileEntry[] | null>(null);
   const [search, setSearch] = useState('');
@@ -124,7 +125,7 @@ export function ProjectReferences({ projectId, active }: { projectId: string; ac
     <TextButton
       disabled={busy}
       onClick={() => {
-        commandKey.current = createClientIdempotencyKey('add-project-material');
+        setSelectedId('');
         setSearch('');
         setPicking(true);
       }}
@@ -226,7 +227,13 @@ export function ProjectReferences({ projectId, active }: { projectId: string; ac
         onCancel={() => {
           if (!busy) setPicking(false);
         }}
-        footer={null}
+        okText={interfaceCopy('选用此版本')}
+        cancelText={interfaceCopy('取消')}
+        okButtonProps={{ disabled: !candidates?.some((entry) => entry.id === selectedId) }}
+        confirmLoading={busy}
+        onOk={() => {
+          if (candidates?.some((entry) => entry.id === selectedId)) void add(selectedId);
+        }}
       >
         <div className="project-reference-form">
           <UnifiedSearchInput
@@ -235,7 +242,10 @@ export function ProjectReferences({ projectId, active }: { projectId: string; ac
             maxLength={200}
             value={search}
             disabled={busy}
-            onChange={(value) => setSearch(value)}
+            onChange={(value) => {
+              setSearch(value);
+              setSelectedId('');
+            }}
           />
           {pickerError ? (
             <StatusNotice as="p" tone="error" role="alert">
@@ -253,14 +263,19 @@ export function ProjectReferences({ projectId, active }: { projectId: string; ac
             </p>
           ) : null}
           {candidates?.map((entry) => (
-            <TextButton
-              autoInsertSpace={false}
+            <ListItemButton
+              variant="card"
               key={entry.id}
               className="sess-project-material-option"
-              htmlType="button"
               disabled={busy}
-              onClick={() => void add(entry.id)}
-              type="text"
+              aria-pressed={entry.id === selectedId}
+              onClick={() => {
+                if (selectedId !== entry.id) {
+                  commandKey.current = createClientIdempotencyKey('add-project-material');
+                  setSelectedId(entry.id);
+                  setPickerError('');
+                }
+              }}
             >
               <span>{entry.name}</span>
               <small>
@@ -269,7 +284,7 @@ export function ProjectReferences({ projectId, active }: { projectId: string; ac
                   ? new Date(entry.updatedAt).toLocaleDateString(interfaceLocale())
                   : '—'}
               </small>
-            </TextButton>
+            </ListItemButton>
           ))}
           <p className="sess-muted">
             {interfaceCopy('添加时固定当前版本；文档更新后可重新添加以固定新版本。')}

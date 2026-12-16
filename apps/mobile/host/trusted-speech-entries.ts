@@ -76,25 +76,47 @@ export async function openTrustedSpeech(options: {
       throw new AsrError('asr_invalid', '个人语音服务需要安全的 WSS 地址。');
     return dialOpenAICompatibleWithSocket(options.nativeDial, settings.config);
   });
+  let expiry: ReturnType<typeof setTimeout> | undefined;
+  function deadline(stream: ActiveSpeech) {
+    return stream.ended
+      ? stream.touchedAt + 60_000
+      : Math.min(stream.touchedAt + 300_000, stream.startedAt + 8 * 3600_000);
+  }
+  function scheduleExpiry() {
+    if (expiry !== undefined) clearTimeout(expiry);
+    expiry = undefined;
+    if (disposed || !streams.size) return;
+    let next = Infinity;
+    for (const stream of streams.values()) next = Math.min(next, deadline(stream));
+    // Recheck the last send at expiry so each audio frame needs no native timer update.
+    expiry = setTimeout(
+      () => {
+        expiry = undefined;
+        const now = Date.now();
+        for (const [id, stream] of streams) {
+          if (deadline(stream) > now) continue;
+          if (stream.ended) streams.delete(id);
+          else void end(stream, '语音连接已超时，请重新开始录音。');
+        }
+        scheduleExpiry();
+      },
+      Math.max(0, next - Date.now())
+    );
+    expiry.unref?.();
+  }
   const end = async (stream: ActiveSpeech, error?: string) => {
     if (stream.ended) return;
     stream.ended = true;
     stream.touchedAt = Date.now();
     stream.events.push(error ? { type: 'error', message: error } : { type: 'ended' });
+    scheduleExpiry();
     await stream.client.close().catch(() => undefined);
   };
-  const reap = setInterval(() => {
-    const now = Date.now();
-    for (const [id, stream] of streams) {
-      if (stream.ended && now - stream.touchedAt > 60_000) streams.delete(id);
-      else if (
-        !stream.ended &&
-        (now - stream.touchedAt > 300_000 || now - stream.startedAt > 8 * 3600_000)
-      )
-        void end(stream, '语音连接已超时，请重新开始录音。');
-    }
-  }, 1000);
-  reap.unref?.();
+  const remove = async (streamId: string, stream: ActiveSpeech) => {
+    streams.delete(streamId);
+    if (stream.ended) scheduleExpiry();
+    else await end(stream);
+  };
   const owned = async (id: string) => {
     const current = await actor();
     const stream = streams.get(id);
@@ -154,6 +176,7 @@ export async function openTrustedSpeech(options: {
             stopping: false
           };
           streams.set(streamId, stream);
+          scheduleExpiry();
           void (async () => {
             try {
               for await (const event of client.events()) {
@@ -196,8 +219,7 @@ export async function openTrustedSpeech(options: {
           return { events };
         }
         if (operation === 'speech.close') {
-          await end(stream);
-          streams.delete(streamId);
+          await remove(streamId, stream);
           return { closed: true };
         }
         if (stream.ended) throw new AsrError('asr_unavailable', '语音连接已关闭。');
@@ -278,8 +300,7 @@ export async function openTrustedSpeech(options: {
                     typeof result.streamId === 'string'
                   ) {
                     const stream = streams.get(result.streamId);
-                    if (stream) await end(stream);
-                    streams.delete(result.streamId);
+                    if (stream) await remove(result.streamId, stream);
                   }
                   return;
                 }
@@ -340,7 +361,7 @@ export async function openTrustedSpeech(options: {
     async dispose() {
       disposed = true;
       for (const cancel of cancelOpenRequests) cancel();
-      clearInterval(reap);
+      if (expiry !== undefined) clearTimeout(expiry);
       await Promise.allSettled([...streams.values()].map((stream) => end(stream)));
       streams.clear();
     }

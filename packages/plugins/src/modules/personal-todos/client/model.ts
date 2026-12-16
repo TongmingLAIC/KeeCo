@@ -27,6 +27,16 @@ export function dueLabel(todo: PersonalTodo) {
   if (!d.due) return '';
   return d.due.kind === 'date' ? d.due.value : formatDateTime(d.due.value, d.timeZone);
 }
+export function completedToday(todo: PersonalTodo, now = new Date()) {
+  if (!todo.completed) return false;
+  const completion = todo.activity?.findLast((event) => event.kind === 'completed');
+  if (!completion) return false;
+  const { timeZone } = detailsOf(todo);
+  return (
+    todoDate({ kind: 'instant', value: completion.at }, timeZone) ===
+    todoDate({ kind: 'instant', value: now.toISOString() }, timeZone)
+  );
+}
 export function todoGroup(todo: PersonalTodo, now = new Date()) {
   const d = detailsOf(todo);
   if (d.status === 'completed') return '已完成';

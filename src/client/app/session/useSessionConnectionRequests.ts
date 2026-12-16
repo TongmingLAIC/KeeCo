@@ -8,6 +8,7 @@ import {
   useSyncExternalStore
 } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryFocus } from '@keeco/shared/hooks/useQueryFocus';
 import type { ConnectionInteractionResponse, ConnectionInteractionView } from '@keeco/contracts';
 import { ApiError } from '@keeco/shared/api';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
@@ -57,6 +58,7 @@ export function useSessionConnectionRequests({
     availability?.ready !== false &&
     entries.some((entry) => entry.id === 'connections.required');
   const client = useQueryClient();
+  const focused = useQueryFocus();
   const key = ['session-connection-requests', scopeKey, sessionId];
   const token = JSON.stringify(key);
   const live = useRef({ token, active });
@@ -74,7 +76,7 @@ export function useSessionConnectionRequests({
     retry: false,
     staleTime: 0,
     gcTime: 0,
-    refetchInterval: 2000,
+    refetchInterval: focused ? 2000 : false,
     refetchOnWindowFocus: 'always'
   });
   const denied = query.error instanceof ApiError && [401, 403, 404].includes(query.error.status);

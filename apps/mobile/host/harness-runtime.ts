@@ -8,6 +8,7 @@ import type {
 import type { MemoryCallReader } from '@keeco/execution-plane/memory-portable';
 import type { SessionModelMessages } from '@keeco/execution-plane/portable';
 import { newEntityId } from '@keeco/ids';
+import { migrateLegacyDecisionHistory } from '@keeco/local-schema';
 import { HarnessHost } from '@keeco/harness/core';
 import { installPortableRuntimePlatform } from '@keeco/harness/platform-portable';
 import { agentContextPlugin, type AgentContextService } from '@keeco/agent-context';
@@ -18,7 +19,6 @@ import { permissionControl } from '@keeco/plugins/permission-control';
 import {
   createSessionPersistencePlugin,
   exclusiveFileSessionPersistence,
-  HumanDecisions,
   SqlRunToolApprovalPort,
   type LocalRunLedger
 } from '@keeco/plugin-platform/harness-portable';
@@ -49,15 +49,16 @@ import type { TrustedSessionStores } from './trusted-session-entries.js';
 
 /** Same runtime and durable owners as desktop, with preinstalled contributions only. */
 export interface MobileHarnessRuntime {
+  setSystemOneEnabled(enabled: boolean): Promise<void>;
   orchestrator: AgentRunOrchestrator;
   router: ReturnType<typeof createBridgedRunRouter>;
   approvals: SqlRunToolApprovalPort;
-  decisions: HumanDecisions;
   memoryCalls?: MemoryCallReader | undefined;
   memorySelection?: Pick<ContextPolicyService, 'select'> | undefined;
   close(): Promise<void>;
 }
 export async function openMobileHarness(input: {
+  decisionGuard(): Promise<boolean>;
   driver: MobileSqliteDriver;
   stores: TrustedSessionStores;
   ledger: LocalRunLedger;
@@ -68,7 +69,6 @@ export async function openMobileHarness(input: {
   tools: readonly BuiltinToolContribution[];
   target: PortableSessionTools;
   publish(frame: SessionPreviewFrame): void;
-  now(): number;
   permissions: CapabilityPermissions;
   capabilityCatalog: SystemCapabilityCatalog;
   messages: SessionModelMessages;
@@ -98,16 +98,11 @@ export async function openMobileHarness(input: {
   ).rows[0];
   if (!publication) throw new Error('harness_publication_unavailable');
   const host = new HarnessHost();
-  const decisions = new HumanDecisions(
-    input.engine,
-    input.stores.runs,
-    () => new Date(input.now()),
-    'local-owner',
-    input.driver
-  );
-  await decisions.initialize();
+  await migrateLegacyDecisionHistory(input.driver);
   const approvals = new SqlRunToolApprovalPort(input.engine);
   const generation = await host.prepare({
+    decision: false,
+    decisionGuard: input.decisionGuard,
     publicationId: String(publication.publication_id),
     entries: [],
     moduleResolver: {
@@ -145,7 +140,6 @@ export async function openMobileHarness(input: {
         driver: input.driver
       })
     : undefined;
-  ctx.decision.registerProvider(decisions.provider);
   const invocation = catalogInvocationResolver({
     ledger: input.ledger,
     runs: { loadRunBinding: (id) => input.stores.runs.getRun(id) }
@@ -188,9 +182,7 @@ export async function openMobileHarness(input: {
       input.stores.runs,
       input.ledger
     ),
-    decisionSetup: (agent, runId) => decisions.setup(agent, runId),
     decisionIdle: async (agent, runId) => {
-      await decisions.sync(agent);
       const run = await input.stores.runs.getRun(runId);
       if (run) await recordSessionDecisions(input.stores.sessions, run, agent);
     },
@@ -218,7 +210,6 @@ export async function openMobileHarness(input: {
     runs: input.stores.runs,
     scanRecoverable: (limit) => input.ledger.scanBridgeRecoverableRunIds({ limit }),
     generation: () => generation,
-    waitingForDecision: (runId) => decisions.waiting(runId),
     instructions: input.instructions,
     sessions: input.stores.sessions,
     historyContext: nativeSessionHistoryContext(input.stores.runs, composer),
@@ -245,10 +236,10 @@ export async function openMobileHarness(input: {
   });
   let closing: Promise<void> | undefined;
   return {
+    setSystemOneEnabled: (enabled) => generation.setSystemOneEnabled(enabled),
     orchestrator,
     router,
     approvals,
-    decisions,
     memoryCalls: memoryRuntime?.calls,
     memorySelection: ctx.get('contextPolicy'),
     close(): Promise<void> {

@@ -81,9 +81,11 @@ export function buildExternalWorkflowImportSource(
 }
 
 export function ExternalWorkflowImportForm({
-  onImported
+  onImported,
+  onCancel
 }: {
   onImported(workflowId: string): void;
+  onCancel?: () => void;
 }) {
   const { message } = App.useApp();
   const [form] = Form.useForm<ImportWorkflowValues>();
@@ -169,15 +171,21 @@ export function ExternalWorkflowImportForm({
     <div className="workflow-import-form">
       <Form<ImportWorkflowValues>
         form={form}
-        layout="vertical"
+        layout={onCancel ? 'horizontal' : 'vertical'}
+        labelAlign={onCancel ? 'left' : undefined}
+        colon={onCancel ? false : undefined}
+        labelCol={onCancel ? { xs: { span: 24 }, sm: { span: 7 } } : undefined}
         requiredMark={false}
         initialValues={{ sourceKind: 'coze' }}
         onValuesChange={resetResult}
       >
+        {onCancel && <p className="workflow-import-help">导入后请核对关联的企业模型和插件。</p>}
         <Form.Item
           name="sourceKind"
           label="来源平台"
-          extra="上传从对应平台导出的工作流 JSON；本平台不会连接或修改来源平台。"
+          extra={
+            onCancel ? undefined : '上传从对应平台导出的工作流 JSON；本平台不会连接或修改来源平台。'
+          }
         >
           <Radio.Group buttonStyle="solid">
             <Radio.Button value="coze">Coze</Radio.Button>
@@ -200,15 +208,25 @@ export function ExternalWorkflowImportForm({
             }}
             className="agent-create-upload"
           >
-            <UploadCloud size={24} aria-hidden />
-            <Paragraph>点击或拖入 JSON 导出文件</Paragraph>
-            <Text type="secondary">单个文件，最大 700KB</Text>
+            {onCancel ? (
+              <span className="workflow-import-file">
+                <UploadCloud size={18} aria-hidden />
+                点击或拖入 JSON 文件，最大 700KB
+              </span>
+            ) : (
+              <>
+                <UploadCloud size={24} aria-hidden />
+                <Paragraph>点击或拖入 JSON 导出文件</Paragraph>
+                <Text type="secondary">单个文件，最大 700KB</Text>
+              </>
+            )}
           </Dragger>
         </Form.Item>
 
         <Row gutter={[16, 0]}>
           <Col xs={24} md={12}>
             <Form.Item
+              className="workflow-import-property"
               label="名称"
               name="name"
               rules={[
@@ -220,7 +238,7 @@ export function ExternalWorkflowImportForm({
             </Form.Item>
           </Col>
           <Col xs={24} md={12}>
-            <Form.Item label="说明" name="description">
+            <Form.Item className="workflow-import-property" label="说明" name="description">
               <Input placeholder="选填，导入后可在工作流画布修改" />
             </Form.Item>
           </Col>
@@ -243,6 +261,11 @@ export function ExternalWorkflowImportForm({
         />
 
         <div className="agent-create-actions">
+          {onCancel && (
+            <Button onClick={onCancel} disabled={importWorkflow.isPending}>
+              取消
+            </Button>
+          )}
           <Button
             type="primary"
             icon={<FileJson size={15} />}

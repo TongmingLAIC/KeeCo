@@ -1,0 +1,115 @@
+.login-hosts-panel-notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+  margin: 0 var(--keeco-space-5) var(--keeco-space-3);
+}
+.login-hosts-methods {
+  display: grid;
+  gap: var(--keeco-space-1);
+}
+.login-hosts-cell,
+.login-hosts-footer,
+.login-hosts-switch-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  overflow-wrap: anywhere;
+}
+.login-hosts-row {
+  cursor: pointer;
+}
+.login-hosts-row.is-selected td {
+  background: color-mix(
+    in srgb,
+    var(--keeco-color-primary-soft) 55%,
+    var(--keeco-color-bg-container)
+  );
+}
+.login-hosts-name.keeco-button {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.login-hosts-domain {
+  flex-wrap: nowrap;
+}
+.login-hosts-hint,
+.login-hosts-switch-label small {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+}
+.login-hosts-mobile-row > .login-hosts-name {
+  justify-self: start;
+  min-height: var(--keeco-space-6);
+}
+.login-hosts-mobile-row .login-hosts-domain .keeco-button {
+  position: static;
+}
+.login-hosts-mobile-row {
+  display: grid;
+  gap: var(--keeco-space-2);
+  padding: var(--keeco-space-4);
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.login-hosts-switch-row {
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: var(--keeco-space-4);
+  min-height: var(--keeco-space-12);
+  padding-block: var(--keeco-space-2);
+}
+.login-hosts-switch-list > .login-hosts-switch-row + .login-hosts-switch-row {
+  border-top: 1px solid var(--keeco-color-split);
+}
+.login-hosts-switch-label {
+  display: grid;
+  gap: var(--keeco-space-1);
+  min-width: 0;
+}
+.login-hosts-fields .login-hosts-name-field {
+  margin: 0;
+}
+.login-hosts-fields dd .keeco-button {
+  justify-content: space-between;
+}
+.login-hosts-fields + .status-notice {
+  margin-top: var(--keeco-space-5);
+}
+.login-hosts-footer {
+  width: 100%;
+  justify-content: flex-end;
+}
+.login-hosts-footer > .login-hosts-hint {
+  margin-inline-end: auto;
+}
+.login-hosts-domain {
+  position: relative;
+}
+.login-hosts-domain .keeco-button {
+  position: absolute;
+  inset-inline-end: calc(-1 * var(--keeco-space-6));
+  width: var(--keeco-space-6);
+  min-width: var(--keeco-space-6);
+}
+.login-hosts-domain > span {
+  padding-inline-end: var(--keeco-space-1);
+}
+.login-hosts-row .login-hosts-cell {
+  row-gap: var(--keeco-space-1);
+}
+.login-hosts-row .login-hosts-cell > .keeco-button {
+  height: var(--keeco-space-6);
+  min-height: var(--keeco-space-6);
+}
+.login-hosts-panel .keeco-panel-extra .keeco-button[data-button-type='primary'] {
+  min-width: calc(2 * var(--keeco-space-12) + var(--keeco-space-4));
+}
+.login-hosts-drawer-form .login-hosts-hint {
+  margin: 0 0 var(--keeco-space-1);
+}

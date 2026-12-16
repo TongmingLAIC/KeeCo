@@ -300,6 +300,22 @@ export function storageEngineConformanceChecks(): StorageEngineConformanceCheck[
         same(await engine.describe(values.name), [], 'a missing table has no columns');
         await create(engine);
         same(await schemaMismatches(engine, values), [], 'created table');
+        same(
+          await schemaMismatches(engine, {
+            ...values,
+            columns: {
+              ...values.columns,
+              id: { type: 'text' },
+              label: { type: 'text', primaryKey: true }
+            },
+            unique: [['label', 'amount']]
+          }),
+          [
+            'engine_conformance_values does not have the declared primary key (label)',
+            'engine_conformance_values does not enforce uniqueness on (label, amount)'
+          ],
+          'a unique column cannot replace the declared primary or composite key'
+        );
       }
     },
     {
@@ -366,6 +382,13 @@ export function storageEngineConformanceChecks(): StorageEngineConformanceCheck[
         same(stored['seen_at'], '2026-01-02T03:04:05.678Z', 'timestamp');
         same(JSON.parse(String(stored['detail'])), { a: [1, '?'] }, 'json');
         same(stored['payload'], Uint8Array.of(0, 255, 16), 'blob');
+        for (const detail of ['"hello"', '"123"', '123', 'true', 'false', 'null']) {
+          const result = await engine.query(
+            'UPDATE engine_conformance_values SET detail = ? WHERE id = ? RETURNING detail',
+            [detail, 'a']
+          );
+          same(result.rows[0]!['detail'], detail, 'json scalar');
+        }
       }
     },
     {
@@ -440,6 +463,11 @@ export function storageEngineConformanceChecks(): StorageEngineConformanceCheck[
       async run(engine) {
         await open(engine);
         same(await schemaMismatches(engine, ledger), [], 'created table');
+        same(
+          await schemaMismatches(engine, { ...ledger, unique: [['id', 'owner']] }),
+          [],
+          'a unique index enforces uniqueness across the same columns'
+        );
         same(
           await engine.indexes(ledger.name),
           [
@@ -630,14 +658,21 @@ export function storageEngineConformanceChecks(): StorageEngineConformanceCheck[
         });
         await begun;
         const read = counter(engine);
+        // The pool may schedule the write ahead of the read. Keep the observed counter intact.
         const write = engine
-          .query("UPDATE engine_conformance_ledger SET counter = counter + 10 WHERE id = 'a'")
-          .then(() => order.push('write'));
+          .query(
+            "UPDATE engine_conformance_ledger SET owner = CAST(counter AS TEXT) WHERE id = 'a' RETURNING owner"
+          )
+          .then(({ rows }) => {
+            order.push('write');
+            return rows[0]?.['owner'];
+          });
         await Promise.all([transaction, write]);
         const seen = await read;
         if (seen !== 0 && seen !== 2) throw new Error(`an outside read saw ${String(seen)}`);
         same(order, ['transaction', 'write'], 'the outside write waits');
-        same(await counter(engine), 12, 'the outside write applies to the committed row');
+        same(await write, '2', 'the outside write applies to the committed row');
+        same(await counter(engine), 2, 'the committed counter is visible');
       }
     },
     {

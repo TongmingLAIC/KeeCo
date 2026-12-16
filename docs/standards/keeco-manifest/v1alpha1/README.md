@@ -88,19 +88,84 @@ spec:
 
 `endpoints.<id>.connection` 声明连接向导的内容，由宿主的表单渲染，包内不含界面代码。`credentialUrl` 和 `documentationUrl` 是获取密钥和查看模型的 HTTPS 页面，链接旁显示其主机名。`credentialHelp`、`modelIdHelp` 和 `modelIdPlaceholder` 是密钥和模型 ID 字段的说明与占位文字，`i18n.<语言>` 提供这三项的其他语言版本。密钥字段以接入方式唯一的凭据命名，有多个可用凭据时逐一列出。登录授权和专用模型目录这类控件只有宿主内置的服务才能提供。 [连接表单](../../../../src/client/app/onboarding/ModelConnectionForm.tsx)
 
-路由的 `wire` 声明服务端偏离协议之处：`outputTokens` 指定输出上限字段，`chatReasoningModels`、`contentBlockToolHistoryModels`、`retryParameterRefusalModels` 列出需要相应处理的模型，`modelPrefix` 是服务端加在模型 ID 前的前缀。除 `retryParameterRefusalModels` 外只用于 `openai.chat` 路由。新的偏离方式要在 Schema、编译器和适配器中各加一项，清单不能声明宿主未实现的行为。 [编译器](../../../../packages/model-adapters/src/model-services/compile.ts) · [适配器](../../../../packages/model-adapters/src/providers/compatibility.ts)
+路由的 `wire` 可调整语言协议的细节。`outputTokens` 指定输出上限字段，`chatReasoningModels`、`contentBlockToolHistoryModels`、`retryParameterRefusalModels` 列出需要相应处理的模型，`modelPrefix` 是服务端加在模型 ID 前的前缀。除 `retryParameterRefusalModels` 外只用于 `openai.chat` 路由。 [编译器](../../../../packages/model-adapters/src/model-services/compile.ts) · [兼容选项](../../../../packages/model-adapters/src/providers/compatibility.ts)
 
-第三方 `Model` 包只能安装到组织。启用前须审核它的端点主机、凭据用途和连接向导会打开的网站，审批与包摘要绑定。已保存的连接记录服务的请求摘要，只涵盖地址、凭据、路由和查询；只改名称、说明、图标或版本号时，连接不会被标为已更新。组织管理员在「模型服务」统一启用或停用内置服务和已安装的插件；停用后，服务地址上的连接都不能使用，也不能另存为自定义连接。 [管理页](../../../../src/client/admin/pages/tenant/ModelServicesPage.tsx)
+第三方 `Model` 包只能安装到组织。启用前须审核端点、凭据用途、适配器代码和连接向导会打开的网站，审批与包摘要绑定。地址、凭据、路由、查询或适配器代码变化后需要重新保存连接。只改服务名称、说明、图标或版本号不影响请求摘要。组织管理员在「模型服务」统一启用或停用内置服务和已安装的插件。停用后，服务地址上的连接都不能使用，也不能另存为自定义连接。 [管理页](../../../../packages/plugins/src/modules/tenant-console/client/pages/tenant/ModelServicesPage.tsx)
 
-对已授权的个人连接，`GET /api/self/v1/maas/providers/interfaces?id=<连接 ID>` 返回匹配结果、推理路由和查询可用状态。`configured` 表示宿主已接入且连接就绪，`declared` 表示只有接口定义。基础模型和 Key 用量分别通过 `GET /api/self/v1/maas/providers/models?id=<连接 ID>&query=base-models` 和 `GET /api/self/v1/maas/providers/usage?id=<连接 ID>&query=current-key` 查询。组织用量与方舟推理接入点查询目前为 `declared`。KeeCo 网关的逐次调用记录通过 `GET /api/self/v1/usage/history` 查询。 [注册表](../../../../packages/contracts/src/model-service-interfaces.ts)
+在已保存的连接中打开「管理查询」，或以个人连接的 `/api/self/v1/maas/providers`、平台连接的 `/api/v1/model-providers` 为前缀调用以下接口。平台连接要求管理权限。 [查询协议](../../../../packages/contracts/src/model-service-interfaces.ts)
 
-网关按当前模型授权解析连接和协议路由，使用宿主实现的适配器发送请求并记录用量。模型能力接口返回对应的服务、版本和操作声明，供模型管理和调用方查询。方舟的 `ark.video` 仅可绑定清单登记的端点，任务由宿主恢复和交付。通用插件安装器接受前述五类可组合安装资源。 [火山方舟清单](../../../../packages/plugins/src/modules/model-services/volcengine-ark/keeco.yaml)
+- `GET /interfaces?id=<连接 ID>` 返回路由、凭据用途和可用状态。`configured` 使用已保存的推理凭据，`credential-required` 需要另行提交管理凭据。`connection-required` 需要有效的对应连接，`host-unavailable` 表示当前宿主无法执行。
+- `GET /models?id=<连接 ID>&query=base-models` 查询方舟基础模型，`GET /usage?id=<连接 ID>&query=current-key` 查询 OpenRouter Key 用量。
+- `POST /usage?id=<连接 ID>&query=organization-language` 查询 OpenAI 或 Anthropic 组织用量。提交 `{"adminKey":"<管理密钥>","from":"2026-01-01T00:00:00Z","to":"2026-01-02T00:00:00Z"}`。时间使用 UTC，含起点、不含终点，跨度最多 31 天。`data.buckets` 按日返回输入、输出、缓存读写 Token 和请求数。输入包含缓存用量，未提供的请求数为 `null`。
+- `POST /models?id=<连接 ID>&query=inference-endpoints` 查询[方舟推理接入点](https://docs.volcengine.com/docs/ark/list-endpoints-api?lang=zh)。提交 `{"accessKeyId":"<AK>","secretAccessKey":"<SK>","projectName":"<可选项目名>"}`。宿主签名、分页并返回 `data.endpoints`。
+- `requestUsage` 的 `automatic` 表示网关会对符合条件的 SophNet 平台请求按请求 ID 核对供应商用量。个人调用记录可从 `GET /api/self/v1/usage/history` 读取。
+
+管理凭据只在本次 POST 的 JSON 请求体中提交。宿主仅向查询协议指定的官方地址发起请求，逐页校验授权，不保存管理凭据，也不将其交给适配器。自定义查询 ID 以 `/interfaces` 返回的值为准。
+
+网关按当前模型授权解析连接和协议路由，发送请求并记录用量。模型能力接口返回对应的服务、版本和操作声明，供模型管理和调用方查询。方舟的 `ark.video` 仅可绑定清单登记的端点，任务由宿主恢复和交付。 [火山方舟清单](../../../../packages/plugins/src/modules/model-services/volcengine-ark/keeco.yaml)
 
 在桌面端的「模型服务」选择北京区的火山方舟通用 API 或个人 Coding Plan，可粘贴各自的 API Key。宿主能找到官方 `arkcli` 时，也可用「在浏览器登录方舟」，授权后选择配置并导入。KeeCo 将选中配置的 Key 保存为当前账号的连接凭据。通用连接的媒体和向量目录可将模型添加到已有连接。 [ArkCLI 身份与配置](https://console.volcengine.com/ark/region%3Acn-beijing/docs/auth-and-configuration)
 
 Seedance 通过 `video.generations` 提交 720p、4–15 秒的生成任务。`model.media` 用 `firstFrame` 和 `lastFrame` 文件角色传入已授权的附件，`returnLastFrame` 同时请求尾帧产物。网关按查询回执中的输出 Token 结算，视频和尾帧分别生成宿主产物。 [创建视频任务](https://console.volcengine.com/ark/region%3Acn-beijing/docs/create-video-generation-task-api) · [查询视频任务](https://console.volcengine.com/ark/region%3Acn-beijing/docs/get-video-generation-task-api)
 
 Seed-Audio 通过 `model.media` 的 `ark.audio.generations` 同步调用。音频与图片可使用已授权的附件，视频引用使用方舟接受的 URL。音轨和按需返回的字幕、配音视频进入会话附件，网关按 `usage.duration_ms` 记录音频秒数。方舟多模态向量使用 `model.embed` 的单项结构化输入，将文本、图像和视频合并为一个稠密向量。 [音频生成 API](https://console.volcengine.com/ark/region%3Acn-beijing/docs/generate-audio-api) · [多模态向量 API](https://console.volcengine.com/ark/region%3Acn-beijing/docs/multimodal-vectorization-api)
+
+### 随包提供适配器
+
+[Atlas 示例](../../../../examples/model-provider/) 可从目录导入。使用时把 `.example` 地址替换为自己的 HTTPS 服务，将 [keeco.yaml](../../../../examples/model-provider/keeco.yaml) 和 [adapter.js](../../../../examples/model-provider/adapter.js) 一起打包。组织审核启用后，添加连接并登记上游模型 ID。示例在同一个端点上为对话和主题分类各注册一条路由。每个端点上的 `protocol` 必须唯一。
+
+路由的 `protocol` 选择 KeeCo 接口，`adapter.protocol` 标识供应商协议。宿主将 `adapter.path` 追加到连接的 `baseUrl`，HTTP 创建请求默认以 POST 发送 JSON。路径必须以 `/` 开头，不得含查询参数、转义序列或 `..`。`authentication` 默认用 `bearer`，也可选 `x-api-key`、`api-key` 或 `x-goog-api-key`。宿主保管密钥并设置请求头。兼容 Anthropic Messages 且只收 Bearer 的服务可在原生路由设置 `wire.authentication: bearer`。适配器需要的固定版本和异步请求头由 `headers` 声明，取值受[清单模式](../../../../packages/imports/src/local-preview/manifest/resource.schema.json)约束。HTTP 请求路径允许一个 `{model}` 路径段和末尾的 `:动作名`，例如 `/models/{model}:countTokens`。宿主只代入绑定的模型 ID。
+
+`adapter.module` 指向包内一个不超过 64 KiB 的 UTF-8 JavaScript 文件。支持适配器的 Node 宿主在隔离环境中按阶段调用同步函数，单次传入和返回的 JSON 各不超过 16 MiB，含 Base64 和上下文字段。脚本无法读取密钥、访问网络或文件。各阶段不共享变量。
+
+- `request({model, operation, body, stream})` 返回发给供应商的对象。扩展操作的 `body` 是调用方的 `input`。供应商要求匿名终端编号时，设置 `clientId: anonymous`，`request` 会收到绑定连接和已验证账号的匿名 `clientId`。无账号凭证时仅按连接区分。
+- 图片编辑、生成变体、语音转写和翻译的 FormData 由宿主转换为 `body` 对象。字符串保留原值，文件用 `{name, mediaType, data}` 表示，`data` 是 Base64 编码的内容，同名字段组成数组。向供应商传文件时，在 `adapter` 或单个 `operationSchemas` 条目设置 `requestEncoding: multipart`，让宿主将返回对象中的文件和标量还原为表单。数组生成同名字段。仅需 URL 编码的标量表单用 `requestEncoding: form`。
+- `response({body, operation, status, attempt})` 处理成功的 JSON 响应，返回 `{body: 转换结果}`。有上游用量时可附带 `usage`，包含 `prompt_tokens`、`completion_tokens`。
+- 语音合成 `openai.audio.speech` 的上游若直接返回音频，设置 `binary: audio`。宿主校验媒体类型并转发音频，通用二进制响应还须通过文件头检查。上游若返回 JSON，`response` 将其转换为 `{body: {mediaType: 'audio/mpeg', data: '...Base64...'}}`，宿主解码后返回二进制音频。
+- 语言路由可同时设 `discovery: {mode: list, protocol: openai.models}` 和 `adapter.directoryPath: /catalog`。宿主使用相同端点和认证发送一次 GET，调用 `directory({body})` 将单页结果转为 `{data: [{id, context_length, max_output_tokens, capabilities: {image_input: true, tools: true}}]}`。每个模型仅需提供 `id`。
+- 语言路由可设 `stream: sse`。每帧由 `event({data, event})` 读取字符串，返回 `{data: 对象}`、`{data: '[DONE]'}` 或 `{skip: true}`。仅返回 JSON 的上游可设 `stream: json`。
+- 图像、语音或扩展路由可设 `poll: {path: /status, intervalMs: 1000, maxAttempts: 10}`。当 `response` 返回 `{pending: {id: body.id}}` 时，宿主等待指定间隔，用 `poll({pending, attempt})` 返回的对象请求状态，再调用 `response`，传入上次的 `pending`。默认以 POST 发送 JSON。设置 `method: GET` 后，`poll` 返回 `{id}`，宿主将它作为单个路径段追加到查询地址。另设 `query: task_id` 可改成查询参数 `?task_id={id}`。需要从成功结果获取临时文件链接时，声明 `poll.filePath`，让 `poll` 返回 `{file_id}` 以查询文件元数据。间隔为 500–30000 毫秒，最多轮询 1–60 次，仍受请求超时限制。
+
+### 视频任务
+
+[视频示例](../../../../examples/model-video-provider/) 在 `services.video` 中声明 `video.generations`、`model.video.generate: 1.0.0` 和手动登记。创建任务时，`request({model, operation: 'create', body})` 返回供应商的请求体。宿主将任务 ID 作为单个路径段追加到 `adapter.video.statusPath` 后用 GET 查状态。需要查询参数时设置 `statusQuery`，需要 POST 时设置 `statusMethod: POST` 和任务 ID 的 JSON 字段名 `statusField`。可选的 `cancelPath` 和 `contentPath` 分别用于 DELETE 取消和 GET 下载。`contentSuffix: content` 在 ID 后追加 `/content?index=0`。如果状态接口只返回文件 ID，可用 `filePath` 声明获取文件地址的路径，宿主以 `file_id` 查询。
+
+`response({model, operation, taskId, status, body})` 处理 `create`、`status` 和带结果的 `cancel` 响应。返回 `{body: {id, status, progress, url, last_frame_url, usage}}`。必填的 `id` 仅允许字母、数字、下划线和连字符，`status` 接受 `queued`、`running`、`succeeded`、`completed`、`cancelled`、`failed`。用量可含 `video_seconds` 和 `completion_tokens`。成功后通过 `contentPath` 取回视频，或从原始响应中选择公网 HTTPS 视频和尾帧链接。宿主下载这些链接时不附带凭据。
+
+在模型行打开「视频任务」，或向 `POST /api/self/v1/gateway/videos` 发送 `{"model":"<模型 ID>","prompt":"云层移动","seconds":4,"size":"1280x720"}`，同一次创建的重试复用 `Idempotency-Key` 请求头。在该路径后追加 `/{id}` 用 GET 查询，追加 `/{id}/cancel` 用 POST 取消，追加 `/{id}/content` 或 `/{id}/last-frame` 用 GET 取回产物。使用网关密钥时，前缀改为 `/api/gateway/v1`。会话工具 `model.media` 同样支持该协议。
+
+### WebSocket
+
+在「模型服务」里打开阿里云百炼（中国），选择「实时语音识别」对应的接入方式，填写 API Key，再手动登记模型 ID（如 `paraformer-realtime-v2`）。在语音输入设置中选择该模型。这个接入方式使用独立的实时端点，发送单声道 16 kHz PCM16 音频。 [百炼清单](../../../../packages/plugins/src/modules/model-services/alibaba-cn/keeco.yaml) · [协议转换](../../../../packages/plugins/src/modules/model-services/alibaba-cn/paraformer.js)
+
+[双向流和语音示例](../../../../examples/model-realtime-provider/) 手动登记模型。通用双向流使用 `services.realtime`、`model.realtime` 和 `model.realtime.stream: 1.0.0`。实时语音使用 `services.audio`、`dashscope.asr.realtime` 和 `model.audio.transcribe.realtime: 1.0.0`，沿用 KeeCo 语音输入。宿主从 HTTPS 端点和固定路径生成 WSS 地址，并在握手时附带认证头。
+
+用 `modelQuery: model` 在握手 URL 中传入已登记模型，`query` 仅接受清单中允许的固定参数。可在 `adapter.sockets` 中按名称声明其他固定路径和查询配置，打开时通过返回对象的 `socket` 选择。实时语音识别仅在服务商要求时使用 `queryCredential: apikey`，由宿主在发送握手时附加密钥。服务商可能会记录请求网址。实时语音识别可用 `inputSampleRate: 24000` 将 16 kHz PCM16 输入转换为 24 kHz。
+
+`request` 与 `response` 接收 `{model, protocol, sessionId, body}`。`request` 可返回 `{type:'text',data:'BYE'}` 这样的纯文本控制帧。`request` 另有独立的 `eventId`，`response` 通过 `finishing` 判断宿主是否已请求结束。消息为 `{type:'json',data:对象}` 或 `{type:'binary',data:Base64字符串}`。宿主在建立和结束时分别向 `request` 传入 `{type:'open'}` 和 `{type:'finish'}`。函数可返回转换后的消息、`{type:'skip'}` 或结束信号 `{type:'close'}`。如需等待上游确认，在打开时的返回值上设置 `waitForReady: true`，再由 `response` 返回 `{type:'ready'}`。语音适配器将识别结果转换为带 `kind` 的 JSON 消息，示例包含部分文本、最终文本、音频用量与结束事件。
+
+打开「实时连接」，或使用子协议 `keeco.model.realtime.v1` 连接 `/api/self/v1/gateway/realtime?model=<编码后的模型 ID>`。携带网关密钥的客户端使用 `/api/gateway/v1/realtime` 和 Authorization 请求头。收到 `{"type":"ready"}` 后可收发 JSON 对象和二进制帧，每条消息最多 1 MiB。发送 `{"type":"finish"}` 请求结束并等待剩余结果。会话关闭时释放上游连接。
+
+通用双向流按连接计量，语音识别按音频用量计量。适配器只能连接公网 WSS。启用内容防泄漏、应用防火墙、强制系统提示或禁止工具的环境中，通用双向流无法执行相应的内容检查，网关会拒绝连接。
+
+### 调用扩展操作
+
+在 `services.extension.routes` 中设置 `protocol: model.extension` 和 `adapter`。`operations` 可声明多个未被标准操作占用的 `model.*` 名称，各自指定精确的 SemVer 版本。`operationSchemas` 为每个操作提供 `description`、`input` 和 `output`。输入、输出均为对象。支持 `properties`、`required`、布尔型 `additionalProperties`、数组及其 `items`、字符串、数字、整数、布尔值和 null。可限制长度、项数和数值范围，字符串和数值可用 `enum`。不支持引用或正则表达式。 [校验规则](../../../../packages/contracts/src/model-operation-schema.ts)
+
+同一端点可为各操作指定独立的固定路径，例如在 `operationSchemas` 的 `model.topic` 下设置 `path: /classify`。宿主按操作名选择路径，省略时使用 `adapter.path`。脚本和调用方均不能指定请求地址。
+
+向 `POST /api/self/v1/gateway/operations` 发送 `{"model":"<已授权模型 ID>","describe":true}`，网关返回可调用的操作、版本和输入输出约束。按返回值调用，例如
+
+```json
+{
+  "model": "<已授权模型 ID>",
+  "operation": "model.topic",
+  "version": "1.0.0",
+  "input": { "text": "明天上午发布季度财报。" }
+}
+```
+
+会话工具 `model.media` 使用同一个 `model`，指定 `protocol: model.extension`，把 `{"describe":true}` 或上例中除 `model` 外的字段放入 `parameters`。需要附件时，用工具的 `files` 指定已授权的文件。宿主将每份附件转换为 `{mediaType, data}`，其中 `data` 是 Base64 字符串，放入 `input` 中与 `field` 同名的字段。操作的输入约束须接受该对象，调用方须留空该字段。工具将操作的 JSON 结果放在 `result` 中。
 
 ## 成员归属、使用和外部依赖
 
@@ -209,6 +274,9 @@ node --test scripts/protocols/check-keeco-manifest.test.mjs
 npx tsc -b packages/imports
 node scripts/protocols/check-keeco-manifest.mjs --assemble docs/integration/examples/feishu
 node scripts/protocols/check-keeco-manifest.mjs --assemble examples/cordis/data-tools
+node scripts/protocols/check-keeco-manifest.mjs --assemble examples/model-provider
+node scripts/protocols/check-keeco-manifest.mjs --assemble examples/model-video-provider
+node scripts/protocols/check-keeco-manifest.mjs --assemble examples/model-realtime-provider
 npx vitest run --project unit tests/keeco-manifest-assembly.test.ts
 ```
 

@@ -77,17 +77,31 @@ export const chooseProjectFolder = () =>
     '/api/v1/projects/local-folder/choose',
     {}
   );
+export const chooseProjectAuxiliaryFolder = () =>
+  apiCommand<{ selection: LocalFolderSelection | null }>('/api/v1/projects/local-folder/choose', {
+    purpose: 'auxiliary'
+  });
+type NewAuxiliaryFolder = { selectionToken: string; access: 'read' | 'write' };
 export const createFolderProject = (body: {
   name: string;
   description: string;
   commandKey: string;
   selectionToken: string;
+  auxiliaryFolders?: NewAuxiliaryFolder[];
   appearance?: ProjectView['appearance'];
 }) => apiCommand<{ project: ProjectView }>('/api/v1/projects/local-folder/create', body);
 export const updateProjectFolder = (project: ProjectView, selectionToken: string | null) =>
   apiCommand<{ project: ProjectView }>(
     `/api/v1/projects/${encodeURIComponent(project.id)}/local-folder`,
     { expectedRevision: project.revision, selectionToken }
+  );
+export const updateProjectAuxiliaryFolders = (
+  project: ProjectView,
+  auxiliaryFolders: Array<NewAuxiliaryFolder | { id: string; access: 'read' | 'write' }>
+) =>
+  apiCommand<{ project: ProjectView }>(
+    `/api/v1/projects/${encodeURIComponent(project.id)}/auxiliary-folders`,
+    { expectedRevision: project.revision, auxiliaryFolders }
   );
 export const updateProject = (
   project: ProjectView,

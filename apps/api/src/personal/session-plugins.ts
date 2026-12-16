@@ -1,10 +1,10 @@
+import { personalWorkspaceSearchSources } from '@keeco/contracts/workspace-search';
 import { applyStarmapSchema } from '@keeco/local-schema';
 import {
   StarmapAgentGroups,
   starmapCandidateMembers,
   starmapLocalScope
 } from '@keeco/plugins/starmap/store';
-import { SqliteWorkspaceSearch } from '../workspace-search-sqlite.js';
 import { searchStandardPlugins } from '../workspace-search-plugins.js';
 import { localSearchSources } from '../local-workspace-search-sources.js';
 import { requestOwner } from '../host.js';
@@ -12,7 +12,7 @@ import { executionValueDigest } from '@keeco/agent-runtime';
 import { isKnowledgeSubscription, sessionPluginSelectionKey } from '@keeco/contracts';
 import { SessionAgentProviders } from '@keeco/plugins/agents';
 import { SessionSkillProviders } from '@keeco/plugins/skills';
-import { PluginLifecycleWriter } from '@keeco/session';
+import { PluginLifecycleWriter, SqlSessionSearch } from '@keeco/session';
 import {
   createSessionCatalog,
   registeredSessionDelegates,
@@ -337,7 +337,8 @@ export async function composeSessionPlugins(d: AgentRuntimeScope) {
     configurable: true,
     writable: true
   });
-  const workspaceSearch = new SqliteWorkspaceSearch(d.database, config.runtime.workspaceId);
+  const workspaceSearch = new SqlSessionSearch(projects, config.runtime.workspaceId);
+  const sessionOnlySearch = new SqlSessionSearch(projects, config.runtime.workspaceId, false);
   d.product.workspaceSearch({
     sourcesForRequest: (request, actor, input) => [
       ...(d.standardPluginService
@@ -356,66 +357,48 @@ export async function composeSessionPlugins(d: AgentRuntimeScope) {
             }
           ]
         : []),
-      {
-        category: 'sessions',
-        search: (query, take) =>
+      ...personalWorkspaceSearchSources({
+        sessions: (query, take) =>
           d.database.withReadConsumerGuard(() =>
-            d.sessionApplicationGuard.withPermissions(actor, ['sessions.read'], () =>
-              workspaceSearch.sessions(actor, query, take)
-            )
-          )
-      },
-      ...(d.projectApplicationGuard
-        ? [
-            {
-              category: 'projects' as const,
-              search: (query: string, take: number) =>
-                d.database.withReadConsumerGuard(() =>
-                  d.projectApplicationGuard!.withPermissions(actor, ['projects.read'], () =>
-                    projects.search(actor, query, take).then((rows) =>
-                      rows.map((row) => ({
-                        id: row.id,
-                        kind: 'project',
-                        title: row.name,
-                        excerpt: row.description.slice(0, 180),
-                        location: '',
-                        updated_at: new Date(row.updatedAt),
-                        matched_field: row.name.toLocaleLowerCase().includes(query)
-                          ? ('title' as const)
-                          : ('content' as const)
-                      }))
-                    )
-                  )
-                )
-            }
-          ]
-        : []),
-      ...(d.runtime.context.get('personalFiles')
-        ? [
-            {
-              category: 'files' as const,
-              search: async (query: string, take: number) => {
-                const principal = (request as { keecoPrincipal?: Principal | null }).keecoPrincipal;
-                if (principal?.kind !== 'local-owner') throw new Error('files_owner_required');
-                const rows = await d.database.withReadConsumerGuard(() =>
-                  d.runtime.context.personalFiles
-                    .forInvocation({ kind: 'human', principal })
-                    .search(actor, { query, take })
-                );
-                return rows.map((row) => ({
-                  id: row.id,
-                  kind: row.kind,
-                  title: row.name,
-                  excerpt: row.excerpt,
-                  location: '',
-                  ...(row.parentId ? { parent_id: row.parentId } : {}),
-                  updated_at: new Date(row.updatedAt),
-                  matched_field: row.matchedField
-                }));
+            d.sessionApplicationGuard.withPermissions(actor, ['sessions.read'], async () => {
+              if (d.projectApplicationGuard) {
+                let admitted = false;
+                try {
+                  return await d.projectApplicationGuard.withPermissions(
+                    actor,
+                    ['projects.read'],
+                    () => {
+                      admitted = true;
+                      return workspaceSearch.sessions(actor, query, take);
+                    }
+                  );
+                } catch (error) {
+                  if (admitted) throw error;
+                }
               }
+              return sessionOnlySearch.sessions(actor, query, take);
+            })
+          ),
+        projects: d.projectApplicationGuard
+          ? (query, take) =>
+              d.database.withReadConsumerGuard(() =>
+                d.projectApplicationGuard!.withPermissions(actor, ['projects.read'], () =>
+                  projects.search(actor, query, take)
+                )
+              )
+          : undefined,
+        files: d.runtime.context.get('personalFiles')
+          ? async (query, take) => {
+              const principal = (request as { keecoPrincipal?: Principal | null }).keecoPrincipal;
+              if (principal?.kind !== 'local-owner') throw new Error('files_owner_required');
+              return d.database.withReadConsumerGuard(() =>
+                d.runtime.context.personalFiles
+                  .forInvocation({ kind: 'human', principal })
+                  .search(actor, { query, take })
+              );
             }
-          ]
-        : []),
+          : undefined
+      }),
       ...localSearchSources({
         actor,
         principal: (request as { keecoPrincipal?: Principal | null }).keecoPrincipal,

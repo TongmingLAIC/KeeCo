@@ -4,6 +4,7 @@ import type { AgentInputGuard } from '@keeco/agent-context';
 import { sessionToolEvidence, type RunStore, type RunRecord } from '@keeco/agent-runtime';
 import {
   authorizeSessionEvidenceCopy,
+  readDomainHistoryRun,
   type SessionEvidenceLineagePorts,
   type SessionEvidenceReader
 } from '@keeco/execution-plane';
@@ -29,7 +30,7 @@ const authority = (run: RunRecord) => ({
  * The reader must route Data to its original resource owners; unsupported
  * evidence is refused, never promoted by the existence of a Session snapshot. */
 export function dataHistoryInputGuard(
-  runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>,
+  runs: Pick<RunStore, 'getRun' | 'getRunHistoryScope' | 'revalidateSessionRun'>,
   history: () =>
     | (Pick<SessionEvidenceReader, 'readMany'> &
         Partial<Pick<SessionEvidenceReader, 'readSummarySources'>>)
@@ -40,24 +41,12 @@ export function dataHistoryInputGuard(
     id: 'keeco.data-history-input',
     version: '1',
     async validate(request) {
-      request.signal?.throwIfAborted();
-      if (!request.sessionId) return;
-      const run = await runs.getRun(request.runId);
-      if (
-        !run?.input.principal ||
-        run.status !== 'running' ||
-        run.barrier?.active ||
-        run.id !== request.runId ||
-        run.tenantId !== request.scope?.tenantId ||
-        run.workspaceId !== request.scope?.workspaceId ||
-        !isDeepStrictEqual(run.input.principal, request.principal) ||
-        !isDeepStrictEqual(run.binding?.principal, request.principal) ||
-        !isDeepStrictEqual(run.input.context, request.reference) ||
-        run.input.sessionContext?.sessionId !== request.sessionId
-      )
-        throw new Error('data_history_context_mismatch');
-      const expected = structuredClone(authority(run));
-      const sections = run.input.sessionContext.sections;
+      const live = await readDomainHistoryRun(runs, request, 'data_history_context_mismatch');
+      if (!live) return;
+      const {
+        run,
+        session: { sections }
+      } = live;
       const summaries = sections.filter((section) => section.role === 'summary');
       const historical = sessionToolEvidence(sections);
       const selected = historical.filter((entry) => isDataSourceCandidate(entry.tool));
@@ -93,6 +82,7 @@ export function dataHistoryInputGuard(
           throw new Error('data_history_evidence_unverifiable');
       }
       if (!selected.length && !copies.length && !summaries.length) return;
+      const expected = structuredClone(authority(run));
       if ([...selected, ...copies].some((entry) => entry.runId === run.id))
         throw new Error('data_history_origin_invalid');
       if (!(await runs.revalidateSessionRun?.(run.id))?.ok)

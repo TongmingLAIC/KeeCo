@@ -6,11 +6,11 @@ Cursor 是图形化 IDE，它的接入方式和终端 CLI 不一样。你主要�
 
 ## 先准备三个值
 
-打开 [**个人中心 → API Keys**](/profile/api-keys)，创建一个专用 Key。然后准备：
+打开 [**个人中心 → API Keys**](/profile/api-keys)，创建 API Key 并选择模型。然后准备：
 
 ```text
 Base URL: {{PLATFORM_ORIGIN}}/api/gateway/v1
-API Key: <your-coding-agent-api-key>
+API Key: <your-api-key>
 Model ID: <authorized-model-id>
 ```
 
@@ -37,7 +37,7 @@ Cursor → Settings → Models
 
 ```text
 Add Model: <authorized-model-id>
-OpenAI API Key: <your-coding-agent-api-key>
+OpenAI API Key: <your-api-key>
 Override OpenAI Base URL: {{PLATFORM_ORIGIN}}/api/gateway/v1
 ```
 

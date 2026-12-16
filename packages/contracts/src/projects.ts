@@ -56,10 +56,19 @@ export const projectUpdateSchema = z.strictObject({
   appearance: projectAppearanceSchema.optional(),
   lifecycle: z.enum(['active', 'archived'])
 });
+export const projectAssignmentSchema = z.strictObject({
+  projectId: projectIdSchema.nullable(),
+  expectedRevision: z.number().int().nonnegative()
+});
 export const projectFolderUpdateSchema = z.strictObject({
   expectedRevision: z.number().int().positive(),
   selectionToken: z.string().min(32).max(100).nullable()
 });
+export interface ProjectAuxiliaryFolder {
+  id: string;
+  path: string;
+  access: 'read' | 'write';
+}
 export interface ProjectView {
   /** Host-confirmed navigation grouping only; never replaces project ownership or grants. */
   navigationGroupId?: string;
@@ -75,6 +84,8 @@ export interface ProjectView {
   updatedAt: string;
   /** Present only for a directory explicitly selected on this desktop host. */
   localFolder?: { path: string };
+  /** Additional directories granted to this project's commands on the same host. */
+  auxiliaryFolders?: ProjectAuxiliaryFolder[];
   /** Changes only when the host folder association changes. */
   folderRevision?: number;
   /** Saved navigation target only; never grants repository access or changes Git config. */

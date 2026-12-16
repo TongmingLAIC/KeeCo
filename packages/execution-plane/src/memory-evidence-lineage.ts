@@ -67,18 +67,21 @@ export function validateMemorySessionCopy(
   if (parameters.contentDigest !== undefined && parameters.contentDigest !== digest)
     throw new Error('memory_lineage_digest_mismatch');
   if (
-    !isDeepStrictEqual(value, {
-      reference: source.reference,
-      digest: source.digest,
-      part,
-      contentDigest: digest,
-      offsetUnit: 'utf16-code-units',
-      ...evidencePage(
+    !isDeepStrictEqual(
+      value,
+      evidencePage(
         original,
         recordedEvidenceParameters(parameters, value),
-        'memory_lineage_range_invalid'
+        'memory_lineage_range_invalid',
+        {
+          reference: source.reference,
+          digest: source.digest,
+          part,
+          contentDigest: digest,
+          offsetUnit: 'utf16-code-units'
+        }
       )
-    })
+    )
   )
     throw new Error('memory_lineage_copy_mismatch');
 }
@@ -287,19 +290,19 @@ async function authorizeEvidenceCopy(
     const digest = historyContentDigest(material.content);
     if (parameters.expectedDigest !== undefined && parameters.expectedDigest !== digest)
       throw new Error('memory_lineage_digest_mismatch');
-    const expected = {
-      callId: original.callId,
-      tool: original.tool,
-      part,
-      contentDigest: digest,
-      encoding: material.encoding,
-      rangeUnit: 'utf16-code-units',
-      ...evidencePage(
-        material.content,
-        recordedEvidenceParameters(parameters, value),
-        'memory_lineage_range_invalid'
-      )
-    };
+    const expected = evidencePage(
+      material.content,
+      recordedEvidenceParameters(parameters, value),
+      'memory_lineage_range_invalid',
+      {
+        callId: original.callId,
+        tool: original.tool,
+        part,
+        contentDigest: digest,
+        encoding: material.encoding,
+        rangeUnit: 'utf16-code-units'
+      }
+    );
     if (!isDeepStrictEqual(value, expected)) throw new Error('memory_lineage_copy_mismatch');
     supported = acceptsSource(original.tool);
     if (supported) {

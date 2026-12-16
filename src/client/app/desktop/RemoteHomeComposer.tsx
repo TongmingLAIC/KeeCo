@@ -1,16 +1,41 @@
-import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore
+} from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
-import { PeerSessionCreateResultSchema, peerErrorMessage } from '@keeco/contracts';
+import {
+  PeerSessionCreateResultSchema,
+  peerErrorMessage,
+  type PeerSessionComposer
+} from '@keeco/contracts';
 import { AgentInputComposer } from '@keeco/components/advanced/AgentInputComposer';
+import { MobileHomeComposerContext } from '@keeco/components/mobile/MobileHomeComposerContext';
+import { MobileAttachmentError } from '@keeco/components/mobile/MobileComposerAttachments';
 import { StatusNotice } from '@keeco/components/basic';
 import { apiCommand, createClientIdempotencyKey } from '@keeco/shared/api';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
+import {
+  isAccountMeResponse,
+  type AgentAttachmentView,
+  type MeResponse
+} from '@keeco/shared/api/types';
 import { withRequestDeadline } from '@keeco/shared/api/requestDeadline';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { createRemoteSessionApi, remoteSessionLink } from '../session/SessionAccess';
+import { createRemoteSessionAttachments } from '../session/remoteSessionAttachments';
+import { loadSessionAttachmentRefs, saveSessionAttachmentRefs } from '../session/sessionDraft';
+import { useSessionAttachments } from '../session/useSessionAttachments';
+import { useMobileMediaPicker } from '../session/useMobileMediaPicker';
+import { useRemoteComposerOptions } from '../session/useRemoteComposerOptions';
+import { FilePreviewDialog } from '../workspace/FilePreviewDialog';
 import { AcceptedSessionSubmissionError, createSessionSubmission } from '../session/submission';
 
 const draftSchema = z.object({
@@ -19,8 +44,9 @@ const draftSchema = z.object({
   sessionId: z.uuidv7().optional(),
   deliveredSessionId: z.uuidv7().optional()
 });
-type Draft = z.infer<typeof draftSchema> & { busy?: boolean; error?: string };
+type Draft = z.infer<typeof draftSchema> & { busy?: boolean; error?: string; uploading?: number };
 const drafts = new Map<string, Draft>();
+const creating = new Map<string, Promise<string>>();
 const listeners = new Set<() => void>();
 const empty: Draft = { text: '' };
 
@@ -56,31 +82,39 @@ function save(key: string, draft: Draft) {
 }
 
 const admissionProblem = z.object({ error: z.object({ message: z.string() }) });
-const textOnly = {
-  suggestions: false,
-  extensions: false,
-  runtimeModes: false,
-  files: false,
-  agents: false,
-  quickCommands: false,
-  permission: false,
-  model: false,
-  pluginActions: false
-};
-
-export function RemoteHomeComposer({
-  identity,
-  deviceId,
-  pairingId,
-  label
-}: {
+interface RemoteHomeComposerProps {
   identity: string;
   deviceId: string;
   pairingId: string;
   label: string;
+  composer?: PeerSessionComposer | undefined;
+  projectId?: string | undefined;
+  projectName?: string | undefined;
+}
+
+export function RemoteHomeComposer(props: RemoteHomeComposerProps) {
+  const { identity, deviceId, pairingId, projectId } = props;
+  const scope = [identity, deviceId, pairingId];
+  if (projectId) scope.push(projectId);
+  const draftKey = 'keeco.peer-home.' + JSON.stringify(scope);
+  return <RemoteDraft key={draftKey} {...props} draftKey={draftKey} />;
+}
+
+function RemoteDraft({
+  identity,
+  deviceId,
+  pairingId,
+  label,
+  composer,
+  projectId,
+  projectName,
+  draftKey: key
+}: RemoteHomeComposerProps & {
+  draftKey: string;
 }) {
-  const key = 'keeco.peer-home.' + JSON.stringify([identity, deviceId, pairingId]);
   const draft = useSyncExternalStore(subscribe, () => read(key));
+  const options = useRemoteComposerOptions(key, composer, Boolean(draft.busy));
+  const destination = projectId ? label + ' · ' + (projectName || projectId) : label;
   const active = useRef(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const navigate = useNavigate();
@@ -97,38 +131,161 @@ export function RemoteHomeComposer({
     if (location.state?.newConversation) input.current?.focus({ preventScroll: true });
   }, [location.key, location.state]);
 
-  const target = (sessionId: string) => ({ sessionId, deviceId, pairingId, grantId: pairingId });
+  const target = useCallback(
+    (sessionId: string) => ({ sessionId, deviceId, pairingId, grantId: pairingId }),
+    [deviceId, pairingId]
+  );
+  const commandKey = useMemo(
+    () => draft.commandKey ?? createClientIdempotencyKey('peer-session'),
+    [draft.commandKey]
+  );
+  const sameOwner = useCallback(() => {
+    const me = client.getQueryData<MeResponse>(queryKeys.auth.me);
+    return (isAccountMeResponse(me) ? me.accountId : me?.ownerId) === identity;
+  }, [client, identity]);
+  const ensureSession = useCallback(async () => {
+    const previous = read(key);
+    if (!sameOwner() || (previous.commandKey && previous.commandKey !== commandKey))
+      throw new Error(interfaceCopy('登录已失效，请重新登录后发送。'));
+    if (previous.sessionId) return previous.sessionId;
+    const pending = creating.get(key);
+    if (pending) return pending;
+    save(key, { ...previous, commandKey });
+    const creation = withRequestDeadline(undefined, 30_000, (signal) =>
+      apiCommand(
+        '/api/v1/connectors/devices/lan/sessions-create',
+        { deviceId, pairingId, commandKey, ...(projectId ? { projectId } : {}) },
+        { signal }
+      )
+    ).then((result) => {
+      const { sessionId } = PeerSessionCreateResultSchema.parse(result);
+      save(key, { ...read(key), sessionId });
+      return sessionId;
+    });
+    creating.set(key, creation);
+    try {
+      return await creation;
+    } finally {
+      creating.delete(key);
+    }
+  }, [commandKey, deviceId, key, pairingId, projectId, sameOwner]);
+
+  const allowFiles = composer?.attachments === true;
+  const attachmentPermission = useRef(allowFiles);
+  useLayoutEffect(() => {
+    attachmentPermission.current = allowFiles;
+  }, [allowFiles]);
+  const scope = `session:${key}:${commandKey}` as const;
+  const transport = useMemo(() => {
+    const remote = (sessionId?: string) => {
+      if (
+        !allowFiles ||
+        !attachmentPermission.current ||
+        !sessionId ||
+        !sameOwner() ||
+        read(key).commandKey !== commandKey
+      )
+        throw new Error(interfaceCopy('此会话尚未授权发送附件。'));
+      return createRemoteSessionAttachments(target(sessionId));
+    };
+    return {
+      upload: async (file: File) => remote(await ensureSession()).upload(file),
+      importLocal: async (id: string) => remote(await ensureSession()).importLocal(id),
+      get: async (id: string) => remote(read(key).sessionId).get(id)
+    };
+  }, [allowFiles, commandKey, ensureSession, key, sameOwner, target]);
+  const files = useSessionAttachments({
+    userId: identity,
+    scope,
+    scopeKey: scope,
+    transport,
+    restoreRefs: () => loadSessionAttachmentRefs(identity, scope)
+  });
+  useEffect(() => {
+    if (files.restoreSettled && !draft.uploading && sameOwner())
+      saveSessionAttachmentRefs(identity, scope, files.uploadedRefs);
+  }, [draft.uploading, files.restoreSettled, files.uploadedRefs, identity, sameOwner, scope]);
+
+  async function addFiles(work: () => Promise<void>) {
+    const before = read(key);
+    if (!allowFiles || !attachmentPermission.current || before.busy || !sameOwner()) return;
+    save(key, { ...before, commandKey, uploading: (before.uploading ?? 0) + 1 });
+    try {
+      await work();
+    } finally {
+      const current = read(key);
+      save(key, { ...current, uploading: Math.max(0, (current.uploading ?? 1) - 1) });
+    }
+  }
+  const media = useMobileMediaPicker(
+    (id) => addFiles(() => files.importAttachment(id)),
+    !allowFiles || Boolean(draft.busy),
+    scope,
+    (text) => {
+      const current = read(key);
+      save(key, { ...current, text: current.text.trim() ? current.text + '\n' + text : text });
+    }
+  );
+  const [preview, setPreview] = useState<AgentAttachmentView>();
+  const previewSource = useMemo(() => {
+    if (!allowFiles || !preview || !draft.sessionId || !sameOwner()) return;
+    const remote = createRemoteSessionAttachments(target(draft.sessionId));
+    return {
+      read: (signal: AbortSignal) => remote.readBlob(preview.id, signal),
+      download: (signal?: AbortSignal) => remote.download(preview.id, preview.name, signal)
+    };
+  }, [allowFiles, preview, draft.sessionId, sameOwner, target]);
+  const blocked =
+    options.invalid ||
+    media.busy ||
+    Boolean(media.error) ||
+    !files.restoreSettled ||
+    Boolean(draft.uploading) ||
+    files.attachments.some((item) => !allowFiles || item.state !== 'ready' || !item.attachment);
+
   async function send() {
     const previous = read(key);
     const text = previous.text.trim();
-    if (!text || previous.busy) return;
-    const commandKey = previous.commandKey ?? createClientIdempotencyKey('peer-session');
-    const owner = client.getQueryData(queryKeys.auth.me);
+    if (!text || previous.busy || previous.uploading || blocked || !sameOwner()) return;
+    if (text.length > 16000) {
+      save(key, {
+        ...previous,
+        error: interfaceCopy('远程消息最多支持 16000 个字符，请分段发送。草稿已保留。')
+      });
+      return;
+    }
     let sessionId = previous.sessionId;
     save(key, { text: previous.text, commandKey, sessionId, busy: true });
     try {
-      if (!sessionId) {
-        const result = await withRequestDeadline(undefined, 30_000, (signal) =>
-          apiCommand(
-            '/api/v1/connectors/devices/lan/sessions-create',
-            { deviceId, pairingId, commandKey },
-            { signal }
-          )
-        );
-        sessionId = PeerSessionCreateResultSchema.parse(result).sessionId;
-        save(key, { text: previous.text, commandKey, sessionId, busy: true });
-      }
+      sessionId = await ensureSession();
       // A device switch can finish its original send, but an identity switch cannot.
-      if (!active.current && (!owner || owner !== client.getQueryData(queryKeys.auth.me))) return;
-      const submission = createSessionSubmission(createRemoteSessionApi(target(sessionId)));
+      if (!sameOwner()) return;
+      const api = createRemoteSessionApi(target(sessionId));
+      const authorized = () => {
+        if (!sameOwner()) throw new ApiError(401, interfaceCopy('登录已失效，请重新登录后发送。'));
+        if (files.submitRefs.length && !attachmentPermission.current)
+          throw new Error(interfaceCopy('此会话尚未授权发送附件。'));
+        return api;
+      };
+      let submitted = false;
+      const submission = createSessionSubmission({
+        createSessionDraft: (input) => authorized().createSessionDraft(input),
+        getSessionSubmissionStatus: (token) => authorized().getSessionSubmissionStatus(token),
+        submitSessionInput: (input) => {
+          const session = authorized();
+          submitted = true;
+          return session.submitSessionInput(input);
+        }
+      });
       const submissionKey = key + ':' + commandKey;
-      let unsentText = '';
+      let recovered = false;
       try {
         await submission.sendSessionInput(submissionKey, {
           text,
           sessionId,
           kind: 'advance',
-          attachmentVersionIds: []
+          attachmentVersionIds: files.submitRefs.map((ref) => ref.fileId),
+          ...options.input
         });
       } catch (error) {
         if (!(error instanceof AcceptedSessionSubmissionError) || error.sessionId !== sessionId) {
@@ -138,6 +295,7 @@ export function RemoteHomeComposer({
               ? admissionProblem.safeParse(error.body).data?.error.message
               : code;
           if (
+            !composer?.models.length &&
             reason &&
             ['model_unavailable', 'no_default_model', 'model_not_found'].includes(reason)
           )
@@ -147,17 +305,24 @@ export function RemoteHomeComposer({
             );
           throw new Error(submission.presentSessionSubmissionError(error), { cause: error });
         }
-        if (error.acceptedText !== text) unsentText = previous.text;
+        // Recovery before a submit confirms the previous draft, even for an attachment-only edit.
+        recovered = !submitted || error.acceptedText !== text;
         submission.acknowledgeRecoveredSubmission(submissionKey, sessionId);
       }
       void client.invalidateQueries({
         queryKey: ['peer-session-navigation', identity, 'device', deviceId]
       });
-      if (active.current && !unsentText) {
+      if (recovered) {
+        save(key, { ...previous, commandKey, sessionId, deliveredSessionId: sessionId });
+        return;
+      }
+      if (sameOwner()) options.continueInSession(identity, target(sessionId));
+      saveSessionAttachmentRefs(identity, scope, []);
+      if (active.current && sameOwner()) {
         save(key, empty);
         void navigate(remoteSessionLink(target(sessionId)), { state: { sessionReturnTo } });
       } else {
-        save(key, { text: unsentText, deliveredSessionId: sessionId });
+        save(key, { text: '', deliveredSessionId: sessionId });
       }
     } catch (error) {
       const code = error instanceof ApiError && apiProblemCode(error);
@@ -184,7 +349,7 @@ export function RemoteHomeComposer({
           <Link
             to={remoteSessionLink(target(draft.deliveredSessionId))}
             state={{ sessionReturnTo }}
-            onClick={() => save(key, { text: draft.text })}
+            onClick={() => save(key, { ...draft, deliveredSessionId: undefined })}
           >
             {interfaceCopy('打开已发送的会话')}
           </Link>
@@ -192,28 +357,69 @@ export function RemoteHomeComposer({
       )}
       <section
         className="os-card os-session-compose"
-        aria-label={interfaceCopy('向 {{name}} 发消息', { name: label })}
+        aria-label={interfaceCopy('向 {{name}} 发消息', { name: destination })}
       >
-        <AgentInputComposer
-          inputRef={input}
-          features={textOnly}
-          value={draft.text}
-          inputDisabled={Boolean(draft.busy)}
-          onValueChange={(text) => save(key, { ...read(key), text, error: '' })}
-          onSubmit={send}
-          placeholder={interfaceCopy('发送到 {{name}}…', { name: label })}
-          submitPending={Boolean(draft.busy)}
-          submitDisabled={!draft.text.trim() || Boolean(draft.busy)}
-          {...(draft.error
-            ? {
-                alert: {
-                  message: draft.error,
-                  actionLabel: interfaceCopy('重试'),
-                  onAction: () => void send()
+        {media.error && (
+          <MobileAttachmentError
+            message={media.error}
+            onRetry={media.retry}
+            onRemove={media.dismiss}
+          />
+        )}
+        {!allowFiles && files.attachments.length > 0 && (
+          <StatusNotice tone="warning">{interfaceCopy('此会话尚未授权发送附件。')}</StatusNotice>
+        )}
+        <MobileHomeComposerContext value>
+          <AgentInputComposer
+            {...options.props}
+            inputRef={input}
+            features={{
+              suggestions: false,
+              extensions: Boolean(composer),
+              runtimeModes: false,
+              files: allowFiles,
+              agents: false,
+              quickCommands: false,
+              permission: false,
+              model: Boolean(composer),
+              pluginActions: true
+            }}
+            attachments={files.attachments}
+            onAttachmentRemove={draft.busy ? undefined : files.removeAttachment}
+            onAttachmentPreview={allowFiles ? setPreview : undefined}
+            onSelectPhotos={allowFiles ? media.selectPhotos : undefined}
+            onSelectFiles={allowFiles ? media.selectFile : undefined}
+            attachmentPickerBusy={media.busy}
+            onFilesSelected={
+              allowFiles ? (selected) => addFiles(() => files.handleFiles(selected)) : undefined
+            }
+            value={draft.text}
+            inputDisabled={Boolean(draft.busy)}
+            onValueChange={(text) => save(key, { ...read(key), text, error: '' })}
+            onSubmit={send}
+            placeholder={interfaceCopy('发送到 {{name}}…', { name: destination })}
+            submitPending={Boolean(draft.busy)}
+            submitDisabled={!draft.text.trim() || Boolean(draft.busy) || blocked}
+            {...(draft.error
+              ? {
+                  alert: {
+                    message: draft.error,
+                    actionLabel: interfaceCopy('重试'),
+                    onAction: () => void send()
+                  }
                 }
-              }
-            : {})}
-        />
+              : {})}
+          />
+        </MobileHomeComposerContext>
+        {preview && previewSource && (
+          <FilePreviewDialog
+            purpose="input"
+            entry={{ ...preview, kind: 'attachment', version: null, updatedAt: '' }}
+            source={previewSource}
+            onClose={() => setPreview(undefined)}
+            registerCloseGuard={() => {}}
+          />
+        )}
       </section>
     </div>
   );

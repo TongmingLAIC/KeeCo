@@ -130,6 +130,7 @@ export function PluginMarketActions({
     <PluginUninstallConfirmation
       localFilesRemovable={Boolean(targetCurrent && targetCurrent.localFilesRemovable)}
       renderTrigger={menu}
+      confirmationTone="danger"
       confirmTitle={copy('卸载「{{name}}」？', { name })}
       confirmLabel={copy('卸载')}
       confirmContent={
@@ -137,9 +138,21 @@ export function PluginMarketActions({
           {target && (installations.length > 1 || target.revision.digest !== pkg.digest) && (
             <p>{removalLabel(target)}</p>
           )}
-          {targetCurrent
-            ? copy('此插件将不再可用于新任务。已有任务的执行绑定不会替换。')
-            : copy('安装状态已变化。请按刷新后的状态继续操作。')}
+          {targetCurrent ? (
+            <>
+              <p>{copy('此插件将不再可用于新任务。已有任务的执行绑定不会替换。')}</p>
+              {targetCurrent.installation.observedState === 'installed_disabled' && (
+                <dl className="capability-import-facts">
+                  <div>
+                    <dt>{copy('当前状态')}</dt>
+                    <dd>{copy('已停用')}</dd>
+                  </div>
+                </dl>
+              )}
+            </>
+          ) : (
+            copy('安装状态已变化。请按刷新后的状态继续操作。')
+          )}
         </>
       }
       disabled={!targetCurrent || !canRemove(targetCurrent)}

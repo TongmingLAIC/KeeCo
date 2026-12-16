@@ -123,6 +123,15 @@ it('lets a person name only the skills that stand on their own', () => {
     slug: 'docx',
     publisher: { name: 'Documents' }
   } as const;
+  const matching = entry(
+    {
+      ...plugin,
+      packageKey: 'text-tools',
+      memberKey: 'skill:summarize',
+      slug: 'summarize'
+    },
+    { model: false, user: true }
+  );
   expect(
     sessionSkillCatalog({
       unavailable: [],
@@ -130,6 +139,8 @@ it('lets a person name only the skills that stand on their own', () => {
         entry({ ...plugin, packageKey: `local-skill-${'a'.repeat(32)}` }),
         entry({ ...plugin, memberKey: 'pptx', slug: 'pptx' }),
         entry({ ...plugin, memberKey: 'sheet', slug: 'sheet' }, { model: true, user: false }),
+        { ...matching, origin: 'builtin' },
+        { ...matching, origin: 'user' },
         entry({ kind: 'imported', remoteAssetId: 'file' }),
         entry({ kind: 'community', sourceKey: 'public.https', remoteAssetId: 'repo' }),
         entry({
@@ -141,7 +152,7 @@ it('lets a person name only the skills that stand on their own', () => {
         })
       ]
     }).skills.map((skill) => skill.userInvocable)
-  ).toEqual([true, false, false, true, true, true]);
+  ).toEqual([true, false, false, true, false, true, true, true]);
 });
 it('rechecks a local selection only against the installed catalog and refuses a withdrawn version', async () => {
   api.standard.mockResolvedValue({ unavailable: [], data: [] });

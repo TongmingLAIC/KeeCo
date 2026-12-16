@@ -53,11 +53,14 @@ function WhiteboardsPage() {
     canReplace.current = can;
   }, []);
   const boardId = params.get('board') || undefined;
-  const candidate = (location.state as { returnTo?: unknown } | null)?.returnTo;
+  const entry = location.state as { returnTo?: unknown; create?: boolean } | null;
+  const candidate = entry?.returnTo;
   const returnTo =
     typeof candidate === 'string' && /^\/market(?:[/?]|$)/.test(candidate)
       ? candidate
       : '/market/plugins';
+  const openCreate = !boardId && entry?.create === true;
+  const libraryState = openCreate ? { returnTo } : location.state;
   const leave = async (path: string) => {
     if (await (guard.current?.() ?? true)) void navigate(path);
   };
@@ -84,13 +87,14 @@ function WhiteboardsPage() {
       <div className="whiteboards-page-content">
         <WhiteboardSurface
           boardId={boardId}
+          openCreate={openCreate}
           tabKey="whiteboards-library"
           registerGuard={register}
           onDirtyChange={(dirty) =>
             desktop?.setCloseWarning(dirty ? '白板尚有未保存内容。' : undefined)
           }
           onOpen={(id) => {
-            if (id !== boardId) setParams({ board: id }, { state: location.state });
+            if (id !== boardId) setParams({ board: id }, { state: libraryState });
           }}
           onAsk={(text, files, attachmentIds) => {
             handoff.current = true;

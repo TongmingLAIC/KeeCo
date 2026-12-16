@@ -1,0 +1,111 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: alarms
+  version: 1.0.0
+  icon: icon.svg
+  title: 闹钟与通知
+  description: 替你设到点响铃的闹钟，或在指定时间发一条系统通知。每一次都要你在手机上确认，并且先由你在系统里允许。闹钟由 KeeCo 管理，不出现在系统“时钟”里，可以让智能体列出或取消。
+  purpose: tasks
+  section: builtin
+  i18n:
+    en:
+      title: Alarms and notifications
+      description: 'Sets an alarm that rings at a given time, or posts a system notification at a given time. You confirm each one on the phone, after allowing it in the system. Alarms belong to KeeCo and do not appear in the system Clock app; the agent can list or cancel them.'
+  tags:
+    zh-CN:
+      - 闹钟
+    en:
+      - Alarms
+spec:
+  patches:
+    insert:
+      - id: keeco-system-alarms
+        name: '@keeco/plugins/alarms'
+  platforms: [ios, android]
+  operations:
+    alarms.read:
+      kind: application
+      entry: keeco-system-alarms
+      version: 1.0.0
+      title: 读取已设的闹钟
+
+      description: 列出 KeeCo 设的闹钟，由你在手机上确认。
+
+      operation: alarms.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/alarms.read
+      permissions:
+        device:
+          resourceType: device
+          action: alarms.read
+    alarm.set:
+      kind: application
+      entry: keeco-system-alarms
+      version: 1.0.0
+      title: 设闹钟
+
+      description: 设一个到点响铃的闹钟，由你在手机上确认。
+
+      operation: alarm.set
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/alarm.set
+      permissions:
+        device:
+          resourceType: device
+          action: alarm.set
+    alarm.cancel:
+      kind: application
+      entry: keeco-system-alarms
+      version: 1.0.0
+      title: 取消闹钟
+
+      description: 取消 KeeCo 设的一个闹钟，由你在手机上确认。
+
+      operation: alarm.cancel
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/alarm.cancel
+      permissions:
+        device:
+          resourceType: device
+          action: alarm.cancel
+    notification.schedule:
+      kind: application
+      entry: keeco-system-alarms
+      version: 1.0.0
+      title: 定时发系统通知
+
+      description: 在指定时间发一条系统通知，由你在手机上确认。
+
+      operation: notification.schedule
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/notification.schedule
+      permissions:
+        device:
+          resourceType: device
+          action: notification.schedule
+    timer.start:
+      kind: application
+      entry: keeco-system-alarms
+      version: 1.0.0
+      title: 开始计时
+
+      description: 在系统“时钟”里开始一个倒计时。
+
+      operation: timer.start
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/timer.start
+      permissions:
+        device:
+          resourceType: device
+          action: timer.start

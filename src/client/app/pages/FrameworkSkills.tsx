@@ -1,3 +1,4 @@
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { installedSkillCatalogKey } from '@keeco/shared/api/installedSkillCatalog';
@@ -13,7 +14,8 @@ import type { PluginPackage } from './pluginLibraryPresentation';
 import './FrameworkSkills.css';
 
 type SkillPackage =
-  Pick<PluginPackage, 'packageId' | 'components'> | { skillId: string; revisionId: string };
+  | Pick<PluginPackage, 'packageId' | 'components'>
+  | { skillId: string; revisionId: string; name?: string };
 const revisionKey = (detail?: SkillPackage) =>
   detail && ('packageId' in detail ? detail.packageId : detail.revisionId);
 const skillComponents = (detail?: SkillPackage) =>
@@ -60,7 +62,15 @@ function installSummary(items: InstallItem[]) {
   if (installed === 0) return copy('{{count}} 个安装失败', { count: failed });
   return copy('{{installed}} 个已安装，{{failed}} 个失败', { installed, failed });
 }
-function FrameworkInstallDialog({ items, onClose }: { items: InstallItem[]; onClose: () => void }) {
+function FrameworkInstallDialog({
+  items,
+  onClose,
+  onRescan
+}: {
+  items: InstallItem[];
+  onClose: () => void;
+  onRescan: () => void;
+}) {
   const running = items.some((item) => item.status === 'waiting' || item.status === 'installing');
   const summary = installSummary(items);
   return (
@@ -68,21 +78,26 @@ function FrameworkInstallDialog({ items, onClose }: { items: InstallItem[]; onCl
       open
       title={copy('安装到 KeeCo')}
       closable={false}
-      maskClosable={!running}
+      mask={{ closable: !running }}
       keyboard={!running}
       onCancel={() => {
         if (!running) onClose();
       }}
       footer={
-        <Button
-          type="primary"
-          disabled={running}
-          onClick={() => {
-            if (!running) onClose();
-          }}
-        >
-          {copy('关闭')}
-        </Button>
+        <>
+          {!running && items.some((item) => item.status === 'failed') && (
+            <Button onClick={onRescan}>{copy('重新扫描')}</Button>
+          )}
+          <Button
+            type="primary"
+            disabled={running}
+            onClick={() => {
+              if (!running) onClose();
+            }}
+          >
+            {copy('关闭')}
+          </Button>
+        </>
       }
     >
       {summary && (
@@ -325,7 +340,8 @@ function FrameworkActions({
     if ('skillId' in detail)
       return apiCommand<{ state: string }>(root + '/authored/link', {
         ...props,
-        ...detail,
+        skillId: detail.skillId,
+        revisionId: detail.revisionId,
         action
       });
     return apiCommand<{ state: string }>(root + '/link', {
@@ -466,14 +482,35 @@ function FrameworkActions({
               </StatusNotice>
             )}
             {linked ? (
-              <Button
+              <ConfirmActionButton
                 variant="outlined"
-                danger
+                confirmationTone="danger"
+                confirmTitle={copy('移除技能链接？')}
+                confirmLabel={copy('移除')}
+                confirmContent={
+                  <>
+                    <p>{copy('只移除外部智能体的链接，保留 KeeCo 技能。')}</p>
+                    <dl className="capability-import-facts">
+                      <div>
+                        <dt>{copy('技能')}</dt>
+                        <dd>
+                          {'skillId' in detail
+                            ? detail.name
+                            : components.find((item) => item.id === component)?.name}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>{copy('智能体')}</dt>
+                        <dd>{target.label}</dd>
+                      </div>
+                    </dl>
+                  </>
+                }
                 loading={action.isPending}
-                onClick={() => action.mutate('remove')}
+                onConfirm={() => action.mutateAsync('remove')}
               >
                 {copy('移除链接')}
-              </Button>
+              </ConfirmActionButton>
             ) : (
               <Button
                 variant="outlined"
@@ -631,7 +668,14 @@ function FrameworkActions({
         </div>
       )}
       {installProgress && (
-        <FrameworkInstallDialog items={installProgress} onClose={() => setInstallProgress(null)} />
+        <FrameworkInstallDialog
+          items={installProgress}
+          onClose={() => setInstallProgress(null)}
+          onRescan={() => {
+            setInstallProgress(null);
+            scan.mutate();
+          }}
+        />
       )}
     </>
   );

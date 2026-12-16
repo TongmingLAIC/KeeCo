@@ -1,0 +1,37 @@
+.monitor-guide {
+  border-top: 1px solid var(--keeco-color-border);
+  padding-block: var(--keeco-space-6);
+  display: grid;
+  gap: var(--keeco-space-6);
+}
+.monitor-guide :is(header, header a),
+.monitor-guide > div {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+}
+.monitor-guide header {
+  justify-content: space-between;
+}
+.monitor-guide header a {
+  background: var(--keeco-color-text-heading);
+  color: var(--keeco-color-bg-container);
+  padding: 7px 14px;
+  border-radius: var(--keeco-radius-md);
+  gap: 6px;
+}
+.monitor-guide h2 {
+  margin: 0;
+  font-size: var(--keeco-font-section);
+}
+.monitor-guide p {
+  margin: 4px 0 0;
+  color: var(--keeco-color-text-secondary);
+}
+.monitor-guide > div > svg {
+  flex-shrink: 0;
+  box-sizing: content-box;
+  background: var(--keeco-color-bg-fill);
+  padding: 10px;
+  border-radius: var(--keeco-radius-md);
+}

@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
+import { BrandLoading } from '@keeco/components/basic/BrandLoading';
 import { useQuery } from '@tanstack/react-query';
 import { useLocation, useMatches, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@keeco/shared/auth';
-import { PersonalWelcomeFlow } from './PersonalWelcomeFlow';
 import {
   checkModelReadiness,
   startupModelKey,
@@ -10,7 +10,12 @@ import {
   startupSetupDismissed
 } from './modelReadiness';
 import { authSubjectId } from '@keeco/shared/auth/subject';
-export { ModelSetupWizard } from './ModelConnectionForm';
+
+const PersonalWelcomeFlow = lazy(() =>
+  import('./PersonalWelcomeFlow').then(({ PersonalWelcomeFlow }) => ({
+    default: PersonalWelcomeFlow
+  }))
+);
 
 export default function ModelSetupGuide() {
   const { user, status } = useAuth();
@@ -97,27 +102,29 @@ export function SetupGate({
     return null;
   if (!explicit && query.isPending) return null;
   return (
-    <PersonalWelcomeFlow
-      dialog
-      signedIn
-      storageKey={storageKey}
-      checkingModels={query.isFetching}
-      modelState={
-        explicit && (query.isPending || query.data?.status === 'available')
-          ? 'empty'
-          : query.isError
-            ? 'error'
-            : query.isPending
-              ? 'loading'
-              : (query.data?.status ?? 'empty')
-      }
-      initialStep={explicit || query.data?.status === 'unavailable' ? 'model' : 'choice'}
-      onDismiss={close}
-      onStart={close}
-      onInteract={() => setStarted(true)}
-      onRetryModels={async () => {
-        await query.refetch();
-      }}
-    />
+    <Suspense fallback={<BrandLoading />}>
+      <PersonalWelcomeFlow
+        dialog
+        signedIn
+        storageKey={storageKey}
+        checkingModels={query.isFetching}
+        modelState={
+          explicit && (query.isPending || query.data?.status === 'available')
+            ? 'empty'
+            : query.isError
+              ? 'error'
+              : query.isPending
+                ? 'loading'
+                : (query.data?.status ?? 'empty')
+        }
+        initialStep={explicit || query.data?.status === 'unavailable' ? 'model' : 'choice'}
+        onDismiss={close}
+        onStart={close}
+        onInteract={() => setStarted(true)}
+        onRetryModels={async () => {
+          await query.refetch();
+        }}
+      />
+    </Suspense>
   );
 }

@@ -17,6 +17,7 @@ const state = vi.hoisted(() => ({
   mode: 'cloud',
   compact: false,
   native: false,
+  deviceId: '0194b125-d88f-7cf5-a8b1-0ece3c811845',
   status: 'authenticated',
   connection: vi.fn()
 }));
@@ -44,6 +45,62 @@ vi.mock('../../shared/hooks/useAccountConnection', () => ({
 }));
 vi.mock('../../shared/api/mobileNativeTransport', () => ({
   hasMobileNativeCarrier: () => state.native
+}));
+vi.mock('@keeco/shared/hooks/useUserDefaultModel', () => ({
+  useUserDefaultModel: () => ({
+    isSuccess: true,
+    data: { available: true, displayName: '本机测试模型' }
+  })
+}));
+vi.mock('@keeco/plugins/agents/client/hooks/catalog', () => ({
+  useAgentCatalog: () => ({
+    isSuccess: true,
+    data: [{ executionAvailable: true }, { executionAvailable: false }]
+  })
+}));
+vi.mock('../pages/usePluginCatalog', () => ({
+  usePluginCatalog: () => ({
+    isSuccess: true,
+    data: {
+      packages: [
+        {
+          packageId: 'pkg',
+          packageKey: 'keeco.test',
+          digest: 'release',
+          components: [{ id: 'notes', kind: 'agent-skill', name: 'notes' }]
+        }
+      ],
+      offers: [],
+      installations: [
+        {
+          installation: { id: 'test', observedState: 'active' },
+          revision: {
+            packageKey: 'keeco.test',
+            packageId: 'pkg',
+            digest: 'release',
+            components: [{ id: 'notes', kind: 'agent-skill', name: 'notes' }]
+          }
+        },
+        {
+          installation: { id: 'retired', observedState: 'installed_disabled' },
+          revision: {
+            packageId: 'old',
+            packageKey: 'no-longer-shipped',
+            digest: 'gone',
+            components: []
+          }
+        }
+      ]
+    }
+  })
+}));
+vi.mock('../session/useRemoteSessionGroups', () => ({
+  useRemoteSessionGroups: () => ({
+    enabled: true,
+    data: {
+      groups: [{ deviceId: state.deviceId, label: '办公电脑', state: 'available', sessions: [] }]
+    }
+  })
 }));
 vi.mock('@keeco/plugins/memory/client/api/scopedMemory', () => ({
   scopedMemoryApi: {
@@ -97,13 +154,17 @@ function LocationProbe() {
   return <output aria-label="当前分类地址">{location.pathname + location.search}</output>;
 }
 
-function setup(initial = '/memory/personal') {
+function setup(initial = '/memory/personal', settingsReturnTo?: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <ComponentsProvider theme={{ token: { motion: false } }}>
         <App>
-          <MemoryRouter initialEntries={[initial]}>
+          <MemoryRouter
+            initialEntries={[
+              settingsReturnTo ? { pathname: initial, state: { settingsReturnTo } } : initial
+            ]}
+          >
             <SettingsCenter>
               <Routes>
                 <Route
@@ -188,7 +249,7 @@ it('keeps every existing management destination inside the same settings navigat
   setup('/settings');
   const nav = screen.getByRole('navigation', { name: '设置分类' });
   expect(within(nav).queryByRole('link', { name: 'GenUI' })).toBeNull();
-  for (const name of ['连接的服务', '授权', '下载应用']) {
+  for (const name of ['连接的服务', '授权', '下载应用', '管理后台']) {
     expect(within(nav).queryByRole('link', { name })).toBeNull();
   }
   for (const group of settingsGroups) {
@@ -259,6 +320,44 @@ it.each(['loading', 'unauthenticated', 'authenticated'])(
     expect(screen.queryByRole('region', { name: '设备' })).toBeNull();
   }
 );
+
+it('shows the native default and keeps home filters across a device switch', async () => {
+  state.native = state.compact = true;
+  state.mode = 'local';
+  setup('/settings', '/?homeTab=todos');
+  expect(screen.getByRole('link', { name: '常规' }).getAttribute('href')).toBe(
+    '/settings?section=general'
+  );
+  const model = screen.getByRole('link', { name: '模型' });
+  expect(model.getAttribute('href')).toBe('/settings/models');
+  expect(within(model).getByText('本机测试模型')).toBeTruthy();
+  expect(within(screen.getByRole('link', { name: '插件' })).getByText('1 个已安装')).toBeTruthy();
+  expect(
+    within(screen.getByRole('link', { name: '智能体' })).getByText('1 个可用助手')
+  ).toBeTruthy();
+  expect(within(screen.getByRole('link', { name: '技能' })).getByText('1 个已启用')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: /KeeCo.*本机空间/ }));
+  const sheet = await screen.findByRole('dialog', { name: '切换设备' });
+  fireEvent.click(within(sheet).getByRole('button', { name: /办公电脑/ }));
+  expect((await screen.findByLabelText('当前分类地址')).textContent).toBe(
+    '/?homeTab=todos&homeDevice=' + state.deviceId
+  );
+});
+
+it('retains the source device of a remote session without copying its query to local home', async () => {
+  state.native = state.compact = true;
+  state.mode = 'local';
+  setup('/settings', '/session/0194b125-d88f-7cf5-a8b1-0ece3c811846?device=' + state.deviceId);
+  fireEvent.click(screen.getByRole('button', { name: /KeeCo.*办公电脑/ }));
+  const sheet = await screen.findByRole('dialog', { name: '切换设备' });
+  expect(
+    within(sheet)
+      .getByRole('button', { name: /办公电脑/ })
+      .getAttribute('aria-pressed')
+  ).toBe('true');
+  fireEvent.click(within(sheet).getByRole('button', { name: /我的手机/ }));
+  expect((await screen.findByLabelText('当前分类地址')).textContent).toBe('/');
+});
 
 it.each([
   '/profile',

@@ -12,6 +12,7 @@ import type {
 } from '@keeco/plugins/projects';
 import type { SessionApplicationGuard } from './session-application-policy.js';
 import { createHash } from 'node:crypto';
+import { mountLocalComputer, type LocalComputerHost } from './local-computer.js';
 import { openLocalBrowserPages } from './local-browser-pages.js';
 import { newEntityId } from '@keeco/ids';
 import { join } from 'node:path';
@@ -25,6 +26,7 @@ import {
 import type { configSchema } from '@keeco/config';
 type Config = z.infer<typeof configSchema>;
 import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
+import { applyProjectMaterialsSchema } from '@keeco/local-schema';
 import type { ArtifactService } from '@keeco/artifacts';
 import {
   SqliteDocumentStore,
@@ -34,7 +36,9 @@ import {
 import {
   ProjectError,
   SqliteProjectFiles,
-  SqliteProjectMaterials,
+  SqlProjectMaterials,
+  migrateIsoTimestamps,
+  type SqlProjects,
   type ProjectFileStore
 } from '@keeco/plugins/sessions';
 import {
@@ -88,9 +92,11 @@ export async function mountLocalBuiltinTools(input: {
     actor: { tenantId: string; userId: string },
     sessionId: string
   ): Promise<LocalWorkspaceTarget | null>;
+  nativeComputer?: LocalComputerHost;
   nativeBrowser?: import('@keeco/contracts').NativeBrowserPort;
   resolveSystemProxy?: import('@keeco/contracts').HostNetworkResolver;
   db: SqliteDatabase;
+  projects: SqlProjects;
   context: Context;
   runs: SqliteRunStore;
   permissions: CapabilityPermissions;
@@ -111,7 +117,8 @@ export async function mountLocalBuiltinTools(input: {
   const documentFiber = context.plugin(createDocumentPlugin(documents));
   await documentFiber;
   const files = await SqliteProjectFiles.open(db);
-  const materials = await SqliteProjectMaterials.open(db, documents);
+  await applyProjectMaterialsSchema(db, migrateIsoTimestamps);
+  const materials = new SqlProjectMaterials(input.projects);
   const localFolders = context.localProjectFolders;
   const { workspaceTarget, codingRoot } = localSessionWorkspaceTargets(localFolders, files);
   const workspaceFiles = () => {
@@ -488,20 +495,10 @@ export async function mountLocalBuiltinTools(input: {
         };
       }).filter((tool) => tool.id !== 'git.commit')
     : [];
-  const projects = createProjectToolsAccess(
-    {
-      materialForRead: (actor, sessionId, materialId) =>
-        materials.forRead(actor, sessionId, materialId),
-      searchSessions: (actor, sessionId, query, limit) =>
-        materials.searchSessions(actor, sessionId, query, limit)
-    },
-    documents,
-    input.documentAccess,
-    {
-      ...(input.projectApplication ? { projectApplication: input.projectApplication } : {}),
-      ...(input.sessionApplication ? { sessionApplication: input.sessionApplication } : {})
-    }
-  );
+  const projects = createProjectToolsAccess(materials, documents, input.documentAccess, {
+    ...(input.projectApplication ? { projectApplication: input.projectApplication } : {}),
+    ...(input.sessionApplication ? { sessionApplication: input.sessionApplication } : {})
+  });
   const identity = await SqliteCapabilityPermissionStorage.open(db, runs);
   const accountOf = async (source: Parameters<typeof identity.identity>[0]) => {
     try {
@@ -553,7 +550,8 @@ export async function mountLocalBuiltinTools(input: {
     });
     for (const lease of await interactionStore.listActiveLeases())
       if (lease.resourceId === r.id) {
-        if (lease.holder.kind === 'run') await browserPages.interrupted(r, lease.holder.runId);
+        if (r.kind === 'browser' && lease.holder.kind === 'run')
+          await browserPages.interrupted(r, lease.holder.runId);
         await interactionStore.revokeLease({
           leaseId: lease.id,
           reason: 'local_host_restarted',
@@ -623,6 +621,17 @@ export async function mountLocalBuiltinTools(input: {
     });
   const boundary = createInteractionPermissionBoundary(permissions);
   const attachments = createArtifactOwnedAttachmentPort({ artifacts, identity: directory });
+  const computer = input.nativeComputer
+    ? await mountLocalComputer({
+        ...input.nativeComputer,
+        directory,
+        store: interactionStore,
+        permissions,
+        runs,
+        attachments,
+        invocationIdFor
+      })
+    : null;
   const browser = await defineBrowserUsePlugin(
     {
       store: interactionStore,
@@ -719,6 +728,7 @@ export async function mountLocalBuiltinTools(input: {
     }
   }));
   return {
+    computer,
     activeBrowsers,
     browserPages,
     browser,
@@ -768,10 +778,12 @@ export async function mountLocalBuiltinTools(input: {
       ...codeProcessTools,
       ...shellContributions,
       ...environmentTools,
-      ...browserTools
+      ...browserTools,
+      ...(computer?.tools ?? [])
     ],
     async close() {
       clearInterval(workspaceReclaim);
+      await computer?.close();
       await browser.close();
       await browserFiber.dispose();
       await shellFiber?.dispose();

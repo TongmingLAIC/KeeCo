@@ -26,6 +26,9 @@ describe('native overflow dispatch and restart', () => {
     'live',
     'plan-live',
     'plan-after-summary',
+    'notices-live',
+    'notices-after-summary',
+    'notices-after-summary-intent',
     'after-summary',
     'after-receipt',
     'after-summary-intent',
@@ -34,8 +37,9 @@ describe('native overflow dispatch and restart', () => {
     'transport-refusal',
     'repeated-rejection'
   ] as const)('settles the original call without repeating tools: %s', async (variant) => {
-    const withPlan = variant.startsWith('plan-');
-    const mode = variant.replace(/^plan-/, '');
+    const notices = variant.startsWith('notices-');
+    const withPlan = variant.startsWith('plan-') || notices;
+    const mode = variant.replace(/^(?:plan|notices)-/, '');
     const failedCall = withPlan ? 3 : 2;
     const steps = [
       { text: '核对 parser.ts；保留导出名称与 {{literal}}', status: 'in_progress' },
@@ -54,6 +58,7 @@ describe('native overflow dispatch and restart', () => {
     };
     f.run.binding = {
       ...f.run.binding!,
+      ...(notices ? { sessionContinuityVersion: 1 as const } : {}),
       closureDigest: 'binding',
       model: { ...model, semanticDigest: modelSemanticDigest(model) }
     };
@@ -261,6 +266,13 @@ describe('native overflow dispatch and restart', () => {
       expect(client.calls).toHaveLength(recoverable ? failedCall + 1 : failedCall);
       expect(summaryCall).toHaveBeenCalledTimes(recoverable ? 1 : 0);
       if (withPlan) {
+        if (notices) {
+          const second = client.calls[1]!.transcript;
+          expect(JSON.stringify(second)).not.toContain('Current run plan (data)');
+          expect(second.at(-1)?.content).toContain('Plan progress reminder');
+          expect(client.calls[2]!.transcript.slice(0, second.length)).toEqual(second);
+          expect(JSON.stringify(summaryCall.mock.calls)).not.toContain('Plan progress reminder');
+        }
         const input = JSON.stringify(client.calls.at(-1)!.transcript);
         expect(input).toContain('所有计划步骤已经完成，可以发布。');
         expect(input).toContain('Current run plan (data)');

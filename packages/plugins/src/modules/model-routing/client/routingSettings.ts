@@ -12,6 +12,7 @@ export const modelRoutingSettingsKey = (subjectId: string | undefined) =>
 export interface ModelRoutingView {
   settings: ModelRoutingSettings;
   defaultKey: string | null;
+  decisionModels?: { value: string; label: string; provider: string }[];
   models: {
     value: string;
     label: string;

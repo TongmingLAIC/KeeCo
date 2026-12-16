@@ -44,18 +44,14 @@ function definedNamesOf(document: Uint8Array) {
 
 test('sets a print area as a workbook defined name and exposes it on the sheet', () => {
   const engine = new XlsxFormatEngine();
-  const saved = engine.apply(fixture(), [
-    { type: 'setPrintArea', sheetId: 's1', range: 'A1:D20' }
-  ]);
+  const saved = engine.apply(fixture(), [{ type: 'setPrintArea', sheetId: 's1', range: 'A1:D20' }]);
   expect(printAreaOf(saved.document)).toBe('A1:D20');
   expect(definedNamesOf(saved.document).some((n) => n.name === '_xlnm.Print_Area')).toBe(true);
 });
 
 test('replaces an existing print area rather than appending a second name', () => {
   const engine = new XlsxFormatEngine();
-  const once = engine.apply(fixture(), [
-    { type: 'setPrintArea', sheetId: 's1', range: 'A1:B2' }
-  ]);
+  const once = engine.apply(fixture(), [{ type: 'setPrintArea', sheetId: 's1', range: 'A1:B2' }]);
   const twice = engine.apply(once.document, [
     { type: 'setPrintArea', sheetId: 's1', range: 'C3:F10' }
   ]);
@@ -67,9 +63,7 @@ test('replaces an existing print area rather than appending a second name', () =
 
 test('clears the print area with an empty range', () => {
   const engine = new XlsxFormatEngine();
-  const set = engine.apply(fixture(), [
-    { type: 'setPrintArea', sheetId: 's1', range: 'A1:D20' }
-  ]);
+  const set = engine.apply(fixture(), [{ type: 'setPrintArea', sheetId: 's1', range: 'A1:D20' }]);
   const cleared = engine.apply(set.document, [{ type: 'setPrintArea', sheetId: 's1', range: '' }]);
   expect(printAreaOf(cleared.document)).toBeUndefined();
 });

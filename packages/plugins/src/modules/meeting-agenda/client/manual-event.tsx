@@ -1,3 +1,5 @@
+import { BottomSheet } from '@keeco/components/mobile/BottomSheet';
+import { todoWallTime } from '@keeco/contracts';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { i18n } from '@keeco/shared/i18n';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -9,7 +11,7 @@ import {
   apiCommand,
   createClientIdempotencyKey
 } from '@keeco/shared/api';
-import { agendaDraftInstant, agendaZone, viewerZone } from './schedule-format';
+import { addDays, agendaDraftInstant, agendaZone, viewerZone } from './schedule-format';
 import {
   ScheduleFields,
   scheduleParticipants,
@@ -19,6 +21,8 @@ import {
 
 export function ManualEventDialog({
   open,
+  day,
+  nativeRemindersUnavailable = false,
   calendar,
   onClose,
   onSaved,
@@ -26,19 +30,28 @@ export function ManualEventDialog({
   canRepeat = false
 }: {
   open: boolean;
+  day?: string | undefined;
+  nativeRemindersUnavailable?: boolean;
   calendar: string;
   onClose: () => void;
-  onSaved: (eventId?: string) => void;
+  onSaved: (eventId?: string, startsAt?: string) => void;
   assertActive: () => void;
   canRepeat?: boolean;
 }) {
   useInterfaceLanguage();
   const [viewer] = useState(() => viewerZone());
+  function initialTimes() {
+    if (!day) return { start: '', end: '' };
+    const now = todoWallTime(new Date().toISOString(), viewer.zone);
+    const hour = day === now.slice(0, 10) ? Number(now.slice(11, 13)) + 1 : 9;
+    const at = (value: number) =>
+      addDays(day, Math.floor(value / 24)) + 'T' + String(value % 24).padStart(2, '0') + ':00';
+    return { start: at(hour), end: at(hour + 1) };
+  }
   const [draft, setDraft] = useState<ScheduleDraft>({
     title: '',
     calendar,
-    start: '',
-    end: '',
+    ...initialTimes(),
     zone: i18n.language?.startsWith('en') ? viewer.zone : viewer.label,
     location: '',
     participants: '',
@@ -106,11 +119,14 @@ export function ManualEventDialog({
           ...(canRepeat && draft.repeat ? { repeat: draft.repeat } : {})
         }
       });
+      if (day && !result?.event?.id) {
+        setError({ copy: '未确认日程是否保存，请重试。已填写内容已保留。' });
+        return;
+      }
       setDraft({
         title: '',
         calendar,
-        start: '',
-        end: '',
+        ...initialTimes(),
         zone: i18n.language?.startsWith('en') ? viewer.zone : viewer.label,
         location: '',
         participants: '',
@@ -118,7 +134,7 @@ export function ManualEventDialog({
         reminderMinutesBefore: 15
       });
       key.current = createClientIdempotencyKey('agenda-manual');
-      onSaved(result.event?.id);
+      onSaved(result.event?.id, startsAt);
     } catch (cause) {
       setConflict(cause instanceof ApiError && apiProblemCode(cause) === 'agenda_command_conflict');
       setError(
@@ -133,6 +149,86 @@ export function ManualEventDialog({
       setBusy(false);
     }
   }
+  const actions = (
+    <>
+      <Button
+        type="text"
+        mobileAction={day ? 'secondary' : undefined}
+        disabled={busy}
+        onClick={onClose}
+      >
+        {interfaceCopy('取消')}
+      </Button>
+      <Button
+        type="primary"
+        mobileAction={day ? 'primary' : undefined}
+        loading={busy}
+        disabled={conflict}
+        onClick={() => void save()}
+      >
+        {interfaceCopy(day ? '保存' : '创建日程')}
+      </Button>
+    </>
+  );
+  const content = (
+    <form
+      className="keeco-agenda-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+    >
+      <ScheduleFields
+        compact={!!day}
+        canRepeat={canRepeat}
+        onTimeValidityChange={(field, valid) =>
+          setInvalidTimes((current) => ({ ...current, [field]: !valid }))
+        }
+        draft={{ ...draft, calendar, zone: displayedZone }}
+        disabled={busy}
+        onChange={(patch) => {
+          if (patch.repeat === null || patch.repeat?.until === null)
+            setInvalidTimes((current) => ({ ...current, repeat: false }));
+          setDraft((current) => ({ ...current, ...patch, calendar }));
+        }}
+      />
+      {nativeRemindersUnavailable && draft.reminderMinutesBefore !== null && (
+        <StatusNotice as="p" tone="info" role="status">
+          {interfaceCopy('日程会保存在 KeeCo，当前设备不支持系统提醒。')}
+        </StatusNotice>
+      )}
+      {error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {typeof error === 'string' ? error : interfaceCopy(error.copy)}
+        </StatusNotice>
+      )}
+      {conflict && (
+        <Button
+          onClick={() => {
+            key.current = createClientIdempotencyKey('agenda-manual');
+            setConflict(false);
+            setError({ copy: '已保留当前内容；点击创建日程将另外新增一条日程。' });
+          }}
+        >
+          {interfaceCopy('保留当前内容，另建日程')}
+        </Button>
+      )}
+    </form>
+  );
+  if (day)
+    return (
+      <BottomSheet
+        open={open}
+        title={interfaceCopy('新增日程')}
+        className="mobile-agenda-create keeco-sheet-fields"
+        onClose={() => {
+          if (!busy) onClose();
+        }}
+        footer={<div className="mobile-agenda-actions">{actions}</div>}
+      >
+        {content}
+      </BottomSheet>
+    );
   return (
     <Modal
       open={open}
@@ -144,54 +240,9 @@ export function ManualEventDialog({
       }}
       closable={!busy}
       mask={{ closable: !busy }}
-      footer={
-        <>
-          <Button type="text" disabled={busy} onClick={onClose}>
-            {interfaceCopy('取消')}
-          </Button>
-          <Button type="primary" loading={busy} disabled={conflict} onClick={() => void save()}>
-            {interfaceCopy('创建日程')}
-          </Button>
-        </>
-      }
+      footer={actions}
     >
-      <form
-        className="keeco-agenda-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void save();
-        }}
-      >
-        <ScheduleFields
-          canRepeat={canRepeat}
-          onTimeValidityChange={(field, valid) =>
-            setInvalidTimes((current) => ({ ...current, [field]: !valid }))
-          }
-          draft={{ ...draft, calendar, zone: displayedZone }}
-          disabled={busy}
-          onChange={(patch) => {
-            if (patch.repeat === null || patch.repeat?.until === null)
-              setInvalidTimes((current) => ({ ...current, repeat: false }));
-            setDraft((current) => ({ ...current, ...patch, calendar }));
-          }}
-        />
-        {error && (
-          <StatusNotice as="p" tone="error" role="alert">
-            {typeof error === 'string' ? error : interfaceCopy(error.copy)}
-          </StatusNotice>
-        )}
-        {conflict && (
-          <Button
-            onClick={() => {
-              key.current = createClientIdempotencyKey('agenda-manual');
-              setConflict(false);
-              setError({ copy: '已保留当前内容；点击创建日程将另外新增一条日程。' });
-            }}
-          >
-            {interfaceCopy('保留当前内容，另建日程')}
-          </Button>
-        )}
-      </form>
+      {content}
     </Modal>
   );
 }

@@ -50,6 +50,7 @@ export interface UsageStatisticsData {
   })[];
   trendCurrencies: (CurrencyRow & { id: string; label: string })[];
   activeUsers: number;
+  tenantActiveUsers: Map<string, number>;
   evidence: {
     last: Date | null;
     successful: Date | null;
@@ -486,6 +487,7 @@ class SqlUsageStatisticsSnapshot implements UsageStatisticsSnapshot {
       trend: [],
       trendCurrencies: [],
       activeUsers: 0,
+      tenantActiveUsers: new Map(),
       evidence: { last: null, successful: null, missing_usage: 0, unpriced: 0, unconverted: 0 },
       delivery: { pending: 0, failed: 0, oldest: null }
     };
@@ -503,6 +505,7 @@ class SqlUsageStatisticsSnapshot implements UsageStatisticsSnapshot {
       }
     >();
     const users = new Set<string>();
+    const tenantUsers = new Map<string, Set<string>>();
     const labelRefs = new Map<string, UsageLabelRef>();
     const pending: [UsageRollupRow, Sum][] = [];
     for (const row of rows) {
@@ -558,8 +561,14 @@ class SqlUsageStatisticsSnapshot implements UsageStatisticsSnapshot {
       const modelLabel =
         (d.model_catalog_id ? label('model', d.tenant_id, d.model_catalog_id) : null) ??
         (d.model_id || null);
-      if (wanted.has('by_tenant'))
+      if (wanted.has('by_tenant')) {
         currencyGroup('tenant').add([d.tenant_id, d.currency], null, sum);
+        if (platform && d.subject_user_id) {
+          let members = tenantUsers.get(d.tenant_id);
+          if (!members) tenantUsers.set(d.tenant_id, (members = new Set()));
+          members.add(d.subject_user_id);
+        }
+      }
       if (platform && wanted.has('by_provider'))
         currencyGroup('provider').add(
           [d.provider_id || unattributed.provider[0], d.currency],
@@ -659,6 +668,7 @@ class SqlUsageStatisticsSnapshot implements UsageStatisticsSnapshot {
       else data.currencies[dimension] = list;
     }
     if (wanted.has('by_tenant')) data.currencies.tenant ??= [];
+    for (const [id, members] of tenantUsers) data.tenantActiveUsers.set(id, members.size);
     if (platform)
       for (const dimension of ['provider', 'model', 'api_key'] as const)
         if (wanted.has(`by_${dimension}`)) data.currencies[dimension] ??= [];

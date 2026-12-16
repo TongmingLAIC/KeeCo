@@ -192,9 +192,20 @@ function propertyInitializer(object, key) {
 const MISSING = Symbol('missing');
 
 class Evaluator {
-  constructor(host) {
+  constructor(host, parent) {
     this.host = host;
-    this.indexes = new WeakMap();
+    this.indexes = parent?.indexes ?? new WeakMap();
+    this.bindings = parent ? new Map(parent.bindings) : null;
+  }
+
+  // While pairing a method and a path, both expressions must see the same call
+  // arguments and loop item. Defer expansion until the next binding is pinned.
+  alternatives(binding, resolve) {
+    if (this.bindings?.has(binding)) return [this.bindings.get(binding)];
+    const values = resolve();
+    if (!this.bindings || !values?.length) return values;
+    this.pending ??= { binding, values };
+    return null;
   }
 
   index(sf) {
@@ -224,9 +235,21 @@ class Evaluator {
     const statement = topLevelStatement(fn, name);
     if (statement && isExported(statement))
       for (const other of this.host.sourcesMentioning(name.text, sf))
-        for (const site of this.index(other).callee.get(name.text) ?? []) {
-          const declaration = findDeclaration(site.expression);
-          if (declaration && ts.isImportSpecifier(declaration.parent)) sites.push(site);
+        for (const declaration of other.statements) {
+          if (!ts.isImportDeclaration(declaration) || declaration.importClause?.isTypeOnly)
+            continue;
+          const imports = declaration.importClause?.namedBindings;
+          if (!imports || !ts.isNamedImports(imports)) continue;
+          for (const specifier of imports.elements) {
+            if (
+              specifier.isTypeOnly ||
+              (specifier.propertyName ?? specifier.name).text !== name.text
+            )
+              continue;
+            if (!this.imported(specifier, 0)?.some((source) => unwrap(source) === fn)) continue;
+            for (const site of this.index(other).callee.get(specifier.name.text) ?? [])
+              if (findDeclaration(site.expression) === specifier.name) sites.push(site);
+          }
         }
     return sites;
   }
@@ -298,7 +321,9 @@ class Evaluator {
     if (ts.isVariableDeclaration(owner)) {
       const statement = owner.parent.parent;
       if (ts.isForOfStatement(statement))
-        return narrowed(this.elements(statement.expression, depth + 1));
+        return narrowed(
+          this.alternatives(owner, () => this.elements(statement.expression, depth + 1))
+        );
       return isConst(owner) && owner.initializer ? narrowed([owner.initializer]) : null;
     }
     if (!ts.isParameter(owner)) return null;
@@ -313,9 +338,12 @@ class Evaluator {
       ts.isPropertyAccessExpression(call.expression) &&
       ['forEach', 'map', 'flatMap'].includes(call.expression.name.text)
     )
-      return narrowed(this.elements(call.expression.expression, depth + 1));
+      return narrowed(
+        this.alternatives(owner, () => this.elements(call.expression.expression, depth + 1))
+      );
     const name = functionName(fn);
-    const sites = name ? this.callSites(fn, name) : [];
+    const sites = this.alternatives(fn, () => (name ? this.callSites(fn, name) : []));
+    if (!sites) return null;
     if (sites.length === 0) return owner.initializer ? narrowed([owner.initializer]) : null;
     return narrowed(
       concat(
@@ -332,6 +360,12 @@ class Evaluator {
   exportedSources(sf, wanted, depth) {
     if (depth > MAX_DEPTH) return null;
     for (const statement of sf.statements) {
+      if (
+        ts.isFunctionDeclaration(statement) &&
+        isExported(statement) &&
+        statement.name?.text === wanted
+      )
+        return [statement];
       if (ts.isVariableStatement(statement) && isExported(statement)) {
         for (const candidate of statement.declarationList.declarations)
           if (ts.isIdentifier(candidate.name) && candidate.name.text === wanted)
@@ -384,7 +418,9 @@ class Evaluator {
     if (ts.isArrayLiteralExpression(node))
       return concat(
         node.elements.map((element) =>
-          ts.isSpreadElement(element) ? this.elements(element.expression, depth + 1) : [element]
+          ts.isSpreadElement(element)
+            ? (this.elements(element.expression, depth + 1) ?? [element])
+            : [element]
         )
       );
     if (ts.isIdentifier(node)) {
@@ -417,11 +453,27 @@ class Evaluator {
         out = product(product(out, this.strings(span.expression, depth + 1)), [span.literal.text]);
       return out;
     }
-    if (ts.isConditionalExpression(node))
+    if (ts.isConditionalExpression(node)) {
+      const condition = unwrap(node.condition);
+      if (ts.isBinaryExpression(condition)) {
+        const op = condition.operatorToken.kind;
+        if (
+          op === ts.SyntaxKind.EqualsEqualsEqualsToken ||
+          op === ts.SyntaxKind.ExclamationEqualsEqualsToken
+        ) {
+          const left = this.strings(condition.left, depth + 1);
+          const right = this.strings(condition.right, depth + 1);
+          if (left?.length === 1 && right?.length === 1) {
+            const truth = (left[0] === right[0]) === (op === ts.SyntaxKind.EqualsEqualsEqualsToken);
+            return this.strings(truth ? node.whenTrue : node.whenFalse, depth + 1);
+          }
+        }
+      }
       return union([
         this.strings(node.whenTrue, depth + 1),
         this.strings(node.whenFalse, depth + 1)
       ]);
+    }
     if (ts.isBinaryExpression(node)) {
       const operator = node.operatorToken.kind;
       if (operator === ts.SyntaxKind.PlusToken)
@@ -459,10 +511,13 @@ class Evaluator {
 }
 
 /** Prefixes applied by enclosing `register(plugin, { prefix })` calls; [''] when none. */
-function prefixesFor(node, evaluator) {
+function prefixesFor(nodes, evaluator) {
   let prefixes = [''];
-  for (let current = node.parent; current; current = current.parent) {
-    if (!isFunctionLike(current)) continue;
+  const scopes = new Set();
+  for (const node of nodes)
+    for (let current = node.parent; current; current = current.parent)
+      if (isFunctionLike(current)) scopes.add(current);
+  for (const current of scopes) {
     const registrations = [];
     const inline = current.parent;
     if (ts.isCallExpression(inline) && inline.arguments[0] === current) registrations.push(inline);
@@ -580,37 +635,63 @@ const ISOLATED_HOST = { resolveImport: () => null, sourcesMentioning: () => [] }
  * fromFile)` returns the imported module's SourceFile; `host.sourcesMentioning(
  * name, except)` returns other SourceFiles that may call an exported function.
  * Each route names its nearest named `enclosingFunction` and the
- * `topLevelDeclaration` of its file that contains it; a route whose method and
- * path are read from a route definition object also names the `definition`
- * site (file and line of its path).
+ * `topLevelDeclaration` of its file that contains it. A path read from a
+ * route object also names its `definition` site (file and line).
  */
 export function extractApiRoutes(sf, file, host = ISOLATED_HOST) {
   const evaluator = new Evaluator(host);
   const routes = [];
   const unresolved = [];
-  const definitionSite = (pathNode) => {
+  const location = (pathNode) => {
     const source = pathNode.getSourceFile();
     return {
       file: source === sf ? file : relPath(host.rootDir, source.fileName),
       line: lineOf(source, pathNode)
     };
   };
-  const emit = (node, methods, pathNode, fromDefinition = false) => {
+  const emit = (node, methods, pathNode, paths, prefixes, fromDefinition = false) => {
     const where = {
-      file,
-      line: lineOf(sf, node),
+      ...location(node),
       ...owners(node),
-      ...(fromDefinition ? { definition: definitionSite(pathNode) } : {})
+      ...(fromDefinition ? { definition: location(pathNode) } : {})
     };
-    const paths = evaluator.strings(pathNode);
-    const prefixes = paths === null ? null : prefixesFor(node, evaluator);
     if (paths === null || prefixes === null || methods === null) {
-      unresolved.push({ ...where, expression: pathNode.getText(sf).slice(0, 120) });
+      unresolved.push({ ...where, expression: pathNode.getText().slice(0, 120) });
       return;
     }
     for (const prefix of prefixes)
       for (const path of paths)
         for (const method of methods) routes.push({ method, path: prefix + path, ...where });
+  };
+  const paired = (node, method, url) => {
+    const queue = [new Evaluator(host, evaluator)];
+    let variants = 1;
+    while (queue.length) {
+      const current = queue.pop();
+      const sites = [node];
+      for (const [binding, value] of current.bindings)
+        if (isFunctionLike(binding)) sites.push(value);
+      const definitions = routeDefinitions(method, url, current);
+      const pairs = definitions ?? [{ methods: routeMethods(method, current), url }];
+      const resolved = pairs.map((pair) => ({ ...pair, paths: current.strings(pair.url) }));
+      const prefixes = prefixesFor(sites, current);
+      if (!current.pending) {
+        for (const pair of resolved)
+          emit(sites.at(-1), pair.methods, pair.url, pair.paths, prefixes, !!definitions);
+        continue;
+      }
+      const { binding, values } = current.pending;
+      variants += values.length - 1;
+      if (current.bindings.size >= MAX_DEPTH || variants > MAX_VARIANTS) {
+        emit(sites.at(-1), null, url, null, null);
+        continue;
+      }
+      for (const value of values.toReversed()) {
+        const next = new Evaluator(host, current);
+        next.bindings.set(binding, value);
+        queue.push(next);
+      }
+    }
   };
   const visit = (node) => {
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
@@ -632,17 +713,24 @@ export function extractApiRoutes(sf, file, host = ISOLATED_HOST) {
                 ts.isPropertyAccessExpression(last)) &&
               paths.length > 0 &&
               paths.every((path) => path.startsWith('/'));
-        if (isRoute) emit(node, [name === 'all' ? '*' : name.toUpperCase()], args[0]);
+        if (isRoute) {
+          const methods = [name === 'all' ? '*' : name.toUpperCase()];
+          const prefixes = prefixesFor([node], evaluator);
+          const path = unwrap(args[0]);
+          const definitions = ts.isPropertyAccessExpression(path)
+            ? evaluator.property(path.expression, path.name.text, 0)
+            : null;
+          if (paths && definitions?.length && !definitions.includes(MISSING)) {
+            for (const definition of definitions)
+              emit(node, methods, definition, evaluator.strings(definition), prefixes, true);
+          } else emit(node, methods, path, paths, prefixes);
+        }
       } else if (name === 'route' && args.length === 1) {
         const options = unwrap(args[0]);
         if (ts.isObjectLiteralExpression(options)) {
           const method = propertyInitializer(options, 'method');
           const url = propertyInitializer(options, 'url');
-          if (method && url) {
-            const pairs = routeDefinitions(method, url, evaluator);
-            if (pairs) for (const pair of pairs) emit(node, pair.methods, pair.url, true);
-            else emit(node, routeMethods(method, evaluator), url);
-          }
+          if (method && url) paired(node, method, url);
         }
       }
     }
@@ -718,7 +806,7 @@ export async function loadApiSources(rootDir, { roots = ROUTE_ROOTS } = {}) {
     sourcesMentioning(name, except) {
       if (!mentions.has(name)) {
         const paths = [];
-        for (const [path, text] of texts) if (text.includes(`${name}(`)) paths.push(path);
+        for (const [path, text] of texts) if (text.includes(name)) paths.push(path);
         mentions.set(name, paths);
       }
       return mentions
@@ -736,7 +824,7 @@ export async function collectApiRoutes(rootDir, options = {}) {
   const unresolved = [];
   for (const [path, text] of sources.texts) {
     // A route registration always names a verb or `route`.
-    if (!/\.(get|post|put|patch|delete|head|options|all|route)\(/.test(text)) continue;
+    if (!/\.\s*(get|post|put|patch|delete|head|options|all|route)\b/.test(text)) continue;
     const found = extractApiRoutes(sources.load(path), relPath(rootDir, path), sources);
     routes.push(...found.routes);
     unresolved.push(...found.unresolved);

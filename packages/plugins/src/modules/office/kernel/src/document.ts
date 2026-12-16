@@ -141,6 +141,7 @@ export interface InspectView {
     slideId: string;
     partName: string;
     orderKey: number;
+    hidden?: boolean;
     notes?: string | undefined;
     /** This slide's own footer text (a type="ftr" placeholder), when set. */
     footer?: string | undefined;
@@ -185,11 +186,16 @@ export interface InspectView {
       grayscale?: boolean | undefined;
       fillColor?: string | undefined;
       fillTransparency?: number | undefined;
-      textColor?: string | undefined;
+      lineColor?: ElementModel['lineColor'];
+      lineWidthPt?: ElementModel['lineWidthPt'];
+      lineDash?: ElementModel['lineDash'];
       lineStartArrow?: boolean | undefined;
       lineEndArrow?: boolean | undefined;
       lineTransparency?: number | undefined;
+      shadow?: ElementModel['shadow'];
       glow?: boolean | undefined;
+      softEdgePt?: ElementModel['softEdgePt'];
+      textColor?: string | undefined;
       fontSizePt?: number | undefined;
       estimatedMaxLines?: number | undefined;
       approximateCJKPerLine?: number | undefined;

@@ -134,7 +134,16 @@ try {
     before
   );
   await assert.rejects(applyModelProtocolPlan(pool, plan, true)); // stale/repeated plan cannot duplicate routes
-  const key = await post('/api/self/v1/gateway/api-keys', { name: 'isolated-protocol' }, 201);
+  const key = await post(
+    '/api/self/v1/gateway/api-keys',
+    {
+      name: 'isolated-protocol',
+      modelScope: [...new Set(plan.add.map((row) => row.catalogId))],
+      expiresAt: null
+    },
+    201
+  );
+  const { token } = await post('/api/self/v1/gateway/api-keys/copy?id=' + key.id, {});
   for (const row of plan.add) {
     const endpoint =
       row.protocol === 'openai.responses'
@@ -155,7 +164,7 @@ try {
       payload,
       200,
       {
-        authorization: `Bearer ${key.token}`
+        authorization: `Bearer ${token}`
       }
     );
     assert.equal(calls.at(-1).path, `/v1/${endpoint}`);
@@ -165,8 +174,8 @@ try {
     await post(
       '/api/gateway/v1/chat/completions',
       { model: row.modelId, messages: [{ role: 'user', content: 'hello' }] },
-      404,
-      { authorization: `Bearer ${key.token}` }
+      403,
+      { authorization: `Bearer ${token}` }
     );
   console.log(
     JSON.stringify({

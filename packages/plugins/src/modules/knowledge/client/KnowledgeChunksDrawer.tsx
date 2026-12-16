@@ -5,7 +5,7 @@ import {
   Drawer,
   Empty,
   Input,
-  Popconfirm,
+  ConfirmActionButton,
   Modal,
   QueryState,
   Space,
@@ -93,16 +93,12 @@ export function KnowledgeChunksDrawer({
   }
 
   async function confirmDelete(chunk: KnowledgeChunk) {
-    try {
-      await deleteChunk.mutateAsync({
-        knowledgeBaseId,
-        documentId: document.id,
-        chunkId: chunk.id
-      });
-      message.success('内容已删除');
-    } catch (error) {
-      message.error(error instanceof Error ? error.message : '删除失败');
-    }
+    await deleteChunk.mutateAsync({
+      knowledgeBaseId,
+      documentId: document.id,
+      chunkId: chunk.id
+    });
+    message.success('内容已删除');
   }
 
   return (
@@ -143,7 +139,7 @@ export function KnowledgeChunksDrawer({
       >
         {(data) => (
           <ul className="knowledge-content-list">
-            {data.map((chunk) => (
+            {data.map((chunk, index) => (
               <li key={chunk.id}>
                 <p className="knowledge-content-text">{chunk.content}</p>
                 {editable && (
@@ -151,17 +147,23 @@ export function KnowledgeChunksDrawer({
                     <Button type="text" onClick={() => openEdit(chunk)}>
                       {interfaceCopy('编辑')}
                     </Button>
-                    <Popconfirm
-                      title={interfaceCopy('删除这段内容？')}
-                      okText={interfaceCopy('删除')}
-                      cancelText={interfaceCopy('取消')}
-                      okButtonProps={{ danger: true }}
+                    <ConfirmActionButton
+                      type="text"
+                      confirmTitle={interfaceCopy('删除第 {{v0}} 段？', { v0: index + 1 })}
+                      confirmContent={
+                        <>
+                          <p>{document.name}</p>
+                          {interfaceCopy('删除后将无法在知识库中检索此片段。')}
+                        </>
+                      }
+                      confirmLabel={interfaceCopy('删除')}
+                      describeError={(error) =>
+                        error instanceof Error ? error.message : interfaceCopy('删除失败')
+                      }
                       onConfirm={() => confirmDelete(chunk)}
                     >
-                      <Button type="text" danger>
-                        {interfaceCopy('删除')}
-                      </Button>
-                    </Popconfirm>
+                      {interfaceCopy('删除')}
+                    </ConfirmActionButton>
                   </div>
                 )}
               </li>
@@ -171,15 +173,17 @@ export function KnowledgeChunksDrawer({
       </QueryState>
 
       <Modal
-        title={editing === 'new' ? interfaceCopy('添加内容') : interfaceCopy('编辑内容')}
+        overlaySize="prompt"
+        title={editing === 'new' ? interfaceCopy('添加文档片段') : interfaceCopy('编辑文档片段')}
         open={editing !== null}
         onCancel={() => setEditing(null)}
         onOk={() => void submitDraft()}
         confirmLoading={addChunk.isPending || updateChunk.isPending}
-        okText={interfaceCopy('保存')}
+        okText={editing === 'new' ? interfaceCopy('添加') : interfaceCopy('保存')}
         cancelText={interfaceCopy('取消')}
         destroyOnHidden
       >
+        <Typography.Paragraph type="secondary">{document.name}</Typography.Paragraph>
         <label className="knowledge-content-editor" htmlFor={editorId}>
           {interfaceCopy('内容')}
           <Input.TextArea

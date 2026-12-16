@@ -1,4 +1,6 @@
 import type { NativeModelRequest, NativeModelResult } from '@keeco/agent-protocol';
+import type { RegisteredModelServiceRoute } from '@keeco/contracts/omniroute/model-service-setup';
+import { adapterExchange } from './adapter-exchange.js';
 import { lookupProtocol, nativeProviderWireOperation } from './catalog.js';
 import { combineSignals, versionedBase, classifyHttpFailure } from './http.js';
 import { geminiBase } from './gemini.js';
@@ -184,6 +186,9 @@ class UsageObserver {
 /** One exact protocol and provider, with host credential and dispatch validation. No retries. */
 export async function executeNativeModel(input: {
   binding: ResolvedModelBinding;
+  adapterRoute?: RegisteredModelServiceRoute;
+  clientId?: string;
+  beforePoll?: () => Promise<void>;
   /** Trusted host transport owns DNS, network policy and socket pinning. */
   fetchImpl?: typeof fetch;
   wireOptions?: { headers: Record<string, string>; query: Record<string, string> };
@@ -193,7 +198,7 @@ export async function executeNativeModel(input: {
   onResponse?: (upstreamRequestId: string) => Promise<void>;
   onSettled: (receipt: NativeReceipt) => Promise<void>;
 }): Promise<NativeModelResult> {
-  const { binding, request } = input;
+  const { binding, request, adapterRoute } = input;
   const descriptor = lookupProtocol(binding.protocol);
   const operation = descriptor?.operations.find(
     (item) => item.name === (request.operation ?? 'inference')
@@ -226,7 +231,13 @@ export async function executeNativeModel(input: {
   const headers: Record<string, string> = {
     ...(form ? {} : { 'content-type': 'application/json' }),
     ...modelProtocolHeaders(binding.protocol),
-    ...modelApiKeyHeaders(modelProtocolAuthentication(binding.protocol), binding.apiKey)
+    ...modelApiKeyHeaders(
+      modelProtocolAuthentication(
+        binding.protocol,
+        routeWire(binding, binding.protocol)?.authentication
+      ),
+      binding.apiKey
+    )
   };
   if (anthropic) {
     for (const key of ['anthropic-version', 'anthropic-beta'])
@@ -248,25 +259,91 @@ export async function executeNativeModel(input: {
   const deadline = combineSignals(timeoutMs, request.signal);
   let response: Response;
   let dispatched = false;
+  let polling = false;
+  let adapterUsage: ProviderUsage | undefined;
+  let acceptedId: string | undefined;
   try {
     const wireBody = form
       ? body
       : applyProviderRequestCompatibility(binding, body as Record<string, unknown>);
+    const authorize = async (poll: boolean) => {
+      if (poll) {
+        // Even a refused poll follows a completed billable request.
+        polling = true;
+        if (!input.beforePoll)
+          throw new ProviderHttpError(
+            'provider_permission_denied',
+            403,
+            'Polling authorization unavailable'
+          );
+        await input.beforePoll();
+      } else {
+        deadline.signal.throwIfAborted();
+        await input.beforeSend?.();
+      }
+      deadline.signal.throwIfAborted();
+      dispatched = true;
+    };
+    deadline.signal.throwIfAborted();
     await input.beforeDispatch();
     deadline.signal.throwIfAborted();
-    await input.beforeSend?.();
-    deadline.signal.throwIfAborted();
-    dispatched = true;
-    response = await (input.fetchImpl ?? fetch)(url.toString(), {
-      method: wire.method,
-      headers,
-      body: form ? (body as FormData) : JSON.stringify(wireBody),
-      redirect: 'manual',
-      signal: deadline.signal
-    });
+    if (adapterRoute) {
+      if (
+        form !== (descriptor.encoding === 'multipart') ||
+        adapterRoute.protocol !== binding.protocol ||
+        !operation.billable
+      )
+        throw new ProviderHttpError(
+          'provider_unsupported_protocol',
+          400,
+          'Unsupported adapter request'
+        );
+      response = await adapterExchange({
+        route: adapterRoute,
+        ...(input.clientId && { clientId: input.clientId }),
+        baseUrl: binding.baseUrl,
+        model: binding.model,
+        operation: operation.name,
+        body: wireBody,
+        apiKey: binding.apiKey,
+        signal: deadline.signal,
+        timeout: timeoutMs,
+        fetchImpl: input.fetchImpl ?? fetch,
+        authorize,
+        touch: deadline.touch,
+        accepted: async (id) => {
+          acceptedId = id;
+          await input.onResponse?.(id);
+        },
+        usage: (usage) => {
+          adapterUsage = usage;
+        }
+      });
+    } else {
+      if (binding.protocol === 'model.extension')
+        throw new ProviderHttpError(
+          'provider_unsupported_protocol',
+          400,
+          'A registered adapter is required'
+        );
+      await authorize(false);
+      response = await (input.fetchImpl ?? fetch)(url.toString(), {
+        method: wire.method,
+        headers,
+        body: form ? (body as FormData) : JSON.stringify(wireBody),
+        redirect: 'manual',
+        signal: deadline.signal
+      });
+    }
   } catch (error) {
     deadline.clear();
-    if (error && typeof error === 'object' && 'dispatched' in error && error.dispatched === false)
+    if (
+      !polling &&
+      error &&
+      typeof error === 'object' &&
+      'dispatched' in error &&
+      error.dispatched === false
+    )
       dispatched = false;
     const failure = deadline.signal.aborted ? classifyAbort(deadline.signal, timeoutMs) : error;
     const detail = failure as { code?: unknown; httpStatus?: unknown; status?: unknown } | null;
@@ -277,12 +354,29 @@ export async function executeNativeModel(input: {
     const failureStatus = Number(detail?.httpStatus ?? detail?.status);
     await input.onSettled({
       dispatched,
+      ...(acceptedId && { upstreamRequestId: acceptedId }),
       status: deadline.signal.aborted ? 'cancelled' : 'failed',
       statusCode: failureStatus >= 400 && failureStatus <= 599 ? failureStatus : 502,
       receivedBytes: 0,
       errorCode: failureCode
     });
-    if (failure instanceof ProviderHttpError) throw failure;
+    if (failure instanceof ProviderHttpError) {
+      if (
+        dispatched &&
+        failure.retryable === undefined &&
+        (failure.code === 'provider_timeout' ||
+          failure.code === 'provider_unreachable' ||
+          failure.code === 'provider_stream_interrupted')
+      )
+        throw new ProviderHttpError(
+          failure.code,
+          failure.status,
+          failure.message,
+          failure.usage,
+          false
+        );
+      throw failure;
+    }
     // Admission failures keep their status/code; their messages are sanitized at the API boundary.
     if (
       failure instanceof Error &&
@@ -293,17 +387,23 @@ export async function executeNativeModel(input: {
           failure.status <= 599))
     )
       throw failure;
-    throw new ProviderHttpError('provider_unreachable', 502, 'Model provider request failed');
+    throw new ProviderHttpError(
+      'provider_unreachable',
+      502,
+      'Model provider request failed',
+      undefined,
+      !dispatched
+    );
   }
   const upstreamRequestId =
-    response.headers.get('x-request-id') ?? response.headers.get('request-id');
+    acceptedId ?? response.headers.get('x-request-id') ?? response.headers.get('request-id');
   const receiptIdentity = {
     dispatched: true,
     ...(upstreamRequestId && /^[\x21-\x7e]{1,256}$/.test(upstreamRequestId)
       ? { upstreamRequestId }
       : {})
   };
-  if (receiptIdentity.upstreamRequestId) {
+  if (!acceptedId && receiptIdentity.upstreamRequestId) {
     try {
       await input.onResponse?.(receiptIdentity.upstreamRequestId);
     } catch (error) {
@@ -336,13 +436,14 @@ export async function executeNativeModel(input: {
     );
   }
   if (!response.ok) {
-    const error = await classifyHttpFailure(response);
+    const error = await classifyHttpFailure(response, url.href, binding.protocol);
     deadline.clear();
     await input.onSettled({
       ...receiptIdentity,
       status: 'failed',
       statusCode: response.status,
       receivedBytes: 0,
+      ...(error.usage && { usage: error.usage }),
       errorCode: error.code
     });
     throw error;
@@ -351,7 +452,8 @@ export async function executeNativeModel(input: {
   const observer = new UsageObserver(
     binding.protocol,
     media.includes('text/event-stream'),
-    media.includes('json')
+    // An extension's domain output may have its own "usage" field. Meter only its explicit envelope.
+    binding.protocol !== 'model.extension' && media.includes('json')
   );
   const reader = response.body?.getReader();
   let settlement: Promise<void> | undefined;
@@ -371,7 +473,11 @@ export async function executeNativeModel(input: {
         status: finalStatus,
         statusCode: response.status,
         receivedBytes,
-        ...(observer.usage && observer.finalUsage ? { usage: observer.usage } : {}),
+        ...(adapterUsage
+          ? { usage: adapterUsage }
+          : observer.usage && observer.finalUsage
+            ? { usage: observer.usage }
+            : {}),
         ...(finalStatus === 'succeeded' &&
         descriptor.role !== 'language' &&
         descriptor.role !== 'embeddings' &&
@@ -445,7 +551,9 @@ export async function executeNativeModel(input: {
               : new ProviderHttpError(
                   'provider_stream_interrupted',
                   502,
-                  'Model provider stream interrupted'
+                  'Model provider stream interrupted',
+                  undefined,
+                  false
                 )
           );
         }

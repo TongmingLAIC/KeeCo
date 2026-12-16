@@ -50,7 +50,8 @@ export function useStarmapAgentGroups(
   base: ConnectionTopology,
   sources: readonly Source[],
   expanded: ReadonlySet<string>,
-  searching: boolean
+  searching: boolean,
+  loadCurrent = false
 ) {
   const { user } = useAuth();
   const subject = authSubjectId(user);
@@ -72,7 +73,9 @@ export function useStarmapAgentGroups(
     refetchInterval: 15000
   });
   const ownQueries =
-    subject && (searching || expanded.has(base.current.id)) ? [directoryOptions] : [];
+    subject && (loadCurrent || searching || expanded.has(base.current.id))
+      ? [directoryOptions]
+      : [];
   const [own] = useQueries({ queries: ownQueries });
   const pairs = base.neighbors.flatMap(({ node, edges }) =>
     subject && (expanded.has(node.id) || searching)

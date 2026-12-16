@@ -10,13 +10,14 @@ import {
   type RunBindingReader,
   type RunOrchestratorOptions
 } from '@keeco/execution-plane';
-import type { HumanDecisions } from '@keeco/plugin-platform';
 import { PluginLifecycleWriter } from '@keeco/session';
 import type { FastifyInstance } from 'fastify';
 import { readCatalogOnce } from './catalog-read-once.js';
 import type { CordisPluginDocument } from './cordis-plugin-catalog.js';
 import type { PlatformRuntime } from './runtime.js';
 import { pluginLifecycleSource } from './session-plugin-lifecycle.js';
+import type { Host } from './host.js';
+import { storeMonitorTimings } from '@keeco/monitor/timings';
 
 /** What both hosts' run stores answer for one run. */
 type Runs = { getRun(id: string): Promise<RunRecord | null> };
@@ -38,22 +39,6 @@ export function runUnfinished(runs: Runs): (runId: string) => Promise<boolean> {
   return async (runId) => {
     const run = await runs.getRun(runId);
     return !!run && !['succeeded', 'failed', 'canceled'].includes(run.status);
-  };
-}
-
-/** How a bridged run arms human decisions and records them in its session. */
-export function humanDecisionHooks(
-  decisions: HumanDecisions,
-  runs: Runs,
-  sessions: Parameters<typeof recordSessionDecisions>[0]
-): Required<Pick<RunOrchestratorOptions, 'decisionSetup' | 'decisionIdle'>> {
-  return {
-    decisionSetup: (agent, runId) => decisions.setup(agent, runId),
-    decisionIdle: async (agent, runId) => {
-      await decisions.sync(agent);
-      const run = await runs.getRun(runId);
-      if (run) await recordSessionDecisions(sessions, run, agent);
-    }
   };
 }
 
@@ -85,7 +70,6 @@ export interface HostRuns {
     sessions: ConstructorParameters<typeof PluginLifecycleWriter>[0] &
       Parameters<typeof createSessionModelReceiptProjector>[0] &
       Parameters<typeof recordSessionDecisions>[0];
-    decisions: HumanDecisions;
     orchestrator: {
       ledger: RunOrchestratorOptions['ledger'] &
         Parameters<typeof createSessionModelReceiptProjector>[2];
@@ -104,7 +88,6 @@ export interface HostRuns {
         | 'bootstrap'
         | 'ledger'
         | 'committedModel'
-        | 'decisionSetup'
         | 'decisionIdle'
         | 'sessionPlugins'
         | 'pluginLifecycle'
@@ -121,12 +104,15 @@ export interface HostRuns {
  * every entry of one composition resolves against the same catalog state.
  */
 export async function composeRunOrchestration(d: {
+  host?: Host;
   app: FastifyInstance;
   runtime: PlatformRuntime;
   hostRuns: HostRuns | null;
 }) {
   const { app, runtime, hostRuns: host } = d;
   if (!host) return { runOrchestration: null };
+  if (d.host?.engine && host.durable)
+    host.release(storeMonitorTimings(d.host.engine, runtime.monitor));
   const load = (binding: ExecutionBinding, lifecycle?: Composition[5]) => {
     const catalog = readCatalogOnce(host.catalog);
     return sessionPluginComposition(
@@ -161,6 +147,7 @@ export async function composeRunOrchestration(d: {
       : null;
     orchestrator = new AgentRunOrchestrator({
       ...bridged.own,
+      ...(runtime.monitor ? { timing: runtime.monitor.timing } : {}),
       bootstrap: runtime.harness,
       ledger: bridged.ledger,
       committedModel: createSessionModelReceiptProjector(
@@ -168,7 +155,10 @@ export async function composeRunOrchestration(d: {
         host.runs,
         bridged.ledger
       ),
-      ...humanDecisionHooks(durable.decisions, host.runs, durable.sessions),
+      decisionIdle: async (agent, runId) => {
+        const run = await host.runs.getRun(runId);
+        if (run) await recordSessionDecisions(durable.sessions, run, agent);
+      },
       sessionPlugins: load,
       pluginLifecycle: pluginLifecycleSource(pluginLifecycle, app.log),
       ...(approvals && waivers

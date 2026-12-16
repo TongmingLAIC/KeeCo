@@ -187,6 +187,15 @@ export async function mountLocalDocumentFiles(input: {
       if (!request.localActor) throw new FileError(401, '本机访问会话不可用，请重新打开 KeeCo。');
       return request.localActor;
     },
+    admitComparison: (_request, actor, action) =>
+      input.documentsAuthority.input(
+        actor,
+        'read',
+        async () => {
+          requireOffice();
+        },
+        action
+      ),
     admit: (actor, documentId, operation, action) =>
       input.documentsAuthority.input(
         actor,

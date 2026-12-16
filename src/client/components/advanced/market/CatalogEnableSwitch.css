@@ -1,0 +1,16 @@
+@media (max-width: 767px), (pointer: coarse) {
+  .keeco-catalog-enable-switch.ant-switch {
+    flex: none;
+    &[aria-checked='true']:not(:disabled) {
+      background: var(--keeco-mobile-accent);
+    }
+    &::after {
+      content: '';
+      position: absolute;
+      inset-inline: 0;
+      top: 50%;
+      transform: translateY(-50%);
+      height: 44px;
+    }
+  }
+}

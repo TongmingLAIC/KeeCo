@@ -1,3 +1,4 @@
+import { visibleSessionTitle } from './title.js';
 import {
   StorageEngineError,
   defineTable,
@@ -9,7 +10,7 @@ import {
 import { sessionImportOriginSchema, type SessionItemView } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { attentionSessionsSql } from './attention.js';
-import { listedSessionSql } from './catalog-listing-sqlite.js';
+import { activeHumanMemberSql, ordinarySessionSql } from './catalog-listing-sqlite.js';
 import { decodeBase64UrlBytes, encodeBase64UrlBytes, utf8Codec } from './codec.js';
 import { prepareConversationEvent } from './conversation-events.js';
 import {
@@ -196,7 +197,7 @@ function mapMembership(row: Row): SessionMembershipRecord {
   };
 }
 
-function mapEventRow(row: Row): SessionEventRow {
+export function mapEventRow(row: Row): SessionEventRow {
   return {
     sessionId: text(row['session_id']),
     seq: num(row['seq']),
@@ -677,9 +678,9 @@ export class SqlSessionStore implements SessionStore, SessionProjectionStore, Se
         const at = input.now.toISOString();
         const inserted = (
           await tx.query(
-            `INSERT INTO sessions (id,tenant_id,workspace_id,owner_type,owner_id,lifecycle,title,
+            `INSERT INTO sessions (id,tenant_id,workspace_id,owner_type,owner_id,lifecycle,title,title_source,
                external_history,created_at,updated_at)
-             VALUES (?,?,?,?,?,'open',?,?,?,?)
+             VALUES (?,?,?,?,?,'open',?,?,?,?,?)
              ON CONFLICT(id) DO NOTHING RETURNING id`,
             [
               input.sessionId,
@@ -688,6 +689,7 @@ export class SqlSessionStore implements SessionStore, SessionProjectionStore, Se
               input.ownerType,
               input.ownerId,
               input.title,
+              input.titleSource ?? null,
               management?.externalHistory ? 1 : 0,
               at,
               await tx.now()
@@ -844,6 +846,30 @@ export class SqlSessionStore implements SessionStore, SessionProjectionStore, Se
     return mapSession(row, await this.conversationRecovery(sessionId));
   }
 
+  async getSessionAudience(scope: SessionTenantScope, sessionId: string) {
+    const { rows } = await this.engine.query(
+      `SELECT s.lifecycle,s.owner_type,s.owner_id,m.principal_type,m.principal_id
+       FROM sessions s LEFT JOIN session_memberships m
+         ON m.session_id=s.id AND m.tenant_id=s.tenant_id AND m.status='active'
+       WHERE s.id=? AND s.tenant_id=?`,
+      [sessionId, scope.tenantId],
+      'session.memoryScope'
+    );
+    const session = rows[0];
+    if (!session) return null;
+    return {
+      lifecycle: text(session['lifecycle']) as SessionLifecycle,
+      ownerType: text(session['owner_type']) as PrincipalType,
+      ownerId: text(session['owner_id']),
+      activeMembers: rows
+        .filter((row) => row['principal_id'] != null)
+        .map((row) => ({
+          principalType: text(row['principal_type']) as PrincipalType,
+          principalId: text(row['principal_id'])
+        }))
+    };
+  }
+
   private async conversationRecovery(sessionId: string): Promise<ConversationRecovery | null> {
     const restored = (
       await this.engine.query(
@@ -914,6 +940,7 @@ export class SqlSessionStore implements SessionStore, SessionProjectionStore, Se
     scope: SessionScope,
     principalId: string,
     options?: {
+      historyOnly?: boolean;
       runningOnly?: boolean;
       attentionOnly?: boolean;
       sessionIds?: readonly string[];
@@ -929,9 +956,13 @@ export class SqlSessionStore implements SessionStore, SessionProjectionStore, Se
     const runLedger =
       options?.runningOnly || options?.attentionOnly ? await this.hasTable('agent_runs') : false;
     if (options?.runningOnly && !runLedger) return { sessions: [], nextCursor: null };
-    const params: EngineValue[] = [scope.workspaceId];
-    for (const subject of subjects) params.push(subject.tenantId, subject.userId);
+    const member = `${activeHumanMemberSql} AND (${subjects.map(() => '(m.tenant_id=? AND m.principal_id=?)').join(' OR ')})`;
+    const subjectValues = subjects.flatMap((subject) => [subject.tenantId, subject.userId]);
+    const params: EngineValue[] = [...subjectValues, scope.workspaceId, ...subjectValues];
     let filters = '';
+    if (options?.historyOnly && (await this.hasTable('resident_agents')))
+      filters += ` AND (s.next_input_seq>1 OR s.next_event_seq>0 OR NOT EXISTS
+        (SELECT 1 FROM resident_agents r WHERE r.home_session_id=s.id AND r.tenant_id=s.tenant_id))`;
     if (options?.runningOnly)
       filters += ` AND s.lifecycle='open' AND EXISTS (SELECT 1 FROM agent_runs r
         WHERE r.session_id=s.id AND r.tenant_id=s.tenant_id AND r.run_role IN ('root','continuation')
@@ -952,14 +983,11 @@ export class SqlSessionStore implements SessionStore, SessionProjectionStore, Se
     }
     params.push(limit + 1);
     const result = await this.engine.query(
-      `SELECT ${sessionColumns('s')} FROM sessions s
-       WHERE s.workspace_id=? AND s.lifecycle<>'tombstoned' AND ${listedSessionSql}
-         AND EXISTS (SELECT 1 FROM session_memberships m
-           WHERE m.session_id=s.id AND m.tenant_id=s.tenant_id AND m.principal_type='human'
-             AND m.status='active'
-             AND (${subjects.map(() => '(m.tenant_id=? AND m.principal_id=?)').join(' OR ')}))
-         AND NOT EXISTS (SELECT 1 FROM session_inputs i WHERE i.session_id=s.id
-           AND i.tenant_id=s.tenant_id AND i.input_seq=1 AND i.debug_agent_id IS NOT NULL)
+      `SELECT ${sessionColumns('s')},
+         EXISTS(SELECT 1 FROM session_memberships m WHERE ${member}
+          AND (m.history_grant OR m.history_from_input_seq=0)) AS full_history
+       FROM sessions s WHERE ${ordinarySessionSql}
+         AND EXISTS (SELECT 1 FROM session_memberships m WHERE ${member})
          ${filters}
        ORDER BY s.updated_at DESC, s.id DESC LIMIT ?`,
       params
@@ -967,7 +995,17 @@ export class SqlSessionStore implements SessionStore, SessionProjectionStore, Se
     const rows = result.rows.slice(0, limit);
     const last = rows.at(-1);
     return {
-      sessions: rows.map((row) => mapSession(row)),
+      sessions: rows.map((row) => {
+        const session = mapSession(row);
+        return {
+          ...session,
+          title: visibleSessionTitle(
+            session.title,
+            session.titleSource,
+            Number(row['full_history']) === 1 ? 0 : undefined
+          )
+        };
+      }),
       nextCursor:
         result.rows.length > limit && last
           ? encodeCursor(time(last['updated_at']), text(last['id']))
@@ -2138,6 +2176,7 @@ export const sessionItemsTable = defineTable({
     approval_status: { type: 'text', nullable: true, generated: true },
     plugin_state: { type: 'text', nullable: true, generated: true },
     needs_attention: { type: 'boolean', nullable: true, generated: true },
+    project_file_receipt: { type: 'boolean', nullable: true, generated: true },
     workspace_file_receipt: { type: 'boolean', nullable: true, generated: true }
   }
 });

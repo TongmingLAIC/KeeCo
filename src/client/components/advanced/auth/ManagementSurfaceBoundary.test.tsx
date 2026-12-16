@@ -1,7 +1,7 @@
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuthContext, type AuthContextValue } from '@keeco/shared/auth/AuthContext';
-import { hasManagementSurface } from '@keeco/shared/auth/managementSurface';
+import { hasManagementSurface, hasWebConsoleEntry } from '@keeco/shared/auth/managementSurface';
 import { ManagementSurfaceBoundary } from '@keeco/components/advanced/auth/ManagementSurfaceBoundary';
 
 const { requestLogin } = vi.hoisted(() => ({ requestLogin: vi.fn() }));
@@ -42,6 +42,16 @@ describe('product surface boundary', () => {
     fireEvent.click(screen.getByRole('button', { name: '登录' }));
     expect(requestLogin).toHaveBeenCalledTimes(2);
   });
+  it('keeps enterprise console deep links and catalog entries on the Web host', () => {
+    const account = { productSurface: 'web' as const, managementAvailable: true };
+    expect(hasWebConsoleEntry(account)).toBe(true);
+    expect(hasWebConsoleEntry({ ...account, managementAvailable: false })).toBe(false);
+    expect(hasWebConsoleEntry({ ...account, productSurface: 'application' })).toBe(false);
+    expect(hasWebConsoleEntry({ ...account, kind: 'local-owner' })).toBe(false);
+    vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
+    expect(hasWebConsoleEntry(account)).toBe(false);
+  });
+
   it('requires an explicit backend capability', () => {
     expect(hasManagementSurface(null)).toBe(false);
     expect(hasManagementSurface({})).toBe(false);

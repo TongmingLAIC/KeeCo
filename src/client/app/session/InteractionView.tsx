@@ -11,11 +11,12 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type MouseEvent as ReactMouseEvent
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent
 } from 'react';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Dropdown, KeyboardCapture } from '@keeco/components/basic';
-import { Bot, MoreHorizontal, MousePointer2 } from 'lucide-react';
+import { Bot, ChevronDown, MoreHorizontal, MousePointer2 } from 'lucide-react';
 import {
   browserPageMenuItems,
   BrowserNativeDialog,
@@ -139,6 +140,27 @@ const frameOutcomeText = (outcome: InteractionActionOutcome): string =>
   'receipt' in outcome
     ? `已执行：${outcome.receipt.execution}`
     : `被拒绝：${outcome.refused.code} ${outcome.refused.message}`;
+
+const realtimeTarget = 'handoff-desktop';
+
+function canHandOverDesktop(observation: InteractionObservation | null) {
+  return (
+    observation?.targetRef === 'desktop' &&
+    observation.dom?.nodes.filter((node) => node.role === 'AXButton' && node.ref === realtimeTarget)
+      .length === 1
+  );
+}
+
+function desktopStatus(facts: InteractionStateFacts) {
+  if (facts.controlMode === 'human') return interfaceCopy('等待接管');
+  if (facts.desktopMode === 'interrupted')
+    return interfaceCopy('实时接管已中断。接管后可重新选择模式。');
+  if (facts.desktopMode === 'blocked')
+    return interfaceCopy('后台协作已暂停。请接管处理冲突或切换模式。');
+  if (facts.desktopMode === 'ready') return interfaceCopy('实时接管待命，请在当前会话发送任务。');
+  if (facts.desktopMode === 'realtime') return interfaceCopy('实时接管中，移动鼠标或按键即可打断');
+  return interfaceCopy(facts.agentHasControl ? '后台协作中' : '后台协作，等待任务');
+}
 
 function staleCoordinate(outcome: InteractionActionOutcome): boolean {
   if ('refused' in outcome) return outcome.refused.code === 'transform_stale';
@@ -281,6 +303,11 @@ export function InteractionView({
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
         abortStateProbe();
+        if (factsRef.current?.desktop) {
+          paintedFrame.current = null;
+          setFrame(null);
+          setReconnectTick((tick) => tick + 1);
+        }
       } else {
         visibilityEpoch.current++;
         if (deferredRefreshRef.current) {
@@ -458,12 +485,13 @@ export function InteractionView({
           }
           // Changing img.src before it loads cancels the current download. On
           // slower displays finish one motion frame, then jump to the newest.
-          const motion = browserWorkspace && incoming.mimeType === 'image/jpeg';
+          const motion =
+            (browserWorkspace || factsRef.current?.desktop) && incoming.mimeType === 'image/jpeg';
           const loading = loadingMotionFrame.current;
           if (
             !motion ||
             !loading ||
-            loading.revision !== incoming.revision ||
+            (browserWorkspace && loading.revision !== incoming.revision) ||
             loading.transformRevision !== incoming.transformRevision
           ) {
             loadingMotionFrame.current = motion ? incoming : null;
@@ -648,7 +676,7 @@ export function InteractionView({
           );
           if (!cancelled && !accessExpired.current) acceptObservation(observed);
         };
-        if (!browserWorkspace) await observe();
+        if (!browserWorkspace && (!state.desktop || state.controlMode === 'human')) await observe();
         if (cancelled) return;
         const session = await interactionsApi.view(resourceId, {
           clientKind: 'web',
@@ -763,7 +791,9 @@ export function InteractionView({
     active &&
     !denied &&
     (openingReplacement ||
-      ((!!controllerToken || (browserWorkspace && !!facts)) && !inactive && !stopped));
+      ((!!controllerToken || !!facts?.desktop || (browserWorkspace && !!facts)) &&
+        !inactive &&
+        !stopped));
 
   // Transfer completion is a server fact. Never leave the initial takeover
   // response frozen while an interrupted provider operation finishes; also
@@ -1087,6 +1117,7 @@ export function InteractionView({
 
   /** 重新观察：目标列表与 pointer 引用的 revision 都取最新一次。 */
   const refreshObservation = useCallback(async () => {
+    if (factsRef.current?.desktop && factsRef.current.controlMode !== 'human') return;
     const generation = viewGeneration.current;
     const isHidden = () => document.visibilityState === 'hidden';
     if (isHidden()) {
@@ -1195,78 +1226,130 @@ export function InteractionView({
     await promise;
   }, [resourceId, refreshState, refreshObservation, facts?.controlMode, browserWorkspace]);
 
-  const handleResume = useCallback(async () => {
-    if (transferring.current) return;
-    transferring.current = true;
-    controlHandoffInFlight.current = true;
-    const generation = viewGeneration.current;
-    const expectedFence = retryWorkflowFence ?? facts?.fence;
-    actionGeneration.current++;
-    controlGeneration.current++;
-    inputEpoch.current++;
-    setBusy(true);
-    setError(null);
-    let settleControl!: () => void;
-    const controlSettled = new Promise<void>((resolve) => {
-      settleControl = resolve;
-    });
-    const promise = Promise.resolve()
-      .then(async () => {
-        let returned;
-        try {
-          // Drop unsent input, then let the already submitted human action finish
-          // before returning the page to the agent. Never replay unknown effects.
-          await inputQueue.current;
-          returned = await interactionsApi.resume(resourceId, !!onWorkflowHandback, expectedFence);
-          setFailedWorkflowReturn(null);
-          setHandback({ resourceId, fence: returned.fence });
-          setLeaseKeepalive(false);
-          if (generation === viewGeneration.current) {
-            controlGeneration.current++;
-            setTakeover(null);
-            setControllerToken(null);
-            setLastOutcome(null);
-          }
-        } finally {
-          controlHandoffInFlight.current = false;
-          settleControl();
-        }
-        if (returned.continuation) await onWorkflowHandback?.(returned.continuation);
-        if (generation !== viewGeneration.current) return;
-        await refreshState();
-        if (!browserWorkspace && generation === viewGeneration.current) await refreshObservation();
-      })
-      .catch(async (cause) => {
-        if (
-          expectedFence !== undefined &&
-          cause instanceof ApiError &&
-          apiProblemCode(cause) === 'handback_observation_failed' &&
-          generation === viewGeneration.current
-        ) {
-          setFailedWorkflowReturn({ resourceId, fence: expectedFence });
-          setControllerToken(null);
-          setLeaseKeepalive(false);
-        }
-        setError(cause instanceof Error ? cause.message : String(cause));
-        if (generation === viewGeneration.current) await refreshState();
-      })
-      .finally(() => {
-        if (transferInFlight.current?.promise === promise) transferInFlight.current = null;
-        controlHandoffInFlight.current = false;
-        transferring.current = false;
-        setBusy(false);
+  const handleResume = useCallback(
+    async (desktopMode?: 'realtime') => {
+      if (transferring.current) return;
+      transferring.current = true;
+      controlHandoffInFlight.current = true;
+      const generation = viewGeneration.current;
+      const expectedFence = retryWorkflowFence ?? facts?.fence;
+      const actionGen = ++actionGeneration.current;
+      controlGeneration.current++;
+      inputEpoch.current++;
+      setBusy(true);
+      setError(null);
+      let settleControl!: () => void;
+      const controlSettled = new Promise<void>((resolve) => {
+        settleControl = resolve;
       });
-    transferInFlight.current = { resourceId, kind: 'resume', controlSettled, promise };
-    await promise;
-  }, [
-    resourceId,
-    refreshState,
-    refreshObservation,
-    onWorkflowHandback,
-    browserWorkspace,
-    retryWorkflowFence,
-    facts?.fence
-  ]);
+      const promise = Promise.resolve()
+        .then(async () => {
+          let returned;
+          try {
+            // Drop unsent input, then let the already submitted human action finish
+            // before returning the page to the agent. Never replay unknown effects.
+            await inputQueue.current;
+            if (desktopMode === 'realtime') {
+              const current = () =>
+                activeResourceRef.current === resourceId &&
+                generation === viewGeneration.current &&
+                actionGen === actionGeneration.current &&
+                document.visibilityState !== 'hidden' &&
+                factsRef.current?.desktop &&
+                factsRef.current.controlMode === 'human' &&
+                factsRef.current.waitingOn !== 'agent_step' &&
+                factsRef.current.fence === expectedFence;
+              if (!current()) return;
+              const fresh = await interactionsApi.observe(resourceId, ['image']);
+              if (!current()) return;
+              acceptObservation(fresh);
+              const token = controllerRef.current;
+              if (!token || latestObservation.current !== fresh || !canHandOverDesktop(fresh))
+                throw Error(interfaceCopy('当前桌面无法实时接管。请重新连接或选择后台协作。'));
+              const result = await interactionsApi.action(resourceId, {
+                controllerToken: token,
+                action: {
+                  kind: 'activate',
+                  target: {
+                    observationId: fresh.observationId,
+                    revision: fresh.revision,
+                    targetRef: realtimeTarget
+                  }
+                }
+              });
+              if (!current() || controllerRef.current !== token) return;
+              if (
+                !('receipt' in result) ||
+                result.receipt.execution !== 'completed' ||
+                result.receipt.effect !== 'confirmed'
+              )
+                throw Error(interfaceCopy('未能确认实时接管授权，已暂停交接。请重试。'));
+            }
+            returned = await interactionsApi.resume(
+              resourceId,
+              !!onWorkflowHandback && !facts?.desktop,
+              expectedFence,
+              desktopMode
+            );
+            setFailedWorkflowReturn(null);
+            setHandback({ resourceId, fence: returned.fence });
+            setLeaseKeepalive(false);
+            if (generation === viewGeneration.current) {
+              controlGeneration.current++;
+              setTakeover(null);
+              setControllerToken(null);
+              setLastOutcome(null);
+            }
+          } finally {
+            controlHandoffInFlight.current = false;
+            settleControl();
+          }
+          if (returned.continuation) await onWorkflowHandback?.(returned.continuation);
+          if (generation !== viewGeneration.current) return;
+          await refreshState();
+          if (!browserWorkspace && generation === viewGeneration.current)
+            await refreshObservation();
+        })
+        .catch(async (cause) => {
+          if (
+            desktopMode === 'realtime' &&
+            (actionGen !== actionGeneration.current || generation !== viewGeneration.current)
+          )
+            return;
+          if (
+            expectedFence !== undefined &&
+            cause instanceof ApiError &&
+            apiProblemCode(cause) === 'handback_observation_failed' &&
+            generation === viewGeneration.current
+          ) {
+            setFailedWorkflowReturn({ resourceId, fence: expectedFence });
+            setControllerToken(null);
+            setLeaseKeepalive(false);
+          }
+          setError(cause instanceof Error ? cause.message : String(cause));
+          if (generation === viewGeneration.current) await refreshState();
+        })
+        .finally(() => {
+          if (transferInFlight.current?.promise === promise) transferInFlight.current = null;
+          controlHandoffInFlight.current = false;
+          transferring.current = false;
+          setBusy(false);
+        });
+      transferInFlight.current = { resourceId, kind: 'resume', controlSettled, promise };
+      await promise;
+    },
+    [
+      resourceId,
+      acceptObservation,
+      refreshState,
+      refreshObservation,
+      onWorkflowHandback,
+      browserWorkspace,
+      retryWorkflowFence,
+      facts?.desktop,
+      facts?.fence
+    ]
+  );
 
   const handleStop = useCallback(async () => {
     actionGeneration.current++;
@@ -1552,7 +1635,10 @@ export function InteractionView({
   );
 
   const submitFrameGesture = useCallback(
-    (current: InteractionFrameMessage, gesture: FrameGesture) => {
+    (
+      current: InteractionFrameMessage,
+      gesture: FrameGesture | Pick<HumanDragAction, 'kind' | 'from' | 'to'>
+    ) => {
       if (!controllerToken || transferring.current || facts?.waitingOn === 'agent_step') return;
       const observed = observation;
       if (!observed && !browserWorkspace) return;
@@ -1562,7 +1648,10 @@ export function InteractionView({
             ...gesture,
             target: {
               observationId: snapshot.observationId,
-              targetRef: browserWorkspace ? (snapshot.targetRef ?? 'dom:any') : 'dom:any',
+              targetRef:
+                browserWorkspace || snapshot.targetRef === 'desktop'
+                  ? (snapshot.targetRef ?? 'dom:any')
+                  : 'dom:any',
               revision: snapshot.revision
             },
             frameRef: current.frameRef,
@@ -1601,13 +1690,26 @@ export function InteractionView({
     ]
   );
 
+  const desktopPress = useRef<{
+    epoch: number;
+    pointer: number;
+    x: number;
+    y: number;
+    rect: DOMRect;
+    frame: InteractionFrameMessage;
+  } | null>(null);
   const handleFrameClick = (event: ReactMouseEvent<HTMLImageElement>) => {
     if (!imageAnnotateMode && !controllerToken) {
       setLastOutcome('未接管：点击操作需要先人工接管。');
-      if (layout === 'workspace') setError('请先点击“接管”，再操作网页。');
+      if (layout === 'workspace')
+        setError(
+          interfaceCopy(
+            resourceKind === 'computer' ? '请先接管，再操作电脑。' : '请先点击“接管”，再操作网页。'
+          )
+        );
       return;
     }
-    const current = frame;
+    const current = facts?.desktop ? paintedFrame.current : frame;
     if (!current?.logicalWidth || !current.logicalHeight) return;
     const rect = event.currentTarget.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
@@ -1621,6 +1723,31 @@ export function InteractionView({
 
   const humanMode = facts?.controlMode === 'human' && Boolean(controllerToken);
   const handoffPending = humanMode && facts?.waitingOn === 'agent_step';
+  const confirmKey = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => confirmKey.current?.abort(),
+    [active, resourceId, controllerToken, facts?.fence, humanMode, handoffPending, busy]
+  );
+  // Windows treats the release of the confirmation key as new user input.
+  const handOverOnKeyRelease = (key: string) => {
+    confirmKey.current?.abort();
+    const pending = new AbortController();
+    confirmKey.current = pending;
+    const options = { signal: pending.signal, capture: true };
+    const cancel = () => pending.abort();
+    window.addEventListener('blur', cancel, { signal: pending.signal });
+    window.addEventListener('keydown', cancel, options);
+    window.addEventListener('pointerdown', cancel, options);
+    document.addEventListener('visibilitychange', cancel, options);
+    window.addEventListener(
+      'keyup',
+      (event) => {
+        cancel();
+        if (event.key === key) void handleResume('realtime');
+      },
+      options
+    );
+  };
   const locatedPage = useRef('');
   useEffect(() => {
     if (!active || !locatePage?.id || locatedPage.current === locatePage.key) return;
@@ -1644,7 +1771,7 @@ export function InteractionView({
     busy,
     handleSubmit
   ]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     inputEpoch.current++;
     return () => {
       inputEpoch.current++;
@@ -1840,7 +1967,10 @@ export function InteractionView({
     const wheel = (event: WheelEvent) => {
       if (resourceKind === 'browser' && (event.ctrlKey || event.metaKey || event.altKey)) return;
       const image = element.querySelector('img');
-      const current = resourceKind === 'browser' ? paintedFrame.current : liveFrame.current;
+      const current =
+        resourceKind === 'browser' || factsRef.current?.desktop
+          ? paintedFrame.current
+          : liveFrame.current;
       if (!image || !current?.logicalWidth || !current.logicalHeight) return;
       const rect = image.getBoundingClientRect();
       if (
@@ -2161,6 +2291,49 @@ export function InteractionView({
         : activity || facts?.agentHasControl || facts?.waitingOn === 'agent_step'
           ? 'agent'
           : 'idle';
+  const desktopMode =
+    facts?.desktop && facts.controlMode === 'agent' ? facts.desktopMode : undefined;
+  const idleDesktop =
+    facts?.desktop &&
+    facts.controlMode === 'agent' &&
+    (desktopMode === 'ready' || !facts.agentHasControl) &&
+    laneStatus !== 'unavailable' &&
+    laneStatus !== 'closed';
+  const takeoverLabel = interfaceCopy(
+    desktopMode === 'ready' ? '取消等待' : desktopMode === 'realtime' ? '立即中断' : '接管'
+  );
+  const desktopTargets = facts?.desktop
+    ? observation?.dom?.nodes.filter(
+        (node) =>
+          (node.ref.startsWith('view-') &&
+            (node.role === 'AXWindow' || node.role === 'AXDisplay')) ||
+          node.ref.startsWith('front-view-window-') ||
+          node.ref.startsWith('restore-view-window-')
+      )
+    : undefined;
+  const switchDesktop = async (targetRef: string) => {
+    if (
+      !humanMode ||
+      !facts?.desktop ||
+      !observation ||
+      !desktopTargets?.some((node) => node.ref === targetRef)
+    )
+      return;
+    const epoch = inputEpoch.current;
+    await inputQueue.current;
+    const current = latestObservation.current;
+    if (epoch !== inputEpoch.current || !current?.dom?.nodes.some((node) => node.ref === targetRef))
+      return;
+    await handleSubmit({
+      kind: 'activate',
+      target: {
+        observationId: current.observationId,
+        revision: current.revision,
+        targetRef
+      }
+    });
+    await refreshObservation();
+  };
   const resourceControls = (
     <>
       {browserWorkspace && browserControlMode !== 'human' ? (
@@ -2176,16 +2349,16 @@ export function InteractionView({
       ) : null}
       {!controllerToken && !stopped && facts ? (
         <ControlButton
-          variant="text"
+          variant={desktopMode === 'ready' || desktopMode === 'realtime' ? 'outlined' : 'text'}
           size="small"
           disabled={busy}
           className={browserWorkspace ? 'workspace-browser-handoff' : undefined}
-          aria-label={interfaceCopy('接管')}
-          title={interfaceCopy('接管')}
+          aria-label={takeoverLabel}
+          title={takeoverLabel}
           icon={browserWorkspace ? <MousePointer2 size={15} /> : undefined}
           onClick={() => void handleTakeover()}
         >
-          <span className="workspace-browser-handoff-label">{interfaceCopy('接管')}</span>
+          <span className="workspace-browser-handoff-label">{takeoverLabel}</span>
         </ControlButton>
       ) : null}
       {browserWorkspace && (humanMode || retryWorkflowFence !== undefined) ? (
@@ -2199,7 +2372,113 @@ export function InteractionView({
           onClick={() => void handleResume()}
         />
       ) : null}
-      {!browserWorkspace && !stopped ? (
+      {facts?.desktop && !stopped ? (
+        <>
+          {humanMode ? (
+            <>
+              <Dropdown
+                trigger={['click']}
+                disabled={busy || handoffPending}
+                onOpenChange={(open) => {
+                  if (open) void refreshObservation();
+                }}
+                menu={{
+                  style: { maxHeight: '65vh', maxWidth: 'min(480px,90vw)', overflow: 'auto' },
+                  items:
+                    desktopTargets?.map((node) => ({
+                      key: node.ref,
+                      label: node.ref.startsWith('front-')
+                        ? interfaceCopy('切到前台（会切换焦点）')
+                        : node.name
+                    })) ?? [],
+                  onClick: ({ key }) => void switchDesktop(key)
+                }}
+              >
+                <ControlButton variant="text" size="small" disabled={busy || handoffPending}>
+                  {interfaceCopy('切换显示器或窗口')}
+                </ControlButton>
+              </Dropdown>
+              <div
+                className="ix-desktop-handoff"
+                role="group"
+                aria-label={interfaceCopy('交给智能体')}
+              >
+                <ControlButton
+                  color="primary"
+                  variant="outlined"
+                  size="small"
+                  disabled={busy || handoffPending}
+                  icon={<Bot size={16} />}
+                  title={interfaceCopy('交给智能体在后台操作，遇到冲突会暂停。')}
+                  onClick={() => void handleResume()}
+                >
+                  {interfaceCopy('后台协作')}
+                </ControlButton>
+                {active && canHandOverDesktop(observation) && (
+                  <Dropdown
+                    key={facts.fence}
+                    trigger={['click']}
+                    disabled={busy || handoffPending}
+                    menu={{
+                      items: [
+                        {
+                          type: 'group',
+                          label: (
+                            <div className="ix-desktop-consent">
+                              <strong>{interfaceCopy('允许智能体在前台跨应用操作')}</strong>
+                              <span>
+                                {interfaceCopy(
+                                  '正在运行的任务可立即接管。还没有任务时，请在当前会话发送任务。'
+                                )}
+                              </span>
+                              <span>
+                                {interfaceCopy(
+                                  '接管持续到本次任务完成或你主动打断。等待时切换到其他应用或锁屏会取消授权。'
+                                )}
+                              </span>
+                              <span>
+                                {interfaceCopy(
+                                  '执行时，移动鼠标或按键会立即中断接管，不会自动恢复。'
+                                )}
+                              </span>
+                            </div>
+                          ),
+                          children: [{ key: 'realtime', label: interfaceCopy('确认实时接管') }]
+                        }
+                      ],
+                      onClick: ({ key, domEvent }) => {
+                        if (key !== 'realtime' || busy || handoffPending) return;
+                        if ('key' in domEvent) {
+                          domEvent.preventDefault();
+                          if (!domEvent.repeat) handOverOnKeyRelease(domEvent.key);
+                        } else void handleResume('realtime');
+                      }
+                    }}
+                  >
+                    <ControlButton
+                      variant="text"
+                      size="small"
+                      aria-label={interfaceCopy('实时接管')}
+                      aria-haspopup="menu"
+                      disabled={busy || handoffPending}
+                    >
+                      {interfaceCopy('实时接管')}
+                      <ChevronDown size={14} aria-hidden />
+                    </ControlButton>
+                  </Dropdown>
+                )}
+              </div>
+            </>
+          ) : (
+            <span role="status" className="ix-desktop-mode" data-mode={facts.desktopMode}>
+              {desktopStatus(facts)}
+            </span>
+          )}
+          <ControlButton variant="text" size="small" onClick={() => void handleStop()}>
+            {interfaceCopy('断开桌面')}
+          </ControlButton>
+        </>
+      ) : !browserWorkspace && !stopped ? (
         <Dropdown
           trigger={['click']}
           menu={{
@@ -2361,7 +2640,11 @@ export function InteractionView({
             ) : null}
           </BrowserToolbar>
         ) : (
-          <div className="ix-surface-chrome">{resourceControls}</div>
+          <div
+            className={facts?.desktop ? 'ix-surface-chrome ix-desktop-chrome' : 'ix-surface-chrome'}
+          >
+            {resourceControls}
+          </div>
         )}
 
         {browserWorkspace && !pageClosed && !denied && selectedPage?.dialog && (
@@ -2384,14 +2667,15 @@ export function InteractionView({
           </StatusNotice>
         ) : null}
         {!browserWorkspace &&
-          (!humanMode ||
+          ((!humanMode && !facts?.desktop) ||
             handoffPending ||
-            !frameFresh ||
+            (!idleDesktop && (!frameFresh || laneStatus !== 'watching')) ||
             stopped ||
-            error ||
-            laneStatus !== 'watching') && (
+            error) && (
             <StatusNotice as="div" tone="error" className="ix-workspace-status" role="status">
-              <span>{stopped ? interfaceCopy('已停止') : statusText}</span>
+              {stopped || !facts?.desktop || facts.controlMode === 'human' ? (
+                <span>{stopped ? interfaceCopy('已停止') : statusText}</span>
+              ) : null}
               {frame && !frameFresh && !stopped ? (
                 <span>{interfaceCopy('正在恢复画面，暂不可操作')}</span>
               ) : null}
@@ -2512,15 +2796,74 @@ export function InteractionView({
                 onError={() => finishMotionFrame(false)}
                 alt={resourceKind === 'computer' ? '应用实时画面' : '网页实时画面'}
                 draggable={false}
-                {...(browserWorkspace ? frameDrag.handlers : {})}
-                data-interactive={(browserWorkspace && humanMode && frameFresh) || undefined}
+                {...(browserWorkspace
+                  ? frameDrag.handlers
+                  : {
+                      onPointerDown: (event: ReactPointerEvent<HTMLImageElement>) => {
+                        if (
+                          !facts?.desktop ||
+                          event.button !== 0 ||
+                          !event.isPrimary ||
+                          !humanMode ||
+                          !frameFresh ||
+                          handoffPending ||
+                          transferring.current ||
+                          !paintedFrame.current
+                        )
+                          return;
+                        frameDrag.suppressClick.current = false;
+                        desktopPress.current = {
+                          epoch: inputEpoch.current,
+                          pointer: event.pointerId,
+                          x: event.clientX,
+                          y: event.clientY,
+                          rect: event.currentTarget.getBoundingClientRect(),
+                          frame: paintedFrame.current
+                        };
+                        event.currentTarget.setPointerCapture?.(event.pointerId);
+                      },
+                      onPointerCancel: () => {
+                        desktopPress.current = null;
+                      },
+                      onPointerUp: (event: ReactPointerEvent<HTMLImageElement>) => {
+                        const press = desktopPress.current;
+                        if (!press || press.pointer !== event.pointerId) return;
+                        desktopPress.current = null;
+                        if (Math.hypot(event.clientX - press.x, event.clientY - press.y) < 3)
+                          return;
+                        frameDrag.suppressClick.current = true;
+                        const rect = event.currentTarget.getBoundingClientRect();
+                        if (
+                          press.epoch !== inputEpoch.current ||
+                          press.frame.transformRevision !==
+                            paintedFrame.current?.transformRevision ||
+                          rect.width !== press.rect.width ||
+                          rect.height !== press.rect.height ||
+                          rect.left !== press.rect.left ||
+                          rect.top !== press.rect.top ||
+                          event.clientX < rect.left ||
+                          event.clientX >= rect.right ||
+                          event.clientY < rect.top ||
+                          event.clientY >= rect.bottom
+                        )
+                          return;
+                        void submitFrameGesture(press.frame, {
+                          kind: 'drag',
+                          from: framePoint(rect, press.frame, press.x, press.y),
+                          to: framePoint(rect, press.frame, event.clientX, event.clientY)
+                        });
+                      }
+                    })}
+                data-interactive={
+                  ((browserWorkspace || facts?.desktop) && humanMode && frameFresh) || undefined
+                }
                 tabIndex={active && controllerToken && frameFresh && !handoffPending ? 0 : -1}
                 onFocus={() => {
                   if (controllerToken && frameFresh)
                     keyboardInput.current?.focus({ preventScroll: true });
                 }}
                 onClick={(event) => {
-                  if (browserWorkspace && frameDrag.suppressClick.current) {
+                  if ((browserWorkspace || facts?.desktop) && frameDrag.suppressClick.current) {
                     frameDrag.suppressClick.current = false;
                     return;
                   }
@@ -2634,6 +2977,12 @@ export function InteractionView({
                 interfaceCopy('已停止')
               ) : error ? (
                 interfaceCopy('暂时无法显示画面')
+              ) : desktopMode === 'ready' ? (
+                interfaceCopy(
+                  '接管持续到本次任务完成或你主动打断。等待时切换到其他应用或锁屏会取消授权。'
+                )
+              ) : idleDesktop ? (
+                interfaceCopy('智能体开始操作后，这里会显示实时画面。')
               ) : laneStatus === 'closed' ? (
                 interfaceCopy('正在恢复连接…')
               ) : (

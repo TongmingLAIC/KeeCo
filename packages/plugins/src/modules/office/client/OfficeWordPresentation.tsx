@@ -1,5 +1,6 @@
+import { Button, DialogSurface } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { DocxBlock, OfficeInspectResult } from '@keeco/shared/api/types/office';
 import { officeWordPages, sectionFirstPages } from './OfficeWordTools';
 import { OfficeWordPaper } from './OfficeWordPaper';
@@ -40,18 +41,12 @@ export function OfficeWordPresentation({
   const pages = officeWordPages(blocks ?? NO_BLOCKS);
   const sectionFirstPage = sectionFirstPages(pages);
   const [index, setIndex] = useState(0);
-  const root = useRef<HTMLDivElement>(null);
   const last = Math.max(0, pages.length - 1);
   const shown = Math.min(index, last);
 
   useEffect(() => {
-    const before = globalThis.document.activeElement as HTMLElement | null;
-    root.current?.focus();
-    return () => before?.focus();
-  }, []);
-
-  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === ' ' && event.target instanceof HTMLButtonElement) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         onClose();
@@ -77,13 +72,10 @@ export function OfficeWordPresentation({
   const pageNumber = shown + 1;
 
   return (
-    <div
-      ref={root}
+    <DialogSurface
       className="office-word-present"
-      role="dialog"
-      aria-modal="true"
+      aria-modal={true}
       aria-label={interfaceCopy('文档演示')}
-      tabIndex={-1}
       onClick={(event) => {
         if ((event.target as HTMLElement).closest('button')) return;
         const { left, width } = event.currentTarget.getBoundingClientRect();
@@ -105,19 +97,19 @@ export function OfficeWordPresentation({
         renderImage={renderImage}
       />
       <nav className="office-word-present-nav" aria-label={interfaceCopy('演示翻页')}>
-        <button type="button" disabled={shown <= 0} onClick={() => setIndex(shown - 1)}>
+        <Button htmlType="button" disabled={shown <= 0} onClick={() => setIndex(shown - 1)}>
           {interfaceCopy('上一页')}
-        </button>
+        </Button>
         <span>
           {pageNumber} / {pages.length}
         </span>
-        <button type="button" disabled={shown >= last} onClick={() => setIndex(shown + 1)}>
+        <Button htmlType="button" disabled={shown >= last} onClick={() => setIndex(shown + 1)}>
           {interfaceCopy('下一页')}
-        </button>
-        <button type="button" onClick={onClose}>
+        </Button>
+        <Button htmlType="button" onClick={onClose}>
           {interfaceCopy('退出演示')}
-        </button>
+        </Button>
       </nav>
-    </div>
+    </DialogSurface>
   );
 }

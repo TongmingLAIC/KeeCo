@@ -8,6 +8,8 @@ import {
   createLedgerNativeRunResolver,
   createTaskContinuationContributor,
   currentLocationContributor,
+  memoryQueryFor,
+  replyFeedbackSignal,
   nativeReferenceRequest,
   pgProjectContextSource,
   pgProjectWorkspaceFactsSource,
@@ -17,9 +19,15 @@ import {
   taskWorkingStateContributor
 } from '@keeco/execution-plane';
 import { memoryRegistration } from '@keeco/plugins';
-import { createMemoryContextPlugin, memoryWriteContributor } from '@keeco/plugins/memory';
+import { pgSessionStore, PgSessionAdmission } from '@keeco/plugins/sessions';
+import {
+  createMemoryContextPlugin,
+  memoryPreferenceInstructions,
+  memoryWriteContributor
+} from '@keeco/plugins/memory';
 import { readResourceIdentity } from '@keeco/identity';
 import { postgresEngine, type createPool } from '@keeco/storage';
+import { SqlReplyFeedbackStore } from '../../feedback-store.js';
 import type { openRuntimePluginControls } from '../../runtime-plugin-management.js';
 import type { PlatformRuntime } from '../../runtime.js';
 import type { ContentServicesAssembly } from './content-services-assembly.js';
@@ -110,20 +118,27 @@ export async function assembleAgentContextPlane(
     );
   }
   if (pool) {
+    const taskContext = memoryQueryFor({
+      runs: runStore,
+      sessions: pgSessionStore(pool),
+      admission: new PgSessionAdmission(pool),
+      feedbackFor: replyFeedbackSignal(new SqlReplyFeedbackStore(postgresEngine(pool))),
+      calls: () =>
+        runtime.context.get('memory')?.available ? runtime.context.get('memoryCalls') : undefined
+    });
+    await runtime.context.plugin(
+      createMemoryContextPlugin({
+        memory: () => (runtime.context.get('memory')?.available ? coreMemory! : null),
+        composer: runtime.agentContext,
+        queryFor: taskContext
+      })
+    );
     memoryFiber = await runtime.composition.mount(
       runtimePluginControls!.registration(
         'keeco.memory',
         memoryRegistration({
           core: async () => coreMemory!.reopen(),
           async start(ctx) {
-            await ctx.plugin(
-              createMemoryContextPlugin({
-                memory: coreMemory!,
-                composer: runtime.agentContext,
-                queryFor: async (request) =>
-                  (await runStore.getRun(request.runId))?.input.prompt ?? ''
-              })
-            );
             ctx.effect(
               () => runtime.agentContext.addContributor(memoryWriteContributor(coreMemory!)),
               'memory-write-context'
@@ -150,6 +165,7 @@ export async function assembleAgentContextPlane(
       },
       {
         kind: 'references',
+        instructions: memoryPreferenceInstructions,
         composer: runtime.agentContext,
         requestFor: nativeReferenceRequest(
           createLedgerNativeRunResolver(postgresEngine(pool, { detached: true }), runStore)

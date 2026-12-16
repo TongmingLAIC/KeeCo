@@ -56,10 +56,14 @@ async function world() {
       }
     } as RunRecord;
     const denied = new Set<string>();
+    const asserted: Record<string, unknown>[] = [];
     const permissions = {
-      assertCall: async () => ({
-        scope: { kind: 'resources' as const, contextIds: [actor.userId] }
-      }),
+      assertCall: async (_run: unknown, _operation: string, args: Record<string, unknown>) => {
+        asserted.push(args);
+        return {
+          scope: { kind: 'resources' as const, contextIds: [actor.userId] }
+        };
+      },
       contexts: async () => ({
         contexts: [
           {
@@ -98,6 +102,7 @@ async function world() {
       actor,
       projects,
       denied,
+      asserted,
       run,
       management,
       close: async () => {
@@ -149,6 +154,19 @@ it('guards native session metadata reads with the current session application pe
     await expect(w.management.execute('session.current', {}, w.run, newEntityId())).rejects.toThrow(
       'application denied'
     );
+  } finally {
+    await w.close();
+  }
+});
+
+it('authorizes a call by the arguments the model declared, not by schema defaults', async () => {
+  const w = await world();
+  try {
+    const declared = { query: 'Source' };
+    const parsed = { query: 'Source', offset: 0, limit: 20, lifecycle: 'open' };
+    await w.management.execute('session.search', parsed, w.run, newEntityId(), undefined, declared);
+    expect(w.asserted.length).toBeGreaterThan(0);
+    for (const args of w.asserted) expect(args).toEqual(declared);
   } finally {
     await w.close();
   }
@@ -268,7 +286,7 @@ it.each(['projects.read', 'sessions.read', 'sessions.read-after-source'])(
       };
       const tools = createProjectToolsAccess(
         {
-          materialForRead: async () => null,
+          forRead: async () => null,
           searchSessions: async () => {
             if (permission === 'sessions.read-after-source') w.denied.add('sessions.read');
             return {

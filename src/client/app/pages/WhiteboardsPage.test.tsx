@@ -41,6 +41,76 @@ it('opens the original library without creating content and returns to the origi
     expect(screen.getByLabelText('location').textContent).toBe('/market/plugins?q=board')
   );
 });
+it('opens the create dialog from the catalog without creating a board before confirmation', async () => {
+  api.get.mockResolvedValue({ items: [], nextCursor: null });
+  render(
+    <MemoryRouter
+      initialEntries={[
+        { pathname: '/whiteboards', state: { create: true, returnTo: '/market/plugins?q=board' } }
+      ]}
+    >
+      <WhiteboardsPage />
+    </MemoryRouter>
+  );
+  expect(await screen.findByRole('dialog', { name: '新建白板' })).toBeTruthy();
+  expect(api.command).not.toHaveBeenCalled();
+});
+
+it('validates the backup and waits for confirmation before importing it', async () => {
+  api.get.mockImplementation((path: string) =>
+    Promise.resolve(
+      path.endsWith('/imported')
+        ? {
+            id: 'imported',
+            title: '复盘',
+            version: 1,
+            objects: [],
+            notes: [],
+            operations: [],
+            scopes: []
+          }
+        : { items: [], nextCursor: null }
+    )
+  );
+  api.command.mockResolvedValue({ id: 'imported', title: '复盘' });
+  const { container } = render(
+    <MemoryRouter initialEntries={['/whiteboards']}>
+      <WhiteboardsPage />
+      <Location />
+    </MemoryRouter>
+  );
+  await screen.findByRole('region', { name: '白板目录' });
+  const input = container.querySelector('input[type="file"]')!;
+  const choose = (body: object) =>
+    fireEvent.change(input, {
+      target: { files: [{ name: 'plan.json', size: 300, text: async () => JSON.stringify(body) }] }
+    });
+  choose({});
+  fireEvent.click(await screen.findByRole('button', { name: '重新选择文件' }));
+  const backup = {
+    format: 'keeco.whiteboard',
+    schemaVersion: 1,
+    title: '计划',
+    sourceVersion: 1,
+    objects: []
+  };
+  choose(backup);
+  const title = await screen.findByRole('textbox', { name: '白板名称' });
+  expect((title as HTMLInputElement).value).toBe('计划');
+  expect(api.command).not.toHaveBeenCalled();
+  fireEvent.change(title, { target: { value: '复盘' } });
+  fireEvent.click(screen.getByRole('button', { name: '导入' }));
+  await waitFor(() =>
+    expect(api.command).toHaveBeenCalledWith('/api/v1/whiteboards/import', {
+      ...backup,
+      title: '复盘'
+    })
+  );
+  await waitFor(() =>
+    expect(screen.getByLabelText('location').textContent).toBe('/whiteboards?board=imported')
+  );
+});
+
 it('opens the persisted board after creation completes under the navigation guard', async () => {
   let finish!: (board: object) => void;
   const board = {
@@ -66,6 +136,9 @@ it('opens the persisted board after creation completes under the navigation guar
   });
   render(<RouterProvider router={router} />);
   fireEvent.click(await screen.findByRole('button', { name: '创建白板' }));
+  expect(api.command).not.toHaveBeenCalled();
+  fireEvent.change(await screen.findByLabelText('名称'), { target: { value: '项目复盘' } });
+  fireEvent.click(screen.getByRole('button', { name: '创建' }));
   await waitFor(() => expect(api.command).toHaveBeenCalled());
   fireEvent.click(screen.getByRole('button', { name: '返回插件目录' }));
   expect(router.state.location.pathname).toBe('/whiteboards');
@@ -223,6 +296,7 @@ it('does not download an awaited export after the editor unmounts', async () => 
   );
   await screen.findByTitle('Export board');
   fireEvent.click(screen.getByRole('button', { name: '白板菜单' }));
+  fireEvent.click(await screen.findByText('导出'));
   fireEvent.click(await screen.findByText('导出 SVG'));
   await waitFor(() => expect(api.command).toHaveBeenCalled());
   view.unmount();

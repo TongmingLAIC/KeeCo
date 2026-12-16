@@ -1,4 +1,5 @@
 import {
+  isStorageResultLimit,
   ownsExecution,
   StorageEngineError,
   type EngineStatement,
@@ -17,6 +18,8 @@ import {
   type NativeToolPreparationReference
 } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
+import { sha256Hex } from '@keeco/contracts/sha256';
+import { requireDefaultAgentRuntimeHash } from '../platform-facilities.js';
 import { GRAPH_DRIVER_VERSION } from '../graph/driver-state.js';
 import { graphDeadlineAfterApproval } from '../graph/deadline.js';
 import {
@@ -110,10 +113,15 @@ import type {
   DriverPatch,
   EventsPage,
   ExtendRunBudgetResult,
+  ListRunsOptions,
   RecoveryAction,
   RewindResult,
   RunEventRow,
   RunScope,
+  RunScopeSnapshot,
+  RunHistoryScope,
+  RunAuthoritySnapshot,
+  RunInputSnapshot,
   RunStore,
   SessionRunAdmission,
   SubmitOutcome,
@@ -373,10 +381,42 @@ function driverAdoption(driverState: unknown): RunWorkingSnapshot['inputAdoption
     : { coverage: 'unavailable', adopted: [], pending: [] };
 }
 
-const WORKING_COLUMNS =
-  'id, tenant_id, workspace_id, status, execution_kind, driver_version, lease_generation, binding, input';
+const BINDING_PRINCIPAL_COLUMNS = `CASE WHEN binding <> 'null' THEN 1 ELSE 0 END AS has_binding,
+  CAST(binding -> 'principal' AS TEXT) AS binding_principal`;
 
-function workingIdentity(row: Row): WorkingRunIdentity {
+function bindingPrincipal(row: Row): WorkingRunIdentity['binding'] {
+  if (!num(row['has_binding'])) return null;
+  // A missing principal and an explicit JSON null must match the full binding read.
+  const raw = row['binding_principal'];
+  const principal = raw == null ? undefined : parse<ExecutionBinding['principal']>(raw);
+  return { principal: principal! };
+}
+
+const WORKING_IDENTITY = `id, tenant_id, workspace_id, status, execution_kind, driver_version,
+  lease_generation, ${BINDING_PRINCIPAL_COLUMNS}`;
+const WORKING_COLUMNS = `${WORKING_IDENTITY}, input`;
+type WorkingInput = WorkingRunIdentity['input'];
+type WorkingSession = NonNullable<WorkingInput['sessionContext']>;
+const SESSION_FIELDS = [
+  'sessionId',
+  'sourceInputSeq',
+  'policyRevision',
+  'digest',
+  'answeringInputSeq',
+  'parentRunId',
+  'continuationRunId'
+] as const satisfies readonly (keyof WorkingSession)[];
+const IDENTITY_COLUMNS = `${WORKING_IDENTITY},
+  CAST(input -> 'principal' AS TEXT) AS principal,
+  CAST(input -> 'context' AS TEXT) AS context,
+  CASE WHEN CAST(input -> 'sessionContext' AS TEXT) NOT IN ('null', 'false', '0', '""')
+    THEN 1 ELSE 0 END AS has_session,
+  ${SESSION_FIELDS.map((key) => `CAST(input -> 'sessionContext' -> '${key}' AS TEXT) AS "${key}"`).join(', ')}`;
+
+function workingIdentity(
+  row: Row,
+  input: WorkingInput = parse<WorkingInput>(row['input'])!
+): WorkingRunIdentity {
   return workingRunIdentity({
     id: text(row['id']),
     tenantId: text(row['tenant_id']),
@@ -385,9 +425,9 @@ function workingIdentity(row: Row): WorkingRunIdentity {
     executionKind: decodeExecutionKind(row['execution_kind']),
     driverVersion: num(row['driver_version']),
     leaseGeneration: num(row['lease_generation']),
-    binding: parse(row['binding']),
-    input: parse(row['input'])!
-  } as RunRecord);
+    binding: bindingPrincipal(row),
+    input
+  });
 }
 
 const placeholders = (count: number) => Array.from({ length: count }, () => '?').join(', ');
@@ -609,9 +649,9 @@ export class SqlRunStore {
    */
   async nativeSessionSubjectGuards(
     run: RunRecord,
-    residentHome = false
+    residentCall = false
   ): Promise<CommitGuardStatement[] | null> {
-    const subject = (await this.options.sessions?.nativeSubjectGuards(run, residentHome)) ?? null;
+    const subject = (await this.options.sessions?.nativeSubjectGuards(run, residentCall)) ?? null;
     const peer = run.input.principal?.peerAccess;
     if (!peer) return subject;
     // Only a grant authority in this database can protect the resource commit.
@@ -2987,6 +3027,193 @@ export class SqlRunStore {
     return row ? toRun(row) : null;
   }
 
+  createRunContextReader(runId: string) {
+    const proof = this.engine.textSha256?.('binding');
+    if (!proof) return () => this.getRun(runId);
+    // Keep only the serialized binding for this projection. Every use reads
+    // the live input and status and verifies the complete stored binding.
+    let previous: { digest: string; json: string } | undefined;
+    return async () => {
+      const prior = previous;
+      const {
+        rows: [row]
+      } = await this.engine.query(
+        `SELECT id, tenant_id, workspace_id, status, input, binding IS NULL AS unbound,
+                CASE WHEN ${proof} = ? THEN NULL ELSE binding END AS binding
+           FROM agent_runs WHERE id = ?`,
+        [prior?.digest ?? null, runId],
+        'run.context'
+      );
+      if (!row) return null;
+      const json = nullableText(row['binding']);
+      const snapshot = row['unbound']
+        ? undefined
+        : json === null
+          ? prior
+          : { digest: requireDefaultAgentRuntimeHash().sha256Hex(json), json };
+      previous = snapshot;
+      return {
+        id: text(row['id']),
+        tenantId: text(row['tenant_id']),
+        workspaceId: text(row['workspace_id']),
+        status: text(row['status']) as RunRecord['status'],
+        input: parse<RunRecord['input']>(row['input'])!,
+        binding: parse<RunRecord['binding']>(snapshot?.json)
+      };
+    };
+  }
+
+  async getSessionItemRun(tenantId: string, runId: string) {
+    const {
+      rows: [row]
+    } = await this.engine.query(
+      `SELECT id, tenant_id, session_id, run_role, status, output, failure,
+              CAST(input -> 'sessionContext' -> 'sessionId' AS TEXT) AS input_session_id,
+              CAST(binding -> 'agent' AS TEXT) AS agent,
+              CAST(binding -> 'principal' -> 'source' AS TEXT) AS source,
+              CASE WHEN CAST(binding -> 'graph' AS TEXT) <> 'null' THEN 1 ELSE 0 END AS has_graph
+         FROM agent_runs WHERE id = ? AND tenant_id = ?`,
+      [runId, tenantId],
+      'run.sessionItem'
+    );
+    if (!row) return null;
+    const sessionId = parse<string>(row['input_session_id']);
+    const agent = parse<NonNullable<RunRecord['binding']>['agent']>(row['agent']);
+    const source = parse<string>(row['source']);
+    return {
+      id: text(row['id']),
+      tenantId: text(row['tenant_id']),
+      sessionId: nullableText(row['session_id']),
+      runRole:
+        row['session_id'] == null
+          ? null
+          : (nullableText(row['run_role']) as RunRecord['runRole'] | null),
+      status: text(row['status']) as RunRecord['status'],
+      output: nullableText(row['output']),
+      failure: parse<RunRecord['failure']>(row['failure']),
+      input: sessionId == null ? {} : { sessionContext: { sessionId } },
+      binding: {
+        graph: num(row['has_graph']) === 1,
+        agent,
+        ...(source && { principal: { source } })
+      }
+    };
+  }
+
+  async getRunScope(runId: string): Promise<RunScopeSnapshot | null> {
+    const {
+      rows: [row]
+    } = await this.engine.query(
+      `SELECT id, tenant_id, workspace_id, idempotency_key, status,
+              CAST(input -> 'principal' AS TEXT) AS principal,
+              CAST(input -> 'context' AS TEXT) AS context,
+              CAST(input -> 'sessionContext' AS TEXT) AS session_context
+         FROM agent_runs WHERE id = ?`,
+      [runId],
+      'run.scope'
+    );
+    if (!row) return null;
+    const principal = parse<RunRecord['input']['principal']>(row['principal']);
+    const context = parse<RunRecord['input']['context']>(row['context']);
+    const sessionContext = parse<RunRecord['input']['sessionContext']>(row['session_context']);
+    return {
+      id: text(row['id']),
+      tenantId: text(row['tenant_id']),
+      workspaceId: text(row['workspace_id']),
+      idempotencyKey: text(row['idempotency_key']),
+      status: text(row['status']) as RunRecord['status'],
+      input: {
+        ...(principal != null && { principal }),
+        ...(context != null && { context }),
+        ...(sessionContext != null && { sessionContext })
+      }
+    };
+  }
+
+  async getRunHistoryScope(runId: string): Promise<RunHistoryScope | null> {
+    const {
+      rows: [row]
+    } = await this.engine.query(
+      `SELECT id, tenant_id, workspace_id, status, barrier, ${BINDING_PRINCIPAL_COLUMNS},
+              CAST(input -> 'principal' AS TEXT) AS principal,
+              CAST(input -> 'context' AS TEXT) AS context,
+              CAST(input -> 'sessionContext' AS TEXT) AS session_context
+         FROM agent_runs WHERE id = ?`,
+      [runId],
+      'run.historyScope'
+    );
+    if (!row) return null;
+    return {
+      id: text(row['id']),
+      tenantId: text(row['tenant_id']),
+      workspaceId: text(row['workspace_id']),
+      status: text(row['status']) as RunRecord['status'],
+      barrier: parse(row['barrier'])!,
+      binding: bindingPrincipal(row),
+      input: {
+        principal: parse(row['principal']),
+        ...(row['context'] != null && { context: parse(row['context'])! }),
+        ...(row['session_context'] != null && { sessionContext: parse(row['session_context'])! })
+      }
+    };
+  }
+
+  async getRunAuthority(runId: string): Promise<RunAuthoritySnapshot | null> {
+    const digest = this.engine.textSha256?.('binding');
+    const {
+      rows: [row]
+    } = await this.engine.query(
+      `SELECT id, tenant_id, workspace_id, status, execution_kind, lease_generation,
+              ${BINDING_PRINCIPAL_COLUMNS}, ${digest ?? 'CAST(binding AS TEXT)'} AS binding_proof,
+              CAST(input -> 'principal' AS TEXT) AS principal,
+              CAST(input -> 'context' AS TEXT) AS context,
+              CAST(input -> 'sessionContext' AS TEXT) AS session_context
+         FROM agent_runs WHERE id = ?`,
+      [runId],
+      'run.authority'
+    );
+    if (!row) return null;
+    const proof = nullableText(row['binding_proof']);
+    return {
+      id: text(row['id']),
+      tenantId: text(row['tenant_id']),
+      workspaceId: text(row['workspace_id']),
+      status: text(row['status']) as RunRecord['status'],
+      executionKind: decodeExecutionKind(row['execution_kind']),
+      leaseGeneration: num(row['lease_generation']),
+      binding: bindingPrincipal(row),
+      bindingProof: digest || proof === null ? proof : sha256Hex(proof),
+      input: {
+        ...(row['principal'] != null && { principal: parse(row['principal']) }),
+        ...(row['context'] != null && { context: parse(row['context'])! }),
+        ...(row['session_context'] != null && { sessionContext: parse(row['session_context'])! })
+      }
+    };
+  }
+
+  async getRunInput(runId: string): Promise<RunInputSnapshot | null> {
+    const {
+      rows: [row]
+    } = await this.engine.query(
+      `SELECT id, tenant_id, idempotency_key, session_id, parent_run_id, status, lease_generation, barrier, input, closure_digest
+         FROM agent_runs WHERE id = ?`,
+      [runId],
+      'run.input'
+    );
+    if (!row) return null;
+    return {
+      id: text(row['id']),
+      tenantId: text(row['tenant_id']),
+      idempotencyKey: text(row['idempotency_key']),
+      ...(row['session_id'] != null && { parentRunId: nullableText(row['parent_run_id']) }),
+      status: text(row['status']) as RunRecord['status'],
+      leaseGeneration: num(row['lease_generation']),
+      barrier: parse(row['barrier'])!,
+      input: parse(row['input'])!,
+      binding: row['closure_digest'] == null ? null : { closureDigest: text(row['closure_digest']) }
+    };
+  }
+
   async getRunByIdempotency(scope: RunScope, idempotencyKey: string): Promise<RunRecord | null> {
     const row = await this.one(
       'SELECT * FROM agent_runs WHERE tenant_id = ? AND workspace_id = ? AND idempotency_key = ?',
@@ -2995,16 +3222,18 @@ export class SqlRunStore {
     return row ? toRun(row) : null;
   }
 
-  async listRuns(
-    scope: RunScope,
-    options: { limit: number; afterCreatedAt?: Date; afterRunId?: string; ownerId?: string }
-  ): Promise<RunRecord[]> {
+  async listRuns(scope: RunScope, options: ListRunsOptions): Promise<RunRecord[]> {
     const params: EngineValue[] = [scope.tenantId, scope.workspaceId];
+    const direction = options.newestFirst ? 'DESC' : 'ASC';
     let clause = '';
     if (options.afterCreatedAt && options.afterRunId) {
       const after = options.afterCreatedAt.toISOString();
-      params.push(after, after, options.afterRunId);
-      clause = 'AND (created_at > ? OR (created_at = ? AND id > ?))';
+      params.push(after, options.afterRunId);
+      clause = `AND (created_at, id) ${options.newestFirst ? '<' : '>'} (?, ?)`;
+    }
+    if (options.status) {
+      params.push(options.status);
+      clause += ' AND status = ?';
     }
     if (options.ownerId) {
       params.push(options.ownerId);
@@ -3012,7 +3241,7 @@ export class SqlRunStore {
     }
     const { rows } = await this.engine.query(
       `SELECT * FROM agent_runs WHERE tenant_id = ? AND workspace_id = ? ${clause}
-       ORDER BY created_at, id LIMIT ?`,
+       ORDER BY created_at ${direction}, id ${direction} LIMIT ?`,
       [...params, options.limit]
     );
     return rows.map(toRun);
@@ -3139,6 +3368,32 @@ export class SqlRunStore {
     return rows.map((row) => text(row['id']));
   }
 
+  async listRecentSessionRunIds(
+    scope: RunScope & { sessionId: string; userId: string; historyFromInputSeq: number }
+  ): Promise<string[]> {
+    const { tenantId, workspaceId, sessionId, userId, historyFromInputSeq } = scope;
+    if (
+      ![tenantId, workspaceId, sessionId, userId].every(
+        (id) => typeof id === 'string' && id.trim()
+      ) ||
+      !Number.isSafeInteger(historyFromInputSeq) ||
+      historyFromInputSeq < 0
+    )
+      return [];
+    const owned = ownsExecution(this.engine, 'execution_scope');
+    const { rows } = await this.engine.query(
+      `SELECT id FROM agent_runs
+       WHERE tenant_id = ? AND workspace_id = ? AND session_id = ?
+         AND principal_subject_kind = 'user' AND principal_subject_id = ?
+         AND source_input_seq >= ? AND execution_kind = 'harness'
+         AND run_role IN ('root', 'continuation') AND ${owned.sql}
+       ORDER BY created_at DESC, id DESC LIMIT 3`,
+      [tenantId, workspaceId, sessionId, userId, historyFromInputSeq, ...owned.params],
+      'run.recentSessionIds'
+    );
+    return rows.map((row) => text(row['id']));
+  }
+
   async getRunConnection(
     runId: string,
     connectorId: string
@@ -3216,8 +3471,19 @@ export class SqlRunStore {
   }
 
   async getWorkingIdentity(runId: string): Promise<WorkingRunIdentity | null> {
-    const row = await this.one(`SELECT ${WORKING_COLUMNS} FROM agent_runs WHERE id = ?`, [runId]);
-    return row ? workingIdentity(row) : null;
+    const row = await this.one(`SELECT ${IDENTITY_COLUMNS} FROM agent_runs WHERE id = ?`, [runId]);
+    if (!row) return null;
+    // SQL NULL denotes a missing key. JSON null is a recorded value, including in optional fields.
+    const sessionContext = num(row['has_session'])
+      ? (Object.fromEntries(
+          SESSION_FIELDS.flatMap((key) => (row[key] == null ? [] : [[key, parse(row[key])]]))
+        ) as WorkingSession)
+      : undefined;
+    return workingIdentity(row, {
+      principal: parse<ExecutionBinding['principal']>(row['principal']),
+      ...(row['context'] != null && { context: parse<WorkingInput['context']>(row['context'])! }),
+      ...(sessionContext && { sessionContext })
+    });
   }
 
   async getWorkingQuery(runId: string) {
@@ -3341,6 +3607,27 @@ export class SqlRunStore {
     });
   }
 
+  async listNativeUsedTools(runId: string): Promise<string[]> {
+    const owned = ownsExecution(this.engine, 'r.execution_scope');
+    const { rows } = await this.engine.query(
+      `SELECT CASE WHEN (c.intent -> 'notDispatched') IS NULL
+                AND c.receipt ->> 'toolResultVersion' = 'native-tool-result-v1'
+                AND CAST(c.receipt -> 'result' -> 'isError' AS TEXT) = 'false'
+              THEN c.provider_or_tool END AS tool
+       FROM agent_call_correlations c JOIN agent_runs r ON r.id = c.run_id
+       WHERE r.id = ? AND r.execution_kind = 'harness' AND ${owned.sql}
+         AND c.kind = 'tool' AND c.dispatch_state = 'completed' AND c.receipt_outcome = 'succeeded'
+         AND c.receipt_recorded_at IS NOT NULL AND c.writer_fence <> '' AND c.pin_capability <> ''
+       ORDER BY c.receipt_recorded_at DESC, c.call_id`,
+      [runId, ...owned.params],
+      'run.usedTools'
+    );
+    const names = new Set<string>();
+    for (const { tool } of rows)
+      if (typeof tool === 'string' && tool.length > 0 && tool.length <= 256) names.add(tool);
+    return [...names];
+  }
+
   async listSessionNativeToolCalls(runId: string, tools: readonly string[]) {
     if (!tools.length) return [];
     const { rows } = await this.engine.query(
@@ -3404,7 +3691,8 @@ export class SqlRunStore {
           AND c.receipt_outcome = 'succeeded'
       UNION ALL
       SELECT 0, NULL, NULL, NULL, NULL, 2 FROM unique_match WHERE matches > 1 LIMIT 2`,
-      [runId, callId, callId, runId, callId, callId, callId, runId, callId, runId, runId]
+      [runId, callId, callId, runId, callId, callId, callId, runId, callId, runId, runId],
+      'run.toolEvidence'
     );
     if (rows.some((row) => num(row['matches']) > 1)) throw new Error('tool_result_ambiguous');
     const row = rows[0];
@@ -3416,12 +3704,40 @@ export class SqlRunStore {
         input: parse(row['input'])!,
         result: parse(row['result'])
       });
+    return this.nativeEvidence(row);
+  }
+
+  private nativeEvidence(row: Row) {
     return nativeToolEvidence({
       callId: text(row['call_id']),
       tool: text(row['tool']),
       arguments: parse<{ arguments?: Record<string, unknown> }>(row['input'])?.arguments,
       value: parse<{ result?: { value?: unknown } }>(row['result'])?.result?.value
     });
+  }
+
+  async readNativeToolEvidenceBatch(runId: string, callIds: readonly string[]) {
+    if (!callIds.length) return [];
+    // Resolve an exact id before filtering by outcome. Even a failed call shadows its alias.
+    const requested = callIds.map((_, i) => `(${i}, CAST(? AS TEXT))`).join(',');
+    try {
+      const { rows } = await this.engine.query(
+        `WITH requested(ordinal, ref) AS (VALUES ${requested})
+         SELECT c.call_id, c.provider_or_tool AS tool, c.intent AS input, c.receipt AS result
+         FROM requested q JOIN agent_runs r ON r.id = ? AND r.execution_kind = 'harness'
+         JOIN agent_call_correlations c ON c.run_id = r.id AND c.call_id = COALESCE(
+           (SELECT e.call_id FROM agent_call_correlations e WHERE e.run_id = r.id AND e.call_id = q.ref),
+           'tool:' || q.ref)
+         WHERE c.kind = 'tool' AND c.dispatch_state = 'completed' AND c.receipt_outcome = 'succeeded'
+         ORDER BY q.ordinal`,
+        [...callIds, runId],
+        'run.toolEvidenceBatch'
+      );
+      return rows.length === callIds.length ? rows.map((row) => this.nativeEvidence(row)) : null;
+    } catch (error) {
+      if (isStorageResultLimit(error)) return null;
+      throw error;
+    }
   }
 
   async readNativeToolFailure(runId: string, callId: string): Promise<RunToolEvidence | null> {

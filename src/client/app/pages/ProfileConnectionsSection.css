@@ -307,17 +307,17 @@
   display: grid;
   align-content: start;
   width: 100%;
-  gap: var(--keeco-space-3);
+  gap: var(--keeco-space-6);
 }
 .profile-device-connections .native-link-shortcut {
   display: flex;
   align-items: center;
   gap: var(--keeco-space-3);
   min-width: 0;
-  padding: var(--keeco-space-3) var(--keeco-space-4);
-  border: 1px solid var(--keeco-color-border);
-  border-radius: var(--keeco-radius-lg);
-  background: var(--keeco-color-bg-container);
+  min-height: 74px;
+  padding: var(--keeco-space-4);
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-fill);
   color: var(--keeco-color-text-heading);
   text-decoration: none;
 }
@@ -343,7 +343,7 @@
   color: var(--keeco-color-text-secondary);
 }
 .profile-device-connections .native-link-shortcut:hover {
-  border-color: var(--keeco-color-primary);
+  background: var(--keeco-color-primary-soft);
   color: var(--keeco-color-primary-on-soft);
 }
 .native-link-shortcut:focus-visible {

@@ -39,6 +39,19 @@ final class KeePeerTls {
   struct Refusal: Error { let code: String; var status = 403 }
   private let queue = DispatchQueue(label: "co.keeco.peer-tls")
   private let namespace: String
+  private weak var sockets: KeeTrustedSocket?
+  private final class Relay {
+    let listener: NWListener
+    var pipe: NWConnection?
+    init() throws {
+      let params = NWParameters.tcp
+      params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
+      listener = try NWListener(using: params)
+    }
+    func cancel() { listener.cancel(); pipe?.cancel() }
+  }
+  private var relays: [Int: Relay] = [:]
+  private var connectionCount: Int { connections.count + relays.keys.filter { connections[$0] == nil }.count }
   private var sequence = 0
   private var events = KeePeerEvents()
   private var listeners: [Int: NWListener] = [:]
@@ -48,7 +61,10 @@ final class KeePeerTls {
   private var rates: [String: (Double, Int)] = [:]
   private var closed = false
   private static let uuid = "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-  init(namespace: String = "co.keeco.mobile.peer") { self.namespace = namespace }
+  init(namespace: String = "co.keeco.mobile.peer", sockets: KeeTrustedSocket? = nil) {
+    self.namespace = namespace
+    self.sockets = sockets
+  }
   private func next() -> Int { sequence += 1; return sequence }
   private func matches(_ value: String, _ pattern: String) -> Bool { value.range(of: pattern, options: .regularExpression) != nil }
 
@@ -61,7 +77,7 @@ final class KeePeerTls {
         if closed && operation != "close" { throw Refusal(code: "peer_service_closed", status: 503) }
         let value: Any
         switch operation {
-        case "capabilities": value = ["relayTls": false]
+        case "capabilities": value = ["relayTls": sockets != nil]
         case "addresses": value = addresses()
         case "certificate-create": value = try createCertificate(string(input, "deviceId"))
         case "certificate-read": value = try certificate(string(input, "certificate"), now: (input["now"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) } ?? Date()).view
@@ -73,9 +89,11 @@ final class KeePeerTls {
         case "stop": stop(integer(input, "id")); value = true
         case "discovery-start": value = try discoveryStart(input)
         case "discovery-stop": discoveryStop(integer(input, "scanId")); value = true
-        // TLS over a relay channel: native stream-over-job arrives with the
-        // relay data path; until then these refuse explicitly.
-        case "request-channel", "accept-channel": throw Refusal(code: "peer_transport_unavailable", status: 503)
+        case "request-channel":
+          guard sockets != nil, let socket = input["socketId"] as? Int, socket > 0
+          else { throw Refusal(code: "peer_transport_unavailable", status: 503) }
+          value = try request(input, socket: socket)
+        case "accept-channel": throw Refusal(code: "peer_transport_unavailable", status: 503)
         case "close": closeOnQueue(); value = true
         default: throw Refusal(code: "peer_request_invalid", status: 400)
         }
@@ -191,7 +209,8 @@ final class KeePeerTls {
         guard let path = connection.currentPath,
           case let .hostPort(endpointHost, endpointPort) = path.remoteEndpoint,
           case let .ipv4(address) = endpointHost else { return }
-        let host = String(describing: address)
+        // A scoped address may print with "%en0". The interface travels separately.
+        let host = address.rawValue.map(String.init).joined(separator: ".")
         let port = Int(endpointPort.rawValue)
         guard port > 0 else { return }
         self.queue.async {
@@ -325,7 +344,11 @@ final class KeePeerTls {
     }
     return ["id": id, "port": 0, "pending": true]
   }
-  private func end(_ id: Int) { incoming.removeValue(forKey: id); connections.removeValue(forKey: id)?.cancel() }
+  private func end(_ id: Int) {
+    incoming.removeValue(forKey: id)
+    connections.removeValue(forKey: id)?.cancel()
+    relays.removeValue(forKey: id)?.cancel()
+  }
   private func stop(_ id: Int) {
     listeners.removeValue(forKey: id)?.cancel()
     for (request, owner) in incoming where owner == id { end(request) }
@@ -334,13 +357,15 @@ final class KeePeerTls {
     closed = true
     for listener in listeners.values { listener.cancel() }
     for connection in connections.values { connection.cancel() }
+    for relay in relays.values { relay.cancel() }
+    relays.removeAll()
     for browser in scans.values { browser.cancel() }
     listeners.removeAll(); connections.removeAll(); incoming.removeAll(); events = KeePeerEvents(); scans.removeAll()
   }
   func close() { queue.sync { closeOnQueue() } }
 
-  private func request(_ input: [String: Any]) throws -> Int {
-    guard connections.count < 16 else { throw Refusal(code: "peer_rate_limited", status: 429) }
+  private func request(_ input: [String: Any], socket: Int? = nil) throws -> Int {
+    guard connectionCount < 16 else { throw Refusal(code: "peer_rate_limited", status: 429) }
     let endpoint = try string(input, "endpoint")
     guard let url = URLComponents(string: endpoint), url.scheme == "https", let host = url.host, let port = url.port,
       (1...65535).contains(port), url.user == nil, url.password == nil, url.path.isEmpty, url.query == nil, url.fragment == nil
@@ -358,15 +383,55 @@ final class KeePeerTls {
       guard matches(pin, "^[a-f0-9]{64}$") else { throw Refusal(code: "peer_certificate_required", status: 400) }
     }
     let params = try parameters(input, expected: pin)
-    if let local = input["localAddress"] as? String { params.requiredLocalEndpoint = .hostPort(host: .ipv4(try ip(local)), port: .any) }
     let token = input["token"] as? String ?? ""
     guard token.isEmpty || matches(token, "^[A-Za-z0-9_-]{43}$") else { throw Refusal(code: "peer_request_invalid", status: 400) }
     var header = "POST \(path) HTTP/1.1\r\nHost: \(host):\(port)\r\nContent-Type: application/json\r\nContent-Length: \(body.count)\r\nConnection: close\r\n"
     if !token.isEmpty { header += "Authorization: Bearer \(token)\r\n" }
     var wire = Data((header + "\r\n").utf8); wire.append(body)
     let limit = min(integer(input, "responseLimit") > 0 ? integer(input, "responseLimit") : 65536, path.hasPrefix("/v1/sessions/") ? 196608 : 65536)
-    let connection = NWConnection(host: .ipv4(address), port: NWEndpoint.Port(rawValue: UInt16(port))!, using: params)
-    let id = next(); connections[id] = connection
+    let id = next()
+    if let socket {
+      try startRelay(id, socket: socket, params: params, wire: wire, limit: limit)
+    } else {
+      if let local = input["localAddress"] as? String { params.requiredLocalEndpoint = .hostPort(host: .ipv4(try ip(local)), port: .any) }
+      let connection = NWConnection(host: .ipv4(address), port: NWEndpoint.Port(rawValue: UInt16(port))!, using: params)
+      sendRequest(connection, id: id, wire: wire, limit: limit)
+    }
+    return id
+  }
+  // Network.framework needs a transport below TLS. Only its ciphertext side
+  // crosses this single-use loopback connection and the already-open WSS job.
+  private func startRelay(_ id: Int, socket: Int, params: NWParameters, wire: Data, limit: Int) throws {
+    let relay = try Relay()
+    relays[id] = relay
+    relay.listener.stateUpdateHandler = { [weak self] state in
+      guard let self, let relay = self.relays[id] else { return }
+      switch state {
+      case .ready:
+        guard self.connections[id] == nil, let port = relay.listener.port else { self.fail(id); return }
+        params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
+        let client = NWConnection(host: .ipv4(.loopback), port: port, using: params)
+        self.sendRequest(client, id: id, wire: wire, limit: limit)
+      case .failed: self.fail(id)
+      default: break
+      }
+    }
+    relay.listener.newConnectionHandler = { [weak self] pipe in
+      guard let self, let relay = self.relays[id], relay.pipe == nil, let sockets = self.sockets,
+        let client = self.connections[id], let local = client.currentPath?.localEndpoint,
+        pipe.endpoint == local, pipe.currentPath?.localEndpoint == client.endpoint
+      else { pipe.cancel(); return }
+      relay.pipe = pipe
+      relay.listener.cancel()
+      sockets.attachRelay(socket, pipe: pipe)
+    }
+    relay.listener.start(queue: queue)
+    queue.asyncAfter(deadline: .now() + 2) { [weak self] in
+      if let self, let relay = self.relays[id], relay.pipe == nil { self.fail(id) }
+    }
+  }
+  private func sendRequest(_ connection: NWConnection, id: Int, wire: Data, limit: Int) {
+    connections[id] = connection
     start(connection, id: id) { [weak self] in
       connection.send(content: wire, completion: .contentProcessed { error in
         guard let self, self.connections[id] != nil else { return }
@@ -384,24 +449,28 @@ final class KeePeerTls {
         }
       })
     }
-    return id
   }
   private func start(_ connection: NWConnection, id: Int, ready: @escaping () -> Void) {
     connection.stateUpdateHandler = { [weak self] state in
       guard let self, self.connections[id] != nil else { return }
-      switch state { case .ready: ready(); case .failed: self.fail(id); default: break }
+      switch state {
+      case .ready: ready()
+      case .failed: self.fail(id)
+      case .waiting where self.relays[id] != nil: self.fail(id)
+      default: break
+      }
     }
     connection.start(queue: queue)
     queue.asyncAfter(deadline: .now() + 10) { [weak self] in if self?.connections[id] != nil { self?.fail(id) } }
   }
   private func fail(_ id: Int, _ error: Error? = nil) {
-    guard connections[id] != nil else { return }
+    guard connections[id] != nil || relays[id] != nil else { return }
     let failure = error as? Refusal ?? Refusal(code: "peer_transport_unavailable", status: 503)
     if incoming[id] == nil { emit(["kind": "error", "id": id, "code": failure.code, "status": failure.status]) }
     end(id)
   }
   private func accept(_ connection: NWConnection, listener: Int) {
-    guard listeners[listener] != nil, connections.count < 16 else { connection.cancel(); return }
+    guard listeners[listener] != nil, connectionCount < 16 else { connection.cancel(); return }
     let id = next(); connections[id] = connection; incoming[id] = listener
     start(connection, id: id) { [weak self] in
       guard let self else { return }

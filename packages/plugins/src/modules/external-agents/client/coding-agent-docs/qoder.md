@@ -10,7 +10,7 @@ Qoder + Roo Code 适合在 IDE 中做多步骤代码任务，例如分析项目�
 
 ## 创建平台 Key
 
-在 [**个人中心 → API Keys**](/profile/api-keys)创建专用 Key。建议命名为：
+在 [**个人中心 → API Keys**](/profile/api-keys)创建 API Key 并选择模型。建议命名为：
 
 ```text
 Qoder Roo Code - 本机
@@ -20,7 +20,7 @@ Qoder Roo Code - 本机
 
 ```text
 Base URL: {{PLATFORM_ORIGIN}}/api/gateway/v1
-API Key: <your-coding-agent-api-key>
+API Key: <your-api-key>
 Model ID: <authorized-model-id>
 ```
 
@@ -49,7 +49,7 @@ Extensions → 搜索 Roo Code → Install
 ```text
 API Provider: OpenAI Compatible
 Base URL: {{PLATFORM_ORIGIN}}/api/gateway/v1
-API Key: <your-coding-agent-api-key>
+API Key: <your-api-key>
 Model ID: <authorized-model-id>
 ```
 

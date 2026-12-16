@@ -1,5 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
+import { hostPluginBinding, setHostPluginEnabled } from './helpers/host-plugin.js';
 import type { InjectOptions } from 'fastify';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -32,6 +34,7 @@ describe('personal-local composition', () => {
   it('declares the local applications, identity authorities and service profile', () => {
     expect(personalLocalProfile.map((entry) => entry.id)).toEqual([
       'keeco-permission-control',
+      'keeco-monitor-panel',
       'keeco-creation',
       'keeco-creator-registry',
       'keeco-skill-creator',
@@ -40,6 +43,7 @@ describe('personal-local composition', () => {
       'keeco-skill-optimizer',
       'keeco-agent-optimizer',
       'keeco-skills',
+      'keeco-websearch',
       'keeco-knowledge',
       'keeco-tags',
       'keeco-system-calendar',
@@ -59,11 +63,9 @@ describe('personal-local composition', () => {
       'keeco-connector-tencent-meeting',
       'keeco-credentials',
       'keeco-connections',
-      'keeco-device-link',
       'keeco-starmap',
       'keeco-host-network',
       'keeco-device-discovery',
-      'keeco-enterprise-link',
       'keeco-connector-github',
       'keeco-connector-gitee',
       'personal-local-storage',
@@ -92,11 +94,9 @@ describe('personal-local composition', () => {
       'keeco-klein',
       'keeco-feishu'
     ]);
-    for (const id of ['keeco-device-link', 'keeco-starmap', 'keeco-enterprise-link']) {
-      expect(personalLocalProfile.find((entry) => entry.id === id)).toMatchObject({
-        disabled: true
-      });
-    }
+    expect(personalLocalProfile.find((entry) => entry.id === 'keeco-starmap')).toMatchObject({
+      disabled: true
+    });
     expect(personalLocalBundle.id).toBe('@keeco/personal-local');
     expect(personalLocalBundle.version).toBe('0.1.0');
     expect(personalLocalBundle.peers).toEqual(cordisHost);
@@ -183,6 +183,149 @@ describe('personal-local boot composition (real entry)', () => {
       ].join('\n'),
       'utf8'
     );
+  });
+
+  it('exposes the active Monitor panel and its private performance snapshot on the desktop', async () => {
+    const { runtime, cookie } = await boot({ admissionRuns: true });
+    const url = '/api/v1/agent-activity/monitor';
+    const app = runtime.app;
+    const anonymous = await app.inject({ url, headers: { host: '127.0.0.1' } });
+    expect(anonymous.statusCode).toBe(401);
+    const ui = await app.inject({ url: '/api/v1/ui-plugins', headers: cookie() });
+    expect(ui.json().bindings).toContainEqual(
+      expect.objectContaining({ pluginKey: 'keeco.monitor', active: true })
+    );
+    const response = await app.inject({ url, headers: cookie() });
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.headers['cache-control']).toContain('no-store');
+    expect(response.json()).toMatchObject({
+      limit: 50,
+      runs: [],
+      summary: { running: 0, completed: 0, p95Ms: null, modelCalls: 0 }
+    });
+    const forged = await app.inject({ url: url + '?tenantId=another', headers: cookie() });
+    expect(forged.statusCode).toBe(400);
+
+    const { tenantId, userId, ownerId } = (await runtime.owners.current())!;
+    const { sqliteDatabase, personalLocalSessions } = runtime.runtime.context;
+    const workspaceId = 'default';
+    const proof = await (
+      await openSqliteAuthorityCeilingSource(sqliteDatabase)
+    ).ceiling({
+      subject: { kind: 'local-owner', ownerId },
+      workspaceId
+    });
+    if (!proof.ok || !proof.facts.localOwnerAuthentication) throw new Error('missing owner');
+    const now = new Date();
+    const { admission } = personalLocalSessions;
+    const { submissionToken } = await admission.createDraft(tenantId, userId, 60_000, now);
+    const item = await admission.accept({
+      tenantId,
+      workspaceId,
+      actor: { type: 'human', id: userId },
+      submissionToken,
+      payloadDigest: submissionToken,
+      kind: 'queue',
+      content: { text: 'Monitor' },
+      now
+    });
+    if (item.outcome !== 'accepted') throw new Error(item.outcome);
+    const { sessionId, inputId, inputSeq } = item;
+    const runId = newEntityId();
+    await runtime.runs!.store.submitRun({
+      tenantId,
+      workspaceId,
+      runId,
+      taskId: newEntityId(),
+      authority: 'local',
+      idempotencyKey: runId,
+      idempotencyDigest: runId,
+      now,
+      prompt: 'fixture-private-prompt',
+      tools: [],
+      binding: null,
+      history: null,
+      budget: { maxCalls: 1, maxAttemptsPerCall: 1, runDeadlineMs: 60000 },
+      principal: {
+        tenantId,
+        workspaceId,
+        subject: { kind: 'user', id: userId },
+        source: 'trusted-local',
+        delegatedBy: null,
+        localOwnerAuthentication: proof.facts.localOwnerAuthentication
+      },
+      sessionAdmission: { sessionId, inputId, stopEpoch: 0, role: 'root' },
+      sessionContext: {
+        sessionId,
+        sourceInputSeq: inputSeq,
+        answeringInputSeq: inputSeq,
+        policyRevision: 0,
+        digest: runId,
+        sections: []
+      }
+    });
+    const snapshot = () => app.inject({ url, headers: cookie() });
+    const active = await snapshot();
+    expect(active.json().runs).toMatchObject([{ runId, sessionId }]);
+    expect(active.body).not.toContain('fixture-private-prompt');
+    const detail = (id = runId, suffix = '') =>
+      app.inject({ url: url + '/' + id + '/timeline' + suffix, headers: cookie() });
+    const initial = await detail();
+    expect(initial.statusCode, initial.body).toBe(200);
+    expect(initial.body).not.toContain('fixture-private-prompt');
+    expect(initial.json().steps).toContainEqual(expect.objectContaining({ runId, phase: 'run' }));
+    expect((await detail(newEntityId())).statusCode).toBe(404);
+    expect((await detail(runId, '?cursor=bad')).statusCode).toBe(400);
+    expect((await detail(runId, '?tenantId=other')).statusCode).toBe(400);
+    runtime.runtime.monitor.timing({
+      runId: newEntityId(),
+      phase: 'queue',
+      startedAt: now.getTime(),
+      elapsedMs: 1
+    });
+    runtime.runtime.monitor.timing({
+      runId,
+      phase: 'context',
+      strategyVersion: 'native-complete-v2',
+      startedAt: now.getTime(),
+      elapsedMs: 27
+    });
+    await expect
+      .poll(async () => (await detail()).json().steps)
+      .toContainEqual(
+        expect.objectContaining({
+          runId,
+          phase: 'context',
+          name: 'native-complete-v2',
+          elapsedMs: 27
+        })
+      );
+    expect((await snapshot()).json().runs[0].version).toBe('native-complete-v2');
+    const { installationId } = await hostPluginBinding(runtime, 'monitor');
+    await setHostPluginEnabled(runtime, installationId, false);
+    expect((await snapshot()).statusCode).toBe(503);
+    expect((await detail()).statusCode).toBe(503);
+    await setHostPluginEnabled(runtime, installationId, true);
+    expect((await snapshot()).json().runs).toMatchObject([{ runId, sessionId }]);
+  });
+
+  it('keeps management products off the local host', async () => {
+    const { runtime, cookie } = await boot();
+    const url = '/api/v1/auth/management-session';
+    const headers = { ...cookie(), origin: 'http://127.0.0.1' };
+    const status = await runtime.app.inject({ url, headers });
+    expect(status.json()).toMatchObject({
+      scopes: [],
+      consolePlugins: [],
+      consoleInstallations: []
+    });
+    const platform = await runtime.app.inject({
+      url,
+      headers,
+      method: 'POST',
+      payload: { tenantId: '' }
+    });
+    expect(platform.statusCode).toBe(403);
   });
 
   it('composes MaterialTransfer from the three real owners and stays delegation-less by default', async () => {
@@ -349,6 +492,15 @@ describe('personal-local boot composition (real entry)', () => {
     const deniedBody = deviceDenied.json();
     expect(deniedBody.error.code).toBe('delegation_principal_denied');
     expect(deniedBody.error.reason).toBe('unknown_credential');
+  });
+
+  it('provides the search service and both read tools to the desktop run host', async () => {
+    const { runtime } = await boot({ admissionRuns: true });
+    expect(runtime.runtime.context.get('websearch')?.service).toBeDefined();
+    for (const id of ['web.search', 'web.fetch'])
+      expect(runtime.runtime.harness.capabilityCatalog.list(id)).toContainEqual(
+        expect.objectContaining({ id, registered: true, sideEffect: 'none' })
+      );
   });
 
   it('forks a recorded task reply through the personal-local Session routes', async () => {

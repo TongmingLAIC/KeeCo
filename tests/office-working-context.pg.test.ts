@@ -22,7 +22,7 @@ import {
   SessionEvidenceReader,
   officeEvidenceAuthorizer
 } from '@keeco/execution-plane';
-import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema, queryText } from './helpers/bounded-test-database.js';
 
 it.skipIf(!existsSync('.local/test-database.yaml'))(
   'reconstructs bounded current Office resources from both real ledgers, with fresh domain and Session authority',
@@ -191,8 +191,8 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         });
         expect(JSON.stringify(facts)).not.toMatch(/OMIT|BODY/);
         // Only the bounded projection, never raw input/result columns, leaves PostgreSQL.
-        const calls = query.mock.calls as unknown as [unknown, unknown?][];
-        const projection = calls.findIndex(([sql]) => String(sql).includes('AS document_id'));
+        const calls = query.mock.calls as unknown as [string | pg.QueryConfig, unknown?][];
+        const projection = calls.findIndex(([sql]) => queryText(sql).includes('AS document_id'));
         expect(calls[projection]![1]).toEqual([kind, 8]);
         const { fields, rows } = await (query.mock.results[projection]!
           .value as Promise<pg.QueryResult>);

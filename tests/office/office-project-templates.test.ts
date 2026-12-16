@@ -74,6 +74,7 @@ it('creates a clean article by default, composes into its styles, and respects e
         kind: 'docx',
         title: '协作中的信息传递',
         blocks: [
+          { type: 'paragraph', text: '协作中的信息传递' },
           { type: 'paragraph', style: 'Heading1', text: '先约定交付物' },
           { type: 'paragraph', text: '每项交付物应明确接收人和验收依据。' }
         ]
@@ -83,6 +84,19 @@ it('creates a clean article by default, composes into its styles, and respects e
       '每项交付物应明确接收人和验收依据。'
     );
     expect(xml(composed.bytes, 'word/styles.xml')).toBe(xml(blank.bytes, 'word/styles.xml'));
+    expect(new DocxFormatEngine().inspect(composed.bytes).metadata['blocks']).toMatchObject([
+      { style: 'Title', text: '协作中的信息传递', format: { align: 'left', keepNext: true } },
+      { style: 'Heading1', format: { keepNext: true, keepLines: true } },
+      {
+        style: 'Normal',
+        format: {
+          spaceAfterPt: 6,
+          lineSpacingRule: 'atLeast',
+          lineSpacingPt: 22,
+          widowControl: true
+        }
+      }
+    ]);
     const explicit = await create({ template: { templateId: article!.templateId } });
     expect(xml(explicit.bytes, 'word/document.xml')).toBe(
       xml(asset('article'), 'word/document.xml')

@@ -17,6 +17,7 @@ os.environ.update({
 from linkeemem.http_server import Handler, LinKeeHTTPServer
 from linkeemem.http_transport import HttpTransport
 from linkeemem.server import build_app
+from library_views import LibraryBrowserServer
 
 class HostedTransport(HttpTransport):
     def handle(self, method, path, headers, body):
@@ -28,7 +29,7 @@ class HostedTransport(HttpTransport):
 
 
 with LinKeeHTTPServer(("127.0.0.1", 0), Handler) as server:
-    server.transport = HostedTransport(build_app(), config["token"], set())
+    server.transport = HostedTransport(LibraryBrowserServer(build_app()), config["token"], set())
 
     def parent_closed():
         sys.stdin.buffer.read()

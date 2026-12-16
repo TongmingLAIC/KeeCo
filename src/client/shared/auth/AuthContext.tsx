@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useEffect, useMemo, useState } from 'react';
 import { authApi } from '../api/endpoints';
 import { ApiError, apiProblemCode } from '../api/errors';
-import { hasMobileNativeCarrier } from '../api/mobileNativeTransport';
+import { hostCapability } from '../host/hostCapabilities';
 import {
   clearSessionHint,
   announceSessionActivation,
@@ -119,7 +119,7 @@ export function useAuthSession() {
 
   // Bootstrap /me when a session might be present. tolerate401 so an expired
   // cookie during bootstrap surfaces as unauthenticated rather than thrashing.
-  const native = hasMobileNativeCarrier();
+  const native = hostCapability('mobileRuntime');
   const meQuery = useQuery({
     queryKey: queryKeys.auth.me,
     queryFn: async () => {

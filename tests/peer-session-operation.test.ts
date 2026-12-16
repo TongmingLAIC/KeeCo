@@ -1,4 +1,4 @@
-import { PeerSessionScopeSchema } from '@keeco/contracts';
+import { peerSessionComposerSchema, PeerSessionScopeSchema } from '@keeco/contracts';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import {
@@ -31,6 +31,57 @@ it('accepts composer drafts only for the authorized remote conversation', () => 
   ]) {
     expect(() => peerSessionOperation({ ...draft, body })).toThrow();
   }
+});
+
+it('limits model and task choices to owner input without widening tool or approval access', () => {
+  const grant = { ...request('unused'), path: '/api/v1/session-inputs' };
+  const owner = { ...grant, grantId: grant.pairingId };
+  const input = {
+    sessionId: grant.sessionId,
+    submissionToken: newEntityId(),
+    kind: 'advance',
+    text: 'Hello'
+  };
+  expect(peerSessionOperation({ ...grant, body: input })).toBe('input.submit');
+  for (const taskMode of ['ask', 'plan', 'execute']) {
+    for (const kind of ['advance', 'queue']) {
+      const body = { ...input, kind, modelId: 'model', executionOptions: { taskMode } };
+      expect(peerSessionOperation({ ...owner, body })).toBe('input.submit');
+    }
+  }
+  for (const options of [{ modelId: 'model' }, { executionOptions: { taskMode: 'plan' } }]) {
+    const body = { ...input, ...options };
+    expect(() => peerSessionOperation({ ...grant, body })).toThrow();
+    expect(() =>
+      peerSessionOperation({
+        ...owner,
+        body: { ...body, kind: 'steer', targetRunId: newEntityId() }
+      })
+    ).toThrow();
+  }
+  for (const invalid of [
+    { modelId: ' ' },
+    { modelId: 'a'.repeat(201) },
+    { executionOptions: { taskMode: 'unknown' } },
+    { executionOptions: { taskMode: 'ask', approvalMode: 'never' } },
+    { executionOptions: { initialTools: ['files.read'] } },
+    { projectId: newEntityId() }
+  ])
+    expect(() => peerSessionOperation({ ...owner, body: { ...input, ...invalid } })).toThrow();
+});
+
+it('allows only bounded model summaries with an unambiguous catalog selection', () => {
+  const first = { modelId: 'model', modelCatalogId: newEntityId(), contextLength: null };
+  const second = { ...first, modelCatalogId: newEntityId() };
+  const composer = { models: [first, second], defaultModelId: second.modelCatalogId };
+  expect(peerSessionComposerSchema.parse(composer)).toEqual(composer);
+  for (const body of [
+    { ...composer, defaultModelId: first.modelId },
+    { models: [first, first] },
+    { models: [{ ...first, apiKey: 'must never cross' }] },
+    { models: Array.from({ length: 65 }, () => ({ modelId: newEntityId() })) }
+  ])
+    expect(peerSessionComposerSchema.safeParse(body).success).toBe(false);
 });
 
 it('reads the shared conversation timeline without broadening remote query access', () => {

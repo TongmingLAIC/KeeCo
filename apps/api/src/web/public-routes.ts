@@ -144,8 +144,8 @@ export async function mountPublicRoutes(d: LifecycleScope) {
   if (pool && accountIdentity && deviceTrust)
     registerWebDeviceAuthorization(app, {
       admitDevicePlugin: async (proof) => {
-        if (!nativePluginAdmission) throw new PluginUnavailableError();
-        const use = await nativePluginAdmission.resolve(proof, 'device-link');
+        if (!nativePluginAdmission || !connectionService) throw new PluginUnavailableError();
+        const use = await nativePluginAdmission.resolve(proof, 'starmap');
         return (client) => nativePluginAdmission.check(client, use, true);
       },
       pool,
@@ -167,8 +167,9 @@ export async function mountPublicRoutes(d: LifecycleScope) {
         if (!proof || proof.kind !== 'account-session') {
           throw Object.assign(new Error('plugin_account_session_required'), { statusCode: 403 });
         }
-        if (!nativePluginAdmission) throw new PluginUnavailableError();
-        await nativePluginAdmission.resolve(proof, 'device-link');
+        if (!nativePluginAdmission || !connectionService || !accountIdentity)
+          throw new PluginUnavailableError();
+        await nativePluginAdmission.resolve(proof, 'starmap');
       },
       credentials: deviceTrust,
       localOrigin:
@@ -209,7 +210,9 @@ export async function mountPublicRoutes(d: LifecycleScope) {
     // converges through the beginDispatch run-not-running refusal).
     ...(apiRunOrchestrator
       ? {
-          cancelBridgedRun: (runId: string) => apiRunOrchestrator.cancelBridgedRun(runId)
+          cancelBridgedRun: (runId: string) => apiRunOrchestrator.cancelBridgedRun(runId),
+          retryModel: (runId, attemptId, binding) =>
+            apiRunOrchestrator.retryModel(runId, attemptId, binding)
         }
       : {}),
     onApprovalDecided: async (run) => {

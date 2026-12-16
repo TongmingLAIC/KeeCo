@@ -1,0 +1,27 @@
+[
+  {
+    "id": "zhiyu",
+    "name": "织语",
+    "url": "https://linkee.ac.cn/tools/zhiyu"
+  },
+  {
+    "id": "klein",
+    "name": "拓镜",
+    "url": "https://linkee.ac.cn/tools/klein"
+  },
+  {
+    "id": "linkeemem",
+    "name": "众忆",
+    "url": "https://linkee.ac.cn/tools/linkeemem"
+  },
+  {
+    "id": "guanlan",
+    "name": "观澜",
+    "url": "https://linkee.ac.cn/tools/agent-authorization"
+  },
+  {
+    "id": "compute",
+    "name": "妙算",
+    "url": "https://linkee.ac.cn/product/compute"
+  }
+]

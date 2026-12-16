@@ -10,6 +10,11 @@ import {
   type DocumentCollaborationState
 } from '@keeco/contracts';
 import { DocumentError, type DocumentActor, type DocumentStore } from '@keeco/document';
+import {
+  ComparisonConflict,
+  OfficeComparisonWatches
+} from '@keeco/plugins/office/host/comparisons';
+import { requestOwner } from './host.js';
 
 const paramsSchema = z.strictObject({ documentId: z.string().min(1).max(128) });
 const writeSchema = z.strictObject({
@@ -22,10 +27,14 @@ export class DocumentCollaborationConflict extends Error {}
 
 /** Review notes of every host; the host supplies the engine. */
 export class DocumentCollaboration {
+  readonly comparisons: OfficeComparisonWatches;
+
   constructor(
     private readonly engine: StorageEngine,
-    private readonly documents: Pick<DocumentStore, 'readDocument'>
-  ) {}
+    private readonly documents: Pick<DocumentStore, 'readDocument' | 'readCurrentMetadataMany'>
+  ) {
+    this.comparisons = new OfficeComparisonWatches(engine, documents);
+  }
 
   private async readState(actor: DocumentActor, documentId: string) {
     const row = (
@@ -133,8 +142,16 @@ export const documentCollaborationStatesTable = defineTable({
 export function registerDocumentCollaborationRoutes(
   app: FastifyInstance,
   options: {
-    store: Pick<DocumentCollaboration, 'read' | 'write' | 'prepareAnnotation'> | null;
+    store: Pick<
+      DocumentCollaboration,
+      'read' | 'write' | 'prepareAnnotation' | 'comparisons'
+    > | null;
     resolveActor: (request: FastifyRequest) => DocumentActor;
+    admitComparison?: <T>(
+      request: FastifyRequest,
+      actor: DocumentActor,
+      action: () => Promise<T>
+    ) => Promise<T>;
     admit?: <T>(
       actor: DocumentActor,
       documentId: string,
@@ -153,7 +170,7 @@ export function registerDocumentCollaborationRoutes(
     });
     routes.setErrorHandler((error: unknown, request, reply) => {
       const status =
-        error instanceof DocumentCollaborationConflict
+        error instanceof DocumentCollaborationConflict || error instanceof ComparisonConflict
           ? 409
           : error instanceof z.ZodError
             ? 400
@@ -177,16 +194,64 @@ export function registerDocumentCollaborationRoutes(
                 : status === 403
                   ? '文档访问未获授权。'
                   : status === 400
-                    ? '文档批注参数无效。'
+                    ? '文档协作参数无效。'
                     : '文档修改记录暂时无法保存，请重试。'
         }
       });
     });
-    const scope = (request: FastifyRequest) => {
+    const context = (request: FastifyRequest) => {
       if (!options.store) throw new Error('document collaboration unavailable');
+      return { store: options.store, actor: options.resolveActor(request) };
+    };
+    const comparisonContext = (request: FastifyRequest) => {
+      const { store, actor } = context(request);
+      const watchOwner = requestOwner(request);
+      const session = request.sessionPrincipal;
+      const principal = (request as { keecoPrincipal?: Principal | null }).keecoPrincipal;
+      if (
+        !watchOwner?.id ||
+        (watchOwner.kind === 'account'
+          ? session?.accountId !== watchOwner.id ||
+            session.accountAuthentication?.accountId !== watchOwner.id
+          : principal?.kind !== 'local-owner' ||
+            principal.ownerId !== watchOwner.id ||
+            principal.scope.userId !== actor.userId ||
+            principal.scope.tenantId !== actor.tenantId)
+      )
+        throw Object.assign(new Error('comparison_owner_unavailable'), { statusCode: 403 });
+      const admitComparison = <T>(action: () => Promise<T>) => {
+        if (!options.admitComparison) throw new Error('document_comparison_policy_unavailable');
+        return options.admitComparison(request, actor, action);
+      };
+      return { store, actor: { ...actor, watchOwner }, admitComparison };
+    };
+    const comparisons = '/api/v1/documents/comparisons';
+    const item = z.strictObject({ id: z.uuidv7() });
+    routes.get(comparisons, async (request, reply) => {
+      const { store, actor, admitComparison } = comparisonContext(request);
+      reply.header('cache-control', 'no-store');
+      return store.comparisons.list(actor, admitComparison);
+    });
+    routes.post(comparisons, async (request) => {
+      const { store, actor, admitComparison } = comparisonContext(request);
+      return store.comparisons.save(actor, request.body, admitComparison);
+    });
+    routes.patch(comparisons + '/:id', async (request) => {
+      const { store, actor, admitComparison } = comparisonContext(request);
+      return store.comparisons.save(
+        actor,
+        request.body,
+        admitComparison,
+        item.parse(request.params).id
+      );
+    });
+    routes.delete(comparisons + '/:id', async (request) => {
+      const { store, actor } = comparisonContext(request);
+      return store.comparisons.stop(actor, item.parse(request.params).id, request.body);
+    });
+    const scope = (request: FastifyRequest) => {
       return {
-        store: options.store,
-        actor: options.resolveActor(request),
+        ...context(request),
         documentId: paramsSchema.parse(request.params).documentId
       };
     };

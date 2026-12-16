@@ -1,7 +1,7 @@
-import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useContext, useState } from 'react';
 import { ManagementToolbarContext } from '@keeco/shared/auth/ManagementScopeContext';
-import { ManagementDraftBoundary } from '../../../admin/shells/ManagementDraftBoundary';
+import { ManagementDraftBoundary } from '@keeco/plugins/console-ui/client/shells/ManagementDraftBoundary';
 import { ManagementTabContext, useManagementDraft } from '@keeco/shared/auth/managementDrafts';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
@@ -15,6 +15,8 @@ import { AuthContext, type AuthContextValue } from '@keeco/shared/auth/AuthConte
 import { ManagementCredentialBoundary } from '@keeco/components/advanced/auth/ManagementCredentialBoundary';
 import { ManagementSurfaceBoundary } from '@keeco/components/advanced/auth/ManagementSurfaceBoundary';
 import { apiRequest } from '@keeco/shared/api/client';
+import { reportServiceOutage, reportServiceReachable } from '@keeco/shared/api/serviceAvailability';
+import { scopesChanged } from '@keeco/shared/auth/useManagementScopes';
 import {
   credentialAudienceFor,
   MANAGEMENT_SESSION_EXPIRED,
@@ -56,7 +58,11 @@ function mount(
     <MemoryRouter>
       <AuthContext.Provider value={value}>
         <ManagementSurfaceBoundary>
-          <ManagementCredentialBoundary scope={managementScope} requestedTenant={requestedTenant}>
+          <ManagementCredentialBoundary
+            scope={managementScope}
+            requestedTenant={requestedTenant}
+            marketPackageKey={'@keeco/plugins/' + managementScope + '-console'}
+          >
             <Content />
           </ManagementCredentialBoundary>
         </ManagementSurfaceBoundary>
@@ -72,12 +78,135 @@ afterEach(() => {
 });
 
 describe('independent Web management credential boundary', () => {
+  it('directs administrators of an uninstalled console to its market page without issuing a grant', async () => {
+    vi.mocked(apiRequest).mockResolvedValue({
+      scopes: [],
+      active: null,
+      consolePlugins: [
+        { installationScope: 'enterprise', packageKey: '@keeco/plugins/tenant-console' }
+      ],
+      consoleInstallations: [
+        { tenantId: scope.tenantId, name: scope.name, revision: 1, installed: false }
+      ]
+    });
+    mount(auth, 'tenant', scope.tenantId);
+    await screen.findByRole('dialog', { name: '控制台暂不可用' });
+    expect(screen.getByText('此空间尚未安装控制台。可在插件市场安装。')).toBeTruthy();
+    expect(screen.getByRole('link', { name: '前往插件市场' }).getAttribute('href')).toBe(
+      '/market/plugins?plugin=%40keeco%2Fplugins%2Ftenant-console'
+    );
+    expect(apiRequest).toHaveBeenCalledTimes(1);
+  });
+  it('does not suggest installing a console when the account lacks a management grant', async () => {
+    vi.mocked(apiRequest).mockResolvedValue({
+      scopes: [],
+      active: null,
+      consoleInstallations: [{ tenantId: scope.tenantId, installed: true, revision: 3 }]
+    });
+    mount(auth, 'tenant', scope.tenantId);
+    await screen.findByRole('dialog', { name: '暂无企业管理权限' });
+    expect(screen.queryByText(/可在插件市场安装/)).toBeNull();
+    expect(apiRequest).toHaveBeenCalledTimes(1);
+  });
   it('does not mount or issue a credential for an enterprise outside the verified scopes', async () => {
     vi.mocked(apiRequest).mockResolvedValue({ scopes: [scope], active: scope });
     mount(auth, 'tenant', 'another-enterprise');
     await screen.findByRole('dialog', { name: '暂无企业管理权限' });
+    expect(screen.getByRole('link', { name: '前往插件市场' }).getAttribute('href')).toBe(
+      '/market/plugins?plugin=%40keeco%2Fplugins%2Ftenant-console'
+    );
     expect(screen.getAllByTestId('managed')).toHaveLength(1);
     expect(apiRequest).toHaveBeenCalledTimes(1);
+  });
+  it('distinguishes a missing installed release from a missing grant', async () => {
+    vi.mocked(apiRequest).mockResolvedValue({
+      scopes: [],
+      active: null,
+      platformConsoleInstalled: false,
+      consoleInstallations: [
+        { tenantId: '', name: '平台管理', installed: true, unavailable: true, revision: 2 }
+      ]
+    });
+    mount(auth, 'platform');
+    await screen.findByRole('dialog', { name: '控制台暂不可用' });
+    expect(screen.getByText(/已安装的控制台版本暂不可用/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: '前往插件市场' }).getAttribute('href')).toBe(
+      '/market/plugins?plugin=%40keeco%2Fplugins%2Fplatform-console'
+    );
+    expect(apiRequest).toHaveBeenCalledTimes(1);
+  });
+  it('keeps drafts on unchanged or offline refresh, and replaces an upgraded installation', async () => {
+    const current = (generation: string) => ({
+      scopes: [scope],
+      active: { ...scope, clientModule: { generation, installationId: 'installed' } }
+    });
+    vi.mocked(apiRequest)
+      .mockResolvedValueOnce(current('first'))
+      .mockResolvedValueOnce(current('first'))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(current('second'));
+    render(
+      <MemoryRouter>
+        <AuthContext.Provider value={auth}>
+          <ManagementCredentialBoundary scope="tenant" toolbarInShell>
+            <input aria-label="草稿" defaultValue="" />
+          </ManagementCredentialBoundary>
+        </AuthContext.Provider>
+      </MemoryRouter>
+    );
+    const field = (await screen.findByLabelText('草稿')) as HTMLInputElement;
+    fireEvent.change(field, { target: { value: '未保存' } });
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(apiRequest).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText('草稿')).toBe(field);
+    await act(async () => {
+      window.dispatchEvent(new Event(scopesChanged));
+    });
+    expect(screen.getByText(/暂时无法核实管理权限/)).toBeTruthy();
+    expect(field.value).toBe('未保存');
+    expect(screen.getByLabelText('草稿')).toBe(field);
+    fireEvent.click(screen.getByRole('button', { name: '重新读取授权' }));
+    await waitFor(() => expect(screen.getByLabelText('草稿')).not.toBe(field));
+    expect(screen.queryByText(/暂时无法核实管理权限/)).toBeNull();
+  });
+  it('does not issue access to a different enterprise after the active installation disappears', async () => {
+    const other = { ...scope, tenantId: 'other', userId: 'member-2' };
+    vi.mocked(apiRequest)
+      .mockResolvedValueOnce({ scopes: [scope, other], active: scope })
+      .mockResolvedValueOnce({ scopes: [other], active: null });
+    mount();
+    await screen.findByText('account:member:enterprise');
+    await act(async () => {
+      window.dispatchEvent(new Event(scopesChanged));
+    });
+    expect(screen.queryByText('account:member:enterprise')).toBeNull();
+    expect(screen.getByRole('dialog', { name: '进入企业管理' })).toBeTruthy();
+    expect(apiRequest).toHaveBeenCalledTimes(2);
+    expect(credentialAudienceFor('/api/v1/users')).toBe('use');
+  });
+  it('rechecks a pending focus response when a newer installation change arrives', async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const verified = { scopes: [scope], active: scope };
+    vi.mocked(apiRequest)
+      .mockResolvedValueOnce(verified)
+      .mockReturnValueOnce(pending.then(() => verified))
+      .mockResolvedValueOnce({ scopes: [], active: null });
+    mount();
+    await screen.findByText('account:member:enterprise');
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      window.dispatchEvent(new Event(scopesChanged));
+      finish();
+    });
+    await screen.findByRole('dialog', { name: '暂无企业管理权限' });
+    expect(screen.queryByText('account:member:enterprise')).toBeNull();
+    expect(apiRequest).toHaveBeenCalledTimes(3);
   });
   it('does not substitute platform tenant.manage for the requested enterprise', async () => {
     const platform = { ...scope, tenantId: '', userId: 'platform-member', roles: ['system_admin'] };
@@ -112,6 +241,40 @@ describe('independent Web management credential boundary', () => {
     expect(screen.getByLabelText('草稿')).toBe(field);
     expect(field.value).toBe('尚未保存');
     expect(apiRequest).toHaveBeenCalledTimes(1);
+  });
+  it('recovers a first platform read without a cached row or a manual retry', async () => {
+    const platform = { ...scope, tenantId: '', userId: 'platform-member', roles: ['system_admin'] };
+    vi.mocked(apiRequest).mockResolvedValue({ scopes: [platform], active: platform });
+    const read = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue('示例企业');
+    function Directory() {
+      const query = useQuery({ queryKey: ['tenants'], queryFn: read, retry: false });
+      return <div>{query.data ?? query.status}</div>;
+    }
+    render(
+      <MemoryRouter>
+        <AuthContext.Provider value={auth}>
+          <ManagementCredentialBoundary scope="platform" toolbarInShell>
+            <Directory />
+          </ManagementCredentialBoundary>
+        </AuthContext.Provider>
+      </MemoryRouter>
+    );
+    await screen.findByText('error');
+    vi.useFakeTimers();
+    try {
+      act(() => {
+        reportServiceOutage();
+        vi.advanceTimersToNextTimer();
+        reportServiceReachable();
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    await screen.findByText('示例企业');
+    expect(read).toHaveBeenCalledTimes(2);
   });
   it('discards the previous enterprise cache before mounting a new deep link', async () => {
     const second = { ...scope, tenantId: 'second', userId: 'second-member' };

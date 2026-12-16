@@ -208,7 +208,7 @@ export function wordDraftBlock(
         delete format.textColor;
     }
   }
-  return {
+  const draft: DocxBlock = {
     ...block,
     text,
     runs,
@@ -217,9 +217,11 @@ export function wordDraftBlock(
     ...(format.pageBreakBefore !== undefined
       ? { pageBreakBefore: Boolean(format.pageBreakBefore) }
       : {}),
-    ...(segments ? { textSegments: segments } : {}),
-    ...(checkbox ? { checkbox } : { checkbox: undefined })
+    ...(segments ? { textSegments: segments } : {})
   };
+  if (checkbox) draft.checkbox = checkbox;
+  else delete draft.checkbox;
+  return draft;
 }
 
 /** Fold staged paragraph merges into the render baseline. Later text/style edits

@@ -15,6 +15,7 @@ import type { OutboundCredentialPort, AccountConnections } from '@keeco/identity
 export function registerLocalAccountResources(
   app: FastifyInstance,
   deps: {
+    requireActive(): void;
     links: AccountConnections;
     credentials: OutboundCredentialPort;
     actor(request: FastifyRequest): { ownerId?: string } | null;
@@ -28,6 +29,7 @@ export function registerLocalAccountResources(
     const body = mobileAccountTodoSchema.safeParse(request.body);
     if (!body.success)
       return reply.code(400).send({ error: { code: 'todo_invalid', message: '待办请求无效。' } });
+    deps.requireActive();
     const result = await requestAccountTodos(
       { ...deps, owner: async () => deps.actor(request)?.ownerId ?? null },
       body.data
@@ -47,6 +49,7 @@ export function registerLocalAccountResources(
       const owner = async () => deps.actor(request)?.ownerId ?? null;
       if (!deps.actor(request)?.ownerId)
         throw new RouteError(401, 'unauthenticated', '没有有效会话');
+      deps.requireActive();
       return { request: (command) => requestAccountResource({ ...deps, owner }, command) };
     },
     invalid: () => new RouteError(400, 'invalid_resource_request', '资源请求格式无效。'),

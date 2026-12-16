@@ -427,6 +427,51 @@ async function previousInstallation(
 }
 
 it.each(['enabled', 'disabled', 'revoked'] as const)(
+  'keeps the %s connection choice when Starweave takes over both services',
+  async (intent) => {
+    const actor = {
+      tenantId: newEntityId(),
+      subjectId: newEntityId(),
+      subjectKind: 'user' as const
+    };
+    const store = new InMemoryPluginPlatformStore();
+    const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
+    const service = await bundleStart(store, artifacts, true);
+    const bundle = await readHostBundle('starmap');
+    const prior = await readHostBundle('permission-control');
+    const original = await previousInstallation(
+      store,
+      actor,
+      artifacts,
+      { ...prior.supply, packageKey: bundle.supply.packageKey },
+      'host:' + bundle.supply.packageKey,
+      'enabled'
+    );
+    for (const key of ['@keeco/plugins/device-link', '@keeco/enterprise-link']) {
+      await previousInstallation(
+        store,
+        actor,
+        artifacts,
+        { ...bundle.supply, packageKey: key, files: [] },
+        'host:' + key,
+        key.endsWith('device-link') ? intent : 'enabled'
+      );
+    }
+    const merged = await initializeHostBundle(service, actor, bundle);
+    expect(merged.id).toBe(original.id);
+    expect(merged.desiredState).toBe(intent === 'enabled' ? 'enabled' : 'disabled');
+    expect(
+      (await service.listInstallations(actor)).map((item) => item.revision.packageKey)
+    ).toEqual([bundle.supply.packageKey]);
+    if (intent !== 'enabled') {
+      await service.setCodeApproval(actor, merged.packageId, bundle.supply.digest, true);
+      await service.enable(actor, merged.id, merged.controlVersion);
+    }
+    expect((await initializeHostBundle(service, actor, bundle)).observedState).toBe('active');
+  }
+);
+
+it.each(['enabled', 'disabled', 'revoked'] as const)(
   'synchronizes shipped content on the original %s desktop installation',
   async (intent) => {
     const root = await mkdtemp(join(tmpdir(), 'keeco-bundle-update-'));

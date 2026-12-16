@@ -1,4 +1,5 @@
 import { ChevronDown, ChevronRight, CircleDot, Info, Network, Pencil, Plus } from 'lucide-react';
+import { Button, IconButton, ListItemButton, SvgActionGroup } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import {
   topologyNodeKinds,
@@ -10,6 +11,7 @@ import {
 } from './connectionTopology';
 import { groupDirectoryMessage } from './starmapGroupDirectoryMessage';
 import { TopologyNodeIcon } from './TopologyNodeIcon';
+import { TopologyNodeStatus } from './TopologyStatus';
 import './StarmapEntityNode.css';
 
 export type Neighbor = ConnectionTopology['neighbors'][number];
@@ -113,6 +115,7 @@ export function entityHeaderHeight(data: EntityData) {
   const width = data.width - (data.open ? 122 : 10);
   return (
     (data.open ? 76 : 124) +
+    (data.edges.length ? 22 : 0) +
     extraNameHeight(
       data.node,
       data.selection?.kind === 'node' ? data.selection.id : undefined,
@@ -198,6 +201,7 @@ export function topologyNodeLabel(node: TopologyNode) {
 
 interface EntityData {
   node: TopologyNode;
+  edges: TopologyEdge[];
   current: boolean;
   open?: boolean;
   width: number;
@@ -230,11 +234,8 @@ function OwnershipEdge({
   child: TopologyNode;
   path: string;
 } & Pick<EntityData, 'selection' | 'onSelect'>) {
-  const activate = () => onSelect({ kind: 'edge', id: edge.id });
   return (
-    <g
-      role="button"
-      tabIndex={0}
+    <SvgActionGroup
       className="starmap-ownership-edge nopan nodrag"
       data-kind={edge.kind}
       data-membership-edge={edge.id}
@@ -243,16 +244,11 @@ function OwnershipEdge({
         v0: child.name,
         v1: copy(topologyRelationship(edge))
       })}
-      onClick={activate}
-      onKeyDown={(event) => {
-        if (event.key !== 'Enter' && event.key !== ' ') return;
-        event.preventDefault();
-        activate();
-      }}
+      onActivate={() => onSelect({ kind: 'edge', id: edge.id })}
     >
       <path d={path} className="starmap-edge-hit" />
       <path d={path} className="starmap-edge-ink" />
-    </g>
+    </SvgActionGroup>
   );
 }
 
@@ -325,8 +321,8 @@ function AgentCluster({
           );
         })}
       </svg>
-      <button
-        type="button"
+      <ListItemButton
+        variant="row"
         className="starmap-hub nodrag nopan"
         data-stacked={stackedLabel || undefined}
         data-orbit={members.length > 0 || undefined}
@@ -347,25 +343,22 @@ function AgentCluster({
             {node.expandable && <Disclosure size={12} aria-hidden />}
           </span>
         </span>
-      </button>
+      </ListItemButton>
       {expanded && !node.childCount && (
         <div className="starmap-cluster-empty">{groupDirectoryMessage(node)}</div>
       )}
       {edit && (
-        <button
-          type="button"
-          aria-label={copy('编辑智能体群')}
-          title={copy('编辑智能体群')}
+        <IconButton
+          label={copy('编辑智能体群')}
+          icon={<Pencil size={15} aria-hidden />}
           className="starmap-inline-action starmap-edit-group nodrag nopan"
           style={members.length ? { left: hub.x + 22, top: 2 } : undefined}
           onClick={edit}
-        >
-          <Pencil size={15} aria-hidden />
-        </button>
+        />
       )}
       {members.map(({ entry, point, width: memberWidth }) => (
-        <button
-          type="button"
+        <ListItemButton
+          variant="row"
           key={entry.node.id}
           className="starmap-member nodrag nopan"
           aria-label={topologyNodeLabel(entry.node)}
@@ -376,7 +369,7 @@ function AgentCluster({
         >
           <TopologyNodeIcon kind={entry.node.kind} size={16} />
           <span>{entry.node.name}</span>
-        </button>
+        </ListItemButton>
       ))}
     </div>
   );
@@ -409,6 +402,7 @@ export function StarmapEntityNode(data: EntityData) {
       data-entity-id={node.id}
       data-current={current || undefined}
       data-entity-kind={node.kind}
+      data-tone={data.edges.length === 1 ? data.edges[0]?.tone : undefined}
       data-open={open || undefined}
     >
       <div className="starmap-entity-header" style={{ height: entityHeaderHeight(data) - 2 }}>
@@ -417,36 +411,39 @@ export function StarmapEntityNode(data: EntityData) {
             <path d="M 41 0 V 4 Q 41 9 36 9 H 15 Q 9 9 9 15 V 18" />
           </svg>
         )}
-        <button
-          type="button"
+        <ListItemButton
+          variant="row"
           className="starmap-entity-button nodrag nopan"
           aria-label={topologyNodeLabel(node)}
+          aria-description={
+            data.edges.length ? data.edges.map((edge) => copy(edge.status)).join(' · ') : undefined
+          }
           aria-expanded={open}
           aria-pressed={selection?.kind === 'node' && selection.id === node.id}
           title={node.name}
           onClick={() => onSelect({ kind: 'node', id: node.id })}
         >
-          <span className="starmap-entity-symbol">
-            <TopologyNodeIcon kind={node.kind} size={24} />
+          <span className="starmap-entity-summary">
+            <span className="starmap-entity-symbol">
+              <TopologyNodeIcon kind={node.kind} size={24} />
+            </span>
+            <span className="starmap-entity-caption">
+              <strong>{node.name}</strong>
+              <small>
+                {[copy(kind), topologyNodeCount(node)].filter(Boolean).join(' · ')}
+                {open !== undefined && <Disclosure size={13} aria-hidden />}
+              </small>
+              {data.edges.length > 0 && <TopologyNodeStatus edges={data.edges} />}
+            </span>
           </span>
-          <span className="starmap-entity-caption">
-            <strong>{node.name}</strong>
-            <small>
-              {[copy(kind), topologyNodeCount(node)].filter(Boolean).join(' · ')}
-              {open !== undefined && <Disclosure size={13} aria-hidden />}
-            </small>
-          </span>
-        </button>
+        </ListItemButton>
         {onInspect && (
-          <button
-            type="button"
+          <IconButton
             className="starmap-inline-action nodrag nopan"
-            aria-label={copy('节点详情')}
-            title={copy('节点详情')}
+            label={copy('节点详情')}
+            icon={<Info size={17} aria-hidden />}
             onClick={() => onInspect(node)}
-          >
-            <Info size={17} aria-hidden />
-          </button>
+          />
         )}
       </div>
       {open && (
@@ -471,10 +468,15 @@ export function StarmapEntityNode(data: EntityData) {
           )}
           {create && (
             <div className="starmap-entity-footer">
-              <button type="button" onClick={create} className="starmap-create-group nodrag nopan">
-                <Plus size={16} aria-hidden />
+              <Button
+                color="primary"
+                variant="text"
+                onClick={create}
+                className="starmap-create-group nodrag nopan"
+                icon={<Plus size={16} aria-hidden />}
+              >
                 {copy('新建智能体群')}
-              </button>
+              </Button>
             </div>
           )}
         </>

@@ -3,8 +3,9 @@ type FlowgramPortDirection = 'input' | 'output';
 export interface FlowgramPortDefinition {
   type: FlowgramPortDirection;
   portID: string;
+  location?: 'top' | 'bottom';
   locationConfig: {
-    left?: number;
+    left?: number | string;
     right?: number;
     top: string;
   };
@@ -38,16 +39,23 @@ export function semanticPortID(
 export function flowgramPortDefinitions(
   nodeID: string,
   direction: FlowgramPortDirection,
-  semanticPorts: readonly string[]
+  semanticPorts: readonly string[],
+  stacked = false
 ): FlowgramPortDefinition[] {
-  return semanticPorts.map((semanticPort, index) => ({
-    type: direction,
-    portID: flowgramPortID(nodeID, direction, semanticPort),
-    locationConfig: {
-      ...(direction === 'input' ? { left: 0 } : { right: 0 }),
-      top: `${flowgramPortTopPercent(index, semanticPorts.length)}%`
-    }
-  }));
+  return semanticPorts.map((semanticPort, index): FlowgramPortDefinition => {
+    const port = { type: direction, portID: flowgramPortID(nodeID, direction, semanticPort) };
+    const position = `${flowgramPortTopPercent(index, semanticPorts.length)}%`;
+    return stacked
+      ? {
+          ...port,
+          location: direction === 'input' ? 'top' : 'bottom',
+          locationConfig: { left: position, top: direction === 'input' ? '0%' : '100%' }
+        }
+      : {
+          ...port,
+          locationConfig: { ...(direction === 'input' ? { left: 0 } : { right: 0 }), top: position }
+        };
+  });
 }
 
 export function flowgramPortTopPercent(index: number, count: number) {

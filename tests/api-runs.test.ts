@@ -1,8 +1,18 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import type { FastifyInstance } from 'fastify';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import Fastify, { type FastifyInstance } from 'fastify';
 import { configSchema } from '@keeco/config';
-import { EchoModelAdapter, type ModelClient } from '@keeco/agent-runtime';
+import { Context } from '@keeco/cordis';
+import { newEntityId } from '@keeco/ids';
+import { MonitorService } from '@keeco/monitor';
+import {
+  EchoModelAdapter,
+  type ExecutionPrincipal,
+  type ModelClient,
+  type RunRecord
+} from '@keeco/agent-runtime';
 import { buildApp } from '../apps/api/src/app.js';
+import { registerRunRoutes } from '../apps/api/src/runs.js';
+import { makeAuthority, MODEL_A, MODEL_B, PRINCIPAL, SCOPE } from './execution-binding/fixtures.js';
 
 const config = () => configSchema.parse({ logging: { level: 'silent' } });
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -49,6 +59,109 @@ async function waitForRun(
 }
 
 describe('run API', () => {
+  it.each(['desktop', 'web'])(
+    'admits only an authorized model for the owner’s active %s retry',
+    async (host) => {
+      const { service, store } = makeAuthority();
+      const ownerId = newEntityId();
+      const deviceId = newEntityId();
+      const actor = (id: string, channel: 'trusted-host' | 'loopback'): ExecutionPrincipal =>
+        host === 'desktop'
+          ? {
+              ...PRINCIPAL,
+              source: 'trusted-local',
+              localOwnerAuthentication: {
+                kind: 'local-owner',
+                ownerId: id,
+                deviceId,
+                proof: { kind: 'loopback', channel, verifiedAt: new Date().toISOString() }
+              }
+            }
+          : {
+              ...PRINCIPAL,
+              accountAuthentication: {
+                kind: 'account-session',
+                accountId: id,
+                sessionId: newEntityId()
+              }
+            };
+      const submitted = await service.submit(
+        { idempotencyKey: 'model-retry-api', prompt: 'hello', modelPreference: MODEL_A, tools: [] },
+        { principal: actor(ownerId, 'trusted-host') }
+      );
+      if (submitted.outcome !== 'created') throw new Error('expected a run');
+      const sessionId = newEntityId();
+      const attemptId = newEntityId();
+      const run: RunRecord = {
+        ...submitted.run,
+        executionKind: 'harness',
+        status: 'running',
+        sessionId,
+        runRole: 'continuation',
+        input: {
+          ...submitted.run.input,
+          sessionContext: {
+            sessionId,
+            policyRevision: 1,
+            digest: 'history',
+            sourceInputSeq: 1,
+            sections: []
+          }
+        }
+      };
+      const getRun = vi.spyOn(store, 'getRun').mockResolvedValue(run);
+      const revalidate = vi.spyOn(store, 'revalidateSessionRun').mockResolvedValue({ ok: true });
+      const retryModel = vi.fn(() => true);
+      let principal = actor(ownerId, 'loopback');
+      const server = Fastify();
+      cleanup.push(() => server.close());
+      registerRunRoutes(server, {
+        service,
+        store,
+        scope: SCOPE,
+        principalOf: () => principal,
+        monitor: new MonitorService(new Context(), { capacity: 32 }),
+        kickExecution: vi.fn(),
+        retryModel
+      });
+      const retry = (extra = {}) =>
+        server.inject({
+          method: 'POST',
+          url: `/api/v1/runs/${run.id}/retry-model`,
+          payload: { sessionId, attemptId, modelId: MODEL_B, ...extra }
+        });
+      expect((await retry({ binding: run.binding })).statusCode).toBe(400);
+      expect((await retry({ sessionId: newEntityId() })).statusCode).toBe(404);
+      getRun.mockResolvedValueOnce({ ...run, sessionId: newEntityId() });
+      expect((await retry()).statusCode).toBe(404);
+      principal = actor(newEntityId(), 'loopback');
+      expect((await retry()).statusCode).toBe(404);
+      principal = actor(ownerId, 'loopback');
+      getRun.mockResolvedValueOnce({ ...run, runRole: 'child' });
+      expect((await retry()).statusCode).toBe(409);
+      revalidate.mockResolvedValueOnce({ ok: false, reason: 'revoked', message: 'revoked' });
+      expect((await retry()).statusCode).toBe(403);
+      expect((await retry({ modelId: 'missing' })).statusCode).toBe(503);
+      getRun.mockResolvedValueOnce(run).mockResolvedValueOnce({ ...run, status: 'canceled' });
+      expect((await retry()).statusCode).toBe(409);
+      expect(retryModel).not.toHaveBeenCalled();
+      retryModel.mockReturnValueOnce(false);
+      expect((await retry()).statusCode).toBe(409);
+      expect((await retry()).json()).toEqual({ modelId: MODEL_B });
+      expect(revalidate).toHaveBeenCalledWith(run.id, sessionId);
+      expect(retryModel).toHaveBeenLastCalledWith(
+        run.id,
+        attemptId,
+        expect.objectContaining({
+          model: expect.objectContaining({ identifier: MODEL_B }),
+          tools: [],
+          principal
+        })
+      );
+      expect(run.binding?.model?.identifier).toBe(MODEL_A);
+    }
+  );
+
   it('accepts a submission, executes it and reports completion', async () => {
     const server = await app();
     const submitted = await server.inject({

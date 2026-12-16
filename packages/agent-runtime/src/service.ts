@@ -102,7 +102,7 @@ import { sessionToolEvidence } from './context-evidence.js';
 import {
   passthroughAgentContextComposer,
   sessionContextTranscript,
-  SESSION_EXECUTION_INSTRUCTIONS,
+  sessionExecutionInstructions,
   describeToolForModel,
   type AgentContextAssembly,
   type RunContextReader,
@@ -1676,7 +1676,7 @@ export class AgentRunService {
     const instructions = [
       ...(run.input.sessionContext
         ? [
-            SESSION_EXECUTION_INSTRUCTIONS,
+            sessionExecutionInstructions(run.binding),
             `Current server time (UTC): ${this.now().toISOString()}. Use this current time rather than timestamps in older conversation messages.`
           ]
         : []),
@@ -2585,6 +2585,10 @@ export class AgentRunService {
     let receipt: ExecutionReceipt;
     try {
       const prepared = await this.prepareSavedModelInput(claim, controller.signal);
+      const decideIntent =
+        !prepared && executor.kind === 'local-trusted'
+          ? this.graph?.intentForDispatch(claim.run, claim.call, controller.signal)
+          : undefined;
       receipt =
         prepared ??
         (await executor.execute(
@@ -2594,6 +2598,7 @@ export class AgentRunService {
           },
           {
             ...this.modelStreamRuntime(claim, controller.signal),
+            ...(decideIntent ? { decideIntent } : {}),
             ...(claim.command.capabilityId === 'tools.load' && claim.run.binding
               ? {
                   toolCatalog: this.toolSpecs(
