@@ -655,11 +655,16 @@ export function parseChart(
       );
   const width = Math.max(...series.map((item) => item.values.length), categories.length);
   const titleNode = elementsByNs(chartRoot, NS.chart, 'title')[0];
+  // c:autoTitleDeleted val="1" means the auto title is gone; a stale <c:title>
+  // left behind must not be drawn as the current title.
+  const autoTitleDeleted = elementsByNs(chartRoot, NS.chart, 'autoTitleDeleted')[0];
+  const titleDeleted =
+    !!autoTitleDeleted && !['0', 'false'].includes(attr(autoTitleDeleted, 'val') ?? '1');
   // A title that read the deleted range keeps only its cached text; drawing
   // that text as the current title would present stale data, so a broken
   // title reference drops the title and the chart keeps the notice instead.
   const titleBroken = brokenReference(titleNode);
-  const title = (titleBroken ? undefined : xmlText(titleNode).trim()) || undefined;
+  const title = titleDeleted || titleBroken ? undefined : xmlText(titleNode).trim() || undefined;
   const titleStyle = textStyle(titleNode, resolveColor);
   const dataLabels = parseDataLabels(host, firstSeries, resolveColor);
   const hasLabels =
