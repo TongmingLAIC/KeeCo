@@ -1012,6 +1012,9 @@ function PlanItem({
   const payload = payloadOf(item);
   const mobileDetail = !!useContext(MobileSessionActionsContext);
   const [expanded, setExpanded] = useState(mobileDetail && !live && !completedOnly);
+  // The plan's summary bar never slides backward: appending steps lowers the
+  // done/total ratio, so the rendered width holds the highest ratio seen.
+  const summaryPeakRef = useRef(0);
   if (payload.goalId)
     return (
       <section
@@ -1047,6 +1050,10 @@ function PlanItem({
     );
   const steps = payload.steps ?? [];
   const summary = planSummary(steps.map((step) => ({ content: step.text, status: step.status })));
+  if (steps.length > 0) {
+    const ratio = summary.done / steps.length;
+    if (ratio > summaryPeakRef.current) summaryPeakRef.current = ratio;
+  }
   const visibleSteps = completedOnly ? steps.filter((step) => step.status === 'completed') : steps;
   const summaryText = completedOnly ? visibleSteps.at(-1)?.text : summary.activeContent;
   const objective = payload.text ?? payload.objective ?? payload.summary;
@@ -1071,7 +1078,9 @@ function PlanItem({
         collapsedContent={
           <span className="sess-plan-summary">
             {steps.length > 0 && (!mobileDetail || steps.length > 24) && (
-              <progress aria-hidden="true" max={steps.length} value={summary.done} />
+              <span className="sess-plan-summary-bar" aria-hidden="true">
+                <i style={{ width: `${summaryPeakRef.current * 100}%` }} />
+              </span>
             )}
             {steps.length > 0 && (
               <span>
