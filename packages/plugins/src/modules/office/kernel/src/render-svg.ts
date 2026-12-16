@@ -406,7 +406,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         if (showCategoryName) parts.push(chart.categories[index] ?? '');
         if (showSeriesName) parts.push(chart.series[0]?.name ?? '');
         if (parts.length) {
-          body += `<text x="${labelX.toFixed(2)}" y="${(labelY + size * 0.35).toFixed(2)}" text-anchor="middle" font-size="${size.toFixed(2)}" font-family="${escape(family)}"${chartTextWeight(style)} fill="${colorText}">${escape(parts.join(' · '))}</text>`;
+          const separator = point?.separator ?? chart.dataLabelSeparator ?? ' · ';
+          body += `<text x="${labelX.toFixed(2)}" y="${(labelY + size * 0.35).toFixed(2)}" text-anchor="middle" font-size="${size.toFixed(2)}" font-family="${escape(family)}"${chartTextWeight(style)} fill="${colorText}">${escape(parts.join(separator))}</text>`;
         }
       }
       angle = next;

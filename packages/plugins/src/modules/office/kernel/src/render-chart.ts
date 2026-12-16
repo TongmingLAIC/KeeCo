@@ -16,6 +16,8 @@ export interface ChartPointLabel {
   showPercent?: boolean | undefined;
   showCategoryName?: boolean | undefined;
   showSeriesName?: boolean | undefined;
+  /** Separator between label parts (c:separator); " · " when unset. */
+  separator?: string | undefined;
   style?: ChartTextStyle | undefined;
 }
 
@@ -29,6 +31,8 @@ export interface DisplayChart {
   showPercent?: boolean | undefined;
   showCategoryName?: boolean | undefined;
   showSeriesName?: boolean | undefined;
+  /** Separator between data-label parts (c:dLbls/c:separator); " · " when unset. */
+  dataLabelSeparator?: string | undefined;
   showMarkers?: boolean | undefined;
   /** Line marker symbol (c:marker/c:symbol@val); 'circle' when unset. */
   markerSymbol?: string | undefined;
@@ -191,6 +195,12 @@ function labelFlag(node: XmlElement | undefined, name: string): boolean {
   return !!child && ['1', 'true'].includes(attr(child, 'val') ?? '1');
 }
 
+/** c:separator@val: the text between label parts, or undefined when unset. */
+function labelSeparator(node: XmlElement | undefined): string | undefined {
+  const child = node && directChildren(node, NS.chart, 'separator')[0];
+  return child ? (attr(child, 'val') ?? '') : undefined;
+}
+
 function parseDataLabels(
   host: XmlElement,
   firstSeries: XmlElement | undefined,
@@ -200,6 +210,7 @@ function parseDataLabels(
   showPercent: boolean;
   showCategoryName: boolean;
   showSeriesName: boolean;
+  separator: string | undefined;
   style: ChartTextStyle | undefined;
   points: Record<number, ChartPointLabel>;
 } {
@@ -213,6 +224,7 @@ function parseDataLabels(
     showCategoryName: false,
     showSeriesName: false
   };
+  let separator: string | undefined;
   let style: ChartTextStyle | undefined;
   const points: Record<number, ChartPointLabel> = {};
   for (const block of blocks) {
@@ -222,6 +234,7 @@ function parseDataLabels(
       showCategoryName: labelFlag(block, 'showCatName'),
       showSeriesName: labelFlag(block, 'showSerName')
     };
+    const blockSeparator = labelSeparator(block) ?? separator;
     const blockStyle = textStyle(directChildren(block, NS.chart, 'txPr')[0], resolveColor) ?? style;
     const entries = directChildren(block, NS.chart, 'dLbl');
     if (!entries.length) {
@@ -229,11 +242,13 @@ function parseDataLabels(
       global.showPercent ||= defaults.showPercent;
       global.showCategoryName ||= defaults.showCategoryName;
       global.showSeriesName ||= defaults.showSeriesName;
+      separator = blockSeparator;
       style = blockStyle;
     }
     for (const entry of entries) {
       const index = Number(attr(directChildren(entry, NS.chart, 'idx')[0] ?? entry, 'val'));
       if (!Number.isInteger(index) || index < 0) continue;
+      const entrySeparator = labelSeparator(entry) ?? blockSeparator;
       points[index] = {
         showValues: hasLabelFlag(entry, 'showVal')
           ? labelFlag(entry, 'showVal')
@@ -247,6 +262,7 @@ function parseDataLabels(
         showSeriesName: hasLabelFlag(entry, 'showSerName')
           ? labelFlag(entry, 'showSerName')
           : defaults.showSeriesName,
+        ...(entrySeparator !== undefined ? { separator: entrySeparator } : {}),
         style: textStyle(directChildren(entry, NS.chart, 'txPr')[0], resolveColor) ?? blockStyle
       };
     }
@@ -256,8 +272,9 @@ function parseDataLabels(
     global.showPercent ||= point.showPercent === true;
     global.showCategoryName ||= point.showCategoryName === true;
     global.showSeriesName ||= point.showSeriesName === true;
+    separator ??= point.separator;
   }
-  return { ...global, style, points };
+  return { ...global, separator, style, points };
 }
 
 function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['series'] {
@@ -508,6 +525,7 @@ export function parseChart(
     showPercent,
     showCategoryName: dataLabels.showCategoryName,
     showSeriesName: dataLabels.showSeriesName,
+    dataLabelSeparator: dataLabels.separator,
     showMarkers: kind === 'line' ? markerEnabled && markerSymbolEnabled : undefined,
     markerSymbol: kind === 'line' && markerSymbolName ? markerSymbolName : undefined,
     markerSizePt: kind === 'line' ? markerSize : undefined,
