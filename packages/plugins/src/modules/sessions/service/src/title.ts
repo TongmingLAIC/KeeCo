@@ -30,7 +30,9 @@ const AUTOMATIC_DEFAULTS = new Set([
 
 function oneLineTitle(text: string, maxRunes: number): string {
   const title = text
-    .split(/[\s\p{Cc}\p{Cf}]/u)
+    // Format characters become spaces, except ZWJ and ZWNJ, which are part of
+    // an emoji sequence or a word and must not be turned into a break.
+    .split(/(?:(?![\u200C\u200D])[\s\p{Cc}\p{Cf}])/u)
     .filter((field) => field !== '')
     .join(' ')
     .trim();
