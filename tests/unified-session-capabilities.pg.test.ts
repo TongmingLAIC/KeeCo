@@ -180,11 +180,11 @@ it.skipIf(!existsSync(configPath))(
       expect(await store.beginRelease(workerFirst, new Date())).toBe(true);
       expect(await store.released(workerFirst, new Date())).toBe(true);
       // Role is part of the durable identity, not a per-boot choice: even a
-      // RELEASED owner cannot be re-claimed under the other role — the upsert
-      // only advances a released row whose role matches the request.
+      // RELEASED owner cannot be re-claimed under the other role. Both stores
+      // judge the role before the state, so the refusal names the role rule.
       await expect(
         store.claim(scope, revision.publicationId, 'worker-node-a', new Date(), 60_000, 'api')
-      ).rejects.toThrow('Composition owner still holds resources');
+      ).rejects.toThrow(/role/i);
       const workerReclaimed = await claimOwner('worker-node-a', 'worker');
       expect(workerReclaimed.fence).toBe(workerFirst.fence + 1);
       expect(await store.ready(workerReclaimed, new Date())).toBe(true);

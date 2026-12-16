@@ -178,7 +178,10 @@ it.skipIf(!existsSync(configPath))(
       expect(heads).toHaveLength(257);
       expect(heads.every((head) => head.version === 1)).toBe(true);
       expect(heads[0]).toEqual(await documents.readRevisionMetadata(actor, 'head-1', 1));
-      expect(documentQueries.mock.calls[0]![0]).not.toMatch(/\bcontent\b/);
+      // The head read measures the inline bytes in the database; it never selects them.
+      expect(
+        String(documentQueries.mock.calls[0]![0]).replaceAll('length(r.content)', '')
+      ).not.toMatch(/\bcontent\b/);
       for (const denied of [
         { tenantId: 'other', userId: 'owner' },
         { tenantId: 'tenant', userId: 'other' }

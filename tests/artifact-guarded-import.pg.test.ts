@@ -57,11 +57,11 @@ it.each(['artifact', 'deployment'] as const)(
         namespace
       );
       void second.catch(() => {});
+      // The isolated engine polls the key instead of waiting inside one
+      // statement: its session is idle between tries, whose text names the key.
       await vi.waitFor(async () => {
-        const wait = await other.query('SELECT wait_event FROM pg_stat_activity WHERE pid=$1', [
-          pid
-        ]);
-        expect(wait.rows[0]?.wait_event).toBe('advisory');
+        const wait = await other.query('SELECT query FROM pg_stat_activity WHERE pid=$1', [pid]);
+        expect(String(wait.rows[0]?.query)).toContain('pg_try_advisory_lock');
       });
       await expect(
         new SqlArtifactMetaStore(postgresEngine(other), postgresIsolatedEngine(other)).coordinate(

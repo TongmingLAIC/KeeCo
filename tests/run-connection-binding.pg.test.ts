@@ -64,7 +64,7 @@ test('pins one connection across PostgreSQL hosts and refuses a claimant whose l
         let waiting = false;
         while (Date.now() < deadline) {
           const locks = await pool.query(`SELECT 1 FROM pg_stat_activity WHERE pid<>pg_backend_pid()
-            AND wait_event_type='Lock' AND query LIKE 'UPDATE agent_runs SET status = status WHERE id =%'
+            AND wait_event_type='Lock' AND query LIKE 'UPDATE agent_attempts SET status = status WHERE id =%'
             AND query_start > clock_timestamp()-interval '5 seconds'`);
           if (locks.rowCount) {
             waiting = true;
