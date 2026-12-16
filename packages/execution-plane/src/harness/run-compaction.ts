@@ -50,6 +50,7 @@ import {
 import { codingResultView } from '../coding-current-run-context.js';
 import { hasToolResultFailure } from '../tool-result-preview.js';
 import { nativeResultText } from './tool-content.js';
+import { shortenToolResultText } from './tool-result-excerpt.js';
 
 export interface NativeRunCompaction {
   (input: {
@@ -432,7 +433,7 @@ function shortenedToolResult(message: Message): Message {
       block.type === 'text' && block.text.length > 4_096
         ? {
             ...block,
-            text: `${block.text.slice(0, 2_000)}\n…[${block.text.length - 3_000} characters omitted]…\n${block.text.slice(-1_000)}`
+            text: shortenToolResultText(block.text)
           }
         : block
     )
