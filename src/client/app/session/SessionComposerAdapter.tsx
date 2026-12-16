@@ -3503,6 +3503,7 @@ export default function SessionComposerAdapter({
                   <OfficeComparisonTracking
                     key={trackingOwner}
                     ownerKey={trackingOwner}
+                    previewOpen={officePreviewOpen}
                     references={documentReferences}
                     disabled={session.submitting || locked || documentDraftScope !== operationScope}
                     canStage={

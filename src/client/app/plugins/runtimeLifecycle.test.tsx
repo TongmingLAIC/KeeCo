@@ -17,11 +17,86 @@ import type { ClientModuleDescriptor } from './clientModules';
 import { Context } from '@keeco/cordis';
 import { pluginMemberViewKey } from '@keeco/shared/pluginUI/members';
 import PermissionActivityRoute from '../permissions/PermissionActivityRoute';
+import { useSessionExtensions } from '../session/useSessionExtensions';
+import type { SessionItemView } from '../session/types';
+import * as api from '@keeco/shared/api/client';
 
 const permissionActivity = vi.hoisted(() => ({ loaded: false }));
 vi.mock(import('@keeco/plugins/permission-control/client/activity'), async (original) => {
   permissionActivity.loaded = true;
   return original();
+});
+
+it('loads Office writes only for a matching tool call or a restored writing tab', async () => {
+  const runtime = createApplicationUI({
+    bindings: [{ pluginKey: 'keeco.office', version: '0.1.0', active: true, generation: 'one' }]
+  });
+  await runtime.ready;
+  const read = vi.spyOn(api, 'apiRequest').mockResolvedValue({ writes: [] });
+  const call = (tool: string, identity: string, status = 'running'): SessionItemView => ({
+    sessionId: 'alpha',
+    itemId: 'call',
+    kind: 'call',
+    parentItemId: null,
+    revision: 1,
+    throughCursor: '1',
+    audience: 'members',
+    payload: { kind: 'tool', tool, status, activity: { source: 'call', identity } }
+  });
+  function Host({
+    sessionId,
+    item,
+    restore
+  }: {
+    sessionId: string;
+    item?: SessionItemView;
+    restore: boolean;
+  }) {
+    const ui = useSessionExtensions({
+      scopeKey: sessionId,
+      sessionId,
+      items: item ? { call: item } : {},
+      workspace: {
+        active: null,
+        tabs: restore
+          ? [{ key: 'old', kind: 'plugin', pluginKey: 'keeco.office', view: 'write:run:doc' }]
+          : [],
+        open() {},
+        hideIfActive() {},
+        closeMany() {}
+      }
+    });
+    return ui.surface;
+  }
+  const tree = (item?: SessionItemView, sessionId = 'alpha', restore = false) => (
+    <UISurfaceProvider value={runtime.registry}>
+      <Host sessionId={sessionId} item={item} restore={restore} />
+    </UISurfaceProvider>
+  );
+  const view = render(tree());
+  try {
+    expect(
+      runtime.registry.core.snapshot().some((entry) => entry.name === 'application.runtime')
+    ).toBe(false);
+    view.rerender(tree(call('files.write', 'create')));
+    view.rerender(tree(call('office.use', 'inspect')));
+    view.rerender(tree(call('office.use', 'create', 'waiting')));
+    view.rerender(tree(call('office.create', 'office.create', 'succeeded')));
+    expect(read).not.toHaveBeenCalled();
+    const writing = call('office.use', 'compose');
+    view.rerender(tree(writing));
+    await waitFor(() => expect(read).toHaveBeenCalledOnce());
+    expect(read).toHaveBeenCalledWith('/api/v1/office/writes/alpha', expect.anything());
+    view.rerender(tree(writing, 'beta'));
+    expect(read).toHaveBeenCalledOnce();
+    view.rerender(tree(undefined, 'beta', true));
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    expect(read).toHaveBeenLastCalledWith('/api/v1/office/writes/beta', expect.anything());
+  } finally {
+    view.unmount();
+    read.mockRestore();
+    await runtime.dispose();
+  }
 });
 
 it('loads root runtime contributions without placing a pending item in the application layout', async () => {

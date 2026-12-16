@@ -222,6 +222,12 @@ export function SlotOutlet<N extends SlotName>({
   const handle = registry.hostSlots[name];
   if (!handle || (handle.scope === 'session' && !('sessionId' in owner && owner.sessionId)))
     return fallback;
+  // Installed clients receive their own call receipts through session.call only.
+  const propsFor = (bundledPluginKey?: string) => {
+    if (!silent || bundledPluginKey) return owner;
+    const { scopeKey, sessionId, workspace } = owner as SessionExtensionOwner;
+    return { scopeKey, sessionId, workspace };
+  };
   let bindings: readonly (Binding | TypedBinding)[];
   try {
     bindings = registry.core
@@ -253,7 +259,7 @@ export function SlotOutlet<N extends SlotName>({
           }
           const matches = entry.value.matches as ((props: object) => boolean) | undefined;
           try {
-            return !matches || matches(owner);
+            return !matches || matches(propsFor(entry.source?.bundledPluginKey));
           } catch (error) {
             if (!silent) throw error;
             console.error('Session extension matching failed', error);
@@ -294,7 +300,7 @@ export function SlotOutlet<N extends SlotName>({
         <Surface
           key={`${binding.generation}:${occurrence}`}
           binding={binding}
-          props={owner}
+          props={propsFor('source' in binding ? binding.source.bundledPluginKey : undefined)}
           background={background}
           silent={silent}
           layout={layout}

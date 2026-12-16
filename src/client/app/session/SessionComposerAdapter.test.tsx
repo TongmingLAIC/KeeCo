@@ -3305,6 +3305,8 @@ it('prepares a watch review without sending it or granting write access to the l
   });
   const submit = okSubmit();
   renderDocumentComposer(hookWith(submit));
+  expect(listWatches).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('打开协作文档'));
   fireEvent.click(await screen.findByText('1 组文档待复核'));
   fireEvent.click(await screen.findByText('按原位置放入只读草稿'));
   expect((screen.getByLabelText('message') as HTMLInputElement).value).toContain('只读复核');

@@ -9,19 +9,9 @@ import {
 } from '@keeco/office';
 import type { SqliteDatabase } from '@keeco/storage';
 import { defineTable, sqliteEngine, type StorageEngine } from '@keeco/storage/driver';
+import { officeWriteOperations } from './write-operations.js';
 
-const documentWrites = new Set<Operation>([
-  'create',
-  'compose',
-  'transact',
-  'confirm',
-  'undo',
-  'redo',
-  'applybrand',
-  'startgeneration',
-  'generatepage',
-  'updateoutline'
-]);
+const documentWrites = new Set<Operation>(officeWriteOperations);
 const formats = new Set(['docx', 'pptx', 'xlsx']);
 const active = (status: RunStatus | null) =>
   status === 'pending' || status === 'running' || status === 'canceling';

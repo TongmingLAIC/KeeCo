@@ -71,21 +71,30 @@ function Locations({
   );
 }
 
-export function OfficeComparisonTracking({
-  ownerKey,
-  references,
-  disabled,
-  canStage,
-  onStage,
-  onFocus
-}: {
+type TrackingProps = {
   ownerKey: string;
   references: Reference[];
   disabled?: boolean;
   canStage: boolean;
   onStage: (references: Reference[]) => void;
   onFocus: (selection: Reference['selection']) => void;
-}) {
+};
+
+export function OfficeComparisonTracking({
+  previewOpen,
+  ...props
+}: TrackingProps & { previewOpen: boolean }) {
+  return previewOpen || props.references.length ? <TrackingPanel {...props} /> : null;
+}
+
+function TrackingPanel({
+  ownerKey,
+  references,
+  disabled,
+  canStage,
+  onStage,
+  onFocus
+}: TrackingProps) {
   useInterfaceLanguage();
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -114,7 +123,7 @@ export function OfficeComparisonTracking({
     setOpen(false);
     onFocus(selection);
   };
-  if (!open && !comparing && !tracking.data?.items?.length) return null;
+  if (!open && !comparing && !tracking.data?.items?.length && !tracking.isError) return null;
   return (
     <div className="office-watch">
       <Button
@@ -154,7 +163,7 @@ export function OfficeComparisonTracking({
           <div className="office-watch-intro">
             <p>
               {copy(
-                'KeeCo 在前台时每 30 秒检查一次版本，重新打开时补查。只记录引用位置和版本，不会自动调用模型或修改文件。'
+                '预览文档或在草稿中引用文档时，KeeCo 每 30 秒在前台检查一次版本。只记录引用位置和版本，不会自动调用模型或修改文件。'
               )}
             </p>
             <Button

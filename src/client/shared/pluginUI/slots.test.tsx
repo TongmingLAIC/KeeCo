@@ -287,6 +287,36 @@ it('aborts the old occurrence and resets component state when the host changes p
   await fiber.dispose();
 });
 
+it('keeps session activity private during installed extension matching and rendering', async () => {
+  const root = new Context();
+  const registry = new UISurfaceRegistry(root);
+  const matches = vi.fn(() => true);
+  registry.registerSlot(
+    root,
+    { installationId: 'one', moduleId: 'example', version: '1.0.0', generation: 'first' },
+    { name: 'session.extensions', id: 'extension', matches },
+    async () =>
+      ({ sessionId, toolActivity, hasWorkspaceView }) => (
+        <span>{toolActivity || hasWorkspaceView ? 'unexpected activity' : sessionId}</span>
+      )
+  );
+  render(
+    <UISurfaceProvider value={registry}>
+      <SlotOutlet
+        name="session.extensions"
+        owner={{
+          scopeKey: 'owner',
+          sessionId: 'session',
+          toolActivity: () => 'call',
+          hasWorkspaceView: () => true
+        }}
+      />
+    </UISurfaceProvider>
+  );
+  await screen.findByText('session');
+  expect(matches).toHaveBeenCalledWith({ scopeKey: 'owner', sessionId: 'session' });
+});
+
 it.each(['session.call', 'session.call.status'] as const)(
   'passes a %s receipt only to its installation before invoking match predicates',
   async (name) => {

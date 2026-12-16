@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { OfficeComparisonWatch, SessionDocumentReference } from '@keeco/contracts';
 import { OfficeComparisonTracking } from './OfficeComparisonTracking';
-import { comparisonEndpoint, OfficeComparisonFeed } from './comparisonFeed';
+import { comparisonEndpoint } from './comparisonFeed';
 import { comparisonStatus, trackingReferences } from './comparisonTracking';
 import { extendComparison, officeDraftReferences } from './officeAgentContext';
 
@@ -12,9 +12,6 @@ vi.mock('@keeco/shared/api/client', async (original) => ({
   ...(await original<typeof import('@keeco/shared/api/client')>()),
   apiGet: read,
   apiRequest: write
-}));
-vi.mock('@keeco/shared/auth', () => ({
-  useAuth: () => ({ status: 'authenticated', user: { accountId: 'owner', tenantId: 'tenant' } })
 }));
 
 const references: SessionDocumentReference[] = [
@@ -61,12 +58,16 @@ const watch: OfficeComparisonWatch = {
 const ownerKey = JSON.stringify(['account', 'tenant', 'owner']);
 const stage = vi.fn();
 
-function panel(entries: SessionDocumentReference[] = [], canStage = true) {
+function panel(
+  entries: SessionDocumentReference[] = [],
+  { canStage = true, previewOpen = false } = {}
+) {
   const client = new QueryClient();
-  return render(
+  const view = (open: boolean) => (
     <QueryClientProvider client={client}>
       <OfficeComparisonTracking
         ownerKey={ownerKey}
+        previewOpen={open}
         references={entries}
         canStage={canStage}
         onStage={stage}
@@ -74,6 +75,8 @@ function panel(entries: SessionDocumentReference[] = [], canStage = true) {
       />
     </QueryClientProvider>
   );
+  const { rerender } = render(view(previewOpen));
+  return (open: boolean) => rerender(view(open));
 }
 
 beforeEach(() => {
@@ -86,14 +89,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it('checks active watches on the Office runtime cadence and stops when disposed', async () => {
+it('does not check watches in plain chat and polls only while a document is open', async () => {
   vi.useFakeTimers();
-  const client = new QueryClient();
-  const feed = render(
-    <QueryClientProvider client={client}>
-      <OfficeComparisonFeed />
-    </QueryClientProvider>
-  );
+  const setPreviewOpen = panel();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(read).not.toHaveBeenCalled();
+  setPreviewOpen(true);
   await act(async () => {
     await vi.advanceTimersByTimeAsync(29_999);
   });
@@ -106,7 +107,7 @@ it('checks active watches on the Office runtime cadence and stops when disposed'
     await vi.advanceTimersByTimeAsync(1);
   });
   expect(read).toHaveBeenCalledTimes(2);
-  feed.unmount();
+  setPreviewOpen(false);
   await vi.advanceTimersByTimeAsync(60_000);
   expect(read).toHaveBeenCalledTimes(2);
   expect(write).not.toHaveBeenCalled();
@@ -131,7 +132,7 @@ it('starts tracking only after confirmation and removes notes, excerpts and atta
       },
       references[1]!
     ],
-    false
+    { canStage: false }
   );
   fireEvent.click(screen.getByText('持续跟踪'));
   const start = await screen.findByText('开始跟踪');
@@ -147,7 +148,7 @@ it('starts tracking only after confirmation and removes notes, excerpts and atta
 });
 
 it('stages current ranges only on request and keeps them read-only even after adding a selection', async () => {
-  panel();
+  panel([], { previewOpen: true });
   fireEvent.click(await screen.findByText('1 组文档待复核'));
   await screen.findByText('v1 → v3');
   expect(stage).not.toHaveBeenCalled();
@@ -167,7 +168,7 @@ it('stages current ranges only on request and keeps them read-only even after ad
 });
 
 it('advances only confirmed heads and refuses an automatic change to a draft', async () => {
-  panel([], false);
+  panel([], { canStage: false, previewOpen: true });
   fireEvent.click(await screen.findByText('1 组文档待复核'));
   expect((await screen.findByText('按原位置放入只读草稿')).closest('button')?.disabled).toBe(true);
   const ack = screen.getByText('标记已复核');
@@ -187,7 +188,7 @@ it('advances only confirmed heads and refuses an automatic change to a draft', a
 it('offers an explicit range update for the same files, preserving their roles', async () => {
   const next = comparisonStatus(watch)!.latest;
   next[0]!.selection.cell = 'E5';
-  panel(next, false);
+  panel(next, { canStage: false });
   fireEvent.click(await screen.findByText('1 组文档待复核'));
   await screen.findByText(/D2/);
   expect(screen.getByText(/E5/)).toBeTruthy();
@@ -205,7 +206,7 @@ it('offers an explicit range update for the same files, preserving their roles',
 });
 
 it('hides all locations when access is lost and allows stopping without reading the files', async () => {
-  panel();
+  panel([], { previewOpen: true });
   const open = await screen.findByText('1 组文档待复核');
   let finish!: () => void;
   read.mockReturnValueOnce(

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useState, useSyncExternalStore } from 'react';
 import { SlotSignalContext } from '@keeco/client-ui';
@@ -9,7 +9,7 @@ import {
   SessionContributions
 } from '@keeco/shared/pluginUI/sessionExtensions';
 import { PluginWorkspaceSurface, type PluginWorkspaceTab } from '@keeco/shared/pluginUI/workspace';
-import { OfficeUse, officePollDelay } from './OfficeUse';
+import { OfficeUse } from './OfficeUse';
 import { invokeOffice } from './api/office';
 
 vi.mock('@keeco/shared/api/client', () => ({ apiRequest: vi.fn() }));
@@ -20,9 +20,11 @@ vi.mock('./OfficePreview', () => ({
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.useRealTimers();
 });
 
 it('opens once for the first saved revision, then refreshes content and style in place', async () => {
+  vi.useFakeTimers({ toFake: ['performance', 'requestAnimationFrame', 'cancelAnimationFrame'] });
   const owner = { scopeKey: 'scope', sessionId: 'session' };
   const bus = new SessionContributions(owner);
   const attach = vi.fn();
@@ -55,7 +57,7 @@ it('opens once for the first saved revision, then refreshes content and style in
       }
     };
   });
-  function Fixture() {
+  function Fixture({ activity }: { activity: string }) {
     const [tab, setTab] = useState<PluginWorkspaceTab>();
     const contributions = useSyncExternalStore(bus.subscribe, bus.snapshot);
     return (
@@ -64,6 +66,7 @@ it('opens once for the first saved revision, then refreshes content and style in
           <ContributionContext.Provider value={bus}>
             <OfficeUse
               {...owner}
+              toolActivity={() => activity}
               workspace={{
                 active: tab?.key ?? null,
                 open: setTab,
@@ -85,7 +88,7 @@ it('opens once for the first saved revision, then refreshes content and style in
       </>
     );
   }
-  render(<Fixture />);
+  const view = render(<Fixture activity="first" />);
   const initial = await screen.findByText('完成');
   expect(screen.getByRole('status').textContent).toContain('智能体接管中');
   expect(screen.getByRole('status').textContent).toContain('正在写入 · 只读');
@@ -120,7 +123,10 @@ it('opens once for the first saved revision, then refreshes content and style in
   expect(screen.getByText('完成')).toBeTruthy();
   showNext();
   expect(await screen.findByText('完成第')).toBeTruthy();
-  const after = await screen.findByText('完成第一轮验收');
+  act(() => {
+    vi.advanceTimersByTime(250);
+  });
+  const after = screen.getByText('完成第一轮验收');
   expect(window.getComputedStyle(after).fontWeight).toBe('700');
   expect(screen.getByRole('region', { name: write.name })).toBe(viewer);
   expect(attach).toHaveBeenCalledExactlyOnceWith(
@@ -139,6 +145,7 @@ it('opens once for the first saved revision, then refreshes content and style in
     version: 1,
     status: 'writing'
   };
+  view.rerender(<Fixture activity="second" />);
   await waitFor(
     () =>
       expect(attach).toHaveBeenLastCalledWith(
@@ -150,22 +157,50 @@ it('opens once for the first saved revision, then refreshes content and style in
   expect(screen.getByRole('region', { name: write.name })).toBe(viewer);
 });
 
-it('keeps the fast cadence for real writes and backs off while the session is idle', () => {
-  const base = { documentId: 'doc', runId: 'run', startedAt: 0, name: 'a.docx', version: 1 };
-  const writing = [{ ...base, status: 'writing' as const }];
-  const finished = [{ ...base, status: 'finished' as const }];
-  // A streaming write still refreshes as fast as before.
-  expect(officePollDelay(writing, 0)).toBe(200);
-  // A session with documents keeps the previous idle cadence.
-  expect(officePollDelay(finished, 0)).toBe(850);
-  expect(officePollDelay(finished, 7)).toBe(850);
-  // No documents: the first miss keeps the cadence, then it steps down and caps.
-  expect(officePollDelay([], 0)).toBe(850);
-  expect(officePollDelay([], 1)).toBe(850);
-  expect(officePollDelay([], 2)).toBe(2000);
-  expect(officePollDelay([], 3)).toBe(5000);
-  expect(officePollDelay([], 99)).toBe(5000);
-  // A write that appears again resets the back-off.
-  expect(officePollDelay(writing, 99)).toBe(200);
-  expect(officePollDelay(finished, 99)).toBe(850);
+it('stays dormant until a write, stops on settlement and refreshes only for new activity', async () => {
+  vi.useFakeTimers();
+  const owner = { scopeKey: 'scope', sessionId: 'session' };
+  const write = { documentId: 'doc', runId: 'run', startedAt: 0, name: 'a.docx', version: 1 };
+  vi.mocked(apiRequest)
+    .mockResolvedValueOnce({ writes: [{ ...write, status: 'writing' }] })
+    .mockResolvedValueOnce({ writes: [{ ...write, status: 'finished' }] })
+    .mockResolvedValue({ writes: [] });
+  const advance = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  const view = render(<OfficeUse {...owner} />);
+  await advance(30_000);
+  expect(apiRequest).not.toHaveBeenCalled();
+
+  const active = <OfficeUse {...owner} toolActivity={() => 'write'} />;
+  view.rerender(active);
+  await advance(199);
+  expect(apiRequest).toHaveBeenCalledOnce();
+  await advance(1);
+  expect(apiRequest).toHaveBeenCalledTimes(2);
+  fireEvent(document, new Event('visibilitychange'));
+  await advance(30_000);
+  expect(apiRequest).toHaveBeenCalledTimes(2);
+  view.rerender(<OfficeUse {...owner} toolActivity={() => 'next'} />);
+  await advance(30_000);
+  expect(apiRequest).toHaveBeenCalledTimes(3);
+});
+
+it('recovers an interrupted write after backoff and stays idle after completion', async () => {
+  vi.useFakeTimers();
+  const write = { documentId: 'doc', runId: 'run', startedAt: 0, name: 'a.docx', version: 1 };
+  const read = vi.mocked(apiRequest);
+  read.mockResolvedValueOnce({ writes: [{ ...write, status: 'writing' }] });
+  read.mockRejectedValue(new Error('offline'));
+  render(<OfficeUse scopeKey="scope" sessionId="session" toolActivity={() => 'write'} />);
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  const attempts = read.mock.calls.length;
+  await act(() => vi.advanceTimersByTimeAsync(30_000));
+  expect(read).toHaveBeenCalledTimes(attempts + 1);
+  read.mockResolvedValue({ writes: [{ ...write, status: 'finished' }] });
+  fireEvent(window, new Event('online'));
+  await act(() => vi.advanceTimersByTimeAsync(60_000));
+  fireEvent(window, new Event('online'));
+  expect(read).toHaveBeenCalledTimes(attempts + 2);
 });

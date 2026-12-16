@@ -15,13 +15,43 @@ import {
   reportServiceReachable,
   setServiceProbe
 } from './serviceAvailability';
-import { classifyAuthChallenge, markSessionAbsent, requestAuthChallenge } from './session';
+import {
+  classifyAuthChallenge,
+  getSessionFlag,
+  getSessionGeneration,
+  markSessionAbsent,
+  requestAuthChallenge
+} from './session';
 import { getActiveTenantScope } from './tenantScope';
 import { fetchReadWithRecovery } from './readRecovery';
 import { handleMobileNativeApiRequest } from './mobileNativeTransport';
 import { withRequestDeadline } from './requestDeadline';
 
 export const TENANT_CONTEXT_QUERY = 'tenantId';
+const SESSION_PROBE = '/api/center/v1/me';
+
+let sessionCheck: { generation: number; expired: Promise<boolean> } | undefined;
+
+/** Resource credentials can fail independently of the signed-in account. */
+function confirmSessionExpiry(generation: number): Promise<boolean> {
+  if (sessionCheck?.generation === generation) return sessionCheck.expired;
+  const expired = withRequestDeadline(undefined, 5_000, async (signal) => {
+    const response = await apiResponse(SESSION_PROBE, {
+      method: 'GET',
+      tolerate401: true,
+      inheritTenantScope: false,
+      signal
+    });
+    void response.body?.cancel().catch(() => {});
+    return response.status === 401;
+  })
+    .catch(() => false)
+    .finally(() => {
+      if (sessionCheck?.generation === generation) sessionCheck = undefined;
+    });
+  sessionCheck = { generation, expired };
+  return expired;
+}
 
 let localSessionRecovery: Promise<Response> | undefined;
 function restoreLocalSession(mode: string | null): Promise<Response> {
@@ -212,6 +242,7 @@ function shouldHideResponseBody(status: number, body: unknown): boolean {
 
 /** Issue an authenticated API request while leaving the response body available for streaming. */
 export async function apiResponse(path: string, options: RequestOptions = {}): Promise<Response> {
+  const generation = getSessionGeneration();
   // Destructure EVERY internal option (not only fetch-shaped ones): whatever
   // crosses into `rest` is spread verbatim into RequestInit, and stray
   // `unauthenticated`/`method` fields would become phantom fetch options.
@@ -290,10 +321,7 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
   if (nativeResponse) {
     if (await isMobileRuntimeOutage(nativeResponse)) reportServiceOutage();
     else reportServiceReachable();
-    // Same 401 observation as the fetch path: an honest 401 from the trusted
-    // host (no live session) must mark the session absent and surface the
-    // auth challenge exactly like the web backend would, never bypass it.
-    await observeUnauthorized(nativeResponse, { tolerate401, unauthenticated });
+    await observeUnauthorized(nativeResponse, options, generation, false);
     return nativeResponse;
   }
 
@@ -326,13 +354,15 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
   }
 
   let res: Response;
+  let localSessionRequired: boolean;
   try {
     res = recoverRead
       ? await fetchReadWithRecovery(requestURL, init)
       : await observedFetch(requestURL, init);
+    localSessionRequired =
+      res.status === 401 && res.headers.get('x-keeco-local-session') === 'required';
     if (
-      res.status === 401 &&
-      res.headers.get('x-keeco-local-session') === 'required' &&
+      localSessionRequired &&
       !unauthenticated &&
       !tolerate401 &&
       path !== '/api/v1/auth/local-default' &&
@@ -364,17 +394,23 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
     if (failure?.error?.code === 'management_session_required')
       window.dispatchEvent(new Event(MANAGEMENT_SESSION_EXPIRED));
   }
-  await observeUnauthorized(res, { tolerate401, unauthenticated });
+  const sessionProbe = method === 'GET' && requestURL === SESSION_PROBE;
+  await observeUnauthorized(res, options, generation, !localSessionRequired && !sessionProbe);
   return res;
 }
 
 async function observeUnauthorized(
   res: Response,
-  options: Pick<RequestOptions, 'tolerate401' | 'unauthenticated'>
+  options: RequestOptions,
+  generation: number,
+  needsProbe: boolean
 ): Promise<void> {
   if (res.status !== 401 || options.tolerate401 || options.unauthenticated) return;
   const parsed = await parseBody(res.clone());
-  if (isMissingTenantContext(parsed)) return;
+  if (isMissingTenantContext(parsed) || generation !== getSessionGeneration()) return;
+  if (needsProbe && getSessionFlag()) {
+    if (!(await confirmSessionExpiry(generation)) || generation !== getSessionGeneration()) return;
+  }
   const reason = classifyAuthChallenge();
   markSessionAbsent();
   requestAuthChallenge(reason);

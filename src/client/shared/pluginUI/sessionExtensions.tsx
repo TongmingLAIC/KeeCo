@@ -15,6 +15,10 @@ import type { PluginWorkspaceHost } from './workspace';
 export interface SessionExtensionOwner {
   scopeKey: string;
   sessionId?: string;
+  openedAt?: number;
+  /** A change key for matching tool calls, without exposing arguments or results. */
+  toolActivity?: (matches: (tool: string, operation?: string) => boolean) => string | undefined;
+  hasWorkspaceView?: (pluginKey: string, prefix: string) => boolean;
   workspace?: PluginWorkspaceHost;
 }
 declare module '@keeco/client-ui' {
@@ -25,6 +29,7 @@ declare module '@keeco/client-ui' {
 
 export class SessionContributions {
   constructor(readonly owner: Pick<SessionExtensionOwner, 'scopeKey' | 'sessionId'>) {}
+  readonly openedAt = Date.now();
   private entries = new Map<object, SessionUIContribution>();
   private listeners = new Set<() => void>();
   private value: readonly SessionUIContribution[] = [];

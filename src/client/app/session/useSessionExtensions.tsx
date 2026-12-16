@@ -1,26 +1,31 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
 import { composeSessionUI } from '@keeco/shared/pluginUI/session';
+import { record } from '@keeco/shared/pluginUI/callValues';
 import {
   ContributionContext,
   SessionContributions
 } from '@keeco/shared/pluginUI/sessionExtensions';
 import type { PluginWorkspaceHost } from '@keeco/shared/pluginUI/workspace';
+import type { SessionItemView } from './types';
 
 type Workspace = PluginWorkspaceHost & {
   tabs: readonly { key: string; kind: string; pluginKey?: string; view?: string }[];
   closeMany(keys: string[]): void;
 };
 
-/** Host supplies only scope and workspace operations. Plugins own state and UI. */
 export function useSessionExtensions({
   scopeKey,
   sessionId,
+  items,
+  liveRunId,
   workspace,
   enabled = true
 }: {
   scopeKey: string;
   sessionId?: string;
+  items?: Record<string, SessionItemView>;
+  liveRunId?: string;
   workspace?: Workspace;
   enabled?: boolean;
 }) {
@@ -33,6 +38,38 @@ export function useSessionExtensions({
   const latest = useRef({ scopeKey, sessionId, workspace, enabled });
   latest.current = { scopeKey, sessionId, workspace, enabled };
   const active = workspace?.active;
+  const pluginTabs = workspace?.tabs.some((tab) => tab.kind === 'plugin')
+    ? workspace.tabs
+    : undefined;
+  const calls = useMemo(() => {
+    if (!sessionId || !items || !enabled) return [];
+    return Object.values(items).flatMap((item) => {
+      if (item.sessionId !== sessionId || item.kind !== 'call') return [];
+      const call = record(item.payload);
+      const activity = record(call?.activity);
+      if (
+        !call ||
+        typeof call.tool !== 'string' ||
+        !['running', 'succeeded', 'completed', 'ok'].includes(String(call.status)) ||
+        call.externalActivity ||
+        (call.kind && call.kind !== 'tool') ||
+        (activity && activity.source !== 'call')
+      )
+        return [];
+      const at = Date.parse(String(call.settledAt ?? call.timelineAt));
+      if (
+        call.status !== 'running' &&
+        !(liveRunId && call.runId === liveRunId) &&
+        !(at >= store.openedAt)
+      )
+        return [];
+      const operation =
+        typeof activity?.identity === 'string' && activity.identity !== call.tool
+          ? activity.identity
+          : undefined;
+      return [{ tool: call.tool, operation, key: [item.itemId, item.revision] }];
+    });
+  }, [enabled, sessionId, items, liveRunId, store]);
   // Stable host operations prevent contribution publication from remounting plugins.
   const surface = useMemo(
     () =>
@@ -43,6 +80,22 @@ export function useSessionExtensions({
             owner={{
               scopeKey,
               sessionId,
+              openedAt: store.openedAt,
+              toolActivity: (matches) => {
+                const keys = calls
+                  .filter(({ tool, operation }) => matches(tool, operation))
+                  .map(({ key }) => key);
+                return keys.length ? JSON.stringify(keys) : undefined;
+              },
+              hasWorkspaceView: (pluginKey, prefix) =>
+                Boolean(
+                  pluginTabs?.some(
+                    (tab) =>
+                      tab.kind === 'plugin' &&
+                      tab.pluginKey === pluginKey &&
+                      tab.view?.startsWith(prefix)
+                  )
+                ),
               workspace:
                 active === undefined
                   ? undefined
@@ -77,7 +130,7 @@ export function useSessionExtensions({
           />
         </ContributionContext.Provider>
       ) : null,
-    [store, scopeKey, sessionId, active, enabled]
+    [store, scopeKey, sessionId, active, enabled, calls, pluginTabs]
   );
   const previous = useRef({ store, views: ui.workspace });
   useEffect(() => {

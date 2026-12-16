@@ -524,6 +524,11 @@
       "types": "./dist/modules/office/portable.d.ts",
       "import": "./dist/releases/documents/dist/portable.mjs"
     },
+    "./documents/write-operations": {
+      "types": "./src/modules/office/write-operations.ts",
+      "browser": "./src/modules/office/write-operations.ts",
+      "import": "./dist/modules/office/write-operations.js"
+    },
     "./directory/personal-repository": {
       "types": "./dist/modules/directory/personal-repository.d.ts",
       "default": "./dist/modules/directory/personal-repository.js"

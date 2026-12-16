@@ -5,9 +5,8 @@
  * The session token itself is delivered as an HttpOnly, Secure, SameSite=Strict
  * cookie set by the backend at login. It is NOT readable by JS (and thus not
  * exfiltrable by XSS) and is attached to every request automatically via
- * credentials:'include'. This module tracks only a boolean `hasSession` flag in
- * memory so the AuthProvider can decide whether to bootstrap /me; the flag is
- * re-derived from /me (or a login event) and does not itself grant anything.
+ * credentials:'include'. The in-memory flag is re-derived from /me or a login
+ * event and does not itself grant anything.
  *
  * A non-secret session hint is persisted so a later 401 can distinguish
  * "never signed in" from "had a session that expired".
@@ -16,6 +15,7 @@
 const SESSION_HINT_KEY = 'tlaic.sessionHint';
 
 let hasSession = false;
+let generation = 0;
 const peerSession =
   typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined'
     ? new BroadcastChannel('keeco-session-presence')
@@ -30,6 +30,11 @@ export type AuthChallengeReason = 'missing' | 'expired';
 
 export function getSessionFlag(): boolean {
   return hasSession;
+}
+
+/** Even a second login with the same presence flag supersedes earlier requests. */
+export function getSessionGeneration(): number {
+  return generation;
 }
 
 export function hasSessionHint(): boolean {
@@ -94,6 +99,7 @@ export function onSessionChange(fn: Listener): () => void {
 }
 
 function notifyListeners(peer = false): void {
+  generation++;
   listeners.forEach((fn) => fn(peer));
 }
 

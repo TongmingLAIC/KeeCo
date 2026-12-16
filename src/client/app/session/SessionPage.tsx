@@ -472,8 +472,10 @@ function SessionPageContent({
   const contributionUI = useSessionExtensions({
     scopeKey: workspaceScope,
     sessionId: sessionId ?? undefined,
+    items: session.state.session?.id === sessionId ? session.state.items : undefined,
+    liveRunId: liveRootRunId(session.state),
     workspace: tabs,
-    enabled: !remoteSession && session.state.connection !== 'revoked'
+    enabled: !!user && !remoteSession && session.state.connection !== 'revoked'
   });
   useInteractionTabs({
     sessionId: sessionId ?? undefined,

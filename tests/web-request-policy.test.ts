@@ -19,6 +19,8 @@ describe('request policy', () => {
     expect(PROTECTED_API_PREFIXES.length).toBeGreaterThan(100);
     for (const prefix of PROTECTED_API_PREFIXES) expect(prefix.startsWith('/')).toBe(true);
     expect(PROTECTED_API_PREFIXES).toContain('/api/v1/sessions');
+    expect(PROTECTED_API_PREFIXES).toContain('/api/v1/office');
+    expect(PROTECTED_API_PREFIXES).toContain('/api/v1/runtime-plugins');
     expect(PROTECTED_API_PREFIXES).toContain('/api/v1/runs');
     expect(PROTECTED_API_PREFIXES).toContain('/api/v1/models');
     expect(PROTECTED_API_PREFIXES).not.toContain('/api/v1/auth');
