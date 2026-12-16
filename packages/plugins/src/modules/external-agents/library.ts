@@ -1,4 +1,5 @@
 import { NativeHistoryCollector, nativeMessageText } from './native-history.js';
+import { nativeDisplayText } from './native-display-text.js';
 import { constants } from 'node:fs';
 import { lstat, open, readdir, realpath } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative, sep } from 'node:path';
@@ -12,16 +13,13 @@ import type {
 
 const LIMIT = 500;
 const EDGE_BYTES = 64 * 1024;
-// eslint-disable-next-line no-control-regex -- Strip native metadata control characters before display.
-const DISPLAY_CONTROL = /[\u0000-\u001f\u007f]/g;
 // eslint-disable-next-line no-control-regex -- Reject control characters in native paths.
 const PATH_CONTROL = /[\u0000-\u001f]/;
 type Row = Record<string, unknown>;
 type MetadataRows = { sessions: Row[]; projects: Row[]; truncated?: boolean };
 
 function text(value: unknown, limit: number): string {
-  if (typeof value !== 'string') return '';
-  return value.slice(0, limit).replace(DISPLAY_CONTROL, ' ').trim();
+  return nativeDisplayText(value, limit);
 }
 function projectPath(value: unknown): string | null {
   return typeof value === 'string' &&
