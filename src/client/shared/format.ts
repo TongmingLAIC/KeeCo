@@ -129,9 +129,22 @@ export function formatTokenWindow(tokens: string | number | null | undefined): s
     return parsed === null ? raw : formatTokenWindow(parsed);
   }
   if (!tokens || tokens <= 0 || !Number.isSafeInteger(tokens)) return '-';
-  if (tokens >= 1_000_000) return `${Number((tokens / 1_000_000).toFixed(1))}M`;
-  if (tokens >= 1000) return `${Math.round(tokens / 1000)}K`;
-  return `${tokens}`;
+  const steps: ReadonlyArray<readonly [number, string]> = [
+    [1_000, 'K'],
+    [1_000_000, 'M'],
+    [1_000_000_000, 'B']
+  ];
+  const rounded = (value: number, unit: number): number =>
+    unit >= 1_000_000 ? Number((value / unit).toFixed(1)) : Math.round(value / unit);
+  let size = 1;
+  let label = '';
+  for (const [next, nextLabel] of steps) {
+    if (tokens < next && rounded(tokens, size) < 1000) break;
+    size = next;
+    label = nextLabel;
+  }
+  if (!label) return `${tokens}`;
+  return `${rounded(tokens, size)}${label}`;
 }
 
 export function parseTokenWindow(value: string | number | null | undefined): number | null {
