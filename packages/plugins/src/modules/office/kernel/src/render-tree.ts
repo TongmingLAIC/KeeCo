@@ -1767,14 +1767,18 @@ function parseTable(
   const lastColumnIndex = scaledColumns.length - 1;
   const rows: DisplayTable['rows'] = [];
   let offsetY = y;
+  // Precompute each row's height so a vertically merged cell (rowSpan) can sum
+  // the rows it spans into one tall cell, matching PowerPoint.
+  const rowHeights = rowNodes.map((node) => Math.max(1, px(Number(attr(node, 'h') ?? '0'))));
   for (const [rowIndex, rowNode] of rowNodes.entries()) {
-    const rowHeight = Math.max(1, px(Number(attr(rowNode, 'h') ?? '0')));
+    const rowHeight = rowHeights[rowIndex]!;
     const cells: DisplayTableCell[] = [];
     let offsetX = x;
     const cellNodes = directChildren(rowNode, NS.drawing, 'tc');
     for (let index = 0; index < cellNodes.length; index += 1) {
       const cell = cellNodes[index]!;
       const span = Math.max(1, Number(attr(cell, 'gridSpan') ?? '1'));
+      const rowSpan = Math.max(1, Number(attr(cell, 'rowSpan') ?? '1'));
       const merged =
         ['1', 'true'].includes(attr(cell, 'hMerge') ?? '') ||
         ['1', 'true'].includes(attr(cell, 'vMerge') ?? '');
@@ -1832,11 +1836,16 @@ function parseTable(
           const value = cellProperties && attr(cellProperties, name);
           return value !== undefined && value !== '' ? px(Number(value)) : undefined;
         };
+        // A vertically merged cell spans its own row plus the following
+        // rowSpan-1 rows; the covered rows' vMerge cells are skipped below.
+        const cellHeight = rowHeights
+          .slice(rowIndex, rowIndex + rowSpan)
+          .reduce((sum, item) => sum + item, 0);
         cells.push({
           x: offsetX,
           y: offsetY,
           width: cellWidth,
-          height: rowHeight,
+          height: cellHeight,
           fill: css(childColor(fillNode, theme)) ?? regionFill,
           stroke: border ? css(childColor(border, theme)) : undefined,
           anchor:
