@@ -5940,7 +5940,12 @@ export function OfficeSheetEditor({
   const columnWidth = (column: number) =>
     Math.max(
       40,
-      (sheetWindow.sheet?.columnWidths?.[columnName(columnStart + column)] ?? 8.54) * 7 + 5
+      (sheetWindow.sheet?.columnWidths?.[columnName(columnStart + column)] ??
+        sheetWindow.sheet?.defaultColumnWidth ??
+        sheet?.defaultColumnWidth ??
+        8.54) *
+        7 +
+        5
     );
   const columnLeft = new Map<number, number>();
   let leftCursor = hideHeaders ? 0 : 44;

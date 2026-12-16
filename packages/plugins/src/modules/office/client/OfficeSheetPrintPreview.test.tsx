@@ -113,6 +113,22 @@ it('sizes printed columns and rows by their stored widths and heights', () => {
   expect(zeroRow.style.height).toBe('0pt');
 });
 
+it('sizes a column by sheetFormatPr@defaultColWidth when it has no stored width', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeSheetPrintPreview
+      sheet={{ ...sheet, defaultColumnWidth: 12 } as XlsxSheet}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const cols = dialog.querySelectorAll('colgroup col');
+  // 12 * 7 + 5 = 89px; A is the first data column after the row-number gutter.
+  expect((cols[1] as HTMLElement).style.width).toBe('89px');
+});
+
 it('prints a cell with its Excel table style banding and header emphasis', () => {
   const onClose = vi.fn();
   const tabled = {
