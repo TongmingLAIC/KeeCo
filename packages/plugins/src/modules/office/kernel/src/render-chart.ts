@@ -69,6 +69,10 @@ export interface DisplayChart {
   /** Line marker size in points (c:marker/c:size@val); 4px when unset. */
   markerSizePt?: number | undefined;
   background?: string | undefined;
+  /** c:chartSpace/c:spPr/a:ln: the chart-area outline colour. */
+  areaBorder?: string | undefined;
+  /** c:chartSpace/c:spPr/a:ln@w: the chart-area outline width in points. */
+  areaBorderWidth?: number | undefined;
   ink?: string | undefined;
   pointColors?: Record<number, string>;
   /** c:explosion on a pie/doughnut slice (c:dPt/c:explosion), as a percent of
@@ -846,6 +850,8 @@ export function parseChart(
     if (index && explosion !== undefined) pointExplosion[Number(attr(index, 'val'))] = explosion;
   }
   const props = directChildren(chartRoot, NS.chart, 'spPr')[0];
+  // c:chartSpace/c:spPr/a:ln outlines the whole chart area.
+  const areaLine = lineStyle(props, resolveColor);
   const textProps = directChildren(chartRoot, NS.chart, 'txPr')[0];
   // c:plotArea/c:spPr fills/outlines the inner plotting rectangle, distinct from
   // the chart-area fill on c:chartSpace/c:spPr.
@@ -969,6 +975,8 @@ export function parseChart(
     legendOverlay: legendOverlayValue(legendNode),
     legendPosition: legendNode ? legendPositionValue(legendNode) : undefined,
     background: props && resolveColor?.(directChildren(props, NS.drawing, 'solidFill')[0]),
+    ...(areaLine.color ? { areaBorder: areaLine.color } : {}),
+    ...(areaLine.width ? { areaBorderWidth: areaLine.width } : {}),
     ink: chartTextStyle?.color,
     legendStyle,
     ...(legendFill ? { legendFill } : {}),

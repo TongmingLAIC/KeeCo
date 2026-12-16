@@ -322,6 +322,11 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     : 0;
   const hasArea =
     !!chart.background && chart.background !== 'none' && chart.background !== 'transparent';
+  // c:chartSpace/c:spPr/a:ln outlines the whole chart area; it draws even when
+  // the area has no fill of its own.
+  const areaStroke = chart.areaBorder
+    ? ` stroke="${chart.areaBorder}" stroke-width="${(((chart.areaBorderWidth ?? 1) * 4) / 3).toFixed(2)}"`
+    : '';
   let body = '';
   let areaSuffix = '';
   if (hasArea) {
@@ -329,12 +334,14 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       body +=
         `<defs><clipPath id="${areaId}-clip"><rect x="${item.x}" y="${item.y}" width="${item.width}" height="${item.height}" rx="${areaRadius}"/></clipPath>` +
         `<filter id="${areaId}-shadow" x="-10%" y="-10%" width="120%" height="125%"><feDropShadow dx="0" dy="1" stdDeviation="3" flood-color="#0F172A" flood-opacity="0.10"/></filter></defs>` +
-        `<rect x="${item.x}" y="${item.y}" width="${item.width}" height="${item.height}" rx="${areaRadius}" fill="${chart.background}" stroke="#E2E8F0" stroke-width="0.5" filter="url(#${areaId}-shadow)"/>` +
+        `<rect x="${item.x}" y="${item.y}" width="${item.width}" height="${item.height}" rx="${areaRadius}" fill="${chart.background}" stroke="${chart.areaBorder ?? '#E2E8F0'}" stroke-width="${chart.areaBorder ? (((chart.areaBorderWidth ?? 1) * 4) / 3).toFixed(2) : '0.5'}" filter="url(#${areaId}-shadow)"/>` +
         `<g clip-path="url(#${areaId}-clip)">`;
       areaSuffix = '</g>';
     } else {
-      body += `<rect x="${item.x}" y="${item.y}" width="${item.width}" height="${item.height}" fill="${chart.background}"/>`;
+      body += `<rect x="${item.x}" y="${item.y}" width="${item.width}" height="${item.height}" fill="${chart.background}"${areaStroke}/>`;
     }
+  } else if (chart.areaBorder) {
+    body += `<rect x="${item.x}" y="${item.y}" width="${item.width}" height="${item.height}" fill="none"${areaStroke}/>`;
   }
   // The plot-area fill/outline paints the inner rectangle the marks sit on,
   // behind the gridlines and bars.
