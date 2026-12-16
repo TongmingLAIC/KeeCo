@@ -799,9 +799,9 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           : `<polyline points="${pointString}" fill="none" stroke="${series.color}" stroke-width="${seriesWidth.toFixed(2)}"${seriesDash}${lineOpacity} stroke-linejoin="round" stroke-linecap="round"/>`;
       });
       if (stacked && chart.kind === 'area') previousAreaPoints = points;
-      if (chart.kind === 'line') {
-        // A line's data labels sit above each real point; a blank in gap/span
-        // mode has no point to label.
+      if (chart.kind === 'line' || chart.kind === 'area') {
+        // A line/area's data labels sit above each real point; a blank in
+        // gap/span mode has no point to label.
         points.forEach((point, index) => {
           if (!keepBlank && blankSet.has(index)) return;
           const label = cartesianLabel(series, index, series.values[index] ?? 0);
