@@ -237,7 +237,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     chart.valueAxis?.formatCode,
     chart.categoryAxisTitle,
     chart.valueAxisTitle,
-    chart.hiddenLegendSeries
+    chart.hiddenLegendSeries,
+    chart.legendOverlay === true
   );
   const x = item.x + geometry.left,
     y = item.y + geometry.top;
