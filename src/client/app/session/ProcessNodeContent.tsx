@@ -3,6 +3,7 @@ import { Check, CircleAlert, CircleHelp, Clock3, Loader2, Pause } from 'lucide-r
 import type { ConversationNode } from '@keeco/session/conversation';
 import type { SessionProcess } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { formatContextBytes } from './context-bytes';
 import './conversation.css';
 
 export function processStatusLabel(status: SessionProcess['status']): string {
@@ -27,8 +28,6 @@ const icons = {
   cancelled: Pause,
   unknown: CircleHelp
 };
-
-const kilobytes = (bytes: number) => `${Math.max(1, Math.round(bytes / 1024))} KB`;
 
 /** Context reductions report sizes and outcome as data, so every language reads them. */
 function contextCompactionCopy(payload: unknown): { title: string; note?: string } | null {
@@ -58,8 +57,8 @@ function contextCompactionCopy(payload: unknown): { title: string; note?: string
     title:
       before !== undefined && after !== undefined
         ? interfaceCopy('已整理上下文（{{before}} → {{after}}）', {
-            before: kilobytes(before),
-            after: kilobytes(after)
+            before: formatContextBytes(before),
+            after: formatContextBytes(after)
           })
         : interfaceCopy('已整理上下文'),
     ...(facts.trigger === 'overflow'
