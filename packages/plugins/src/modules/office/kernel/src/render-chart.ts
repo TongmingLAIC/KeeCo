@@ -162,11 +162,29 @@ function xmlText(node: XmlElement | undefined): string {
   return out;
 }
 
+/** A cache omits the points for blank cells but keeps each surviving point's
+ *  `idx`; reading the list positionally would shift later values onto the wrong
+ *  category. Place every point at its idx and pad the gaps with an empty value. */
 function cacheValues(host: XmlElement | undefined, tag: 'v'): string[] {
   if (!host) return [];
-  return elementsByNs(host, NS.chart, 'pt').map((point) =>
-    xmlText(directChildren(point, NS.chart, tag)[0])
-  );
+  const points = elementsByNs(host, NS.chart, 'pt');
+  const indexed = points.map((point) => {
+    const raw = attr(point, 'idx');
+    const index = raw === undefined ? NaN : Number(raw);
+    return { index: Number.isInteger(index) && index >= 0 ? index : undefined, point };
+  });
+  const countNode = directChildren(host, NS.chart, 'ptCount')[0];
+  const declared = Number(countNode && attr(countNode, 'val'));
+  const declaredSize = Number.isInteger(declared) && declared >= 0 ? declared : 0;
+  const highest = indexed.reduce((max, item) => Math.max(max, (item.index ?? 0) + 1), 0);
+  const size = Math.min(10000, Math.max(declaredSize, highest));
+  if (size === 0) return [];
+  const values = new Array<string>(size).fill('');
+  indexed.forEach((item, position) => {
+    const index = item.index ?? position;
+    if (index < size) values[index] = xmlText(directChildren(item.point, NS.chart, tag)[0]);
+  });
+  return values;
 }
 
 function numberValue(node: XmlElement | undefined): number | undefined {
