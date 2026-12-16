@@ -527,7 +527,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       }
       const seriesWidth = ((series.width ?? 2.5) * 4) / 3;
       const seriesDash = series.dash ? ` stroke-dasharray="${series.dash}"` : '';
-      body += `<polyline points="${pointString}" fill="none" stroke="${series.color}" stroke-width="${seriesWidth.toFixed(2)}"${seriesDash} stroke-linejoin="round" stroke-linecap="round"/>`;
+      const lineOpacity = series.alpha !== undefined ? ` opacity="${series.alpha.toFixed(3)}"` : '';
+      body += `<polyline points="${pointString}" fill="none" stroke="${series.color}" stroke-width="${seriesWidth.toFixed(2)}"${seriesDash}${lineOpacity} stroke-linejoin="round" stroke-linecap="round"/>`;
       if (chart.kind === 'line' && chart.showMarkers !== false) {
         // Default diameter 8px (the renderer's long-standing r=4 circle).
         const markerSize = chart.markerSizePt !== undefined ? (chart.markerSizePt * 4) / 3 : 8;
