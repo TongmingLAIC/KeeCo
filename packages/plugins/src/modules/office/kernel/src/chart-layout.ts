@@ -136,7 +136,8 @@ export function chartLayout(
   axisFormat?: string | undefined,
   categoryAxisTitle?: string | undefined,
   valueAxisTitle?: string | undefined,
-  hiddenLegendSeries: number[] = []
+  hiddenLegendSeries: number[] = [],
+  legendOverlay = false
 ) {
   const axisPt = text.axis?.fontSizePt ?? 10;
   const categoryPt = text.category?.fontSizePt ?? 10;
@@ -211,7 +212,8 @@ export function chartLayout(
   // The legend band reserves room below the plot (its default) or above it,
   // never both. Circular charts keep their single-line band as before.
   const legendLineTotal = legends.length * legendLineHeight;
-  const legendReserve = circular ? legendLineTotal : legendLineTotal * 2;
+  // An overlaid legend floats over the plot, so it reserves no band.
+  const legendReserve = legendOverlay ? 0 : circular ? legendLineTotal : legendLineTotal * 2;
   const legendOnTop = legendPosition === 'top';
   const top = topBase + (legendOnTop ? legendReserve : 0);
   let bottom = 0;
@@ -223,9 +225,13 @@ export function chartLayout(
   // and left of them on a bar chart; only the column band adds to the bottom.
   if (kind === 'column') bottom += categoryTitleSpace;
   bottom += legendOnTop ? 0 : legendReserve;
+  // An overlaid legend still sits at its band position but does not shift the
+  // plot: it is drawn just inside the plot's bottom edge.
   const legendTop = legendOnTop
     ? topBase + legendLineHeight
-    : height - legendReserve + (circular ? 0 : legendLineHeight);
+    : legendOverlay
+      ? height - legendLineTotal + legendLineHeight
+      : height - legendReserve + (circular ? 0 : legendLineHeight);
   const plotHeight = height - top - bottom,
     plotWidth = width - left - right;
   const groupSize = (kind === 'bar' ? plotHeight : plotWidth) / Math.max(1, categories.length);

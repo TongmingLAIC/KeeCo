@@ -70,6 +70,9 @@ export interface DisplayChart {
   showLegend?: boolean;
   /** Series indices hidden from the legend by c:legendEntry/c:delete. */
   hiddenLegendSeries?: number[] | undefined;
+  /** c:legend/c:overlay val="1": the legend floats over the plot instead of
+   *  reserving a band, so the plot keeps its full height. */
+  legendOverlay?: boolean | undefined;
   /** c:legendPos: where the legend band sits. The renderer lays out the top and
    *  bottom bands; left/right and the absent default keep the bottom band. */
   legendPosition?: ChartLegendPosition | undefined;
@@ -276,6 +279,12 @@ function valueAxisFormat(axis: XmlElement | undefined): string | undefined {
 function axisReversed(scaling: XmlElement | undefined): boolean {
   const node = scaling && directChildren(scaling, NS.chart, 'orientation')[0];
   return node ? attr(node, 'val') === 'maxMin' : false;
+}
+
+/** c:legend/c:overlay val="1" floats the legend over the plot. */
+function legendOverlayValue(legend: XmlElement | undefined): boolean | undefined {
+  const node = legend && directChildren(legend, NS.chart, 'overlay')[0];
+  return node ? !['0', 'false'].includes(attr(node, 'val') ?? '1') : undefined;
 }
 
 /** c:legend/c:legendEntry/c:delete val="1" hides that series from the legend;
@@ -807,6 +816,7 @@ export function parseChart(
     highlightCategory: emphasis ? categories[Number(attr(emphasis, 'val'))] : undefined,
     showLegend: elementsByNs(chartRoot, NS.chart, 'legend').length > 0,
     hiddenLegendSeries: hiddenLegendEntries(legendNode),
+    legendOverlay: legendOverlayValue(legendNode),
     legendPosition: legendNode ? legendPositionValue(legendNode) : undefined,
     background: props && resolveColor?.(directChildren(props, NS.drawing, 'solidFill')[0]),
     ink: chartTextStyle?.color,
