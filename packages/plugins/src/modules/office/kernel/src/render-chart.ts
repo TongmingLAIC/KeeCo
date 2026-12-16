@@ -30,6 +30,9 @@ export interface DisplayChart {
   /** c:varyColors: colour each point from the palette instead of the series.
    *  Absent keeps each chart kind's default (bar/column no, pie/doughnut yes). */
   varyColors?: boolean | undefined;
+  /** c:grouping: clustered (default) bars sit side by side, stacked bars share
+   *  one column per category, percentStacked normalises each category to 100. */
+  grouping?: 'clustered' | 'stacked' | 'percentStacked' | 'standard' | undefined;
   showValues?: boolean | undefined;
   showPercent?: boolean | undefined;
   showCategoryName?: boolean | undefined;
@@ -177,6 +180,20 @@ function varyColorsValue(host: XmlElement): boolean | undefined {
   const node = directChildren(host, NS.chart, 'varyColors')[0];
   if (!node) return undefined;
   return !['0', 'false'].includes(attr(node, 'val') ?? '1');
+}
+
+/** c:grouping, the series arrangement for bar/column/line/area charts. */
+function groupingValue(
+  host: XmlElement
+): 'clustered' | 'stacked' | 'percentStacked' | 'standard' | undefined {
+  const node = directChildren(host, NS.chart, 'grouping')[0];
+  if (!node) return undefined;
+  const value = attr(node, 'val');
+  return value === 'clustered' || value === 'stacked' || value === 'percentStacked'
+    ? value
+    : value === 'standard'
+      ? 'standard'
+      : undefined;
 }
 
 function colorValue(node: XmlElement | undefined, resolveColor?: ResolveColor): string | undefined {
@@ -591,6 +608,7 @@ export function parseChart(
     categoryAxisLabelsVisible,
     roundedCorners,
     varyColors: varyColorsValue(host),
+    grouping: groupingValue(host),
     gapWidth: numberValue(directChildren(host, NS.chart, 'gapWidth')[0]),
     overlap: numberValue(directChildren(host, NS.chart, 'overlap')[0]),
     borderColor: kind === 'pie' || kind === 'doughnut' ? border.color : undefined,

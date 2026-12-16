@@ -164,13 +164,43 @@ function markerShape(
 
 function renderChart(item: DisplayItem, chart: DisplayChart): string {
   const ink = chart.ink ?? '#272727';
+  // Bar/column/area charts can stack their series. percentStacked normalises
+  // each category to 100, so its axis runs 0–100 and every segment is a share
+  // of the category total; stacked sums the raw values and the axis spans the
+  // per-category positive and negative sums.
+  const stacked =
+    (chart.kind === 'bar' || chart.kind === 'column' || chart.kind === 'area') &&
+    (chart.grouping === 'stacked' || chart.grouping === 'percentStacked');
+  const percentStacked = stacked && chart.grouping === 'percentStacked';
+  const categoryTotal = (index: number) => {
+    const total = chart.series.reduce(
+      (sum, series) => sum + Math.abs(series.values[index] ?? 0),
+      0
+    );
+    return total || 1;
+  };
+  const stackValue = (series: DisplayChart['series'][number], index: number) => {
+    const raw = series.values[index] ?? 0;
+    return percentStacked ? (Math.abs(raw) / categoryTotal(index)) * 100 : raw;
+  };
+  const axisValues = stacked
+    ? percentStacked
+      ? [0, 100]
+      : chart.categories.flatMap((_label, index) => {
+          let positive = 0;
+          let negative = 0;
+          for (const series of chart.series) {
+            const value = series.values[index] ?? 0;
+            if (value >= 0) positive += value;
+            else negative += value;
+          }
+          return [0, positive, negative];
+        })
+    : chart.series.flatMap((series) => series.values);
   const axisScale =
     chart.kind === 'pie' || chart.kind === 'doughnut'
       ? undefined
-      : chartAxisScale(
-          chart.series.flatMap((series) => series.values),
-          chart.valueAxis
-        );
+      : chartAxisScale(axisValues, chart.valueAxis);
   const anyValueLabels =
     chart.showValues === true ||
     Object.values(chart.pointLabels ?? {}).some((point) => point.showValues === true);
@@ -388,7 +418,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     if (bottomVisible) body += bottomLine;
   }
   const valueLabel = (
-    value: number,
+    value: number | string,
     px: number,
     py: number,
     anchor: string,
@@ -479,28 +509,46 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   const seriesCount = Math.max(1, chart.series.length);
   const gap = Math.max(0, chart.gapWidth ?? 150) / 100;
   const overlap = chart.overlap ?? 0;
-  const groupFactor = Math.max(0.1, seriesCount - overlap / 100 + gap);
+  // A stacked category fills one bar slot (its series share the slot); a
+  // clustered category splits the slot across its series.
+  const groupFactor = stacked
+    ? Math.max(0.1, 1 + gap)
+    : Math.max(0.1, seriesCount - overlap / 100 + gap);
   // Broken-reference series never draw, not even as zeros: their cached
   // values are a historical snapshot, and the notice speaks for them.
   const drawable = chart.series.filter((series) => series.broken !== true);
   if (chart.kind === 'bar') {
     const slot = h / groups;
     const barH = slot / groupFactor;
-    const groupHeight = barH * (seriesCount - overlap / 100);
+    const groupHeight = barH * (stacked ? 1 : seriesCount - overlap / 100);
     chart.categories.forEach((_label, index) => {
       const groupTop = y + index * slot + (slot - groupHeight) / 2;
+      // Running start offsets along the value axis, one accumulator per sign so
+      // positive segments stack rightward and negative segments leftward.
+      let positiveBase = 0;
+      let negativeBase = 0;
       drawable.forEach((series, seriesIndex) => {
-        const value = series.values[index] ?? 0;
-        const end = x + fraction(value) * w;
-        const width = Math.abs(end - zeroX);
-        const top = groupTop + seriesIndex * barH * (1 - overlap / 100);
+        const value = stacked ? stackValue(series, index) : (series.values[index] ?? 0);
+        const startValue = stacked ? (value >= 0 ? positiveBase : negativeBase) : 0;
+        const endValue = stacked ? startValue + value : value;
+        if (stacked) {
+          if (value >= 0) positiveBase += value;
+          else negativeBase += value;
+        }
+        const start = x + fraction(startValue) * w;
+        const end = x + fraction(endValue) * w;
+        const width = Math.abs(end - start);
+        const left = Math.min(start, end);
+        const top = stacked ? groupTop : groupTop + seriesIndex * barH * (1 - overlap / 100);
         const barOpacity =
           series.alpha !== undefined ? ` opacity="${series.alpha.toFixed(3)}"` : '';
-        body += `<rect x="${Math.min(end, zeroX).toFixed(2)}" y="${top.toFixed(2)}" width="${width.toFixed(2)}" height="${barH.toFixed(2)}" fill="${(seriesIndex === 0 && (chart.pointColors?.[index] ?? chartPointColor(chart, index))) || series.color}"${barOpacity}/>`;
+        body += `<rect x="${left.toFixed(2)}" y="${top.toFixed(2)}" width="${width.toFixed(2)}" height="${barH.toFixed(2)}" fill="${(seriesIndex === 0 && (chart.pointColors?.[index] ?? chartPointColor(chart, index))) || series.color}"${barOpacity}/>`;
         const point = chart.pointLabels?.[index];
         if (point ? point.showValues === true : chart.showValues === true) {
+          const raw = series.values[index] ?? 0;
+          const label = percentStacked ? `${Math.round(value)}%` : String(raw);
           body += valueLabel(
-            value,
+            label,
             end + (value < 0 ? -3 : 3),
             top + barH / 2 + geometry.dataPx * 0.35,
             value < 0 ? 'end' : 'start',
@@ -513,11 +561,23 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   }
   const slot = w / groups;
   if (chart.kind === 'line' || chart.kind === 'area') {
+    // A stacked area accumulates each series on top of the previous ones, so a
+    // series' plotted height is the running sum through its category. Keep the
+    // previous series' points to close each band down onto it.
+    const areaBases = new Array<number>(groups).fill(0);
+    let previousAreaPoints: Array<{ x: number; y: number }> = [];
     drawable.forEach((series) => {
-      const points = series.values.map((value, index) => ({
-        x: x + slot * (index + 0.5),
-        y: y + h - fraction(value) * h
-      }));
+      const points = series.values.map((raw, index) => {
+        if (!stacked || chart.kind !== 'area') {
+          return { x: x + slot * (index + 0.5), y: y + h - fraction(raw) * h };
+        }
+        const base = areaBases[index] ?? 0;
+        const top = base + stackValue(series, index);
+        areaBases[index] = top;
+        return { x: x + slot * (index + 0.5), y: y + h - fraction(top) * h };
+      });
+      const stackBand =
+        stacked && chart.kind === 'area' && previousAreaPoints.length === points.length;
       const pointString = points
         .map((point) => `${point.x.toFixed(2)},${point.y.toFixed(2)}`)
         .join(' ');
@@ -548,8 +608,16 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       if (chart.kind === 'area') {
         // a:alpha on the series fill sets the opacity; 0.35 is the default.
         const areaOpacity = (series.alpha ?? 0.35).toFixed(3);
-        body += `<polygon points="${(x + slot / 2).toFixed(2)},${zeroY.toFixed(2)} ${pointString} ${(x + w - slot / 2).toFixed(2)},${zeroY.toFixed(2)}" fill="${series.color}" opacity="${areaOpacity}"/>`;
+        const band = stackBand
+          ? `${pointString} ${previousAreaPoints
+              .slice()
+              .reverse()
+              .map((point) => `${point.x.toFixed(2)},${point.y.toFixed(2)}`)
+              .join(' ')}`
+          : `${(x + slot / 2).toFixed(2)},${zeroY.toFixed(2)} ${pointString} ${(x + w - slot / 2).toFixed(2)},${zeroY.toFixed(2)}`;
+        body += `<polygon points="${band}" fill="${series.color}" opacity="${areaOpacity}"/>`;
       }
+      if (stacked && chart.kind === 'area') previousAreaPoints = points;
       const seriesWidth = ((series.width ?? 2.5) * 4) / 3;
       const seriesDash = series.dash ? ` stroke-dasharray="${series.dash}"` : '';
       const lineOpacity = series.alpha !== undefined ? ` opacity="${series.alpha.toFixed(3)}"` : '';
@@ -567,20 +635,33 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     return body + areaSuffix;
   }
   const barW = slot / groupFactor;
-  const groupWidth = barW * (seriesCount - overlap / 100);
+  const groupWidth = barW * (stacked ? 1 : seriesCount - overlap / 100);
   chart.categories.forEach((_label, index) => {
     const groupLeft = x + index * slot + (slot - groupWidth) / 2;
+    // Running baselines along the value axis (upward for positive segments,
+    // downward for negative) so a stacked column grows one segment at a time.
+    let positiveBase = 0;
+    let negativeBase = 0;
     drawable.forEach((series, seriesIndex) => {
-      const value = series.values[index] ?? 0;
-      const end = y + h * (1 - fraction(value));
-      const height = Math.abs(end - zeroY);
-      const left = groupLeft + seriesIndex * barW * (1 - overlap / 100);
+      const value = stacked ? stackValue(series, index) : (series.values[index] ?? 0);
+      const startValue = stacked ? (value >= 0 ? positiveBase : negativeBase) : 0;
+      const endValue = stacked ? startValue + value : value;
+      if (stacked) {
+        if (value >= 0) positiveBase += value;
+        else negativeBase += value;
+      }
+      const start = y + h * (1 - fraction(startValue));
+      const end = y + h * (1 - fraction(endValue));
+      const height = Math.abs(end - start);
+      const left = stacked ? groupLeft : groupLeft + seriesIndex * barW * (1 - overlap / 100);
       const barOpacity = series.alpha !== undefined ? ` opacity="${series.alpha.toFixed(3)}"` : '';
-      body += `<rect x="${left.toFixed(2)}" y="${Math.min(end, zeroY).toFixed(2)}" width="${barW.toFixed(2)}" height="${height.toFixed(2)}" fill="${(seriesIndex === 0 && (chart.pointColors?.[index] ?? chartPointColor(chart, index))) || series.color}"${barOpacity}/>`;
+      body += `<rect x="${left.toFixed(2)}" y="${Math.min(end, start).toFixed(2)}" width="${barW.toFixed(2)}" height="${height.toFixed(2)}" fill="${(seriesIndex === 0 && (chart.pointColors?.[index] ?? chartPointColor(chart, index))) || series.color}"${barOpacity}/>`;
       const point = chart.pointLabels?.[index];
       if (point ? point.showValues === true : chart.showValues === true) {
+        const raw = series.values[index] ?? 0;
+        const label = percentStacked ? `${Math.round(value)}%` : String(raw);
         body += valueLabel(
-          value,
+          label,
           left + barW / 2,
           end + (value < 0 ? 12 : -3),
           'middle',
