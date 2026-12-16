@@ -821,8 +821,50 @@ function AgentMessageItem({
           : phase === 'offline'
             ? '连接已断开，重新连接后核对内容。'
             : null;
+  const showUnknown = !!payload.externalActivity && payload.status === 'unknown';
+  const showInterrupted = !!payload.interrupted && !compactFailure && !showUnknown;
+  const hasStatusFlags =
+    showUnknown ||
+    showInterrupted ||
+    !!payload.truncated ||
+    (preview !== undefined && previewNotice !== null);
+  const statusFlags = (
+    <>
+      {showUnknown ? (
+        <span className="sess-item-flag" role="note">
+          {interfaceCopy('结果待核对，以上为已保存的部分内容。')}
+        </span>
+      ) : null}
+      {showInterrupted ? (
+        <span className="sess-item-flag" role="note">
+          {payload.status === 'canceled' || payload.status === 'cancelled'
+            ? interfaceCopy('已停止，以上为部分内容。')
+            : interfaceCopy('回复中断，以上为部分内容。')}
+        </span>
+      ) : null}
+      {payload.truncated ? (
+        <span className="sess-item-flag" role="note">
+          {interfaceCopy('内容超出展示上限，记录不完整。')}
+        </span>
+      ) : null}
+      {preview !== undefined && previewNotice ? (
+        <span className="sess-item-flag" role="note">
+          {interfaceCopy(previewNotice)}
+        </span>
+      ) : null}
+    </>
+  );
+  // A contentless external activity keeps its status flags; only a message
+  // with nothing to show at all stays hidden.
   if (payload.externalActivity && !String(text ?? '').trim() && !String(reasoning ?? '').trim())
-    return <></>;
+    return hasStatusFlags ? (
+      <div className="sess-message" data-role="agent" data-item-id={item ? item.itemId : undefined}>
+        {statusFlags}
+        {actions}
+      </div>
+    ) : (
+      <></>
+    );
   return (
     <div className="sess-message" data-role="agent" data-item-id={item ? item.itemId : undefined}>
       {reasoning && (!compactFailure || (payload.interrupted && payload.reasoningSummary)) ? (
@@ -854,42 +896,11 @@ function AgentMessageItem({
           />
         ) : reasoning || preview !== undefined ? null : payload.status === 'failed' ? (
           knownFailureText(payload)
-        ) : payload.status === 'canceled' ? (
+        ) : payload.status === 'canceled' || payload.status === 'cancelled' ? (
           interfaceCopy('已停止。')
         ) : null}
       </div>
-      {payload.externalActivity && payload.status === 'unknown' ? (
-        <span className="sess-item-flag" role="note">
-          {interfaceCopy('结果待核对，以上为已保存的部分内容。')}
-        </span>
-      ) : null}
-      {!compactFailure &&
-      payload.externalActivity &&
-      payload.interrupted &&
-      payload.status !== 'unknown' ? (
-        <span className="sess-item-flag" role="note">
-          {payload.status === 'canceled'
-            ? interfaceCopy('已停止，以上为部分内容。')
-            : interfaceCopy('回复中断，以上为部分内容。')}
-        </span>
-      ) : null}
-      {payload.truncated ? (
-        <span className="sess-item-flag" role="note">
-          {interfaceCopy('内容超出展示上限，记录不完整。')}
-        </span>
-      ) : null}
-      {preview !== undefined && previewNotice ? (
-        <span className="sess-item-flag" role="note">
-          {interfaceCopy(previewNotice)}
-        </span>
-      ) : null}
-      {payload.interrupted && !compactFailure ? (
-        <span className="sess-item-flag" role="note">
-          {payload.status === 'cancelled'
-            ? interfaceCopy('已停止，以上为部分内容。')
-            : interfaceCopy('回复中断，以上为部分内容。')}
-        </span>
-      ) : null}
+      {statusFlags}
       {actions}
     </div>
   );
@@ -1111,7 +1122,7 @@ function PlanItem({
           {externalActivityName(payload)} {interfaceCopy(' 报告的步骤')}
           {payload.status === 'unknown'
             ? interfaceCopy(' · 当前进度待核对')
-            : payload.status === 'canceled'
+            : payload.status === 'canceled' || payload.status === 'cancelled'
               ? interfaceCopy(' · 已停止')
               : payload.status === 'failed'
                 ? interfaceCopy(' · 本轮未完成')
@@ -3125,7 +3136,7 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
         if (payloadOf(item).modelMessageProjection) {
           const payload = payloadOf(item);
           const message =
-            payload.status === 'canceled'
+            payload.status === 'canceled' || payload.status === 'cancelled'
               ? interfaceCopy('已停止。')
               : payload.status === 'failed'
                 ? knownFailureText(payload)
