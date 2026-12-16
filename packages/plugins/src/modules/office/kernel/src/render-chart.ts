@@ -126,6 +126,9 @@ export interface DisplayChart {
   categoryAxisVisible?: boolean | undefined;
   /** False when c:catAx/c:tickLblPos is "none", hiding only its labels. */
   categoryAxisLabelsVisible?: boolean | undefined;
+  /** c:catAx/c:tickLblPos "high" / "low": draw the labels at the far end of the
+   *  axis instead of next to it. */
+  categoryLabelAtFarEnd?: boolean | undefined;
   /** c:catAx/c:tickLblSkip: label every nth category (2 = every other one). */
   categoryLabelSkip?: number | undefined;
   /** c:catAx/c:majorTickMark: a stub at each category boundary. */
@@ -951,7 +954,10 @@ export function parseChart(
   const categoryAxisVisible = categoryAxisNode
     ? !(categoryDelete && ['1', 'true'].includes(attr(categoryDelete, 'val') ?? ''))
     : true;
-  const categoryAxisLabelsVisible = categoryTick ? attr(categoryTick, 'val') !== 'none' : true;
+  const categoryTickValue = categoryTick ? attr(categoryTick, 'val') : undefined;
+  const categoryAxisLabelsVisible = categoryTickValue !== 'none';
+  // tickLblPos "high"/"low" draws the category labels at the far end of the axis.
+  const categoryLabelAtFarEnd = categoryTickValue === 'high' || categoryTickValue === 'low';
   // c:catAx/c:tickLblSkip val="n" labels every nth category (n=1 labels all).
   const categoryLabelSkipRaw = numberValue(
     categoryAxisNode && directChildren(categoryAxisNode, NS.chart, 'tickLblSkip')[0]
@@ -1082,6 +1088,7 @@ export function parseChart(
     categoryAxisLineDash: categoryAxisLine.dash,
     categoryAxisVisible,
     categoryAxisLabelsVisible,
+    ...(categoryLabelAtFarEnd ? { categoryLabelAtFarEnd } : {}),
     ...(categoryAxisNode ? { categoryTickMark: tickMarkValue(categoryAxisNode) } : {}),
     ...(categoryLabelSkip !== undefined ? { categoryLabelSkip } : {}),
     ...(categoryTickMarkSkip !== undefined ? { categoryTickMarkSkip } : {}),
