@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { AppConfig } from '@keeco/config';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { markUnavailableRoute } from './host-feature-availability.js';
 
 const text = z.string().max(8000);
 const strings = z.array(text).max(256);
@@ -262,7 +263,9 @@ export function registerCommunityModelHubRoutes(
   hub: CommunityModelHub | null,
   resolveActor: (request: FastifyRequest) => unknown
 ) {
-  // Without a configured hub the routes still answer, honestly refusing.
+  // Without a configured hub the routes still answer, honestly refusing, and the
+  // host reports the facility absent as it does for a route it never mounted.
+  if (!hub) markUnavailableRoute(app, 'GET', '/api/v1/model-hub');
   const readHub = async () => {
     if (!hub) throw new Error('community_model_hub_unconfigured');
     return hub.read();
@@ -280,7 +283,9 @@ export function registerCommunityModelHubRoutes(
         return reply.send(
           kind === 'catalog' ? result : { data: result.catalog[kind], meta: result.meta }
         );
-      } catch {
+      } catch (error) {
+        // The reply is the same for every cause; the host log names this one.
+        request.log.warn({ err: error }, 'community model hub unavailable');
         return reply
           .code(503)
           .header('Retry-After', '15')
