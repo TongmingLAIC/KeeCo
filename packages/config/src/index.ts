@@ -1303,6 +1303,31 @@ export const configSchema = z.strictObject({
         .max(1024)
         .refine(isAbsolute, 'personal.dataRoot must be an absolute path'),
       /**
+       * Default project workspace root (feat/project-default-workspace).
+       * When set, every auto-created project workspace is placed directly
+       * inside this directory and the drive ladder never runs — the user's
+       * own decision always wins. Must be absolute for the same reason as
+       * dataRoot above.
+       */
+      workspaceRoot: z
+        .string()
+        .trim()
+        .min(1)
+        .max(1024)
+        .refine(isAbsolute, 'personal.workspaceRoot must be an absolute path')
+        .optional(),
+      /**
+       * L1 threshold (D: preference) for the workspace root ladder, in bytes.
+       * Defaults to 8 GiB (@keeco/storage WORKSPACE_MIN_FREE_DEFAULT_BYTES);
+       * values below the 1 GiB floor are clamped by resolveWorkspaceMinFreeBytes,
+       * never admitted silently.
+       */
+      workspacePolicy: z
+        .strictObject({
+          minFreeBytes: z.number().int().positive().optional()
+        })
+        .optional(),
+      /**
        * A2 admission for the product entry (A05 Finding F channel, 2026-10-18):
        * `true` opts this host into the run ledger + delegation + initiator
        * compositions (local-entry's main() reads it; the argv stays frozen).

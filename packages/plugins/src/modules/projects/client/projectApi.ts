@@ -19,6 +19,7 @@ import type {
   ProjectFileRead,
   ProjectMaterialView,
   ProjectView,
+  ProjectWorkspaceResolution,
   ProjectWorkspaceStateView
 } from '@keeco/contracts';
 import type {
@@ -90,6 +91,28 @@ export const createFolderProject = (body: {
   auxiliaryFolders?: NewAuxiliaryFolder[];
   appearance?: ProjectView['appearance'];
 }) => apiCommand<{ project: ProjectView }>('/api/v1/projects/local-folder/create', body);
+/** Default workspace preview (feat/project-default-workspace): ladder choice + slug. */
+export const resolveDefaultWorkspace = async (name: string) => {
+  // The host wraps the preview as { workspace }; unwrap here so callers read
+  // root/source/freeBytes directly (previously they read undefined fields).
+  const { workspace } = await apiCommand<{
+    workspace: ProjectWorkspaceResolution & { folderName: string };
+  }>('/api/v1/projects/workspace/resolve', { name });
+  return workspace;
+};
+export const createWorkspaceProject = (body: {
+  name: string;
+  description: string;
+  commandKey: string;
+  folderName: string;
+  appearance?: ProjectView['appearance'];
+}) => apiCommand<{ project: ProjectView }>('/api/v1/projects/workspace/create', body);
+/** Empty-state guide: bind a fresh default workspace to an unbound project. */
+export const createProjectWorkspace = (project: ProjectView) =>
+  apiCommand<{ project: ProjectView }>(
+    `/api/v1/projects/${encodeURIComponent(project.id)}/workspace/create`,
+    { expectedRevision: project.revision }
+  );
 export const updateProjectFolder = (project: ProjectView, selectionToken: string | null) =>
   apiCommand<{ project: ProjectView }>(
     `/api/v1/projects/${encodeURIComponent(project.id)}/local-folder`,
@@ -129,6 +152,23 @@ export const listProjectSessions = (id: string) =>
       updatedAt: string;
     }[];
   }>('/api/v1/projects/' + encodeURIComponent(id) + '/sessions');
+export interface ProjectDeletePreviewView {
+  sessions: number;
+  attachments: number;
+  workspaceFolder: string | null;
+}
+export interface ProjectDeletionReceipt {
+  removed: boolean;
+  workspaceDirectory: { path: string; removed: boolean; error?: string } | null;
+}
+export const getProjectDeletePreview = (id: string) =>
+  apiGet<ProjectDeletePreviewView>(
+    '/api/v1/projects/' + encodeURIComponent(id) + '/delete-preview'
+  );
+export const deleteProject = (id: string, expectedRevision: number) =>
+  apiCommand<ProjectDeletionReceipt>('/api/v1/projects/' + encodeURIComponent(id) + '/delete', {
+    expectedRevision
+  });
 /** Version-pinned materials explicitly added to an owned project. */
 export const listProjectMaterials = (id: string, signal?: AbortSignal) =>
   apiGet<{ materials: ProjectMaterialView[] }>(

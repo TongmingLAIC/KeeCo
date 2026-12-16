@@ -45,6 +45,7 @@ import {
 import { z } from 'zod';
 import type { Principal } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
+import { rm } from 'node:fs/promises';
 import {
   DOCUMENT_APPLICATION_OPERATIONS,
   OFFICE_DEPLOYMENT_INSTALLATION,
@@ -55,6 +56,7 @@ import {
 import { OFFICE_HTTP_ERROR_STATUS } from './office-invoker.js';
 import {
   projectCreateSchema,
+  repositoryCloneDirectorySchema,
   projectDirectoryCreateSchema,
   projectFileMoveSchema,
   projectFileCopySchema,
@@ -520,6 +522,51 @@ export function registerProjectRoutes(
         };
       })
     );
+    // Default workspace (feat/project-default-workspace): the client supplies a
+    // folder NAME only; the trusted host ladder owns the root. requireLocalOrigin
+    // keeps model/remote callers out of filesystem creation.
+    app.post(
+      '/api/v1/projects/workspace/resolve',
+      use(['projects.create'], async (actor, request) => {
+        requireLocalOrigin(request);
+        const { name } = z
+          .strictObject({ name: z.string().max(120).default('') })
+          .parse(request.body);
+        return { workspace: await localFolders.resolveDefaultWorkspace(actor, name) };
+      })
+    );
+    app.post(
+      '/api/v1/projects/workspace/create',
+      use(['projects.create'], async (actor, request) => {
+        requireLocalOrigin(request);
+        const { folderName, ...input } = projectCreateSchema
+          .extend({
+            folderName: repositoryCloneDirectorySchema
+          })
+          .parse(request.body);
+        return {
+          project: await withSource(
+            actor,
+            await localFolders.createWithDefaultWorkspace(actor, input, folderName)
+          )
+        };
+      })
+    );
+    app.post(
+      '/api/v1/projects/:projectId/workspace/create',
+      use(['projects.manage'], async (actor, request) => {
+        requireLocalOrigin(request);
+        const { expectedRevision } = z
+          .strictObject({ expectedRevision: z.number().int().positive() })
+          .parse(request.body);
+        return {
+          project: await withSource(
+            actor,
+            await localFolders.createWorkspaceForProject(actor, idOf(request), expectedRevision)
+          )
+        };
+      })
+    );
     app.post(
       '/api/v1/projects/:projectId/auxiliary-folders',
       use(['projects.manage'], async (actor, request) => {
@@ -603,6 +650,42 @@ export function registerProjectRoutes(
     failure: refusalOf,
     refusal: (error) => ({ error: { code: error.code, message: error.message } })
   });
+  app.get(
+    '/api/v1/projects/:projectId/delete-preview',
+    use(['projects.read'], async (actor, request) => {
+      if (!projects.deletePreview)
+        throw new ProjectError('project_unavailable', '此部署暂不支持项目删除。');
+      return projects.deletePreview(actor, idOf(request));
+    })
+  );
+  app.post(
+    '/api/v1/projects/:projectId/delete',
+    use(['projects.manage'], async (actor, request) => {
+      if (!projects.remove)
+        throw new ProjectError('project_unavailable', '此部署暂不支持项目删除。');
+      const input = z
+        .strictObject({ expectedRevision: z.number().int().positive() })
+        .parse(request.body);
+      const id = idOf(request);
+      const { workspaceFolder } = await projects.remove(actor, id, input);
+      if (!workspaceFolder) return { removed: true, workspaceDirectory: null };
+      // Records are already committed; a failed disk removal never rolls them
+      // back. fs.rm with force keeps a retry idempotent for a vanished path.
+      try {
+        await rm(workspaceFolder, { recursive: true, force: true, maxRetries: 2 });
+        return { removed: true, workspaceDirectory: { path: workspaceFolder, removed: true } };
+      } catch (cause) {
+        return {
+          removed: true,
+          workspaceDirectory: {
+            path: workspaceFolder,
+            removed: false,
+            error: cause instanceof Error ? cause.message : String(cause)
+          }
+        };
+      }
+    })
+  );
   app.post(
     '/api/v1/projects/:projectId/materials',
     use(['projects.manage'], async (actor, request, reply) => {

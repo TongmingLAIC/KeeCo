@@ -23,7 +23,8 @@ import {
   History,
   MoreHorizontal,
   Pencil,
-  Plus
+  Plus,
+  Trash2
 } from 'lucide-react';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { useEffect, useId, useState, type ReactNode } from 'react';
@@ -40,6 +41,7 @@ import { MaterialDetailHeader } from '@keeco/components/advanced/resourceDocumen
 import { HighlightsList } from './HighlightsList';
 import {
   announceProjectsChanged,
+  createProjectWorkspace,
   getProject,
   getProjectWorkspace,
   getProjectWorkspaceDiff,
@@ -49,6 +51,7 @@ import {
   projectManagementHref,
   updateProject
 } from '@keeco/plugins/projects/client/projectApi';
+import { ProjectDeleteDialog } from './ProjectDeleteDialog';
 import { useProjectsCatalog } from './ProjectControls';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { defaultProjectAppearance, type ProjectAppearance } from '@keeco/contracts';
@@ -129,12 +132,14 @@ export function ProjectDetails({
   const [sessionsError, setSessionsError] = useState('');
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [appearance, setAppearance] = useState<ProjectAppearance>(defaultProjectAppearance);
   const nameFieldId = useId();
   const viewId = useId();
   const [busy, setBusy] = useState(false);
+  const [workspaceBusy, setWorkspaceBusy] = useState(false);
   const [reload, setReload] = useState(0);
   useEffect(() => {
     const changed = () => setReload((value) => value + 1);
@@ -206,6 +211,21 @@ export function ProjectDetails({
     setAppearance(project.appearance ?? defaultProjectAppearance);
     setEditing(true);
   }
+  /** Empty-state guide: bind a fresh default workspace to this unbound project. */
+  async function createWorkspace() {
+    if (!project || workspaceBusy || busy) return;
+    setWorkspaceBusy(true);
+    setError('');
+    try {
+      const result = await createProjectWorkspace(project);
+      setProject(result.project);
+      announceProjectsChanged();
+    } catch (cause) {
+      setError(message(cause));
+    } finally {
+      setWorkspaceBusy(false);
+    }
+  }
   const shownSessions = [...sessions]
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .filter((item) => item.title.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
@@ -239,6 +259,22 @@ export function ProjectDetails({
       {view === 'highlights' ? <ProjectHighlights projectId={project.id} /> : null}
       {view === 'files' ? (
         <div className="project-files-mount" id={'project-files-' + project.id} tabIndex={-1}>
+          {!native && !project.localFolder && project.lifecycle === 'active' ? (
+            <StatusNotice as="div" tone="info" role="status">
+              <p>
+                {interfaceCopy(
+                  '还没有工作目录。可以按默认根盘策略创建一个项目工作区，也可以在项目设置中选择已有文件夹。'
+                )}
+              </p>
+              <TextButton
+                variant="outlined"
+                disabled={workspaceBusy || busy}
+                onClick={() => void createWorkspace()}
+              >
+                {interfaceCopy('创建默认工作区')}
+              </TextButton>
+            </StatusNotice>
+          ) : null}
           {native ? (
             <MobileProjectFiles project={project} settingsHref={viewHref('settings')} />
           ) : (
@@ -270,9 +306,14 @@ export function ProjectDetails({
                 disabled={busy}
                 icon={<Archive size={14} />}
                 confirmTitle={interfaceCopy('归档“{{v0}}”？', { v0: project.name })}
-                confirmContent={interfaceCopy(
-                  '归档后暂停在项目中继续工作，历史会话与资料保留，可随时恢复。'
-                )}
+                confirmContent={
+                  interfaceCopy('归档后暂停在项目中继续工作，历史会话与资料保留，可随时恢复。') +
+                  (project.localFolder?.path
+                    ? interfaceCopy('项目工作区目录会保留在磁盘上：{{v0}}', {
+                        v0: project.localFolder.path
+                      })
+                    : '')
+                }
                 onConfirm={() => save({ lifecycle: 'archived' })}
               >
                 {interfaceCopy('归档')}
@@ -286,6 +327,15 @@ export function ProjectDetails({
                 {interfaceCopy('恢复')}
               </TextButton>
             )}
+            <TextButton
+              variant="outlined"
+              danger
+              icon={<Trash2 size={14} aria-hidden />}
+              disabled={busy}
+              onClick={() => setDeleting(true)}
+            >
+              {interfaceCopy('删除')}
+            </TextButton>
           </div>
           <h3>{interfaceCopy('项目说明')}</h3>
           <p className="sess-project-description">
@@ -381,7 +431,20 @@ export function ProjectDetails({
       autoFocus
       trigger={['click']}
       placement="bottomRight"
-      menu={{ items: [settingsView], onClick: ({ key }) => selectView(key) }}
+      menu={{
+        items: [
+          settingsView,
+          {
+            key: 'delete',
+            label: interfaceCopy('删除项目'),
+            danger: true
+          }
+        ],
+        onClick: ({ key }) => {
+          if (key === 'delete') setDeleting(true);
+          else selectView(key);
+        }
+      }}
     >
       <IconButton
         className="project-detail-menu"
@@ -605,6 +668,16 @@ export function ProjectDetails({
               ) : null}
             </div>
           </Modal>
+          {deleting && project ? (
+            <ProjectDeleteDialog
+              project={project}
+              onClose={() => setDeleting(false)}
+              onDeleted={() => {
+                setDeleting(false);
+                navigate(backHref);
+              }}
+            />
+          ) : null}
         </>
       ) : null}
     </section>
