@@ -1,10 +1,8 @@
-const ZWJ = '\u200d';
+const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
-/** Code-point excerpt for a title prompt. Do not end on a zero-width joiner. */
+/** Keep title prompt excerpts on grapheme boundaries. */
 export function titlePromptExcerpt(text: string, maxRunes: number): string {
-  const runes = [...text.trim()];
-  if (runes.length <= maxRunes) return runes.join('');
-  let end = maxRunes;
-  while (end > 0 && runes[end - 1] === ZWJ) end -= 1;
-  return `${runes.slice(0, end).join('')}…`;
+  const graphemes = [...graphemeSegmenter.segment(text.trim())].map(({ segment }) => segment);
+  if (graphemes.length <= maxRunes) return graphemes.join('');
+  return `${graphemes.slice(0, maxRunes).join('')}…`;
 }
