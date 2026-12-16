@@ -2,6 +2,10 @@ import { z } from 'zod';
 import type { SessionPluginSelection } from './session-plugins.js';
 
 const id = z.uuidv7().regex(/^[0-9a-f-]+$/);
+/** How many days back a brief looks. The worker's own default when a plan says nothing. */
+export const subscriptionPlanDays = z.number().int().min(1).max(90);
+export const subscriptionPlanDefaultDays = 5;
+export const subscriptionPlanOrientations = ['follow', 'landscape', 'portrait'] as const;
 export const subscriptionPlanFields = z.strictObject({
   name: z.string().trim().min(1).max(80),
   sources: z
@@ -9,7 +13,9 @@ export const subscriptionPlanFields = z.strictObject({
     .min(1)
     .max(12)
     .refine((names) => new Set(names).size === names.length),
-  focus: z.string().trim().max(1200)
+  focus: z.string().trim().max(1200),
+  days: subscriptionPlanDays.default(subscriptionPlanDefaultDays),
+  orientation: z.enum(subscriptionPlanOrientations).default('follow')
 });
 export const subscriptionPlanSchema = subscriptionPlanFields.extend({
   id,

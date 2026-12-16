@@ -87,6 +87,14 @@ export function createPluginBriefContext(ports: {
           )
         )
       ].slice(0, 20);
+      // Which article owns which picture, so the video can put a story's own
+      // picture under its narration. Articles without an id have no owner.
+      const articleImages: Record<string, string[]> = {};
+      for (const article of parsed.articles) {
+        if (!article.id) continue;
+        const owned = article.images.flatMap((i) => (i.artifact_id ? [i.artifact_id] : []));
+        if (owned.length) articleImages[article.id] = owned;
+      }
       // Pending candidate URLs the brief pass skipped; the video pass may
       // re-download up to the remaining host image budget.
       const pendingImages = parsed.articles.flatMap((a) => a.pending_images ?? []);
@@ -100,11 +108,13 @@ export function createPluginBriefContext(ports: {
       // host the video pass sees refused can be attributed to its source even
       // when the brief did not record that host itself.
       const pendingImageSources: Record<string, string> = {};
+      const pendingImageArticles: Record<string, string> = {};
       for (const article of parsed.articles) {
         const source = article.source;
-        if (!source) continue;
-        for (const url of article.pending_images ?? [])
-          if (!(url in pendingImageSources)) pendingImageSources[url] = source;
+        for (const url of article.pending_images ?? []) {
+          if (source && !(url in pendingImageSources)) pendingImageSources[url] = source;
+          if (article.id && !(url in pendingImageArticles)) pendingImageArticles[url] = article.id;
+        }
       }
       // Real outlet names behind the report's S1/S2… citation ids, so the
       // video narration can attribute news to actual sources.
@@ -116,8 +126,11 @@ export function createPluginBriefContext(ports: {
         ...selected,
         report: parsed.report,
         imageIds,
+        // Absent on briefs made before these fields, like refusedImageHosts.
+        ...(Object.keys(articleImages).length && { articleImages }),
         pendingImages,
         pendingImageSources,
+        ...(Object.keys(pendingImageArticles).length && { pendingImageArticles }),
         sourceNames,
         refusedImageHosts: parsed.refusedImageHosts ?? {}
       };

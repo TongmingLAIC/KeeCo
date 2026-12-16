@@ -24,13 +24,13 @@
         "days": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 30,
+          "maximum": 90,
           "default": 5
         },
         "layout": {
           "type": "string",
           "enum": ["paper", "cards"],
-          "description": "可选：简报版式。用户想快速了解、看卡片或快讯时用 cards；想要日报或细读时用 paper。用户没有表态时不要传，系统按内容选择。"
+          "description": "可选：简报版式。用户想快速了解、看卡片或快讯时用 cards；想要简报或细读时用 paper。用户没有表态时不要传，系统按内容选择。"
         }
       },
       "required": ["request"]
@@ -38,7 +38,13 @@
     "knowledge.video": {
       "type": "object",
       "additionalProperties": false,
-      "properties": {},
+      "properties": {
+        "orientation": {
+          "type": "string",
+          "enum": ["landscape", "portrait"],
+          "description": "选填：landscape 横版，portrait 竖版。只在用户这句话里明确说了画幅时传；没说时不传，由订阅方案和全局设置决定"
+        }
+      },
       "required": []
     },
     "knowledge.plans.list": {
@@ -71,6 +77,17 @@
           "type": "string",
           "maxLength": 1200,
           "description": "选填：用户关心的主题；用户没有提时传空字符串"
+        },
+        "days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 90,
+          "description": "选填：简报回看最近几天的天数，默认 5"
+        },
+        "orientation": {
+          "type": "string",
+          "enum": ["follow", "landscape", "portrait"],
+          "description": "选填：该方案做视频时的画幅，默认 follow（跟随本机全局设置）"
         },
         "planId": {
           "type": "string",
@@ -177,6 +194,11 @@
         "ffprobe": {
           "type": "string",
           "maxLength": 4096
+        },
+        "videoOrientation": {
+          "type": "string",
+          "enum": ["landscape", "portrait"],
+          "description": "选填：全局视频画幅，landscape 横版 16:9，portrait 竖版 9:16；对用户说话只用中文的横版、竖版；不传保留原设置"
         },
         "networkHosts": {
           "type": "array",

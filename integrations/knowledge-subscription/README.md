@@ -44,11 +44,13 @@ python3.12 -m venv /absolute/path/knowledge-venv
 
 ## 视频运行环境
 
-向 `knowledgeRegistration` 传入可选 `video: { ffmpeg, ffprobe }` 和 `speech: { provider, model?, voice? }`。视频渲染由宿主的 `video.render` 能力完成（Node 直接调用 FFmpeg），不再依赖 Python 渲染器或 VideoAgent 源码 checkout；FFmpeg 需要 libx264、libmp3lame、libass。ffmpeg 与 ffprobe 的绝对路径只在插件页「本机运行配置」区域或会话中（`knowledge.config.save`）配置并持久化到本机数据库，保存即生效、无需重启；`config.yaml` 中的同名键不再被读取，清空保存即为关闭视频，不会回退到配置文件。
+向 `knowledgeRegistration` 传入可选 `video: { ffmpeg, ffprobe }` 和 `speech: { provider, model?, voice? }`。视频渲染由宿主的 `video.render` 能力完成（Node 直接调用 FFmpeg），不再依赖 Python 渲染器或 VideoAgent 源码 checkout；FFmpeg 需要 libx264、libmp3lame、libass、libfreetype（标题卡用 `drawtext` 绘制）。ffmpeg 与 ffprobe 的绝对路径只在插件页「本机运行配置」区域或会话中（`knowledge.config.save`）配置并持久化到本机数据库，保存即生效、无需重启；`config.yaml` 中的同名键不再被读取，清空保存即为关闭视频，不会回退到配置文件。
+
+画幅在同一处设置：全局默认横版 16:9，可改为竖版 9:16；订阅方案里可以跟随全局，也可以单独指定。竖版字幕抬高到画面上方，避开抖音、视频号叠加在底部的控件。
 
 配音支持两种后端：`gateway-tts` 从个人模型目录解析任意 `openai.audio.speech` 路由（DashScope 兼容模式 qwen3-tts、OpenRouter 等），凭据保留在宿主可信边界内，请求只携带模型、文本、音色和 `response_format`；`macos-speech` 保留 macOS 系统语音。口播使用当前任务绑定的宿主模型，字幕时间码按每句实际音频长度生成，并对无空格中文确定性换行以避免超出画面。语音模型与音色可在插件页「视频配音」区域或会话中直接配置；音色按「供应商+模型」记忆，未配置 FFmpeg 时配音工具不可用。
 
-视频工具参数为空对象。宿主从当前对话选择最近一份完整的知识订阅简报，授权读取简报与证据列出的配图；不接收模型提供的任意附件 ID 或文件路径。临时目录随调用结束清理，取消会终止渲染进程组。视频上限 64 MB、语音上限 4 分钟、调用上限 10 分钟。
+视频工具对模型暴露的参数为空对象。宿主从当前对话选择最近一份完整的知识订阅简报，授权读取简报与证据列出的配图；不接收模型提供的任意附件 ID、文件路径或画幅，画幅由宿主按本次会话绑定的订阅方案和全局设置决定后交给渲染器。临时目录随调用结束清理，取消会终止渲染进程组。视频上限 64 MB、语音上限 4 分钟、调用上限 10 分钟。
 
 ## 验证
 

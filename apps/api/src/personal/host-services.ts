@@ -795,7 +795,8 @@ export async function composeHostServices(d: IdentityScope) {
         knowledgeTools(
           opts,
           () => [...knowledge.networkHosts],
-          () => d.knowledgePlans!
+          () => d.knowledgePlans!,
+          (plan) => Promise.resolve(knowledge.videoOrientationFor(plan))
         ),
       createKnowledgeSubscriptionPlugin,
       'skills/knowledge-subscription-plans/SKILL.md',

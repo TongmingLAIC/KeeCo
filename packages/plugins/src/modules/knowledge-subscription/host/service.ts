@@ -10,7 +10,8 @@ import {
   knowledgeSourcePreview,
   knowledgeSessionConfig,
   hostNetworkHostLimit,
-  isPublicHost
+  isPublicHost,
+  subscriptionPlanDays
 } from '@keeco/contracts';
 import type { BoundSessionPlugin, RunRecord } from '@keeco/agent-runtime';
 import { z } from 'zod';
@@ -41,12 +42,14 @@ const modelTimeoutMs = '120000';
 
 /** User-editable keys persisted in SQLite: ffmpeg and ffprobe come ONLY from
  *  the plugin page or chat saves. The YAML override never seeds them, so the
- *  page stays the single source of truth. */
-const hostSettingKeys = ['ffmpeg', 'ffprobe'] as const;
+ *  page stays the single source of truth. `videoOrientation` is the canvas a
+ *  video is drawn on when the plan follows the host setting. */
+const hostSettingKeys = ['ffmpeg', 'ffprobe', 'videoOrientation'] as const;
 const hostSettingsDomain = 'knowledge-subscription-host-settings';
 const hostPathPattern = /^(?:[a-zA-Z]:[\\/].+|\/(?!\/).+)$/;
 /** YAML override keys that no longer reach the live configuration. */
 const yamlIgnoredConfigurationKeys = ['ffmpeg', 'ffprobe', 'modelTimeoutMs'] as const;
+export type KnowledgeVideoOrientation = 'landscape' | 'portrait';
 /** Image CDNs of the built-in sources; always admitted. */
 const builtinImageHosts = [
   'i.qbitai.com',
@@ -218,9 +221,24 @@ export class KnowledgeSubscriptionHost {
     return {
       ffmpeg: c.ffmpeg ?? '',
       ffprobe: c.ffprobe ?? '',
+      videoOrientation: this.videoOrientation(),
       networkHosts: [...this.extraNetworkHosts.keys()],
       cdnHosts: Array.from(this.extraNetworkHosts, ([host, sourceName]) => ({ host, sourceName }))
     };
+  }
+
+  /** The canvas a video is drawn on when a plan follows the host setting. */
+  videoOrientation(): KnowledgeVideoOrientation {
+    return this.settings.configuration.videoOrientation === 'portrait' ? 'portrait' : 'landscape';
+  }
+
+  /**
+   * The canvas one plan's video is drawn on: the plan's own choice, or the
+   * host setting when the plan follows it. An unknown plan value follows too.
+   */
+  videoOrientationFor(plan: { orientation?: string }): KnowledgeVideoOrientation {
+    const chosen = plan.orientation;
+    return chosen === 'landscape' || chosen === 'portrait' ? chosen : this.videoOrientation();
   }
 
   async changeCdnHost(body: unknown) {
@@ -280,6 +298,9 @@ export class KnowledgeSubscriptionHost {
       .strictObject({
         ffmpeg: z.string().trim().max(4096),
         ffprobe: z.string().trim().max(4096),
+        // Absent keeps the saved canvas: a chat that only moves the FFmpeg
+        // paths must not reset the orientation the page chose.
+        videoOrientation: z.enum(['landscape', 'portrait']).optional(),
         // Each entry is a hostname, or a hostname with the custom source it
         // belongs to so the page can keep showing "来自来源：…" after a chat save.
         networkHosts: z
@@ -355,6 +376,14 @@ export class KnowledgeSubscriptionHost {
             }
           ]
         : []),
+      ...(fields.data.videoOrientation
+        ? [
+            {
+              sql: 'INSERT INTO knowledge_subscription_host_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+              params: ['videoOrientation', fields.data.videoOrientation]
+            }
+          ]
+        : []),
       ...(fields.data.networkHosts
         ? [
             {
@@ -374,6 +403,8 @@ export class KnowledgeSubscriptionHost {
       await store.transaction(statements);
       this.settings.configuration.ffmpeg = ffmpeg;
       this.settings.configuration.ffprobe = ffprobe;
+      if (fields.data.videoOrientation)
+        this.settings.configuration.videoOrientation = fields.data.videoOrientation;
       await this.refreshCdnHosts();
       return this.hostSettingsView();
     });
@@ -453,9 +484,8 @@ export class KnowledgeSubscriptionHost {
   }
 }
 
-// Use the owner-validated snapshot sealed for this run, even after the plan is edited.
-export function knowledgeBriefArguments(
-  args: Record<string, unknown>,
+/** The plan this run is bound to, from the composition sealed for it; absent without one. */
+export function knowledgePlanOf(
   composition:
     | ReadonlyArray<{ selection: BoundSessionPlugin['selection']; entry: { config?: unknown } }>
     | undefined
@@ -468,10 +498,24 @@ export function knowledgeBriefArguments(
     entry.selection.config?.planId !== plan?.id
   )
     throw Error('订阅方案与本次会话不匹配，请重新选择。');
+  return plan;
+}
+
+// Use the owner-validated snapshot sealed for this run, even after the plan is edited.
+export function knowledgeBriefArguments(
+  args: Record<string, unknown>,
+  composition: Parameters<typeof knowledgePlanOf>[0]
+) {
+  const plan = knowledgePlanOf(composition);
   if (!plan) return args;
+  // Sources are the plan's: the person chose them when saving it. The window
+  // is theirs to change in the moment, so a number of days the request itself
+  // names wins over the plan's.
+  const said = subscriptionPlanDays.safeParse(args.days);
   return {
     ...args,
     sources: plan.sources,
+    days: said.success ? said.data : plan.days,
     request: plan.focus ? `${args.request}\n\n订阅方案关注点：${plan.focus}` : args.request
   };
 }
@@ -497,7 +541,9 @@ const operationLabels = {
 export function knowledgeTools(
   options: ProducerToolContext,
   networkHosts: () => string[],
-  directory: () => KnowledgeSubscriptionPlans
+  directory: () => KnowledgeSubscriptionPlans,
+  /** The canvas a plan's video is drawn on; absent, every video is landscape. */
+  videoOrientation?: (plan: { orientation?: string }) => Promise<KnowledgeVideoOrientation>
 ) {
   const file = options.bundle.supply.files.find((f) => f.path === 'engine/catalog.json');
   if (!file) throw Error('knowledge_tool_catalog_missing');
@@ -560,13 +606,26 @@ export function knowledgeTools(
                   ...customSources.map((source) => new URL(source.listing).hostname)
                 ])
               ];
+              if (tool.name === 'knowledge.video') {
+                // The canvas is the person's to change in the moment: a format
+                // the request itself names wins. Otherwise the plan this run
+                // is bound to decides, and a plan that follows the host takes
+                // the host setting.
+                const said = z.enum(['landscape', 'portrait']).safeParse(args.orientation);
+                const plan = knowledgePlanOf(run.binding?.pluginComposition);
+                return {
+                  arguments: {
+                    orientation: said.success
+                      ? said.data
+                      : plan
+                        ? ((await videoOrientation?.(plan)) ?? 'landscape')
+                        : ((await videoOrientation?.({})) ?? 'landscape')
+                  },
+                  networkHosts: hosts
+                };
+              }
               return {
-                arguments:
-                  tool.name === 'knowledge.brief'
-                    ? customSources.length
-                      ? { ...effective, customSources }
-                      : effective
-                    : args,
+                arguments: customSources.length ? { ...effective, customSources } : effective,
                 networkHosts: hosts
               };
             }

@@ -171,8 +171,12 @@ class Web:
         for source in self.sources:
             candidates = []
             if self.brave_key:
+                # Brave's fixed windows stop at a month; a longer look-back is
+                # stated as the exact date range so a 90-day plan does not widen to a year.
+                since = (self.now - timedelta(days=self.days)).date().isoformat()
+                until = self.now.date().isoformat()
                 params = urlencode({"q": f"{query} site:{source.host}", "count": 8,
-                                    "freshness": "pw" if self.days <= 7 else "pm"})
+                                    "freshness": f"{since}to{until}"})
                 try:
                     data = json_request(f"https://api.search.brave.com/res/v1/web/search?{params}",
                                         {"X-Subscription-Token": self.brave_key})

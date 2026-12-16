@@ -1,6 +1,6 @@
 # 知识订阅应用的宿主集成
 
-本集成以个人本地 desktop 和 SQLite 为首轮环境。桌面插件内置固定提交的科技采集器、Pyodide 和 Python 依赖。启用插件后，可以在插件页预览并添加公开网站栏目、RSS 或 Atom。每个订阅方案可组合最多 12 个来源。点击「在会话中配置」也可以让 KeeCo 预览网址、添加来源并保存方案。视频在本机配置 ffmpeg 与 ffprobe 的绝对路径后启用，配音可使用任意 `openai.audio.speech` 兼容模型。操作说明见 [集成目录](../../integrations/knowledge-subscription/README.md)。
+本集成以个人本地 desktop 和 SQLite 为首轮环境。桌面插件内置固定提交的科技采集器、Pyodide 和 Python 依赖。启用插件可以在插件页预览并添加公开网站栏目、RSS 或 Atom。每个订阅方案可组合最多 12 个来源，并记录简报回看的天数（1–90，默认 5）和做视频时的画幅；画幅可以跟随「本机运行配置」里的全局设置，也可以在方案里单独选横版或竖版。点击「在会话中配置」也可以让 KeeCo 预览网址、添加来源并保存方案。视频在本机配置 ffmpeg 与 ffprobe 的绝对路径后启用，配音可使用任意 `openai.audio.speech` 兼容模型。操作说明见 [集成目录](../../integrations/knowledge-subscription/README.md)。
 
 ```mermaid
 flowchart LR
@@ -17,9 +17,11 @@ flowchart LR
   D --> S
   D --> V[知识订阅视频工具]
   V --> T[gateway-tts 或系统语音配音]
-  V --> R[宿主 video.render：FFmpeg 合成]
+  V --> R[宿主 video.render：FFmpeg 分镜合成]
   R --> S
 ```
+
+视频按简报的条目分镜：每条新闻先出一张标题卡，再轮播它自己的配图，整片由片头期名卡和片尾来源卡收束。配图按文章归属分配，没有配图的条目从配图最多的条目借一张；每张配图至少停留 3 秒，放不下的留给其它条目。口播的时间边界由宿主语音合成实测给出，场景切换与字幕对齐。
 
 ## 已连接的边界
 

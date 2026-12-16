@@ -44,6 +44,12 @@ const report = (imageIds: string[] = [imageId]) => ({
   briefId: 'b'
 });
 const answer = { content: JSON.stringify({ segments: ['第一句口播', '第二句口播'] }) };
+// The script shape the prompt now asks for: one entry per story.
+const storiesAnswer = {
+  content: JSON.stringify({
+    stories: [{ title: '第一条新闻', sentences: ['第一句口播', '第二句口播'] }]
+  })
+};
 
 /**
  * Runs one `knowledge.video` call whose speech synthesis fails with `error`.
@@ -58,7 +64,7 @@ const failingVideo = async (
   },
   calls: string[] = [],
   // Each `model.chat` call consumes the next answer; the last one repeats.
-  answers: { content: string }[] = [answer],
+  answers: { content: string }[] = [storiesAnswer],
   // Receives the arguments of each `speech.synthesize` call.
   spoken: unknown[] = [],
   // The brief the video reads; a pictureless one by default has one picture.
@@ -411,8 +417,12 @@ it('rewrites an over-long narration once with the concrete overage, then uses th
       if (operation === 'model.chat') {
         prompts.push(value.messages![0]!.content);
         return spokenTo(calls, 'model.chat') === 1
-          ? { content: JSON.stringify({ segments: ['短句', longSentence] }) }
-          : answer;
+          ? {
+              content: JSON.stringify({
+                stories: [{ title: '第一条新闻', sentences: ['短句', longSentence] }]
+              })
+            }
+          : storiesAnswer;
       }
       if (operation === 'video.availability') return { available: true };
       if (operation === 'speech.synthesize')
@@ -453,7 +463,12 @@ it('uses a script that is still over the target on the retry instead of failing'
   const calls: string[] = [];
   // 14 sentences × 42 characters = 588: over the 520-character target, inside
   // the host's 800-character ceiling, so it is usable speech once accepted.
-  const over = JSON.stringify({ segments: Array.from({ length: 14 }, () => '四十字'.repeat(14)) });
+  const over = JSON.stringify({
+    stories: [
+      { title: '第一条新闻', sentences: Array.from({ length: 7 }, () => '四十字'.repeat(14)) },
+      { title: '第二条新闻', sentences: Array.from({ length: 7 }, () => '四十字'.repeat(14)) }
+    ]
+  });
   const spoken: unknown[] = [];
   const result = await failingVideo(
     speechError('app_host_speech_upstream_unreachable'),
@@ -477,7 +492,11 @@ it('trims a script that exceeds even the host ceiling before it reaches synthesi
   // 30 sentences × 150 characters: past the host's 24-sentence and 100-character
   // limits, which would make synthesis fail. It is cut to whole sentences inside
   // the ceiling so the video is still made from the front of the script.
-  const huge = JSON.stringify({ segments: Array.from({ length: 30 }, () => '字'.repeat(150)) });
+  const huge = JSON.stringify({
+    stories: [
+      { title: '第一条新闻', sentences: Array.from({ length: 30 }, () => '字'.repeat(150)) }
+    ]
+  });
   const spoken: unknown[] = [];
   await failingVideo(
     speechError('app_host_speech_upstream_unreachable'),
@@ -501,7 +520,16 @@ it('accepts a script that is within the budget on the first attempt without a re
   const calls: string[] = [];
   // Inside the spoken range: 10 sentences × 40 characters = 400 characters.
   const within = JSON.stringify({
-    segments: Array.from({ length: 10 }, () => '刚好四十个字符的句子'.repeat(4))
+    stories: [
+      {
+        title: '第一条新闻',
+        sentences: Array.from({ length: 5 }, () => '刚好四十个字符的句子'.repeat(4))
+      },
+      {
+        title: '第二条新闻',
+        sentences: Array.from({ length: 5 }, () => '刚好四十个字符的句子'.repeat(4))
+      }
+    ]
   });
   await failingVideo(
     speechError('app_host_speech_upstream_unreachable'),
@@ -530,6 +558,11 @@ it('relays a renderer refusal through the engine with the guidance for that code
     const speech = {
       audio: Buffer.from('audio').toString('base64'),
       subtitles: Buffer.from('1\n00:00:00,000 --> 00:00:01,000\n第一句口播\n').toString('base64'),
+      segments: [
+        { start: 0, end: 3 },
+        { start: 3, end: 6 }
+      ],
+      duration: 6,
       provider: 'gateway-tts',
       voice: 'Cherry'
     };
@@ -543,7 +576,7 @@ it('relays a renderer refusal through the engine with the guidance for that code
           call: async (operation: string) => {
             if (operation === 'artifacts.context') return report();
             if (operation === 'artifacts.read') return { mime: 'image/png', body: png };
-            if (operation === 'model.chat') return answer;
+            if (operation === 'model.chat') return storiesAnswer;
             if (operation === 'video.availability') return { available: true };
             if (operation === 'speech.synthesize') return speech;
             if (operation === 'ids.allocate') return { id: imageId };
@@ -587,13 +620,20 @@ const completeVideo = async (
     brief?: ReturnType<typeof report> & {
       pendingImages?: string[];
       pendingImageSources?: Record<string, string>;
+      pendingImageArticles?: Record<string, string>;
+      articleImages?: Record<string, string[]>;
       refusedImageHosts?: Record<string, string[]>;
+      report?: unknown;
     };
     network?: Record<
       string,
       (() => { contentType: string; body: string }) | { contentType: string; body: string } | Error
     >;
     render?: () => unknown;
+    /** The arguments of the one `video.render` call. */
+    rendered?: unknown[];
+    /** What `model.chat` answers; the stories fixture by default. */
+    answer?: { content: string };
   },
   calls: string[] = []
 ) => {
@@ -613,17 +653,25 @@ const completeVideo = async (
           if (operation === 'video.availability') return { available: true };
           if (operation === 'artifacts.context') return options.brief ?? report();
           if (operation === 'artifacts.read') return { mime: 'image/png', body: png };
-          if (operation === 'model.chat') return answer;
+          if (operation === 'model.chat') return options.answer ?? storiesAnswer;
           if (operation === 'progress.report') return null;
-          if (operation === 'speech.synthesize')
+          if (operation === 'speech.synthesize') {
+            // Every sentence measures three seconds, whatever the script's shape.
+            const count = (value as { segments: string[] }).segments.length;
             return {
               audio: Buffer.from('audio').toString('base64'),
               subtitles: Buffer.from('1\n00:00:00,000 --> 00:00:01,000\n第一句口播\n').toString(
                 'base64'
               ),
+              segments: Array.from({ length: count }, (_, at) => ({
+                start: at * 3,
+                end: (at + 1) * 3
+              })),
+              duration: count * 3,
               provider: 'gateway-tts',
               voice: 'Cherry'
             };
+          }
           if (operation === 'network.request') {
             const reply = options.network?.[value.url!];
             if (reply instanceof Error) throw reply;
@@ -634,6 +682,7 @@ const completeVideo = async (
           if (operation === 'video.render') {
             const rendered = options.render?.();
             if (rendered instanceof Error) throw rendered;
+            options.rendered?.push(value);
             return rendered ?? renderedVideo;
           }
           if (operation === 'artifacts.write') return { id: imageId, mime: 'video/mp4' };
@@ -716,4 +765,181 @@ it('asks about a CDN refused during the video even when the brief did not record
   // The video summary is kept as the opening of the reply that follows the save.
   expect(notice).toContain('以这句总结开头，原样使用，不要改写：');
   expect(notice).toContain(result.structuredContent?.summary as string);
+});
+
+// The script is now one entry per story, so each story gets its own title card
+// and its own pictures. A model that still answers in the older flat shape
+// must not lose the video: it becomes one story, titled after the edition.
+it('makes one story from a draft in the older flat shape', async () => {
+  const calls: string[] = [];
+  const result = await failingVideo(
+    speechError('app_host_speech_upstream_unreachable'),
+    [],
+    { available: true },
+    calls,
+    [answer]
+  );
+  // It was the speech that failed, not the script: synthesis was reached.
+  expect(message(result)).toBe(videoFailureGuidance('app_host_speech_upstream_unreachable'));
+  expect(calls).toContain('speech.synthesize');
+});
+
+// The brief records which article owns which picture. A story shows the
+// pictures of the articles it cites; one with none borrows from the story
+// that has the most, and the lender keeps at least one of its own.
+const storyboard = {
+  report: {
+    title: '2026-11-25 科技趣闻日报：AI 手搓 MV',
+    items: [
+      { title: '第一条新闻', text: '…', sources: ['S1'] },
+      { title: '第二条新闻', text: '…', sources: ['S2'] },
+      { title: '第三条新闻', text: '…', sources: ['S3'] }
+    ]
+  },
+  imageIds: [
+    '0199a000-0000-7000-8000-000000000001',
+    '0199a000-0000-7000-8000-000000000002',
+    '0199a000-0000-7000-8000-000000000003'
+  ],
+  articleImages: {
+    S1: ['0199a000-0000-7000-8000-000000000001', '0199a000-0000-7000-8000-000000000002'],
+    S2: ['0199a000-0000-7000-8000-000000000003']
+  },
+  sourceNames: { S1: '量子位', S2: '机器之心', S3: 'InfoQ' },
+  briefId: 'b'
+};
+const threeStories = {
+  content: JSON.stringify({
+    stories: [
+      { title: '第一条新闻', sentences: ['第一句', '第二句', '第三句'] },
+      { title: '第二条新闻', sentences: ['第一句', '第二句'] },
+      { title: '第三条新闻', sentences: ['第一句', '第二句'] }
+    ]
+  })
+};
+type StoryRender = {
+  orientation: string;
+  title: string;
+  sources: string[];
+  stories: Array<{ title: string; imageIndexes: number[]; start: number; end: number }>;
+};
+
+it('gives each story the pictures of the articles it cites, and none to one with none of its own', async () => {
+  const rendered: unknown[] = [];
+  const result = await completeVideo({ brief: storyboard, rendered, answer: threeStories }, []);
+  expect(result.isError).toBe(false);
+  const input = rendered[0] as StoryRender;
+  // Story one owns two pictures, story two owns one, story three owns none and
+  // is not lent another's: the renderer holds its title card instead.
+  expect(input.stories.map((story) => story.imageIndexes)).toEqual([[0, 1], [2], []]);
+  expect(input.stories.map((story) => story.title)).toEqual([
+    '第一条新闻',
+    '第二条新闻',
+    '第三条新闻'
+  ]);
+  // The windows are where the host measured each story's sentences: three
+  // seconds each, in script order.
+  expect(input.stories.map((story) => [story.start, story.end])).toEqual([
+    [0, 9],
+    [9, 15],
+    [15, 21]
+  ]);
+  expect(input.title).toBe('2026-11-25 科技趣闻日报：AI 手搓 MV');
+  expect(input.sources).toEqual(['量子位', '机器之心', 'InfoQ']);
+  // The canvas the host decided for the plan reaches the renderer; the
+  // default here is the landscape the tool's own call carries.
+  expect(input.orientation).toBe('landscape');
+});
+
+it('gives a picture nobody owns to a story that has its own, never to one without', async () => {
+  const rendered: unknown[] = [];
+  // The third picture's owner is not recorded, so it belongs to nobody. Only
+  // the first story has a picture of its own, so the loose one goes to it; the
+  // other two are not given a picture they cannot call their own.
+  await completeVideo(
+    {
+      brief: {
+        ...storyboard,
+        articleImages: {
+          S1: ['0199a000-0000-7000-8000-000000000001', '0199a000-0000-7000-8000-000000000002']
+        }
+      },
+      rendered,
+      answer: threeStories
+    },
+    []
+  );
+  const input = rendered[0] as StoryRender;
+  expect(input.stories.map((story) => story.imageIndexes)).toEqual([[0, 1, 2], [], []]);
+});
+
+it('deals the pictures round when the brief recorded no owner at all', async () => {
+  const rendered: unknown[] = [];
+  // A brief from before owners were recorded: every picture is loose. They are
+  // not all left out, but dealt round by how long each story speaks.
+  await completeVideo(
+    {
+      brief: { ...storyboard, articleImages: {} },
+      rendered,
+      answer: threeStories
+    },
+    []
+  );
+  const input = rendered[0] as StoryRender;
+  const dealt = input.stories.map((story) => story.imageIndexes);
+  expect(dealt.flat().sort()).toEqual([0, 1, 2]);
+  expect(dealt.every((list) => list.length === 1)).toBe(true);
+});
+
+it('passes the canvas the host decided on to the renderer as portrait', async () => {
+  const calls: string[] = [];
+  const rendered: unknown[] = [];
+  const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    const engine = await createPluginEngine({
+      configuration: { bundledInterpreter: import.meta.resolve('pyodide') }
+    });
+    const result = await engine.call({
+      host: {
+        call: async (operation: string, value: { segments?: string[] }) => {
+          calls.push(operation);
+          if (operation === 'video.availability') return { available: true };
+          if (operation === 'artifacts.context') return storyboard;
+          if (operation === 'artifacts.read') return { mime: 'image/png', body: png };
+          if (operation === 'model.chat') return threeStories;
+          if (operation === 'progress.report') return null;
+          if (operation === 'speech.synthesize')
+            return {
+              audio: Buffer.from('audio').toString('base64'),
+              subtitles: Buffer.from('').toString('base64'),
+              segments: (value.segments ?? []).map((_, at) => ({
+                start: at * 3,
+                end: (at + 1) * 3
+              })),
+              duration: (value.segments ?? []).length * 3,
+              provider: 'gateway-tts',
+              voice: 'Cherry'
+            };
+          if (operation === 'ids.allocate') return { id: imageId };
+          if (operation === 'video.render') {
+            rendered.push(value);
+            return renderedVideo;
+          }
+          if (operation === 'artifacts.write') return { id: imageId, mime: 'video/mp4' };
+          if (operation === 'artifacts.deliver') return null;
+          throw new Error('unexpected host operation: ' + operation);
+        }
+      },
+      toolName: 'knowledge.video',
+      // What the host's prepare() attaches for a plan set to portrait.
+      arguments: { orientation: 'portrait' },
+      signal: new AbortController().signal,
+      assertCurrent: async () => {},
+      runId: 'portrait-' + Math.random()
+    });
+    expect(result.isError).toBe(false);
+    expect((rendered[0] as StoryRender).orientation).toBe('portrait');
+  } finally {
+    quiet.mockRestore();
+  }
 });

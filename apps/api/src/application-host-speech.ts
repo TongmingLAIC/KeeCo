@@ -6,9 +6,11 @@ import { join, isAbsolute } from 'node:path';
 import { z } from 'zod';
 import { speechDiagnosticOf } from './gateway-tts.js';
 import {
+  boundsFromSegmentDurations,
   cuesFromSegmentDurations,
   cuesFromWordTimeline,
   formatSpeechCues,
+  segmentBoundsFromWordTimeline,
   type TimedWord
 } from './speech-cues.js';
 
@@ -162,12 +164,17 @@ export async function synthesizeApplicationSpeech(
       const duration = await probe(audio);
       if (!Number.isFinite(duration) || duration <= 0 || duration > MAX_DURATION_SECONDS)
         throw new Error('app_host_speech_duration_invalid');
+      // Captions and the renderer's scene cuts read the same bounds: both are
+      // the same pure function of the same words, so a cut never disagrees
+      // with a caption.
+      const bounds = segmentBoundsFromWordTimeline(segments, speech.words, duration);
       const cues = formatSpeechCues(cuesFromWordTimeline(segments, speech.words, duration));
       await options.assertCurrent();
       return {
         audio: (await readFile(audio)).toString('base64'),
         subtitles: Buffer.from(cues).toString('base64'),
         duration,
+        segments: bounds,
         provider: 'gateway-tts',
         voice: `${timeline.modelId}:${timeline.voice}`
       };
@@ -258,6 +265,7 @@ export async function synthesizeApplicationSpeech(
       audio: audio.toString('base64'),
       subtitles: Buffer.from(cues).toString('base64'),
       duration,
+      segments: boundsFromSegmentDurations(durations),
       provider: gateway ? 'gateway-tts' : 'macos-speech',
       voice: gateway ? `${gateway.modelId}:${gateway.voice}` : osVoice
     };

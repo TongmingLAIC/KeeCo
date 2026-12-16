@@ -13862,4 +13862,16 @@
   "列出已安装的应用": "List installed apps",
   "允许后开始计时，到点时手机会响铃。": "After approval the timer starts, and the phone rings when it ends.",
   "还没有可用的模型，请先在“模型”设置里配置。": "No model is available yet. Configure one in Models settings first."
+  "最近天数": "Days back",
+  "视频画幅": "Video format",
+  "跟随全局设置": "Follow default setting",
+  "横版 16:9": "Landscape 16:9",
+  "竖版 9:16": "Portrait 9:16",
+  "全局视频画幅": "Default video format",
+  "跟随全局": "Follow default",
+  "{{v0}} 天": "{{v0}} days",
+  "简报回看最近几天的新闻。": "How many days back a brief looks.",
+  "做视频时使用的画面比例。": "The aspect ratio used when making a video.",
+  "方案里选「跟随全局设置」时使用这里的画幅。": "Plans set to follow the default setting use this format.",
+  "请输入 1 到 90 之间的天数。": "Enter a number of days from 1 to 90."
 }

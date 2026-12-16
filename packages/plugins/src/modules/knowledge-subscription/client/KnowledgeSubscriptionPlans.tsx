@@ -26,6 +26,7 @@ import {
   BrandLoading,
   Form,
   Input,
+  InputNumber,
   IconButton,
   Modal,
   SaveButton,
@@ -111,9 +112,25 @@ interface TtsModelView {
 export interface KnowledgeHostSettings {
   ffmpeg: string;
   ffprobe: string;
+  videoOrientation: VideoOrientation;
   networkHosts: string[];
   cdnHosts?: { host: string; sourceName: string | null }[];
 }
+
+type VideoOrientation = 'landscape' | 'portrait';
+type PlanOrientation = SubscriptionPlan['orientation'];
+
+const planOrientationOptions: Array<{ value: PlanOrientation; label: string }> = [
+  { value: 'follow', label: '跟随全局设置' },
+  { value: 'landscape', label: '横版 16:9' },
+  { value: 'portrait', label: '竖版 9:16' }
+];
+const hostOrientationOptions: Array<{ value: VideoOrientation; label: string }> = [
+  { value: 'landscape', label: '横版 16:9' },
+  { value: 'portrait', label: '竖版 9:16' }
+];
+const orientationLabel = (value: PlanOrientation) =>
+  copy(planOrientationOptions.find((option) => option.value === value)!.label);
 
 export function useKnowledgePlans(enabled = true) {
   const { user } = useAuth();
@@ -175,7 +192,8 @@ function PlanLoadError({ retry }: { retry(): void }) {
   );
 }
 
-type Draft = Pick<SubscriptionPlan, 'name' | 'sources' | 'focus'>;
+type Draft = Pick<SubscriptionPlan, 'name' | 'sources' | 'focus' | 'days' | 'orientation'>;
+const validDays = (days: number) => Number.isInteger(days) && days >= 1 && days <= 90;
 
 /** Video narration picker: operator default, per-user override. */
 function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
@@ -526,13 +544,19 @@ function HostSettings() {
   const fieldId = useId();
   const [ffmpegDraft, setFfmpeg] = useState<string>();
   const [ffprobeDraft, setFfprobe] = useState<string>();
+  const [orientationDraft, setOrientationDraft] = useState<VideoOrientation>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
   const data = settings.data;
   const ffmpeg = ffmpegDraft ?? data?.ffmpeg ?? '';
   const ffprobe = ffprobeDraft ?? data?.ffprobe ?? '';
-  const dirty = !!data && (ffmpeg.trim() !== data.ffmpeg || ffprobe.trim() !== data.ffprobe);
+  const videoOrientation = orientationDraft ?? data?.videoOrientation ?? 'landscape';
+  const dirty =
+    !!data &&
+    (ffmpeg.trim() !== data.ffmpeg ||
+      ffprobe.trim() !== data.ffprobe ||
+      videoOrientation !== data.videoOrientation);
   const controlsDisabled = saving || !data;
   const save = async () => {
     if (controlsDisabled || !dirty) return;
@@ -542,11 +566,13 @@ function HostSettings() {
     try {
       const result = await apiCommand<KnowledgeHostSettings>(hostSettingsPath, {
         ffmpeg: ffmpeg.trim(),
-        ffprobe: ffprobe.trim()
+        ffprobe: ffprobe.trim(),
+        videoOrientation
       });
       client.setQueryData([hostSettingsPath, authSubjectId(user)], result);
       setFfmpeg(undefined);
       setFfprobe(undefined);
+      setOrientationDraft(undefined);
       await client.invalidateQueries({
         queryKey: [path, authSubjectId(user), user?.tenantId]
       });
@@ -598,6 +624,20 @@ function HostSettings() {
                 placeholder={copy('FFprobe 可执行文件的绝对路径，与 ffmpeg 成对')}
                 onChange={(e) => setFfprobe(e.target.value)}
               />
+            </div>
+            <div className="knowledge-settings-field">
+              <label id={fieldId + '-orientation'}>{copy('全局视频画幅')}</label>
+              <Select
+                aria-labelledby={fieldId + '-orientation'}
+                value={videoOrientation}
+                disabled={controlsDisabled}
+                options={hostOrientationOptions.map((option) => ({
+                  value: option.value,
+                  label: copy(option.label)
+                }))}
+                onChange={(value) => setOrientationDraft(value as VideoOrientation)}
+              />
+              <small>{copy('方案里选「跟随全局设置」时使用这里的画幅。')}</small>
             </div>
           </div>
           {error && <Alert type="error" title={error} />}
@@ -853,8 +893,14 @@ export function KnowledgePlanManager() {
     setEditing(plan);
     setDraft(
       plan
-        ? { name: plan.name, sources: [...plan.sources], focus: plan.focus }
-        : { name: '', sources: [], focus: '' }
+        ? {
+            name: plan.name,
+            sources: [...plan.sources],
+            focus: plan.focus,
+            days: plan.days,
+            orientation: plan.orientation
+          }
+        : { name: '', sources: [], focus: '', days: 5, orientation: 'follow' }
     );
     setError('');
   };
@@ -962,6 +1008,10 @@ export function KnowledgePlanManager() {
                         <span key={source}>{source}</span>
                       ))}
                     </dd>
+                    <dt>{copy('最近天数')}</dt>
+                    <dd>{copy('{{v0}} 天', { v0: plan.days })}</dd>
+                    <dt>{copy('视频画幅')}</dt>
+                    <dd>{orientationLabel(plan.orientation)}</dd>
                     {plan.focus && (
                       <>
                         <dt>{copy('关注点')}</dt>
@@ -1249,6 +1299,7 @@ export function KnowledgePlanManager() {
                   disabled={
                     !draft.name.trim() ||
                     !draft.sources.length ||
+                    !validDays(draft.days) ||
                     draft.sources.some((s) => !available.includes(s))
                   }
                 >
@@ -1305,6 +1356,35 @@ export function KnowledgePlanManager() {
                 </div>
                 {draft.sources.length >= 12 && <small>{copy('每个方案最多选择 12 个来源')}</small>}
               </fieldset>
+              <div className="knowledge-plan-window">
+                <Form.Item label={copy('最近天数')} htmlFor={formId + '-days'}>
+                  <InputNumber
+                    id={formId + '-days'}
+                    min={1}
+                    max={90}
+                    precision={0}
+                    value={draft.days}
+                    status={validDays(draft.days) ? undefined : 'error'}
+                    onChange={(days) => setDraft({ ...draft, days: days ?? 0 })}
+                  />
+                  <small>{copy('简报回看最近几天的新闻。')}</small>
+                  {!validDays(draft.days) && <small>{copy('请输入 1 到 90 之间的天数。')}</small>}
+                </Form.Item>
+                <Form.Item label={copy('视频画幅')} htmlFor={formId + '-orientation'}>
+                  <Select
+                    id={formId + '-orientation'}
+                    value={draft.orientation}
+                    options={planOrientationOptions.map((option) => ({
+                      value: option.value,
+                      label: copy(option.label)
+                    }))}
+                    onChange={(orientation) =>
+                      setDraft({ ...draft, orientation: orientation as PlanOrientation })
+                    }
+                  />
+                  <small>{copy('做视频时使用的画面比例。')}</small>
+                </Form.Item>
+              </div>
               <Form.Item label={copy('关注点')} htmlFor={formId + '-focus'}>
                 <TextArea
                   id={formId + '-focus'}

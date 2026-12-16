@@ -141,6 +141,86 @@ it.each([
   }
   expect(await answer).toMatchObject(expected as object);
 });
+// A story should show the picture of the article it cites, so the context says
+// which article owns which picture, and which article a pending URL came from.
+// An article without an id has no owner and is left out.
+it('says which article owns each picture and pending URL', async () => {
+  const second = newEntityId(),
+    loose = newEntityId();
+  const context = createPluginBriefContext({
+    installationId,
+    events: async () => [delivery()],
+    legacyKnowledgeBrief: async () => false,
+    read: async (id: string) => ({
+      mediaType: id === briefId ? 'text/markdown' : 'application/json',
+      content: Buffer.from(
+        id === evidenceId
+          ? JSON.stringify({
+              report: {
+                title: '新闻',
+                items: [
+                  { text: '文章一', sources: ['S1'] },
+                  { text: '文章二', sources: ['S2', 'S3'] }
+                ]
+              },
+              articles: [
+                { id: 'S1', source: '量子位', images: [{ artifact_id: imageId }] },
+                {
+                  id: 'S2',
+                  source: '机器之心',
+                  images: [{ artifact_id: second }],
+                  pending_images: ['https://cdn.example.org/p.png']
+                },
+                {
+                  id: 'S3',
+                  source: 'InfoQ',
+                  images: [],
+                  pending_images: ['https://cdn.example.org/q.png']
+                },
+                { source: '无编号', images: [{ artifact_id: loose }] }
+              ]
+            })
+          : 'bytes'
+      )
+    })
+  });
+  expect(await context.context()).toMatchObject({
+    imageIds: [imageId, second, loose],
+    articleImages: { S1: [imageId], S2: [second] },
+    pendingImages: ['https://cdn.example.org/p.png', 'https://cdn.example.org/q.png'],
+    pendingImageArticles: {
+      'https://cdn.example.org/p.png': 'S2',
+      'https://cdn.example.org/q.png': 'S3'
+    },
+    pendingImageSources: {
+      'https://cdn.example.org/p.png': '机器之心',
+      'https://cdn.example.org/q.png': 'InfoQ'
+    }
+  });
+});
+// A brief with no pending URL has no pending owner to report; the field is
+// then absent rather than an empty map the video would have to tell apart.
+it('leaves the pending owner field out of a brief that left no pending URL', async () => {
+  const context = createPluginBriefContext({
+    installationId,
+    events: async () => [delivery()],
+    legacyKnowledgeBrief: async () => false,
+    read: async (id: string) => ({
+      mediaType: id === briefId ? 'text/markdown' : 'application/json',
+      content: Buffer.from(
+        id === evidenceId
+          ? JSON.stringify({
+              report: { title: '新闻', items: [{ text: '文章', sources: ['S1'] }] },
+              articles: [{ id: 'S1', source: '量子位', images: [{ artifact_id: imageId }] }]
+            })
+          : 'bytes'
+      )
+    })
+  });
+  const answer = await context.context();
+  expect(answer).toHaveProperty('articleImages', { S1: [imageId] });
+  expect(answer).not.toHaveProperty('pendingImageArticles');
+});
 it.each([false, true])(
   'replays progress as a timeline notice with its original source, legacy=%s',
   (legacy) => {

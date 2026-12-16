@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -193,6 +193,122 @@ it('keeps an independent empty input contract for listing subscription plans', a
     properties: {},
     required: []
   });
+});
+
+// Everything the plugin page can set for the canvas must also be settable in
+// a conversation: the chat tools carry it, their schema admits it, and what
+// the schema lets through is what the host applies.
+it('configures the video canvas from a conversation as well as from the page', async () => {
+  const root = new URL('../packages/plugins/src/modules/knowledge-subscription/', import.meta.url);
+  const catalog = await readFile(new URL('engine/catalog.json', root));
+  const folder = await mkdtemp(join(tmpdir(), 'keeco-canvas-chat-'));
+  const database = await SqliteDatabase.open(join(folder, 'settings.db'));
+  try {
+    const host = new KnowledgeSubscriptionHost(folder, undefined, database);
+    Object.assign(host, { preparedSettings: { configuration: {} } });
+    await host['loadOperatorEditableSettings']();
+    // A real file the pair check will accept.
+    const ffmpeg = join(folder, 'ffmpeg.exe');
+    await writeFile(ffmpeg, '');
+    let tools: ProducerTool[] = [];
+    knowledgeTools(
+      {
+        configuration: {},
+        bundle: {
+          supply: { files: [{ path: 'engine/catalog.json', content: catalog }] },
+          entries: [],
+          platforms: []
+        } as unknown as ProducerToolContext['bundle'],
+        register(_adapter, definitions) {
+          tools = definitions;
+          return [];
+        }
+      },
+      () => [],
+      () => {
+        throw new Error('the canvas is not read through the plan directory here');
+      }
+    );
+    const save = tools.find((tool) => tool.id === 'knowledge.config.save')!;
+    // What a model sends when the person asks for a vertical video.
+    const said = save.schema.parse({
+      ffmpeg,
+      ffprobe: ffmpeg,
+      networkHosts: [],
+      videoOrientation: 'portrait'
+    });
+    await host.applyHostSettings(said);
+    expect(host.videoOrientation()).toBe('portrait');
+    // The page's own session reads it back through the same view.
+    expect(host.hostSettingsView().videoOrientation).toBe('portrait');
+    // A canvas that is not one of the two never reaches the host.
+    expect(() =>
+      save.schema.parse({ ffmpeg, ffprobe: ffmpeg, networkHosts: [], videoOrientation: 'square' })
+    ).toThrow();
+    expect(host.videoOrientation()).toBe('portrait');
+    // The plans tool carries the window and the canvas the same way.
+    const plan = tools.find((tool) => tool.id === 'knowledge.plans.save')!;
+    expect(
+      plan.schema.parse({
+        name: '季报',
+        sources: ['A'],
+        focus: '',
+        days: 90,
+        orientation: 'portrait'
+      })
+    ).toMatchObject({ days: 90, orientation: 'portrait' });
+    expect(() =>
+      plan.schema.parse({ name: '季报', sources: ['A'], focus: '', days: 91 })
+    ).toThrow();
+
+    // The video tool: a format the request names wins over the host setting,
+    // which is what the person gets when the request says nothing. With no
+    // plan bound, the host setting is the only other source.
+    let videoTools: ProducerTool[] = [];
+    knowledgeTools(
+      {
+        configuration: {},
+        bundle: {
+          supply: { files: [{ path: 'engine/catalog.json', content: catalog }] },
+          entries: [],
+          platforms: []
+        } as unknown as ProducerToolContext['bundle'],
+        register(_adapter, definitions) {
+          videoTools = definitions;
+          return [];
+        }
+      },
+      () => [],
+      () => {
+        throw new Error('the canvas is not read through the plan directory here');
+      },
+      async () => host.videoOrientation()
+    );
+    const video = videoTools.find((tool) => tool.id === 'knowledge.video')!;
+    const actor = {
+      ownerId: newEntityId(),
+      tenantId: newEntityId(),
+      userId: newEntityId()
+    };
+    const run = {} as Parameters<NonNullable<ProducerTool['prepare']>>[1];
+    const canvas = async (args: Record<string, unknown>) =>
+      ((await video.prepare!(args, run, actor)).arguments as { orientation: string }).orientation;
+    // The host setting is portrait from the save above.
+    expect(await canvas({})).toBe('portrait');
+    // Said in the moment: it wins, in either direction.
+    expect(await canvas({ orientation: 'landscape' })).toBe('landscape');
+    expect(await canvas({ orientation: 'portrait' })).toBe('portrait');
+    // Only the two canvases are heard; anything else falls back to the setting.
+    expect(await canvas({ orientation: 'square' })).toBe('portrait');
+    // And the tool's schema refuses what is not a canvas, so the model cannot
+    // send one at all.
+    expect(() => video.schema.parse({ orientation: 'square' })).toThrow();
+    expect(video.schema.parse({ orientation: 'landscape' })).toEqual({ orientation: 'landscape' });
+    expect(video.schema.parse({})).toEqual({});
+  } finally {
+    await database.close();
+    await rm(folder, { recursive: true, force: true });
+  }
 });
 
 it('pins the custom-source worker in native crawler registrations', async () => {

@@ -114,6 +114,23 @@ function captionTexts(segment: string): string[] {
   return captions;
 }
 
+/** Bounds of one narration segment on the audio, in seconds. */
+export interface SegmentBounds {
+  start: number;
+  end: number;
+}
+
+/** `segment-duration`: each segment bounds the audio measured for it, in sequence. */
+export function boundsFromSegmentDurations(durations: readonly number[]): SegmentBounds[] {
+  const bounds: SegmentBounds[] = [];
+  let start = 0;
+  for (const duration of durations) {
+    bounds.push({ start, end: start + duration });
+    start += duration;
+  }
+  return bounds;
+}
+
 /**
  * `segment-duration`: one caption per narration segment, timed by the measured
  * duration of that segment's own audio. The text keeps its punctuation and is
@@ -211,30 +228,29 @@ function segmentBounds(
 }
 
 /**
- * Captions spread over the narration's measured duration, weighted by
+ * Bounds spread over the narration's measured duration, weighted by
  * character count. The audio is already synthesized, so an unusable timeline
  * estimates captions rather than repeating the request.
  */
-function cuesFromNarrationDuration(segments: readonly string[], durationSeconds: number) {
+export function boundsFromNarrationDuration(
+  segments: readonly string[],
+  durationSeconds: number
+): SegmentBounds[] {
   const weights = segments.map((segment) =>
     Math.max(1, Array.from(stripPunctuation(segment)).length)
   );
   const total = weights.reduce((sum, weight) => sum + weight, 0);
-  return cuesWithinBounds(
-    segments,
-    weights.map((_, index) => {
-      const start =
-        (durationSeconds * weights.slice(0, index).reduce((sum, weight) => sum + weight, 0)) /
-        total;
-      return { start, end: start + (durationSeconds * weights[index]!) / total };
-    })
-  );
+  return weights.map((_, index) => {
+    const start =
+      (durationSeconds * weights.slice(0, index).reduce((sum, weight) => sum + weight, 0)) / total;
+    return { start, end: start + (durationSeconds * weights[index]!) / total };
+  });
 }
 
 /** Captions for each segment inside its bounds, each caption sharing the segment by character count. */
 function cuesWithinBounds(
   segments: readonly string[],
-  bounds: readonly { start: number; end: number }[]
+  bounds: readonly SegmentBounds[]
 ): SpeechCue[] {
   const cues: SpeechCue[] = [];
   for (const [index, segment] of segments.entries()) {
@@ -252,21 +268,21 @@ function cuesWithinBounds(
 }
 
 /**
- * `word-timeline`: captions cut at punctuation and again at 13 characters, each
- * timed by the word boundaries the synthesis reported.
+ * `word-timeline`: where each narration segment sits on the audio, from the
+ * word boundaries the synthesis reported.
  *
  * The reported words may not spell the narration exactly, because some
  * upstreams normalize the reading. Each narration segment is therefore located
  * on its own, and a segment the words do not place closely enough gets its
  * bounds interpolated from its located neighbours. When too few segments are
- * placed the timeline is ignored as a whole and the captions are spread over
+ * placed the timeline is ignored as a whole and the bounds are spread over
  * the measured duration instead. The synthesis is never repeated for captions.
  */
-export function cuesFromWordTimeline(
+export function segmentBoundsFromWordTimeline(
   segments: readonly string[],
   words: readonly TimedWord[],
   durationSeconds: number
-): SpeechCue[] {
+): SegmentBounds[] {
   const usable =
     words.length > 0 &&
     words.every(
@@ -285,13 +301,13 @@ export function cuesFromWordTimeline(
     }
   const located = ranges.filter((range) => range !== null).length;
   if (!usable || located / segments.length < MIN_LOCATED_SEGMENT_RATIO)
-    return cuesFromNarrationDuration(segments, durationSeconds);
+    return boundsFromNarrationDuration(segments, durationSeconds);
   // Located segments take their bounds from the words; each gap between two
   // located neighbours is divided among the segments it contains.
-  const bounds: Array<{ start: number; end: number } | null> = ranges.map((range) =>
+  const bounds: Array<SegmentBounds | null> = ranges.map((range) =>
     range ? segmentBounds(words, range) : null
   );
-  const resolved = bounds.map((bound, index) => {
+  return bounds.map((bound, index) => {
     if (bound) return bound;
     let previous = index - 1;
     while (previous >= 0 && !bounds[previous]) previous--;
@@ -307,5 +323,19 @@ export function cuesFromWordTimeline(
       end: start + ((end - start) * place) / missing
     };
   });
-  return cuesWithinBounds(segments, resolved);
+}
+
+/**
+ * `word-timeline` captions: cut at punctuation and again at 13 characters,
+ * each timed by the segment bounds above.
+ */
+export function cuesFromWordTimeline(
+  segments: readonly string[],
+  words: readonly TimedWord[],
+  durationSeconds: number
+): SpeechCue[] {
+  return cuesWithinBounds(
+    segments,
+    segmentBoundsFromWordTimeline(segments, words, durationSeconds)
+  );
 }

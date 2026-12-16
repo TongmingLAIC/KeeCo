@@ -1959,6 +1959,7 @@ it.each(['form', 'chat', 'custom source'])(
     const hostSettings = {
       ffmpeg: '/usr/bin/ffmpeg',
       ffprobe: '/usr/bin/ffprobe',
+      videoOrientation: 'portrait',
       cdnHosts: [{ host: 'old.example.org', sourceName: null as string | null }]
     };
     const hostSettingsView = () => ({
@@ -2102,9 +2103,19 @@ it.each(['form', 'chat', 'custom source'])(
       expect(pluginApiCommand).toHaveBeenCalledWith('/api/v1/knowledge-subscription/plans', {
         name: '每周 AI',
         sources: entry === 'custom source' ? ['量子位', '期刊'] : ['量子位'],
-        focus: ''
+        focus: '',
+        // Untouched in the form, so saved with their defaults.
+        days: 5,
+        orientation: 'follow'
       })
     );
+    // The saved plan shows both on its card.
+    const card = await screen.findByRole('article', { name: '每周 AI' });
+    expect(within(card).getByText('5 天')).toBeTruthy();
+    expect(within(card).getByText('跟随全局设置')).toBeTruthy();
+    // The host settings card offers the default video format the plan follows.
+    const host = screen.getByRole('region', { name: '本机运行配置' });
+    expect(within(host).getByText('竖版 9:16')).toBeTruthy();
     if (entry === 'custom source') {
       // The CDN allowlist is its own card beside the FFmpeg card.
       const cdn = within(screen.getByRole('region', { name: '放行的配图CDN' }));

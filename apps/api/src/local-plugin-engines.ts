@@ -48,10 +48,38 @@ import type { createLocalPlatformRuntime } from './runtime.js';
 
 function renderHostVideoInput(value: unknown): HostVideoRenderInput {
   const parsed = value as Partial<HostVideoRenderInput>;
+  const images = Array.isArray(parsed?.images) ? parsed.images : [];
+  const stories = Array.isArray(parsed?.stories) ? parsed.stories : undefined;
   return {
-    images: Array.isArray(parsed?.images) ? parsed.images : [],
+    orientation: parsed?.orientation === 'portrait' ? 'portrait' : 'landscape',
+    images,
     audio: typeof parsed?.audio === 'string' ? parsed.audio : '',
-    subtitles: typeof parsed?.subtitles === 'string' ? parsed.subtitles : ''
+    subtitles: typeof parsed?.subtitles === 'string' ? parsed.subtitles : '',
+    ...(typeof parsed?.title === 'string' ? { title: parsed.title } : {}),
+    ...(Array.isArray(parsed?.sources) ? { sources: parsed.sources } : {}),
+    // A story whose picture indexes do not all point at a picture is dropped
+    // rather than trusted: the renderer indexes `images` with them.
+    ...(stories?.length
+      ? {
+          stories: stories
+            .filter(
+              (story) =>
+                typeof story?.title === 'string' &&
+                Array.isArray(story.imageIndexes) &&
+                story.imageIndexes.every(
+                  (index) => Number.isInteger(index) && index >= 0 && index < images.length
+                ) &&
+                Number.isFinite(story.start) &&
+                Number.isFinite(story.end)
+            )
+            .map((story) => ({
+              title: story.title,
+              imageIndexes: story.imageIndexes,
+              start: story.start,
+              end: story.end
+            }))
+        }
+      : {})
   };
 }
 

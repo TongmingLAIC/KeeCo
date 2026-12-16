@@ -160,7 +160,17 @@ it.each(['unconfigured', 'brief', 'video'])(
         expect(saved.statusCode).toBe(200);
         const plan = saved.json();
         expect(isEntityId(plan.id)).toBe(true);
-        expect((await host.app.inject({ url, headers })).json().plans).toEqual([plan]);
+        // Saved without either, so the plan carries the defaults.
+        expect(plan).toMatchObject({ days: 5, orientation: 'follow' });
+        // Out of range is refused by name; the top of the range is accepted.
+        expect((await save({ ...body, days: 0 })).statusCode).toBe(400);
+        expect((await save({ ...body, days: 91 })).statusCode).toBe(400);
+        expect((await save({ ...body, orientation: 'square' })).statusCode).toBe(400);
+        const wide = await save({ ...body, name: '季度回顾', days: 90, orientation: 'portrait' });
+        expect(wide.statusCode).toBe(200);
+        expect(wide.json()).toMatchObject({ days: 90, orientation: 'portrait' });
+        // Listed by name: the quarterly review sorts after the weekly one.
+        expect((await host.app.inject({ url, headers })).json().plans).toEqual([plan, wide.json()]);
         const choice = { ...item.selection, config: { planId: plan.id } };
         expect((await compose({ ...choice, config: { planId: newEntityId() } })).statusCode).toBe(
           422
@@ -179,13 +189,31 @@ it.each(['unconfigured', 'brief', 'video'])(
         });
         expect((await save(edited, update)).statusCode).toBe(409);
         expect((await compose(choice)).json().entries[0].config.plan.sources).toEqual([sources[1]]);
+        // The sealed snapshot still carries the window it was saved with.
+        expect((await compose(choice)).json().entries[0].config.plan).toMatchObject({
+          days: 5,
+          orientation: 'follow'
+        });
         expect(
           knowledgeBriefArguments({ request: '本周新闻', sources: [sources[1]] }, [
             { selection: choice, entry: { config } }
           ])
         ).toEqual({
           request: '本周新闻\n\n订阅方案关注点：部署成本',
-          sources: [sources[0]]
+          sources: [sources[0]],
+          days: 5
+        });
+        // A number of days the request itself names wins over the plan's.
+        const week = [{ selection: choice, entry: { config: { plan: { ...plan, days: 7 } } } }];
+        expect(
+          knowledgeBriefArguments({ request: '本周新闻', sources: [sources[1]], days: 3 }, week)
+        ).toMatchObject({ days: 3 });
+        expect(
+          knowledgeBriefArguments({ request: '本周新闻', sources: [sources[1]] }, week)
+        ).toMatchObject({ days: 7 });
+        // Without a plan the request is left alone: the worker's own default.
+        expect(knowledgeBriefArguments({ request: '本周新闻' }, undefined)).toEqual({
+          request: '本周新闻'
         });
       }
       if (mode === 'unconfigured') {
