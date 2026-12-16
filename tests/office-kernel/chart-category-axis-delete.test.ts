@@ -26,7 +26,8 @@ const valueAxis =
 function categoryAxis(deleteFlag = '0', tick = 'nextTo') {
   return (
     `<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling>` +
-    `<c:delete val="${deleteFlag}"/><c:axPos val="b"/><c:tickLblPos val="${tick}"/></c:catAx>`
+    `<c:delete val="${deleteFlag}"/><c:axPos val="b"/><c:tickLblPos val="${tick}"/>` +
+    `<c:spPr><a:ln><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:ln></c:spPr></c:catAx>`
   );
 }
 
@@ -68,8 +69,7 @@ test('a visible category axis keeps its labels and line', () => {
   expect(chart.categoryAxisLabelsVisible).toBe(true);
   const svg = renderChart(chart);
   expect(svg).toContain('>甲</text>');
-  // The category axis line (bottom) carries its own stroke colour.
-  expect(svg).toContain('stroke="#94A3B8"');
+  expect(svg).toContain('stroke="#FF0000"');
 });
 
 test('a deleted category axis hides its labels and line', () => {
@@ -78,6 +78,7 @@ test('a deleted category axis hides its labels and line', () => {
   const svg = renderChart(chart);
   expect(svg).not.toContain('>甲</text>');
   expect(svg).not.toContain('>乙</text>');
+  expect(svg).not.toContain('stroke="#FF0000"');
 });
 
 test('tickLblPos=none hides only the category labels, keeping the line', () => {
@@ -88,4 +89,5 @@ test('tickLblPos=none hides only the category labels, keeping the line', () => {
   expect(svg).not.toContain('>甲</text>');
   // The value axis and its tick labels still draw.
   expect(svg).toContain('>4</text>');
+  expect(svg).toContain('stroke="#FF0000"');
 });
