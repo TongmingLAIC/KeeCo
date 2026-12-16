@@ -129,7 +129,10 @@ export function videoFailureGuidance(code) {
   if (code === 'app_host_video_budget_exhausted')
     return '本次视频未完成：渲染次数超出上限。本轮不自动重试，请稍后再试。';
   if (code === 'host_video_render_failed')
-    return '本次视频未完成：FFmpeg 渲染画面时出错。请确认 FFmpeg 为 release full 或 essentials 完整版本，并稍后重试。配音配置不需要改动。';
+    return (
+      '本次视频未完成：FFmpeg 渲染画面时出错。请确认 FFmpeg 为 release full 或 essentials 完整版本' +
+      '（标题卡需要它自带的 drawtext），并稍后重试。配音配置不需要改动。'
+    );
   if (code === 'host_video_cancelled') return '本次视频已被取消，没有生成成片。';
   if (code === 'host_video_paths_invalid')
     return '本次视频未完成：FFmpeg 或 FFprobe 的路径不是有效的绝对路径。请到「能力 → 插件 → 知识订阅」页面的“本机运行配置”里检查这两项后重试。';
@@ -137,7 +140,7 @@ export function videoFailureGuidance(code) {
     return '本次视频未完成：本机 FFmpeg 不支持所需的视频编码。请安装完整版本的 FFmpeg（Windows 为 release full 或 essentials 版本）后重试。配音配置不需要改动。';
   return '本次视频未完成。请检查本机 FFmpeg 与配音配置，或稍后重试。本轮不自动重试。';
 }
-/** "2026-11-25 科技趣闻日报：AI 手搓 MV、…" is a date, a name and a deck; any other title stays whole. */
+/** "2026-11-25 科技趣闻简报：AI 手搓 MV、…" is a date, a name and a deck; any other title stays whole. */
 function editionTitle(title) {
   const match = /^(\d{4}-\d{2}-\d{2})\s*(.+?)\s*[：:]\s*(.+)$/.exec(title);
   return match ? { date: match[1], name: match[2], deck: match[3] } : { name: title };
@@ -476,7 +479,15 @@ export async function createPluginEngine({ configuration }) {
             throw Error('knowledge_video_host_unavailable');
           }
           const { generateVideo } = await import('./video.mjs');
-          return await generateVideo({ host, configuration, signal: callerSignal, assertCurrent });
+          return await generateVideo({
+            host,
+            configuration,
+            // The canvas the host decided from the plan's own setting; the
+            // tool's schema admits no argument, so this is never the model's.
+            orientation: args.orientation === 'portrait' ? 'portrait' : 'landscape',
+            signal: callerSignal,
+            assertCurrent
+          });
         } catch (error) {
           if (callerSignal.aborted) throw error;
           await assertCurrent();

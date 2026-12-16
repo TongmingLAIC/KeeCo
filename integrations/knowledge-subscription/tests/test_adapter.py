@@ -175,6 +175,18 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(host.calls, [])
         self.assertEqual(host.artifacts, {})
 
+    def test_look_back_window_spans_one_to_ninety_days(self):
+        # A plan may look back a quarter; the window is checked before any
+        # effect, so a wider one is refused without a single host call.
+        host = ContractHost()
+        generate_brief(host, [SOURCE], "简报", now=NOW, days=90)
+        self.assertGreater(len(host.calls), 0)
+        for days in (0, 91):
+            host = ContractHost()
+            with self.assertRaises(ValueError):
+                generate_brief(host, [SOURCE], "简报", now=NOW, days=days)
+            self.assertEqual(host.calls, [])
+
     def test_model_revocation_is_checked_after_crawl_before_summary(self):
         host = ContractHost()
         original = host.fetch_public

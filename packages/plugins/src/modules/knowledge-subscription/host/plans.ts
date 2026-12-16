@@ -38,9 +38,14 @@ const sourceCatalog = z
   .min(1)
   .max(12);
 function readPlan(row: Record<string, SqliteValue>): SubscriptionPlan {
-  return subscriptionPlanSchema.parse({ ...row, sources: JSON.parse(String(row.sources)) });
+  return subscriptionPlanSchema.parse({
+    ...row,
+    sources: JSON.parse(String(row.sources)),
+    days: Number(row.days),
+    orientation: row.orientation
+  });
 }
-const columns = 'id,name,sources,focus,version';
+const columns = 'id,name,sources,focus,days,orientation,version';
 const sourceColumns = 'id,name,listing';
 
 function readSource(row: Record<string, SqliteValue>) {
@@ -213,6 +218,16 @@ export class KnowledgeSubscriptionPlans {
             AND prefs.voice = knowledge_subscription_speech_voice_options.voice)`
         }
       ]);
+    // The column defaults are the recovery path for plans saved before these
+    // existed: every existing row reads back as 5 days and "follow the host".
+    await this.db.migrate('knowledge-subscription-plan-window', 1, [
+      {
+        sql: `ALTER TABLE knowledge_subscription_plans ADD COLUMN days INTEGER NOT NULL DEFAULT 5`
+      },
+      {
+        sql: `ALTER TABLE knowledge_subscription_plans ADD COLUMN orientation TEXT NOT NULL DEFAULT 'follow'`
+      }
+    ]);
   }
 
   private async builtinSources() {
@@ -613,16 +628,16 @@ export class KnowledgeSubscriptionPlans {
         (update && !isEntityId(planId))
       )
         throw new KnowledgeSubscriptionError('请检查方案名称、数据源和关注点。', 400);
-      const { name, sources, focus } = parsed.data;
+      const { name, sources, focus, days, orientation } = parsed.data;
       await this.checkSources(actor.ownerId, sources);
-      const params = [name, JSON.stringify(sources), focus, actor.ownerId];
+      const params = [name, JSON.stringify(sources), focus, days, orientation, actor.ownerId];
       const result = update
         ? await this.db.query(
-            `UPDATE OR IGNORE knowledge_subscription_plans SET name=?,sources=?,focus=?,version=version+1 WHERE owner_id=? AND id=? AND version=? RETURNING ${columns}`,
+            `UPDATE OR IGNORE knowledge_subscription_plans SET name=?,sources=?,focus=?,days=?,orientation=?,version=version+1 WHERE owner_id=? AND id=? AND version=? RETURNING ${columns}`,
             [...params, planId, parsed.data.version!]
           )
         : await this.db.query(
-            `INSERT INTO knowledge_subscription_plans(name,sources,focus,owner_id,id,version) VALUES(?,?,?,?,?,1) ON CONFLICT(owner_id,name) DO NOTHING RETURNING ${columns}`,
+            `INSERT INTO knowledge_subscription_plans(name,sources,focus,days,orientation,owner_id,id,version) VALUES(?,?,?,?,?,?,?,1) ON CONFLICT(owner_id,name) DO NOTHING RETURNING ${columns}`,
             [...params, newEntityId()]
           );
       if (!result.rows[0])

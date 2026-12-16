@@ -304,11 +304,11 @@ def summarize_articles(host: Host, articles: list[dict], request: str, *,
 
 
 def generate_brief(host: Host, sources: list[Source], request: str, *,
-                   now: datetime, mode: str = "brief", slot: str = "日报",
+                   now: datetime, mode: str = "brief", slot: str = "简报",
                    max_fetches: int = 6, days: int = 5) -> Brief:
     if now.tzinfo is None or not 1 <= max_fetches <= 12:
         raise ValueError("需要带时区的时间及有效的执行预算")
-    if not 1 <= days <= 30 or not 1 <= len(sources) <= 12:
+    if not 1 <= days <= 90 or not 1 <= len(sources) <= 12:
         raise ValueError("订阅数量或时间窗口超限")
     if mode not in {"brief", "rewrite", "merge"} or not request.strip():
         raise ValueError("无效的简报请求")

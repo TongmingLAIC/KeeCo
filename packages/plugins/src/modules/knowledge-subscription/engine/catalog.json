@@ -2,7 +2,7 @@
   "tools": [
     {
       "name": "knowledge.brief",
-      "description": "获取近期 AI 与科技新闻，使用当前会话的宿主模型生成有来源引用和真实配图的中文简报。只需提供用户需求，默认最近 5 天及已配置来源，应用负责执行预算。宿主会把简报正文、配图和来源直接渲染到对话里，返回给你的只有一份摘要；不要复述简报内容，不要输出图片链接或“配图出处”，只用一两句话说明本期主题、条数和来源。无可验证新闻时明确失败。",
+      "description": "获取近期 AI 与科技新闻，使用当前会话的宿主模型生成有来源引用和真实配图的中文简报。只需提供用户需求，回看天数使用所选订阅方案的天数（未选方案时为最近 5 天），用户当场说了天数时以用户为准；来源默认使用已配置来源，应用负责执行预算。宿主会把简报正文、配图和来源直接渲染到对话里，返回给你的只有一份摘要；不要复述简报内容，不要输出图片链接或“配图出处”，只用一两句话说明本期主题、条数和来源。无可验证新闻时明确失败。",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -27,13 +27,13 @@
           "days": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 30,
+            "maximum": 90,
             "default": 5
           },
           "layout": {
             "type": "string",
             "enum": ["paper", "cards"],
-            "description": "可选：简报版式。用户想快速了解、看卡片或快讯时用 cards；想要日报或细读时用 paper。用户没有表态时不要传，系统按内容选择。"
+            "description": "可选：简报版式。用户想快速了解、看卡片或快讯时用 cards；想要简报或细读时用 paper。用户没有表态时不要传，系统按内容选择。"
           }
         },
         "required": ["request"]
@@ -47,11 +47,17 @@
     },
     {
       "name": "knowledge.video",
-      "description": "把当前对话最近一份知识订阅简报制作成带配音和字幕的视频，并由宿主直接交付可播放成片。只在用户明确要求制作视频（如“把这份简报做成视频”）时调用；用户只要求生成简报时不要调用本工具，简报交付后也不要自行接着制作视频。宿主自动读取已交付简报及配图，不需要文件路径、附件ID、模型参数，也不重新抓取新闻。未配置 FFmpeg 时本工具直接失败；此时向用户报告失败原因并停止，不要改去生成简报或配置配音。",
+      "description": "把当前对话最近一份知识订阅简报制作成带配音和字幕的视频，并由宿主直接交付可播放成片。只在用户明确要求制作视频（如“把这份简报做成视频”）时调用；用户只要求生成简报时不要调用本工具，简报交付后也不要自行接着制作视频。宿主自动读取已交付简报及配图，不需要文件路径、附件ID、模型参数，也不重新抓取新闻。orientation 是画幅：用户这句话里明确说了“横版”时传 landscape，明确说了“竖版”时传 portrait；用户没有说时不要传，由订阅方案和本机全局设置决定。未配置 FFmpeg 时本工具直接失败；此时向用户报告失败原因并停止，不要改去生成简报或配置配音。",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
-        "properties": {},
+        "properties": {
+          "orientation": {
+            "type": "string",
+            "enum": ["landscape", "portrait"],
+            "description": "选填：landscape 横版，portrait 竖版。只在用户这句话里明确说了画幅时传；没说时不传，由订阅方案和全局设置决定"
+          }
+        },
         "required": []
       },
       "annotations": {
@@ -63,7 +69,7 @@
     },
     {
       "name": "knowledge.plans.list",
-      "description": "查看当前用户可订阅的新闻来源，以及已保存方案的名称、来源、关注点、标识和版本。创建或修改方案前可先查询。",
+      "description": "查看当前用户可订阅的新闻来源，以及已保存方案的名称、来源、关注点、最近天数（days，1 到 90）、视频画幅（orientation：follow 跟随全局、landscape 横版、portrait 竖版）、标识和版本。创建或修改方案前可先查询。",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -79,7 +85,7 @@
     },
     {
       "name": "knowledge.plans.save",
-      "description": "按用户要求保存订阅方案。来源名称取自 knowledge.plans.list。新建时只传名称、来源和关注点；修改时还须传原方案的 planId 和 version，并保留用户未要求修改的字段。focus 是选填的：用户没有提关注点时传空字符串并直接保存，不要为此追问。保存后可在插件页面使用或设置定时任务。",
+      "description": "按用户要求保存订阅方案。来源名称取自 knowledge.plans.list。新建时先逐项询问缺少的信息（来源、名称、关注点、最近天数、视频画幅），一次只问一项；修改时还须传原方案的 planId 和 version，并保留用户未要求修改的字段。focus 是选填的：用户没有提关注点时传空字符串，不要为此追问。days 是简报回看最近几天的天数（1 到 90），用户跳过时传 5。orientation 是该方案做视频时的画幅：follow 跟随本机全局设置，landscape 横版，portrait 竖版；用 session.question 询问时 options 固定为「跟随全局设置」「横版」「竖版」三项中文，用户跳过时传 follow。对用户说话和写 options 时只用中文，不要出现 follow、landscape、portrait、days、orientation 这类英文。保存后可在插件页面使用或设置定时任务。",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -104,6 +110,17 @@
             "type": "string",
             "maxLength": 1200,
             "description": "选填：用户关心的主题；用户没有提时传空字符串"
+          },
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 90,
+            "description": "选填：简报回看最近几天的天数，默认 5"
+          },
+          "orientation": {
+            "type": "string",
+            "enum": ["follow", "landscape", "portrait"],
+            "description": "选填：该方案做视频时的画幅，默认 follow（跟随本机全局设置）"
           },
           "planId": {
             "type": "string",
@@ -236,7 +253,7 @@
     },
     {
       "name": "knowledge.config.save",
-      "description": "保存本机知识订阅运行配置。ffmpeg 与 ffprobe 必须是绝对路径且成对出现，留空表示不启用视频；networkHosts 是额外放行的公网主机名数组（不含 https:// 和路径），整体替换原列表，所以先从 knowledge.config.get 取出现有条目再增删。要放行某个自定义来源的配图域名时，把该域名写成 {\"host\":\"域名\",\"sourceName\":\"来源名称\"}，这样页面上能看出它属于哪个来源；只传字符串表示不指定来源。保存即生效，无需重启。",
+      "description": "保存本机知识订阅运行配置。ffmpeg 与 ffprobe 必须是绝对路径且成对出现，留空表示不启用视频；networkHosts 是额外放行的公网主机名数组（不含 https:// 和路径），整体替换原列表，所以先从 knowledge.config.get 取出现有条目再增删。要放行某个自定义来源的配图域名时，把该域名写成 {\"host\":\"域名\",\"sourceName\":\"来源名称\"}，这样页面上能看出它属于哪个来源；只传字符串表示不指定来源。videoOrientation 是全局视频画幅：landscape 是横版，portrait 是竖版，订阅方案里选「跟随全局设置」的做视频时用它。用户要改画幅时用 session.question 询问，options 固定为「横版」「竖版」两项中文，选「横版」传 landscape，选「竖版」传 portrait；对用户说话只用中文的横版、竖版，不要出现 landscape、portrait 这类英文。用户没有要改画幅时不要传这一项，不传会保留原设置。保存即生效，无需重启。",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -250,6 +267,11 @@
             "type": "string",
             "maxLength": 4096,
             "description": "ffprobe 可执行文件的绝对路径；与 ffmpeg 成对出现"
+          },
+          "videoOrientation": {
+            "type": "string",
+            "enum": ["landscape", "portrait"],
+            "description": "选填：全局视频画幅，landscape 横版 16:9，portrait 竖版 9:16；对用户说话只用中文的横版、竖版；不传保留原设置"
           },
           "networkHosts": {
             "type": "array",
