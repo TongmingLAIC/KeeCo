@@ -1,4 +1,4 @@
-import { mkdtemp, rm, symlink } from 'node:fs/promises';
+import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -68,7 +68,11 @@ it('refreshes installation and removal without executing a candidate or requirin
       opencode: null
     },
     root,
-    root
+    root,
+    undefined,
+    // The assertion is that installation changes are visible without a
+    // restart, so this scenario disables the in-process scan cache.
+    { cacheTtlMs: 0 }
   );
   expect((await discovery.scan())[0]).toMatchObject({
     connectionProtocol: 'Codex App Server',
@@ -80,7 +84,9 @@ it('refreshes installation and removal without executing a candidate or requirin
     registered: false
   });
   await expect(discovery.require('codex')).rejects.toThrow('not-installed');
-  await symlink(process.execPath, executable);
+  // Windows without symlink privilege: a plain file at the candidate path is
+  // the same detection evidence (regular file found at a search location).
+  await symlink(process.execPath, executable).catch(() => writeFile(executable, 'binary stub'));
   expect((await discovery.scan())[0]).toMatchObject({ installed: true });
   expect((await discovery.scan())[1]).toMatchObject({ state: 'disabled' });
   await rm(executable);

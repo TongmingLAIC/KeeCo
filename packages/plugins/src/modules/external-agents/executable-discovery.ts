@@ -1,0 +1,479 @@
+/**
+ * Cross-platform executable discovery used by the desktop external-agent scan.
+ *
+ * Security contract (unchanged from discovery.ts): a scan is read-only — it
+ * stats and reads candidate files, and NEVER executes a discovered candidate
+ * binary (no `--version` probes). The only processes a scan may start are the
+ * host's own toolchain and OS locator utilities, both fixed commands:
+ *
+ * - `npm config get prefix --json` — npm is part of the Node runtime the host
+ *   itself runs on (host toolchain, not an arbitrary candidate). Arguments are
+ *   compile-time constants, so the cmd.exe relay on Windows cannot be
+ *   injected into.
+ * - `where <name>` (Windows, System32 locator) and `which -a <name>` (POSIX) —
+ *   OS locator utilities shipped with the system.
+ *
+ * Everything user-specific (PATH entries, PATHEXT, homedir, cwd, npm prefix)
+ * arrives through the injected {@link DiscoveryPlatform} and {@link DiscoveryIo}
+ * interfaces, so tests construct scenarios in temporary directories without
+ * touching the real machine.
+ */
+import { spawn } from 'node:child_process';
+import { constants } from 'node:fs';
+import { access, open, stat } from 'node:fs/promises';
+import { userInfo } from 'node:os';
+import { isAbsolute, join, resolve } from 'node:path';
+
+/** Windows creates these extensions via PATHEXT; npm shims are .cmd files. */
+export const WIN32_PATHEXT_DEFAULT = ['.com', '.exe', '.cmd', '.bat'];
+/** Upper bound per probe; a PATH with hundreds of directories stays bounded. */
+export const CANDIDATE_LIMIT = 512;
+/** Soft budget for one probe (locator spawns and stat walks). */
+export const SCAN_BUDGET_MS = 3_000;
+/** Timeout for each host toolchain / OS locator invocation. */
+export const TOOL_TIMEOUT_MS = 5_000;
+/** Head window read from a .cmd/.bat/.sh shim to find its script target. */
+export const SHIM_PROBE_BYTES = 2048;
+
+/** Everything environment-shaped a probe needs; injected, never read live in tests. */
+export interface DiscoveryPlatform {
+  platform: NodeJS.Platform;
+  env: Record<string, string | undefined>;
+  homedir: string;
+  cwd: string;
+}
+
+export interface DiscoveryIo {
+  /** Regular file that is executable for this platform (POSIX checks X_OK). */
+  isExecutableFile(path: string): Promise<boolean>;
+  /** Regular file that exists and is readable — used for explicit overrides only. */
+  isReadableFile(path: string): Promise<boolean>;
+  isDirectory(path: string): Promise<boolean>;
+  /** Reads up to `bytes` from the file head; null when unreadable. */
+  readHead(path: string, bytes: number): Promise<string | null>;
+  /**
+   * Runs ONE of the fixed host toolchain / OS locator commands documented at
+   * the top of this file. Returns stdout text or null; never runs a candidate.
+   */
+  runTool(command: string, args: string[], timeoutMs: number): Promise<string | null>;
+  now(): number;
+}
+
+/** The live Node implementation; tests inject fakes instead. */
+export function nodeDiscoverySystem(): DiscoveryPlatform {
+  return {
+    platform: process.platform,
+    env: process.env,
+    homedir: userInfo().homedir,
+    cwd: process.cwd()
+  };
+}
+
+/** The live Node implementation; tests inject fakes instead.
+ * `platform` matches the executable-bit semantics to the probed platform so
+ * matrix tests can exercise POSIX rules on any host. */
+export function nodeDiscoveryIo(platform: NodeJS.Platform = process.platform): DiscoveryIo {
+  return {
+    async isExecutableFile(path) {
+      try {
+        if (!(await stat(path)).isFile()) return false;
+        // Windows has no executable bit; existence of the file is the check.
+        if (platform === 'win32') return true;
+        await access(path, constants.X_OK);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    async isReadableFile(path) {
+      try {
+        if (!(await stat(path)).isFile()) return false;
+        await access(path, constants.R_OK);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    async isDirectory(path) {
+      try {
+        return (await stat(path)).isDirectory();
+      } catch {
+        return false;
+      }
+    },
+    async readHead(path, bytes) {
+      try {
+        const file = await open(path, 'r');
+        try {
+          const buffer = Buffer.alloc(bytes);
+          const { bytesRead } = await file.read(buffer, 0, bytes, 0);
+          return buffer.toString('utf8', 0, bytesRead);
+        } finally {
+          await file.close();
+        }
+      } catch {
+        return null;
+      }
+    },
+    async runTool(command, args, timeoutMs) {
+      return runLocatorOrToolchain(command, args, timeoutMs);
+    },
+    now: () => Date.now()
+  };
+}
+
+/**
+ * Fixed-command runner. On Windows .cmd/.bat targets (npm is npm.cmd) must go
+ * through the shell; every command and argument reaching this function is a
+ * compile-time constant from this module, never user or candidate input.
+ */
+async function runLocatorOrToolchain(
+  command: string,
+  args: string[],
+  timeoutMs: number
+): Promise<string | null> {
+  try {
+    const windows = process.platform === 'win32';
+    const child = windows
+      ? spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', command, ...args], {
+          windowsHide: true
+        })
+      : spawn(command, args);
+    let stdout = '';
+    const timer = setTimeout(() => child.kill(), timeoutMs);
+    try {
+      child.stdout?.setEncoding('utf8');
+      child.stdout?.on('data', (chunk: string) => {
+        if (stdout.length < 65536) stdout += chunk;
+      });
+      await new Promise<void>((fulfil) => {
+        child.once('error', () => fulfil());
+        child.once('close', () => fulfil());
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+    return stdout.trim() ? stdout : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * PATH resolution: win32 splits on `;`, POSIX on `:`. Empty items are dropped,
+ * surrounding quotes stripped, a leading `~` expands to the injected home, and
+ * relative items resolve against the injected cwd. Order is preserved; the
+ * result is deduplicated.
+ */
+export function parsePathDirectories(
+  raw: string,
+  system: Pick<DiscoveryPlatform, 'platform' | 'homedir' | 'cwd'>
+): string[] {
+  if (!raw) return [];
+  // Literal separators, not node:path delimiter: matrix tests inject a
+  // platform that may differ from the host's.
+  const separator = system.platform === 'win32' ? ';' : ':';
+  const seen = new Set<string>();
+  const directories: string[] = [];
+  for (const piece of raw.split(separator)) {
+    // Quotes are never part of a PATH directory name; shell quoting wraps the
+    // whole entry or cmd-style segments (`C:\"Program Files"\app`).
+    let entry = piece.trim().replaceAll('"', '').trim();
+    if (!entry) continue;
+    if (entry === '~' || entry.startsWith(`~${system.platform === 'win32' ? '\\' : '/'}`))
+      entry = system.homedir + entry.slice(1);
+    if (!isAbsolute(entry)) {
+      if (!system.cwd) continue;
+      entry = resolve(system.cwd, entry);
+    }
+    if (seen.has(entry)) continue;
+    seen.add(entry);
+    directories.push(entry);
+  }
+  return directories;
+}
+
+/** PATHEXT candidates for one command name; POSIX resolves the bare name only. */
+export function candidateNames(
+  name: string,
+  platform: NodeJS.Platform,
+  pathExt?: string | undefined
+): string[] {
+  if (platform !== 'win32') return [name];
+  const extensions = parsePathExt(pathExt);
+  // The bare name comes last: extensionless files are sh scripts (evidence of
+  // an installation) but Windows cannot spawn them directly.
+  return [...extensions.map((extension) => name + extension), name];
+}
+
+/**
+ * Parse the PATHEXT environment value (`.com;.exe;...`), falling back to the
+ * documented default when unset or malformed. Dot prefix enforced, case
+ * preserved, duplicates dropped, order preserved.
+ */
+export function parsePathExt(raw?: string | undefined): string[] {
+  const fallback = [...WIN32_PATHEXT_DEFAULT];
+  if (!raw) return fallback;
+  const extensions: string[] = [];
+  for (const piece of raw.split(';')) {
+    let extension = piece.trim();
+    if (!extension) continue;
+    if (!extension.startsWith('.')) extension = '.' + extension;
+    if (extensions.includes(extension)) continue;
+    extensions.push(extension);
+  }
+  return extensions.length ? extensions : fallback;
+}
+
+/**
+ * All absolute candidate files for one command across the given directories,
+ * capped at {@link CANDIDATE_LIMIT}. Within a directory the PATHEXT sequence
+ * is tried in order, then the bare name.
+ */
+export function enumerateCandidates(
+  name: string,
+  directories: readonly string[],
+  platform: NodeJS.Platform,
+  pathExt?: string | undefined,
+  limit = CANDIDATE_LIMIT
+): string[] {
+  const candidates: string[] = [];
+  const seen = new Set<string>();
+  for (const directory of directories) {
+    for (const candidateName of candidateNames(name, platform, pathExt)) {
+      const candidate = join(directory, candidateName);
+      if (seen.has(candidate)) continue;
+      seen.add(candidate);
+      candidates.push(candidate);
+      if (candidates.length >= limit) return candidates;
+    }
+  }
+  return candidates;
+}
+
+/**
+ * Extract the script target from an npm-style Windows .cmd/.bat shim head.
+ * Matches `node "...\xxx.js"` or `"%~dp0\...\xxx.js"` lines; `%~dp0` and
+ * `%dp0%` are resolved against the shim's own directory. Null when the head
+ * names no .js target — the shim itself remains the installation evidence.
+ */
+export function parseWindowsShimTarget(head: string, shimDirectory: string): string | null {
+  for (const line of head.split(/\r?\n/)) {
+    const quoted = line.match(/"([^"]*?\.js)"/i)?.[1];
+    const target = quoted ?? line.trim().match(/(\S*?\.js)(?:\s|$)/i)?.[1];
+    if (!target) continue;
+    const withSlash = shimDirectory.endsWith('\\') ? shimDirectory : shimDirectory + '\\';
+    const expanded = target.replace(/%~dp0\\?/gi, withSlash).replace(/%dp0%\\?/gi, withSlash);
+    return isAbsolute(expanded) ? expanded : resolve(shimDirectory, expanded);
+  }
+  return null;
+}
+
+/**
+ * POSIX shim head: the first line's shebang. Returns the referenced script
+ * when the form is `#!/path/interp /path/script.js`; `env`-style launchers
+ * carry no script path and yield null (the shim itself is the evidence).
+ */
+export function parseUnixShebangTarget(head: string): string | null {
+  const first = head.split('\n')[0] ?? '';
+  if (!first.startsWith('#!')) return null;
+  const [, second] = first.slice(2).trim().split(/\s+/);
+  if (!second) return null;
+  const script = second.trim().replace(/^"(.*)"$/, '$1');
+  return script.startsWith('/') ? script : null;
+}
+
+export interface ExecutableProbe {
+  name: string;
+  /** Parsed search directories (PATH + conventions). */
+  directories: readonly string[];
+  /** Absolute candidate files outside any directory (e.g. macOS bundles). */
+  extraCandidates?: readonly string[];
+  /** Explicitly configured executable (personal config escape hatch). */
+  override?: string | undefined;
+  /** PATHEXT for win32 probes. */
+  pathExt?: string | undefined;
+  /** Soft budget in milliseconds. */
+  budgetMs?: number;
+}
+
+export interface ExecutableProbeResult {
+  found: boolean;
+  /** Best spawnable candidate path; launch decisions stay in the delegation layer. */
+  executable: string | null;
+  /** Script entry parsed from a shim head; null when none was detected. */
+  resolvedTarget: string | null;
+  source: 'override' | 'directory' | 'locator' | null;
+}
+
+/**
+ * Read-only probe for one command. Ordered sources:
+ * 1. `override` — explicit configuration; validated as existing + readable,
+ *    never exec-bit-gated and never executed.
+ * 2. directory candidates (PATHEXT sequence on win32, bare name on POSIX).
+ * 3. `where`/`which -a` locator output merged into the candidate set.
+ */
+export async function probeExecutable(
+  probe: ExecutableProbe,
+  io: DiscoveryIo,
+  system: DiscoveryPlatform
+): Promise<ExecutableProbeResult> {
+  const deadline = io.now() + (probe.budgetMs ?? SCAN_BUDGET_MS);
+  const notFound: ExecutableProbeResult = {
+    found: false,
+    executable: null,
+    resolvedTarget: null,
+    source: null
+  };
+  if (probe.override) {
+    // Explicit host configuration: existence + readability, no execution.
+    if (await io.isReadableFile(probe.override))
+      return {
+        found: true,
+        executable: probe.override,
+        resolvedTarget: await shimTarget(probe.override, io, system),
+        source: 'override'
+      };
+  }
+  const locatorLines = await probeLocator(probe, io, system, deadline);
+  const candidates = [
+    ...enumerateCandidates(probe.name, probe.directories, system.platform, probe.pathExt),
+    ...(probe.extraCandidates ?? []),
+    ...locatorLines
+  ];
+  for (const candidate of candidates) {
+    if (io.now() > deadline) break;
+    if (!(await io.isExecutableFile(candidate))) continue;
+    return {
+      found: true,
+      executable: candidate,
+      resolvedTarget: await shimTarget(candidate, io, system),
+      source: locatorLines.includes(candidate) ? 'locator' : 'directory'
+    };
+  }
+  return notFound;
+}
+
+/** Detects a shim (.cmd/.bat on win32, shebang script on POSIX) and parses its target. */
+async function shimTarget(
+  candidate: string,
+  io: DiscoveryIo,
+  system: DiscoveryPlatform
+): Promise<string | null> {
+  const head = await io.readHead(candidate, SHIM_PROBE_BYTES);
+  if (!head) return null;
+  if (system.platform === 'win32') {
+    const extension = candidate.slice(candidate.lastIndexOf('.')).toLowerCase();
+    if (extension === '.cmd' || extension === '.bat')
+      return parseWindowsShimTarget(head, candidate.slice(0, candidate.lastIndexOf('\\')));
+    // npm's extensionless sh shim and git-bash launchers carry a shebang.
+    return parseUnixShebangTarget(head);
+  }
+  return parseUnixShebangTarget(head);
+}
+
+/** `where <name>` (win32) / `which -a <name>` (unix); absolute output lines only. */
+async function probeLocator(
+  probe: ExecutableProbe,
+  io: DiscoveryIo,
+  system: DiscoveryPlatform,
+  deadline: number
+): Promise<string[]> {
+  if (io.now() > deadline) return [];
+  const windows = system.platform === 'win32';
+  const stdout = await io.runTool(
+    windows ? 'where' : 'which',
+    windows ? [probe.name] : ['-a', probe.name],
+    TOOL_TIMEOUT_MS
+  );
+  if (!stdout) return [];
+  const lines: string[] = [];
+  for (const line of stdout.split(/\r?\n/)) {
+    const candidate = line.trim().replace(/^"(.*)"$/, '$1');
+    if (!isAbsolute(candidate)) continue;
+    lines.push(candidate);
+    if (lines.length >= CANDIDATE_LIMIT) break;
+  }
+  return lines;
+}
+
+export interface SearchPathOptions {
+  system: DiscoveryPlatform;
+  io: DiscoveryIo;
+  /** Installed program directory (dirname(process.execPath)) — kept first. */
+  programDir?: string | undefined;
+  /** Set false to skip the npm prefix toolchain probe. */
+  probePackageManager?: boolean | undefined;
+}
+
+/**
+ * Directory list behind the desktop external-agent search path. Sources, per
+ * platform (all system conventions — no user-specific paths are hardcoded):
+ *
+ * | Source               | win32                       | unix                            |
+ * |----------------------|-----------------------------|---------------------------------|
+ * | program directory    | dirname(process.execPath)   | dirname(process.execPath)       |
+ * | PATH                 | process.env.PATH (`;`)      | process.env.PATH (`:`)          |
+ * | standard system dirs | (none — PATH covers them)   | /usr/local/bin, /opt/homebrew/bin, /usr/bin, /bin, /usr/sbin, /sbin |
+ * | home conventions     | %APPDATA%\npm               | ~/.local/bin, ~/.npm-global/bin |
+ * | npm prefix (probed)  | `<npm prefix>`              | `<npm prefix>/bin`              |
+ * | pnpm home (existence)| %LOCALAPPDATA%\pnpm         | ~/.local/share/pnpm             |
+ * | yarn home (existence)| %LOCALAPPDATA%\Yarn\bin     | ~/.yarn/bin                     |
+ */
+export async function desktopSearchDirectories(options: SearchPathOptions): Promise<string[]> {
+  const { system, io } = options;
+  const home = system.homedir;
+  const windows = system.platform === 'win32';
+  const standard = windows
+    ? []
+    : ['/usr/local/bin', '/opt/homebrew/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'];
+  const homeConventions = windows
+    ? [join(system.env.APPDATA || join(home, 'AppData', 'Roaming'), 'npm')]
+    : [join(home, '.local', 'bin'), join(home, '.npm-global', 'bin')];
+  const pnpmHome = windows
+    ? join(system.env.LOCALAPPDATA || join(home, 'AppData', 'Local'), 'pnpm')
+    : join(home, '.local', 'share', 'pnpm');
+  const yarnHome = windows
+    ? join(system.env.LOCALAPPDATA || join(home, 'AppData', 'Local'), 'Yarn', 'bin')
+    : join(home, '.yarn', 'bin');
+
+  const directories = [
+    ...(options.programDir && isAbsolute(options.programDir) ? [options.programDir] : []),
+    ...parsePathDirectories(system.env.PATH ?? '', system),
+    ...standard,
+    ...homeConventions
+  ];
+  if (options.probePackageManager !== false) {
+    // npm is the host's own toolchain (see the security note at the top).
+    const prefix = await npmPrefix(io, windows);
+    if (prefix) directories.push(windows ? prefix : join(prefix, 'bin'));
+  }
+  for (const convention of [pnpmHome, yarnHome]) {
+    // Existence-probed: only real package-manager homes join the search.
+    if (await io.isDirectory(convention)) directories.push(convention);
+  }
+  const seen = new Set<string>();
+  return directories.filter((directory) => {
+    if (!isAbsolute(directory) || seen.has(directory)) return false;
+    seen.add(directory);
+    return true;
+  });
+}
+
+/** `npm config get prefix --json`; tolerant of JSON-quoted and bare output. */
+async function npmPrefix(io: DiscoveryIo, windows: boolean): Promise<string | null> {
+  const stdout = await io.runTool('npm', ['config', 'get', 'prefix', '--json'], TOOL_TIMEOUT_MS);
+  if (!stdout) return null;
+  const line = stdout
+    .split(/\r?\n/)
+    .find((entry) => entry.trim())
+    ?.trim();
+  if (!line) return null;
+  let prefix: string;
+  try {
+    prefix = JSON.parse(line);
+  } catch {
+    prefix = line.replace(/^"(.*)"$/, '$1');
+  }
+  return typeof prefix === 'string' && prefix && isAbsolute(prefix) ? prefix : null;
+}

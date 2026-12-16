@@ -8,6 +8,7 @@ export * from './native-acp-library.js';
 export * from './project-grants.js';
 export * from './desktop-connection.js';
 export * from './codex.js';
+export * from './executable-discovery.js';
 export * from './discovery.js';
 export * from './library.js';
 export * from './codex-library.js';

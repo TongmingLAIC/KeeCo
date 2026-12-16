@@ -126,7 +126,10 @@ import {
   DesktopExternalAgentDiscovery,
   DesktopExternalAgentSetup,
   ExternalProjectGrants,
+  desktopSearchDirectories,
   loadExternalConnection,
+  nodeDiscoveryIo,
+  nodeDiscoverySystem,
   type ExternalConnectionHost,
   openExternalAgentStore,
   projectExternalActivity
@@ -1747,19 +1750,18 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
     ]);
     // Only the desktop host composition may mount external execution. A cloud
     // backend or a renderer capability flag cannot activate this plugin.
+    // Cross-platform search path: PATH + platform conventions + npm prefix
+    // probe (see executable-discovery.ts; npm is host toolchain, not a
+    // candidate binary). No user-specific path is hardcoded here.
     const externalAgentPath =
       options.hostKey && secrets
-        ? [
-            dirname(process.execPath),
-            '/usr/local/bin',
-            '/opt/homebrew/bin',
-            '/usr/bin',
-            '/bin',
-            '/usr/sbin',
-            '/sbin',
-            join(userInfo().homedir, '.local', 'bin'),
-            join(userInfo().homedir, '.npm-global', 'bin')
-          ].join(delimiter)
+        ? (
+            await desktopSearchDirectories({
+              system: nodeDiscoverySystem(),
+              io: nodeDiscoveryIo(),
+              programDir: dirname(process.execPath)
+            })
+          ).join(delimiter)
         : '';
     const externalTools: import('@keeco/plugins/catalog').BuiltinToolContribution[] = [];
     if (options.hostKey && secrets) {

@@ -1,10 +1,17 @@
 import { createHash } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
 import { access, mkdir, realpath } from 'node:fs/promises';
-import { delimiter, isAbsolute, join, relative } from 'node:path';
+import { isAbsolute, join, relative } from 'node:path';
 import { userInfo } from 'node:os';
 import { newEntityId } from '@keeco/ids';
 import { probePlatformIsolation } from '@keeco/agent-runtime';
+import {
+  nodeDiscoveryIo,
+  nodeDiscoverySystem,
+  parsePathDirectories,
+  probeExecutable,
+  SCAN_BUDGET_MS
+} from './executable-discovery.js';
 import {
   AcpClientRole,
   InMemoryAcpProtocolStore,
@@ -51,29 +58,35 @@ export async function desktopOpenCodeConfig(
   searchPath = ''
 ): Promise<OpenCodeConnectionConfig | null> {
   if (configured !== undefined) return configured;
-  const directories = [
-    ...searchPath.split(delimiter),
-    join(userInfo().homedir, '.opencode', 'bin')
-  ];
-  for (const directory of directories.filter(isAbsolute)) {
-    try {
-      const executable = await realpath(
-        join(directory, process.platform === 'win32' ? 'opencode.exe' : 'opencode')
-      );
-      await access(executable, constants.X_OK);
-      return {
-        executable,
-        home: join(dataRoot, 'external-agents', 'opencode', 'profile'),
-        workspaceRoot: join(dataRoot, 'external-agents', 'opencode', 'workspaces'),
-        writable: false,
-        timeoutMs: 180_000,
-        egressHosts: []
-      };
-    } catch {
-      /* Discovery does not start or authorize an external runtime. */
-    }
+  const system = nodeDiscoverySystem();
+  const found = await probeExecutable(
+    {
+      name: 'opencode',
+      // The user-specific `.opencode/bin` convention stays a documented extra.
+      directories: [
+        ...parsePathDirectories(searchPath, system),
+        join(userInfo().homedir, '.opencode', 'bin')
+      ],
+      budgetMs: SCAN_BUDGET_MS
+    },
+    nodeDiscoveryIo(),
+    system
+  );
+  if (!found.found || !found.executable) return null;
+  let executable = found.executable;
+  try {
+    executable = await realpath(found.executable);
+  } catch {
+    // Discovery does not start or authorize an external runtime.
   }
-  return null;
+  return {
+    executable,
+    home: join(dataRoot, 'external-agents', 'opencode', 'profile'),
+    workspaceRoot: join(dataRoot, 'external-agents', 'opencode', 'workspaces'),
+    writable: false,
+    timeoutMs: 180_000,
+    egressHosts: []
+  };
 }
 const digestOf = (value: unknown) =>
   createHash('sha256').update(JSON.stringify(value)).digest('hex');

@@ -2,6 +2,11 @@ import { access, stat } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { discoverNativeAcp, isNativeAcpProvider, nativeAcpCommands } from './native-acp-config.js';
 import { externalAgentPlugins } from './plugin-catalog.js';
+import {
+  nodeDiscoveryIo,
+  nodeDiscoverySystem,
+  type DiscoveryPlatform
+} from './executable-discovery.js';
 import { probePlatformIsolation } from '@keeco/agent-runtime';
 import type { ExternalAgentAvailability, ExternalAgentProvider } from '@keeco/contracts';
 import { desktopCodexConfig, type CodexConnectionConfig } from './codex.js';
@@ -42,13 +47,23 @@ export type ExternalAgentConfigurations = {
   workbuddy?: DesktopAgentConnectionConfig | null | undefined;
   opencode?: OpenCodeConnectionConfig | null | undefined;
 };
+export interface DesktopDiscoveryOptions {
+  /** In-process single-flight scan cache lifetime; 0 disables caching. */
+  cacheTtlMs?: number | undefined;
+  /** Injected for platform-matrix tests; defaults to the live process. */
+  system?: DiscoveryPlatform | undefined;
+  /** Injected for tests; defaults to probePlatformIsolation(). */
+  isolation?: { osIsolation: boolean } | undefined;
+}
 export class DesktopExternalAgentDiscovery {
   private states = new Map<ExternalAgentProvider, ExternalAgentAvailability>();
+  private scanCache?: { at: number; promise: Promise<ExternalAgentAvailability[]> } | undefined;
   constructor(
     private readonly configured: ExternalAgentConfigurations,
     private readonly root: string,
     private readonly path: string,
-    private readonly pluginActive: (provider: ExternalAgentProvider) => boolean = () => true
+    private readonly pluginActive: (provider: ExternalAgentProvider) => boolean = () => true,
+    private readonly options: DesktopDiscoveryOptions = {}
   ) {}
 
   scanPending() {
@@ -78,8 +93,24 @@ export class DesktopExternalAgentDiscovery {
     return desktopOpenCodeConfig(this.configured.opencode, this.root, this.path);
   }
 
-  /** Read-only fixed-location discovery: never executes a candidate or reads credentials. */
+  /** Read-only fixed-location discovery: never executes a candidate or reads credentials.
+   * Spawns only the host toolchain / OS locator probes documented in executable-discovery.ts. */
   async scan(): Promise<ExternalAgentAvailability[]> {
+    const ttl = this.options.cacheTtlMs ?? 60_000;
+    const now = Date.now();
+    if (ttl > 0 && this.scanCache && now - this.scanCache.at < ttl) return this.scanCache.promise;
+    const promise = this.performScan();
+    this.scanCache = { at: now, promise };
+    // A failed scan must not poison the cache; the next request re-scans.
+    promise.catch(() => {
+      if (this.scanCache?.promise === promise) this.scanCache = undefined;
+    });
+    return promise;
+  }
+
+  private async performScan(): Promise<ExternalAgentAvailability[]> {
+    const system = this.options.system ?? nodeDiscoverySystem();
+    const io = nodeDiscoveryIo();
     const agents = await Promise.all(
       externalAgentPlugins.map(async ({ definition, nativeProtocol, configuredProtocol }) => {
         if (definition.provider === 'kimi-work') {
@@ -101,31 +132,36 @@ export class DesktopExternalAgentDiscovery {
           return view;
         }
         const config = await this.configuration(definition.provider);
-        const disabled =
-          this.configured[
-            definition.provider === 'claude-code' ? 'claudeCode' : definition.provider
-          ] === null;
+        const configurationKey =
+          definition.provider === 'claude-code' ? 'claudeCode' : definition.provider;
+        const disabled = this.configured[configurationKey] === null;
+        // An explicit personal-config executable is validated as existing +
+        // readable on every platform (no exec-bit gate, never executed), so the
+        // configured escape hatch also reports found on win32.
+        const explicit = this.configured[configurationKey] !== undefined;
         const bundle =
           definition.provider === 'zcode' || definition.provider === 'workbuddy'
             ? await desktopAgentInstallation(definition.provider)
             : undefined;
         const executableInstalled =
           !!config &&
-          (await access(config.executable, constants.X_OK)
-            .then(async () => (await stat(config.executable)).isFile())
-            .catch(() => false));
+          (await (explicit
+            ? io.isReadableFile(config.executable)
+            : io.isExecutableFile(config.executable)));
         const native = isNativeAcpProvider(definition.provider)
           ? await discoverNativeAcp(definition.provider, this.root, this.path)
           : null;
         const installed =
           executableInstalled || bundle?.installed === true || native?.installed === true;
+        // Detection and delegation support are decoupled: installed reports
+        // what is on disk everywhere; supported keeps the delegation gates.
         const supported =
           !!config &&
           (isNativeAcpProvider(definition.provider)
-            ? process.platform === 'darwin'
+            ? system.platform === 'darwin'
             : ['opencode', 'zcode', 'workbuddy'].includes(definition.provider)
-              ? probePlatformIsolation().osIsolation
-              : process.platform !== 'win32');
+              ? (this.options.isolation ?? probePlatformIsolation()).osIsolation
+              : system.platform !== 'win32');
         const state = disabled
           ? 'disabled'
           : !installed
@@ -140,7 +176,7 @@ export class DesktopExternalAgentDiscovery {
             ? '已发现本机入口；当前运行方式或系统尚未验证，请检查安装后重新扫描'
             : bundle?.installed && !bundle.verified
               ? `已安装 ${bundle.version ?? '未知版本'}；最低支持版本为 ${bundle.expected ?? '待验证'}，暂不能委托执行。`
-              : '当前系统暂不支持所需的受控运行方式',
+              : '已检测到安装；当前平台暂不支持所需的受控运行方式',
           'configuration-required': '请先配置 OpenCode 模型及模型服务访问地址',
           available: isNativeAcpProvider(definition.provider)
             ? '使用智能体本机登录与模型；协议和模型访问将在委托任务时验证'
