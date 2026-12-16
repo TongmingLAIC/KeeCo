@@ -1200,6 +1200,30 @@ it('renders the updated column width after applying the column-width command', a
   await waitFor(() => expect(column().style.width).toBe('355px'));
 });
 
+it('sizes a sheet column by sheetFormatPr@defaultColWidth when it has no stored width', async () => {
+  const sheet = {
+    sheetId: 's1',
+    name: '明细',
+    rowCount: 10,
+    columnCount: 6,
+    cells: [],
+    defaultColumnWidth: 12,
+    window: { rowStart: 1, columnStart: 1, rowCount: 10, columnCount: 6 }
+  };
+  view = {
+    documentId: 'word',
+    version: 1,
+    digest: 'sheet-default-width',
+    format: 'xlsx',
+    result: { inspect: { kind: 'xlsx', partial: true, sheets: [sheet] } }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="默认列宽.xlsx" onClose={() => {}} />);
+  await screen.findByRole('textbox', { name: '跳转到单元格' });
+  // 12 * 7 + 5 = 89px; the first data column sits after the 44px row-number gutter.
+  const column = () => document.querySelectorAll<HTMLTableColElement>('.office-grid-table col')[1]!;
+  await waitFor(() => expect(column().style.width).toBe('89px'));
+});
+
 it('sticks the columns pane@xSplit froze to the left edge of the grid', async () => {
   const sheet = {
     sheetId: 's1',
