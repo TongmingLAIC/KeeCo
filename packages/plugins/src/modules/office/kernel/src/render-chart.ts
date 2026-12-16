@@ -145,6 +145,10 @@ export interface DisplayChart {
     width?: number | undefined;
     /** Line dash pattern from a:ln/a:prstDash, when the series is dashed. */
     dash?: string | undefined;
+    /** c:ser/c:spPr/a:ln outline: a bar/column border, distinct from the line
+     *  series stroke which uses `color`/`width`. */
+    outlineColor?: string | undefined;
+    outlineWidth?: number | undefined;
     /** c:smooth: draw the line as a smooth curve through its points. Absent
      *  and false keep straight segments. */
     smooth?: boolean | undefined;
@@ -530,6 +534,10 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
       const width = line && attr(line, 'w');
       const dashNode = line && directChildren(line, NS.drawing, 'prstDash')[0];
       const dash = dashNode ? CHART_DASH[attr(dashNode, 'val') ?? ''] : undefined;
+      // The a:ln outline of a bar/column: its fill is the border colour, its w
+      // the border width. A line series reuses the same a:ln as its stroke, so
+      // this only reaches the bar/column renderer.
+      const outlineColor = colorValue(lineFill, resolveColor);
       // a:solidFill/a:srgbClr/a:alpha@val is the remaining opacity in 1/100000.
       const alphaNode = colorNode && elementsByNs(colorNode, NS.drawing, 'alpha')[0];
       const alphaVal = alphaNode ? Number(attr(alphaNode, 'val')) : NaN;
@@ -555,6 +563,8 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
             : PALETTE[index % PALETTE.length]!),
         ...(width ? { width: Number(width) / 12700 } : {}),
         ...(dash ? { dash } : {}),
+        ...(outlineColor ? { outlineColor } : {}),
+        ...(width ? { outlineWidth: Number(width) / 12700 } : {}),
         ...(alpha !== undefined ? { alpha } : {}),
         ...(smooth !== undefined ? { smooth } : {})
       };
