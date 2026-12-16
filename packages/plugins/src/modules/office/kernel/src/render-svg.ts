@@ -355,7 +355,10 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     const cx = x + w / 2,
       cy = y + h / 2,
       r = Math.min(w, h) / 2 - 2;
-    const inner = chart.kind === 'doughnut' ? r * 0.45 : 0;
+    // c:holeSize is a percentage of the outer radius; absent keeps the
+    // renderer's long-standing 0.45 hole.
+    const holeRatio = chart.holeSizePercent !== undefined ? chart.holeSizePercent / 100 : 0.45;
+    const inner = chart.kind === 'doughnut' ? r * holeRatio : 0;
     const border = chart.borderColor
       ? ` stroke="${chart.borderColor}" stroke-width="${(((chart.borderWidth ?? 0.75) * 4) / 3).toFixed(2)}" stroke-linejoin="round"`
       : '';

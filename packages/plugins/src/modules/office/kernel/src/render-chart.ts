@@ -58,6 +58,8 @@ export interface DisplayChart {
   overlap?: number | undefined;
   borderColor?: string | undefined;
   borderWidth?: number | undefined;
+  /** Doughnut inner radius as a percent of the outer (c:holeSize); 50 when unset. */
+  holeSizePercent?: number | undefined;
   valueAxis?:
     | {
         min?: number | undefined;
@@ -493,6 +495,8 @@ export function parseChart(
     overlap: numberValue(directChildren(host, NS.chart, 'overlap')[0]),
     borderColor: kind === 'pie' || kind === 'doughnut' ? border.color : undefined,
     borderWidth: kind === 'pie' || kind === 'doughnut' ? border.width : undefined,
+    holeSizePercent:
+      kind === 'doughnut' ? numberValue(directChildren(host, NS.chart, 'holeSize')[0]) : undefined,
     showValues: dataLabels.showValues,
     showPercent,
     showCategoryName: dataLabels.showCategoryName,
