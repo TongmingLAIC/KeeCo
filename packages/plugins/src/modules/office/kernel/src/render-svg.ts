@@ -739,7 +739,13 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         // A blank in gap/span mode has no point to mark.
         for (const segment of segments) {
           for (const point of segment) {
-            body += markerShape(chart.markerSymbol, markerSize, point.x, point.y, series.color);
+            body += markerShape(
+              chart.markerSymbol,
+              markerSize,
+              point.x,
+              point.y,
+              series.markerColor ?? series.color
+            );
           }
         }
       }
