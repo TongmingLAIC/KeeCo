@@ -8,6 +8,7 @@ import {
   type SessionTitles
 } from '@keeco/plugins/sessions';
 import type { SessionPluginSelection } from '@keeco/contracts';
+import { titlePromptExcerpt } from './session-title-excerpt.js';
 
 /**
  * Provenance of one piece of prompt content, in the US08 policy shapes: the
@@ -100,12 +101,7 @@ const titlePrompt = (lines: readonly string[], plugins: readonly string[]) =>
 
 export { deliveredDocumentHeadline } from './document-headline.js';
 
-const excerpt = (text: string): string => {
-  const runes = [...text.trim()];
-  return runes.length > EXCERPT_RUNES
-    ? `${runes.slice(0, EXCERPT_RUNES).join('')}…`
-    : runes.join('');
-};
+const excerpt = (text: string): string => titlePromptExcerpt(text, EXCERPT_RUNES);
 
 /** First line of the model's reply without labels, wrapping quotes or closing punctuation. */
 export function cleanGeneratedTitle(raw: string): string {
