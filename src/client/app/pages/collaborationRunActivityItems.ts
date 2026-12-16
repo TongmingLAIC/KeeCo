@@ -3,7 +3,10 @@ import type {
   CollaborationRunLifecycleEvent,
   CollaborationRunPlanningProgress
 } from '@keeco/shared/api/types/collaborationRuntime';
+import { activityDurationText } from './activity-duration';
 import { pluginLifecyclePresentation } from './pluginLifecyclePresentation';
+
+export { activityDurationText };
 
 export type CollaborationRunActivityItemKind = CollaborationRunActivityView['kind'];
 
@@ -512,22 +515,6 @@ export function withActivityMetrics(
     activityDurationText(activity.startedAt, activity.completedAt)
   ].filter(Boolean);
   return metrics.length ? `${detail} · ${metrics.join(' · ')}` : detail;
-}
-
-export function activityDurationText(
-  startedAt: string | undefined,
-  completedAt: string | undefined
-): string | undefined {
-  if (!startedAt || !completedAt) return undefined;
-  const start = Date.parse(startedAt);
-  const end = Date.parse(completedAt);
-  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return undefined;
-  const millis = end - start;
-  if (millis < 60_000) return `${(millis / 1_000).toFixed(1)}s`;
-  const totalSeconds = Math.round(millis / 1_000);
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${minutes}m${String(seconds).padStart(2, '0')}s`;
 }
 
 function activityFailureDetail(activity: CollaborationRunActivityView): string | undefined {
