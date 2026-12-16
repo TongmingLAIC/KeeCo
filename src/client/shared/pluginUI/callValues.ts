@@ -25,5 +25,11 @@ export function textOf(value: unknown): string {
 
 export function clip(text: string, max: number): string {
   const flat = text.replace(/\s+/g, ' ').trim();
-  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+  if (flat.length <= max) return flat;
+  let end = Math.max(0, max - 1);
+  if (end > 0) {
+    const code = flat.charCodeAt(end - 1);
+    if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+  }
+  return `${flat.slice(0, end)}…`;
 }
