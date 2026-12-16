@@ -431,6 +431,9 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     if (leftVisible) body += leftLine;
     if (bottomVisible) body += bottomLine;
   }
+  // c:dLbls/c:numFmt@formatCode formats a data label's numeric part; the
+  // percent-stacked labels already read as a percent, so they keep their form.
+  const dataLabelNumber = (value: number) => formatChartAxisValue(value, chart.dataLabelFormat);
   const valueLabel = (
     value: number | string,
     px: number,
@@ -503,7 +506,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           style?.eaFontFamily ?? chart.dataLabelStyle?.eaFontFamily
         );
         const parts: string[] = [];
-        if (showValues) parts.push(String(value));
+        if (showValues) parts.push(dataLabelNumber(value));
         if (showPercent) {
           const percent = total ? (Math.max(0, value) / total) * 100 : 0;
           parts.push(`${Number.isInteger(percent) ? percent : Number(percent.toFixed(1))}%`);
@@ -566,7 +569,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         const point = chart.pointLabels?.[index];
         if (point ? point.showValues === true : chart.showValues === true) {
           const raw = series.values[index] ?? 0;
-          const label = percentStacked ? `${Math.round(value)}%` : String(raw);
+          const label = percentStacked ? `${Math.round(value)}%` : dataLabelNumber(raw);
           body += valueLabel(
             label,
             end + (value < 0 ? -3 : 3),
@@ -679,7 +682,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       const point = chart.pointLabels?.[index];
       if (point ? point.showValues === true : chart.showValues === true) {
         const raw = series.values[index] ?? 0;
-        const label = percentStacked ? `${Math.round(value)}%` : String(raw);
+        const label = percentStacked ? `${Math.round(value)}%` : dataLabelNumber(raw);
         body += valueLabel(
           label,
           left + barW / 2,
