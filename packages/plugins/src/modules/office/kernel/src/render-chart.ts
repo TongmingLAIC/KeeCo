@@ -279,6 +279,18 @@ function xmlText(node: XmlElement | undefined): string {
   return out;
 }
 
+/** A rich title's a:p paragraphs are separate lines. Joining every a:t with no
+ *  separator would fuse them; keep each paragraph on its own line. */
+function titleText(node: XmlElement | undefined): string {
+  if (!node) return '';
+  const paragraphs = elementsByNs(node, NS.drawing, 'p');
+  if (!paragraphs.length) return xmlText(node);
+  return paragraphs
+    .map((paragraph) => xmlText(paragraph).trim())
+    .filter((line) => line.length > 0)
+    .join('\n');
+}
+
 /** A cache omits the points for blank cells but keeps each surviving point's
  *  `idx`; reading the list positionally would shift later values onto the wrong
  *  category. Place every point at its idx and pad the gaps with an empty value. */
@@ -850,7 +862,7 @@ export function parseChart(
   // that text as the current title would present stale data, so a broken
   // title reference drops the title and the chart keeps the notice instead.
   const titleBroken = brokenReference(titleNode);
-  const title = titleDeleted || titleBroken ? undefined : xmlText(titleNode).trim() || undefined;
+  const title = titleDeleted || titleBroken ? undefined : titleText(titleNode).trim() || undefined;
   const titleStyle = textStyle(titleNode, resolveColor);
   // c:title/c:overlay val="1" floats the title over the plot.
   const titleOverlayNode = titleNode && directChildren(titleNode, NS.chart, 'overlay')[0];
