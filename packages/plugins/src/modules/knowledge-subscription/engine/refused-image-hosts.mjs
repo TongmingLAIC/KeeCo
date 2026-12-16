@@ -35,8 +35,12 @@ export function refusedImageHostQuestion(what, host, names) {
   const prefix = '配图域名「';
   const suffix = '」未放行，是否放行？';
   const room = 160 - prefix.length - suffix.length;
-  const shown = host.length <= room ? host : `${host.slice(0, Math.max(1, room - 1))}…`;
-  return prefix + shown + suffix;
+  if (host.length <= room) return prefix + host + suffix;
+  // Room includes the ellipsis. A cut between an emoji's pair would put a
+  // lone surrogate in the popup question.
+  let end = Math.max(0, room - 1);
+  if (end > 0 && host.charCodeAt(end - 1) >= 0xd800 && host.charCodeAt(end - 1) <= 0xdbff) end -= 1;
+  return prefix + host.slice(0, end) + '…' + suffix;
 }
 
 /**
