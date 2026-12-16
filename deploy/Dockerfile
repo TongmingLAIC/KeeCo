@@ -39,6 +39,8 @@ COPY scripts/release-manifest.mjs scripts/check-container.mjs scripts/build-plug
 # the complete shipped bundle. Standalone images also run the full client typecheck.
 ARG KEECO_IMAGE_BUILD=build
 RUN NODE_OPTIONS=--max-old-space-size=4096 npm run "${KEECO_IMAGE_BUILD}"
+COPY scripts/console-plugins.mjs scripts/console-menu.mjs scripts/build-console-client.mjs scripts/
+RUN node scripts/console-plugins.mjs builtin
 RUN for name in platform-console tenant-console console-ui; do \
       for base in packages/plugins/src/modules packages/plugins/dist/modules packages/plugins/dist/releases dist/plugins; do \
         if [ -d "$base/$name" ]; then rm -r "$base/$name" || exit 1; fi; \

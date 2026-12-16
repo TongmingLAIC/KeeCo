@@ -25,6 +25,7 @@ const version = z
 const copy = z.strictObject({ 'zh-CN': z.string().min(1), en: z.string().min(1) });
 const manifest = z.strictObject({
   key: consoleReleaseKey,
+  installationId: z.uuidv7().optional(),
   version,
   hostAbi: z.literal('keeco-console-v1'),
   hostScope: z.enum(['deployment', 'enterprise']),
