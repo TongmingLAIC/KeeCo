@@ -6594,6 +6594,10 @@ type SheetDeletionPlan = {
    * workbook relationship leaves too; otherwise the elements are dropped from
    * a surviving part (#378). */
   recycledConnectionIds: string[];
+  /** `.rels` entries the slicer cascade drops from surviving drawings, and
+   * the anchors that leave the drawing XML with them (#378). */
+  shapeRelationshipDrops: Record<string, string[]>;
+  shapeAnchorDrops: Record<string, string[]>;
 };
 
 /** The removal list walks the ownership closure first, then the shared
@@ -6613,7 +6617,9 @@ function sheetDeletionPlan(
     blocker: detail === undefined ? { code } : { code, detail },
     removals: [],
     recycledPivotCaches: [],
-    recycledConnectionIds: []
+    recycledConnectionIds: [],
+    shapeRelationshipDrops: {},
+    shapeAnchorDrops: {}
   });
   if (protectedWorkbook) return refuse('protected');
   if (
@@ -6665,10 +6671,21 @@ function sheetDeletionPlan(
   // phantom blocker, and the cache parts stay whitelisted in the unsupported
   // part scan.
   for (const definition of recycledPivotCaches) {
-    // Extension parts keyed to the cache (slicers, timelines) are not
-    // maintainable here: recycling the definition would leave them dangling.
-    for (const part of pivotCacheExtensionDependents(archive, definition))
+    // Relationships into the recycled closure from parts the engine does not
+    // model still block: rewiring them is not this delete's to guess.
+    for (const part of pivotCacheClosureRelDependents(archive, definition))
       return refuse('unsupported_owned_part', part);
+  }
+  // A recycled pivot cache takes the slicer and timeline caches that name it
+  // by workbook cacheId with it, and those take every shape that names them -
+  // on any worksheet, including a surviving one, the way Excel removes a
+  // slicer with its pivot table. What the cascade cannot trace still refuses,
+  // naming the part (#378).
+  const cascade = slicerCascadePlan(archive, removed, recycledPivotCaches);
+  if (cascade.blocker) return refuse('unsupported_owned_part', cascade.blocker);
+  for (const part of [...cascade.caches, ...cascade.shapes]) {
+    removals.push(part);
+    removed.add(part);
   }
   for (const part of context.unsupportedParts.get(entry.name) ?? []) {
     if (removed.has(part)) continue;
@@ -6681,18 +6698,21 @@ function sheetDeletionPlan(
   }
   const table = structuredReferenceToRemovedTable(archive, catalog, context.dependent, removed);
   if (table) return refuse('referenced_by_structured_reference', table);
-  return { removals, recycledPivotCaches, recycledConnectionIds: [...connections.ids] };
+  return {
+    removals,
+    recycledPivotCaches,
+    recycledConnectionIds: [...connections.ids],
+    shapeRelationshipDrops: cascade.relationshipDrops,
+    shapeAnchorDrops: cascade.anchorDrops
+  };
 }
 
-/** Parts keyed to a pivot cache definition that the delete cannot rewire: a
- * slicer or timeline cache addresses the definition, and recycling the
- * definition without them leaves a dangling target. The workbook registration
- * and the pivot tables that use the cache are handled by the plan itself. */
-function pivotCacheExtensionDependents(archive: OoxmlPackage, definition: string): string[] {
+/** Slicer and timeline caches that address a pivot cache definition through
+ *  the workbook `cacheId` in XML, without a relationship targeting the
+ *  definition itself. Excel keys these extension parts by ID, so a delete that
+ *  recycles the definition must take them with it (#378). */
+function pivotCacheIdExtensionCaches(archive: OoxmlPackage, definition: string): string[] {
   const dependents: string[] = [];
-  const closure = new Set(pivotCacheClosure(archive, definition));
-  // Slicer and timeline caches address the workbook cache ID in XML,
-  // without a relationship targeting the cache definition itself.
   const cacheIds = new Set(
     workbookPivotCacheRegistrations(archive, definition)
       .map((registration) => registration.cacheId)
@@ -6714,6 +6734,16 @@ function pivotCacheExtensionDependents(archive: OoxmlPackage, definition: string
     });
     if (referencesCache) dependents.push(name);
   }
+  return dependents;
+}
+
+/** Relationships into a recycled pivot cache closure from parts the engine
+ *  does not model. The workbook's own registration and the pivot tables that
+ *  use the cache are handled by the plan itself; anything else still blocks,
+ *  because rewiring it is not this delete's to guess. */
+function pivotCacheClosureRelDependents(archive: OoxmlPackage, definition: string): string[] {
+  const dependents: string[] = [];
+  const closure = new Set(pivotCacheClosure(archive, definition));
   for (const name of archive.names()) {
     if (!name.endsWith('.rels')) continue;
     const owner = relationshipOwnerPart(name);
@@ -6728,13 +6758,162 @@ function pivotCacheExtensionDependents(archive: OoxmlPackage, definition: string
         ? posix.normalize(target).slice(1)
         : posix.normalize(posix.join(directory, target));
       if (!closure.has(part)) continue;
-      // The workbook's own registration and the pivot tables that use the
-      // cache are handled by the plan, so only anything else blocks.
       if (owner === 'xl/workbook.xml' || owner.startsWith('xl/pivotTables/')) continue;
       dependents.push(part);
     }
   }
   return dependents;
+}
+
+/** Drop the `<Relationship>` entries with the given Ids from a `.rels` part. */
+function removeRelationshipEntries(source: Uint8Array, ids: ReadonlySet<string>): Uint8Array {
+  if (ids.size === 0) return source;
+  const root = parseXml(source);
+  if (root.ns !== PACKAGE_REL || root.localName !== 'Relationships')
+    throw new OfficeError('packageInvalid', 'Relationships root is invalid.');
+  const patches = directChildren(root, PACKAGE_REL, 'Relationship')
+    .filter((item) => ids.has(attr(item, 'Id') ?? ''))
+    .map((item) => ({ start: item.start, end: item.end, bytes: new Uint8Array() }));
+  return patches.length === 0 ? source : applyBytePatches(source, patches);
+}
+
+/** Drop every top-level anchor of a drawing that references one of the given
+ *  relationship Ids. A slicer or timeline shape is anchored through its whole
+ *  `mc:AlternateContent` block, so removing the relationship without the
+ *  anchor would leave the drawing pointing at a relationship that is gone. */
+function removeDrawingAnchors(source: Uint8Array, ids: ReadonlySet<string>): Uint8Array {
+  if (ids.size === 0) return source;
+  const root = parseXml(source);
+  const patches = root.children
+    .filter(
+      (node): node is XmlElement =>
+        node.kind === 'element' &&
+        node.end !== node.openEnd &&
+        (() => {
+          let references = false;
+          walkElements(node, (element) => {
+            if (ids.has(attr(element, 'id', REL) ?? '')) references = true;
+          });
+          return references;
+        })()
+    )
+    .map((node) => ({ start: node.start, end: node.end, bytes: new Uint8Array() }));
+  return patches.length === 0 ? source : applyBytePatches(source, patches);
+}
+
+/** The slicer and timeline parts that follow a recycled pivot cache: the
+ *  caches that name the cache by workbook `cacheId`, and every shape - on any
+ *  worksheet, including a surviving one - that names one of those caches
+ *  (`cache="..."`, a NAME, never a relationship). Excel removes a slicer with
+ *  its pivot table, so the delete cascades rather than refuse. Everything the
+ *  engine cannot trace - a cache without a name, a shape carrying
+ *  relationships of its own, an anchor shared with an object that stays, a
+ *  surviving relationship into a recycled cache - still refuses with the
+ *  part named, because guessing is not allowed (#378). */
+function slicerCascadePlan(
+  archive: OoxmlPackage,
+  removed: ReadonlySet<string>,
+  definitions: readonly string[]
+): {
+  blocker?: string;
+  caches: string[];
+  shapes: string[];
+  /** `.rels` part -> relationship Ids to drop (hosting drawings that
+   * survive keep their file, only the shape's entry leaves). */
+  relationshipDrops: Record<string, string[]>;
+  /** drawing part -> the dropped relationship Ids, so the anchored block
+   * leaves the drawing XML together with its entry. */
+  anchorDrops: Record<string, string[]>;
+} {
+  const empty = { caches: [], shapes: [], relationshipDrops: {}, anchorDrops: {} };
+  const names = new Set<string>();
+  const caches: string[] = [];
+  for (const definition of definitions) {
+    for (const part of pivotCacheIdExtensionCaches(archive, definition)) {
+      if (caches.includes(part)) continue;
+      const name = attr(parseXml(archive.part(part)), 'name');
+      // Without a name no shape can be traced to the cache: recycling it
+      // would leave its shapes pointing at nothing.
+      if (!name) return { blocker: part, ...empty };
+      caches.push(part);
+      names.add(name);
+    }
+  }
+  if (caches.length === 0) return empty;
+  const shapes: string[] = [];
+  for (const part of archive.names()) {
+    if (removed.has(part) || !part.endsWith('.xml')) continue;
+    if (!part.startsWith('xl/slicers/') && !part.startsWith('xl/timelines/')) continue;
+    let named = false;
+    walkElements(parseXml(archive.part(part)), (element) => {
+      if (names.has(attr(element, 'cache') ?? '')) named = true;
+    });
+    if (!named) continue;
+    // A shape with relationships of its own (real slicers never carry any)
+    // takes unknown targets with it the engine cannot classify.
+    const rels = posix.join(
+      part.slice(0, part.lastIndexOf('/')),
+      '_rels',
+      `${posix.basename(part)}.rels`
+    );
+    if (archive.has(rels)) return { blocker: part, ...empty };
+    shapes.push(part);
+  }
+  const shapeSet = new Set(shapes);
+  const cacheSet = new Set(caches);
+  const relationshipDrops: Record<string, string[]> = {};
+  for (const name of archive.names()) {
+    if (!name.endsWith('.rels') || removed.has(name)) continue;
+    const owner = relationshipOwnerPart(name);
+    if (removed.has(owner)) continue;
+    const root = parseXml(archive.part(name));
+    if (root.ns !== PACKAGE_REL || root.localName !== 'Relationships') continue;
+    const directory = owner.slice(0, owner.lastIndexOf('/'));
+    const drops: string[] = [];
+    for (const relationship of directChildren(root, PACKAGE_REL, 'Relationship')) {
+      const target = attr(relationship, 'Target');
+      if (!target || attr(relationship, 'TargetMode') === 'External') continue;
+      const part = target.startsWith('/')
+        ? posix.normalize(target).slice(1)
+        : posix.normalize(posix.join(directory, target));
+      const type = attr(relationship, 'Type') ?? '';
+      const suffix = type.slice(type.lastIndexOf('/') + 1);
+      if (cacheSet.has(part)) {
+        // The workbook's own entry leaves with the part; any other
+        // survivor holding a relationship into a recycled cache is
+        // wiring the engine does not model.
+        if (owner !== 'xl/workbook.xml') return { blocker: part, ...empty };
+        continue;
+      }
+      if (!shapeSet.has(part)) continue;
+      if (suffix !== 'slicer' && suffix !== 'timeline') return { blocker: part, ...empty };
+      const id = attr(relationship, 'Id');
+      if (id) drops.push(id);
+    }
+    if (drops.length > 0) relationshipDrops[name] = drops;
+  }
+  const anchorDrops: Record<string, string[]> = {};
+  for (const [relsPart, drops] of Object.entries(relationshipDrops)) {
+    const drawing = relationshipOwnerPart(relsPart);
+    const dropped = new Set(drops);
+    const root = parseXml(archive.part(drawing));
+    for (const anchor of root.children) {
+      if (anchor.kind !== 'element') continue;
+      let references = false;
+      const others: string[] = [];
+      walkElements(anchor, (element) => {
+        const id = attr(element, 'id', REL);
+        if (id === undefined) return;
+        if (dropped.has(id)) references = true;
+        else others.push(id);
+      });
+      // An anchor shared with an object that stays cannot leave without
+      // taking that object with it.
+      if (references && others.length > 0) return { blocker: drawing, ...empty };
+    }
+    anchorDrops[drawing] = [...new Set([...(anchorDrops[drawing] ?? []), ...drops])];
+  }
+  return { caches, shapes, relationshipDrops, anchorDrops };
 }
 
 /** Every part replacement a worksheet delete needs beyond the workbook part
@@ -13932,6 +14111,22 @@ export class XlsxFormatEngine {
               removals
             )
           };
+          // The slicer cascade drops entries from `.rels` files and anchors
+          // from drawings that survive, so its patches layer on top of the
+          // reference rewrites instead of racing them for the same part.
+          const cascadePart = (part: string): Uint8Array =>
+            replacements[part] ?? archive.part(part);
+          for (const [part, ids] of Object.entries(plan.shapeRelationshipDrops))
+            replacements[part] = removeRelationshipEntries(cascadePart(part), new Set(ids));
+          for (const [part, ids] of Object.entries(plan.shapeAnchorDrops))
+            replacements[part] = removeDrawingAnchors(cascadePart(part), new Set(ids));
+          for (const part of removals)
+            if (part.startsWith('xl/slicerCaches/') || part.startsWith('xl/timelineCaches/'))
+              workbookRelationships = removeOptionalWorkbookRelationship(
+                workbookRelationships,
+                part
+              );
+          replacements['xl/_rels/workbook.xml.rels'] = workbookRelationships;
           const rewritten = archive.replaceParts(replacements);
           const removed = new OoxmlPackage(rewritten);
           updated = removed.removeParts(
