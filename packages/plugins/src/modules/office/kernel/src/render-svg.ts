@@ -658,10 +658,10 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     const invert = series?.invertNegative ?? chart.invertIfNegative;
     return invert && value < 0 ? (series?.negativeColor ?? invertedFill(color)) : color;
   };
-  // A bar/column's a:ln outline becomes the rect's stroke.
+  // A bar/column's a:ln outline becomes the rect's stroke, including its dash.
   const barOutline = (series: DisplayChart['series'][number]) =>
     series.outlineColor
-      ? ` stroke="${series.outlineColor}" stroke-width="${(((series.outlineWidth ?? 1) * 4) / 3).toFixed(2)}"`
+      ? ` stroke="${series.outlineColor}" stroke-width="${(((series.outlineWidth ?? 1) * 4) / 3).toFixed(2)}"${series.dash ? ` stroke-dasharray="${series.dash}"` : ''}`
       : '';
   const valueLabel = (
     value: number | string,
