@@ -136,6 +136,7 @@ export function CapabilitiesWorkspace({
               }))}
             />
           </nav>
+          <div ref={setSlot} />
           <div ref={setHeading} />
           <div className="capabilities-content">
             <ContentLoadingIsolation>
