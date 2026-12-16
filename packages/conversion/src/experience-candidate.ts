@@ -203,8 +203,14 @@ export type CandidateReplayRunner = (
 /** Grades a replay output against the recorded outcome, in [0,1]. */
 export type CandidateQualityGrader = (recorded: string, observed: string) => number;
 
-function diffSummary(expected: string, observed: string): string {
-  const clip = (value: string) => (value.length > 80 ? `${value.slice(0, 80)}…` : value);
+export function diffSummary(expected: string, observed: string): string {
+  const clip = (value: string) => {
+    if (value.length <= 80) return value;
+    let end = 80;
+    const code = value.charCodeAt(end - 1);
+    if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+    return `${value.slice(0, end)}…`;
+  };
   return `expected: ${clip(expected)} / observed: ${clip(observed)}`;
 }
 
