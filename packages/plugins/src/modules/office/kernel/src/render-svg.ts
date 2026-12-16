@@ -127,6 +127,11 @@ function croppedImage(
   };
 }
 
+/** Bold/italic attributes for a chart text style, shared by every label. */
+function chartTextWeight(style: DisplayChart['axisLabelStyle']): string {
+  return (style?.bold ? ' font-weight="700"' : '') + (style?.italic ? ' font-style="italic"' : '');
+}
+
 function renderChart(item: DisplayItem, chart: DisplayChart): string {
   const ink = chart.ink ?? '#272727';
   const axisScale =
@@ -226,7 +231,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     }
   }
   geometry.titles.forEach((line, index) => {
-    body += `<text x="${item.x + item.width / 2}" y="${item.y + geometry.titlePx + index * geometry.titleLineHeight}" text-anchor="middle" font-size="${geometry.titlePx.toFixed(2)}" font-family="${escape(titleFont)}" font-weight="${chart.titleStyle?.bold ? 700 : 400}" fill="${titleColor}">${escape(line)}</text>`;
+    body += `<text x="${item.x + item.width / 2}" y="${item.y + geometry.titlePx + index * geometry.titleLineHeight}" text-anchor="middle" font-size="${geometry.titlePx.toFixed(2)}" font-family="${escape(titleFont)}"${chartTextWeight(chart.titleStyle)} fill="${titleColor}">${escape(line)}</text>`;
   });
   // A broken series reference (usually a deleted source worksheet) leaves the
   // cached values as a historical snapshot only; the chart says so instead of
@@ -243,7 +248,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       `<text x="${(x + w / 2).toFixed(2)}" y="${(noticeY + 10).toFixed(2)}" text-anchor="middle" font-size="11" font-family="${escape(titleFont)}" fill="${titleColor}">${escape(affected)}</text>`;
   }
   geometry.legends.forEach((line, index) => {
-    body += `<text x="${item.x + item.width / 2}" y="${item.y + item.height - geometry.legends.length * geometry.legendLineHeight + index * geometry.legendLineHeight}" text-anchor="middle" font-size="${geometry.legendPx.toFixed(2)}" font-family="${escape(legendFont)}" fill="${legendColor}">${escape(line)}</text>`;
+    body += `<text x="${item.x + item.width / 2}" y="${item.y + item.height - geometry.legends.length * geometry.legendLineHeight + index * geometry.legendLineHeight}" text-anchor="middle" font-size="${geometry.legendPx.toFixed(2)}" font-family="${escape(legendFont)}"${chartTextWeight(chart.legendStyle)} fill="${legendColor}">${escape(line)}</text>`;
   });
   geometry.labels.forEach((lines, index) =>
     lines.forEach((line, lineIndex) => {
@@ -259,7 +264,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           geometry.categoryBaseline +
           lineIndex * geometry.categoryLineHeight +
           (chart.kind === 'column' && anyValueLabels && min < 0 ? 14 : 0);
-      body += `<text x="${labelX.toFixed(2)}" y="${labelY.toFixed(2)}" text-anchor="${horizontal ? 'start' : 'middle'}" font-size="${geometry.categoryPx.toFixed(2)}" font-family="${escape(categoryFont)}" fill="${categoryColor}">${escape(line)}</text>`;
+      body += `<text x="${labelX.toFixed(2)}" y="${labelY.toFixed(2)}" text-anchor="${horizontal ? 'start' : 'middle'}" font-size="${geometry.categoryPx.toFixed(2)}" font-family="${escape(categoryFont)}"${chartTextWeight(chart.categoryLabelStyle)} fill="${categoryColor}">${escape(line)}</text>`;
     })
   );
   if (axisScale) {
@@ -271,7 +276,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           body += `<line x1="${px.toFixed(2)}" y1="${y.toFixed(2)}" x2="${px.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${gridStroke}" stroke-width="${gridStrokeWidth.toFixed(2)}"/>`;
         }
         if (chart.valueAxis?.visible !== false) {
-          body += `<line x1="${px.toFixed(2)}" y1="${(y + h).toFixed(2)}" x2="${px.toFixed(2)}" y2="${(y + h + 4).toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"/><text x="${px.toFixed(2)}" y="${(y + h + geometry.axisPx * 1.1).toFixed(2)}" text-anchor="middle" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}" fill="${axisColor}">${formatChartAxisValue(tick)}</text>`;
+          body += `<line x1="${px.toFixed(2)}" y1="${(y + h).toFixed(2)}" x2="${px.toFixed(2)}" y2="${(y + h + 4).toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"/><text x="${px.toFixed(2)}" y="${(y + h + geometry.axisPx * 1.1).toFixed(2)}" text-anchor="middle" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick)}</text>`;
         }
       } else {
         const py = y + h * (1 - fraction(tick));
@@ -279,7 +284,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           body += `<line x1="${x.toFixed(2)}" y1="${py.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${py.toFixed(2)}" stroke="${gridStroke}" stroke-width="${gridStrokeWidth.toFixed(2)}"/>`;
         }
         if (chart.valueAxis?.visible !== false) {
-          body += `<line x1="${(x - 4).toFixed(2)}" y1="${py.toFixed(2)}" x2="${x.toFixed(2)}" y2="${py.toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"/><text x="${(x - geometry.axisGap).toFixed(2)}" y="${(py + geometry.axisPx * 0.35).toFixed(2)}" text-anchor="end" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}" fill="${axisColor}">${formatChartAxisValue(tick)}</text>`;
+          body += `<line x1="${(x - 4).toFixed(2)}" y1="${py.toFixed(2)}" x2="${x.toFixed(2)}" y2="${py.toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"/><text x="${(x - geometry.axisGap).toFixed(2)}" y="${(py + geometry.axisPx * 0.35).toFixed(2)}" text-anchor="end" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick)}</text>`;
         }
       }
     }
@@ -303,7 +308,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       style?.fontFamily ?? chart.dataLabelStyle?.fontFamily ?? 'Arial',
       style?.eaFontFamily ?? chart.dataLabelStyle?.eaFontFamily
     );
-    return `<text x="${px.toFixed(2)}" y="${py.toFixed(2)}" text-anchor="${anchor}" font-size="${size.toFixed(2)}" font-family="${escape(family)}" fill="${color}">${value}</text>`;
+    return `<text x="${px.toFixed(2)}" y="${py.toFixed(2)}" text-anchor="${anchor}" font-size="${size.toFixed(2)}" font-family="${escape(family)}"${chartTextWeight(style)} fill="${color}">${value}</text>`;
   };
   if (chart.kind === 'pie' || chart.kind === 'doughnut') {
     const values = chart.series[0]?.values ?? [];
@@ -358,7 +363,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         if (showCategoryName) parts.push(chart.categories[index] ?? '');
         if (showSeriesName) parts.push(chart.series[0]?.name ?? '');
         if (parts.length) {
-          body += `<text x="${labelX.toFixed(2)}" y="${(labelY + size * 0.35).toFixed(2)}" text-anchor="middle" font-size="${size.toFixed(2)}" font-family="${escape(family)}" fill="${colorText}">${escape(parts.join(' · '))}</text>`;
+          body += `<text x="${labelX.toFixed(2)}" y="${(labelY + size * 0.35).toFixed(2)}" text-anchor="middle" font-size="${size.toFixed(2)}" font-family="${escape(family)}"${chartTextWeight(style)} fill="${colorText}">${escape(parts.join(' · '))}</text>`;
         }
       }
       angle = next;
