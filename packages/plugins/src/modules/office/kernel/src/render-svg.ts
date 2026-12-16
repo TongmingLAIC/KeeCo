@@ -232,7 +232,9 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       legend: chart.legendStyle
     },
     chart.legendPosition,
-    chart.valueAxis?.formatCode
+    chart.valueAxis?.formatCode,
+    chart.categoryAxisTitle,
+    chart.valueAxisTitle
   );
   const x = item.x + geometry.left,
     y = item.y + geometry.top;
@@ -341,6 +343,39 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   geometry.legends.forEach((line, index) => {
     body += `<text x="${item.x + item.width / 2}" y="${item.y + geometry.legendTop + index * geometry.legendLineHeight}" text-anchor="middle" font-size="${geometry.legendPx.toFixed(2)}" font-family="${escape(legendFont)}"${chartTextWeight(chart.legendStyle)} fill="${legendColor}">${escape(line)}</text>`;
   });
+  // Axis captions (c:catAx/c:title, c:valAx/c:title). On a column chart the
+  // value-axis title runs vertically at the far left and the category-axis
+  // title sits under the category labels; a bar chart swaps them.
+  const axisTitleAttrs = `text-anchor="middle" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}"`;
+  const verticalTitle = (text: string, cx: number, cy: number) =>
+    `<text x="${cx.toFixed(2)}" y="${cy.toFixed(2)}" transform="rotate(-90 ${cx.toFixed(2)} ${cy.toFixed(2)})" ${axisTitleAttrs}>${escape(text)}</text>`;
+  const horizontalTitle = (text: string, cx: number, cy: number) =>
+    `<text x="${cx.toFixed(2)}" y="${cy.toFixed(2)}" ${axisTitleAttrs}>${escape(text)}</text>`;
+  const barChart = chart.kind === 'bar';
+  if (chart.valueAxisTitle) {
+    if (barChart)
+      body += horizontalTitle(
+        chart.valueAxisTitle,
+        x + w / 2,
+        y + h + geometry.axisPx * 1.1 + geometry.axisTitleLine
+      );
+    else
+      body += verticalTitle(chart.valueAxisTitle, item.x + geometry.axisTitleLine * 0.5, y + h / 2);
+  }
+  if (chart.categoryAxisTitle) {
+    if (barChart)
+      body += verticalTitle(
+        chart.categoryAxisTitle,
+        item.x + geometry.axisTitleLine * 0.5,
+        y + h / 2
+      );
+    else
+      body += horizontalTitle(
+        chart.categoryAxisTitle,
+        x + w / 2,
+        y + h + geometry.categoryBaseline + geometry.axisTitleLine
+      );
+  }
   // A deleted category axis drops both its line and its labels; tickLblPos=none
   // keeps the line but hides the labels, matching PowerPoint.
   const showCategoryAxis = chart.categoryAxisVisible !== false;
