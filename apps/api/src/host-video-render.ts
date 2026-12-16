@@ -14,6 +14,7 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, isAbsolute, join } from 'node:path';
+import { currentHostPlatform } from '@keeco/connections';
 
 const exec = promisify(execFile);
 
@@ -417,7 +418,7 @@ export async function renderHostVideo(options: {
     const titleSize = portrait ? 84 : 96;
     const introSize = portrait ? 88 : 96;
     const titleColumns = portrait ? 10 : 18;
-    const font = await cardFont(process.platform, (candidate) => existsSync(candidate));
+    const font = await cardFont(currentHostPlatform(), existsSync);
     // The narration starts after the opening card, so its captions do too.
     const subtitlePath = join(root, 'captions.ass');
     await writeFile(

@@ -568,7 +568,10 @@ describe('builtin session runtime tools', () => {
       ]
     });
     expect(steps[1]!.status).toBe('in_progress');
-    expect(store.listNativeToolResults).toHaveBeenCalledWith(run.id);
+    expect(store.listNativeToolResults).toHaveBeenCalledWith(run.id, [
+      'agent.plan',
+      'agent.finish'
+    ]);
     const completed = {
       callId: 'finished',
       tool: 'agent.finish',
@@ -593,6 +596,37 @@ describe('builtin session runtime tools', () => {
     await expect(finish.run({ status: 'completed', summary: 'Done' }, run)).resolves.toMatchObject({
       status: 'completed'
     });
+  });
+
+  it('preserves the local edit scope until a revised plan explains a dropped target', async () => {
+    const prior = [
+      { text: 'Update both callers', status: 'in_progress', editPaths: ['a.ts', 'b.ts'] }
+    ];
+    const store = {
+      listCalls: async () => [],
+      listNativeToolResults: async () => [
+        {
+          callId: 'tool:p',
+          tool: 'agent.plan',
+          arguments: { steps: prior },
+          value: { steps: prior },
+          recordedAt: new Date()
+        }
+      ]
+    };
+    const tools = agentRuntimeTools({ store, catalog: { describeCapability: () => null } });
+    const plan = tools.find((tool) => tool.id === 'agent.plan')!;
+    const run = sessionRunRecord();
+    const steps = [
+      { text: 'Update shared implementation', status: 'completed', editPaths: ['a.ts'] }
+    ];
+    await expect(plan.run({ steps }, run)).rejects.toThrow('b.ts');
+    await expect(
+      plan.run({ steps, changeReason: 'b.ts delegates to a.ts and needs no change.' }, run)
+    ).resolves.toEqual({ steps });
+    expect(
+      plan.schema.safeParse({ steps: [{ ...steps[0], editPaths: ['../b.ts'] }] }).success
+    ).toBe(false);
   });
 
   it('fails closed without a Session host or model operation owner', async () => {

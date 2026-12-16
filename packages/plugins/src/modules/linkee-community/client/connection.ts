@@ -14,20 +14,21 @@ export const hubNames = {
 export type HubKind = keyof typeof hubNames;
 export type Connection = CommunityStatus | { enabled: false };
 export const communityPath = '/api/v1/linkee-community';
-export function useCommunityConnection(enabled = true) {
+export function useCommunityConnection(enabled = true, mode: 'installed' | 'use' = 'use') {
   const { user } = useAuth();
   return useQuery<Connection>({
-    queryKey: ['linkee-community', authSubjectId(user), user?.tenantId],
+    queryKey: ['linkee-community', authSubjectId(user), user?.tenantId, mode],
     enabled: !!user && enabled && !user.unavailableFeatures?.includes('communityConnection'),
     retry: false,
-    refetchOnWindowFocus: 'always',
-    refetchInterval: (query) =>
-      query.state.data?.enabled && query.state.data.authorizationRequest
-        ? 3000
-        : query.state.data?.enabled && query.state.data.account
-          ? 60000
-          : false,
-    queryFn: ({ signal }) => apiGet<Connection>(communityPath, { signal })
+    refetchOnWindowFocus: (query) => mode === 'use' && !query.state.error,
+    refetchOnReconnect: (query) => mode === 'use' && !query.state.error,
+    refetchInterval: ({ state }) => {
+      if (mode !== 'use' || state.error || !state.data?.enabled) return false;
+      const pending = state.data.authorizationRequest;
+      if (pending) return Date.parse(pending.expiresAt) > Date.now() ? 3000 : false;
+      return state.data.account && state.data.authorization?.state === 'verified' ? 60000 : false;
+    },
+    queryFn: ({ signal }) => apiGet<Connection>(communityPath, { signal, query: { mode } })
   });
 }
 

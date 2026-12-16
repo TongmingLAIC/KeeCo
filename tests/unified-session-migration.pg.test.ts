@@ -28,7 +28,7 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
-async function freshSchema(throughVersion?: string): Promise<Pool> {
+async function freshSchema() {
   const config = await loadConfig(configPath);
   if (!config.database) throw new Error('Missing test database');
   const schema = `session_migration_${randomBytes(8).toString('hex')}`;
@@ -41,13 +41,8 @@ async function freshSchema(throughVersion?: string): Promise<Pool> {
       await pool.end();
     }
   });
-  await migrate(
-    pool,
-    resolve('migrations'),
-    schema,
-    throughVersion ? { throughVersion } : undefined
-  );
-  return pool;
+  await migrate(pool, resolve('migrations'), schema, { throughVersion: '0163' });
+  return { pool, schema };
 }
 
 const tenant = 'tenant-a';
@@ -159,13 +154,11 @@ async function seedLegacy(pool: Pool): Promise<{
 
 describePg('migration 0164 unified session backfill', () => {
   it('freezes retired product writes while preserving original rows and their neutral Session aliases', async () => {
-    const pool = await freshSchema('0163');
+    const { pool, schema } = await freshSchema();
     const legacy = await seedLegacy(pool);
     const before = await pool.query('SELECT * FROM assistant_sessions WHERE id=$1', [
       legacy.assistantSessionId
     ]);
-    const schema = (await pool.query<{ schema: string }>('SELECT current_schema() AS schema'))
-      .rows[0]!.schema;
     await migrateTestSchema(pool, schema);
     await expect(
       pool.query('UPDATE assistant_sessions SET title=$2 WHERE id=$1', [
@@ -205,10 +198,9 @@ describePg('migration 0164 unified session backfill', () => {
     expect(guarded.rows[0]?.count).toBe('11');
   });
   it('maps legacy roots to unified sessions with ids preserved and shared identity collapsed', async () => {
-    const pool = await freshSchema('0163');
+    const { pool, schema } = await freshSchema();
     const legacy = await seedLegacy(pool);
-    const sql = await readFile(resolve('migrations/0164_unified_sessions.sql'), 'utf8');
-    await pool.query(sql);
+    await migrateTestSchema(pool, schema);
 
     const store = pgSessionStore(pool);
     const scope = { tenantId: tenant, workspaceId: workspace };
@@ -260,7 +252,7 @@ describePg('migration 0164 unified session backfill', () => {
   });
 
   it('binds historical runs with run_role NULL, outside the one-live-root index', async () => {
-    const pool = await freshSchema('0163');
+    const { pool, schema } = await freshSchema();
     const legacy = await seedLegacy(pool);
     const sql = await readFile(resolve('migrations/0164_unified_sessions.sql'), 'utf8');
     await pool.query(sql);
@@ -274,6 +266,7 @@ describePg('migration 0164 unified session backfill', () => {
     expect(run.rows[0]?.run_role).toBeNull();
     expect(run.rows[0]?.status).toBe('succeeded');
 
+    await migrateTestSchema(pool, schema);
     // The constructive index exists and legacy rows do not trip it: bind a
     // fresh root run on the same session directly.
     const store = pgSessionStore(pool);
@@ -300,7 +293,7 @@ describePg('migration 0164 unified session backfill', () => {
   });
 
   it('is idempotent when applied twice over seeded legacy data', async () => {
-    const pool = await freshSchema('0163');
+    const { pool } = await freshSchema();
     const legacy = await seedLegacy(pool);
     const sql = await readFile(resolve('migrations/0164_unified_sessions.sql'), 'utf8');
     await pool.query(sql);

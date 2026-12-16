@@ -51,7 +51,6 @@ import {
   SqlA2AProtocolStore,
   createA2AHttpHandler
 } from '@keeco/protocol-a2a';
-import type { FastifyRequest } from 'fastify';
 import { registerPublicAgentCards } from '../a2a-cards.js';
 import { registerA2APeersRoutes } from '../a2a-peers.js';
 import { SessionA2AProjection } from '../a2a-session.js';
@@ -107,7 +106,6 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
     managementSessionService,
     matter,
     monitor,
-    nativeBundleOwner,
     nativeBundles,
     nativeManagement,
     nonModelUsage,
@@ -118,7 +116,6 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
     pluginPlatform,
     pluginPlatformStore,
     pool,
-    residentOwnerForRequest,
     roleDirectory,
     runStore,
     runtime,
@@ -512,14 +509,16 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
           plugin: createAutomationSkillsPlugin(skills)
         })
       : null;
-    if (coding)
-      d.prepareInstalledSkillCatalog = async (tenantId) => {
-        await coding.ctx.codingSkills.ensure(tenantId);
-        await automationSkills?.ctx.automationSkills.ensure(tenantId);
-        await runtime.context.meetingSkills.ensure(tenantId);
-        if (officePluginOptions && skills && artifacts)
-          await runtime.context.officeSkills.ensure(tenantId);
-      };
+    const prepareCatalog = coding
+      ? async (tenantId: string, active: ReadonlySet<string>) => {
+          await coding.ctx.codingSkills.ensure(tenantId);
+          await automationSkills?.ctx.automationSkills.ensure(tenantId);
+          if (active.has('@keeco/plugins/meeting'))
+            await runtime.context.get('meetingSkills')?.ensure(tenantId);
+          if (active.has('@keeco/plugins/documents') && officePluginOptions && skills && artifacts)
+            await runtime.context.get('officeSkills')?.ensure(tenantId);
+        }
+      : undefined;
     // Unconfigured hub planes answer 404 through the route module; credentials
     // are sealed and plaintext is never echoed.
     d.product.skills({
@@ -536,9 +535,7 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
       catalog: {
         ...installedCatalogOptions,
         artifacts,
-        ...(d.prepareInstalledSkillCatalog
-          ? { prepareCatalog: d.prepareInstalledSkillCatalog }
-          : {}),
+        ...(prepareCatalog ? { prepareCatalog } : {}),
         enterpriseSource,
         publications: skillPublications
       },
@@ -592,14 +589,6 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
       enterpriseSource,
       service: agentPlatform,
       lifecycle: agentLifecycle,
-      ...(d.residentAgents
-        ? {
-            initialize: async (request: FastifyRequest) => {
-              const owner = residentOwnerForRequest(request);
-              if (owner) await d.residentAgents?.initialize(owner);
-            }
-          }
-        : {}),
       ...(d.workflowRunsHost
         ? {
             checkGraph: (spec: import('@keeco/plugins/agents').AgentSpec) => {
@@ -677,10 +666,7 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
           { packageKey: '@keeco/plugins/model-routing', projection: modelRoutingProjection }
         ].flatMap(({ packageKey, projection }) => {
           const active = rows.find(
-            ({ installation, revision }) =>
-              revision.packageKey === packageKey &&
-              installation.observedState === 'active' &&
-              nativeBundleOwner.lifetime(revision.packageKey, installation.id).active
+            (row) => row.revision.packageKey === packageKey && d.activeSharedBundle(row)
           );
           return active
             ? [

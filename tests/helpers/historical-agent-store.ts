@@ -1,12 +1,45 @@
+import { readFile } from 'node:fs/promises';
 import { postgresEngine } from '@keeco/storage';
 import type { Pool } from 'pg';
 import { type AgentPlatformStore, SqlAgentPlatformStore } from '@keeco/agent-platform';
 
 /** Migration fixtures write the historical table shape. Never relax the current product adapter. */
-export function historicalAgentStore(pool: Pool): AgentPlatformStore {
+export async function historicalAgentStore(pool: Pool): Promise<AgentPlatformStore> {
+  for (const migration of [
+    '0360_agent_draft_source_evidence',
+    '0361_agent_candidate_source_evidence',
+    '0721_agent_publication_revisions'
+  ]) {
+    await pool.query(await readFile(`migrations/${migration}.sql`, 'utf8'));
+  }
   const store = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
     personalDataOwner: 'accountId'
   });
+  const currentAgent = store.getAgent.bind(store);
+  store.getAgent = async (tenantId, id) => {
+    const { rows } = await pool.query('SELECT * FROM agents WHERE tenant_id=$1 AND id=$2', [
+      tenantId,
+      id
+    ]);
+    const agent = rows[0];
+    if (!agent) return null;
+    if ('avatar_ref' in agent) return currentAgent(tenantId, id);
+    return {
+      id,
+      tenantId,
+      name: agent.name,
+      version: Number(agent.version),
+      boundWorkflowId: agent.bound_workflow_id,
+      avatarRef: null,
+      a2aDisabled: false,
+      idempotencyKey: agent.idempotency_key,
+      createFingerprint: agent.create_fingerprint,
+      createdBy: agent.created_by,
+      updatedBy: agent.updated_by,
+      createdAt: agent.created_at,
+      updatedAt: agent.updated_at
+    };
+  };
   store.createAgent = async (agent, draft, editor) => {
     const client = await pool.connect();
     try {
@@ -86,4 +119,13 @@ export function historicalAgentStore(pool: Pool): AgentPlatformStore {
     return release;
   };
   return store;
+}
+
+// Remove only the forward store columns before rehearsing their actual migrations.
+export async function restoreHistoricalAgentSchema(pool: Pool) {
+  await pool.query(`
+    ALTER TABLE agent_drafts DROP COLUMN source_evidence;
+    ALTER TABLE agent_candidates DROP COLUMN source_evidence;
+    DROP TABLE agent_publication_revisions;
+  `);
 }

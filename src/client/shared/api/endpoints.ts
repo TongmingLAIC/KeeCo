@@ -255,7 +255,7 @@ export const authApi = {
   logout: () => apiCommand<void>('/api/center/v1/auth/logout', undefined),
   /** `tolerate401` keeps an expired token alive long enough for the app to react. */
   meCenter: (options?: { tolerate401?: boolean; clientApp?: ClientApp }) =>
-    apiQuery<MeResponse>('/api/center/v1/me', options),
+    apiQuery<MeResponse>('/api/center/v1/me', { ...options, inheritTenantScope: false }),
   /** Session identity used by login processing and bootstrap. */
   me: (options?: { tolerate401?: boolean; clientApp?: ClientApp }) => authApi.meCenter(options),
   meTenant: () => apiQuery<MeResponse>('/api/v1/me'),

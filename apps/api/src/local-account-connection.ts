@@ -13,6 +13,8 @@ export function registerLocalAccountConnection(
   app: FastifyInstance,
   deps: {
     flow(): DeviceAuthorizationFlow;
+    installed(): boolean;
+    prepare(request: FastifyRequest): Promise<void>;
     actor(request: FastifyRequest): { ownerId?: string } | null;
     coordinate<T>(work: () => Promise<T>): Promise<T>;
   }
@@ -24,7 +26,11 @@ export function registerLocalAccountConnection(
       return {
         ownerId,
         flow: deps.flow,
-        coordinate: deps.coordinate,
+        installed: deps.installed,
+        coordinate: async (work) => {
+          await deps.prepare(request);
+          return deps.coordinate(work);
+        },
         hostFailure: (error) => error instanceof PluginUnavailableError
       };
     },

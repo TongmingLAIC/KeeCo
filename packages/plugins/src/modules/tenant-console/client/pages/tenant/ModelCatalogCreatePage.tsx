@@ -37,7 +37,6 @@ import {
   DEFAULT_MODEL_PRICE_INPUT_UNIT,
   createCatalogProtocolSeedFromRouteEdges,
   defaultProtocolRouteGraph,
-  formatTokenWindow,
   hasOpenProtocolRoute,
   parseTokenWindow
 } from '@keeco/shared/domain';
@@ -216,7 +215,7 @@ export default function ModelCatalogCreatePage() {
         if (form.getFieldValue('maxOutputTokens') == null && exactMatch.maxOutputTokens)
           form.setFieldValue('maxOutputTokens', exactMatch.maxOutputTokens);
         if (!form.getFieldValue('contextLength') && exactMatch.contextLength) {
-          form.setFieldValue('contextLength', formatTokenWindow(exactMatch.contextLength));
+          form.setFieldValue('contextLength', exactMatch.contextLength);
         }
         message.success(`已在上游模型列表中找到 ${upstreamModelID}`);
         return;
@@ -294,7 +293,7 @@ export default function ModelCatalogCreatePage() {
       modelTypes: values.modelTypes ?? [],
       modelFeatures: values.capabilities ?? [],
       maxOutputTokens: values.maxOutputTokens ?? undefined,
-      contextLength: parseTokenWindow(values.contextLength) ?? undefined,
+      contextLength: parseTokenWindow(values.contextLength) || undefined,
       modelSource: values.modelSource ?? 'unknown',
       pricing: {
         ...tiersPayload,

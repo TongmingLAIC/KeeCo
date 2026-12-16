@@ -56,16 +56,34 @@
 .settings-layout[data-section='devices'] .keeco-view-tab {
   min-width: 104px;
 }
-.settings-layout:not([data-mobile-level])[data-section='api-keys'] .settings-layout-panel-inner {
-  width: min(100%, var(--keeco-width-page));
+
+.settings-layout[data-section='general'] .app-settings-page,
+.settings-layout .model-settings-page {
+  container: settings-groups / inline-size;
 }
-.settings-layout:not([data-mobile-level])[data-section='devices'] .settings-layout-panel-inner {
-  width: min(100%, calc(var(--keeco-width-reading) + 2 * var(--keeco-workspace-inset)));
-}
-.settings-layout:not([data-mobile-level])[data-section='devices'] .settings-layout-heading {
-  padding: var(--keeco-space-5) 0 var(--keeco-space-4);
-  margin: 0;
-  border: 0;
+@container settings-groups (min-width: 68rem) {
+  .settings-layout[data-section='general'] .app-settings-page-body,
+  .model-settings-page .default-model-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--keeco-space-8);
+  }
+  .settings-layout[data-section='general'] .app-settings-page-body {
+    align-content: start;
+    row-gap: var(--keeco-space-6);
+  }
+  .settings-layout[data-section='general'] .app-settings-page-body > .general-settings-card {
+    margin: 0;
+  }
+  .model-settings-page .default-model-list {
+    column-gap: var(--keeco-space-12);
+  }
+  .general-settings-card:has(#settings-appearance) {
+    grid-row: span 2;
+  }
+  .general-settings-card:has(#settings-performance) {
+    grid-column: 1 / -1;
+  }
 }
 
 .keeco-mobile-top-bar:has(.mobile-settings-title, .mobile-model-title) {
@@ -187,13 +205,6 @@
   background: var(--keeco-mobile-paper);
   white-space: normal;
   text-align: start;
-  .mobile-settings-logo {
-    flex: none;
-    display: grid;
-    place-items: center;
-    width: 38px;
-    height: 44px;
-  }
   .mobile-settings-device {
     flex: 1;
     min-width: 0;

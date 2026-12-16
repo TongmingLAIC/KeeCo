@@ -84,7 +84,14 @@
 
   --keeco-width-detail: 784px;
   --keeco-width-reading: 880px;
+  --keeco-text-measure: 60em;
   --keeco-width-form: 720px;
+  /* On wide windows half of the extra space goes to content and a quarter to each side.
+     A split view uses its own available space when the window inset would crowd the pane. */
+  --keeco-main-gutter: max(
+    var(--keeco-space-4),
+    min(max(4vi, 25vi - 17rem), max(6cqi, 25cqi - 11rem))
+  );
   --keeco-width-page: 1280px;
   --keeco-workspace-sidebar-width: 240px;
   --keeco-workspace-sidebar-width-compact: 192px;

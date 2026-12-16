@@ -42,7 +42,10 @@ monitor:
 #         capacity: 300
 #   worker: []
 #   office: []
-# Optional signed consoles for Web. Run npm run console:plugins -- --help for publishing.
+# Enable both bundled Web consoles for users with existing management permissions.
+# The image includes them. For a source deployment run npm run console:plugins -- builtin after building.
+# consolePlugins: { builtin: true }
+# Alternatively, use an external signed catalog with administrator-managed installations.
 # Copy the paths printed by verify. For containers, use absolute paths inside read-only mounts.
 # Only the signing machine needs the private key. Restart the Web service after config changes.
 # consolePlugins:

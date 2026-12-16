@@ -20,6 +20,9 @@ scripts/*
 !scripts/build-model-services.mjs
 !scripts/check-container.mjs
 !scripts/check-plugin-platforms.mjs
+!scripts/console-plugins.mjs
+!scripts/console-menu.mjs
+!scripts/build-console-client.mjs
 !scripts/prepare-terminal-runtime.mjs
 !scripts/reconcile-plugin-releases.mjs
 !scripts/release-manifest.mjs

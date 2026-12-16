@@ -1,15 +1,8 @@
 /**
  * Warm data-root template for full personal-local host tests.
  *
- * A cold boot over an empty data root must install every shipped plugin and
- * retain the builtin optimization code closure: on a quiet machine that is
- * ~49s and ~24k SQL statements before any test logic runs. A second boot over
- * the same root is ~5s because all of that is one-time.
- *
- * Tests that `mkdtemp` a fresh root therefore pay the cold cost on every run,
- * which on its own eats most of a 90s budget. This helper builds the root once
- * and caches it under the repo's git-ignored `/.cache` together with the host
- * key that sealed it, then hands each caller a private copy so tests stay
+ * The template and its host key live together in the git-ignored `/.cache`
+ * directory. Each caller receives a private copy so tests stay
  * isolated. The cache outlives the process on purpose: a per-process temp dir
  * would rebuild the template on every `vitest` invocation. Its name carries a
  * fingerprint of the host sources, so a template never outlives the code that
@@ -25,7 +18,7 @@
  */
 
 import { createHash, randomBytes } from 'node:crypto';
-import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { TEMPLATE_PREFIX, sourceFingerprint, templateRoot } from './warm-template-location.js';
@@ -116,15 +109,20 @@ async function ensureTemplate(name: string): Promise<WarmHostKey> {
     pending = (async () => {
       await ensureImmutableDirectory(location.root, async (staging) => {
         await buildTemplate(name, staging);
-        // Templates of other source states can never be opened again.
+        // A running suite may still be copying a different source revision.
         const cache = resolve(location.root, '..');
-        for (const entry of await readdir(cache))
+        const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+        for (const entry of await readdir(cache)) {
           if (
-            entry.startsWith(TEMPLATE_PREFIX) &&
-            !entry.includes('.building-') &&
-            !entry.endsWith(`-${sourceFingerprint()}`)
+            !entry.startsWith(TEMPLATE_PREFIX) ||
+            entry.includes('.building-') ||
+            entry.endsWith(`-${sourceFingerprint()}`)
           )
-            await rm(join(cache, entry), { recursive: true, force: true });
+            continue;
+          const path = join(cache, entry);
+          const info = await stat(path).catch(() => null);
+          if (info && info.mtimeMs < cutoff) await rm(path, { recursive: true, force: true });
+        }
       });
       // Read the published winner's key, which may belong to another process.
       return readTemplateKey(location.keyFile);

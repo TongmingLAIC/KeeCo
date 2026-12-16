@@ -16,6 +16,7 @@ export async function cloudCredentialWorld(
     executionAuthority?: string;
     artifacts?: false;
     modelProviderFetch?: typeof fetch;
+    maxConnections?: number;
     pluginCommunity?: NonNullable<ReturnType<typeof configSchema.parse>['pluginCommunity']>;
     appStoreScanner?: { toolDirectory: string; tempDirectory: string };
   } = {}
@@ -61,7 +62,7 @@ export async function cloudCredentialWorld(
     const consoles = await consoleFixture(root, options.tenantClient ? ['tenant-console'] : []);
     const config = configSchema.parse({
       consolePlugins: consoles.config,
-      database,
+      database: { ...database, maxConnections: options.maxConnections ?? database.maxConnections },
       ...(options.pluginCommunity ? { pluginCommunity: options.pluginCommunity } : {}),
       ...(options.executionAuthority ? { runtime: { authority: options.executionAuthority } } : {}),
       ...(options.appStoreScanner ? { appStoreScanner: options.appStoreScanner } : {}),

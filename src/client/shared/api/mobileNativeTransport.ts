@@ -964,6 +964,17 @@ async function dispatchMobileNativeRequest(
         return await answered('plugin.packages.list', null, PREPARATION_DEADLINE_MS);
       if (route === 'GET /api/v1/standard-plugins/installations')
         return await answered('plugin.installations.list', null, PREPARATION_DEADLINE_MS);
+      const install = /^\/api\/v1\/standard-plugins\/builtins\/([^/]+)\/install$/u.exec(barePath);
+      if (method === 'POST' && install)
+        return await answered(
+          'plugin.installations.control',
+          {
+            ...(isObject(body) ? body : {}),
+            action: 'install',
+            builtin: install[1]
+          },
+          PREPARATION_DEADLINE_MS
+        );
       const control =
         /^\/api\/v1\/standard-plugins\/installations\/([^/]+)\/(enable|disable|revoke)$/u.exec(
           barePath

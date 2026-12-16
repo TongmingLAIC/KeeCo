@@ -534,7 +534,6 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
                         tenantId: principal.tenantId,
                         userId: principal.subject.id
                       },
-                      false,
                       true
                     );
                     return [
@@ -1128,7 +1127,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
   }
   if (outboundSealer && peerSessionRoutes) {
     const routes = peerSessionRoutes;
-    await d.runtime.context.inject(['peerConnections'], async (ctx) => {
+    await d.runtime.context.inject(['peerConnections', 'sqliteDatabase'], async (ctx) => {
       const peer = ctx.peerConnections.service;
       const modelService = d.localModelService;
       const closePeerSessions = await localPeerSessions({
@@ -1156,7 +1155,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
           : {}),
         ...(projectFiles ? { projectFiles } : {}),
         ...(d.projectApplicationGuard ? { projectApplication: d.projectApplicationGuard } : {}),
-        db: d.database,
+        db: ctx.sqliteDatabase,
         routes,
         withFileRead: fileInput,
         ...(d.localSessionCapabilities

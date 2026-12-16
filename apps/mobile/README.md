@@ -217,7 +217,7 @@ Platform differences:
 The iOS app carries `ios/App/App/App.entitlements` and two extensions,
 `KeeCoShare` (share sheet) and `KeeCoAlarm` (the countdown AlarmKit requires).
 Before a device or TestFlight build signs, the App ID needs App Groups
-(`group.ac.cn.tlaic.keeco`, also on the share extension), HomeKit, Access Wi-Fi
+(`group.cn.ac.keeco`, also on the share extension), HomeKit, Access Wi-Fi
 Information, WeatherKit and Communication Notifications, and the two extension
 App IDs `ac.cn.tlaic.keeco.share` and `ac.cn.tlaic.keeco.alarm` must exist.
 

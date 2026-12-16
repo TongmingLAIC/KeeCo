@@ -23,14 +23,9 @@
     align-items: center;
     justify-content: space-between;
     min-height: 48px;
-    flex-wrap: wrap;
-    .keeco-mobile-wordmark {
-      font-size: var(--keeco-font-title);
-      gap: 4px;
-      img {
-        width: 32px;
-        height: 32px;
-      }
+    gap: var(--keeco-space-2);
+    > a {
+      min-width: 0;
     }
   }
   .mobile-menu-scroll {

@@ -5,7 +5,10 @@ import {
   type DraftEvidence
 } from '@keeco/plugins/authoring/client/agentWorkflow/components/AgentDraftConversation';
 import { ContentState } from '@keeco/components/basic';
-import { useSessionConnectionRequests } from './useSessionConnectionRequests';
+import { useConnectionRunId, useSessionConnectionRequests } from './useSessionConnectionRequests';
+import { liveRootRunId } from './timelinePresentation';
+import { useSessionToolActivity } from './useSessionExtensions';
+import { SessionInstallationsContext } from '@keeco/shared/pluginUI/sessionExtensions';
 import { useSessionApi, useRemoteSession } from './SessionAccess';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -92,10 +95,20 @@ export default function SessionAgentDebugConversation({
   const [generation, setGeneration] = useState(0);
   const scope = `agent-debug:${agentId ?? 'unsaved'}:${generation}`;
   const session = useSessionView(sessionId, { scope, onCreated: setSessionId });
+  const current = sessionId && session.state.session?.id === sessionId ? session.state : undefined;
+  const enabled = !remoteSession && !!authSubjectId(user) && session.state.connection !== 'revoked';
+  const root = current && liveRootRunId(current);
+  const connectionRunId = useConnectionRunId(root, current?.items);
+  const { installations } = useSessionToolActivity(
+    sessionId ?? undefined,
+    enabled ? current?.items : undefined,
+    root
+  );
   const connectionRequests = useSessionConnectionRequests({
     sessionId,
+    runId: connectionRunId,
     scopeKey: user ? `${user.tenantId}:${authSubjectId(user) ?? ''}` : undefined,
-    enabled: !remoteSession && !!authSubjectId(user) && session.state.connection !== 'revoked',
+    enabled,
     api: sessionApi
   });
   const localInput = useState('');
@@ -205,7 +218,7 @@ export default function SessionAgentDebugConversation({
     }
   }
 
-  return (
+  const conversation = (
     <div className="sess-root sess-root--embedded" aria-label={interfaceCopy('调试会话')}>
       {historyOpen ? (
         <aside className="sess-history" aria-label={interfaceCopy('调试历史')}>
@@ -411,6 +424,7 @@ export default function SessionAgentDebugConversation({
                 }}
               />
               <SessionComposerInput
+                clientScope={sessionId ?? scope}
                 alert={
                   unavailableReason || error || session.controlError
                     ? {
@@ -487,6 +501,11 @@ export default function SessionAgentDebugConversation({
       </div>
       {showEvidence ? <DebugEvidence items={items} modelRequestsHref={modelRequestsHref} /> : null}
     </div>
+  );
+  return (
+    <SessionInstallationsContext.Provider value={installations}>
+      {conversation}
+    </SessionInstallationsContext.Provider>
   );
 }
 

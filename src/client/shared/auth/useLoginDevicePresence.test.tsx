@@ -127,6 +127,18 @@ describe('useLoginDevicePresence synchronous construction containment', () => {
 });
 
 describe('useLoginDevicePresence web heartbeat preserved', () => {
+  it('moves the heartbeat to the new account even if the page stayed signed in', () => {
+    const view = renderHook((id: string) => useLoginDevicePresence(true, id), {
+      initialProps: 'first'
+    });
+    const first = FakeWebSocket.instances[0]!;
+    view.rerender('second');
+    expect(first.closed).toBe(true);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    act(() => first.onclose?.());
+    expect(apiRequest).not.toHaveBeenCalled();
+  });
+
   it('derives ws from an http origin', () => {
     // Default jsdom location is http://localhost/ (the real reader).
     renderHook(() => useLoginDevicePresence(true));

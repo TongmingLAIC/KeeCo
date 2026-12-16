@@ -1,4 +1,5 @@
 import type { Plugin } from '@keeco/cordis';
+import { officeWriteActivity } from './writeActivity';
 
 export const OFFICE_UI_VERSIONS = ['0.1.0'] as const;
 
@@ -9,11 +10,11 @@ export function createOfficeUIPlugin(): Plugin.Object {
     inject: ['uiSurfaces', 'slots'],
     apply(ctx) {
       ctx.slots.register(
-        { name: 'application.runtime', id: 'keeco.office-comparisons' },
-        async () => (await import('./comparisonFeed')).OfficeComparisonFeed
-      );
-      ctx.slots.register(
-        { name: 'session.extensions', id: 'keeco.office-use' },
+        {
+          name: 'session.extensions',
+          id: 'keeco.office-use',
+          matches: (owner) => Boolean(officeWriteActivity(owner))
+        },
         async () => (await import('./OfficeUse')).OfficeUse
       );
       for (const key of ['pdf', 'word', 'sheet', 'slides']) {

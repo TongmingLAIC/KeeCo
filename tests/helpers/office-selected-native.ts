@@ -418,7 +418,7 @@ export function officeSelectedNativeTests(group: OfficePermissionGroup) {
         };
         const creation = await openRun();
         const selectedText = format === 'pdf' ? 'Selected fragment' : 'Selected 😀 fragment';
-        const outside = 'OUTSIDE_SELECTION_PRIVATE';
+        const outside = format === 'pptx' ? 'PRIVATE' : 'OUTSIDE_SELECTION_PRIVATE';
         const checkScope = (serialized: string) => {
           // C2 is outside the B2 cell selection, but inside a whole-workbook grant.
           if (wholeWorkbookTarget) expect(serialized).toContain(outside);
@@ -1008,24 +1008,40 @@ export function officeSelectedNativeTests(group: OfficePermissionGroup) {
               ...excludedScope
             }
           ]);
-          // A valid current selection excluding part/all of the old scope cannot
-          // disclose that receipt through explicit readback or raw context.
-          await expect(
-            native.invokeTool(
-              'session.evidence.read',
-              { reference: evidence.reference, digest: evidence.digest },
-              narrowed.run,
-              undefined,
-              { callId: 'read-outside-current-selection' }
-            )
-          ).rejects.toThrow();
-          await expect(
-            nativeSessionHistoryContext(store, host.runtime.agentContext).assemble({
-              runId: narrowed.run.id,
-              snapshot: narrowed.run.input.sessionContext!,
-              tools: []
-            })
-          ).rejects.toThrow();
+          // The new selection limits new reads. History retains the original
+          // receipt, subject to current access to its recorded revision.
+          const current = await narrowed.invoke('inspect-narrowed', {
+            operation: 'inspect',
+            arguments: { documentId: saved.documentId }
+          });
+          expect(JSON.stringify(current)).not.toContain(selectedText);
+          expect(JSON.stringify(current)).toContain(
+            format === 'xlsx' ? outside : [...selectedText].slice(1, -1).join('')
+          );
+          const historical = await native.invokeTool(
+            'session.evidence.read',
+            {
+              reference: evidence.reference,
+              digest: evidence.digest,
+              maxCharacters: evidence.content.length
+            },
+            narrowed.run,
+            undefined,
+            { callId: 'read-original-selection' }
+          );
+          expect(historical).toMatchObject({ content: evidence.content });
+          checkScope(JSON.stringify(historical));
+          const history = await nativeSessionHistoryContext(
+            store,
+            host.runtime.agentContext
+          ).assemble({
+            runId: narrowed.run.id,
+            snapshot: narrowed.run.input.sessionContext!,
+            tools: []
+          });
+          expect(history.text).toContain(selectedText);
+          checkScope(history.text);
+          await history.validate();
           await narrowed.finish();
         }
         if (selectedAccess && !wholeWorkbookTarget) {

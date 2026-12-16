@@ -8,7 +8,11 @@ import type {
   ProjectApplicationPermission
 } from '@keeco/plugins/projects';
 import type { NativeToolDispatchReference, ProjectFileView } from '@keeco/contracts';
-import type { ProjectFileToolsPort, ProjectFileCall } from '@keeco/plugins/workspace-files';
+import type {
+  FileDefinitionQuery,
+  ProjectFileToolsPort,
+  ProjectFileCall
+} from '@keeco/plugins/workspace-files';
 import {
   listProjectFilePaths,
   ProjectError,
@@ -23,18 +27,28 @@ export interface ProjectFileToolStorage {
   files: Omit<ProjectFileStore, 'exportTree' | 'importTree'>;
   target(actor: FileActor, sessionId: string): Promise<SessionProjectFileTarget>;
   sessionFolder?(actor: FileActor, sessionId: string): Promise<{ id: string } | null>;
+  definition?(
+    actor: FileActor,
+    projectId: string,
+    query: FileDefinitionQuery,
+    signal?: AbortSignal
+  ): Promise<Record<string, unknown>>;
   /** Resolve the active project inside the dispatch owner's commit boundary. */
   writeBound?(
     input: Parameters<ProjectFileToolsPort['write']>[0] & { native: NativeToolDispatchReference },
     resolveProject: () => Promise<string>
   ): Promise<ProjectFileView>;
+  editBound?(
+    input: Parameters<ProjectFileToolsPort['edit']>[0] & { native: NativeToolDispatchReference },
+    resolveProject: () => Promise<string>
+  ): ReturnType<ProjectFileStore['edit']>;
 }
 
 export function createProjectFileToolsAccess(
   storage: ProjectFileToolStorage,
   application?: ProjectApplicationGuard
 ): ProjectFileToolsPort {
-  const { files } = storage;
+  const { files, definition } = storage;
   async function target(actor: FileActor, sessionId: string, signal?: AbortSignal) {
     const resolved = await storage.target(actor, sessionId);
     signal?.throwIfAborted();
@@ -66,7 +80,27 @@ export function createProjectFileToolsAccess(
       throw error;
     }
   }
+  async function writableProject(resolve: typeof target, input: ProjectFileCall) {
+    input.signal?.throwIfAborted();
+    const { projectId, lifecycle } = await resolve(input.actor, input.sessionId, input.signal);
+    if (lifecycle !== 'active')
+      throw new Error('project_archived: 项目已归档，恢复后才能修改文件。');
+    return projectId;
+  }
   const operations = (resolve: typeof target): ProjectFileToolsPort => ({
+    ...(definition
+      ? {
+          async definition({ actor, sessionId, signal, ...query }) {
+            signal?.throwIfAborted();
+            const { projectId } = await resolve(actor, sessionId, signal);
+            const result = await call(() => definition(actor, projectId, query, signal));
+            signal?.throwIfAborted();
+            if ((await resolve(actor, sessionId, signal)).projectId !== projectId)
+              throw new Error('workspace_folder_changed');
+            return result;
+          }
+        }
+      : {}),
     async list(input) {
       input.signal?.throwIfAborted();
       const { projectId } = await resolve(input.actor, input.sessionId, input.signal);
@@ -117,13 +151,7 @@ export function createProjectFileToolsAccess(
       };
     },
     async write(input) {
-      const resolveProject = async () => {
-        input.signal?.throwIfAborted();
-        const { projectId, lifecycle } = await resolve(input.actor, input.sessionId, input.signal);
-        if (lifecycle !== 'active')
-          throw new Error('project_archived: 项目已归档，恢复后才能修改文件。');
-        return projectId;
-      };
+      const resolveProject = () => writableProject(resolve, input);
       const file = await call(async () => {
         if (input.native) {
           if (!storage.writeBound) throw new Error('project_write_dispatch_unavailable');
@@ -141,19 +169,20 @@ export function createProjectFileToolsAccess(
       };
     },
     async edit(input) {
-      input.signal?.throwIfAborted();
-      const { projectId, lifecycle } = await resolve(input.actor, input.sessionId, input.signal);
-      if (lifecycle !== 'active')
-        throw new Error('project_archived: 项目已归档，恢复后才能修改文件。');
-      return call(() =>
-        files.edit(input.actor, projectId, {
+      return call(async () => {
+        const resolveProject = () => writableProject(resolve, input);
+        if (storage.editBound) {
+          if (!input.native) throw new Error('project_edit_dispatch_unavailable');
+          return storage.editBound({ ...input, native: input.native }, resolveProject);
+        }
+        return files.edit(input.actor, await resolveProject(), {
           path: input.path,
           oldString: input.oldString,
           newString: input.newString,
           expectedVersion: input.expectedVersion,
-          replaceAll: input.replaceAll
-        })
-      );
+          replaceAll: input.replaceAll ?? false
+        });
+      });
     },
     async remove(input) {
       input.signal?.throwIfAborted();
@@ -237,6 +266,9 @@ export function createProjectFileToolsAccess(
   return {
     list: protect('projects.files.read', access.list, folderAccess.list),
     read: protect('projects.files.read', access.read, folderAccess.read),
+    ...(access.definition && folderAccess.definition
+      ? { definition: protect('projects.files.read', access.definition, folderAccess.definition) }
+      : {}),
     glob: protect('projects.files.read', access.glob, folderAccess.glob),
     search: protect('projects.files.read', access.search, folderAccess.search),
     observe: protect('projects.files.read', access.observe, folderAccess.observe),

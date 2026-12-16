@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   StorageEngineError,
   defineTable,
+  utcTimestampCursor,
   type CommitFence,
   type EngineStatement,
   type EngineValue,
@@ -831,10 +832,11 @@ export class SqlProjects implements ProjectRepository {
     const rows: ProjectSessionBatchRow[] = [];
     for (const [index, query] of request.queries.entries()) {
       if (!query.projectIds.every((id) => owned.has(id))) continue;
-      const before = query.before ? new Date(query.before.updatedAt).toISOString() : null;
+      const before = query.before ? utcTimestampCursor(query.before.updatedAt) : null;
       const sessions = (
         await this.engine.query(
-          `SELECT ps.project_id,s.id,s.title,s.lifecycle,s.revision,s.updated_at FROM project_sessions ps
+          `SELECT ps.project_id,s.id,s.title,s.lifecycle,s.revision,s.updated_at,
+                  CAST(s.updated_at AS TEXT) AS cursor_at FROM project_sessions ps
            JOIN sessions s ON s.id=ps.session_id AND s.tenant_id=ps.tenant_id
            JOIN session_memberships m ON m.session_id=s.id AND m.tenant_id=s.tenant_id
              AND m.principal_type='human' AND m.principal_id=? AND m.status='active'
@@ -874,7 +876,8 @@ export class SqlProjects implements ProjectRepository {
           title: text(session['title']),
           lifecycle: text(session['lifecycle']),
           revision: Number(session['revision']),
-          updated_at: text(session['updated_at'])
+          updated_at: text(session['updated_at']),
+          cursor_at: utcTimestampCursor(text(session['updated_at']), text(session['cursor_at']))
         });
     }
     return projectSessionPages(rows, request.queries.length);

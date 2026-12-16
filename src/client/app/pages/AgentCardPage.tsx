@@ -5,6 +5,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { Alert, Button, Input } from '@keeco/components/basic';
 import { useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
+import { ApiError } from '@keeco/shared/api/errors';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { invokeAgentCard, loadAgentCard } from '@keeco/shared/scan/agentCard';
@@ -47,10 +48,8 @@ function CardConversation({ agentId }: { agentId: string }) {
       ]);
       navigate('/session/' + sessionId, { replace: true });
     } catch (cause) {
-      const code = cause instanceof Error ? cause.message : '';
-      if (code === '401') requestLogin('expired');
       setError(
-        code === '403'
+        cause instanceof ApiError && cause.status === 403
           ? '当前账号没有调用权限，请联系发布者授权。'
           : '未能打开会话，请重试。相同内容不会重复提交。'
       );

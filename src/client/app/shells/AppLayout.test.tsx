@@ -917,9 +917,8 @@ describe('AppLayout', () => {
     expect(sidebar.className.includes('is-collapsed')).toBe(true);
     expect(window.localStorage.getItem('tlaic.app.sidebar-collapsed')).toBe('1');
     expect(sidebar.querySelector('.app-app-sidebar-lockup')).toBeNull();
-    expect(sidebar.querySelector('.app-app-sidebar-mark')?.getAttribute('src') ?? '').toMatch(
-      /keeco\.png/
-    );
+    expect(sidebar.querySelector('.app-app-sidebar-mark.keeco-logo')).toBeTruthy();
+    expect(sidebar.querySelector('.app-app-sidebar-mark-well')).toBeNull();
     expect(within(sidebar).getByRole('button', { name: '搜索' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: '展开侧栏' }));

@@ -14,7 +14,7 @@ describe('ModelCatalogForm helpers', () => {
         modelTypes: ['text'],
         modelFeatures: ['chat'],
         modalities: ['text'],
-        contextWindow: 128_000,
+        contextWindow: 131_072,
         maxOutputTokens: 8192,
         modelSource: 'open',
         description: '',
@@ -26,6 +26,7 @@ describe('ModelCatalogForm helpers', () => {
     ).toMatchObject({
       modelSpecId: 'zai/glm-5.2',
       baseModelName: 'GLM-5.2',
+      contextLength: 131_072,
       modelVendor: 'Z.AI'
     });
   });
@@ -59,7 +60,7 @@ describe('ModelCatalogForm helpers', () => {
       modelVendor: 'Z.AI',
       modelTypes: [],
       capabilities: [],
-      contextLength: '-',
+      contextLength: undefined,
       modelSource: 'unknown'
     });
   });

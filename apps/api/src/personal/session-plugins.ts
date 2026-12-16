@@ -37,10 +37,9 @@ import type { AgentRuntimeScope } from './agent-runtime.js';
 export async function composeSessionPlugins(d: AgentRuntimeScope) {
   const {
     app,
-    commandPlugins,
     config,
     hostBundles,
-    initializeLocalBundles,
+    restoreLocalBundles,
     linkeePlugin,
     localExecutionPrincipal,
     localFolders,
@@ -57,7 +56,7 @@ export async function composeSessionPlugins(d: AgentRuntimeScope) {
       subjectId: owner.userId,
       subjectKind: 'user' as const
     };
-    await initializeLocalBundles(d.pluginPlatform.service, actor);
+    await restoreLocalBundles(d.pluginPlatform.service, actor);
   }
   if (!d.runtime.context.personalLocalRuns)
     d.product.projects({
@@ -86,18 +85,11 @@ export async function composeSessionPlugins(d: AgentRuntimeScope) {
   });
   const readLocalCordisCatalog = async (
     actor: { tenantId: string; userId: string },
-    prepareCommands = true,
     metadataOnly = false
   ) => {
     const owner = await resolveActor();
     if (!owner || owner.tenantId !== actor.tenantId || owner.userId !== actor.userId)
       throw new Error('local_plugin_actor_mismatch');
-    if (d.localData && prepareCommands)
-      await commandPlugins.list({
-        tenantId: actor.tenantId,
-        subjectId: actor.userId,
-        subjectKind: 'user'
-      });
     const documents = bundledPluginCatalog(d.runtime.composition.snapshot()).map((document) => ({
       ...document,
       context: { ...document.context, kind: 'public' as const }
@@ -230,7 +222,7 @@ export async function composeSessionPlugins(d: AgentRuntimeScope) {
       const current = await resolveActor();
       return current?.tenantId === actor.tenantId && current.userId === actor.userId;
     },
-    plugins: (actor) => readLocalCordisCatalog(actor, false, true),
+    plugins: (actor) => readLocalCordisCatalog(actor, true),
     skills: (actor) => sessionSkills.list(actor),
     agents: () => d.localAgents ?? null,
     externalAgents: async () => (await d.externalDiscovery?.scan()) ?? [],
@@ -241,7 +233,8 @@ export async function composeSessionPlugins(d: AgentRuntimeScope) {
         subjectId: actor.userId,
         subjectKind: 'user' as const
       };
-      if (!d.pluginPlatform || !(await linkeePlugin.resolve(scope))) return null;
+      if (!d.pluginPlatform || !(await linkeePlugin.resolve(scope, undefined, 'installed')))
+        return null;
       await d.pluginPlatform.service.assertAction(scope, 'read');
       return d.runtime.context.get('linkeeCommunity') ?? null;
     }
@@ -294,7 +287,7 @@ export async function composeSessionPlugins(d: AgentRuntimeScope) {
       ],
       principal,
       otherSelections,
-      (actor) => readLocalCordisCatalog(actor, false, true),
+      (actor) => readLocalCordisCatalog(actor, true),
       d.runtime.composition,
       d.localMcp?.session
         ? {

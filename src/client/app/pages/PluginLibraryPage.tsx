@@ -249,9 +249,15 @@ export function PluginLibraryPage({
   // Apply consecutive filter edits together while the router commits the URL.
   const params = pendingFilters?.base === urlParams ? pendingFilters.next : urlParams;
   const requestedPackage = params.get('plugin');
-  const connection = useCommunityConnection(!management && category !== 'mcp');
-  const canBrowseCommunity = !connection.isError && canAccessCommunityMarkets(connection.data);
   const community = !requestedPackage && !management && params.get('view') === 'community';
+  const communityPackage = '@keeco/plugins/linkee-community';
+  const connection = useCommunityConnection(
+    !management &&
+      category !== 'mcp' &&
+      (!requestedPackage || requestedPackage === communityPackage),
+    community || requestedPackage === communityPackage ? 'use' : 'installed'
+  );
+  const canBrowseCommunity = !connection.isError && canAccessCommunityMarkets(connection.data);
   const scopedCatalog = useScopedPluginCatalog(category === 'plugins' && !management && !community);
   const frameworkOwner =
     category === 'skills' && isLocalOwner(user) && !management
@@ -1377,11 +1383,7 @@ export function PluginLibraryPage({
       go(
         canBrowseCommunity
           ? viewHref('community')
-          : capabilityHref(
-              new URLSearchParams(),
-              { plugin: '@keeco/plugins/linkee-community' },
-              '/market/plugins'
-            )
+          : capabilityHref(new URLSearchParams(), { plugin: communityPackage }, '/market/plugins')
       )
   };
   const sourceOptions = [

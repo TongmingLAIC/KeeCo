@@ -131,18 +131,7 @@ it('stores PG document files outside SQL, migrates legacy bytea recoverably and 
       transferId,
       transferDigest
     );
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      for (const statement of statements)
-        await client.query(statement.sql, statement.params as unknown[]);
-      await client.query('COMMIT');
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
+    await postgresEngine(pool).transaction(statements);
     expect((await store.readDocument(target, id, 1)).content).toEqual(bytes);
     expect((await store.readProposal(target, id, proposalId)).status).toBe('rejected');
   } finally {

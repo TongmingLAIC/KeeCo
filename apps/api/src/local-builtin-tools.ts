@@ -1,5 +1,16 @@
 import { localPathSearchTool } from '@keeco/plugins/workspace-files/local-path-search';
-import { projectFileNativeTools } from '@keeco/plugins/workspace-files';
+import { assertLocalOverwrite } from './local-file-overwrite.js';
+import {
+  localFileDefinitionTool,
+  projectFileNativeTools,
+  type FileEditArguments,
+  type ProjectFileCall
+} from '@keeco/plugins/workspace-files';
+import {
+  currentCapabilityId,
+  type NativeToolDispatchReference,
+  type ProjectExecutionRecord
+} from '@keeco/contracts';
 import { homedir, totalmem } from 'node:os';
 import {
   localSessionWorkspaceTargets,
@@ -38,12 +49,14 @@ import {
   SqliteProjectFiles,
   SqlProjectMaterials,
   migrateIsoTimestamps,
+  type FileWrite,
   type SqlProjects,
   type ProjectFileStore
 } from '@keeco/plugins/sessions';
 import {
   projectProcessNativeTools,
-  projectEnvironmentNativeTools
+  projectEnvironmentNativeTools,
+  type LocalWriteDispatch
 } from '@keeco/plugins/project-files';
 import { gitTools } from '@keeco/plugins/git';
 import { shellTools } from '@keeco/plugins/shell';
@@ -83,6 +96,85 @@ import {
   createSessionResourceRehydrator,
   type InteractionIdentityDirectory
 } from './interaction-compose.js';
+
+function snapshotFeedback(execution: ProjectExecutionRecord) {
+  const { diagnostics, sourceCurrent, failureStage, status, retry } = execution;
+  if (status !== 'completed') {
+    const notStarted = failureStage === 'snapshot' || failureStage === 'dependencies';
+    return {
+      note: notStarted
+        ? 'Command did not start. Check the recorded error and required inputs, working directory or prepared dependencies before retrying.'
+        : 'Execution is unconfirmed. Review the execution record and authorization before continuing.'
+    };
+  }
+  if (execution.command[0] === 'git' || (!diagnostics && sourceCurrent === true))
+    return {
+      note:
+        (retry?.outcome === 'passed'
+          ? 'This check recovered. Compare the assertions to the request. For an uncovered edge case, run a focused assertion with verifyBehavior. '
+          : '') +
+        'The snapshot has no Git metadata. Read git.diff in the repository before claiming changes were reviewed.',
+      nextReads: [
+        { tool: 'git.diff', arguments: { staged: false } },
+        { tool: 'git.diff', arguments: { staged: true } }
+      ]
+    };
+  if (sourceCurrent !== true)
+    return {
+      note: 'Snapshot changed or could not be checked. Inspect current source before using these results.'
+    };
+  if (diagnostics?.kind !== 'command')
+    return {
+      note: 'Check termination and source verification before changing code. This is not a verified pass.'
+    };
+  const advice =
+    retry?.outcome === 'same-failure'
+      ? retry.inputsChanged
+        ? 'The failure persisted after inputs changed. Trace the caller and revise the suspected cause before editing again.'
+        : 'Same failure and unchanged inputs. Avoid repeating this command until you examine a different cause, configuration or dependency.'
+      : retry?.outcome === 'different-failure'
+        ? 'The failure changed. Compare with the previous execution, preserve confirmed fixes and adjust the remaining plan.'
+        : 'Inspect the first relevant failure. Locations are log hints. Check inputs and dependencies before editing.';
+  const reads: {
+    path: string;
+    expectedVersion: number;
+    lines: { start: number; count: number };
+  }[] = [];
+  for (const { path, line, version } of diagnostics.locations) {
+    if (
+      reads.some(
+        (r) =>
+          r.path === path &&
+          r.expectedVersion === version &&
+          line >= r.lines.start &&
+          line < r.lines.start + r.lines.count
+      )
+    )
+      continue;
+    reads.push({
+      path,
+      expectedVersion: version,
+      lines: { start: Math.max(1, line - 4), count: 9 }
+    });
+    if (reads.length === 3) break;
+  }
+  return {
+    note:
+      advice +
+      ' Reuse current reads. For a confirmed fix, load workspace.files.edit with tools.load if needed. Rerun the same command, cwd and sourcePaths.',
+    nextReads: [
+      ...(retry
+        ? [
+            {
+              tool: 'project.process.review',
+              arguments: { executionId: retry.previousExecutionId }
+            }
+          ]
+        : []),
+      ...reads.map((args) => ({ tool: 'workspace.files.read', arguments: args }))
+    ]
+  };
+}
 
 /** Local dependencies for the same builtin plugins. No managed-data fallback. */
 export async function mountLocalBuiltinTools(input: {
@@ -286,70 +378,126 @@ export async function mountLocalBuiltinTools(input: {
     edit: async (actor, id, input) => (await source(actor, id)).edit(actor, id, input),
     remove: async (actor, id, input) => (await source(actor, id)).remove(actor, id, input)
   };
+  async function withFileDispatch<T>(
+    input: ProjectFileCall & { native: NativeToolDispatchReference },
+    projectId: string,
+    args: FileWrite | FileEditArguments,
+    local: (dispatch: LocalWriteDispatch) => Promise<T>,
+    managed: () => Promise<T>
+  ) {
+    const { native, actor, sessionId } = input;
+    const capability = 'content' in args ? 'workspace.files.write' : 'workspace.files.edit';
+    const declaredDigest = executionValueDigest(args);
+    const validate = async () => {
+      input.signal?.throwIfAborted();
+      const run = await runs.getRun(native.runId);
+      const original = await runs.readNativeToolDispatch(native);
+      if (
+        !run ||
+        run.input.sessionContext?.sessionId !== sessionId ||
+        run.tenantId !== actor.tenantId ||
+        run.input.principal?.subject.kind !== 'user' ||
+        run.input.principal.subject.id !== actor.userId ||
+        !original ||
+        currentCapabilityId(original.capabilityId) !== capability ||
+        executionValueDigest(original.arguments) !== declaredDigest ||
+        !(await runs.revalidateSessionRun?.(run.id, sessionId))?.ok
+      )
+        throw new Error('project_write_dispatch_invalid');
+      await permissions.assertCall(run, original.capabilityId, args, native.callId.slice(5));
+      const current = await workspaceTarget(actor, sessionId);
+      if (current.projectId !== projectId || current.lifecycle !== 'active')
+        throw new Error('project_execution_target_changed');
+      if (!(await runs.readNativeToolDispatch(native)))
+        throw new Error('project_write_dispatch_invalid');
+    };
+    return db.coordinate('agent-run:' + native.runId, async () => {
+      const run = await runs.getRun(native.runId);
+      const guards: SqliteStatement[] = [
+        { ...nativeToolDispatchQuery(native, true), expectRows: 1 }
+      ];
+      if (run?.input.principal?.peerAccess) {
+        const subjectGuards = await runs.nativeSessionSubjectGuards(run);
+        if (!subjectGuards?.length) throw new Error('peer_session_authorization_revoked');
+        guards.push(...subjectGuards);
+      }
+      return db.withCommitGuard(guards, async () => {
+        await validate();
+        if (localFolders && (await localFolders.has(actor, projectId)))
+          return local({
+            native,
+            sessionId,
+            assertOverwrite: (file, folderRevision, text) =>
+              assertLocalOverwrite(db, runs, {
+                native,
+                projectId,
+                file,
+                folderRevision,
+                text,
+                args
+              }),
+            validate
+          });
+        if (
+          hasLocalWriteEvidence &&
+          (
+            await db.query(
+              'SELECT 1 FROM local_folder_write_evidence WHERE run_id=? AND call_id=?',
+              [native.runId, native.callId]
+            )
+          ).rows.length
+        )
+          throw new Error('project_execution_target_changed');
+        return managed();
+      });
+    });
+  }
   const projectFiles = createProjectFileToolsAccess(
     {
       files: routedFiles,
       async writeBound(input, resolveProject) {
         const projectId = await resolveProject();
-        const { native, actor, sessionId, path, content, expectedVersion } = input;
+        const { actor, path, content, expectedVersion } = input;
         const args = { path, content, expectedVersion };
-        const validate = async () => {
-          input.signal?.throwIfAborted();
-          const run = await runs.getRun(native.runId);
-          const original = await runs.readNativeToolDispatch(native);
-          if (
-            !run ||
-            run.input.sessionContext?.sessionId !== sessionId ||
-            run.tenantId !== actor.tenantId ||
-            run.input.principal?.subject.kind !== 'user' ||
-            run.input.principal.subject.id !== actor.userId ||
-            (original?.capabilityId !== 'workspace.files.write' &&
-              original?.capabilityId !== 'project.files.write') ||
-            executionValueDigest(original.arguments) !== executionValueDigest(args) ||
-            !(await runs.revalidateSessionRun?.(run.id, sessionId))?.ok
-          )
-            throw new Error('project_write_dispatch_invalid');
-          await permissions.assertCall(run, original.capabilityId, args, native.callId.slice(5));
-          const current = await workspaceTarget(actor, sessionId);
-          if (current.projectId !== projectId || current.lifecycle !== 'active')
-            throw new Error('project_execution_target_changed');
-          if (!(await runs.readNativeToolDispatch(native)))
-            throw new Error('project_write_dispatch_invalid');
+        return withFileDispatch(
+          input,
+          projectId,
+          args,
+          (dispatch) => workspaceFiles().writeBound(actor, projectId, args, dispatch),
+          () => files.write(actor, projectId, args)
+        );
+      },
+      async editBound(input, resolveProject) {
+        const projectId = await resolveProject();
+        const { actor, path, oldString, newString, expectedVersion, replaceAll } = input;
+        const args = {
+          path,
+          oldString,
+          newString,
+          expectedVersion,
+          ...(replaceAll !== undefined ? { replaceAll } : {})
         };
-        return db.coordinate('agent-run:' + native.runId, async () => {
-          const run = await runs.getRun(native.runId);
-          const guards: SqliteStatement[] = [
-            { ...nativeToolDispatchQuery(native, true), expectRows: 1 }
-          ];
-          if (run?.input.principal?.peerAccess) {
-            const subjectGuards = await runs.nativeSessionSubjectGuards(run);
-            if (!subjectGuards?.length) throw new Error('peer_session_authorization_revoked');
-            guards.push(...subjectGuards);
-          }
-          return db.withCommitGuard(guards, async () => {
-            await validate();
-            if (localFolders && (await localFolders.has(actor, projectId)))
-              return workspaceFiles().writeBound(actor, projectId, args, {
-                native,
-                sessionId,
-                validate
-              });
-            if (
-              hasLocalWriteEvidence &&
-              (
-                await db.query(
-                  'SELECT 1 FROM local_folder_write_evidence WHERE run_id=? AND call_id=?',
-                  [native.runId, native.callId]
-                )
-              ).rows.length
-            )
-              throw new Error('project_execution_target_changed');
-            return files.write(actor, projectId, args);
-          });
-        });
+        return withFileDispatch(
+          input,
+          projectId,
+          args,
+          (dispatch) => workspaceFiles().editBound(actor, projectId, args, dispatch),
+          () => files.edit(actor, projectId, { ...args, replaceAll: replaceAll ?? false })
+        );
       },
       ...(localFolders
-        ? { sessionFolder: (actor, id) => localFolders.sessionFolder(actor, id) }
+        ? {
+            sessionFolder: (actor, id) => localFolders.sessionFolder(actor, id),
+            ...(context.get('workspaceFiles')
+              ? {
+                  async definition(actor, id, query, signal) {
+                    if (!(await localFolders.has(actor, id)))
+                      throw new Error('local_folder_required');
+                    return workspaceFiles().definition(actor, id, query, signal);
+                  }
+                }
+              : {})
+          }
         : {}),
       target: (actor, id) => workspaceTarget(actor, id)
     },
@@ -364,53 +512,61 @@ export async function mountLocalBuiltinTools(input: {
             async review(input) {
               input.signal?.throwIfAborted();
               const target = await workspaceTarget(input.actor, input.sessionId);
+              const access = await localFolders.access(input.actor, target.projectId);
               const result = await workspaceExecution.review(input.actor, target.projectId, {
                 ...(input.before ? { before: input.before } : {}),
                 ...(input.executionId ? { executionId: input.executionId } : {})
               });
+              await access.validate();
+              if (
+                (await workspaceTarget(input.actor, input.sessionId)).projectId !== target.projectId
+              )
+                throw new Error('project_execution_target_changed');
               input.signal?.throwIfAborted();
               return result;
             },
             async run(input) {
               const target = await workspaceTarget(input.actor, input.sessionId);
-              if (!input.runId || !input.callId)
-                throw new Error('trusted_execution_identity_required');
+              const { runId, callId } = input;
+              if (!runId || !callId) throw new Error('trusted_execution_identity_required');
+              const access = await localFolders.access(input.actor, target.projectId);
               const args = {
                 command: input.command,
+                ...(input.verifyBehavior ? { verifyBehavior: input.verifyBehavior } : {}),
+                ...(input.sourcePaths !== undefined ? { sourcePaths: input.sourcePaths } : {}),
                 ...(input.cwd ? { cwd: input.cwd } : {}),
                 ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {})
               };
+              const validate = async () => {
+                input.signal?.throwIfAborted();
+                const run = await runs.getRun(runId);
+                if (
+                  !run ||
+                  run.status !== 'running' ||
+                  !(await runs.revalidateSessionRun?.(run.id, input.sessionId))?.ok
+                )
+                  throw new Error('project_execution_authorization_revoked');
+                await permissions.assertCall(run, 'project.process.run', args, callId);
+                const current = await workspaceTarget(input.actor, input.sessionId);
+                if (current.projectId !== target.projectId || current.lifecycle !== 'active')
+                  throw new Error('project_execution_target_changed');
+                await access.validate();
+              };
               const execution = await workspaceExecution.run({
                 ...input,
-                runId: input.runId,
-                callId: input.callId,
+                runId,
+                callId,
                 projectId: target.projectId,
-                validate: async () => {
-                  const run = await runs.getRun(input.runId!);
-                  if (
-                    !run ||
-                    run.status !== 'running' ||
-                    !(await runs.revalidateSessionRun?.(run.id))?.ok ||
-                    !(await permissions.offer(run, 'project.process.run', args))
-                  )
-                    throw new Error('project_execution_authorization_revoked');
-                  const current = await workspaceTarget(input.actor, input.sessionId);
-                  if (current.projectId !== target.projectId || current.lifecycle !== 'active')
-                    throw new Error('project_execution_target_changed');
-                  await localFolders.access(input.actor, target.projectId);
-                }
+                validate
               });
+              await validate();
               return {
                 ...execution,
                 executionContext: {
                   kind: 'source-snapshot',
                   gitMetadataIncluded: false,
                   writesPersisted: false,
-                  note: 'This execution uses a disposable source snapshot, not the project repository; inspect status and result to determine whether the command actually ran. Git status/diff commands here cannot inspect the real repository. Discover git.diff and read its actual patch before claiming changes were reviewed; a file read or manual comparison does not replace that check. These read hints do not grant permission or execute another tool.',
-                  nextReads: [
-                    { tool: 'git.diff', arguments: { staged: false } },
-                    { tool: 'git.diff', arguments: { staged: true } }
-                  ]
+                  ...snapshotFeedback(execution)
                 }
               };
             }
@@ -696,7 +852,11 @@ export async function mountLocalBuiltinTools(input: {
     ...(spec.activity ? { activity: spec.activity } : {}),
     run: async (args, run, signal, dispatch) => invoke(spec.id, args, run, signal, dispatch)
   }));
-  const workspaceTools = [...projectFileNativeTools(() => ({ projectFiles })), ...localGitTools];
+  const workspaceTools = [
+    ...projectFileNativeTools(() => ({ projectFiles })),
+    ...(projectFiles.definition ? [localFileDefinitionTool(projectFiles.definition)] : []),
+    ...localGitTools
+  ];
   const guardedWorkspaceTools = workspaceTools.map((tool): BuiltinToolContribution => ({
     ...tool,
     async run(args, run, signal, dispatch) {

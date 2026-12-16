@@ -552,9 +552,7 @@ async function confirmS3Result(
   if (!response.ok)
     throw new Error(`S3 ${operation} failed: ${parseS3ErrorCode(text)} (HTTP ${response.status})`);
   const root = new DOMParser({
-    // `errorHandler` is supported by both the workspace's 0.8.x resolution and
-    // the artifacts package's 0.9.x dependency; throwing keeps malformed S3 XML fail-closed.
-    errorHandler: () => {
+    onError: () => {
       throw new Error('Malformed S3 XML response');
     }
   }).parseFromString(text.trimStart(), 'application/xml').documentElement;

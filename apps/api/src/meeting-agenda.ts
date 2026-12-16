@@ -11,7 +11,9 @@ const fail = (statusCode: number, message: string) =>
 /** Host authentication remains authoritative; renderer input cannot claim native notification evidence. */
 export function mountMeetingAgenda(
   app: FastifyInstance,
-  resolve: () => AgendaService | undefined,
+  resolve: (
+    request: FastifyRequest
+  ) => AgendaService | undefined | Promise<AgendaService | undefined>,
   accountFor: (request: FastifyRequest) => string | undefined,
   invocationFor?: (request: FastifyRequest) => AgendaInvocation | null
 ) {
@@ -26,8 +28,8 @@ export function mountMeetingAgenda(
       }
     });
   };
-  function service(request: FastifyRequest) {
-    const current = resolve();
+  async function service(request: FastifyRequest) {
+    const current = await resolve(request);
     if (!current) throw new PluginUnavailableError('日程插件');
     const invocation = invocationFor?.(request);
     return invocation ? current.forInvocation(invocation) : current;
@@ -40,10 +42,11 @@ export function mountMeetingAgenda(
   app.get<{ Params: { sessionId: string } }>(
     '/api/v1/meeting-agenda/sessions/:sessionId',
     { errorHandler },
-    (request) => service(request).sessionMeeting(account(request), request.params.sessionId)
+    async (request) =>
+      (await service(request)).sessionMeeting(account(request), request.params.sessionId)
   );
-  app.get('/api/v1/meeting-agenda/project', { errorHandler }, (request) =>
-    service(request).project(account(request))
+  app.get('/api/v1/meeting-agenda/project', { errorHandler }, async (request) =>
+    (await service(request)).project(account(request))
   );
   const failure = (error: unknown): RouteError => {
     const trusted = error as FastifyError & { agendaPublicMessage?: string };
@@ -57,22 +60,24 @@ export function mountMeetingAgenda(
   mountHostRoutes(app, agendaRoutes, {
     context: (request): AgendaRouteContext => ({
       agenda() {
-        const current = service(request);
         const accountId = account(request);
         return {
-          snapshot: (range) => current.snapshot(accountId, undefined, range),
+          snapshot: async (range) => (await service(request)).snapshot(accountId, undefined, range),
           async capabilities() {
             // The same account validation as data reads; availability is not public.
+            const current = await service(request);
             await current.available(accountId);
             return current.capabilities();
           },
-          due: () => current.due(accountId),
-          mutateEvent: (sourceId, eventId, mutation) =>
-            current.mutateEvent(accountId, sourceId, eventId, mutation),
-          createPersonalEvent: (commandKey, event) =>
-            current.createPersonalEvent(accountId, commandKey, event),
-          dismiss: (eventId, until) => current.dismiss(accountId, eventId, until),
+          due: async () => (await service(request)).due(accountId),
+          mutateEvent: async (sourceId, eventId, mutation) =>
+            (await service(request)).mutateEvent(accountId, sourceId, eventId, mutation),
+          createPersonalEvent: async (commandKey, event) =>
+            (await service(request)).createPersonalEvent(accountId, commandKey, event),
+          dismiss: async (eventId, until) =>
+            (await service(request)).dismiss(accountId, eventId, until),
           async connected(input) {
+            const current = await service(request);
             switch (input.action) {
               case 'connect-tencent-meetings': {
                 const source = await current.connectProviderCalendar(

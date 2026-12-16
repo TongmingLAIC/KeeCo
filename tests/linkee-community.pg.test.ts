@@ -51,6 +51,9 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
         });
         expect(result.statusCode, result.body).toBe(200);
       }
+      const catalog = await app.inject({ url: url + '?mode=installed', headers: owner });
+      expect(catalog.statusCode, catalog.body).toBe(200);
+      expect(catalog.json()).toEqual({ enabled: false });
       expect(await state(other)).toMatchObject({ enabled: true, account: null });
       expect(await state(owner)).toMatchObject({
         enabled: true,

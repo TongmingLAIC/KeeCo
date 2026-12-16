@@ -48,13 +48,13 @@ export interface LocalActor {
 
 export interface LocalHttpAppOptions {
   readonly loggingLevel: string;
+  readonly shutdownSignal?: AbortSignal;
   readonly downloadPublisher?: DownloadPublisher;
   /** Loopback listener host; local-default auth enforces the boundary. */
   readonly host: string;
   /** The single configured UI origin (loopback). */
   readonly origin: string;
   readonly callbackOrigins?: readonly { origin: string; path: string }[];
-  readonly initializeOwner?: (actor: LocalActor) => Promise<void>;
   readonly bootstrapProofs?: Pick<LocalBootstrapProofs, 'consume'>;
   readonly cookie: { name: string; secure: boolean };
   /** Live capability projection; closed over by GET /api/v1/system/local-runtime. */
@@ -142,7 +142,6 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
     ...(options.devUi ? { additionalOrigins: options.devUi.additionalOrigins } : {}),
     ...(options.bootstrapProofs ? { bootstrapProofs: options.bootstrapProofs } : {}),
     owners: options.owners,
-    ...(options.initializeOwner ? { initializeOwner: options.initializeOwner } : {}),
     cookie: options.cookie
   });
   app.addHook('onRequest', async (request, reply) => {
@@ -419,11 +418,20 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
   // Node leaves upgraded sockets outside HTTP closeAllConnections(). Every
   // upgrade must have an owner or be rejected, including static desktop hosts.
   const upgradedSockets = new Set<import('node:stream').Duplex>();
-  app.addHook('preClose', async () => {
+  const closeUpgrades = () => {
     for (const socket of upgradedSockets) socket.destroy();
     upgradedSockets.clear();
+  };
+  options.shutdownSignal?.addEventListener('abort', closeUpgrades, { once: true });
+  app.addHook('preClose', async () => {
+    options.shutdownSignal?.removeEventListener('abort', closeUpgrades);
+    closeUpgrades();
   });
   app.server.on('upgrade', (request, socket, head) => {
+    if (options.shutdownSignal?.aborted) {
+      socket.destroy();
+      return;
+    }
     upgradedSockets.add(socket);
     socket.once('close', () => upgradedSockets.delete(socket));
     // Auth refusals may finish before the WebSocket plugin's onRequest hook.

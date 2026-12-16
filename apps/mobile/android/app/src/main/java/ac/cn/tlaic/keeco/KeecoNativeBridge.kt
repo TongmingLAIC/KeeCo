@@ -1330,6 +1330,10 @@ object KeecoNativeBridge {
     }
 
     private fun validPluginPayload(operation: String, payload: Map<*, *>): Boolean {
+        if (operation == "plugin.installations.control" && payload["action"] == "install")
+            return payload.keys == setOf("action", "builtin", "digest") &&
+                (payload["builtin"] as? String)?.matches(Regex("^[a-z][a-z0-9-]{0,63}$")) == true &&
+                (payload["digest"] as? String)?.matches(Regex("^sha256:[a-f0-9]{64}$")) == true
         val id = payload["id"] as? String ?: return false
         if (!id.matches(Regex("^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"))) return false
         if (operation == "plugin.installations.inspect") return payload.keys == setOf("id")

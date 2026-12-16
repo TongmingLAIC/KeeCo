@@ -4,7 +4,7 @@ import {
 } from './deferred-session-plugins.js';
 import { nativeToolParameters } from './tool-parameters.js';
 import { withAgentBindingUse, type AgentBindingUseGuard } from '../agent-binding-use.js';
-import { localizedAssetField } from '@keeco/contracts';
+import { currentCapabilityId, localizedAssetField } from '@keeco/contracts';
 import {
   assertSessionToolNamespace,
   evidencePageDescription,
@@ -16,6 +16,7 @@ import {
   isOfficeHistoryTool
 } from '@keeco/plugins/office/host/history-tools';
 import { initialRunResultView } from '../tool-result-preview.js';
+import { localSourcePage } from './local-source-page.js';
 import { ownedToolMediaBlocks } from './tool-media.js';
 import { rethrowNativeToolError } from './tools.js';
 import { nativeToolDispatchOf, nativeChildWaitOf } from './tool-dispatch-reference.js';
@@ -34,7 +35,7 @@ import { nativeToolDispatchOf, nativeChildWaitOf } from './tool-dispatch-referen
 
 import type { Context } from '@keeco/cordis';
 import type { Agent } from '@keeco/harness/runtime/agent';
-import type { ToolDefinition } from '@keeco/harness/runtime/tools';
+import type { ToolDefinition, ToolExecution } from '@keeco/harness/runtime/tools';
 import { taskModeAllowsTool } from './task-mode.js';
 import {
   capabilityPresentation,
@@ -61,6 +62,12 @@ import type { StorageEngine } from '@keeco/storage/driver';
 const continuousSessions = new WeakSet<object>();
 export function enableSessionContinuity(agent: Agent) {
   continuousSessions.add(agent);
+}
+
+function canReadBackResult({ agent, parent }: ToolExecution) {
+  return (
+    !parent && agent?.session.requestHeader()?.tools?.some((tool) => tool.name === 'agent.result')
+  );
 }
 
 /** One projected tool spec (from NativeAgentTools.toolSpecs or an Office adapter). */
@@ -419,12 +426,11 @@ export function defineNativeToolDefinitions(
         if (exec.agent && continuousSessions.has(exec.agent)) {
           const [body] = result.content;
           if (
-            !exec.parent &&
+            canReadBackResult(exec) &&
             result.content.length === 1 &&
             body?.type === 'text' &&
             (!isOfficeHistoryTool(spec.id) ||
-              canPreviewOfficeResult(spec.id, exec.arguments, result.value)) &&
-            exec.agent.session.requestHeader()?.tools?.some((tool) => tool.name === 'agent.result')
+              canPreviewOfficeResult(spec.id, exec.arguments, result.value))
           ) {
             const view = initialRunResultView(spec.id, exec.callId, result.value, body.text);
             if (view) return [{ type: 'text', text: view }];
@@ -512,6 +518,13 @@ export function defineNativeToolDefinitions(
             ...(native ? { native } : {}),
             ...(toolCatalog ? { toolCatalog } : {})
           });
+          if (
+            currentCapabilityId(spec.id) === 'workspace.files.read' &&
+            agent &&
+            continuousSessions.has(agent) &&
+            canReadBackResult(exec)
+          )
+            return localSourcePage(result, exec.callId);
           if (spec.id === 'tools.load' && agent && toolCatalog && run.binding)
             return loadDiscoveredSessionPlugins(agent, run.binding, toolCatalog, result);
           // A receipt can pause the loop only when the tool's binding allows it.

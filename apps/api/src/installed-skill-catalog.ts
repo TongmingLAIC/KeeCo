@@ -21,6 +21,7 @@ import { standardPluginCatalogEntry } from './standard-plugin-catalog-entry.js';
 import type { StandardPluginRoutesOptions } from './standard-plugin-import.js';
 import { isShippedLinkeeMemDigest } from '@keeco/plugins/memory/host/offer';
 import { shippedSkillInvocation } from '@keeco/plugins/composition/skill-offers';
+import { installedCodingSkills } from '@keeco/plugins/coding';
 
 export interface InstalledCatalogOptions {
   /** Host-authenticated discovery only; skill use keeps its live installation checks. */
@@ -316,11 +317,15 @@ async function communityEntries(options: InstalledCatalogOptions, actor: Actor) 
 }
 
 // Legacy direct imports have immutable importedSource evidence, independent of any marketplace grant.
-async function importedEntries(options: InstalledCatalogOptions, actor: Actor) {
+async function importedEntries(
+  options: InstalledCatalogOptions,
+  actor: Actor,
+  skills: Awaited<ReturnType<SkillService['listSkills']>>
+) {
   const service = options.service;
   if (!service) return [];
   const entries: InstalledSkillEntry[] = [];
-  for (const skill of await service.listSkills(actor.tenantId)) {
+  for (const skill of skills) {
     if (
       skill.status !== 'active' ||
       skill.createdBy !== actor.userId ||
@@ -358,26 +363,34 @@ export async function installedSkillCatalog(
     canReadPlugins && options.service && options.memoryGuide
       ? options.memoryGuide(actor, options.service)
       : Promise.resolve(null);
-  const sources = ['standard', 'published', 'community', 'imported', 'builtin', 'builtin'] as const;
-  const results = await Promise.allSettled([
-    canReadPlugins
-      ? guide.catch(() => null).then((entry) => standardEntries(options, actor, principal, entry))
-      : [],
-    publishedEntries(options, principal),
-    communityEntries(options, actor),
-    importedEntries(options, actor),
-    guide.then((entry) => (entry ? [entry] : [])),
-    options.builtinSkills?.(actor) ?? []
-  ]);
+  const skills = options.service?.listSkills(actor.tenantId) ?? Promise.resolve([]);
+  const sources = [
+    [
+      'standard',
+      canReadPlugins
+        ? guide.catch(() => null).then((entry) => standardEntries(options, actor, principal, entry))
+        : []
+    ],
+    ['published', publishedEntries(options, principal)],
+    ['community', communityEntries(options, actor)],
+    ['imported', skills.then((rows) => importedEntries(options, actor, rows))],
+    ['builtin', guide.then((entry) => (entry ? [entry] : []))],
+    ['builtin', options.builtinSkills?.(actor) ?? []],
+    [
+      'builtin',
+      canReadPlugins ? skills.then((rows) => installedCodingSkills(actor.tenantId, rows)) : []
+    ]
+  ] as const;
+  const results = await Promise.allSettled(sources.map(([, entries]) => entries));
   const catalog: InstalledSkillCatalog = { data: [], unavailable: [] };
   for (const [index, result] of results.entries()) {
+    const [source] = sources[index]!;
     if (result.status === 'fulfilled') catalog.data.push(...result.value);
-    else if (!catalog.unavailable.includes(sources[index]!))
-      catalog.unavailable.push(sources[index]!);
+    else if (!catalog.unavailable.includes(source)) catalog.unavailable.push(source);
   }
   if (
     !catalog.data.length &&
-    sources.slice(0, 4).every((source) => catalog.unavailable.includes(source))
+    sources.every(([source]) => source === 'builtin' || catalog.unavailable.includes(source))
   )
     throw new SkillError('skill_unavailable', 'Installed skill catalog unavailable.');
   return catalog;

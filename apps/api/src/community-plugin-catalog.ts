@@ -10,7 +10,10 @@ import {
 } from '@keeco/plugins/linkee-community';
 
 export type CommunityAccess = { actor: StandardActor; service: LinkeeCommunity };
-export type ResolveCommunity = (request: FastifyRequest) => Promise<CommunityAccess | null>;
+export type ResolveCommunity = (
+  request: FastifyRequest,
+  mode?: 'installed' | 'use'
+) => Promise<CommunityAccess | null>;
 
 export function registerCommunityPluginCatalog(app: FastifyInstance, resolve: ResolveCommunity) {
   app.register(async (routes) => {
@@ -49,7 +52,10 @@ export function registerCommunityPluginCatalog(app: FastifyInstance, resolve: Re
       };
     });
     routes.get('/api/v1/linkee-community', async (request) => {
-      const access = await resolve(request);
+      const { mode } = z
+        .object({ mode: z.enum(['installed', 'use']).optional() })
+        .parse(request.query);
+      const access = await resolve(request, mode);
       return access ? access.service.status(access.actor) : { enabled: false };
     });
     routes.post('/api/v1/linkee-community/authorize', async (request) => {

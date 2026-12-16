@@ -11,7 +11,11 @@ import { MobileComposerAttachments } from '../mobile/MobileComposerAttachments';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { EnterpriseResourceMark } from '../basic/EnterpriseResourceMark';
-import { useComposerCommandCatalog, useReservedComposerCommands } from './ComposerCommandCatalog';
+import {
+  useComposerCommandCatalog,
+  useReservedComposerCommands,
+  useCommandCatalogDemand
+} from './ComposerCommandCatalog';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { useDesktopWindow } from './DesktopWindowContext';
 import { Button, ConfirmActionButton, Modal, Popover } from '@keeco/components/basic';
@@ -37,6 +41,7 @@ import {
   FileJson,
   FileSpreadsheet,
   FileText,
+  FolderOpen,
   GitFork,
   ListPlus,
   ListTodo,
@@ -492,6 +497,9 @@ export interface AgentInputComposerProps {
   usageMeterOpen?: boolean;
   agents?: AgentInputComposerAgent[];
   agentsLoading?: boolean;
+  onCatalogViewChange?: (view: ComposerTrigger['kind'] | undefined) => void;
+  onModelMenuChange?: (open: boolean) => void;
+  folderMentions?: readonly string[];
   selectedParticipants?: AgentInputComposerParticipant[];
   onSelectedParticipantsChange?: (participants: AgentInputComposerParticipant[]) => void;
   attachments?: AgentInputComposerAttachment[];
@@ -594,6 +602,9 @@ export function AgentInputComposer({
   actionLayout = 'full',
   agents = [],
   agentsLoading = false,
+  onCatalogViewChange,
+  onModelMenuChange,
+  folderMentions = [],
   ariaLabel = interfaceCopy('消息输入区'),
   attachedTop,
   contextControls,
@@ -1158,7 +1169,8 @@ export function AgentInputComposer({
           value,
           caretRef.current || value.length,
           commands,
-          pluginControl?.palette?.operations
+          pluginControl?.palette?.operations,
+          folderMentions
         )
       : undefined;
   const selectedCapabilities = capabilities.flatMap((group) => {
@@ -1206,7 +1218,25 @@ export function AgentInputComposer({
       ? undefined
       : detectedComposerTrigger;
   const composerPaletteKind = plusMenuOpen && enabled.extensions ? 'plus' : composerTrigger?.kind;
+  useCommandCatalogDemand(
+    permissionStatus !== 'remote' &&
+      (composerPaletteKind === 'slash' ||
+        (composerPaletteKind === 'plus' && !mobile) ||
+        value.trimStart().startsWith('/'))
+  );
+  useEffect(() => {
+    onCatalogViewChange?.(composerPaletteKind);
+    return () => onCatalogViewChange?.(undefined);
+  }, [composerPaletteKind, onCatalogViewChange]);
+  useEffect(() => {
+    onModelMenuChange?.(modelMenuOpen);
+    return () => onModelMenuChange?.(false);
+  }, [modelMenuOpen, onModelMenuChange]);
   const normalizedTriggerQuery = composerTrigger?.query.trim().toLocaleLowerCase() ?? '';
+  const folderPalette = composerPaletteKind === 'mention' && folderMentions.length > 0;
+  const folderOptions = folderPalette
+    ? folderMentions.filter((path) => matchesComposerQuery(normalizedTriggerQuery, path))
+    : [];
   const pluginPalette = pluginControl?.palette;
   // `$` only picks skills, so the plugin operations stay with `@` and `/`.
   const showsPluginPalette = composerPaletteKind === 'mention' || composerPaletteKind === 'slash';
@@ -1227,6 +1257,10 @@ export function AgentInputComposer({
   ).filter((option) =>
     matchesComposerQuery(normalizedTriggerQuery, option.name, option.description, option.searchText)
   );
+  const showPluginSection =
+    pluginPalette !== undefined &&
+    showsPluginPalette &&
+    (!folderPalette || pluginPalette.loading || !!pluginPalette.error || pluginOptions.length > 0);
   const shortcutPanelOpen =
     composerPaletteKind === 'plus' ||
     composerPaletteKind === 'slash' ||
@@ -1257,6 +1291,8 @@ export function AgentInputComposer({
   // Prefer the longest complete name; duplicate names require an explicit pick.
   const leadingMention =
     enabled.agents && /^\s*@/u.test(value) ? value.trimStart().toLocaleLowerCase() : undefined;
+  const choosingLeadingFolder =
+    folderOptions.length > 0 && composerTrigger?.start === value.search(/\S/u);
   const leadingMatches = leadingMention
     ? agents.flatMap((agent) => {
         const lengths = [agent.name, ...(agent.aliases ?? [])]
@@ -1291,6 +1327,7 @@ export function AgentInputComposer({
   useEffect(() => {
     if (
       agentsLoading ||
+      choosingLeadingFolder ||
       !unresolvedAgentMention ||
       leadingMentionAgents.length !== 1 ||
       selectedParticipants.length
@@ -1301,6 +1338,7 @@ export function AgentInputComposer({
     onSelectedParticipantsChange?.([...selectedParticipants, agentParticipant(agent)]);
   }, [
     agentsLoading,
+    choosingLeadingFolder,
     unresolvedAgentMention,
     leadingMentionAgents,
     onSelectedParticipantsChange,
@@ -1432,8 +1470,11 @@ export function AgentInputComposer({
     composerPaletteKind === 'plus' ||
     composerPaletteKind === 'skill';
   useEffect(() => {
-    if (browsingCapabilities) for (const group of capabilitiesRef.current) group.onOpen?.();
-  }, [browsingCapabilities]);
+    if (browsingCapabilities)
+      for (const group of capabilitiesRef.current) {
+        if (composerPaletteKind !== 'skill' || group.id === 'skill') group.onOpen?.();
+      }
+  }, [browsingCapabilities, composerPaletteKind]);
 
   function pickCapability(
     group: AgentInputComposerCapabilityGroup,
@@ -1468,7 +1509,7 @@ export function AgentInputComposer({
 
   /** Enter inside an open palette picks its first match, as typing a name implies. */
   function selectFirstPaletteMatch() {
-    if (!normalizedTriggerQuery) return;
+    if (!normalizedTriggerQuery && !folderOptions.length) return;
     if (composerPaletteKind === 'mention') {
       paletteRef.current
         ?.querySelector<HTMLButtonElement>('button[role="option"]:not(:disabled)')
@@ -1507,7 +1548,8 @@ export function AgentInputComposer({
           value,
           caretRef.current || caret || value.length,
           commands,
-          pluginControl?.palette?.operations
+          pluginControl?.palette?.operations,
+          folderMentions
         );
     const next = insertComposerToken(value, caret, token, trigger);
     caretRef.current = next.caret;
@@ -1548,7 +1590,8 @@ export function AgentInputComposer({
     }
     function onKeyDown(event: globalThis.KeyboardEvent) {
       if (
-        plusMenuOpen &&
+        (plusMenuOpen ||
+          (folderPalette && event.target === composerInputRef.current && !event.isComposing)) &&
         event.key === 'ArrowDown' &&
         !paletteRef.current?.contains(document.activeElement)
       ) {
@@ -1568,7 +1611,14 @@ export function AgentInputComposer({
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [composerInputRef, composerPaletteKind, mobilePanel, plusMenuOpen, dismissComposerTrigger]);
+  }, [
+    composerInputRef,
+    composerPaletteKind,
+    folderPalette,
+    mobilePanel,
+    plusMenuOpen,
+    dismissComposerTrigger
+  ]);
 
   useEffect(() => {
     if (plusMenuOpen && (mobilePanel || document.activeElement !== composerInputRef.current)) {
@@ -3198,7 +3248,7 @@ export function AgentInputComposer({
       };
     }
 
-    if (unresolvedAgentMention && !loadingAgentMention) {
+    if (unresolvedAgentMention && !loadingAgentMention && !choosingLeadingFolder) {
       const agent = leadingMentionAgents.length === 1 ? leadingMentionAgents[0] : undefined;
       return {
         key: 'agent-unresolved',
@@ -3754,7 +3804,7 @@ export function AgentInputComposer({
                 <div
                   ref={paletteRef}
                   onKeyDown={(event) => {
-                    if (!shortcutPanelOpen || event.defaultPrevented) return;
+                    if ((!shortcutPanelOpen && !folderPalette) || event.defaultPrevented) return;
                     if (
                       event.key === 'ArrowRight' &&
                       event.target instanceof HTMLButtonElement &&
@@ -3796,13 +3846,19 @@ export function AgentInputComposer({
                     composerPaletteKind === 'plus'
                       ? interfaceCopy('添加内容')
                       : composerPaletteKind === 'mention'
-                        ? interfaceCopy(pluginPalette ? '选择插件或智能体' : '选择智能体')
+                        ? folderPalette
+                          ? interfaceCopy('引用上下文')
+                          : interfaceCopy(pluginPalette ? '选择插件或智能体' : '选择智能体')
                         : composerPaletteKind === 'skill'
                           ? interfaceCopy('选择技能')
                           : interfaceCopy('选择快捷指令')
                   }
                 >
-                  {composerPaletteKind === 'mention' ? (
+                  {folderPalette ? (
+                    <header>
+                      <strong>@ {interfaceCopy('引用上下文')}</strong>
+                    </header>
+                  ) : composerPaletteKind === 'mention' ? (
                     <header>
                       <strong>
                         {interfaceCopy(pluginPalette ? '@ 选择插件' : '@ 指定智能体')}
@@ -3821,7 +3877,29 @@ export function AgentInputComposer({
                       <strong>{interfaceCopy('添加')}</strong>
                     </header>
                   ) : null}
-                  {pluginPalette && showsPluginPalette && (
+                  {folderOptions.length > 0 && (
+                    <section
+                      className="agent-home-palette-groups"
+                      aria-label={interfaceCopy('文件夹')}
+                    >
+                      <h3>{interfaceCopy('文件夹')}</h3>
+                      <div className="agent-home-palette-options">
+                        {folderOptions.map((path) => (
+                          <ComposerPaletteOption
+                            key={path}
+                            icon={FolderOpen}
+                            name={path.split(/[/\\]/).at(-1) || path}
+                            description={path}
+                            disabled={inputDisabled}
+                            onSelect={() =>
+                              applyComposerToken(path.includes('`') ? `"${path}"` : `\`${path}\``)
+                            }
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                  {showPluginSection && (
                     <section
                       className="agent-home-palette-groups"
                       aria-label={interfaceCopy(
@@ -3884,7 +3962,10 @@ export function AgentInputComposer({
                     <MobileComposerMenu actions={mobileAddActions} />
                   ) : composerPaletteKind === 'mention' ? (
                     mentionSuggestions.length ? (
-                      <div className="agent-home-palette-options">
+                      <div
+                        className={`agent-home-palette-options${folderPalette ? ' agent-home-palette-groups' : ''}`}
+                      >
+                        {folderPalette && <h3>{interfaceCopy('智能体')}</h3>}
                         {mentionSuggestions.map((agent) => (
                           <ComposerAgentOption
                             key={agent.installationId ?? agent.id}
@@ -3896,9 +3977,9 @@ export function AgentInputComposer({
                           />
                         ))}
                       </div>
-                    ) : !pluginPalette ? (
+                    ) : !showPluginSection && !folderOptions.length ? (
                       <StatusNotice as="p" tone="neutral" className="agent-home-palette-empty">
-                        {interfaceCopy('没有匹配的智能体')}
+                        {interfaceCopy(folderPalette ? '没有匹配的结果' : '没有匹配的智能体')}
                       </StatusNotice>
                     ) : null
                   ) : composerPaletteKind === 'skill' ? (
@@ -4444,11 +4525,23 @@ function findComposerTrigger(
   value: string,
   caret = value.length,
   commands: readonly AgentInputComposerCommand[] = [],
-  pluginOptions: readonly { name: string; searchText?: string | undefined }[] = []
+  pluginOptions: readonly { name: string; searchText?: string | undefined }[] = [],
+  folderMentions: readonly string[] = []
 ): ComposerTrigger | undefined {
   const beforeCaret = value.slice(0, caret);
   const match = beforeCaret.match(/(^|\s)([@/+$])([^\s@/+]*)$/u);
   if (!match || match.index === undefined) {
+    const folder = folderMentions.length ? beforeCaret.match(/(^|\s)@([^\n@]+)$/u) : null;
+    if (
+      folder?.index !== undefined &&
+      folderMentions.some((path) => matchesComposerQuery(folder[2].toLocaleLowerCase(), path))
+    )
+      return {
+        kind: 'mention',
+        query: folder[2],
+        start: folder.index + folder[1].length,
+        end: caret
+      };
     // Command and plugin option names may contain spaces. Keep recognized names
     // open, so text following an inserted /command remains an ordinary requirement.
     const named = beforeCaret.match(/(^|\s)\/([^\n/@+]+)$/u);

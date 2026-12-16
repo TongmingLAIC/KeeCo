@@ -12,7 +12,6 @@ type SessionFolderContext = {
   format: 'keeco.session-folder.v1';
   fileRootId: string;
   folderRevision: number;
-  historicalOperations?: ProjectCheckpoint;
   instructions: string;
 };
 export type ProjectContextSource = (
@@ -26,6 +25,7 @@ export type ProjectContextSource = (
       | SessionFolderContext
       | { format: 'keeco.project-context.v1'; projectId: null; instructions: string }
     ) & {
+      historicalOperations?: ProjectCheckpoint;
       grantedFolders?: {
         folders: { path: string; access: 'read' | 'write' }[];
         instructions: string;
@@ -50,7 +50,7 @@ async function readProjectContext(
 ): Promise<string | null> {
   request.signal?.throwIfAborted();
   const principal = request.principal;
-  if (!principal || principal.subject.kind !== 'user') return null;
+  if (!principal || principal.subject.kind !== 'user' || principal.peerAccess) return null;
   if (
     !request.scope ||
     request.scope.tenantId !== principal.tenantId ||
@@ -66,7 +66,7 @@ async function readProjectContext(
     ...(visible ? [{ edits: visible.edits.length, commands: visible.commands.length }] : [])
   );
   request.signal?.throwIfAborted();
-  if (visible && snapshot?.format === 'keeco.session-folder.v1' && snapshot.historicalOperations)
+  if (visible && snapshot?.historicalOperations)
     return JSON.stringify({
       ...snapshot,
       historicalOperations: uncoveredOperations(

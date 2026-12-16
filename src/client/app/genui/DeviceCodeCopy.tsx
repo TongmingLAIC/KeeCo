@@ -17,10 +17,8 @@ const sources = {
 /** The run only ever holds the masked message. The person's tap has the phone read that one
  * message again and put its code on the clipboard; the code never comes back to this page. */
 export function DeviceCodeCopy({ tool, result }: { tool: unknown; result: unknown }) {
-  const source =
-    typeof tool === 'string' && Object.hasOwn(sources, tool)
-      ? sources[tool as keyof typeof sources]
-      : undefined;
+  if (typeof tool !== 'string' || !Object.hasOwn(sources, tool)) return null;
+  const source = sources[tool as keyof typeof sources];
   const output =
     result && typeof result === 'object' && 'value' in result
       ? (result as { value: unknown }).value
@@ -30,15 +28,24 @@ export function DeviceCodeCopy({ tool, result }: { tool: unknown; result: unknow
       ? (output.records as Record<string, unknown>[])
       : []
   ).filter((record) => record?.redacted === true && typeof record.ref === 'string');
+  return records.length ? <CodeActions source={source} records={records} /> : null;
+}
+
+function CodeActions({
+  source,
+  records
+}: {
+  source: (typeof sources)[keyof typeof sources];
+  records: Record<string, unknown>[];
+}) {
   const supported = useQuery({
     queryKey: ['mobile-device', 'capabilities'],
-    queryFn: ({ signal }) => mobileDeviceCapabilities(signal),
-    enabled: !!source && records.length > 0
+    queryFn: ({ signal }) => mobileDeviceCapabilities(signal)
   });
   const copy = useMutation({
-    mutationFn: (ref: string) => performMobileDeviceAction('code.copy', { source: source!, ref })
+    mutationFn: (ref: string) => performMobileDeviceAction('code.copy', { source, ref })
   });
-  if (!source || !records.length || !supported.data?.includes('code.copy')) return null;
+  if (!supported.data?.includes('code.copy')) return null;
   return (
     <ul className="device-code-copy" aria-label={interfaceCopy('验证码')}>
       {records.map((record) => {

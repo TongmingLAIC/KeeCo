@@ -4,6 +4,7 @@ import {
   BookMarked,
   ChartNoAxesCombined,
   ClipboardCheck,
+  CodeXml,
   FileSpreadsheet,
   Files,
   FileText,
@@ -48,6 +49,7 @@ type Dialog =
 const icons: Record<string, typeof BookMarked> = {
   finance: ChartNoAxesCombined,
   project: ClipboardCheck,
+  coding: CodeXml,
   'office-review': Files,
   research: MessageSquareText,
   operations: ListChecks,

@@ -18,7 +18,6 @@ const path = 'source.txt';
 const target = join(folder, path);
 const state = join(root, 'original.json');
 const key = fs.readFileSync(join(root, 'key'));
-const capability = 'workspace.files.write';
 const captured = {};
 const register = NativeAgentTools.prototype.registerCapabilities;
 NativeAgentTools.prototype.registerCapabilities = function (...args) {
@@ -65,6 +64,9 @@ try {
   const ledger = new LocalFolderRunLedger(db, store);
   const boot = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated' });
   const owner = boot.owner;
+  const actor = { tenantId: owner.tenantId, subjectKind: 'user', subjectId: owner.userId };
+  for (const domain of ['projects', 'sessions'])
+    await host.pluginPlatform.prepareLocalBundle(actor, '@keeco/plugins/' + domain);
   const headers = {
     host: '127.0.0.1',
     origin: 'http://127.0.0.1',
@@ -95,11 +97,16 @@ try {
       );
   };
   const saved = fs.existsSync(state) ? JSON.parse(fs.readFileSync(state)) : undefined;
+  const replaceAll = action.endsWith('-replaceAll');
   const args = saved?.args ?? {
     path,
-    content: 'committed text',
+    ...(action.startsWith('edit-') || replaceAll
+      ? { oldString: 'original text', newString: 'committed $&' }
+      : { content: 'committed text' }),
+    ...(action === 'edit-before' || replaceAll ? { replaceAll } : {}),
     expectedVersion: action.startsWith('create-') ? 0 : 1
   };
+  const capability = 'oldString' in args ? 'workspace.files.edit' : 'workspace.files.write';
   const call = async (ref) => {
     const run = await store.getRun(ref.runId);
     return native.invokeTool(capability, args, run, undefined, {
@@ -107,8 +114,9 @@ try {
       native: ref
     });
   };
-  if (['before', 'after', 'create-before', 'create-after', 'selected-folder'].includes(action)) {
-    const standalone = action === 'selected-folder';
+  const partialRead = action.startsWith('partial-');
+  const standalone = partialRead || action.startsWith('selected-');
+  if (standalone || action.endsWith('before') || action.endsWith('after')) {
     await switchProjects(!standalone);
     const provider = await host.pluginPlatform.store.resolveUserComponent(
       owner.tenantId,
@@ -182,21 +190,20 @@ try {
       localOwnerAuthentication: auth.facts.localOwnerAuthentication
     };
     const budget = { maxCalls: 10, maxAttemptsPerCall: 3, runDeadlineMs: 300000 };
+    const tools = args.expectedVersion === 0 ? [capability] : ['workspace.files.read', capability];
     const binding = buildExecutionBinding({
       principal,
       agent: null,
       model: null,
       skills: [],
       budget,
-      tools: [
-        {
-          capability,
-          capabilityVersion: '1.0.0',
-          plugin: null,
-          component: provider.binding,
-          operations: []
-        }
-      ],
+      tools: tools.map((name) => ({
+        capability: name,
+        capabilityVersion: '1.0.0',
+        plugin: null,
+        component: provider.binding,
+        operations: []
+      })),
       targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
       compilerVersion: 'execution-binding-compiler/v1'
     });
@@ -210,7 +217,7 @@ try {
       idempotencyKey: runId,
       idempotencyDigest: runId,
       prompt: '',
-      tools: [capability],
+      tools,
       budget,
       binding,
       principal,
@@ -263,11 +270,24 @@ try {
       mapping,
       permissions,
       native,
+      capability,
       args,
       callId,
       inputId: accepted.inputId,
       resume: false,
+      partialRead,
       async onDispatch(ref, run) {
+        if (capability === 'workspace.files.edit' && !replaceAll) {
+          const original = await store.readNativeToolDispatch(ref);
+          assert.deepEqual(original.arguments, args);
+          const other = { ...args };
+          if ('replaceAll' in other) delete other.replaceAll;
+          else other.replaceAll = false;
+          await assert.rejects(
+            permissions.assertCall(run, capability, other, ref.callId.slice(5)),
+            /application_call_declaration_required/
+          );
+        }
         if (standalone) {
           for (const workspace of [
             { rootId: newEntityId(), revision },
@@ -299,7 +319,14 @@ try {
         [runId, 'tool:' + callId]
       )
     ).rows[0];
-    assert.equal(JSON.parse(JSON.parse(journal.evidence).scope)[3], rootId);
+    if (partialRead) {
+      assert.equal(journal, undefined);
+      const observed = await db.query(
+        'SELECT version FROM local_code_files WHERE project_id=? AND path=?',
+        [rootId, path]
+      );
+      assert.equal(observed.rows[0].version, args.expectedVersion);
+    } else assert.equal(JSON.parse(JSON.parse(journal.evidence).scope)[3], rootId);
     fs.writeSync(3, JSON.stringify({ receipt: receipt.receipt }) + '\n');
   } else {
     const { mapping, ref, projectId, inputId } = saved;
@@ -360,10 +387,13 @@ try {
         mapping,
         permissions,
         native,
+        capability,
         args,
         callId: ref.callId.slice(5),
         inputId,
-        resume: true
+        resume: true,
+        cancelled: action === 'cancelled' || action === 'edit-retry',
+        retryEdit: action === 'edit-retry'
       });
     } catch (cause) {
       error = String(cause);

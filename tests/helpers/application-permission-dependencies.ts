@@ -120,6 +120,7 @@ export async function fixture(
       'workspace.files.read',
       ...(history?.realData ? ['agent.result'] : [])
     ];
+    const data = await hostPluginBinding(host, 'data');
     const composition = history?.realData
       ? await host.runtime.context.dataPluginHost.service.compose(principal, {
           cordis: { sourceNamespace: 'keeco-data', packageKey: 'keeco-data' },
@@ -222,7 +223,6 @@ export async function fixture(
     ).toBe(true);
     const ownership = (await ledger.resolveRunForSession(runtimeSessionId))!,
       run = (await store.getRun(runId))!;
-    const data = await hostPluginBinding(host, 'data');
     await db.query('CREATE TABLE test_dependency_source(revision INTEGER NOT NULL)');
     await db.query('INSERT INTO test_dependency_source VALUES (1)');
     const dataScope = hostPluginScope(host, 'data', history?.realData ? '本机资料与数据' : 'data');

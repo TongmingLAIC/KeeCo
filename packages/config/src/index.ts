@@ -203,11 +203,14 @@ export const configSchema = z.strictObject({
    * Only deployment configuration can set this path. */
   pluginConfigurationFile: z.string().refine(isAbsolute).optional(),
   consolePlugins: z
-    .strictObject({
-      directory: z.string().refine(isAbsolute),
-      publicKey: z.string().refine(isAbsolute),
-      operators: z.array(z.string().trim().min(1).max(200)).max(256).default([])
-    })
+    .union([
+      z.strictObject({ builtin: z.boolean() }),
+      z.strictObject({
+        directory: z.string().refine(isAbsolute),
+        publicKey: z.string().refine(isAbsolute),
+        operators: z.array(z.string().trim().min(1).max(200)).max(256).default([])
+      })
+    ])
     .optional(),
   modelGateway: z
     .strictObject({

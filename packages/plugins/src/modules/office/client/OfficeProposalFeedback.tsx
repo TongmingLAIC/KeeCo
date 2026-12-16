@@ -210,12 +210,13 @@ export function OfficeProposalFeedback({
       setSaving(false);
     }
   };
+  const submitLabel = interfaceCopy('退回并加入草稿');
   return (
     <Modal
       open={open}
       title={interfaceCopy('要求调整')}
-      okText={interfaceCopy('退回并加入草稿')}
-      okButtonProps={{ disabled: !enabled }}
+      okText={submitLabel}
+      okButtonProps={{ disabled: !enabled, 'aria-label': submitLabel, 'aria-busy': saving }}
       confirmLoading={saving}
       onOk={() => void submit()}
       onCancel={() => {

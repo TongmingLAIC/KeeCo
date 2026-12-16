@@ -68,7 +68,10 @@ export interface SessionLedgerPort {
       createdAt: Date;
     }>
   >;
-  listNativeToolResults?(runId: string): Promise<
+  listNativeToolResults?(
+    runId: string,
+    tools?: readonly string[]
+  ): Promise<
     Array<{
       callId: string;
       tool: string;
@@ -757,9 +760,14 @@ export function sessionRuntimeTools(options: {
   ];
 }
 
+export interface SessionFinishChecks {
+  editPaths: string[];
+  goalVerificationCallIds?: string[];
+}
+
 /** `tools.load`, `agent.plan`, `agent.finish`, `agent.result`. */
 export function agentRuntimeTools(options: {
-  beforeFinish?(run: RunRecord): Promise<void>;
+  beforeFinish?(run: RunRecord, checks: SessionFinishChecks): Promise<void>;
   store: SessionLedgerPort;
   catalog: CapabilityCatalogPort;
   moduleForCapability?: (id: string) => string | undefined;

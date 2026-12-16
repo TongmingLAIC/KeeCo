@@ -134,11 +134,11 @@ it.skipIf(!workflowRoot)(
         selectionToken: chosen.selection.token,
         commandKey: 'source'
       });
+      const { installationId } = await hostPluginBinding(runtime, 'klein');
       expect((await api('/api/v1/ui-plugins')).bindings).toContainEqual(
         expect.objectContaining({ pluginKey: 'keeco.klein', active: true })
       );
       const { selection: author } = await plugin('klein');
-      const { installationId } = await hostPluginBinding(runtime, 'klein');
       let sessionId: string | undefined;
       let lastRun = '';
       const invoke = (name: string, args: object) =>

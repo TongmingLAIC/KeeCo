@@ -7,6 +7,7 @@ import {
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 
 export interface HostRouteMount<Ctx> {
+  bodyLimit?(route: HostRoute<Ctx>): number | undefined;
   /** The caller's context; a thrown RouteError is the refusal the caller sees. */
   context(request: FastifyRequest): Ctx | Promise<Ctx>;
   /** The refusal for input that does not satisfy the route's schemas. */
@@ -38,10 +39,12 @@ export function mountHostRoutes<Ctx>(
   definitions: readonly HostRoute<Ctx>[],
   mount: HostRouteMount<Ctx>
 ): void {
-  for (const definition of definitions)
+  for (const definition of definitions) {
+    const bodyLimit = mount.bodyLimit?.(definition);
     app.route({
       method: definition.method,
       url: definition.path,
+      ...(bodyLimit === undefined ? {} : { bodyLimit }),
       handler: async (request, reply) => {
         reply.header('cache-control', 'private, no-store');
         const refuse = (error: RouteError) =>
@@ -78,4 +81,5 @@ export function mountHostRoutes<Ctx>(
         }
       }
     });
+  }
 }

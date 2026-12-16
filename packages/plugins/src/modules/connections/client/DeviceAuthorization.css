@@ -12,17 +12,12 @@
 .device-authorization-brand {
   display: flex;
   align-items: center;
-  gap: 10px;
   width: min(100%, 1040px);
+  min-height: var(--keeco-space-8);
 }
-.device-authorization-brand img {
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-}
-.device-authorization-brand strong {
-  font-size: 20px;
-  letter-spacing: -0.5px;
+.device-authorization-brand .keeco-logo {
+  width: min(100%, calc(2 * var(--keeco-space-12)));
+  height: auto;
 }
 .device-authorization-panel {
   box-sizing: border-box;

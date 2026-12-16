@@ -476,22 +476,9 @@
   background: var(--keeco-color-bg-fill);
   color: var(--keeco-color-text-secondary);
 }
-.about-settings-identity strong {
-  display: flex;
-  align-items: center;
-  gap: var(--keeco-space-2);
-  color: var(--keeco-color-text-heading);
-  font-size: var(--keeco-font-display);
-  line-height: var(--keeco-leading-display);
-  font-weight: var(--keeco-weight-strong);
-  letter-spacing: -0.04em;
-}
-.about-settings-identity strong::before {
-  content: '';
-  width: 33.6px;
-  height: 21px;
-  background: var(--keeco-color-primary);
-  mask: url('./about-keeco.svg') center no-repeat;
+.about-settings-identity .keeco-logo {
+  width: min(100%, calc(3 * var(--keeco-space-12)));
+  height: auto;
 }
 .about-settings h2 {
   color: var(--keeco-color-text-heading);
@@ -609,6 +596,9 @@
         }
         &.is-dark {
           --sample-light: var(--sample-dark);
+          .keeco-appearance-theme-tone::before {
+            filter: invert(1);
+          }
         }
         &[aria-pressed='true'] {
           color: var(--keeco-mobile-accent);
@@ -636,7 +626,7 @@
         }
         &::before {
           top: 10%;
-          background-image: url('../../shared/assets/mobile/keeCo.png');
+          background-image: url('../../shared/assets/logo-mark.svg');
         }
         &::after {
           bottom: 7%;

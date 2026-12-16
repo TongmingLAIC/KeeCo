@@ -32,7 +32,11 @@ import {
 import type { HostNetworkAddress, PeerConnectionsStatus } from '@keeco/contracts';
 
 const fixtures: { close(): Promise<void> }[] = [];
-async function host(label: string, portable: boolean | 'client-only' = false, automatic = false) {
+async function host(
+  label: string,
+  portable: boolean | 'client-only' = false,
+  automatic = portable === 'client-only'
+) {
   let cryptoCalls = 0;
   const crypto = {
     sha256Hex: (text: string) => {
@@ -117,8 +121,8 @@ async function host(label: string, portable: boolean | 'client-only' = false, au
         })
       : new PeerConnectionsService(trust, network, undefined, discovery);
   let service = create();
-  if (automatic || portable === 'client-only') await service.command(token, 'prepare', {});
-  else
+  if (automatic) await service.command(token, 'prepare', {});
+  else if (portable !== 'client-only')
     await service.command(token, 'configure', {
       label,
       interfaceName: 'isolated-loopback',
@@ -864,6 +868,17 @@ it('checks compact QR expiry, revocation, secret and local network scope at the 
   a.advance(601000);
   await expect(b.command('preview', { code: next.qrCode })).rejects.toMatchObject({
     code: 'peer_invitation_unavailable'
+  });
+});
+
+it('finds no prior pairings before a signed-in phone has a peer identity', async () => {
+  const phone = await host('手机', 'client-only', false);
+  const scan = { candidates: [{ address: '127.0.0.1', port: 4311 }] };
+  await expect(phone.command('nearby-verify', scan)).resolves.toEqual({ identified: [] });
+  expect(await phone.trust.local(phone.token)).toBeNull();
+  await expect(phone.service.command('invalid', 'nearby-verify', scan)).rejects.toMatchObject({
+    statusCode: 401,
+    code: 'peer_local_auth_required'
   });
 });
 

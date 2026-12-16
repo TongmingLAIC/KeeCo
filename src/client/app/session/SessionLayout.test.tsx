@@ -33,7 +33,11 @@ const historyData = vi.hoisted(() => ({
   pageCursors: [] as string[]
 }));
 vi.mock('./useRemoteSessionGroups', () => ({
-  useRemoteSessionGroups: () => ({ enabled: true, data: { groups: historyData.remoteGroups } })
+  useRemoteSessionGroups: () => ({
+    available: true,
+    enabled: true,
+    data: { groups: historyData.remoteGroups }
+  })
 }));
 vi.mock('@keeco/plugins/projects/client/projectApi', async (original) => ({
   ...(await original<typeof import('@keeco/plugins/projects/client/projectApi')>()),
@@ -1018,23 +1022,48 @@ function setViewportWidth(width: number) {
   Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width });
 }
 
-it('widens the history column with the viewport until the reader chooses a width', async () => {
+it('keeps the standard history width on large displays and adapts on smaller ones', async () => {
   appearance.compact = false;
   const previous = window.innerWidth;
-  setViewportWidth(1920);
   try {
     render(<Fixture initialEntry="/session/one" />);
     const history = await screen.findByRole('navigation', { name: '会话历史' });
-    expect(history.style.width).toBe('422px');
-    setViewportWidth(1600);
+    for (const width of [1512, 1920, 2560]) {
+      setViewportWidth(width);
+      fireEvent(window, new Event('resize'));
+      expect(history.style.width).toBe('315px');
+    }
+    setViewportWidth(1350);
     fireEvent(window, new Event('resize'));
-    expect(history.style.width).toBe('352px');
-    setViewportWidth(2560);
-    fireEvent(window, new Event('resize'));
-    expect(history.style.width).toBe('440px');
+    expect(history.style.width).toBe('297px');
   } finally {
     setViewportWidth(previous);
   }
+});
+
+it('reserves space beside the rail without overwriting a wider history preference', async () => {
+  appearance.compact = false;
+  localStorage.setItem('keeco.session.history-width', '520');
+  render(
+    <MemoryRouter>
+      <SessionLayout navigation={<nav className="workspace-rail" />} />
+    </MemoryRouter>
+  );
+  const history = await screen.findByRole('navigation', { name: '会话历史' });
+  const separator = screen.getByRole('separator', { name: '调整会话列表宽度' });
+  const host = history.parentElement!;
+  const rail = host.querySelector('.workspace-rail')!;
+  Object.defineProperty(rail, 'offsetWidth', { value: 56 });
+  Object.defineProperty(host, 'clientWidth', { configurable: true, value: 768 });
+  fireEvent(window, new Event('resize'));
+  expect(history.style.width).toBe('232px');
+  expect(separator.getAttribute('aria-valuemax')).toBe('232');
+  expect(separator.getAttribute('aria-valuenow')).toBe('232');
+  expect(localStorage.getItem('keeco.session.history-width')).toBe('520');
+  Object.defineProperty(host, 'clientWidth', { value: 1512 });
+  fireEvent(window, new Event('resize'));
+  expect(history.style.width).toBe('520px');
+  expect(separator.getAttribute('aria-valuemax')).toBe('520');
 });
 
 it('resizes the history column in both directions and restores the default width', async () => {
@@ -1048,9 +1077,6 @@ it('resizes the history column in both directions and restores the default width
     expect(history.style.width).toBe('300px');
     const separator = screen.getByRole('separator', { name: '调整会话列表宽度' });
     vi.spyOn(history, 'getBoundingClientRect').mockReturnValue({ width: 300 } as DOMRect);
-    vi.spyOn(history.parentElement!, 'getBoundingClientRect').mockReturnValue({
-      width: 1200
-    } as DOMRect);
     fireEvent.keyDown(separator, { key: 'ArrowRight' });
     expect(history.style.width).toBe('324px');
     fireEvent.keyDown(separator, { key: 'ArrowLeft' });
@@ -1075,9 +1101,9 @@ it('resizes the history column in both directions and restores the default width
     fireEvent.doubleClick(separator);
     expect(history.style.width).toBe('280px');
     expect(localStorage.getItem('keeco.session.history-width')).toBeNull();
-    setViewportWidth(1600);
+    setViewportWidth(1350);
     fireEvent(window, new Event('resize'));
-    expect(history.style.width).toBe('352px');
+    expect(history.style.width).toBe('297px');
   } finally {
     setViewportWidth(previous);
   }

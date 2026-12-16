@@ -271,6 +271,7 @@ function ScopedAdminConsoleLayout({
         rootLabel={rootLabel}
         surface={surface}
         compact={compact}
+        collapsed={collapsed}
         navigationRef={navigationRef}
         navigationOpen={compactNavOpen}
         toggleNavigation={() => (compactNavOpen ? closeCompactNavigation() : setDrawerOpen(true))}

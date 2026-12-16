@@ -19,7 +19,11 @@ import {
   withCoreMemoryEvidence,
   sessionCompactionEvents
 } from '@keeco/execution-plane';
-import { readResourceAuthenticatedAccount, readResourceIdentity } from '@keeco/identity';
+import {
+  pgAccountPluginContext,
+  readResourceAuthenticatedAccount,
+  readResourceIdentity
+} from '@keeco/identity';
 import { createSessionDocumentVerifier } from '@keeco/plugins/documents';
 import { SqlGenuiStore, createGenuiActionHandlers } from '@keeco/plugins/interactions';
 import {
@@ -50,6 +54,7 @@ import { officeHistoryInputGuard } from '../local-office-history-input.js';
 import { LocalSessionHandoff, sessionHandoffCapture } from '../local-session-handoff.js';
 import { interruptedPluginRelease } from '../session-plugin-lifecycle.js';
 import { mountPgMeetingAgenda } from '../meeting-agenda-pg.js';
+import { managementRequestContext } from '../management-credentials.js';
 import { PluginUnavailableError } from '../plugin-errors.js';
 import { RunningAgents } from '../running-agents.js';
 import { sessionActivityIsSettled } from '../session-activity-read.js';
@@ -205,7 +210,6 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
     monitor,
     nativeAgentBuild,
     nativeAgentTools,
-    nativeBundleOwner,
     nativeModelCall,
     nativePluginAdmission,
     notifications,
@@ -569,10 +573,9 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
                 'bundle-host'
               );
               return rows.some(
-                ({ installation, revision }) =>
-                  revision.packageKey === '@keeco/plugins/model-routing' &&
-                  installation.observedState === 'active' &&
-                  nativeBundleOwner.lifetime(revision.packageKey, installation.id).active
+                (row) =>
+                  row.revision.packageKey === '@keeco/plugins/model-routing' &&
+                  d.activeSharedBundle(row)
               );
             },
             context: runtime.context,
@@ -1080,9 +1083,28 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
     // T6: connected external-service accounts — catalog, connect, list,
     // revoke, refresh. Every response is a presence view; credentials stay
     // sealed in the credential seam.
+    const prepareConnection = async (
+      request: FastifyRequest,
+      actor: { tenantId: string; userId: string },
+      provider: string
+    ) => {
+      const proof = request.sessionPrincipal?.accountAuthentication;
+      if (
+        (provider !== 'github' && provider !== 'gitee') ||
+        !nativePluginAdmission ||
+        proof?.kind !== 'account-session' ||
+        request.headers['x-keeco-credential-audience'] === 'management' ||
+        managementRequestContext.getStore()?.scope
+      )
+        return;
+      const owner = await pgAccountPluginContext(pool, proof.accountId);
+      if (owner?.tenantId === actor.tenantId && owner.userId === actor.userId)
+        await nativePluginAdmission.resolve(proof, provider);
+    };
     if (connectionService) {
       d.product.connectors({
         repositoryOAuth: {
+          prepareConnection,
           configs: repositoryOAuthConfigs,
           hosting: {
             github: { ...repositoryDns, ...options.repositoryHosting?.github },
@@ -1153,6 +1175,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
         });
       }
       d.product.connections({
+        prepareConnection,
         connections: runtime.context.connections ?? null,
         principalOf: connectionsV1Principal,
         // §7.5 远端调用面：device 主体（云端设备通道）代表已关联账号
@@ -1329,6 +1352,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
     if (deviceTrust && accountIdentity)
       await registerCloudPeerSessions(app, {
         pool,
+        resourceCoordinator: d.resourceCoordinator!,
         devices: deviceTrust,
         ...(modelCatalog ? { catalog: { service: modelCatalog } } : {}),
         resources: sessionSurfaceResources,

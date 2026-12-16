@@ -18,7 +18,9 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
-const databaseConfig = resolve('.local/test-database.yaml');
+const databaseConfig = resolve(
+  process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+);
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 describePg('batch 28 read projections and honest boundaries (PostgreSQL + identity)', () => {
@@ -128,9 +130,16 @@ describePg('batch 28 read projections and honest boundaries (PostgreSQL + identi
       );
     }
 
-    const anonymous = await built.app.inject({
+    const retired = await built.app.inject({
       method: 'GET',
       url: `/api/self/v1/collaboration-usage?collaborationId=${collaborationId}`
+    });
+    expect(retired.statusCode).toBe(404);
+    expect(retired.json().error.code).toBe('NOT_FOUND');
+
+    const anonymous = await built.app.inject({
+      method: 'GET',
+      url: '/api/self/v1/matter-impact?matterId=matter_x&affectedKey=k1'
     });
     expect(anonymous.statusCode).toBe(401);
   });

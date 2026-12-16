@@ -31,7 +31,7 @@ export function registerLocalWebsocket(app: FastifyInstance, path: string, proto
       }
     });
     app.server.on('upgrade', (request, socket, head) => {
-      if (allowed.has((request.url ?? '').split('?')[0]!))
+      if (!socket.destroyed && allowed.has((request.url ?? '').split('?')[0]!))
         dispatch.emit('upgrade', request, socket, head);
     });
   }

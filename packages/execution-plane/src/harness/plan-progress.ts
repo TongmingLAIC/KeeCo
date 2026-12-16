@@ -5,6 +5,7 @@ import {
   type DriverState
 } from '@keeco/agent-runtime';
 import type { CallCorrelationRecord } from '@keeco/harness';
+import { currentCapabilityId } from '@keeco/contracts';
 import type { Message } from '@keeco/harness/runtime/types';
 import { nativeResultText } from './tool-content.js';
 import { requireDefaultAgentRuntimeDeepEqual } from '@keeco/agent-runtime/portable';
@@ -70,9 +71,61 @@ export function nativePlanProgress(
   }
   return {
     name,
-    reminder: state.planReviewRequired ? PLAN_PROGRESS_REMINDER : '',
+    reminder: state.planReviewRequired
+      ? (saveReminder(runId, state.plan, calls) ?? PLAN_PROGRESS_REMINDER)
+      : '',
     current: presented ? '' : `Current run plan (data): ${JSON.stringify(state.plan)}`
   };
+}
+
+function saveReminder(
+  runId: string,
+  plan: NonNullable<DriverState['plan']>,
+  calls: readonly CallCorrelationRecord[]
+) {
+  const paths = new Set(plan.flatMap((step) => step.editPaths ?? []));
+  if (!paths.size) return;
+  const missing = new Set(paths);
+  for (const call of calls) {
+    if (
+      call.runId !== runId ||
+      call.kind !== 'tool' ||
+      call.dispatchState !== 'completed' ||
+      call.receipt?.outcome !== 'succeeded'
+    )
+      continue;
+    const capability = currentCapabilityId(call.providerOrTool ?? '');
+    if (capability !== 'workspace.files.write' && capability !== 'workspace.files.edit') continue;
+    const path = call.intent?.arguments?.['path'];
+    if (typeof path !== 'string' || !missing.has(path)) continue;
+    const value = (
+      call.receipt.result as
+        | { value?: { file?: { path?: string; version?: number }; replacements?: number } }
+        | undefined
+    )?.value;
+    if (
+      value?.file?.path === path &&
+      Number.isSafeInteger(value.file.version) &&
+      value.file.version! > 0 &&
+      (capability === 'workspace.files.write' || (value.replacements ?? 0) > 0)
+    )
+      missing.delete(path);
+  }
+  const count = `Planned saves with receipts in this run: ${paths.size - missing.size}/${paths.size}. `;
+  if (!missing.size)
+    return (
+      count +
+      'Check affected callers and verify each requested behavior on current source before completing the plan.'
+    );
+  const next = ['in_progress', 'pending', 'completed']
+    .flatMap((status) =>
+      plan.filter((step) => step.status === status).flatMap((step) => step.editPaths ?? [])
+    )
+    .filter((path) => missing.has(path));
+  return (
+    count +
+    `Unconfirmed paths (data): ${JSON.stringify([...new Set(next)].slice(0, 3))}. Inspect their current versions before editing. Preserve successful changes. Update agent.plan if the approach changes.`
+  );
 }
 
 type PlanState = Pick<DriverState, 'plan' | 'planReviewRequired' | 'pendingTools'> & {

@@ -1,7 +1,5 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
 import type { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
@@ -23,13 +21,14 @@ import {
   type Harness,
   type LoopbackPeer
 } from './fixtures/mcp-installed/helpers.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema,
+  testDatabaseConfigPath
+} from './helpers/bounded-test-database.js';
 
-// Written here; executed only by root in its exclusive PostgreSQL window. The suite creates a
-// random private schema, applies the real platform/artifact migrations plus the three candidate files,
-// and drops only that schema. Blob bytes use the explicit in-memory adapter, so restart
-// evidence here is about persisted metadata/approvals/bindings/intents, not blob durability.
-const file = resolve(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml');
-const describePg = existsSync(file) ? describe : describe.skip;
+const describePg = existsSync(testDatabaseConfigPath) ? describe : describe.skip;
 const code = async (work: Promise<unknown>): Promise<string> => {
   try {
     await work;
@@ -39,15 +38,9 @@ const code = async (work: Promise<unknown>): Promise<string> => {
   }
 };
 
-// §20.4 trusted-input rebuild: the three retired candidate mirrors
-// (P25d-install/P25d-mcp/P25d-mcp-installed) were each promoted verbatim
-// (header comments only) into production migrations 0047/0048/0049 by root on
-// 2026-09-20 — the schema comes from the migration chain, never from the
-// deleted docs tree, so no mirror-presence skip gate remains.
 describePg(
   'installed MCP owner on PostgreSQL: candidate DDL, restart resume, durable fences',
   () => {
-    let admin: Pool;
     let pool: Pool;
     let schema: string;
     let peer: LoopbackPeer;
@@ -73,34 +66,21 @@ describePg(
         )
       ).rows.map((row) => row.facts);
     beforeAll(async () => {
-      const config = await loadConfig(file);
+      const config = await loadConfig(testDatabaseConfigPath);
       if (!config.database) throw new Error('Explicit database configuration required');
       schema = `p25d_mcpi_${randomBytes(8).toString('hex')}`;
-      admin = createPool({ ...config.database, maxConnections: 2 }, () => undefined);
-      await admin.query(`CREATE SCHEMA "${schema}"`);
-      pool = createPool({ ...config.database, schema, maxConnections: 8 }, () => undefined);
-      for (const path of [
-        'migrations/0012_plugin_platform.sql',
-        'migrations/0122_plugin_transition_states.sql',
-        'migrations/0014_artifacts.sql',
-        'migrations/0371_artifact_guarded_import_recovery.sql',
-        'migrations/0372_artifact_personal_provenance.sql',
-        'migrations/0047_plugin_standard_install.sql',
-        'migrations/0048_protocol_mcp_intents.sql',
-        'migrations/0480_mcp_intent_columns.sql',
-        'migrations/0049_mcp_installed.sql',
-        'migrations/0383_mcp_approval_protocol_version.sql',
-        'migrations/0416_mcp_automatic_protocol_negotiation.sql',
-        'migrations/0481_mcp_installed_binding_columns.sql'
-      ])
-        await pool.query(await readFile(resolve(path), 'utf8'));
+      const database = boundedTestDatabase(config.database, schema);
+      pool = createPool({ ...database, maxConnections: 8 }, () => undefined);
+      await migrateTestSchema(pool, schema);
       peer = await loopbackPeer();
     });
     afterAll(async () => {
-      await peer?.close();
-      await pool?.end();
-      if (schema && admin) await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-      await admin?.end();
+      try {
+        await peer?.close();
+        if (pool) await dropTestSchema(pool, schema);
+      } finally {
+        await pool?.end();
+      }
     });
 
     it('activates, calls and persists sealed approvals, bindings and intents in the private schema only', async () => {

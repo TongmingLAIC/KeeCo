@@ -44,7 +44,8 @@ export function WorkspaceNavigation({
       (key !== 'kee' || hostCapability('keeApplication')) &&
       (key !== 'automation' || hostCapability('automationTasks'))
   );
-  const updates = usePluginUpdates(!mobile);
+  // The rail can display the cached badge without starting a background catalog poll.
+  const updates = usePluginUpdates(false);
   const { status, user } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const history = useSharedSessionLayout();

@@ -7,8 +7,40 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import SessionComposerInput from './SessionComposerInput';
+import { ClientActivationContext, ComposerClientsContext } from '../plugins/clientActivation';
 import type { AgentInputComposerCommand } from '@keeco/components/advanced/AgentInputComposer';
 afterEach(cleanup);
+it('opens a decoration only on request and releases it when switching conversations', () => {
+  const release = vi.fn();
+  const request = vi.fn(() => release);
+  const tree = (scope: string) => (
+    <AntdApp>
+      <ClientActivationContext.Provider value={request}>
+        <ComposerClientsContext.Provider
+          value={{
+            account: 'user',
+            modules: [{ installationId: 'id', moduleId: 'demo', generation: 'one' }]
+          }}
+        >
+          <SessionComposerInput
+            clientScope={scope}
+            value=""
+            onValueChange={vi.fn()}
+            onSubmit={vi.fn()}
+          />
+        </ComposerClientsContext.Provider>
+      </ClientActivationContext.Provider>
+    </AntdApp>
+  );
+  const view = render(tree('first'));
+  fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+  expect(request).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('option', { name: /打开 demo/ }));
+  expect(request).toHaveBeenCalledExactlyOnceWith(['id']);
+  view.rerender(tree('second'));
+  expect(release).toHaveBeenCalledOnce();
+  expect(request).toHaveBeenCalledOnce();
+});
 it('preserves the reason a remote composer is locked instead of inviting a message', () => {
   const submit = vi.fn();
   const props = { remote: true, value: '保留草稿', onValueChange: vi.fn(), onSubmit: submit };

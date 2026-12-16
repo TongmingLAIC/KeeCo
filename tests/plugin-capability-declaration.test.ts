@@ -1076,6 +1076,11 @@ it('checks required native service and session registrations on the owning inser
 });
 
 it('imports every shipped public capability with the same owning insert as the shipped release', async () => {
+  const hostOnlyEntries = new Map([
+    ['permission-control', 'keeco-permission-control'],
+    ['monitor', 'keeco-monitor-panel'],
+    ['system-one', 'keeco-system-one']
+  ]);
   const { glob, readFile, readdir } = await import('node:fs/promises');
   const { readHostBundle } = await import('@keeco/plugins/composition');
   const bundles = await readdir('dist/plugins', { withFileTypes: true });
@@ -1114,15 +1119,17 @@ it('imports every shipped public capability with the same owning insert as the s
     const declaration = releasePluginDeclaration(imported);
     expect(declaration?.specVersion, key).toBe('1.1');
     if (declaration?.specVersion !== '1.1') throw Error(key);
-    if (key === 'permission-control' || key === 'monitor')
+    const entryIds = bundle.entries.map((e) => e.id);
+    const hostOnly = hostOnlyEntries.get(key);
+    if (hostOnly) {
+      expect(entryIds, key).toEqual([hostOnly]);
       expect(declaration.capabilities, key).toEqual([]);
-    else if (key === 'model-routing')
+    } else if (key === 'model-routing')
       expect(declaration.capabilities.map((capability) => capability.id).sort()).toEqual([
         'model.embed',
         'model.media'
       ]);
     else expect(declaration.capabilities.length, key).toBeGreaterThan(0);
-    const entryIds = bundle.entries.map((e) => e.id);
     expect(
       declaration.capabilities.every((c) => c.entry && entryIds.includes(c.entry)),
       key

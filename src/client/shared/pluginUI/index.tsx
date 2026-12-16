@@ -40,6 +40,7 @@ export interface SurfaceProps {
 
 export interface UIContribution {
   id: string;
+  installationId?: string;
   slot: string;
   pluginKey: string;
   version: string;

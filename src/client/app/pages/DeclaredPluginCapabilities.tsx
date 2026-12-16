@@ -6,7 +6,7 @@ import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { bundledCatalogDisplay } from '@keeco/plugins/catalog/client';
-import logoMark from '@keeco/shared/assets/logo-mark.png';
+import { KeeCoLogo } from '@keeco/components/basic/KeeCoLogo';
 import { PluginMark } from './PluginLibraryMark';
 import { pluginName, type PluginPackage } from './pluginLibraryPresentation';
 import './DeclaredPluginCapabilities.css';
@@ -48,8 +48,7 @@ function ActionList({
         {showExchange && (
           <div className="plugin-exchange-ends" aria-hidden>
             <span>
-              <img alt="" src={logoMark} />
-              KeeCo
+              <KeeCoLogo wordmark />
             </span>
             <span className="plugin-exchange-lines">
               <i />

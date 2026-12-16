@@ -328,7 +328,12 @@ vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
       name: '目标项目',
       lifecycle: 'active',
       folderRevision: projectFolder.revision,
-      ...(projectFolder.path ? { localFolder: { path: projectFolder.path } } : {})
+      ...(projectFolder.path
+        ? {
+            localFolder: { path: projectFolder.path },
+            auxiliaryFolders: [{ id: 'docs', path: '/work/docs', access: 'read' }]
+          }
+        : {})
     }
   })
 }));
@@ -345,6 +350,7 @@ vi.mock('@keeco/shared/api', async (importOriginal) => {
 });
 vi.mock('@keeco/components/advanced/ComposerCommandCatalog', () => ({
   useComposerCommandCatalog: () => commandCatalog.current,
+  useCommandCatalogDemand: () => {},
   useReservedComposerCommands: () => []
 }));
 vi.mock('@keeco/components/advanced/AgentInputComposer', () => ({
@@ -361,6 +367,7 @@ vi.mock('@keeco/components/advanced/AgentInputComposer', () => ({
     inputContext,
     attachedTop,
     contextControls,
+    folderMentions,
     usageMeter,
     slotActions,
     extensionActions,
@@ -416,6 +423,7 @@ vi.mock('@keeco/components/advanced/AgentInputComposer', () => ({
     inputContext?: import('react').ReactNode;
     attachedTop?: import('react').ReactNode;
     contextControls?: import('react').ReactNode;
+    folderMentions?: readonly string[];
     usageMeter?: import('react').ReactNode;
     slotActions?: readonly import('@keeco/components/advanced/AgentInputComposer').AgentInputComposerSlotAction[];
     commands?: readonly import('@keeco/components/advanced/AgentInputComposer').AgentInputComposerCommand[];
@@ -504,6 +512,7 @@ vi.mock('@keeco/components/advanced/AgentInputComposer', () => ({
       {inputContext}
       {attachedTop}
       {contextControls}
+      <output data-testid="folder-mentions">{JSON.stringify(folderMentions)}</output>
       {usageMeter}
       <output data-testid="composer-features">{JSON.stringify(features)}</output>
       {alert ? (
@@ -3305,6 +3314,8 @@ it('prepares a watch review without sending it or granting write access to the l
   });
   const submit = okSubmit();
   renderDocumentComposer(hookWith(submit));
+  expect(listWatches).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('打开协作文档'));
   fireEvent.click(await screen.findByText('1 组文档待复核'));
   fireEvent.click(await screen.findByText('按原位置放入只读草稿'));
   expect((screen.getByLabelText('message') as HTMLInputElement).value).toContain('只读复核');
@@ -3659,16 +3670,22 @@ describe('session folder grants', () => {
   const path = '/work/reference';
   const select = { selection: { path, token: 'selection-token' } };
   const grant = { id: 'folder-id', path, access: 'read' };
-  function openSession(failFirst = false) {
+  function openSession(
+    failFirst = false,
+    folders: (typeof grant)[] = [],
+    binding: string | null = null
+  ) {
     auth.local = true;
     get.mockImplementation(async (url: string) => {
       if (url === '/api/v1/session-folders') return { available: true };
+      if (url.endsWith('/coding-folder'))
+        return { folder: binding ? { id: 'root', path: binding } : null };
       if (url === endpoint) {
         if (failFirst) {
           failFirst = false;
           throw new Error('offline');
         }
-        return { folders: [] };
+        return { folders };
       }
       return { items: [], recommendations: [] };
     });
@@ -3680,6 +3697,38 @@ describe('session folder grants', () => {
       { scope: 'session:existing-session' }
     );
   }
+  it.each([
+    { binding: null, main: 'project', paths: ['/work/project', '/work/docs', path] },
+    { binding: '/work/legacy', main: 'legacy', paths: ['/work/legacy', path] }
+  ])(
+    'shows just the active main folder and keeps the other folders in @ ($main)',
+    async ({ binding, main, paths }) => {
+      projectFolder.path = '/work/project';
+      openSession(false, [grant], binding);
+      const button = await screen.findByRole('button', { name: main });
+      expect(button.getAttribute('data-button-type')).toBe('text');
+      expect(button.title).toBe(paths[0]);
+      expect(screen.queryByText('可读写')).toBeNull();
+      expect(screen.queryByText('只读')).toBeNull();
+      expect(screen.queryByTitle(path)).toBeNull();
+      expect(screen.queryByTitle('/work/docs')).toBeNull();
+      await waitFor(() =>
+        expect(screen.getByTestId('folder-mentions').textContent).toBe(JSON.stringify(paths))
+      );
+      fireEvent.click(button);
+      const dialog = within(await screen.findByRole('dialog', { name: '管理文件夹' }));
+      expect(dialog.getByText(paths[0])).toBeTruthy();
+      expect(Boolean(dialog.queryByText('/work/docs'))).toBe(!binding);
+      removeGrant.mockResolvedValueOnce({ folders: [] });
+      fireEvent.click(dialog.getByRole('button', { name: /撤销对.*reference.*的授权/ }));
+      await waitFor(() =>
+        expect(screen.getByTestId('folder-mentions').textContent).toBe(
+          JSON.stringify(paths.slice(0, -1))
+        )
+      );
+      expect(dialog.queryByText(path)).toBeNull();
+    }
+  );
   it('offers a retry instead of presenting failed permission reads as an empty grant list', async () => {
     openSession(true);
     await screen.findByText('文件夹授权读取失败。');
@@ -3701,7 +3750,8 @@ describe('session folder grants', () => {
     command.mockResolvedValueOnce(select).mockResolvedValueOnce({ folders: [grant] });
     fireEvent.click(choose);
     fireEvent.click(await screen.findByRole('button', { name: '确认授权' }));
-    await screen.findByTitle(path);
+    await screen.findByRole('button', { name: '管理文件夹' });
+    expect(screen.queryByTitle(path)).toBeNull();
     expect(command).toHaveBeenCalledWith(endpoint, {
       selectionToken: select.selection.token,
       access: 'read'
@@ -3715,7 +3765,11 @@ describe('session folder grants', () => {
     expect(dialog.getByText('当前授权')).toBeTruthy();
     fireEvent.click(dialog.getByRole('radio', { name: '可读写' }));
     fireEvent.click(dialog.getByRole('button', { name: '确认授权' }));
-    await within(screen.getByTitle(path)).findByText('可读写');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '授权文件夹' })).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: '管理文件夹' }));
+    const details = within(await screen.findByRole('dialog', { name: '管理文件夹' }));
+    expect(details.getByText(path)).toBeTruthy();
+    expect(details.getByText('可读写')).toBeTruthy();
     expect(command).toHaveBeenCalledWith(endpoint, {
       selectionToken: select.selection.token,
       access: 'write'
@@ -3723,7 +3777,7 @@ describe('session folder grants', () => {
 
     removeGrant.mockResolvedValueOnce({ folders: [] });
     fireEvent.click(screen.getByRole('button', { name: /撤销对.*reference.*的授权/ }));
-    await waitFor(() => expect(screen.queryByTitle(path)).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('button', { name: '管理文件夹' })).toBeNull());
     expect(removeGrant).toHaveBeenCalledWith(endpoint + '/folder-id/delete');
   });
 

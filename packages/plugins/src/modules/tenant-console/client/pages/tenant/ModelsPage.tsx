@@ -173,7 +173,7 @@ export function providerModelCatalogDefaults(
         modelSpecId: undefined,
         baseModelName: draft.baseModelName,
         name: draft.displayName,
-        contextLength: draft.contextLength == null ? '' : formatTokenWindow(draft.contextLength)
+        contextLength: draft.contextLength ?? ''
       };
   return {
     publicModelId: undefined,
@@ -501,7 +501,7 @@ function ModelsCatalogPage() {
       webSearchEnabled: record.webSearchEnabled ?? true,
       inferencePricing: record.inferencePricing ?? {},
       maxOutputTokens: record.maxOutputTokens,
-      contextLength: record.contextLength ? formatTokenWindow(record.contextLength) : '',
+      contextLength: record.contextLength ?? '',
       modelSource: record.modelSource ?? 'unknown',
       ...catalogPriceFormValues(record)
     });
@@ -533,7 +533,7 @@ function ModelsCatalogPage() {
         if (catalogForm.getFieldValue('maxOutputTokens') == null && exactMatch.maxOutputTokens)
           catalogForm.setFieldValue('maxOutputTokens', exactMatch.maxOutputTokens);
         if (!catalogForm.getFieldValue('contextLength') && exactMatch.contextLength) {
-          catalogForm.setFieldValue('contextLength', formatTokenWindow(exactMatch.contextLength));
+          catalogForm.setFieldValue('contextLength', exactMatch.contextLength);
         }
         message.success(`已在上游模型列表中找到 ${upstreamModelID}`);
         return;

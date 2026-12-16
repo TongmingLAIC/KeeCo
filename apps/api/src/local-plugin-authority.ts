@@ -32,6 +32,7 @@ export class LocalPluginAuthority {
   constructor(
     protected readonly options: {
       packageKey: string;
+      prepare?(actor: StandardActor, packageKey: string): Promise<void>;
       service(): StandardPluginService;
       store(): SqlStandardPluginStore;
       host(): HostBundleOwner;
@@ -59,7 +60,7 @@ export class LocalPluginAuthority {
         throw new StandardPluginError('owner_unavailable', 'Plugin use has expired');
     return scope;
   }
-  private async current(actor: StandardActor, id?: string) {
+  private async current(actor: StandardActor, id?: string, prepare = false) {
     const owner = await this.options.currentOwner();
     if (
       !owner ||
@@ -72,6 +73,7 @@ export class LocalPluginAuthority {
     const partition = await store.ownerOf(actor.tenantId);
     if (partition.kind !== 'local-owner' || partition.id !== owner.ownerId)
       throw new StandardPluginError('unauthorized', 'Plugin installation owner changed');
+    if (prepare && id === undefined) await this.options.prepare?.(actor, this.packageKey);
     const current = await store.resolveUserComponent(
       actor.tenantId,
       actor.subjectId,
@@ -108,8 +110,8 @@ export class LocalPluginAuthority {
       ? this.parse(binding)
       : null;
   }
-  async resolve(actor: StandardActor, id?: string) {
-    return (await this.current(actor, id))?.binding ?? null;
+  async resolve(actor: StandardActor, id?: string, mode: 'use' | 'installed' = 'use') {
+    return (await this.current(actor, id, mode === 'use'))?.binding ?? null;
   }
   async resolveHistorical(actor: StandardActor, binding: PluginComponentBinding) {
     const sealed = this.parse(binding);

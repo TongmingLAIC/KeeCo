@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { pluginDigestSchema } from '@keeco/contracts';
 import { ChevronRight } from 'lucide-react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -7,6 +9,11 @@ import {
 } from '@keeco/components/advanced/market/MarketDetailBack';
 import { PluginDetailSectionView } from '@keeco/components/advanced/market/PluginDetailLayout';
 import { Button, ContentState, LoadFailure } from '@keeco/components/basic';
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
+import { apiCommand } from '@keeco/shared/api/client';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
+import { standardPluginActionFailure } from '../../plugins/catalog/standardFailure';
+import { refreshUIPlugins } from '../../plugins/uiPluginRefresh';
 import { applicationCatalog } from '@keeco/shared/applications/catalog';
 import { useAuth } from '@keeco/shared/auth';
 import { isLocalOwner } from '@keeco/shared/auth/subject';
@@ -15,7 +22,12 @@ import { marketPluginsPath } from '@keeco/shared/menu/marketRoutes';
 import { bundledCatalogDetail } from '../../plugins/catalog/bundledDetail';
 import { ApplicationSurface } from '../../plugins/runtime';
 import { capabilityMembers, type CatalogInstall } from '../capabilityInventory';
-import { MobilePluginSheet, pluginOperations, type PluginPanel } from './MobilePluginSheet';
+import {
+  MobilePluginSheet,
+  PluginVersion,
+  pluginOperations,
+  type PluginPanel
+} from './MobilePluginSheet';
 import { catalogStatusLabel } from '../PluginCatalogStatus';
 import { PluginMark } from '../PluginLibraryMark';
 import { ProfileUnifiedConnection } from '../ProfileUnifiedConnection';
@@ -129,6 +141,17 @@ function PluginRecord({
   busy: boolean;
 }) {
   const { user } = useAuth();
+  const client = useQueryClient();
+  const builtin =
+    hostCapability('mobileRuntime') &&
+    isLocalOwner(user) &&
+    pkg.builtin &&
+    pkg.builtin === pkg.hostKey &&
+    pkg.packageKey === '@keeco/plugins/' + pkg.builtin &&
+    pluginDigestSchema.safeParse(pkg.digest).success &&
+    pkg.components.some(({ kind, id }) => kind === 'bundle-host' && id === 'host')
+      ? pkg.builtin
+      : undefined;
   const language = useInterfaceLanguage();
   const location = useLocation();
   const origin = marketDetailOrigin(location);
@@ -248,6 +271,31 @@ function PluginRecord({
           <div className="mobile-plugin-state">
             {copy('插件状态')}
             <MobilePluginControl pkg={pkg} row={row} name={name} busy={busy} />
+          </div>
+        ) : builtin ? (
+          <div className="mobile-plugin-state">
+            {copy('插件状态')}
+            <ConfirmActionButton
+              mobileSheet
+              danger={false}
+              disabled={busy}
+              confirmTitle={copy('安装并启用{{name}}？', { name })}
+              confirmLabel={copy('确认启用')}
+              confirmContent={<PluginVersion pkg={pkg} />}
+              describeError={standardPluginActionFailure}
+              onConfirm={async () => {
+                try {
+                  await apiCommand(
+                    '/api/v1/standard-plugins/builtins/' + encodeURIComponent(builtin) + '/install',
+                    { digest: pkg.digest }
+                  );
+                } finally {
+                  await refreshUIPlugins(client);
+                }
+              }}
+            >
+              {copy('安装并启用')}
+            </ConfirmActionButton>
           </div>
         ) : (
           <div>{copy('此版本未安装在本机。')}</div>

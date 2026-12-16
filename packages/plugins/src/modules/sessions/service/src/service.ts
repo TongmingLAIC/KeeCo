@@ -218,10 +218,13 @@ export interface SessionServiceOptions {
    *  host, a leading enabled command routes the input (see
    *  `parseLeadingSessionCommand`); a host without session commands leaves the
    *  text untouched. */
-  leadingCommands?: (actor: {
-    tenantId: string;
-    userId: string;
-  }) => Promise<readonly SessionCommandDefinition[]>;
+  leadingCommands?: (
+    actor: {
+      tenantId: string;
+      userId: string;
+    },
+    text: string
+  ) => Promise<readonly SessionCommandDefinition[]>;
 }
 
 /** What the goal engine supplies to submission: a natural goal starts from the person's accepted text. */
@@ -397,7 +400,7 @@ export class SessionService {
       return undefined;
     const command = parseLeadingSessionCommand(
       body.text,
-      await this.leadingCommands({ tenantId: scope.tenantId, userId: actor.id })
+      await this.leadingCommands({ tenantId: scope.tenantId, userId: actor.id }, body.text)
     );
     if (!command) return undefined;
     if (command.type === 'task-mode') {
@@ -1159,7 +1162,7 @@ export class SessionService {
       return receipt;
     const command = parseLeadingSessionCommand(
       body.text,
-      await this.leadingCommands({ tenantId: scope.tenantId, userId: actor.id })
+      await this.leadingCommands({ tenantId: scope.tenantId, userId: actor.id }, body.text)
     );
     if (command?.type !== 'goal' || command.control) return receipt;
     const stored = await this.admission.getInput(scope, receipt.sessionId, receipt.inputId);

@@ -605,7 +605,11 @@ export class KnowledgeSubscriptionPlans {
       return rows.map((row) => ({
         id: String(row.id),
         name: String(row.name),
-        selection: knowledgePlanSelection(String(row.id))
+        selection: {
+          ...knowledgePlanSelection(String(row.id)),
+          // Scheduling a delivery never authorizes changes to the host's CDN allowlist.
+          operations: ['knowledge.brief', 'knowledge.video']
+        }
       }));
     });
   }

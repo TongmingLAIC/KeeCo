@@ -9,7 +9,10 @@ import {
   renderHistoryTranscript,
   sessionContextTranscript
 } from '@keeco/agent-runtime';
-import { applicationDeclarationOf } from '../application-permission-port.js';
+import {
+  applicationDeclarationOf,
+  supportsFolderWriteRecovery
+} from '../application-permission-port.js';
 /**
  * The single agent loop bridge (handoff C10, B08; §27 R01/R04; §28 F02–F04).
  *
@@ -54,6 +57,7 @@ import {
 import { bindMcpTools } from './mcp-tool-selection.js';
 import { SessionPluginBindingError } from './session-plugin-error.js';
 import { nativeFinalizationRefusal } from './plan-progress.js';
+import { visibleFileReads } from './project-operations.js';
 import { PROGRESS_REMINDER_SILENCE_MS } from './progress-reminder.js';
 import { runtimeReminders } from './runtime-notices.js';
 import { suggestedReadTools } from './lookup.js';
@@ -1664,8 +1668,7 @@ export class AgentRunBridge {
                 calls.some(
                   (call) =>
                     !call.receipt &&
-                    currentCapabilityId(call.intent?.executionPin?.capability ?? '') ===
-                      'workspace.files.write'
+                    supportsFolderWriteRecovery(call.intent?.executionPin?.capability)
                 )
                   ? await this.ledger.listRecoverableResourceCalls(ownership, hold.executionSeal)
                   : [];
@@ -1691,6 +1694,7 @@ export class AgentRunBridge {
                   agent,
                   AbortSignal.any([signal, hold.abort.signal]),
                   plan,
+                  this.ledger,
                   async (call, execute) => {
                     if (
                       isNativeAvailabilityRefusal(call) &&
@@ -3198,7 +3202,9 @@ function attachDurableDispatch(
       // deltas accumulated instead of appending it a second time.
       const assembler = new StreamAssembler();
       const attribution = isAgentLoopRequest(options) ? hold.contextAttribution : undefined;
+      let transcript: Parameters<typeof visibleFileReads>[0] | undefined;
       modelContextPublishers.set(options, (request) => {
+        transcript = request.transcript;
         assembler.contextStatistics = estimateModelContextStatistics(request, attribution);
       });
       let usage: StreamChunk | undefined;
@@ -3414,6 +3420,8 @@ function attachDurableDispatch(
             // R04.4: the receipt commits BEFORE the loop consumes the final
             // result — finish is withheld until the durable write confirms.
             const settled: StreamResult = { ...assembler.result() };
+            const reads = transcript && visibleFileReads(transcript, settled.toolCalls);
+            if (reads) settled.visibleFileReads = reads;
             if (usage !== undefined) settled.usage = usageChunkToUsage(usage);
             settled.finish = chunk.reason;
             receiptAttempted = true;

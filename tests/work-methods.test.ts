@@ -130,3 +130,33 @@ it('keeps the author’s audience qualifier when using a shared scenario', () =>
   expect(matchWorkMethods([scoped], '南线' + prompt)).toEqual([]);
   expect(matchWorkMethods([scoped], '北线' + prompt)).toMatchObject([{ reason: 'semantic' }]);
 });
+
+it.each([
+  ['先梳理软件的需求边界', 'coding.requirements'],
+  ['校验逻辑应该放在哪一层，前端还是后端？', 'coding.responsibilities'],
+  ['给现有命令行工具加一个按大小筛选的选项', 'coding.vertical-slice'],
+  ['Compare two API designs for this service', 'coding.tradeoffs'],
+  ['帮我排查这个函数为什么返回了空列表', 'coding.debugging'],
+  ['Refactor this module without changing its public API', 'coding.refactoring']
+])('provides only the applicable software method for %s', (prompt, id) => {
+  const { reference } = matchingContext.select([], { prompt, previous: [] }, []);
+  expect(JSON.parse(reference!)).toMatchObject({
+    trust: 'reference',
+    methods: [{ id, version: '1', steps: catalog.find((method) => method.id === id)!.steps }]
+  });
+});
+
+it('keeps coding methods out of unrelated work and honors exclusions', () => {
+  for (const prompt of [
+    '请把“修复这个 Bug”翻译成英文。',
+    '请整理会议记录。\n\n材料：重构代码，调试登录接口。',
+    '客户新增需求，安排一次会议。',
+    '重构这个模块，本轮跳过工作方法。'
+  ])
+    expect(matchWorkMethods(catalog, prompt)).toEqual([]);
+  const query = '重构导入模块，同时修复重复写入的问题';
+  const matches = matchWorkMethods(catalog, query, {
+    preferences: [{ id: 'coding.refactoring', version: '1', preference: 'avoid' }]
+  });
+  expect(matches.map(({ method }) => method.id)).toEqual(['coding.debugging']);
+});

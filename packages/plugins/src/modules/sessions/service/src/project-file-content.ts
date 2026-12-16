@@ -5,7 +5,7 @@ import {
   type ProjectFileView,
   type ProjectFileSearchHit
 } from '@keeco/contracts';
-import { ProjectError } from './project-errors.js';
+import { ProjectError, ProjectFilePreconditionError } from './project-errors.js';
 /** Bounded workspace: small text files, enforced per write inside one transaction. */
 export const PROJECT_FILE_MAX_BYTES = 1_048_576;
 export const PROJECT_FILE_MAX_FILES = 2_000;
@@ -71,24 +71,28 @@ export function applyFileEdit(
 ):
   | { replacements: number; next: string }
   | { error: 'no_match' | 'ambiguous'; occurrences: number } {
-  const occurrences = (() => {
-    let count = 0;
-    let at = text.indexOf(oldString);
-    while (at >= 0) {
-      count += 1;
-      at = text.indexOf(oldString, at + 1);
-    }
-    return count;
-  })();
-  if (occurrences === 0) return { error: 'no_match', occurrences };
+  const first = oldString ? text.indexOf(oldString) : -1;
+  if (first < 0) return { error: 'no_match', occurrences: 0 };
   if (!replaceAll) {
+    // A single edit must also reject overlapping anchors.
+    let occurrences = 1;
+    for (let at = text.indexOf(oldString, first + 1); at >= 0; at = text.indexOf(oldString, at + 1))
+      occurrences++;
     if (occurrences > 1) return { error: 'ambiguous', occurrences };
-    return { replacements: 1, next: text.replace(oldString, () => newString) };
   }
-  // Non-overlapping scan: replaceAll reports the number actually replaced,
-  // not the overlapping occurrence count used for the ambiguity check.
-  const parts = text.split(oldString);
-  return { replacements: parts.length - 1, next: parts.join(newString) };
+  const parts = replaceAll ? text.split(oldString) : undefined;
+  const replacements = parts ? parts.length - 1 : 1;
+  // A repeated short anchor can exceed the JS string limit before the store checks quota.
+  const growth = Buffer.byteLength(newString) - Buffer.byteLength(oldString);
+  if (Buffer.byteLength(text) + replacements * growth > PROJECT_FILE_MAX_BYTES)
+    throw new ProjectFilePreconditionError(
+      '修改后文件超过 1 MiB 写入上限。',
+      'project_file_too_large'
+    );
+  const next = parts
+    ? parts.join(newString)
+    : text.slice(0, first) + newString + text.slice(first + oldString.length);
+  return { replacements, next };
 }
 
 /** Case-insensitive occurrences with 1-based line/column, capped per file. */

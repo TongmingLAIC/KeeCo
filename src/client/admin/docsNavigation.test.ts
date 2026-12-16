@@ -44,6 +44,7 @@ describe('admin documentation navigation', () => {
       'enterprise-integration': '/docs/admin/organization/enterprise-auth',
       traces: '/docs/admin/ai-resources/traces',
       'model-services': '/docs/admin/ai-resources/model-services',
+      'service-accounts': '/docs/admin/ai-resources/service-accounts',
       'speech-recognition': '/docs/admin/ai-resources/speech-recognition',
       'gateway-security': '/docs/admin/ai-resources/gateway-security',
       usage: '/docs/admin/governance/usage',

@@ -671,6 +671,7 @@ export async function startPersonalLocal(
       port: d.port,
       close() {
         d.closing ??= (async () => {
+          d.shutdownUpgrades.abort();
           // Pump first: stop claiming new dispatch passes and wait out the one
           // in flight before anything else closes (a pass already talking to a
           // model settles into the durable ledger either way). The session loop

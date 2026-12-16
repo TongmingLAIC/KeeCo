@@ -74,6 +74,10 @@ const copy: Record<string, readonly [string, string]> = {
     '按文件名或相对路径模式查找当前工作区中的文件。'
   ],
   'workspace.files.search': ['搜索工作区内容', '按关键词查找工作区中的文件和内容。'],
+  'workspace.files.definition': [
+    '查找代码定义',
+    '根据本机工作区中的文件、版本和行列定位符号定义。'
+  ],
   'workspace.files.observe': [
     '检查工作区目录版本',
     '读取文件或目录的当前版本，用于条件移动、复制和删除。'
@@ -229,6 +233,10 @@ const english: Record<string, readonly [string, string]> = {
   'workspace.files.search': [
     'Search workspace content',
     'Find workspace files and content by keyword.'
+  ],
+  'workspace.files.definition': [
+    'Find a code definition',
+    'Locate a symbol definition at a position in a versioned local workspace file.'
   ],
   'workspace.files.observe': [
     'Inspect workspace path version',

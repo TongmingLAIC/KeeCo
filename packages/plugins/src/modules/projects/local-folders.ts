@@ -29,6 +29,19 @@ const within = (root: string, path: string) => {
 };
 const unavailable = () =>
   new ProjectError('project_unavailable', '本地目录不可用或已被替换，请检查原文件夹。');
+
+async function requireNoWorktreeConfig(gitDir: string) {
+  try {
+    await lstat(join(gitDir, 'config.worktree'));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+  }
+  throw new ProjectError(
+    'project_unavailable',
+    '当前 Git 读取仅支持没有独立 config.worktree 文件的工作树。'
+  );
+}
+
 type Folder = { path: string; device: string; inode: string };
 type SelectedAuxiliary = { selectionToken: string; access: 'read' | 'write' };
 type SavedAuxiliary = { id: string; access: 'read' | 'write' };
@@ -596,9 +609,9 @@ export class LocalProjectFolders {
     signal?: AbortSignal,
     permission: ProjectApplicationPermission = 'projects.files.read'
   ): Promise<T> {
-    return this.gitPort(actor, id, work, signal, permission, false);
+    return this.gitPort(actor, id, work, signal, permission, 'operation');
   }
-  async ignoredPaths(actor: ProjectActor, id: string) {
+  async ignoredPaths(actor: ProjectActor, id: string, signal?: AbortSignal) {
     return this.gitPort(
       actor,
       id,
@@ -620,9 +633,9 @@ export class LocalProjectFolders {
             .map((path) => path.replace(/\/$/u, ''))
         );
       },
-      undefined,
+      signal,
       'projects.files.read',
-      true
+      'ignore'
     );
   }
   private async gitPort<T>(
@@ -631,8 +644,9 @@ export class LocalProjectFolders {
     work: (port: import('../sessions/index.js').ProjectGitIndexPort) => Promise<T>,
     signal: AbortSignal | undefined,
     permission: ProjectApplicationPermission,
-    readSubmoduleIndex: boolean
+    purpose: 'operation' | 'inspect' | 'ignore'
   ): Promise<T> {
+    const readSubmoduleIndex = purpose === 'ignore';
     const access = await this.access(actor, id, permission);
     const metadata = await localGitMetadata(
       access.path,
@@ -641,6 +655,7 @@ export class LocalProjectFolders {
     );
     if (!metadata) throw new ProjectError('project_unavailable', '当前目录尚未初始化 Git 仓库。');
     let defaultsIdentity: string | undefined;
+    let checkWorktreeConfig = false;
     const readDefaults = async (): Promise<Record<string, string>> => {
       const defaults: Record<string, string> = {};
       // Configuration lookup only: resolve the user's conditional identity/signing settings,
@@ -696,6 +711,8 @@ export class LocalProjectFolders {
         readSubmoduleIndex
       );
       if (!current || current.identity !== metadata.identity) throw unavailable();
+      // The shared config digest does not cover an independent worktree config.
+      if (checkWorktreeConfig) await requireNoWorktreeConfig(current.gitDir);
       if (
         defaultsIdentity !== undefined &&
         JSON.stringify(await readDefaults()) !== defaultsIdentity
@@ -794,15 +811,19 @@ export class LocalProjectFolders {
     };
     // Status/add may invoke executable filters; do not load included configuration.
     const configuration = await run(['config', '--local', '--no-includes', '--null', '--list']);
+    const keys = configuration.text
+      .split('\0')
+      .map((entry) => entry.split('\n')[0]?.toLowerCase() ?? '');
+    checkWorktreeConfig = keys.includes('extensions.worktreeconfig');
     if (
       configuration.exitCode !== 0 ||
-      configuration.text
-        .split('\0')
-        .some((entry) =>
-          /^(filter\.|include\.|includeif\.|extensions\.worktreeconfig|core\.attributesfile)/i.test(
-            entry.split('\n')[0] ?? ''
-          )
-        )
+      keys.some((key) =>
+        key === 'extensions.worktreeconfig'
+          ? purpose === 'operation'
+          : /^(filter\.|include\.|includeif\.|extensions\.worktreeconfig|core\.attributesfile)/.test(
+              key
+            )
+      )
     )
       throw new ProjectError(
         'project_unavailable',
@@ -825,11 +846,35 @@ export class LocalProjectFolders {
       run
     });
   }
-  private async git(actor: ProjectActor, id: string, args: string[], signal?: AbortSignal) {
-    return this.withGit(actor, id, (port) => port.run(args), signal);
+  private async inspectGit(
+    actor: ProjectActor,
+    id: string,
+    args: ['ls-files' | 'status' | 'diff' | 'log', ...string[]],
+    signal?: AbortSignal
+  ) {
+    return this.gitPort(
+      actor,
+      id,
+      (port) => port.run(args),
+      signal,
+      'projects.files.read',
+      'inspect'
+    );
+  }
+  async isUntracked(actor: ProjectActor, id: string, path: string, signal?: AbortSignal) {
+    projectFilePathSchema.parse(path);
+    const result = await this.inspectGit(
+      actor,
+      id,
+      ['ls-files', '--others', '--exclude-standard', '-z', '--', path],
+      signal
+    );
+    if (result.exitCode !== 0 || (result.text && !result.text.endsWith('\0')))
+      throw new ProjectError('project_unavailable', '无法核对文件的 Git 跟踪状态。');
+    return result.text === path + '\0';
   }
   async status(actor: ProjectActor, id: string, signal?: AbortSignal) {
-    const result = await this.git(
+    const result = await this.inspectGit(
       actor,
       id,
       [
@@ -858,7 +903,7 @@ export class LocalProjectFolders {
   }
   async diff(actor: ProjectActor, id: string, path?: string, staged = false, signal?: AbortSignal) {
     if (path !== undefined) projectFilePathSchema.parse(path);
-    const result = await this.git(
+    const result = await this.inspectGit(
       actor,
       id,
       [
@@ -883,7 +928,7 @@ export class LocalProjectFolders {
     if (!Number.isInteger(limit) || limit < 1 || limit > 50)
       throw new Error('invalid_git_log_limit');
     if (path !== undefined) projectFilePathSchema.parse(path);
-    const result = await this.git(
+    const result = await this.inspectGit(
       actor,
       id,
       [

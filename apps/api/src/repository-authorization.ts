@@ -41,6 +41,7 @@ type Provider = (typeof providers)[number];
 type Actor = { tenantId: string; userId: string };
 export type RepositoryOAuthConfig = RepositoryOAuthApp;
 export type RepositoryOAuthOptions = {
+  prepareConnection?: (request: FastifyRequest, actor: Actor, provider: string) => Promise<void>;
   configs?: Partial<Record<Provider, RepositoryOAuthConfig>>;
   hosting?: Partial<
     Record<Provider, Pick<RepositoryHostingOptions, 'transport' | 'resolveAddresses'>>
@@ -396,6 +397,7 @@ export function registerRepositoryAuthorization(
           throw failure(403, '此连接不可重新授权。');
       }
       if (attempts.size >= 1000 && !previous) throw failure(503, '授权请求繁忙，请稍后重试。');
+      await options.prepareConnection?.(request, actor, provider);
       const state = randomBytes(32).toString('base64url'),
         verifier = randomBytes(32).toString('base64url');
       const url = new URL(protocol.authorization.authorize);

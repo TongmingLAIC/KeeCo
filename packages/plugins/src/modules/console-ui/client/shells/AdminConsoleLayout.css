@@ -80,11 +80,23 @@ html:has(.console-frame) {
   color: var(--keeco-color-primary);
 }
 .console-brand img {
+  flex: none;
   width: calc(var(--keeco-space-6) + var(--keeco-space-1));
   height: calc(var(--keeco-space-6) + var(--keeco-space-1));
+  object-fit: contain;
+}
+.console-brand .console-brand-wordmark {
+  width: calc(2 * var(--keeco-space-12) + var(--keeco-space-3));
+  max-width: 100%;
 }
 .console-brand strong {
+  font-size: var(--keeco-font-display);
+  font-family: Inter, system-ui, sans-serif;
   font-weight: var(--keeco-weight-strong);
+  letter-spacing: -0.046em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .console-surface-name {
   display: inline-flex;
@@ -347,7 +359,7 @@ html:has(.console-frame) {
   min-width: 0;
   min-height: 100%;
   box-sizing: border-box;
-  padding: var(--keeco-space-6) var(--keeco-page-padding) var(--keeco-space-12);
+  padding: var(--keeco-space-6) var(--keeco-main-gutter) var(--keeco-space-12);
 }
 .admin-pro-layout-content:has(
   > .content-state--fill,

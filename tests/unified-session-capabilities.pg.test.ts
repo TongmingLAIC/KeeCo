@@ -166,7 +166,7 @@ it.skipIf(!existsSync(configPath))(
       // the SAME role. The refusal leaves the incumbent untouched.
       await expect(
         store.claim(scope, revision.publicationId, 'worker-node-a', new Date(), 60_000, 'api')
-      ).rejects.toThrow('Composition owner still holds resources');
+      ).rejects.toThrow('Composition owner role cannot change');
       expect(await store.isReady(workerFirst, new Date())).toBe(true);
       // A restart may not silently resume a held identity: the dead
       // incarnation's claim still fences its own owner id.
@@ -183,7 +183,7 @@ it.skipIf(!existsSync(configPath))(
       // only advances a released row whose role matches the request.
       await expect(
         store.claim(scope, revision.publicationId, 'worker-node-a', new Date(), 60_000, 'api')
-      ).rejects.toThrow('Composition owner still holds resources');
+      ).rejects.toThrow('Composition owner role cannot change');
       const workerReclaimed = await claimOwner('worker-node-a', 'worker');
       expect(workerReclaimed.fence).toBe(workerFirst.fence + 1);
       expect(await store.ready(workerReclaimed, new Date())).toBe(true);

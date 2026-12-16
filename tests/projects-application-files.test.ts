@@ -1,6 +1,7 @@
 import { LocalProjectEnvironments } from '../packages/plugins/dist/modules/project-files/local-environments.js';
-import { createNpmDependencyRuntime } from '@keeco/execution-plane';
+import { createNativeCodeSandbox, createNpmDependencyRuntime } from '@keeco/execution-plane';
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { promisify } from 'node:util';
 import Fastify from 'fastify';
 import {
@@ -317,6 +318,89 @@ it('denies new command dispatch before allocating an execution when execute is r
   }
 });
 
+it.runIf(
+  process.platform === 'darwin' || (process.platform === 'linux' && existsSync('/usr/bin/bwrap'))
+)(
+  'uses a native test failure to edit the reported source line and rerun the same scoped command',
+  async () => {
+    const w = await world();
+    const sandbox = createNativeCodeSandbox();
+    const execution = new LocalCodeExecution(
+      w.db,
+      w.files,
+      join(dirname(w.repository), 'staging'),
+      sandbox
+    );
+    try {
+      await execution.initialize();
+      await mkdir(join(w.repository, 'client'));
+      await mkdir(join(w.repository, 'lib'));
+      await writeFile(
+        join(w.repository, 'lib/format.cjs'),
+        "exports.label = value => {\n  return Math.rond(value / 1000) + 'K';\n};\n"
+      );
+      await writeFile(
+        join(w.repository, 'client/label.test.cjs'),
+        `const { label } = require('../lib/format.cjs');
+const assert = require('node:assert/strict');
+require('node:test')('label', () => {
+  assert.equal(require('node:fs').existsSync('../private.txt'), false);
+  assert.equal(label(131072), '131K');
+});\n`
+      );
+      const input = {
+        actor: w.actor,
+        projectId: w.project.id,
+        sessionId: newEntityId(),
+        runId: newEntityId(),
+        cwd: 'client',
+        sourcePaths: ['client', 'lib/format.cjs'],
+        command: ['node', '--test', 'label.test.cjs'],
+        validate: async () => {}
+      };
+      const failed = await execution.run({ ...input, callId: 'first' });
+      expect(failed.result?.exitCode, failed.error).toBe(1);
+      const repeated = await execution.run({
+        ...input,
+        callId: 'repeat',
+        sourcePaths: ['lib/format.cjs', 'client', 'client/label.test.cjs']
+      });
+      expect(repeated.retry).toEqual({
+        previousExecutionId: failed.id,
+        inputsChanged: false,
+        outcome: 'same-failure'
+      });
+      const location = failed.diagnostics?.locations.find(({ path }) => path === 'lib/format.cjs');
+      if (!location) throw Error(failed.result?.stdout.text);
+      expect(location).toMatchObject({ line: 2, version: 1 });
+      const line = await w.files.read(w.actor, w.project.id, location.path, 0, location.version, {
+        start: location.line,
+        count: 1
+      });
+      if (line.formatClass !== 'text') throw Error('expected a readable source line');
+      await w.files.edit(w.actor, w.project.id, {
+        path: location.path,
+        expectedVersion: line.file.version,
+        oldString: line.text,
+        newString: line.text.replace('Math.rond', 'Math.round'),
+        replaceAll: false
+      });
+      const fixed = await execution.run({ ...input, callId: 'retry' });
+      expect(fixed.sourceDigest).not.toBe(failed.sourceDigest);
+      expect(fixed, fixed.error ?? fixed.result?.stdout.text).toMatchObject({
+        status: 'completed',
+        sourceCurrent: true,
+        retry: { previousExecutionId: repeated.id, inputsChanged: true, outcome: 'passed' },
+        result: { exitCode: 0, verifiedSourceDigest: fixed.sourceDigest }
+      });
+    } finally {
+      await execution.dispose();
+      sandbox.readiness.close();
+      await w.close();
+    }
+  }
+);
+
 it('records a check rejected before sandbox startup and keeps edited work unverified', async () => {
   const w = await world();
   const execution = new LocalCodeExecution(w.db, w.files, join(w.repository, 'staging'), {
@@ -348,6 +432,8 @@ it('records a check rejected before sandbox startup and keeps edited work unveri
     };
     const record = await execution.run(input);
     expect(record.status).toBe('failed');
+    expect(record.error).toContain('"large.bin"');
+    expect(record.error).not.toContain(w.repository);
     expect(record.result).toBeNull();
     expect(
       (await execution.review(w.actor, w.project.id, { executionId: record.id })).executions
@@ -359,6 +445,211 @@ it('records a check rejected before sandbox startup and keeps edited work unveri
     await w.close();
   }
 });
+
+it('checks the original input scope on replay and review without scanning unrelated archives', async () => {
+  const w = await world();
+  let calls = 0;
+  const execution = new LocalCodeExecution(w.db, w.files, join(dirname(w.repository), 'staging'), {
+    recover: async () => {},
+    run: async ({ expectedSourceDigest }) => {
+      calls++;
+      return {
+        exitCode: 0,
+        timedOut: false,
+        canceled: false,
+        signal: null,
+        durationMs: 1,
+        image: 'test',
+        ...(expectedSourceDigest ? { verifiedSourceDigest: expectedSourceDigest } : {}),
+        stdout: { text: '', totalBytes: 0, truncated: false },
+        stderr: { text: '', totalBytes: 0, truncated: false }
+      };
+    }
+  });
+  try {
+    await execution.initialize();
+    await mkdir(join(w.repository, 'pkg'));
+    await writeFile(join(w.repository, 'pkg/test.cjs'), 'test');
+    await writeFile(
+      join(w.repository, 'large.bin'),
+      Buffer.alloc(projectSourceLimits.fileBytes + 1)
+    );
+    const input = {
+      actor: w.actor,
+      projectId: w.project.id,
+      sessionId: newEntityId(),
+      runId: newEntityId(),
+      callId: 'scoped',
+      command: ['node', '--test'],
+      cwd: 'pkg',
+      sourcePaths: ['pkg/test.cjs', 'pkg', 'pkg'],
+      validate: async () => {}
+    };
+    const verify = (required: boolean) =>
+      execution.verifyTestedSource(w.actor, w.project.id, input.sessionId, input.runId, required);
+    const missing = await execution.run({
+      ...input,
+      callId: 'bad-input',
+      sourcePaths: ['missing']
+    });
+    expect(missing).toMatchObject({ status: 'failed', failureStage: 'snapshot', result: null });
+    const checks = (required = false) =>
+      execution.reviewTestedSource(w.actor, w.project.id, input.sessionId, input.runId, required);
+    expect((await checks()).issues).toEqual([{ reason: 'inputs', executionId: missing.id }]);
+    const first = await execution.run(input);
+    expect(first).toMatchObject({ sourceCurrent: true, sourcePaths: ['pkg'] });
+    expect(await verify(false)).toBe(true);
+    expect(await checks(true)).toEqual({
+      ok: false,
+      issues: [{ reason: 'missing-full' }],
+      verifiedExecutionIds: []
+    });
+    await expect(execution.run({ ...input, sourcePaths: ['pkg/test.cjs'] })).rejects.toThrow(
+      'invocation_conflict'
+    );
+    await writeFile(join(w.repository, 'private.txt'), 'unrelated change');
+    expect((await execution.run(input)).sourceCurrent).toBe(true);
+    expect(calls).toBe(1);
+    const shared = await execution.run({
+      ...input,
+      callId: 'shared',
+      sourcePaths: ['pkg', 'private.txt']
+    });
+    await writeFile(join(w.repository, 'private.txt'), 'changed dependency');
+    expect((await checks()).issues).toEqual([{ reason: 'stale', executionId: shared.id }]);
+    const review = await execution.review(w.actor, w.project.id);
+    expect(review.executions.find(({ id }) => id === first.id)?.sourceCurrent).toBe(true);
+    expect(review.executions.find(({ id }) => id === shared.id)?.sourceCurrent).toBe(false);
+    await writeFile(join(w.repository, 'pkg/new.cjs'), 'additional input');
+    expect((await execution.run(input)).sourceCurrent).toBe(false);
+    await rm(join(w.repository, 'pkg'), { recursive: true });
+    expect(
+      (await execution.review(w.actor, w.project.id, { executionId: first.id })).executions[0]
+        ?.sourceCurrent
+    ).toBe(false);
+    expect(calls).toBe(2);
+  } finally {
+    await execution.dispose();
+    await w.close();
+  }
+});
+
+it('tracks each distinct suite across file changes and accepts only current full verification IDs', async () => {
+  const w = await world();
+  let exitCode = 0;
+  let canceled = false;
+  const execution = new LocalCodeExecution(w.db, w.files, join(dirname(w.repository), 'staging'), {
+    recover: async () => {},
+    run: async ({ expectedSourceDigest }) => ({
+      exitCode,
+      signal: null,
+      timedOut: false,
+      canceled,
+      durationMs: 1,
+      image: 'test',
+      ...(expectedSourceDigest ? { verifiedSourceDigest: expectedSourceDigest } : {}),
+      stdout: { text: '', totalBytes: 0, truncated: false },
+      stderr: { text: '', totalBytes: 0, truncated: false }
+    })
+  });
+  try {
+    await execution.initialize();
+    await mkdir(join(w.repository, 'client'));
+    await mkdir(join(w.repository, 'server'));
+    const sessionId = newEntityId(),
+      runId = newEntityId();
+    const verify = () =>
+      execution.verifyTestedSource(w.actor, w.project.id, sessionId, runId, true);
+    const checks = () =>
+      execution.reviewTestedSource(w.actor, w.project.id, sessionId, runId, true);
+    const probe = {
+      actor: w.actor,
+      projectId: w.project.id,
+      sessionId,
+      runId,
+      callId: newEntityId(),
+      command: ['node', 'client/check.js'],
+      verifyBehavior: 'Check client entry point',
+      validate: async () => {}
+    };
+    const verified = await execution.run(probe);
+    expect(await checks()).toMatchObject({
+      issues: [{ reason: 'missing-full' }],
+      verifiedExecutionIds: []
+    });
+    await expect(
+      execution.run({ ...probe, verifyBehavior: 'Changed expectation' })
+    ).rejects.toThrow('execution_invocation_conflict');
+    const run = async (cwd: string, file: string, code = 0, sourcePaths?: string[]) => {
+      exitCode = code;
+      const record = await execution.run({
+        actor: w.actor,
+        projectId: w.project.id,
+        sessionId,
+        runId,
+        callId: newEntityId(),
+        command: ['node', '--test', file],
+        ...(sourcePaths ? { sourcePaths } : {}),
+        cwd,
+        validate: async () => {}
+      });
+      expect(record.result?.exitCode).toBe(code);
+      return record.id;
+    };
+    const failed = await run('client', 'a.js', 1);
+    const earlierPass = await run('client', 'b.js');
+    expect((await checks()).issues).toEqual([{ reason: 'failed', executionId: failed }]);
+    expect(await verify()).toBe(false);
+    await run('server', 'a.js');
+    expect(await verify()).toBe(false);
+    await run('client', 'a.js');
+    expect(await verify()).toBe(true);
+
+    await writeFile(join(w.repository, 'client', 'index.js'), 'export default 1');
+    await run('server', 'a.js', 1);
+    const server = await run('server', 'a.js');
+    expect(await verify()).toBe(false);
+    const client = await run('client', 'a.js');
+    const pending = await checks();
+    expect(pending.ok).toBe(false);
+    expect(pending.issues).toEqual([
+      { reason: 'stale', executionId: verified.id },
+      { reason: 'stale', executionId: earlierPass }
+    ]);
+    expect(pending.verifiedExecutionIds.sort()).toEqual([client, server].sort());
+    await execution.run({ ...probe, callId: newEntityId() });
+    await run('client', 'b.js');
+    expect(await verify()).toBe(true);
+    await run('client', 'a.js', 1);
+    expect(await verify()).toBe(false);
+    await run('client', 'a.js', 0, ['client']);
+    expect(await verify()).toBe(false);
+    await run('client', 'a.js');
+    await run('client', 'a.js', 1, ['client', 'server']);
+    await run('client', 'a.js', 0, ['client']);
+    expect(await verify()).toBe(false);
+    await run('client', 'a.js', 0, ['server', 'client']);
+    expect(await verify()).toBe(true);
+    canceled = true;
+    const stopped = await run('client', 'a.js');
+    expect((await checks()).issues).toEqual([{ reason: 'unknown', executionId: stopped }]);
+    canceled = false;
+    await run('client', 'a.js');
+    await w.db.query(
+      "UPDATE local_code_executions SET record=json_remove(record, '$.folderRevision') WHERE id=?",
+      [server]
+    );
+    expect(await verify()).toBe(true);
+    const selected = await w.folders.choose(w.actor);
+    await w.folders.update(w.actor, w.project.id, w.project.revision, selected!.token);
+    expect((await checks()).verifiedExecutionIds).toEqual([]);
+    expect(await verify()).toBe(false);
+  } finally {
+    await execution.dispose();
+    await w.close();
+  }
+});
+
 it.each([
   [true, ['python', '-m', 'unittest', 'discover']],
   [true, ['python3', '-m', 'pytest']],
@@ -499,20 +790,27 @@ it('checks execute permission for dependency preparation and restores the origin
     createNpmDependencyRuntime()
   );
   try {
+    await mkdir(join(w.repository, 'client'));
     await writeFile(
-      join(w.repository, 'package.json'),
+      join(w.repository, 'unrelated.bin'),
+      Buffer.alloc(projectSourceLimits.fileBytes + 1)
+    );
+    await writeFile(
+      join(w.repository, 'client', 'package.json'),
       JSON.stringify({ name: 'isolated-empty-package', version: '1.0.0', dependencies: {} })
     );
     await writeFile(
-      join(w.repository, 'package-lock.json'),
+      join(w.repository, 'client', 'package-lock.json'),
       JSON.stringify({
         lockfileVersion: 3,
         packages: { '': { name: 'isolated-empty-package', version: '1.0.0', dependencies: {} } }
       })
     );
     await dependencies.initialize();
-    const review = await dependencies.review(w.actor, w.project.id);
+    const root = 'client';
+    const review = await dependencies.review(w.actor, w.project.id, { root });
     const input = {
+      root,
       actor: w.actor,
       projectId: w.project.id,
       expectedDigest: review.digest,
@@ -525,6 +823,13 @@ it('checks execute permission for dependency preparation and restores the origin
     expect((await w.db.query('SELECT id FROM local_project_environments')).rows).toHaveLength(0);
     w.denied.clear();
     expect((await dependencies.prepare(input)).status).toBe('prepared');
+    await writeFile(join(w.repository, root, 'npm-shrinkwrap.json'), '{}');
+    await expect(dependencies.review(w.actor, w.project.id, { root })).rejects.toThrow(
+      'npm-shrinkwrap'
+    );
+    await expect(w.files.snapshot(w.actor, w.project.id)).rejects.toMatchObject({
+      code: 'project_file_too_large'
+    });
   } finally {
     await dependencies.dispose();
     await w.close();

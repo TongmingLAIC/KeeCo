@@ -75,6 +75,23 @@ function withoutSessionPlugins(binding: ExecutionBinding): ExecutionBinding {
   });
 }
 
+// A round can yield again without writing a plan. Reproject the original
+// receipts under today's visibility rules instead of copying old plan text.
+function inheritedPlanIds(previous: RunSessionContext): string[] {
+  const ids = new Set<string>();
+  for (const section of previous.sections) {
+    if (section.role !== 'notice' || !section.text.includes('"historicalPlan"')) continue;
+    try {
+      const id = (JSON.parse(section.text) as { historicalPlan?: { runId?: unknown } })
+        .historicalPlan?.runId;
+      if (typeof id === 'string' && (!('runId' in section) || section.runId === id)) ids.add(id);
+    } catch {
+      /* ordinary notices are not JSON */
+    }
+  }
+  return [...ids];
+}
+
 /** Capture only the user's explicit choices after authority sealed the binding. */
 function selectedPluginHistory(
   binding: ExecutionBinding,
@@ -1611,9 +1628,37 @@ export function createAgentRunSessionExecutionPort(options: {
               : {})
           }
         });
-        // Follow only server-sealed question continuations. A fresh advance/queue
-        // starts a new request even when older plans remain in the timeline.
+        // Select predecessor plans by sealed run identity, never by matching prompt text.
         const planRunIds: string[] = [];
+        const goalFence = input.runRole === 'child' ? null : goalAdmissionFence(input.actor);
+        let truncatedGoalRound = false;
+        if (goalFence && goalFence.wake > 1 && session.mainRunId && !saved.goalOperation) {
+          const prior = await options.runStore.getRun(session.mainRunId);
+          const previous = prior?.input.sessionContext;
+          if (
+            prior?.id === session.mainRunId &&
+            prior.status === 'failed' &&
+            prior.failure?.code === 'provider_truncated' &&
+            prior.tenantId === principal.tenantId &&
+            prior.workspaceId === principal.workspaceId &&
+            principal.subject.kind === 'user' &&
+            prior.input.principal?.subject.kind === 'user' &&
+            prior.input.principal.subject.id === principal.subject.id &&
+            previous?.sessionId === session.id &&
+            !previous.parentRunId &&
+            previous.policyRevision === session.policyRevision &&
+            previous.sourceInputSeq >= position.historyFromInputSeq &&
+            previous.answeringInputSeq &&
+            previous.answeringInputSeq < accepted!.inputSeq &&
+            previous.goalContinuation?.goalId === goalFence.goalId &&
+            previous.goalContinuation.wake === goalFence.wake - 1
+          ) {
+            const inherited = inheritedPlanIds(previous).at(-1);
+            if (inherited) planRunIds.push(inherited);
+            planRunIds.push(prior.id);
+            truncatedGoalRound = true;
+          }
+        }
         const recovery =
           accepted?.actorType === 'human' && accepted.actorId === principal.subject.id
             ? (accepted.authorityCeiling as { recoveryRunId?: string } | null)?.recoveryRunId
@@ -1676,18 +1721,8 @@ export function createAgentRunSessionExecutionPort(options: {
                 .filter((name) => name.length > 0 && name.length <= 256)
                 .slice(0, 32);
             }
-            // A yielded continuation may have inherited the original plan without
-            // writing another one; the previous snapshot already limits its ancestry.
-            for (const section of prior.input.sessionContext.sections) {
-              if (section.role !== 'notice') continue;
-              try {
-                const id = (JSON.parse(section.text) as { historicalPlan?: { runId?: unknown } })
-                  .historicalPlan?.runId;
-                if (typeof id === 'string' && !planRunIds.includes(id)) planRunIds.push(id);
-              } catch {
-                /* ordinary notices are not JSON */
-              }
-            }
+            for (const id of inheritedPlanIds(previous))
+              if (!planRunIds.includes(id)) planRunIds.push(id);
           }
         }
         // A members-visible answer cannot consume owner-only reference data.
@@ -1838,6 +1873,16 @@ export function createAgentRunSessionExecutionPort(options: {
           });
         }
         const sections = [...(refresh?.sections ?? built.sections)];
+        if (truncatedGoalRound)
+          sections.push({
+            role: 'notice',
+            sourceItemId: null,
+            inputId: accepted!.id,
+            runId: null,
+            adoptedByRequest: null,
+            seq: 0,
+            text: '上一轮输出达到长度上限，未完整返回。按已保存的工具回执核对进度，先确认结果不明的操作。将剩余工作拆小，下一次只执行一个可核验的操作，避免重复长篇输出。'
+          });
         if (refresh?.changed)
           sections.push({
             role: 'notice',
@@ -2248,7 +2293,6 @@ export function createAgentRunSessionExecutionPort(options: {
               | undefined
           )?.executionOptions ?? { approvalMode: 'on_demand' as const }
         );
-        const goalFence = input.runRole === 'child' ? null : goalAdmissionFence(input.actor);
         const initial = executionOptions.initialTools ?? [];
         if (currentAttachmentPartial && initial.length < 16) {
           const attachmentReaders = saved.tools

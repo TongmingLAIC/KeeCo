@@ -109,6 +109,26 @@ function mount(route = path, state: unknown = null) {
   return client;
 }
 
+it('does not register a shipped offer until the user confirms its digest', async () => {
+  vi.mocked(apiGet).mockImplementation(async (route) => {
+    if (route === prefix + 'installations') return [] as never;
+    if (route === prefix + 'packages')
+      return { packages: [{ ...pkg, packageId: '', builtin: pkg.hostKey }] } as never;
+    if (route === prefix + 'capabilities') return { catalog: true, import: false } as never;
+    throw new Error(route);
+  });
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: '安装并启用' }));
+  expect(await screen.findByText(pkg.digest)).toBeTruthy();
+  expect(apiCommand).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '确认启用' }));
+  await waitFor(() =>
+    expect(apiCommand).toHaveBeenCalledExactlyOnceWith(prefix + 'builtins/todos/install', {
+      digest: pkg.digest
+    })
+  );
+});
+
 it('reviews and approves one package digest before a separately versioned native enable, then confirms disable', async () => {
   mount();
   fireEvent.click(await screen.findByRole('button', { name: '查看权限' }));

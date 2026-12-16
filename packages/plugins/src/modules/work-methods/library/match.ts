@@ -70,7 +70,12 @@ export function matchWorkMethods<T extends Candidate>(
   const only =
     restriction &&
     (byGroup || candidates.some((m) => nameScore(m, positive)) || /方法|methods?\b/.test(positive));
+  const writingAboutCode =
+    /^(?:请|帮我|请帮我)?(?:翻译|转述|改写|润色|写.{0,6}(?:通知|邮件|周报|简报))|^(?:请|帮我|请帮我)?(?:把|将).{1,96}(?:译成|翻成)|^(?:please )?(?:translate|paraphrase|proofread)\b/.test(
+      positive
+    );
   const allowed = candidates.filter((method) => {
+    if (writingAboutCode && method.id?.startsWith('coding.')) return false;
     if (
       byGroup &&
       !(method.team ? team : method.professional ? specialist : personal).test(positive)

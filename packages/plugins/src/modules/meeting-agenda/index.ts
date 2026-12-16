@@ -72,7 +72,6 @@ export function createMeetingAgendaPlugin(
         };
         const timer = setInterval(tick, 60_000);
         timer.unref();
-        tick();
         const reminders = options.reminders
           ? startAgendaReminderPump(service, options.reminders, options.backgroundInvocation)
           : undefined;

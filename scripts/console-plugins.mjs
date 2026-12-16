@@ -30,6 +30,7 @@ const plugins = join(repo, 'packages/plugins');
 const releases = join(plugins, 'releases/consoles');
 
 const usage = `在仓库根目录执行 npm run console:plugins -- <命令>
+  builtin                                                      构建 Web 镜像内置的两个控制台
   keygen --private-key FILE --public-key FILE                  首次生成 Ed25519 密钥
   pack KEY --private-key FILE --output FILE.keeco-console      构建并签名
   publish FILE.keeco-console --public-key FILE [--directory DIR]  验签后发布
@@ -69,7 +70,15 @@ async function keygen(privatePath, publicPath) {
   }
 }
 
-export async function packConsoleRelease({ key, privateKey, version, script, external, menu }) {
+export async function packConsoleRelease({
+  key,
+  privateKey,
+  version,
+  script,
+  external,
+  menu,
+  installationId
+}) {
   consoleReleaseKey.parse(key);
   if (privateKey.type !== 'private' || privateKey.asymmetricKeyType !== 'ed25519')
     throw Error('Expected an Ed25519 private key');
@@ -86,6 +95,7 @@ export async function packConsoleRelease({ key, privateKey, version, script, ext
   }
   const payload = {
     ...release,
+    ...(installationId && { installationId }),
     version: version ?? release.version,
     key,
     name: { 'zh-CN': metadata.title, en: en.title },
@@ -236,6 +246,34 @@ async function main() {
   const publicPath = values['public-key'];
   const { directory, output } = values;
   if (rest.length || !directory) throw new OperatorError(usage);
+  if (action === 'builtin' && !target && !privatePath && !publicPath && !output) {
+    const { newEntityId } = await import('@keeco/ids');
+    const dest = join(repo, 'dist/console-plugins');
+    await mkdir(dirname(dest), { recursive: true });
+    const stage = await mkdtemp(dest + '-');
+    // This key signs one image only. Neither the runtime nor the build cache receives it.
+    const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+    try {
+      await writeFile(
+        join(stage, 'publisher.pem'),
+        publicKey.export({ type: 'spki', format: 'pem' })
+      );
+      for (const key of consoleReleaseKey.options) {
+        const release = await publishConsoleRelease({
+          key,
+          privateKey,
+          directory: stage,
+          installationId: newEntityId()
+        });
+        report(release);
+      }
+      await rm(dest, { recursive: true, force: true });
+      await rename(stage, dest);
+    } finally {
+      await rm(stage, { recursive: true, force: true });
+    }
+    return;
+  }
   if (action === 'keygen' && privatePath && publicPath && !target) {
     await keygen(privatePath, publicPath);
     guide(

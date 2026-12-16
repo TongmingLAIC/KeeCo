@@ -295,10 +295,11 @@ export async function composeIdentity(d: RuntimeScope) {
     options.staticRoot ?? (existsSync(join(client, 'index.html')) ? client : undefined);
   const calendarProductApps = resolveCalendarProductApps(config.calendarConnections);
   const bootstrapProofs = new LocalBootstrapProofs();
+  const shutdownUpgrades = new AbortController();
   const app = createLocalHttpApp({
+    shutdownSignal: shutdownUpgrades.signal,
     ...(config.downloadPublisher ? { downloadPublisher: config.downloadPublisher } : {}),
     bootstrapProofs,
-    initializeOwner: async (actor) => d.residentAgents?.initialize(actor),
     loggingLevel: config.logging.level,
     host: '127.0.0.1',
     origin: config.identity.localOrigin!,
@@ -403,6 +404,7 @@ export async function composeIdentity(d: RuntimeScope) {
     readConnectionToken,
     moduleDir,
     bootstrapProofs,
+    shutdownUpgrades,
     app,
     managementStores,
     managementAuthority,

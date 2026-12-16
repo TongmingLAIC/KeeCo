@@ -38,17 +38,18 @@
   & > header {
     min-height: 186px;
     flex-direction: column;
-    strong {
-      font-size: calc(var(--keeco-font-display) - 1px);
-      line-height: 1.4;
-      color: var(--keeco-mobile-ink);
-      font-weight: var(--keeco-weight-bold);
+    img {
+      width: min(100%, calc(3 * var(--keeco-space-12)));
+      height: auto;
     }
   }
   & > footer {
     margin-top: auto;
     min-height: 54px;
-    font-weight: var(--keeco-weight-medium);
+    img {
+      height: var(--keeco-space-4);
+      width: auto;
+    }
   }
   .mobile-setting-rows {
     padding-block: var(--keeco-space-1);

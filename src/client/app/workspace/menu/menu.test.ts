@@ -95,8 +95,6 @@ describe('application use surface', () => {
 
 describe('complete management menu registry', () => {
   it('keeps memory in its existing work application instead of personal-center submenus', () => {
-    expect(menuApplications).toHaveLength(17);
-    expect(countRegistryPages()).toBe(43);
     expect(menuApplicationById('personal.center')!.pages.map((page) => page.id)).toEqual([
       'overview',
       'token',
@@ -105,9 +103,9 @@ describe('complete management menu registry', () => {
       'api-keys',
       'devices'
     ]);
-    expect(menuGroups.find((group) => group.id === 'group.work')!.applicationIds).toContain(
-      'memory'
-    );
+    expect(
+      menuGroups.filter((group) => group.applicationIds.includes('memory')).map(({ id }) => id)
+    ).toEqual(['group.work']);
   });
 
   it('keeps application and page ids unique', () => {
@@ -121,6 +119,8 @@ describe('complete management menu registry', () => {
   });
 
   it('splits the catalog into 8 platform, 8 tenant and 1 personal applications', () => {
+    expect(menuApplications).toHaveLength(17);
+    expect(countRegistryPages()).toBe(44);
     expect(menuApplications.filter(({ scope }) => scope === 'platform')).toHaveLength(8);
     expect(menuApplications.filter(({ scope }) => scope === 'tenant')).toHaveLength(8);
     expect(menuApplications.filter(({ scope }) => scope === 'personal')).toHaveLength(1);
@@ -271,17 +271,16 @@ describe('permission aggregation', () => {
     });
   });
 
-  it('requires both the tenant entrance and the page permission for 网关安全策略', () => {
-    const models = menuApplicationById('tenant.models-and-providers')!;
-    // api_admin holds api.manage and workspace.access → visible.
-    expect(visiblePages(models, context(['api_admin'])).map(({ id }) => id)).toContain(
-      'gateway-security'
-    );
-    // model_admin holds workspace.access but not api.manage → hidden.
-    expect(visiblePages(models, context(['model_admin'])).map(({ id }) => id)).not.toContain(
-      'gateway-security'
-    );
-  });
+  it.each(['gateway-security', 'service-accounts'])(
+    'requires api.manage to show %s in the tenant models menu',
+    (pageId) => {
+      const models = menuApplicationById('tenant.models-and-providers')!;
+      expect(visiblePages(models, context(['api_admin'])).map(({ id }) => id)).toContain(pageId);
+      expect(visiblePages(models, context(['model_admin'])).map(({ id }) => id)).not.toContain(
+        pageId
+      );
+    }
+  );
 
   it('hides organization administration when the management scope is not an organization', () => {
     const access = (kind: 'personal' | 'team' | 'organization') => ({

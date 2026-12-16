@@ -73,9 +73,19 @@ export class LoginDeviceService {
         await client.query('ROLLBACK');
         return false;
       }
-      await client.query('SELECT id FROM identity_accounts WHERE id=$1 FOR UPDATE', [
-        initial.account_id
-      ]);
+      // Only migrating a historical device or primary placeholder needs an
+      // account write lock. Normal requests can overlap a guarded device read.
+      const claim = await client.query(
+        `SELECT id FROM identity_accounts WHERE id=$1 AND EXISTS (
+           SELECT 1 FROM identity_login_devices
+           WHERE account_id=$1 AND key_hash IS NULL AND (id=$2 OR is_primary)
+         ) FOR UPDATE`,
+        [initial.account_id, initial.device_id]
+      );
+      if (!claim.rowCount) {
+        await client.query('ROLLBACK');
+        return false;
+      }
       const source = await this.session(token, client);
       if (!source) {
         await client.query('ROLLBACK');

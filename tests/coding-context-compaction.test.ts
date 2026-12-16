@@ -16,9 +16,12 @@ import {
 } from '@keeco/agent-runtime';
 import {
   automaticCodingContextStrategy,
+  budgetedRunResultView,
   codingResultView,
   NativeAgentTools
 } from '@keeco/execution-plane';
+import { initialRunResultView } from '../packages/execution-plane/src/tool-result-preview.js';
+import { visibleFileReads } from '../packages/execution-plane/src/harness/project-operations.js';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 
 async function fixture(strategy = 'auto', maxCharacters?: number) {
@@ -92,6 +95,82 @@ async function fixture(strategy = 'auto', maxCharacters?: number) {
 }
 
 describe('automatic recoverable Coding context', () => {
+  it('excludes a complete file receipt once its text leaves the model request', async () => {
+    const f = await fixture();
+    const source = f.entries.get('read-0')!;
+    const page = {
+      ...JSON.parse(source.result.content),
+      projectId: 'project',
+      fileId: 'file',
+      folderRevision: 1,
+      formatClass: 'text'
+    };
+    const content = JSON.stringify(page);
+    const evidence = { ...source, result: { ...source.result, content } };
+    f.entries.set('read-0', evidence);
+    f.entries.set(source.callId, evidence);
+    f.transcript[2]!.content = content;
+    const target = { path: page.file.path, expectedVersion: page.file.version };
+    const projected = await f.composer.projectHistory(f.request);
+    for (const call of [
+      { name: 'workspace.files.write', arguments: JSON.stringify({ ...target, content: 'new' }) },
+      {
+        name: 'workspace.files.edit',
+        arguments: JSON.stringify({ ...target, oldString: page.text, newString: 'new' })
+      }
+    ]) {
+      expect(visibleFileReads(f.transcript, [call])).toMatchObject([{ callId: 'tool:read-0' }]);
+      expect(visibleFileReads(projected.transcript, [call])).toBeUndefined();
+    }
+  });
+
+  it.each([false, true])(
+    'keeps distinct search locations when the source reports truncated=%s',
+    (truncated) => {
+      const hits = Array.from({ length: 30 }, (_, i) => ({
+        path: i < 18 ? 'lib/select.ts' : 'tests/select.test.ts',
+        line: i + 1,
+        column: 1,
+        excerpt: 'select' + '文'.repeat(121) + '😀' + 'x'.repeat(120)
+      }));
+      const caller = { path: 'bin/cli.ts', line: 48, column: 7, excerpt: 'print(select(options))' };
+      hits.splice(18, 0, caller);
+      const value = { projectId: 'p', hits, scannedFiles: 12, truncated };
+      const content = JSON.stringify(value);
+      const tool = 'workspace.files.search';
+      const evidence: RunToolEvidence = {
+        tool,
+        callId: 'tool:find',
+        arguments: { content: '{"query":"select","limit":50}', encoding: 'stored-json' },
+        result: { content, encoding: 'stored-json' }
+      };
+      const initial = initialRunResultView(tool, 'find', value, content)!;
+      expect(budgetedRunResultView(evidence)).toBe(initial);
+      const history = codingResultView({ ...evidence, tool: 'project.files.search' })!;
+      for (const text of [initial, history]) {
+        expect(Buffer.byteLength(text)).toBeLessThanOrEqual(4096);
+        const view = JSON.parse(text);
+        expect(view.retained ?? view).toMatchObject({
+          projectId: 'p',
+          scannedFiles: 12,
+          truncated
+        });
+        const { items, omittedHits } = view.searchPreview;
+        expect(items[0].excerpt).toMatch(/^select文+(?:😀x*)?$/u);
+        expect(items[1]).toEqual(caller);
+        expect(items[2].path).toBe('tests/select.test.ts');
+        expect(omittedHits).toBeGreaterThan(0);
+        expect(omittedHits + items.length).toBe(hits.length);
+        expect(view.historicalEvidence.read).toMatchObject({
+          tool: 'agent.result',
+          callId: evidence.callId,
+          expectedDigest: historyContentDigest(content)
+        });
+      }
+      expect(JSON.stringify(value)).toBe(content);
+    }
+  );
+
   it.each(['local', 'managed', 'history'])(
     'offloads nested %s logs while retaining source, sync and lookup metadata',
     async (kind) => {

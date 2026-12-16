@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
@@ -80,17 +80,34 @@ it('rejects unowned upgrades and closes a local host with active interaction soc
       ip: null,
       userAgent: 'lifecycle replacement'
     });
-    const next = connect('/api/v1/interactions/view', {
+    const valid = {
       ...headers,
       cookie: `isolated_ws=${replacement.token}`
-    });
+    };
+    const next = connect('/api/v1/interactions/view', valid);
     await new Promise<void>((resolve, reject) => {
       next.once('open', resolve);
       next.once('error', reject);
     });
+    const drain = Promise.withResolvers<void>();
+    const stop = host.maintenance.stop.bind(host.maintenance);
+    vi.spyOn(host.maintenance, 'stop').mockImplementationOnce(async () => {
+      await stop();
+      await drain.promise;
+    });
     const shutdown = closed(next);
-    await host.close();
-    await shutdown;
+    const closing = host.close();
+    try {
+      await shutdown;
+      const late = connect('/api/v1/interactions/view', valid);
+      const opened = vi.fn();
+      late.once('open', opened);
+      await closed(late);
+      expect(opened).not.toHaveBeenCalled();
+    } finally {
+      drain.resolve();
+      await closing;
+    }
     expect(next.readyState).toBe(WebSocket.CLOSED);
   } finally {
     for (const socket of sockets) if (socket.readyState !== WebSocket.CLOSED) socket.terminate();

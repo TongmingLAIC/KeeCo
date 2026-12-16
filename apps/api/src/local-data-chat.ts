@@ -1338,9 +1338,7 @@ export async function mountLocalDataChat(options: {
     if (principal.subject.kind !== 'user') return [];
     const actor = actorOf(principal);
     if (!options.plugin) return [];
-    const application = metadataOnly
-      ? await options.plugin.context(actor)
-      : await options.plugin.resolve(actor);
+    const application = await options.plugin.context(actor);
     if (!application) return [];
     if (metadataOnly)
       return [
@@ -1368,9 +1366,7 @@ export async function mountLocalDataChat(options: {
     metadataOnly = false
   ): Promise<CordisPluginDocument[]> => {
     if (!(await validActor(actor))) throw new Error('data_account_unavailable');
-    const application = options.plugin
-      ? await (metadataOnly ? options.plugin.context(actor) : options.plugin.resolve(actor))
-      : null;
+    const application = await options.plugin?.context(actor);
     if (application && !metadataOnly) await requirePlugin().assert(actor, application);
     const enabled = !!application;
     publish(enabled);

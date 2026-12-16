@@ -403,6 +403,11 @@
       "types": "./dist/modules/meeting/portable.d.ts",
       "import": "./dist/releases/meeting/dist/portable.mjs"
     },
+    "./meeting/tool-contract": {
+      "types": "./src/modules/meeting/tool-contract.ts",
+      "browser": "./src/modules/meeting/tool-contract.ts",
+      "import": "./dist/modules/meeting/tool-contract.js"
+    },
     "./meeting/client": {
       "types": "./src/modules/meeting/client/index.tsx",
       "browser": "./src/modules/meeting/client/index.tsx",
@@ -523,6 +528,11 @@
       "keeco-source": "./src/modules/office/portable.ts",
       "types": "./dist/modules/office/portable.d.ts",
       "import": "./dist/releases/documents/dist/portable.mjs"
+    },
+    "./documents/write-operations": {
+      "types": "./src/modules/office/write-operations.ts",
+      "browser": "./src/modules/office/write-operations.ts",
+      "import": "./dist/modules/office/write-operations.js"
     },
     "./directory/personal-repository": {
       "types": "./dist/modules/directory/personal-repository.d.ts",

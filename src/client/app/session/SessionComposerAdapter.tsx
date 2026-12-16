@@ -10,6 +10,7 @@ import { useSessionLocalFolder } from './useSessionLocalFolder';
 import { useSessionGrantedFolders, type FolderGrantSelection } from './useSessionGrantedFolders';
 import { FolderAccessBadge } from './FolderAccessBadge';
 import { SessionFolderGrantDialog } from './SessionFolderGrantDialog';
+import { SessionFolderDetails } from './SessionFolderDetails';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
 import { createRemoteSessionAttachments } from './remoteSessionAttachments';
@@ -83,7 +84,7 @@ import { useDocumentCollaborationSync } from './DocumentCollaborationSync';
  */
 
 import type { JSX, ReactNode } from 'react';
-import { IconButton, Modal } from '@keeco/components/basic';
+import { Modal } from '@keeco/components/basic';
 import type { ProjectView } from '@keeco/contracts';
 import { ProjectPicker, projectMessage } from './ProjectControls';
 import { getProject, type LocalFolderSelection } from '@keeco/plugins/projects/client/projectApi';
@@ -235,6 +236,7 @@ interface SessionComposerAdapterProps {
   renderSurface?: (surface: SessionComposerSurface) => JSX.Element;
   contributions?: readonly SessionComposerContribution[];
   commands?: readonly import('@keeco/contracts').SessionCreatorCommand[];
+  onRequestCommands?: () => void;
   onCreatorHumanInput?: (text: string) => Promise<boolean>;
   onNavigationGuard?: (guard: (() => boolean) | undefined) => void;
   showStart?: boolean;
@@ -328,6 +330,7 @@ export default function SessionComposerAdapter({
   projectContext,
   onNavigationGuard,
   commands,
+  onRequestCommands,
   onCreatorHumanInput,
   loadPluginMentions = false,
   renderSurface
@@ -574,7 +577,9 @@ export default function SessionComposerAdapter({
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
   // Skill and tool catalogs load once the user browses `+` or `/`, or a
   // restored selection needs checking — never on every page view.
-  const [catalogsWanted, setCatalogsWanted] = useState(false);
+  const [catalogView, setCatalogView] = useState<'plus' | 'slash' | 'mention' | 'skill'>();
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const showingCommands = catalogView === 'slash' || (catalogView === 'plus' && !compactViewport);
   const [skillsSelectionDraft, setSkillsSelectionDraft] = useState(() => ({
     key: operationScope,
     values: loadSessionSkillSelections(userId, scope)
@@ -612,6 +617,10 @@ export default function SessionComposerAdapter({
   >();
   const [appendMode] = useMessageAppendMode(userId);
   const [stopPending, setStopPending] = useState(false);
+  const wantsCommands = showingCommands || value.trimStart().startsWith('/');
+  useEffect(() => {
+    if (wantsCommands && signedIn) onRequestCommands?.();
+  }, [wantsCommands, signedIn, onRequestCommands]);
   const leadingCommand = /^\/([a-z][a-z0-9-]*)(?:\s|$)/.exec(value.trim())?.[1];
   const displayCommand = useAssetDisplay();
   const commandCatalog = useComposerCommandCatalog();
@@ -843,7 +852,8 @@ export default function SessionComposerAdapter({
   });
   const draftAdvice = Boolean(session.state.session?.agentDraftTarget);
   const automaticModel = useAutomaticModelChoice(
-    readLocalModels && !agentId && !draftAdvice ? authSubjectId(user) : undefined
+    readLocalModels && !agentId && !draftAdvice ? authSubjectId(user) : undefined,
+    modelMenuOpen
   );
   const draftModelUnavailable =
     readLocalModels &&
@@ -856,8 +866,9 @@ export default function SessionComposerAdapter({
   useEffect(() => {
     for (const contribution of contributions) contribution.onModelChange?.(effectiveModelId);
   }, [contributions, effectiveModelId]);
-  const needsAgents =
-    signedIn && (scope !== 'new' || Boolean(agentId) || catalogsWanted || value.includes('@'));
+  const agentMention = catalogView === 'mention' || /^\s*@/u.test(value);
+  const browsingAgents = signedIn && !remoteSession && (showingCommands || agentMention);
+  const needsAgents = browsingAgents || (signedIn && !!agentId && !externalProvider);
   const agents = useAgentCatalog(undefined, { enabled: needsAgents });
   const installedAgents = useInstalledSessionAgents(
     needsAgents && !remoteSession && hostCapability('hostProcesses')
@@ -872,8 +883,16 @@ export default function SessionComposerAdapter({
       ]),
     [agentCatalogError, installedAgentCatalogError, refetchAgents, refetchInstalledAgents]
   );
-  const registered = useProtocolAgents(needsAgents);
-  const externalAgents = useExternalAgents(needsAgents);
+  const registered = useProtocolAgents(
+    browsingAgents || (signedIn && !!agentId?.startsWith('external:registered:'))
+  );
+  const externalAgents = useExternalAgents(
+    signedIn &&
+      !remoteSession &&
+      !!(agentMention || externalProvider || session.state.session?.externalAgent),
+    'execution',
+    false
+  );
   const fixedModelExpired =
     readLocalModels && !agentId && modelId !== 'auto' && models.selectedModelUnavailable;
   const nativeHistory = session.state.session?.externalAgent;
@@ -1175,7 +1194,11 @@ export default function SessionComposerAdapter({
     onQueueEditSettled?.();
   };
 
-  const skillsCatalog = useSessionSkills(signedIn && (catalogsWanted || selectedSkills.length > 0));
+  const skillsCatalog = useSessionSkills(
+    signedIn &&
+      !remoteSession &&
+      (showingCommands || catalogView === 'skill' || selectedSkills.length > 0)
+  );
   const skillSourceUnavailable = (selection: SessionSkillSelection) => {
     if (!skillsCatalog.unavailable) return false;
     return (
@@ -1331,7 +1354,6 @@ export default function SessionComposerAdapter({
           ?.revisionId !== selection.revisionId
       );
     });
-  const openCatalogs = useCallback(() => setCatalogsWanted(true), []);
   const skillGroup: AgentInputComposerCapabilityGroup = {
     id: 'skill',
     label: interfaceCopy('技能'),
@@ -1350,7 +1372,6 @@ export default function SessionComposerAdapter({
       : agentId
         ? interfaceCopy('智能体发布自带技能，不能追加技能选择。')
         : undefined,
-    onOpen: openCatalogs,
     onReload: () => void skillsCatalog.refetch(),
     onToggle: (item, selected) => void toggleSkill(item.id, selected),
     items: [
@@ -1684,11 +1705,11 @@ export default function SessionComposerAdapter({
   const localFolder = useSessionLocalFolder(
     grantOwner,
     existingSession?.id,
+    currentProjectId,
     localFoldersEnabled &&
       !draftAdvice &&
       (!scope.startsWith('session:') || !!existingSession) &&
       (!existingSession || session.state.role === 'owner') &&
-      (!!existingSession || !currentProjectId) &&
       !presentingFirstMessage &&
       !preparingFresh
   );
@@ -1712,9 +1733,11 @@ export default function SessionComposerAdapter({
     scope: object;
     selection: FolderGrantSelection;
   }>();
+  const [folderDetailsOpen, setFolderDetailsOpen] = useState(false);
   const grantChooser = useRef<object | null>(null);
   useEffect(() => {
     setGrantPrompt(undefined);
+    setFolderDetailsOpen(false);
     if (grantChooser.current) {
       grantChooser.current = null;
       setPickingFolder(false);
@@ -1738,30 +1761,14 @@ export default function SessionComposerAdapter({
       }
     }
   }
-  const grantedFolderChips = grantedFolders.folders.length ? (
-    <span className="sess-granted-folders" aria-label={interfaceCopy('已授权的文件夹')}>
-      {grantedFolders.folders.map((folder) => (
-        <span key={folder.id} className="sess-granted-folder" title={folder.path}>
-          <FolderOpen size={15} aria-hidden />
-          <span className="sess-granted-folder-name">{folder.path.split(/[/\\]/).pop()}</span>
-          <FolderAccessBadge access={folder.access} />
-          <IconButton
-            type="text"
-            size="small"
-            icon={<X size={13} />}
-            label={interfaceCopy('撤销对「{{v0}}」的授权', { v0: folder.path })}
-            disabled={!!grantedFolders.revoking || pickingFolder}
-            loading={grantedFolders.revoking === folder.id}
-            onClick={() =>
-              void grantedFolders
-                .revoke(folder.id)
-                .catch((cause) => setNotice(projectMessage(cause)))
-            }
-          />
-        </span>
-      ))}
-    </span>
-  ) : null;
+  const mainPath = localFolder.folder?.path;
+  const folderMentions = [
+    ...new Set([
+      ...(mainPath ? [mainPath] : []),
+      ...localFolder.auxiliaryFolders.map(({ path }) => path),
+      ...grantedFolders.folders.map(({ path }) => path)
+    ])
+  ];
 
   async function chooseLocalFolder(selection?: LocalFolderSelection) {
     if (!localFolder.canChoose || currentProjectId || projectAssignmentBlocked) return;
@@ -2825,7 +2832,6 @@ export default function SessionComposerAdapter({
             }
             onClose={closeSkillInstall}
             onInstalled={async (skillId, revisionId) => {
-              setCatalogsWanted(true);
               const result = await skillsCatalog.refetch();
               if (activeScope.current !== operationScope) return;
               if (
@@ -3212,6 +3218,16 @@ export default function SessionComposerAdapter({
               ) : null}
             </div>
           ) : null}
+          {folderDetailsOpen && folderMentions.length > 0 && (
+            <SessionFolderDetails
+              mainPath={mainPath}
+              auxiliaryFolders={localFolder.auxiliaryFolders}
+              grants={grantedFolders.folders}
+              revoking={grantedFolders.revoking}
+              onRevoke={grantedFolders.revoke}
+              onClose={() => setFolderDetailsOpen(false)}
+            />
+          )}
           {grantPrompt?.scope === grantScope && (
             <SessionFolderGrantDialog
               path={grantPrompt.selection.path}
@@ -3340,6 +3356,7 @@ export default function SessionComposerAdapter({
             </StatusNotice>
           ) : null}
           <SessionComposerInput
+            clientScope={scope}
             hasAdditionalContent={sendMode === 'steer' && Boolean(pendingAnnotations?.length)}
             remote={Boolean(remoteSession)}
             remoteOptions={remoteSession ? peerOptions.props : undefined}
@@ -3387,24 +3404,20 @@ export default function SessionComposerAdapter({
             slotActionsLabel={
               contributions.length === 1 ? contributions[0].action?.menuLabel : undefined
             }
+            folderMentions={folderMentions}
             contextControls={
-              attachedTop ? undefined : localFolder.folder ? (
-                <>
-                  {!mobileProjectStart && projectChrome}
-                  <span className="sess-granted-folder" title={localFolder.folder.path}>
-                    <FolderOpen size={15} aria-hidden />
-                    <span className="sess-granted-folder-name">
-                      {localFolder.folder.path.split(/[/\\]/).pop()}
-                    </span>
-                    <FolderAccessBadge access="write" />
-                  </span>
-                  {grantedFolderChips}
-                </>
-              ) : grantedFolderChips ? (
-                <>
-                  {!mobileProjectStart && projectChrome}
-                  {grantedFolderChips}
-                </>
+              attachedTop ? undefined : existingSession && mainPath ? (
+                <ControlButton
+                  type="text"
+                  size="small"
+                  className="sess-project-trigger"
+                  title={mainPath}
+                  aria-haspopup="dialog"
+                  icon={<FolderOpen size={15} aria-hidden />}
+                  onClick={() => setFolderDetailsOpen(true)}
+                >
+                  {mainPath.split(/[/\\]/).pop() || mainPath}
+                </ControlButton>
               ) : (
                 !mobileProjectStart && projectChrome
               )
@@ -3419,6 +3432,8 @@ export default function SessionComposerAdapter({
                 </>
               ) : undefined
             }
+            onCatalogViewChange={setCatalogView}
+            onModelMenuChange={setModelMenuOpen}
             agents={selectableAgents}
             agentsLoading={
               agents.isLoading ||
@@ -3503,6 +3518,7 @@ export default function SessionComposerAdapter({
                   <OfficeComparisonTracking
                     key={trackingOwner}
                     ownerKey={trackingOwner}
+                    previewOpen={officePreviewOpen}
                     references={documentReferences}
                     disabled={session.submitting || locked || documentDraftScope !== operationScope}
                     canStage={
@@ -3575,6 +3591,17 @@ export default function SessionComposerAdapter({
                       icon: FolderLock,
                       disabled: grantBlocked,
                       onSelect: () => void chooseGrantFolder()
+                    }
+                  ]
+                : []),
+              ...(!mainPath && grantedFolders.folders.length
+                ? [
+                    {
+                      id: 'manage-folders',
+                      label: interfaceCopy('管理文件夹'),
+                      description: interfaceCopy('已授权的文件夹'),
+                      icon: FolderOpen,
+                      onSelect: () => setFolderDetailsOpen(true)
                     }
                   ]
                 : [])

@@ -4,13 +4,11 @@ import type { SessionCreationView, SessionCreatorCommand } from '@keeco/contract
 import { apiGet, apiCommand } from '@keeco/shared/api';
 import { useSessionEventRefresh } from './useSessionEventRefresh';
 
-export function useSessionCreators(input: {
-  identity: string | null;
-  sessionId: string | undefined;
-  enabled: boolean;
-  eventHead: number;
-  hasOtherInteraction: boolean;
-}) {
+import { useAuthoringActivity, type AuthoringSession } from './activity';
+
+export function useSessionCreators(input: AuthoringSession) {
+  const activity = useAuthoringActivity(input, 'creator');
+  const enabled = Boolean(activity);
   const [busyId, setBusyId] = useState<string>();
   const [error, setError] = useState<string>();
   const [cancelBusyId, setCancelBusyId] = useState<string>();
@@ -22,20 +20,22 @@ export function useSessionCreators(input: {
   const base = `/api/v1/sessions/${encodeURIComponent(input.sessionId ?? '')}/creations`;
   const commands = useQuery({
     queryKey: ['session-creator-commands', input.identity],
-    queryFn: () => apiGet<{ commands: SessionCreatorCommand[] }>('/api/v1/session-commands'),
-    enabled: Boolean(input.identity) && input.enabled,
-    retry: false,
-    staleTime: 30_000
+    queryFn: ({ signal }) =>
+      apiGet<{ commands: SessionCreatorCommand[] }>('/api/v1/session-commands', { signal }),
+    enabled: false,
+    retry: false
   });
+  const { refetch: readCommands } = commands;
+  const requestCommands = useCallback(() => {
+    if (input.identity && input.enabled) void readCommands({ cancelRefetch: false });
+  }, [input.identity, input.enabled, readCommands]);
   const jobs = useQuery({
     queryKey: ['session-creations', input.identity, input.sessionId],
-    queryFn: () => apiGet<{ creations: SessionCreationView[] }>(base),
-    enabled:
-      Boolean(input.identity && input.sessionId) &&
-      input.enabled &&
-      Boolean(commands.data?.commands.length),
+    queryFn: ({ signal }) => apiGet<{ creations: SessionCreationView[] }>(base, { signal }),
+    enabled,
     retry: false,
-    refetchOnWindowFocus: true,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
     refetchInterval: (query) =>
       query.state.error
         ? false
@@ -43,7 +43,7 @@ export function useSessionCreators(input: {
               ['drafting', 'testing', 'publishing', 'cancelling'].includes(job.state)
             )
           ? 5000
-          : 30_000
+          : false
   });
   const { refetch } = jobs;
   useEffect(() => {
@@ -52,10 +52,11 @@ export function useSessionCreators(input: {
     setCancelBusyId(undefined);
   }, [scope]);
   useSessionEventRefresh(
-    Boolean(input.enabled && input.identity && input.sessionId && commands.data?.commands.length),
+    enabled,
     scope,
-    input.eventHead,
-    () => refetch({ cancelRefetch: false })
+    activity,
+    () => refetch({ cancelRefetch: false }),
+    jobs.isFetching
   );
   const decide = useCallback(
     async (
@@ -141,6 +142,7 @@ export function useSessionCreators(input: {
   );
   const onHumanInput = useCallback(
     async (text: string) => {
+      if (!enabled) return false;
       const normalized = text.trim().replace(/[。！!]+$/, '');
       if (['继续创建', '恢复创建'].includes(normalized) && !input.hasOtherInteraction) {
         const pending = jobs.data?.creations.filter((job) => job.resumable) ?? [];
@@ -175,7 +177,7 @@ export function useSessionCreators(input: {
       );
       return true;
     },
-    [jobs.data, input.hasOtherInteraction, decide, cancel, resume]
+    [enabled, jobs.data, input.hasOtherInteraction, decide, cancel, resume]
   );
   const prepare = useCallback(
     async (creation: SessionCreationView, artifactKeys?: string[]) => {
@@ -202,9 +204,10 @@ export function useSessionCreators(input: {
     [base, scope, refetch]
   );
   return {
-    loaded: jobs.isSuccess && jobs.isFetchedAfterMount,
-    commands: commands.data?.commands ?? [],
-    creations: jobs.data?.creations ?? [],
+    loaded: enabled && jobs.isSuccess && jobs.isFetchedAfterMount,
+    requestCommands,
+    commands: input.enabled ? (commands.data?.commands ?? []) : [],
+    creations: enabled ? (jobs.data?.creations ?? []) : [],
     busyId,
     cancelBusyId,
     error,

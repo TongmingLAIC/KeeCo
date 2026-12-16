@@ -26,7 +26,7 @@ export function AuthChallengeProvider({
   const location = useLocation();
   const navigate = useNavigate();
   const [loginOpen, setLoginOpen] = useState(false);
-  const expiryPromptOpen = useRef(false);
+  const expiryPrompt = useRef<ReturnType<typeof modal.warning> | null>(null);
   const loginOpenRef = useRef(false);
 
   const closeLogin = useCallback(() => {
@@ -41,26 +41,25 @@ export function AuthChallengeProvider({
 
   const requestLogin = useCallback(
     (reason: AuthChallengeReason | 'manual' = 'manual') => {
-      if (loginOpenRef.current || expiryPromptOpen.current) return;
+      if (loginOpenRef.current || expiryPrompt.current) return;
 
       if (reason === 'expired') {
-        expiryPromptOpen.current = true;
         clearSessionHint();
-        modal.warning({
+        const resume = () => {
+          if (expiryPrompt.current !== prompt) return;
+          expiryPrompt.current = null;
+          openLogin();
+        };
+        const prompt = modal.warning({
           title: t('auth.sessionExpired'),
           content: t('auth.sessionExpiredDescription'),
           okText: t('auth.sessionExpiredOk'),
           okButtonProps: { variant: 'solid' },
           centered: true,
-          onOk: () => {
-            expiryPromptOpen.current = false;
-            openLogin();
-          },
-          afterClose: () => {
-            expiryPromptOpen.current = false;
-            if (!loginOpenRef.current) openLogin();
-          }
+          onOk: resume,
+          afterClose: resume
         });
+        expiryPrompt.current = prompt;
         return;
       }
 
@@ -88,7 +87,11 @@ export function AuthChallengeProvider({
   }, [location.hash, location.pathname, location.search, navigate, requestLogin]);
 
   useEffect(() => {
-    if (status === 'authenticated' && user) closeLogin();
+    if (status !== 'authenticated' || !user) return;
+    const prompt = expiryPrompt.current;
+    expiryPrompt.current = null;
+    prompt?.destroy();
+    closeLogin();
   }, [closeLogin, status, user]);
 
   const value = useMemo(
