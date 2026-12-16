@@ -662,6 +662,17 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     const invert = series?.invertNegative ?? chart.invertIfNegative;
     return invert && value < 0 ? (series?.negativeColor ?? invertedFill(color)) : color;
   };
+  // A bar's colour: a per-point c:dPt on this series wins; the chart-level
+  // point/vary colours apply to the first series only; otherwise the series
+  // colour.
+  const barColor = (
+    series: DisplayChart['series'][number],
+    seriesIndex: number,
+    index: number
+  ): string =>
+    series.pointColors?.[index] ??
+    ((seriesIndex === 0 && (chart.pointColors?.[index] ?? chartPointColor(chart, index))) ||
+      series.color);
   // A bar/column's a:ln outline becomes the rect's stroke, including its dash.
   const barOutline = (series: DisplayChart['series'][number]) =>
     series.outlineColor
@@ -812,7 +823,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         const top = stacked ? groupTop : groupTop + seriesIndex * barH * (1 - overlap / 100);
         const barOpacity =
           series.alpha !== undefined ? ` opacity="${series.alpha.toFixed(3)}"` : '';
-        body += `<rect x="${left.toFixed(2)}" y="${top.toFixed(2)}" width="${width.toFixed(2)}" height="${barH.toFixed(2)}" fill="${barFill((seriesIndex === 0 && (chart.pointColors?.[index] ?? chartPointColor(chart, index))) || series.color, value, series)}"${barOutline(series)}${barOpacity}/>`;
+        body += `<rect x="${left.toFixed(2)}" y="${top.toFixed(2)}" width="${width.toFixed(2)}" height="${barH.toFixed(2)}" fill="${barFill(barColor(series, seriesIndex, index), value, series)}"${barOutline(series)}${barOpacity}/>`;
         const point = chart.pointLabels?.[index];
         const label = cartesianLabel(series, index, value);
         if (label) {
@@ -1007,7 +1018,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       const height = Math.abs(end - start);
       const left = stacked ? groupLeft : groupLeft + seriesIndex * barW * (1 - overlap / 100);
       const barOpacity = series.alpha !== undefined ? ` opacity="${series.alpha.toFixed(3)}"` : '';
-      body += `<rect x="${left.toFixed(2)}" y="${Math.min(end, start).toFixed(2)}" width="${barW.toFixed(2)}" height="${height.toFixed(2)}" fill="${barFill((seriesIndex === 0 && (chart.pointColors?.[index] ?? chartPointColor(chart, index))) || series.color, value, series)}"${barOutline(series)}${barOpacity}/>`;
+      body += `<rect x="${left.toFixed(2)}" y="${Math.min(end, start).toFixed(2)}" width="${barW.toFixed(2)}" height="${height.toFixed(2)}" fill="${barFill(barColor(series, seriesIndex, index), value, series)}"${barOutline(series)}${barOpacity}/>`;
       const point = chart.pointLabels?.[index];
       const label = cartesianLabel(series, index, value);
       if (label) {
