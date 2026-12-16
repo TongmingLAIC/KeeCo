@@ -190,6 +190,8 @@ export interface DisplayChart {
     markerColor?: string | undefined;
     /** c:invertIfNegative/c:spPr fill: the explicit colour a negative bar takes. */
     negativeColor?: string | undefined;
+    /** c:invertIfNegative on this series: its negative bars draw inverted. */
+    invertNegative?: boolean | undefined;
     /** c:marker/c:symbol@val on this series; falls back to the chart-level symbol. */
     markerSymbol?: string | undefined;
     /** c:marker/c:size@val on this series, in points. */
@@ -291,10 +293,12 @@ function varyColorsValue(host: XmlElement): boolean | undefined {
   return !['0', 'false'].includes(attr(node, 'val') ?? '1');
 }
 
-/** c:invertIfNegative on a bar/column series: a negative bar draws inverted. */
-function invertIfNegativeValue(series: XmlElement | undefined): boolean {
+/** c:invertIfNegative on a bar/column series: a negative bar draws inverted.
+ *  Absent leaves it undefined so a series without the element inherits the
+ *  chart-level default instead of forcing it off. */
+function invertIfNegativeValue(series: XmlElement | undefined): boolean | undefined {
   const node = series && directChildren(series, NS.chart, 'invertIfNegative')[0];
-  return !!node && !['0', 'false'].includes(attr(node, 'val') ?? '1');
+  return node ? !['0', 'false'].includes(attr(node, 'val') ?? '1') : undefined;
 }
 
 /** c:dispBlanksAs: 'gap' (default) breaks the line at a blank, 'span' connects
@@ -677,6 +681,7 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
         invertProps && directChildren(invertProps, NS.drawing, 'solidFill')[0],
         resolveColor
       );
+      const invertNegative = invertIfNegativeValue(series);
       // a:solidFill/a:srgbClr/a:alpha@val is the remaining opacity in 1/100000.
       const alphaNode = colorNode && elementsByNs(colorNode, NS.drawing, 'alpha')[0];
       const alphaVal = alphaNode ? Number(attr(alphaNode, 'val')) : NaN;
@@ -706,6 +711,7 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
         ...(width ? { outlineWidth: Number(width) / 12700 } : {}),
         ...(markerColor ? { markerColor } : {}),
         ...(negativeColor ? { negativeColor } : {}),
+        ...(invertNegative !== undefined ? { invertNegative } : {}),
         ...(seriesMarkerSymbolName ? { markerSymbol: seriesMarkerSymbolName } : {}),
         ...(seriesMarkerSize !== undefined ? { markerSizePt: seriesMarkerSize } : {}),
         ...(seriesMarkerHidden ? { hideMarkers: true } : {}),
