@@ -6,16 +6,16 @@
 
 探测实现集中在 `executable-discovery.ts`：全部发现来自系统机制，不硬编码任何用户特定路径；`DiscoveryPlatform`/`DiscoveryIo` 均可注入，测试用临时目录构造场景。检测与委托支持解耦——任何平台都如实报告 `installed` 与发现路径；委托门槛（win32 codex/claude-code、ACP 仅 darwin、Seatbelt 类仅 darwin）保持不变，仅影响 `supported`/状态词。
 
-| 发现来源 | win32 | unix |
-|---|---|---|
-| 程序目录 | `dirname(process.execPath)` | 同左 |
-| PATH | `process.env.PATH` 按 `;` 分割（空项丢弃、引号剥离、`~` 展开、相对项按 cwd 规范化、去重） | 同左，按 `:` 分割 |
-| 系统标准目录 | 无（PATH 已覆盖） | `/usr/local/bin`、`/opt/homebrew/bin`、`/usr/bin`、`/bin`、`/usr/sbin`、`/sbin` |
-| 家目录约定 | `%APPDATA%\npm`（npm 全局默认） | `~/.local/bin`、`~/.npm-global/bin` |
-| npm 前缀（探测） | `npm config get prefix --json` 的返回值本身 | 返回值下的 `bin/` |
-| pnpm / yarn 约定（存在性探测） | `%LOCALAPPDATA%\pnpm`、`%LOCALAPPDATA%\Yarn\bin` | `~/.local/share/pnpm`、`~/.yarn/bin` |
-| 可执行名展开 | PATHEXT 序列（默认 `.com/.exe/.cmd/.bat`）+ 裸名兜底 | 裸名 |
-| 定位兜底 | `where <name>` 输出并入候选集 | `which -a <name>` 输出并入候选集 |
+| 发现来源                       | win32                                                                                     | unix                                                                            |
+| ------------------------------ | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| 程序目录                       | `dirname(process.execPath)`                                                               | 同左                                                                            |
+| PATH                           | `process.env.PATH` 按 `;` 分割（空项丢弃、引号剥离、`~` 展开、相对项按 cwd 规范化、去重） | 同左，按 `:` 分割                                                               |
+| 系统标准目录                   | 无（PATH 已覆盖）                                                                         | `/usr/local/bin`、`/opt/homebrew/bin`、`/usr/bin`、`/bin`、`/usr/sbin`、`/sbin` |
+| 家目录约定                     | `%APPDATA%\npm`（npm 全局默认）                                                           | `~/.local/bin`、`~/.npm-global/bin`                                             |
+| npm 前缀（探测）               | `npm config get prefix --json` 的返回值本身                                               | 返回值下的 `bin/`                                                               |
+| pnpm / yarn 约定（存在性探测） | `%LOCALAPPDATA%\pnpm`、`%LOCALAPPDATA%\Yarn\bin`                                          | `~/.local/share/pnpm`、`~/.yarn/bin`                                            |
+| 可执行名展开                   | PATHEXT 序列（默认 `.com/.exe/.cmd/.bat`）+ 裸名兜底                                      | 裸名                                                                            |
+| 定位兜底                       | `where <name>` 输出并入候选集                                                             | `which -a <name>` 输出并入候选集                                                |
 
 Shim 解析（只读文件头部，不执行）：win32 读 `.cmd`/`.bat` 前 2KB，解析 `node "...\xxx.js"` / `"%~dp0\...\xxx.js"` 目标行，记录 `resolvedTarget`；unix 解析首行 shebang（`#!/path/interp /path/script.js` 才有 script 目标）。找不到目标也按 found 处理——shim 本身即安装证据。
 

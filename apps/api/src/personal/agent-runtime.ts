@@ -24,6 +24,7 @@ import {
   memoryQueryFor,
   replyFeedbackSignal,
   prepareAttachmentInput,
+  shellSandboxAvailability,
   type ApplicationPermissionScope
 } from '@keeco/execution-plane';
 import { newEntityId } from '@keeco/ids';
@@ -406,6 +407,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
           .map((definition) => ({
             ...definition,
             ...d.externalDiscovery?.capabilityAvailability(definition.id),
+            ...shellSandboxAvailability(definition.id),
             ...(definition.id === 'project.process.run'
               ? (snapshotReadiness()?.capabilityAvailability(definition.id) ?? {
                   registered: false,

@@ -249,11 +249,9 @@ export function ExternalAgentsCatalog({
               <PluginCatalogStatus
                 state={status}
                 label={
-                  status.startsWith('local:')
-                    ? status === 'local:unchecked'
-                      ? localAgentStatusLabel(status)
-                      : externalAgentStatusLabel(agent)
-                    : undefined
+                  status === 'local:unchecked'
+                    ? localAgentStatusLabel(status)
+                    : externalAgentStatusLabel(agent)
                 }
               />
             }

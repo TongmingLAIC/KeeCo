@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   candidateNames,
   desktopSearchDirectories,
+  desktopSearchPath,
   enumerateCandidates,
   expandRegistryEnvStrings,
   nodeDiscoveryIo,
@@ -13,7 +14,9 @@ import {
   parseRegistryPathValue,
   parseUnixShebangTarget,
   parseWindowsShimTarget,
+  parseWindowsUninstallEntry,
   probeExecutable,
+  windowsDesktopAppInstallation,
   WIN32_PATHEXT_DEFAULT,
   type DiscoveryIo,
   type DiscoveryPlatform
@@ -336,10 +339,7 @@ describe('registry user PATH (win32)', () => {
       ...ioWithoutTools('win32'),
       runTool: async (command) =>
         command === 'reg'
-          ? regOutput(
-              'REG_EXPAND_SZ',
-              `${registryOnly};${inherited};%USERPROFILE%\\missing`
-            )
+          ? regOutput('REG_EXPAND_SZ', `${registryOnly};${inherited};%USERPROFILE%\\missing`)
           : null
     };
     const directories = await desktopSearchDirectories({ system, io });
@@ -366,7 +366,7 @@ describe('registry user PATH (win32)', () => {
     };
     const io: DiscoveryIo = {
       ...ioWithoutTools('win32'),
-      runTool: async (command, args) =>
+      runTool: async (command, _args) =>
         command === 'reg'
           ? regOutput('REG_SZ', registryOnly)
           : command === 'where'
@@ -475,5 +475,114 @@ describe('DesktopExternalAgentDiscovery platform matrix', () => {
       installed: false,
       state: 'not-installed'
     });
+  });
+});
+
+describe('Windows uninstall registry probe', () => {
+  const iconPath = 'D:\\Software\\WorkBuddy\\WorkBuddy.exe';
+  const regOutput = [
+    '',
+    'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\BFD312E9-1019-4F57-9F44-F86246833B50',
+    '    DisplayName    REG_SZ    WorkBuddy 5.12.3',
+    '    UninstallString    REG_SZ    "D:\\Software\\WorkBuddy\\Uninstall WorkBuddy.exe" /currentuser',
+    '    DisplayVersion    REG_SZ    5.12.3',
+    `    DisplayIcon    REG_SZ    ${iconPath},0`,
+    '    NoModify    REG_DWORD    0x1',
+    '',
+    ''
+  ].join('\r\n');
+
+  it('parses the matching block: version, icon without index suffix, DWORD rows ignored', () => {
+    expect(parseWindowsUninstallEntry(regOutput, 'WorkBuddy')).toEqual({
+      displayName: 'WorkBuddy 5.12.3',
+      version: '5.12.3',
+      icon: iconPath
+    });
+  });
+
+  it('falls back to the DisplayName suffix when DisplayVersion is absent', () => {
+    const output = regOutput.replace('    DisplayVersion    REG_SZ    5.12.3\r\n', '');
+    expect(parseWindowsUninstallEntry(output, 'WorkBuddy')?.version).toBe('5.12.3');
+  });
+
+  it('does not leak rows across key boundaries and rejects other products', () => {
+    const blocks = [
+      'HKEY_CURRENT_USER\\Software\\...\\Uninstall\\OtherApp',
+      '    DisplayName    REG_SZ    OtherApp 1.0',
+      '    DisplayVersion    REG_SZ    9.9.9',
+      '',
+      'HKEY_CURRENT_USER\\Software\\...\\Uninstall\\WorkBuddyKey',
+      '    DisplayName    REG_SZ    WorkBuddy 5.12.3',
+      `    DisplayIcon    REG_SZ    ${iconPath},0`,
+      ''
+    ].join('\r\n');
+    expect(parseWindowsUninstallEntry(blocks, 'WorkBuddy')).toMatchObject({
+      version: '5.12.3',
+      icon: iconPath
+    });
+    expect(parseWindowsUninstallEntry(regOutput, 'ZCode')).toBeNull();
+    expect(parseWindowsUninstallEntry('', 'WorkBuddy')).toBeNull();
+  });
+
+  it('verifies the installer-registered executable and its version floor', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-uninstall-'));
+    roots.push(root);
+    const exe = join(root, 'WorkBuddy.exe');
+    await writeFile(exe, 'MZ');
+    const io: DiscoveryIo = {
+      ...nodeDiscoveryIo('win32'),
+      runTool: async () => regOutput.replaceAll(iconPath, exe)
+    };
+    expect(
+      await windowsDesktopAppInstallation('WorkBuddy', '5.8.3', io, win32System(root))
+    ).toEqual({
+      installed: true,
+      verified: true,
+      version: '5.12.3',
+      expected: '5.8.3',
+      resourceRoot: root
+    });
+    expect(
+      await windowsDesktopAppInstallation('WorkBuddy', '99.0.0', io, win32System(root))
+    ).toMatchObject({ installed: true, verified: false });
+    expect(
+      await windowsDesktopAppInstallation('WorkBuddy', '5.8.3', io, unixSystem(root))
+    ).toBeNull();
+    expect(
+      await windowsDesktopAppInstallation(
+        'WorkBuddy',
+        '5.8.3',
+        { ...io, runTool: async () => null },
+        win32System(root)
+      )
+    ).toBeNull();
+  });
+});
+
+describe('desktopSearchPath', () => {
+  it('joins the shared directory conventions with the platform separator', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'keeco-searchpath-'));
+    roots.push(home);
+    const windows = await desktopSearchPath({
+      system: {
+        platform: 'win32',
+        env: { PATH: 'C:\\Program Files\\app;' + join(home, 'bin') },
+        homedir: home,
+        cwd: home
+      },
+      io: ioWithoutTools('win32')
+    });
+    expect(windows.split(';')).toEqual([
+      'C:\\Program Files\\app',
+      join(home, 'bin'),
+      join(home, 'AppData', 'Roaming', 'npm')
+    ]);
+    const unix = await desktopSearchPath({
+      system: unixSystem(home),
+      io: ioWithoutTools('linux')
+    });
+    // The injected home is a win32 temp path whose drive colon breaks a naive
+    // split; assert on the joined convention entry instead.
+    expect(unix).toContain(join(home, '.local', 'bin'));
   });
 });

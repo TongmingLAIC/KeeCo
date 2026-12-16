@@ -1,5 +1,5 @@
 import type { LocalProjectFolders, ProjectApplicationGuard } from '@keeco/plugins/projects';
-import type { ProjectCheckpoint, ProjectContextSource } from '@keeco/execution-plane';
+import { hasShellSandbox, type ProjectCheckpoint, type ProjectContextSource } from '@keeco/execution-plane';
 import type { SqlProjects, SqlProjectFiles, SqlProjectMaterials } from '@keeco/plugins/sessions';
 import type { SqliteStatement } from '@keeco/storage';
 import { commandDirectories } from './local-session-scope.js';
@@ -115,6 +115,11 @@ export function localProjectContextSource(options: {
             ? []
             : [
                 'When authorized, test saved files with project.process.run. Inspect exit code and diagnostics, read the reported source, fix the cause and rerun the same check. sourcePaths limits the inputs. Omit it for final verification. Check earlier results against current files. Use verifyBehavior for assertions covering missed requirements.'
+                ...(hasShellSandbox()
+                  ? []
+                  : [
+                      '本平台没有本机 shell 沙箱，shell 工具族不可用；需要运行命令或测试时改用 project.process.run。'
+                    ])
               ])
         ].join(' ')
       };
