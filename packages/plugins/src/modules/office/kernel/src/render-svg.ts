@@ -241,8 +241,17 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   const scale = Math.max(Math.abs(min), max) || 1;
   const range = max / scale - min / scale || 1;
   const fraction = (value: number) => (value / scale - min / scale) / range;
-  const zeroX = x + w * fraction(0),
-    zeroY = y + h * (1 - fraction(0));
+  // c:scaling/c:orientation val="maxMin" reverses an axis: the value axis runs
+  // top-to-bottom (bar: right-to-left), the category axis right-to-left (bar:
+  // bottom-to-top). valueX/valueY already fold that in.
+  const reversedValue = chart.valueAxis?.reversed === true;
+  const reversedCategory = chart.categoriesReversed === true;
+  const valueY = (value: number) => y + h * (reversedValue ? fraction(value) : 1 - fraction(value));
+  const valueX = (value: number) => x + w * (reversedValue ? 1 - fraction(value) : fraction(value));
+  const groupsForSlot = chart.categories.length || 1;
+  const categorySlot = (index: number) => (reversedCategory ? groupsForSlot - 1 - index : index);
+  const zeroX = valueX(0),
+    zeroY = valueY(0);
   const axisColor = chart.axisLabelStyle?.color ?? ink;
   const categoryColor = chart.categoryLabelStyle?.color ?? axisColor;
   const dataColor = chart.dataLabelStyle?.color ?? ink;
@@ -329,10 +338,13 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     geometry.labels.forEach((lines, index) =>
       lines.forEach((line, lineIndex) => {
         const horizontal = chart.kind === 'bar';
-        const labelX = horizontal ? item.x + 4 : x + ((index + 0.5) * w) / chart.categories.length;
+        const slotIndex = categorySlot(index);
+        const labelX = horizontal
+          ? item.x + 4
+          : x + ((slotIndex + 0.5) * w) / chart.categories.length;
         const labelY = horizontal
           ? y +
-            (index * h) / chart.categories.length +
+            (slotIndex * h) / chart.categories.length +
             geometry.categoryPx * 0.8 +
             lineIndex * geometry.categoryLineHeight
           : y +
@@ -382,7 +394,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     };
     for (const tick of axisScale.ticks) {
       if (horizontal) {
-        const px = x + fraction(tick) * w;
+        const px = valueX(tick);
         if (chart.valueAxis?.showGridlines !== false && tick !== axisScale.min) {
           body += `<line x1="${px.toFixed(2)}" y1="${y.toFixed(2)}" x2="${px.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${gridStroke}" stroke-width="${gridStrokeWidth.toFixed(2)}"${gridDash}/>`;
         }
@@ -392,7 +404,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
             `<text x="${px.toFixed(2)}" y="${(y + h + geometry.axisPx * 1.1).toFixed(2)}" text-anchor="middle" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick)}</text>`;
         }
       } else {
-        const py = y + h * (1 - fraction(tick));
+        const py = valueY(tick);
         if (chart.valueAxis?.showGridlines !== false && tick !== axisScale.min) {
           body += `<line x1="${x.toFixed(2)}" y1="${py.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${py.toFixed(2)}" stroke="${gridStroke}" stroke-width="${gridStrokeWidth.toFixed(2)}"${gridDash}/>`;
         }
@@ -523,7 +535,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     const barH = slot / groupFactor;
     const groupHeight = barH * (stacked ? 1 : seriesCount - overlap / 100);
     chart.categories.forEach((_label, index) => {
-      const groupTop = y + index * slot + (slot - groupHeight) / 2;
+      const groupTop = y + categorySlot(index) * slot + (slot - groupHeight) / 2;
       // Running start offsets along the value axis, one accumulator per sign so
       // positive segments stack rightward and negative segments leftward.
       let positiveBase = 0;
@@ -536,8 +548,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           if (value >= 0) positiveBase += value;
           else negativeBase += value;
         }
-        const start = x + fraction(startValue) * w;
-        const end = x + fraction(endValue) * w;
+        const start = valueX(startValue);
+        const end = valueX(endValue);
         const width = Math.abs(end - start);
         const left = Math.min(start, end);
         const top = stacked ? groupTop : groupTop + seriesIndex * barH * (1 - overlap / 100);
@@ -570,12 +582,12 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     drawable.forEach((series) => {
       const points = series.values.map((raw, index) => {
         if (!stacked || chart.kind !== 'area') {
-          return { x: x + slot * (index + 0.5), y: y + h - fraction(raw) * h };
+          return { x: x + slot * (categorySlot(index) + 0.5), y: valueY(raw) };
         }
         const base = areaBases[index] ?? 0;
         const top = base + stackValue(series, index);
         areaBases[index] = top;
-        return { x: x + slot * (index + 0.5), y: y + h - fraction(top) * h };
+        return { x: x + slot * (categorySlot(index) + 0.5), y: valueY(top) };
       });
       const stackBand =
         stacked && chart.kind === 'area' && previousAreaPoints.length === points.length;
@@ -638,7 +650,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   const barW = slot / groupFactor;
   const groupWidth = barW * (stacked ? 1 : seriesCount - overlap / 100);
   chart.categories.forEach((_label, index) => {
-    const groupLeft = x + index * slot + (slot - groupWidth) / 2;
+    const groupLeft = x + categorySlot(index) * slot + (slot - groupWidth) / 2;
     // Running baselines along the value axis (upward for positive segments,
     // downward for negative) so a stacked column grows one segment at a time.
     let positiveBase = 0;
@@ -651,8 +663,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         if (value >= 0) positiveBase += value;
         else negativeBase += value;
       }
-      const start = y + h * (1 - fraction(startValue));
-      const end = y + h * (1 - fraction(endValue));
+      const start = valueY(startValue);
+      const end = valueY(endValue);
       const height = Math.abs(end - start);
       const left = stacked ? groupLeft : groupLeft + seriesIndex * barW * (1 - overlap / 100);
       const barOpacity = series.alpha !== undefined ? ` opacity="${series.alpha.toFixed(3)}"` : '';
