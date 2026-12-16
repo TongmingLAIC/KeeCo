@@ -5835,13 +5835,13 @@ export function OfficeSheetEditor({
   const setSelectedRange = (selectedRange: string) => setViewport({ selectedRange });
   // Start from the sheet's saved zoom (sheetView@zoomScale) until the user
   // changes it in this session.
-  const sheetZoom = reading.zoom ?? sheet.zoomScale ?? 100;
+  const sheetZoom = reading.zoom ?? sheet?.zoomScale ?? 100;
   const setSheetZoom = (zoom: number) => setReading((current) => ({ ...current, zoom }));
   // Start from the sheet's saved gridline visibility (sheetView@showGridLines)
   // until the user toggles them in this session; absent means they show.
-  const gridlines = reading.gridlines ?? sheet.showGridLines ?? true;
+  const gridlines = reading.gridlines ?? sheet?.showGridLines ?? true;
   // sheetView@showRowColHeaders=false drops the row/column headers from the grid.
-  const hideHeaders = sheet.showRowColHeaders === false;
+  const hideHeaders = sheet?.showRowColHeaders === false;
   const toggleGridlines = () => setReading((current) => ({ ...current, gridlines: !gridlines }));
   const prefersDark = usePrefersDark();
   const themeMode = reading.themeMode ?? (reading.dark === true ? 'dark' : 'light');
