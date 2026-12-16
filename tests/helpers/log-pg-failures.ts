@@ -22,13 +22,16 @@ export function logPgFailures(): void {
         const sql = String(args[0] ?? '')
           .replace(/\s+/g, ' ')
           .slice(0, 240);
-        console.error(`[pg] ${(error as { message?: string }).message ?? error} :: ${sql}`);
+        // Vitest's batch reporters drop console output; the process stream reaches the CI log.
+        process.stderr.write(
+          `[pg] ${(error as { message?: string }).message ?? error} :: ${sql}\n`
+        );
       });
     return result;
   } as Query;
   const refused = (error: unknown) =>
-    console.error(
-      `[pg] connect: ${(error as { message?: string }).message ?? error}\n${new Error('connect site').stack}`
+    process.stderr.write(
+      `[pg] connect: ${(error as { message?: string }).message ?? error}\n${new Error('connect site').stack}\n`
     );
   const connect: Connect = pg.Client.prototype.connect;
   pg.Client.prototype.connect = function (this: pg.Client, ...args: unknown[]) {
@@ -42,7 +45,8 @@ export function logPgFailures(): void {
         : arg
     );
     const result = connect.apply(this, inner as Parameters<Connect>) as unknown;
-    return typeof (result as PromiseLike<unknown>).then === 'function'
+    // A callback style connection returns nothing; a promise style one rejects.
+    return result && typeof (result as PromiseLike<unknown>).then === 'function'
       ? Promise.resolve(result).catch((error: unknown) => {
           refused(error);
           throw error;

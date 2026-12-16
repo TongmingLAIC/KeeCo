@@ -182,6 +182,7 @@ it('reads cloud session deliveries and project file receipts and fences stale or
       relation: 'artifact_delivery',
       activeOnly: 'true'
     });
+    expect(list.statusCode, JSON.stringify(list.body).slice(0, 300)).toBe(200);
     expect(list.body.links).toEqual([
       expect.objectContaining({ ...projectRef, projectFilePath: write.path })
     ]);

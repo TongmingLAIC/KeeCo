@@ -194,7 +194,13 @@ for (const pg of [false, true]) {
         h.admission.recoverConversation(cmd),
         h.admission.recoverConversation({ ...cmd, inputSeq: 2 })
       ]);
-      expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      expect(
+        results.filter((r) => r.status === 'fulfilled'),
+        results
+          .filter((r) => r.status === 'rejected')
+          .map((r) => String(r.reason))
+          .join('\n')
+      ).toHaveLength(1);
       expect(await h.store.listForks(scope, h.id())).toHaveLength(0);
     });
 
