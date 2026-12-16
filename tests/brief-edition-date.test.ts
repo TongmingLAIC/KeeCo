@@ -23,3 +23,7 @@ it('accepts a leap day and rejects one that is not', () => {
   expect(document('2024-02-29 科技日报：闰日')?.date).toBe('2024-02-29');
   expect(document('2026-02-29 科技日报：平年')?.date).toBeUndefined();
 });
+
+it('keeps a valid four-digit year below 0100', () => {
+  expect(document('0099-12-31 档案：年末')?.date).toBe('0099-12-31');
+});
