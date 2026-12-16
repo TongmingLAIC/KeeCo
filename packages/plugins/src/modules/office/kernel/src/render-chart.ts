@@ -30,6 +30,10 @@ export interface DisplayChart {
   showCategoryName?: boolean | undefined;
   showSeriesName?: boolean | undefined;
   showMarkers?: boolean | undefined;
+  /** Line marker symbol (c:marker/c:symbol@val); 'circle' when unset. */
+  markerSymbol?: string | undefined;
+  /** Line marker size in points (c:marker/c:size@val); 4px when unset. */
+  markerSizePt?: number | undefined;
   background?: string | undefined;
   ink?: string | undefined;
   pointColors?: Record<number, string>;
@@ -423,6 +427,8 @@ export function parseChart(
   const markerSymbol = marker && directChildren(marker, NS.chart, 'symbol')[0];
   const markerEnabled = !marker || !['0', 'false'].includes(attr(marker, 'val') ?? '');
   const markerSymbolEnabled = !markerSymbol || attr(markerSymbol, 'val') !== 'none';
+  const markerSymbolName = markerSymbol ? attr(markerSymbol, 'val') : undefined;
+  const markerSize = marker ? numberValue(directChildren(marker, NS.chart, 'size')[0]) : undefined;
   const valueAxisLine = lineStyle(
     valueAxisNode && directChildren(valueAxisNode, NS.chart, 'spPr')[0],
     resolveColor
@@ -478,6 +484,8 @@ export function parseChart(
     showCategoryName: dataLabels.showCategoryName,
     showSeriesName: dataLabels.showSeriesName,
     showMarkers: kind === 'line' ? markerEnabled && markerSymbolEnabled : undefined,
+    markerSymbol: kind === 'line' && markerSymbolName ? markerSymbolName : undefined,
+    markerSizePt: kind === 'line' ? markerSize : undefined,
     valueAxis: valueAxisNode
       ? {
           min: numberValue(axisScaling && directChildren(axisScaling, NS.chart, 'min')[0]),
