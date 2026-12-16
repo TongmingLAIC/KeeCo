@@ -493,6 +493,11 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   // when c:invertIfNegative is on.
   const barFill = (color: string, value: number) =>
     chart.invertIfNegative && value < 0 ? invertedFill(color) : color;
+  // A bar/column's a:ln outline becomes the rect's stroke.
+  const barOutline = (series: DisplayChart['series'][number]) =>
+    series.outlineColor
+      ? ` stroke="${series.outlineColor}" stroke-width="${(((series.outlineWidth ?? 1) * 4) / 3).toFixed(2)}"`
+      : '';
   const valueLabel = (
     value: number | string,
     px: number,
@@ -624,7 +629,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         const top = stacked ? groupTop : groupTop + seriesIndex * barH * (1 - overlap / 100);
         const barOpacity =
           series.alpha !== undefined ? ` opacity="${series.alpha.toFixed(3)}"` : '';
-        body += `<rect x="${left.toFixed(2)}" y="${top.toFixed(2)}" width="${width.toFixed(2)}" height="${barH.toFixed(2)}" fill="${barFill((seriesIndex === 0 && (chart.pointColors?.[index] ?? chartPointColor(chart, index))) || series.color, value)}"${barOpacity}/>`;
+        body += `<rect x="${left.toFixed(2)}" y="${top.toFixed(2)}" width="${width.toFixed(2)}" height="${barH.toFixed(2)}" fill="${barFill((seriesIndex === 0 && (chart.pointColors?.[index] ?? chartPointColor(chart, index))) || series.color, value)}"${barOutline(series)}${barOpacity}/>`;
         const point = chart.pointLabels?.[index];
         if (point ? point.showValues === true : chart.showValues === true) {
           const raw = series.values[index] ?? 0;
@@ -762,7 +767,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       const height = Math.abs(end - start);
       const left = stacked ? groupLeft : groupLeft + seriesIndex * barW * (1 - overlap / 100);
       const barOpacity = series.alpha !== undefined ? ` opacity="${series.alpha.toFixed(3)}"` : '';
-      body += `<rect x="${left.toFixed(2)}" y="${Math.min(end, start).toFixed(2)}" width="${barW.toFixed(2)}" height="${height.toFixed(2)}" fill="${barFill((seriesIndex === 0 && (chart.pointColors?.[index] ?? chartPointColor(chart, index))) || series.color, value)}"${barOpacity}/>`;
+      body += `<rect x="${left.toFixed(2)}" y="${Math.min(end, start).toFixed(2)}" width="${barW.toFixed(2)}" height="${height.toFixed(2)}" fill="${barFill((seriesIndex === 0 && (chart.pointColors?.[index] ?? chartPointColor(chart, index))) || series.color, value)}"${barOutline(series)}${barOpacity}/>`;
       const point = chart.pointLabels?.[index];
       if (point ? point.showValues === true : chart.showValues === true) {
         const raw = series.values[index] ?? 0;
