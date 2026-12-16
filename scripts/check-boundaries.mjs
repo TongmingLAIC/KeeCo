@@ -116,6 +116,27 @@ export const KNOWN_VIOLATIONS = [
     owner: 'memory-plugin',
     reason:
       'Node host process spawns uv and propagates process.env to the child; service config itself stays in YAML'
+  },
+  {
+    // The external-agent discovery process manager spawns provider executables:
+    // it inherits the user environment and resolves cmd.exe through ComSpec so
+    // provider CLIs launch the way the user's shell would. No service config
+    // is read from the environment.
+    match:
+      'packages/plugins/src/modules/external-agents/executable-discovery.ts:0: yaml-config: services read YAML configuration, not environment variables',
+    owner: 'external-agents',
+    reason:
+      'discovery host spawns provider executables with process.env and ComSpec; no service configuration is read'
+  },
+  {
+    // Dev-only rcedit shim: resolving the Electron runtime binary is the
+    // script's whole purpose (stamping the dev taskbar identity). It is a
+    // maintainer tool, never shipped or imported by product code.
+    match:
+      'scripts/setup-dev-shell.mjs:51: desktop-boundary: Electron may only be imported from apps/desktop/src, not scripts/setup-dev-shell.mjs ("electron")',
+    owner: 'desktop',
+    reason:
+      'dev-shell setup resolves the electron binary path to stamp the dev executable identity; maintainer tooling only'
   }
 ];
 
