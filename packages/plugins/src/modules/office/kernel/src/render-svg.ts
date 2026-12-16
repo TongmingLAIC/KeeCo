@@ -442,6 +442,29 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         }
       }
     }
+    // Category-axis major tick marks: a stub at each category boundary. On a
+    // column chart they hang below the bottom axis; on a bar chart they jut left
+    // of the left axis. tickLblPos=none still leaves the ticks unless the marks
+    // themselves are none.
+    const categoryTickMark = chart.categoryTickMark ?? 'none';
+    if (showCategoryAxis && categoryTickMark !== 'none' && chart.categories.length) {
+      const count = chart.categories.length;
+      const out = categoryTickMark === 'out' || categoryTickMark === 'cross';
+      const into = categoryTickMark === 'in' || categoryTickMark === 'cross';
+      for (let index = 0; index <= count; index++) {
+        if (horizontal) {
+          const py = y + (index / count) * h;
+          const from = out ? x - 4 : x;
+          const to = into ? x + 4 : x;
+          body += `<line x1="${from.toFixed(2)}" y1="${py.toFixed(2)}" x2="${to.toFixed(2)}" y2="${py.toFixed(2)}" stroke="${categoryAxisStroke}" stroke-width="${categoryAxisStrokeWidth.toFixed(2)}"${categoryAxisDash}/>`;
+        } else {
+          const px = x + (index / count) * w;
+          const from = out ? y + h + 4 : y + h;
+          const to = into ? y + h - 4 : y + h;
+          body += `<line x1="${px.toFixed(2)}" y1="${from.toFixed(2)}" x2="${px.toFixed(2)}" y2="${to.toFixed(2)}" stroke="${categoryAxisStroke}" stroke-width="${categoryAxisStrokeWidth.toFixed(2)}"${categoryAxisDash}/>`;
+        }
+      }
+    }
     // A tick stub extends out from the axis line (out), into the plot (in) or
     // both ways (cross); majorTickMark=none draws none.
     const tickMark = chart.valueAxis?.majorTickMark ?? 'out';
