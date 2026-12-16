@@ -204,6 +204,8 @@ export interface DisplayChart {
     invertNegative?: boolean | undefined;
     /** c:ser/c:spPr/a:noFill: the series draws outline only, with no fill. */
     noFill?: boolean | undefined;
+    /** c:ser/c:dPt fills: per-point colours on this series, keyed by index. */
+    pointColors?: Record<number, string> | undefined;
     /** c:marker/c:symbol@val on this series; falls back to the chart-level symbol. */
     markerSymbol?: string | undefined;
     /** c:marker/c:size@val on this series, in points. */
@@ -713,6 +715,18 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
       const smooth = smoothNode
         ? !['0', 'false'].includes(attr(smoothNode, 'val') ?? '1')
         : undefined;
+      // c:dPt on this series colours individual points (keyed by idx). Reading
+      // only the first series' dPt dropped later series' point overrides.
+      const seriesPointColors: Record<number, string> = {};
+      for (const point of directChildren(series, NS.chart, 'dPt')) {
+        const pointIndex = directChildren(point, NS.chart, 'idx')[0];
+        const pointColor = colorValue(
+          elementsByNs(point, NS.drawing, 'solidFill')[0],
+          resolveColor
+        );
+        if (pointIndex && pointColor)
+          seriesPointColors[Number(attr(pointIndex, 'val'))] = pointColor;
+      }
       return {
         name: name.trim() || `系列 ${index + 1}`,
         values,
@@ -732,6 +746,7 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
         ...(negativeColor ? { negativeColor } : {}),
         ...(invertNegative !== undefined ? { invertNegative } : {}),
         ...(noFill ? { noFill: true } : {}),
+        ...(Object.keys(seriesPointColors).length ? { pointColors: seriesPointColors } : {}),
         ...(seriesMarkerSymbolName ? { markerSymbol: seriesMarkerSymbolName } : {}),
         ...(seriesMarkerSize !== undefined ? { markerSizePt: seriesMarkerSize } : {}),
         ...(seriesMarkerHidden ? { hideMarkers: true } : {}),
