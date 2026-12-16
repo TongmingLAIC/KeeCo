@@ -1,6 +1,7 @@
 import { attr, directChildren, elementsByNs, NS, type XmlElement } from './xml.js';
 
 export type ChartKind = 'bar' | 'column' | 'line' | 'pie' | 'area' | 'doughnut';
+export type ChartLegendPosition = 'bottom' | 'top' | 'left' | 'right' | 'topRight';
 
 export interface ChartTextStyle {
   fontSizePt?: number | undefined;
@@ -48,6 +49,9 @@ export interface DisplayChart {
   ink?: string | undefined;
   pointColors?: Record<number, string>;
   showLegend?: boolean;
+  /** c:legendPos: where the legend band sits. The renderer lays out the top and
+   *  bottom bands; left/right and the absent default keep the bottom band. */
+  legendPosition?: ChartLegendPosition | undefined;
   legendStyle?: ChartTextStyle | undefined;
   axisLabelStyle?: ChartTextStyle | undefined;
   categoryLabelStyle?: ChartTextStyle | undefined;
@@ -180,6 +184,26 @@ function varyColorsValue(host: XmlElement): boolean | undefined {
   const node = directChildren(host, NS.chart, 'varyColors')[0];
   if (!node) return undefined;
   return !['0', 'false'].includes(attr(node, 'val') ?? '1');
+}
+
+/** c:legend/c:legendPos: the legend band position; PowerPoint's default is
+ *  bottom. l/r/tr keep the bottom band in this renderer (left/right bands are
+ *  not laid out), so only t and b move the legend. */
+function legendPositionValue(legend: XmlElement): ChartLegendPosition {
+  const node = directChildren(legend, NS.chart, 'legendPos')[0];
+  const value = node ? attr(node, 'val') : undefined;
+  switch (value) {
+    case 't':
+      return 'top';
+    case 'l':
+      return 'left';
+    case 'r':
+      return 'right';
+    case 'tr':
+      return 'topRight';
+    default:
+      return 'bottom';
+  }
 }
 
 /** c:grouping, the series arrangement for bar/column/line/area charts. */
@@ -584,6 +608,7 @@ export function parseChart(
     pointColors,
     highlightCategory: emphasis ? categories[Number(attr(emphasis, 'val'))] : undefined,
     showLegend: elementsByNs(chartRoot, NS.chart, 'legend').length > 0,
+    legendPosition: legendNode ? legendPositionValue(legendNode) : undefined,
     background: props && resolveColor?.(directChildren(props, NS.drawing, 'solidFill')[0]),
     ink: chartTextStyle?.color,
     legendStyle,

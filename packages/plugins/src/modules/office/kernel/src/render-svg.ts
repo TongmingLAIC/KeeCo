@@ -220,7 +220,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       dataLabel: chart.dataLabelStyle,
       title: chart.titleStyle,
       legend: chart.legendStyle
-    }
+    },
+    chart.legendPosition
   );
   const x = item.x + geometry.left,
     y = item.y + geometry.top;
@@ -318,7 +319,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       `<text x="${(x + w / 2).toFixed(2)}" y="${(noticeY + 10).toFixed(2)}" text-anchor="middle" font-size="11" font-family="${escape(titleFont)}" fill="${titleColor}">${escape(affected)}</text>`;
   }
   geometry.legends.forEach((line, index) => {
-    body += `<text x="${item.x + item.width / 2}" y="${item.y + item.height - geometry.legends.length * geometry.legendLineHeight + index * geometry.legendLineHeight}" text-anchor="middle" font-size="${geometry.legendPx.toFixed(2)}" font-family="${escape(legendFont)}"${chartTextWeight(chart.legendStyle)} fill="${legendColor}">${escape(line)}</text>`;
+    body += `<text x="${item.x + item.width / 2}" y="${item.y + geometry.legendTop + index * geometry.legendLineHeight}" text-anchor="middle" font-size="${geometry.legendPx.toFixed(2)}" font-family="${escape(legendFont)}"${chartTextWeight(chart.legendStyle)} fill="${legendColor}">${escape(line)}</text>`;
   });
   // A deleted category axis drops both its line and its labels; tickLblPos=none
   // keeps the line but hides the labels, matching PowerPoint.
