@@ -2540,6 +2540,7 @@
   "保存工具范围不会授予调用权限。请在下方访问权限中授权。": "Saving the tool selection does not grant permission to call tools. Manage access permissions below.",
   "保存并启用持续推进后可开启目标。": "Save and enable continuation before starting a goal.",
   "保存并应用": "Save and apply",
+  "保存并切换": "Save and switch",
   "保存并配置授权": "Save and configure access",
   "保存应用配置？": "Save application configuration?",
   "保存批注": "Save comment",
