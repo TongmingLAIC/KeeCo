@@ -129,6 +129,8 @@ export interface DisplayChart {
   /** c:catAx/c:tickLblPos "high" / "low": draw the labels at the far end of the
    *  axis instead of next to it. */
   categoryLabelAtFarEnd?: boolean | undefined;
+  /** c:catAx/c:lblAlgn: category-label alignment within its slot (ctr default). */
+  categoryLabelAlign?: 'ctr' | 'l' | 'r' | undefined;
   /** c:catAx/c:tickLblSkip: label every nth category (2 = every other one). */
   categoryLabelSkip?: number | undefined;
   /** c:catAx/c:majorTickMark: a stub at each category boundary. */
@@ -958,6 +960,14 @@ export function parseChart(
   const categoryAxisLabelsVisible = categoryTickValue !== 'none';
   // tickLblPos "high"/"low" draws the category labels at the far end of the axis.
   const categoryLabelAtFarEnd = categoryTickValue === 'high' || categoryTickValue === 'low';
+  // c:catAx/c:lblAlgn aligns the category label within its slot.
+  const categoryLblAlgnNode =
+    categoryAxisNode && directChildren(categoryAxisNode, NS.chart, 'lblAlgn')[0];
+  const categoryLblAlgn = categoryLblAlgnNode ? attr(categoryLblAlgnNode, 'val') : undefined;
+  const categoryLabelAlign: 'ctr' | 'l' | 'r' | undefined =
+    categoryLblAlgn === 'l' || categoryLblAlgn === 'r' || categoryLblAlgn === 'ctr'
+      ? categoryLblAlgn
+      : undefined;
   // c:catAx/c:tickLblSkip val="n" labels every nth category (n=1 labels all).
   const categoryLabelSkipRaw = numberValue(
     categoryAxisNode && directChildren(categoryAxisNode, NS.chart, 'tickLblSkip')[0]
@@ -1089,6 +1099,7 @@ export function parseChart(
     categoryAxisVisible,
     categoryAxisLabelsVisible,
     ...(categoryLabelAtFarEnd ? { categoryLabelAtFarEnd } : {}),
+    ...(categoryLabelAlign ? { categoryLabelAlign } : {}),
     ...(categoryAxisNode ? { categoryTickMark: tickMarkValue(categoryAxisNode) } : {}),
     ...(categoryLabelSkip !== undefined ? { categoryLabelSkip } : {}),
     ...(categoryTickMarkSkip !== undefined ? { categoryTickMarkSkip } : {}),

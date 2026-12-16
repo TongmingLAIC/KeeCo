@@ -487,7 +487,15 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
               geometry.categoryBaseline +
               lineIndex * geometry.categoryLineHeight +
               (chart.kind === 'column' && anyValueLabels && min < 0 ? 14 : 0);
-        body += `<text x="${labelX.toFixed(2)}" y="${labelY.toFixed(2)}" text-anchor="${horizontal ? 'start' : 'middle'}" font-size="${geometry.categoryPx.toFixed(2)}" font-family="${escape(categoryFont)}"${chartTextWeight(chart.categoryLabelStyle)} fill="${categoryColor}">${escape(line)}</text>`;
+        // c:catAx/c:lblAlgn: ctr (default), l (start) or r (end) within the slot.
+        const anchor = horizontal
+          ? 'start'
+          : chart.categoryLabelAlign === 'l'
+            ? 'start'
+            : chart.categoryLabelAlign === 'r'
+              ? 'end'
+              : 'middle';
+        body += `<text x="${labelX.toFixed(2)}" y="${labelY.toFixed(2)}" text-anchor="${anchor}" font-size="${geometry.categoryPx.toFixed(2)}" font-family="${escape(categoryFont)}"${chartTextWeight(chart.categoryLabelStyle)} fill="${categoryColor}">${escape(line)}</text>`;
       });
     });
   if (axisScale) {
