@@ -329,6 +329,26 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         }
       }
     }
+    // A tick stub extends out from the axis line (out), into the plot (in) or
+    // both ways (cross); majorTickMark=none draws none.
+    const tickMark = chart.valueAxis?.majorTickMark ?? 'out';
+    const tickStroke = `stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"${axisDash}`;
+    const verticalTick = (px: number, py: number) => {
+      if (tickMark === 'none') return '';
+      const out = tickMark === 'out' || tickMark === 'cross';
+      const into = tickMark === 'in' || tickMark === 'cross';
+      const from = out ? px - 4 : px;
+      const to = into ? px + 4 : px;
+      return `<line x1="${from.toFixed(2)}" y1="${py.toFixed(2)}" x2="${to.toFixed(2)}" y2="${py.toFixed(2)}" ${tickStroke}/>`;
+    };
+    const horizontalTick = (px: number, py: number) => {
+      if (tickMark === 'none') return '';
+      const out = tickMark === 'out' || tickMark === 'cross';
+      const into = tickMark === 'in' || tickMark === 'cross';
+      const from = out ? py + 4 : py;
+      const to = into ? py - 4 : py;
+      return `<line x1="${px.toFixed(2)}" y1="${from.toFixed(2)}" x2="${px.toFixed(2)}" y2="${to.toFixed(2)}" ${tickStroke}/>`;
+    };
     for (const tick of axisScale.ticks) {
       if (horizontal) {
         const px = x + fraction(tick) * w;
@@ -336,7 +356,9 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           body += `<line x1="${px.toFixed(2)}" y1="${y.toFixed(2)}" x2="${px.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${gridStroke}" stroke-width="${gridStrokeWidth.toFixed(2)}"${gridDash}/>`;
         }
         if (chart.valueAxis?.visible !== false) {
-          body += `<line x1="${px.toFixed(2)}" y1="${(y + h).toFixed(2)}" x2="${px.toFixed(2)}" y2="${(y + h + 4).toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"${axisDash}/><text x="${px.toFixed(2)}" y="${(y + h + geometry.axisPx * 1.1).toFixed(2)}" text-anchor="middle" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick)}</text>`;
+          body +=
+            horizontalTick(px, y + h) +
+            `<text x="${px.toFixed(2)}" y="${(y + h + geometry.axisPx * 1.1).toFixed(2)}" text-anchor="middle" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick)}</text>`;
         }
       } else {
         const py = y + h * (1 - fraction(tick));
@@ -344,7 +366,9 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           body += `<line x1="${x.toFixed(2)}" y1="${py.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${py.toFixed(2)}" stroke="${gridStroke}" stroke-width="${gridStrokeWidth.toFixed(2)}"${gridDash}/>`;
         }
         if (chart.valueAxis?.visible !== false) {
-          body += `<line x1="${(x - 4).toFixed(2)}" y1="${py.toFixed(2)}" x2="${x.toFixed(2)}" y2="${py.toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"${axisDash}/><text x="${(x - geometry.axisGap).toFixed(2)}" y="${(py + geometry.axisPx * 0.35).toFixed(2)}" text-anchor="end" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick)}</text>`;
+          body +=
+            verticalTick(x, py) +
+            `<text x="${(x - geometry.axisGap).toFixed(2)}" y="${(py + geometry.axisPx * 0.35).toFixed(2)}" text-anchor="end" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick)}</text>`;
         }
       }
     }
