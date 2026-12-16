@@ -166,7 +166,15 @@ export function briefDocument(brief, chosen) {
   const articles = Array.isArray(brief.articles) ? brief.articles : [];
   if (!report || !Array.isArray(report.items) || !report.items.length) return undefined;
   const clean = (value) => (typeof value === 'string' ? value.trim() : '');
-  const clip = (value, max) => clean(value).slice(0, max);
+  const clip = (value, max) => {
+    const text = clean(value);
+    if (max <= 0 || text.length <= max) return max <= 0 ? '' : text;
+    // A cut between an emoji's pair is stored on the brief as U+FFFD.
+    let end = max;
+    const code = text.charCodeAt(end - 1);
+    if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+    return text.slice(0, end);
+  };
   const publicUrl = (value) => {
     try {
       const url = new URL(value);
