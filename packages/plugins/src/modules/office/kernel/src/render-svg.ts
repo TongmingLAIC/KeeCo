@@ -424,7 +424,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         body += `<polygon points="${(x + slot / 2).toFixed(2)},${zeroY.toFixed(2)} ${pointString} ${(x + w - slot / 2).toFixed(2)},${zeroY.toFixed(2)}" fill="${series.color}" opacity="0.35"/>`;
       }
       const seriesWidth = ((series.width ?? 2.5) * 4) / 3;
-      body += `<polyline points="${pointString}" fill="none" stroke="${series.color}" stroke-width="${seriesWidth.toFixed(2)}" stroke-linejoin="round" stroke-linecap="round"/>`;
+      const seriesDash = series.dash ? ` stroke-dasharray="${series.dash}"` : '';
+      body += `<polyline points="${pointString}" fill="none" stroke="${series.color}" stroke-width="${seriesWidth.toFixed(2)}"${seriesDash} stroke-linejoin="round" stroke-linecap="round"/>`;
       if (chart.kind === 'line' && chart.showMarkers !== false) {
         for (const point of points) {
           body += `<circle cx="${point.x.toFixed(2)}" cy="${point.y.toFixed(2)}" r="4" fill="${series.color}" stroke="${series.color}" stroke-width="1"/>`;
