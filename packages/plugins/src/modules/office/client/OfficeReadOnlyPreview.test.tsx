@@ -394,7 +394,6 @@ it('paints the document background behind the read-only Word body', async () => 
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,
     format: 'docx',
-    documentBackground: '#F2F2F2',
     result: {
       inspect: {
         documentBackground: '#F2F2F2',
@@ -979,7 +978,7 @@ it('lists only the visible worksheets in the read-only page picker', async () =>
     rowCount: 1,
     columnCount: 1,
     window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
-    cells: [{ cell: 'A1', value: name, calculation: '' }],
+    cells: [{ cell: 'A1', value: name, calculation: '' as const }],
     ...extra
   });
   vi.mocked(invokeOffice).mockResolvedValue({
