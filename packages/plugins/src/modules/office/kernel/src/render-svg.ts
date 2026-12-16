@@ -493,7 +493,9 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         const end = x + fraction(value) * w;
         const width = Math.abs(end - zeroX);
         const top = groupTop + seriesIndex * barH * (1 - overlap / 100);
-        body += `<rect x="${Math.min(end, zeroX).toFixed(2)}" y="${top.toFixed(2)}" width="${width.toFixed(2)}" height="${barH.toFixed(2)}" fill="${(seriesIndex === 0 && chart.pointColors?.[index]) || series.color}"/>`;
+        const barOpacity =
+          series.alpha !== undefined ? ` opacity="${series.alpha.toFixed(3)}"` : '';
+        body += `<rect x="${Math.min(end, zeroX).toFixed(2)}" y="${top.toFixed(2)}" width="${width.toFixed(2)}" height="${barH.toFixed(2)}" fill="${(seriesIndex === 0 && chart.pointColors?.[index]) || series.color}"${barOpacity}/>`;
         const point = chart.pointLabels?.[index];
         if (point ? point.showValues === true : chart.showValues === true) {
           body += valueLabel(
@@ -545,7 +547,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       const end = y + h * (1 - fraction(value));
       const height = Math.abs(end - zeroY);
       const left = groupLeft + seriesIndex * barW * (1 - overlap / 100);
-      body += `<rect x="${left.toFixed(2)}" y="${Math.min(end, zeroY).toFixed(2)}" width="${barW.toFixed(2)}" height="${height.toFixed(2)}" fill="${(seriesIndex === 0 && chart.pointColors?.[index]) || series.color}"/>`;
+      const barOpacity = series.alpha !== undefined ? ` opacity="${series.alpha.toFixed(3)}"` : '';
+      body += `<rect x="${left.toFixed(2)}" y="${Math.min(end, zeroY).toFixed(2)}" width="${barW.toFixed(2)}" height="${height.toFixed(2)}" fill="${(seriesIndex === 0 && chart.pointColors?.[index]) || series.color}"${barOpacity}/>`;
       const point = chart.pointLabels?.[index];
       if (point ? point.showValues === true : chart.showValues === true) {
         body += valueLabel(
