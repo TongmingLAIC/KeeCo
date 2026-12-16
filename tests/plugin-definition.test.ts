@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { pgPluginOwner, type PluginOwnerReader } from '@keeco/identity';
 import {
   parsePluginPackageMetadata,
   pluginOwnerKey,
@@ -66,5 +67,29 @@ describe('Bundle/Profile package contracts', () => {
       false
     );
     expect(pluginOwnerSchema.safeParse({ kind: 'account', id: 'acct:remote' }).success).toBe(true);
+  });
+
+  it('resolves the reserved bootstrap tenant as the enterprise plugin owner', async () => {
+    // Fresh web installs provision their bootstrap account into the reserved
+    // config-default tenant (runtime.tenantId, literal 'local'); this is the
+    // only sanctioned non-UUID owner id.
+    const reader: PluginOwnerReader = {
+      async query(sql, values) {
+        if (sql.includes('FROM identity_tenants') && values[0] === 'local')
+          return { rows: [{ kind: 'organization' }] };
+        return { rows: [] };
+      }
+    };
+    expect(await pgPluginOwner(reader, 'local')).toEqual({ kind: 'enterprise', id: 'local' });
+    expect(pluginOwnerKey({ kind: 'enterprise', id: 'local' })).toBe('enterprise:local');
+  });
+
+  it('keeps the reserved literal out of every other owner kind', () => {
+    for (const kind of ['local-owner', 'team', 'platform', 'account'] as const) {
+      expect(() => pluginOwnerSchema.parse({ kind, id: 'local' })).toThrow();
+    }
+    for (const id of ['localhost', 'LOCAL', 'tenant-x', '00000000-0000-4000-8000-000000000000']) {
+      expect(() => pluginOwnerSchema.parse({ kind: 'enterprise', id })).toThrow();
+    }
   });
 });
