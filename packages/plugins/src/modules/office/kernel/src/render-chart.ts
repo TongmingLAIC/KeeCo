@@ -127,6 +127,10 @@ export interface DisplayChart {
   plotAreaFill?: string | undefined;
   /** c:plotArea/c:spPr/a:ln: the plotting rectangle's outline colour. */
   plotAreaBorder?: string | undefined;
+  /** c:plotArea/c:spPr/a:ln@w: the plot-area outline width in points. */
+  plotAreaBorderWidth?: number | undefined;
+  /** c:plotArea/c:spPr/a:ln/a:prstDash: the plot-area outline dash pattern. */
+  plotAreaBorderDash?: string | undefined;
   gapWidth?: number | undefined;
   overlap?: number | undefined;
   borderColor?: string | undefined;
@@ -1049,6 +1053,8 @@ export function parseChart(
     roundedCorners,
     plotAreaFill: plotFill,
     plotAreaBorder: plotLine.color,
+    ...(plotLine.width ? { plotAreaBorderWidth: plotLine.width } : {}),
+    ...(plotLine.dash ? { plotAreaBorderDash: plotLine.dash } : {}),
     varyColors: varyColorsValue(host),
     grouping: groupingValue(host),
     gapWidth: numberValue(directChildren(host, NS.chart, 'gapWidth')[0]),
