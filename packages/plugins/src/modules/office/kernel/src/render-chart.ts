@@ -40,6 +40,10 @@ export interface DisplayChart {
   /** c:title/c:overlay val="1": the title floats over the plot, reserving no
    *  top band. */
   titleOverlay?: boolean | undefined;
+  /** c:title/c:spPr fill: the title's background box colour. */
+  titleFill?: string | undefined;
+  /** c:title/c:spPr/a:ln: the title box outline colour. */
+  titleBorder?: string | undefined;
   highlightCategory?: string | undefined;
   /** c:varyColors: colour each point from the palette instead of the series.
    *  Absent keeps each chart kind's default (bar/column no, pie/doughnut yes). */
@@ -780,6 +784,14 @@ export function parseChart(
   const titleOverlay = titleOverlayNode
     ? !['0', 'false'].includes(attr(titleOverlayNode, 'val') ?? '1')
     : undefined;
+  // c:title/c:spPr fills/outlines the title text box.
+  const titleProps = titleNode && directChildren(titleNode, NS.chart, 'spPr')[0];
+  const titleFill = colorValue(
+    titleProps && directChildren(titleProps, NS.drawing, 'solidFill')[0],
+    resolveColor
+  );
+  const titleLine = lineStyle(titleProps, resolveColor);
+  const titleBorder = titleLine.color;
   const dataLabels = parseDataLabels(host, firstSeries, resolveColor);
   const hasLabels =
     directChildren(host, NS.chart, 'dLbls').length > 0 ||
@@ -916,6 +928,8 @@ export function parseChart(
     title,
     titleStyle,
     ...(titleOverlay !== undefined ? { titleOverlay } : {}),
+    ...(titleFill ? { titleFill } : {}),
+    ...(titleBorder ? { titleBorder } : {}),
     blankMode: blankModeValue(chartRoot),
     invertIfNegative:
       kind === 'bar' || kind === 'column' ? invertIfNegativeValue(firstSeries) : undefined,
