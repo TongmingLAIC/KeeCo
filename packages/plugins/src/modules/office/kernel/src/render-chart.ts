@@ -167,8 +167,12 @@ export interface DisplayChart {
   categoriesReversed?: boolean | undefined;
   /** c:catAx/c:title: the category-axis caption, when present. */
   categoryAxisTitle?: string | undefined;
+  /** c:catAx/c:title/c:txPr/a:bodyPr@rot: caption rotation in degrees. */
+  categoryAxisTitleRotation?: number | undefined;
   /** c:valAx/c:title: the value-axis caption, when present. */
   valueAxisTitle?: string | undefined;
+  /** c:valAx/c:title/c:txPr/a:bodyPr@rot: caption rotation in degrees. */
+  valueAxisTitleRotation?: number | undefined;
   /** Names of the series whose value or category references broke (`#REF!`).
    * Their cached values are a historical snapshot only: the renderer skips
    * them and shows a data-source-deleted notice instead. */
@@ -912,6 +916,14 @@ export function parseChart(
     const node = axis && directChildren(axis, NS.chart, 'title')[0];
     return node ? xmlText(node).trim() || undefined : undefined;
   };
+  // c:title/c:txPr/a:bodyPr@rot rotates a caption (1/60000 degree, clockwise).
+  const axisTitleRotation = (axis: XmlElement | undefined): number | undefined => {
+    const title = axis && directChildren(axis, NS.chart, 'title')[0];
+    const bodyPr = title && elementsByNs(title, NS.drawing, 'bodyPr')[0];
+    const rot = bodyPr && attr(bodyPr, 'rot');
+    const value = rot !== undefined ? Number(rot) : NaN;
+    return Number.isFinite(value) ? value / 60000 : undefined;
+  };
   const axisScaling = valueAxisNode && directChildren(valueAxisNode, NS.chart, 'scaling')[0];
   const categoryScaling =
     categoryAxisNode && directChildren(categoryAxisNode, NS.chart, 'scaling')[0];
@@ -1057,7 +1069,13 @@ export function parseChart(
     categories: Array.from({ length: width }, (_, index) => categories[index] || `${index + 1}`),
     categoriesReversed: axisReversed(categoryScaling) || undefined,
     categoryAxisTitle: axisTitle(categoryAxisNode),
+    ...(axisTitleRotation(categoryAxisNode) !== undefined
+      ? { categoryAxisTitleRotation: axisTitleRotation(categoryAxisNode) }
+      : {}),
     valueAxisTitle: axisTitle(valueAxisNode),
+    ...(axisTitleRotation(valueAxisNode) !== undefined
+      ? { valueAxisTitleRotation: axisTitleRotation(valueAxisNode) }
+      : {}),
     titleSourceDeleted: titleBroken || undefined,
     deletedSources: series.some((item) => item.broken)
       ? series.filter((item) => item.broken).map((item) => item.name)
