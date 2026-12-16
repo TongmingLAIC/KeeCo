@@ -351,7 +351,9 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   if (chart.kind === 'pie' || chart.kind === 'doughnut') {
     const values = chart.series[0]?.values ?? [];
     const total = values.reduce((sum, value) => sum + Math.max(0, value), 0) || 1;
-    let angle = -Math.PI / 2;
+    // c:firstSliceAng rotates the first slice clockwise from 12 o'clock; the
+    // renderer's baseline start is 12 o'clock (-π/2).
+    let angle = -Math.PI / 2 + (((chart.firstSliceAngle ?? 0) % 360) * Math.PI) / 180;
     const cx = x + w / 2,
       cy = y + h / 2,
       r = Math.min(w, h) / 2 - 2;
