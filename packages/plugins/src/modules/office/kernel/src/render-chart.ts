@@ -70,6 +70,8 @@ export interface DisplayChart {
     broken?: boolean | undefined;
     color: string;
     width?: number | undefined;
+    /** Line dash pattern from a:ln/a:prstDash, when the series is dashed. */
+    dash?: string | undefined;
   }>;
 }
 
@@ -78,6 +80,20 @@ export interface DisplaySmartArt {
 }
 
 const PALETTE = ['#4F81BD', '#C0504D', '#9BBB59', '#8064A2', '#4BACC6', '#F79646'];
+
+/** a:prstDash presets mapped to an SVG stroke-dasharray, matching the shape
+ *  renderer's fixed gap sequences. */
+const CHART_DASH: Record<string, string> = {
+  dash: '4 3',
+  dot: '1 3',
+  sysDash: '3 1',
+  sysDot: '1 1',
+  sysDashDot: '3 1 1 1',
+  sysDashDotDot: '3 1 1 1 1 1',
+  lgDash: '8 3',
+  lgDashDot: '8 3 1 3',
+  lgDashDotDot: '8 3 1 3 1 3'
+};
 
 function xmlText(node: XmlElement | undefined): string {
   if (!node) return '';
@@ -268,6 +284,8 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
       const color =
         colorNode && attr(elementsByNs(colorNode, NS.drawing, 'srgbClr')[0] ?? colorNode, 'val');
       const width = line && attr(line, 'w');
+      const dashNode = line && directChildren(line, NS.drawing, 'prstDash')[0];
+      const dash = dashNode ? CHART_DASH[attr(dashNode, 'val') ?? ''] : undefined;
       return {
         name: name.trim() || `系列 ${index + 1}`,
         values,
@@ -277,7 +295,8 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
           (color && /^[0-9A-Fa-f]{6}$/.test(color)
             ? `#${color}`
             : PALETTE[index % PALETTE.length]!),
-        ...(width ? { width: Number(width) / 12700 } : {})
+        ...(width ? { width: Number(width) / 12700 } : {}),
+        ...(dash ? { dash } : {})
       };
     })
     .filter((series) => series.values.length > 0 || series.broken === true);
