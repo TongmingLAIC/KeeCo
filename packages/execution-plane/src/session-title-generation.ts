@@ -98,31 +98,7 @@ const titlePrompt = (lines: readonly string[], plugins: readonly string[]) =>
   `<conversation>\n${lines.join('\n\n')}\n</conversation>` +
   (plugins.length ? `\n<plugins>\n${plugins.join('\n')}\n</plugins>` : '');
 
-/** What a delivered document calls itself: its structured title, else the first heading of its copy. */
-export function deliveredDocumentHeadline(
-  document:
-    | {
-        readonly title: string;
-        readonly deck?: string | undefined;
-        readonly date?: string | undefined;
-      }
-    | undefined,
-  text: string
-): string {
-  if (document)
-    return [document.date, document.title + (document.deck ? `：${document.deck}` : '')]
-      .filter(Boolean)
-      .join(' ');
-  return (
-    /^#\s+(.+?)\s*$/m
-      .exec(text)?.[1]
-      ?.replace(/&amp;/g, '&')
-      .replace(/&lt;/g, '<')
-      .replace(/&gt;/g, '>')
-      .replace(/\\([\\#*_[\]~|])/g, '$1')
-      .trim() ?? ''
-  );
-}
+export { deliveredDocumentHeadline } from './document-headline.js';
 
 const excerpt = (text: string): string => {
   const runes = [...text.trim()];
