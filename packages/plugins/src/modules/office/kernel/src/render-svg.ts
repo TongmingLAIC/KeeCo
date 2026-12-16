@@ -132,6 +132,36 @@ function chartTextWeight(style: DisplayChart['axisLabelStyle']): string {
   return (style?.bold ? ' font-weight="700"' : '') + (style?.italic ? ' font-style="italic"' : '');
 }
 
+/** One line-chart marker glyph for a c:marker/c:symbol@val at (cx, cy).
+ *  `size` is the glyph diameter in px; unknown symbols fall back to a circle. */
+function markerShape(
+  symbol: string | undefined,
+  size: number,
+  cx: number,
+  cy: number,
+  color: string
+): string {
+  const r = Math.max(1, size / 2);
+  const stroke = `fill="${color}" stroke="${color}" stroke-width="1"`;
+  switch (symbol) {
+    case 'square':
+      return `<rect x="${(cx - r).toFixed(2)}" y="${(cy - r).toFixed(2)}" width="${(2 * r).toFixed(2)}" height="${(2 * r).toFixed(2)}" ${stroke}/>`;
+    case 'diamond':
+      return `<polygon points="${cx.toFixed(2)},${(cy - r).toFixed(2)} ${(cx + r).toFixed(2)},${cy.toFixed(2)} ${cx.toFixed(2)},${(cy + r).toFixed(2)} ${(cx - r).toFixed(2)},${cy.toFixed(2)}" ${stroke}/>`;
+    case 'triangle':
+      return `<polygon points="${cx.toFixed(2)},${(cy - r).toFixed(2)} ${(cx + r).toFixed(2)},${(cy + r).toFixed(2)} ${(cx - r).toFixed(2)},${(cy + r).toFixed(2)}" ${stroke}/>`;
+    case 'x':
+      return `<path d="M${(cx - r).toFixed(2)},${(cy - r).toFixed(2)}L${(cx + r).toFixed(2)},${(cy + r).toFixed(2)}M${(cx + r).toFixed(2)},${(cy - r).toFixed(2)}L${(cx - r).toFixed(2)},${(cy + r).toFixed(2)}" fill="none" stroke="${color}" stroke-width="1.5"/>`;
+    case 'star':
+    case 'plus':
+      return `<path d="M${cx.toFixed(2)},${(cy - r).toFixed(2)}V${(cy + r).toFixed(2)}M${(cx - r).toFixed(2)},${cy.toFixed(2)}H${(cx + r).toFixed(2)}" fill="none" stroke="${color}" stroke-width="1.5"/>`;
+    case 'dot':
+      return `<circle cx="${cx.toFixed(2)}" cy="${cy.toFixed(2)}" r="${Math.max(0.8, r * 0.5).toFixed(2)}" ${stroke}/>`;
+    default:
+      return `<circle cx="${cx.toFixed(2)}" cy="${cy.toFixed(2)}" r="${r.toFixed(2)}" ${stroke}/>`;
+  }
+}
+
 function renderChart(item: DisplayItem, chart: DisplayChart): string {
   const ink = chart.ink ?? '#272727';
   const axisScale =
@@ -427,8 +457,10 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       const seriesDash = series.dash ? ` stroke-dasharray="${series.dash}"` : '';
       body += `<polyline points="${pointString}" fill="none" stroke="${series.color}" stroke-width="${seriesWidth.toFixed(2)}"${seriesDash} stroke-linejoin="round" stroke-linecap="round"/>`;
       if (chart.kind === 'line' && chart.showMarkers !== false) {
+        // Default diameter 8px (the renderer's long-standing r=4 circle).
+        const markerSize = chart.markerSizePt !== undefined ? (chart.markerSizePt * 4) / 3 : 8;
         for (const point of points) {
-          body += `<circle cx="${point.x.toFixed(2)}" cy="${point.y.toFixed(2)}" r="4" fill="${series.color}" stroke="${series.color}" stroke-width="1"/>`;
+          body += markerShape(chart.markerSymbol, markerSize, point.x, point.y, series.color);
         }
       }
     });
