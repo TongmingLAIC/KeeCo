@@ -919,7 +919,7 @@ it('offers automatic model selection when the active plugin has a usable saved c
   const runtime = createApplicationUI();
   onTestFinished(() => runtime.dispose());
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const key = ['model-routing', 'owner-one'];
+  const key = ['model-routing', 'owner-one', 'choice'];
   const view = {
     settings: { mode: 'auto', candidates: ['candidate'] },
     defaultKey: 'default',
@@ -927,7 +927,8 @@ it('offers automatic model selection when the active plugin has a usable saved c
   };
   const unconfigured = { ...view, settings: { ...view.settings, candidates: [] } };
   vi.mocked(pluginApiQuery).mockResolvedValue(unconfigured);
-  const { result } = renderHook(() => useAutomaticModelChoice('owner-one'), {
+  const { result, rerender } = renderHook((open) => useAutomaticModelChoice('owner-one', open), {
+    initialProps: false,
     wrapper: ({ children }) => (
       <QueryClientProvider client={client}>
         <UISurfaceProvider value={runtime.registry}>{children}</UISurfaceProvider>
@@ -948,7 +949,14 @@ it('offers automatic model selection when the active plugin has a usable saved c
       ]
     })
   );
+  expect(pluginApiQuery).not.toHaveBeenCalled();
+  rerender(true);
   await waitFor(() => expect(client.getQueryData(key)).toEqual(unconfigured));
+  expect(pluginApiQuery).toHaveBeenCalledWith(
+    '/api/self/v1/models/routing',
+    expect.objectContaining({ query: { view: 'choice' } })
+  );
+  rerender(false);
   expect(result.current.mode).toBeUndefined();
   const variants = [
     [view, 'auto'],

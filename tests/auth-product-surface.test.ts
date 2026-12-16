@@ -40,7 +40,7 @@ it('projects Web capabilities only after resolving the authenticated principal',
     resolveSession: async (candidate) => (candidate === token ? { user, session, accountId } : null)
   });
   try {
-    for (const url of ['/api/v1/me', '/api/center/v1/me']) {
+    for (const url of ['/api/v1/me', '/api/center/v1/me', '/api/self/v1/profile']) {
       expect((await app.inject({ url })).statusCode).toBe(401);
       const response = await app.inject({
         url,

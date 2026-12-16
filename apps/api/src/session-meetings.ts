@@ -11,11 +11,13 @@ import { mountHostRoutes } from './host-routes.js';
 /** Authentication stays in the host; each call resolves the current plugin. */
 export function sessionMeetings(
   host: Pick<Host, 'principal'>,
-  resolve: () => MeetingService | undefined
+  resolve: (
+    request?: FastifyRequest
+  ) => MeetingService | undefined | Promise<MeetingService | undefined>
 ) {
   const resolveActor = (request: FastifyRequest): MeetingActor | null => host.principal(request);
-  const service = () => {
-    const current = resolve();
+  const service = async (request: FastifyRequest) => {
+    const current = await resolve(request);
     if (!current) throw new PluginUnavailableError('会议插件');
     return current;
   };
@@ -27,7 +29,7 @@ export function sessionMeetings(
           reply.header('cache-control', 'private, no-store');
           const actor = resolveActor(request);
           if (!actor) throw Object.assign(new Error('需要有效账号。'), { statusCode: 401 });
-          return service().overview(actor, request.query.after);
+          return (await service(request)).overview(actor, request.query.after);
         }
       );
       mountHostRoutes(app, meetingRoutes, {
@@ -35,11 +37,12 @@ export function sessionMeetings(
           const actor = resolveActor(request);
           if (!actor) throw Object.assign(new Error('需要有效账号。'), { statusCode: 401 });
           return {
-            catalog: (query) => service().catalog(actor, query),
-            get: (sessionId, history) => service().get(actor, sessionId, history),
+            catalog: async (query) => (await service(request)).catalog(actor, query),
+            get: async (sessionId, history) =>
+              (await service(request)).get(actor, sessionId, history),
             async command(sessionId, command) {
               try {
-                return await service().command(actor, sessionId, command);
+                return await (await service(request)).command(actor, sessionId, command);
               } catch (error) {
                 if (
                   error instanceof DocumentError &&
@@ -60,7 +63,7 @@ export function sessionMeetings(
         }
       });
     },
-    withAction<T>(
+    async withAction<T>(
       request: FastifyRequest,
       subjectId: string,
       selection: MeetingActionSelection,
@@ -71,16 +74,16 @@ export function sessionMeetings(
     ) {
       const actor = resolveActor(request);
       if (!actor) throw Object.assign(new Error('需要有效身份。'), { statusCode: 401 });
-      return service().withAction(actor, subjectId, selection, consume);
+      return (await service(request)).withAction(actor, subjectId, selection, consume);
     },
     async notices(actor: MeetingActor, sessionId: string) {
-      const current = resolve();
+      const current = await resolve();
       if (!current) return [];
       return current.notices(actor, sessionId);
     },
     async context(actor: MeetingActor, sessionId: string): Promise<readonly string[]> {
       // Optional plugin context must not become a dependency of ordinary chat.
-      const current = resolve();
+      const current = await resolve();
       if (!current) return [];
       try {
         return await current.context(actor, sessionId);

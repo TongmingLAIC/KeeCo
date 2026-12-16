@@ -9,7 +9,7 @@ import type { DesktopExternalAgentSetup } from './setup.js';
 export async function externalAgentConnectionAvailability(
   agent: ExternalAgentAvailability,
   accountId: string,
-  setup?: Pick<DesktopExternalAgentSetup, 'view' | 'check'>
+  setup?: Pick<DesktopExternalAgentSetup, 'view'>
 ): Promise<ExternalAgentAvailability> {
   const gatewayModel =
     setup &&
@@ -27,11 +27,7 @@ export async function externalAgentConnectionAvailability(
     agent.available &&
     !['deepseek-harness', 'openclaw', 'hermes-agent'].includes(agent.provider)
   ) {
-    let state = await setup.view(accountId, agent.provider);
-    if (state.authMode === 'local' && !['signed-in', 'configured'].includes(state.authentication))
-      state = await setup
-        .check(accountId, agent.provider)
-        .catch(() => setup.view(accountId, agent.provider));
+    const state = await setup.view(accountId, agent.provider);
     if (!['signed-in', 'configured'].includes(state.authentication))
       return {
         ...agent,

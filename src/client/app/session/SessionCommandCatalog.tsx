@@ -1,5 +1,5 @@
 import { authSubjectId } from '@keeco/shared/auth/subject';
-import type { ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { SessionCommandDefinition } from '@keeco/contracts';
 import { apiGet } from '@keeco/shared/api';
@@ -9,6 +9,11 @@ import { ComposerCommandCatalog } from '@keeco/components/advanced/ComposerComma
 
 export default function SessionCommandCatalog({ children }: { children: ReactNode }) {
   const { user, status } = useAuth();
+  const [consumers, setConsumers] = useState(0);
+  const request = useCallback(() => {
+    setConsumers((count) => count + 1);
+    return () => setConsumers((count) => count - 1);
+  }, []);
   const query = useQuery({
     queryKey: [
       ...queryKeys.sessionPluginCatalog.current,
@@ -23,6 +28,7 @@ export default function SessionCommandCatalog({ children }: { children: ReactNod
         }
       ),
     enabled:
+      consumers > 0 &&
       status === 'authenticated' &&
       Boolean(user) &&
       !user?.unavailableFeatures?.includes('sessionPluginCommands'),
@@ -32,6 +38,7 @@ export default function SessionCommandCatalog({ children }: { children: ReactNod
   });
   return (
     <ComposerCommandCatalog
+      request={request}
       commands={status === 'authenticated' && !query.isError ? (query.data?.commands ?? []) : []}
       reservedCommands={query.data?.reservedCommands ?? []}
     >

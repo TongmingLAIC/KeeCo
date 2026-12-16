@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiBaseUrl, apiQuery, apiRequest, apiResponse } from './client';
 import { getClientApp, setClientApp } from './clientApp';
 import { authApi } from './endpoints';
-import { MANAGEMENT_SESSION_EXPIRED, setManagementCredentialActive } from './credentialAudience';
+import {
+  beginManagementCredentialSelection,
+  MANAGEMENT_SESSION_EXPIRED,
+  setManagementCredentialActive
+} from './credentialAudience';
 import { ApiError } from './errors';
 import {
   clearSessionHint,
@@ -56,6 +60,69 @@ describe('apiRequest', () => {
     fetchMock.mockResolvedValueOnce(new Response('{}'));
     await authApi.me({ tolerate401: true });
     expect(fetchMock.mock.calls[0][0]).toBe('/api/center/v1/me');
+  });
+
+  it('waits for the logout cookie to clear before sending a new login', async () => {
+    const pending = pendingResponse();
+    fetchMock.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(new Response('{}'));
+    const logout = authApi.logout();
+    const login = authApi.login({ email: 'next@example.com', password: 'test', rememberMe: false });
+    await new Promise((done) => setTimeout(done, 0));
+    const beforeLogout = fetchMock.mock.calls.map(([path]) => path);
+    pending.resolve(new Response('{}'));
+    await Promise.all([logout, login]);
+    expect(beforeLogout).toEqual(['/api/center/v1/auth/logout']);
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
+      '/api/center/v1/auth/logout',
+      '/api/v1/auth/login'
+    ]);
+  });
+
+  it('releases a stalled logout and uses the same browser lock for credential changes', async () => {
+    vi.useFakeTimers();
+    const request = vi.fn((_key: string, action: () => Promise<Response>) => action());
+    vi.stubGlobal('navigator', { locks: { request } });
+    fetchMock
+      .mockImplementationOnce(() => new Promise(() => {}))
+      .mockResolvedValueOnce(new Response('{}'));
+    try {
+      const failed = expect(authApi.logout()).rejects.toMatchObject({ status: 0 });
+      await vi.advanceTimersByTimeAsync(15_000);
+      await failed;
+      expect(fetchMock.mock.calls[0][1].signal.aborted).toBe(true);
+      await authApi.feishuCallback({ authCode: 'test' });
+      expect(request.mock.calls.map(([key]) => key)).toEqual([
+        'keeco-session-cookie',
+        'keeco-session-cookie'
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('does not treat a missing tenant during confirmation as a lost account', async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response('', { status: 401 }))
+      .mockResolvedValueOnce(new Response('{"error":"tenant context required"}', { status: 401 }));
+    expect((await apiResponse('/api/v1/projects')).status).toBe(401);
+    expect(getSessionFlag()).toBe(true);
+  });
+
+  it('does not replay a local write after switching identities during recovery', async () => {
+    const pending = pendingResponse();
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response('', { status: 401, headers: { 'x-keeco-local-session': 'required' } })
+      )
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce(new Response('{}'));
+    const request = apiResponse('/api/v1/projects', { method: 'POST', body: {} });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    markSessionPresent();
+    pending.resolve(new Response('{}'));
+    expect((await request).status).toBe(401);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(getSessionFlag()).toBe(true);
   });
 
   it('bounds a stalled read, aborts its transport and allows a fresh retry', async () => {
@@ -539,7 +606,27 @@ describe('apiRequest', () => {
     expect(getSessionFlag()).toBe(true);
   });
 
-  it('challenges with expired when a hinted session receives a 401', async () => {
+  it.each([true, false])(
+    'confirms resource denials during bootstrap with hint %s',
+    async (hint) => {
+      markSessionAbsent();
+      if (!hint) clearSessionHint();
+      const challenge = vi.fn();
+      const stop = onAuthChallenge(challenge);
+      try {
+        fetchMock
+          .mockResolvedValueOnce(new Response('', { status: 401 }))
+          .mockResolvedValueOnce(new Response('{}'));
+        expect((await apiResponse('/api/v1/sessions')).status).toBe(401);
+        expect(fetchMock.mock.calls[1][0]).toBe('/api/center/v1/me');
+        expect(challenge).not.toHaveBeenCalled();
+      } finally {
+        stop();
+      }
+    }
+  );
+
+  it('challenges with expired when a hinted session is confirmed absent', async () => {
     const reasons: string[] = [];
     const stop = onAuthChallenge((reason) => reasons.push(reason));
     fetchMock.mockResolvedValueOnce(
@@ -547,8 +634,9 @@ describe('apiRequest', () => {
     );
 
     markSessionAbsent();
+    fetchMock.mockResolvedValueOnce(new Response('', { status: 401 }));
     await expect(apiQuery('/api/v1/sessions')).rejects.toMatchObject({ status: 401 });
-    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(reasons).toEqual(['expired']);
     expect(getSessionFlag()).toBe(false);
     stop();
@@ -563,8 +651,9 @@ describe('apiRequest', () => {
       new Response(JSON.stringify({ error: 'authentication required' }), { status: 401 })
     );
 
+    fetchMock.mockResolvedValueOnce(new Response('', { status: 401 }));
     await expect(apiQuery('/api/v1/sessions')).rejects.toMatchObject({ status: 401 });
-    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(reasons).toEqual(['missing']);
     stop();
   });
@@ -709,6 +798,30 @@ describe('management credential transport', () => {
     setManagementCredentialActive(false);
     vi.unstubAllGlobals();
   });
+  it.each(['account', 'grant'])(
+    'ignores an old management denial after changing %s',
+    async (change) => {
+      const pending = pendingResponse();
+      vi.stubGlobal('fetch', vi.fn().mockReturnValue(pending.promise));
+      beginManagementCredentialSelection('one');
+      const listener = vi.fn();
+      window.addEventListener(MANAGEMENT_SESSION_EXPIRED, listener);
+      try {
+        const request = apiResponse('/api/v1/users');
+        if (change === 'account') markSessionPresent();
+        else beginManagementCredentialSelection('two');
+        pending.resolve(
+          new Response('{"error":{"code":"management_session_required"}}', { status: 403 })
+        );
+        expect((await request).status).toBe(403);
+        expect(listener).not.toHaveBeenCalled();
+      } finally {
+        window.removeEventListener(MANAGEMENT_SESSION_EXPIRED, listener);
+        markSessionAbsent();
+        clearSessionHint();
+      }
+    }
+  );
   it('reports a rejected management credential without replaying the write', async () => {
     setManagementCredentialActive(true);
     const listener = vi.fn();

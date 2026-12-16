@@ -40,6 +40,9 @@ function temporaryDirectoryFailure(error: unknown) {
 const retryDirectory = {
   // A LAN peer may be reachable while the web view reports no Internet connection.
   networkMode: 'always' as const,
+  refetchOnWindowFocus: ({ state }: { state: { error: unknown } }) =>
+    !authorityRefused(state.error),
+  refetchOnReconnect: ({ state }: { state: { error: unknown } }) => !authorityRefused(state.error),
   retry: (attempt: number, error: unknown) =>
     attempt < 2 && !directoryTimeout(error) && temporaryDirectoryFailure(error),
   retryDelay: (attempt: number) => (attempt === 0 ? 500 : 1000)
@@ -47,7 +50,7 @@ const retryDirectory = {
 const pollDirectory =
   (interval: number) =>
   ({ state }: { state: { error: unknown } }) =>
-    directoryTimeout(state.error) ? false : interval;
+    directoryTimeout(state.error) || authorityRefused(state.error) ? false : interval;
 
 // Bound native bridge/network work while allowing independent devices to finish.
 let activeReads = 0;
@@ -105,8 +108,8 @@ export function usePeerSessionDirectory(
   const { user, status } = useAuth();
   const client = useQueryClient();
   const supported = useHostFeature('lanSessions');
-  const enabled =
-    supported && status === 'authenticated' && (!selectedOnly || Boolean(selectedDeviceId));
+  const available = supported && status === 'authenticated';
+  const enabled = available && (!selectedOnly || Boolean(selectedDeviceId));
   const identity = authSubjectId(user) ?? `${user?.tenantId}:${user?.id}`;
   const namespace = 'peer-session-navigation';
   const key = [namespace, identity];
@@ -243,6 +246,7 @@ export function usePeerSessionDirectory(
   }, [refresh, enabled, client, namespace, identity]);
   return {
     ...index,
+    available,
     enabled,
     isFetching: index.isFetching || reads.some((read) => read.isFetching),
     refreshingDevices: new Set(

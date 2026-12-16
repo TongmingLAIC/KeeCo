@@ -70,6 +70,8 @@ describe('personal-local project and authorization owners', () => {
     if (directory) await rm(directory, { recursive: true, force: true });
   });
   it('offers mounted personal plugins through the shared catalog and validates their composition', async () => {
+    await hostPluginBinding(runtime, 'monitor');
+    await hostPluginBinding(runtime, 'documents');
     const response = await get('/api/v1/session-plugins');
     expect(response.statusCode, response.body).toBe(200);
     const items = response.json().items;

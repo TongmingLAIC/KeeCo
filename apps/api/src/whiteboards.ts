@@ -11,7 +11,9 @@ import {
 
 export function mountWhiteboards(
   app: FastifyInstance,
-  resolve: () => WhiteboardService | undefined,
+  resolve: (
+    request: FastifyRequest
+  ) => WhiteboardService | undefined | Promise<WhiteboardService | undefined>,
   account: (request: FastifyRequest) => string | undefined,
   authorizeSession: (request: FastifyRequest, sessionId: string) => Promise<void>,
   share?: (
@@ -25,8 +27,8 @@ export function mountWhiteboards(
     if (!ownerId) throw boardError(401, '本机会话已失效。');
     return { ownerId, source: 'human' as const };
   };
-  const service = () => {
-    const s = resolve();
+  const service = async (request: FastifyRequest) => {
+    const s = await resolve(request);
     if (!s) throw new PluginUnavailableError('白板插件');
     return s;
   };
@@ -42,12 +44,15 @@ export function mountWhiteboards(
     }
     if (!valid) throw boardError(403, '需要有效应用来源。');
   };
-  app.get('/api/v1/whiteboards/capabilities', (request) => {
+  app.get('/api/v1/whiteboards/capabilities', async (request) => {
     actor(request);
-    return { available: Boolean(resolve()?.lifecycle.active) };
+    return { available: Boolean((await resolve(request))?.lifecycle.active) };
   });
-  app.get('/api/v1/whiteboards', (request) => service().list(actor(request)));
-  app.get('/api/v1/whiteboards/page', (request) => {
+  app.get('/api/v1/whiteboards', async (request) => {
+    const owner = actor(request);
+    return (await service(request)).list(owner);
+  });
+  app.get('/api/v1/whiteboards/page', async (request) => {
     const input = z
       .strictObject({
         limit: z.coerce.number().int().min(1).max(200).optional(),
@@ -55,7 +60,8 @@ export function mountWhiteboards(
       })
       .safeParse(request.query);
     if (!input.success) throw boardError(400, '白板分页参数无效。');
-    return service().listPage(actor(request), {
+    const owner = actor(request);
+    return (await service(request)).listPage(owner, {
       ...(input.data.limit === undefined ? {} : { limit: input.data.limit }),
       ...(input.data.cursor === undefined ? {} : { cursor: input.data.cursor })
     });
@@ -65,7 +71,7 @@ export function mountWhiteboards(
     const owner = actor(request);
     const backup = backupSchema.safeParse(request.body);
     if (!backup.success) throw boardError(400, '白板备份格式无效。');
-    return service().create(owner, backup.data.title, backup.data.objects);
+    return (await service(request)).create(owner, backup.data.title, backup.data.objects);
   });
   app.post('/api/v1/whiteboards', async (request) => {
     origin(request);
@@ -73,11 +79,13 @@ export function mountWhiteboards(
       .strictObject({ title: z.string().trim().min(1).max(160) })
       .safeParse(request.body);
     if (!input.success) throw boardError(400, '白板名称无效。');
-    return service().create(actor(request), input.data.title);
+    const owner = actor(request);
+    return (await service(request)).create(owner, input.data.title);
   });
-  app.get<{ Params: { id: string } }>('/api/v1/whiteboards/:id', (request) =>
-    service().read(actor(request), request.params.id)
-  );
+  app.get<{ Params: { id: string } }>('/api/v1/whiteboards/:id', async (request) => {
+    const owner = actor(request);
+    return (await service(request)).read(owner, request.params.id);
+  });
   const selected = z.strictObject({
     version: z.number().int().positive(),
     ids: z.array(entityId).max(2000),
@@ -86,8 +94,9 @@ export function mountWhiteboards(
   app.post<{ Params: { id: string } }>('/api/v1/whiteboards/:id/export', async (request) => {
     origin(request);
     const input = selected.parse(request.body);
-    return service().selection(
-      actor(request),
+    const owner = actor(request);
+    return (await service(request)).selection(
+      owner,
       request.params.id,
       input.version,
       input.ids,
@@ -102,6 +111,7 @@ export function mountWhiteboards(
     if (input.sessionId) await authorizeSession(request, input.sessionId);
     if (!share) throw boardError(503, '当前宿主暂不支持白板图片分享。');
     try {
+      await service(request);
       return await share(request, request.params.id, {
         version: input.version,
         ids: input.ids,
@@ -132,7 +142,7 @@ export function mountWhiteboards(
       const command = commandSchema.safeParse(request.body);
       if (!command.success) throw boardError(400, '白板操作参数无效。');
       if (command.data.action === 'scope') await authorizeSession(request, command.data.sessionId);
-      return service().command(owner, request.params.id, command.data);
+      return (await service(request)).command(owner, request.params.id, command.data);
     }
   );
 }

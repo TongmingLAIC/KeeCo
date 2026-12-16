@@ -1,4 +1,4 @@
-import { setHostPluginEnabled } from './helpers/host-plugin.js';
+import { hostPluginBinding, setHostPluginEnabled } from './helpers/host-plugin.js';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -69,23 +69,23 @@ it('requires an installed OS adapter, explicit domain permission and live OS aut
     const get = (url: string) => host!.app.inject({ url, headers });
     const post = (url: string, payload: object) =>
       host!.app.inject({ method: 'POST', url, headers, payload });
-    const items = (await get('/api/v1/standard-plugins/installations')).json();
-    const calendar = items.find(
-      (row: { revision: { packageKey: string } }) =>
-        row.revision.packageKey === '@keeco/plugins/calendar'
-    );
-    const id = calendar.installation.id;
+    const install = await post('/api/v1/standard-plugins/builtins/calendar/install', {});
+    expect(install.statusCode, install.body).toBe(200);
+    const { id, controlVersion, observedState } = install.json();
+    expect(observedState).toBe('installed_disabled');
     const base = `/api/v1/standard-plugins/installations/${id}`;
     expect(prompts).toBe(0);
     const invoke = (payload: object) =>
       post(`/api/v1/plugins/installations/${id}/system-calendar`, payload);
     if (process.platform !== 'darwin') {
-      expect(calendar.installation.observedState).toBe('installed_disabled');
       expect((await invoke({ action: 'authorize' })).statusCode).toBe(503);
       expect(prompts).toBe(0);
       return;
     }
-    expect(calendar.installation.observedState).toBe('active');
+    const { installationId: agendaId } = await hostPluginBinding(host, 'agenda');
+    const enabled = await post(`${base}/enable`, { expectedControlVersion: controlVersion });
+    expect(enabled.statusCode, enabled.body).toBe(200);
+    expect(enabled.json().observedState).toBe('active');
     expect((await invoke({ action: 'status' })).json()).toEqual({ permission: 'unavailable' });
     expect((await invoke({ action: 'list' })).json()).toEqual({
       error: { code: 'system_calendar_unavailable' }
@@ -93,10 +93,6 @@ it('requires an installed OS adapter, explicit domain permission and live OS aut
     expect(prompts).toBe(0);
     permission = 'not-determined';
     expect((await invoke({ action: 'status' })).json()).toEqual({ permission: 'not-determined' });
-    const agendaId = items.find(
-      (row: { revision: { packageKey: string } }) =>
-        row.revision.packageKey === '@keeco/plugins/agenda'
-    ).installation.id;
     const setPolicy = (mode: 'allow' | 'deny') =>
       setHostPluginEnabled(host!, agendaId, mode === 'allow');
     await setPolicy('deny');

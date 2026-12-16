@@ -1,4 +1,4 @@
-import { App } from 'antd';
+import { App, ConfigProvider } from 'antd';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -46,16 +46,22 @@ function ChallengeProbe() {
   );
 }
 
-function renderChallenge(path = '/') {
-  return render(
+function challengeTree(path = '/') {
+  return (
     <MemoryRouter initialEntries={[path]}>
-      <App>
-        <AuthChallengeProvider>
-          <ChallengeProbe />
-        </AuthChallengeProvider>
-      </App>
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <App>
+          <AuthChallengeProvider>
+            <ChallengeProbe />
+          </AuthChallengeProvider>
+        </App>
+      </ConfigProvider>
     </MemoryRouter>
   );
+}
+
+function renderChallenge(path = '/') {
+  return render(challengeTree(path));
 }
 
 describe('AuthChallengeProvider', () => {
@@ -93,6 +99,17 @@ describe('AuthChallengeProvider', () => {
     });
 
     expect(await screen.findByRole('dialog', { name: '登录' })).toBeTruthy();
+  });
+
+  it('retires an open expiry warning when a sibling restores the login', async () => {
+    const view = renderChallenge();
+    act(() => requestAuthChallenge('expired'));
+    await screen.findByRole('dialog', { name: '登录已过期' });
+    authMock.status = 'authenticated';
+    authMock.user = { id: 'new', name: 'New user' };
+    view.rerender(challengeTree());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByText('登录框')).toBeNull();
   });
 
   it('does not stack the login dialog on an expiry prompt from a later missing challenge', async () => {

@@ -132,9 +132,9 @@ async function lifecycle(world: World) {
       };
     };
     const { headers, request } = await api();
-    const { packages, builtins } = (await request('/api/v1/standard-plugins/packages')).json();
+    const { builtins } = (await request('/api/v1/standard-plugins/packages')).json();
     expect(
-      packages.filter((row: { hostKey?: string }) => row.hostKey === 'appweave')
+      builtins.filter((row: { hostKey?: string }) => row.hostKey === 'appweave')
     ).toMatchObject([
       {
         name: { 'zh-CN': '灵玑织语', en: 'Linkee AppWeave' },

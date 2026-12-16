@@ -345,6 +345,7 @@ vi.mock('@keeco/shared/api', async (importOriginal) => {
 });
 vi.mock('@keeco/components/advanced/ComposerCommandCatalog', () => ({
   useComposerCommandCatalog: () => commandCatalog.current,
+  useCommandCatalogDemand: () => {},
   useReservedComposerCommands: () => []
 }));
 vi.mock('@keeco/components/advanced/AgentInputComposer', () => ({

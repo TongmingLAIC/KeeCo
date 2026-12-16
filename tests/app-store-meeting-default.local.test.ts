@@ -46,6 +46,8 @@ it.each(['desktop', 'mobile'] as const)(
       const get = (url: string) => host.app.inject({ url, headers });
       const post = (url: string, payload: object) =>
         host.app.inject({ method: 'POST', url, headers, payload });
+      const first = await get('/api/v1/meetings');
+      expect(first.statusCode, first.body).toBe(200);
       const item = await hostPluginBinding(host, 'meeting');
       const path = `/api/v1/plugins/installations/${item.installationId}/permissions`;
       const permissions = await get(path);

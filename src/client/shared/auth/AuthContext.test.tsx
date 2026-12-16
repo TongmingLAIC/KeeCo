@@ -5,7 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { authApi } from '../api/endpoints';
 import { ApiError } from '../api/errors';
 import { setClientApp } from '../api/clientApp';
-import { clearSessionHint, markSessionAbsent, markSessionPresent } from '../api/session';
+import {
+  clearSessionHint,
+  getSessionFlag,
+  markSessionAbsent,
+  markSessionPresent
+} from '../api/session';
 import { queryKeys } from '../hooks/queryKeys';
 import { AuthProvider } from '@keeco/components/advanced/auth/AuthProvider';
 import { useAuth } from './useCurrentUser';
@@ -73,6 +78,129 @@ afterEach(() => {
 });
 
 describe('AuthProvider', () => {
+  it('replaces an active identity and clears account data on sibling activation', async () => {
+    const first = authUserResponse();
+    const second = { ...first, id: 'user-2', email: 'second@example.com' };
+    const me = vi.spyOn(authApi, 'meCenter').mockResolvedValueOnce(first).mockResolvedValue(second);
+    const client = new QueryClient();
+    client.setQueryData(['private'], 'first account');
+    const peer = new BroadcastChannel('keeco-session-presence');
+    try {
+      render(
+        <QueryClientProvider client={client}>
+          <AuthProvider>
+            <AuthStateProbe />
+          </AuthProvider>
+        </QueryClientProvider>
+      );
+      await screen.findByText('authenticated:admin@example.com');
+      peer.postMessage(true);
+      await screen.findByText('authenticated:second@example.com');
+      expect(me).toHaveBeenCalledTimes(2);
+      expect(client.getQueryData(['private'])).toBeUndefined();
+      client.setQueryData(['private'], 'second account');
+      me.mockRejectedValueOnce(new ApiError(503, 'temporarily unavailable'));
+      peer.postMessage('expired');
+      await waitFor(() => expect(me).toHaveBeenCalledTimes(3));
+      await screen.findByText('authenticated:second@example.com');
+      expect(client.getQueryData(['private'])).toBe('second account');
+      peer.postMessage(false);
+      await screen.findByText('unauthenticated:none');
+      expect(getSessionFlag()).toBe(false);
+      peer.postMessage(true);
+      await screen.findByText('authenticated:second@example.com');
+      expect(me).toHaveBeenCalledTimes(4);
+    } finally {
+      peer.close();
+      client.clear();
+    }
+  });
+
+  it('keeps the active identity when a bootstrap prerequisite returns 401', async () => {
+    vi.spyOn(authApi, 'meCenter').mockResolvedValue(authUserResponse());
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <AuthProvider>
+          <AuthStateProbe />
+        </AuthProvider>
+      </QueryClientProvider>
+    );
+    await screen.findByText('authenticated:admin@example.com');
+    vi.mocked(authApi.getAuthMode).mockRejectedValue(new ApiError(401, 'mode unavailable'));
+    await act(async () => {
+      await client.refetchQueries({ queryKey: queryKeys.auth.me });
+    });
+    await waitFor(() => expect(client.getQueryState(queryKeys.auth.me)?.status).toBe('error'));
+    expect(getSessionFlag()).toBe(true);
+    expect(screen.getByText('authenticated:admin@example.com')).toBeTruthy();
+    client.clear();
+  });
+
+  it('ignores activation completed after an explicit logout', async () => {
+    let resolve!: (result: { activeSurface: 'app' }) => void;
+    vi.spyOn(authApi, 'activate').mockImplementation(
+      () =>
+        new Promise((done) => {
+          resolve = done;
+        })
+    );
+    vi.spyOn(authApi, 'logout').mockResolvedValue(undefined);
+    const me = vi.spyOn(authApi, 'meCenter').mockResolvedValue(authUserResponse());
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <AuthProvider>
+          <AuthStateProbe />
+          <ActivationProbe />
+          <LogoutProbe />
+        </AuthProvider>
+      </QueryClientProvider>
+    );
+    await screen.findByText('authenticated:admin@example.com');
+    fireEvent.click(screen.getByRole('button', { name: 'activate' }));
+    await waitFor(() => expect(authApi.activate).toHaveBeenCalledOnce());
+    fireEvent.click(screen.getByRole('button', { name: 'logout' }));
+    await act(async () => resolve({ activeSurface: 'app' }));
+    expect(getSessionFlag()).toBe(false);
+    expect(me).toHaveBeenCalledOnce();
+    expect(screen.getByText('unauthenticated:none')).toBeTruthy();
+    client.clear();
+  });
+
+  it('does not publish an old login if the user signs out during identity confirmation', async () => {
+    let confirm!: (me: ReturnType<typeof authUserResponse>) => void;
+    vi.spyOn(authApi, 'activate').mockResolvedValue({ activeSurface: 'app' });
+    vi.spyOn(authApi, 'logout').mockResolvedValue(undefined);
+    const me = vi
+      .spyOn(authApi, 'meCenter')
+      .mockResolvedValueOnce(authUserResponse())
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          confirm = resolve;
+        })
+      );
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <AuthProvider>
+          <AuthStateProbe />
+          <ActivationProbe />
+          <LogoutProbe />
+        </AuthProvider>
+      </QueryClientProvider>
+    );
+    await screen.findByText('authenticated:admin@example.com');
+    fireEvent.click(screen.getByRole('button', { name: 'activate' }));
+    await waitFor(() => expect(me).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole('button', { name: 'logout' }));
+    await act(async () => confirm(authUserResponse()));
+    expect(getSessionFlag()).toBe(false);
+    expect(screen.getByText('unauthenticated:none')).toBeTruthy();
+    expect(screen.queryByText('resolved:app')).toBeNull();
+    client.clear();
+  });
+
   it('recovers initial identity after a 503 without prompting for another password', async () => {
     const me = vi
       .spyOn(authApi, 'meCenter')

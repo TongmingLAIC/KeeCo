@@ -431,7 +431,6 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
     }
   }
   registerAuthRoutes(app, {
-    initializeAccount: async (owner) => d.residentAgents?.initialize(owner),
     unavailableFeatures: () => unavailableHostFeatures(app),
     // §6 GET /api/v1/me 附带统一主体视图（PrincipalView）。
     unifiedPrincipalView: async (request: FastifyRequest) => {
@@ -617,10 +616,22 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
             : null;
         }
       );
-    d.resolveCommunity = async (request) => {
+    d.resolveCommunity = async (request, mode) => {
       const actor = await pluginActor(request);
       if (!actor) throw new CommunityError(401, '请先登录 KeeCo。');
       try {
+        const proof = request.sessionPrincipal?.accountAuthentication;
+        if (
+          mode !== 'installed' &&
+          proof?.kind === 'account-session' &&
+          request.headers['x-keeco-credential-audience'] !== 'management' &&
+          !managementRequestContext.getStore()?.scope &&
+          d.nativePluginAdmission
+        ) {
+          const owner = await pgAccountPluginContext(pool!, proof.accountId);
+          if (owner?.tenantId === actor.tenantId && owner.userId === actor.subjectId)
+            await d.nativePluginAdmission.resolve(proof, 'linkee-community');
+        }
         await captureAccountPlugin('linkee-community', {
           tenantId: actor.tenantId,
           userId: actor.subjectId
@@ -691,16 +702,15 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
       builtins: [
         linkeeMemOffer,
         ...shippedSkillOffers,
-        ...[
-          ...accountBundles,
-          ...nativeBundles.filter(
-            (bundle) =>
-              bundle.supply.packageKey === starmapPackage ||
-              bundle.supply.packageKey === monitorPackage ||
-              bundle.supply.packageKey === '@keeco/plugins/permission-control' ||
-              bundle.supply.packageKey === '@keeco/plugins/model-routing'
-          )
-        ].map((bundle) => ({
+        ...[...accountBundles, ...nativeBundles].map((bundle) => ({
+          personalOnly:
+            nativeBundles.includes(bundle) &&
+            ![
+              starmapPackage,
+              monitorPackage,
+              '@keeco/plugins/permission-control',
+              '@keeco/plugins/model-routing'
+            ].includes(bundle.supply.packageKey),
           key: bundle.supply.packageKey.slice('@keeco/plugins/'.length),
           bundle,
           presentation: async (actor: StandardActor) =>

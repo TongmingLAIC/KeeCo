@@ -3,6 +3,7 @@ import {
   assetLocalization,
   localizedAsset,
   localizedAssetTags,
+  parseLeadingSessionCommand,
   pluginReleaseIcons
 } from '@keeco/contracts';
 import { localizedAssetField } from '@keeco/contracts';
@@ -278,13 +279,11 @@ export class SessionCommandPlugins implements StandardResourceOwner {
       this.mounts.delete(context.acquisitionKey);
     }
   }
-  /** Seed each account once. Existing disabled/revoked installations are never re-enabled.
-   * Returns the account's installation rows so callers reuse the listing that seeding already read. */
-  async ensure(actor: StandardActor): Promise<Row[]> {
-    const key = JSON.stringify([actor.tenantId, actor.subjectKind, actor.subjectId]);
+  async ensure(actor: StandardActor, id: string): Promise<Row[]> {
+    const key = JSON.stringify([actor.tenantId, actor.subjectKind, actor.subjectId, id]);
     const existing = this.preparing.get(key);
     if (existing) return existing;
-    const pending = this.seed(actor);
+    const pending = this.seed(actor, id);
     this.preparing.set(key, pending);
     try {
       return await pending;
@@ -292,11 +291,12 @@ export class SessionCommandPlugins implements StandardResourceOwner {
       this.preparing.delete(key);
     }
   }
-  private async seed(actor: StandardActor): Promise<Row[]> {
+  private async seed(actor: StandardActor, id: string): Promise<Row[]> {
     const service = this.platform();
     const rows = await service.listInstallations(actor);
     const missing = commands.filter(
-      ({ current }) =>
+      ({ current, definition }) =>
+        definition.id === id &&
         !rows.some(
           (row) =>
             row.revision.packageKey === current.packageKey &&
@@ -336,8 +336,8 @@ export class SessionCommandPlugins implements StandardResourceOwner {
     }
     return service.listInstallations(actor);
   }
-  private async rows(actor: StandardActor) {
-    return (await this.ensure(actor)).filter(
+  private activeRows(actor: StandardActor, rows: Row[]) {
+    return rows.filter(
       (row) =>
         row.installation.scopeKind === 'user' &&
         row.installation.scopeId === actor.subjectId &&
@@ -359,18 +359,26 @@ export class SessionCommandPlugins implements StandardResourceOwner {
     );
   }
   async list(actor: StandardActor) {
+    const rows = await this.platform().listInstallations(actor, 'session-command');
     const result: SessionCommandDefinition[] = [];
-    for (const row of await this.rows(actor)) {
+    // Missing defaults are declarations. Even a disabled or removed row overrides the default.
+    for (const { definition, current, display } of commands) {
+      if (
+        !rows.some(
+          ({ installation, revision }) =>
+            revision.packageKey === current.packageKey &&
+            installation.scopeKind === 'user' &&
+            installation.scopeId === actor.subjectId
+        )
+      )
+        result.push({ ...definition, icon: display.icon });
+    }
+    for (const row of this.activeRows(actor, rows)) {
       try {
-        const context = await this.context(actor, row);
-        await this.acquire(context);
-        const mounted = await this.mounts.get(context.acquisitionKey);
-        if (!mounted) throw unavailable();
+        const definition = this.definition(await this.context(actor, row));
         const icon =
           pluginReleaseIcons(row.revision).root ?? shippedSessionCommand(row.revision)?.icon;
-        result.push(
-          ...mounted.host.registry.list().map((command) => (icon ? { ...command, icon } : command))
-        );
+        result.push(icon ? { ...definition, icon } : definition);
       } catch (error) {
         if (!(error instanceof StandardPluginError)) throw error;
       }
@@ -405,13 +413,16 @@ export class SessionCommandPlugins implements StandardResourceOwner {
     }
     return sessionCommandDefinitions.flatMap((d) => result.filter((r) => r.id === d.id));
   }
-  /** Enabled commands without mounting a plugin: enough to route a leading command. */
-  async enabled(actor: StandardActor) {
+  async enabled(actor: StandardActor, text: string) {
+    const selected = commands.find(({ definition }) =>
+      parseLeadingSessionCommand(text, [definition])
+    );
+    if (!selected) return [];
     try {
-      const rows = await this.rows(actor);
-      return sessionCommandDefinitions.filter((definition) =>
-        rows.some((row) => row.revision.components.some((c) => c.name === definition.id))
-      );
+      const rows = this.activeRows(actor, await this.ensure(actor, selected.definition.id));
+      const row = rows.find(({ revision }) => revision.packageKey === selected.current.packageKey);
+      if (!row) return [];
+      return [this.definition(await this.context(actor, row))];
     } catch (error) {
       if (!(error instanceof StandardPluginError)) throw error;
       return [];
@@ -423,7 +434,8 @@ export class SessionCommandPlugins implements StandardResourceOwner {
       subjectId: input.userId,
       subjectKind: 'user'
     };
-    const row = (await this.rows(actor)).find((r) =>
+    if (!commands.some(({ definition }) => definition.id === id)) throw unavailable();
+    const row = this.activeRows(actor, await this.ensure(actor, id)).find((r) =>
       r.revision.components.some((c) => c.name === id)
     );
     if (!row) throw unavailable();

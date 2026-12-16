@@ -57,7 +57,7 @@ type ApplicationRunStore = Pick<RunStore, 'getRun' | 'revalidateSessionRun'> & {
 };
 type ApplicationPolicy = {
   ownerId: string;
-  itemId: string;
+  itemId: string | undefined;
   domain?: keyof typeof applicationDomains;
 };
 export interface ApplicationPermissionScope {
@@ -243,7 +243,7 @@ export class ApplicationPermissionDeclarations {
     const policy = this.policies().find(
       (p) => (p.domain ?? 'agenda') === applicationDomain(capability)
     );
-    return policy ? `application:${policy.itemId}` : undefined;
+    return policy?.itemId ? `application:${policy.itemId}` : undefined;
   }
   private policies(): readonly ApplicationPolicy[] {
     return this.policy

@@ -176,37 +176,38 @@ export async function openLocalSkills(options: {
     ).rows[0];
     return row ? Number(row['revision']) : null;
   };
-  const ensureCatalog = async (tenantId: string) => {
+  const ensureCatalog = async (tenantId: string, active: ReadonlySet<string>) => {
     await coding.ctx.codingSkills.ensure(tenantId);
     await automation.ctx.automationSkills.ensure(tenantId);
-    await options.prepareMeetingSkills(tenantId);
-    await options.prepareOfficeSkills?.(tenantId);
+    if (active.has('@keeco/plugins/meeting')) await options.prepareMeetingSkills(tenantId);
+    if (active.has('@keeco/plugins/documents')) await options.prepareOfficeSkills?.(tenantId);
   };
-  const prepareCatalog = async (tenantId: string) => {
-    const inFlight = preparingCatalog.get(tenantId);
+  const prepareCatalog = async (tenantId: string, active: ReadonlySet<string>) => {
+    const key = JSON.stringify([tenantId, ...[...active].sort()]);
+    const inFlight = preparingCatalog.get(key);
     if (inFlight) return inFlight;
     const initial = await skillStoreRevision(tenantId);
-    if (initial !== null && preparedRevisions.get(tenantId) === initial) return;
-    const existing = preparingCatalog.get(tenantId);
+    if (initial !== null && preparedRevisions.get(key) === initial) return;
+    const existing = preparingCatalog.get(key);
     if (existing) return existing;
     const pending = (async () => {
       for (let pass = 0; pass < 2; pass += 1) {
         const before = await skillStoreRevision(tenantId);
-        if (before !== null && preparedRevisions.get(tenantId) === before) return;
-        await ensureCatalog(tenantId);
+        if (before !== null && preparedRevisions.get(key) === before) return;
+        await ensureCatalog(tenantId, active);
         const after = await skillStoreRevision(tenantId);
         if (after === null) return;
         if (before !== null && after === before) {
-          preparedRevisions.set(tenantId, after);
+          preparedRevisions.set(key, after);
           return;
         }
       }
     })();
-    preparingCatalog.set(tenantId, pending);
+    preparingCatalog.set(key, pending);
     try {
       await pending;
     } finally {
-      if (preparingCatalog.get(tenantId) === pending) preparingCatalog.delete(tenantId);
+      if (preparingCatalog.get(key) === pending) preparingCatalog.delete(key);
     }
   };
   const localFiles = options.directory
@@ -275,7 +276,6 @@ export async function openLocalSkills(options: {
     hubClient,
     target,
     async listInstalled(actor: import('./app-core.js').LocalActor, metadataOnly = false) {
-      await prepareCatalog(actor.tenantId);
       return installedSkillCatalog(
         { ...catalogOptions, metadataOnly },
         actor,

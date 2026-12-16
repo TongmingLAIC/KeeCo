@@ -58,7 +58,7 @@ import { mobileSocketDialer } from './socket-platform.js';
 import { openTrustedSpeech } from './trusted-speech-entries.js';
 import { openTrustedAttachments } from './trusted-attachment-entries.js';
 import { openTrustedPeers } from './trusted-peer-entries.js';
-import { openTrustedMeetings } from './trusted-meeting-entries.js';
+import { registerTrustedMeetings } from './trusted-meeting-entries.js';
 /**
  * Trusted-bundle entry point (phase 3, 2026-10-22; ABI pinned in
  * apps/mobile/TRUSTED-ABI.md). Bundled CLOSED by
@@ -240,7 +240,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
     let deviceExecution: Awaited<ReturnType<typeof openTrustedDeviceExecution>> | undefined;
     let office: Awaited<ReturnType<typeof openTrustedOffice>> | undefined;
     let memory: Awaited<ReturnType<typeof openTrustedMemory>> | undefined;
-    let meetings: Awaited<ReturnType<typeof openTrustedMeetings>> | undefined;
+    let meetings: Awaited<ReturnType<typeof registerTrustedMeetings>> | undefined;
     let speech: Awaited<ReturnType<typeof openTrustedSpeech>> | undefined;
     let device: ReturnType<typeof openTrustedDevice> | undefined;
     let attachments: Awaited<ReturnType<typeof openTrustedAttachments>> | undefined;
@@ -786,6 +786,9 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                   return {
                     snapshot: uiSnapshot,
                     async host(bindings) {
+                      const available = await pluginRegistry
+                        ?.uiAvailability()
+                        .catch(() => undefined);
                       for (const binding of bindings) {
                         if (!binding.active) continue;
                         const domain =
@@ -796,10 +799,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                               : binding.pluginKey === starmapProjection.key
                                 ? 'starmap'
                                 : null;
-                        if (!domain || !pluginRegistry) continue;
-                        try {
-                          await (await pluginRegistry.retain(domain)).check();
-                        } catch {
+                        if (domain && !available?.(domain)) {
                           binding.active = false;
                           binding.generation = null;
                         }
@@ -994,7 +994,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
             });
             for (const [name, handler] of resultTransfers.entries) entries.set(name, handler);
             if (businessComposition && pluginRegistry?.supports('meeting')) {
-              meetings = await openTrustedMeetings(
+              meetings = await registerTrustedMeetings(
                 businessComposition,
                 opened,
                 requireSessionStores(),
@@ -1008,7 +1008,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                 destination: '本机会议',
                 active: () => Boolean(meetings && businessContext),
                 async probe() {
-                  if (!meetings?.service) throw new Error('meeting_host_unavailable');
+                  if (!meetings?.service.available) throw new Error('meeting_host_unavailable');
                 }
               });
             }

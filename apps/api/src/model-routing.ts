@@ -301,7 +301,32 @@ export async function mountModelRouting(options: {
       }))
     };
   };
-  app.get('/api/self/v1/models/routing', handle(view));
+  app.get(
+    '/api/self/v1/models/routing',
+    handle(async (actor, request) => {
+      if ((request.query as { view?: string }).view !== 'choice') return view(actor);
+      const { mode, candidates } = await store.read(personalDataOwnerId(actor));
+      const settings = { mode, candidates };
+      if (mode === 'off' || !candidates.length) return { settings, defaultKey: null, models: [] };
+      const [models, baseline] = await Promise.all([
+        options.models(actor),
+        options.defaultModel(actor)
+      ]);
+      const primary = resolveDefault(models, baseline.effectiveModelId);
+      return {
+        settings,
+        defaultKey: primary ? routingKey(primary) : null,
+        models: models
+          .filter((model) => candidates.includes(routingKey(model)))
+          .map((model) => ({
+            value: routingKey(model),
+            missingFeatures:
+              primary?.modelFeatures.filter((feature) => !model.modelFeatures.includes(feature)) ??
+              []
+          }))
+      };
+    })
+  );
   app.get(
     '/api/self/v1/models/routing/records',
     handle(async (actor) => ({ records: await store.recent(personalDataOwnerId(actor)) }))

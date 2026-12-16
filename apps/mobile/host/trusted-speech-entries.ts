@@ -61,21 +61,33 @@ export async function openTrustedSpeech(options: {
       userId: account.scope.userId
     };
   };
-  const store = await openSqliteAsrStore(
-    options.driver,
-    new MobileSecretsOutboundSealer(options.secrets)
-  );
-  const service = new AsrService(store, async (settings) => {
-    if (settings.provider !== 'openai_compatible')
-      throw new AsrError(
-        'asr_invalid',
-        '此设备暂不支持该个人语音服务，请选择已授权的转写模型或 OpenAI 兼容服务。'
-      );
-    const url = new URL(settings.config.baseUrl ?? '');
-    if (url.protocol !== 'wss:' || url.username || url.password)
-      throw new AsrError('asr_invalid', '个人语音服务需要安全的 WSS 地址。');
-    return dialOpenAICompatibleWithSocket(options.nativeDial, settings.config);
-  });
+  let pending: Promise<AsrService> | undefined;
+  async function openService() {
+    const store = await openSqliteAsrStore(
+      options.driver,
+      new MobileSecretsOutboundSealer(options.secrets)
+    );
+    return new AsrService(store, async (settings) => {
+      if (settings.provider !== 'openai_compatible')
+        throw new AsrError(
+          'asr_invalid',
+          '此设备暂不支持该个人语音服务，请选择已授权的转写模型或 OpenAI 兼容服务。'
+        );
+      const url = new URL(settings.config.baseUrl ?? '');
+      if (url.protocol !== 'wss:' || url.username || url.password)
+        throw new AsrError('asr_invalid', '个人语音服务需要安全的 WSS 地址。');
+      return dialOpenAICompatibleWithSocket(options.nativeDial, settings.config);
+    });
+  }
+  async function personalService() {
+    if (disposed) throw new AsrError('asr_unavailable', '语音服务已关闭。');
+    const service = await (pending ??= openService().catch((error: unknown) => {
+      pending = undefined;
+      throw error;
+    }));
+    if (disposed) throw new AsrError('asr_unavailable', '语音服务已关闭。');
+    return service;
+  }
   let expiry: ReturnType<typeof setTimeout> | undefined;
   function deadline(stream: ActiveSpeech) {
     return stream.ended
@@ -158,6 +170,8 @@ export async function openTrustedSpeech(options: {
                   throw new AsrError('asr_not_configured', '此转写模型暂不可用。');
                 return options.connectedModels.openSpeech(current, modelId);
               }
+              const service = await personalService();
+              await validate();
               return (await service.openStream(current.tenantId, current.userId)).client;
             }, validate);
           } finally {
@@ -347,6 +361,10 @@ export async function openTrustedSpeech(options: {
         async context() {
           try {
             const { tenantId, userId } = await actor();
+            const service = await personalService();
+            const current = await actor();
+            if (current.tenantId !== tenantId || current.userId !== userId)
+              throw new AsrError('asr_unavailable', '语音连接的账号已变化。');
             return { tenantId, userId, service, host };
           } catch (error) {
             throw asrRefusal(error);
@@ -356,12 +374,12 @@ export async function openTrustedSpeech(options: {
     );
 
   return {
-    service,
     entries,
     async dispose() {
       disposed = true;
       for (const cancel of cancelOpenRequests) cancel();
       if (expiry !== undefined) clearTimeout(expiry);
+      await pending?.catch(() => undefined);
       await Promise.allSettled([...streams.values()].map((stream) => end(stream)));
       streams.clear();
     }

@@ -2,6 +2,7 @@ import { enterpriseAuthoringOperation } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import {
   credentialAudienceFor,
+  getManagementGeneration,
   managementRequestHeaders,
   MANAGEMENT_SESSION_EXPIRED
 } from './credentialAudience';
@@ -17,7 +18,6 @@ import {
 } from './serviceAvailability';
 import {
   classifyAuthChallenge,
-  getSessionFlag,
   getSessionGeneration,
   markSessionAbsent,
   requestAuthChallenge
@@ -51,8 +51,9 @@ function confirmSessionExpiry(generation: number, probe: SessionProbe): Promise<
     return sessionCheck.expired;
   const expired: Promise<boolean> = withRequestDeadline(undefined, 5_000, async (signal) => {
     const response = await probe(signal);
+    if (response?.status === 401) return !isMissingTenantContext(await parseBody(response));
     void response?.body?.cancel().catch(() => {});
-    return response?.status === 401;
+    return false;
   })
     .catch(() => false)
     .finally(() => {
@@ -60,6 +61,33 @@ function confirmSessionExpiry(generation: number, probe: SessionProbe): Promise<
     });
   sessionCheck = { generation, probe, expired };
   return expired;
+}
+
+// A late logout Set-Cookie would otherwise erase a newer login even if the
+// client discards the response. Serialize cookie writes across same-origin tabs.
+let cookieWrite: Promise<void> = Promise.resolve();
+function fetchWithSessionCookie(path: string, url: string, init: RequestInit): Promise<Response> {
+  if (
+    init.method !== 'POST' ||
+    !/^\/api\/(?:center\/)?v1\/auth\/(?:logout|login|register|active|email-otp\/verify|[^/]+\/(?:callback|complete))$/.test(
+      path
+    )
+  )
+    return observedFetch(url, init);
+  const write = () =>
+    path.endsWith('/logout')
+      ? withRequestDeadline(init.signal, 15_000, (signal) =>
+          observedFetch(url, { ...init, signal })
+        )
+      : observedFetch(url, init);
+  if (typeof navigator !== 'undefined' && navigator.locks)
+    return navigator.locks.request('keeco-session-cookie', write);
+  const response = cookieWrite.then(write);
+  cookieWrite = response.then(
+    () => {},
+    () => {}
+  );
+  return response;
 }
 
 let localSessionRecovery: Promise<Response> | undefined;
@@ -310,6 +338,7 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
     headerOverrides.get('X-KeeCo-Credential-Audience') ??
     (query?.scope === 'own' ? 'use' : credentialAudienceFor(path, scopedQuery.enterpriseId));
   const managementHeaders = managementRequestHeaders(path, audience, scopedQuery.enterpriseId);
+  const managementGeneration = getManagementGeneration();
   const nativeResponse = await handleMobileNativeApiRequest(
     method,
     requestURL,
@@ -372,9 +401,10 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
   try {
     res = recoverRead
       ? await fetchReadWithRecovery(requestURL, init)
-      : await observedFetch(requestURL, init);
+      : await fetchWithSessionCookie(path, requestURL, init);
     if (
       requiresLocalSession(res) &&
+      generation === getSessionGeneration() &&
       !unauthenticated &&
       !tolerate401 &&
       path !== '/api/v1/auth/local-default' &&
@@ -385,6 +415,7 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
       init.signal?.throwIfAborted();
       // This particular 401 was returned before the business handler ran.
       // Replay once with the same body/idempotency key, never a failed model call.
+      if (generation !== getSessionGeneration()) return res;
       if (recovered.ok) res = await observedFetch(requestURL, init);
       else if (recovered.status >= 500) res = recovered.clone();
     }
@@ -403,7 +434,11 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
       .clone()
       .json()
       .catch(() => null);
-    if (failure?.error?.code === 'management_session_required')
+    if (
+      failure?.error?.code === 'management_session_required' &&
+      generation === getSessionGeneration() &&
+      managementGeneration === getManagementGeneration()
+    )
       window.dispatchEvent(new Event(MANAGEMENT_SESSION_EXPIRED));
   }
   const directCheck =
@@ -425,16 +460,17 @@ async function observeUnauthorized(
   if (res.status !== 401 || options.tolerate401 || options.unauthenticated) return;
   const parsed = await parseBody(res.clone());
   if (isMissingTenantContext(parsed) || generation !== getSessionGeneration()) return;
-  if (probe && getSessionFlag()) {
+  if (probe) {
     if (!(await confirmSessionExpiry(generation, probe)) || generation !== getSessionGeneration())
       return;
   }
   const reason = classifyAuthChallenge();
-  markSessionAbsent();
+  markSessionAbsent('expired');
   requestAuthChallenge(reason);
 }
 
-function isMissingTenantContext(body: unknown): boolean {
+export function isMissingTenantContext(body: unknown): boolean {
+  if (apiProblemBodyCode(body) === 'tenant_context_required') return true;
   return Boolean(
     body &&
     typeof body === 'object' &&

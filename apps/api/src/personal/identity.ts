@@ -298,7 +298,6 @@ export async function composeIdentity(d: RuntimeScope) {
   const app = createLocalHttpApp({
     ...(config.downloadPublisher ? { downloadPublisher: config.downloadPublisher } : {}),
     bootstrapProofs,
-    initializeOwner: async (actor) => d.residentAgents?.initialize(actor),
     loggingLevel: config.logging.level,
     host: '127.0.0.1',
     origin: config.identity.localOrigin!,

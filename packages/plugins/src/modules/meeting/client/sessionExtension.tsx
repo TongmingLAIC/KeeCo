@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -29,8 +29,9 @@ function MeetingSessionExtension({
   sessionId,
   workspace,
   subjectId,
-  initiallyOpen
-}: SessionExtensionOwner & { subjectId: string; initiallyOpen: boolean }) {
+  initiallyOpen,
+  agenda
+}: SessionExtensionOwner & { subjectId: string; initiallyOpen: boolean; agenda: boolean }) {
   const meeting = useResidentMeeting(
     sessionId,
     subjectId,
@@ -40,24 +41,24 @@ function MeetingSessionExtension({
   const contribution = useMeetingSessionContribution(meeting, {
     scope: scopeKey,
     beforeControls:
-      sessionId && subjectId ? (
+      agenda && sessionId && subjectId ? (
         <MeetingAgendaHandoff sessionId={sessionId} subjectId={subjectId} meeting={meeting} />
       ) : undefined
   });
   useSessionContribution({ scopeKey, sessionId }, contribution);
   return null;
 }
-function hasSavedMeeting(subjectId: string, sessionId: string) {
+function hasPendingMeeting(subjectId: string, sessionId: string) {
   const scope = `${subjectId}.${sessionId}`;
   const pending = 'keeco.meeting.pending.' + scope;
   try {
-    // A closed pane alone says nothing about whether this session ever had a recording.
+    // Old releases kept a permanent "1" and empty queues after a successful save.
     return (
-      localStorage.getItem('keeco.meeting.pane.' + scope) === 'open' ||
-      localStorage.getItem('keeco.meeting.recorded.' + scope) === '1' ||
-      ['', '.unsaved', '.finish', '.audioCapture'].some(
-        (suffix) => localStorage.getItem(pending + suffix) !== null
-      )
+      localStorage.getItem('keeco.meeting.recorded.' + scope) === 'unfinished' ||
+      ['', '.unsaved', '.finish', '.audioCapture', '.journal'].some((suffix) => {
+        const value = localStorage.getItem(pending + suffix);
+        return !!value && value !== '[]' && value !== 'null';
+      })
     );
   } catch {
     return false;
@@ -68,22 +69,35 @@ export function MeetingExtension(owner: SessionExtensionOwner) {
   const { sessionId, workspace } = owner;
   const subjectId = authSubjectId(useAuth().user);
   const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  const requested = params.get('meeting') === '1';
+  const [opened, setOpened] = useState<string>();
+  useEffect(() => {
+    if (requested && workspace?.active === 'meeting') setOpened(location.key);
+  }, [requested, workspace?.active, location.key]);
   const retained = useRetainedMeeting(sessionId);
   const restore = useMemo(
-    () => retained || (subjectId && sessionId && hasSavedMeeting(subjectId, sessionId)),
+    () => retained || (subjectId && sessionId && hasPendingMeeting(subjectId, sessionId)),
     [retained, subjectId, sessionId]
   );
   if (!sessionId || !subjectId) return <RecordingAction {...owner} />;
-  const initiallyOpen =
-    new URLSearchParams(location.search).get('meeting') === '1' ||
-    hasPendingAgendaRecording(subjectId, sessionId);
+  const pendingAgenda = hasPendingAgendaRecording(subjectId, sessionId);
+  const initiallyOpen = requested || pendingAgenda;
+  const agenda = pendingAgenda || (requested && params.get('agenda') === '1');
   if (
-    !initiallyOpen &&
+    !pendingAgenda &&
+    (!requested || opened === location.key) &&
     !restore &&
     workspace?.active !== 'meeting' &&
-    !owner.hasWorkspaceView?.('keeco.meeting', 'record') &&
-    !owner.toolActivity?.(isRecordedMeetingTool, 'history')
+    !owner.toolActivity?.(isRecordedMeetingTool, 'running')
   )
     return <RecordingAction {...owner} />;
-  return <MeetingSessionExtension {...owner} subjectId={subjectId} initiallyOpen={initiallyOpen} />;
+  return (
+    <MeetingSessionExtension
+      {...owner}
+      subjectId={subjectId}
+      initiallyOpen={initiallyOpen}
+      agenda={agenda}
+    />
+  );
 }

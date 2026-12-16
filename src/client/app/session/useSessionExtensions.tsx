@@ -22,14 +22,12 @@ export function useSessionToolActivity(
   liveRunId: string | undefined,
   openedAt = Infinity
 ) {
-  const { toolActivity, installations, receipts } = useMemo<{
+  const { toolActivity, installations } = useMemo<{
     toolActivity?: SessionExtensionOwner['toolActivity'];
     installations: string[];
-    receipts: string[];
   }>(() => {
     const installations: string[] = [];
-    const receipts: string[] = [];
-    if (!sessionId || !items) return { installations, receipts };
+    if (!sessionId || !items) return { installations };
     const calls = Object.values(items).flatMap((item) => {
       if (item.sessionId !== sessionId || item.kind !== 'call') return [];
       const call = record(item.payload);
@@ -53,27 +51,22 @@ export function useSessionToolActivity(
         return [];
       const receipt = record(decodeCallValue(call.receipt ?? call.detail));
       const installation = record(receipt?.plugin)?.installationId;
-      if (!['running', 'succeeded', 'completed', 'ok'].includes(String(call.status))) {
-        if (
-          typeof installation === 'string' &&
-          ['failed', 'cancelled'].includes(String(call.status))
-        )
-          receipts.push(installation);
-        return [];
-      }
+      if (!['running', 'succeeded', 'completed', 'ok'].includes(String(call.status))) return [];
       const at = Date.parse(String(call.settledAt ?? call.timelineAt));
       const running = call.status === 'running';
       const current = running || (liveRunId && call.runId === liveRunId) || at >= openedAt;
-      if (typeof installation === 'string') installations.push(installation);
-      else if (call.tool.startsWith('plugin.native-'))
-        installations.push(call.tool.slice('plugin.native-'.length));
+      if (current) {
+        if (typeof installation === 'string') installations.push(installation);
+        else if (call.tool.startsWith('plugin.native-'))
+          installations.push(call.tool.slice('plugin.native-'.length));
+      }
       const operation =
         typeof activity?.identity === 'string' && activity.identity !== call.tool
           ? activity.identity
           : undefined;
       return [{ tool: call.tool, operation, running, current, key: [item.itemId, item.revision] }];
     });
-    if (!calls.length) return { installations, receipts };
+    if (!calls.length) return { installations };
     const toolActivity: SessionExtensionOwner['toolActivity'] = (matches, scope = 'current') => {
       const keys = calls
         .filter(
@@ -82,9 +75,9 @@ export function useSessionToolActivity(
         .map(({ key }) => key);
       return keys.length ? JSON.stringify(keys) : undefined;
     };
-    return { toolActivity, installations, receipts };
+    return { toolActivity, installations };
   }, [sessionId, items, liveRunId, openedAt]);
-  usePluginClients([...installations, ...receipts]);
+  usePluginClients(installations);
   return { toolActivity, installations };
 }
 

@@ -136,6 +136,23 @@ export async function composeRuntime(d: BootScope) {
     options.admissionRuns && options.hostProfile !== 'mobile'
       ? await options.hostKey?.nativeComputer?.()
       : null;
+  const permissionPolicy: import('@keeco/harness/runtime/tools').ToolDecisionPolicy = {
+    async decide(facts) {
+      const owner = await d.memoizedOwner();
+      if (!owner) throw new PluginUnavailableError();
+      const actor = {
+        tenantId: owner.tenantId,
+        subjectKind: 'user' as const,
+        subjectId: owner.userId
+      };
+      const binding = await d.permissionPlugin.resolve(actor);
+      const policy = runtime.context.get('permissionControl');
+      if (!binding || !policy) throw new PluginUnavailableError();
+      const decision = await policy.decide(facts);
+      await d.permissionPlugin.assert(actor, binding);
+      return decision;
+    }
+  };
   const runtime = await createLocalPlatformRuntime({
     patches: config.composition.api.filter((entry) => entry.id === 'keeco-websearch'),
     workspaceEntries: [
@@ -183,7 +200,7 @@ export async function composeRuntime(d: BootScope) {
                     ]
                   }),
                   d.localPermissions,
-                  runtime.context.get('permissionControl')
+                  permissionPolicy
                 )
               ).decide(input);
             }
@@ -793,6 +810,7 @@ export async function composeRuntime(d: BootScope) {
     runtime,
     nativeComputer,
     commandPlugins,
+    permissionPolicy,
     database,
     localProviderFetch,
     ownerSettings,

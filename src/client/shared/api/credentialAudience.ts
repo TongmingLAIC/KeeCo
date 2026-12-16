@@ -51,6 +51,9 @@ export function managementRequestHeaders(path: string, audience: string, enterpr
 let managementActive = false;
 let selectionGeneration = 0;
 export const MANAGEMENT_SESSION_EXPIRED = 'keeco:management-session-expired';
+export function getManagementGeneration(): number {
+  return selectionGeneration;
+}
 export function setManagementCredentialActive(active: boolean): void {
   selectionGeneration++;
   managementActive = active;
@@ -63,6 +66,7 @@ export function beginManagementCredentialSelection(tenantId?: string): () => voi
   selectedTenant = tenantId;
   return () => {
     if (generation === selectionGeneration) {
+      selectionGeneration++;
       managementActive = false;
       selectedTenant = undefined;
     }

@@ -256,7 +256,7 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
   );
 
   it.each(['ios', 'android'] as const)(
-    'lists declared Office and meeting skills on %s without their instructions',
+    'lists Office and meeting skills on %s without activating either package until confirmed',
     async (platform) => {
       await withFile(async (path) => {
         const engine = await freshHost(
@@ -285,17 +285,20 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
         );
         try {
           await ok(engine.host, 'owner.bootstrap', null);
+          await ok(engine.host, 'runtime.ui.snapshot', null);
           type Release = { packageKey: string; packageId: string; digest: string };
           const { packages } = (await readCatalog(engine.host, 'plugin.packages.list')) as {
             packages: (Release & {
+              builtin?: string;
               declaredCapabilities: { id: string }[];
               contents?: { skills: { key: string }[] };
             })[];
           };
-          const installed = (await readCatalog(engine.host, 'plugin.installations.list')) as {
-            revision: Release;
-            installation: { observedState: string };
-          }[];
+          const installed = async () =>
+            (await readCatalog(engine.host, 'plugin.installations.list')) as {
+              revision: Release;
+              installation: { observedState: string };
+            }[];
           const operations = (key: string) =>
             packages
               .find((pkg) => pkg.packageKey === '@keeco/plugins/' + key)
@@ -312,21 +315,32 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
             ['documents', 'builtin.office.excel-table', 'Excel 数据表'],
             ['meeting', 'builtin.meeting.meeting-review', '会议纪要核对']
           ]) {
-            const row = installed.find(
-              ({ revision }) => revision.packageKey === '@keeco/plugins/' + key
-            );
-            expect(row?.installation.observedState).toBe('active');
-            const entry = packages
-              .find(
-                (pkg) =>
-                  pkg.packageId === row?.revision.packageId && pkg.digest === row.revision.digest
-              )
-              ?.contents?.skills.find((item) => item.key === skill);
+            const packageKey = '@keeco/plugins/' + key;
+            const offer = packages.find((pkg) => pkg.packageKey === packageKey);
+            expect(offer).toMatchObject({ builtin: key, packageId: '' });
+            const entry = offer?.contents?.skills.find((item) => item.key === skill);
             expect(entry).toMatchObject({
               name: { 'zh-CN': title },
               summary: { en: expect.any(String) }
             });
             expect(entry).not.toHaveProperty('instruction');
+            const installation = async () =>
+              (await installed()).find(({ revision }) => revision.packageKey === packageKey);
+            expect(await installation()).toBeUndefined();
+            const request = { action: 'install', builtin: key, digest: offer!.digest };
+            await ok(engine.host, 'plugin.installations.control', request);
+            const row = await installation();
+            expect(row?.installation.observedState).toBe('active');
+            expect(row?.revision.digest).toBe(offer!.digest);
+            const current = (await readCatalog(engine.host, 'plugin.packages.list')) as {
+              packages: typeof packages;
+            };
+            const registered = current.packages.find(
+              (pkg) =>
+                pkg.packageId === row?.revision.packageId && pkg.digest === row.revision.digest
+            );
+            expect(registered?.contents?.skills.find((item) => item.key === skill)).toEqual(entry);
+            expect(registered).not.toHaveProperty('builtin');
           }
         } finally {
           await engine.close();

@@ -305,27 +305,34 @@ export async function openTrustedPluginRegistry(input: {
     }
     return pending;
   };
-  const initializeProfile = async (actor: StandardActor) => {
-    for (const [domain, implementation] of hosts) {
-      if (!implementation.active()) continue;
-      // Native SQLite work resolves within the same JavaScript turn. Give other
-      // requests a chance to run between bundles while the catalog is assembled.
-      if (!restorations.has(domain) || !installations.has(installationKey(actor, domain)))
-        await new Promise<void>((resolve) => setTimeout(resolve, 0));
-      await restore(domain);
-      await ensureInstallation(actor, domain);
-    }
-  };
-  const pendingProfiles = new Map<string, Promise<void>>();
-  const ensureProfile = async () => {
-    const { actor, live } = await identities();
-    let pending = pendingProfiles.get(live.ownerId);
-    if (!pending) {
-      pending = initializeProfile(actor).finally(() => pendingProfiles.delete(live.ownerId));
-      pendingProfiles.set(live.ownerId, pending);
-    }
-    await pending;
-    return actor;
+  // A visible command is not admission. Only current() may acquire an installation for use.
+  const uiAvailability = async () => {
+    const { actor } = await identities();
+    const rows = await service.installationContext(actor, 'bundle-host');
+    return (domain: Domain) => {
+      const bundle = available.get(domain);
+      if (!bundle || !hosts.get(domain)?.active()) return false;
+      const matches = rows.filter(
+        ({ installation, revision }) =>
+          installation.scopeKind === 'user' &&
+          installation.scopeId === actor.subjectId &&
+          storedBuiltinPackageName(revision.packageKey) === bundle.supply.packageKey
+      );
+      if (!matches.length)
+        return domain !== 'starmap' && !installations.has(installationKey(actor, domain));
+      const live = matches.filter(
+        ({ installation }) => installation.observedState !== 'tombstoned'
+      );
+      if (live.length !== 1) return false;
+      const { installation, control, codeApproved } = live[0]!;
+      return (
+        codeApproved &&
+        !installation.revokedAt &&
+        control.phase === 'idle' &&
+        installation.desiredState === 'enabled' &&
+        ['active', 'partially_active'].includes(installation.observedState)
+      );
+    };
   };
   const policies: { ownerId: string; itemId: string; domain: PolicyDomain }[] = [];
   if (input.filesOwnerId)
@@ -477,8 +484,24 @@ export async function openTrustedPluginRegistry(input: {
     }
   };
   const listPackages = async () => {
+    const { actor } = await identities();
+    const revisions = await service.listRevisions(actor);
+    const installed = new Set(
+      (await service.installationContext(actor, 'bundle-host')).map(({ revision }) =>
+        storedBuiltinPackageName(revision.packageKey)
+      )
+    );
+    const unregistered = bundles
+      .filter(
+        ({ supply }) =>
+          !installed.has(supply.packageKey) &&
+          !revisions.some(
+            (row) => row.packageKey === supply.packageKey && row.digest === supply.digest
+          )
+      )
+      .map(({ supply }) => supply);
     return {
-      packages: (await service.listRevisions(await ensureProfile()))
+      packages: [...revisions, ...unregistered]
         .filter((revision) =>
           bundles.some((bundle) => bundle.supply.packageKey === revision.packageKey)
         )
@@ -529,7 +552,7 @@ export async function openTrustedPluginRegistry(input: {
           const references = releasePluginReferences(revision);
           const description = localizedAssetField(fields, 'description');
           return {
-            packageId: revision.packageId,
+            packageId: 'packageId' in revision ? revision.packageId : '',
             packageKey: revision.packageKey,
             originalVersion: revision.originalVersion,
             digest: revision.digest,
@@ -539,6 +562,11 @@ export async function openTrustedPluginRegistry(input: {
             ...(references.root ? { references: references.root } : {}),
             ...(bundled
               ? {
+                  ...(shipped &&
+                  !installed.has(revision.packageKey) &&
+                  hosts.get(shipped[0])?.active()
+                    ? { builtin: shipped[0] }
+                    : {}),
                   hostKey: bundled.supply.packageKey.replace(/^@keeco\/plugins\//, ''),
                   publisher: 'KeeCo',
                   name: description || revision.packageKey
@@ -599,7 +627,7 @@ export async function openTrustedPluginRegistry(input: {
           actor,
           service,
           packages: listPackages,
-          installations: async () => service.listInstallations(await ensureProfile()),
+          installations: async () => service.listInstallations(actor),
           cordis: cordisInventory
         };
       }
@@ -610,17 +638,49 @@ export async function openTrustedPluginRegistry(input: {
   });
   const packages = routeEntry(listPluginPackagesRoute);
   const cordis = routeEntry(pluginCordisInventoryRoute);
+  const control = routeEntry(controlPluginInstallationRoute);
   const entries = new Map<string, TrustedEntryHandler>([
     [
       'plugin.packages.list',
       (raw) => ((raw as { inventory?: unknown } | null)?.inventory ? cordis(raw) : packages(raw))
     ],
-    ...[
-      listPluginInstallationsRoute,
-      inspectPluginInstallationRoute,
-      controlPluginInstallationRoute,
-      pluginCodeApprovalRoute
-    ].map((route) => [route.operation, routeEntry(route)] as const)
+    [
+      'plugin.installations.control',
+      async (raw) => {
+        const request = mobilePluginPayloads['plugin.installations.control'].safeParse(raw);
+        if (!request.success || request.data.action !== 'install') return control(raw);
+        if (!(await input.resolve()))
+          return refused(new StandardPluginRefusal(401, 'unauthenticated'));
+        try {
+          const { builtin, digest } = request.data;
+          const domain = domains.find((key) => key === builtin);
+          const bundle = domain && available.get(domain);
+          if (!domain || !bundle || bundle.supply.digest !== digest || !hosts.get(domain)?.active())
+            throw new StandardPluginError('conflict', 'Plugin offer unavailable');
+          const { actor } = await identities();
+          await service.assertAction(actor, 'install', {
+            scopeKind: 'user',
+            scopeId: actor.subjectId
+          });
+          const existing = await service.installationContext(actor, 'bundle-host');
+          if (
+            existing.some(
+              ({ revision }) =>
+                storedBuiltinPackageName(revision.packageKey) === bundle.supply.packageKey
+            )
+          )
+            throw new StandardPluginError('conflict', 'Plugin installation changed');
+          await restore(domain);
+          const id = await ensureInstallation(actor, domain);
+          return (await service.inspect(actor, id)).installation;
+        } catch (error) {
+          return refusedPlugin(standardPluginRefusal(error));
+        }
+      }
+    ],
+    ...[listPluginInstallationsRoute, inspectPluginInstallationRoute, pluginCodeApprovalRoute].map(
+      (route) => [route.operation, routeEntry(route)] as const
+    )
   ]);
   return {
     service,
@@ -628,6 +688,7 @@ export async function openTrustedPluginRegistry(input: {
     declarations,
     entries,
     components,
+    uiAvailability,
     supports: (domain: Domain) => available.has(domain),
     async authorizeResultTransfer(entry: string, raw: unknown) {
       if (entry !== 'plugin.installations.list' && entry !== 'plugin.packages.list') return null;

@@ -33,12 +33,15 @@ export function createSessionService(
     execution: execution ?? unavailableSessionRunPorts().execution,
     ...(commandPlugins
       ? {
-          leadingCommands: (actor: { tenantId: string; userId: string }) =>
-            commandPlugins.enabled({
-              tenantId: actor.tenantId,
-              subjectId: actor.userId,
-              subjectKind: 'user'
-            })
+          leadingCommands: (actor: { tenantId: string; userId: string }, text: string) =>
+            commandPlugins.enabled(
+              {
+                tenantId: actor.tenantId,
+                subjectId: actor.userId,
+                subjectKind: 'user'
+              },
+              text
+            )
         }
       : {})
   });

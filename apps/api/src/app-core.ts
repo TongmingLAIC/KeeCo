@@ -54,7 +54,6 @@ export interface LocalHttpAppOptions {
   /** The single configured UI origin (loopback). */
   readonly origin: string;
   readonly callbackOrigins?: readonly { origin: string; path: string }[];
-  readonly initializeOwner?: (actor: LocalActor) => Promise<void>;
   readonly bootstrapProofs?: Pick<LocalBootstrapProofs, 'consume'>;
   readonly cookie: { name: string; secure: boolean };
   /** Live capability projection; closed over by GET /api/v1/system/local-runtime. */
@@ -142,7 +141,6 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
     ...(options.devUi ? { additionalOrigins: options.devUi.additionalOrigins } : {}),
     ...(options.bootstrapProofs ? { bootstrapProofs: options.bootstrapProofs } : {}),
     owners: options.owners,
-    ...(options.initializeOwner ? { initializeOwner: options.initializeOwner } : {}),
     cookie: options.cookie
   });
   app.addHook('onRequest', async (request, reply) => {

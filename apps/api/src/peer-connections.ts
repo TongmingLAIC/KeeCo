@@ -10,7 +10,7 @@ export function registerPeerConnectionRoutes(
   deps: {
     actor(request: FastifyRequest): { ownerId?: string } | null;
     token(request: FastifyRequest): string;
-    service(): PeerConnectionsService | undefined;
+    service(request: FastifyRequest): Promise<PeerConnectionsService | undefined>;
     vaultAvailable(): boolean;
   }
 ) {
@@ -71,7 +71,7 @@ export function registerPeerConnectionRoutes(
         if (request.headers.origin !== `${request.protocol}://${request.host}`)
           return reply.code(403).send();
         reply.header('cache-control', 'no-store');
-        const service = deps.service();
+        const service = await deps.service(request);
         if (!service) {
           const failure = deps.vaultAvailable()
             ? {

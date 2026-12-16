@@ -70,6 +70,11 @@ function RoutingForm({ subjectId, inactive = false }: SettingsProps) {
     onSuccess: (view) => {
       if (signal?.aborted) return;
       client.setQueryData(key, view);
+      client.setQueryData([...key, 'choice'], {
+        settings: { mode: view.settings.mode, candidates: view.settings.candidates },
+        defaultKey: view.defaultKey,
+        models: view.models.map(({ value, missingFeatures }) => ({ value, missingFeatures }))
+      });
       setDraft(undefined);
       setSaved(true);
     }

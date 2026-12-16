@@ -20,7 +20,7 @@ export interface WebPluginUse {
 /** Account-scoped admission to a real shared Cordis service. Business repositories
  * retain their own identity and resource authorization; this owns no content. */
 export class WebPluginAdmission {
-  private readonly preparing = new Map<string, Promise<void>>();
+  private readonly preparing = new Map<string, ReturnType<typeof initializeHostBundle>>();
   constructor(
     private readonly options: {
       pool: Pool;
@@ -43,35 +43,30 @@ export class WebPluginAdmission {
     return { tenantId: context.tenantId, subjectId: context.userId, subjectKind: 'user' as const };
   }
 
-  async provision(proof: ResourceAuthentication): Promise<void> {
-    const actor = await this.actor(proof);
-    let preparing = this.preparing.get(proof.accountId);
+  private prepare(actor: StandardActor, accountId: string, bundle: HostBundle) {
+    const key = JSON.stringify([
+      accountId,
+      actor.tenantId,
+      actor.subjectId,
+      bundle.supply.packageKey
+    ]);
+    let preparing = this.preparing.get(key);
     if (!preparing) {
-      preparing = (async () => {
-        for (const bundle of this.options.bundles)
-          await initializeHostBundle(this.options.service, actor, bundle, {
-            enabled: this.options.host.available(bundle.supply.digest)
-          });
-      })().catch((error) => {
-        this.preparing.delete(proof.accountId);
-        throw error;
-      });
-      this.preparing.set(proof.accountId, preparing);
-      if (this.preparing.size > 256) this.preparing.delete(this.preparing.keys().next().value!);
+      preparing = initializeHostBundle(this.options.service, actor, bundle, {
+        enabled: this.options.host.available(bundle.supply.digest)
+      }).finally(() => this.preparing.delete(key));
+      this.preparing.set(key, preparing);
     }
-    await preparing;
+    return preparing;
   }
 
   async installation(proof: ResourceAuthentication, domain: string) {
-    if (proof.kind !== 'device-resource') await this.provision(proof);
     const actor = await this.actor(proof);
     const bundle = this.options.bundles.find(
       (row) => row.supply.packageKey === `@keeco/plugins/${domain}`
     );
     if (!bundle) throw new PluginUnavailableError();
-    const installation = await initializeHostBundle(this.options.service, actor, bundle, {
-      enabled: this.options.host.available(bundle.supply.digest)
-    });
+    const installation = await this.prepare(actor, proof.accountId, bundle);
     if (installation.owner?.kind !== 'account' || installation.owner.id !== proof.accountId)
       throw Object.assign(new Error('plugin_owner_changed'), { statusCode: 403 });
     return { actor, installation };
@@ -88,9 +83,7 @@ export class WebPluginAdmission {
     const actor = await this.ownerActor(accountId);
     const bundle = this.options.bundles.find((row) => row.supply.packageKey === starmapPackage);
     if (!bundle) throw new PluginUnavailableError();
-    const installation = await initializeHostBundle(this.options.service, actor, bundle, {
-      enabled: this.options.host.available(bundle.supply.digest)
-    });
+    const installation = await this.prepare(actor, accountId, bundle);
     if (installation.owner?.kind !== 'account' || installation.owner.id !== accountId)
       throw new PluginUnavailableError();
     const use = await this.activeBinding(actor, installation, accountId);

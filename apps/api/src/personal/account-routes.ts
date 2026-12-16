@@ -320,10 +320,11 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
     if (!flow) throw new PluginUnavailableError('KeeCo 织星');
     return flow;
   };
+  const prepareLink = async (request: FastifyRequest) => {
+    if (!(await d.starmap(request))) throw new PluginUnavailableError('KeeCo 织星');
+  };
   d.product.outboundEnrollment({
-    requireActive: () => {
-      enterpriseFlow();
-    },
+    requireActive: prepareLink,
     credentials: deviceTrust,
     localOrigin: config.identity.localOrigin!,
     ...(options.outboundEnrollment?.fetchImpl === undefined
@@ -335,13 +336,17 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
   });
   registerLocalAccountConnection(app, {
     flow: enterpriseFlow,
+    installed: () => d.hostInstallationIds.has(d.starmapPlugin.packageKey),
+    prepare: prepareLink,
     actor: host.actor,
     coordinate: (work) => d.database.coordinate('account-connection', work)
   });
   registerDeviceDiscoveryRoutes(app, {
     actor: host.actor,
-    discovery: () =>
-      d.runtime.context.peerConnections ? d.runtime.context.deviceDiscovery : undefined
+    discovery: async (request) =>
+      outboundSealer && (await d.starmap(request)) && d.runtime.context.get('peerConnections')
+        ? d.runtime.context.deviceDiscovery
+        : undefined
   });
   if (outboundSealer) {
     await d.runtime.context.plugin(
@@ -356,7 +361,10 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
     actor: host.actor,
     token: (request) => readSessionToken(request.headers.cookie, config.identity.cookieName) ?? '',
     vaultAvailable: () => Boolean(outboundSealer),
-    service: () => d.runtime.context.get('peerConnections')?.service
+    service: async (request) =>
+      outboundSealer && (await d.starmap(request))
+        ? d.runtime.context.get('peerConnections')?.service
+        : undefined
   });
   registerLocalAccountResources(app, {
     requireActive: enterpriseFlow,

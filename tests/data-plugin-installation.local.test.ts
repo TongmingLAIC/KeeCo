@@ -62,6 +62,12 @@ it('runs Data from an owned Bundle with current permissions, restart recovery an
         currentOwner: () => host!.owners.current(),
         lifetime: () => host!.runtime.context.dataPluginHost
       });
+    const catalog = await get('/api/v1/standard-plugins/packages');
+    expect(catalog.statusCode, catalog.body).toBe(200);
+    expect(catalog.json().builtins).toContainEqual(expect.objectContaining({ key: 'data' }));
+    expect(await authority().context(actor)).toBeNull();
+    const first = await get('/api/v1/data/sources');
+    expect(first.statusCode, first.body).toBe(200);
     const original = (await authority().resolve(actor))!;
     expect(original.packageKey).toBe('@keeco/plugins/data');
     const path = `/api/v1/plugins/installations/${original.installationId}/permissions`;

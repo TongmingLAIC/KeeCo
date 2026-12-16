@@ -23,6 +23,9 @@ export function useAccountConnection({ enabled = true }: { enabled?: boolean } =
     enabled,
     queryFn: () => apiRequest<AccountConnectionView>('/api/v1/account/connection'),
     retry: false,
-    refetchInterval: 15_000
+    refetchInterval: ({ state }) =>
+      !state.error && state.data?.connections.length ? 15_000 : false,
+    refetchOnWindowFocus: ({ state }) => !state.error,
+    refetchOnReconnect: ({ state }) => !state.error
   });
 }

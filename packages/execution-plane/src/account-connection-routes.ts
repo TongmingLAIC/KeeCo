@@ -8,6 +8,7 @@ import {
 export interface AccountConnectionRouteContext {
   /** The local owner the host authenticated; never a caller-supplied id. */
   readonly ownerId: string;
+  installed?(): boolean;
   flow(): DeviceAuthorizationFlow;
   /** Serializes every mutating connection action of this host. */
   coordinate<T>(work: () => Promise<T>): Promise<T>;
@@ -39,7 +40,10 @@ export const listAccountConnectionsRoute = {
   method: 'GET',
   path: '/api/v1/account/connection',
   operation: 'account.connection.list' as const,
-  handler: (ctx) => ctx.flow().listConnections(ctx.ownerId)
+  handler: async (ctx) =>
+    ctx.installed?.() === false
+      ? { mode: 'local', connections: [] }
+      : ctx.flow().listConnections(ctx.ownerId)
 } satisfies Route;
 
 const authorization =

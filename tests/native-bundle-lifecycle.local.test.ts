@@ -53,6 +53,9 @@ it('controls six native Bundles independently, rejects stale contributions and p
         }
       });
     const shared = host.runtime.context.personalLocalSessions;
+    expect(host.runtime.context.get('whiteboard')).toBeUndefined();
+    const firstRead = await get('/api/v1/whiteboards');
+    expect(firstRead.statusCode, firstRead.body).toBe(200);
     const board = await host.runtime.context.whiteboard.create(
       { ownerId: owner.ownerId, source: 'human' },
       'Persistent board'
@@ -69,10 +72,10 @@ it('controls six native Bundles independently, rejects stale contributions and p
       ['sessions', '/api/v1/sessions'],
       ['projects', '/api/v1/projects']
     ]) {
-      const binding = await hostPluginBinding(host, name!);
-      const authority = hostPluginAuthority(host, name!);
       const result = await get(url!);
       expect(result.statusCode, `${name}: ${result.body}`).toBe(200);
+      const binding = await hostPluginBinding(host, name!);
+      const authority = hostPluginAuthority(host, name!);
       const stopped = await host.pluginPlatform!.service.disable(
         actor,
         binding.installationId,

@@ -449,11 +449,11 @@ function SynchronizedUI({ children }: { children: ReactNode }) {
     enabled: status === 'authenticated',
     retry: false,
     staleTime: 0,
-    // Local changes invalidate immediately. Reconcile out-of-process changes while visible.
+    // Keep the revocation check live while a runtime client or capture is in use.
     refetchInterval: ({ state }) =>
       state.error instanceof ApiError && [401, 403, 404].includes(state.error.status)
         ? false
-        : activity?.capturing || (focused && activity?.visible !== false)
+        : activity?.capturing || (active.size > 0 && focused && activity?.visible !== false)
           ? 2_000
           : false,
     refetchIntervalInBackground: activity?.capturing ?? false,

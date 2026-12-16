@@ -38,3 +38,24 @@ it('discards a late scan after the host capability becomes unavailable', async (
   });
   expect(result.current).toMatchObject({ data: undefined, settled: true, loading: false });
 });
+
+it('confines composer discovery to explicit demand and never rescans on focus', async () => {
+  host.get.mockResolvedValue({ agents: [] });
+  const { rerender, result } = renderHook(
+    (enabled) => useExternalAgents(enabled, 'execution', false),
+    { initialProps: false }
+  );
+  expect(host.get).not.toHaveBeenCalled();
+  rerender(true);
+  await waitFor(() => expect(result.current.settled).toBe(true));
+  expect(host.get).toHaveBeenCalledOnce();
+  await act(async () => {
+    window.dispatchEvent(new Event('focus'));
+  });
+  rerender(false);
+  await act(async () => {
+    window.dispatchEvent(new Event('keeco:external-agents-changed'));
+  });
+  expect(host.get).toHaveBeenCalledOnce();
+  expect(result.current.data).toBeUndefined();
+});

@@ -52,24 +52,26 @@ it('uses unified management, preserves disabled state across restart and fences 
   try {
     const initial = await commands.list(actor);
     expect(initial).toHaveLength(5);
-    const installations = await service.listInstallations(actor);
-    for (const command of initial) {
-      const row = installations.find(
-        (r) => r.revision.packageKey === 'keeco-command-' + command.id
-      )!;
-      const asset = row.revision.assets.find((f) => f.path === 'icon.svg')!;
-      expect(command.icon).toBe(
-        '/api/v1/standard-plugins/packages/' + row.revision.packageId + '/icons/' + asset.artifactId
-      );
-    }
-    const rows = (await app.inject('/api/v1/standard-plugins/installations')).json();
-    expect(rows).toHaveLength(5);
-    const row = rows.find(
-      (r: { revision: { packageKey: string } }) => r.revision.packageKey === 'keeco-command-compact'
+    expect(initial.every((command) => command.icon?.startsWith('data:image/svg+xml;base64,'))).toBe(
+      true
     );
+    expect(await commands.enabled(actor, '/unknown')).toHaveLength(0);
+    expect(await service.listInstallations(actor)).toHaveLength(0);
+    await expect(commands.execute('unknown', input, { compact })).rejects.toThrow(
+      'session_command_unavailable'
+    );
+    expect(await service.listInstallations(actor)).toHaveLength(0);
     await expect(commands.execute('compact', input, { compact })).resolves.toEqual({
       status: 'compacted'
     });
+    const rows = (await app.inject('/api/v1/standard-plugins/installations')).json();
+    expect(rows).toHaveLength(1);
+    const row = rows.find(
+      (r: { revision: { packageKey: string } }) => r.revision.packageKey === 'keeco-command-compact'
+    );
+    expect((await commands.list(actor)).find((c) => c.id === 'compact')?.icon).toContain(
+      '/api/v1/standard-plugins/packages/' + row.revision.packageId + '/icons/'
+    );
     const url = `/api/v1/standard-plugins/installations/${row.installation.id}`;
     const disable = await app.inject({
       method: 'POST',
@@ -81,6 +83,7 @@ it('uses unified management, preserves disabled state across restart and fences 
     await expect(commands.execute('compact', input, { compact })).rejects.toThrow(
       'session_command_unavailable'
     );
+    expect(await commands.enabled(actor, '/compact')).toEqual([]);
     expect(compact).toHaveBeenCalledTimes(1);
     const stale = await app.inject({
       method: 'POST',
@@ -107,7 +110,7 @@ it('uses unified management, preserves disabled state across restart and fences 
     const disabled = await service.inspect(actor, row.installation.id);
     await service.enable(actor, row.installation.id, disabled.installation.controlVersion);
     expect((await commands.list(actor)).map((c) => c.id)).toContain('compact');
-    expect(await service.listInstallations(actor)).toHaveLength(5);
+    expect(await service.listInstallations(actor)).toHaveLength(1);
     let markStarted!: () => void;
     const started = new Promise<void>((resolve) => {
       markStarted = resolve;

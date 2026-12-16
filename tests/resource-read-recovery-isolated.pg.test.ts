@@ -174,9 +174,10 @@ it('rechecks original file, project and memory access across a Web host restart'
     };
     const memoryRead = async () =>
       new PgCoreMemoryProvider(w.pool).readMaterials({ ...actor, runId: run.id, sessionId });
-    await switchPlugin('projects', 'allow');
-    await switchPlugin('sessions', 'allow');
-    await switchPlugin('documents', 'allow');
+    const sessions = await get('/api/v1/sessions');
+    expect(sessions.statusCode, sessions.body).toBe(200);
+    const extraction = await get(attachmentText);
+    expect(extraction.statusCode, extraction.body).toBe(200);
     await editMemory(true);
     const check = async (documents: boolean, projects: boolean, memory: boolean) => {
       // The host authorizes original bytes directly; parsing also requires Documents.

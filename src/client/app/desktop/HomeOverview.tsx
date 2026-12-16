@@ -272,7 +272,7 @@ function HomeDashboard({
         }
       >
         {sessionId && organizedSessions.has(sessionId) && (
-          <Link to={`/session/${encodeURIComponent(sessionId)}?meeting=1`}>
+          <Link to={`/session/${encodeURIComponent(sessionId)}?meeting=1&agenda=1`}>
             {interfaceCopy('会议纪要')}
           </Link>
         )}

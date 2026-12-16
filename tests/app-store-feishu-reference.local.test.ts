@@ -46,6 +46,23 @@ it('installs Feishu through the real local ledger, isolates containers and resto
   let host: Awaited<ReturnType<typeof startPersonalLocal>> | undefined;
   try {
     host = await startPersonalLocal(config, options);
+    const boot = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated' });
+    const headers = {
+      host: '127.0.0.1',
+      origin: 'http://127.0.0.1',
+      cookie: `isolated_feishu_reference=${boot.token}`
+    };
+    const get = (url: string) => host!.app.inject({ url, headers });
+    const post = (url: string, payload: Record<string, unknown>) =>
+      host!.app.inject({ method: 'POST', url, headers, payload });
+    const catalog = await get('/api/v1/plugin-resources/items?category=external-app');
+    expect(catalog.statusCode, catalog.body).toBe(200);
+    expect(catalog.json().some((entry: { brandKey?: string }) => entry.brandKey === 'feishu')).toBe(
+      false
+    );
+    expect(host.runtime.context.get('feishuConnection')).toBeUndefined();
+    const connection = await get('/api/v1/connectors/feishu');
+    expect(connection.statusCode, connection.body).toBe(200);
     for (const [id, operationId, minimal, existing] of [
       ['feishu-documents-personal', 'read-document', 'docx:document:readonly', 'docx:document'],
       ['feishu-files-personal', 'list-files', 'space:document:retrieve', 'drive:drive:readonly'],
@@ -70,20 +87,6 @@ it('installs Feishu through the real local ledger, isolates containers and resto
       expect(operationScopes(operation)).toEqual([minimal]);
       expect(operationScopes(operation, [existing])).toEqual([existing]);
     }
-    const boot = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated' });
-    const headers = {
-      host: '127.0.0.1',
-      origin: 'http://127.0.0.1',
-      cookie: `isolated_feishu_reference=${boot.token}`
-    };
-    const get = (url: string) => host!.app.inject({ url, headers });
-    const post = (url: string, payload: Record<string, unknown>) =>
-      host!.app.inject({ method: 'POST', url, headers, payload });
-    const catalog = await get('/api/v1/plugin-resources/items?category=external-app');
-    expect(catalog.statusCode, catalog.body).toBe(200);
-    expect(catalog.json().some((entry: { brandKey?: string }) => entry.brandKey === 'feishu')).toBe(
-      false
-    );
     const { item } = await host.runtime.context.pluginResources.feishuSource.ensure({
       kind: 'local-owner',
       id: boot.owner.ownerId

@@ -1,15 +1,8 @@
 /**
  * Warm data-root template for full personal-local host tests.
  *
- * A cold boot over an empty data root must install every shipped plugin and
- * retain the builtin optimization code closure: on a quiet machine that is
- * ~49s and ~24k SQL statements before any test logic runs. A second boot over
- * the same root is ~5s because all of that is one-time.
- *
- * Tests that `mkdtemp` a fresh root therefore pay the cold cost on every run,
- * which on its own eats most of a 90s budget. This helper builds the root once
- * and caches it under the repo's git-ignored `/.cache` together with the host
- * key that sealed it, then hands each caller a private copy so tests stay
+ * The template and its host key live together in the git-ignored `/.cache`
+ * directory. Each caller receives a private copy so tests stay
  * isolated. The cache outlives the process on purpose: a per-process temp dir
  * would rebuild the template on every `vitest` invocation. Its name carries a
  * fingerprint of the host sources, so a template never outlives the code that

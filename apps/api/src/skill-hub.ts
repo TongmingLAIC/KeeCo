@@ -366,7 +366,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
       if (!input.success) return fail(reply, 'hub_invalid_request', '技能编号无效。', 400);
       if (!actor || !ownerId || !options.contributions)
         return fail(reply, 'hub_forbidden', '无法读取投稿。', 403);
-      const linked = await options.community?.(request);
+      const linked = await options.community?.(request, 'installed');
       if (!linked) return { review: null };
       const connection = await linked.service.status(linked.actor, false);
       if (!connection.account || connection.reconnectRequired) return { review: null };

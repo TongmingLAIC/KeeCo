@@ -61,7 +61,6 @@ export async function composeSessionCatalog(d: ChannelsAndDocumentsScope) {
     captureAccountPlugin,
     catalogStore,
     channelCredentialsReader,
-    commandPlugins,
     composition,
     config,
     hasTenantPermission,
@@ -165,12 +164,6 @@ export async function composeSessionCatalog(d: ChannelsAndDocumentsScope) {
     });
   }
   const readCordisCatalog = async (actor: { tenantId: string; userId: string }) => {
-    if (standardPlugins)
-      await commandPlugins.list({
-        tenantId: actor.tenantId,
-        subjectId: actor.userId,
-        subjectKind: 'user'
-      });
     if (!pool) throw new Error('cordis_plugin_catalog_unavailable');
     const unavailable =
       channelCredentialsReader && !options.channelAdapters
@@ -236,11 +229,9 @@ export async function composeSessionCatalog(d: ChannelsAndDocumentsScope) {
     configurable: true,
     writable: true
   });
-  let prepareInstalledSkillCatalog: ((tenantId: string) => Promise<void>) | undefined;
   const installedForCatalog = async (actor: SessionCatalogActor) => {
     if (!skills || !(await authorizeSkill(actor, 'workspace.access')))
       throw new Error('skill_catalog_unavailable');
-    await prepareInstalledSkillCatalog?.(actor.tenantId);
     const auth = actor.authentication;
     return installedSkillCatalog(
       installedCatalogOptions,
@@ -486,12 +477,6 @@ export async function composeSessionCatalog(d: ChannelsAndDocumentsScope) {
       reconcileStandardTransitions = value;
     },
     readCordisCatalog,
-    get prepareInstalledSkillCatalog() {
-      return prepareInstalledSkillCatalog;
-    },
-    set prepareInstalledSkillCatalog(value) {
-      prepareInstalledSkillCatalog = value;
-    },
     sessionSkills,
     sessionDelegates,
     sessionCatalog,

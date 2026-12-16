@@ -11,7 +11,11 @@ import { MobileComposerAttachments } from '../mobile/MobileComposerAttachments';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { EnterpriseResourceMark } from '../basic/EnterpriseResourceMark';
-import { useComposerCommandCatalog, useReservedComposerCommands } from './ComposerCommandCatalog';
+import {
+  useComposerCommandCatalog,
+  useReservedComposerCommands,
+  useCommandCatalogDemand
+} from './ComposerCommandCatalog';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { useDesktopWindow } from './DesktopWindowContext';
 import { Button, ConfirmActionButton, Modal, Popover } from '@keeco/components/basic';
@@ -492,6 +496,8 @@ export interface AgentInputComposerProps {
   usageMeterOpen?: boolean;
   agents?: AgentInputComposerAgent[];
   agentsLoading?: boolean;
+  onCatalogViewChange?: (view: ComposerTrigger['kind'] | undefined) => void;
+  onModelMenuChange?: (open: boolean) => void;
   selectedParticipants?: AgentInputComposerParticipant[];
   onSelectedParticipantsChange?: (participants: AgentInputComposerParticipant[]) => void;
   attachments?: AgentInputComposerAttachment[];
@@ -594,6 +600,8 @@ export function AgentInputComposer({
   actionLayout = 'full',
   agents = [],
   agentsLoading = false,
+  onCatalogViewChange,
+  onModelMenuChange,
   ariaLabel = interfaceCopy('消息输入区'),
   attachedTop,
   contextControls,
@@ -1206,6 +1214,20 @@ export function AgentInputComposer({
       ? undefined
       : detectedComposerTrigger;
   const composerPaletteKind = plusMenuOpen && enabled.extensions ? 'plus' : composerTrigger?.kind;
+  useCommandCatalogDemand(
+    permissionStatus !== 'remote' &&
+      (composerPaletteKind === 'slash' ||
+        (composerPaletteKind === 'plus' && !mobile) ||
+        value.trimStart().startsWith('/'))
+  );
+  useEffect(() => {
+    onCatalogViewChange?.(composerPaletteKind);
+    return () => onCatalogViewChange?.(undefined);
+  }, [composerPaletteKind, onCatalogViewChange]);
+  useEffect(() => {
+    onModelMenuChange?.(modelMenuOpen);
+    return () => onModelMenuChange?.(false);
+  }, [modelMenuOpen, onModelMenuChange]);
   const normalizedTriggerQuery = composerTrigger?.query.trim().toLocaleLowerCase() ?? '';
   const pluginPalette = pluginControl?.palette;
   // `$` only picks skills, so the plugin operations stay with `@` and `/`.
@@ -1432,8 +1454,11 @@ export function AgentInputComposer({
     composerPaletteKind === 'plus' ||
     composerPaletteKind === 'skill';
   useEffect(() => {
-    if (browsingCapabilities) for (const group of capabilitiesRef.current) group.onOpen?.();
-  }, [browsingCapabilities]);
+    if (browsingCapabilities)
+      for (const group of capabilitiesRef.current) {
+        if (composerPaletteKind !== 'skill' || group.id === 'skill') group.onOpen?.();
+      }
+  }, [browsingCapabilities, composerPaletteKind]);
 
   function pickCapability(
     group: AgentInputComposerCapabilityGroup,

@@ -63,7 +63,6 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
     accountBundles,
     accountParticipation,
     agentSessionDebug,
-    app,
     artifacts,
     catalogStore,
     composition,
@@ -221,23 +220,6 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
         : [])
     ]);
   }
-  if (nativePluginAdmission)
-    app.addHook('preHandler', async (request) => {
-      const proof =
-        request.accountPrincipal?.authentication ?? request.sessionPrincipal?.accountAuthentication;
-      if (
-        proof?.kind === 'account-session' &&
-        request.headers['x-keeco-credential-audience'] !== 'management' &&
-        request.url.startsWith('/api/v1/') &&
-        !request.url.startsWith('/api/v1/auth/') &&
-        // Device presence only leases the verified login session. Importing
-        // every account plugin here delays the WebSocket upgrade unnecessarily.
-        request.url.split('?')[0] !== '/api/v1/account/devices/presence'
-      ) {
-        if (pool && (await pgAccountPluginContext(pool, proof.accountId)))
-          await nativePluginAdmission.provision(proof);
-      }
-    });
   const applicationPolicy: ReturnType<typeof webPluginPolicy> | undefined =
     pool && nativePluginAdmission ? webPluginPolicy(pool, nativePluginAdmission) : undefined;
   Object.defineProperty(d, 'applicationPolicy', {

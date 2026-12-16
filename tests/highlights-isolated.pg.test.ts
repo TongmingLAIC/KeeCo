@@ -199,6 +199,8 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       });
       expect(createdProject.statusCode, createdProject.body).toBe(200);
       const project = createdProject.json().project as { id: string; revision: number };
+      const sessions = await app.inject({ url: '/api/v1/sessions', headers: owner.headers });
+      expect(sessions.statusCode, sessions.body).toBe(200);
       const bundles = await app.inject({
         url: '/api/v1/standard-plugins/installations',
         headers: owner.headers

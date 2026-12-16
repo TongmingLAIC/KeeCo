@@ -59,15 +59,15 @@ export function MobileHomeDevices({
   onSelect?: (deviceId: string) => void;
 }) {
   useInterfaceLanguage();
-  const query = useRemoteSessionGroups();
   const compact = useMobileForm();
   const dialogId = useId();
   const triggerRef = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
   const activeOption = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  const query = useRemoteSessionGroups(0, selected, !open);
   const [scanning, setScanning] = useState(false);
   const workspace = variant === 'header' || variant === 'footer' || Boolean(renderTrigger);
-  if (!query.enabled && !workspace) return null;
+  if (!query.available && !workspace) return null;
   const device = query.data?.groups.find((item) => item.deviceId === selected);
   const localName = localLabel?.trim() || interfaceCopy('本机');
   const LocalIcon = compact ? Smartphone : Monitor;
@@ -90,12 +90,14 @@ export function MobileHomeDevices({
         ? interfaceCopy('正在读取')
         : selected
           ? interfaceCopy('未找到')
-          : interfaceCopy('{{count}} 台可连接', {
-              count:
-                query.data?.groups.filter(
-                  (group) => group.state === 'available' && !group.refreshFailed
-                ).length ?? 0
-            });
+          : !query.data
+            ? interfaceCopy('切换设备')
+            : interfaceCopy('{{count}} 台可连接', {
+                count:
+                  query.data?.groups.filter(
+                    (group) => group.state === 'available' && !group.refreshFailed
+                  ).length ?? 0
+              });
   const trigger = renderTrigger ? (
     <PickerTrigger
       ref={triggerRef}

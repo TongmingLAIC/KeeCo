@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { afterEach, expect, it } from 'vitest';
 import { SqlNotificationStore } from '@keeco/plugins/notifications';
 import { postgresEngine } from '@keeco/storage';
+import { residentAgentStore } from '../apps/api/src/resident-agent-store.js';
 import { accountWorld, accountCookie } from './helpers/account-world.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -36,6 +37,27 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
     };
     const first = await register('first-notification@example.test');
     const second = await register('second-notification@example.test');
+    const owner = {
+      tenantId: first.owner.tenant_id,
+      userId: first.owner.id,
+      ownerId: first.accountId
+    };
+    const residents = residentAgentStore(postgresEngine(world.pool));
+    for (const url of [
+      '/api/v1/me',
+      '/api/center/v1/me',
+      '/api/self/v1/profile',
+      '/api/self/v1/agent-center/agents/mine'
+    ]) {
+      const response = await world.app.inject({ url, headers: { cookie: first.cookie } });
+      expect(response.statusCode, response.body).toBe(200);
+    }
+    expect(await residents.get(owner, 'keeco.kee')).toBeNull();
+    const inbox = await world.app.inject({
+      url: '/api/v1/notifications',
+      headers: { cookie: first.cookie }
+    });
+    expect(inbox.statusCode, inbox.body).toBe(200);
     const listed = await world.app.inject({
       url: '/api/v1/standard-plugins/installations',
       headers: { cookie: first.cookie }

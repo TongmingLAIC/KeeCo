@@ -51,6 +51,26 @@ it('adopts a private Session, protects it and exposes the same installed Agent a
     const boot = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'resident-test' });
     const { userId, tenantId, ownerId } = boot.owner;
     const headers = { host: `127.0.0.1:${port}`, origin, cookie: `${cookieName}=${boot.token}` };
+    const residents = residentAgentStore(sqliteEngine(host.runtime.context.sqliteDatabase));
+    for (const url of ['/api/v1/auth/local-host', '/api/v1/auth/local-default']) {
+      const login = await host.app.inject({
+        method: 'POST',
+        url,
+        headers: { ...headers, 'x-keeco-local-bootstrap': '1' }
+      });
+      expect(login.statusCode, login.body).toBe(200);
+    }
+    expect(await residents.get(boot.owner, 'keeco.kee')).toBeNull();
+    const inventory = await host.app.inject({
+      url: '/api/v1/standard-plugins/installations',
+      headers
+    });
+    expect(inventory.statusCode, inventory.body).toBe(200);
+    expect(inventory.json()).not.toContainEqual(
+      expect.objectContaining({
+        revision: expect.objectContaining({ packageKey: '@keeco/plugins/documents' })
+      })
+    );
     const sessionId = newEntityId();
     const store = host.runtime.context.personalLocalSessions.store;
     const now = new Date();
@@ -163,7 +183,6 @@ it('adopts a private Session, protects it and exposes the same installed Agent a
       slideId: 's1'
     };
     const inspect = { operation: 'inspect', arguments: { documentId: selection.documentId } };
-    const residents = residentAgentStore(sqliteEngine(host.runtime.context.sqliteDatabase));
     const canRead = residentDocumentRead(residents, async () => [selection]);
     expect(await canRead(residentRun, inspect)).toBe(true);
     expect(await canRead(residentRun, { ...inspect, operation: 'transact' })).toBe(false);

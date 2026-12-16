@@ -8,6 +8,8 @@ import type { RemoteSessionGroup } from '../session/useRemoteSessionGroups';
 import { MobileDeviceSessions } from './MobileDeviceSessions';
 const state = vi.hoisted(() => ({
   compact: true,
+  query: vi.fn(),
+  available: true,
   enabled: true,
   isLoading: false,
   isError: false,
@@ -22,7 +24,12 @@ const state = vi.hoisted(() => ({
 vi.mock('../../shared/hooks/useMobileForm', () => ({
   useMobileForm: () => state.compact
 }));
-vi.mock('../session/useRemoteSessionGroups', () => ({ useRemoteSessionGroups: () => state }));
+vi.mock('../session/useRemoteSessionGroups', () => ({
+  useRemoteSessionGroups: (...args: unknown[]) => {
+    state.query(...args);
+    return state;
+  }
+}));
 vi.mock('../session/SessionLayoutContext', () => ({ useSharedSessionLayout: () => undefined }));
 afterEach(() => {
   cleanup();
@@ -97,7 +104,9 @@ it('opens a non-modal picker from the wide sidebar and returns focus on Escape',
   state.compact = false;
   const select = show('', 'sidebar');
   const trigger = screen.getByRole('button', { name: '本机' });
+  expect(state.query).toHaveBeenLastCalledWith(0, '', true);
   fireEvent.click(trigger);
+  expect(state.query).toHaveBeenLastCalledWith(0, '', false);
   const dialog = screen.getByRole('dialog', { name: '设备' });
   expect(dialog.getAttribute('aria-modal')).toBe('false');
   expect(within(dialog).getByRole('link', { name: '连接设备' }).getAttribute('href')).toBe(

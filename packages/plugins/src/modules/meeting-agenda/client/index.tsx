@@ -86,7 +86,7 @@ function useStartAgendaRecording() {
   return (sessionId: string, request: AgendaRecordingRequest) => {
     if (!authSubjectId(user)) throw new Error('请重新打开日程。');
     queueAgendaRecording(authSubjectId(user)!, sessionId, request);
-    void navigate(`/session/${encodeURIComponent(sessionId)}?meeting=1`);
+    void navigate(`/session/${encodeURIComponent(sessionId)}?meeting=1&agenda=1`);
   };
 }
 let runtime: ReturnType<typeof createMeetingAgendaUI> | undefined;
@@ -164,7 +164,7 @@ const Page = lazy(async () => {
           key={authSubjectId(user)!}
           assertActive={() => owner.registry.assertActive()}
           onOpenSession={(id) => {
-            void navigate(`/session/${encodeURIComponent(id)}?meeting=1`);
+            void navigate(`/session/${encodeURIComponent(id)}?meeting=1&agenda=1`);
           }}
         />
       );

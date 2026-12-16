@@ -307,7 +307,7 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
         return interfaceCopy('暂未确认送达，请重试');
       if (refusalCode(error) === 'model_not_authorized')
         return '当前模型无法用于这次请求，请检查模型权限或智能体的已发布配置后重试。';
-      if (error.status === 401) return '登录已失效，请重新登录后发送。';
+      if (error.status === 401) return '本次请求未获授权，请检查所选资源的访问权限后重试。';
       if (error.status === 403) return '你暂无权限执行这次请求，请检查所选资源的访问权限。';
       return '发送失败，请稍后重试。';
     }

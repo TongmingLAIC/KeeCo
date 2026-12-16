@@ -534,7 +534,6 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
                         tenantId: principal.tenantId,
                         userId: principal.subject.id
                       },
-                      false,
                       true
                     );
                     return [

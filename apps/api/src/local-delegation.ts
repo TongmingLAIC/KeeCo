@@ -14,6 +14,7 @@ import {
   DeviceTrustStore,
   SqlIdentityAuditWriter,
   openSqliteIdentityStore,
+  PeerTrustError,
   SqlIdentityTransactor,
   SqlRoleDirectoryStore,
   type DeviceEndpointPort
@@ -472,6 +473,13 @@ export function createPersonalLocalDelegationBilling(
 }
 
 type LocalRuntime = Awaited<ReturnType<typeof createLocalPlatformRuntime>>;
+
+export function requirePeerConnections(runtime: LocalRuntime) {
+  const peer = runtime.context.get('peerConnections')?.service;
+  if (!peer) throw new PeerTrustError('peer_local_unavailable', 503);
+  return peer;
+}
+
 type PeerOptions = ConstructorParameters<typeof LocalPeerDelegation>[0];
 type MaterialActor = Parameters<NonNullable<PeerOptions['readMaterial']>>[0];
 type AttachmentInput = Parameters<typeof prepareAttachmentInput>[0];
@@ -583,7 +591,7 @@ export async function mountLocalDelegation(host: LocalDelegationHost): Promise<v
       state.peer = new LocalPeerDelegation({
         handoffs,
         get peer() {
-          return runtime.context.peerConnections.service;
+          return requirePeerConnections(runtime);
         },
         inbox,
         budget,

@@ -44,6 +44,9 @@ it('prepares the original whiteboard library without creating a board and persis
     const get = (url: string) => host.app.inject({ url, headers });
     const post = (url: string, payload: object) =>
       host.app.inject({ method: 'POST', url, headers, payload });
+    const first = await get('/api/v1/whiteboards/capabilities');
+    expect(first.statusCode, first.body).toBe(200);
+    expect(first.json().available).toBe(true);
     const item = await hostPluginBinding(host, 'whiteboard');
     const path = `/api/v1/plugins/installations/${item.installationId}/permissions`;
     const permissions = await get(path);

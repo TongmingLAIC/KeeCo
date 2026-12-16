@@ -110,6 +110,9 @@ it('loads only the called installation and its dependencies, then releases them 
     view.rerender(tree('two', 'running'));
     await waitFor(() => expect(disposed).toEqual(['module-1', 'module-2']));
     view.rerender(tree('one', 'succeeded'));
+    await act(() => client.invalidateQueries({ queryKey: ['ui-plugin-state'] }));
+    expect(load).toHaveBeenCalledTimes(2);
+    view.rerender(tree('one', 'running'));
     await waitFor(() => expect(load).toHaveBeenCalledTimes(4));
     metadata.mockResolvedValue({ ...snapshot, modules: [provider, unused] });
     await act(() => client.invalidateQueries({ queryKey: ['ui-plugin-state'] }));

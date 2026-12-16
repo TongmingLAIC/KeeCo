@@ -691,15 +691,33 @@ it('retains a failed preference choice and prevents recording with the old model
   unmount();
 });
 
-it('loads the catalog for a resident meeting whose visible pane is owned by the session', async () => {
+it('loads speech choices when the resident meeting is opened, preserving the model preference', async () => {
   mocks.speechModels.mockResolvedValue([{ modelId: 'preferred-model', name: 'Preferred' }]);
   localStorage.setItem('keeco.meeting.speech-default.owner', 'preferred-model');
   const { result, unmount } = renderHook(() => useUnifiedMeeting('A', 'owner', false));
-  await waitFor(() => expect(result.current.speechModels).toHaveLength(1));
+  await waitFor(() => expect(result.current.record?.sessionId).toBe('A'));
   expect(result.current.open).toBe(false);
+  expect(mocks.speechModels).not.toHaveBeenCalled();
+  act(() => result.current.setOpen(true));
+  await waitFor(() => expect(result.current.speechModels).toHaveLength(1));
   expect(result.current.transcriptionModel).toBe('preferred-model');
   expect(result.current.speechModels[0]?.modelId).toBe(result.current.transcriptionModel);
   unmount();
+});
+
+it('stops background reads and heartbeats if the active recording loses access', async () => {
+  vi.useFakeTimers();
+  const { result } = hook();
+  await act(() => vi.advanceTimersByTimeAsync(1));
+  await act(() => result.current.start());
+  mocks.query.mockClear();
+  mocks.query.mockRejectedValueOnce(Object.assign(new Error('会议权限已停用'), { status: 403 }));
+  await act(() => vi.advanceTimersByTimeAsync(45_000));
+  expect(mocks.query).toHaveBeenCalledOnce();
+  expect(mocks.command.mock.calls.filter(([, body]) => body.action === 'heartbeat')).toHaveLength(
+    0
+  );
+  await act(() => result.current.stop('ended'));
 });
 
 it('stops the device before denied state publication and retains an explicit retry', async () => {
@@ -708,12 +726,15 @@ it('stops the device before denied state publication and retains an explicit ret
   await act(() => result.current.start());
   mocks.command.mockImplementationOnce(async () => {
     expect(mocks.stopped).toBe(true);
-    throw new Error('会议权限已停用');
+    throw Object.assign(new Error('会议权限已停用'), { status: 403 });
   });
   await act(() => result.current.stop('ended'));
   expect(result.current.recording).toBe(false);
   expect(result.current.pendingState).toBe(true);
   expect(result.current.error).toContain('会议权限已停用');
+  const count = mocks.query.mock.calls.length;
+  await act(async () => window.dispatchEvent(new Event('focus')));
+  expect(mocks.query).toHaveBeenCalledTimes(count);
   await act(() => result.current.retry());
   expect(result.current.pendingState).toBe(false);
 });

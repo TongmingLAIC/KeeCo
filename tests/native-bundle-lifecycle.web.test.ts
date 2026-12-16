@@ -24,6 +24,29 @@ it.skipIf(!existsSync(process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-
       };
       const first = await register('first'),
         second = await register('second');
+      const installationKeys = async (cookie: string) => {
+        const rows = await call(cookie, '/api/v1/standard-plugins/installations');
+        expect(rows.statusCode, rows.body).toBe(200);
+        return rows
+          .json()
+          .map((row: { revision: { packageKey: string } }) => row.revision.packageKey);
+      };
+      for (const url of [
+        '/api/v1/me',
+        '/api/v1/ui-plugins',
+        '/api/self/v1/agent-center/agents/mine'
+      ]) {
+        const response = await call(first, url);
+        expect(response.statusCode, response.body).toBe(200);
+      }
+      const catalog = await call(first, '/api/v1/standard-plugins/packages');
+      expect(catalog.statusCode, catalog.body).toBe(200);
+      expect(catalog.json().builtins).toContainEqual(expect.objectContaining({ key: 'sessions' }));
+      expect(await installationKeys(first)).toEqual([]);
+      const sessions = await call(first, '/api/v1/sessions');
+      expect(sessions.statusCode, sessions.body).toBe(200);
+      expect(await installationKeys(first)).toEqual(['@keeco/plugins/sessions']);
+      expect(await installationKeys(second)).toEqual([]);
       const routes = [
         ['monitor', '/api/v1/agent-activity/monitor'],
         ['sessions', '/api/v1/sessions'],
@@ -38,6 +61,10 @@ it.skipIf(!existsSync(process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-
           b = await call(second, route);
         expect(a.statusCode, `${route}: ${a.body}`).toBe(200);
         expect(b.statusCode, `${route}: ${b.body}`).toBe(200);
+      }
+      for (const cookie of [first, second]) {
+        const connect = await call(cookie, '/api/v1/account/device-access', {});
+        expect(connect.statusCode, connect.body).toBe(200);
       }
       const list = await call(first, '/api/v1/standard-plugins/installations');
       expect(list.statusCode, list.body).toBe(200);

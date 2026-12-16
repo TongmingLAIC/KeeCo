@@ -20,7 +20,7 @@ export function usePluginUpdates(visible: boolean) {
       !!owner &&
       !user?.unavailableFeatures?.includes('pluginUpdates'),
     staleTime: 60_000,
-    refetchInterval: 300_000,
+    refetchInterval: ({ state }) => (state.error ? false : 300_000),
     retry: false
   });
 }

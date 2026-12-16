@@ -2,7 +2,10 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { apiGet } from '@keeco/shared/api';
 import { afterEach, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useComposerCommandCatalog } from '@keeco/components/advanced/ComposerCommandCatalog';
+import {
+  useComposerCommandCatalog,
+  useCommandCatalogDemand
+} from '@keeco/components/advanced/ComposerCommandCatalog';
 import { queryKeys } from '../../shared/hooks/queryKeys';
 import SessionCommandCatalog from './SessionCommandCatalog';
 
@@ -20,7 +23,8 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
 });
-function Consumer() {
+function Consumer({ active = true }: { active?: boolean }) {
+  useCommandCatalogDemand(active);
   return (
     <div data-testid="catalog">
       {useComposerCommandCatalog()
@@ -33,15 +37,21 @@ it('does not repeatedly fetch an unchanged catalog during idle seconds', async (
   vi.useFakeTimers();
   vi.mocked(apiGet).mockClear();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const view = render(
+  const page = (active: boolean) => (
     <QueryClientProvider client={client}>
       <SessionCommandCatalog>
-        <Consumer />
+        <Consumer active={active} />
       </SessionCommandCatalog>
     </QueryClientProvider>
   );
+  const view = render(page(false));
   try {
     await act(() => vi.advanceTimersByTimeAsync(20_000));
+    expect(apiGet).not.toHaveBeenCalled();
+    view.rerender(page(true));
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    view.rerender(page(false));
+    await client.invalidateQueries({ queryKey: queryKeys.sessionPluginCatalog.current });
     expect(apiGet).toHaveBeenCalledTimes(1);
     await act(() => vi.advanceTimersByTimeAsync(40_000));
     expect(apiGet).toHaveBeenCalledTimes(1);

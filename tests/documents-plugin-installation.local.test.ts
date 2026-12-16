@@ -1,4 +1,4 @@
-import { setHostPluginEnabled } from './helpers/host-plugin.js';
+import { hostPluginBinding, setHostPluginEnabled } from './helpers/host-plugin.js';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -43,6 +43,7 @@ it.each(['desktop', 'mobile'] as const)(
         cookie: `isolated_documents=${boot.token}`
       };
       const get = (url: string) => host.app.inject({ url, headers });
+      await hostPluginBinding(host, 'documents');
       const item = (await get('/api/v1/standard-plugins/installations'))
         .json()
         .find(

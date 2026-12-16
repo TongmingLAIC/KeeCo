@@ -21,8 +21,16 @@ const peerSession =
     ? new BroadcastChannel('keeco-session-presence')
     : null;
 peerSession?.addEventListener('message', (event: MessageEvent<unknown>) => {
+  // A sibling's failed probe may predate our login. Revalidate the shared
+  // cookie, but only an explicit logout may immediately end this session.
+  if (event.data === 'expired') {
+    if (hasSession) notifyListeners('expired');
+    return;
+  }
   if (typeof event.data !== 'boolean') return;
   hasSession = event.data;
+  if (hasSession) persistSessionHint();
+  else clearSessionHint();
   notifyListeners(true);
 });
 
@@ -35,6 +43,10 @@ export function getSessionFlag(): boolean {
 /** Even a second login with the same presence flag supersedes earlier requests. */
 export function getSessionGeneration(): number {
   return generation;
+}
+
+export function beginSessionAttempt(): number {
+  return ++generation;
 }
 
 export function hasSessionHint(): boolean {
@@ -77,10 +89,10 @@ export function markSessionPresent(): void {
 }
 
 /** Mark the session as absent (called on logout or a terminal 401). */
-export function markSessionAbsent(): void {
+export function markSessionAbsent(reason: 'logout' | 'expired' = 'logout'): void {
   const changed = hasSession;
   hasSession = false;
-  if (changed) peerSession?.postMessage(false);
+  if (changed) peerSession?.postMessage(reason === 'logout' ? false : 'expired');
   notifyListeners();
 }
 
@@ -89,7 +101,8 @@ export function announceSessionActivation(): void {
   peerSession?.postMessage(true);
 }
 
-type Listener = (peer?: boolean) => void;
+type SessionChange = boolean | 'expired';
+type Listener = (peer?: SessionChange) => void;
 const listeners = new Set<Listener>();
 
 /** Subscribe to session-presence changes (used by AuthProvider). */
@@ -98,8 +111,8 @@ export function onSessionChange(fn: Listener): () => void {
   return () => listeners.delete(fn);
 }
 
-function notifyListeners(peer = false): void {
-  generation++;
+function notifyListeners(peer: SessionChange = false): void {
+  if (peer !== 'expired') generation++;
   listeners.forEach((fn) => fn(peer));
 }
 

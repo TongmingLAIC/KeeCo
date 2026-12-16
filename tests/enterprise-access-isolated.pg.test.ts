@@ -664,22 +664,21 @@ it.skipIf(process.env.KEECO_ENTERPRISE_BROWSER !== '1')(
       const webPage = await context.newPage();
       webPage.setDefaultTimeout(15000);
       webPage.on('pageerror', (error) => errors.push(error.message));
-      const commandsReady = () =>
-        webPage.waitForResponse(
-          (response) => new URL(response.url()).pathname === '/api/v1/session-commands/standard'
-        );
-      const expiredPageCommands = commandsReady();
+      const commandRequests: string[] = [];
+      webPage.on('request', (request) => {
+        if (new URL(request.url()).pathname === '/api/v1/session-commands/standard')
+          commandRequests.push(request.url());
+      });
       await webPage.goto(first.url);
       await webPage
         .getByText('设备授权请求无效、已使用或已过期，请回到 KeeCo 应用重新发起。', { exact: true })
         .waitFor();
       expect(await webPage.getByRole('textbox').count()).toBe(0);
       await webPage.screenshot({ path: join(evidence, 'device-expired.png'), fullPage: true });
-      await (await expiredPageCommands).finished();
+      expect(commandRequests).toEqual([]);
       const second = await start();
       expect(second.userCode).not.toBe(first.userCode);
       await webPage.goto('about:blank');
-      const activePageCommands = commandsReady();
       await webPage.goto(second.url);
       await webPage.getByRole('button', { name: '确认授权此设备' }).waitFor();
       expect(new URL(webPage.url()).hash).toBe('');
@@ -714,7 +713,7 @@ it.skipIf(process.env.KEECO_ENTERPRISE_BROWSER !== '1')(
       await webPage.getByRole('heading', { name: '授权已完成' }).waitFor();
       const completed = await localSend('/api/v1/account/connection/authorization/status', {});
       expect(completed.json().state, completed.body).toBe('connected');
-      await (await activePageCommands).finished();
+      expect(commandRequests).toEqual([]);
       expect(errors).toEqual([]);
     } catch (error) {
       for (const [index, page] of browser

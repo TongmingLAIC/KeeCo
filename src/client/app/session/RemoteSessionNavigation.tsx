@@ -21,7 +21,7 @@ export function RemoteSessionNavigation({
   showDirectoryError?: boolean;
   beforeNavigate?: () => boolean;
 }) {
-  const query = useRemoteSessionGroups(refresh, deviceId);
+  const query = useRemoteSessionGroups(refresh, deviceId, true);
   if (!query.enabled) return null;
   return (
     <div className="remote-session-navigation">

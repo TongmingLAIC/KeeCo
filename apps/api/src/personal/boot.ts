@@ -452,6 +452,7 @@ export async function composeBoot(d: Entry) {
   const localHostPlugin = (packageKey: string) =>
     new LocalPluginAuthority({
       packageKey,
+      prepare: async (actor, key) => pluginPlatform?.prepareLocalBundle?.(actor, key),
       service: () => {
         if (!pluginPlatform) throw new Error('plugin_service_unavailable');
         return pluginPlatform.service;
@@ -484,7 +485,8 @@ export async function composeBoot(d: Entry) {
   const starmapPlugin = localHostPlugin('@keeco/plugins/starmap');
   const linkeePlugin = localHostPlugin('@keeco/plugins/linkee-community');
   const resolveCommunity: import('../community-plugin-catalog.js').ResolveCommunity = async (
-    request
+    request,
+    mode
   ) => {
     if (!request.localActor) throw new CommunityError(401, '请先登录 KeeCo。');
     const actor = {
@@ -492,9 +494,9 @@ export async function composeBoot(d: Entry) {
       subjectId: request.localActor.userId,
       subjectKind: 'user' as const
     };
-    if (!later.runtime.context.get('linkeeCommunity') || !(await linkeePlugin.resolve(actor)))
-      return null;
-    return { actor, service: later.runtime.context.linkeeCommunity };
+    if (!(await linkeePlugin.resolve(actor, undefined, mode))) return null;
+    const service = later.runtime.context.get('linkeeCommunity');
+    return service ? { actor, service } : null;
   };
   const knowledgePlugin = localHostPlugin('@keeco/plugins/knowledge-subscription');
   const kleinPlugin = localHostPlugin('@keeco/plugins/klein');
@@ -837,6 +839,7 @@ export async function composeBoot(d: Entry) {
     },
     linkeePlugin,
     starmapPlugin,
+    permissionPlugin: localHostPlugin('@keeco/plugins/permission-control'),
     monitorPanel: localHostPlugin(monitorPackage),
     resolveCommunity,
     knowledgePlugin,

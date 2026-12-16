@@ -22,6 +22,7 @@ import {
 } from './AgentInputComposer';
 
 vi.mock('./ComposerCommandCatalog', () => ({
+  useCommandCatalogDemand: () => {},
   useReservedComposerCommands: () => ['/permission'],
   useComposerCommandCatalog: () => [
     {

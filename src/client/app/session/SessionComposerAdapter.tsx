@@ -576,7 +576,9 @@ export default function SessionComposerAdapter({
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
   // Skill and tool catalogs load once the user browses `+` or `/`, or a
   // restored selection needs checking — never on every page view.
-  const [catalogsWanted, setCatalogsWanted] = useState(false);
+  const [catalogView, setCatalogView] = useState<'plus' | 'slash' | 'mention' | 'skill'>();
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const showingCommands = catalogView === 'slash' || (catalogView === 'plus' && !compactViewport);
   const [skillsSelectionDraft, setSkillsSelectionDraft] = useState(() => ({
     key: operationScope,
     values: loadSessionSkillSelections(userId, scope)
@@ -614,7 +616,7 @@ export default function SessionComposerAdapter({
   >();
   const [appendMode] = useMessageAppendMode(userId);
   const [stopPending, setStopPending] = useState(false);
-  const wantsCommands = catalogsWanted || value.trimStart().startsWith('/');
+  const wantsCommands = showingCommands || value.trimStart().startsWith('/');
   useEffect(() => {
     if (wantsCommands && signedIn) onRequestCommands?.();
   }, [wantsCommands, signedIn, onRequestCommands]);
@@ -849,7 +851,8 @@ export default function SessionComposerAdapter({
   });
   const draftAdvice = Boolean(session.state.session?.agentDraftTarget);
   const automaticModel = useAutomaticModelChoice(
-    readLocalModels && !agentId && !draftAdvice ? authSubjectId(user) : undefined
+    readLocalModels && !agentId && !draftAdvice ? authSubjectId(user) : undefined,
+    modelMenuOpen
   );
   const draftModelUnavailable =
     readLocalModels &&
@@ -862,7 +865,8 @@ export default function SessionComposerAdapter({
   useEffect(() => {
     for (const contribution of contributions) contribution.onModelChange?.(effectiveModelId);
   }, [contributions, effectiveModelId]);
-  const browsingAgents = signedIn && (catalogsWanted || /(?:^|\s)@/.test(value));
+  const agentMention = catalogView === 'mention' || /^\s*@/u.test(value);
+  const browsingAgents = signedIn && !remoteSession && (showingCommands || agentMention);
   const needsAgents = browsingAgents || (signedIn && !!agentId && !externalProvider);
   const agents = useAgentCatalog(undefined, { enabled: needsAgents });
   const installedAgents = useInstalledSessionAgents(
@@ -882,7 +886,11 @@ export default function SessionComposerAdapter({
     browsingAgents || (signedIn && !!agentId?.startsWith('external:registered:'))
   );
   const externalAgents = useExternalAgents(
-    browsingAgents || (signedIn && !!(externalProvider || session.state.session?.externalAgent))
+    signedIn &&
+      !remoteSession &&
+      !!(agentMention || externalProvider || session.state.session?.externalAgent),
+    'execution',
+    false
   );
   const fixedModelExpired =
     readLocalModels && !agentId && modelId !== 'auto' && models.selectedModelUnavailable;
@@ -1185,7 +1193,11 @@ export default function SessionComposerAdapter({
     onQueueEditSettled?.();
   };
 
-  const skillsCatalog = useSessionSkills(signedIn && (catalogsWanted || selectedSkills.length > 0));
+  const skillsCatalog = useSessionSkills(
+    signedIn &&
+      !remoteSession &&
+      (showingCommands || catalogView === 'skill' || selectedSkills.length > 0)
+  );
   const skillSourceUnavailable = (selection: SessionSkillSelection) => {
     if (!skillsCatalog.unavailable) return false;
     return (
@@ -1341,7 +1353,6 @@ export default function SessionComposerAdapter({
           ?.revisionId !== selection.revisionId
       );
     });
-  const openCatalogs = useCallback(() => setCatalogsWanted(true), []);
   const skillGroup: AgentInputComposerCapabilityGroup = {
     id: 'skill',
     label: interfaceCopy('技能'),
@@ -1360,7 +1371,6 @@ export default function SessionComposerAdapter({
       : agentId
         ? interfaceCopy('智能体发布自带技能，不能追加技能选择。')
         : undefined,
-    onOpen: openCatalogs,
     onReload: () => void skillsCatalog.refetch(),
     onToggle: (item, selected) => void toggleSkill(item.id, selected),
     items: [
@@ -2835,7 +2845,6 @@ export default function SessionComposerAdapter({
             }
             onClose={closeSkillInstall}
             onInstalled={async (skillId, revisionId) => {
-              setCatalogsWanted(true);
               const result = await skillsCatalog.refetch();
               if (activeScope.current !== operationScope) return;
               if (
@@ -3430,6 +3439,8 @@ export default function SessionComposerAdapter({
                 </>
               ) : undefined
             }
+            onCatalogViewChange={setCatalogView}
+            onModelMenuChange={setModelMenuOpen}
             agents={selectableAgents}
             agentsLoading={
               agents.isLoading ||

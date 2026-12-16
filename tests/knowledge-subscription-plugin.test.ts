@@ -64,9 +64,14 @@ it.each(['unconfigured', 'brief', 'video'])(
       expect(packages.statusCode).toBe(200);
       const shipped = packages
         .json()
-        .packages.find((row: { hostKey?: string }) => row.hostKey === 'knowledge-subscription');
+        .builtins.find((row: { hostKey?: string }) => row.hostKey === 'knowledge-subscription');
       expect(shipped).toBeDefined();
       expect(localizedAsset(shipped, 'zh-CN').name).toBe('KeeCo 内容订阅');
+      const before = await host.app.inject({
+        url: '/api/v1/knowledge-subscription/plans',
+        headers
+      });
+      expect(before.statusCode, before.body).toBe(mode === 'unconfigured' ? 409 : 200);
       if (mode === 'unconfigured') {
         const installations = await host.app.inject({
           url: '/api/v1/standard-plugins/installations',
@@ -76,11 +81,6 @@ it.each(['unconfigured', 'brief', 'video'])(
           .json()
           .find((row: { revision: { digest: string } }) => row.revision.digest === shipped.digest);
         expect(installation.observedState).toBe('installed_disabled');
-        const before = await host.app.inject({
-          url: '/api/v1/knowledge-subscription/plans',
-          headers
-        });
-        expect(before.statusCode).toBe(409);
         const enable = await host.app.inject({
           method: 'POST',
           url: '/api/v1/standard-plugins/installations/' + installation.id + '/enable',

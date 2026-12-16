@@ -396,7 +396,20 @@ it('routes plugin lifecycle controls to the trusted owner and rejects forged own
     operation: 'plugin.installations.control',
     payload: { id, action: 'disable', expectedControlVersion: 3 }
   });
+  const digest = 'sha256:' + 'a'.repeat(64);
+  const path = '/api/v1/standard-plugins/builtins/meeting/install';
+  expect((await handleMobileNativeApiRequest('POST', path, undefined, { digest }))?.status).toBe(
+    200
+  );
+  expect(calls.at(-1)).toEqual({
+    operation: 'plugin.installations.control',
+    payload: { action: 'install', builtin: 'meeting', digest }
+  });
   const count = calls.length;
+  expect(
+    (await handleMobileNativeApiRequest('POST', path, undefined, { digest, ownerId: 'forged' }))
+      ?.status
+  ).not.toBe(200);
   expect(
     (
       await handleMobileNativeApiRequest(
