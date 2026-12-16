@@ -215,7 +215,14 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       : chartAxisScale(axisValues, chart.valueAxis);
   const anyValueLabels =
     chart.showValues === true ||
-    Object.values(chart.pointLabels ?? {}).some((point) => point.showValues === true);
+    chart.showCategoryName === true ||
+    chart.showSeriesName === true ||
+    Object.values(chart.pointLabels ?? {}).some(
+      (point) =>
+        point.showValues === true ||
+        point.showCategoryName === true ||
+        point.showSeriesName === true
+    );
   const geometry = chartLayout(
     item.width,
     item.height,
@@ -492,6 +499,30 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   // c:dLbls/c:numFmt@formatCode formats a data label's numeric part; the
   // percent-stacked labels already read as a percent, so they keep their form.
   const dataLabelNumber = (value: number) => formatChartAxisValue(value, chart.dataLabelFormat);
+  // c:dLbls turns each label part on independently (showVal/showCatName/
+  // showSerName); bar, column and line labels join the enabled parts.
+  const cartesianLabel = (
+    series: DisplayChart['series'][number],
+    index: number,
+    plotted: number
+  ) => {
+    const point = chart.pointLabels?.[index];
+    const showValues = point ? point.showValues === true : chart.showValues === true;
+    const showCategoryName = point
+      ? point.showCategoryName === true
+      : chart.showCategoryName === true;
+    const showSeriesName = point ? point.showSeriesName === true : chart.showSeriesName === true;
+    const parts: string[] = [];
+    if (showValues)
+      parts.push(
+        percentStacked ? `${Math.round(plotted)}%` : dataLabelNumber(series.values[index] ?? 0)
+      );
+    if (showCategoryName) parts.push(chart.categories[index] ?? '');
+    if (showSeriesName) parts.push(series.name);
+    return parts.length
+      ? parts.join(point?.separator ?? chart.dataLabelSeparator ?? ' · ')
+      : undefined;
+  };
   // A bar's fill: the per-point or series colour, inverted for a negative value
   // when c:invertIfNegative is on.
   const barFill = (color: string, value: number) =>
@@ -634,9 +665,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           series.alpha !== undefined ? ` opacity="${series.alpha.toFixed(3)}"` : '';
         body += `<rect x="${left.toFixed(2)}" y="${top.toFixed(2)}" width="${width.toFixed(2)}" height="${barH.toFixed(2)}" fill="${barFill((seriesIndex === 0 && (chart.pointColors?.[index] ?? chartPointColor(chart, index))) || series.color, value)}"${barOutline(series)}${barOpacity}/>`;
         const point = chart.pointLabels?.[index];
-        if (point ? point.showValues === true : chart.showValues === true) {
-          const raw = series.values[index] ?? 0;
-          const label = percentStacked ? `${Math.round(value)}%` : dataLabelNumber(raw);
+        const label = cartesianLabel(series, index, value);
+        if (label) {
           // c:dLblPos on a horizontal bar slides the label along the value axis:
           // outEnd past the tip (the default), inEnd just inside it, inBase near
           // the zero line, ctr at the bar's midpoint.
@@ -797,9 +827,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       const barOpacity = series.alpha !== undefined ? ` opacity="${series.alpha.toFixed(3)}"` : '';
       body += `<rect x="${left.toFixed(2)}" y="${Math.min(end, start).toFixed(2)}" width="${barW.toFixed(2)}" height="${height.toFixed(2)}" fill="${barFill((seriesIndex === 0 && (chart.pointColors?.[index] ?? chartPointColor(chart, index))) || series.color, value)}"${barOutline(series)}${barOpacity}/>`;
       const point = chart.pointLabels?.[index];
-      if (point ? point.showValues === true : chart.showValues === true) {
-        const raw = series.values[index] ?? 0;
-        const label = percentStacked ? `${Math.round(value)}%` : dataLabelNumber(raw);
+      const label = cartesianLabel(series, index, value);
+      if (label) {
         // c:dLblPos places the label relative to the column: outEnd above the
         // bar end (the default), inEnd just inside it, inBase near the zero
         // line, ctr at the bar's midpoint.
