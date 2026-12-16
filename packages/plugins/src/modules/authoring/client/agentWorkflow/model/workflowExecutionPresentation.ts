@@ -12,6 +12,8 @@ import type {
   WorkflowNodeRunView
 } from '@keeco/shared/api';
 import { workflowNodeKindLabel } from './workflowNodeCatalog';
+import { formatWorkflowNodeLatency } from './workflow-node-latency';
+export { formatWorkflowNodeLatency };
 
 export interface WorkflowNodeRuntimeIO {
   inputDigest?: string;
@@ -761,13 +763,6 @@ export function terminalWorkflowNodeCount(
   return [...nodes.values()].filter(({ status }) =>
     ['succeeded', 'skipped', 'not_run', 'failed', 'cancelled', 'compensated'].includes(status)
   ).length;
-}
-
-export function formatWorkflowNodeLatency(latencyMillis: number): string {
-  const normalized = Math.max(0, latencyMillis);
-  if (normalized < 1_000) return `${Math.round(normalized)} 毫秒`;
-  if (normalized < 60_000) return `${(normalized / 1_000).toFixed(1)} 秒`;
-  return `${(normalized / 60_000).toFixed(1)} 分钟`;
 }
 
 export interface WorkflowDebugNodeTrailItem {
