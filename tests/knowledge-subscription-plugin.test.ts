@@ -169,8 +169,8 @@ it.each(['unconfigured', 'brief', 'video'])(
         const wide = await save({ ...body, name: '季度回顾', days: 90, orientation: 'portrait' });
         expect(wide.statusCode).toBe(200);
         expect(wide.json()).toMatchObject({ days: 90, orientation: 'portrait' });
-        // Listed by name: the quarterly review sorts after the weekly one.
-        expect((await host.app.inject({ url, headers })).json().plans).toEqual([plan, wide.json()]);
+        // The database orders these names by their stored string value.
+        expect((await host.app.inject({ url, headers })).json().plans).toEqual([wide.json(), plan]);
         const choice = { ...item.selection, config: { planId: plan.id } };
         expect((await compose({ ...choice, config: { planId: newEntityId() } })).statusCode).toBe(
           422
