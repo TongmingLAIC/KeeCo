@@ -50,6 +50,10 @@ export interface DisplayTableCell {
   height: number;
   fill?: string | undefined;
   stroke?: string | undefined;
+  /** Per-edge borders from tcPr lnL/lnR/lnT/lnB. Each entry is a colour, or
+   *  'none' to suppress that edge. Absent when the cell sets no ln* at all, in
+   *  which case the renderer keeps the default table grid. */
+  edges?: { top?: string; right?: string; bottom?: string; left?: string } | undefined;
   /** Vertical text anchor from tcPr@anchor; defaults to top when absent. */
   anchor?: 't' | 'ctr' | 'b' | undefined;
   /** Text insets from tcPr@marL/marR/marT/marB in px; absent uses the default. */
@@ -1818,12 +1822,27 @@ function parseTable(
         const cellProperties = directChildren(cell, NS.drawing, 'tcPr')[0];
         const fillNode =
           cellProperties && directChildren(cellProperties, NS.drawing, 'solidFill')[0];
-        const border =
-          cellProperties &&
-          (directChildren(cellProperties, NS.drawing, 'lnL')[0] ??
-            directChildren(cellProperties, NS.drawing, 'lnB')[0] ??
-            directChildren(cellProperties, NS.drawing, 'lnR')[0] ??
-            directChildren(cellProperties, NS.drawing, 'lnT')[0]);
+        // Each tcPr lnL/lnR/lnT/lnB draws only its own edge. A declared edge is
+        // its colour, or 'none' when it carries noFill. A cell with no ln* at
+        // all leaves `edges` undefined so the renderer keeps the default grid.
+        const edgeColor = (name: string) => {
+          const ln = cellProperties && directChildren(cellProperties, NS.drawing, name)[0];
+          if (!ln) return undefined;
+          return directChildren(ln, NS.drawing, 'noFill').length
+            ? 'none'
+            : (css(childColor(ln, theme)) ?? 'none');
+        };
+        const top = edgeColor('lnT');
+        const right = edgeColor('lnR');
+        const bottom = edgeColor('lnB');
+        const left = edgeColor('lnL');
+        const edges: NonNullable<DisplayTableCell['edges']> = {
+          ...(top !== undefined ? { top } : {}),
+          ...(right !== undefined ? { right } : {}),
+          ...(bottom !== undefined ? { bottom } : {}),
+          ...(left !== undefined ? { left } : {})
+        };
+        const hasEdges = Object.keys(edges).length > 0;
         const body = directChildren(cell, NS.drawing, 'txBody')[0];
         const color =
           css(childColor(textStyle, theme)) ?? `#${resolveSchemeSlot(theme, 'tx1') ?? '000000'}`;
@@ -1847,12 +1866,7 @@ function parseTable(
           width: cellWidth,
           height: cellHeight,
           fill: css(childColor(fillNode, theme)) ?? regionFill,
-          stroke:
-            border && directChildren(border, NS.drawing, 'noFill').length
-              ? 'none'
-              : border
-                ? css(childColor(border, theme))
-                : undefined,
+          ...(hasEdges ? { edges } : {}),
           anchor:
             (cellProperties && (attr(cellProperties, 'anchor') as 't' | 'ctr' | 'b' | undefined)) ??
             undefined,
