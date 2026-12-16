@@ -6,6 +6,8 @@ import {
   type AgentWorkflowAuthoringNavigation,
   type WorkbenchKind
 } from '@keeco/plugins/authoring/client/agentWorkflow';
+import { CapabilitiesWorkspace } from '../workspace/CapabilitiesWorkspace';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { useAuth } from '@keeco/shared/auth';
 import {
   marketAgentBack,
@@ -47,6 +49,7 @@ export function marketplaceAuthoringNavigation(
 /** Marketplace-route adapter for the shared create/edit authoring workbench. */
 export default function MarketAuthoringPage({ kind }: { kind: WorkbenchKind }) {
   const { user } = useAuth();
+  const mobile = useMobileForm();
   const [searchParams] = useSearchParams();
   const resourceId = searchParams.get('id')?.trim() || undefined;
   const location = useLocation();
@@ -65,7 +68,7 @@ export default function MarketAuthoringPage({ kind }: { kind: WorkbenchKind }) {
     [workflowReturnHref, agentBack]
   );
 
-  return (
+  const workbench = (
     <AgentWorkflowAuthoring
       DebugConversation={SessionAgentDebugConversation}
       tenantId={user?.tenantId ?? ''}
@@ -74,5 +77,12 @@ export default function MarketAuthoringPage({ kind }: { kind: WorkbenchKind }) {
       surface="market"
       navigation={navigation}
     />
+  );
+  return !mobile ? (
+    <CapabilitiesWorkspace editor={kind === 'studio' ? 'agents' : 'workflows'}>
+      {workbench}
+    </CapabilitiesWorkspace>
+  ) : (
+    workbench
   );
 }

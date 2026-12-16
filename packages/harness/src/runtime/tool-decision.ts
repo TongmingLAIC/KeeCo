@@ -1,5 +1,5 @@
 import type { Plugin } from '@keeco/cordis';
-import { DecisionService, type DecisionAnswer } from './decision.js';
+import type { DecisionAnswer } from './decision.js';
 import type { Agent } from './agent.js';
 import { SessionId } from './types.js';
 import { TOOL_EXECUTION_DECISION, toolReviewModelRequest } from './tool-decision-protocol.js';
@@ -10,9 +10,9 @@ export * from './tool-decision-protocol.js';
 /** One production decision point. A configured provider can replace the session-model reviewer. */
 export const toolDecisionPlugin: Plugin.Object = {
   name: 'keeco-tool-decisions',
-  inject: ['sessions', 'sessionProjections'],
+  inject: ['decision'],
   apply(ctx) {
-    const service = new DecisionService(ctx);
+    const service = ctx.decision;
     service.registerPoint(
       {
         id: TOOL_EXECUTION_DECISION,
@@ -27,8 +27,7 @@ export const toolDecisionPlugin: Plugin.Object = {
         version: '1',
         provider: { id: 'keeco.session-tool-review', version: '1' },
         mode: 'enforce',
-        timeoutMs: 60_000,
-        maxContinuations: 0
+        timeoutMs: 60_000
       }
     );
     service.registerProvider({

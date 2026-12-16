@@ -3,6 +3,7 @@ package ac.cn.tlaic.keeco.trusted
 import android.content.Context
 import android.util.Log
 import org.json.JSONObject
+import java.io.DataInputStream
 import java.io.File
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
@@ -126,7 +127,8 @@ object TrustedHostHolder {
         return { entry, payload ->
             if (owner.isCloseStarted) null else try {
                 when (entry) {
-                    "model.check", "model.provider.discover" -> owner.invoke(entry, payload, 35_000L)
+                    "model.check", "model.provider.discover", "plugin.packages.list", "plugin.installations.list" ->
+                        owner.invoke(entry, payload, 35_000L)
                     "account.resources" -> owner.invoke(entry, payload, 130_000L)
                     "peer.command" -> {
                         val command = JSONObject(payload ?: "{}")
@@ -197,7 +199,7 @@ object TrustedHostHolder {
 
     // -- asynchronous lifecycle entry points (UI-safe, @JvmStatic) --------
 
-    /** Application start: bootstrap the trusted host off the UI thread. */
+    /** Bootstrap the process-owned host off the UI thread. */
     @JvmStatic
     fun requestStart(context: Context) {
         val app = context.applicationContext
@@ -229,13 +231,13 @@ object TrustedHostHolder {
             null
         }
         lifecycleExecutor.execute {
-            if (future != null) {
-                try {
-                    future.get(60, TimeUnit.SECONDS)
-                } catch (e: Exception) {
-                    Log.e(TAG, "trusted suspend failed: ${typed(e)}")
-                    KeecoDeviceExecutionWindow.stop()
-                }
+            try {
+                // A cold start can publish the host after the UI has already stopped.
+                val late = if (current == null && readinessRef.get().epoch == gen) held.get()?.host else null
+                (future ?: late?.suspendHost())?.get(60, TimeUnit.SECONDS)
+            } catch (e: Exception) {
+                Log.e(TAG, "trusted suspend failed: ${typed(e)}")
+                KeecoDeviceExecutionWindow.stop()
             }
         }
     }
@@ -284,6 +286,7 @@ object TrustedHostHolder {
     }
 
     private fun runBootstrap(appContext: Context, gen: Long) {
+        if (readinessRef.get().epoch != gen) return
         // An existing live host converges based on its ACTUAL engine state —
         // no invalid transitions (e.g. resuming an engine that is ready).
         val existing = held.get()
@@ -346,6 +349,7 @@ object TrustedHostHolder {
     }
 
     private fun runResume(appContext: Context, gen: Long) {
+        if (readinessRef.get().epoch != gen) return
         val current = held.get()
         if (current == null || current.host.isCloseStarted) {
             runBootstrap(appContext, gen)
@@ -361,7 +365,7 @@ object TrustedHostHolder {
 
     private fun resumeThenSettle(host: TrustedHost, gen: Long) {
         try {
-            host.resumeHost().get(60, TimeUnit.SECONDS)
+            host.resumeHost { readinessRef.get().epoch == gen }.get(60, TimeUnit.SECONDS)
         } catch (e: Exception) {
             markFailed(typed(e), gen)
             Log.e(TAG, "trusted resume failed: ${typed(e)}")
@@ -378,11 +382,13 @@ object TrustedHostHolder {
      * later revalidation). Failures stay typed; no silent success.
      */
     private fun settleReadiness(host: TrustedHost, gen: Long) {
+        if (readinessRef.get().epoch != gen) return
         val current = host.invoke("owner.current", "null").get(60, TimeUnit.SECONDS)
         if (current.ok && ownerId(current.result) != null) {
             markReady(gen)
             return
         }
+        if (readinessRef.get().epoch != gen) return
         val boot = host.invoke("owner.bootstrap", "null").get(60, TimeUnit.SECONDS)
         val id = if (boot.ok) ownerId(boot.result) else null
         if (id != null) {
@@ -569,7 +575,13 @@ object TrustedHostHolder {
     }
 
     private fun readAsset(context: Context, path: String): String =
-        context.assets.open(path).bufferedReader(Charsets.UTF_8).use { it.readText() }
+        DataInputStream(context.assets.open(path)).use { input ->
+            // AssetInputStream reports the exact remaining asset length.
+            val bytes = ByteArray(input.available())
+            input.readFully(bytes)
+            check(input.read() == -1) { "trusted asset length mismatch" }
+            String(bytes, Charsets.UTF_8)
+        }
 }
 
 /** A live handle: the serialized host plus the platform keystore. */

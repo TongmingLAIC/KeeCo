@@ -4,11 +4,12 @@ import {
   type PluginMemberView
 } from '@keeco/shared/pluginUI/members';
 import { authSubjectId } from '@keeco/shared/auth/subject';
-import { Context, type Fiber, type Plugin } from '@keeco/cordis';
+import { Context, FiberState, type Fiber, type Plugin } from '@keeco/cordis';
 import * as React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import { useContext, useEffect, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryFocus } from '@keeco/shared/hooks/useQueryFocus';
 import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import { listenForUIPluginChanges } from './uiPluginRefresh';
 import { z } from 'zod';
@@ -27,6 +28,7 @@ import { linkeeMemConnection, memoryManagement } from '@keeco/plugins/memory/pub
 import { createLinkeeMemLibraryUIPlugin, createMemoryUIPlugin } from '@keeco/plugins/memory/client';
 import { createAutomationUIPlugin } from '@keeco/plugins/automation/client';
 import { createModelRoutingUIPlugin } from '@keeco/plugins/model-routing/client';
+import { createMonitorUIPlugin, monitorProjection } from '@keeco/plugins/monitor/client';
 import { createKeeCoCreationUIPlugin } from '@keeco/plugins/authoring/client/creation';
 import { bundledMeetingUIPlugin } from '@keeco/plugins/meeting/client';
 import { createOfficeUIPlugin, OFFICE_UI_VERSIONS } from '@keeco/plugins/documents/client/plugin';
@@ -34,7 +36,6 @@ import { createConnectionsUIPlugin } from '@keeco/plugins/connections/client';
 import { createStarmapUIPlugin, starmapProjection } from '@keeco/plugins/starmap/client';
 import { createKleinUIPlugin } from '@keeco/plugins/klein/client';
 import { createPermissionRecordsUIPlugin } from '@keeco/plugins/permission-control/client';
-import { PermissionActivityView } from '../permissions/PermissionActivityRoute';
 import { ResourceExplorer } from '../workspace/ResourceExplorer';
 import { QueryMessage } from '../workspace/WorkspacePanelPrimitives';
 import SessionMessageText from '../session/SessionMessageText';
@@ -88,6 +89,10 @@ export function createApplicationUI(
       { versions: [memoryManagement.version], create: createLinkeeMemLibraryUIPlugin }
     ],
     ['keeco.model-routing', { versions: ['0.1.0'], create: createModelRoutingUIPlugin }],
+    [
+      monitorProjection.key,
+      { versions: [monitorProjection.version], create: createMonitorUIPlugin }
+    ],
     ['keeco.meeting', { versions: ['0.1.0'], create: bundledMeetingUIPlugin }],
     [
       'keeco.automation',
@@ -105,7 +110,14 @@ export function createApplicationUI(
     ['keeco.klein', { versions: ['0.1.0'], create: createKleinUIPlugin }],
     [
       'keeco.permission-control',
-      { versions: ['0.1.0'], create: () => createPermissionRecordsUIPlugin(PermissionActivityView) }
+      {
+        versions: ['0.1.0'],
+        create: () =>
+          createPermissionRecordsUIPlugin(
+            async () =>
+              (await import('../permissions/PermissionActivityView')).PermissionActivityView
+          )
+      }
     ]
   ]);
   const fibers = new Map<
@@ -215,6 +227,7 @@ export function createApplicationUI(
             try {
               await fiber;
               loading.signal.throwIfAborted();
+              if (fiber.state !== FiberState.ACTIVE) throw new Error('UI plugin is not active');
               prepared.publish();
               fibers.set(key, { fiber, generation: binding.generation! });
             } catch (error) {
@@ -275,6 +288,7 @@ export function createApplicationUI(
               fiber = prepared.context.plugin(plugin);
               await fiber;
               loading.signal.throwIfAborted();
+              if (fiber.state !== FiberState.ACTIVE) throw new Error('UI plugin is not active');
               prepared.publish();
               const registered = new Map<string, PluginMemberView>();
               const lifetime = new AbortController();
@@ -397,6 +411,7 @@ function SynchronizedUI({ children }: { children: ReactNode }) {
   const client = useQueryClient();
   useEffect(() => listenForUIPluginChanges(client), [client]);
   const [activity, setActivity] = useState<{ visible: boolean; capturing: boolean }>();
+  const focused = useQueryFocus();
   useEffect(() => {
     const host = readHostBridge();
     if (!host?.getWindowActivity || !host.onWindowActivity) return;
@@ -424,7 +439,8 @@ function SynchronizedUI({ children }: { children: ReactNode }) {
     retry: false,
     staleTime: 0,
     // Local changes invalidate immediately. Reconcile out-of-process changes while visible.
-    refetchInterval: !activity || activity.visible || activity.capturing ? 2_000 : false,
+    refetchInterval:
+      activity?.capturing || (focused && activity?.visible !== false) ? 2_000 : false,
     refetchIntervalInBackground: activity?.capturing ?? false,
     refetchOnWindowFocus: 'always',
     queryFn: async ({ signal }) => {

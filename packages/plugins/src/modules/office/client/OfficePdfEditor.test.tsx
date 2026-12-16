@@ -8,6 +8,7 @@ import {
   useOfficeReferenceSettings
 } from './OfficeReferenceSettings';
 import { OfficeDocumentEditor } from './OfficeDocumentEditor';
+import { ContentLoadingBoundary } from '@keeco/components/basic/ContentLoadingBoundary';
 import { OfficePdfReadingBar } from './OfficePdfReadingBar';
 import { EditorDraftScope } from './editorDraftStorage';
 import { OfficeViewActive } from './officeViewState';
@@ -1057,6 +1058,25 @@ it('locates a cited native PDF note across pages and selects it again on repeate
   expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
     false
   );
+});
+
+it('holds one file loading indicator through initial PDF paint and releases it on failure', async () => {
+  let fail!: (reason: Error) => void;
+  const rendering = new Promise<void>((_, reject) => {
+    fail = reject;
+  });
+  pdfEngine.render.mockReturnValueOnce({ promise: rendering, cancel: vi.fn() });
+  render(
+    <ContentLoadingBoundary>
+      <OfficeDocumentEditor documentId="pdf" name="原件.pdf" onClose={() => {}} />
+    </ContentLoadingBoundary>
+  );
+  const opening = screen.getByRole('status', { name: '加载中' });
+  await waitFor(() => expect(pdfEngine.render).toHaveBeenCalled());
+  expect(screen.getByRole('status', { name: '加载中' })).toBe(opening);
+  fail(new Error('绘制失败'));
+  expect(await screen.findByRole('button', { name: '重试 PDF 预览' })).toBeTruthy();
+  expect(screen.queryByRole('status', { name: '加载中' })).toBeNull();
 });
 
 it('keeps PDF selection and annotation controls in place during page rendering', async () => {

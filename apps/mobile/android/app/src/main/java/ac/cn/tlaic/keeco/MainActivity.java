@@ -53,8 +53,8 @@ import com.getcapacitor.BridgeActivity;
  * effect.
  *
  * Lifecycle (ALL asynchronous — the UI thread never blocks on the engine):
- *  - the APPLICATION is the process owner and bootstraps the trusted host
- *    at process start (see KeeCoApplication);
+ *  - the first supported UI starts the process-owned host. Alarm and
+ *    notification receivers have no need for a JS engine or an owner session;
  *  - pausing suspends admission (immediate gate; real work awaited on the
  *    serialized lifecycle coordinator);
  *  - resuming resumes the engine and REVALIDATES the session, converging
@@ -75,9 +75,13 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         SplashScreen.installSplashScreen(this);
         webViewCapable = hasRequiredWebViewFeatures();
+        if (webViewCapable && !TrustedHostHolder.INSTANCE.isHeld()) {
+            TrustedHostHolder.requestStart(this);
+        }
         registerPlugin(KeecoBridgePlugin.class);
         super.onCreate(savedInstanceState);
         KeecoDeviceFacilities.attach(this);
+        KeecoDeviceFacilities.share(this, getIntent());
         ac.cn.tlaic.keeco.trusted.TodoReminders.captureOpen(this, getIntent());
         if (!webViewCapable || bridge == null) {
             // load() normally swaps in the notice during super.onCreate(),
@@ -236,6 +240,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        KeecoDeviceFacilities.share(this, intent);
         ac.cn.tlaic.keeco.trusted.TodoReminders.captureOpen(this, intent);
     }
 
@@ -243,7 +248,7 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         observeImeInsets();
-        TrustedHostHolder.requestResume(this);
+        if (webViewCapable && bridge != null) TrustedHostHolder.requestResume(this);
     }
 
     @Override

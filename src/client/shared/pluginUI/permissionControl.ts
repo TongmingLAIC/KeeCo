@@ -14,6 +14,12 @@ export interface ApprovalRequest {
   mode?: ToolApprovalMode;
   reason: string;
   changes: string[];
+  device?: {
+    icon: 'chat' | 'profile' | 'calendar' | 'mobile';
+    message?: string;
+    fields: { label: string; value: string; masked?: string }[];
+    hint: string;
+  };
   fileChange?: { before: string | null; after: string };
   fileContent?: string;
   contentLabel?: string;

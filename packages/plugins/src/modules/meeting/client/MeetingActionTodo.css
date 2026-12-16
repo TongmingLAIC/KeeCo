@@ -1,0 +1,37 @@
+.meeting-todo-preview,
+.meeting-todo-preview > label,
+.meeting-todo-preview > section {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: var(--keeco-space-2);
+}
+.meeting-todo-preview {
+  gap: var(--keeco-space-4);
+  color: var(--keeco-color-text-body);
+  overflow-wrap: anywhere;
+}
+.meeting-todo-preview > section {
+  padding: var(--keeco-space-3);
+  background: var(--keeco-color-bg-fill);
+  border-radius: var(--keeco-radius-md);
+}
+.meeting-todo-preview p {
+  margin: 0;
+}
+.meeting-todo-preview > section p {
+  max-height: 6lh;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.meeting-todo-preview > section div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-1) var(--keeco-space-4);
+}
+.meeting-todo-preview > section div,
+.meeting-todo-preview > p {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}

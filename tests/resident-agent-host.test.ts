@@ -10,6 +10,9 @@ import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { createPersonalLocalRoot } from './helpers/personal-local.js';
 import { invokeNativePeerTool } from './helpers/native-peer-tool.js';
 import { hostPluginBinding } from './helpers/host-plugin.js';
+import { residentDocumentRead } from '../apps/api/src/personal/resident-document-read.js';
+import { sqliteEngine } from '@keeco/storage';
+import { residentAgentStore } from '../apps/api/src/resident-agent-store.js';
 
 it('adopts a private Session, protects it and exposes the same installed Agent after pausing', async () => {
   const root = await createPersonalLocalRoot('keeco-resident-test-');
@@ -72,7 +75,11 @@ it('adopts a private Session, protects it and exposes the same installed Agent a
     expect(created.statusCode, created.body).toBe(200);
     expect(replay.json()).toEqual(created.json());
     const view = created.json();
-    expect(view).toMatchObject({ homeSessionId: sessionId, status: 'active', version: '2.2.1' });
+    expect(view).toMatchObject({ homeSessionId: sessionId, status: 'active', version: '2.2.5' });
+    const history = () => host!.app.inject({ url: '/api/v1/sessions?historyOnly=true', headers });
+    expect((await history()).json().sessions).not.toContainEqual(
+      expect.objectContaining({ id: sessionId })
+    );
     expect(view.skills).toHaveLength(5);
     const skills = await host.app.inject({ url: '/api/v1/skill/installed', headers });
     expect(skills.statusCode, skills.body).toBe(200);
@@ -139,10 +146,43 @@ it('adopts a private Session, protects it and exposes the same installed Agent a
       }
     );
     expect(found).toMatchObject({ matches: [{ path: file, kind: 'file' }], partial: false });
-    expect((await host.runs!.store.getRun(searchRunId))?.binding?.agent).toMatchObject({
+    expect((await history()).json().sessions).toContainEqual(
+      expect.objectContaining({ id: sessionId })
+    );
+    const residentRun = (await host.runs!.store.getRun(searchRunId))!;
+    expect(residentRun.binding?.agent).toMatchObject({
       agentId: view.agentId,
       installationId: view.installationId
     });
+    const selection = {
+      documentId: newEntityId(),
+      intent: 'analyze' as const,
+      version: 1,
+      digest: 'a'.repeat(64),
+      format: 'pptx',
+      slideId: 's1'
+    };
+    const inspect = { operation: 'inspect', arguments: { documentId: selection.documentId } };
+    const residents = residentAgentStore(sqliteEngine(host.runtime.context.sqliteDatabase));
+    const canRead = residentDocumentRead(residents, async () => [selection]);
+    expect(await canRead(residentRun, inspect)).toBe(true);
+    expect(await canRead(residentRun, { ...inspect, operation: 'transact' })).toBe(false);
+    expect(
+      await canRead(residentRun, { ...inspect, arguments: { documentId: newEntityId() } })
+    ).toBe(false);
+    const wrong = {
+      ...residentRun,
+      binding: {
+        ...residentRun.binding!,
+        agent: { ...residentRun.binding!.agent!, installationId: newEntityId() }
+      }
+    };
+    expect(await canRead(wrong, inspect)).toBe(false);
+    for (const scopes of [null, [], [{ ...selection, intent: 'edit' as const }]]) {
+      expect(await residentDocumentRead(residents, async () => scopes)(residentRun, inspect)).toBe(
+        false
+      );
+    }
     const approvals = await host.app.inject({
       url: `/api/v1/runs/${searchRunId}/approvals`,
       headers
@@ -177,6 +217,7 @@ it('adopts a private Session, protects it and exposes the same installed Agent a
       payload: { status: 'paused' }
     });
     expect(paused.statusCode, paused.body).toBe(200);
+    expect(await canRead(residentRun, inspect)).toBe(false);
     expect(paused.json()).toMatchObject({
       id: view.id,
       installationId: view.installationId,

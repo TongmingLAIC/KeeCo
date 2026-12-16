@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   capabilityOrigin,
+  hostedSkillPresentation,
   documentAssetLocalization,
   localizedAssetField,
   localizedAssetTags,
@@ -37,19 +38,7 @@ import { creationPackage } from './keeco-creation-materials.js';
 function skillPresentation(
   skill: (typeof officeSkillDefinitions)[number] | (typeof meetingSkillDefinitions)[number]
 ) {
-  const field = (name: string) =>
-    Object.fromEntries(
-      ['zh-CN', 'en'].map((lang) => [lang, localizedAssetField(skill, name, lang)])
-    );
-  return {
-    key: skill.key,
-    linkComponent: skill.key,
-    slug: skill.slug,
-    name: field('name'),
-    summary: field('description'),
-    ...pluginCatalogTags(skill),
-    instruction: skill.instruction
-  };
+  return { ...hostedSkillPresentation(skill), instruction: skill.instruction };
 }
 const officeContents = {
   tools: OPERATIONS,

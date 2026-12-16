@@ -3,7 +3,6 @@ import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
 import { useTranslation } from 'react-i18next';
 import { Navigate, Outlet } from 'react-router-dom';
 import { LOGIN_CONTINUE_PATH, useAuth } from '@keeco/shared/auth';
-import { useManagementScopes } from '@keeco/shared/auth/useManagementScopes';
 import { ProductSurfaceNavigation } from '@keeco/components/advanced';
 import './ProfileLayout.css';
 
@@ -12,7 +11,6 @@ export default function ProfileLayout() {
   const { i18n } = useTranslation();
   const { profile: branding } = useBranding();
   const { user } = useAuth();
-  const { scopes } = useManagementScopes(user);
 
   if (user?.passwordChangeRequired) {
     return <Navigate to={LOGIN_CONTINUE_PATH} replace />;
@@ -33,8 +31,6 @@ export default function ProfileLayout() {
         <ProductSurfaceNavigation
           current="profile"
           locale={i18n.resolvedLanguage || i18n.language}
-          showAdmin={scopes.some((scope) => Boolean(scope.tenantId))}
-          showPlatform={scopes.some((scope) => !scope.tenantId)}
         />
       </header>
       <div className="profile-site-content">

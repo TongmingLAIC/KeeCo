@@ -299,7 +299,7 @@ it('shows an attachment reference and blocks send when that upload failed', () =
       ]
     })
   );
-  expect(screen.getByText('说明.pdf')).toBeTruthy();
+  expect(screen.getByLabelText('说明.pdf 上传失败').textContent).toBe('说明.pdf 上传失败');
   const alert = screen.getByRole('alert');
   expect(alert.textContent).toContain('说明.pdf 上传失败');
   expect(alert.closest('[data-agent-composer]')).toBeNull();

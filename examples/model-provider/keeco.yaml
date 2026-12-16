@@ -1,0 +1,59 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Model
+metadata:
+  namespace: example
+  name: atlas
+  version: 1.0.0
+  title: Atlas
+  description: 示例服务，提供对话和文本主题分类。
+spec:
+  credentials:
+    key: { label: Atlas API Key, secret: true }
+  endpoints:
+    main:
+      title: Atlas
+      baseUrl: https://api.atlas.example/v1
+      credentialOptions: [key]
+  services:
+    language:
+      routes:
+        atlas-chat:
+          endpoint: main
+          protocol: openai.chat
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: openai.models }
+          setup: { order: 100, suggestedModel: atlas-chat }
+          adapter:
+            module: adapter.js
+            protocol: atlas.chat
+            path: /chat
+            directoryPath: /catalog
+            authentication: x-api-key
+            stream: sse
+    extension:
+      routes:
+        atlas-topic:
+          endpoint: main
+          protocol: model.extension
+          operations: { model.topic: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            module: adapter.js
+            protocol: atlas.classify
+            path: /classify
+            authentication: x-api-key
+          operationSchemas:
+            model.topic:
+              description: 返回一段文本的主题标签。
+              input:
+                type: object
+                properties:
+                  text: { type: string, minLength: 1, maxLength: 4096 }
+                required: [text]
+                additionalProperties: false
+              output:
+                type: object
+                properties:
+                  label: { type: string, minLength: 1, maxLength: 128 }
+                required: [label]
+                additionalProperties: false

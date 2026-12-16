@@ -2,7 +2,7 @@ import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { LogOut } from 'lucide-react';
+import { Bell, CircleHelp, LogOut, Monitor, Settings } from 'lucide-react';
 import { App, Button, NameAvatar, Popover, Tooltip } from '@keeco/components/basic';
 import {
   SidebarLink,
@@ -15,9 +15,9 @@ import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { useAppNotifications } from '@keeco/shared/hooks';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useHostFeature } from '../../shared/host/useHostFeature';
-import { useWorkspaceManagementEntry } from './useWorkspaceManagementEntry';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
-import { WorkspaceApplicationMenu } from './WorkspaceApplicationMenu';
+import { useApplicationDownloads } from '../../shared/host/useApplicationDownloads';
+import { ApplicationDownloadDialog, WorkspaceApplicationMenu } from './WorkspaceApplicationMenu';
 import { workspaceRailTooltipProps } from './workspaceRailTooltip';
 import './WorkspaceAccountMenu.css';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
@@ -38,6 +38,11 @@ export function WorkspaceAccountMenu({
   const { modal } = App.useApp();
   const location = useLocation();
   const [open, setOpen] = useState(false);
+  const [downloadsView, setDownloadsView] = useState<'preview' | 'dialog' | null>(null);
+  const downloads = useApplicationDownloads(downloadsView !== null);
+  useEffect(() => {
+    if (!open && downloadsView === 'preview') setDownloadsView(null);
+  }, [open, downloadsView]);
   const isCurrent = (path: string) =>
     location.pathname === path || location.pathname.startsWith(path + '/');
   const trigger = useRef<HTMLButtonElement>(null);
@@ -45,9 +50,6 @@ export function WorkspaceAccountMenu({
   const id = useId();
   const signedIn = status === 'authenticated';
   const localOwner = isLocalOwner(user);
-  const management = useWorkspaceManagementEntry(user, trigger);
-  const hasConsole = management.scopes.some((scope) => Boolean(scope.tenantId));
-  const hasPlatform = management.scopes.some((scope) => !scope.tenantId);
   const menuLabel = interfaceCopy('应用菜单');
   const hasNotifications = useHostFeature('notifications');
   const notifications = useAppNotifications(
@@ -68,6 +70,7 @@ export function WorkspaceAccountMenu({
     <Trigger
       ref={trigger}
       type="text"
+      inline={compact && !rail}
       className="workspace-account-trigger"
       aria-label={unread ? `${menuLabel}，${interfaceCopy('未读')}` : menuLabel}
       aria-haspopup="menu"
@@ -96,13 +99,16 @@ export function WorkspaceAccountMenu({
       onOpenChange={setOpen}
       trigger="click"
       placement={compact ? 'top' : 'rightBottom'}
+      align={compact ? {} : { offset: [10, -1] }}
+      classNames={{ container: 'workspace-account-surface' }}
       arrow={false}
+      fresh
       destroyOnHidden
       content={
         <div
           ref={menu}
           id={id}
-          className="keeco-sidebar-popup-menu"
+          className="keeco-sidebar-popup-menu keeco-sidebar-popup-menu--highlight workspace-account-menu"
           role="menu"
           aria-label={menuLabel}
           onClickCapture={(event) => {
@@ -135,10 +141,15 @@ export function WorkspaceAccountMenu({
             <SidebarLink
               kind="menu"
               to="/profile/devices"
+              aria-current={isCurrent('/profile/devices') ? 'page' : undefined}
               role="menuitem"
               className="keeco-sidebar-menu-identity"
             >
-              <NavigationIcon name="device" active={isCurrent('/profile/devices')} />
+              {compact ? (
+                <NavigationIcon name="device" active={isCurrent('/profile/devices')} />
+              ) : (
+                <Monitor size={18} aria-hidden />
+              )}
               <strong>{user.deviceName || interfaceCopy('本机设备')}</strong>
             </SidebarLink>
           ) : (
@@ -155,44 +166,46 @@ export function WorkspaceAccountMenu({
           <SidebarLink
             kind="menu"
             to="/settings"
+            aria-current={isCurrent('/settings') ? 'page' : undefined}
             state={{ settingsReturnTo: location.pathname + location.search + location.hash }}
             role="menuitem"
           >
-            <NavigationIcon name="settings" active={isCurrent('/settings')} />
+            {compact ? (
+              <NavigationIcon name="settings" active={isCurrent('/settings')} />
+            ) : (
+              <Settings size={18} aria-hidden />
+            )}
             <span>{interfaceCopy('设置')}</span>
           </SidebarLink>
-          {hasConsole && (
-            <SidebarLink kind="menu" to="/console" onClick={management.open} role="menuitem">
-              <NavigationIcon name="console" active={isCurrent('/console')} />
-              <span>{interfaceCopy('控制台')}</span>
-            </SidebarLink>
-          )}
-          {hasPlatform && (
-            <SidebarLink kind="menu" to="/platform" role="menuitem">
-              <NavigationIcon name="platform" active={isCurrent('/platform')} />
-              <span>{interfaceCopy('平台管理')}</span>
-            </SidebarLink>
-          )}
-          {management.loading && (
-            <SidebarMenuButton role="menuitem" loading disabled>
-              {interfaceCopy('读取管理权限')}
-            </SidebarMenuButton>
-          )}
-          {management.error && (
-            <SidebarMenuButton role="menuitem" onClick={management.reload}>
-              {interfaceCopy('重新读取管理权限')}
-            </SidebarMenuButton>
-          )}
-          <SidebarLink kind="menu" to="/notifications" role="menuitem" data-control="notifications">
-            <NavigationIcon name="notifications" active={isCurrent('/notifications')} />
+          <SidebarLink
+            kind="menu"
+            to="/notifications"
+            aria-current={isCurrent('/notifications') ? 'page' : undefined}
+            role="menuitem"
+            data-control="notifications"
+          >
+            {compact ? (
+              <NavigationIcon name="notifications" active={isCurrent('/notifications')} />
+            ) : (
+              <Bell size={18} aria-hidden />
+            )}
             <span>{interfaceCopy('通知')}</span>
             {unread && (
               <span className="workspace-account-unread-label">{interfaceCopy('未读')}</span>
             )}
           </SidebarLink>
-          {open && hostCapability('applicationDownloads') && <WorkspaceApplicationMenu />}
+          {open && hostCapability('applicationDownloads') && (
+            <WorkspaceApplicationMenu
+              catalog={downloads}
+              onPreview={() => setDownloadsView('preview')}
+              onShow={() => {
+                setOpen(false);
+                setDownloadsView('dialog');
+              }}
+            />
+          )}
           <SidebarLink kind="menu" to="/docs/app/" reloadDocument role="menuitem">
-            <NavigationIcon name="help" />
+            {compact ? <NavigationIcon name="help" /> : <CircleHelp size={18} aria-hidden />}
             <span>{interfaceCopy('帮助')}</span>
           </SidebarLink>
           {!localOwner &&
@@ -243,7 +256,15 @@ export function WorkspaceAccountMenu({
   return (
     <>
       {accountMenu}
-      {management.prompt}
+      {downloadsView === 'dialog' && (
+        <ApplicationDownloadDialog
+          catalog={downloads}
+          onClose={() => {
+            setDownloadsView(null);
+            trigger.current?.focus();
+          }}
+        />
+      )}
     </>
   );
 }

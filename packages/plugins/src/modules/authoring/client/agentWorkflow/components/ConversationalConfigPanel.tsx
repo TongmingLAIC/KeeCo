@@ -1,7 +1,10 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ModelLabel } from '@keeco/components/basic/ModelLabel';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { LocalizedTextInput } from '@keeco/components/advanced/LocalizedTextInput';
+import {
+  LocalizedTextInput,
+  TranslationFields
+} from '@keeco/components/advanced/LocalizedTextInput';
 import { AssetLocalizationFields } from '@keeco/components/advanced/AssetLocalizationFields';
 import {
   localizedAsset,
@@ -12,10 +15,34 @@ import {
 } from '@keeco/contracts';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { SaveButton } from '@keeco/components/basic/Controls';
-import { App, Button, Form, Input, Popover, Select, Upload } from '@keeco/components/basic';
+import {
+  App,
+  Button,
+  Form,
+  Input,
+  ListItemButton,
+  Popover,
+  Select,
+  Upload
+} from '@keeco/components/basic';
 import { InlineTabs } from '@keeco/components/basic/InlineTabs';
 import { AssetTranslationField } from '@keeco/components/advanced/LocalizedTextInput';
-import { ArrowLeft, ChevronDown, ImagePlus, Rocket, Save } from 'lucide-react';
+import {
+  ArrowLeft,
+  Bot,
+  ChevronDown,
+  ChevronRight,
+  History,
+  ImagePlus,
+  Maximize2,
+  MessageSquare,
+  Minimize2,
+  Plus,
+  Puzzle,
+  Rocket,
+  Save,
+  SlidersHorizontal
+} from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { AgentSpec } from '@keeco/plugins/agents/client/lifecycle';
 import type { AuthorizedModelAuthoringView, TenantSkillView } from '@keeco/shared/api';
@@ -30,6 +57,12 @@ import { PluginConfigSection } from './PluginConfigSection';
 import { RuntimeConfigSection } from './RuntimeConfigSection';
 
 const { TextArea } = Input;
+const consoleSections = [
+  { key: 'appearance', label: '对话外观', description: '欢迎语与推荐问题', Icon: MessageSquare },
+  { key: 'permissions', label: '能力与权限', description: '插件、技能与工作流', Icon: Puzzle },
+  { key: 'runtime', label: '运行配置', description: '沙箱与发现', Icon: SlidersHorizontal },
+  { key: 'versions', label: '版本与发布', description: '发布记录与使用范围', Icon: History }
+];
 
 /** Conversation copy locales; one at a time is edited through the appearance pane. */
 const appearanceLanguages = [
@@ -241,6 +274,22 @@ export function ConversationalConfigPanel({
   const [modelChanging, setModelChanging] = useState(false);
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
   const [consoleTab, setConsoleTab] = useState('config');
+  const [showDescription, setShowDescription] = useState(false);
+  const [largePrompt, setLargePrompt] = useState(false);
+  const configRef = useRef<HTMLDivElement>(null);
+  const previousTab = useRef(consoleTab);
+  useEffect(() => {
+    const previous = previousTab.current;
+    if (previous === consoleTab) return;
+    previousTab.current = consoleTab;
+    const target =
+      consoleTab === 'config'
+        ? '[data-config-section="' + previous + '"]'
+        : '[role="tab"][aria-selected="true"]';
+    const scroll = configRef.current?.querySelector('.agent-conversation-scroll');
+    if (scroll) scroll.scrollTop = 0;
+    configRef.current?.querySelector<HTMLElement>(target)?.focus();
+  }, [consoleTab]);
   const [editLocale, setEditLocale] = useState<string>('zh-CN');
   const conversationI18nValue = Form.useWatch('conversationI18n', form) as
     import('@keeco/contracts').AssetI18n | undefined;
@@ -250,6 +299,11 @@ export function ConversationalConfigPanel({
   const fallbackLocale = conversationI18nValue?.defaultLocale ?? 'zh-CN';
   const consoleMode = presentation === 'console';
   const hidePane = (pane: string) => consoleMode && consoleTab !== pane;
+  const configHome = consoleMode && consoleTab === 'config';
+  const capabilities =
+    spec.pluginBindings.length +
+    spec.dependencyRequirements.filter(({ kind }) => kind === 'skill').length +
+    (draftWorkflowId ? 1 : 0);
   const saveText = saveLabel ?? (consoleMode ? '保存草稿' : interfaceCopy('保存'));
 
   const previousSyncKey = useRef<string | undefined>(undefined);
@@ -442,6 +496,30 @@ export function ConversationalConfigPanel({
     return false;
   }
 
+  const modelField = hideModel ? null : (
+    <Form.Item
+      label={interfaceCopy(consoleMode ? '对话模型' : '默认模型')}
+      name="modelCatalogId"
+      className={consoleMode ? 'agent-config-model' : undefined}
+    >
+      <Select
+        allowClear
+        disabled={disabled || modelChanging}
+        showSearch={{ optionFilterProp: 'searchLabel' }}
+        loading={modelsLoading || modelChanging}
+        status={modelExpired ? 'warning' : undefined}
+        placeholder={
+          modelExpired ? interfaceCopy('模型已失效') : interfaceCopy('选择用于调试和运行的模型')
+        }
+        options={models.map((model) => ({
+          value: model.modelCatalogId,
+          label: <ModelLabel model={model}>{model.displayName || model.modelId}</ModelLabel>,
+          searchLabel: model.displayName || model.modelId,
+          disabled: !model.modelCatalogId
+        }))}
+      />
+    </Form.Item>
+  );
   return (
     <section className="agent-conversation-config" aria-label={interfaceCopy('配置智能体')}>
       {/* The studio has no header of its own: this row is its way back, level with the debug pane's. */}
@@ -477,42 +555,31 @@ export function ConversationalConfigPanel({
         }}
       >
         <div
+          ref={configRef}
           className={[
             'agent-conversation-form',
             consoleMode ? 'is-console' : null,
-            consoleMode && consoleTab === 'appearance' ? 'is-appearance' : null
+            consoleMode ? `is-${consoleTab}` : null
           ]
             .filter(Boolean)
             .join(' ')}
         >
           {consoleMode ? (
             <header className="agent-console-header">
-              <Button type="text" htmlType="button" icon={<ArrowLeft size={16} />} onClick={onBack}>
-                {interfaceCopy(backLabel ?? '返回智能体列表')}
-              </Button>
+              <span className="agent-config-icon" aria-hidden>
+                <Bot size={22} />
+              </span>
               <div className="agent-console-heading">
-                <strong>{agentName}</strong>
+                <div className="agent-config-title">
+                  <strong>{agentName}</strong>
+                  <span>{dirty ? interfaceCopy('未保存') : interfaceCopy('草稿')}</span>
+                </div>
                 {statusLine ? <p>{statusLine}</p> : null}
               </div>
               <div className="agent-console-actions">
                 {optimize}
                 <Button type="text" htmlType="button" variant="outlined" onClick={onToggleDebug}>
                   {debugActive ? '返回配置' : '调试'}
-                </Button>
-                <Button
-                  type="text"
-                  htmlType="button"
-                  variant="outlined"
-                  loading={publishLoading}
-                  disabled={disabled || saveLoading || modelChanging || publishDisabled}
-                  onClick={() =>
-                    void form
-                      .validateFields(['name'])
-                      .then(onPublish)
-                      .catch(() => undefined)
-                  }
-                >
-                  {publishLabel}
                 </Button>
                 <SaveButton
                   variant="solid"
@@ -528,10 +595,32 @@ export function ConversationalConfigPanel({
                 >
                   {saveText}
                 </SaveButton>
+                <Button
+                  htmlType="button"
+                  onClick={onBack}
+                  aria-label={interfaceCopy(backLabel ?? '返回智能体列表')}
+                >
+                  {interfaceCopy(backLabel ?? '返回列表')}
+                </Button>
+                <Button
+                  type="primary"
+                  htmlType="button"
+                  aria-label={publishLabel}
+                  loading={publishLoading}
+                  disabled={disabled || saveLoading || modelChanging || publishDisabled}
+                  onClick={() =>
+                    void form
+                      .validateFields(['name'])
+                      .then(onPublish)
+                      .catch(() => undefined)
+                  }
+                >
+                  {publishLabel === '发布' ? interfaceCopy('发布智能体') : publishLabel}
+                </Button>
               </div>
             </header>
           ) : null}
-          {consoleMode ? (
+          {consoleMode && !configHome ? (
             <InlineTabs
               className="agent-console-tabs"
               activeKey={consoleTab}
@@ -539,19 +628,58 @@ export function ConversationalConfigPanel({
               classNames={{ content: 'agent-console-tab-content' }}
               items={[
                 { key: 'config', label: '配置' },
-                { key: 'appearance', label: '对话外观' },
-                { key: 'permissions', label: '能力与权限' },
-                { key: 'versions', label: '版本与发布' }
+                ...consoleSections.map(({ key, label }) => ({ key, label: interfaceCopy(label) }))
               ]}
             />
           ) : null}
           <div className="agent-conversation-scroll">
             <div className="agent-conversation-primary">
               {consoleMode ? (
-                <div className="agent-studio-identity-copy" hidden={hidePane('config')}>
+                <div
+                  className="agent-studio-identity-copy"
+                  hidden={hidePane('config')}
+                  data-description={showDescription}
+                >
+                  <h2>
+                    {interfaceCopy('基础配置')}
+                    <Button
+                      type="link"
+                      size="small"
+                      htmlType="button"
+                      aria-expanded={showDescription}
+                      onClick={() => setShowDescription((value) => !value)}
+                    >
+                      {showDescription ? '收起描述' : '描述与多语言'}
+                      <ChevronDown size={14} aria-hidden />
+                    </Button>
+                  </h2>
                   <AssetLocalizationFields
+                    translationLabel={interfaceCopy('名称与描述的多语言')}
                     placeholderName={localizedAsset(spec.metadata, 'zh-CN').name || agentName}
                   />
+                  {modelField}
+                  {configHome ? (
+                    <nav className="agent-config-links" aria-label={interfaceCopy('智能体配置')}>
+                      {consoleSections.map(({ key, label, description, Icon }) => (
+                        <ListItemButton
+                          key={key}
+                          className="agent-config-link"
+                          aria-label={interfaceCopy(label)}
+                          data-config-section={key}
+                          onClick={() => setConsoleTab(key)}
+                        >
+                          <span className="agent-config-icon" aria-hidden>
+                            <Icon size={19} />
+                          </span>
+                          <span>
+                            <strong>{interfaceCopy(label)}</strong>
+                            <small>{interfaceCopy(description)}</small>
+                          </span>
+                          <ChevronRight size={16} aria-hidden />
+                        </ListItemButton>
+                      ))}
+                    </nav>
+                  ) : null}
                 </div>
               ) : (
                 <div className="agent-studio-identity">
@@ -565,6 +693,7 @@ export function ConversationalConfigPanel({
                     >
                       <ControlButton
                         htmlType="button"
+                        inline
                         className="agent-studio-avatar-current"
                         aria-label={interfaceCopy('上传自定义头像')}
                         disabled={disabled}
@@ -590,6 +719,7 @@ export function ConversationalConfigPanel({
 
                   <div className="agent-studio-identity-copy">
                     <AssetLocalizationFields
+                      translationLabel={interfaceCopy('多语言设置')}
                       placeholderName={localizedAsset(spec.metadata, 'zh-CN').name || agentName}
                     />
                   </div>
@@ -738,8 +868,13 @@ export function ConversationalConfigPanel({
                 </section>
               ) : (
                 <div>
-                  <Form.Item name="greeting" label={interfaceCopy('欢迎语')}>
+                  <Form.Item
+                    className="agent-studio-greeting"
+                    name="greeting"
+                    label={interfaceCopy('欢迎语')}
+                  >
                     <LocalizedTextInput
+                      translationLabel={interfaceCopy('多语言设置')}
                       field="greeting"
                       translationPath={['conversationI18n']}
                       label={interfaceCopy('欢迎语')}
@@ -751,8 +886,12 @@ export function ConversationalConfigPanel({
                     {(fields, { add, remove }) => (
                       <div>
                         {fields.map((field) => (
-                          <div key={field.key}>
-                            <Form.Item name={field.name} label={interfaceCopy('推荐问题')}>
+                          <div key={field.key} className="agent-studio-question">
+                            <Form.Item
+                              className="agent-studio-question-field"
+                              name={field.name}
+                              label={interfaceCopy('推荐问题')}
+                            >
                               <Input aria-label={interfaceCopy('推荐问题')} maxLength={200} />
                             </Form.Item>
                             <Button
@@ -763,7 +902,12 @@ export function ConversationalConfigPanel({
                             </Button>
                           </div>
                         ))}
-                        <Button type="text" disabled={fields.length >= 8} onClick={() => add('')}>
+                        <Button
+                          variant="outlined"
+                          icon={<Plus size={16} />}
+                          disabled={fields.length >= 8}
+                          onClick={() => add('')}
+                        >
                           {interfaceCopy('添加推荐问题')}
                         </Button>
                       </div>
@@ -773,7 +917,16 @@ export function ConversationalConfigPanel({
                     {() =>
                       (form.getFieldValue('suggestedQuestions') as string[] | undefined)?.map(
                         (_, index) => (
-                          <div key={index}>
+                          <TranslationFields
+                            key={index}
+                            label={
+                              interfaceCopy('推荐问题') +
+                              ' ' +
+                              (index + 1) +
+                              ' · ' +
+                              interfaceCopy('多语言设置')
+                            }
+                          >
                             {(['zh-CN', 'en'] as const).map((locale) => (
                               <Form.Item
                                 key={locale}
@@ -788,59 +941,106 @@ export function ConversationalConfigPanel({
                                 <Input maxLength={200} />
                               </Form.Item>
                             ))}
-                          </div>
+                          </TranslationFields>
                         )
                       )
                     }
                   </Form.Item>
                 </div>
               )}
-              <div hidden={hidePane('config')}>
+              <div
+                className={consoleMode ? 'agent-console-instructions' : undefined}
+                hidden={hidePane('config')}
+                data-expanded={consoleMode && largePrompt}
+              >
+                {consoleMode && !hideSystemPrompt ? (
+                  <Button
+                    type="text"
+                    htmlType="button"
+                    className="agent-prompt-expand"
+                    aria-expanded={largePrompt}
+                    aria-label={largePrompt ? '收起智能体指令' : '展开智能体指令'}
+                    onClick={() => setLargePrompt((value) => !value)}
+                  >
+                    {largePrompt ? (
+                      <Minimize2 size={16} aria-hidden />
+                    ) : (
+                      <Maximize2 size={16} aria-hidden />
+                    )}
+                  </Button>
+                ) : null}
                 {hideSystemPrompt ? null : (
                   <Form.Item
-                    label={interfaceCopy('系统提示词')}
+                    label={interfaceCopy(consoleMode ? '智能体指令' : '系统提示词')}
                     name="systemPrompt"
                     className="agent-conversation-prompt"
                   >
                     <TextArea
-                      autoSize={{ minRows: 5, maxRows: 14 }}
+                      autoSize={consoleMode ? false : { minRows: 5, maxRows: 14 }}
+                      classNames={
+                        consoleMode
+                          ? {
+                              root: 'agent-prompt-field',
+                              textarea: 'agent-prompt-text',
+                              count: 'agent-prompt-count'
+                            }
+                          : undefined
+                      }
+                      showCount={consoleMode ? { formatter: ({ count }) => count + ' 字' } : false}
                       maxLength={8_000}
                       placeholder={interfaceCopy('定义角色、任务与回答方式')}
                     />
                   </Form.Item>
                 )}
 
-                {hideModel ? null : (
-                  <Form.Item label={interfaceCopy('默认模型')} name="modelCatalogId">
-                    <Select
-                      allowClear
-                      disabled={disabled || modelChanging}
-                      showSearch={{ optionFilterProp: 'searchLabel' }}
-                      loading={modelsLoading || modelChanging}
-                      status={modelExpired ? 'warning' : undefined}
-                      placeholder={
-                        modelExpired
-                          ? interfaceCopy('模型已失效')
-                          : interfaceCopy('选择用于调试和运行的模型')
-                      }
-                      options={models.map((model) => ({
-                        value: model.modelCatalogId,
-                        label: (
-                          <ModelLabel model={model}>
-                            {model.displayName || model.modelId}
-                          </ModelLabel>
-                        ),
-                        searchLabel: model.displayName || model.modelId,
-                        disabled: !model.modelCatalogId
-                      }))}
-                    />
-                  </Form.Item>
-                )}
-                {consoleMode && consoleTab === 'config'
-                  ? typeof sideCard === 'function'
-                    ? sideCard(() => setConsoleTab('versions'))
-                    : sideCard
-                  : null}
+                {!consoleMode && modelField}
+                {configHome ? (
+                  <>
+                    <div className="agent-config-section-title">
+                      <strong>{interfaceCopy('已配置能力')}</strong>
+                      {sideCard ? (
+                        <Popover
+                          trigger="click"
+                          placement="top"
+                          content={
+                            typeof sideCard === 'function'
+                              ? sideCard(() => {
+                                  setLargePrompt(false);
+                                  setConsoleTab('versions');
+                                })
+                              : sideCard
+                          }
+                        >
+                          <Button type="link" size="small" htmlType="button">
+                            {interfaceCopy('当前使用')}
+                            <ChevronDown size={14} aria-hidden />
+                          </Button>
+                        </Popover>
+                      ) : null}
+                    </div>
+                    <ListItemButton
+                      className="agent-config-link"
+                      variant="card"
+                      onClick={() => {
+                        setLargePrompt(false);
+                        setConsoleTab('permissions');
+                      }}
+                    >
+                      <span className="agent-config-icon" aria-hidden>
+                        <Puzzle size={19} />
+                      </span>
+                      <span>
+                        <strong>
+                          {capabilities
+                            ? '已配置 ' + capabilities + ' 项能力'
+                            : interfaceCopy('尚未配置能力')}
+                        </strong>
+                        <small>{interfaceCopy('插件、技能与工作流')}</small>
+                      </span>
+                      <ChevronRight size={16} aria-hidden />
+                    </ListItemButton>
+                  </>
+                ) : null}
               </div>
             </div>
 
@@ -882,7 +1082,7 @@ export function ConversationalConfigPanel({
             <section
               className="agent-studio-flat-section"
               aria-label={interfaceCopy('运行与智能体调用')}
-              hidden={hidePane('permissions')}
+              hidden={hidePane('permissions') && hidePane('runtime')}
             >
               {beforeRuntime}
               <RuntimeConfigSection disabled={disabled} sandboxLocked={sandboxLocked} showA2A>
@@ -892,15 +1092,17 @@ export function ConversationalConfigPanel({
               {consoleMode ? (
                 <>
                   <p className="agent-console-note">
-                    能力声明不等于资源授权。实际执行仍受发起人权限、应用授权和企业资源策略约束。
-                  </p>
-                  <p className="agent-console-note">
-                    更新版本或配置不能要求移除后重新选择。已开始的运行保留原版本绑定。
+                    实际执行仍受发起人权限、应用授权和企业资源策略约束。已开始的运行保留原版本绑定。
                   </p>
                 </>
               ) : null}
             </section>
             {consoleMode ? <div hidden={hidePane('versions')}>{releasePanel}</div> : null}
+            {consoleMode && (consoleTab === 'runtime' || consoleTab === 'versions')
+              ? typeof sideCard === 'function'
+                ? sideCard(() => setConsoleTab('versions'))
+                : sideCard
+              : null}
           </div>
         </div>
         {/* Console keeps save state in the header status line; the actionbar

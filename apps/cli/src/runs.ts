@@ -146,11 +146,13 @@ export async function runsCommand(argv: string[], store: RunStore, scope: RunSco
   const { options, positional } = parseOptions(rest);
   if (subcommand === 'list') {
     const limit = numberOption(options, '--limit', 20, 1, 200);
-    const status = options.get('--status');
-    if (status !== undefined && !STATUSES.includes(status as RunStatus)) throw new Error(USAGE);
-    // Stores return oldest-first; the observation list wants newest on top.
-    const runs = (await store.listRuns(scope, { limit })).reverse();
-    const rows = status ? runs.filter((run) => run.status === status) : runs;
+    const status = STATUSES.find((value) => value === options.get('--status'));
+    if (options.has('--status') && !status) throw new Error(USAGE);
+    const rows = await store.listRuns(scope, {
+      limit,
+      newestFirst: true,
+      ...(status ? { status } : {})
+    });
     for (const run of rows) console.log(formatRunRow(run));
     console.log(`(${rows.length} runs, newest first${status ? `, status ${status}` : ''})`);
     return;

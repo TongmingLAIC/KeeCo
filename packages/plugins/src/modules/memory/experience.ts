@@ -10,7 +10,11 @@ export const experienceSchema = z.strictObject({
   sourceMemoryId: text(256).optional()
 });
 export const experienceActionSchema = z.discriminatedUnion('action', [
-  z.strictObject({ action: z.literal('list'), before: id.optional() }),
+  z.strictObject({
+    action: z.literal('list'),
+    before: id.optional(),
+    origin: z.enum(['memory', 'manual']).optional()
+  }),
   z.strictObject({ action: z.literal('detail'), id }),
   z.strictObject({
     action: z.literal('create'),
@@ -28,7 +32,7 @@ export function experienceSkillBody(source: Experience): string {
 }
 export type ExperienceDetail = Experience & { id: string };
 export interface ExperienceList {
-  items: { id: string; title: string }[];
+  items: { id: string; title: string; excerpt: string; origin: 'memory' | 'manual' }[];
   next: string | null;
 }
 export interface LibrarySkill {

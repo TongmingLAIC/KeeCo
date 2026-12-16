@@ -3,25 +3,37 @@
 import { createHash, createPrivateKey, sign } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { createReadStream } from 'node:fs';
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
-import { basename, join, resolve } from 'node:path';
+import { lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import yaml from 'js-yaml';
 import semver from 'semver';
 import { isDesktopVersion } from '../../apps/desktop/src/version.ts';
 
-async function digest(path, algorithm) {
-  const hash = createHash(algorithm);
+export async function digestAsset(path, signed = false) {
+  if (!(await lstat(path)).isFile()) throw new Error('Expected a regular release file');
+  const hash = createHash('sha256');
+  const signatureHash = signed ? createHash('sha512') : null;
   let bytes = 0;
   for await (const chunk of createReadStream(path)) {
     hash.update(chunk);
+    signatureHash?.update(chunk);
     bytes += chunk.length;
   }
-  return { bytes, value: hash.digest(algorithm === 'sha512' ? 'base64' : 'hex') };
+  if (!bytes) throw new Error('Empty release file');
+  return { bytes, sha256: hash.digest('hex'), sha512: signatureHash?.digest('base64') };
+}
+
+export function desktopInstallerName(version, { platform, arch, format }) {
+  if (platform === 'linux' && ['AppImage', 'deb'].includes(format))
+    return `KeeCo-${version}-linux-${arch}.${format}`;
+  if (format === undefined && ['darwin', 'win32'].includes(platform))
+    return `KeeCo-${version}-${platform === 'darwin' ? 'mac' : 'win'}-${arch}.${platform === 'darwin' ? 'dmg' : 'exe'}`;
+  throw new Error('Invalid installer format');
 }
 
 /** Plan paths are local build outputs. Acceptance text must describe actual results. */
-export async function prepareDesktopChannel({ plan, output, privateKey = null }) {
+export async function buildDesktopChannel(plan, privateKey = null) {
   if (plan.candidateName !== undefined && !/^[a-z0-9][a-z0-9-]{0,63}$/.test(plan.candidateName))
     throw new Error('Invalid isolated candidate channel');
   if (
@@ -31,7 +43,8 @@ export async function prepareDesktopChannel({ plan, output, privateKey = null })
     (plan.channel === 'stable') !== (semver.prerelease(plan.version) === null) ||
     !Array.isArray(plan.targets) ||
     !plan.targets.length ||
-    plan.targets.length > 4
+    plan.targets.length > 8 ||
+    (plan.notes !== undefined && (typeof plan.notes !== 'string' || plan.notes.length > 2000))
   )
     throw new Error('Invalid channel plan');
   const root = new URL(plan.downloadRoot);
@@ -48,13 +61,16 @@ export async function prepareDesktopChannel({ plan, output, privateKey = null })
   if (key && key.asymmetricKeyType !== 'ed25519') throw new Error('Expected Ed25519 release key');
   const seen = new Set();
   const downloads = [];
+  const linux = [];
   const feeds = [];
   const assets = [];
   for (const target of plan.targets) {
-    const targetKey = `${target.platform}-${target.arch}`;
+    const targetKey = [target.platform, target.arch, target.format].filter(Boolean).join('-');
     if (
-      !['darwin', 'win32'].includes(target.platform) ||
+      !['darwin', 'win32', 'linux'].includes(target.platform) ||
       !['arm64', 'x64'].includes(target.arch) ||
+      (target.pkg !== undefined &&
+        (target.platform !== 'darwin' || typeof target.pkg !== 'boolean')) ||
       seen.has(targetKey) ||
       typeof target.acceptance !== 'string' ||
       !target.acceptance.trim() ||
@@ -63,21 +79,43 @@ export async function prepareDesktopChannel({ plan, output, privateKey = null })
       throw new Error('Invalid target or missing actual acceptance status');
     seen.add(targetKey);
     const names = await readdir(target.directory);
-    const extension = target.platform === 'darwin' ? '.dmg' : '.exe';
-    const installer = `KeeCo-${plan.version}-${target.platform === 'darwin' ? 'mac' : 'win'}-${target.arch}${extension}`;
-    if (!names.includes(installer)) throw new Error(`Missing installer: ${installer}`);
-    const installerHash = await digest(join(target.directory, installer), 'sha256');
+    const installer = desktopInstallerName(plan.version, target);
+    const signed = key && target.platform !== 'linux';
+    const installerSource =
+      target.platform === 'win32' && !signed && !names.includes(installer)
+        ? installer.replace(/\.exe$/, '-unsigned.exe')
+        : installer;
+    if (!names.includes(installerSource)) throw new Error(`Missing installer: ${installer}`);
+    const publicFiles = new Map();
+    async function asset(name) {
+      if (publicFiles.has(name)) return publicFiles.get(name);
+      const source = join(target.directory, name === installer ? installerSource : name);
+      const actual = await digestAsset(source, signed && !name.endsWith('.blockmap'));
+      publicFiles.set(name, actual);
+      assets.push({ source, name, bytes: actual.bytes, sha256: actual.sha256 });
+      return actual;
+    }
+    const installerHash = await asset(installer);
     const urlFor = (name) => new URL(`v${plan.version}/${encodeURIComponent(name)}`, root).href;
-    downloads.push({
+    let pkg;
+    if (target.pkg) {
+      const name = installer.replace(/\.dmg$/, '.pkg');
+      const { bytes, sha256 } = await asset(name);
+      pkg = { url: urlFor(name), bytes, sha256 };
+    }
+    (target.platform === 'linux' ? linux : downloads).push({
       platform: target.platform,
       arch: target.arch,
+      ...(target.format && { format: target.format }),
       version: plan.version,
       url: urlFor(installer),
       bytes: installerHash.bytes,
-      sha256: installerHash.value,
+      sha256: installerHash.sha256,
+      ...(pkg && { pkg }),
+      ...(plan.notes && { notes: plan.notes }),
       acceptance: target.acceptance
     });
-    if (key) {
+    if (signed) {
       if (!plan.candidateName && target.updateAccepted !== true)
         throw new Error(`Update installation acceptance is required: ${targetKey}`);
       const metadataName = `${plan.channel === 'stable' ? 'latest' : 'beta'}${target.platform === 'darwin' ? '-mac' : ''}.yml`;
@@ -89,23 +127,24 @@ export async function prepareDesktopChannel({ plan, output, privateKey = null })
         info.packages
       )
         throw new Error('Unexpected builder update metadata');
-      const requiredExtension = target.platform === 'darwin' ? '.zip' : '.exe';
-      if (!info.files.some((file) => file.url.endsWith(requiredExtension)))
+      const required =
+        target.platform === 'darwin' ? installer.replace(/\.dmg$/, '.zip') : installer;
+      if (!info.files.some((file) => decodeURIComponent(file.url) === required))
         throw new Error('Missing update payload');
       const verifiedFiles = [];
       for (const file of info.files) {
         const name = decodeURIComponent(file.url);
         if (
-          basename(name) !== name ||
-          !name.startsWith(`KeeCo-${plan.version}-`) ||
-          !name.includes(`-${target.arch}.`)
+          ![installer, required].includes(name) ||
+          verifiedFiles.some((f) => f.url === urlFor(name))
         )
           throw new Error('Unexpected update artifact path');
-        const actual = await digest(join(target.directory, name), 'sha512');
-        if (actual.value !== file.sha512 || actual.bytes !== file.size)
+        const actual = await asset(name);
+        if (actual.sha512 !== file.sha512 || actual.bytes !== file.size)
           throw new Error(`Update artifact hash mismatch: ${name}`);
-        if (name.endsWith(requiredExtension) && !names.includes(`${name}.blockmap`))
+        if (name === required && !names.includes(`${name}.blockmap`))
           throw new Error(`Missing blockmap: ${name}`);
+        if (names.includes(`${name}.blockmap`)) await asset(`${name}.blockmap`);
         verifiedFiles.push({ url: urlFor(name), sha512: file.sha512, size: file.size });
       }
       const payload = Buffer.from(
@@ -116,7 +155,8 @@ export async function prepareDesktopChannel({ plan, output, privateKey = null })
           arch: target.arch,
           updateInfo: {
             version: plan.version,
-            releaseDate: info.releaseDate,
+            ...(info.releaseDate && { releaseDate: new Date(info.releaseDate).toISOString() }),
+            ...(plan.notes && { releaseNotes: plan.notes }),
             files: verifiedFiles
           }
         })
@@ -129,27 +169,18 @@ export async function prepareDesktopChannel({ plan, output, privateKey = null })
         }
       });
     }
-    // Explicit immutable public assets; never include signing files or private build evidence.
-    for (const name of names.filter(
-      (name) =>
-        name.startsWith(`KeeCo-${plan.version}-`) &&
-        name.includes(`-${target.arch}.`) &&
-        /\.(exe|dmg|zip|blockmap)$/.test(name)
-    )) {
-      const actual = await digest(join(target.directory, name), 'sha256');
-      assets.push({
-        source: join(target.directory, name),
-        name,
-        bytes: actual.bytes,
-        sha256: actual.value
-      });
-    }
   }
+  return { downloads, linux, feeds, assets };
+}
+
+export async function prepareDesktopChannel({ plan, output, privateKey = null }) {
+  const { downloads, linux, feeds, assets } = await buildDesktopChannel(plan, privateKey);
   // All validation precedes writes; the output directory must be new.
   await mkdir(output, { recursive: false });
   const write = (name, data) =>
     writeFile(join(output, name), `${JSON.stringify(data, null, 2)}\n`, { flag: 'wx' });
-  await write('downloads.json', { schemaVersion: 1, downloads });
+  if (downloads.length) await write('downloads.json', { schemaVersion: 1, downloads });
+  if (linux.length) await write('linux.json', { schemaVersion: 1, downloads: linux });
   for (const feed of feeds) await write(feed.name, feed.data);
   await write('publication-plan.json', {
     schemaVersion: 1,
@@ -163,7 +194,7 @@ export async function prepareDesktopChannel({ plan, output, privateKey = null })
     assets,
     note: 'Upload and verify immutable assets first. Atomically replace metadata only after HTTPS/hash/Range and installed-update acceptance. publication-plan.json contains local paths and must not be published.'
   });
-  return { downloads: downloads.length, signedFeeds: feeds.length };
+  return { downloads: downloads.length + linux.length, signedFeeds: feeds.length };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

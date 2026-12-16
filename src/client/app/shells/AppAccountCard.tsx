@@ -9,12 +9,10 @@ import {
   QrCode,
   Bell,
   BookOpen,
-  Building2,
   KeyRound,
   LineChart,
   LogOut,
   MessageSquarePlus,
-  PanelsTopLeft,
   ReceiptText,
   ShieldCheck,
   UserCircle,
@@ -95,12 +93,10 @@ export interface AppAccountCardProps {
   userName: string;
   activePath: string;
   availableContexts: LoginCandidate[];
-  consoleAccess: { admin: boolean; platform: boolean };
   themeStyle?: CSSProperties;
   onNavigate: () => void;
   onFeedback: () => void;
-  onOpenConsole: (surface: 'admin' | 'platform') => void;
-  onSwitchSurface: (candidate: LoginCandidate) => void;
+  onSwitchWorkspace: (tenantId: string) => void;
   onLogout: () => void;
 }
 
@@ -108,12 +104,10 @@ export default function AppAccountCard({
   userName,
   activePath,
   availableContexts,
-  consoleAccess,
   themeStyle,
   onNavigate,
   onFeedback,
-  onOpenConsole,
-  onSwitchSurface,
+  onSwitchWorkspace,
   onLogout
 }: AppAccountCardProps) {
   useInterfaceLanguage();
@@ -197,54 +191,22 @@ export default function AppAccountCard({
         </TextButton>
       </nav>
 
-      {consoleAccess.admin || consoleAccess.platform || availableContexts.length > 0 ? (
+      {availableContexts.length > 0 ? (
         <section className="app-account-card-switch" aria-label={t('auth.switchAccessGroup')}>
           <span className="app-account-card-section-label">{t('auth.switchAccessGroup')}</span>
-          {consoleAccess.admin ? (
+          {availableContexts.map((candidate) => (
             <TextButton
               autoInsertSpace={false}
+              key={loginCandidateKey(candidate)}
               htmlType="button"
               className="app-account-card-link"
-              onClick={() => onOpenConsole('admin')}
+              onClick={() => onSwitchWorkspace(candidate.tenantId)}
               type="text"
             >
-              <Building2 size={16} aria-hidden="true" />
-              <span>{t('auth.consoleEntry')}</span>
+              <UserCircle size={16} aria-hidden="true" />
+              <span>{candidate.tenantName || t('auth.switchTo.app')}</span>
             </TextButton>
-          ) : null}
-          {consoleAccess.platform ? (
-            <TextButton
-              autoInsertSpace={false}
-              htmlType="button"
-              className="app-account-card-link"
-              onClick={() => onOpenConsole('platform')}
-              type="text"
-            >
-              <PanelsTopLeft size={16} aria-hidden="true" />
-              <span>{t('auth.platformEntry')}</span>
-            </TextButton>
-          ) : null}
-          {availableContexts.map((candidate) => {
-            const Icon =
-              candidate.surface === 'platform'
-                ? PanelsTopLeft
-                : candidate.surface === 'admin'
-                  ? Building2
-                  : UserCircle;
-            return (
-              <TextButton
-                autoInsertSpace={false}
-                key={loginCandidateKey(candidate)}
-                htmlType="button"
-                className="app-account-card-link"
-                onClick={() => onSwitchSurface(candidate)}
-                type="text"
-              >
-                <Icon size={16} aria-hidden="true" />
-                <span>{candidate.tenantName || t(`auth.switchTo.${candidate.surface}`)}</span>
-              </TextButton>
-            );
-          })}
+          ))}
         </section>
       ) : null}
 

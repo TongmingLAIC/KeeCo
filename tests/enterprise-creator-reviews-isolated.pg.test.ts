@@ -28,7 +28,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       ![fixture.admin, fixture.community].every((url) => /^http:\/\/127\.0\.0\.1:\d+$/.test(url))
     )
       throw new Error('Community acceptance requires isolated loopback endpoints');
-    const { app, pool, cookieOf, close } = await cloudCredentialWorld(
+    const { app, pool, cookieOf, close, installConsole } = await cloudCredentialWorld(
       fixture
         ? {
             pluginCommunity: {
@@ -75,6 +75,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
         expect(signed.statusCode, signed.body).toBe(200);
         const headers: Record<string, string> = { origin, cookie: cookieOf(signed) };
         if (role === 'tenant_admin') {
+          await installConsole(organization);
           const session = await app.inject({
             method: 'POST',
             url: '/api/v1/auth/management-session',

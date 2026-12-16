@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { InMemoryRunStore } from '@keeco/agent-runtime';
 import { SystemPrompt } from '@keeco/harness/runtime/context';
+import { createScope } from '@keeco/harness/runtime/scope';
 import { ToolRuntime, type ToolDefinition } from '@keeco/harness/runtime/tools';
 import {
   HarnessBootstrap,
@@ -25,6 +26,56 @@ const definition = (name: string): ToolDefinition => ({
 });
 
 describe('one capability plugin registration and permission boundary', () => {
+  it('matches scoped enumeration through restrictions, shadows and live replacements', async () => {
+    const root = new Context();
+    try {
+      await root.plugin(SystemPrompt);
+      await root.plugin(ToolRuntime);
+      const parent = {};
+      const child = {};
+      const sibling = {};
+      const outer = createScope(root, parent);
+      const inner = createScope(outer.ctx, child, { parent });
+      createScope(outer.ctx, sibling, { parent });
+      const parentTools = outer.ctx.get('tools')!;
+      const childTools = inner.ctx.get('tools')!;
+      const check = () => {
+        for (const scope of [undefined, parent, child, sibling]) {
+          const visible = root.tools.definitions(scope);
+          for (const name of ['read', 'write', 'missing'])
+            expect(root.tools.get(name, scope)).toBe(visible.find((tool) => tool.name === name));
+        }
+      };
+      const remove = root.tools.register(definition('read'));
+      root.tools.register(definition('write'));
+      const shadow = definition('read');
+      const unshadow = parentTools.register(shadow);
+      const allow = parentTools.restrict({ allow: ['read'] });
+      const deny = childTools.restrict({ deny: ['read'] });
+      const local = definition('write');
+      const retract = childTools.register(local);
+      check();
+      expect(root.tools.get('write', child)).toBe(local);
+      expect(root.tools.get('read', child)).toBeUndefined();
+      expect(root.tools.get('read', sibling)).toBe(shadow);
+      retract();
+      deny();
+      check();
+      expect(root.tools.get('write', child)).toBeUndefined();
+      expect(root.tools.get('read', child)).toBe(shadow);
+      unshadow();
+      allow();
+      remove();
+      check();
+      const replacement = definition('read');
+      root.tools.register(replacement);
+      check();
+      expect(root.tools.get('read', child)).toBe(replacement);
+    } finally {
+      await root.fiber.dispose();
+    }
+  });
+
   it('packages existing handlers by provider without changing schemas or creating another executor', () => {
     const tools = [
       definition('knowledge.search'),

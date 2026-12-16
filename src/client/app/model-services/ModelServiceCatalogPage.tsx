@@ -1,150 +1,52 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronRight } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { Button, ContentState, LoadFailure, UnifiedSearchInput } from '@keeco/components/basic';
 import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
-import { ProviderMark } from '@keeco/components/advanced/ProviderConnectionFields';
+import {
+  ProviderAdministration,
+  ProviderMark
+} from '@keeco/components/advanced/ProviderConnectionFields';
 import {
   CapabilityCardGrid,
   CapabilityList,
   CapabilityListItem
 } from '@keeco/components/advanced/market/CapabilityList';
 import { PluginDetailLayout } from '@keeco/components/advanced/market/PluginDetailLayout';
-import {
-  matchModelServiceEndpoint,
-  type LocalizedText,
-  type ModelServiceCatalog,
-  type RegisteredModelService,
-  type SetupProvider
-} from '@keeco/contracts/omniroute/model-service-setup';
 import type { SelfMaasProviderView } from '@keeco/shared/api';
-import { hostCapability } from '@keeco/shared/host/hostCapabilities';
+import {
+  operationNames,
+  savedService,
+  servicesForHost,
+  serviceStatus,
+  type Offering
+} from './serviceDirectory';
 import {
   useModelServiceCatalog,
   useSelfMaasModels,
   useSelfMaasProviders
 } from '@keeco/shared/hooks';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
-import { catalogOperations, serviceState } from '@keeco/shared/modelConfiguration';
 import { modelServiceText } from '@keeco/shared/modelServicePresentation';
 import { CapabilityCatalogHeader } from '../workspace/CapabilitiesWorkspace';
-import type { ModelServiceRouteChoice } from './connectionUi';
+import { hasModelAction } from './modelAction';
 import { ModelServiceConnectionDialog } from './ModelServiceConnectionDialog';
-
-const operationLabels: Record<string, string> = {
-  'model.language.generate': '对话',
-  'model.image.generate': '图像生成',
-  'model.image.edit': '图像编辑',
-  'model.video.generate': '视频生成',
-  'model.audio.generate': '音频生成',
-  'model.audio.synthesize': '语音合成',
-  'model.audio.transcribe': '语音转写',
-  'model.embed': '向量',
-  'model.rerank': '重排'
-};
-
-/** A way to connect: a language setup, or a registered route that serves one other operation. */
-type Offering = {
-  key: string;
-  label: string;
-  labels?: LocalizedText;
-  baseUrl: string;
-  endpoint: string;
-  operations: string[];
-  routeIds: string[];
-  preset?: SetupProvider;
-  route?: ModelServiceRouteChoice;
-};
-type Service = { definition: RegisteredModelService; offerings: Offering[] };
-
-function catalogOf(registry: ModelServiceCatalog) {
-  const catalog = new Map<string, Service>();
-  const offer = (definition: RegisteredModelService, offering: Offering) => {
-    const entry = catalog.get(definition.id);
-    if (entry) entry.offerings.push(offering);
-    else catalog.set(definition.id, { definition, offerings: [offering] });
-  };
-  for (const preset of registry.setupProviders) {
-    const registered = registry.matchEndpoint(preset.baseUrl);
-    if (!registered) continue;
-    const { service, endpoint } = registered;
-    const routes = registry.routesForEndpoint(service.id, endpoint.id);
-    offer(service, {
-      key: preset.id,
-      label: preset.label,
-      ...(preset.labels && { labels: preset.labels }),
-      baseUrl: preset.baseUrl,
-      endpoint: endpoint.id,
-      operations: routes.flatMap((route) => Object.keys(route.operations)),
-      routeIds: routes.map(({ id }) => id),
-      preset
-    });
-  }
-  for (const service of registry.services)
-    for (const endpoint of service.endpoints) {
-      if (catalog.get(service.id)?.offerings.some((item) => item.endpoint === endpoint.id))
-        continue;
-      for (const route of registry.routesForEndpoint(service.id, endpoint.id)) {
-        const operation = catalogOperations.find(({ protocol }) => protocol === route.protocol);
-        if (!operation) continue;
-        offer(service, {
-          key: `${service.id}#${route.id}`,
-          label: service.title,
-          ...(service.titles && { labels: service.titles }),
-          baseUrl: endpoint.baseUrl,
-          endpoint: endpoint.id,
-          operations: Object.keys(route.operations),
-          routeIds: [route.id],
-          route: {
-            label: modelServiceText(service.title, service.titles),
-            baseUrl: endpoint.baseUrl,
-            protocol: operation.protocol
-          }
-        });
-      }
-    }
-  return catalog;
-}
-
-/**
- * Saved connections belong to the registration recorded when they were saved. A custom connection
- * to an address a service now claims is shown with that service until it is saved again.
- */
-function savedService(provider: SelfMaasProviderView) {
-  if (provider.modelService) return provider.modelService;
-  const registered = matchModelServiceEndpoint(provider.baseUrl);
-  return (
-    registered && {
-      id: registered.service.id,
-      endpoint: registered.endpoint.id,
-      custom: provider.modelService === null
-    }
-  );
-}
-
-function operationNames(offerings: readonly Offering[]) {
-  const operations = new Set(offerings.flatMap(({ operations }) => operations));
-  return [...operations].flatMap((operation) => {
-    const label = operationLabels[operation];
-    return label ? [copy(label)] : [];
-  });
-}
+import { SelfModelDialog } from '../pages/SelfModelDialog';
 
 export default function ModelServiceCatalogPage() {
   const [params, setParams] = useSearchParams();
   const registry = useModelServiceCatalog();
-  const catalog = useMemo(() => catalogOf(registry), [registry]);
-  const services = [...catalog.values()].flatMap((service) => {
-    const offerings = service.offerings.filter(
-      (offering) => !offering.route || hostCapability('modelOperations')
-    );
-    return offerings.length ? [{ ...service, offerings }] : [];
-  });
+  const services = useMemo(() => servicesForHost(registry), [registry]);
   const selected = services.find(({ definition }) => definition.id === params.get('service'));
   const search = params.get('q') ?? '';
   const providerList = useSelfMaasProviders();
   const models = useSelfMaasModels({ enabled: Boolean(selected) });
   const [dialog, setDialog] = useState<{ offering?: Offering; provider?: SelfMaasProviderView }>();
-  useEffect(() => setDialog(undefined), [selected?.definition.id]);
+  const [addingTo, setAddingTo] = useState<SelfMaasProviderView>();
+  useEffect(() => {
+    setDialog(undefined);
+    setAddingTo(undefined);
+  }, [selected?.definition.id]);
   const list = useRef<HTMLDivElement>(null);
   const searchMatch = search.trim().toLowerCase();
   const filtered = services.filter(({ definition, offerings }) =>
@@ -153,12 +55,16 @@ export default function ModelServiceCatalogPage() {
       definition.title,
       modelServiceText(definition.title, definition.titles),
       ...operationNames(offerings),
-      ...offerings.flatMap(({ key, label, labels, preset, routeIds }) => [
+      ...offerings.flatMap(({ key, label, labels, preset, routes }) => [
         key,
         label,
         modelServiceText(label, labels),
         preset?.suggestedModel ?? '',
-        ...routeIds
+        ...routes.flatMap(({ id, protocol, operations }) => [
+          id,
+          protocol,
+          ...Object.keys(operations)
+        ])
       ])
     ].some((candidate) => candidate.toLowerCase().includes(searchMatch))
   );
@@ -215,7 +121,7 @@ export default function ModelServiceCatalogPage() {
             </div>
           }
         />
-        <div ref={list}>
+        <div ref={list} className="model-service-directory">
           {filtered.length ? (
             <CapabilityCardGrid>
               {filtered.map(({ definition, offerings }) => {
@@ -228,6 +134,7 @@ export default function ModelServiceCatalogPage() {
                     key={definition.id}
                     name={modelServiceText(definition.title, definition.titles)}
                     focusKey={definition.id}
+                    status={<ChevronRight size={17} aria-hidden />}
                     link={{ to: { search: `?${next}` } }}
                     icon={<ProviderMark name={first.label} address={first.baseUrl} />}
                     description={operationNames(offerings).join(' · ')}
@@ -268,7 +175,9 @@ export default function ModelServiceCatalogPage() {
                 {connections.map((provider) => {
                   const recorded = savedService(provider);
                   const offering = offerings.find((item) => item.endpoint === recorded?.endpoint);
-                  const state = provider.modelService?.state;
+                  const addDirect =
+                    offering?.route &&
+                    !offering.routes.some(({ protocol }) => hasModelAction([protocol]));
                   const count = models.data?.filter(
                     (model) => model.providerId === provider.id && model.status === 'enabled'
                   ).length;
@@ -279,24 +188,21 @@ export default function ModelServiceCatalogPage() {
                       icon={<ProviderMark name={provider.name} address={provider.baseUrl} />}
                       description={provider.baseUrl}
                       meta={[
-                        copy(
-                          recorded && 'custom' in recorded && recorded.custom
-                            ? '自定义连接，重新保存后按此服务处理'
-                            : state === 'changed' || state === 'upgraded'
-                              ? '服务登记已变更，请重新保存连接'
-                              : state === 'unavailable'
-                                ? '服务未安装或已被组织停用'
-                                : serviceState(provider)
-                        ),
+                        serviceStatus(provider),
                         ...(count === undefined ? [] : [copy('已启用 {{count}} 个模型', { count })])
                       ].join(' · ')}
                       actions={
-                        <Button
-                          disabled={models.data === undefined}
-                          onClick={() => setDialog({ offering, provider })}
-                        >
-                          {copy(offering?.route ? '添加模型' : '管理模型')}
-                        </Button>
+                        <>
+                          <ProviderAdministration provider={provider} />
+                          <Button
+                            disabled={models.data === undefined}
+                            onClick={() =>
+                              addDirect ? setAddingTo(provider) : setDialog({ offering, provider })
+                            }
+                          >
+                            {copy(addDirect ? '添加模型' : '管理模型')}
+                          </Button>
+                        </>
                       }
                     />
                   );
@@ -325,7 +231,9 @@ export default function ModelServiceCatalogPage() {
       {dialog && (
         <ModelServiceConnectionDialog
           choice={dialog.offering?.key ?? 'custom'}
-          route={dialog.offering?.route}
+          route={dialog.provider ? undefined : dialog.offering?.route}
+          hidden={Boolean(addingTo)}
+          onAddModel={setAddingTo}
           provider={dialog.provider}
           models={
             dialog.provider
@@ -348,6 +256,13 @@ export default function ModelServiceCatalogPage() {
                 current === dialog ? { ...dialog, provider: savedProvider } : current
               );
           }}
+        />
+      )}
+      {addingTo && (
+        <SelfModelDialog
+          provider={addingTo}
+          models={(models.data ?? []).filter(({ providerId }) => providerId === addingTo.id)}
+          onClose={() => setAddingTo(undefined)}
         />
       )}
     </ProPageContainer>

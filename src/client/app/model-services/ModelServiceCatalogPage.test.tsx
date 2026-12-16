@@ -10,6 +10,14 @@ import {
 } from '@keeco/shared/api';
 import CapabilitiesPage from '../pages/CapabilitiesPage';
 import { arkModelConnectionApi } from '@keeco/plugins/volcengine-ark/client';
+import { modelServiceDirectory } from '@keeco/contracts/omniroute/model-service-setup';
+import { servicesForHost } from './serviceDirectory';
+import * as host from '@keeco/shared/host/hostCapabilities';
+import { modelConnectionOptions, providerDirectoryChoices } from '@keeco/shared/modelConfiguration';
+import {
+  protocolRouteUpstreamEndpoint,
+  protocolRouteIngressEndpoint
+} from '@keeco/shared/domain/protocolRouteGraph';
 
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({
@@ -145,7 +153,95 @@ it('discovers Ark, saves a connection and enables Seedance within the capability
   expect(screen.getByLabelText('location').textContent).toBe('/market/models');
 });
 
-it('connects a registered service that serves only a media operation', async () => {
+it('shows both language endpoints of a service with no setup preset', () => {
+  const catalog = servicesForHost(modelServiceDirectory.catalog());
+  expect(
+    catalog
+      .find((item) => item.definition.name === 'sophnet')
+      ?.offerings.flatMap(({ preset }) => (preset ? [preset.protocol] : []))
+  ).toEqual(['openai.chat', 'openai.chat']);
+});
+
+it.each([
+  ['Cohere', 'Cohere API Key', 'model.extension', 'https://api.cohere.com/v1'],
+  ['model.score', 'Scoring key', 'model.extension', 'https://example.invalid/v1']
+])('connects a registered service through %s', async (query, keyLabel, protocol, baseUrl) => {
+  if (query === 'model.score') {
+    const original = modelServiceDirectory.installed();
+    const id = 'Model/acme/scoring';
+    modelServiceDirectory.configure(undefined, {
+      installed: [
+        ...original,
+        {
+          service: {
+            id,
+            name: 'scoring',
+            title: 'Scoring',
+            source: 'installed',
+            version: '1.0.0',
+            digest: 'example',
+            modelQueries: [],
+            usageQueries: [],
+            endpoints: [
+              {
+                id: 'main',
+                baseUrl,
+                aliases: [],
+                credentials: [{ id: 'key', label: keyLabel, kind: 'api-key', purpose: 'inference' }]
+              }
+            ]
+          },
+          routes: [
+            {
+              id: 'score',
+              baseUrl,
+              protocol,
+              adapter: {
+                module: 'score.js',
+                protocol: 'example.score',
+                digest: 'example',
+                path: '/score'
+              },
+              operations: { 'model.score': '1.2.0' },
+              operationSchemas: {
+                'model.score': {
+                  description: '内容评分',
+                  input: { type: 'object' },
+                  output: { type: 'object' }
+                }
+              },
+              modelService: {
+                id,
+                name: 'scoring',
+                endpoint: 'main',
+                version: '1.0.0',
+                discovery: { mode: 'manual' }
+              }
+            }
+          ]
+        }
+      ]
+    });
+    onTestFinished(() => modelServiceDirectory.configure(undefined, { installed: original }));
+    expect(providerDirectoryChoices(false).some((provider) => provider.baseUrl === baseUrl)).toBe(
+      false
+    );
+    expect(providerDirectoryChoices(true).some((provider) => provider.baseUrl === baseUrl)).toBe(
+      true
+    );
+    expect(protocolRouteIngressEndpoint(protocol)).toBe(
+      `${window.location.origin}/api/gateway/v1/operations`
+    );
+    expect(protocolRouteUpstreamEndpoint(protocol, { baseUrl })).toBe(`${baseUrl}/score`);
+    const capability = vi.spyOn(host, 'hostCapability').mockReturnValue(false);
+    expect(
+      servicesForHost(modelServiceDirectory.catalog()).some(
+        ({ definition }) => definition.id === id
+      )
+    ).toBe(false);
+    expect(modelConnectionOptions({ baseUrl })).toMatchObject({ operations: [], languages: [] });
+    capability.mockRestore();
+  }
   vi.stubGlobal(
     'matchMedia',
     vi.fn(() => ({
@@ -189,23 +285,57 @@ it('connects a registered service that serves only a media operation', async () 
     </QueryClientProvider>
   );
 
-  fireEvent.click(await screen.findByRole('link', { name: /Cohere/ }));
+  fireEvent.change(await screen.findByRole('searchbox', { name: '搜索供应商或模型能力' }), {
+    target: { value: query }
+  });
+  fireEvent.click(
+    await screen.findByRole('link', { name: query === 'model.score' ? /Scoring/ : /Cohere/ })
+  );
   const offerings = await screen.findByRole('region', { name: '连接方式' });
-  fireEvent.click(within(offerings).getByRole('button', { name: '添加连接' }));
+  if (query === 'model.score') expect(within(offerings).getByText('内容评分')).toBeTruthy();
+  else
+    expect(
+      modelConnectionOptions({ baseUrl: 'https://api.cohere.com/v2' }).operations.some(
+        (op) => op.protocol === 'cohere.rerank'
+      )
+    ).toBe(true);
+  const target = within(offerings).getByText(baseUrl).closest('li')!;
+  fireEvent.click(within(target).getByRole('button', { name: '添加连接' }));
   const dialog = await screen.findByRole('dialog');
-  fireEvent.change(within(dialog).getByLabelText('API Key'), {
+  fireEvent.change(within(dialog).getByLabelText(keyLabel), {
     target: { value: 'fixture-key-only' }
   });
   fireEvent.change(within(dialog).getByLabelText('上游模型 ID'), {
-    target: { value: 'rerank-fixture' }
+    target: { value: 'operation-fixture' }
   });
   fireEvent.click(within(dialog).getByRole('button', { name: '添加模型' }));
   await waitFor(() =>
     expect(createModel).toHaveBeenCalledWith(
-      expect.objectContaining({ upstreamModelId: 'rerank-fixture', protocol: 'cohere.rerank' })
+      expect.objectContaining({ upstreamModelId: 'operation-fixture', protocol })
     )
   );
-  expect(createProvider).toHaveBeenCalledWith(
-    expect.objectContaining({ baseUrl: 'https://api.cohere.com/v2' })
+  expect(createProvider).toHaveBeenCalledWith(expect.objectContaining({ baseUrl }));
+});
+
+it('offers the packaged speech route separately from chat with a manual model ID and a secure socket', () => {
+  const baseUrl = 'https://dashscope.aliyuncs.com/api-ws/v1';
+  const offerings = servicesForHost(modelServiceDirectory.catalog()).find(
+    (s) => s.definition.name === 'alibaba-cn'
+  )!.offerings;
+  expect(offerings.some((o) => o.preset?.protocol === 'openai.chat')).toBe(true);
+  const live = offerings.find(
+    (o) => o.baseUrl === baseUrl && o.route?.protocol === 'dashscope.asr.realtime'
+  )!;
+  expect(live.routes[0]?.modelService.discovery.mode).toBe('manual');
+  expect(live.route?.protocol).toBe('dashscope.asr.realtime');
+  expect(modelConnectionOptions({ baseUrl })).toMatchObject({
+    languages: [],
+    operations: [{ protocol: 'model.realtime' }, { protocol: 'dashscope.asr.realtime' }]
+  });
+  expect(protocolRouteUpstreamEndpoint(live.route?.protocol, { baseUrl })).toBe(
+    'wss://dashscope.aliyuncs.com/api-ws/v1/inference'
   );
+  expect(
+    protocolRouteIngressEndpoint('model.realtime', { origin: 'https://gateway.example' })
+  ).toBe('wss://gateway.example/api/gateway/v1/realtime');
 });

@@ -1,0 +1,14 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: tenant-console
+  title: 租户控制台
+  icon: icon.svg
+  description: 管理个人、团队或企业空间的成员、模型和插件，查看用量。由空间所有者或授权管理员在 Web 上安装。
+  i18n:
+    en:
+      title: Tenant console
+      description: Manage members, models, plugins and usage in personal, team or organization workspaces. Owners or authorized administrators can install the console on the Web.
+  tags:
+    zh-CN: [企业, 管理]
+    en: [Organization, Administration]

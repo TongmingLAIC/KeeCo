@@ -76,8 +76,12 @@ async function installedRegistrations(tenantId: string) {
  * Converge on a tenant's installed and disabled Model services at most every few seconds, so a
  * change another process made applies here within that interval.
  */
-export async function syncModelServicePolicy(source: ModelSecurityPolicies, tenantId: string) {
-  if ((checked.get(tenantId) ?? 0) > Date.now()) return;
+export async function syncModelServicePolicy(
+  source: ModelSecurityPolicies,
+  tenantId: string,
+  fresh = false
+) {
+  if (!fresh && (checked.get(tenantId) ?? 0) > Date.now()) return;
   const [policy, installed] = await Promise.all([
     source.getSecurityPolicy(tenantId),
     installedRegistrations(tenantId)

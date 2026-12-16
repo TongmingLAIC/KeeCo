@@ -69,3 +69,61 @@
     transform: rotate(90deg);
   }
 }
+
+@media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
+  .workspace-account-menu {
+    grid-template-columns: minmax(0, 1fr);
+    padding-bottom: var(--keeco-space-1);
+  }
+}
+
+.workspace-download-brand,
+.workspace-download-details p,
+.workspace-download-details dt,
+.workspace-download-error p {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+}
+.workspace-download-list {
+  margin-top: var(--keeco-space-2);
+}
+.workspace-download-list small {
+  margin-inline-start: auto;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
+}
+.workspace-download-details,
+.workspace-download-error [role='alert'] {
+  display: grid;
+  gap: var(--keeco-space-4);
+}
+.workspace-download-error [role='alert'] svg {
+  color: var(--keeco-color-error);
+}
+.workspace-download-error h2 {
+  margin: 0;
+  font-size: var(--keeco-font-title);
+}
+.workspace-download-details dl {
+  display: grid;
+  grid-template-columns: 30% 1fr;
+  margin: 0;
+}
+.workspace-download-details :is(dt, dd) {
+  margin: 0;
+  padding-block: var(--keeco-space-3);
+  border-bottom: 1px solid var(--keeco-color-split);
+  overflow-wrap: anywhere;
+}
+.workspace-download-details .mobile-download-code {
+  justify-self: center;
+}
+.workspace-download-details > button,
+.workspace-download-error button {
+  justify-self: end;
+  min-width: 100px;
+}
+.workspace-download-list small + .workspace-submenu-chevron {
+  margin-inline-start: 0;
+}

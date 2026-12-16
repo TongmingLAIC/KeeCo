@@ -167,6 +167,12 @@ export async function migrateSqliteProjects(database: SessionSqliteDatabase) {
     { sql: 'ALTER TABLE projects ADD COLUMN external_history INTEGER NOT NULL DEFAULT 0' }
   ]);
   await migrateIsoTimestamps(database, 'project-timestamps', PROJECT_TIMESTAMPS);
+  await database.migrate('project-auxiliary-folders', 1, [
+    {
+      sql: `ALTER TABLE projects ADD COLUMN auxiliary_folders TEXT
+        CHECK(auxiliary_folders IS NULL OR (local_path IS NOT NULL AND json_type(auxiliary_folders)='array'))`
+    }
+  ]);
 }
 
 /**

@@ -1,5 +1,5 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { Button } from '@keeco/components/basic';
+import { Button, ListItemButton } from '@keeco/components/basic';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { useEffect, useRef, useState } from 'react';
 import { PanelLeft } from 'lucide-react';
@@ -59,8 +59,8 @@ export function OfficePdfThumbnails({
             const number = index + 1;
             return (
               <li key={number}>
-                <button
-                  type="button"
+                <ListItemButton
+                  variant="cell"
                   className="office-pdf-thumbnail"
                   aria-current={number === page ? 'page' : undefined}
                   aria-label={interfaceCopy('第 {{v0}} 页', { v0: number })}
@@ -69,9 +69,11 @@ export function OfficePdfThumbnails({
                     setOpen(false);
                   }}
                 >
-                  <PdfThumbnail pdf={pdf} pageNumber={number} active={open} />
-                  <span className="office-pdf-thumbnail-number">{number}</span>
-                </button>
+                  <span className="office-pdf-thumbnail-content">
+                    <PdfThumbnail pdf={pdf} pageNumber={number} active={open} />
+                    <span className="office-pdf-thumbnail-number">{number}</span>
+                  </span>
+                </ListItemButton>
               </li>
             );
           })}

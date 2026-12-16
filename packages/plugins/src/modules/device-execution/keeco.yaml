@@ -30,8 +30,8 @@ spec:
       kind: session
       entry: keeco-device-execution
       version: 1.0.0
-      title: computer.open
-      description: computer.open
+      title: 开启设备控制
+      description: 在宿主支持时，连接指定的前台应用并开始设备会话。 Start a session with the specified foreground app on supported devices.
       availability: host
       permissions:
         computer:
@@ -41,8 +41,8 @@ spec:
       kind: session
       entry: keeco-device-execution
       version: 1.0.0
-      title: computer.observe
-      description: computer.observe
+      title: 查看当前屏幕
+      description: 获取当前屏幕截图，查看可见控件。 Inspect the current screen and visible controls in a screenshot.
       availability: host
       permissions:
         computer:
@@ -52,8 +52,8 @@ spec:
       kind: session
       entry: keeco-device-execution
       version: 1.0.0
-      title: computer.act
-      description: computer.act
+      title: 操作界面元素
+      description: 在已观察的界面上请求一次宿主支持且已授权的操作。 Request one authorized action supported by the device on the observed interface.
       availability: host
       permissions:
         computer:
@@ -63,8 +63,8 @@ spec:
       kind: session
       entry: keeco-device-execution
       version: 1.0.0
-      title: computer.close
-      description: computer.close
+      title: 停止设备控制
+      description: 结束会话并释放对设备的控制。 End the session and release control of the device.
       availability: host
       permissions:
         computer:

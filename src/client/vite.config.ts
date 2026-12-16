@@ -14,6 +14,9 @@ import { brandingAssetDefines, defaultFaviconUrl, startupStyles } from './brandi
 import { pdfAssetsPlugin } from './pdfAssets.ts';
 import { appearanceTypographyCss } from './shared/appearanceTypographyCss.ts';
 import { WORKFLOW_EDITOR_VITE_DEDUPE } from '@keeco/plugins/authoring/client/agentWorkflow/canvas/viteDedupe';
+// Vite caches workspace exports until a config dependency changes.
+import '@keeco/plugins/package.json' with { type: 'json' };
+import '../../packages/contracts/package.json' with { type: 'json' };
 
 const require = createRequire(import.meta.url);
 const repoRoot = path.resolve(import.meta.dirname, '../..');
@@ -97,6 +100,40 @@ export default defineConfig(() => {
       tailwindcss(),
       pdfAssetsPlugin(),
       {
+        name: 'keeco-interface-copy',
+        apply: 'build',
+        enforce: 'pre',
+        load(id) {
+          if (id !== path.join(sharedRoot, 'locales/interface-zh-CN.json').replaceAll('\\', '/'))
+            return;
+          // The source phrase is already the Chinese fallback in interfaceCopy.
+          const entries = JSON.parse(readFileSync(id, 'utf8'));
+          return JSON.stringify(
+            Object.fromEntries(Object.entries(entries).filter(([key, value]) => key !== value))
+          );
+        }
+      },
+      {
+        name: 'keeco-independent-consoles',
+        apply: 'build',
+        generateBundle() {
+          for (const id of this.getModuleIds()) {
+            const module = id
+              .replaceAll('\\', '/')
+              .split('?')[0]!
+              .split('/packages/plugins/src/modules/')[1];
+            if (!module || !/^(?:tenant-console|platform-console|console-ui)\//.test(module))
+              continue;
+            if (
+              !/^console-ui\/client\/(?:index|sitePreferences|pages\/forbidden\/ForbiddenPage|pages\/ManagementRouteButton)\.tsx$/.test(
+                module
+              )
+            )
+              this.error('Console module must be published separately: ' + module);
+          }
+        }
+      },
+      {
         name: 'keeco-branding-assets',
         transformIndexHtml: {
           order: 'pre',
@@ -132,6 +169,14 @@ export default defineConfig(() => {
     },
     build: {
       outDir: path.join(repoRoot, 'dist/client'),
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            includeDependenciesRecursively: false,
+            groups: [{ name: 'icons', test: /[/\\]lucide-react[/\\]/, minShareCount: 3 }]
+          }
+        }
+      },
       emptyOutDir: true
     },
     resolve: {

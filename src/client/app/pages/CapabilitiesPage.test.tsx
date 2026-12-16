@@ -18,12 +18,15 @@ import {
   within
 } from '@testing-library/react';
 import { i18n } from '@keeco/shared/i18n';
-import { ConfigProvider } from 'antd';
+import { App, ConfigProvider } from 'antd';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { apiGet } from '@keeco/shared/api';
+import { AuthContext, type AuthContextValue } from '@keeco/shared/auth/AuthContext';
+import { MOBILE_FORM_QUERY } from '@keeco/shared/hooks/useMobileForm';
 import {
   apiGet as pluginApiGet,
+  apiResponse as pluginApiResponse,
   apiCommand as pluginApiCommand,
   apiQuery as pluginApiQuery,
   apiRequest as accountApiRequest
@@ -45,6 +48,7 @@ const communityExpiration = () => new Date(Date.now() + 86400000).toISOString();
 const verifiedCommunityAuthorization = { state: 'verified', canPublish: false, scopes: [] };
 import CapabilitiesPage from './CapabilitiesPage';
 import ModelSettingsPage from '../settings/ModelSettingsPage';
+import { WorkspacePluginSlot } from '../workspace/WorkspacePluginSlot';
 import { createApplicationUI } from '../plugins/runtime';
 import { UISurfaceProvider, type UISurfaceRegistry } from '@keeco/shared/pluginUI/index';
 const auth = vi.hoisted(() => ({
@@ -68,6 +72,7 @@ vi.mock('@keeco/shared/api/client', async (importOriginal) => {
     ...original,
     apiGet: vi.fn(),
     apiCommand: vi.fn(),
+    apiResponse: vi.fn(),
     apiQuery: vi.fn(original.apiQuery),
     apiRequest: vi.fn(async (path, options) =>
       path === '/api/v1/account/connection'
@@ -121,31 +126,40 @@ function MarketRoute() {
 function mount(
   path = '/market',
   views = new Map<string, PluginMemberView>(),
-  registry?: UISurfaceRegistry
+  registry?: UISurfaceRegistry,
+  { session, workspace }: { session?: AuthContextValue; workspace?: boolean } = {}
 ) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } }
   });
   const tree = (
     <ConfigProvider theme={{ token: { motion: false } }}>
-      <QueryClientProvider client={client}>
-        <PluginMemberViewsContext.Provider value={views}>
-          <MemoryRouter initialEntries={[path]}>
-            <Routes>
-              <Route path="/market/*" element={<MarketRoute />} />
-              <Route path="/settings/capabilities/*" element={<CapabilitiesPage />} />
-              <Route path="/settings/models" element={<ModelSettingsPage />} />
-              <Route path="/session" element={null} />
-              <Route path="/permission-control" element={null} />
-            </Routes>
-            <Path />
-          </MemoryRouter>
-        </PluginMemberViewsContext.Provider>
-      </QueryClientProvider>
+      <App>
+        <QueryClientProvider client={client}>
+          <PluginMemberViewsContext.Provider value={views}>
+            <MemoryRouter initialEntries={[path]}>
+              {workspace && (
+                <nav aria-label="主导航">
+                  <WorkspacePluginSlot />
+                </nav>
+              )}
+              <Routes>
+                <Route path="/market/*" element={<MarketRoute />} />
+                <Route path="/settings/capabilities/*" element={<CapabilitiesPage />} />
+                <Route path="/settings/models" element={<ModelSettingsPage />} />
+                <Route path="/session" element={null} />
+                <Route path="/permission-control" element={null} />
+              </Routes>
+              <Path />
+            </MemoryRouter>
+          </PluginMemberViewsContext.Provider>
+        </QueryClientProvider>
+      </App>
     </ConfigProvider>
   );
+  const page = registry ? <UISurfaceProvider value={registry}>{tree}</UISurfaceProvider> : tree;
   return {
-    ...render(registry ? <UISurfaceProvider value={registry}>{tree}</UISurfaceProvider> : tree),
+    ...render(session ? <AuthContext.Provider value={session}>{page}</AuthContext.Provider> : page),
     client,
     tree
   };
@@ -200,6 +214,523 @@ afterEach(() => {
   cleanup();
   vi.resetAllMocks();
 });
+
+const shortcutLabel = '在工作台左下角显示';
+
+function phoneCatalog(native = false, compact = true) {
+  vi.stubGlobal('matchMedia', (media: string) => ({
+    media,
+    matches: compact && media === MOBILE_FORM_QUERY,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn()
+  }));
+  if (native) {
+    vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
+    Object.assign(auth.user, {
+      unavailableFeatures: ['meetingAgenda', 'workflowCatalog', 'pluginUpdates']
+    });
+  }
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    Reflect.deleteProperty(auth.user, 'unavailableFeatures');
+  });
+  vi.mocked(pluginApiQuery).mockImplementation(async (path) => {
+    if (path === '/api/self/v1/models/default')
+      return { available: true, displayName: '本机默认模型' } as never;
+    if (path === '/api/self/v1/agent-center/agents')
+      return {
+        data: [
+          { id: id(5), name: '内置助手', status: 'disabled' },
+          ...(native ? [] : [{ id: id(6), name: '会议助手', status: 'enabled' }])
+        ]
+      } as never;
+    throw new Error(path);
+  });
+  vi.mocked(apiGet).mockImplementation(async (path) => {
+    if (path === '/api/v1/personal-todos')
+      return {
+        todos: [
+          { completed: false },
+          { completed: true },
+          { completed: false, details: { status: 'cancelled' } }
+        ]
+      } as never;
+    if (path === '/api/v1/meeting-agenda') return { sources: [], events: [] } as never;
+    throw new Error(path);
+  });
+}
+
+it('shows live mobile capability summaries, preserves the installed filter and scopes search', async () => {
+  phoneCatalog();
+  mount();
+  expect(await screen.findByText('1 个智能体可用')).toBeTruthy();
+  expect(await screen.findByText('还有 1 件待办')).toBeTruthy();
+  expect(await screen.findByText('本机默认模型')).toBeTruthy();
+  expect(screen.getByRole('link', { name: '已安装' }).getAttribute('href')).toBe(
+    '/market/plugins?view=installed'
+  );
+  expect(screen.getByRole('link', { name: '管理插件' }).getAttribute('href')).toBe(
+    '/settings/capabilities/plugins'
+  );
+  const search = vi.fn();
+  window.addEventListener('keeco:open-search', search, { once: true });
+  fireEvent.click(screen.getByRole('button', { name: '搜索能力' }));
+  expect(search).toHaveBeenCalledWith(expect.objectContaining({ detail: 'capabilities' }));
+});
+
+it('keeps unsupported native capabilities out of navigation and never launches a disabled agent', async () => {
+  phoneCatalog(true);
+  mount();
+  await screen.findByText('本机默认模型');
+  expect(screen.queryByText(/工作流|创作者中心|我的日程|应用程序|个智能体可用/)).toBeNull();
+  expect(vi.mocked(apiGet).mock.calls.some(([path]) => path.includes('meeting-agenda'))).toBe(
+    false
+  );
+  fireEvent.click(screen.getByRole('link', { name: '智能体' }));
+  expect(await screen.findByText('内置助手')).toBeTruthy();
+  fireEvent.click(screen.getByRole('link', { name: /内置助手/ }));
+  expect(await screen.findByText('智能体详情')).toBeTruthy();
+  expect(screen.queryByRole('link', { name: '新建会话' })).toBeNull();
+  expect(screen.getByRole('link', { name: '模型设置' }).getAttribute('href')).toBe(
+    '/settings/models'
+  );
+  expect(screen.queryByText(/工作流|创作者中心/)).toBeNull();
+  expect(pluginApiCommand).not.toHaveBeenCalled();
+});
+
+it('opens an available agent directly and restores the filtered installed directory', async () => {
+  phoneCatalog(true);
+  const fallback = vi.mocked(pluginApiQuery).getMockImplementation()!;
+  vi.mocked(pluginApiQuery).mockImplementation(async (path, options) =>
+    path === '/api/self/v1/agent-center/agents'
+      ? ({
+          data: [{ id: id(5), name: '内置助手', source: 'builtin', executionAvailable: true }]
+        } as never)
+      : fallback(path, options)
+  );
+  mount('/market/agents');
+  const featured = await screen.findByRole('link', { name: /内置助手.*可用/ });
+  fireEvent.click(featured);
+  expect(await screen.findByRole('link', { name: '新建会话' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '返回目录' }));
+  fireEvent.click(await screen.findByRole('link', { name: '管理助手' }));
+  expect(await screen.findByText('1 个可用')).toBeTruthy();
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: '助手' } });
+  fireEvent.click(screen.getByRole('link', { name: /内置助手/ }));
+  fireEvent.click(await screen.findByRole('button', { name: '返回目录' }));
+  expect(await screen.findByDisplayValue('助手')).toBeTruthy();
+  expect(screen.getByRole('link', { name: '浏览智能体目录' }).getAttribute('href')).toBe(
+    '/market/agents'
+  );
+});
+
+it.each([true, false])(
+  'uses native installed revisions without the desktop skill registry, compact %s',
+  async (compact) => {
+    phoneCatalog(true, compact);
+    const revision = {
+      packageKey: '@keeco/plugins/meeting',
+      packageId: id(31),
+      digest: 'release-a',
+      name: '友声',
+      components: [{ kind: 'agent-skill', id: 'summary', name: '会议摘要' }]
+    };
+    vi.mocked(pluginApiGet).mockImplementation(async (path) => {
+      if (path.endsWith('/packages')) return { packages: [revision] } as never;
+      if (path.endsWith('/installations'))
+        return [
+          { installation: { id: id(32), observedState: 'installed_disabled' }, revision }
+        ] as never;
+      if (path.endsWith('/capabilities')) return { catalog: true, import: false } as never;
+      throw new Error(path);
+    });
+    mount('/market/skills');
+    const row = await screen.findByRole('link', { name: /会议摘要/ });
+    expect(screen.queryByText(/工作流|创作者中心/)).toBeNull();
+    expect(row.textContent).toContain('已停用');
+    const target = new URL(row.getAttribute('href')!, 'https://example.test');
+    expect(target.pathname).toBe('/market/plugins');
+    expect(Object.fromEntries(target.searchParams)).toMatchObject({
+      plugin: revision.packageKey,
+      installation: id(32),
+      digest: revision.digest,
+      panel: 'skill',
+      member: 'summary'
+    });
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: '摘要' } });
+    fireEvent.click(row);
+    const manage = await screen.findByRole('link', { name: '管理来源插件' });
+    const settings = new URL(manage.getAttribute('href')!, 'https://example.test');
+    expect(Object.fromEntries(settings.searchParams)).toEqual({
+      plugin: revision.packageKey,
+      installation: id(32),
+      digest: revision.digest,
+      panel: 'settings'
+    });
+    fireEvent.click(screen.getByRole('button', { name: '返回目录' }));
+    expect(((await screen.findByRole('searchbox')) as HTMLInputElement).value).toBe('摘要');
+    expect(
+      vi
+        .mocked(pluginApiGet)
+        .mock.calls.every(([path]) => path.startsWith('/api/v1/standard-plugins/'))
+    ).toBe(true);
+  }
+);
+
+function mobilePluginSettings(native: boolean) {
+  phoneCatalog(native);
+  const revision = {
+    packageKey: '@local/voice',
+    hostKey: 'voice',
+    packageId: id(941),
+    name: '录音',
+    originalVersion: '1.3.0',
+    digest: 'sha256:' + 'a'.repeat(64),
+    components: [{ id: 'host', kind: 'bundle-host', name: 'recorder' }]
+  };
+  const latest = {
+    ...revision,
+    packageId: id(942),
+    originalVersion: '1.4.0',
+    digest: 'sha256:' + 'b'.repeat(64)
+  };
+  const target = {
+    installation: { id: id(943), observedState: 'installed_disabled', controlVersion: 4 },
+    revision,
+    codeApproved: true
+  };
+  const sibling = {
+    installation: { id: id(944), observedState: 'active', controlVersion: 9 },
+    revision: latest,
+    codeApproved: true
+  };
+  const fallback = vi.mocked(pluginApiGet).getMockImplementation()!;
+  vi.mocked(pluginApiGet).mockImplementation(async (route, options) => {
+    if (route.endsWith('/packages')) return { packages: [latest, revision] } as never;
+    if (route.endsWith('/installations')) return (native ? [target] : [sibling, target]) as never;
+    return fallback(route, options);
+  });
+  return { revision, target, latest };
+}
+
+it('filters mobile plugin settings and restores the selected installation after managing it', async () => {
+  const { revision, target } = mobilePluginSettings(true);
+  mount('/settings/capabilities/plugins');
+  const input = await screen.findByRole('searchbox', { name: '搜索插件' });
+  fireEvent.change(input, { target: { value: '1.4' } });
+  expect(await screen.findByText('没有匹配的结果')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '清除筛选' }));
+  fireEvent.click(screen.getByRole('button', { name: '筛选' }));
+  fireEvent.click(screen.getByRole('button', { name: '未启用' }));
+  fireEvent.change(input, { target: { value: 'recorder' } });
+  const link = await screen.findByRole('link', { name: '查看录音详情' });
+  const detail = new URL(link.getAttribute('href')!, 'https://example.test');
+  expect(Object.fromEntries(detail.searchParams)).toEqual({
+    plugin: revision.packageKey,
+    installation: target.installation.id,
+    packageId: revision.packageId,
+    digest: revision.digest,
+    panel: 'settings'
+  });
+  fireEvent.click(link);
+  fireEvent.click(await screen.findByRole('button', { name: '完成' }));
+  const returned = await screen.findByRole('link', { name: '查看录音详情' });
+  expect(document.activeElement).toBe(returned);
+  expect(screen.getByRole('button', { name: '未启用' }).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByRole('searchbox')).toHaveProperty('value', 'recorder');
+  const toggle = screen.getByRole('switch', { name: '启用 录音' });
+  await waitFor(() => expect(toggle.hasAttribute('disabled')).toBe(false));
+  fireEvent.click(toggle);
+  await waitFor(() =>
+    expect(pluginApiCommand).toHaveBeenCalledWith(
+      '/api/v1/standard-plugins/installations/' + target.installation.id + '/enable',
+      { expectedControlVersion: 4 }
+    )
+  );
+});
+
+it('hides stale mobile plugin settings on failure and retries the installation inventory', async () => {
+  const emptyCatalog = vi.mocked(pluginApiGet).getMockImplementation()!;
+  mobilePluginSettings(true);
+  const { client } = mount('/settings/capabilities/plugins');
+  await screen.findByRole('switch', { name: '启用 录音' });
+  vi.mocked(pluginApiGet).mockRejectedValue(new Error('offline'));
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ['plugin-installations'] });
+  });
+  expect(await screen.findByText('无法读取目录')).toBeTruthy();
+  expect(screen.queryByRole('switch')).toBeNull();
+  vi.mocked(pluginApiGet).mockImplementation(emptyCatalog);
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  expect(await screen.findByText('尚未安装插件')).toBeTruthy();
+  expect(pluginApiCommand).not.toHaveBeenCalled();
+});
+
+it.each([false, true])(
+  'pins mobile web plugin controls to one release, stale=%s',
+  async (stale) => {
+    const { revision, target, latest } = mobilePluginSettings(false);
+    mount(
+      '/market/plugins?' +
+        new URLSearchParams({
+          plugin: revision.packageKey,
+          panel: 'settings',
+          installation: target.installation.id,
+          digest: stale ? latest.digest : revision.digest,
+          packageId: stale ? latest.packageId : revision.packageId
+        })
+    );
+    if (stale) {
+      expect(await screen.findByText('找不到此资源')).toBeTruthy();
+      expect(screen.queryByRole('switch')).toBeNull();
+      expect(pluginApiCommand).not.toHaveBeenCalled();
+      return;
+    }
+    const toggle = await screen.findByRole('switch', { name: '启用插件' });
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(pluginApiCommand).toHaveBeenCalledWith(
+        '/api/v1/standard-plugins/installations/' + target.installation.id + '/enable',
+        { expectedControlVersion: 4 }
+      )
+    );
+  }
+);
+
+it('returns to real files from an unavailable native template library', async () => {
+  phoneCatalog(true);
+  mount('/market/templates');
+  expect(screen.getByText('请在电脑端打开模板库。')).toBeTruthy();
+  expect(screen.getByRole('link', { name: '返回文件列表' }).getAttribute('href')).toBe(
+    '/files?section=self'
+  );
+  expect(pluginApiGet).not.toHaveBeenCalled();
+});
+
+it('adds a shortcut to an active plugin only when selected in the market', async () => {
+  mockRoutingInstallation('active');
+  const { name, href } = modelRoutingManagement;
+  const { client } = mount(href, undefined, undefined, { workspace: true });
+  const rail = within(screen.getByRole('navigation', { name: '主导航' }));
+  const toggle = await screen.findByRole('switch', { name: shortcutLabel, checked: false });
+  expect(rail.queryByRole('link', { name })).toBeNull();
+  fireEvent.click(toggle);
+  expect((await rail.findByRole('link', { name })).getAttribute('href')).toBe(href);
+  const refresh = () =>
+    act(async () => {
+      await client.invalidateQueries({ queryKey: ['plugin-installations'] });
+    });
+  mockRoutingInstallation('installed_disabled');
+  await refresh();
+  await waitFor(() => expect(rail.queryByRole('link', { name })).toBeNull());
+  mockRoutingInstallation('active');
+  await refresh();
+  expect(await rail.findByRole('link', { name })).toBeTruthy();
+  fireEvent.click(await screen.findByRole('switch', { name: shortcutLabel, checked: true }));
+  expect(rail.queryByRole('link', { name })).toBeNull();
+  expect(pluginApiCommand).not.toHaveBeenCalled();
+});
+
+it('shows both Web consoles locally and opens a connected Web market without sending credentials', async () => {
+  const session = '/api/v1/auth/management-session';
+  vi.mocked(accountApiRequest).mockImplementation(async (path) => {
+    if (path === '/api/v1/account/connection')
+      return {
+        mode: 'local',
+        connections: [
+          {
+            id: 'web',
+            name: '示例站点',
+            state: 'connected',
+            availability: 'available',
+            baseUrl: 'https://site.example/?session=discard#secret'
+          },
+          {
+            id: 'unsafe',
+            name: '无效站点',
+            state: 'connected',
+            availability: 'available',
+            baseUrl: 'https://user:secret@site.example/'
+          }
+        ]
+      };
+    throw new Error(path);
+  });
+  mount('/market/plugins', undefined, undefined, { session: auth as unknown as AuthContextValue });
+  const library = within(await screen.findByLabelText('插件库'));
+  expect(await library.findByRole('link', { name: /^平台管理/ })).toBeTruthy();
+  fireEvent.click(library.getByRole('link', { name: /^租户控制台/ }));
+  const launch = await screen.findByRole('link', { name: '在 示例站点 打开' });
+  expect(launch.getAttribute('href')).toBe(
+    'https://site.example/market/plugins?plugin=%40keeco%2Fplugins%2Ftenant-console'
+  );
+  expect(screen.queryByRole('link', { name: /无效站点/ })).toBeNull();
+  expect(screen.queryByText('版本')).toBeNull();
+  expect(screen.queryByRole('button', { name: /^安装/ })).toBeNull();
+  expect(vi.mocked(accountApiRequest).mock.calls.some(([path]) => path.startsWith(session))).toBe(
+    false
+  );
+});
+
+it.each([
+  ['platform-console', '平台管理', '/platform'],
+  ['tenant-console', '租户控制台', '/console?tid=enterprise'],
+  ['tenant-console', '租户控制台', null]
+] as const)(
+  'opens %s from the market and limits %s to its own lifecycle (%s)',
+  async (key, name, href) => {
+    const tenantId = key === 'tenant-console' ? 'enterprise' : '';
+    const session = '/api/v1/auth/management-session';
+    vi.mocked(accountApiRequest).mockImplementation(async (path, options) => {
+      if (path === session && options?.method === 'POST') return { active: { tenantId } };
+      if (path === session + '/tenant-console') return {};
+      if (path === session)
+        return {
+          scopes: href ? [{ tenantId, name: '示例企业' }] : [],
+          consoleInstallations: tenantId
+            ? [{ tenantId, name: '示例企业', installed: !!href, revision: 3 }]
+            : [],
+          consolePlugins: [
+            {
+              key,
+              packageKey: '@keeco/plugins/' + key,
+              installationScope: tenantId ? 'enterprise' : 'deployment',
+              name: { 'zh-CN': name },
+              summary: { 'zh-CN': '管理服务' },
+              origin: 'community',
+              section: 'apps',
+              version: '0.1.0',
+              digest: key,
+              platformState: href ? 'active' : 'not-installed'
+            }
+          ]
+        };
+      if (path === '/api/v1/account/connection') return { mode: 'local', connections: [] };
+      throw new Error(path);
+    });
+    mount('/market/plugins', undefined, undefined, {
+      workspace: true,
+      session: { user: { accountId: id(81), productSurface: 'web' } } as AuthContextValue
+    });
+    const library = within(await screen.findByLabelText('插件库'));
+    const offer = await library.findByRole('link', { name: new RegExp('^' + name) });
+    expect(library.queryByRole('button', { name: '安装' + name })).toBeNull();
+    fireEvent.click(offer);
+    await screen.findByRole('heading', { name });
+    expect(screen.queryByRole('button', { name: '安装插件' })).toBeNull();
+    if (href) {
+      const rail = within(screen.getByRole('navigation', { name: '主导航' }));
+      expect((await rail.findByRole('link', { name })).getAttribute('href')).toBe(href);
+      fireEvent.click(screen.getByRole('switch', { name: shortcutLabel, checked: true }));
+      expect(rail.queryByRole('link', { name })).toBeNull();
+      expect(accountApiRequest).not.toHaveBeenCalledWith(
+        session + '/tenant-console',
+        expect.anything()
+      );
+    } else {
+      expect(screen.queryByRole('switch', { name: shortcutLabel })).toBeNull();
+    }
+    if (!tenantId) {
+      expect(screen.getByRole('link', { name: '进入平台管理' }).getAttribute('href')).toBe(href);
+    } else {
+      const enterprise = within(screen.getByRole('group', { name: '示例企业' }));
+      if (href) {
+        expect(enterprise.getByRole('link', { name: '打开' }).getAttribute('href')).toBe(href);
+      } else {
+        expect(enterprise.queryByRole('link')).toBeNull();
+        fireEvent.click(enterprise.getByRole('button', { name: '安装' }));
+        const confirm = await screen.findByRole('dialog', {
+          name: '为「示例企业」安装控制台插件？'
+        });
+        fireEvent.click(within(confirm).getByRole('button', { name: '确认安装' }));
+        await waitFor(() =>
+          expect(accountApiRequest).toHaveBeenCalledWith(
+            session + '/tenant-console',
+            expect.objectContaining({
+              method: 'POST',
+              body: { tenantId, installed: true, expectedRevision: 3, digest: key }
+            })
+          )
+        );
+      }
+    }
+    if (href) fireEvent.click(screen.getByRole('switch', { name: shortcutLabel, checked: false }));
+    expect(pluginApiCommand).not.toHaveBeenCalled();
+  }
+);
+
+it.each([
+  ['/market/plugins', '@keeco/plugins/starmap', 'devices', '设备连接'],
+  ['/settings/capabilities/plugins', '@keeco/plugins/device-link', 'devices', '设备连接'],
+  ['/market/plugins', '@keeco/plugins/enterprise-link', 'enterprise', '企业连接'],
+  ['/market/plugins', '@keeco/bundle-device-link', 'devices', '设备连接']
+] as const)(
+  'opens %s links for %s in the active Starweave workspace',
+  async (path, packageKey, section, label) => {
+    const pkg = {
+      packageId: id(193),
+      packageKey: '@keeco/plugins/starmap',
+      hostKey: 'starmap',
+      digest: 'starmap-release',
+      originalVersion: '1.0.0',
+      name: 'KeeCo 织星',
+      components: [{ id: 'host', kind: 'bundle-host', name: 'host' }]
+    };
+    const fallback = vi.mocked(pluginApiGet).getMockImplementation()!;
+    vi.mocked(pluginApiGet).mockImplementation(async (url, options) => {
+      if (url.endsWith('/standard-plugins/packages')) return { packages: [pkg] } as never;
+      if (url.endsWith('/standard-plugins/installations'))
+        return [
+          {
+            revision: pkg,
+            codeApproved: true,
+            installation: {
+              id: id(194),
+              packageId: pkg.packageId,
+              observedState: 'active',
+              controlVersion: 1
+            }
+          }
+        ] as never;
+      return fallback(url, options);
+    });
+    vi.mocked(accountApiRequest).mockImplementation(async (url) => {
+      if (url.endsWith('/account/connection')) return { mode: 'local', connections: [] };
+      if (url.endsWith('/lan/status')) return { available: true, pairs: [], listener: 'off' };
+      if (url.endsWith('/lan/sessions-list')) return { groups: [] };
+      if (url.endsWith('/starmap/agent-groups')) return { groups: [], candidates: [] };
+      throw new Error(url);
+    });
+    const runtime = createApplicationUI({
+      bindings: [
+        { pluginKey: 'keeco.starmap', version: '1.0.0', active: true, generation: 'installed' }
+      ]
+    });
+    onTestFinished(() => runtime.dispose());
+    await runtime.ready;
+    const legacy = packageKey !== pkg.packageKey;
+    mount(
+      `${path}?plugin=${encodeURIComponent(packageKey)}${legacy ? '&digest=old' : ''}`,
+      undefined,
+      runtime.registry
+    );
+    expect(await screen.findByRole('heading', { name: 'KeeCo 织星' })).toBeTruthy();
+    if (!legacy) {
+      expect(screen.queryByRole('dialog')).toBeNull();
+      fireEvent.click(await screen.findByRole('button', { name: '管理连接' }, { timeout: 5000 }));
+    }
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByRole('tab', { name: label, selected: true })).toBeTruthy();
+    expect(screen.getByLabelText('location').textContent).toBe(
+      '/market/plugins?plugin=%40keeco%2Fplugins%2Fstarmap&connections=' + section
+    );
+    fireEvent.click(dialog.getByRole('tab', { name: '设备连接' }));
+    expect(await dialog.findByRole('button', { name: '连接设备' })).toBeTruthy();
+    fireEvent.click(dialog.getByRole('tab', { name: '企业连接' }));
+    expect(await dialog.findByRole('button', { name: '连接企业' })).toBeTruthy();
+  }
+);
 
 function mockRoutingInstallation(observedState: string) {
   const pkg = {
@@ -689,6 +1220,8 @@ it('opens authorization records from the details menu and manages the permission
     return {} as never;
   });
   fireEvent.click(control);
+  const disable = await screen.findByRole('dialog', { name: '停用 KeeCo 权限许可？' });
+  fireEvent.click(within(disable).getByRole('button', { name: '确认停用' }));
   await screen.findByRole('switch', { name: '启用 KeeCo 权限许可', checked: false });
   expect(pluginApiCommand).toHaveBeenCalledWith(
     `/api/v1/standard-plugins/installations/${installation.id}/disable`,
@@ -1229,7 +1762,7 @@ it('names an empty source and offers the step that can fill it', async () => {
   fireEvent.click(await screen.findByRole('button', { name: '企业连接' }));
   await waitFor(() =>
     expect(screen.getByLabelText('location').textContent).toBe(
-      '/market/plugins?plugin=%40keeco%2Fplugins%2Fenterprise-link'
+      '/market/plugins?plugin=%40keeco%2Fplugins%2Fstarmap&connections=enterprise'
     )
   );
 });
@@ -1826,6 +2359,55 @@ it('groups catalog and plugin read failures, keeps usable controls and retries o
   expect(pluginApiGet).toHaveBeenCalledTimes(1);
   expect(pluginApiCommand).not.toHaveBeenCalled();
 });
+it('opens host management for System One on the web before sending a switch command', async () => {
+  auth.user.kind = 'account';
+  auth.user.accountId = id(81);
+  onTestFinished(() => {
+    auth.user.kind = 'local-owner';
+    auth.user.accountId = '';
+  });
+  const control = {
+    key: 'keeco.system-one',
+    name: 'System One',
+    version: '0.1.0',
+    revision: 0,
+    status: 'enabled' as const,
+    active: true,
+    available: true,
+    enabled: true,
+    consequence: '需要审查的操作会等待确认。',
+    href: '/market/plugins?plugin=%40keeco%2Fplugins%2Fsystem-one'
+  };
+  const fallback = vi.mocked(pluginApiGet).getMockImplementation()!;
+  vi.mocked(pluginApiGet).mockImplementation(async (path, options) => {
+    if (!path.endsWith('/packages')) return fallback(path, options);
+    return {
+      packages: [],
+      platformPlugins: [
+        {
+          key: 'system-one',
+          name: control.name,
+          packageKey: '@keeco/plugins/system-one',
+          digest: 'system-one-release',
+          version: control.version,
+          platformState: 'active',
+          runtimeControl: control
+        }
+      ]
+    } as never;
+  });
+  vi.mocked(runtimePluginsApi.list).mockResolvedValue({
+    scope: '当前服务器的所有用户',
+    canManage: false,
+    entries: [control]
+  });
+  mount('/market/plugins');
+  fireEvent.click(await screen.findByRole('switch', { name: '启用 System One' }));
+  const dialog = await screen.findByRole('dialog');
+  expect(await within(dialog).findByRole('button', { name: '管理授权' })).toBeTruthy();
+  expect(runtimePluginsApi.change).not.toHaveBeenCalled();
+});
+
 it('uses the same switches in the catalog and detail to control the host plugins', async () => {
   const memory = {
     key: 'memory',
@@ -1998,15 +2580,16 @@ it('starts the full local engine and opens its graph from the workspace link', a
     if (path.startsWith('/api/v1/plugin-resources/')) return [] as never;
     return { import: false, catalog: true } as never;
   });
+  vi.mocked(pluginApiResponse).mockResolvedValueOnce(
+    Response.json({
+      view: 'graph',
+      nodes: 2,
+      edges: 1,
+      node_types: { Person: 2 },
+      relations: { knows: 1 }
+    })
+  );
   vi.mocked(pluginApiCommand).mockImplementation(async (path, input) => {
-    if (path.endsWith('/library-content'))
-      return {
-        view: 'graph',
-        nodes: 2,
-        edges: 1,
-        node_types: { Person: 2 },
-        relations: { knows: 1 }
-      } as never;
     expect(path).toBe('/api/v1/standard-plugins/builtins/memory/install');
     expect(input).toMatchObject({ mode: 'server' });
     running = true;
@@ -2454,6 +3037,38 @@ it('turns a legacy Klein bookmark into the user source and shows the source apar
   expect(within(header).getByText('仅用户')).toBeTruthy();
   expect(screen.getByText('分类').parentElement!.textContent).toContain('任务与自动化');
 });
+it('confirms the organization scope when installing a previously imported Model service', async () => {
+  const pkg = {
+    packageId: id(30),
+    packageKey: 'Model/example/atlas',
+    name: 'Atlas',
+    originalVersion: '1.0.0',
+    digest: `sha256:${'a'.repeat(64)}`,
+    components: [{ id: 'atlas', name: 'Atlas', kind: 'model-service' }]
+  };
+  vi.mocked(pluginApiGet).mockImplementation(async (path) => {
+    if (path.endsWith('/packages')) return { packages: [pkg] } as never;
+    if (path.endsWith('/installations')) return [] as never;
+    return { import: true, catalog: true } as never;
+  });
+  mount(`/market/plugins?plugin=${encodeURIComponent(pkg.packageKey)}`);
+  fireEvent.click(await screen.findByRole('button', { name: '安装插件' }));
+  await screen.findByText(/模型服务将安装到当前组织/);
+  expect(pluginApiCommand).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: /^安\s*装$/ }));
+  await waitFor(() =>
+    expect(pluginApiCommand).toHaveBeenCalledExactlyOnceWith(
+      '/api/v1/standard-plugins/installations',
+      { packageId: pkg.packageId, scopeKind: 'tenant', idempotencyKey: expect.any(String) }
+    )
+  );
+  await waitFor(() => {
+    const dialog = screen.queryByRole('dialog');
+    if (dialog) fireEvent.transitionEnd(dialog);
+    expect(dialog).toBeNull();
+  });
+});
+
 it('keeps a failed current plugin installation retryable without granting code trust', async () => {
   const pkg = {
     packageId: id(30),
@@ -2552,14 +3167,13 @@ it('combines MCP source and connection filters from an existing connected bookma
   expect(screen.queryByText('Disconnected service')).toBeNull();
   expect(screen.queryByText('Unconnected configuration')).toBeNull();
   const sources = within(screen.getByRole('group', { name: '来源' }));
-  const state = within(screen.getByRole('group', { name: '状态' }));
   const clients = sources.getByRole('button', { name: '客户端配置' });
-  expect(state.getByRole('button', { name: '已连接', pressed: true })).toBeTruthy();
+  expect(screen.getByRole('switch', { name: '仅显示已连接', checked: true })).toBeTruthy();
   fireEvent.click(clients);
   expect(screen.getByText('Codex configuration')).toBeTruthy();
   expect(screen.queryByText('Direct connection')).toBeNull();
-  expect(state.getByRole('button', { name: '已连接', pressed: true })).toBeTruthy();
-  fireEvent.click(state.getByRole('button', { name: '已连接' }));
+  expect(screen.getByRole('switch', { name: '仅显示已连接', checked: true })).toBeTruthy();
+  fireEvent.click(screen.getByRole('switch', { name: '仅显示已连接' }));
   expect(clients.getAttribute('aria-pressed')).toBe('true');
   expect(screen.getByText('Unconnected configuration')).toBeTruthy();
   fireEvent.click(sources.getByRole('button', { name: '外部服务' }));
@@ -2663,6 +3277,7 @@ it('runs a separate consented detection per card and retains results across sear
   });
   fireEvent.click(cursor.getByRole('button', { name: /授权并检测/ }));
   expect(await cursor.findByText('lookup')).toBeTruthy();
+  expect(await screen.findByText('客户端检测完成')).toBeTruthy();
   expect(cursor.queryByText('keeco-own-grant')).toBeNull();
   vi.mocked(pluginApiCommand).mockRejectedValueOnce(new Error('read failed'));
   fireEvent.click(gemini.getByRole('button', { name: /授权并检测/ }));
@@ -2725,6 +3340,9 @@ it('keeps a filtered plugin catalog when moving between details and settings, wi
   expect(menu.getByRole('menuitem', { name: '卸载' }).getAttribute('aria-disabled')).toBe('true');
   fireEvent.click(menu.getByRole('menuitem', { name: '查看详情' }));
   expect(await screen.findByRole('switch', { name: '启用 白板' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '打开白板目录' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '新建白板' })).toBeTruthy();
+  expect(screen.getByRole('region', { name: '春季发布计划 · 白板预览' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: '管理' })).toBeNull();
   expect(screen.queryByRole('button', { name: '安装插件' })).toBeNull();
   expect(screen.queryByRole('button', { name: '立即试用' })).toBeNull();
@@ -3152,7 +3770,7 @@ it.each([
   ['agents', '添加智能体', ['手工创建', 'A2A 接入', 'ACP 接入', '关联社区账号']],
   ['skills', '添加技能', ['本地导入', '外部导入', '发现技能', '关联社区账号']],
   ['plugins', '添加插件', ['本地导入', 'DSH 插件市场', '关联社区账号']],
-  ['mcp', '添加 MCP', ['导入 MCP JSON', '从本机客户端发现']]
+  ['mcp', '添加 MCP', ['导入配置', '从本机客户端发现']]
 ] as const)(
   'offers only the add actions for the %s directory',
   async (category, label, expected) => {
@@ -3160,7 +3778,9 @@ it.each([
     fireEvent.click(await screen.findByRole('button', { name: label }));
     const menu = within(await screen.findByRole('menu'));
     await waitFor(() =>
-      expect(menu.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(expected)
+      expect(menu.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual(
+        expected
+      )
     );
     expect(pluginApiCommand).not.toHaveBeenCalled();
   }
@@ -3194,7 +3814,7 @@ it.each(['A2A', 'ACP'] as const)(
       fireEvent.change(dialog.getByLabelText('启动参数'), {
         target: { value: '--profile\nmy profile' }
       });
-    fireEvent.click(dialog.getByRole('button', { name: '添加智能体' }));
+    fireEvent.click(dialog.getByRole('button', { name: '接入' }));
     expect(await screen.findByText('Custom agent')).toBeTruthy();
     expect(pluginApiCommand).toHaveBeenCalledWith(
       '/api/v1/protocol-agents',
@@ -3214,8 +3834,24 @@ it.each(['A2A', 'ACP'] as const)(
 it('opens MCP registration with a JSON editor', async () => {
   mount('/market/mcp');
   fireEvent.click(await screen.findByRole('button', { name: '添加 MCP' }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: '导入 MCP JSON' }));
-  expect(await screen.findByRole('textbox', { name: 'MCP 配置（JSON）' })).toBeTruthy();
+  fireEvent.click(await screen.findByRole('menuitem', { name: '导入配置' }));
+  const editor = await screen.findByRole('textbox', { name: 'MCP 配置（JSON）' });
+  fireEvent.change(editor, { target: { value: '{}' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存并配置授权' }));
+  fireEvent.click(await screen.findByRole('button', { name: '修改 JSON' }));
+  expect(document.activeElement).toBe(editor);
+  const value = JSON.stringify({
+    mcpServers: {
+      docs: { url: 'https://docs.example/mcp' },
+      board: { url: 'https://board.example/mcp', type: 'sse' }
+    }
+  });
+  fireEvent.change(editor, { target: { value } });
+  expect(screen.getByText('HTTP')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'docs' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'board' }));
+  expect(screen.getByText('SSE')).toBeTruthy();
+  expect((editor as HTMLTextAreaElement).value).toBe(value);
   expect(pluginApiCommand).not.toHaveBeenCalled();
 });
 
@@ -3276,7 +3912,7 @@ it('does not find plugin skills by slug or show them in installed shortcuts', as
 it('excludes installed plugin MCP components from connected counts and opens old bookmarks inside the plugin', async () => {
   memberCatalog();
   mount('/market/mcp?view=installed');
-  await screen.findByRole('button', { name: '已连接' });
+  await screen.findByRole('switch', { name: '仅显示已连接' });
   expect(screen.queryByText('账本查询')).toBeNull();
   expect(screen.queryByText('税率查询')).toBeNull();
   cleanup();
@@ -4041,7 +4677,18 @@ it('keeps a personally authored agent with the same name as an installed Bundle 
 
 it('opens independent workflows on their original editor and installation receipt', async () => {
   vi.spyOn(workflowApi, 'listSelfWorkflows').mockResolvedValue([
-    { id: id(926), name: '月结', version: 1 }
+    {
+      id: id(926),
+      name: '月结',
+      version: 1,
+      installable: true,
+      latestRelease: {
+        id: id(935),
+        channel: 'stable',
+        createdAt: '2026-01-01',
+        releaseNotes: '补充核对步骤'
+      }
+    }
   ]);
   vi.spyOn(workflowInstallationApi, 'list').mockResolvedValue([
     {
@@ -4064,6 +4711,22 @@ it('opens independent workflows on their original editor and installation receip
   );
   expect(await screen.findByRole('button', { name: '运行工作流' })).toBeTruthy();
   expect(screen.getByRole('button', { name: '卸载' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '月结，查看详情' }));
+  expect(await screen.findByRole('heading', { name: '月结' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '运行工作流' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '卸载' })).toBeTruthy();
+  const update = vi
+    .spyOn(workflowInstallationApi, 'update')
+    .mockRejectedValue(new Error('unexpected update'));
+  fireEvent.click(screen.getByRole('button', { name: '更新' }));
+  const confirm = within(await screen.findByRole('dialog'));
+  expect(confirm.getByText('补充核对步骤')).toBeTruthy();
+  fireEvent.click(confirm.getByRole('button', { name: '取消' }));
+  fireEvent.click(screen.getByRole('button', { name: '返回工作流目录' }));
+  expect(
+    ((await screen.findByRole('textbox', { name: '搜索工作流' })) as HTMLInputElement).value
+  ).toBe('月结');
+  expect(update).not.toHaveBeenCalled();
   expect(pluginApiGet).not.toHaveBeenCalledWith(
     '/api/v1/standard-plugins/packages',
     expect.anything()

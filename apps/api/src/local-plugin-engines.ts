@@ -368,18 +368,12 @@ export function createLocalPluginEngines(host: LocalPluginEngineHost): PluginEng
               host.secrets &&
               host.catalogServices.get()?.catalog
             ) {
-              // Admission, tracing and billing come from the same governance the
-              // other local model ports use; only the three narration needs are taken.
-              const { quotaGuard, traceSink, usageMeter } = await localModelGovernance(
-                host.database
-              );
               const ttsOptions = {
+                ...(await localModelGovernance(database)),
                 store: host.catalogServices.get()!.catalog,
                 credentials: new ProviderCredentialResolver(await host.secrets.box()),
-                principal: { tenantId: owner.tenantId, userId: owner.userId },
-                quotaGuard,
-                traceSink,
-                usageMeter
+                principal: actor,
+                assertCurrent: input.assertCurrent
               };
               const resolved = await resolveGatewayTts(ttsOptions, ttsModel);
               if (resolved) {

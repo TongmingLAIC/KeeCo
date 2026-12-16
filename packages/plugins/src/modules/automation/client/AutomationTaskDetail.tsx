@@ -1,9 +1,10 @@
+import { MobileTaskSettings } from './MobileAutomation';
 import { timezoneLabel } from './automationTimezones';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { presentKeeTaskRequirement } from '@keeco/plugins/kee/client/taskRequirement';
 import { Button, Modal, QueryState, SystemCard, Typography } from '@keeco/components/basic';
 import type { ApiError } from '@keeco/shared/api/errors';
-import { Pause, Play, ChevronRight, Trash2 } from 'lucide-react';
+import { Layers, Pause, Play, ChevronRight, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -17,6 +18,14 @@ import { TaskStatus, RunStatus, nextOccurrenceText, occurrenceTime } from './Aut
 const { Text, Title } = Typography;
 
 export interface AutomationTaskDetailProps {
+  mobile?:
+    | {
+        href?: string | undefined;
+        avatar?: string | undefined;
+        manage: boolean;
+        openManage: (open: boolean) => void;
+      }
+    | undefined;
   task: AutomationTask;
   runPath(id: string): string;
   runs: AutomationRunRecord[];
@@ -39,6 +48,7 @@ type Confirmation =
   | { kind: 'delete'; task: AutomationTask };
 
 export function AutomationTaskDetail({
+  mobile,
   task,
   runPath,
   runs,
@@ -110,123 +120,141 @@ export function AutomationTaskDetail({
     onToggleEnabled(target, kind === 'restore');
   }
 
-  return (
-    <article className="automation-task-detail" aria-label={interfaceCopy('自动化任务详情')}>
-      <header className="automation-task-heading">
-        <Title level={2}>{task.name}</Title>
-        <div className="automation-detail-meta">
-          <TaskStatus enabled={task.enabled} />
-          <span aria-hidden>·</span>
-          {condition}
-        </div>
-      </header>
-
-      <SystemCard
-        title={interfaceCopy('任务内容')}
-        footer={
-          <div className="automation-detail-actions">
-            {task.enabled ? (
-              <Button
-                variant="outlined"
-                icon={<Pause size={15} />}
-                loading={changing}
-                onClick={() => setConfirmation({ kind: 'pause', task })}
-              >
-                {interfaceCopy('暂停任务')}
-              </Button>
-            ) : (
-              <Button
-                variant="outlined"
-                icon={<Play size={15} />}
-                loading={changing}
-                onClick={() => {
-                  if (!task.agentId?.trim() && !task.resources?.length) {
-                    onEnablementNotice(interfaceCopy('启用前请选择执行智能体'));
-                    onEdit(task);
-                    return;
-                  }
-                  setConfirmation({ kind: 'restore', task });
-                }}
-              >
-                {interfaceCopy('恢复任务')}
-              </Button>
-            )}
-            <Button
-              color="danger"
-              variant="outlined"
-              disabled={changing}
-              icon={<Trash2 size={15} />}
-              onClick={() => setConfirmation({ kind: 'delete', task })}
-            >
-              {interfaceCopy('删除任务')}
-            </Button>
-          </div>
-        }
-      >
-        <p className="automation-detail-prompt">{presentKeeTaskRequirement(task.prompt)}</p>
-        <dl className="automation-detail-fields">
-          <div>
-            <dt>{interfaceCopy(task.resources?.length ? '插件方案' : '执行智能体')}</dt>
-            <dd>
-              {task.resourceNames?.join('、') ||
-                task.agentName ||
-                interfaceCopy(task.agentId ? '智能体名称暂不可用' : '未选择智能体')}
-            </dd>
-          </div>
-          <div>
-            <dt>{interfaceCopy('下次执行')}</dt>
-            <dd>{nextOccurrenceText(task)}</dd>
-          </div>
-          {!changeTriggered && (
-            <div>
-              <dt>{interfaceCopy('时区')}</dt>
-              <dd>{zone}</dd>
-            </div>
-          )}
-          <div>
-            <dt>{interfaceCopy('访问权限')}</dt>
-            <dd>{interfaceCopy(task.permission)}</dd>
-          </div>
-          {task.modelId !== 'auto' && (
-            <div>
-              <dt>{interfaceCopy('模型')}</dt>
-              <dd>{task.modelId}</dd>
-            </div>
-          )}
-          <div>
-            <dt>{interfaceCopy('完成后通知')}</dt>
-            <dd>{interfaceCopy(task.notifyOnCompletion ? '已开启' : '已关闭')}</dd>
-          </div>
-        </dl>
-      </SystemCard>
-      <SystemCard
-        title={interfaceCopy('最近运行')}
-        action={
-          <Link className="automation-history-link" to={allRunsPath}>
-            {interfaceCopy('运行记录')}
-            <ChevronRight size={16} aria-hidden />
-          </Link>
-        }
-      >
-        <QueryState
-          isLoading={runsLoading}
-          error={runsError}
-          data={recentRuns}
-          isEmpty={(data) => !data.length}
-          onRetry={runsRetry}
-          empty={<p className="automation-runs-empty">{interfaceCopy('暂无运行记录')}</p>}
+  function confirm(kind: Confirmation['kind']) {
+    mobile?.openManage(false);
+    setConfirmation({ kind, task });
+  }
+  const actions = (
+    <div className="automation-detail-actions">
+      {task.enabled ? (
+        <Button
+          variant="outlined"
+          icon={<Pause size={15} />}
+          loading={changing}
+          onClick={() => confirm('pause')}
         >
-          {(data) =>
-            data.map((run) => (
-              <Link key={run.id} className="automation-recent-run" to={runPath(run.id)}>
-                <time dateTime={run.scheduledAt}>{occurrenceTime(run.scheduledAt)}</time>
-                <RunStatus run={run} />
+          {interfaceCopy('暂停任务')}
+        </Button>
+      ) : (
+        <Button
+          variant="outlined"
+          icon={<Play size={15} />}
+          loading={changing}
+          onClick={() => {
+            if (!task.agentId?.trim() && !task.resources?.length) {
+              onEnablementNotice(interfaceCopy('启用前请选择执行智能体'));
+              onEdit(task);
+              return;
+            }
+            confirm('restore');
+          }}
+        >
+          {interfaceCopy('恢复任务')}
+        </Button>
+      )}
+      <Button
+        color="danger"
+        variant="outlined"
+        disabled={changing}
+        icon={<Trash2 size={15} />}
+        onClick={() => confirm('delete')}
+      >
+        {interfaceCopy('删除任务')}
+      </Button>
+    </div>
+  );
+  return (
+    <article
+      className={mobile ? 'mobile-automation-body' : 'automation-task-detail'}
+      aria-label={interfaceCopy('自动化任务详情')}
+    >
+      {mobile ? (
+        <MobileTaskSettings
+          {...mobile}
+          task={task}
+          historyPath={allRunsPath}
+          onEdit={() => onEdit(task)}
+          actions={actions}
+        />
+      ) : (
+        <>
+          <header className="automation-task-heading">
+            <Layers className="keeco-list-glyph" size={20} aria-hidden />
+            <Title level={2}>{task.name}</Title>
+            <TaskStatus enabled={task.enabled} />
+          </header>
+
+          <SystemCard title={interfaceCopy('任务内容')} footer={actions}>
+            <p className="automation-detail-prompt">{presentKeeTaskRequirement(task.prompt)}</p>
+            <dl className="automation-detail-fields">
+              <div>
+                <dt>{interfaceCopy('触发条件')}</dt>
+                <dd>{condition}</dd>
+              </div>
+              <div>
+                <dt>{interfaceCopy(task.resources?.length ? '插件方案' : '执行智能体')}</dt>
+                <dd>
+                  {task.resourceNames?.join('、') ||
+                    task.agentName ||
+                    interfaceCopy(task.agentId ? '智能体名称暂不可用' : '未选择智能体')}
+                </dd>
+              </div>
+              <div>
+                <dt>{interfaceCopy('下次执行')}</dt>
+                <dd>{nextOccurrenceText(task)}</dd>
+              </div>
+              {!changeTriggered && (
+                <div>
+                  <dt>{interfaceCopy('时区')}</dt>
+                  <dd>{zone}</dd>
+                </div>
+              )}
+              <div>
+                <dt>{interfaceCopy('访问权限')}</dt>
+                <dd>{interfaceCopy(task.permission)}</dd>
+              </div>
+              {task.modelId !== 'auto' && (
+                <div>
+                  <dt>{interfaceCopy('模型')}</dt>
+                  <dd>{task.modelId}</dd>
+                </div>
+              )}
+              <div>
+                <dt>{interfaceCopy('完成后通知')}</dt>
+                <dd>{interfaceCopy(task.notifyOnCompletion ? '已开启' : '已关闭')}</dd>
+              </div>
+            </dl>
+          </SystemCard>
+          <SystemCard
+            title={interfaceCopy('最近运行')}
+            action={
+              <Link className="automation-history-link" to={allRunsPath}>
+                {interfaceCopy('运行记录')}
                 <ChevronRight size={16} aria-hidden />
               </Link>
-            ))
-          }
-        </QueryState>
-      </SystemCard>
+            }
+          >
+            <QueryState
+              isLoading={runsLoading}
+              error={runsError}
+              data={recentRuns}
+              isEmpty={(data) => !data.length}
+              onRetry={runsRetry}
+              empty={<p className="automation-runs-empty">{interfaceCopy('暂无运行记录')}</p>}
+            >
+              {(data) =>
+                data.map((run) => (
+                  <Link key={run.id} className="automation-recent-run" to={runPath(run.id)}>
+                    <time dateTime={run.scheduledAt}>{occurrenceTime(run.scheduledAt)}</time>
+                    <RunStatus run={run} />
+                    <ChevronRight size={16} aria-hidden />
+                  </Link>
+                ))
+              }
+            </QueryState>
+          </SystemCard>
+        </>
+      )}
       {confirmation && confirmCopy ? (
         <Modal
           open
@@ -237,6 +265,11 @@ export function AutomationTaskDetail({
           onCancel={() => setConfirmation(undefined)}
           onOk={runConfirmAction}
         >
+          {confirmation.kind === 'delete' && (
+            <p>
+              {interfaceCopy('触发条件')} · {formatScheduleCondition(confirmation.task.frequency)}
+            </p>
+          )}
           <Text type="secondary">{confirmCopy.body}</Text>
         </Modal>
       ) : null}

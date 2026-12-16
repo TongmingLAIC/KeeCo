@@ -27,7 +27,7 @@ export function LoginDialog({
       rootClassName="tm-login-dialog"
       onCancel={onClose}
     >
-      <LoginPage appearance={appearance} variant="dialog" />
+      <LoginPage appearance={appearance} variant="dialog" onCancel={onClose} />
     </Modal>
   );
 }

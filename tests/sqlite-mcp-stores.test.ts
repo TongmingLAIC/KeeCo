@@ -13,6 +13,43 @@ const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
+it('reads a live binding with only its current tenant-scoped approval', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-mcp-binding-'));
+  cleanup.push(() => rm(root, { recursive: true, force: true }));
+  const db = await SqliteDatabase.open(join(root, 'db.sqlite'));
+  cleanup.push(() => db.close());
+  const store = await openSqliteInstalledMcpStore(db);
+  const binding = {
+    id: 'b',
+    tenantId: 'a',
+    approvalId: 'grant',
+    approvalRevision: 1,
+    ownerLeaseUntil: null
+  };
+  await db.query('INSERT INTO mcp_installed_bindings VALUES(?,?,?,?,?)', [
+    'b',
+    'a',
+    JSON.stringify(binding),
+    'ready',
+    null
+  ]);
+  const grant = { id: 'grant', tenantId: 'a', revision: 1, status: 'approved' };
+  await db.query('INSERT INTO mcp_installed_approvals VALUES(?,?,?)', [
+    'grant',
+    'a',
+    JSON.stringify(grant)
+  ]);
+  expect(await store.readBinding('a', 'b')).toEqual({ binding, approval: grant });
+  expect(await store.readBinding('other', 'b')).toBeNull();
+  const revoked = { ...grant, revision: 2, status: 'revoked' };
+  await db.query('UPDATE mcp_installed_approvals SET facts=? WHERE id=?', [
+    JSON.stringify(revoked),
+    'grant'
+  ]);
+  expect(await store.readBinding('a', 'b')).toEqual({ binding, approval: revoked });
+  await db.query('UPDATE mcp_installed_approvals SET tenant_id=? WHERE id=?', ['other', 'grant']);
+  expect(await store.readBinding('a', 'b')).toEqual({ binding, approval: null });
+});
 it('persists unique send and input claims across reopen, with tenant rollback', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-mcp-store-'));
   cleanup.push(() => rm(root, { recursive: true, force: true }));

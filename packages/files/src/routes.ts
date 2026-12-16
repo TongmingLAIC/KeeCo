@@ -1,16 +1,15 @@
 import type { HostRoute } from '@keeco/contracts/host-route';
+import { fileBrowseInputSchema, fileEntrySchema } from '@keeco/contracts/file-catalog';
 import { z } from 'zod';
 import { FileError } from './operations.js';
 
-const id = z.string().trim().min(1).max(128);
-export const fileBrowseSchema = z.object({
-  view: z.literal('library').optional(),
-  parentId: id.optional(),
-  query: z.string().max(200).default(''),
-  type: z.enum(['all', 'document', 'attachment']).default('all'),
-  offset: z.coerce.number().int().min(0).max(100000).default(0)
+export { fileEntrySchema };
+export const fileBrowseSchema = fileBrowseInputSchema.extend({
+  offset: z.preprocess(
+    (value) => (value === undefined ? undefined : Number(value)),
+    fileBrowseInputSchema.shape.offset
+  )
 });
-export const fileEntrySchema = z.object({ kind: z.enum(['attachment', 'document']), id });
 
 /** The caller's own file catalog, already bound to the caller. */
 export interface FileReadPort {
@@ -30,12 +29,26 @@ export interface FileRouteContext {
 }
 
 /** The refusal every host answers for a file failure it can name. */
-export function fileRefusal(error: unknown): { status: number; code: string; message: string } {
+export function fileRefusal(
+  error: unknown
+): { status: number; code: string; message: string } | null {
+  if (
+    error instanceof Error &&
+    'statusCode' in error &&
+    typeof error.statusCode === 'number' &&
+    'applicationPublicMessage' in error &&
+    typeof error.applicationPublicMessage === 'string'
+  )
+    return {
+      status: error.statusCode,
+      code: 'file_operation_failed',
+      message: error.applicationPublicMessage
+    };
   if (error instanceof FileError)
     return { status: error.status, code: 'file_operation_failed', message: error.message };
   if (error instanceof z.ZodError)
     return { status: 400, code: 'file_operation_failed', message: '目录或文件参数无效' };
-  throw error;
+  return null;
 }
 
 export const listFilesRoute = {
@@ -55,3 +68,14 @@ export const getFileRoute = {
 } satisfies HostRoute<FileRouteContext>;
 
 export const fileReadRoutes = [listFilesRoute, getFileRoute];
+
+export interface FileVersionRouteContext {
+  version(capability: 'files.list'): Promise<string>;
+}
+
+export const fileVersionRoute = {
+  method: 'GET',
+  path: '/api/v1/files/version',
+  operation: 'files.version' as const,
+  handler: async (ctx) => ({ version: await ctx.version('files.list') })
+} satisfies HostRoute<FileVersionRouteContext>;

@@ -1,6 +1,5 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { beforeAll, afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import type { RunBudget } from '@keeco/contracts';
@@ -28,7 +27,11 @@ import {
   type RunRecord,
   type RunStore
 } from '@keeco/agent-runtime';
-import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import {
+  dropTestSchema,
+  migrateTestSchema,
+  testDatabaseConfigPath
+} from './helpers/bounded-test-database.js';
 
 const BUDGET: RunBudget = { maxCalls: 10, maxAttemptsPerCall: 3, runDeadlineMs: 3_600_000 };
 const T0 = new Date('2026-09-17T00:00:00Z');
@@ -774,7 +777,6 @@ function runStoreContract(
 
 runStoreContract('in-memory', async () => new InMemoryRunStore());
 
-const databaseConfig = resolve('.local/test-database.yaml');
 const runtimeSchema = `runtime_contract_${randomBytes(8).toString('hex')}`;
 const runtimePools: Pool[] = [];
 const isolatedPool: typeof createPool = (config, onError) => {
@@ -783,14 +785,14 @@ const isolatedPool: typeof createPool = (config, onError) => {
   return pool;
 };
 beforeAll(async () => {
-  if (!existsSync(databaseConfig)) return;
-  const config = await loadConfig(databaseConfig);
+  if (!existsSync(testDatabaseConfigPath)) return;
+  const config = await loadConfig(testDatabaseConfigPath);
   const pool = isolatedPool(config.database!, () => {});
   await migrateTestSchema(pool, runtimeSchema);
 }, 60000);
 afterAll(async () => {
-  if (!existsSync(databaseConfig)) return;
-  const config = await loadConfig(databaseConfig);
+  if (!existsSync(testDatabaseConfigPath)) return;
+  const config = await loadConfig(testDatabaseConfigPath);
   const pool = isolatedPool(config.database!, () => {});
   try {
     await dropTestSchema(pool, runtimeSchema);
@@ -798,18 +800,18 @@ afterAll(async () => {
     await Promise.all(runtimePools.map((p) => p.end().catch(() => undefined)));
   }
 });
-if (existsSync(databaseConfig)) {
+if (existsSync(testDatabaseConfigPath)) {
   runStoreContract(
     'PostgreSQL',
     async () => {
-      const config = await loadConfig(databaseConfig);
+      const config = await loadConfig(testDatabaseConfigPath);
       if (!config.database) throw new Error('Integration database is not configured');
       const pool: Pool = isolatedPool(config.database, () => {});
       await migrateTestSchema(pool, runtimeSchema);
       return new PgRunStore(pool);
     },
     async () => {
-      const config = await loadConfig(databaseConfig);
+      const config = await loadConfig(testDatabaseConfigPath);
       if (!config.database) return;
       const pool = isolatedPool(config.database, () => {});
       try {
@@ -823,9 +825,9 @@ if (existsSync(databaseConfig)) {
   );
 }
 
-describe.skipIf(!existsSync(databaseConfig))('PostgreSQL transactional integrity', () => {
+describe.skipIf(!existsSync(testDatabaseConfigPath))('PostgreSQL transactional integrity', () => {
   it('rolls back the whole ledger write when one part fails', async () => {
-    const config = await loadConfig(databaseConfig);
+    const config = await loadConfig(testDatabaseConfigPath);
     if (!config.database) throw new Error('Integration database is not configured');
     const pool = isolatedPool(config.database, () => {});
     try {

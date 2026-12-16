@@ -28,9 +28,10 @@ class KeecoDeviceFacilities {
         private const val LIMIT = 16 * 1024 * 1024
         private val main = Handler(Looper.getMainLooper())
         private var activity = WeakReference<MainActivity>(null)
+        private var application: Context? = null
         private var picker: androidx.activity.result.ActivityResultLauncher<androidx.activity.result.PickVisualMediaRequest>? = null
         private var systemPicker: androidx.activity.result.ActivityResultLauncher<Intent>? = null
-        private var permissionLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
+        private var permissionLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
         private var permissionResult: ((Boolean) -> Unit)? = null
         private var pickResult: ((Uri?) -> Unit)? = null
         private var uiOwner: Job? = null
@@ -42,17 +43,19 @@ class KeecoDeviceFacilities {
                 val launcher=permissionLauncher
                 if(launcher==null){result(false);return@post}
                 permissionResult=result
-                launcher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                launcher.launch(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS))
             }
         }
+        @JvmStatic fun share(host: MainActivity, intent: Intent?) = KeecoDeviceAccess.accept(host, intent)
+        private val operations get() = KeecoDeviceData.actions + KeecoDeviceSettings.actions + KeecoDeviceFolders.actions + KeecoDeviceAccess.actions
         @JvmStatic fun attach(host: MainActivity) {
-            activity = WeakReference(host)
+            activity = WeakReference(host); application = host.applicationContext
             systemPicker = host.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
                 val callback = pickResult; pickResult = null
                 callback?.invoke(if (result.resultCode == Activity.RESULT_OK) result.data?.data else null)
             }
-            permissionLauncher = host.registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-                val callback = permissionResult; permissionResult = null; callback?.invoke(granted)
+            permissionLauncher = host.registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+                val callback = permissionResult; permissionResult = null; callback?.invoke(granted.values.any { it })
             }
             picker = host.registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { result ->
                 val callback = pickResult; pickResult = null
@@ -67,7 +70,7 @@ class KeecoDeviceFacilities {
             activity.clear()
         }
     }
-    private class Job(val action: String, val input: JSONObject) {
+    private class Job(val action: String, val input: JSONObject, val approved: Boolean) {
         @Volatile var alive = true
         @Volatile var result = JSONObject().put("status", "pending")
         var bytes = KeecoChunkBuffer(LIMIT)
@@ -97,15 +100,22 @@ class KeecoDeviceFacilities {
                 val decoded = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: error("decode")
                 try { JSONObject().put("format", format).put("width", decoded.width).put("height", decoded.height) } finally { decoded.recycle() }
             }
-            "describe" -> JSONObject().put("actions", org.json.JSONArray(listOf("media.pick", "file.pick", "file.export", "file.share", "contact.pick", "calendar.create", "calendar.list", "sms.compose", "share.text", "clipboard.write", "phone.dial", "browser.open") + if (Build.VERSION.SDK_INT >= 29) listOf("photo.save") else emptyList<String>()))
+            "describe" -> JSONObject().put("actions", org.json.JSONArray(listOf("media.pick", "file.pick", "file.export", "file.share", "contact.pick", "calendar.create", "calendar.list", "sms.compose", "share.text", "clipboard.write", "phone.dial", "browser.open", "signals.pull") + operations + if (Build.VERSION.SDK_INT >= 29) listOf("photo.save") else emptyList<String>()))
+                .apply { if (KeecoDeviceAccess.pending) put("shared", true) }
             "close" -> { closed = true; jobs.values.toList().forEach { release(it) }; jobs.clear(); null }
             "start" -> {
                 check(!closed && jobs.size < 4)
                 val action = input.getString("action")
-                require(action in setOf("media.pick", "photo.save", "file.pick", "file.export", "file.share", "contact.pick", "calendar.create", "calendar.list", "sms.compose", "share.text", "clipboard.write", "phone.dial", "browser.open"))
-                val job = Job(action, input.getJSONObject("input")); val id = ++sequence; jobs[id] = job
+                require(action in setOf("media.pick", "photo.save", "file.pick", "file.export", "file.share", "contact.pick", "calendar.create", "calendar.list", "sms.compose", "share.text", "clipboard.write", "phone.dial", "browser.open", "signals.pull") || action in operations)
+                // Only the trusted realm can say the person approved this exact call, and only for writes whose whole effect its card showed.
+                val job = Job(action, input.getJSONObject("input"), input.optBoolean("approved") && action in KeecoDeviceData.approvable); val id = ++sequence; jobs[id] = job
                 main.postDelayed({ synchronized(this) { if (jobs[id] === job) { jobs.remove(id); release(job) } } }, 300000)
-                if (action != "photo.save" && action != "file.export" && action != "file.share") main.post { present(job) }
+                // Only the trusted host asks for this, for what the person subscribed to; it shows nothing and needs no screen.
+                if (action == "signals.pull") Thread {
+                    try { completeData(job, JSONObject().put("status", "completed").put("data", KeecoDeviceSignals.pull(application ?: error("context"), job.input))) }
+                    catch (_: Exception) { finish(job, "failed", "data_unavailable") }
+                }.start()
+                else if (action != "photo.save" && action != "file.export" && action != "file.share") main.post { present(job) }
                 id
             }
             "release" -> { jobs.remove(input.getInt("id"))?.let { release(it) }; null }
@@ -120,7 +130,7 @@ class KeecoDeviceFacilities {
                         synchronized(job) { require(input.getInt("offset") == job.bytes.size() && data.size <= 65536 && job.bytes.size() + data.size <= LIMIT); job.bytes.write(data) }; null
                     }
                     "read" -> synchronized(job) {
-                        check(job.action in setOf("media.pick", "file.pick") && job.result.optString("status") == "completed")
+                        check(job.action in setOf("media.pick", "file.pick", "photo.fetch", "folder.fetch", "share.receive") && job.result.optString("status") == "completed")
                         android.util.Base64.encodeToString(job.bytes.copyChunk(input.getInt("offset")), android.util.Base64.NO_WRAP)
                     }
                     "present" -> {
@@ -236,12 +246,18 @@ class KeecoDeviceFacilities {
                 }
                 "calendar.list" -> {
                     val start = job.input.getLong("startMs"); val end = job.input.getLong("endMs"); interval(start, end)
+                    val within = job.input.optJSONArray("calendars")?.let { list ->
+                        require(list.length() <= 50)
+                        val ids = (0 until list.length()).map { list.getString(it).also { ref -> require(ref.startsWith("calendar:")) }.substring(9).toLong() }
+                        if (ids.isEmpty()) "0" else CalendarContract.Instances.CALENDAR_ID + " IN (" + ids.joinToString(",") + ")"
+                    }
                     val format = java.text.DateFormat.getDateTimeInstance()
                     confirm(host, job, "查询手机日历", format.format(java.util.Date(start)) + " — " + format.format(java.util.Date(end))) {
-                        if (host.checkSelfPermission(android.Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED) readCalendar(host, job, start, end)
+                        if (host.checkSelfPermission(android.Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED) readCalendar(host, job, start, end, within)
                         else {
-                            permissionResult = { granted -> if (granted && job.alive) readCalendar(host, job, start, end) else finish(job, "failed", "permission_denied") }
-                            permissionLauncher?.launch(android.Manifest.permission.READ_CALENDAR) ?: error("permission")
+                            KeecoDeviceAccess.asked(host, arrayOf(android.Manifest.permission.READ_CALENDAR))
+                            permissionResult = { granted -> if (granted && job.alive) readCalendar(host, job, start, end, within) else finish(job, "failed", "permission_denied") }
+                            permissionLauncher?.launch(arrayOf(android.Manifest.permission.READ_CALENDAR)) ?: error("permission")
                         }
                     }
                 }
@@ -273,6 +289,91 @@ class KeecoDeviceFacilities {
                     require(url.length <= 2048 && uri.scheme == "https" && !uri.host.isNullOrEmpty() && uri.userInfo == null)
                     confirm(host, job, "打开网页", url) { host.startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)); finish(job, "opened") }
                 }
+                "folder.grant" -> {
+                    pickResult = { uri ->
+                        if (uri == null) finish(job, "cancelled")
+                        else try { completeData(job, JSONObject().put("status", "completed").put("data", KeecoDeviceFolders.grant(host, uri))) } catch (_: Exception) { finish(job, "failed", "folder_unavailable") }
+                    }
+                    systemPicker?.launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)) ?: error("picker")
+                }
+                "access.read" -> completeData(job, JSONObject().put("status", "completed").put("data", KeecoDeviceAccess.read(host)))
+                "access.request" -> {
+                    // The person asked for this on KeeCo's own page; the system's prompt is the confirmation.
+                    val name = job.input.getString("permission"); val wanted = KeecoDeviceAccess.runtime(name)
+                    val settled = { completeData(job, JSONObject().put("status", "completed").put("data", JSONObject().put("permission", name).put("state", KeecoDeviceAccess.state(host, name)))) }
+                    val current = KeecoDeviceAccess.state(host, name)
+                    if (current == "granted" || current == "unavailable") settled()
+                    else if (wanted.isNotEmpty() && (current != "denied" || wanted.any { host.shouldShowRequestPermissionRationale(it) })) {
+                        KeecoDeviceAccess.asked(host, wanted)
+                        permissionResult = { _ -> if (job.alive) settled() }
+                        permissionLauncher?.launch(wanted) ?: error("permission")
+                    } else { host.startActivity(KeecoDeviceAccess.settings(host, name)); finish(job, "opened") }
+                }
+                "code.copy" -> Thread {
+                    try {
+                        val code = KeecoDeviceAccess.code(host, job.input.getString("source"), job.input.getString("ref"))
+                        main.post { if (job.alive) { runCatching { KeecoDeviceAccess.copy(host, code) }.onSuccess { finish(job, "completed") }.onFailure { finish(job, "failed", "code_unavailable") } } }
+                    } catch (refused: KeecoDeviceData.Refused) { finish(job, "failed", refused.code) }
+                    catch (_: Exception) { finish(job, "failed", "code_unavailable") }
+                }.start()
+                "share.receive" -> {
+                    val shared = KeecoDeviceAccess.take()
+                    if (shared == null) finish(job, "failed", "share_unavailable")
+                    else if (shared.file != null) deliver(job, shared.file)
+                    else completeData(job, JSONObject().put("status", "completed").put("data", JSONObject().put("text", shared.text)))
+                }
+                in KeecoDeviceData.actions, in KeecoDeviceSettings.actions, in KeecoDeviceFolders.actions -> {
+                    val data: KeecoDeviceOperation = try {
+                        when (job.action) { in KeecoDeviceSettings.actions -> KeecoDeviceSettings(host, job.action, job.input); in KeecoDeviceFolders.actions -> KeecoDeviceFolders(host, job.action, job.input); else -> KeecoDeviceData(host, job.action, job.input) }
+                    }
+                        catch (refused: KeecoDeviceData.Refused) { finish(job, "failed", refused.code); return }
+                        catch (_: Exception) { finish(job, "failed", "data_unavailable"); return }
+                    val perform = {
+                        val handoff = data.handoff
+                        if (handoff != null) {
+                            try { host.startActivity(handoff); finish(job, "opened") } catch (_: Exception) { finish(job, "failed", "handler_unavailable") }
+                        } else Thread {
+                            try {
+                                check(job.alive)
+                                val file = data.handover()
+                                if (file != null) deliver(job, file) else completeData(job, data.perform().put("status", "completed"))
+                            } catch (refused: KeecoDeviceData.Refused) { finish(job, "failed", refused.code) }
+                            catch (_: Exception) { finish(job, "failed", "data_unavailable") }
+                        }.start()
+                    }
+                    val authorize = { next: () -> Unit ->
+                        if (data.granted) next()
+                        else if (data.permissions.isEmpty()) refuse(host, job, data)
+                        else {
+                            // After a first refusal the system stops offering the prompt, and only settings can allow it.
+                            val offered = data.permissions.any { host.shouldShowRequestPermissionRationale(it) }
+                            KeecoDeviceAccess.asked(host, data.permissions)
+                            permissionResult = { _ ->
+                                if (job.alive) {
+                                    if (data.granted) next()
+                                    else if (!offered && data.permissions.none { host.shouldShowRequestPermissionRationale(it) }) refuse(host, job, data)
+                                    else finish(job, "failed", "permission_denied")
+                                }
+                            }
+                            permissionLauncher?.launch(data.permissions) ?: error("permission")
+                        }
+                    }
+                    val ask = { next: () -> Unit ->
+                        if (data.pictured && data.granted) Thread {
+                            val preview = data.preview()
+                            main.post {
+                                if (!job.alive) return@post
+                                if (preview == null) finish(job, "failed", "data_unavailable")
+                                else if (!host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) finish(job, "failed", "foreground_required")
+                                else confirm(host, job, data.title, data.scope, android.widget.ImageView(host).apply { adjustViewBounds = true; maxHeight = host.resources.displayMetrics.heightPixels * 2 / 5; setImageBitmap(preview) }, next)
+                            }
+                        }.start()
+                        else confirm(host, job, data.title, data.scope, null, next)
+                    }
+                    if (!data.confirms || job.approved) authorize(perform)
+                    else if (data.granted || !data.reconfirms) ask { authorize(perform) }
+                    else ask { authorize { ask(perform) } }
+                }
                 "photo.save" -> {
                     if (Build.VERSION.SDK_INT < 29) { finish(job, "failed", "unsupported_os"); return }
                     confirm(host, job, "保存到相册", "将这张图片保存到手机相册。") {
@@ -298,20 +399,30 @@ class KeecoDeviceFacilities {
                     }
                 }
             }
-        } catch (_: Exception) { if (job.action in setOf("media.pick", "file.pick", "file.export", "file.share", "contact.pick")) pickResult = null; finish(job, "failed", "handler_unavailable") }
+        } catch (_: Exception) { if (job.action in setOf("media.pick", "file.pick", "file.export", "file.share", "contact.pick", "folder.grant")) pickResult = null; finish(job, "failed", "handler_unavailable") }
+    }
+    private fun deliver(job: Job, file: KeecoDeviceFile) {
+        require(file.bytes.isNotEmpty() && file.bytes.size <= LIMIT)
+        synchronized(job) {
+            if (job.alive) {
+                job.bytes.write(file.bytes)
+                job.result = JSONObject().put("status", "completed").put("mediaType", file.mediaType).put("name", file.name).put("sizeBytes", file.bytes.size)
+            }
+        }
+        main.post { if (uiOwner === job) uiOwner = null }
     }
     private fun completeData(job: Job, result: JSONObject) {
         if (job.alive) job.result = result
         main.post { if (uiOwner === job) uiOwner = null }
     }
     private fun interval(start: Long, end: Long) { require(start >= 0 && end <= 4102444800000L && end > start && end - start <= 31L * 86400000) }
-    private fun readCalendar(host: MainActivity, job: Job, start: Long, end: Long) {
+    private fun readCalendar(host: MainActivity, job: Job, start: Long, end: Long, within: String?) {
         Thread {
             try {
                 check(job.alive)
                 val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also { ContentUris.appendId(it, start); ContentUris.appendId(it, end) }.build()
                 val events = org.json.JSONArray(); var truncated = false
-                host.contentResolver.query(uri, arrayOf(CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN, CalendarContract.Instances.END, CalendarContract.Instances.ALL_DAY, CalendarContract.Instances.EVENT_LOCATION), null, null, CalendarContract.Instances.BEGIN + " ASC")?.use { cursor ->
+                host.contentResolver.query(uri, arrayOf(CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN, CalendarContract.Instances.END, CalendarContract.Instances.ALL_DAY, CalendarContract.Instances.EVENT_LOCATION), within, null, CalendarContract.Instances.BEGIN + " ASC")?.use { cursor ->
                     while (cursor.moveToNext()) {
                         check(job.alive)
                         if (events.length() == 100) { truncated = true; break }
@@ -323,8 +434,14 @@ class KeecoDeviceFacilities {
         }.start()
     }
     private fun phone(value: String) { require(Regex("^\\+?[0-9][0-9 ()-]{0,31}$").matches(value)) }
-    private fun confirm(host: MainActivity, job: Job, title: String, message: String, perform: () -> Unit) {
-        job.dialog = AlertDialog.Builder(host).setTitle(title).setMessage(message)
+    private fun refuse(host: MainActivity, job: Job, data: KeecoDeviceOperation) {
+        job.dialog = AlertDialog.Builder(host).setTitle(data.title).setMessage(data.refusal)
+            .setNegativeButton("取消") { _, _ -> finish(job, "failed", "permission_denied") }
+            .setOnCancelListener { finish(job, "failed", "permission_denied") }
+            .setPositiveButton("去设置") { _, _ -> runCatching { host.startActivity(data.settings) }; finish(job, "failed", "permission_denied") }.show()
+    }
+    private fun confirm(host: MainActivity, job: Job, title: String, message: String, view: android.view.View? = null, perform: () -> Unit) {
+        job.dialog = AlertDialog.Builder(host).setTitle(title).setMessage(message).setView(view)
             .setNegativeButton("取消") { _, _ -> finish(job, "cancelled") }
             .setOnCancelListener { finish(job, "cancelled") }
             .setPositiveButton("继续") { _, _ ->

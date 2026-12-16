@@ -59,3 +59,92 @@
   color: var(--keeco-color-text-secondary);
   line-height: var(--keeco-leading-body);
 }
+
+.personal-contacts-row {
+  align-items: center;
+  width: 100%;
+  column-gap: var(--keeco-space-4);
+}
+
+.personal-contacts-row > strong {
+  flex: 1;
+  min-width: min(7rem, 45%);
+}
+
+.personal-contacts-row > svg:last-child {
+  color: var(--keeco-color-popup-muted);
+}
+
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .personal-contacts-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: var(--keeco-space-1) var(--keeco-space-3);
+  }
+
+  .personal-contacts-row > svg:last-child {
+    grid-area: 1 / 3;
+  }
+
+  .personal-contacts-row > :is(strong, span) {
+    grid-column: 2;
+    color: var(--keeco-mobile-secondary);
+  }
+
+  .personal-contacts-row > strong {
+    color: var(--keeco-mobile-ink);
+    font-size: var(--keeco-mobile-section);
+  }
+
+  .personal-contacts-form label {
+    color: var(--keeco-mobile-secondary);
+  }
+
+  .personal-contacts-form :is(input, textarea, button) {
+    min-height: var(--keeco-touch-target);
+  }
+
+  .personal-contacts-actions {
+    align-items: center;
+  }
+
+  .personal-contacts-actions [data-mobile-action] {
+    flex: 1;
+  }
+}
+
+@media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
+  .personal-contacts-form label {
+    display: grid;
+    grid-template-columns: minmax(6em, max-content) minmax(0, 1fr);
+    align-items: baseline;
+    column-gap: var(--keeco-space-4);
+  }
+
+  .personal-contacts-page {
+    max-width: none;
+    padding-block-start: 0;
+  }
+
+  .personal-contacts-page .keeco-page-header {
+    display: grid;
+    align-items: center;
+    min-height: 70px;
+    margin-inline: calc(-1 * var(--keeco-page-padding));
+    margin-block-end: var(--keeco-space-12);
+    padding-inline: var(--keeco-page-padding);
+    border-block-end: 1px solid var(--keeco-color-split);
+  }
+
+  .personal-contacts-page .keeco-list-toolbar,
+  .personal-contacts-page .personal-contacts-list {
+    width: 100%;
+    max-width: var(--keeco-width-detail);
+    margin-inline: auto;
+  }
+
+  .personal-contacts-page .keeco-list-row {
+    min-height: 65px;
+    padding-inline: var(--keeco-space-1);
+  }
+}

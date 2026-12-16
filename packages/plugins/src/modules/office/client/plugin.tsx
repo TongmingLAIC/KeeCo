@@ -9,6 +9,10 @@ export function createOfficeUIPlugin(): Plugin.Object {
     inject: ['uiSurfaces', 'slots'],
     apply(ctx) {
       ctx.slots.register(
+        { name: 'application.runtime', id: 'keeco.office-comparisons' },
+        async () => (await import('./comparisonFeed')).OfficeComparisonFeed
+      );
+      ctx.slots.register(
         { name: 'session.extensions', id: 'keeco.office-use' },
         async () => (await import('./OfficeUse')).OfficeUse
       );

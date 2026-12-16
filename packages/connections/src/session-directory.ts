@@ -20,8 +20,17 @@ export function mergeDirectoryGroups(groups: PeerSessionDirectoryGroup[]) {
     if (!previous.canCreateSession && group.canCreateSession && group.state === 'available') {
       previous.canCreateSession = true;
       const pairingId = group.createPairingId ?? group.pairingId;
+      if (pairingId !== (previous.createPairingId ?? previous.pairingId)) delete previous.composer;
       if (pairingId !== previous.pairingId) previous.createPairingId = pairingId;
     }
+    if (
+      !previous.composer &&
+      group.state === 'available' &&
+      group.composer &&
+      (group.createPairingId ?? group.pairingId) ===
+        (previous.createPairingId ?? previous.pairingId)
+    )
+      previous.composer = group.composer;
     for (const session of group.sessions) {
       const index = previous.sessions.findIndex((item) => item.id === session.id);
       // Select one actual grant; combining permissions would invent authority.

@@ -45,9 +45,7 @@ function sheetXml(document: Uint8Array): string {
 
 test('shows formulas, creating the sheetViews group when absent', () => {
   const engine = new XlsxFormatEngine();
-  const saved = engine.apply(fixture(), [
-    { type: 'setShowFormulas', sheetId: 's1', show: true }
-  ]);
+  const saved = engine.apply(fixture(), [{ type: 'setShowFormulas', sheetId: 's1', show: true }]);
   expect(formulasOf(saved.document)).toBe(true);
   expect(sheetXml(saved.document)).toContain('showFormulas="1"');
 });

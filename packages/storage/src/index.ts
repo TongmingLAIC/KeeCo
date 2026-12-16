@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 export {
   SqliteDatabase,
+  type StorageOperationMetric,
   type SqliteStatement,
   type SqliteResult,
   type SqliteValue,
@@ -154,6 +155,28 @@ export function createPool(
   return pool;
 }
 
+const requiredSessionColumns = [
+  'sessions.title_source',
+  'session_memory.session_id',
+  'session_memory.tenant_id',
+  'session_memory.text',
+  'session_memory.revision',
+  'session_memory.updated_at',
+  ...[
+    'sessions',
+    'agent_runs',
+    'workflow_executions',
+    'automation_tasks',
+    'automation_runs',
+    'channel_outbound_messages',
+    'channel_run_completion_routes',
+    'session_delivery_manifests',
+    'surface_action_executions',
+    'session_goals',
+    'session_delegations'
+  ].map((table) => table + '.execution_scope')
+];
+
 export async function databaseStatus(
   pool: pg.Pool,
   schema: string = 'keeco'
@@ -178,13 +201,12 @@ export async function databaseStatus(
       return 'migration-required';
     const columns = await pool.query<{ present: number }>(
       `SELECT count(*)::int AS present FROM information_schema.columns
-       WHERE table_schema=$1 AND ((table_name='sessions' AND column_name IN ('title_source','memory','execution_scope'))
-         OR (table_name IN ('agent_runs','workflow_executions','automation_tasks','automation_runs',
-             'channel_outbound_messages','channel_run_completion_routes','session_delivery_manifests',
-             'surface_action_executions','session_goals','session_delegations') AND column_name='execution_scope'))`,
-      [schema]
+       WHERE table_schema=$1 AND table_name || '.' || column_name = ANY($2::text[])`,
+      [schema, requiredSessionColumns]
     );
-    return columns.rows[0]?.present === 13 ? 'ready' : 'migration-required';
+    return columns.rows[0]?.present === requiredSessionColumns.length
+      ? 'ready'
+      : 'migration-required';
   } catch {
     return 'unavailable';
   }

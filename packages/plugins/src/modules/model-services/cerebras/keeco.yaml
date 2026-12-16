@@ -3,7 +3,7 @@ kind: Model
 metadata:
   namespace: keeco
   name: cerebras
-  version: 0.1.0
+  version: 0.2.0
   title: 'Cerebras'
 spec:
   credentials:
@@ -21,4 +21,39 @@ spec:
           protocol: openai.chat
           operations: { model.language.generate: 1.0.0 }
           discovery: { mode: list, protocol: openai.models }
-          setup: { order: 22, suggestedModel: 'gpt-oss-120b' }
+          setup:
+            order: 22
+            suggestedModel: 'gpt-oss-120b'
+            models:
+              - { id: inkling-2-small, vision: true, reasoning: true }
+              - { id: qwen-3.8-27b, vision: true }
+              - { id: gemma-4-31b, vision: true }
+              - { id: kimi-k2.7-code, vision: true }
+              - { id: kimi-k3, vision: true }
+              - { id: kimi-k3.1-pro, vision: true }
+    extension:
+      routes:
+        complete:
+          endpoint: cerebras
+          protocol: model.extension
+          operations: { model.text.complete: 1.0.0 }
+          discovery: { mode: manual }
+          adapter: { module: complete.js, protocol: cerebras.completions, path: /completions }
+          operationSchemas:
+            model.text.complete:
+              description: 续写一段纯文本。
+              input:
+                type: object
+                required: [prompt]
+                additionalProperties: false
+                properties:
+                  prompt: { type: string, minLength: 1, maxLength: 524288 }
+                  max_tokens: { type: integer, minimum: 1, maximum: 65536 }
+                  temperature: { type: number, minimum: 0, maximum: 1.5 }
+                  stop: { type: string, minLength: 1, maxLength: 2048 }
+              output:
+                type: object
+                required: [text]
+                additionalProperties: false
+                properties:
+                  text: { type: string, maxLength: 1048576 }

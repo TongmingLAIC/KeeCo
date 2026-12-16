@@ -202,8 +202,11 @@ function asrStreamURL(modelId?: string): string {
 
 const enterpriseSelectionPrefix = 'enterprise-speech:';
 
-export async function fetchSpeechModels(): Promise<SpeechModelChoice[]> {
-  const { models } = await apiQuery<{ models: SpeechModelChoice[] }>('/api/self/v1/asr-models');
+export async function fetchSpeechModels(signal?: AbortSignal): Promise<SpeechModelChoice[]> {
+  const { models } = await apiQuery<{ models: SpeechModelChoice[] }>(
+    '/api/self/v1/asr-models',
+    signal ? { signal } : undefined
+  );
   return models.filter((model) => model.modelFeatures?.includes('realtime-transcription'));
 }
 

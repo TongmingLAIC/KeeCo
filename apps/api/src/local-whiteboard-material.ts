@@ -5,7 +5,6 @@ import {
   type WhiteboardApplicationGuard,
   type WhiteboardService
 } from '@keeco/plugins/whiteboard';
-import { renderWhiteboardPng } from '@keeco/plugins/whiteboard/host/render';
 import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
 import { createHash } from 'node:crypto';
 import { DocumentHostAttachments } from './document-attachments.js';
@@ -210,6 +209,8 @@ export function localWhiteboardMaterial(options: {
                   recoveryPolicy: 'retire-on-interruption',
                   personalSource: 'personal-file-v1'
                 });
+                const { renderWhiteboardPng } =
+                  await import('@keeco/plugins/whiteboard/host/render');
                 const bytes = await renderWhiteboardPng(objects);
                 const guards = input.sessionId
                   ? [

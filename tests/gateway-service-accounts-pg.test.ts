@@ -223,8 +223,6 @@ describePg('P01c PostgreSQL service-account rehearsal', () => {
     );
     expect(view).toMatchObject({
       id: 'gk_p09',
-      purpose: 'general',
-      appKind: 'api_key',
       hashScheme: CURRENT_HASH_SCHEME,
       serviceAccountId: null,
       rotationDueAt: null
@@ -286,7 +284,7 @@ describePg('P01c PostgreSQL service-account rehearsal', () => {
     });
 
     const rotated = await governed.rotate(MANAGER, key.id, { overlapHours: 2 });
-    expect(rotated.key.name).toBe('Rotated API Key');
+    expect(rotated.key.name).toBe('deploy');
     // Overlap window: both tokens valid at the fixed clock.
     await expect(keys.verify(token)).resolves.toMatchObject({ id: key.id });
     await expect(keys.verify(rotated.token)).resolves.toMatchObject({ id: rotated.key.id });
@@ -466,8 +464,6 @@ describePg('P01c PostgreSQL service-account rehearsal', () => {
       createdAt: FIXED_NOW.toISOString(),
       updatedAt: FIXED_NOW.toISOString(),
       serviceAccountId: null,
-      purpose: 'general',
-      appKind: 'api_key',
       rotationDueAt: null,
       hashScheme: CURRENT_HASH_SCHEME
     };

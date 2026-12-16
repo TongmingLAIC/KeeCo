@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import { CircleCheck } from 'lucide-react';
+import creationIcon from '@keeco/plugins/authoring/icon.svg';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import type { KeeCoCreationCandidate, KeeCoCreationRelease } from '@keeco/contracts';
@@ -169,7 +171,14 @@ export function CreationCandidateCard({
     }
   };
   return (
-    <section className="sess-creations" aria-label={t('KeeCo 创作结果', 'KeeCo Creation result')}>
+    <section
+      className="sess-creations creation-candidate"
+      aria-label={t('KeeCo 创作结果', 'KeeCo Creation result')}
+    >
+      <div className="creation-provider">
+        <img src={creationIcon} width={24} height={24} alt="" />
+        {t('KeeCo 创作', 'KeeCo Creation')}
+      </div>
       <article className="sess-creation" aria-busy={busy}>
         <header className="sess-creation-header">
           <div className="sess-creation-heading">
@@ -184,12 +193,6 @@ export function CreationCandidateCard({
             {published ? t('已发布', 'Published') : t('候选已保存', 'Draft saved')}
           </span>
         </header>
-        {candidate.brief && (
-          <Disclosure>
-            <Disclosure.Summary>{t('本次需求', 'Request')}</Disclosure.Summary>
-            <p>{candidate.brief}</p>
-          </Disclosure>
-        )}
         <p className="sess-creation-description">
           {t(
             '结构校验已通过。业务行为尚未在此候选上验证。',
@@ -208,6 +211,12 @@ export function CreationCandidateCard({
               ` · ${t('输出', 'Output')} ${receipt.completionTokens} tokens`}
             {!receipt.usageComplete && ` · ${t('用量回执不完整', 'Partial usage receipt')}`}
           </p>
+        )}
+        {candidate.brief && (
+          <Disclosure>
+            <Disclosure.Summary>{t('本次需求', 'Request')}</Disclosure.Summary>
+            <p>{candidate.brief}</p>
+          </Disclosure>
         )}
         <div className="sess-creation-resources">
           {candidate.files.map((file) => (
@@ -235,7 +244,7 @@ export function CreationCandidateCard({
             ))}
           </Disclosure>
         )}
-        <Disclosure>
+        <Disclosure open>
           <Disclosure.Summary>
             {t('操作、依赖与权限', 'Operations, dependencies and permissions')}
           </Disclosure.Summary>
@@ -271,12 +280,18 @@ export function CreationCandidateCard({
           <div className="creation-review">
             <p>
               {t(
-                '请审阅上面的文件、差异及权限。确认后将此版本发布到个人资源库；插件仍需通过安装和授权流程才能运行。',
-                'Review the files, changes and permissions above. Confirm to publish this version to your personal library. Plugins still require installation and authorization to run.'
+                '请审阅上面的文件、差异及权限。确认后将此版本发布到个人资源库。',
+                'Review the files, changes and permissions above. Confirm to publish this version to your personal library.'
               )}
+              {(candidate.kind === 'Plugin' ||
+                candidate.members.some((member) => member.kind === 'Plugin')) &&
+                t(
+                  '插件仍需通过安装和授权流程才能运行。',
+                  ' Plugins still require installation and authorization to run.'
+                )}
             </p>
             <div className="sess-creation-actions">
-              <Button onClick={() => setReviewing(false)} disabled={busy}>
+              <Button type="text" onClick={() => setReviewing(false)} disabled={busy}>
                 {t('保留草稿', 'Keep draft')}
               </Button>
               <Button
@@ -290,30 +305,31 @@ export function CreationCandidateCard({
             </div>
           </div>
         )}
-        <footer className="sess-creation-footer">
-          {published ? (
-            <p>
-              {t(
-                '此版本已发布到个人资源库。',
-                'This version is published to your personal library.'
-              )}
-            </p>
-          ) : (
-            <>
-              <p className="sess-creation-caption">
+        {(!reviewing || published) && (
+          <footer className="sess-creation-footer">
+            {published ? (
+              <p className="creation-published" role="status">
+                <CircleCheck size={18} aria-hidden />
                 {t(
-                  '继续在会话中说明修改要求，候选会保留到你确认发布。',
-                  'Describe changes in this conversation. The candidate remains a draft until you confirm publication.'
+                  '此版本已发布到个人资源库。',
+                  'This version is published to your personal library.'
                 )}
               </p>
-              {!reviewing && (
+            ) : (
+              <>
+                <p className="sess-creation-caption">
+                  {t(
+                    '继续在会话中说明修改要求，候选会保留到你确认发布。',
+                    'Describe changes in this conversation. The candidate remains a draft until you confirm publication.'
+                  )}
+                </p>
                 <Button onClick={() => setReviewing(true)} disabled={!!refreshError}>
                   {t('审阅并发布', 'Review and publish')}
                 </Button>
-              )}
-            </>
-          )}
-        </footer>
+              </>
+            )}
+          </footer>
+        )}
       </article>
     </section>
   );

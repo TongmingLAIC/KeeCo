@@ -6,7 +6,8 @@ import {
 import {
   boundedTestDatabase,
   dropTestSchema,
-  migrateTestSchema
+  migrateTestSchema,
+  queryText
 } from './helpers/bounded-test-database.js';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -140,15 +141,12 @@ suite('unified capability authorization, isolated database', () => {
       const directoryQueries = queries.mock.calls.length;
       expect(participationReads).toHaveBeenCalledTimes(1);
       expect(allContexts.capabilities.size).toBe(catalogue.capabilities.length);
+      const statements = queries.mock.calls.map(([sql]) => queryText(sql));
       expect(
-        queries.mock.calls.filter(([sql]) =>
-          String(sql).includes('FROM capability_enterprise_policies')
-        )
+        statements.filter((sql) => sql.includes('FROM capability_enterprise_policies'))
       ).toHaveLength(1);
       expect(
-        queries.mock.calls.filter(([sql]) =>
-          String(sql).includes('FROM account_capability_settings')
-        )
+        statements.filter((sql) => sql.includes('FROM account_capability_settings'))
       ).toHaveLength(0);
       queries.mockClear();
       participationReads.mockClear();

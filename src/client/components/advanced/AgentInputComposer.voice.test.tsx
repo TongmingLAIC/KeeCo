@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AgentInputComposer as Composer, type AgentInputComposerProps } from './AgentInputComposer';
+import { MobileHomeComposerContext } from '../mobile/MobileHomeComposerContext';
 import { RecordingTestHost } from '../../../../packages/plugins/src/modules/speech/client/RecordingTestHost';
 function AgentInputComposer(props: AgentInputComposerProps) {
   return (
@@ -72,6 +73,45 @@ function openComposer() {
   );
   return onValueChange;
 }
+
+it('offers direct dictation on the empty phone home and restores send for a draft', async () => {
+  vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: true }));
+  const send = vi.fn();
+  const home = (value: string, attachments?: AgentInputComposerProps['attachments']) => (
+    <MobileHomeComposerContext value>
+      <AgentInputComposer
+        actionLayout="single"
+        attachments={attachments}
+        value={value}
+        onValueChange={vi.fn()}
+        onSubmit={send}
+      />
+    </MobileHomeComposerContext>
+  );
+  speech.available = true;
+  const { rerender } = render(home(''));
+  fireEvent.click(await screen.findByRole('button', { name: '语音输入' }));
+  expect(speech.streamStart).toHaveBeenCalledOnce();
+  expect(send).not.toHaveBeenCalled();
+  rerender(
+    home('', [
+      {
+        localId: 'file',
+        name: '说明.pdf',
+        mediaType: 'application/pdf',
+        sizeBytes: 12,
+        state: 'error'
+      }
+    ])
+  );
+  expect(screen.queryByRole('button', { name: '语音输入' })).toBeNull();
+  expect(screen.getByRole('button', { name: '发送消息' }).hasAttribute('disabled')).toBe(true);
+  rerender(home('第一行\n第二行'));
+  expect(screen.queryByRole('button', { name: '语音输入' })).toBeNull();
+  expect(screen.getByRole('button', { name: '语音与录制' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+  expect(send).toHaveBeenCalledOnce();
+});
 
 it('shows only one microphone and opens recording only after a menu choice', async () => {
   const meeting = vi.fn();

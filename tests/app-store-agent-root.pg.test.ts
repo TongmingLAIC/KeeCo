@@ -97,6 +97,7 @@ it('keeps enterprise source ownership after creator departure while requiring cu
       });
       expect(login.statusCode, login.body).toBe(200);
       const cookie = world.cookieOf(login);
+      await world.installConsole(tenantId);
       const issued = await world.app.inject({
         method: 'POST',
         url: '/api/v1/auth/management-session',

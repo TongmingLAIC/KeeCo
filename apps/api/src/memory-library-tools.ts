@@ -27,8 +27,10 @@ export async function authorizeLibraryTools(
   actor: StandardActor,
   id: string,
   source: LibrarySource,
-  operations: string[],
-  optional: string[] = []
+  operations: readonly string[],
+  optional: readonly string[] = [],
+  owner: Pick<StandardMcpSession['owner'], 'call'> = session.owner,
+  signal?: AbortSignal
 ) {
   const { installation, revision } = await session.service.inspect(actor, id);
   const component = ownedMemoryLibraryComponent(actor, { installation, revision });
@@ -70,7 +72,7 @@ export async function authorizeLibraryTools(
   const runId = newEntityId();
   const call = async (name: string, args: Record<string, unknown>) => {
     if (!tool.operations.includes(name)) throw new McpBoundaryError('library_unavailable');
-    const { record } = await session.owner.call(
+    const { record } = await owner.call(
       {
         runId,
         callId: newEntityId(),
@@ -86,10 +88,11 @@ export async function authorizeLibraryTools(
       },
       component.id,
       name,
-      args
+      args,
+      name === 'operation_begin' || name === 'operation_close' ? undefined : signal
     );
     if (
-      name === 'kb_search' &&
+      (name === 'kb_search' || name === 'kb_count') &&
       record.state === 'tool-error' &&
       indexRebuildError.safeParse(record.result).success
     )
@@ -115,7 +118,14 @@ export async function authorizeLibraryTools(
           approvalDigest
         ])
       : undefined;
-  return { call, documentSourceConnection };
+  const mcp = {
+    componentId: component.id,
+    controlVersion: installation.controlVersion,
+    packageDigest: revision.digest,
+    approvalId: tool.plugin?.provider?.providerRevisionId,
+    approvalDigest
+  };
+  return { call, operations: tool.operations, documentSourceConnection, mcp };
 }
 
 export async function withLibraryOperation<T>(

@@ -53,27 +53,15 @@ import {
   until
 } from './fixtures/dsh-run-path/helpers.js';
 
-/** A hold-shaped record for the (private) LiveHold registry parameter. */
 const makeHold = (runId: string, sessionId: string) => ({
   ownership: {
     tenantId: 'tenant-p11',
-    conversationId: 'conv-p11',
     runId,
     runtimeSessionId: sessionId,
-    publicationId: 'pub-p11',
-    generationId: 'gen-p11',
-    createdAt: new Date().toISOString(),
     writerFence: `fence:${runId}`
   },
-  leaseMs: 30_000,
-  cancelled: false,
   lost: null as { reason: 'renew-refused' | 'renew-error'; at: Date } | null,
-  abort: new AbortController(),
-  lateWrites: [] as {
-    callId: string;
-    cause: string;
-    at: Date;
-  }[]
+  abort: new AbortController()
 });
 
 const recordOf = (status: BridgedToolApprovalRecord['status']): BridgedToolApprovalRecord => ({
@@ -136,14 +124,7 @@ class ScriptedApprovals implements RunToolApprovalPort {
   }
 }
 
-type ApprovalServiceRequest = {
-  readonly agent: Agent;
-  readonly toolName: string;
-  readonly callId: ReturnType<typeof ToolCallId>;
-  readonly reason?: string;
-  readonly arguments?: unknown;
-  readonly signal: AbortSignal;
-};
+type ApprovalServiceRequest = Parameters<BridgeApprovalService['request']>[0];
 
 describe('P11 BridgeApprovalService — ask mapping (in-memory)', () => {
   const port = new ScriptedApprovals();
@@ -160,6 +141,12 @@ describe('P11 BridgeApprovalService — ask mapping (in-memory)', () => {
     signal: new AbortController().signal,
     ...overrides
   });
+  const delegation = () =>
+    ask({
+      approvalReason: 'delegation-required',
+      delegationKey: 'shared-resource',
+      recheck: async () => ({ kind: 'ask', approvalReason: 'delegation-required' })
+    });
 
   it('does not ask again for the same rejected automation until another user message', async () => {
     const localPort = new ScriptedApprovals();
@@ -264,6 +251,7 @@ describe('P11 BridgeApprovalService — ask mapping (in-memory)', () => {
     ];
     const agent = {
       id: SessionId('sess-p11s'),
+      ctx: { get: () => undefined },
       session: { workingEvents: () => events }
     } as unknown as Agent;
     const exec = {
@@ -327,6 +315,7 @@ describe('P11 BridgeApprovalService — ask mapping (in-memory)', () => {
     ];
     const invalidAgent = {
       id: SessionId('sess-p11s'),
+      ctx: agent.ctx,
       session: { workingEvents: () => invalidEvents }
     } as unknown as Agent;
     expect(
@@ -347,7 +336,7 @@ describe('P11 BridgeApprovalService — ask mapping (in-memory)', () => {
       sideEffect: 'idempotent'
     } as never;
     const exec = {
-      agent: { id: SessionId('sess-p11s') } as unknown as Agent,
+      agent: { id: SessionId('sess-p11s'), ctx: { get: () => undefined } } as unknown as Agent,
       name: 'automation.create',
       callId: ToolCallId('invalid'),
       signal: new AbortController().signal
@@ -439,6 +428,82 @@ describe('P11 BridgeApprovalService — ask mapping (in-memory)', () => {
     port.nextAwait = 'expired';
     expect(await service.request(ask())).toBe('expired');
   });
+
+  it('shares a pending delegation but rechecks and confirms each operation separately', async () => {
+    const ledger = new ScriptedApprovals();
+    const approvals = new BridgeApprovalService(holds, { port: ledger });
+    let approve!: () => void;
+    const decision = new Promise<'approved'>((resolve) => {
+      approve = () => resolve('approved');
+    });
+    const wait = vi
+      .spyOn(ledger, 'awaitApproval')
+      .mockReturnValueOnce(decision)
+      .mockResolvedValueOnce('rejected');
+    const request = delegation();
+    const first = approvals.request(request);
+    await until(() => wait.mock.calls.length === 1);
+    const read = approvals.request({
+      ...request,
+      callId: ToolCallId('read'),
+      recheck: async () => ({ kind: 'allow' })
+    });
+    const write = approvals.request({
+      ...request,
+      callId: ToolCallId('write'),
+      recheck: async () => ({
+        kind: 'ask',
+        approvalReason: 'operation-confirmation',
+        approvalRevision: 7
+      })
+    });
+    const pending = ledger.recorded.length;
+    approve();
+    expect(pending).toBe(1);
+    await expect(Promise.all([first, read, write])).resolves.toEqual([
+      'allowed-once',
+      'allowed-by-policy',
+      'rejected'
+    ]);
+    expect(ledger.recorded).toMatchObject([
+      { callId: 'call-p11s', reason: 'delegation-required' },
+      {
+        callId: 'write',
+        reason: 'operation-confirmation',
+        policyRevision: 7,
+        writerFence: hold.ownership.writerFence
+      }
+    ]);
+  });
+
+  it.each(['cancelled', 'replaced'])(
+    'discards a policy recheck when the original holder is %s',
+    async (change) => {
+      const ledger = new ScriptedApprovals();
+      const original = makeHold('run-p11s', 'sess-p11s');
+      const live = new Map([['sess-p11s', original]]);
+      const approvals = new BridgeApprovalService(live, { port: ledger });
+      const request = delegation();
+      const first = approvals.request(request);
+      const queued = approvals.request({
+        ...request,
+        callId: ToolCallId('queued'),
+        recheck: async () => {
+          if (change === 'cancelled') {
+            original.abort.abort();
+            return { kind: 'allow' };
+          }
+          const successor = makeHold('run-p11s', 'sess-p11s');
+          successor.ownership.writerFence = 'new-writer';
+          live.set('sess-p11s', successor);
+          return { kind: 'ask', approvalReason: 'operation-confirmation' };
+        }
+      });
+      await expect(first).resolves.toBe('allowed-once');
+      await expect(queued).resolves.toBe('cancelled');
+      expect(ledger.recorded).toHaveLength(1);
+    }
+  );
 
   it('races the wait against BOTH the caller signal and the hold-loss signal', async () => {
     port.nextRecord = { outcome: 'recorded', record: recordOf('pending') };

@@ -92,7 +92,6 @@ const model = createServer((req, res) => {
           );
         ensure(target, 'native button missing: ' + label);
         args = {
-          invocationId: newEntityId(),
           action: {
             kind: 'activate',
             target: {

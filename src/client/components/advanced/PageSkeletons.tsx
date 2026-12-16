@@ -40,7 +40,13 @@ const PageActionsHostContext = createContext<PageActionsHostValue | undefined>(u
  * page header without a way back shows no title row: its status and actions move to the page's
  * list toolbar, or else to its first panel header, or else stay at the top of the content.
  */
-export function PageActionsHost({ children }: { children: ReactNode }) {
+export function PageActionsHost({
+  children,
+  disabled = false
+}: {
+  children: ReactNode;
+  disabled?: boolean;
+}) {
   const [slots, setSlots] = useState<readonly ActionSlot[]>([]);
   const register = useCallback((slot: ActionSlot) => {
     setSlots((current) => [...current, slot]);
@@ -57,7 +63,7 @@ export function PageActionsHost({ children }: { children: ReactNode }) {
   );
   const value = useMemo(() => ({ target, register }), [target, register]);
   return (
-    <PageActionsHostContext.Provider value={value}>
+    <PageActionsHostContext.Provider value={disabled ? undefined : value}>
       <div className="keeco-page-actions-host">{children}</div>
     </PageActionsHostContext.Provider>
   );

@@ -3,6 +3,11 @@ import type { AgentRegistry } from '@keeco/harness/runtime/agent';
 import { assembleContextFor } from '@keeco/harness/runtime/agent';
 import type { SystemPrompt } from '@keeco/harness/runtime/context';
 import { SessionId } from '@keeco/harness/runtime/session';
+import { createReferenceAssembly } from '@keeco/agent-protocol';
+import {
+  nativeReferenceInstructions,
+  registerReferenceComposer
+} from '../packages/execution-plane/src/harness/context.js';
 import {
   nativeReferenceRequest,
   registerReferenceContributor,
@@ -50,6 +55,50 @@ async function fixture() {
 }
 
 describe('native reference retrieval isolation', () => {
+  it('selects only registered instruction text for the current live assembly and run', async () => {
+    const h = await fixture();
+    try {
+      const source = { id: 'preferences', version: '1' };
+      let key = 'known';
+      const dispose = registerReferenceComposer(
+        h.ctx,
+        {
+          async assembleReferences(request) {
+            return createReferenceAssembly(request, [{ ...source, content: key }]);
+          }
+        },
+        {
+          requestFor: h.requestFor,
+          instructions: {
+            name: 'test-format',
+            source,
+            choices: { known: 'fixed' },
+            select: (text) => text
+          }
+        }
+      );
+      const assemble = async () =>
+        (await h.prompt.assemble(assembleContextFor(h.first.agent))).contexts;
+      const first = await assemble();
+      expect(nativeReferenceInstructions(first, h.run.id)).toEqual({
+        name: 'test-format',
+        text: 'fixed'
+      });
+      expect(nativeReferenceInstructions(first, 'other-run')).toBeUndefined();
+      const replay = first.map((entry) => ({
+        ...entry,
+        evidence: structuredClone(entry.evidence)
+      }));
+      expect(nativeReferenceInstructions(replay, h.run.id)).toBeUndefined();
+      key = 'constructor';
+      expect(nativeReferenceInstructions(await assemble(), h.run.id)).toBeUndefined();
+      dispose();
+      expect(nativeReferenceInstructions(await assemble(), h.run.id)).toBeUndefined();
+    } finally {
+      await h.host.close();
+    }
+  });
+
   it('retrieves concurrently for the sealed Run and never serves another Run or an old reference', async () => {
     const h = await fixture();
     try {

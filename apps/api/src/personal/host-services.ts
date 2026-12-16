@@ -60,7 +60,7 @@ import {
   createNativeAgentCatalogPlugin,
   projectExternalActivity
 } from '@keeco/plugins/external-agents';
-import { applyNotificationsSchema } from '@keeco/local-schema';
+import { applyNotificationsSchema, applyResidentAgentsSchema } from '@keeco/local-schema';
 import { NotificationService, SqlNotificationStore } from '@keeco/plugins/notifications';
 import { createLocalProjectFoldersPlugin } from '@keeco/plugins/projects';
 import { openSqliteProjects } from '@keeco/plugins/sessions';
@@ -73,10 +73,17 @@ import process from 'node:process';
 import { type LocalActor } from '../app-core.js';
 import { readHostBundle } from '../builtin-bundles.js';
 import { DocumentHostAttachments } from '../document-attachments.js';
-import { sqliteResidentAgentStore } from '../resident-agent-store.js';
+import { residentAgentStore as createResidentAgentStore } from '../resident-agent-store.js';
 import { openLocalOwnerItems } from '../local-owner-items.js';
 import { mountLocalAsr } from '../local-asr.js';
 import { localModelGovernance } from '../local-data-models.js';
+import { registerLocalWebsocket } from '../local-websocket.js';
+import { readSessionToken } from '../session-auth.js';
+import {
+  registerRealtimeGateway,
+  MODEL_REALTIME_PATH,
+  MODEL_REALTIME_PROTOCOL
+} from '../gateway-realtime.js';
 import { localDirectoryAuthority } from '../local-directory-authority.js';
 import { createLocalPluginEngines } from '../local-plugin-engines.js';
 import { createLocalPerformanceReader } from '../local-performance.js';
@@ -361,12 +368,15 @@ export async function composeHostServices(d: IdentityScope) {
       plugin: createSpeechPlugin({ secrets })
     });
     const speechCatalog = d.runtime.context.personalLocalModelCatalog.catalog;
-    const speechModels = new CatalogSpeechModels({
-      ...(options.speechModelDial ? { dial: options.speechModelDial } : {}),
+    const modelOptions = {
       ...(await localModelGovernance(d.database)),
       store: speechCatalog,
       policy: new PersonalLocalModelAccessPolicy(speechCatalog, async (principal) => [principal]),
       credentials: new ProviderCredentialResolver(await secrets.box())
+    };
+    const speechModels = new CatalogSpeechModels({
+      ...modelOptions,
+      ...(options.speechModelDial ? { dial: options.speechModelDial } : {})
     });
     const ttsList = (actor: LocalActor) =>
       listTtsSpeechModels(
@@ -408,6 +418,25 @@ export async function composeHostServices(d: IdentityScope) {
       service: () => d.runtime.context.speech,
       cookieName: config.identity.cookieName,
       resolve: (token) => d.owners.resolve(token)
+    });
+    registerLocalWebsocket(app, MODEL_REALTIME_PATH, MODEL_REALTIME_PROTOCOL);
+    app.register(async (routes) => {
+      registerRealtimeGateway(routes, MODEL_REALTIME_PATH, {
+        ...modelOptions,
+        resolveActor: async (request) => {
+          const actor = request.localActor;
+          const token = readSessionToken(request.headers.cookie, config.identity.cookieName);
+          if (!request.headers.origin || !actor?.ownerId || !token) return null;
+          return {
+            tenantId: actor.tenantId,
+            userId: actor.userId,
+            authorizeModel: async () => {
+              if ((await d.owners.resolve(token))?.owner.ownerId !== actor.ownerId)
+                throw new Error('model_realtime_session_revoked');
+            }
+          };
+        }
+      });
     });
   }
   // P1 repair (A02 request 3, 2026-10-18): the one-shot legacy-plaintext
@@ -454,10 +483,11 @@ export async function composeHostServices(d: IdentityScope) {
   // Shared tool owners, account authorization, and harness execution all use
   // this SQLite owner. Only dependencies actually mounted here are advertised.
   const projects = await openSqliteProjects(d.database);
-  const residentAgentStore =
-    options.hostProfile === 'mobile' || options.admissionRuns !== true
-      ? null
-      : await sqliteResidentAgentStore(d.database);
+  const supportsResidents = options.hostProfile !== 'mobile' && options.admissionRuns === true;
+  if (supportsResidents) await applyResidentAgentsSchema(d.database);
+  const residentAgentStore = supportsResidents
+    ? createResidentAgentStore(sqliteEngine(d.database))
+    : null;
   const ownerItems = residentAgentStore ? await openLocalOwnerItems(d.database) : null;
   await d.runtime.composition.mountAll([
     {
@@ -796,23 +826,16 @@ export async function composeHostServices(d: IdentityScope) {
     // proven narration is exactly the one the next video will speak.
     if (ttsSpeechList && secrets)
       d.knowledgePlans.verifyNarration = async (actor, modelId, voice, signal) => {
-        const gateway = async () => {
-          // Admission, tracing and billing come from the same governance the
-          // other local model ports use; only the three narration needs are taken.
-          const { quotaGuard, traceSink, usageMeter } = await localModelGovernance(d.database);
-          return {
-            store: catalogServices.get()!.catalog,
-            credentials: new ProviderCredentialResolver(await secrets.box()),
-            principal: { tenantId: actor.tenantId, userId: actor.userId },
-            quotaGuard,
-            traceSink,
-            usageMeter
-          };
+        const options = {
+          ...(await localModelGovernance(d.database)),
+          store: catalogServices.get()!.catalog,
+          credentials: new ProviderCredentialResolver(await secrets.box()),
+          principal: { tenantId: actor.tenantId, userId: actor.userId }
         };
-        const resolved = await resolveGatewayTts(await gateway(), modelId);
+        const resolved = await resolveGatewayTts(options, modelId);
         if (!resolved) return { ok: false, reason: '所选语音模型不可用，请重新选择。' };
         // Prove the voice through whichever synthesizer the protocol declared.
-        const prove = async (options: Awaited<ReturnType<typeof gateway>>) =>
+        const prove = async () =>
           resolved.speechCues === 'word-timeline'
             ? gatewayTtsSynthesizeTimeline(
                 options,
@@ -833,7 +856,7 @@ export async function composeHostServices(d: IdentityScope) {
                 signal
               });
         try {
-          const audio = await prove(await gateway());
+          const audio = await prove();
           return audio.byteLength > 0
             ? { ok: true }
             : { ok: false, reason: '语音服务没有返回音频，请换个音色再试。' };

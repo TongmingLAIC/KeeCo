@@ -2,7 +2,7 @@ import { render, screen, cleanup } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { ManagementScopeContext } from '../shared/auth/ManagementScopeContext';
-import { useAdminRouteQuery } from './routing';
+import { useAdminRouteQuery } from '@keeco/shared/menu/consoleRoutes';
 
 afterEach(cleanup);
 

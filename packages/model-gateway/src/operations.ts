@@ -1,9 +1,23 @@
-import type { NativeModelCall, NativeModelRequest, NativeModelResult } from '@keeco/agent-protocol';
+import { sha256Hex } from '@keeco/contracts/sha256';
+import type {
+  ModelGenerateRequest,
+  NativeModelCall,
+  NativeModelRequest,
+  NativeModelResult
+} from '@keeco/agent-protocol';
+import {
+  connectionModelServiceRoute,
+  modelServiceBinding
+} from '@keeco/contracts/omniroute/model-service-setup';
+import { extensionContract } from '@keeco/model-adapters/providers/adapter-exchange';
+import { protocolAllowsProvider } from './resolver-core.js';
+import { syncModelServicePolicy } from './model-service-policy.js';
 import { newEntityId } from '@keeco/ids';
 import {
   applyOutputAllowance,
   DEFAULT_TIMEOUT_MS,
   executeNativeModel,
+  fetchAnthropicOutputCapacity,
   lookupProtocol,
   validateEmbeddingInput,
   validateEmbeddingResponse,
@@ -35,7 +49,11 @@ import {
   readModelContentPolicy,
   readPolicyResponse
 } from './model-content-policy.js';
-import { CatalogError } from './catalog/types.js';
+import {
+  CatalogError,
+  type ModelProviderTransportOptions,
+  type ProviderRecord
+} from './catalog/types.js';
 import {
   NativeRouteScheduler,
   nativeRouteCandidates,
@@ -45,20 +63,24 @@ import {
 } from './protocol-routing.js';
 import { observedOutputLimit } from './output-limits.js';
 import { readProviderMedia } from './media-read.js';
+import { providerTransports, scopedProviderFetch } from './provider-scope.js';
 
-export interface NativeModelCallDeps {
+export interface NativeModelCallDeps extends ModelProviderTransportOptions {
   /** Host-controlled per-attempt transport window. The caller signal can cancel earlier. */
   timeoutMs?: number;
   /** Trusted logical identity from a durable execution attempt, never a provider request field. */
   logicalRequestId?: string;
+  inferenceRetry?: ModelGenerateRequest['inferenceRetry'];
   scheduler?: NativeRouteScheduler;
   /** Structured generation can reuse a ceiling explicitly reported by this upstream. */
   reuseOutputLimits?: boolean;
+  /** Host opt-in for metadata on custom transports, independent of learned corrections. */
+  reuseProviderMetadata?: boolean;
   structuredGeneration?: boolean;
+  firstDeltaAt?: Partial<Record<'chunk' | 'text' | 'reasoning' | 'tool', number>>;
   store: ModelCatalogStore;
   policy: ModelAccessPolicy;
   credentials: ProviderCredentialResolver;
-  fetchImpl?: typeof fetch;
   /** Public uncredentialed media transport, separate from trusted private provider connections. */
   fetchMedia?: typeof fetch;
   graphs?: ProtocolRouteGraphReader;
@@ -79,6 +101,7 @@ export interface NativeModelCallDeps {
     request: NativeModelRequest,
     context: NativeAttemptContext
   ) => Promise<{
+    observeTransport?(send: typeof fetch): typeof fetch;
     beforeDispatch?(): Promise<void>;
     beforeSend?(): Promise<void>;
     onResponse?(upstreamRequestId: string): Promise<void>;
@@ -86,8 +109,23 @@ export interface NativeModelCallDeps {
   }>;
 }
 
+function registeredRoute(provider: ProviderRecord, protocol: string) {
+  if (
+    modelServiceBinding(provider)?.state === 'unavailable' ||
+    !protocolAllowsProvider(protocol, provider)
+  )
+    throw new CatalogError(
+      'model_route_unavailable',
+      503,
+      'The model service or protocol is no longer available'
+    );
+  return connectionModelServiceRoute(provider, protocol);
+}
+
 /** The same catalog/grant/credential authority as language dispatch, selected by operation. */
 export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCall {
+  const reuseMetadata =
+    deps.reuseProviderMetadata ?? (deps.fetchImpl && providerTransports.has(deps.fetchImpl));
   const scheduler = deps.scheduler ?? new NativeRouteScheduler();
   const graphs =
     deps.graphs ??
@@ -120,8 +158,17 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
     const principal = {
       tenantId: input.tenantId,
       userId: input.userId,
+      ...(input.serviceAccountId ? { serviceAccountId: input.serviceAccountId } : {}),
       ...(input.accountAuthentication ? { accountAuthentication: input.accountAuthentication } : {})
     };
+    const providerFetch = (provider: ProviderRecord, current: () => Promise<ProviderRecord>) =>
+      scopedProviderFetch(
+        deps.fetchForProvider?.(provider) ?? deps.fetchImpl,
+        deps.store,
+        principal,
+        provider,
+        current
+      );
     const selected = await resolveNativeBinding(
       deps.store,
       deps.policy,
@@ -154,19 +201,95 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
       );
       input = { ...input, request: { ...input.request, body } };
     }
+    await syncModelServicePolicy(deps.store, selected.provider.tenantId);
     const graph = await readProtocolRouteGraph(graphs, selected);
     const graphSnapshot = JSON.stringify(graph);
-    const candidates = scheduler.order(
+    const routes = scheduler.order(
       (await nativeRouteCandidates(deps.store, selected, input.request, graph)).filter(
-        (binding) => deps.acceptsRoute?.(binding) ?? true
+        (binding) =>
+          (!input.request.expectedModel ||
+            (binding.model.id === input.request.expectedModel.catalogId &&
+              binding.route.upstreamModelId === input.request.expectedModel.upstreamModelId)) &&
+          (protocol.id !== 'model.extension' ||
+            (binding.provider.id === selected.provider.id &&
+              binding.route.id === selected.route.id)) &&
+          (deps.acceptsRoute?.(binding) ?? true)
       ),
-      graph
+      graph,
+      { includeCooling: !!deps.inferenceRetry }
     );
+    // A provider's Retry-After applies to this generation, including alternative routes to it.
+    const providerReadyAt = deps.inferenceRetry?.providerReadyAt ?? new Map<string, number>();
+    const readyAt = (binding: AuthorizedNativeBinding) =>
+      Math.max(scheduler.readyAt(binding), providerReadyAt.get(binding.provider.id) ?? 0);
+    const untilNextRoute = () =>
+      Math.max(
+        0,
+        routes.reduce((earliest, binding) => Math.min(earliest, readyAt(binding)), Infinity) -
+          Date.now()
+      );
+    let candidates = routes.filter((binding) => readyAt(binding) <= Date.now());
+    if (!candidates.length)
+      throw new ProviderHttpError(
+        'provider_http_error',
+        503,
+        'Model routes are cooling down',
+        undefined,
+        undefined,
+        untilNextRoute()
+      );
+    if (protocol.id === 'model.extension') {
+      const body = input.request.body;
+      if (body instanceof FormData)
+        throw new ProviderHttpError(
+          'provider_unsupported_protocol',
+          400,
+          'Model operations require JSON'
+        );
+      const binding = candidates[0];
+      if (!binding)
+        throw new CatalogError('model_route_unavailable', 503, 'No authorized model operation');
+      await input.request.validateInput?.(input.request.signal);
+      const provider = await currentRouteProvider(binding);
+      await syncModelServicePolicy(deps.store, provider.tenantId, true);
+      const route = registeredRoute(provider, protocol.id);
+      if (!route?.adapter)
+        throw new CatalogError('model_route_unavailable', 503, 'Missing model operation adapter');
+      const expected = input.request.expectedModel;
+      if (
+        expected &&
+        (route.modelService.id !== expected.serviceId ||
+          route.modelService.endpoint !== expected.endpoint)
+      )
+        throw new CatalogError('model_route_unavailable', 503, 'Model service binding changed');
+      if (
+        body.describe === true &&
+        Object.keys(body).every((k) => k === 'model' || k === 'describe')
+      ) {
+        const response = Response.json({
+          serviceId: route.modelService.id,
+          endpoint: route.modelService.endpoint,
+          protocol: route.protocol,
+          operations: route.operations,
+          operationSchemas: route.operationSchemas
+        });
+        return {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+          body: response.body!
+        };
+      }
+      extensionContract(route, body);
+    }
     const logicalRequestId = deps.logicalRequestId ?? newEntityId();
-    const limit = Math.min(candidates.length, graph?.routing?.maxAttempts ?? 1);
+    const limit = graph?.routing?.maxAttempts ?? 1;
     let transmission = 0;
+    const claimRetry = () => {
+      input.request.signal?.throwIfAborted();
+      return transmission < 8 && (deps.inferenceRetry?.claim() ?? true);
+    };
     let correctedOutputLimit = false;
-    for (let attempt = 0; attempt < limit; attempt++) {
+    for (let attempt = 0; attempt < limit && attempt < candidates.length; attempt++) {
       const binding = candidates[attempt]!;
       input.request.signal?.throwIfAborted();
       const translatedRequest = translateProtocolRequest(
@@ -176,11 +299,10 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
       );
       const translated = translatedRequest !== input.request;
       let wire = translatedRequest;
-      const ceiling = deps.reuseOutputLimits
-        ? observedOutputLimit(deps.store, binding, principal)
-        : undefined;
+      let ceiling: ReturnType<typeof observedOutputLimit> | undefined;
+      let capacityProvider: ProviderRecord | undefined;
       const send = () =>
-        execute(binding, wire, translated, {
+        execute(binding, wire, translated, capacityProvider, {
           logicalRequestId,
           attemptId: newEntityId(),
           attempt: ++transmission,
@@ -196,21 +318,28 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
           let capacity = binding.model.maxOutputTokens;
           if (
             wire.protocol === 'anthropic.messages' &&
+            !registeredRoute(binding.provider, wire.protocol)?.adapter &&
             wire.body.max_tokens === undefined &&
             capacity === null
           ) {
             await input.request.validateInput?.(wire.signal);
             const provider = await currentRouteProvider(binding);
-            capacity = await resolveAnthropicRequestLimit(
-              {
-                baseUrl: provider.baseUrl,
-                model: binding.route.upstreamModelId,
-                apiKey: deps.credentials.resolve(provider),
-                timeoutMs: deps.timeoutMs ?? DEFAULT_TIMEOUT_MS
-              },
-              wire.signal,
-              deps.fetchImpl
-            );
+            const lookup = (read: typeof fetchAnthropicOutputCapacity) =>
+              read(
+                {
+                  baseUrl: provider.baseUrl,
+                  model: binding.route.upstreamModelId,
+                  apiKey: deps.credentials.resolve(provider),
+                  timeoutMs: deps.timeoutMs ?? DEFAULT_TIMEOUT_MS
+                },
+                wire.signal,
+                providerFetch(provider, () => currentRouteProvider(binding))
+              );
+            if (reuseMetadata) {
+              capacityProvider = provider;
+              ceiling = observedOutputLimit(deps.store, { ...binding, provider }, principal);
+              capacity = await ceiling.defaultCapacity(() => lookup(fetchAnthropicOutputCapacity));
+            } else capacity = await lookup(resolveAnthropicRequestLimit);
           }
           wire = {
             ...wire,
@@ -220,7 +349,12 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
             })
           };
         }
-        wire = ceiling?.apply(wire) ?? wire;
+        if (deps.reuseOutputLimits && !ceiling) {
+          ceiling = observedOutputLimit(deps.store, binding, principal);
+          const limited = ceiling.apply(wire);
+          if (limited !== wire) capacityProvider = binding.provider;
+          wire = limited;
+        }
         try {
           return await send();
         } catch (error) {
@@ -233,14 +367,12 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
               routeWire(binding.provider, wire.protocol),
               binding.route.upstreamModelId
             ) &&
-            transmission < 8
+            claimRetry()
           )
             return await send();
           // Only a pre-inference field rejection is safe to replay on this same route.
           const body = wire.body;
           if (
-            correctedOutputLimit ||
-            transmission >= 8 ||
             !(error instanceof ProviderOutputLimitError) ||
             !['openai.chat', 'ark.chat', 'anthropic.messages'].includes(wire.protocol) ||
             body instanceof FormData ||
@@ -248,7 +380,12 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
             error.maximum >= body.max_tokens
           )
             throw error;
+          if (reuseMetadata && wire.protocol === 'anthropic.messages')
+            ceiling ??= observedOutputLimit(deps.store, binding, principal);
+          ceiling?.reject(error.maximum);
+          if (correctedOutputLimit || !claimRetry()) throw error;
           correctedOutputLimit = true;
+          capacityProvider ??= binding.provider;
           wire = { ...wire, body: { ...body, max_tokens: error.maximum } };
           const result = await send();
           ceiling?.remember(error.maximum);
@@ -258,11 +395,32 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
         if (
           !(error instanceof ProviderHttpError) ||
           error.code !== 'provider_http_error' ||
+          error.usage !== undefined ||
+          error.retryable === false ||
           !(graph?.routing?.retryStatuses ?? []).includes(error.status as 429 | 503)
         )
           throw error;
         scheduler.reject(binding, graph?.routing?.cooldownMs ?? 30_000);
-        if (attempt + 1 >= limit || transmission >= 8) throw error;
+        if (error.retryAfterMs) {
+          providerReadyAt.set(binding.provider.id, Date.now() + error.retryAfterMs);
+          candidates = candidates.filter(
+            (route, i) => i <= attempt || route.provider.id !== binding.provider.id
+          );
+        }
+        if (attempt + 1 >= limit || attempt + 1 >= candidates.length) {
+          const delay = untilNextRoute();
+          if (deps.inferenceRetry && delay !== (error.retryAfterMs ?? 0))
+            throw new ProviderHttpError(
+              error.code,
+              error.status,
+              error.message,
+              undefined,
+              undefined,
+              delay
+            );
+          throw error;
+        }
+        if (!claimRetry()) throw error;
       }
     }
     throw new CatalogError('model_route_unavailable', 503, 'No route is available');
@@ -291,6 +449,7 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
       binding: AuthorizedNativeBinding,
       wireRequest: NativeModelRequest,
       translated: boolean,
+      capacityProvider: ProviderRecord | undefined,
       context: NativeAttemptContext
     ): Promise<NativeModelResult> {
       let contentPolicy = await readModelContentPolicy(deps.store, binding.model.tenantId);
@@ -315,7 +474,20 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
         (id) => deps.store.getProvider(binding.provider.tenantId, id),
         binding
       );
+      if (
+        capacityProvider &&
+        (provider.updatedAt.getTime() !== capacityProvider.updatedAt.getTime() ||
+          provider.credentialRef !== capacityProvider.credentialRef)
+      )
+        throw new CatalogError(
+          'model_revision_drift',
+          409,
+          'Provider changed during capacity lookup'
+        );
+      const registered = registeredRoute(provider, binding.route.protocol);
+      const adapterRoute = registered?.adapter ? registered : undefined;
       const apiKey = deps.credentials.resolve(provider);
+      wireRequest.signal?.throwIfAborted();
       const started = await deps.onStart?.(binding, principal, wireRequest, context);
       const lifecycle = started
         ? {
@@ -334,12 +506,46 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
       deps.onAttempt?.();
       const validate = async () => {
         const current = await currentRouteProvider(binding);
+        if (adapterRoute) await syncModelServicePolicy(deps.store, provider.tenantId, true);
+        const live = registeredRoute(current, binding.route.protocol);
+        if (
+          live?.adapter?.digest !== adapterRoute?.adapter?.digest ||
+          (adapterRoute &&
+            (current.modelService?.digest !== provider.modelService?.digest ||
+              live?.modelService.id !== adapterRoute.modelService.id ||
+              live.modelService.endpoint !== adapterRoute.modelService.endpoint))
+        )
+          throw new CatalogError(
+            'model_revision_drift',
+            409,
+            'Model adapter changed before dispatch'
+          );
         if (current.credentialRef !== provider.credentialRef)
           throw new Error('provider_credential_changed');
+        return current;
+      };
+      const validateSend = async () => {
+        await input.request.validateInput?.(input.request.signal);
+        await inspectInput();
+        return validate();
       };
       let receipt: NativeReceipt | undefined;
+      const send = providerFetch(provider, validateSend);
+      const fetchImpl =
+        send && lifecycle?.observeTransport ? lifecycle.observeTransport(send) : send;
       let result = await executeNativeModel({
-        ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+        ...(adapterRoute && {
+          adapterRoute,
+          ...(adapterRoute.adapter?.clientId && {
+            clientId: sha256Hex(
+              JSON.stringify([provider.id, principal.accountAuthentication?.accountId])
+            ).slice(0, 32)
+          }),
+          beforePoll: async () => {
+            await validateSend();
+          }
+        }),
+        ...(fetchImpl ? { fetchImpl } : {}),
         ...(deps.wireOptions ? { wireOptions: deps.wireOptions } : {}),
         binding: {
           protocol: binding.route.protocol,
@@ -371,9 +577,7 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
         },
         beforeSend: async () => {
           await lifecycle?.beforeSend?.();
-          await input.request.validateInput?.(input.request.signal);
-          await inspectInput();
-          await validate();
+          await validateSend();
         },
         onResponse: async (upstreamRequestId) => {
           await lifecycle?.onResponse?.(upstreamRequestId);

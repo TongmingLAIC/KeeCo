@@ -49,7 +49,7 @@ export function SkillProfileEditor({ skill }: { skill: TenantSkillView }) {
       </Button>
       <Modal
         open={open}
-        title={en ? 'Asset information' : interfaceCopy('资产信息')}
+        title={en ? 'Edit skill details' : interfaceCopy('编辑技能资料')}
         overlaySize="standard"
         confirmLoading={update.isPending}
         onOk={() => void save()}
@@ -58,7 +58,10 @@ export function SkillProfileEditor({ skill }: { skill: TenantSkillView }) {
         }}
       >
         <Form form={form} layout="vertical" disabled={update.isPending}>
-          <AssetLocalizationFields placeholderName={localizedAsset(skill, i18n.language).name} />
+          <AssetLocalizationFields
+            placeholderName={localizedAsset(skill, i18n.language).name}
+            translationLabel={en ? 'Translations' : interfaceCopy('多语言名称与描述')}
+          />
         </Form>
       </Modal>
     </>

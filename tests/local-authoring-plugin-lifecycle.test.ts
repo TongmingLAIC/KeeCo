@@ -113,7 +113,7 @@ it('generates and publishes reviewed session candidates in one KeeCo-Creation pl
         key: 'keeco-creation',
         platformState: 'active',
         runtimeControl: { key: 'keeco.creation', revision: 0, active: true, status: 'enabled' },
-        name: { 'zh-CN': 'KeeCo 创作', en: 'KeeCo Creator' }
+        name: { 'zh-CN': 'KeeCo 创作', en: 'KeeCo-Creation' }
       })
     );
     expect(

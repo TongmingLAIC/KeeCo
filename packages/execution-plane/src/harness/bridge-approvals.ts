@@ -1,0 +1,515 @@
+import { automationCreatorTools } from '@keeco/automation/creator';
+import { toolReviewApprovalPrefix, type NativeToolPreparationReference } from '@keeco/contracts';
+import { sha256Hex } from '@keeco/contracts/sha256';
+import {
+  reviewToolExecution,
+  sealModelDispatchInput,
+  type CallCorrelationRecord,
+  type RunToolApprovalPort,
+  type SessionOwnershipRecord
+} from '@keeco/harness';
+import type { Agent } from '@keeco/harness/runtime/agent';
+import {
+  validateJsonSchemaValue,
+  type ApprovalOutcome,
+  type ApprovalService,
+  type PreToolDecision
+} from '@keeco/harness/runtime/tools';
+import {
+  applicationDeclarationOf,
+  rememberApplicationDeclaration
+} from '../application-permission-port.js';
+import type { RunToolApprovalPolicy } from './approval-core.js';
+
+export interface BridgeApprovals {
+  readonly port: RunToolApprovalPort;
+  readonly policy?: RunToolApprovalPolicy;
+  /**
+   * The durable approval upper bound for one ask (default 10 minutes): the
+   * row's expires_at, evaluated against the database clock — it survives
+   * holder restarts, unlike any in-process timer.
+   */
+  readonly timeoutMs?: number;
+}
+
+const DEFAULT_APPROVAL_TIMEOUT_MS = 10 * 60_000;
+
+/** A live view of the original claim. A later holder cannot authorize this call. */
+interface ApprovalHold {
+  readonly ownership: Pick<
+    SessionOwnershipRecord,
+    'runId' | 'tenantId' | 'runtimeSessionId' | 'writerFence'
+  >;
+  readonly abort: Pick<AbortController, 'signal'>;
+  readonly lost: { readonly reason: string } | null;
+  readonly singleApprovalCapability?: string;
+  readonly executionSeal?: Pick<NativeToolPreparationReference, 'generation' | 'bindingDigest'>;
+  readonly toolRecovery?:
+    { readonly call?: Pick<CallCorrelationRecord, 'callId' | 'receipt'> } | undefined;
+}
+
+export class BridgeApprovalService implements ApprovalService {
+  private readonly pendingDelegations = new Map<string, Promise<ApprovalOutcome>>();
+
+  private readonly pendingCards = new WeakMap<ApprovalHold, Promise<Set<string>>>();
+
+  constructor(
+    private readonly holds: Pick<ReadonlyMap<string, ApprovalHold>, 'get'>,
+    private readonly approvals: BridgeApprovals
+  ) {}
+
+  async check(
+    exec: Parameters<NonNullable<ApprovalService['check']>>[0],
+    facts: Parameters<NonNullable<ApprovalService['check']>>[1],
+    mandatoryReason?: string
+  ): Promise<PreToolDecision> {
+    const hold = exec.agent ? this.holds.get(String(exec.agent.id)) : undefined;
+    if (!hold || hold.lost) return { kind: 'deny', reason: 'approval_run_context_required' };
+    if (!facts) return { kind: 'deny', reason: 'native_tool_pin_required' };
+    // Recovery consumes a proven receipt; the around-dispatch boundary uses
+    // replayOnly and cannot execute a body on this path.
+    const recovered = hold.toolRecovery?.call;
+    if (recovered?.callId === `tool:${exec.callId}` && recovered.receipt) return { kind: 'allow' };
+    if (!this.approvals.policy) return { kind: 'deny', reason: 'approval_policy_unavailable' };
+    const args = exec.arguments;
+    if (!args || typeof args !== 'object' || Array.isArray(args))
+      return { kind: 'deny', reason: 'approval_arguments_invalid' };
+    if (exec.name.startsWith('automation.')) {
+      // A person must never be asked to approve arguments that the pinned
+      // contract or the actual Creator will reject after approval.
+      const declaration = automationCreatorTools.find((tool) => tool.id === exec.name);
+      const schemaErrors = validateJsonSchemaValue(facts.parameters, args, '');
+      const parsed = declaration?.schema.safeParse(args);
+      const semanticErrors =
+        parsed && !parsed.success
+          ? parsed.error.issues.map(
+              (issue) => `${issue.path.join('.') || '参数'}: ${issue.message}`
+            )
+          : [];
+      const errors = [...new Set([...schemaErrors, ...semanticErrors])];
+      if (errors.length)
+        return {
+          kind: 'deny',
+          reason: `自动化参数不完整或无效，请修改后重试：${errors.slice(0, 8).join('；')}`,
+          info: { name: 'AutomationInputError', code: 'AUTOMATION_INPUT_INVALID' }
+        };
+    }
+    if (exec.name === 'automation.create' && exec.agent) {
+      const prior = automationOutcomeSinceUserInput(
+        exec.agent,
+        exec.name,
+        exec.callId,
+        args,
+        'succeeded'
+      );
+      if (prior) {
+        const existing = await this.approvals.port.listApprovals(hold.ownership.runId);
+        if (exec.signal.aborted || hold.abort.signal.aborted || hold.lost)
+          return { kind: 'cancel' };
+        if (!existing.some((record) => record.callId === String(exec.callId))) {
+          return prior === 'match'
+            ? {
+                kind: 'deny',
+                reason: '该自动化已创建；如需再次创建，请明确提出。',
+                info: { name: 'AutomationDuplicateError', code: 'AUTOMATION_DUPLICATE_CREATE' }
+              }
+            : {
+                kind: 'deny',
+                reason: '无法核验此前的创建记录，请检查任务列表后重新提出。',
+                info: {
+                  name: 'AutomationHistoryError',
+                  code: 'AUTOMATION_CREATE_HISTORY_UNREADABLE'
+                }
+              };
+        }
+      }
+    }
+    const preparation = hold.executionSeal
+      ? {
+          kind: 'native-tool-preparation' as const,
+          runId: hold.ownership.runId,
+          runtimeSessionId: hold.ownership.runtimeSessionId,
+          writerFence: hold.ownership.writerFence,
+          callId: `tool:${exec.callId}`,
+          ...hold.executionSeal
+        }
+      : undefined;
+    const signal = AbortSignal.any([exec.signal, hold.abort.signal]);
+    const policyInput: Parameters<RunToolApprovalPolicy>[0] = {
+      ...(preparation ? { preparation } : {}),
+      mandatoryReason,
+      runId: hold.ownership.runId,
+      tenantId: hold.ownership.tenantId,
+      callId: String(exec.callId),
+      toolName: exec.name,
+      toolArguments: args as Record<string, unknown>,
+      toolSchema: facts.parameters,
+      ...(facts.executionPin?.operation !== undefined
+        ? { toolOperation: facts.executionPin.operation }
+        : {}),
+      ...(facts.executionPin ? { capabilityId: facts.executionPin.capability } : {}),
+      arguments: {
+        ...args,
+        ...(facts.executionPin?.operation !== undefined
+          ? { operation: facts.executionPin.operation }
+          : {})
+      },
+      sideEffect: facts.sideEffect,
+      signal
+    };
+    const agent = exec.agent;
+    if (agent?.ctx.get('decision')) {
+      policyInput.review = async ({ facts: evidence, authorityDigest, approvalRevision }) => {
+        const reviewed = await reviewToolExecution(
+          agent,
+          {
+            callId: String(exec.callId),
+            authorityDigest,
+            approvalRevision,
+            facts: evidence
+          },
+          signal
+        );
+        signal.throwIfAborted();
+        if (hold.lost) return { choice: 'deny', reason: '执行权已失效。' };
+        if (reviewed.choice !== 'allow' || !reviewed.decisionId) return reviewed;
+        const argumentsJson = JSON.stringify(args);
+        const saved = await this.approvals.port.recordPendingApproval({
+          runId: hold.ownership.runId,
+          runtimeSessionId: hold.ownership.runtimeSessionId,
+          callId: String(exec.callId),
+          toolName: exec.name,
+          argumentsDigest: sha256Hex(argumentsJson),
+          argumentsJson,
+          reason: 'operation-confirmation',
+          explanation: reviewed.reason,
+          policyRevision: approvalRevision,
+          reviewedDecision: { id: reviewed.decisionId, authorityDigest },
+          writerFence: hold.ownership.writerFence,
+          expiresAt: new Date(Date.now() + DEFAULT_APPROVAL_TIMEOUT_MS)
+        });
+        signal.throwIfAborted();
+        if (saved.outcome === 'refused' || saved.record.status === 'rejected')
+          return { choice: 'deny', reason: '本次调用的确认记录已拒绝或不再匹配。' };
+        if (
+          saved.record.status !== 'approved' ||
+          (saved.record.decidedBy?.startsWith('policy:') &&
+            saved.record.decidedBy !==
+              toolReviewApprovalPrefix(approvalRevision, authorityDigest) + reviewed.decisionId)
+        )
+          return { choice: 'ask', reason: '执行策略已变化，请确认本次操作。' };
+        return reviewed;
+      };
+    }
+    const decision = await this.approvals.policy(policyInput);
+    const declaration = preparation && applicationDeclarationOf(preparation);
+    if (declaration) rememberApplicationDeclaration(exec, declaration);
+    if (decision.kind === 'allow' && decision.approvalRevision !== undefined)
+      await this.releaseSupersededAsk(
+        hold,
+        String(exec.callId),
+        sha256Hex(JSON.stringify(args)),
+        decision.approvalRevision
+      );
+    return decision;
+  }
+
+  /**
+   * A pending card that only a former decision raised is closed when the live policy allows
+   * the same call again. The waiting loop does this every 500 ms while someone waits; this
+   * also covers cards nobody is waiting on, such as after a restart.
+   */
+  private async releaseSupersededAsk(
+    hold: ApprovalHold,
+    callId: string,
+    requestDigest: string,
+    revision: number
+  ) {
+    const runId = hold.ownership.runId;
+    try {
+      let pending = this.pendingCards.get(hold);
+      if (!pending) {
+        pending = this.approvals.port
+          .listApprovals(runId)
+          .then(
+            (rows) =>
+              new Set(rows.filter((row) => row.status === 'pending').map((row) => row.callId))
+          );
+        this.pendingCards.set(hold, pending);
+      }
+      // One attempt per card and holder: a refusal or a failure leaves it to a person.
+      if (!(await pending).delete(callId)) return;
+      await this.approvals.port.decideApproval({
+        runId,
+        callId,
+        decision: 'approved',
+        requestDigest,
+        decidedBy: `policy:recheck:${revision}`,
+        now: new Date()
+      });
+    } catch {
+      // The live verdict stands either way.
+    }
+  }
+
+  async request(input: Parameters<ApprovalService['request']>[0]): Promise<ApprovalOutcome> {
+    const hold = this.holds.get(String(input.agent.id));
+    if (input.approvalReason !== 'delegation-required' || !hold || !input.recheck)
+      return this.requestOne(input);
+    const key = JSON.stringify([hold.ownership.runId, input.delegationKey ?? input.toolName]);
+    const previous = this.pendingDelegations.get(key);
+    if (previous) {
+      const signal = AbortSignal.any([input.signal, hold.abort.signal]);
+      if (signal.aborted) return 'cancelled';
+      let abort!: () => void;
+      const cancelled = new Promise<ApprovalOutcome>((resolve) => {
+        abort = () => resolve('cancelled');
+        signal.addEventListener('abort', abort, { once: true });
+      });
+      try {
+        await Promise.race([previous, cancelled]);
+      } finally {
+        signal.removeEventListener('abort', abort);
+      }
+      if (signal.aborted) return 'cancelled';
+      // Waiting serializes requests. A different call's answer cannot decide this one.
+      const current = await input.recheck();
+      if (signal.aborted || hold.lost || this.holds.get(String(input.agent.id)) !== hold)
+        return 'cancelled';
+      if (current?.kind === 'allow') return 'allowed-by-policy';
+      if (current?.kind !== 'ask') return 'unavailable';
+      // Use the newly evaluated ask. The other call may have supplied the
+      // delegation while a different confirmation is still due for this call.
+      return this.request({
+        agent: input.agent,
+        toolName: input.toolName,
+        callId: input.callId,
+        arguments: input.arguments,
+        signal: input.signal,
+        recheck: input.recheck,
+        ...(current.reason ? { reason: current.reason } : {}),
+        ...(current.displayReason ? { displayReason: current.displayReason } : {}),
+        ...(current.delegationKey ? { delegationKey: current.delegationKey } : {}),
+        ...(current.approvalReason ? { approvalReason: current.approvalReason } : {}),
+        ...(!current.requiresAuthorization &&
+        current.approvalReason === 'operation-confirmation' &&
+        current.approvalRevision !== undefined
+          ? {
+              policyRevision: current.approvalRevision,
+              policySideEffect: input.policySideEffect ?? ('external-unknown' as const)
+            }
+          : {})
+      });
+    }
+    const work = this.requestOne(input).finally(() => {
+      if (this.pendingDelegations.get(key) === work) this.pendingDelegations.delete(key);
+    });
+    this.pendingDelegations.set(key, work);
+    return work;
+  }
+
+  private async requestOne(
+    input: Parameters<ApprovalService['request']>[0]
+  ): Promise<ApprovalOutcome> {
+    const hold = this.holds.get(String(input.agent.id));
+    if (!hold || hold.lost) return 'unavailable';
+    if (input.signal.aborted || hold.abort.signal.aborted) return 'cancelled';
+    if (
+      input.toolName.startsWith('automation.') &&
+      !automationApprovalIdentity(input.toolName, input.arguments)
+    )
+      return 'unavailable';
+    // A model can issue a new call ID after a person rejected the same
+    // automation request. Do not show the same approval again until a new
+    // user message arrives. Existing call IDs still replay their own durable
+    // decision, including the crash-recovery and stale-digest paths below.
+    if (
+      automationOutcomeSinceUserInput(
+        input.agent,
+        input.toolName,
+        input.callId,
+        input.arguments,
+        'rejected'
+      )
+    ) {
+      const existing = await this.approvals.port.listApprovals(hold.ownership.runId);
+      if (input.signal.aborted || hold.abort.signal.aborted || hold.lost) return 'cancelled';
+      if (!existing.some((record) => record.callId === String(input.callId))) return 'rejected';
+    }
+    // One (run, call) names one ask forever: the digest is over the lossless
+    // arguments snapshot the tool registry already froze, so a re-execution
+    // of the same dispatch derives the same digest and resumes/replays the
+    // same row, while changed arguments refuse (stale-ask guard).
+    const argumentsJson = input.arguments === undefined ? null : JSON.stringify(input.arguments);
+    const argumentsDigest = sha256Hex(argumentsJson ?? 'null');
+    const recorded = await this.approvals.port.recordPendingApproval({
+      ...(hold.singleApprovalCapability === input.toolName ? { oncePerRun: true as const } : {}),
+      runId: hold.ownership.runId,
+      runtimeSessionId: hold.ownership.runtimeSessionId,
+      callId: input.callId,
+      toolName: input.toolName,
+      argumentsDigest,
+      argumentsJson,
+      reason: input.approvalReason ?? input.reason ?? null,
+      explanation: input.reason ?? null,
+      ...(input.policyRevision !== undefined
+        ? { policyRevision: input.policyRevision, policySideEffect: input.policySideEffect }
+        : {}),
+      writerFence: hold.ownership.writerFence,
+      expiresAt: new Date(Date.now() + (this.approvals.timeoutMs ?? DEFAULT_APPROVAL_TIMEOUT_MS))
+    });
+    if (input.signal.aborted || hold.abort.signal.aborted || hold.lost) return 'cancelled';
+    if (recorded.outcome === 'refused') {
+      return recorded.reason === 'selection-already-used' ? 'rejected' : 'unavailable';
+    }
+    if (recorded.outcome === 'replay') {
+      // The crash-window decision: a decided row applies verbatim to this
+      // re-execution — the human verdict survives the holder that asked.
+      const status = recorded.record.status;
+      if (status === 'approved') {
+        return recorded.record.decidedBy?.startsWith('policy:')
+          ? 'allowed-by-policy'
+          : 'allowed-once';
+      }
+      if (status === 'rejected')
+        return recorded.record.decidedBy?.startsWith('policy:denied:') ? 'unavailable' : 'rejected';
+      if (status === 'cancelled' && recorded.record.decidedBy === 'expired') return 'expired';
+      return 'cancelled';
+    }
+    // recorded | resumed: the pending ask stands — wait for the decision.
+    // Both the caller's turn signal and the hold's loss abort the wait: a
+    // lost hold hands the ask to the next holder's re-execution (its row is
+    // still decidable — that IS the continue semantic); a cancelled turn
+    // settles the ask as cancelled.
+    const waiter = new AbortController();
+    const abortFromCaller = (): void => waiter.abort();
+    const abortFromHold = (): void => waiter.abort();
+    input.signal.addEventListener('abort', abortFromCaller, { once: true });
+    hold.abort.signal.addEventListener('abort', abortFromHold, { once: true });
+    if (input.signal.aborted || hold.abort.signal.aborted) waiter.abort();
+    let decision: Awaited<ReturnType<RunToolApprovalPort['awaitApproval']>>;
+    // Re-evaluate the host authority, including delegation gaps, while waiting.
+    // This also observes grants saved from another window/process. Mandatory
+    // confirmations keep returning ask and can never be approved by this path.
+    let refreshing = false;
+    let policyRejected = false;
+    const refresh = async () => {
+      if (!input.recheck || refreshing || waiter.signal.aborted) return;
+      refreshing = true;
+      try {
+        const current = await input.recheck();
+        if (current?.kind === 'deny' && !waiter.signal.aborted) {
+          const rejected = await this.approvals.port.decideApproval({
+            runId: hold.ownership.runId,
+            callId: input.callId,
+            decision: 'rejected',
+            requestDigest: argumentsDigest,
+            decidedBy: 'policy:denied:' + (current.info?.code ?? 'authorization'),
+            now: new Date()
+          });
+          policyRejected = rejected.outcome === 'decided';
+        }
+        if (current?.kind === 'allow' && !waiter.signal.aborted)
+          await this.approvals.port.decideApproval({
+            runId: hold.ownership.runId,
+            callId: input.callId,
+            decision: 'approved',
+            requestDigest: argumentsDigest,
+            decidedBy: `policy:recheck:${current.approvalRevision ?? 0}`,
+            now: new Date()
+          });
+      } catch {
+        /* A failed check never grants execution; the pending decision remains. */
+      } finally {
+        refreshing = false;
+      }
+    };
+    const refreshTimer = input.recheck
+      ? setInterval(() => {
+          void refresh();
+        }, 500)
+      : undefined;
+    try {
+      decision = await this.approvals.port.awaitApproval(
+        hold.ownership.runId,
+        input.callId,
+        waiter.signal
+      );
+    } finally {
+      if (refreshTimer) clearInterval(refreshTimer);
+      input.signal.removeEventListener('abort', abortFromCaller);
+      hold.abort.signal.removeEventListener('abort', abortFromHold);
+    }
+    if (input.signal.aborted || hold.abort.signal.aborted || hold.lost) return 'cancelled';
+    if (decision === 'approved-by-policy') return 'allowed-by-policy';
+    if (decision === 'approved') return 'allowed-once';
+    if (decision === 'rejected') return policyRejected ? 'unavailable' : 'rejected';
+    if (decision === 'expired') return 'expired';
+    // Cancellation and expiry both deny, but keep their distinct recovery guidance.
+    return 'cancelled';
+  }
+}
+
+/** A stable comparison, scoped to automation and the defaults of its create contract. */
+function automationApprovalIdentity(tool: string, args: unknown): string | null {
+  if (!tool.startsWith('automation.') || !args || typeof args !== 'object' || Array.isArray(args))
+    return null;
+  let normalized = args as Record<string, unknown>;
+  const task = normalized['task'];
+  if (
+    tool === 'automation.create' &&
+    task &&
+    typeof task === 'object' &&
+    !Array.isArray(task) &&
+    (task as Record<string, unknown>)['unattendedResearch'] === false
+  ) {
+    const { unattendedResearch: _default, ...rest } = task as Record<string, unknown>;
+    normalized = { ...normalized, task: rest };
+  }
+  try {
+    return sealModelDispatchInput({ tool, arguments: normalized }).requestDigest;
+  } catch {
+    return null;
+  }
+}
+
+function automationOutcomeSinceUserInput(
+  agent: Agent,
+  tool: string,
+  currentCallId: string,
+  args: unknown,
+  outcome: 'rejected' | 'succeeded'
+): 'match' | 'unreadable' | null {
+  const identity = automationApprovalIdentity(tool, args);
+  if (!identity || !agent.session) return null;
+  const events = agent.session.workingEvents();
+  const lastUser = events.findLastIndex(
+    (event) => event.type === 'user/message' && event.data.source.kind === 'user'
+  );
+  const calls = new Map<string, string | null>();
+  for (const event of events.slice(lastUser + 1)) {
+    if (event.type === 'tool/call' && event.data.name === tool) {
+      try {
+        calls.set(
+          String(event.data.callId),
+          automationApprovalIdentity(tool, JSON.parse(event.data.arguments))
+        );
+      } catch {
+        // An unreadable declaration cannot establish whether the action differs.
+        calls.set(String(event.data.callId), null);
+      }
+    } else if (
+      event.type === 'tool/result' &&
+      (outcome === 'rejected'
+        ? event.data.error?.code === 'TOOL_APPROVAL_REJECTED'
+        : event.data.message.isError !== true) &&
+      String(event.data.message.toolCallId) !== String(currentCallId) &&
+      calls.has(String(event.data.message.toolCallId)) &&
+      (calls.get(String(event.data.message.toolCallId)) === null ||
+        calls.get(String(event.data.message.toolCallId)) === identity)
+    ) {
+      return calls.get(String(event.data.message.toolCallId)) === null ? 'unreadable' : 'match';
+    }
+  }
+  return null;
+}

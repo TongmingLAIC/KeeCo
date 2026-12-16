@@ -12,7 +12,7 @@ import {
 import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
 import { LoadFailureScope } from '@keeco/components/basic/LoadFailure';
 import { enUS, zhCN } from '@keeco/components/basic/locales';
-import { ProConfigProvider } from '@keeco/components/advanced/ProControls';
+import { ProConfigProvider } from '@keeco/components/advanced/ProConfigProvider';
 import { AuthChallengeProvider } from '@keeco/components/advanced/auth/AuthChallenge';
 import { languageOptions, type LanguageCode } from '@keeco/shared/domain/i18n';
 import {
@@ -45,7 +45,8 @@ import {
 } from '@keeco/components/basic';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Outlet, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { RouteRecoveryOutlet } from '@keeco/components/basic/RouteErrorBoundary';
 import { readHostBridge } from '../shared/host/hostBridge';
 import { useLocalResourceSync } from './desktop/useLocalResourceSync';
 import { useMobileForm } from '../shared/hooks/useMobileForm';
@@ -53,7 +54,7 @@ import { useMobileViewport } from '../shared/hooks/useMobileViewport';
 import ModelSetupGuide from './onboarding/ModelSetupGuide';
 import { NativeBrowserPool } from './session/NativeBrowserPool';
 import SessionCommandCatalog from './session/SessionCommandCatalog';
-import { StartupScreen } from './StartupScreen';
+import { StartupScreen, useStartupNavigation } from './StartupScreen';
 import { createAppChromeStyle, resolveAppThemePalette } from './siteConfig';
 import { AppSitePreferencesContext } from './sitePreferences';
 import { isLocalOwner } from '@keeco/shared/auth/subject';
@@ -135,6 +136,7 @@ export default function AppRoot() {
   const { user } = useAuth();
   useLocalResourceSync(isLocalOwner(user) ? user.ownerId : undefined);
   const [desktopConnectionOrigin, setDesktopConnectionOrigin] = useState<string>();
+  useStartupNavigation(useLocation().key, !!desktopConnectionOrigin);
   useTodoNotificationNavigation();
   useEffect(
     () =>
@@ -308,7 +310,7 @@ export default function AppRoot() {
                 </LoadFailureScope>
                 <Suspense fallback={<StartupScreen />}>
                   <SessionCommandCatalog>
-                    <Outlet />
+                    <RouteRecoveryOutlet />
                   </SessionCommandCatalog>
                 </Suspense>
                 <NativeBrowserPool />

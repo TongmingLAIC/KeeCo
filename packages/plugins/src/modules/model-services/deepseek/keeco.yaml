@@ -1,20 +1,36 @@
 apiVersion: keeco.dev/v1alpha1
 kind: Model
-metadata:
-  namespace: keeco
-  name: deepseek
-  version: 0.1.0
-  title: 'DeepSeek'
+metadata: { namespace: keeco, name: deepseek, version: 0.2.0, title: 'DeepSeek' }
 spec:
   presentation: { featured: true }
   credentials:
     api-key: { label: API Key, secret: true }
   endpoints:
     deepseek:
-      title: 'DeepSeek'
-      baseUrl: https://api.deepseek.com
-      aliases: [https://api.deepseek.com/v1]
-      credentialOptions: [api-key]
+      {
+        title: 'DeepSeek',
+        baseUrl: https://api.deepseek.com,
+        aliases: [https://api.deepseek.com/v1],
+        credentialOptions: [api-key]
+      }
+    anthropic:
+      {
+        title: DeepSeek · Anthropic,
+        baseUrl: https://api.deepseek.com/anthropic/v1,
+        credentialOptions: [api-key]
+      }
+    tools:
+      {
+        title: DeepSeek · 语音、OCR 与网页工具,
+        baseUrl: https://api.deepseek.com/v1/tools,
+        credentialOptions: [api-key]
+      }
+    beta:
+      {
+        title: DeepSeek · Beta,
+        baseUrl: https://api.deepseek.com/beta,
+        credentialOptions: [api-key]
+      }
   services:
     language:
       routes:
@@ -25,7 +41,7 @@ spec:
           discovery: { mode: list, protocol: openai.models }
           setup:
             order: 3
-            suggestedModel: 'deepseek-v4-flash'
+            suggestedModel: 'deepseek-flash'
             models:
               - { id: deepseek-v4-pro, tools: true, reasoning: true, contextLength: 1000000 }
               - {
@@ -43,11 +59,195 @@ spec:
                   contextLength: 1000000
                 }
           wire:
-            chatReasoningModels:
-              - deepseek-reasoner
-              - deepseek-flash
-              - deepseek-flash-1017
-              - deepseek-v4-flash
-              - deepseek-v4-flash-0731
-              - deepseek-v4-pro
-              - deepseek-v4-pro-0813
+            {
+              chatReasoningModels:
+                [
+                  deepseek-reasoner,
+                  deepseek-flash,
+                  deepseek-flash-1017,
+                  deepseek-v4-flash,
+                  deepseek-v4-flash-0731,
+                  deepseek-v4-pro,
+                  deepseek-v4-pro-0813
+                ]
+            }
+        responses:
+          endpoint: deepseek
+          protocol: openai.responses
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: manual }
+        messages:
+          endpoint: anthropic
+          protocol: anthropic.messages
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: manual }
+    audio:
+      routes:
+        tts:
+          endpoint: tools
+          protocol: openai.audio.speech
+          operations: { model.audio.synthesize: 1.0.0 }
+          discovery: { mode: manual }
+          adapter: { module: deepseek.js, protocol: deepseek.tts, path: /tts, binary: audio }
+        asr:
+          endpoint: tools
+          protocol: openai.audio.transcriptions
+          operations: { model.audio.transcribe: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            { module: deepseek.js, protocol: deepseek.asr, path: /asr, requestEncoding: multipart }
+    realtime:
+      routes:
+        stream:
+          endpoint: tools
+          protocol: model.realtime
+          operations: { model.realtime.stream: 1.0.0 }
+          discovery: { mode: manual }
+          adapter: { module: deepseek.js, protocol: deepseek.stream, path: /tts }
+    extension:
+      routes:
+        web-document:
+          endpoint: tools
+          protocol: model.extension
+          operations:
+            { model.deepseek.search: 1.0.0, model.deepseek.fetch: 1.0.0, model.deepseek.ocr: 1.0.0 }
+          discovery: { mode: manual }
+          adapter: { module: deepseek.js, protocol: deepseek.tools, path: /search }
+          operationSchemas:
+            model.deepseek.search:
+              description: 按查询词搜索网页，可选返回正文。
+              path: /search
+              input:
+                type: object
+                additionalProperties: false
+                required: [query]
+                properties:
+                  query: { type: string, minLength: 1, maxLength: 128 }
+                  count: { type: integer, minimum: 1, maximum: 50 }
+                  need_content: { type: boolean }
+              output:
+                type: object
+                additionalProperties: false
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [title, url]
+                      properties:
+                        title: { type: string, maxLength: 5000 }
+                        url: { type: string, minLength: 1, maxLength: 8192 }
+                        snippet: { type: string, maxLength: 25000 }
+                        summary: { type: string, maxLength: 30000 }
+                        content: { type: string, maxLength: 2000000 }
+                    minItems: 0
+                    maxItems: 50
+            model.deepseek.fetch:
+              description: 由 DeepSeek 获取指定公开网页的 Markdown 正文。
+              path: /fetch
+              input:
+                type: object
+                additionalProperties: false
+                required: [url]
+                properties:
+                  url: { type: string, minLength: 1, maxLength: 8192 }
+              output:
+                type: object
+                additionalProperties: false
+                required: [title, content]
+                properties:
+                  title: { type: string, maxLength: 4096 }
+                  content: { type: string, maxLength: 12000000 }
+            model.deepseek.ocr:
+              description: 识别附件中的文档或图片文字，返回逐页文本。
+              path: /ocr
+              requestEncoding: multipart
+              input:
+                type: object
+                additionalProperties: false
+                required: [file]
+                properties:
+                  file:
+                    type: object
+                    additionalProperties: false
+                    required: [data, mediaType]
+                    properties:
+                      data: { type: string, minLength: 1, maxLength: 16000000 }
+                      mediaType: { type: string, minLength: 1, maxLength: 128 }
+                      name: { type: string, minLength: 1, maxLength: 200 }
+              output:
+                type: object
+                additionalProperties: false
+                required: [pages]
+                properties:
+                  pages:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [index, text]
+                      properties:
+                        index: { type: integer, minimum: 0, maximum: 2147483647 }
+                        text: { type: string, maxLength: 1000000 }
+                        finish_reason: { type: string, minLength: 1, maxLength: 100 }
+                    minItems: 0
+                    maxItems: 1000
+        completion:
+          endpoint: beta
+          protocol: model.extension
+          operations: { model.deepseek.fim: 1.0.0, model.deepseek.prefix: 1.0.0 }
+          discovery: { mode: manual }
+          adapter: { module: deepseek.js, protocol: deepseek.beta, path: /completions }
+          operationSchemas:
+            model.deepseek.fim:
+              description: 按给定前缀补全文本。
+              path: /completions
+              input:
+                type: object
+                additionalProperties: false
+                required: [prompt]
+                properties:
+                  prompt: { type: string, minLength: 1, maxLength: 1000000 }
+                  suffix: { type: string, minLength: 1, maxLength: 1000000 }
+                  max_tokens: { type: integer, minimum: 1, maximum: 4096 }
+                  temperature: { type: number, minimum: 0, maximum: 2 }
+                  stop:
+                    type: array
+                    items: { type: string, minLength: 1, maxLength: 256 }
+                    minItems: 1
+                    maxItems: 4
+              output:
+                type: object
+                additionalProperties: false
+                required: [text]
+                properties:
+                  text: { type: string, maxLength: 300000 }
+            model.deepseek.prefix:
+              description: 从给出的助手回复前缀继续生成。
+              path: /chat/completions
+              input:
+                type: object
+                additionalProperties: false
+                required: [messages, prefix]
+                properties:
+                  messages:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [role, content]
+                      properties:
+                        role: { type: string, enum: [user, assistant, system] }
+                        content: { type: string, minLength: 1, maxLength: 1000000 }
+                    minItems: 1
+                    maxItems: 256
+                  prefix: { type: string, minLength: 1, maxLength: 200000 }
+                  max_tokens: { type: integer, minimum: 1, maximum: 4096 }
+              output:
+                type: object
+                additionalProperties: false
+                required: [text]
+                properties:
+                  text: { type: string, maxLength: 300000 }

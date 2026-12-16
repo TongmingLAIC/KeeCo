@@ -1,9 +1,11 @@
 import {
   createMcpToolServer,
   connectMcpInMemory,
+  isMcpRequestTimeout,
   type McpToolServer
 } from '@keeco/protocol-mcp/sdk';
 import { localizedAssetField } from '@keeco/contracts';
+import { HarnessError } from '@keeco/harness/runtime/types';
 
 import type { BuiltinToolContribution } from '@keeco/plugins/catalog';
 
@@ -78,13 +80,22 @@ export async function callBuiltinMcp(
     version: '1.0.0'
   });
   try {
-    const result = await client.callTool(
-      { name: tool.id, arguments: args },
-      {
-        ...(signal ? { signal } : {}),
-        timeout: tool.executionTimeoutMs ?? 90_000
-      }
-    );
+    const timeout = tool.executionTimeoutMs ?? 90_000;
+    const result = await client
+      .callTool({ name: tool.id, arguments: args }, { ...(signal ? { signal } : {}), timeout })
+      .catch((cause: unknown) => {
+        if (signal?.aborted || !isMcpRequestTimeout(cause, timeout)) throw cause;
+        const message = `Tool timed out after ${timeout} ms.`;
+        if (active && tool.sideEffect !== 'none')
+          throw new HarnessError(`${message} The effect is unconfirmed.`, 'EXTERNAL_UNKNOWN', {
+            cause
+          });
+        throw new HarnessError(
+          `${message} No confirmed result. Narrow the request or use another authorized source.`,
+          'TOOL_TIMEOUT',
+          { cause }
+        );
+      });
     if (result.isError) throw failure ?? new Error('builtin_mcp_call_failed');
     if (!result.structuredContent) throw new Error('builtin_mcp_result_missing');
     return result.structuredContent as Record<string, unknown>;

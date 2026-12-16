@@ -8,12 +8,12 @@ import {
   Alert,
   App,
   Button,
+  ContentState,
   Dropdown,
   Input,
   Modal,
   Popover,
-  Space,
-  Spin
+  Space
 } from '@keeco/components/basic';
 import {
   Check,
@@ -132,6 +132,30 @@ export function officeProposalSummary(proposal: OfficeProposalSummary): string {
   return slideCount
     ? interfaceCopy('{{v0}} 页候选内容', { v0: slideCount })
     : interfaceCopy('修改内容待核对');
+}
+
+function partialDecision(
+  candidate: OfficeInspectResult,
+  indexes: number[],
+  changes: ReturnType<typeof officeProposalChanges>
+) {
+  const accepted = new Set<string>();
+  const pending = new Set<string>();
+  candidate.commands?.forEach((command, index) => {
+    const key =
+      candidate.kind === 'xlsx'
+        ? `cell:${command.sheetId}:${String(command.cell).toUpperCase()}`
+        : `word:${command.blockId}`;
+    (indexes.includes(index) ? accepted : pending).add(key);
+  });
+  const label = changes.find((change) => accepted.has(change.key))?.label;
+  return interfaceCopy('已采纳 {{v0}}，另有 {{v1}} 处待核对。', {
+    v0:
+      accepted.size > 1
+        ? interfaceCopy('{{v0}} 个单元格', { v0: accepted.size })
+        : label || (candidate.kind === 'xlsx' ? interfaceCopy('单元格') : interfaceCopy('段落')),
+    v1: pending.size
+  });
 }
 
 function OfficePptProposalReview({
@@ -399,12 +423,14 @@ export interface OfficeProposalReviewState {
   locked: boolean;
   busy: string;
   decision: string;
+  canRequestChanges?: boolean;
+  decisionSummary?: string;
   focusedChange?: { proposalId: string; changeKey: string };
 }
 
 export interface OfficeProposalReviewActions {
   confirm: (proposalId: string) => Promise<boolean>;
-  reject: (proposalId: string) => Promise<boolean>;
+  reject: (proposalId: string, feedback?: boolean) => Promise<boolean>;
   focus: (proposalId: string) => void;
   navigate: (proposalId: string, changeKey: string) => void;
 }
@@ -501,6 +527,7 @@ function EditableOfficeDocument({
   const [manualWordZoomDocumentId, setManualWordZoomDocumentId] = useState<string>();
   const [presenting, setPresenting] = useState(false);
   const [editingOutline, setEditingOutline] = useState(false);
+  const [exportDocumentId, setExportDocumentId] = useState<string>();
   const [templateDraft, setTemplateDraft] = useState<string | null>(null);
   const [templateSaving, setTemplateSaving] = useState(false);
   const generationProgress = useRef('');
@@ -541,7 +568,10 @@ function EditableOfficeDocument({
     (explicitFocusRequest?.id === previousFocusBeforePreview.current
       ? undefined
       : explicitFocusRequest);
-  const [proposalDecision, setProposalDecision] = useState('');
+  const [proposalOutcome, setProposalOutcome] = useState<{ message: string; summary?: string }>();
+  const proposalDecision = proposalOutcome?.message ?? '';
+  const setProposalDecision = (message: string, proposal?: OfficeProposalSummary) =>
+    setProposalOutcome({ message, summary: proposal && officeProposalSummary(proposal) });
   const [historyDocumentId, setHistoryDocumentId] = useState<string>();
   const historyButton = useRef<HTMLButtonElement>(null);
   const historyVisible = Boolean(document && historyDocumentId === document.documentId);
@@ -932,10 +962,10 @@ function EditableOfficeDocument({
     if (!activeProposal) setProposalReviewExpanded(false);
   }, [activeProposal]);
   useEffect(() => {
-    if (!proposalDecision) return;
-    const timer = window.setTimeout(() => setProposalDecision(''), 2600);
+    if (!proposalOutcome) return;
+    const timer = window.setTimeout(() => setProposalOutcome(undefined), 2600);
     return () => window.clearTimeout(timer);
-  }, [proposalDecision]);
+  }, [proposalOutcome]);
 
   const confirmProposal = async (
     proposal: OfficeProposalSummary,
@@ -985,15 +1015,14 @@ function EditableOfficeDocument({
           ? interfaceCopy('已采纳第 {{v0}} 处；其余建议已按新版本继续待审', {
               v0: acceptedPatchIndexes.map((index) => index + 1).join('、')
             })
-          : acceptedCommandIndexes
-            ? interfaceCopy('已采纳此{{v0}}；其余建议已按新版本继续待审', {
-                v0: format === 'xlsx' ? interfaceCopy('单元格') : interfaceCopy('段落')
-              })
+          : acceptedCommandIndexes && proposal.candidate
+            ? partialDecision(proposal.candidate, acceptedCommandIndexes, activeProposalChanges)
             : decision?.retained
               ? interfaceCopy('已采纳 AI 修改；{{v0}} 条已更新批注仍保留', {
                   v0: decision.retained
                 })
-              : interfaceCopy('已采纳 AI 修改，可从顶部撤销')
+              : interfaceCopy('已采纳 AI 修改，可从顶部撤销'),
+        proposal
       );
       // Sealed review scopes prove what the user explicitly referenced. Only
       // whole-document scopes can follow the accepted revision without moving
@@ -1034,7 +1063,7 @@ function EditableOfficeDocument({
     }
     return confirmed;
   };
-  const rejectProposal = async (proposal: OfficeProposalSummary) => {
+  const rejectProposal = async (proposal: OfficeProposalSummary, feedback = false) => {
     if (session.dirty) {
       setProposalDecision(interfaceCopy('先保存或撤销当前修改，再处理 AI 建议'));
       return false;
@@ -1070,7 +1099,14 @@ function EditableOfficeDocument({
     });
     if (rejected) {
       if (decisionScope) onRejectModificationAnnotations?.(decisionScope);
-      setProposalDecision(interfaceCopy('未采用，文档没有变化；批注仍然保留'));
+      setProposalDecision(
+        feedback
+          ? interfaceCopy('已退回，调整意见已加入草稿，请核对后发送。')
+          : interfaceCopy('未采用，文档没有变化；批注仍然保留'),
+        proposal
+      );
+    } else if (feedback) {
+      setProposalDecision(interfaceCopy('意见已加入草稿，退回结果待核实，请刷新提案。'), proposal);
     }
     return rejected;
   };
@@ -1148,6 +1184,7 @@ function EditableOfficeDocument({
         }
       : undefined;
 
+  const canRequestChanges = Boolean(onAddModificationAnnotation && onRequestAgentEdits);
   useEffect(() => {
     if (!onProposalReviewStateChange) return;
     if (!document) {
@@ -1164,7 +1201,9 @@ function EditableOfficeDocument({
       dirty,
       locked,
       busy,
+      canRequestChanges,
       decision: proposalDecision,
+      decisionSummary: proposalOutcome?.summary,
       focusedChange
     });
   }, [
@@ -1178,7 +1217,9 @@ function EditableOfficeDocument({
     dirty,
     locked,
     busy,
+    canRequestChanges,
     proposalDecision,
+    proposalOutcome?.summary,
     reviewFocus,
     currentFocusRequest?.id
   ]);
@@ -1189,9 +1230,9 @@ function EditableOfficeDocument({
         const proposal = pendingProposals.find((item) => item.proposalId === proposalId);
         return proposal ? confirmProposal(proposal) : false;
       },
-      reject: async (proposalId) => {
+      reject: async (proposalId, feedback) => {
         const proposal = pendingProposals.find((item) => item.proposalId === proposalId);
-        return proposal ? rejectProposal(proposal) : false;
+        return proposal ? rejectProposal(proposal, feedback) : false;
       },
       focus: focusProposal,
       navigate: navigateProposalChange
@@ -1313,7 +1354,7 @@ function EditableOfficeDocument({
         disabled={locked || loading}
         loading={busy === 'export'}
         onClick={() => {
-          if (document) void session.run('export');
+          if (document) setExportDocumentId(document.documentId);
           else if (source.attachmentId)
             void downloadOfficeAttachment(source.attachmentId, source.name);
         }}
@@ -1678,10 +1719,12 @@ function EditableOfficeDocument({
             aria-busy={loading || Boolean(busy) || (format === 'pptx' && !svg && !renderError)}
           >
             {loading ? (
-              <div className="office-preview-state" role="status">
-                <Spin />
-                <p>{interfaceCopy('正在打开文档…')}</p>
-              </div>
+              <ContentState
+                layout="fill"
+                busy
+                loadingSize={40}
+                title={interfaceCopy('正在打开文档…')}
+              />
             ) : !document ? (
               <StatusNotice as="div" tone="warning" className="office-preview-state">
                 {interfaceCopy('无法打开这份文档，请重试。')}
@@ -1701,10 +1744,12 @@ function EditableOfficeDocument({
                 </Button>
               </StatusNotice>
             ) : format === 'pptx' && !stageSvg ? (
-              <div className="office-preview-state" role="status">
-                <Spin />
-                <p>{interfaceCopy('正在渲染幻灯片…')}</p>
-              </div>
+              <ContentState
+                layout="fill"
+                busy
+                loadingSize={40}
+                title={interfaceCopy('正在渲染幻灯片…')}
+              />
             ) : format === 'pptx' && stageSlide ? (
               <OfficeSlidesSurface
                 toolbarContainer={slidesToolbar}
@@ -2159,6 +2204,30 @@ function EditableOfficeDocument({
           )}
         </footer>
       ) : null}
+      {document && exportDocumentId === document.documentId && (
+        <Modal
+          open
+          title={interfaceCopy('导出文档')}
+          rootClassName="office-float-modal"
+          overlaySize="prompt"
+          okText={interfaceCopy('下载')}
+          cancelText={interfaceCopy('取消')}
+          cancelButtonProps={{ variant: 'outlined' }}
+          okButtonProps={{ disabled: locked || loading }}
+          onCancel={() => setExportDocumentId(undefined)}
+          onOk={() => {
+            setExportDocumentId(undefined);
+            void session.run('export');
+          }}
+        >
+          <dl className="office-document-metadata">
+            <dt>{interfaceCopy('文件名')}</dt>
+            <dd>{document.name ?? source.name}</dd>
+            <dt>{interfaceCopy('格式')}</dt>
+            <dd>{format.toUpperCase()}</dd>
+          </dl>
+        </Modal>
+      )}
       <Modal
         open={templateDraft !== null}
         title={interfaceCopy('存为模板')}

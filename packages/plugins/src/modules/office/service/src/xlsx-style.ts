@@ -94,10 +94,7 @@ export function parseXlsxStylePatch(raw: unknown): XlsxStylePatch {
         'shrinkToFit',
         'locked',
         'formulaHidden'
-      ].map((key) => [
-        key,
-        (item: unknown) => typeof item === 'boolean'
-      ])
+      ].map((key) => [key, (item: unknown) => typeof item === 'boolean'])
     ),
     fontSizePt: (item) =>
       typeof item === 'number' && Number.isFinite(item) && item >= 1 && item <= 409,
@@ -134,7 +131,8 @@ export function parseXlsxStylePatch(raw: unknown): XlsxStylePatch {
       typeof item === 'number' &&
       Number.isInteger(item) &&
       ((item >= 0 && item <= 180) || item === 255),
-    indent: (item) => typeof item === 'number' && Number.isInteger(item) && item >= 0 && item <= 250,
+    indent: (item) =>
+      typeof item === 'number' && Number.isInteger(item) && item >= 0 && item <= 250,
     readingOrder: (item) =>
       typeof item === 'number' && Number.isInteger(item) && [0, 1, 2].includes(item),
     vertAlign: (item) =>
@@ -449,16 +447,11 @@ export class XlsxStyleRegistry {
     if (patch.fillColor !== undefined || patch.fillPattern !== undefined) {
       const fill = component('fills', 'fillId', 'applyFill');
       const patternType =
-        patch.fillColor === 'transparent'
-          ? 'none'
-          : (patch.fillPattern ?? 'solid');
+        patch.fillColor === 'transparent' ? 'none' : (patch.fillPattern ?? 'solid');
       // A pattern-only change keeps the current ink colour rather than dropping it.
       const existingFg = child(fill.node, 'patternFill');
-      const existingRgb =
-        existingFg && attr(child(existingFg, 'fgColor') ?? existingFg, 'rgb');
-      const fgColor = patch.fillColor
-        ? `FF${patch.fillColor.slice(1).toUpperCase()}`
-        : existingRgb;
+      const existingRgb = existingFg && attr(child(existingFg, 'fgColor') ?? existingFg, 'rgb');
+      const fgColor = patch.fillColor ? `FF${patch.fillColor.slice(1).toUpperCase()}` : existingRgb;
       const fg =
         patternType !== 'none' && fgColor
           ? leaf(fill.node.prefix, 'fgColor', { rgb: fgColor })
@@ -505,9 +498,13 @@ export class XlsxStyleRegistry {
       attributes['borderId'] = String(
         this.add(
           'borders',
-          edited(border, { diagonalUp: up ? '1' : '0', diagonalDown: down ? '1' : '0' }, {
-            diagonal
-          })
+          edited(
+            border,
+            { diagonalUp: up ? '1' : '0', diagonalDown: down ? '1' : '0' },
+            {
+              diagonal
+            }
+          )
         )
       );
       attributes['applyBorder'] = '1';

@@ -223,6 +223,7 @@ const KNOWN_SESSION_EVENT_TYPES = new Set([
   'decision/requested',
   'decision/resolved',
   'decision/applied',
+  'decision/consumed',
   'decision/settled',
   'developer/message',
   'feedback/message-delete',
@@ -3415,6 +3416,7 @@ export class SessionForkError extends Error {
  */
 export class SessionStore extends Service {
   private store = new Map<SessionId, StoreAttachment>();
+  private readonly recoveryCheckpoints = new WeakMap<Session, () => Promise<void>>();
   private counter = 0;
   private projections: SessionMessageProjection[] = [];
 
@@ -3666,6 +3668,22 @@ export class SessionStore extends Service {
     }
   }
 
+  /** Before publication the recovering writer alone can flush the detached session. */
+  async withRecoveryCheckpoint<T>(
+    session: Session,
+    checkpoint: () => Promise<void>,
+    operation: () => Promise<T>
+  ): Promise<T> {
+    if (attachments.has(session) || this.recoveryCheckpoints.has(session))
+      throw new Error('session_recovery_already_active');
+    this.recoveryCheckpoints.set(session, checkpoint);
+    try {
+      return await operation();
+    } finally {
+      this.recoveryCheckpoints.delete(session);
+    }
+  }
+
   /**
    * Dispatch the awaited `session/flush` durability checkpoint for `session`,
    * with the carrier captured at {@link enter}. THE flush entry point: the
@@ -3680,6 +3698,11 @@ export class SessionStore extends Service {
    * @throws the first registered listener failure after every listener settles.
    */
   async flush(session: Session): Promise<boolean> {
+    const recovering = this.recoveryCheckpoints.get(session);
+    if (recovering && !attachments.has(session)) {
+      await recovering();
+      return true;
+    }
     const { carrier } = this.liveEntryFor(session);
     const callbackArgs: unknown[] = [session];
     const callbacks = collectSessionCallbacks(this.ctx, [carrier, 'session/flush', session]);

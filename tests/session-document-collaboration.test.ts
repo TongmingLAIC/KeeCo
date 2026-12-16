@@ -1,11 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ExecutionCommand, SessionDocumentReference } from '@keeco/contracts';
+import {
+  sessionDocumentReferencesSchema,
+  type ExecutionCommand,
+  type SessionDocumentReference
+} from '@keeco/contracts';
 import { ComputeHost, OfficeService } from '@keeco/office';
 import { InMemoryDocumentStore } from '@keeco/document';
 import { createAgentRunSessionExecutionPort } from '@keeco/execution-plane';
 import { createOfficeUseTarget, type OfficeUseDatabase } from '@keeco/plugins/documents';
 import { AgentRunService, InMemoryRunStore } from '@keeco/agent-runtime';
-import { verifySessionDocumentReferences } from '@keeco/plugins/documents';
+import {
+  createSessionDocumentVerifier,
+  verifySessionDocumentReferences
+} from '@keeco/plugins/documents';
 import { PDFDocument, PDFHexString, PDFName } from 'pdf-lib';
 
 const actor = { tenantId: 'tenant-1', userId: 'user-1' };
@@ -72,11 +79,12 @@ async function fixture(pdfSource?: Uint8Array) {
     },
     annotations: []
   };
+  const references = [reference];
   const target = createOfficeUseTarget({
     engine: {
       query: vi.fn(async () => ({
         rowCount: 1,
-        rows: [{ ceiling: JSON.stringify({ documentReferences: [reference] }) }]
+        rows: [{ ceiling: JSON.stringify({ documentReferences: references }) }]
       }))
     } as unknown as OfficeUseDatabase,
     invoke: async (context, operation, body, key, report) => {
@@ -137,10 +145,222 @@ async function fixture(pdfSource?: Uint8Array) {
       target: { id: 'office-use', kind: 'local-trusted' }
     };
   }
-  return { store, service, target, reference, saved, command };
+  return { store, service, target, reference, references, saved, command };
 }
 
 describe('document human and AI collaboration boundary', () => {
+  it('compares the authorized source rows without assuming that higher values pass', async () => {
+    const { store, service, target, reference, references, command } = await fixture();
+    const book = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({ format: 'xlsx', title: '试点' }),
+      'create-book'
+    )) as { documentId: string; version: number; digest: string };
+    const revision = (await service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: book.documentId,
+        baseVersion: book.version,
+        baseDigest: book.digest,
+        commands: [
+          ['B1', '试点目标'],
+          ['C1', '上版实绩'],
+          ['D1', '本版实绩'],
+          ['E1', '实际'],
+          ['B2', 100],
+          ['C2', 105],
+          ['D2', 92],
+          ['E2', 654321],
+          ['B3', 100],
+          ['D3', 103],
+          ['B4', 100],
+          ['D4', 100]
+        ].map(([cell, value]) => ({
+          type: 'setTableCell',
+          sheetId: 's1',
+          cell,
+          ...(typeof value === 'number' ? { number: value } : { value })
+        }))
+      }),
+      'save-book'
+    )) as typeof book;
+    reference.comparisonRole = 'target';
+    reference.intent = 'analyze';
+    const source: SessionDocumentReference = {
+      selection: {
+        documentId: revision.documentId,
+        version: revision.version,
+        digest: revision.digest,
+        format: 'xlsx',
+        name: '试点.xlsx',
+        label: '规则已经失效',
+        sheetId: 's1',
+        range: 'B1:D4'
+      },
+      comparisonRole: 'source',
+      intent: 'analyze',
+      annotations: []
+    };
+    references.push(source);
+    await verifySessionDocumentReferences(store, actor, references);
+    const read = async (window?: Record<string, unknown>) => {
+      const receipt = await target.execute(
+        command('inspect', { documentId: revision.documentId, target: window })
+      );
+      expect(receipt.outcome).toBe('succeeded');
+      return receipt.output!;
+    };
+    const inspected = await read();
+    expect(inspected.comparisonEvidence).toEqual({
+      comparisons: [
+        {
+          sheetId: 's1',
+          actualCell: 'D2',
+          actual: '92',
+          targetCell: 'B2',
+          target: '100',
+          relation: '<'
+        },
+        {
+          sheetId: 's1',
+          actualCell: 'D3',
+          actual: '103',
+          targetCell: 'B3',
+          target: '100',
+          relation: '>'
+        },
+        {
+          sheetId: 's1',
+          actualCell: 'D4',
+          actual: '100',
+          targetCell: 'B4',
+          target: '100',
+          relation: '='
+        }
+      ],
+      scope: expect.stringContaining('不能证明规则变更或失效')
+    });
+    expect(JSON.stringify(inspected)).not.toMatch(/654321|规则已经失效/);
+    source.selection.range = 'B1:E4';
+    expect(await read()).not.toHaveProperty('comparisonEvidence');
+    expect(
+      await read({ sheetId: 's1', rowStart: 1, columnStart: 2, rowCount: 4, columnCount: 3 })
+    ).not.toHaveProperty('comparisonEvidence');
+    source.selection.range = 'B1:C4';
+    expect(await read()).not.toHaveProperty('comparisonEvidence');
+    source.selection.range = 'B1:D4';
+    source.comparisonRole = 'target';
+    reference.comparisonRole = 'source';
+    expect(await read()).not.toHaveProperty('comparisonEvidence');
+  });
+
+  it('compares selected revisions without editing the source or committing changes to the target', async () => {
+    const { store, service, target, reference, references, saved, command } = await fixture();
+    const source = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({
+        format: 'docx',
+        title: '基准',
+        plan: { kind: 'docx', title: '基准', blocks: [{ type: 'paragraph', text: 'gamma' }] }
+      }),
+      'create-source'
+    )) as typeof saved;
+    reference.comparisonRole = 'target';
+    reference.intent = 'suggest';
+    const baseline: SessionDocumentReference = {
+      selection: {
+        documentId: source.documentId,
+        format: 'docx',
+        name: '基准.docx',
+        version: source.version,
+        digest: source.digest,
+        label: '依据'
+      },
+      annotations: [],
+      comparisonRole: 'source',
+      intent: 'analyze'
+    };
+    references.push(baseline);
+    const verify = createSessionDocumentVerifier(() => store);
+    const verified = await verify(actor, references);
+    expect(verified.map((item) => item.comparisonRole)).toEqual(['target', 'source']);
+    const guidance = verify.describe(verified);
+    expect(guidance).toContain('只读基准');
+    expect(guidance).toContain('正文');
+    expect(guidance).not.toContain('单元格');
+    expect(verify.describe([{ ...reference, comparisonRole: undefined }])).not.toContain(
+      '只读基准'
+    );
+    for (const item of verified) {
+      expect(
+        await target.execute(
+          command('inspect', { documentId: item.selection.documentId }, item.selection.documentId)
+        )
+      ).toMatchObject({ outcome: 'succeeded' });
+    }
+    const patch = {
+      documentId: saved.documentId,
+      baseVersion: saved.version,
+      baseDigest: saved.digest,
+      commands: [
+        {
+          type: 'patchSourceRange',
+          startCharacter: 0,
+          endCharacter: 5,
+          expectedText: 'alpha',
+          replacement: 'gamma'
+        }
+      ]
+    };
+    expect(
+      await target.execute(
+        command(
+          'transact',
+          {
+            ...patch,
+            documentId: source.documentId,
+            baseVersion: source.version,
+            baseDigest: source.digest,
+            commands: [{ type: 'insertParagraph', text: 'new' }]
+          },
+          'write-source'
+        )
+      )
+    ).toMatchObject({ outcome: 'failed', error: { code: 'review_scope_denied' } });
+    expect(await target.execute(command('transact', patch, 'write-target'))).toMatchObject({
+      outcome: 'succeeded',
+      output: { status: 'pending' }
+    });
+    for (const item of verified)
+      expect((await store.readDocument(actor, item.selection.documentId, 0)).digest).toBe(
+        item.selection.digest
+      );
+
+    for (const invalid of [
+      [baseline],
+      [reference],
+      [reference, { ...baseline, intent: 'suggest' }],
+      [baseline, { ...reference, intent: 'edit' }],
+      [baseline, { ...reference, comparisonRole: undefined }],
+      [baseline, { ...reference, selection: baseline.selection }],
+      [
+        reference,
+        baseline,
+        { ...baseline, selection: { ...baseline.selection, documentId: 'another' } }
+      ]
+    ])
+      expect(sessionDocumentReferencesSchema.safeParse(invalid).success).toBe(false);
+    reference.intent = 'edit';
+    await expect(verifySessionDocumentReferences(store, actor, references)).rejects.toThrow(
+      'invalid'
+    );
+    expect((await target.execute(command('transact', patch, 'invalid-seal'))).outcome).toBe(
+      'failed'
+    );
+  });
   it('labels PDF note reads and write receipts as partial and preserves the other native note', async () => {
     const pdf = await PDFDocument.create();
     const page = pdf.addPage([300, 300]);
@@ -557,8 +777,7 @@ describe('document human and AI collaboration boundary', () => {
       session: {
         store: {} as never,
         admission: {} as never,
-        verifyDocumentReferences: (actor, references) =>
-          verifySessionDocumentReferences(store, actor, references)
+        verifyDocumentReferences: createSessionDocumentVerifier(() => store)
       }
     });
     const input = {

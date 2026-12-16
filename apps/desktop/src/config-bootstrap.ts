@@ -343,6 +343,7 @@ export interface DesktopSettings {
   trustedLocalFolders?: string[];
   language?: 'zh-CN' | 'en-US';
   dataRoot: string | null;
+  startupPromotion?: { id: string; shownAt: number };
 }
 
 export async function readDesktopSettings(path: string): Promise<DesktopSettings> {
@@ -360,8 +361,19 @@ export async function readDesktopSettings(path: string): Promise<DesktopSettings
   const record = parsed as Record<string, unknown>;
   // A retired companion preferences object is ignored so an existing file still loads.
   const dataRoot = record['dataRoot'];
+  const promotion = record.startupPromotion;
   return {
     v: 1,
+    ...(promotion &&
+    typeof promotion === 'object' &&
+    'id' in promotion &&
+    typeof promotion.id === 'string' &&
+    'shownAt' in promotion &&
+    typeof promotion.shownAt === 'number' &&
+    Number.isSafeInteger(promotion.shownAt) &&
+    promotion.shownAt > 0
+      ? { startupPromotion: { id: promotion.id, shownAt: promotion.shownAt } }
+      : {}),
     ...(Array.isArray(record.trustedLocalFolders)
       ? {
           trustedLocalFolders: record.trustedLocalFolders.filter(

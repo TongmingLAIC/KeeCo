@@ -800,10 +800,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.office-ppt-layers-row[aria-pressed='true'] {
-  background: var(--keeco-color-primary-soft);
-  color: var(--keeco-color-primary);
-}
 .office-ppt-layers-row > span {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -948,7 +944,6 @@
   width: 100%;
   height: auto;
   min-height: 30px;
-  padding-inline: 8px;
   white-space: normal;
   text-align: start;
 }

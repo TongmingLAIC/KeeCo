@@ -4,15 +4,19 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { pgSessionStore, type SqlSessionStore } from '@keeco/plugins/sessions';
+import {
+  DEFAULT_SESSION_TITLE,
+  pgSessionStore,
+  type SqlSessionStore
+} from '@keeco/plugins/sessions';
 import { registerManagementSessionMonitor } from '../apps/api/dist/management-session-monitor.js';
 import { managementRequestContext } from '../apps/api/dist/management-credentials.js';
 import { gatewaySessionRequests } from '../apps/api/dist/management-session-traces.js';
 import { postgresEngine } from '@keeco/storage';
-import { openMigratedTestPool } from './helpers/bounded-test-database.js';
+import { openMigratedTestPool, testDatabaseConfigPath } from './helpers/bounded-test-database.js';
 
 // Stored execution facts only. This suite never replaces or invokes a model.
-const suite = existsSync('.local/test-database.yaml') ? describe : describe.skip;
+const suite = existsSync(testDatabaseConfigPath) ? describe : describe.skip;
 suite('enterprise session monitoring', () => {
   const cleanup: (() => Promise<unknown>)[] = [];
   let pool: Pool, store: SqlSessionStore, app: FastifyInstance;
@@ -29,7 +33,7 @@ suite('enterprise session monitoring', () => {
     app.inject({ method: 'GET', url: '/api/v1/observability/sessions' + url });
   beforeAll(async () => {
     pool = await openMigratedTestPool(
-      (await loadConfig('.local/test-database.yaml')).database!,
+      (await loadConfig(testDatabaseConfigPath)).database!,
       cleanup
     );
     store = pgSessionStore(pool);
@@ -53,6 +57,7 @@ suite('enterprise session monitoring', () => {
         ownerType: 'human',
         ownerId,
         title,
+        titleSource: 'manual',
         now: new Date('2026-11-04T00:00:00Z')
       });
     await pool.query(
@@ -144,10 +149,40 @@ suite('enterprise session monitoring', () => {
       '&pageSize=1';
     const r = (await get(q)).json();
     expect(r.total).toBe(1);
-    expect(r.sessions[0].id).toBe(other);
+    expect(r.sessions[0]).toMatchObject({ id: other, title: '研发评审' });
     expect((await get(q + '&page=2')).json()).toMatchObject({ total: 1, sessions: [] });
     expect((await get('?owner=' + encodeURIComponent('%'))).json().total).toBe(0);
   });
+  it.each(['auto', null])(
+    'hides %s input-derived titles without hiding runtime metadata',
+    async (source) => {
+      const title = 'PRIVATE_FIRST_INPUT';
+      try {
+        await pool.query('UPDATE sessions SET title=$1,title_source=$2 WHERE id=$3', [
+          title,
+          source,
+          other
+        ]);
+        expect((await get('?q=' + title)).json()).toMatchObject({ total: 0, sessions: [] });
+        expect((await get('?q=' + other)).json()).toMatchObject({
+          total: 1,
+          sessions: [{ id: other, title: DEFAULT_SESSION_TITLE, status: 'running', runId: run }]
+        });
+        expect((await get('/run-history?runId=' + run)).json()).toMatchObject({
+          items: [{ id: run, title: DEFAULT_SESSION_TITLE }]
+        });
+        expect((await get('/' + other + '/events')).json()).toMatchObject({
+          title: DEFAULT_SESSION_TITLE,
+          session: { title: DEFAULT_SESSION_TITLE },
+          contentAccess: false
+        });
+      } finally {
+        await pool.query("UPDATE sessions SET title='研发评审',title_source='manual' WHERE id=$1", [
+          other
+        ]);
+      }
+    }
+  );
   it('rejects invalid query ranges and cursor reuse', async () => {
     expect((await get('?page=-1')).statusCode).toBe(400);
     expect((await get('?from=2026-11-05T00:00:00Z&to=2026-11-03T00:00:00Z')).statusCode).toBe(400);

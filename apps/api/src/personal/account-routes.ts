@@ -167,7 +167,7 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
       ...(unified?.kind === 'local-owner' ? unified : {}),
       scope: { tenantId: actor.tenantId, userId: actor.userId },
       productSurface: 'application' as const,
-      managementAvailable: options.hostProfile !== 'mobile',
+      managementAvailable: false,
       roles: options.hostProfile === 'mobile' ? [] : ['system_admin'],
       unavailableFeatures: unavailableHostFeatures(app)
     };
@@ -315,10 +315,14 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
   // caller's claims. A missing sealer surfaces here as the store's typed
   // OUTBOUND_SECRETS_UNAVAILABLE after a successful remote consume, reported
   // with `remoteConsumed: true` (see outbound-enrollment.ts).
+  const enterpriseFlow = () => {
+    const flow = d.runtime.context.get('enterpriseLink');
+    if (!flow) throw new PluginUnavailableError('KeeCo 织星');
+    return flow;
+  };
   d.product.outboundEnrollment({
     requireActive: () => {
-      if (!d.runtime.context.get('enterpriseLink'))
-        throw new PluginUnavailableError('KeeCo 企业连接');
+      enterpriseFlow();
     },
     credentials: deviceTrust,
     localOrigin: config.identity.localOrigin!,
@@ -330,10 +334,7 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
       : { timeoutMs: options.outboundEnrollment.timeoutMs })
   });
   registerLocalAccountConnection(app, {
-    flow: () => {
-      if (!d.runtime.context.enterpriseLink) throw new PluginUnavailableError('KeeCo 企业连接');
-      return d.runtime.context.enterpriseLink;
-    },
+    flow: enterpriseFlow,
     actor: host.actor,
     coordinate: (work) => d.database.coordinate('account-connection', work)
   });
@@ -358,6 +359,7 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
     service: () => d.runtime.context.get('peerConnections')?.service
   });
   registerLocalAccountResources(app, {
+    requireActive: enterpriseFlow,
     links: openSqliteAccountConnections(d.database, outboundSealer),
     credentials: deviceTrust,
     actor: host.actor,

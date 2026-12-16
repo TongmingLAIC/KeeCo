@@ -5,13 +5,13 @@ metadata:
   version: 1.0.0
   icon: icon.svg
   title: 系统通讯录
-  description: 需要电话号码时，打开设备的系统通讯录让你选一个联系人。插件只拿到你选中的那一条号码，不会读取整本通讯录。
+  description: 需要电话号码时，打开设备的系统通讯录让你选一个联系人，插件只拿到你选中的那一条号码。在支持的设备上，智能体还可以按姓名或号码查找联系人，每次读取都要你在设备上确认，并且先由你在系统里允许访问通讯录。
   purpose: integrations
   section: builtin
   i18n:
     en:
       title: System contacts
-      description: When a phone number is needed, opens the device's contact picker for you to choose a contact. The plugin receives only the number you pick, never the whole address book.
+      description: When a phone number is needed, opens the device's contact picker for you to choose a contact, and the plugin receives only the number you pick. On supported devices an agent can also look contacts up by name or number. You confirm each read on the device, after allowing contact access in the system.
   tags:
     zh-CN:
       - 系统通讯录
@@ -34,9 +34,61 @@ spec:
 
       operation: contact.pick
       availability: host
+      effect: external-unknown
       input:
         $ref: schemas/operations.json#/$defs/contact.pick
       permissions:
         device:
           resourceType: device
           action: contact.pick
+    contacts.read:
+      kind: application
+      entry: keeco-system-contacts
+      version: 1.0.0
+      title: 查找联系人
+
+      description: 按姓名或号码查找设备系统通讯录里的联系人，或分页列出联系人。每次读取都由你在设备上确认。
+
+      operation: contacts.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/contacts.read
+      permissions:
+        device:
+          resourceType: device
+          action: contacts.read
+    contact.create:
+      kind: application
+      entry: keeco-system-contacts
+      version: 1.0.0
+      title: 新建联系人
+
+      description: 在通讯录里新建一个联系人，由你在手机上确认。
+
+      operation: contact.create
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/contact.create
+      permissions:
+        device:
+          resourceType: device
+          action: contact.create
+    contact.delete:
+      kind: application
+      entry: keeco-system-contacts
+      version: 1.0.0
+      title: 删除联系人
+
+      description: 删除通讯录里的一个联系人。确认框里会显示要删的是谁。
+
+      operation: contact.delete
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/contact.delete
+      permissions:
+        device:
+          resourceType: device
+          action: contact.delete

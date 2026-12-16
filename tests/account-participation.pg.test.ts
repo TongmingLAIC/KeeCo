@@ -1,3 +1,4 @@
+import { temporaryConsoleSource } from './helpers/console-plugins.js';
 import {
   boundedTestDatabase,
   dropTestSchema,
@@ -35,6 +36,7 @@ describePg('account participation with real authentication and PostgreSQL', () =
     const schema = `account_context_${randomBytes(8).toString('hex')}`;
     const database = boundedTestDatabase(loaded.database, schema);
     const pool = createPool(database, () => {});
+    const cleanup: (() => Promise<unknown>)[] = [];
     let app: FastifyInstance | undefined;
     try {
       await migrateTestSchema(pool, schema);
@@ -50,6 +52,7 @@ describePg('account participation with real authentication and PostgreSQL', () =
         passwordHash: await hashPassword('admin-password-123')
       });
       const config = configSchema.parse({
+        consolePlugins: await temporaryConsoleSource(cleanup),
         database,
         runtime: { tenantId: enterpriseId },
         logging: { level: 'silent' },
@@ -361,6 +364,7 @@ describePg('account participation with real authentication and PostgreSQL', () =
           await dropTestSchema(pool, schema);
         } finally {
           await pool.end();
+          for (const close of cleanup) await close();
         }
       }
     }

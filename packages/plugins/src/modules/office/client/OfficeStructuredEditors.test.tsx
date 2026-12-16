@@ -6813,7 +6813,7 @@ it('inserts a table of contents at the document start when it opens with a headi
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
   fireEvent.click(screen.getByRole('button', { name: '菜单' }));
   fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
-  const toc = (await screen.findByRole('button', { name: '目录' })) as HTMLButtonElement;
+  const toc = (await screen.findByRole('button', { name: '文档目录' })) as HTMLButtonElement;
   expect(toc.disabled).toBe(false);
   fireEvent.click(toc);
   // A document that opens with a heading gets its TOC at the very top, not
@@ -6846,7 +6846,7 @@ it('inserts a table of contents after a leading title paragraph', async () => {
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
   fireEvent.click(screen.getByRole('button', { name: '菜单' }));
   fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
-  const toc = (await screen.findByRole('button', { name: '目录' })) as HTMLButtonElement;
+  const toc = (await screen.findByRole('button', { name: '文档目录' })) as HTMLButtonElement;
   fireEvent.click(toc);
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
@@ -6999,6 +6999,8 @@ it('opens the read-only slideshow from the ribbon View menu and pages through it
   const dialog = await screen.findByRole('dialog', { name: '文档演示' });
   expect(within(dialog).getByText('第一页')).toBeTruthy();
   expect(within(dialog).getByText('1 / 2')).toBeTruthy();
+  const exit = within(dialog).getByRole('button', { name: '退出演示' });
+  expect(fireEvent.keyDown(exit, { key: ' ' })).toBe(true);
   fireEvent.keyDown(document, { key: 'ArrowRight' });
   await waitFor(() => expect(within(dialog).getByText('第二页')).toBeTruthy());
   expect(within(dialog).getByText('2 / 2')).toBeTruthy();
@@ -7037,7 +7039,7 @@ it('keeps the Insert menu 目录 entry inactive when the document has no heading
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
   fireEvent.click(screen.getByRole('button', { name: '菜单' }));
   fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
-  const toc = (await screen.findByRole('button', { name: '目录' })) as HTMLButtonElement;
+  const toc = (await screen.findByRole('button', { name: '文档目录' })) as HTMLButtonElement;
   expect(toc.disabled).toBe(true);
   fireEvent.click(toc);
   expect(invokeOffice).not.toHaveBeenCalledWith('transact', expect.anything(), expect.anything());
@@ -7392,7 +7394,7 @@ it('blocks a second table of contents and points at the update entry', async () 
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
   await chooseWordToolbar('专业工具栏');
   fireEvent.click(screen.getByRole('tab', { name: '引用' }));
-  const insert = screen.getByRole('button', { name: '目录' }) as HTMLButtonElement;
+  const insert = screen.getByRole('button', { name: '文档目录' }) as HTMLButtonElement;
   expect(insert.disabled).toBe(true);
   expect(insert.getAttribute('title')).toContain('更新目录');
 });
@@ -7863,6 +7865,10 @@ it('renders a clickable checkbox on a paragraph that already has one', async () 
   const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
   fireEvent.focus(editor);
   const box = await screen.findByRole('checkbox', { name: '待办事项' });
+  expect(box.getAttribute('aria-checked')).toBe('false');
+  fireEvent.keyDown(box, { key: 'Enter' });
+  expect(box.getAttribute('aria-checked')).toBe('true');
+  fireEvent.keyDown(box, { key: 'Enter' });
   expect(box.getAttribute('aria-checked')).toBe('false');
   fireEvent.click(box);
   fireEvent.click(await screen.findByRole('button', { name: '保存' }));

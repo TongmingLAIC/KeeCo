@@ -7,7 +7,7 @@ import { NativeAgentTools, defineNativeToolDefinitions } from '@keeco/execution-
 import type { NativeToolInvoker } from '../packages/execution-plane/src/harness/native-tool-bridge.js';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import { preparedGeneration } from './fixtures/dsh-run-path/helpers.js';
-import { agentRuntimeTools } from '@keeco/plugins/sessions';
+import { agentRuntimeTools, extendEvidencePageSchema } from '@keeco/plugins/sessions';
 import {
   CapabilityPermissions,
   createRunToolApprovalPolicy,
@@ -127,6 +127,48 @@ async function fixture(
     }
   };
 }
+
+it('requires the exact sealed evidence schema and a live grant at approval', async () => {
+  const f = await fixture('agent.result');
+  try {
+    const revalidate = vi.fn(async () => ({ ok: true as const }));
+    const approve = createRunToolApprovalPolicy(
+      { getRun: async () => f.run, revalidateSessionRun: revalidate },
+      { waiver: async () => null },
+      f.permissions
+    );
+    const decide = (toolSchema: unknown) =>
+      approve({
+        runId: f.run.id,
+        tenantId: f.run.tenantId,
+        capabilityId: 'agent.result',
+        toolName: 'agent.result',
+        arguments: { part: 'index' },
+        toolSchema,
+        sideEffect: 'none',
+        signal: new AbortController().signal
+      });
+    const base = f.definitions[0]!.schema;
+    const extended = extendEvidencePageSchema('agent.result', base);
+    const drift = { kind: 'deny', reason: 'capability_registration_changed' };
+    expect(await decide(extended)).toMatchObject(drift);
+    expect(await decide(base)).toMatchObject({ kind: 'allow' });
+    f.run.binding = { ...f.run.binding!, sessionContinuityVersion: 1 };
+    expect(await decide(base)).toMatchObject(drift);
+    expect(await decide({ ...extended, additionalProperties: true })).toMatchObject(drift);
+    expect(await decide(extended)).toMatchObject({ kind: 'allow' });
+    revalidate.mockResolvedValueOnce({
+      ok: false,
+      reason: 'session_authorization_revoked'
+    } as never);
+    expect(await decide(extended)).toMatchObject({
+      kind: 'deny',
+      reason: 'session_authorization_revoked'
+    });
+  } finally {
+    await f.native.close();
+  }
+});
 
 it('ignores old allow and deny settings in project tool discovery and honors live resource policy', async () => {
   const f = await fixture();

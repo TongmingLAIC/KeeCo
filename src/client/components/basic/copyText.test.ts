@@ -1,9 +1,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { copyTextToClipboard } from './copyText';
+import { canReadClipboardText, copyTextToClipboard, readTextFromClipboard } from './copyText';
 
 afterEach(() => {
   vi.unstubAllGlobals();
   document.body.replaceChildren();
+});
+
+it('checks paste availability without reading and propagates a denied request', async () => {
+  vi.stubGlobal('navigator', {});
+  expect(canReadClipboardText()).toBe(false);
+  const denied = new DOMException('Denied', 'NotAllowedError');
+  const readText = vi.fn().mockResolvedValueOnce(' invitation ').mockRejectedValueOnce(denied);
+  vi.stubGlobal('navigator', { clipboard: { readText } });
+  expect(canReadClipboardText()).toBe(true);
+  expect(readText).not.toHaveBeenCalled();
+  await expect(readTextFromClipboard()).resolves.toBe(' invitation ');
+  await expect(readTextFromClipboard()).rejects.toBe(denied);
 });
 
 describe('copyTextToClipboard', () => {

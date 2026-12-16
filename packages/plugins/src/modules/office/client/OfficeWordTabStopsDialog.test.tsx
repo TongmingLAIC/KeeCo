@@ -1,9 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import {
-  OfficeWordTabStopsDialog,
-  parseTabStopPositions
-} from './OfficeWordTabStopsDialog';
+import { OfficeWordTabStopsDialog, parseTabStopPositions } from './OfficeWordTabStopsDialog';
 import type { OfficeSession } from './useOfficeSession';
 
 describe('parseTabStopPositions', () => {

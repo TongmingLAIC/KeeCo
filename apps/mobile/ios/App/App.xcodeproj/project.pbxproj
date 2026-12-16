@@ -10,6 +10,10 @@
   5A3000000000000000000091 /* KeeTodoReminders.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000000000000000000091; };
 		5A30000000000000000000F2 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 5A10000000000000000000F2 /* PrivacyInfo.xcprivacy */; };
 		5A30000000000000000000F1 /* KeeDeviceFacilities.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A10000000000000000000F1 /* KeeDeviceFacilities.swift */; };
+		5A30000000000000000000F5 /* KeeDeviceData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A10000000000000000000F5 /* KeeDeviceData.swift */; };
+		5A30000000000000000000F6 /* KeeDeviceSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A10000000000000000000F6 /* KeeDeviceSystem.swift */; };
+		5A30000000000000000000F7 /* KeeDeviceLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A10000000000000000000F7 /* KeeDeviceLibrary.swift */; };
+		5A30000000000000000000F8 /* KeeAppUpdate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A10000000000000000000F8 /* KeeAppUpdate.swift */; };
 		5A30000000000000000000F0 /* KeeCodeScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A10000000000000000000F0 /* KeeCodeScanner.swift */; };
 		5A3000000000000000000001 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000000000000000000001 /* App.swift */; };
 		5A3000000000000000000002 /* KeeCoHostError.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000000000000000000002 /* KeeCoHostError.swift */; };
@@ -57,6 +61,16 @@
 		5A30000000000000000000E3 /* KeePeerTlsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A10000000000000000000E3 /* KeePeerTlsTests.swift */; };
 		5A30000000000000000000E4 /* KeeTrustedNetworkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A10000000000000000000E4 /* KeeTrustedNetworkTests.swift */; };
 		5A30000000000000000000E5 /* KeePeerSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A10000000000000000000E5 /* KeePeerSessionTests.swift */; };
+		5A30000000000000000000F9 /* KeeAppUpdateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A10000000000000000000F9 /* KeeAppUpdateTests.swift */; };
+		5A3000000000000000000101 /* KeeDeviceHome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000000000000000000101 /* KeeDeviceHome.swift */; };
+		5A3000000000000000000102 /* KeeShareInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000000000000000000102 /* KeeShareInbox.swift */; };
+		5A3000000000000000000103 /* KeeAlarmNote.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000000000000000000103 /* KeeAlarmNote.swift */; };
+		5A3000000000000000000104 /* KeeShareInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000000000000000000102 /* KeeShareInbox.swift */; };
+		5A3000000000000000000105 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000000000000000000105 /* ShareViewController.swift */; };
+		5A3000000000000000000106 /* KeeAlarmNote.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000000000000000000103 /* KeeAlarmNote.swift */; };
+		5A3000000000000000000107 /* KeeAlarmCountdown.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000000000000000000108 /* KeeAlarmCountdown.swift */; };
+		5A3000000000000000000108 /* KeeCoShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5A100000000000000000010A /* KeeCoShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		5A3000000000000000000109 /* KeeCoAlarm.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5A100000000000000000010B /* KeeCoAlarm.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -66,6 +80,20 @@
 			proxyType = 1;
 			remoteGlobalIDString = 5A4000000000000000000001;
 			remoteInfo = App;
+		};
+		5A7000000000000000000003 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 4E0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 5A4000000000000000000003;
+			remoteInfo = KeeCoShare;
+		};
+		5A7000000000000000000005 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 4E0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 5A4000000000000000000004;
+			remoteInfo = KeeCoAlarm;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -81,12 +109,28 @@
 			name = "Embed Frameworks";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		5A5000000000000000000005 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				5A3000000000000000000108 /* KeeCoShare.appex in Embed Foundation Extensions */,
+				5A3000000000000000000109 /* KeeCoAlarm.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
   5A1000000000000000000091 /* KeeTodoReminders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeTodoReminders.swift; sourceTree = "<group>"; };
 		5A10000000000000000000F2 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		5A10000000000000000000F1 /* KeeDeviceFacilities.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeDeviceFacilities.swift; sourceTree = "<group>"; };
+		5A10000000000000000000F5 /* KeeDeviceData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeDeviceData.swift; sourceTree = "<group>"; };
+		5A10000000000000000000F6 /* KeeDeviceSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeDeviceSystem.swift; sourceTree = "<group>"; };
+		5A10000000000000000000F7 /* KeeDeviceLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeDeviceLibrary.swift; sourceTree = "<group>"; };
+		5A10000000000000000000F8 /* KeeAppUpdate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeAppUpdate.swift; sourceTree = "<group>"; };
 		5A10000000000000000000F0 /* KeeCodeScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeCodeScanner.swift; sourceTree = "<group>"; };
 		5A1000000000000000000001 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
 		5A1000000000000000000002 /* KeeCoHostError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeCoHostError.swift; sourceTree = "<group>"; };
@@ -135,6 +179,18 @@
 		5A10000000000000000000E3 /* KeePeerTlsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeePeerTlsTests.swift; sourceTree = "<group>"; };
 		5A10000000000000000000E4 /* KeeTrustedNetworkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeTrustedNetworkTests.swift; sourceTree = "<group>"; };
 		5A10000000000000000000E5 /* KeePeerSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeePeerSessionTests.swift; sourceTree = "<group>"; };
+		5A10000000000000000000F9 /* KeeAppUpdateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeAppUpdateTests.swift; sourceTree = "<group>"; };
+		5A1000000000000000000101 /* KeeDeviceHome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeDeviceHome.swift; sourceTree = "<group>"; };
+		5A1000000000000000000102 /* KeeShareInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeShareInbox.swift; sourceTree = "<group>"; };
+		5A1000000000000000000103 /* KeeAlarmNote.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeAlarmNote.swift; sourceTree = "<group>"; };
+		5A1000000000000000000104 /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
+		5A1000000000000000000105 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
+		5A1000000000000000000106 /* ShareInfo.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = ShareInfo.plist; sourceTree = "<group>"; };
+		5A1000000000000000000107 /* Share.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Share.entitlements; sourceTree = "<group>"; };
+		5A1000000000000000000108 /* KeeAlarmCountdown.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeAlarmCountdown.swift; sourceTree = "<group>"; };
+		5A1000000000000000000109 /* AlarmInfo.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = AlarmInfo.plist; sourceTree = "<group>"; };
+		5A100000000000000000010A /* KeeCoShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = KeeCoShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		5A100000000000000000010B /* KeeCoAlarm.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = KeeCoAlarm.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -155,6 +211,20 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		5A5000000000000000000022 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A5000000000000000000032 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -163,6 +233,8 @@
 			children = (
 				5A2000000000000000000001 /* App */,
 				5A2000000000000000000003 /* AppTests */,
+				5A2000000000000000000006 /* Share */,
+				5A2000000000000000000007 /* Alarm */,
 				5A2000000000000000000005 /* Frameworks */,
 				5A2000000000000000000004 /* Products */,
 				5A1000000000000000000050 /* CapApp-SPM */,
@@ -183,6 +255,7 @@
 				5A1000000000000000000026 /* Generated/public */,
 				5A1000000000000000000027 /* Generated/capacitor.config.json */,
 				5A1000000000000000000020 /* AppInfo.plist */,
+				5A1000000000000000000104 /* App.entitlements */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -199,6 +272,13 @@
 				5A1000000000000000000006 /* KeeCoBridgeViewController.swift */,
 				5A1000000000000000000007 /* KeeCoHostPlugin.swift */,
 				5A10000000000000000000F1 /* KeeDeviceFacilities.swift */,
+				5A10000000000000000000F5 /* KeeDeviceData.swift */,
+				5A10000000000000000000F6 /* KeeDeviceSystem.swift */,
+				5A10000000000000000000F7 /* KeeDeviceLibrary.swift */,
+				5A1000000000000000000101 /* KeeDeviceHome.swift */,
+				5A1000000000000000000102 /* KeeShareInbox.swift */,
+				5A1000000000000000000103 /* KeeAlarmNote.swift */,
+				5A10000000000000000000F8 /* KeeAppUpdate.swift */,
 				5A10000000000000000000F0 /* KeeCodeScanner.swift */,
 				5A1000000000000000000008 /* KeeKeychainStore.swift */,
 				5A1000000000000000000043 /* KeeCredentialVault.swift */,
@@ -233,9 +313,29 @@
 				5A10000000000000000000E3 /* KeePeerTlsTests.swift */,
 				5A10000000000000000000E4 /* KeeTrustedNetworkTests.swift */,
 				5A10000000000000000000E5 /* KeePeerSessionTests.swift */,
+				5A10000000000000000000F9 /* KeeAppUpdateTests.swift */,
 				5A1000000000000000000044 /* KeeCredentialVaultTests.swift */,
 			);
 			path = AppTests;
+			sourceTree = "<group>";
+		};
+		5A2000000000000000000006 /* Share */ = {
+			isa = PBXGroup;
+			children = (
+				5A1000000000000000000105 /* ShareViewController.swift */,
+				5A1000000000000000000106 /* ShareInfo.plist */,
+				5A1000000000000000000107 /* Share.entitlements */,
+			);
+			path = Share;
+			sourceTree = "<group>";
+		};
+		5A2000000000000000000007 /* Alarm */ = {
+			isa = PBXGroup;
+			children = (
+				5A1000000000000000000108 /* KeeAlarmCountdown.swift */,
+				5A1000000000000000000109 /* AlarmInfo.plist */,
+			);
+			path = Alarm;
 			sourceTree = "<group>";
 		};
 		5A2000000000000000000004 /* Products */ = {
@@ -243,6 +343,8 @@
 			children = (
 				5A1000000000000000000040 /* App.app */,
 				5A1000000000000000000041 /* AppTests.xctest */,
+				5A100000000000000000010A /* KeeCoShare.appex */,
+				5A100000000000000000010B /* KeeCoAlarm.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -266,10 +368,13 @@
 				5A5000000000000000000002 /* Frameworks */,
 				5A5000000000000000000003 /* Resources */,
 				5A5000000000000000000004 /* Embed Frameworks */,
+				5A5000000000000000000005 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				5A7000000000000000000004 /* PBXTargetDependency */,
+				5A7000000000000000000006 /* PBXTargetDependency */,
 			);
 			name = App;
 			packageProductDependencies = (
@@ -300,6 +405,40 @@
 			productReference = 5A1000000000000000000041 /* AppTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		5A4000000000000000000003 /* KeeCoShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5A6000000000000000000031 /* Build configuration list for PBXNativeTarget "KeeCoShare" */;
+			buildPhases = (
+				5A5000000000000000000021 /* Sources */,
+				5A5000000000000000000022 /* Frameworks */,
+				5A5000000000000000000023 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = KeeCoShare;
+			productName = KeeCoShare;
+			productReference = 5A100000000000000000010A /* KeeCoShare.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		5A4000000000000000000004 /* KeeCoAlarm */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5A6000000000000000000041 /* Build configuration list for PBXNativeTarget "KeeCoAlarm" */;
+			buildPhases = (
+				5A5000000000000000000031 /* Sources */,
+				5A5000000000000000000032 /* Frameworks */,
+				5A5000000000000000000033 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = KeeCoAlarm;
+			productName = KeeCoAlarm;
+			productReference = 5A100000000000000000010B /* KeeCoAlarm.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -316,6 +455,12 @@
 					5A4000000000000000000002 = {
 						CreatedOnToolsVersion = 15.0;
 						TestTargetID = 5A4000000000000000000001;
+					};
+					5A4000000000000000000003 = {
+						CreatedOnToolsVersion = 15.0;
+					};
+					5A4000000000000000000004 = {
+						CreatedOnToolsVersion = 15.0;
 					};
 				};
 			};
@@ -337,6 +482,8 @@
 			targets = (
 				5A4000000000000000000001 /* App */,
 				5A4000000000000000000002 /* AppTests */,
+				5A4000000000000000000003 /* KeeCoShare */,
+				5A4000000000000000000004 /* KeeCoAlarm */,
 			);
 		};
 /* End PBXProject section */
@@ -363,6 +510,20 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		5A5000000000000000000023 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A5000000000000000000033 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -383,6 +544,13 @@
 				5A3000000000000000000006 /* KeeCoBridgeViewController.swift in Sources */,
 				5A3000000000000000000007 /* KeeCoHostPlugin.swift in Sources */,
 				5A30000000000000000000F1 /* KeeDeviceFacilities.swift in Sources */,
+				5A30000000000000000000F5 /* KeeDeviceData.swift in Sources */,
+				5A30000000000000000000F6 /* KeeDeviceSystem.swift in Sources */,
+				5A30000000000000000000F7 /* KeeDeviceLibrary.swift in Sources */,
+				5A3000000000000000000101 /* KeeDeviceHome.swift in Sources */,
+				5A3000000000000000000102 /* KeeShareInbox.swift in Sources */,
+				5A3000000000000000000103 /* KeeAlarmNote.swift in Sources */,
+				5A30000000000000000000F8 /* KeeAppUpdate.swift in Sources */,
 				5A30000000000000000000F0 /* KeeCodeScanner.swift in Sources */,
 				5A3000000000000000000008 /* KeeKeychainStore.swift in Sources */,
 				5A3000000000000000000031 /* KeeCredentialVault.swift in Sources */,
@@ -415,7 +583,26 @@
 				5A30000000000000000000E3 /* KeePeerTlsTests.swift in Sources */,
 				5A30000000000000000000E4 /* KeeTrustedNetworkTests.swift in Sources */,
 				5A30000000000000000000E5 /* KeePeerSessionTests.swift in Sources */,
+				5A30000000000000000000F9 /* KeeAppUpdateTests.swift in Sources */,
 				5A3000000000000000000032 /* KeeCredentialVaultTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A5000000000000000000021 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5A3000000000000000000104 /* KeeShareInbox.swift in Sources */,
+				5A3000000000000000000105 /* ShareViewController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A5000000000000000000031 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5A3000000000000000000106 /* KeeAlarmNote.swift in Sources */,
+				5A3000000000000000000107 /* KeeAlarmCountdown.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -426,6 +613,16 @@
 			isa = PBXTargetDependency;
 			target = 5A4000000000000000000001 /* App */;
 			targetProxy = 5A7000000000000000000001 /* PBXContainerItemProxy */;
+		};
+		5A7000000000000000000004 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 5A4000000000000000000003 /* KeeCoShare */;
+			targetProxy = 5A7000000000000000000003 /* PBXContainerItemProxy */;
+		};
+		5A7000000000000000000006 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 5A4000000000000000000004 /* KeeCoAlarm */;
+			targetProxy = 5A7000000000000000000005 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -614,6 +811,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 60;
 				DEVELOPMENT_TEAM = "";
@@ -640,6 +838,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 60;
 				DEVELOPMENT_TEAM = "";
@@ -666,6 +865,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 60;
 				DEVELOPMENT_TEAM = "";
@@ -758,6 +958,165 @@
 			};
 			name = NativeTests;
 		};
+		5A6000000000000000000032 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Share/Share.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 60;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Share/ShareInfo.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = KeeCo;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.6.0;
+				PRODUCT_BUNDLE_IDENTIFIER = ac.cn.tlaic.keeco.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		5A6000000000000000000033 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Share/Share.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 60;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Share/ShareInfo.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = KeeCo;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.6.0;
+				PRODUCT_BUNDLE_IDENTIFIER = ac.cn.tlaic.keeco.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		5A6000000000000000000034 /* NativeTests */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Share/Share.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 60;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Share/ShareInfo.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = KeeCo;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.6.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "ac.cn.tlaic.keeco.native-tests.share";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = NativeTests;
+		};
+		5A6000000000000000000042 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 60;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Alarm/AlarmInfo.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = KeeCo;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.6.0;
+				PRODUCT_BUNDLE_IDENTIFIER = ac.cn.tlaic.keeco.alarm;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		5A6000000000000000000043 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 60;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Alarm/AlarmInfo.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = KeeCo;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.6.0;
+				PRODUCT_BUNDLE_IDENTIFIER = ac.cn.tlaic.keeco.alarm;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		5A6000000000000000000044 /* NativeTests */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 60;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Alarm/AlarmInfo.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = KeeCo;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.6.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "ac.cn.tlaic.keeco.native-tests.alarm";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = NativeTests;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -787,6 +1146,26 @@
 				5A6000000000000000000022 /* Debug */,
 				5A6000000000000000000024 /* NativeTests */,
 				5A6000000000000000000023 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5A6000000000000000000031 /* Build configuration list for PBXNativeTarget "KeeCoShare" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5A6000000000000000000032 /* Debug */,
+				5A6000000000000000000034 /* NativeTests */,
+				5A6000000000000000000033 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5A6000000000000000000041 /* Build configuration list for PBXNativeTarget "KeeCoAlarm" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5A6000000000000000000042 /* Debug */,
+				5A6000000000000000000044 /* NativeTests */,
+				5A6000000000000000000043 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

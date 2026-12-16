@@ -1,0 +1,23 @@
+@media (min-width: 768px) and (max-height: 800px) {
+  .model-catalog-create-panel .model-catalog-create-actions,
+  .model-detail-protocol .model-detail-route-actions,
+  .provider-config-detail .provider-footer,
+  .gateway-request-editor .enterprise-detail-actions,
+  .speech-recognition-body .asr-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    padding-block: var(--keeco-space-3);
+    background: var(--keeco-color-bg-container);
+  }
+  :is(
+      .model-catalog-create-panel,
+      .model-detail-protocol,
+      .provider-config-detail,
+      .gateway-request-editor,
+      .speech-recognition-body
+    )
+    :is(button, input, textarea, [tabindex]) {
+    scroll-margin-block-end: calc(2 * var(--keeco-space-12));
+  }
+}

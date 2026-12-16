@@ -1,0 +1,17 @@
+.model-extension-operation {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--keeco-space-3);
+  overflow-wrap: anywhere;
+}
+.model-extension-operation summary {
+  cursor: pointer;
+}
+.model-extension-operation pre {
+  margin: var(--keeco-space-2) 0 0;
+  padding: var(--keeco-space-3);
+  border: 1px solid var(--keeco-color-border);
+  max-height: 28vh;
+  white-space: pre-wrap;
+  overflow: auto;
+}

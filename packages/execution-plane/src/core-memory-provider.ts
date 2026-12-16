@@ -321,11 +321,12 @@ class WebMemoryPolicy implements MemoryAuthorityPolicy {
         ).rows[0];
         projectId = project ? String(project['id']) : null;
       }
-      if (session['kind'] === 'team') {
+      if (session['kind'] === 'team' || session['kind'] === 'organization') {
         const outsiders = await on.query(
           `SELECT 1 AS outsider FROM session_memberships m WHERE m.session_id = ? AND m.status = 'active'
              AND NOT ((m.principal_type = 'human' AND EXISTS (SELECT 1 FROM identity_users u
-               JOIN identity_account_memberships am ON am.user_id = u.id AND am.status = 'linked'
+               JOIN identity_account_memberships am ON am.user_id = u.id AND am.tenant_id = u.tenant_id AND am.status = 'linked'
+               JOIN identity_accounts a ON a.id = am.account_id AND a.status = 'active'
                WHERE u.id = m.principal_id AND u.tenant_id = ? AND u.status = 'active'))
                OR (m.principal_type = 'agent' AND EXISTS (SELECT 1 FROM agents a
                WHERE a.id = m.principal_id AND a.tenant_id = ?)))`,

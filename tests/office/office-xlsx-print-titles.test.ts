@@ -46,9 +46,7 @@ function definedNamesOf(document: Uint8Array) {
 
 test('sets repeated rows as a workbook defined name and exposes them', () => {
   const engine = new XlsxFormatEngine();
-  const saved = engine.apply(fixture(), [
-    { type: 'setPrintTitles', sheetId: 's1', rows: '1:2' }
-  ]);
+  const saved = engine.apply(fixture(), [{ type: 'setPrintTitles', sheetId: 's1', rows: '1:2' }]);
   expect(titlesOf(saved.document)).toEqual({ rows: '1:2' });
   const names = definedNamesOf(saved.document);
   expect(names.some((n) => n.name === '_xlnm.Print_Titles')).toBe(true);

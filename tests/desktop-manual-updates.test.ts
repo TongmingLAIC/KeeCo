@@ -45,7 +45,7 @@ describe('manual installer updates without a signed auto-install channel', () =>
     ])
       expect(() => selectManualRelease(value, '0.1.0-beta.4', 'darwin', 'arm64')).toThrow();
   });
-  it('checks at startup, opens the selected installer only on click and never auto-installs', async () => {
+  it('checks at startup, downloads the selected installer only on click and never auto-installs', async () => {
     vi.useFakeTimers();
     const selected = entry();
     const check = vi.fn(async () => selected);
@@ -58,7 +58,7 @@ describe('manual installer updates without a signed auto-install channel', () =>
       prepare,
       vi.fn(),
       null,
-      { check, open }
+      { check, download: open }
     );
     try {
       controller.start();
@@ -72,7 +72,7 @@ describe('manual installer updates without a signed auto-install channel', () =>
       await controller.install();
       expect(prepare).not.toHaveBeenCalled();
       await controller.download();
-      expect(open).toHaveBeenCalledExactlyOnceWith(selected.url);
+      expect(open).toHaveBeenCalledExactlyOnceWith(selected, expect.any(Function));
       expect(controller.snapshot().phase).toBe('available');
       await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
       expect(check).toHaveBeenCalledTimes(2);
@@ -84,7 +84,7 @@ describe('manual installer updates without a signed auto-install channel', () =>
       vi.useRealTimers();
     }
   });
-  it('recovers network and browser-open failures without exposing internal errors', async () => {
+  it('recovers network and download failures without exposing internal errors', async () => {
     const check = vi.fn().mockRejectedValueOnce(new Error('private')).mockResolvedValue(entry());
     const open = vi.fn().mockRejectedValueOnce(new Error('private')).mockResolvedValue(undefined);
     const controller = new DesktopUpdateController(
@@ -94,7 +94,7 @@ describe('manual installer updates without a signed auto-install channel', () =>
       vi.fn(),
       vi.fn(),
       null,
-      { check, open }
+      { check, download: open }
     );
     await controller.check();
     expect(controller.snapshot()).toMatchObject({
@@ -112,4 +112,91 @@ describe('manual installer updates without a signed auto-install channel', () =>
     await controller.download();
     expect(controller.snapshot().phase).toBe('available');
   });
+});
+
+it('keeps Linux package formats separate and reads the release notes from the selected update', () => {
+  const linux = (format: 'deb' | 'AppImage') => ({
+    ...entry('1.0.0'),
+    platform: 'linux',
+    url: publisher.origin + '/downloads/desktop/v1.0.0/KeeCo-1.0.0-linux-arm64.' + format,
+    acceptance: 'tested',
+    format,
+    notes: 'New version'
+  });
+  const value = catalog(linux('deb'), linux('AppImage'));
+  expect(select(value, '0.9.0', 'linux', 'arm64', publisher, 'deb')).toMatchObject({
+    url: linux('deb').url,
+    notes: 'New version'
+  });
+  expect(select(value, '0.9.0', 'linux', 'arm64', publisher, 'AppImage')?.url).toBe(
+    linux('AppImage').url
+  );
+  expect(select(value, '1.1.0', 'linux', 'arm64', publisher, 'deb')).toBeNull();
+  expect(() =>
+    select(
+      catalog({ ...linux('deb'), url: linux('AppImage').url }),
+      '0.9.0',
+      'linux',
+      'arm64',
+      publisher,
+      'deb'
+    )
+  ).toThrow();
+});
+
+it('only reveals complete installer bytes with the selected digest, and reports progress', async () => {
+  const { EventEmitter } = await import('node:events');
+  const { createHash } = await import('node:crypto');
+  const { mkdtemp, readFile, readdir, rm } = await import('node:fs/promises');
+  const { writeFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const { saveInstaller } = await import('../apps/desktop/src/installer-download.js');
+  const root = await mkdtemp(join(tmpdir(), 'keeco-installer-'));
+  const release = {
+    ...entry(),
+    bytes: 4,
+    sha256: createHash('sha256').update('good').digest('hex')
+  };
+  let data = 'good';
+  const partition = Object.assign(new EventEmitter(), {
+    webRequest: { onBeforeRequest: vi.fn(), onHeadersReceived: vi.fn() }
+  });
+  const contents = {
+    session: partition,
+    async loadURL(url: string) {
+      const respond = vi.fn();
+      partition.webRequest.onHeadersReceived.mock.lastCall![0]({ statusCode: 302 }, respond);
+      expect(respond).toHaveBeenCalledWith({ cancel: true });
+      partition.webRequest.onHeadersReceived.mock.lastCall![0]({ statusCode: 200, url }, respond);
+      expect(respond).toHaveBeenLastCalledWith({
+        responseHeaders: expect.objectContaining({ 'Content-Disposition': ['attachment'] })
+      });
+      const item = Object.assign(new EventEmitter(), {
+        getURL: () => url,
+        getURLChain: () => [url],
+        getTotalBytes: () => data.length,
+        getReceivedBytes: () => data.length,
+        setSavePath: (path: string) => writeFileSync(path, data)
+      });
+      partition.emit('will-download', {}, item);
+      item.emit('updated');
+      item.emit('done', {}, 'completed');
+    }
+  };
+  const progress = vi.fn();
+  const save = () =>
+    saveInstaller(contents as unknown as import('electron').WebContents, root, release, progress);
+  try {
+    const path = await save();
+    expect(progress).toHaveBeenCalledWith(99);
+    expect(await readFile(path, 'utf8')).toBe('good');
+    data = 'fake';
+    await expect(save()).rejects.toThrow('installer_hash_mismatch');
+    const files = await readdir(root, { recursive: true });
+    expect(files.filter((file) => file.endsWith('.dmg'))).toHaveLength(1);
+    expect(files.some((file) => file.endsWith('.partial'))).toBe(false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

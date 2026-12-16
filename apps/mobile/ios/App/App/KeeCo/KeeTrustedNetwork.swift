@@ -1,6 +1,7 @@
 import CryptoKit
 import Darwin
 import Foundation
+import Network
 
 /// Bounded HTTPS and timers for the shared trusted ABI. No account, grant or routing policy.
 /// All state and callbacks use one serial queue; JavaScript is never called on a network worker.
@@ -250,7 +251,11 @@ final class KeeTrustedSocket: NSObject, URLSessionWebSocketDelegate {
     let task: URLSessionWebSocketTask
     var events: [[String: Any]] = []
     var bufferedBytes = 0
-    var terminal = false
+    var terminal = false { didSet { if terminal { pipe?.cancel() } } }
+    var relay = false
+    var pipe: NWConnection?
+    var sentBytes = 0
+    var receivedBytes = 0
     var receiving = false
     var writes = 0
     init(_ task: URLSessionWebSocketTask) { self.task = task }
@@ -341,7 +346,7 @@ final class KeeTrustedSocket: NSObject, URLSessionWebSocketDelegate {
       }
       return nil
     }
-    guard let job = jobs[id] else { throw SocketError.invalid }
+    guard let job = jobs[id], job.pipe == nil else { throw SocketError.invalid }
     if operation == "poll" {
       let events = job.events
       job.events.removeAll()
@@ -370,6 +375,34 @@ final class KeeTrustedSocket: NSObject, URLSessionWebSocketDelegate {
       return nil
     }
     throw SocketError.invalid
+  }
+  // The channel-ready poll already armed one receive. Transfer that same
+  // read to TLS and wait for each write before reading the next frame.
+  func attachRelay(_ id: Int, pipe: NWConnection) {
+    queue.async {
+      guard let job = self.jobs[id], job.relay, !job.terminal, job.pipe == nil,
+        job.writes == 0, job.events.isEmpty, job.receiving
+      else { pipe.cancel(); return }
+      job.pipe = pipe
+      pipe.start(queue: self.queue)
+      self.readCiphertext(job)
+    }
+  }
+  private func readCiphertext(_ job: Job) {
+    guard !job.terminal, let pipe = job.pipe else { return }
+    pipe.receive(minimumIncompleteLength: 1, maximumLength: 32768) { [weak self, weak job] data, _, done, error in
+      guard let self, let job, !job.terminal else { return }
+      if pipe.state == .cancelled || (done && data == nil) { return }
+      guard error == nil, let data, !data.isEmpty, job.sentBytes + data.count <= 2 * 1024 * 1024
+      else { self.fail(job, "network"); return }
+      job.sentBytes += data.count
+      job.task.send(.data(data)) { [weak self, weak job] error in
+        guard let self, let job else { return }
+        self.queue.async {
+          if error != nil { self.fail(job, "network") } else { self.readCiphertext(job) }
+        }
+      }
+    }
   }
   private func event(_ job: Job, _ value: [String: Any]) {
     guard !job.terminal else { return }
@@ -401,6 +434,18 @@ final class KeeTrustedSocket: NSObject, URLSessionWebSocketDelegate {
           // Let the authoritative close code settle before treating EOF as failure.
           self.queue.asyncAfter(deadline: .now() + 0.05) { self.settleTransportEnd(job) }
         case .success(let message):
+          guard !job.terminal else { return }
+          if let pipe = job.pipe {
+            guard case .data(let data) = message, !data.isEmpty, data.count <= 65536,
+              job.receivedBytes + data.count <= 2 * 1024 * 1024
+            else { self.fail(job, "protocol"); return }
+            job.receivedBytes += data.count
+            pipe.send(content: data, completion: .contentProcessed { [weak self, weak job] error in
+              guard let self, let job else { return }
+              if error != nil { self.fail(job, "network") } else { self.receive(job) }
+            })
+            return
+          }
           switch message {
           case .string(let value):
             self.event(job, ["kind": "message", "binary": false, "data": value])
@@ -418,6 +463,9 @@ final class KeeTrustedSocket: NSObject, URLSessionWebSocketDelegate {
     didOpenWithProtocol selectedProtocol: String?
   ) {
     if let job = jobs[webSocketTask.taskIdentifier] {
+      job.relay = selectedProtocol?.hasPrefix("keeco.device-relay.v") == true
+        && webSocketTask.originalRequest?.url?.path.hasPrefix("/api/v1/device-relay/channel/") == true
+      if job.relay { webSocketTask.maximumMessageSize = 65536 }
       event(job, ["kind": "ready", "protocol": selectedProtocol ?? ""])
       receive(job)
     }

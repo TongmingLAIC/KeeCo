@@ -2882,6 +2882,29 @@ export class CapabilityPermissions {
     return undefined;
   }
 
+  /** True only for the person's own approval of this exact call. A tool review, a reusable
+   * grant and a mode that never asked are not that. */
+  async approvedByPerson(
+    run: RunRecord,
+    capability: string,
+    args: Record<string, unknown>,
+    callId: string
+  ) {
+    const subject = run.input.principal?.subject;
+    if (subject?.kind !== 'user' || (await this.recordStore.grantDecision?.(run.id, callId)))
+      return false;
+    const row = await this.recordStore.approvedCall?.(run.id, callId);
+    const definition = this.definition(capability, run);
+    const schema = definition && 'schema' in definition ? definition.schema : undefined;
+    return (
+      !!row &&
+      row.tool === capability &&
+      row.decidedBy === subject.id &&
+      permissionDigest(permissionArguments(row.args ?? {}, schema)) ===
+        permissionDigest(permissionArguments(args, schema))
+    );
+  }
+
   private async hasApprovedCall(
     run: RunRecord,
     capability: string,

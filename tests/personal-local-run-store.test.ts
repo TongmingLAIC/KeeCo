@@ -95,7 +95,7 @@ describe('personal-local run store (SQLite owner)', () => {
     const first = await submit('first', 'owner-a', T0);
     const other = await submit('other', 'owner-b', later(1));
     const next = await submit('next', 'owner-a', later(2));
-    await submit('last', 'owner-a', later(3));
+    const last = await submit('last', 'owner-a', later(3));
 
     expect((await store.listRuns(scope, { limit: 2 })).map((run) => run.id)).toEqual([
       first.id,
@@ -113,6 +113,19 @@ describe('personal-local run store (SQLite owner)', () => {
         (run) => run.id
       )
     ).toEqual([next.id]);
+    await store.advanceDriver(last.id, 0, { status: 'running' }, later(4));
+    const recent = { limit: 1, newestFirst: true, ownerId: 'owner-a' };
+    expect((await store.listRuns(scope, recent))[0]?.id).toBe(last.id);
+    expect((await store.listRuns(scope, { ...recent, status: 'pending' }))[0]?.id).toBe(next.id);
+    expect(
+      (
+        await store.listRuns(scope, {
+          ...recent,
+          afterCreatedAt: next.createdAt,
+          afterRunId: next.id
+        })
+      )[0]?.id
+    ).toBe(first.id);
   });
 
   it('deduplicates submissions by key and digest and detects conflicts (L11)', async () => {

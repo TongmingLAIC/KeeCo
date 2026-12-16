@@ -8,14 +8,13 @@ import { NativeAgentCatalogLinks } from '../packages/plugins/src/modules/externa
 import { openSqliteProjects } from '../packages/plugins/src/modules/sessions/service/src/projects-sqlite.js';
 import { projectExternalActivity } from '../packages/plugins/src/modules/external-agents/presentation.js';
 import { openExternalAgentStore } from '../packages/plugins/src/modules/external-agents/store.js';
-import { migrateSqliteSessions, SessionItemProjection } from '@keeco/session';
+import { migrateSqliteSessions, SessionItemProjection, SqlSessionSearch } from '@keeco/session';
 import { SqliteDatabase } from '@keeco/storage/local';
 import { openSqliteAccountIdentityStore } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { SqliteWorkspaceSearch } from '../apps/api/src/workspace-search-sqlite.js';
 import { unmigratedSessionStore } from './helpers/unmigrated-session-store.js';
 import { localSessionAdmission } from './helpers/local-stores.js';
 
@@ -337,7 +336,7 @@ it('hides legacy native-only rows before pagination and keeps KeeCo continuation
       },
       projects
     );
-    const search = new SqliteWorkspaceSearch(db, scope.workspaceId);
+    const search = new SqlSessionSearch(projects, scope.workspaceId);
     const links = new NativeAgentCatalogLinks(db, projects, sessions, scope.workspaceId, {
       history: async () => ({ state: 'ready', messages: [], truncated: false })
     });

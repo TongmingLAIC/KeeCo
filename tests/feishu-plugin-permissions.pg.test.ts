@@ -38,6 +38,7 @@ it.skipIf(!existsSync(process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-
         [userId, registered.json().accountId, tenantId]
       );
       const login = await world.app.inject({ method: 'POST', url: '/api/v1/auth/login', payload });
+      await world.installConsole(tenantId);
       const activate = await world.app.inject({
         method: 'POST',
         url: '/api/v1/auth/management-session',

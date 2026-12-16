@@ -73,6 +73,9 @@ function descriptor(value: unknown): SessionTab | undefined {
       kind,
       resourceId: value.resourceId,
       resourceKind: value.resourceKind as 'browser' | 'computer',
+      ...(value.resourceKind === 'computer' && value.desktop === true
+        ? { desktop: true as const }
+        : {}),
       ...(value.resourceKind === 'browser' && text(value.url) && /^https?:\/\//i.test(value.url)
         ? { url: value.url }
         : {})

@@ -1,4 +1,8 @@
-import { hostNetworkRoute, hostNetworkTarget, type HostNetworkResolver } from '@keeco/contracts';
+import {
+  hostNetworkRoute,
+  hostNetworkTarget,
+  type HostNetworkResolver
+} from '@keeco/contracts/desktop-host';
 
 /** Preserve the OS's first route; unsupported routes must not silently become DIRECT. */
 export function createSystemProxyResolver(

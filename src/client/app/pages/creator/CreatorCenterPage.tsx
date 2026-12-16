@@ -1,7 +1,16 @@
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { ListRow, ListToolbar } from '@keeco/components/advanced/PageSkeletons';
 import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
-import { Bot, Building2, ChevronDown, Globe, Pencil, Sparkles } from 'lucide-react';
+import {
+  ArrowLeft,
+  Bot,
+  Building2,
+  ChevronDown,
+  Globe,
+  MessageSquareText,
+  Puzzle,
+  Sparkles
+} from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -14,18 +23,23 @@ import { authSubjectId } from '@keeco/shared/auth/subject';
 import {
   Button,
   ContentState,
-  Dropdown,
   GlobalTag,
-  StatusNotice,
-  type MenuProps
+  IconButton,
+  Modal,
+  MultilineInput,
+  StatusNotice
 } from '@keeco/components/basic';
 import { agentLifecycleApi } from '@keeco/plugins/authoring/client/api/agentLifecycle';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
-import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { marketAgentEditorHref } from '@keeco/shared/menu/marketRoutes';
 import { marketDetailOrigin } from '@keeco/components/advanced/market/MarketDetailBack';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
+import worksIcon from '@keeco/shared/assets/mobile/capabilities/catalog/works.svg';
+import { MobileCapabilityBanner } from '../capabilities/MobileCapabilityBanner';
+import '../capabilities/MobileCapabilityWorks.css';
 import { CapabilityCatalogHeader } from '../../workspace/CapabilitiesWorkspace';
+import { CapabilityChoiceMenu, type CapabilityChoice } from '../capabilities/CapabilityChoiceMenu';
 import { capabilityHref } from '../capabilities/capabilityNavigation';
 import type { CatalogInstall } from '../capabilityInventory';
 import { loadAuthoredAgents } from '../authoredAgents';
@@ -74,7 +88,6 @@ type Work = {
   icon: ReactNode;
 };
 
-type MenuItem = NonNullable<MenuProps['items']>[number];
 type EnterpriseDestination = EmployeeReviews['targets'][number];
 
 /** The catalog returns a package's revisions in descending sequence order. */
@@ -84,80 +97,149 @@ function latestRevisions(packages: PluginPackage[]) {
   return [...latest.values()];
 }
 
+const promptTitles = {
+  agents: '使用 KeeCo 创建智能体',
+  skills: '使用 KeeCo 创建技能',
+  plugins: '使用 KeeCo 创建插件'
+};
+
+function promptPrefix(kind: WorkKind) {
+  if (kind === 'agents') return '/agent-creator ';
+  if (kind === 'skills') return '/skill-creator ';
+  return copy('我想创建一个可导入 KeeCo 的插件，用来');
+}
+
+function CreatorPrompt({ kind, onBack }: { kind: WorkKind; onBack(): void }) {
+  const [value, setValue] = useState(() => promptPrefix(kind));
+  const go = useNavigate();
+  const label = copy('会话输入');
+  return (
+    <ProPageContainer
+      className="application-store plugin-catalog-surface"
+      title={false}
+      breadcrumbRender={false}
+    >
+      <CapabilityCatalogHeader
+        title={copy(promptTitles[kind])}
+        leading={
+          <IconButton label={copy('返回')} icon={<ArrowLeft size={18} />} onClick={onBack} />
+        }
+        back={{ onBack }}
+      />
+      <section className="creator-prompt">
+        <h2>
+          <MessageSquareText size={22} aria-hidden />
+          {label}
+        </h2>
+        <p>{copy('继续在会话中补充需求，确认后发送。')}</p>
+        <MultilineInput
+          rows={8}
+          aria-label={label}
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+        />
+        <Button
+          type="primary"
+          disabled={!value.trim()}
+          onClick={() => go('/session', { state: { launchPrompt: value } })}
+        >
+          {copy('进入会话')}
+        </Button>
+      </section>
+    </ProPageContainer>
+  );
+}
+
 function CreateMenu({
+  conversation,
+  canAuthor,
+  onClose,
+  onConversation,
   onCreateSkill,
-  onCreatePlugin
+  onCreatePlugin,
+  onPrompt
 }: {
-  onCreateSkill?: () => void;
-  onCreatePlugin?: () => void;
+  conversation: boolean;
+  canAuthor: boolean;
+  onClose(): void;
+  onConversation(open: boolean): void;
+  onCreateSkill(): void;
+  onCreatePlugin(): void;
+  onPrompt(kind: WorkKind): void;
 }) {
   const { user } = useAuth();
   const go = useNavigate();
-  // The editor returns to the creator center as it was left, filters included.
   const origin = marketDetailOrigin(useLocation());
   const canEditAgent =
     !!user &&
     hasPermission(user.roles, 'agent.manage') &&
     !user.unavailableFeatures?.includes('agentCatalog');
-  const canAuthor = !!user && !user.unavailableFeatures?.includes('sessionAuthoring');
-  const withKeeCo = (key: string, launchPrompt: string): MenuItem => ({
-    key,
-    label: copy('使用 KeeCo 创建'),
-    icon: <Sparkles size={16} />,
-    onClick: () => go('/session', { state: { launchPrompt } })
-  });
-  const agentItems: MenuItem[] = [];
-  if (canEditAgent)
-    agentItems.push({
-      key: 'agent-manual',
-      label: copy('手工创建'),
-      icon: <Pencil size={16} />,
-      onClick: () => go(marketAgentEditorHref(), { state: origin })
+  const title = copy(conversation ? '使用 KeeCo 创建' : '新建作品');
+  const manual = {
+    agents: () => go(marketAgentEditorHref(), { state: origin }),
+    skills: onCreateSkill,
+    plugins: onCreatePlugin
+  };
+  const icons = { agents: Bot, skills: Sparkles, plugins: Puzzle };
+  const choices: CapabilityChoice[] = (Object.keys(workKinds) as WorkKind[])
+    .filter((kind) => conversation || kind !== 'agents' || canEditAgent)
+    .map((kind) => {
+      const Icon = icons[kind];
+      return {
+        key: kind,
+        label: copy(workKinds[kind]),
+        icon: <Icon size={16} aria-hidden />,
+        note: conversation
+          ? kind === 'plugins'
+            ? copy('描述想要导入的插件')
+            : promptPrefix(kind).trim()
+          : copy(kind === 'plugins' ? '手工编写' : '手工创建'),
+        onClick: conversation ? () => onPrompt(kind) : manual[kind]
+      };
     });
-  if (canAuthor) agentItems.push(withKeeCo('agent-kee', '/agent-creator '));
-  const skillItems: MenuItem[] = [];
-  if (onCreateSkill)
-    skillItems.push({
-      key: 'skill-manual',
-      label: copy('手工创建'),
-      icon: <Pencil size={16} />,
-      onClick: onCreateSkill
+  if (!conversation && canAuthor)
+    choices.push({
+      key: 'session',
+      label: copy('从会话开始'),
+      note: copy('使用 KeeCo 创建'),
+      icon: <MessageSquareText size={16} aria-hidden />,
+      onClick: () => onConversation(true)
     });
-  if (canAuthor) skillItems.push(withKeeCo('skill-kee', '/skill-creator '));
-  const pluginItems: MenuItem[] = [];
-  if (onCreatePlugin)
-    pluginItems.push({
-      key: 'plugin-manual',
-      label: copy('手工编写'),
-      icon: <Pencil size={16} />,
-      onClick: onCreatePlugin
-    });
-  if (canAuthor)
-    pluginItems.push(withKeeCo('plugin-kee', copy('我想创建一个可导入 KeeCo 的插件，用来')));
-  const items: MenuProps['items'] = (
-    [
-      { type: 'group', key: 'agents', label: copy(workKinds.agents), children: agentItems },
-      { type: 'group', key: 'skills', label: copy(workKinds.skills), children: skillItems },
-      { type: 'group', key: 'plugins', label: copy(workKinds.plugins), children: pluginItems }
-    ] as const
-  ).filter((group) => group.children.length);
-  if (!items.length) return null;
   return (
-    <Dropdown trigger={['click']} placement="bottomRight" menu={{ items }}>
-      <Button type="primary" aria-haspopup="menu">
-        {copy('新建')} <ChevronDown size={14} />
-      </Button>
-    </Dropdown>
+    <Modal
+      open
+      title={title}
+      overlaySize="picker"
+      onCancel={() => (conversation ? onConversation(false) : onClose())}
+      footer={
+        <Button type="primary" onClick={conversation ? () => go('/session') : onClose}>
+          {copy(conversation ? '进入会话' : '关闭')}
+        </Button>
+      }
+    >
+      <CapabilityChoiceMenu
+        title={title}
+        choices={choices}
+        onChoose={(choice) => {
+          if (choice.key !== 'session') onClose();
+          choice.onClick?.();
+        }}
+      />
+      {conversation && <StatusNotice as="p">{copy('在新会话中补充你的具体需求。')}</StatusNotice>}
+    </Modal>
   );
 }
 
 export function CreatorCenterPage() {
+  const mobile = useMobileForm();
   const { user } = useAuth();
   const client = useQueryClient();
   const language = useInterfaceLanguage();
   const go = useNavigate();
   // Where the agent editor comes back to.
   const origin = marketDetailOrigin(useLocation());
+  const [chooser, setChooser] = useState<'create' | 'session' | null>(null);
+  const canAuthor = !!user && !user.unavailableFeatures?.includes('sessionAuthoring');
   const [params, setParams] = useSearchParams();
   const scope = JSON.stringify([authSubjectId(user), user?.tenantId]);
   const requestedKind = params.get('type') ?? '';
@@ -344,7 +426,7 @@ export function CreatorCenterPage() {
               publish: { kind: 'skills' as const, skillId: skill.id }
             }
           : {}),
-        icon: <CapabilityCatalogMark category="skills" />
+        icon: <Sparkles size={20} />
       };
     }),
     ...latestRevisions(plugins.data?.catalog.packages ?? [])
@@ -409,7 +491,32 @@ export function CreatorCenterPage() {
   );
   const reading = (listAgents && agents.isPending) || skills.created.isPending || plugins.isPending;
   const failed = agents.isError || skills.created.isError || plugins.isError;
-  const createSkill = () => setEditing(null);
+  const promptKind = params.get('create');
+  if (
+    canAuthor &&
+    (promptKind === 'agents' || promptKind === 'skills' || promptKind === 'plugins')
+  ) {
+    return (
+      <CreatorPrompt
+        key={scope + promptKind}
+        kind={promptKind}
+        onBack={() => {
+          change({ create: null });
+          setChooser('session');
+        }}
+      />
+    );
+  }
+  const createButton = (
+    <Button
+      className="mobile-work-create"
+      type="primary"
+      aria-haspopup="dialog"
+      onClick={() => setChooser('create')}
+    >
+      {copy(mobile ? '新建作品' : '新建')} <ChevronDown size={14} aria-hidden />
+    </Button>
+  );
   // A saved plugin is in the directory as well as among the works.
   const savedPlugin = (installError?: string) => {
     setWritingPlugin(false);
@@ -430,6 +537,7 @@ export function CreatorCenterPage() {
           actions={
             <div className="application-search">
               <UnifiedSearchInput
+                presentation={mobile ? 'mobile' : 'default'}
                 aria-label={copy('搜索作品')}
                 placeholder={copy('搜索作品')}
                 value={params.get('q') ?? ''}
@@ -437,10 +545,22 @@ export function CreatorCenterPage() {
               />
             </div>
           }
-          primaryAction={
-            <CreateMenu onCreateSkill={createSkill} onCreatePlugin={() => setWritingPlugin(true)} />
-          }
+          primaryAction={createButton}
         />
+        {mobile && !reading && !failed && !term && !kind && works.length > 0 && (
+          <MobileCapabilityBanner
+            icon={<img src={worksIcon} alt="" />}
+            title={copy('我的作品')}
+            meta={copy('{{count}} 项', { count: works.length })}
+            description={kindOptions
+              .filter(({ value }) => value)
+              .map(
+                ({ value, label }) =>
+                  label + ' ' + works.filter((work) => work.kind === value).length
+              )
+              .join(' · ')}
+          />
+        )}
         <ListToolbar divided className="plugin-catalog-tag-bar">
           <MarketplaceTagFilter
             ariaLabel={copy('作品类型')}
@@ -456,7 +576,11 @@ export function CreatorCenterPage() {
           </StatusNotice>
         )}
         {visible.length > 0 ? (
-          <div aria-label={copy('我的作品')} aria-busy={reading || exporting}>
+          <div
+            className="creator-work-list"
+            aria-label={copy('我的作品')}
+            aria-busy={reading || exporting}
+          >
             {visible.map((work) => {
               const target = work.review;
               const statuses = new Map<string, EmployeeReviews['reviews'][number]>();
@@ -470,12 +594,13 @@ export function CreatorCenterPage() {
                     statuses.set(item.tenantId, item);
                 }
               }
-              const menu: MenuItem[] = [];
+              const menu: CapabilityChoice[] = [];
               const publish = work.publish;
               if (publish && connections?.community)
                 menu.push({
                   key: 'community',
                   label: copy('灵玑社区'),
+                  note: copy('提交社区审核'),
                   icon: <Globe aria-hidden size={16} />,
                   onClick: () => setPublishing(publish)
                 });
@@ -484,6 +609,7 @@ export function CreatorCenterPage() {
                   menu.push({
                     key: 'enterprise:' + destination.id,
                     label: destination.name,
+                    note: copy('提交企业审核'),
                     icon: <Building2 aria-hidden size={16} />,
                     onClick: () => setReviewing({ work: target, enterprise: destination })
                   });
@@ -502,15 +628,23 @@ export function CreatorCenterPage() {
                   {copy('清除筛选')}
                 </Button>
               ) : (
-                <CreateMenu
-                  onCreateSkill={createSkill}
-                  onCreatePlugin={() => setWritingPlugin(true)}
-                />
+                createButton
               )
             }
           />
         )}
       </div>
+      {chooser && (
+        <CreateMenu
+          conversation={chooser === 'session' && canAuthor}
+          canAuthor={canAuthor}
+          onClose={() => setChooser(null)}
+          onConversation={(open) => setChooser(open ? 'session' : 'create')}
+          onCreateSkill={() => setEditing(null)}
+          onCreatePlugin={() => setWritingPlugin(true)}
+          onPrompt={(kind) => change({ create: kind })}
+        />
+      )}
       <CreatorPublish target={publishing} onClose={() => setPublishing(null)} />
       {reviewing && works.some((work) => work.review?.sourceId === reviewing.work.sourceId) && (
         <CreatorEnterpriseReview
@@ -546,57 +680,113 @@ function WorkRow({
 }: {
   work: Work;
   reviews: EmployeeReviews['reviews'];
-  menu: MenuItem[];
+  menu: CapabilityChoice[];
 }) {
-  const [publishOpen, setPublishOpen] = useState(false);
+  const [dialog, setDialog] = useState<'publish' | 'export' | null>(null);
+  const close = () => setDialog(null);
   return (
-    <ListRow
-      role="link"
-      aria-label={work.name}
-      {...(work.open ? { onOpen: work.open } : {})}
-      actions={
-        (work.export || menu.length > 0) && (
-          <>
-            {work.export && <Button onClick={work.export}>{copy('导出')}</Button>}
-            {menu.length > 0 && (
-              <Dropdown
-                trigger={['click']}
-                placement="bottomRight"
-                menu={{ items: menu }}
-                onOpenChange={setPublishOpen}
-              >
+    <>
+      <ListRow
+        role="link"
+        aria-label={work.name}
+        {...(work.open ? { onOpen: work.open } : {})}
+        actions={
+          (work.export || menu.length > 0) && (
+            <>
+              {work.export && (
                 <Button
-                  aria-haspopup="menu"
-                  aria-expanded={publishOpen}
+                  variant="outlined"
+                  aria-haspopup="dialog"
+                  onClick={() => setDialog('export')}
+                >
+                  {copy('导出')}
+                </Button>
+              )}
+              {menu.length > 0 && (
+                <Button
+                  variant="outlined"
+                  aria-haspopup="dialog"
+                  onClick={() => setDialog('publish')}
                   iconPlacement="end"
                   icon={<ChevronDown aria-hidden size={14} />}
                 >
                   {copy('发布')}
                 </Button>
-              </Dropdown>
-            )}
-          </>
-        )
-      }
-    >
-      <span className="creator-work-icon" aria-hidden>
-        {work.icon}
-      </span>
-      <span className="creator-work-body">
-        <span className="creator-work-heading">
-          <strong title={work.name}>{work.name}</strong>
-          <GlobalTag size="small" tag={copy(workKinds[work.kind])} />
-          {work.detail && <span className="creator-work-detail">{work.detail}</span>}
+              )}
+            </>
+          )
+        }
+      >
+        <span className="creator-work-icon" aria-hidden>
+          {work.icon}
         </span>
-        {work.summary && <span className="creator-work-summary">{work.summary}</span>}
-        {reviews.length > 0 && (
-          <span className="creator-work-statuses">
-            {reviews.map((review) => (
-              <CreatorReviewBadge key={review.id} review={review} showEnterprise />
-            ))}
+        <span className="creator-work-body">
+          <span className="creator-work-heading">
+            <strong title={work.name}>{work.name}</strong>
+            <GlobalTag size="small" tag={copy(workKinds[work.kind])} />
           </span>
-        )}
-      </span>
-    </ListRow>
+          {work.summary && <span className="creator-work-summary">{work.summary}</span>}
+          {work.detail && <span className="creator-work-detail">{work.detail}</span>}
+          {reviews.length > 0 && (
+            <span className="creator-work-statuses">
+              {reviews.map((review) => (
+                <CreatorReviewBadge key={review.id} review={review} showEnterprise />
+              ))}
+            </span>
+          )}
+        </span>
+      </ListRow>
+      {dialog === 'publish' && menu.length > 0 && (
+        <Modal
+          open
+          title={copy('发布作品')}
+          overlaySize="picker"
+          onCancel={close}
+          footer={
+            <Button type="primary" onClick={close}>
+              {copy('取消')}
+            </Button>
+          }
+        >
+          <CapabilityChoiceMenu
+            title={copy('发布作品')}
+            choices={menu}
+            onChoose={(choice) => {
+              close();
+              choice.onClick?.();
+            }}
+          />
+        </Modal>
+      )}
+      {dialog === 'export' && work.export && (
+        <Modal
+          open
+          title={copy('导出作品')}
+          overlaySize="prompt"
+          onCancel={close}
+          okText={copy('导出')}
+          cancelText={copy('取消')}
+          onOk={() => {
+            close();
+            work.export?.();
+          }}
+        >
+          <dl className="capability-import-facts">
+            <div>
+              <dt>{copy('名称')}</dt>
+              <dd>{work.name}</dd>
+            </div>
+            <div>
+              <dt>{copy('内容')}</dt>
+              <dd>{copy('当前作品及其附带文件')}</dd>
+            </div>
+            <div>
+              <dt>{copy('保存位置')}</dt>
+              <dd>{copy('由系统选择')}</dd>
+            </div>
+          </dl>
+        </Modal>
+      )}
+    </>
   );
 }

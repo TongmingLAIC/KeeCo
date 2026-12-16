@@ -1,11 +1,11 @@
 {
   "authoring": [
-    "src/client/admin/pages/tenant/agents/components/NodeCatalog.render.test.tsx",
     "tests/conversational-creators.test.ts",
     "tests/creator-model-projection.test.ts",
     "tests/creator-plugin-source.test.ts",
     "tests/optimizer-store-isolated.pg.test.ts"
   ],
+  "console-ui": ["packages/plugins/src/modules/console-ui/client/**/*.test.{ts,tsx}"],
   "data": [
     "tests/data-plugin-natural.test.ts",
     "tests/data-plugin-settings.test.ts",
@@ -104,6 +104,8 @@
     "tests/office/word-template-contract.pg.test.ts",
     "tests/office/word-template-contract.test.ts"
   ],
+  "platform-console": ["packages/plugins/src/modules/platform-console/client/**/*.test.{ts,tsx}"],
+  "tenant-console": ["packages/plugins/src/modules/tenant-console/client/**/*.test.{ts,tsx}"],
   "websearch": [
     "tests/integration/websearch.test.ts",
     "tests/websearch-default-provider-isolated.pg.test.ts",

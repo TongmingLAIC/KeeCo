@@ -6,7 +6,11 @@ import {
 } from '../apps/api/src/storage/cost-governance-store.js';
 import { SqlUsageStatisticsStore } from '../apps/api/src/storage/usage-statistics-store.js';
 import { webUsageStatisticsHost } from '../apps/api/src/storage/usage-statistics-hosts.js';
-import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import {
+  dropTestSchema,
+  migrateTestSchema,
+  testDatabaseConfigPath
+} from './helpers/bounded-test-database.js';
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import type { Pool } from 'pg';
@@ -45,7 +49,7 @@ function usageStatisticsStore(pool: Pool) {
   );
 }
 
-const suite = existsSync('.local/test-database.yaml') ? describe : describe.skip;
+const suite = existsSync(testDatabaseConfigPath) ? describe : describe.skip;
 suite('account funding and historical quota continuity (isolated TEST)', () => {
   let pool: Pool;
   let schema: string;
@@ -104,7 +108,7 @@ suite('account funding and historical quota continuity (isolated TEST)', () => {
     return { id, hold };
   };
   beforeEach(async () => {
-    const config = await loadConfig('.local/test-database.yaml');
+    const config = await loadConfig(testDatabaseConfigPath);
     if (!config.database) throw Error('Independent TEST database required');
     schema = `account_budget_${randomBytes(8).toString('hex')}`;
     pool = createPool({ ...config.database, schema }, () => {});

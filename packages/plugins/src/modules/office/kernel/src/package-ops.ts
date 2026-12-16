@@ -1,4 +1,5 @@
 import { placePicture } from './picture.js';
+import { isStandaloneValue, usesBriefingTheme } from './briefing.js';
 import { canvasBox } from './drawing.js';
 import { chartAxisScale, chartLayout, compactBarLabels } from './chart-layout.js';
 import { bytesEqual, utf8Encode, utf8Decode } from './bytes.js';
@@ -1220,7 +1221,8 @@ function chartXml(
   series: OfficeChartSeries[],
   style = 10,
   highlightCategory?: string,
-  showLegend?: boolean
+  showLegend?: boolean,
+  fullBriefing = false
 ): Uint8Array {
   const body = chartSeriesXml(categories, series, kind, highlightCategory);
   const axis =
@@ -1240,10 +1242,17 @@ function chartXml(
           : kind === 'doughnut'
             ? `<c:doughnutChart><c:varyColors val="1"/>${body}<c:holeSize val="58"/><c:firstSliceAng val="270"/></c:doughnutChart>`
             : `<c:pieChart><c:varyColors val="1"/>${body}<c:firstSliceAng val="270"/></c:pieChart>`;
+  const directLabels = fullBriefing && valueLabels !== '';
+  const grid = directLabels ? '' : '<c:majorGridlines/>';
+  const ticks = directLabels ? '<c:majorTickMark val="none"/><c:minorTickMark val="none"/>' : '';
+  const labelSize =
+    directLabels && categories.length <= 5 && categories.every((item) => item.length <= 8)
+      ? ' sz="1200"'
+      : '';
   const axes =
     kind === 'pie' || kind === 'doughnut'
       ? ''
-      : '<c:catAx><c:axId val="184422312"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:tickLblPos val="nextTo"/><c:crossAx val="184424376"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/></c:catAx><c:valAx><c:axId val="184424376"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines/><c:numFmt formatCode="General" sourceLinked="1"/><c:tickLblPos val="nextTo"/><c:crossAx val="184422312"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>';
+      : `<c:catAx><c:axId val="184422312"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/>${ticks}<c:tickLblPos val="low"/><c:crossAx val="184424376"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/></c:catAx><c:valAx><c:axId val="184424376"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/>${grid}<c:numFmt formatCode="General" sourceLinked="1"/>${ticks}<c:tickLblPos val="nextTo"/><c:crossAx val="184422312"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>`;
   const titleXml = title
     ? `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="zh-CN" sz="1800" b="1"><a:solidFill><a:schemeClr val="dk1"/></a:solidFill></a:rPr><a:t>${esc(title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>`
     : '';
@@ -1254,7 +1263,7 @@ function chartXml(
     ? '<c:legend><c:legendPos val="b"/><c:layout/><c:overlay val="0"/></c:legend>'
     : '';
   return utf8Encode(
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><c:chartSpace xmlns:c="${NS.chart}" xmlns:a="${NS.drawing}" xmlns:r="${NS.relationships}"><c:date1904 val="0"/><c:lang val="zh-CN"/><c:roundedCorners val="0"/><c:style val="${style}"/><c:chart>${titleXml}<c:autoTitleDeleted val="${title ? 0 : 1}"/><c:plotArea><c:layout/>${plot}${axes}<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr></c:plotArea>${legend}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/><c:showDLblsOverMax val="0"/></c:chart><c:spPr><a:solidFill><a:schemeClr val="lt2"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr><a:solidFill><a:schemeClr val="dk1"/></a:solidFill></a:defRPr></a:pPr><a:endParaRPr lang="zh-CN"/></a:p></c:txPr><c:printSettings><c:headerFooter/><c:pageMargins b="0.75" l="0.7" r="0.7" t="0.75" header="0.3" footer="0.3"/><c:pageSetup/></c:printSettings></c:chartSpace>`
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><c:chartSpace xmlns:c="${NS.chart}" xmlns:a="${NS.drawing}" xmlns:r="${NS.relationships}"><c:date1904 val="0"/><c:lang val="zh-CN"/><c:roundedCorners val="0"/><c:style val="${style}"/><c:chart>${titleXml}<c:autoTitleDeleted val="${title ? 0 : 1}"/><c:plotArea><c:layout/>${plot}${axes}<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr></c:plotArea>${legend}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/><c:showDLblsOverMax val="0"/></c:chart><c:spPr><a:solidFill><a:schemeClr val="lt2"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr${labelSize}><a:solidFill><a:schemeClr val="dk1"/></a:solidFill></a:defRPr></a:pPr><a:endParaRPr lang="zh-CN"/></a:p></c:txPr><c:printSettings><c:headerFooter/><c:pageMargins b="0.75" l="0.7" r="0.7" t="0.75" header="0.3" footer="0.3"/><c:pageSetup/></c:printSettings></c:chartSpace>`
   );
 }
 
@@ -1351,7 +1360,11 @@ export function applyInsertChart(
       command.series,
       packagedChartStyle(parts),
       command.highlightCategory,
-      command.showLegend
+      command.showLegend,
+      !!slot &&
+        !command.sharePlaceholder &&
+        cx > model.pageWidthEmu * 0.75 &&
+        usesBriefingTheme(parts)
     )
   );
   contentType(parts, part, 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml');
@@ -2358,13 +2371,26 @@ export function applyInsertTable(
   if (!fits())
     throw new OfficeError('operationInvalid', '表格文字超过单元格容量。请调整行列或拆分到另一页。');
   const emptyCell = '<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p/></a:txBody><a:tcPr/></a:tc>';
+  const briefing = !!slot && usesBriefingTheme(parts);
+  const dataRows = command.cells?.slice(1) ?? [];
+  const alignRight = command.cells?.[0]?.map((_, col) => {
+    if (!briefing) return false;
+    const values = dataRows.map((row) => row[col]?.trim() ?? '').filter(Boolean);
+    return values.length > 0 && values.filter(isStandaloneValue).length >= values.length * 0.8;
+  });
+  const borders = briefing
+    ? ['lnL', 'lnR', 'lnT', 'lnB'].map((side) => `<a:${side}><a:noFill/></a:${side}>`).join('')
+    : '';
   const rows = Array.from({ length: command.rows }, (_, index) => {
     const cells = command.cells?.[index];
     const row = cells
       ? cells
-          .map((text) => {
+          .map((text, col) => {
             const body = serializeParagraph('a', [{ text, fontSizeHundredths: 100 * fontSize }]);
-            return `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/>${body}</a:txBody><a:tcPr marL="76200" marR="76200" marT="50800" marB="50800" anchor="ctr"/></a:tc>`;
+            const aligned = alignRight?.[col]
+              ? body.replace('<a:p>', '<a:p><a:pPr algn="r"/>')
+              : body;
+            return `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/>${aligned}</a:txBody><a:tcPr marL="76200" marR="76200" marT="50800" marB="50800" anchor="ctr">${borders}</a:tcPr></a:tc>`;
           })
           .join('')
       : emptyCell.repeat(command.columns);

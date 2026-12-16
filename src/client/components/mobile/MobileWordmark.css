@@ -1,0 +1,31 @@
+.keeco-mobile-wordmark {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  gap: 6px;
+  color: var(--keeco-mobile-ink);
+  font-size: var(--keeco-font-display);
+  line-height: var(--keeco-leading-display);
+  font-weight: var(--keeco-weight-bold);
+  letter-spacing: -0.022em;
+}
+.keeco-mobile-wordmark img {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+}
+.home-mobile-header .keeco-mobile-wordmark {
+  gap: var(--keeco-space-1);
+  font-size: calc(var(--keeco-font-title) + 2px);
+}
+.home-mobile-header .keeco-mobile-wordmark img {
+  display: none;
+}
+.home-mobile-header {
+  container: homeheader / inline-size;
+}
+@container homeheader (max-width: 310px) {
+  .home-mobile-header .keeco-mobile-wordmark {
+    font-size: var(--keeco-mobile-section);
+  }
+}

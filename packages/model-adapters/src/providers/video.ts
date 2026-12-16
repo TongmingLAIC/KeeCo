@@ -1,3 +1,8 @@
+import {
+  videoFrameTypes,
+  videoFrameBase64Limit,
+  videoInputOptions
+} from '@keeco/contracts/model-protocol';
 import type { ModelUnitUsage } from '@keeco/contracts/model-usage';
 import { readPath, readStringPath, isDoneStatus } from '../omniroute/video/job-values.js';
 import { ProviderHttpError } from './errors.js';
@@ -48,7 +53,7 @@ export function validateVideoInput(raw: Record<string, unknown>): VideoInput {
   const image = validateFrame(raw['image']);
   const lastFrame = validateFrame(raw['lastFrame']);
   if (lastFrame && !image) invalid();
-  if ((image?.data.length ?? 0) + (lastFrame?.data.length ?? 0) > 8 * 1024 * 1024) invalid();
+  if ((image?.data.length ?? 0) + (lastFrame?.data.length ?? 0) > videoFrameBase64Limit) invalid();
   return {
     model: String(raw['model']),
     prompt: String(raw['prompt']),
@@ -65,9 +70,9 @@ function validateFrame(value: unknown): VideoFrame | undefined {
   const image = value as VideoFrame;
   if (
     image.type !== 'base64' ||
-    !['image/jpeg', 'image/png', 'image/webp'].includes(image.media_type) ||
+    !videoFrameTypes.some((type) => type === image.media_type) ||
     typeof image.data !== 'string' ||
-    image.data.length > 8 * 1024 * 1024 ||
+    image.data.length > videoFrameBase64Limit ||
     image.data.length % 4 !== 0 ||
     !/^[A-Za-z0-9+/]*={0,2}$/.test(image.data) ||
     !image.data.length
@@ -75,15 +80,6 @@ function validateFrame(value: unknown): VideoFrame | undefined {
     invalid();
   return { type: image.type, media_type: image.media_type, data: image.data };
 }
-
-const arkRatios720p = new Map([
-  ['1280x720', '16:9'],
-  ['1112x834', '4:3'],
-  ['960x960', '1:1'],
-  ['834x1112', '3:4'],
-  ['720x1280', '9:16'],
-  ['1470x630', '21:9']
-]);
 
 export function videoCanCancel(protocol: string): boolean {
   const task = videoTaskProtocol(protocol);
@@ -129,8 +125,9 @@ const videoSubmitters: {
     }
   }),
   'ark.video': (model, input) => {
-    const ratio = arkRatios720p.get(input.size);
-    if (!ratio || input.seconds < 4 || input.seconds > 15) return invalid();
+    const { sizes, minSeconds, maxSeconds } = videoInputOptions('ark.video');
+    const ratio = sizes?.get(input.size);
+    if (!ratio || input.seconds < minSeconds || input.seconds > maxSeconds) return invalid();
     return {
       path: videoTaskProtocols['ark.video'].create,
       body: {
@@ -159,10 +156,10 @@ export function prepareVideoSubmit(
     return invalid();
   return videoSubmitters[protocol as VideoTaskProtocol](model, input);
 }
-export function videoTaskPath(protocol: string, taskId: string): string {
+export function videoTaskPath(protocol: string, taskId: string, prefix?: string): string {
   if (!/^[A-Za-z0-9_-]{1,256}$/.test(taskId))
     throw new ProviderHttpError('provider_invalid_response', 502, 'Invalid video task identity');
-  const base = videoTaskProtocol(protocol)?.status ?? '/videos';
+  const base = prefix ?? videoTaskProtocol(protocol)?.status ?? '/videos';
   return `${base}/${taskId}`;
 }
 export type VideoObservation = {
@@ -201,14 +198,19 @@ function publicResultUrl(url: string): string {
 export function parseVideoObservation(
   protocol: string,
   raw: unknown,
-  expectedId?: string
+  expectedId?: string,
+  adapter?: { readonly contentPath?: string }
 ): VideoObservation {
   const id = readStringPath(raw, 'id');
   if (!id || (expectedId && expectedId !== id))
     throw new ProviderHttpError('provider_invalid_response', 502, 'Video task identity mismatch');
   videoTaskPath(protocol, id);
   const status = readStringPath(raw, 'status');
-  if (!status)
+  if (
+    !status ||
+    (adapter &&
+      !['queued', 'running', 'succeeded', 'completed', 'failed', 'cancelled'].includes(status))
+  )
     throw new ProviderHttpError('provider_invalid_response', 502, 'Missing video task status');
   const normalized = status.toLowerCase();
   const done = isDoneStatus(status, ['completed', 'succeeded'], ['failed', 'expired']);
@@ -230,7 +232,15 @@ export function parseVideoObservation(
   )
     measurements.push({ unit: 'video-second', quantity: String(duration) });
   if (state === 'succeeded') measurements.push({ unit: 'request', quantity: '1' });
-  const task = videoTaskProtocol(protocol);
+  const task = adapter
+    ? {
+        resultUrl: 'url',
+        lastFrameUrl: 'last_frame_url',
+        completionTokens: 'usage.completion_tokens',
+        resultTtlMs: 24 * 60 * 60 * 1000,
+        ...(adapter.contentPath && { content: true })
+      }
+    : videoTaskProtocol(protocol);
   const completionTokens =
     task && 'completionTokens' in task ? readPath(raw, task.completionTokens) : undefined;
   const usage =

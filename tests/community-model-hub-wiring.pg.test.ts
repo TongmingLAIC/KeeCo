@@ -1,3 +1,4 @@
+import { consoleFixture } from './helpers/console-plugins.js';
 import { managementCookie } from './helpers/account-world.js';
 import { existsSync } from 'node:fs';
 import { randomBytes, createHash } from 'node:crypto';
@@ -70,6 +71,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       });
       const port = (upstream.address() as { port: number }).port;
       const config = configSchema.parse({
+        consolePlugins: (await consoleFixture(cache)).config,
         database,
         logging: { level: 'silent' },
         modelHub: {

@@ -1,0 +1,87 @@
+.ops-services-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--console-gap, var(--keeco-space-5));
+  --keeco-chart-height: calc(var(--keeco-space-12) * 4 - var(--keeco-space-3));
+}
+.ops-services-page .keeco-panel + .keeco-panel {
+  margin-top: 0;
+}
+.ops-services-page .keeco-panel-body:has(> [role='img']) {
+  padding-block: 0 var(--keeco-space-4);
+}
+.services-timerange,
+.services-meta-actions,
+.services-range-custom,
+.services-monitor-toolbar,
+.services-average {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+}
+.services-monitor-toolbar {
+  justify-content: space-between;
+  font-size: var(--keeco-font-content);
+}
+.services-timerange
+  .keeco-management-range-preset[aria-pressed='false']:not(:disabled):not(:hover):not(
+    :focus-visible
+  ) {
+  color: var(--keeco-color-text-secondary);
+}
+.services-timerange .keeco-management-range-preset[aria-pressed='true']:not(:disabled) {
+  color: var(--keeco-color-primary-on-soft);
+  background: var(--keeco-color-primary-soft);
+  border-color: transparent;
+}
+.services-meta-actions {
+  margin-top: var(--keeco-space-5);
+  justify-content: flex-end;
+}
+.services-average {
+  flex-wrap: nowrap;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.services-latest,
+.services-timerange-tz {
+  align-self: center;
+  margin-inline-end: auto;
+  font-size: var(--keeco-font-label);
+  color: var(--keeco-color-text-secondary);
+}
+.services-range-custom {
+  max-width: min(var(--keeco-width-side), 80vw);
+}
+.services-monitor-action {
+  display: grid;
+  min-width: 0;
+}
+.services-monitor-action:hover .keeco-metric-card,
+.services-monitor-action[aria-pressed='true'] .keeco-metric-card {
+  border-color: var(--keeco-color-primary-border);
+  background: var(--keeco-color-primary-soft);
+}
+.services-monitor-action[aria-pressed='true'] .keeco-metric-value {
+  color: var(--keeco-color-primary);
+}
+.services-monitor-modal .keeco-metric-icon {
+  position: absolute;
+  top: var(--keeco-space-4);
+  right: var(--keeco-space-4);
+  color: var(--keeco-color-primary);
+}
+.services-monitor-modal .ops-services-page {
+  --keeco-chart-height: calc(var(--keeco-space-12) * 4 + var(--keeco-space-5));
+  padding-top: var(--keeco-space-5);
+}
+.services-monitor-modal .keeco-metric-head {
+  padding-inline-end: var(--keeco-space-6);
+}
+@container admin-content (max-width: 800px) {
+  .services-timerange {
+    gap: var(--keeco-space-1);
+  }
+}

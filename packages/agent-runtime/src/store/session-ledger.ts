@@ -7,7 +7,9 @@ import {
 import { jsonDomainDeepEqual } from '@keeco/contracts/json-domain';
 import { discussionReviewGuard } from './discussion-review.js';
 import {
+  authorizeMeetingInput,
   authorizeMeetingResearch,
+  MEETING_INPUT_COLUMNS,
   type MeetingSubjectSpace
 } from './meeting-research-authorization.js';
 import { releasedRunSql } from './queue-position.js';
@@ -34,6 +36,10 @@ export type SessionRunRevalidation = Pick<
 };
 
 export type SessionVerdict = { ok: true } | { ok: false; reason: string; message: string };
+type SessionAuthority = {
+  verdict: SessionVerdict;
+  peer: { evidence: unknown; sessionId: string } | null;
+};
 
 /**
  * A predicate a host's commit fence re-runs in the transaction that commits a
@@ -164,6 +170,85 @@ interface Revalidation {
   review: { sql: string; params: EngineValue[] } | undefined;
 }
 
+// SQL NULL is absent. A JSON null is explicit evidence and must fail peer validation.
+function sessionAuthority(sessionId: string, evidence: EngineValue | undefined): SessionAuthority {
+  return {
+    verdict: { ok: true },
+    peer: evidence == null ? null : { evidence: parseJson(evidence), sessionId }
+  };
+}
+
+async function readPeerAuthority(
+  on: Executor,
+  sessionId: string,
+  tenantId: string,
+  inputSeq: number
+): Promise<SessionAuthority> {
+  const peer = (
+    await on.query(
+      `SELECT CAST(authority_ceiling -> 'peerAccess' AS TEXT) AS peer_access FROM session_inputs
+        WHERE session_id = ? AND tenant_id = ? AND input_seq = ?`,
+      [sessionId, tenantId, inputSeq],
+      'session.peerSource'
+    )
+  ).rows.find((source) => source['peer_access'] != null);
+  return sessionAuthority(sessionId, peer?.['peer_access']);
+}
+
+// The answering input identifies the meeting. Peer access belongs to the original
+// source, which a continuation or delegation may have left several inputs behind.
+export async function authorizeSessionMembership(
+  on: Executor,
+  membership: Revalidation['membership'],
+  input: {
+    subjects: MeetingSubjectSpace;
+    sessionId: string;
+    answeringInputSeq: number;
+    taskMode: string | undefined;
+    peerSource?: { tenantId: string; inputSeq: number };
+  }
+): Promise<SessionAuthority> {
+  const { sessionId, answeringInputSeq, peerSource } = input;
+  const sameInput = peerSource && peerSource.inputSeq === answeringInputSeq;
+  const origin = sameInput ? undefined : peerSource;
+  const peerColumn = sameInput
+    ? ", CASE WHEN answer.tenant_id = ? THEN CAST(answer.authority_ceiling -> 'peerAccess' AS TEXT) END AS peer_access"
+    : origin
+      ? ", CAST(origin.authority_ceiling -> 'peerAccess' AS TEXT) AS peer_access"
+      : '';
+  const row = (
+    await on.query(
+      `SELECT ${MEETING_INPUT_COLUMNS}${peerColumn}
+         FROM (${membership.sql}) live_member
+         LEFT JOIN session_inputs answer ON answer.session_id = ? AND answer.input_seq = ?
+         ${origin ? 'LEFT JOIN session_inputs origin ON origin.session_id = ? AND origin.tenant_id = ? AND origin.input_seq = ?' : ''}`,
+      [
+        ...(sameInput ? [peerSource.tenantId] : []),
+        ...membership.params,
+        sessionId,
+        answeringInputSeq,
+        ...(origin ? [sessionId, origin.tenantId, origin.inputSeq] : [])
+      ],
+      peerSource ? 'session.membershipAndInputs' : 'ledger.membershipAndInput'
+    )
+  ).rows[0];
+  if (!row) return { verdict: denied('session_authorization_revoked'), peer: null };
+  if (
+    !(await authorizeMeetingInput(
+      async (sql, params) => (await on.query(sql, params, 'session.meetingResearch')).rows,
+      input.subjects,
+      sessionId,
+      row,
+      input.taskMode
+    ))
+  )
+    return { verdict: denied('meeting_research_source_changed'), peer: null };
+  // A verified meeting stamp required further reads. Judge the peer only after those checks.
+  if (peerSource && row['research_stamp'] != null)
+    return readPeerAuthority(on, sessionId, peerSource.tenantId, peerSource.inputSeq);
+  return sessionAuthority(sessionId, row['peer_access']);
+}
+
 /**
  * The Session side of the run ledger, written once for every host that keeps
  * Session tables in the run store's database. Reads run on the executor the
@@ -228,9 +313,13 @@ export class SessionLedger {
     on: Executor,
     runId: string,
     expectedSessionId?: string
-  ): Promise<{ verdict: SessionVerdict; peer: { evidence: unknown; sessionId: string } | null }> {
+  ): Promise<SessionAuthority> {
     const row = (
-      await on.query(`SELECT ${REVALIDATION_COLUMNS} FROM agent_runs WHERE id = ?`, [runId])
+      await on.query(
+        `SELECT ${REVALIDATION_COLUMNS} FROM agent_runs WHERE id = ?`,
+        [runId],
+        'session.revalidateRun'
+      )
     ).rows[0];
     if (!row) return { verdict: denied('run_missing'), peer: null };
     if (expectedSessionId !== undefined && row['session_id'] !== expectedSessionId)
@@ -241,10 +330,7 @@ export class SessionLedger {
   }
 
   /** The decision of `revalidate` for a Run record the caller read on `on`. */
-  async revalidateRecord(
-    on: Executor,
-    run: SessionRunRevalidation
-  ): Promise<{ verdict: SessionVerdict; peer: { evidence: unknown; sessionId: string } | null }> {
+  async revalidateRecord(on: Executor, run: SessionRunRevalidation): Promise<SessionAuthority> {
     const refuse = (reason: string) => ({ verdict: denied(reason), peer: null });
     const principal = run.input.principal;
     const context = run.input.sessionContext;
@@ -274,16 +360,23 @@ export class SessionLedger {
       }
     }
     const statements = this.statements(run);
-    if (!(await on.query(statements.membership.sql, statements.membership.params)).rows.length)
+    if (!statements.review && run.runRole !== 'child')
+      return authorizeSessionMembership(on, statements.membership, {
+        subjects: this.host.meetingSubjects,
+        sessionId: run.sessionId!,
+        answeringInputSeq: context.answeringInputSeq ?? context.sourceInputSeq,
+        taskMode: context.executionOptions?.taskMode,
+        peerSource: { tenantId: run.tenantId, inputSeq: context.sourceInputSeq }
+      });
+    const passes = async (statement: Revalidation['membership'], label: string) =>
+      (await on.query(statement.sql, statement.params, label)).rows.length > 0;
+    if (!(await passes(statements.membership, 'session.membership')))
       return refuse('session_authorization_revoked');
-    if (
-      statements.review &&
-      !(await on.query(statements.review.sql, statements.review.params)).rows.length
-    )
+    if (statements.review && !(await passes(statements.review, 'session.discussionReview')))
       return refuse('discussion_reference_changed');
     if (
       !(await authorizeMeetingResearch(
-        async (sql, values) => (await on.query(sql, values)).rows,
+        async (sql, values) => (await on.query(sql, values, 'session.meetingResearch')).rows,
         this.host.meetingSubjects,
         run.sessionId!,
         context.answeringInputSeq ?? context.sourceInputSeq,
@@ -291,23 +384,9 @@ export class SessionLedger {
       ))
     )
       return refuse('meeting_research_source_changed');
-    if (
-      run.runRole === 'child' &&
-      !(await on.query(statements.delegation.sql, statements.delegation.params)).rows.length
-    )
+    if (run.runRole === 'child' && !(await passes(statements.delegation, 'session.delegation')))
       return refuse('delegation_authorization_revoked');
-    // NULL means the ceiling names no peer authorization; a JSON null is one that names nothing.
-    const peer = (
-      await on.query(
-        `SELECT CAST(authority_ceiling -> 'peerAccess' AS TEXT) AS peer_access FROM session_inputs
-          WHERE session_id = ? AND tenant_id = ? AND input_seq = ?`,
-        [run.sessionId!, run.tenantId, context.sourceInputSeq]
-      )
-    ).rows.find((source) => source['peer_access'] != null);
-    return {
-      verdict: { ok: true },
-      peer: peer ? { evidence: parseJson(peer['peer_access']), sessionId: run.sessionId! } : null
-    };
+    return readPeerAuthority(on, run.sessionId!, run.tenantId, context.sourceInputSeq);
   }
 
   /**
@@ -353,7 +432,7 @@ export class SessionLedger {
    */
   async nativeSubjectGuards(
     run: RunRecord,
-    residentHome = false
+    residentCall = false
   ): Promise<CommitGuardStatement[] | null> {
     const on = this.engine;
     const principal = run.input.principal;
@@ -368,7 +447,7 @@ export class SessionLedger {
       run.parentRunId ||
       (run.binding?.agent &&
         !(
-          residentHome &&
+          residentCall &&
           run.binding.agent.capabilityPolicy === 'session' &&
           principal.source === 'trusted-local'
         )) ||

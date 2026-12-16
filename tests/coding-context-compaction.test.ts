@@ -303,6 +303,15 @@ describe('automatic recoverable Coding context', () => {
     expect(f.entries.get('ledger-0')!.result.content).toBe(before[2]!.content);
   });
 
+  it('keeps earlier current-run messages intact when results were budgeted at entry', async () => {
+    const f = await fixture();
+    const before = structuredClone(f.transcript);
+    const output = await f.composer.projectHistory({ ...f.request, sessionContinuityVersion: 1 });
+    expect(output.transcript).toEqual(before);
+    expect(output.historyAdoption).toBeUndefined();
+    expect((await f.composer.projectHistory(f.request)).compactedEntryCount).toBeGreaterThan(0);
+  });
+
   it('keeps explicit full mode and below-pressure requests untouched', async () => {
     const f = await fixture('full');
     expect((await f.composer.projectHistory(f.request)).transcript).toEqual(f.transcript);

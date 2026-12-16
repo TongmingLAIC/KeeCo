@@ -1268,10 +1268,10 @@ spec:
         i18n:
           zh-CN:
             title: 查询表格
-            description: 对有权读取的已接入表格执行只读查询和统计。
+            description: 对有权读取的已接入表格执行只读 SQL 查询和统计，支持 SELECT 和 CTE。
           en:
             title: Query a table
-            description: Run a read-only SQL query with exact calculations on a connected table.
+            description: Run a read-only SQL query (SELECT or CTE) with exact calculations on a connected table.
     data.graph.schema:
       order: 18
       metadata:

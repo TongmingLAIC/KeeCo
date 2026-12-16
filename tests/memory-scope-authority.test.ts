@@ -12,7 +12,7 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
-async function world() {
+async function world(kind = 'team') {
   const root = await mkdtemp(join(tmpdir(), 'keeco-memory-scope-authority-'));
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
@@ -52,7 +52,7 @@ async function world() {
   const identity: ResourceIdentity = {
     accountId,
     personal: true,
-    members: [{ id: userId, tenant_id: tenantId, kind: 'team', name: 'Team' }]
+    members: [{ id: userId, tenant_id: tenantId, kind, name: 'Team' }]
   };
   let current: ResourceIdentity | null = identity;
   const engine = sqliteEngine(db);
@@ -68,23 +68,26 @@ async function world() {
   };
 }
 
-it('grants a member only its own projects and agents, and an administrator its tenant', async () => {
-  const { db, authority, actor, ids } = await world();
-  const member = await authority.scopes(actor);
-  expect(member.map((scope) => [scope.kind, scope.id, scope.writable])).toEqual([
-    ['agent', ids.ownAgent, true],
-    ['global', 'public', false],
-    ['personal', ids.accountId, true],
-    ['project', ids.projectId, true],
-    ['team', ids.tenantId, false]
-  ]);
-  await db.query('INSERT INTO identity_user_roles VALUES(?,?)', [ids.userId, ids.adminRole]);
-  const admin = await authority.scopes(actor);
-  expect(admin.filter((scope) => scope.kind === 'agent').map((scope) => scope.id)).toEqual(
-    [ids.ownAgent, ids.otherAgent].sort()
-  );
-  expect(admin.find((scope) => scope.kind === 'team')?.writable).toBe(true);
-});
+it.each(['team', 'organization'])(
+  'limits %s shared methods to member reads and admin edits',
+  async (kind) => {
+    const { db, authority, actor, ids } = await world(kind);
+    const member = await authority.scopes(actor);
+    expect(member.map((scope) => [scope.kind, scope.id, scope.writable])).toEqual([
+      ['agent', ids.ownAgent, true],
+      ['global', 'public', false],
+      ['personal', ids.accountId, true],
+      ['project', ids.projectId, true],
+      ['team', ids.tenantId, false]
+    ]);
+    await db.query('INSERT INTO identity_user_roles VALUES(?,?)', [ids.userId, ids.adminRole]);
+    const admin = await authority.scopes(actor);
+    expect(admin.filter((scope) => scope.kind === 'agent').map((scope) => scope.id)).toEqual(
+      [ids.ownAgent, ids.otherAgent].sort()
+    );
+    expect(admin.find((scope) => scope.kind === 'team')?.writable).toBe(true);
+  }
+);
 
 it.each([
   ['the membership leaves', "UPDATE identity_account_memberships SET status='left'"],

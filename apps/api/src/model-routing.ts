@@ -15,6 +15,7 @@ import { modelSelectionPlugin } from '@keeco/harness';
 import { modelRoutingSettingsSchema } from '@keeco/contracts';
 import {
   createModelRoutingPlugin,
+  NOVITA_JEV,
   type ModelRoutingStore,
   type RetainedModelRoute,
   type ModelSelectionRequest
@@ -157,6 +158,10 @@ export async function mountModelRouting(options: {
   executionActor(request: ModelSelectionRequest): Promise<CatalogActor & PersonalDataOwner>;
   enabled(actor: CatalogActor & PersonalDataOwner): Promise<boolean>;
   models(actor: CatalogActor): Promise<ModelView[]>;
+  decisionCatalog?: Pick<
+    import('@keeco/model-gateway').ModelCatalogService,
+    'listModelsForUser' | 'operationCapabilities'
+  >;
   defaultModel(actor: CatalogActor): Promise<{ effectiveModelId: string | null }>;
 }) {
   const { app, store } = options;
@@ -238,16 +243,46 @@ export async function mountModelRouting(options: {
           .send({ error: { code, message: '模型路由设置或授权已变化，请刷新后重试。' } });
       }
     };
+  async function choices(actor: CatalogActor) {
+    const catalog = options.decisionCatalog;
+    if (!catalog) return [];
+    const result = [];
+    for (const model of await catalog.listModelsForUser(actor, 'execution', 'all')) {
+      if (
+        model.upstreamModelId !== NOVITA_JEV ||
+        !model.nativeProtocols?.includes('model.extension')
+      )
+        continue;
+      const details = await catalog.operationCapabilities(actor, model.id);
+      if (
+        details.operations.some(
+          (op) =>
+            op.configured &&
+            op.modelService?.id === 'Model/keeco/novita' &&
+            op.modelService.endpoint === 'decision' &&
+            op.modelService.operations['model.novita.decide'] === '1.0.0'
+        )
+      )
+        result.push({
+          value: model.id,
+          label: routingModelName(model),
+          provider: model.providerName ?? 'Novita'
+        });
+    }
+    return result;
+  }
   const view = async (actor: CatalogActor & PersonalDataOwner) => {
-    const [settings, recent, models, baseline] = await Promise.all([
+    const [settings, recent, models, baseline, decisionModels] = await Promise.all([
       store.read(personalDataOwnerId(actor)),
       store.recent(personalDataOwnerId(actor)),
       options.models(actor),
-      options.defaultModel(actor)
+      options.defaultModel(actor),
+      choices(actor).catch(() => [])
     ]);
     const primary = resolveDefault(models, baseline.effectiveModelId);
     return {
       settings,
+      decisionModels,
       recent,
       defaultKey: primary ? routingKey(primary) : null,
       models: models.map((model) => ({
@@ -277,6 +312,19 @@ export async function mountModelRouting(options: {
       const input = modelRoutingSettingsSchema.parse(request.body);
       const owner = personalDataOwnerId(actor);
       const [models, stored] = await Promise.all([options.models(actor), store.read(owner)]);
+      const bindings = (settings: typeof input): Record<string, string | undefined> => ({
+        ...settings.strategyModels,
+        source: settings.readSourceModel
+      });
+      const previous = bindings(stored);
+      const additions = Object.entries(bindings(input)).filter(
+        ([purpose, id]) => id && id !== previous[purpose]
+      );
+      if (additions.length) {
+        const authorized = await choices(actor);
+        if (additions.some(([, id]) => !authorized.some((model) => model.value === id)))
+          throw new Error('model_not_authorized');
+      }
       // A retired candidate is inert at dispatch. Preserve an existing entry
       // when saving preferences without accepting new unauthorized identifiers.
       if (
@@ -285,9 +333,14 @@ export async function mountModelRouting(options: {
         )
       )
         throw new Error('model_not_authorized');
-      if (input.mode !== 'off' && !input.candidates.length)
-        throw new Error('model_routing_candidates_required');
-      if (input.mode !== 'off') {
+      if (
+        input.mode !== 'off' &&
+        !isDeepStrictEqual(
+          { ...input, readSourceModel: undefined, strategyModels: undefined },
+          { ...stored, readSourceModel: undefined, strategyModels: undefined }
+        )
+      ) {
+        if (!input.candidates.length) throw new Error('model_routing_candidates_required');
         const baseline = await options.defaultModel(actor);
         if (!resolveDefault(models, baseline.effectiveModelId))
           throw new Error('model_routing_default_unavailable');

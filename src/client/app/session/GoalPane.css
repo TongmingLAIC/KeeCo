@@ -101,3 +101,24 @@
   font-size: 13px;
   line-height: 1.6;
 }
+
+.sess-goal-pane[data-mobile-host] {
+  padding-block-end: max(var(--keeco-space-4), var(--safe-area-inset-bottom, 0px));
+}
+
+.sess-goal-pane[data-mobile-host] h2 {
+  margin: 0;
+  font-size: var(--keeco-mobile-section);
+  font-weight: var(--keeco-weight-medium);
+}
+
+.sess-goal-pane[data-mobile-host] .sess-goal-create > button {
+  width: 100%;
+  min-height: 44px;
+}
+
+.sess-goal-pane[data-mobile-host] .sess-goal-help {
+  margin: 0;
+  color: var(--keeco-mobile-secondary);
+  font-size: var(--keeco-mobile-label);
+}

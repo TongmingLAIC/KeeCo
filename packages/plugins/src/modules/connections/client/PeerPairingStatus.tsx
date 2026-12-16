@@ -10,7 +10,10 @@ import { ChevronRight, Monitor, MonitorSmartphone } from 'lucide-react';
 export function PeerConnectionStatus({
   pair
 }: {
-  pair: Pick<PeerConnectionView, 'state' | 'revocationPending' | 'acknowledged' | 'direction'>;
+  pair: Pick<
+    PeerConnectionView,
+    'state' | 'revocationPending' | 'acknowledged' | 'direction' | 'awaitingReceipt'
+  >;
 }) {
   const value = pair.revocationPending
     ? 'revoking'
@@ -22,9 +25,11 @@ export function PeerConnectionStatus({
   const detail =
     value === 'confirmation'
       ? interfaceCopy(
-          pair.direction === 'incoming' && pair.state === 'pending'
-            ? '请核对两台设备上的数字'
-            : '等待另一台设备确认'
+          pair.awaitingReceipt
+            ? '连接码已过期，正在向电脑确认配对结果…'
+            : pair.direction === 'incoming' && pair.state === 'pending'
+              ? '请核对两台设备上的数字'
+              : '等待另一台设备确认'
         )
       : value === 'revoking'
         ? interfaceCopy('本机访问已撤销，对方尚未确认收到')
@@ -38,6 +43,7 @@ export function PeerPairingStatus({
   localDeviceLabel,
   busy,
   clientOnly,
+  restored = false,
   ownerSessionAccessAvailable,
   onDecide
 }: {
@@ -45,13 +51,14 @@ export function PeerPairingStatus({
   localDeviceLabel: string;
   busy: boolean;
   clientOnly?: boolean | undefined;
+  restored?: boolean;
   ownerSessionAccessAvailable?: boolean | undefined;
   onDecide(approve: boolean, useOwnerSessions?: true): void;
 }) {
   const mobile = useMobileForm();
   const [useOwnerSessions, setUseOwnerSessions] = useState(() => !mobile);
   const grantOwnerSessions = ownerSessionAccessAvailable && useOwnerSessions;
-  const complete = pair.state === 'paired' && pair.acknowledged;
+  const complete = pair.state === 'paired' && pair.acknowledged && !pair.revocationPending;
   const reject = (
     <Button variant="outlined" disabled={busy} onClick={() => onDecide(false)}>
       {interfaceCopy('拒绝')}
@@ -117,31 +124,39 @@ export function PeerPairingStatus({
       <StatusNotice
         as="p"
         tone={
-          complete || pair.state === 'pending' || pair.state === 'rejected'
-            ? 'info'
-            : pair.state === 'paired'
-              ? 'loading'
-              : 'warning'
+          pair.awaitingReceipt
+            ? 'loading'
+            : complete || pair.state === 'pending' || pair.state === 'rejected'
+              ? 'info'
+              : pair.state === 'paired'
+                ? 'loading'
+                : 'warning'
         }
         role="status"
       >
         {interfaceCopy(
           complete
-            ? '配对完成'
+            ? restored
+              ? '跨网络连接已恢复'
+              : '配对完成'
             : pair.state === 'paired'
               ? '等待另一台设备确认完成…'
-              : pair.state === 'pending'
-                ? '请在另一台设备上核对并允许连接'
-                : pair.state === 'rejected'
-                  ? pair.direction === 'incoming'
-                    ? '已拒绝连接'
-                    : '对方已拒绝连接'
-                  : pair.state === 'expired'
-                    ? '连接请求已过期'
-                    : '连接已撤销'
+              : pair.awaitingReceipt
+                ? '连接码已过期，正在向电脑确认配对结果…'
+                : pair.state === 'pending'
+                  ? '请在另一台设备上核对并允许连接'
+                  : pair.state === 'rejected'
+                    ? pair.direction === 'incoming'
+                      ? '已拒绝连接'
+                      : '对方已拒绝连接'
+                    : pair.state === 'expired'
+                      ? '连接请求已过期'
+                      : '连接已撤销'
         )}
       </StatusNotice>
-      {pair.state === 'pending' && <ConnectionVerification code={pair.verificationCode} />}
+      {pair.state === 'pending' && !pair.awaitingReceipt && (
+        <ConnectionVerification code={pair.verificationCode} />
+      )}
       {complete && !clientOnly && (
         <StatusNotice
           as="p"

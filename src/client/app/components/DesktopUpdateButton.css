@@ -1,6 +1,13 @@
 .desktop-update {
   min-width: 0;
 }
+.desktop-update-notes {
+  flex-basis: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 14rem;
+  overflow-y: auto;
+}
 .desktop-update .desktop-update-action {
   min-height: 40px;
 }

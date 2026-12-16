@@ -328,7 +328,9 @@ export function officeWorkingResourceSource(
           [run.id, run.tenantId, run.workspaceId]
         )
       ).rows[0];
-      if (!stored || !officeBound(parsed(stored['binding']))) return null;
+      if (!stored) return null;
+      const binding = parsed(stored['binding']);
+      if (!officeBound(binding)) return null;
       const invocation = {
         runId: run.id,
         principal: {
@@ -355,7 +357,7 @@ export function officeWorkingResourceSource(
       // stay true until the projection's transaction ends.
       const guards: GuardStatement[] = [
         {
-          sql: `SELECT execution_kind, binding FROM agent_runs WHERE id = ? AND tenant_id = ?
+          sql: `SELECT execution_kind FROM agent_runs WHERE id = ? AND tenant_id = ?
             AND workspace_id = ? AND status = 'running' AND session_id = ? AND binding = ?`,
           params: [run.id, run.tenantId, run.workspaceId, sessionId, stored['binding']!],
           expectRows: 1
@@ -370,12 +372,7 @@ export function officeWorkingResourceSource(
       const projection = () =>
         engine.transact(async (tx): Promise<OfficeWorkingResources> => {
           const row = (await hold(tx, guards))[0]!.rows[0]!;
-          const binding = parsed(row['binding']);
-          if (
-            !isDeepStrictEqual(property(binding, 'principal'), principal) ||
-            !officeBound(binding)
-          )
-            throw denied();
+          if (!isDeepStrictEqual(property(binding, 'principal'), principal)) throw denied();
           const kind = row['execution_kind'];
           const ledger =
             kind === null || kind === 'legacy'

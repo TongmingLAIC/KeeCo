@@ -29,16 +29,9 @@ import { AgentWorkspaceDock, AgentWorkspaceProvider } from '@keeco/plugins/sessi
 import { useBranding } from '@keeco/shared/branding';
 import { isDeckHomePath } from '../pages/agentCollaborationRoute';
 import { isMarketAuthoringPath, isMarketFocusedSurfacePath } from '../../shared/menu/marketRoutes';
-import { type LoginCandidate } from '@keeco/shared/api';
-import {
-  consoleAccessFromRoles,
-  LOGIN_CONTINUE_PATH,
-  loginSurfacePath,
-  readLoginContexts,
-  useAuth
-} from '@keeco/shared/auth';
+import { LOGIN_CONTINUE_PATH, readLoginContexts, useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
-import { hasManagementEntry } from '@keeco/shared/auth/managementSurface';
+import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import PlatformFeedback from '../components/PlatformFeedback';
 import { appSiteConfig, createAppChromeStyle, resolveAppThemePalette } from '../siteConfig';
 import { useAppSitePreferences } from '../sitePreferences';
@@ -292,24 +285,23 @@ export default function AppLayout() {
   const userName = user?.name ?? interfaceCopy('成员');
   const headerNavItems = headerNavCatalog;
   const activeNavKey = computeHeaderNavKey(location.pathname);
-  const managementEnabled = hasManagementEntry(user);
-  const consoleAccess = useMemo(
-    () =>
-      managementEnabled
-        ? consoleAccessFromRoles(user?.roles ?? [])
-        : { admin: false, platform: false },
-    [managementEnabled, user?.roles]
-  );
+  const accountMenuOpen =
+    user?.productSurface === 'web' && !readHostBridge() && openDropdown === 'account';
   const availableContexts = useMemo(() => {
-    if (!managementEnabled) return [];
+    if (!accountMenuOpen) return [];
     const seen = new Set<string>();
     return readLoginContexts().filter((candidate) => {
-      if (!candidate.tenantId || candidate.tenantId === (user?.tenantId ?? '')) return false;
-      if (seen.has(candidate.tenantId)) return false;
+      if (
+        candidate.surface !== 'app' ||
+        !candidate.tenantId ||
+        candidate.tenantId === user?.tenantId ||
+        seen.has(candidate.tenantId)
+      )
+        return false;
       seen.add(candidate.tenantId);
       return true;
     });
-  }, [managementEnabled, user?.tenantId]);
+  }, [accountMenuOpen, user?.tenantId]);
 
   const handleLogout = () => {
     setLogoutConfirmOpen(false);
@@ -422,20 +414,13 @@ export default function AppLayout() {
     setOpenDropdown(open ? 'account' : null);
   }
 
-  const handleSwitchSurface = (candidate: LoginCandidate) => {
-    if (!managementEnabled) return;
+  const handleSwitchWorkspace = (tenantId: string) => {
     setOpenDropdown(null);
-    void activateLogin(candidate.surface, candidate.tenantId)
+    void activateLogin('app', tenantId)
       .then(() => {
-        window.location.replace(loginSurfacePath(candidate.surface));
+        window.location.replace('/');
       })
       .catch(() => message.error(t('auth.switchAccessFailed')));
-  };
-
-  const handleOpenConsole = (surface: 'admin' | 'platform') => {
-    if (!managementEnabled) return;
-    setOpenDropdown(null);
-    window.location.assign(loginSurfacePath(surface));
   };
 
   const siteStyle = useMemo(
@@ -458,15 +443,13 @@ export default function AppLayout() {
         userName={userName}
         activePath={location.pathname}
         availableContexts={availableContexts}
-        consoleAccess={consoleAccess}
         themeStyle={siteStyle}
         onNavigate={() => setOpenDropdown(null)}
         onFeedback={() => {
           setOpenDropdown(null);
           setFeedbackOpen(true);
         }}
-        onOpenConsole={handleOpenConsole}
-        onSwitchSurface={handleSwitchSurface}
+        onSwitchWorkspace={handleSwitchWorkspace}
         onLogout={() => {
           setOpenDropdown(null);
           setLogoutConfirmOpen(true);
@@ -493,7 +476,7 @@ export default function AppLayout() {
               setMobileNavOpen((open) => !open);
             }}
           >
-            <NavigationMenuIcon size={18} mirrored={mobileNavOpen} />
+            <NavigationMenuIcon mirrored={mobileNavOpen} />
           </ControlButton>
         </div>
       </div>

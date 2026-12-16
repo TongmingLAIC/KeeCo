@@ -294,3 +294,50 @@ describe('computer-use status route (slice ① guidance face)', () => {
     await server.close();
   });
 });
+
+it('binds local computer settings to the live desktop owner and hides the executable path', async () => {
+  const app = Fastify();
+  let owner: string | null = ACCOUNT;
+  app.addHook('onRequest', async (request) => {
+    request.localActor = { ownerId: ACCOUNT, userId: USER, tenantId: TENANT } as NonNullable<
+      typeof request.localActor
+    >;
+  });
+  const setting = {
+    read: vi.fn(async () => ({ enabled: false, revision: 0 })),
+    set: vi.fn(async () => ({ enabled: true, revision: 1 }))
+  };
+  registerInteractionComputerUseStatusRoute(app, {
+    localDirectory: {
+      kind: 'local-owner',
+      subjectOfAuthentication: async () => null,
+      subjectOfUser: async (id) => (id === USER ? owner : null),
+      ownerContextOfSubject: async (id) =>
+        id === ACCOUNT ? { userId: USER, tenantId: TENANT } : null
+    },
+    setting,
+    computerUse: DRIVER,
+    plugin: null,
+    driverFailure: null,
+    composeBlockers: []
+  });
+  try {
+    const status = () => app.inject('/api/v1/interactions/computer-use/status');
+    const enable = () =>
+      app.inject({
+        method: 'POST',
+        url: '/api/v1/interactions/computer-use/enabled',
+        headers: { host: 'localhost', origin: 'http://localhost' },
+        payload: { enabled: true, revision: 0 }
+      });
+    expect((await status()).json().driver.binaryPath).toBe('KeeCo');
+    expect((await enable()).statusCode).toBe(200);
+    expect(setting.set).toHaveBeenCalledWith(ACCOUNT, true, 0);
+    owner = null;
+    expect((await status()).statusCode).toBe(403);
+    expect((await enable()).statusCode).toBe(403);
+    expect(setting.set).toHaveBeenCalledTimes(1);
+  } finally {
+    await app.close();
+  }
+});

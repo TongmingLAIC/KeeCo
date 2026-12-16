@@ -1,4 +1,4 @@
-/** Computer module: tools, Cordis lifecycle, service and the pinned cua driver live in this directory. Driver processes keep their existing isolation. */
+export { defineComputerProviderPlugin } from './provider-plugin.js';
 export {
   COMPUTER_TOOL_WHITELIST,
   createComputerUseToolAccess,

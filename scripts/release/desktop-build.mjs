@@ -20,11 +20,16 @@ import ts from 'typescript';
 import yaml from 'js-yaml';
 import semver from 'semver';
 import { buildPackageManifest } from './manifest.mjs';
-import { buildSystemCalendar } from './build-system-calendar.mjs';
+import { buildDesktopHelper, buildSystemCalendar } from './build-system-calendar.mjs';
+import { buildWindowsComputer } from './build-computer-windows.mjs';
 import { stageRelease } from './stage.mjs';
 import { assertMacSigning } from './mac-signing.mjs';
 import { configureMacStore, requireMacStoreSigning } from './mac-store.mjs';
-import { downloadPublisherSchema } from '../../packages/contracts/src/download-publisher.ts';
+import {
+  downloadPublisherSchema,
+  macStoreConfigSchema,
+  macStoreManifestUrl
+} from '../../packages/contracts/src/download-publisher.ts';
 import { isDesktopVersion } from '../../apps/desktop/src/version.ts';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
@@ -35,6 +40,8 @@ const posix = (path) => path.split(sep).join('/');
 export const MAX_STAGED_PATH_LENGTH = 140;
 // The renderer build in dist/client already carries these files.
 const rendererSource = /^packages\/plugins\/src\/(?:.+\/)?client\//;
+const consoleRelease =
+  /(?:^|\/)(?:packages\/plugins|node_modules\/@keeco\/plugins)\/(?:releases\/consoles|(?:src\/modules|dist\/(?:modules|releases))\/(?:tenant-console|platform-console|console-ui))(?:\/|$)|\.keeco-console$/;
 
 export function stagePlanViolations(plan) {
   const violations = [];
@@ -46,6 +53,8 @@ export function stagePlanViolations(plan) {
       if (/(?:^|\/)node_modules\/.*\.(?:map|pdb)$/i.test(path))
         violations.push(`${part}/${path}: dependency debug file`);
       if (rendererSource.test(path)) violations.push(`${part}/${path}: renderer-only source`);
+      if (consoleRelease.test(path))
+        violations.push(`${part}/${path}: separately released console`);
     }
   }
   return violations;
@@ -152,7 +161,13 @@ async function prepareBackend(destination, platform, arch) {
     'migrations-sqlite/'
   ];
   for (const path of tracked.stdout.split('\0')) {
-    if (!path || rendererSource.test(path) || !existsSync(join(repo, path))) continue;
+    if (
+      !path ||
+      rendererSource.test(path) ||
+      consoleRelease.test(path) ||
+      !existsSync(join(repo, path))
+    )
+      continue;
     const packageManifest =
       Object.hasOwn(lock.packages, dirname(path)) && path.endsWith('/package.json');
     if (
@@ -176,7 +191,10 @@ async function prepareBackend(destination, platform, arch) {
     if (existsSync(dist))
       await cp(dist, join(destination, path, 'dist'), {
         recursive: true,
-        filter: (p) => !/\.(map|tsbuildinfo)$/.test(p) && !p.endsWith('.d.ts')
+        filter: (p) =>
+          !/\.(map|tsbuildinfo)$/.test(p) &&
+          !p.endsWith('.d.ts') &&
+          !consoleRelease.test(posix(relative(repo, p)))
       });
   }
   // The scoped clean install reads the unchanged lockfile, never the developer's
@@ -226,6 +244,13 @@ async function prepareBackend(destination, platform, arch) {
       await rm(join(terminalPrebuilds, entry), { recursive: true });
   }
   const terminalNative = join(terminalPrebuilds, `${platform}-${arch}`);
+  if (platform === 'linux' && !existsSync(terminalNative)) {
+    const source = dirname(terminalPrebuilds);
+    run(process.execPath, [join(repo, 'node_modules/node-gyp/bin/node-gyp.js'), 'rebuild'], source);
+    await mkdir(terminalNative);
+    await copyFile(join(source, 'build/Release/pty.node'), join(terminalNative, 'pty.node'));
+    await rm(join(source, 'build'), { recursive: true });
+  }
   if (!existsSync(terminalNative))
     throw new Error(`Missing target terminal runtime: ${platform}-${arch}`);
   if (platform === 'darwin') await chmod(join(terminalNative, 'spawn-helper'), 0o755);
@@ -287,6 +312,28 @@ async function prepareNode(root, cache, platform, arch) {
   return archive;
 }
 
+export function desktopPublisher({
+  version,
+  store,
+  signed,
+  updateConfigPath,
+  manualOrigin,
+  env = process.env
+}) {
+  if (manualOrigin && (store || updateConfigPath))
+    throw new Error(
+      '--manual-publisher-origin requires direct distribution without --update-config'
+    );
+  if (store && updateConfigPath)
+    throw new Error('Mac store apps update through Apple, not a DMG update feed.');
+  if (updateConfigPath && !signed) throw new Error('An update-enabled build requires --signed');
+  if (store || updateConfigPath) return null;
+  return downloadPublisherSchema.parse({
+    origin: manualOrigin ?? env.KEECO_UPDATE_ORIGIN ?? 'https://platform.tlaic.ac.cn',
+    channel: semver.prerelease(version) ? 'beta' : 'stable'
+  });
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const value = (name, fallback) => {
@@ -303,12 +350,12 @@ async function main() {
   );
   const version = value('version', desktopPackage.version);
   if (
-    !['darwin', 'win32'].includes(platform) ||
+    !['darwin', 'win32', 'linux'].includes(platform) ||
     !['arm64', 'x64'].includes(arch) ||
     !isDesktopVersion(version)
   )
     throw new Error(
-      'Expected darwin/win32, arm64/x64 and canonical SemVer (major/minor/patch each 0–999), e.g. 0.0.8-beta'
+      'Expected darwin/win32/linux, arm64/x64 and canonical SemVer (major/minor/patch each 0–999), e.g. 0.0.8-beta'
     );
   const distribution = value('distribution', 'direct');
   if (!['direct', 'mas', 'mas-dev'].includes(distribution))
@@ -323,21 +370,22 @@ async function main() {
   )
     throw new Error('Mac store builds require darwin, a numeric version and --build-number.');
   const signed = store || args.includes('--signed');
-  const updateConfigPath = value('update-config', null);
-  const manualPublisherOrigin = value('manual-publisher-origin', null);
-  if (manualPublisherOrigin && (store || updateConfigPath))
-    throw new Error(
-      '--manual-publisher-origin requires direct distribution without --update-config'
-    );
-  const manualPublisher = manualPublisherOrigin
-    ? downloadPublisherSchema.parse({
-        origin: manualPublisherOrigin,
-        channel: semver.prerelease(version) ? 'beta' : 'stable'
-      })
-    : null;
-  if (store && updateConfigPath)
-    throw new Error('Mac store apps update through Apple, not a DMG update feed.');
-  if (updateConfigPath && !signed) throw new Error('An update-enabled build requires --signed');
+  const pkg = args.includes('--pkg');
+  if (pkg && (platform !== 'darwin' || store || !signed))
+    throw new Error('--pkg requires a signed direct macOS build');
+  if (platform === 'linux' && (process.platform !== 'linux' || process.arch !== arch || signed))
+    throw new Error('Build AppImage and deb on matching Linux hardware without --signed');
+  const updateConfigPath = value(
+    'update-config',
+    signed && !store ? process.env.KEECO_UPDATE_CONFIG : null
+  );
+  const manualPublisher = desktopPublisher({
+    version,
+    store,
+    signed,
+    updateConfigPath,
+    manualOrigin: value('manual-publisher-origin', null)
+  });
   const desktopConfig = yaml.load(
     await readFile(join(repo, 'apps/desktop/electron-builder.yml'), 'utf8')
   );
@@ -399,6 +447,8 @@ async function main() {
   const staging = join(work, 'staging');
   await stageRelease({ plan, output: staging });
   const config = desktopConfig;
+  // Development caches may contain helpers for a different platform or distribution.
+  config.files.push('!dist/native/**/*');
   config.extraResources = config.extraResources.map((entry) => ({
     ...entry,
     from: entry.from.startsWith('staging/')
@@ -409,6 +459,15 @@ async function main() {
     const calendarHelper = join(work, 'native', 'system-calendar');
     await buildSystemCalendar(calendarHelper, arch);
     config.extraResources.push({ from: calendarHelper, to: 'native/system-calendar' });
+    if (!store) {
+      const computerHelper = join(work, 'native', 'computer-use');
+      await buildDesktopHelper('computer-use', computerHelper, arch);
+      config.extraResources.push({ from: computerHelper, to: 'native/computer-use' });
+    }
+  } else if (platform === 'win32') {
+    const computerHelper = join(work, 'native', 'computer-use.exe');
+    await buildWindowsComputer(computerHelper);
+    config.extraResources.push({ from: computerHelper, to: 'native/computer-use.exe' });
   }
   config.directories = {
     output: join(work, 'release'),
@@ -417,12 +476,17 @@ async function main() {
   config.icon = join(repo, 'public/keeco.png');
   config.mac.entitlements = join(repo, 'apps/desktop/build/entitlements.mac.plist');
   config.mac.entitlementsInherit = config.mac.entitlements;
-  config.extraMetadata = { version };
+  config.extraMetadata = { version, homepage: 'https://keeco.ac.cn/' };
   config.artifactName = 'KeeCo-${version}-${os}-${arch}.${ext}';
   config.npmRebuild = false;
   config.afterPack = join(repo, 'scripts/release/desktop-after-pack.cjs');
   if (signed) {
     config.forceCodeSigning = true;
+    if (platform === 'win32') {
+      config.win.forceCodeSigning = true;
+      // Keep the verified third-party runtime byte-identical through the afterPack digest check.
+      config.win.signExts = ['!node.exe', '!esbuild.exe', '!OpenConsole.exe', '!winpty-agent.exe'];
+    }
     config.mac.notarize = true;
     if (platform === 'darwin') {
       config.mac.sign = join(repo, 'scripts/release/mac-code-sign.cjs');
@@ -436,9 +500,18 @@ async function main() {
   // staging tree must NEVER be reused under another architecture's Electron.
   config.mac.target = [
     { target: 'dmg', arch: [arch] },
+    ...(pkg ? [{ target: 'pkg', arch: [arch] }] : []),
     ...(updateConfigPath ? [{ target: 'zip', arch: [arch] }] : [])
   ];
   config.win.target = [{ target: 'nsis', arch: [arch] }];
+  // The legacy makensis bundle only ships an Intel binary for macOS.
+  if (platform === 'win32' && process.platform === 'darwin' && process.arch === 'arm64') {
+    config.toolsets = { ...config.toolsets, nsis: '1.2.1' };
+  }
+  if (platform === 'linux') {
+    config.linux.target = ['AppImage', 'deb'].map((target) => ({ target, arch: [arch] }));
+    config.linux.artifactName = `KeeCo-${version}-linux-${arch}.\${ext}`;
+  }
   if (storeSigning)
     configureMacStore(config, { channel: distribution, buildNumber, signing: storeSigning, repo });
   if (manualPublisher) {
@@ -446,7 +519,20 @@ async function main() {
     await json(join(work, file), manualPublisher);
     config.extraResources.push({ from: join(work, file), to: file });
   }
-  let updateChannel = null;
+  let updateChannel = manualPublisher
+    ? `${manualPublisher.origin}/downloads/desktop/channels/${manualPublisher.channel}/${platform === 'linux' ? 'linux' : 'downloads'}.json`
+    : null;
+  if (store) {
+    const publisher = macStoreConfigSchema.parse({
+      origin: process.env.KEECO_UPDATE_ORIGIN ?? 'https://platform.tlaic.ac.cn',
+      channel: process.env.KEECO_UPDATE_CHANNEL ?? (distribution === 'mas-dev' ? 'beta' : 'stable'),
+      build: Number(buildNumber)
+    });
+    const file = 'desktop-store-publisher.json';
+    await json(join(work, file), publisher);
+    config.extraResources.push({ from: join(work, file), to: file });
+    updateChannel = macStoreManifestUrl(publisher);
+  }
   if (updateConfigPath) {
     const { parseUpdateConfig } = await import('../../apps/desktop/dist/update-feed.js');
     const updateConfig = parseUpdateConfig(
@@ -530,7 +616,7 @@ async function main() {
       join(repo, 'apps/desktop'),
       '--config',
       join(work, 'builder.json'),
-      platform === 'darwin' ? '--mac' : '--win',
+      platform === 'darwin' ? '--mac' : platform === 'linux' ? '--linux' : '--win',
       `--${arch}`,
       '--publish',
       'never'
@@ -538,6 +624,12 @@ async function main() {
     repo,
     signed ? process.env : { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
   );
+  if (pkg) {
+    const path = join(work, 'release', `KeeCo-${version}-mac-${arch}.pkg`);
+    run('pkgutil', ['--check-signature', path]);
+    run('xcrun', ['stapler', 'validate', path]);
+    run('spctl', ['--assess', '--type', 'install', path]);
+  }
   console.log(`Desktop build complete: ${join(work, 'release')}`);
 }
 

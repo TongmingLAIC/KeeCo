@@ -31,7 +31,7 @@ export function createHostFactsPlugin(facts: HostFacts): Plugin.Object {
 }
 
 /** The operating system this process runs on; every system other than macOS and Windows is served as Linux. */
-export function currentHostPlatform(): HostPlatform {
+export function currentHostPlatform(): 'darwin' | 'win32' | 'linux' {
   return process.platform === 'darwin'
     ? 'darwin'
     : process.platform === 'win32'

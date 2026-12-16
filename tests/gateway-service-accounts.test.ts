@@ -112,8 +112,6 @@ function record(overrides: Partial<GatewayApiKeyRecord>): GatewayApiKeyRecord {
     createdAt: now().toISOString(),
     updatedAt: now().toISOString(),
     serviceAccountId: null,
-    purpose: 'general',
-    appKind: 'api_key',
     rotationDueAt: null,
     hashScheme: CURRENT_HASH_SCHEME,
     ...overrides
@@ -140,8 +138,6 @@ describe('governed key create (memory)', () => {
       models: ['gpt-x'],
       ipAllowlist: ['10.0.0.0/8']
     });
-    expect(key.purpose).toBe('general');
-    expect(key.appKind).toBe('api_key');
 
     // ONE key authority: the governed write landed in the same store that
     // verify/list read, and the token authenticates through that service.
@@ -293,7 +289,6 @@ describe('governed key rotate (memory)', () => {
     const first = await stack.governed.create(ACTOR, {
       serviceAccountId: ACCOUNT,
       name: 'narrow',
-      purpose: 'coding_agent',
       scopes: ['models.read']
     });
 
@@ -301,14 +296,9 @@ describe('governed key rotate (memory)', () => {
       overlapHours: 2,
       reason: 'monthly'
     });
-    // Replacement facts: fixed legacy name, purpose reset, and — round 2 §5 —
-    // the successor RE-ISSUES the held key's effective scopes instead of
-    // inheriting the full account grant, so the rotation link it creates is
-    // non-expanding by construction (widening goes through governed create).
-    expect(rotated.key.name).toBe('Rotated API Key');
+    expect(rotated.key.name).toBe('narrow');
     expect(rotated.key.userId).toBe(OWNER);
     expect(rotated.key.serviceAccountId).toBe(ACCOUNT);
-    expect(rotated.key.purpose).toBe('general');
     expect(rotated.key.scopes).toEqual({
       names: ['models.read'],
       endpoints: ['/v1/chat'],

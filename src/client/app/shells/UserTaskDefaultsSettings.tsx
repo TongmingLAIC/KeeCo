@@ -1,3 +1,4 @@
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { agentPermissionOptions } from '@keeco/plugins/permission-control/client/options';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -16,9 +17,8 @@ import { useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { languageOptions, type LanguageCode } from '@keeco/shared/domain/i18n';
 import { AppearanceSettings } from '@keeco/components/advanced';
-import { Button, Select } from '@keeco/components/basic';
+import { Button, Modal, Select } from '@keeco/components/basic';
 import { ArrowUpRight, BookOpen, History, Settings } from 'lucide-react';
-import logoMarkUrl from '../../shared/assets/logo-mark.png';
 import { SettingsSection } from '@keeco/components/advanced/PageSkeletons';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -35,6 +35,8 @@ import {
 import { useAppSitePreferences } from '../sitePreferences';
 import './UserTaskDefaultsSettings.css';
 import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
+import { MobileAboutSettings } from '../settings/MobileAboutSettings';
+import { TabletAppUpdate } from '../settings/MobileAppUpdate';
 import { DesktopUpdateButton } from '../components/DesktopUpdateButton';
 import { readHostBridge } from '../../shared/host/hostBridge';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
@@ -112,6 +114,7 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
   const { status, user } = useAuth();
   const signedIn = status === 'authenticated';
   const localPerformanceAvailable = useHostFeature('localPerformance');
+  const mobile = useMobileForm();
   const nativeMobile = !hostCapability('fullSettings');
   const [appendMode, setAppendMode] = useMessageAppendMode(user?.id);
   const {
@@ -177,6 +180,10 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
     onFontSizeChange: setFontSize
   };
 
+  if (mobile && section === 'about' && !readHostBridge()) {
+    return <MobileAboutSettings resources={helpResources()} version={appVersion} />;
+  }
+
   return (
     <main className="app-settings-page" aria-label={t('settings.common.root')}>
       <div className="app-settings-page-body">
@@ -187,10 +194,22 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
         )}
         {(show('general') || show('appearance')) && (
           <>
+            {mobile && (
+              <AppearanceSettings
+                {...appearanceProps}
+                sections={['themeMode']}
+                themeModeDisplay="preview"
+                className="mobile-theme-modes"
+              />
+            )}
             <SettingsSection title={interfaceCopy('外观')} className="general-settings-card">
               <AppearanceSettings
                 {...appearanceProps}
-                sections={['language', 'themeMode', 'themePackage', 'fontFamily', 'fontSize']}
+                sections={
+                  mobile
+                    ? ['themePackage', 'fontFamily', 'fontSize', 'language']
+                    : ['language', 'themeMode', 'themePackage', 'fontFamily', 'fontSize']
+                }
                 themeModeDisplay="cards"
               />
               {languageError ? (
@@ -205,7 +224,10 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
           <SettingsSection title={interfaceCopy('会话')} className="general-settings-card">
             <div className="keeco-appearance">
               {show('general') && (
-                <AppearanceRow title={t('settings.general.messageAppendMode')}>
+                <AppearanceRow
+                  className="pref-append"
+                  title={t('settings.general.messageAppendMode')}
+                >
                   <Select
                     aria-label={t('settings.general.messageAppendMode')}
                     value={appendMode}
@@ -221,16 +243,7 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
 
               {show('preferences') && (
                 <>
-                  <AppearanceRow
-                    id="settings-task-preferences"
-                    title={interfaceCopy('执行权限')}
-                    description={interfaceCopy('新任务默认权限。{{v0}}。', {
-                      v0: interfaceCopy(
-                        permissionOptions.find((option) => option.value === defaults.permission)
-                          ?.hint ?? ''
-                      )
-                    })}
-                  >
+                  <AppearanceRow id="settings-task-preferences" title={interfaceCopy('执行权限')}>
                     <Select
                       aria-label={interfaceCopy('执行权限')}
                       value={defaults.permission}
@@ -239,6 +252,16 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
                         label: interfaceCopy(option.label),
                         hint: interfaceCopy(option.hint)
                       }))}
+                      aria-description={
+                        permissionOptions.find((option) => option.value === defaults.permission)
+                          ?.hint
+                      }
+                      optionRender={({ data }) => (
+                        <>
+                          {data.label}
+                          <small className="settings-permission-hint">{data.hint}</small>
+                        </>
+                      )}
                       onChange={(permission: CollaborationPermissionMode) => {
                         if (permission === 'full_access') setConfirmFullAccess(true);
                         else persist({ permission });
@@ -276,6 +299,13 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
                       {...appearanceSelectProps}
                     />
                   </AppearanceRow>
+                  {settingsLayout && !nativeMobile && signedIn && (
+                    <AppearanceRow title={interfaceCopy('语音输入')}>
+                      <Link to="/settings/models?tab=voice" state={location.state}>
+                        {interfaceCopy('选择语音模型')}
+                      </Link>
+                    </AppearanceRow>
+                  )}
                   {preferenceSaveError && (
                     <StatusNotice as="p" tone="error" role="alert">
                       {interfaceCopy('偏好尚未保存，当前仅临时生效。请检查本机存储后重新选择。')}
@@ -331,7 +361,7 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
           </>
         )}
         {show('about') && (
-          <SettingsSection title={interfaceCopy('版本与帮助')} className="general-settings-card">
+          <SettingsSection title={settingsLayout ? undefined : interfaceCopy('版本与帮助')}>
             <AboutSettingsPanel />
           </SettingsSection>
         )}
@@ -350,11 +380,8 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
   );
 }
 
-function AboutSettingsPanel() {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  const desktop = Boolean(readHostBridge());
-  const resources = [
+function helpResources() {
+  return [
     {
       icon: BookOpen,
       title: interfaceCopy('产品文档'),
@@ -368,19 +395,27 @@ function AboutSettingsPanel() {
       href: '/docs/app/changelog'
     }
   ];
+}
+
+function AboutSettingsPanel() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
+  const [openedResource, setOpenedResource] = useState<string>();
+  const desktop = Boolean(readHostBridge());
+  const resources = helpResources();
+  const opened = resources.find((item) => item.href === openedResource);
   return (
     <div className="about-settings" id="settings-about">
       <div className="about-settings-identity">
-        <img className="about-settings-logo" src={logoMarkUrl} alt="" />
-        <div className="about-settings-name">
-          <strong>KeeCo</strong>
-          <span>{interfaceCopy('灵玑原生的开源智能体基础框架')}</span>
-        </div>
+        <strong>KeeCo</strong>
+        <span>{interfaceCopy('灵玑原生的开源智能体基础框架')}</span>
       </div>
       <section className="about-settings-update" aria-label={interfaceCopy('关于 KeeCo')}>
-        <span className="about-settings-update-label">{interfaceCopy('版本与更新')}</span>
+        <h2>{interfaceCopy('版本与更新')}</h2>
         {desktop ? (
           <DesktopUpdateButton details />
+        ) : hostCapability('mobileRuntime') ? (
+          <TabletAppUpdate />
         ) : (
           <span className="about-settings-update-value">
             {appVersion
@@ -389,23 +424,47 @@ function AboutSettingsPanel() {
           </span>
         )}
       </section>
-      <div className="about-settings-resources">
-        <h3>{interfaceCopy('帮助资源')}</h3>
-        <ul className="settings-resource-links">
-          {resources.map((resource) => (
-            <li key={resource.href}>
-              <a href={resource.href} aria-label={resource.title}>
-                <resource.icon size={16} aria-hidden="true" />
-                <span>
-                  <strong>{resource.title}</strong>
-                  <small>{resource.description}</small>
-                </span>
-                <ArrowUpRight size={14} aria-hidden="true" className="about-settings-arrow" />
-              </a>
-            </li>
-          ))}
-        </ul>
-      </div>
+      {!hostCapability('mobileRuntime') && (
+        <div className="about-settings-resources">
+          <h2>{interfaceCopy('帮助资源')}</h2>
+          <ul className="settings-resource-links">
+            {resources.map((resource) => (
+              <li key={resource.href}>
+                <a
+                  href={resource.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={resource.title}
+                  onClick={() => setOpenedResource(resource.href)}
+                >
+                  <resource.icon size={24} strokeWidth={1.6} aria-hidden="true" />
+                  <span>
+                    <strong>{resource.title}</strong>
+                    <small>{resource.description}</small>
+                  </span>
+                  <ArrowUpRight size={19} aria-hidden="true" className="about-settings-arrow" />
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {opened && (
+        <Modal
+          open
+          title={opened.title}
+          overlaySize="compact"
+          onCancel={() => setOpenedResource(undefined)}
+          footer={
+            <Button type="primary" onClick={() => setOpenedResource(undefined)}>
+              {interfaceCopy('完成')}
+            </Button>
+          }
+        >
+          <p>{interfaceCopy('已请求在浏览器中打开 KeeCo {{v0}}。', { v0: opened.title })}</p>
+          <a href={opened.href}>{opened.description}</a>
+        </Modal>
+      )}
     </div>
   );
 }

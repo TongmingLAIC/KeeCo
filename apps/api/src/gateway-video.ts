@@ -51,6 +51,7 @@ export function registerNativeVideoRoutes(
           if (typeof body['model'] !== 'string')
             throw new VideoJobError('invalid_video_request', 400);
           await actor.authorizeModel?.(body['model'], 'video.generations');
+          if (actor.resolveModel) body['model'] = actor.resolveModel(body['model']);
           const key = request.headers['idempotency-key'];
           const result = await gateway.create(actor, body, typeof key === 'string' ? key : '');
           return reply.code(202).send(result);

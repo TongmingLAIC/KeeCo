@@ -1,5 +1,6 @@
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { TodoHomeSection } from './TodoHomeSection';
-import { IconButton } from '@keeco/components/basic';
+import { MobileHome } from './MobileHome';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
@@ -10,7 +11,6 @@ import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { useHostFeature } from '@keeco/shared/host/useHostFeature';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Bell, Search, Settings2 } from 'lucide-react';
-import { MobileTopBar } from '@keeco/components/mobile/MobileTopBar';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -27,7 +27,7 @@ import SessionComposerAdapter, {
   type SessionComposerSurface
 } from '../session/SessionComposerAdapter';
 import { useSessionView } from '../session/useSessionView';
-import { useSharedSessionLayout } from '../session/SessionLayout';
+import { useSharedSessionLayout } from '../session/SessionLayoutContext';
 import { loadSessionDraftAgent, saveSessionDraftAgent } from '../session/sessionDraft';
 import type { AgentInputComposerAgent } from '@keeco/components/advanced';
 import { InsetComposerContext } from '@keeco/components/advanced/AgentInputComposer';
@@ -38,9 +38,6 @@ import { PendingFirstMessage } from '../session/SessionUserBubble';
 import { HomeWelcome } from './HomeWelcome';
 import './DesktopHome.css';
 import './HomeOverview.css';
-import { MobileHomeDevices } from './MobileHomeDevices';
-import { homeDeviceParams } from './isDesktopHome';
-import { MobileDeviceSessions, MobileLocalSessions } from './MobileDeviceSessions';
 import '../session/session.css';
 import '../session/conversation.css';
 import '../session/projects.css';
@@ -224,11 +221,7 @@ function DesktopHomeShell({
     if (!next.has('homeView')) next.set('homeView', 'todos');
     setHomeParams(next, { replace: true });
   }, [homeParams, setHomeParams]);
-  const selectedDevice = homeParams.get('homeDevice') ?? '';
   const todoPage = homeParams.get('homeView') === 'todos';
-  const selectDevice = (id: string) => {
-    setHomeParams((previous) => homeDeviceParams(previous, id), { replace: true });
-  };
   const [dockHost, setDockHost] = useState<HTMLElement | null>(null);
   const [dockAccountHost, setDockAccountHost] = useState<HTMLElement | null>(null);
   const [dockOverlayHost, setDockOverlayHost] = useState<HTMLElement | null>(null);
@@ -395,86 +388,29 @@ function DesktopHomeShell({
     />
   );
 
-  // The phone header retains the shared navigation and connection flows.
-  const homeMobileHeader = mobile && unified && (
-    <MobileTopBar
-      className="home-mobile-header"
-      title={
-        pendingText ? (
-          interfaceCopy('新会话')
-        ) : (
-          <MobileHomeDevices
-            variant="header"
-            localLabel={user?.deviceName}
-            selected={selectedDevice}
-            onSelect={selectDevice}
-          />
-        )
-      }
-      navigation={
-        sessionLayout && {
-          open: sessionLayout.historyOpen,
-          controls: sessionLayout.historyPanelId,
-          onToggle: sessionLayout.toggleHistory
-        }
-      }
-      actions={
-        <IconButton
-          shape="circle"
-          icon={<Search size={22} aria-hidden />}
-          ref={searchButton}
-          htmlType="button"
-          label={interfaceCopy('搜索全部内容')}
-          onClick={() => window.dispatchEvent(new Event('keeco:open-search'))}
-        />
-      }
-    />
-  );
-
   if (unified && mobile)
     return (
-      <div className="mobile-session-home" data-opening-session={Boolean(pendingText) || undefined}>
-        {(!todoPage || pendingText) && homeMobileHeader}
-        {selectedDevice && (
-          <MobileDeviceSessions
-            key={selectedDevice}
-            deviceId={selectedDevice}
-            identity={signedIn && !background && !composerHidden ? authSubjectId(user) : undefined}
-          />
-        )}
-        <div className="mobile-home-list" hidden={Boolean(selectedDevice)}>
-          <div className="mobile-home-overview" hidden={Boolean(selectedDevice)}>
-            {pendingText ? (
-              welcome()
-            ) : todoPage ? (
-              overviewAvailable ? (
-                <HomeOverview compact active={!selectedDevice} />
-              ) : (
-                <TodoHomeSection active={!selectedDevice} />
-              )
-            ) : (
-              !selectedDevice &&
-              (signedIn ? (
-                <MobileLocalSessions empty={welcome(!background)} />
-              ) : (
-                welcome(!background)
-              ))
-            )}
-          </div>
-        </div>
-        <div
-          className="mobile-home-composer"
-          hidden={Boolean(selectedDevice) || (todoPage && !pendingText)}
-        >
-          {sessionComposeCard}
-        </div>
-      </div>
+      <MobileHome
+        surface={surface}
+        composer={sessionComposeCard}
+        active={!background && !composerHidden}
+        pending={pendingText ? welcome() : null}
+        welcome={welcome(!background)}
+        todos={
+          todoPage &&
+          !pendingText &&
+          (overviewAvailable ? (
+            <HomeOverview compact active={!background} />
+          ) : (
+            <TodoHomeSection active={!background} />
+          ))
+        }
+      />
     );
 
   if (unified || todoPage)
     return (
       <>
-        {homeMobileHeader}
         {todoPage && overviewAvailable && signedIn && !pendingText ? (
           <HomeOverview composer={sessionComposeCard} active={!background} />
         ) : (
@@ -562,7 +498,11 @@ function MobileNavigation() {
         <span>{applicationCatalog.desktop.name}</span>
       </Link>
       {apps
-        .filter((_, i) => [0, 1, 4, 5].includes(i))
+        .filter(
+          (app, i) =>
+            [0, 1, 4, 5].includes(i) &&
+            (app.to !== applicationCatalog.automation.href || hostCapability('automationTasks'))
+        )
         .map((app) => (
           <Link key={app.name} to={app.to}>
             <SharedApplicationGlyph icon={app.icon} size={22} />

@@ -14,7 +14,11 @@ import {
   knowledgeDocumentsTable
 } from '@keeco/plugins/knowledge';
 import { SqliteDatabase, schemaMismatches, sqliteEngine } from '@keeco/storage';
-import { openSqliteSessionStore, type SqlSessionStore } from '@keeco/session';
+import {
+  DEFAULT_SESSION_TITLE,
+  openSqliteSessionStore,
+  type SqlSessionStore
+} from '@keeco/session';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { registerManagementSessionMonitor } from '../apps/api/src/management-session-monitor.js';
 import { managementRequestContext } from '../apps/api/src/management-credentials.js';
@@ -99,6 +103,7 @@ beforeAll(async () => {
       ownerType: 'human',
       ownerId,
       title,
+      titleSource: 'manual',
       now: new Date('2026-11-04T00:00:00Z')
     });
   await database.query(
@@ -228,11 +233,93 @@ it('lists enterprise sessions with owners resolved through the membership and fi
     '&q=' +
     encodeURIComponent('研发') +
     '&status=running&from=2026-01-01T00:00:00Z&pageSize=1';
-  expect((await get(q)).json()).toMatchObject({ total: 1, sessions: [{ id: other }] });
+  expect((await get(q)).json()).toMatchObject({
+    total: 1,
+    sessions: [{ id: other, title: '研发评审' }]
+  });
   expect((await get(q + '&page=2')).json()).toMatchObject({ total: 1, sessions: [] });
   expect((await get('?owner=' + encodeURIComponent('%'))).json().total).toBe(0);
   expect((await get('?status=idle')).json()).toMatchObject({ total: 1, sessions: [{ id: own }] });
   expect((await get('?from=2026-11-05T00:00:00Z&to=2026-11-03T00:00:00Z')).statusCode).toBe(400);
+});
+
+it('keeps derived titles out of metadata, search and stale cursors until full history is granted', async () => {
+  const title = 'PRIVATE_FIRST_INPUT';
+  const events = '/' + other + '/events';
+  const grant = (historyGrant: boolean) =>
+    store.addMembership({
+      sessionId: other,
+      tenantId: tenant,
+      principalType: 'human',
+      principalId: admin,
+      role: 'viewer',
+      historyGrant,
+      historyFromInputSeq: historyGrant ? null : 2,
+      now: new Date()
+    });
+  const revoke = () =>
+    store.removeMembership({ tenantId: tenant }, other, 'human', admin, new Date());
+  const expectHidden = async (contentAccess: boolean) => {
+    const metadata = (await get('?q=' + other)).json();
+    expect(metadata).toMatchObject({
+      total: 1,
+      sessions: [{ id: other, title: DEFAULT_SESSION_TITLE, status: 'running', runId: run }]
+    });
+    expect((await get('?q=' + title)).json()).toMatchObject({ total: 0, sessions: [] });
+    expect((await get('/run-history?runId=' + run)).json().items).toMatchObject([
+      { id: run, title: DEFAULT_SESSION_TITLE }
+    ]);
+    const detail = await get(events);
+    expect(detail.json()).toMatchObject({
+      title: DEFAULT_SESSION_TITLE,
+      session: { id: other, title: DEFAULT_SESSION_TITLE },
+      contentAccess
+    });
+    expect(detail.body).not.toContain(title);
+  };
+  try {
+    await database.query('UPDATE sessions SET title=?,title_source=NULL WHERE id=?', [
+      title,
+      other
+    ]);
+    await expectHidden(false);
+    await database.query("UPDATE sessions SET title_source='auto' WHERE id=?", [other]);
+    await grant(false);
+    await expectHidden(true);
+    await revoke();
+    await grant(true);
+    expect((await get('?q=' + title)).json()).toMatchObject({
+      total: 1,
+      sessions: [{ id: other, title }]
+    });
+    expect((await get('/run-history?runId=' + run)).json().items).toMatchObject([
+      { id: run, title }
+    ]);
+    const detail = (await get(events)).json();
+    expect(detail).toMatchObject({ title, session: { title } });
+    await revoke();
+    expect(
+      (await get(events + '?cursor=' + encodeURIComponent(detail.cursor))).json()
+    ).toMatchObject({
+      title: DEFAULT_SESSION_TITLE,
+      reset: true,
+      events: []
+    });
+    await expectHidden(false);
+    await database.query(
+      "UPDATE sessions SET title='明确指定标题',title_source='requested' WHERE id=?",
+      [other]
+    );
+    expect((await get('?q=' + encodeURIComponent('明确指定标题'))).json()).toMatchObject({
+      total: 1,
+      sessions: [{ id: other, title: '明确指定标题' }]
+    });
+  } finally {
+    await revoke();
+    await database.query("UPDATE sessions SET title='研发评审',title_source='manual' WHERE id=?", [
+      other
+    ]);
+  }
 });
 
 it('pages runtime and ledger authorizations together without tool arguments', async () => {

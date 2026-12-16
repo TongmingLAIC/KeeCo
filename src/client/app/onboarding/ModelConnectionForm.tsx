@@ -1,17 +1,25 @@
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
+import { canRetainQueryData } from '@keeco/components/basic/QueryState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { providerCatalogModel } from '@keeco/contracts/provider-catalog-model';
 import { isProviderEndpoint } from '@keeco/contracts/provider-endpoint';
-import { catalogOperations } from '@keeco/shared/modelConfiguration';
+import {
+  languageProviderChoices,
+  modelConnectionOptions,
+  LANGUAGE_PROTOCOL_OPTIONS
+} from '@keeco/shared/modelConfiguration';
 import { selfMaasCatalogApi } from '@keeco/shared/api';
 import {
   ModelSetupHeading,
+  ProviderAdministration,
   ProviderDirectory,
   ProviderFieldHelp,
   ProviderKeyField,
   ProviderPageLink,
   changedConnectionEndpoint
 } from '@keeco/components/advanced/ProviderConnectionFields';
-import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { MobileActionBar } from '@keeco/components/mobile/MobileActionBar';
+import { useEffect, useId, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -22,6 +30,8 @@ import {
   Form,
   Input,
   InputNumber,
+  LoadFailure,
+  LoadingLogo,
   Modal,
   Select,
   Switch,
@@ -31,14 +41,13 @@ import { ChevronDown, Plus, RefreshCw } from 'lucide-react';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { reportedModelCapabilityLabels } from '@keeco/shared/composerModelCapabilities';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
-import { LANGUAGE_PROTOCOL_OPTIONS } from '@keeco/shared/modelConfiguration';
+import { useModelServiceCatalog } from '@keeco/shared/hooks/modelServices';
 import { matchSetupProvider } from '@keeco/contracts/omniroute/match-setup-provider';
 import {
   disabledModelServiceEndpoint,
   knownModelIds,
   requiresManualModelRegistration
 } from '@keeco/contracts/omniroute/model-service-setup';
-import { setupProviders } from '@keeco/contracts/omniroute/setup-providers';
 import {
   selfMaasProvidersApi,
   type SelfMaasCatalogView,
@@ -61,6 +70,9 @@ import {
 } from './modelSetup';
 import './modelSetup.css';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
+import { useHostFeature } from '@keeco/shared/host/useHostFeature';
+import { hasModelAction, ModelActions } from '../model-services/modelAction';
+import { connectionReady } from '../model-services/serviceDirectory';
 
 const protocolPaths: Record<LanguageProtocol, string> = {
   'openai.chat': '/chat/completions',
@@ -86,6 +98,7 @@ export function ModelSetupWizard({
   onClose,
   storageKey,
   embedded = false,
+  mobilePage = false,
   canConfigure = true,
   onConnected,
   onBusyChange,
@@ -101,6 +114,7 @@ export function ModelSetupWizard({
   onClose(): void;
   storageKey: string;
   embedded?: boolean;
+  mobilePage?: boolean;
   canConfigure?: boolean;
   onConnected?: (defaultSaved: boolean, provider?: SelfMaasProviderView) => void;
   onBusyChange?: (busy: boolean) => void;
@@ -119,6 +133,10 @@ export function ModelSetupWizard({
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [form] = Form.useForm<ModelSetupValues>();
+  const formId = useId();
+  const canChangeStatus = useHostFeature('modelStatus');
+  const mobile = useMobileForm();
+  const showPresetAddress = mobile && embedded && !manage && !fixedChoice;
   const aliasEdited = useRef(Boolean(existingProvider?.alias));
   const protocol = Form.useWatch('protocol', form);
   const [selectedProvider, setSelectedProvider] = useState<string>();
@@ -126,13 +144,29 @@ export function ModelSetupWizard({
   const [savedConnection, setSavedConnection] = useState<SelfMaasProviderView | undefined>(
     existingProvider
   );
-  const preset = setupProviders().find((item) => item.id === providerChoice);
+  const registry = useModelServiceCatalog();
+  const presets = languageProviderChoices(registry);
+  const preset = presets.find((item) => item.id === providerChoice);
   const providerChosen = Boolean(selectedProvider || providerChoice || fixedRoute);
   const panel = manage && Boolean(fixedChoice) && !fixedRoute;
   const watchedBase = Form.useWatch('baseUrl', form);
-  const matchedPreset = matchSetupProvider(watchedBase ?? preset?.baseUrl);
+  const baseUrl =
+    watchedBase ?? existingProvider?.baseUrl ?? preset?.baseUrl ?? fixedRoute?.baseUrl ?? '';
+  const choices = modelConnectionOptions({ baseUrl });
+  const matchedPreset = matchSetupProvider(baseUrl);
   const catalogPreset = matchedPreset ?? preset;
-  const setupUi = modelServiceConnectionUi(catalogPreset);
+  const route = choices.routes?.[0];
+  const endpoint = route && registry.matchEndpoint(baseUrl)?.endpoint;
+  const setupUi = modelServiceConnectionUi(
+    catalogPreset ??
+      fixedRoute ??
+      (route &&
+        endpoint && {
+          modelService: route.modelService,
+          credentials: endpoint.credentials,
+          connection: endpoint.connection
+        })
+  );
   const documentationLink = setupUi?.documentationUrl && (
     <ProviderPageLink href={setupUi.documentationUrl}>{interfaceCopy('模型文档')}</ProviderPageLink>
   );
@@ -140,17 +174,20 @@ export function ModelSetupWizard({
   const ServiceDirectory = modelServiceConnectionUi(
     matchSetupProvider(savedConnection?.baseUrl)
   )?.Directory;
-  const languageModels = setupUi?.Directory
-    ? existingModels?.filter(
-        ({ nativeProtocols }) =>
-          !nativeProtocols?.length ||
-          LANGUAGE_PROTOCOL_OPTIONS.some(({ value }) => nativeProtocols.includes(value))
-      )
-    : existingModels;
-  const manualRegistration = requiresManualModelRegistration(
-    watchedBase ?? preset?.baseUrl,
-    protocol
+  const languageModels = existingModels?.filter(
+    ({ nativeProtocols }) =>
+      !nativeProtocols?.length ||
+      LANGUAGE_PROTOCOL_OPTIONS.some(({ value }) => nativeProtocols.includes(value))
   );
+  const actionModels = hostCapability('modelOperations')
+    ? (existingModels ?? []).filter((model) => hasModelAction(model.nativeProtocols))
+    : [];
+  const manualRegistration =
+    !choices.languages.length ||
+    requiresManualModelRegistration(
+      watchedBase ?? existingProvider?.baseUrl ?? preset?.baseUrl,
+      protocol ?? preset?.protocol
+    );
   const [extraModels, setExtraModels] = useState<string[]>(() => {
     if (!existingProvider) return [];
     const known = new Set(
@@ -186,6 +223,7 @@ export function ModelSetupWizard({
   const [busy, setBusy] = useState(false);
   const [discovering, setDiscovering] = useState(false);
   const [discoveredModels, setDiscoveredModels] = useState<DiscoveredProviderModel[]>([]);
+  const discoveredOnly = useRef(new Set<string>());
   const [discoveryNotice, setDiscoveryNotice] = useState('');
   const [discoveryFailed, setDiscoveryFailed] = useState(false);
   const [refreshedCount, setRefreshedCount] = useState(0);
@@ -211,6 +249,14 @@ export function ModelSetupWizard({
     enabled: canConfigure && !fixedChoice,
     retry: false
   });
+  const activeProviders =
+    !providers.error || (providers.error instanceof ApiError && canRetainQueryData(providers.error))
+      ? (providers.data?.data.filter(
+          (provider) =>
+            provider.status === 'active' &&
+            (manage || modelConnectionOptions(provider).languages.length > 0)
+        ) ?? [])
+      : [];
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -224,6 +270,15 @@ export function ModelSetupWizard({
     if (!working && modelOptionsOpen) modelInput.current?.focus();
   }, [working, modelOptionsOpen]);
   const clearDiscovery = () => {
+    // The panel also contains saved models and manual entries that belong to the draft.
+    if (discoveredOnly.current.size) {
+      const expired = new Set(
+        [...discoveredOnly.current].filter((id) => !registeredModels.current.has(id))
+      );
+      discoveredOnly.current.clear();
+      setExtraModels((models) => models.filter((id) => !expired.has(id)));
+      setEnabledModels((models) => new Set([...models].filter((id) => !expired.has(id))));
+    }
     setDiscoveredModels([]);
     setDiscoveryNotice('');
     setDiscoveryFailed(false);
@@ -243,7 +298,7 @@ export function ModelSetupWizard({
       setError('');
       setDiscoveryNotice('');
       setDiscoveryFailed(false);
-      setDiscoveredModels([]);
+      setModelOptionsOpen(false);
       const values = form.getFieldsValue(true);
       const providerId = await saveModelSetupConnection(values, progress);
       if (!mounted.current) return;
@@ -269,8 +324,9 @@ export function ModelSetupWizard({
       if (models.length) {
         setModelOptionsOpen(true);
       }
-    } catch {
+    } catch (cause) {
       if (mounted.current) {
+        if (!(cause instanceof ApiError) || !canRetainQueryData(cause)) clearDiscovery();
         setDiscoveryFailed(true);
         setDiscoveryNotice(
           '模型列表加载失败，请检查地址、密钥与接口格式后重试；不支持模型列表的服务可手动输入模型名称。'
@@ -319,8 +375,10 @@ export function ModelSetupWizard({
       setDiscoveredModels(models);
       const known = new Set(modelRows);
       const added = models.map((model) => model.id).filter((id) => !known.has(id));
-      if (added.length)
+      if (added.length) {
+        for (const id of added) discoveredOnly.current.add(id);
         setExtraModels((current) => [...current, ...added.filter((id) => !current.includes(id))]);
+      }
       setRefreshedCount(added.length);
       setDiscoveryNotice(
         !models.length
@@ -329,8 +387,9 @@ export function ModelSetupWizard({
             ? '已加入 {{count}} 个模型'
             : '模型列表已刷新'
       );
-    } catch {
+    } catch (cause) {
       if (mounted.current) {
+        if (!(cause instanceof ApiError) || !canRetainQueryData(cause)) clearDiscovery();
         setDiscoveryFailed(true);
         setDiscoveryNotice('模型列表刷新失败，请检查地址、密钥与接口格式后重试。');
       }
@@ -354,6 +413,12 @@ export function ModelSetupWizard({
     setBusy(true);
     setError('');
     try {
+      if (
+        progress.savedProvider &&
+        (changedConnectionEndpoint(progress.savedProvider.baseUrl, baseUrl) ||
+          !connectionReady(progress.savedProvider))
+      )
+        throw new SetupConnectionError(interfaceCopy('请先保存可用的连接，再添加模型。'));
       if (!progress.savedProvider) {
         try {
           await form.validateFields(['baseUrl', 'apiKey']);
@@ -394,10 +459,14 @@ export function ModelSetupWizard({
     setBusy(true);
     setError('');
     try {
+      if (!catalogOnly && !choices.languages.some(({ value }) => value === values.protocol))
+        throw new SetupConnectionError(interfaceCopy('此连接不支持所选的对话协议，请重新选择。'));
       if (catalogOnly) {
+        const selected = choices.operations.find((item) => item.protocol === operation);
+        if (!selected && operation !== 'connection')
+          throw new SetupConnectionError(interfaceCopy('此连接不支持所选的模型操作，请重新选择。'));
         reportStage('保存连接…');
         const providerId = await saveModelSetupConnection(values, progress);
-        const selected = catalogOperations.find((item) => item.protocol === operation);
         if (selected) {
           reportStage('添加模型');
           const name = values.upstreamModelId.trim();
@@ -410,7 +479,7 @@ export function ModelSetupWizard({
               type: selected.type
             })
           );
-        } else if (panel) {
+        } else if (panel && choices.languages.length) {
           reportStage('添加模型');
           const savedByUpstream = new Map(
             (languageModels ?? []).map((model) => [model.upstreamModelId, model])
@@ -419,7 +488,7 @@ export function ModelSetupWizard({
             if (!mounted.current) return;
             const saved = savedByUpstream.get(upstreamModelId);
             if (saved) {
-              if (saved.status !== 'enabled')
+              if (canChangeStatus && saved.status !== 'enabled')
                 await selfMaasCatalogApi.update(saved.id, { status: 'enabled' });
               continue;
             }
@@ -440,7 +509,12 @@ export function ModelSetupWizard({
           }
           for (const saved of languageModels ?? []) {
             if (!mounted.current) return;
-            if (enabledModels.has(saved.upstreamModelId) || saved.status === 'disabled') continue;
+            if (
+              !canChangeStatus ||
+              enabledModels.has(saved.upstreamModelId) ||
+              saved.status === 'disabled'
+            )
+              continue;
             await selfMaasCatalogApi.update(saved.id, { status: 'disabled' });
           }
         }
@@ -489,6 +563,27 @@ export function ModelSetupWizard({
       if (mounted.current) setBusy(false);
     }
   };
+  const saveButton = (
+    <PrimaryActionButton
+      mobileAction={mobile && embedded ? 'primary' : undefined}
+      size="large"
+      form={mobilePage ? formId : undefined}
+      block={mobilePage}
+      htmlType="submit"
+      loading={busy}
+      disabled={discovering || !canConfigure}
+    >
+      {interfaceCopy(
+        busy
+          ? stage
+          : catalogOnly
+            ? operation === 'connection'
+              ? '保存连接'
+              : '添加模型'
+            : '验证并开始使用'
+      )}
+    </PrimaryActionButton>
+  );
   const content = complete ? (
     <div className="model-setup-done">
       <StatusNotice
@@ -511,6 +606,7 @@ export function ModelSetupWizard({
   ) : (
     <Form
       form={form}
+      id={mobilePage ? formId : undefined}
       layout="vertical"
       requiredMark={false}
       onFinish={submit}
@@ -529,7 +625,24 @@ export function ModelSetupWizard({
           )
             form.setFieldValue('apiKey', '');
           clearDiscovery();
-          if ('baseUrl' in changed) form.setFieldValue('upstreamModelId', '');
+          if ('baseUrl' in changed) {
+            form.setFieldValue('upstreamModelId', '');
+            const next = modelConnectionOptions({ baseUrl: changed.baseUrl ?? '' });
+            if (
+              next.languages.length &&
+              !next.languages.some(({ value }) => value === values.protocol)
+            )
+              form.setFieldValue('protocol', next.languages[0]!.value);
+            if (
+              !fixedRoute &&
+              manage &&
+              operation !== 'connection' &&
+              (operation === 'chat'
+                ? !next.languages.length
+                : !next.operations.some(({ protocol }) => operation === protocol))
+            )
+              setOperation('connection');
+          }
         } else if ('protocol' in changed) clearDiscovery();
         else if ('upstreamModelId' in changed) setError('');
       }}
@@ -559,7 +672,24 @@ export function ModelSetupWizard({
           : 'model-setup-form'
       }
     >
-      {!fixedChoice && !!providers.data?.data.filter((p) => p.status === 'active').length && (
+      {!fixedChoice && canConfigure && providers.isPending && (
+        <div
+          className="model-setup-providers-loading"
+          role="status"
+          aria-label={interfaceCopy('正在读取连接…')}
+        >
+          <LoadingLogo size={20} />
+        </div>
+      )}
+      {!fixedChoice && canConfigure && providers.isError && (
+        <LoadFailure
+          title={interfaceCopy('连接服务读取失败')}
+          onRetry={providers.refetch}
+          retryLabel={interfaceCopy('重试加载供应商')}
+          isFetching={providers.isFetching}
+        />
+      )}
+      {!fixedChoice && activeProviders.length > 0 && (
         <Form.Item label={interfaceCopy('连接方式')}>
           <Select
             value={selectedProvider ?? 'new'}
@@ -567,12 +697,10 @@ export function ModelSetupWizard({
             disabled={working || !canConfigure || Boolean(progress.providerId)}
             options={[
               { value: 'new', label: interfaceCopy('添加新连接') },
-              ...providers
-                .data!.data.filter((p) => p.status === 'active')
-                .map((p) => ({ value: p.id, label: p.alias || p.name }))
+              ...activeProviders.map((p) => ({ value: p.id, label: p.alias || p.name }))
             ]}
             onChange={(id) => {
-              const provider = providers.data?.data.find((p) => p.id === id);
+              const provider = activeProviders.find((p) => p.id === id);
               setProviderChoice(undefined);
               setSelectedProvider(provider?.id);
               setSavedConnection(provider);
@@ -584,7 +712,10 @@ export function ModelSetupWizard({
                 name: provider?.name ?? '',
                 alias: provider?.alias ?? provider?.name ?? '',
                 baseUrl: provider?.baseUrl ?? '',
-                protocol: matchSetupProvider(provider?.baseUrl)?.protocol ?? 'openai.chat',
+                protocol:
+                  matchSetupProvider(provider?.baseUrl)?.protocol ??
+                  (provider && modelConnectionOptions(provider).languages[0]?.value) ??
+                  'openai.chat',
                 apiKey: '',
                 upstreamModelId: '',
                 maxOutputTokens: undefined
@@ -609,7 +740,7 @@ export function ModelSetupWizard({
           }
           value={providerChoice}
           onChange={(id) => {
-            const next = setupProviders().find((item) => item.id === id);
+            const next = presets.find((item) => item.id === id);
             setProviderChoice(id);
             setOperation(manage ? 'connection' : 'chat');
             setSavedConnection(undefined);
@@ -648,8 +779,10 @@ export function ModelSetupWizard({
                 }}
                 options={[
                   { value: 'connection', label: interfaceCopy('仅保存供应商连接') },
-                  { value: 'chat', label: interfaceCopy('会话默认模型') },
-                  ...catalogOperations
+                  ...(choices.languages.length
+                    ? [{ value: 'chat', label: interfaceCopy('会话默认模型') }]
+                    : []),
+                  ...choices.operations
                     .filter(
                       (item) =>
                         hostCapability('modelOperations') ||
@@ -680,8 +813,8 @@ export function ModelSetupWizard({
           )}
           <Form.Item
             name="baseUrl"
-            hidden={Boolean(preset || fixedRoute) && !panel}
-            label={interfaceCopy(panel ? 'Base URL' : 'API 地址')}
+            hidden={Boolean(preset || fixedRoute) && !panel && !showPresetAddress}
+            label={interfaceCopy(panel && !mobile ? 'Base URL' : 'API 地址')}
             rules={[
               { required: true, message: interfaceCopy('请填写 API 地址') },
               {
@@ -698,7 +831,10 @@ export function ModelSetupWizard({
                   if (disabledModelServiceEndpoint(trimmed))
                     return Promise.reject(new Error(interfaceCopy('组织已停用此地址的模型服务')));
                   const path = new URL(trimmed).pathname.replace(/\/+$/, '');
-                  if (/\/(chat\/completions|messages|responses|models)$/i.test(path))
+                  if (
+                    !registry.matchEndpoint(trimmed) &&
+                    /\/(chat\/completions|messages|responses|models)$/i.test(path)
+                  )
                     return Promise.reject(
                       new Error(
                         interfaceCopy(
@@ -713,8 +849,9 @@ export function ModelSetupWizard({
           >
             <Input
               size={panel ? 'middle' : 'large'}
-              aria-label={interfaceCopy(panel ? 'Base URL' : 'API 地址')}
+              aria-label={interfaceCopy(panel && !mobile ? 'Base URL' : 'API 地址')}
               type="url"
+              readOnly={showPresetAddress && !!preset}
               autoComplete="url"
               placeholder="https://api.example.com/v1"
             />
@@ -722,21 +859,18 @@ export function ModelSetupWizard({
           <Form.Item
             name="protocol"
             label={interfaceCopy(panel ? 'API 格式' : '接口格式')}
-            hidden={!panel && (Boolean(preset) || catalogOnly)}
+            hidden={!choices.languages.length || (!panel && (Boolean(preset) || catalogOnly))}
           >
             {panel ? (
               <Select
                 aria-label={interfaceCopy('API 格式')}
-                options={LANGUAGE_PROTOCOL_OPTIONS.map((option) => ({
+                options={choices.languages.map((option) => ({
                   value: option.value,
                   label: `${option.label} (${protocolPaths[option.value]})`
                 }))}
               />
             ) : (
-              <Radio.Group
-                aria-label={interfaceCopy('接口格式')}
-                options={LANGUAGE_PROTOCOL_OPTIONS}
-              />
+              <Radio.Group aria-label={interfaceCopy('接口格式')} options={choices.languages} />
             )}
           </Form.Item>
           {ServiceAuthorization && matchedPreset && !savedConnection && (
@@ -792,6 +926,7 @@ export function ModelSetupWizard({
                 <span>{interfaceCopy('模型列表')}</span>
                 <div className="provider-model-list-actions">
                   {documentationLink}
+                  {savedConnection && <ProviderAdministration provider={savedConnection} />}
                   {!manualRegistration && (
                     <Button
                       htmlType="button"
@@ -884,7 +1019,11 @@ export function ModelSetupWizard({
                         <Switch
                           aria-label={interfaceCopy('启用 {{model}}', { model: id })}
                           checked={enabledModels.has(id)}
-                          disabled={working || !canConfigure}
+                          disabled={
+                            working ||
+                            !canConfigure ||
+                            (!canChangeStatus && registeredModels.current.has(id))
+                          }
                           onChange={(checked) =>
                             setEnabledModels((current) => {
                               const next = new Set(current);
@@ -898,7 +1037,24 @@ export function ModelSetupWizard({
                     </li>
                   );
                 })}
-                {!modelRows.length && !addingModel && (
+                {actionModels.map((model) => (
+                  <li key={model.id}>
+                    <span className="provider-model-name">
+                      {model.displayName || model.upstreamModelId}
+                    </span>
+                    <ModelActions
+                      protocols={model.nativeProtocols}
+                      model={model.id}
+                      disabled={
+                        working ||
+                        model.status !== 'enabled' ||
+                        !savedConnection ||
+                        !connectionReady(savedConnection)
+                      }
+                    />
+                  </li>
+                ))}
+                {!modelRows.length && !actionModels.length && !addingModel && (
                   <li className="provider-model-empty">{interfaceCopy('尚未添加模型')}</li>
                 )}
               </ul>
@@ -917,7 +1073,7 @@ export function ModelSetupWizard({
               label={interfaceCopy('上游模型 ID')}
               rules={[{ required: true, whitespace: true, max: 256 }]}
             >
-              <Input autoComplete="off" />
+              <Input autoComplete="off" placeholder={setupUi?.modelIdPlaceholder} />
             </Form.Item>
           )}
           {!catalogOnly && !panel && manualRegistration && (
@@ -1059,22 +1215,16 @@ export function ModelSetupWizard({
                 {interfaceCopy('验证会产生少量用量，成功后设为默认模型。')}
               </p>
             )}
-            <PrimaryActionButton
-              size="large"
-              htmlType="submit"
-              loading={busy}
-              disabled={discovering || !canConfigure}
-            >
-              {interfaceCopy(
-                busy
-                  ? stage
-                  : catalogOnly
-                    ? operation === 'connection'
-                      ? '保存连接'
-                      : '添加模型'
-                    : '验证并开始使用'
-              )}
-            </PrimaryActionButton>
+            {mobilePage ? (
+              <>
+                <Button type="text" htmlType="button" disabled={working} onClick={onClose}>
+                  {interfaceCopy('切换服务商')}
+                </Button>
+                <MobileActionBar className="mobile-model-actions" primary={saveButton} />
+              </>
+            ) : (
+              saveButton
+            )}
           </div>
         </>
       )}

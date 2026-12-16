@@ -1,5 +1,6 @@
 @import '../styles/compatibility/FileSystemExplorer.css';
 .file-system-explorer {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -169,6 +170,23 @@
   flex: 1;
   margin: 0;
   text-align: center;
+}
+.file-system-append {
+  display: grid;
+  place-items: center;
+  min-height: var(--keeco-space-12);
+}
+.file-system-append > .file-system-append-error {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: var(--keeco-space-12);
+  margin: 0;
+  padding: var(--keeco-space-1) var(--keeco-space-3);
+  align-items: center;
+}
+.file-system-content > .content-state[data-mark-only] {
+  height: auto;
+  flex: 1;
 }
 
 .file-system-path .keeco-button {

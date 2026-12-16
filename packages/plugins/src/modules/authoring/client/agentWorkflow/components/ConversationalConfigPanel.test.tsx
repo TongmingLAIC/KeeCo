@@ -94,11 +94,26 @@ function renderPanel(props: PanelProps = {}) {
 
 function renderConsolePanel(spec: AgentSpec = appearanceSpec()) {
   const view = renderPanel({ presentation: 'console', spec });
-  fireEvent.click(screen.getByRole('tab', { name: '对话外观' }));
+  fireEvent.click(screen.getByRole('button', { name: '对话外观' }));
   return view;
 }
 
 describe('ConversationalConfigPanel console appearance pane', () => {
+  it('keeps the prompt and restores keyboard focus when returning from a configuration section', () => {
+    renderPanel({ presentation: 'console' });
+    const prompt = screen.getByRole('textbox', { name: '智能体指令' }) as HTMLTextAreaElement;
+    fireEvent.change(prompt, { target: { value: '整理发布清单' } });
+    fireEvent.click(screen.getByRole('button', { name: '展开智能体指令' }));
+    fireEvent.click(screen.getByRole('button', { name: '收起智能体指令' }));
+    fireEvent.click(screen.getByRole('button', { name: '对话外观' }));
+    expect(document.activeElement).toBe(
+      screen.getByRole('tab', { name: /对话外观/, selected: true })
+    );
+    fireEvent.click(screen.getByRole('tab', { name: '配置' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '对话外观' }));
+    expect(prompt.value).toBe('整理发布清单');
+  });
+
   it('renders the edit column and the preview column from the spec', () => {
     renderConsolePanel();
 

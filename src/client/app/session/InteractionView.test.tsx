@@ -58,6 +58,11 @@ interface TestRoutes {
   waitingOn: 'human_input' | 'agent_step' | 'nothing';
   continuation?: { sessionId: string; installationId: string; controlVersion: number };
   handbackObservationFails?: boolean;
+  desktop?: boolean;
+  desktopMode?: 'background' | 'ready' | 'realtime' | 'blocked' | 'interrupted';
+  agentHasControl?: boolean;
+  foregroundRef?: string;
+  foregroundEffect?: string;
   fence?: number;
 }
 
@@ -76,6 +81,13 @@ function installFetchRoutes(routes: TestRoutes): string[] {
       return jsonResponse({
         resourceId: 'r1',
         controlMode: routes.mode,
+        ...(routes.desktop
+          ? {
+              desktop: true,
+              desktopMode: routes.desktopMode,
+              agentHasControl: routes.agentHasControl
+            }
+          : {}),
         controller: null,
         waitingOn: routes.waitingOn,
         fence: routes.fence ?? (calls.includes('POST /api/v1/interactions/r1/resume') ? 5 : 3),
@@ -85,22 +97,54 @@ function installFetchRoutes(routes: TestRoutes): string[] {
       });
     if (url.pathname.endsWith('/observe'))
       return jsonResponse({
-        observationId: 'obs-1',
-        targetRef: 'frame:main',
+        observationId: routes.foregroundRef
+          ? 'obs-' + calls.filter((c) => c.endsWith('/observe')).length
+          : 'obs-1',
+        targetRef: routes.desktop ? 'desktop' : 'frame:main',
         resourceId: 'r1',
         activationId: 'a1',
         generation: 1,
         capturedAt: '2026-10-14T00:00:00Z',
         revision: 6,
-        parts: [
-          {
-            mode: 'dom',
-            nodes: [
-              { ref: 'dom:btn', role: 'button', name: '提交' },
-              { ref: 'dom:name', role: 'textbox', name: '姓名' }
+        parts: routes.desktop
+          ? [
+              {
+                mode: 'ax',
+                nodes: [
+                  {
+                    ref: 'view-display-1',
+                    axRole: 'AXDisplay',
+                    label: 'Display',
+                    supportedActions: ['AXPress']
+                  },
+                  {
+                    ref: 'view-window-42-99',
+                    axRole: 'AXWindow',
+                    label: 'Open fixture',
+                    supportedActions: ['AXPress']
+                  },
+                  ...(routes.foregroundRef
+                    ? [
+                        {
+                          ref: routes.foregroundRef,
+                          axRole: 'AXButton',
+                          label: 'Desktop handoff',
+                          supportedActions: ['AXPress']
+                        }
+                      ]
+                    : [])
+                ]
+              }
             ]
-          }
-        ]
+          : [
+              {
+                mode: 'dom',
+                nodes: [
+                  { ref: 'dom:btn', role: 'button', name: '提交' },
+                  { ref: 'dom:name', role: 'textbox', name: '姓名' }
+                ]
+              }
+            ]
       });
     if (url.pathname.endsWith('/view'))
       return jsonResponse({
@@ -146,7 +190,7 @@ function installFetchRoutes(routes: TestRoutes): string[] {
     if (url.pathname.endsWith('/stop'))
       return jsonResponse({ stopped: true, stopConfirmed: true, leftovers: [] });
     if (url.pathname.endsWith('/action'))
-      return jsonResponse({ receipt: { execution: 'completed' } });
+      return jsonResponse({ receipt: { execution: 'completed', effect: routes.foregroundEffect } });
     if (url.pathname.endsWith('/annotations') && init?.method === 'POST')
       return jsonResponse({ recorded: 1 });
     if (url.pathname.endsWith('/deliveries')) return jsonResponse({ deliveries: [] });
@@ -168,6 +212,271 @@ afterEach(() => {
 });
 
 describe('InteractionView', () => {
+  function foregroundChoice() {
+    const routes: TestRoutes = {
+      transport: 'native-frame',
+      mode: 'human',
+      waitingOn: 'human_input',
+      desktop: true,
+      foregroundRef: 'handoff-desktop'
+    };
+    installFetchRoutes(routes);
+    const { unmount } = render(
+      <InteractionView
+        resourceId="r1"
+        resourceKind="computer"
+        layout="workspace"
+        onWorkflowHandback={vi.fn()}
+      />
+    );
+    const choose = async () => {
+      fireEvent.click(await screen.findByRole('button', { name: '实时接管' }));
+      return screen.findByRole('menuitem', { name: '确认实时接管' });
+    };
+    const resumes = () =>
+      fetchMock.mock.calls
+        .filter(([url]) => String(url).endsWith('/resume'))
+        .map(([, init]) => JSON.parse(String(init?.body)));
+    return { routes, resumes, choose, unmount };
+  }
+
+  it('enables cross-application control only after fresh desktop confirmation', async () => {
+    const { routes, resumes, choose } = foregroundChoice();
+    routes.foregroundEffect = 'possible';
+    const choice = await choose();
+    expect(screen.getByText('允许智能体在前台跨应用操作')).toBeTruthy();
+    expect(screen.getByText(/正在运行的任务可立即接管.*当前会话发送任务/)).toBeTruthy();
+    expect(screen.getByText(/本次任务完成或你主动打断.*切换到其他应用或锁屏/)).toBeTruthy();
+    expect(resumes()).toHaveLength(0);
+    expect(screen.getByText(/移动鼠标或按键会立即中断接管，不会自动恢复/)).toBeTruthy();
+    fireEvent.click(choice);
+    await screen.findByText(/未能确认实时接管授权/);
+    expect(resumes()).toHaveLength(0);
+    expect(actionBodies()[0]).toMatchObject({
+      controllerToken: 'tok-1',
+      action: {
+        kind: 'activate',
+        target: { targetRef: routes.foregroundRef, observationId: 'obs-2', revision: 6 }
+      }
+    });
+    routes.foregroundEffect = 'confirmed';
+    fireEvent.click(await choose());
+    await waitFor(() => expect(resumes()).toEqual([{ expectedFence: 3, desktopMode: 'realtime' }]));
+    expect(actionBodies()[1]).toMatchObject({ action: { target: { observationId: 'obs-3' } } });
+  });
+
+  it('refuses a stale grant and keeps ordinary handoff in the background', async () => {
+    const { routes, resumes, choose } = foregroundChoice();
+    const choice = await choose();
+    routes.foregroundRef = 'handoff-view-window-42-100';
+    fireEvent.click(choice);
+    await screen.findByText(/当前桌面无法实时接管/);
+    expect(resumes()).toHaveLength(0);
+    fireEvent.click(screen.getByText('后台协作'));
+    await waitFor(() => expect(resumes()).toEqual([{ expectedFence: 3 }]));
+    expect(actionBodies()).toHaveLength(0);
+  });
+
+  it('waits for the confirmation key to be released and cancels it if the window loses focus', async () => {
+    const { routes, resumes, choose } = foregroundChoice();
+    routes.foregroundEffect = 'confirmed';
+    const enter = { key: 'Enter', keyCode: 13, which: 13 };
+    fireEvent.keyDown(await choose(), enter);
+    fireEvent.blur(window);
+    fireEvent.keyUp(window, enter);
+    const confirm = await choose();
+    fireEvent.keyDown(confirm, enter);
+    fireEvent.blur(confirm);
+    expect(actionBodies()).toHaveLength(0);
+    fireEvent.keyUp(window, enter);
+    await waitFor(() => expect(resumes()).toEqual([{ expectedFence: 3, desktopMode: 'realtime' }]));
+    expect(actionBodies()).toHaveLength(1);
+  });
+
+  it('blocks duplicate handoff and ignores foreground confirmation after the tab closes', async () => {
+    const { resumes, choose, unmount } = foregroundChoice();
+    const route = fetchMock.getMockImplementation()!;
+    let finish!: (value: Response) => void;
+    fetchMock.mockImplementation((input: unknown, init?: RequestInit) =>
+      String(input).endsWith('/action')
+        ? new Promise<Response>((resolve) => {
+            finish = resolve;
+          })
+        : route(input, init)
+    );
+    fireEvent.click(await choose());
+    await waitFor(() => expect(actionBodies()).toHaveLength(1));
+    fireEvent.click(screen.getByText('后台协作'));
+    unmount();
+    await act(async () =>
+      finish(jsonResponse({ receipt: { execution: 'completed', effect: 'confirmed' } }))
+    );
+    expect(resumes()).toHaveLength(0);
+  });
+
+  it('refreshes a physical interruption without resuming, then offers background handoff', async () => {
+    const routes: TestRoutes = {
+      transport: 'native-frame',
+      mode: 'agent',
+      waitingOn: 'agent_step',
+      desktop: true,
+      desktopMode: 'realtime',
+      agentHasControl: true,
+      foregroundRef: 'handoff-desktop'
+    };
+    const calls = installFetchRoutes(routes);
+    render(<InteractionView resourceId="r1" resourceKind="computer" layout="workspace" />);
+    expect(await screen.findByRole('button', { name: '立即中断' })).toBeTruthy();
+    expect(screen.getByText(/实时接管中/)).toBeTruthy();
+    routes.desktopMode = 'interrupted';
+    await screen.findByText(/实时接管已中断/, {}, { timeout: 4000 });
+    expect(calls.some((call) => /\/(observe|action|resume)$/.test(call))).toBe(false);
+    routes.mode = 'human';
+    routes.waitingOn = 'human_input';
+    routes.fence = 4;
+    fireEvent.click(screen.getByRole('button', { name: '接管' }));
+    await screen.findByRole('button', { name: '实时接管' });
+    routes.mode = 'agent';
+    routes.waitingOn = 'nothing';
+    routes.desktopMode = 'background';
+    routes.agentHasControl = false;
+    routes.fence = 5;
+    fireEvent.click(screen.getByRole('button', { name: '后台协作' }));
+    await screen.findByText('后台协作，等待任务');
+    expect(screen.getByText('智能体开始操作后，这里会显示实时画面。')).toBeTruthy();
+    expect(actionBodies()).toHaveLength(0);
+    const resume = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/resume'));
+    expect(JSON.parse(String(resume?.[1]?.body))).toEqual({ expectedFence: 4 });
+  });
+
+  it.each([
+    ['ready', '取消等待'],
+    ['realtime', '立即中断']
+  ] as const)(
+    'stops %s through the same takeover endpoint without disconnecting',
+    async (mode, label) => {
+      const routes: TestRoutes = {
+        transport: 'native-frame',
+        mode: 'agent',
+        waitingOn: mode === 'ready' ? 'nothing' : 'agent_step',
+        desktop: true,
+        desktopMode: mode,
+        agentHasControl: mode === 'realtime',
+        foregroundRef: 'handoff-desktop'
+      };
+      const calls = installFetchRoutes(routes);
+      render(<InteractionView resourceId="r1" resourceKind="computer" layout="workspace" />);
+      const interrupt = await screen.findByRole('button', { name: label });
+      if (mode === 'ready') {
+        expect(screen.getByText(/实时接管待命，请在当前会话发送任务/)).toBeTruthy();
+        expect(screen.getByText(/等待时切换到其他应用或锁屏会取消授权/)).toBeTruthy();
+        expect(screen.queryByText(/实时接管中/)).toBeNull();
+        expect(screen.queryByRole('button', { name: '立即中断' })).toBeNull();
+      }
+      routes.mode = 'human';
+      routes.waitingOn = 'human_input';
+      routes.fence = 4;
+      fireEvent.click(interrupt);
+      await screen.findByRole('button', { name: '后台协作' });
+      expect(calls).toContain('POST /api/v1/interactions/r1/takeover');
+      expect(calls.some((call) => /\/(stop|action|resume)$/.test(call))).toBe(false);
+    }
+  );
+
+  it('keeps a background conflict paused until the user takes control', async () => {
+    const calls = installFetchRoutes({
+      transport: 'native-frame',
+      mode: 'agent',
+      waitingOn: 'human_input',
+      desktop: true,
+      desktopMode: 'blocked'
+    });
+    render(<InteractionView resourceId="r1" resourceKind="computer" layout="workspace" />);
+    await screen.findByText(/后台协作已暂停/);
+    expect(screen.queryByText('代理执行中')).toBeNull();
+    expect(screen.getByRole('button', { name: '接管' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '实时接管' })).toBeNull();
+    expect(calls.some((call) => /\/(observe|action|resume)$/.test(call))).toBe(false);
+  });
+
+  it('closes desktop preview while the window is hidden and reconnects without stopping the resource', async () => {
+    const calls = installFetchRoutes({
+      transport: 'native-frame',
+      mode: 'human',
+      waitingOn: 'human_input',
+      desktop: true
+    });
+    render(<InteractionView resourceId="r1" layout="workspace" resourceKind="computer" />);
+    await openWorkspaceFrame('应用实时画面');
+    try {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+      fireEvent(document, new Event('visibilitychange'));
+      await waitFor(() =>
+        expect(FakeWebSocket.instances[0]?.readyState).toBe(FakeWebSocket.CLOSED)
+      );
+      expect(screen.queryByRole('img', { name: '应用实时画面' })).toBeNull();
+    } finally {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+      fireEvent(document, new Event('visibilitychange'));
+    }
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2));
+    expect(calls).not.toContain('POST /api/v1/interactions/r1/stop');
+  });
+  it('drags within the desktop frame that was actually painted, without a following click', async () => {
+    installFetchRoutes({
+      transport: 'native-frame',
+      mode: 'human',
+      waitingOn: 'human_input',
+      desktop: true
+    });
+    render(<InteractionView resourceId="r1" layout="workspace" resourceKind="computer" />);
+    const image = await openWorkspaceFrame('应用实时画面');
+    const start = { isPrimary: true, pointerId: 7, button: 0, clientX: 30, clientY: 50 };
+    fireEvent.pointerDown(image, start);
+    await act(async () => workspaceFrame(2, 6, 'new', 'image/jpeg'));
+    fireEvent.pointerUp(image, { ...start, clientX: 90 });
+    fireEvent.click(image);
+    await waitFor(() =>
+      expect(actionBodies().map((b) => b.action)).toMatchObject([
+        {
+          kind: 'drag',
+          frameRef: 'frame-1',
+          target: { targetRef: 'desktop' },
+          from: { x: 30, y: 50 },
+          to: { x: 90, y: 50 }
+        }
+      ])
+    );
+  });
+  it('switches an attached desktop using its observed targets and hands control back without stopping apps', async () => {
+    const routes: TestRoutes = {
+      transport: 'native-frame',
+      mode: 'human',
+      waitingOn: 'human_input',
+      desktop: true
+    };
+    const calls = installFetchRoutes(routes);
+    render(<InteractionView resourceId="r1" resourceKind="computer" layout="workspace" active />);
+    fireEvent.click(await screen.findByText('切换显示器或窗口'));
+    expect(screen.queryByRole('button', { name: '实时接管' })).toBeNull();
+    fireEvent.click(await screen.findByText('Open fixture'));
+    await waitFor(() => expect(calls).toContain('POST /api/v1/interactions/r1/action'));
+    const action = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/action'));
+    expect(JSON.parse(String((action?.[1] as RequestInit).body))).toMatchObject({
+      action: {
+        kind: 'activate',
+        target: { targetRef: 'view-window-42-99', observationId: 'obs-1', revision: 6 }
+      }
+    });
+    routes.mode = 'agent';
+    routes.waitingOn = 'nothing';
+    fireEvent.click(screen.getByText('后台协作'));
+    await screen.findByText('接管');
+    expect(calls).toContain('POST /api/v1/interactions/r1/resume');
+    expect(screen.queryByText('停止应用')).toBeNull();
+    fireEvent.click(screen.getByText('断开桌面'));
+    await waitFor(() => expect(calls).toContain('POST /api/v1/interactions/r1/stop'));
+  });
   it.each(['agent', 'human'] as const)(
     'locates a background page only with human control (%s)',
     async (mode) => {
@@ -940,7 +1249,7 @@ function workspaceFrame(
   });
 }
 
-async function openWorkspaceFrame() {
+async function openWorkspaceFrame(label = '网页实时画面') {
   await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
   await act(async () => {
     const socket = FakeWebSocket.instances[0]!;
@@ -948,7 +1257,7 @@ async function openWorkspaceFrame() {
     socket.receive({ wireVersion: 1, lane: 'watch_result', resourceId: 'r1', admitted: true });
     workspaceFrame(1, 6, 'att-1');
   });
-  const image = screen.getByRole('img', { name: '网页实时画面' });
+  const image = screen.getByRole('img', { name: label });
   fireEvent.load(image);
   vi.spyOn(image, 'getBoundingClientRect').mockReturnValue({
     left: 0,

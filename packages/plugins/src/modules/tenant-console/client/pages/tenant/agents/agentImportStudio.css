@@ -1,0 +1,120 @@
+.agent-git-import {
+  --keeco-drawer-standard-width: 40.25rem;
+}
+.agent-git-import .agent-import-heading {
+  font-size: var(--keeco-font-title);
+}
+.agent-git-import .keeco-detail-section > header h3 {
+  font-size: var(--keeco-font-section);
+}
+.agent-git-import .keeco-detail-section > header p {
+  margin-block-start: var(--keeco-space-3);
+  font-size: var(--keeco-font-body);
+}
+@media (min-width: 768px) {
+  .agent-git-import .agent-git-import-form {
+    margin-block-start: var(--keeco-space-8);
+  }
+  .agent-git-import .agent-import-input {
+    min-height: var(--keeco-space-12);
+  }
+  .agent-git-import .agent-import-commit-note {
+    display: block;
+    padding-block: var(--keeco-space-3) var(--keeco-space-5);
+  }
+  .agent-git-import .agent-import-build {
+    padding-block-end: var(--keeco-space-5);
+  }
+}
+.agent-git-import-form {
+  max-width: var(--keeco-width-form);
+}
+.agent-git-import-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--keeco-space-2);
+}
+.agent-import-alternative {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+}
+.agent-import-alternative a {
+  margin-inline-start: var(--keeco-space-1);
+}
+.agent-import-link {
+  align-self: center;
+  font-size: var(--keeco-font-body);
+}
+.agent-import-run {
+  display: grid;
+}
+.agent-import-notice {
+  margin-bottom: var(--keeco-space-5);
+}
+.agent-import-run > .keeco-detail-section:first-of-type {
+  padding-top: 0;
+  border-top: 0;
+}
+.agent-import-hint {
+  margin-inline-start: var(--keeco-space-1);
+  color: var(--keeco-color-text-tertiary);
+  font-size: var(--keeco-font-caption);
+}
+.agent-import-list {
+  display: grid;
+  gap: var(--keeco-space-2);
+  margin: 0;
+  padding-inline-start: var(--keeco-space-5);
+}
+.agent-import-list small {
+  display: block;
+  color: var(--keeco-color-text-tertiary);
+  font-size: var(--keeco-font-caption);
+}
+.agent-import-text {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+}
+
+.agent-import-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-4);
+}
+.agent-import-heading svg {
+  box-sizing: content-box;
+  flex-shrink: 0;
+  padding: var(--keeco-space-3);
+  border-radius: var(--keeco-radius-lg);
+  color: var(--keeco-color-primary);
+  background: color-mix(in srgb, currentColor 10%, var(--keeco-color-bg-container));
+}
+.agent-import-heading small {
+  display: block;
+  margin-block-start: var(--keeco-space-1);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  font-weight: var(--keeco-weight-regular);
+}
+.agent-git-import-form .agent-import-build-plans {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: var(--keeco-space-3);
+}
+.agent-import-build-plans > label {
+  padding: var(--keeco-space-3);
+  margin-inline-end: 0;
+  border: 1px solid var(--keeco-color-border);
+  border-radius: var(--keeco-radius-md);
+}
+.agent-import-build-plans > label:has(:checked) {
+  border-color: var(--keeco-color-primary);
+  background: color-mix(in srgb, var(--keeco-color-primary) 5%, var(--keeco-color-bg-container));
+}
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .agent-git-import-form .agent-import-build-plans {
+    grid-template-columns: 1fr;
+    gap: var(--keeco-space-2);
+  }
+}

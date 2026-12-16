@@ -36,6 +36,8 @@ export type InteractionWaitingOn = 'human_input' | 'agent_step' | 'nothing';
 
 /** GET /state —— 全量事实（resync 检测所需 fence/cursor/revision）。 */
 export interface InteractionStateFacts {
+  desktop?: true;
+  desktopMode?: 'background' | 'ready' | 'realtime' | 'interrupted' | 'blocked';
   agentHasControl?: boolean;
   status?: string;
   hostRestarted?: boolean;
@@ -108,6 +110,7 @@ export interface InteractionObservedDom {
 
 /** GET /resources 的属主发现面行（§8.3）。 */
 export interface InteractionResourceSummary {
+  desktop?: true;
   replacesResourceId?: string;
   /** Last visited address for a user-opened browser; never an access credential. */
   url?: string;
@@ -262,6 +265,7 @@ export const interactionsApi = {
           replacesResourceId?: string | undefined;
           restartOnly?: true;
         }
+      | { kind: 'computer'; desktop: true }
       | { kind: 'computer'; appRef: string }
     ) & {
       sessionId?: string;
@@ -374,11 +378,18 @@ export const interactionsApi = {
       )
     ),
 
-  resume: (resourceId: string, workflow = false, expectedFence?: number) =>
+  resume: (
+    resourceId: string,
+    workflow = false,
+    expectedFence?: number,
+    desktopMode?: 'background' | 'realtime'
+  ) =>
     withRequestDeadline(undefined, 15000, (signal) =>
       apiCommand<InteractionResumeResult>(
         interactionPath(resourceId, '/resume'),
-        expectedFence === undefined ? undefined : { expectedFence },
+        expectedFence === undefined && desktopMode === undefined
+          ? undefined
+          : { expectedFence, desktopMode },
         workflow ? { query: { workflow: true }, signal } : { signal }
       )
     ),

@@ -22,7 +22,11 @@ import {
   withPgCommitCheck,
   type StorageEngine
 } from '@keeco/storage';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  testDatabaseConfigPath
+} from './helpers/bounded-test-database.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -42,10 +46,8 @@ async function sqlite(): Promise<StorageEngine> {
   return sqliteEngine(db);
 }
 
-const databaseConfig = resolve('.local/test-database.yaml');
-
 async function postgresPool(executionScope?: string): Promise<Pool> {
-  const config = await loadConfig(databaseConfig);
+  const config = await loadConfig(testDatabaseConfigPath);
   if (!config.database) throw new Error('Integration database is not configured');
   const schema = `engine_${randomBytes(8).toString('hex')}`;
   const pool = createPool(boundedTestDatabase(config.database, schema), () => {}, executionScope);
@@ -89,7 +91,7 @@ describe('storage engine contract (sqlite)', () => {
   });
 });
 
-(existsSync(databaseConfig) ? describe : describe.skip)(
+(existsSync(testDatabaseConfigPath) ? describe : describe.skip)(
   'storage engine contract (postgres)',
   () => {
     for (const check of storageEngineConformanceChecks())
@@ -288,6 +290,11 @@ describe('storage engine contract (sqlite)', () => {
         [`session-fork/${id}`, 'hashtext($1), hashtext($2)', ['session-fork', id]],
         [`session-import/${id}`, 'hashtext($1), hashtext($2)', ['session-import', id]],
         [`session-goal/${id}`, 'hashtext($1), hashtext($2)', ['session-goal', id]],
+        [
+          `resident-agent/${JSON.stringify([id, 'owner', 'package'])}`,
+          'hashtext($1), hashtext($2)',
+          [`resident-agent:${id}`, JSON.stringify(['owner', 'package'])]
+        ],
         [
           `session-management/${JSON.stringify([id, 'owner', 'command'])}`,
           'hashtextextended($1,0)',

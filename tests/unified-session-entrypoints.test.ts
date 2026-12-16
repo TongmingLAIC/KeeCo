@@ -20,12 +20,17 @@
  * WRITTEN, NOT RUN — executed in the unified verification phase.
  */
 import { createHash } from 'node:crypto';
+import Fastify from 'fastify';
+import { registerSessionRoutes } from '../apps/api/src/sessions.js';
+import { mobileSessionContext } from '../apps/mobile/host/trusted-session-entries.js';
+import { allowedSessionApplication } from './helpers/session-application.js';
 import { describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import {
   InMemorySessionAdmission,
   InMemorySessionStore,
   SessionService,
+  sessionDetailRoute,
   createMemorySessionCore,
   type MemorySessionCore,
   type SessionActorRef,
@@ -39,7 +44,7 @@ import { SessionAcpProjection, acpConversationSourceId } from '../apps/cli/src/a
 import { CollaborationCompat } from './helpers/retired-api/collaboration-compat.js';
 
 const TENANT = 'local';
-const WORKSPACE = 'default';
+const WORKSPACE = 'personal';
 const SCOPE = { tenantId: TENANT, workspaceId: WORKSPACE };
 
 /** The adversarial raw key, fed to EVERY entry's own key field. */
@@ -51,7 +56,7 @@ const COLLAB_HANDLE = `colb_${createHash('sha256')
   .digest('hex')
   .slice(0, 24)}`;
 const A2A_SOURCE = a2aConversationSourceId('agent-echo', 'peer-1', RAW);
-const ACP_SCOPE_KEY = '1|local|default|user';
+const ACP_SCOPE_KEY = `1|${TENANT}|${WORKSPACE}|user`;
 const ACP_SOURCE = acpConversationSourceId('agent-editor', ACP_SCOPE_KEY, RAW);
 
 const RUNS = {
@@ -223,6 +228,103 @@ async function driveAll(h: Harness): Promise<void> {
   await driveWorkflow(h);
   await driveCollab(h);
 }
+
+describe('Session access across interaction surfaces', () => {
+  it('keeps channel and ACP ownership, history grants and revocation across HTTP and mobile reads', async () => {
+    const h = harness();
+    await driveChannel(h);
+    await driveAcp(h);
+    const channel = (await h.store.resolveAlias(TENANT, 'channel', RAW))!.sessionId;
+    const editor = (await h.store.resolveAlias(TENANT, 'acp', ACP_SOURCE))!.sessionId;
+    const app = Fastify();
+    let userId = 'usr-channel-human';
+    registerSessionRoutes(app, {
+      application: allowedSessionApplication,
+      service: h.service,
+      store: h.store,
+      admission: h.admission,
+      workspaceId: WORKSPACE,
+      resolveActor: () => ({ tenantId: TENANT, userId })
+    });
+    const http = (id: string) => app.inject({ url: '/api/v1/sessions/' + id });
+    const mobile = async (sessionId: string) => {
+      const ctx = await mobileSessionContext(
+        {
+          sessions: h.store,
+          admission: h.admission,
+          projects: { sessionProjects: async () => ({}) }
+        },
+        async () => ({
+          kind: 'local-owner',
+          ownerId: 'owner-' + userId,
+          deviceId: 'device',
+          deviceName: 'test',
+          accountLinks: [],
+          scope: { tenantId: TENANT, userId, status: 'active' }
+        }),
+        Date.now,
+        () => undefined
+      );
+      return sessionDetailRoute.handler(
+        { ...ctx, service: h.service },
+        { params: { sessionId }, query: {}, body: undefined }
+      );
+    };
+    try {
+      for (const [owner, id, other] of [
+        ['usr-channel-human', channel, editor],
+        ['usr-acp-human', editor, channel]
+      ] as const) {
+        userId = owner;
+        const page = await http(id);
+        expect(page.statusCode, page.body).toBe(200);
+        expect(page.json()).toMatchObject({ session: { id }, role: 'owner' });
+        expect(JSON.parse(JSON.stringify(await mobile(id)))).toEqual(page.json());
+        expect((await http(other)).statusCode).toBe(403);
+        await expect(mobile(other)).rejects.toMatchObject({
+          status: 403,
+          code: 'permission_denied'
+        });
+      }
+      await h.store.addMembership({
+        tenantId: TENANT,
+        sessionId: channel,
+        principalType: 'human',
+        principalId: userId,
+        role: 'viewer',
+        historyGrant: false,
+        historyFromInputSeq: 2,
+        now: new Date()
+      });
+      const limited = await http(channel);
+      expect(limited.json()).toMatchObject({ role: 'viewer', inputs: [] });
+      expect(limited.body).not.toContain('hello from the channel lane');
+      const list = await app.inject({ url: '/api/v1/sessions' });
+      expect(list.statusCode, list.body).toBe(200);
+      expect(list.json().sessions).toContainEqual(expect.objectContaining({ id: channel }));
+      expect(list.body).not.toContain('hello from the channel lane');
+      await expect(mobile(channel)).rejects.toMatchObject({ status: 403 });
+      await h.store.removeMembership(SCOPE, channel, 'human', userId, new Date());
+      expect((await http(channel)).statusCode).toBe(403);
+      userId = 'usr-channel-human';
+      expect((await http(channel)).json().inputs).toMatchObject([
+        { text: 'hello from the channel lane' }
+      ]);
+      const named = await app.inject({
+        method: 'POST',
+        url: '/api/v1/sessions',
+        payload: { commandKey: 'choose-explicit-name', title: '协作安排' }
+      });
+      expect(named.statusCode, named.body).toBe(201);
+      expect(await h.store.getSession(SCOPE, named.json().sessionId)).toMatchObject({
+        title: '协作安排',
+        titleSource: 'manual'
+      });
+    } finally {
+      await app.close();
+    }
+  });
+});
 
 describe('US11 entrypoint chain — six entries, one Session surface', () => {
   it('the SAME raw key lands six distinct aliases and sessions; the kind IS the namespace', async () => {

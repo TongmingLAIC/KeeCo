@@ -529,6 +529,8 @@ export interface PluginAuthority {
 }
 
 export interface ExecutionBindingAuthorityDeps {
+  readonly sessionGuidanceVersion?: ExecutionBinding['sessionGuidanceVersion'];
+  readonly sessionContinuityVersion?: ExecutionBinding['sessionContinuityVersion'];
   /** Adapter over the original installation/resource owners. It adds references
    * to this binding, never a parallel execution or permission authority. */
   readonly applicationSources?: {
@@ -1233,6 +1235,12 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         agent: boundAgent,
         model: model.model,
         tools: sealedTools,
+        ...(sessionCapabilities && this.deps.sessionGuidanceVersion !== undefined
+          ? { sessionGuidanceVersion: this.deps.sessionGuidanceVersion }
+          : {}),
+        ...(sessionCapabilities && this.deps.sessionContinuityVersion !== undefined
+          ? { sessionContinuityVersion: this.deps.sessionContinuityVersion }
+          : {}),
         ...(onDemandPluginContext ? { onDemandPluginContext: true as const } : {}),
 
         ...(sessionTools.composition ? { pluginComposition: sessionTools.composition } : {}),

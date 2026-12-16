@@ -86,8 +86,8 @@ spec:
       kind: session
       entry: keeco-meeting
       version: 1.0.0
-      title: meeting.transcript.read
-      description: meeting.transcript.read
+      title: 查阅会议逐字稿
+      description: 阅读讨论原文和已有纪要，核对参会者的发言。 Read the meeting transcript and notes to check what participants said in the discussion.
       availability: host
       permissions:
         meeting:
@@ -97,8 +97,8 @@ spec:
       kind: session
       entry: keeco-meeting
       version: 1.0.0
-      title: meeting.transcript.wait
-      description: meeting.transcript.wait
+      title: 等待新增转写
+      description: 等待正在进行的会议产生新的转写片段。 Wait for new speech to be transcribed during the live meeting.
       availability: host
       permissions:
         meeting:
@@ -108,8 +108,8 @@ spec:
       kind: session
       entry: keeco-meeting
       version: 1.0.0
-      title: meeting.notes.update
-      description: meeting.notes.update
+      title: 更新会议纪要
+      description: 保存讨论要点、决定和已明确的行动项及其原文出处。 Save minutes with decisions, agreed action items and references to the transcript.
       availability: host
       permissions:
         meeting:

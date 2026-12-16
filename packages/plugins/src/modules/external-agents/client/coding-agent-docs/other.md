@@ -16,14 +16,14 @@
 
 ## 准备平台参数
 
-在 [**个人中心 → API Keys**](/profile/api-keys)创建专用 Key。
+在 [**个人中心 → API Keys**](/profile/api-keys)创建 API Key 并选择模型。
 
 通用参数：
 
 ```text
 Provider: OpenAI Compatible
 Base URL: {{PLATFORM_ORIGIN}}/api/gateway/v1
-API Key: <your-coding-agent-api-key>
+API Key: <your-api-key>
 Model ID: <authorized-model-id>
 ```
 
@@ -39,7 +39,7 @@ Chat URL: {{PLATFORM_ORIGIN}}/api/gateway/v1/chat/completions
 CLI 或服务端工具推荐用环境变量：
 
 ```bash
-export KEECO_MAAS_API_KEY="<your-coding-agent-api-key>"
+export KEECO_MAAS_API_KEY="<your-api-key>"
 export KEECO_MAAS_BASE_URL="{{PLATFORM_ORIGIN}}/api/gateway/v1"
 export KEECO_MAAS_MODEL="<authorized-model-id>"
 ```
@@ -47,7 +47,7 @@ export KEECO_MAAS_MODEL="<authorized-model-id>"
 PowerShell：
 
 ```powershell
-$env:KEECO_MAAS_API_KEY="<your-coding-agent-api-key>"
+$env:KEECO_MAAS_API_KEY="<your-api-key>"
 $env:KEECO_MAAS_BASE_URL="{{PLATFORM_ORIGIN}}/api/gateway/v1"
 $env:KEECO_MAAS_MODEL="<authorized-model-id>"
 ```
@@ -104,7 +104,7 @@ Chat URL: {{PLATFORM_ORIGIN}}/api/gateway/v1/chat/completions
 
 ### 请求能通但用量没有记录
 
-确认使用的是 Coding Agent 专用 Key，并且请求走的是平台网关域名，不是外部厂商域名。
+确认 API Key 已授权目标模型，并且请求走的是平台网关域名，不是外部厂商域名。
 
 ## 使用建议
 

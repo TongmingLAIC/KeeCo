@@ -1,10 +1,11 @@
+import { useTabletForm } from '@keeco/shared/hooks/useTabletForm';
 import { FileCatalogClipboardProvider } from './FileCatalogClipboard';
 import { FileCatalogDragProvider } from './FileCatalogDrag';
 import { ContentState } from '@keeco/components/basic/ContentState';
-import { personalFileHref, useMaterialHistory } from './MaterialsNavigation';
+import { personalFileHref, recentFile, useMaterialHistory } from './MaterialsNavigation';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useAuth } from '@keeco/shared/auth';
-import { EditorTabMenu } from '@keeco/components/advanced';
+import { EditorTabMenu } from '@keeco/components/advanced/EditorTabStrip';
 import { approvedTabCloses } from './workspaceTabActions';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import {
@@ -26,7 +27,7 @@ import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { apiQuery } from '@keeco/shared/api';
 import { FileSystemToolbarContext } from '@keeco/components/advanced/fileExplorer/FileSystemToolbarContext';
 import type { FileSection } from './materialSections';
-import type { FileEntry } from './FileEntries';
+import { fileAccessFailure, type FileEntry } from './FileEntries';
 import { WorkspaceTabs } from './WorkspaceTabs';
 import { FilePreviewFailure, FilePreviewTab } from './FilePreviewTab';
 import { useWorkspaceTabs, type SessionTab } from './useWorkspaceTabs';
@@ -59,6 +60,8 @@ export function FilesWorkbench({
   const guards = useWorkspaceGuards();
   const desktop = useDesktopWindow();
   const compact = useMobileForm();
+  const tablet = useTabletForm();
+  const split = tablet && directoryTab?.id === 'self' && Boolean(tabs.active);
   const tabId = useId();
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const browseTab =
@@ -139,11 +142,22 @@ export function FilesWorkbench({
   const [access, setAccess] = useState<{
     visit: object;
     error?: string;
-    denied?: boolean;
+    failure?: ReturnType<typeof fileAccessFailure>;
   }>();
   const accessKey = activeEntry ? fileEntryKey(activeEntry) : '';
   const visit = useMemo(() => ({}), [accessKey, attempt]);
   const [verified, setVerified] = useState<ReadonlySet<string>>(new Set());
+  const invalidate = useCallback(
+    (entry: FileEntry) => {
+      forget?.(entry);
+      setVerified((previous) => {
+        const next = new Set(previous);
+        next.delete(fileEntryKey(entry));
+        return next;
+      });
+    },
+    [forget]
+  );
   useEffect(() => {
     setAccess(undefined);
     if (!activeEntry || activeEntry.kind === 'folder') return;
@@ -157,37 +171,27 @@ export function FilesWorkbench({
         if (fileEntryKey(entry) !== accessKey)
           throw new Error(interfaceCopy('来源返回的文件不匹配'));
         updateFileEntry(entry);
-        remember?.({ href: personalFileHref(entry), name: entry.name });
+        remember?.(recentFile(personalFileHref(entry), entry));
         setVerified((previous) => new Set(previous).add(accessKey));
         setAccess({ visit });
       })
       .catch((reason: unknown) => {
         if (controller.signal.aborted || !isCurrent()) return;
-        const denied =
-          reason &&
-          typeof reason === 'object' &&
-          'status' in reason &&
-          [401, 403].includes(Number(reason.status));
-        if (denied) {
-          forget?.(personalFileHref(activeEntry));
-          setVerified((previous) => {
-            const next = new Set(previous);
-            next.delete(accessKey);
-            return next;
-          });
-        }
+        const failure = fileAccessFailure(reason);
+        if (failure) invalidate(activeEntry);
         setAccess({
           visit,
-          denied: Boolean(denied),
-          error: denied
-            ? interfaceCopy('没有此文件的读取权限')
-            : reason instanceof Error
-              ? reason.message
-              : interfaceCopy('文件暂时无法读取')
+          failure,
+          error:
+            failure === 'denied'
+              ? interfaceCopy('没有此文件的读取权限')
+              : reason instanceof Error
+                ? reason.message
+                : interfaceCopy('文件暂时无法读取')
         });
       });
     return () => controller.abort();
-  }, [visit, accessKey, updateFileEntry, isCurrent, remember, forget]);
+  }, [visit, accessKey, updateFileEntry, isCurrent, remember, invalidate]);
   function renderFile(tab: SessionTab, actionsContainer: HTMLElement | null) {
     if (tab.kind !== 'file') return null;
     const active = tab.key === tabs.active;
@@ -196,8 +200,8 @@ export function FilesWorkbench({
     return (
       <>
         {failed && (
-          <FilePreviewFailure denied={access?.denied} message={access?.error ?? ''}>
-            {!access?.denied && (
+          <FilePreviewFailure denied={access?.failure === 'denied'} message={access?.error ?? ''}>
+            {!access?.failure && (
               <ControlButton onClick={() => setAttempt((n) => n + 1)}>
                 {interfaceCopy('重试文件预览')}
               </ControlButton>
@@ -206,7 +210,12 @@ export function FilesWorkbench({
           </FilePreviewFailure>
         )}
         {active && !checked && (
-          <ContentState layout="fill" busy title={interfaceCopy('正在读取文件…')} />
+          <ContentState
+            layout="fill"
+            loadingSize={40}
+            busy
+            title={interfaceCopy('正在读取文件…')}
+          />
         )}
         {verified.has(tab.key) && (
           <div className="material-file-reader" hidden={active && (!checked || failed)}>
@@ -246,15 +255,10 @@ export function FilesWorkbench({
                       });
                       if (tabs.isCurrent()) tabs.updateFileEntry(entry);
                     } catch (reason) {
-                      // Only an authoritative disappearance closes a tab; network errors retain it.
-                      if (
-                        tabs.isCurrent() &&
-                        reason &&
-                        typeof reason === 'object' &&
-                        'status' in reason &&
-                        reason.status === 404
-                      )
+                      if (tabs.isCurrent() && fileAccessFailure(reason)) {
+                        invalidate(tab.entry);
                         tabs.closeMany([tab.key]);
+                      }
                     }
                   })
                 );
@@ -266,6 +270,7 @@ export function FilesWorkbench({
               <div
                 className="files-workbench"
                 data-directory-tab={Boolean(browseTab)}
+                data-split={split || undefined}
                 onKeyDown={(event) => {
                   if (
                     !compact &&
@@ -318,7 +323,7 @@ export function FilesWorkbench({
                       id={browseTab?.panelId}
                       role={browseTab ? 'tabpanel' : undefined}
                       aria-labelledby={browseTab?.tabId}
-                      hidden={!compact && Boolean(tabs.active)}
+                      hidden={!compact && !split && Boolean(tabs.active)}
                     >
                       <DesktopWindowContext.Provider
                         value={

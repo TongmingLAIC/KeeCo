@@ -8,6 +8,8 @@ import { ApiError } from '@keeco/shared/api/errors';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import './ConnectionScanDialog.css';
 
+type InvitationDraft = { email: string; role: string; team?: string };
+
 type Invitation = { id: string; code: string; expiresAt: string };
 
 /**
@@ -21,7 +23,17 @@ function invitationUnavailable(error: ApiError): boolean {
   const code = (error.body as { error?: { code?: string } } | null | undefined)?.error?.code;
   return code === 'identity_unavailable' || code === 'business_operation_not_implemented';
 }
-export function EnterpriseInviteDialog({ open, onCancel }: { open: boolean; onCancel(): void }) {
+export function EnterpriseInviteDialog({
+  open,
+  onCancel,
+  enterpriseName,
+  emailDraft
+}: {
+  open: boolean;
+  onCancel(): void;
+  enterpriseName?: string;
+  emailDraft?: InvitationDraft;
+}) {
   const [invitation, setInvitation] = useState<Invitation | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -101,15 +113,56 @@ export function EnterpriseInviteDialog({ open, onCancel }: { open: boolean; onCa
     invitation && window.location.protocol === 'https:'
       ? enterpriseInvitationUrl(window.location.origin, invitation.code)
       : '';
+  const mail =
+    emailDraft && enterpriseName && link && !expired
+      ? invitationMail(enterpriseName, emailDraft, link)
+      : undefined;
   return (
     <Modal
-      title={<span className="connection-flow-title">{interfaceCopy('邀请加入企业')}</span>}
+      title={
+        <span className="connection-flow-title">
+          {enterpriseName ? interfaceCopy('邀请成员') : interfaceCopy('邀请加入企业')}
+        </span>
+      }
       open={open}
-      overlaySize="compact"
+      overlaySize={enterpriseName ? 'standard' : 'compact'}
       footer={null}
       onCancel={onCancel}
     >
       <div className="connection-scan-form">
+        {enterpriseName && (
+          <>
+            <p>
+              {interfaceCopy(
+                '成员提交加入申请并通过审核后，可在成员详情中设置角色、团队和资源权限。'
+              )}
+            </p>
+            <dl className="connection-scan-facts">
+              <dt>{interfaceCopy('管理企业')}</dt>
+              <dd>{enterpriseName}</dd>
+              <dt>{interfaceCopy('邀请方式')}</dt>
+              <dd>{interfaceCopy('一次性邀请链接')}</dd>
+              {emailDraft && (
+                <>
+                  <dt>{interfaceCopy('成员邮箱')}</dt>
+                  <dd>{emailDraft.email}</dd>
+                  <dt>{interfaceCopy('拟定角色与团队')}</dt>
+                  <dd>{[emailDraft.role, emailDraft.team].filter(Boolean).join(' · ')}</dd>
+                </>
+              )}
+              {invitation && !expired && !link && (
+                <>
+                  <dt>{interfaceCopy('有效期至')}</dt>
+                  <dd>
+                    <time dateTime={invitation.expiresAt}>
+                      {new Date(invitation.expiresAt).toLocaleString()}
+                    </time>
+                  </dd>
+                </>
+              )}
+            </dl>
+          </>
+        )}
         {error && <Alert type="error" title={interfaceCopy(error)} />}
         {busy ? (
           <StatusNotice as="p" tone="loading" role="status">
@@ -123,14 +176,23 @@ export function EnterpriseInviteDialog({ open, onCancel }: { open: boolean; onCa
                 name={window.location.origin}
                 value={link}
                 expiresAt={invitation.expiresAt}
-                instruction={interfaceCopy('对方申请加入后，由企业审核。')}
+                instruction={
+                  enterpriseName
+                    ? interfaceCopy('请将二维码或邀请链接单独发给受邀人。')
+                    : interfaceCopy('对方申请加入后，由企业审核。')
+                }
               />
             ) : (
-              <p>{interfaceCopy('请使用 HTTPS 地址打开企业邀请。')}</p>
+              <Alert
+                type="warning"
+                showIcon
+                title={interfaceCopy('请使用 HTTPS 地址打开企业邀请。')}
+              />
             )}
             <div className="connection-scan-actions">
+              {enterpriseName && <Button onClick={onCancel}>{interfaceCopy('关闭')}</Button>}
               <Button
-                type="primary"
+                type={mail ? 'default' : 'primary'}
                 disabled={!link}
                 onClick={async () => {
                   const ok = await copyTextToClipboard(link);
@@ -140,6 +202,11 @@ export function EnterpriseInviteDialog({ open, onCancel }: { open: boolean; onCa
               >
                 {interfaceCopy(copied ? '已复制' : '复制邀请链接')}
               </Button>
+              {mail && (
+                <Button type="primary" color="primary" href={mail}>
+                  {interfaceCopy('打开邀请邮件')}
+                </Button>
+              )}
             </div>
           </>
         ) : (
@@ -157,4 +224,18 @@ export function EnterpriseInviteDialog({ open, onCancel }: { open: boolean; onCa
       </div>
     </Modal>
   );
+}
+
+function invitationMail(enterpriseName: string, draft: InvitationDraft, link: string) {
+  const recipient = encodeURIComponent(draft.email).replace('%40', '@');
+  const subject = encodeURIComponent(('邀请加入' + enterpriseName).replace(/[\r\n]/g, ' '));
+  const body = [
+    '请使用以下一次性链接申请加入' + enterpriseName + '，请勿转发。',
+    link,
+    '',
+    '拟定企业角色：' + draft.role,
+    ...(draft.team ? ['拟定所属团队：' + draft.team] : []),
+    '实际角色与团队以审核通过后管理员的分配为准。'
+  ].join('\r\n');
+  return 'mailto:' + recipient + '?subject=' + subject + '&body=' + encodeURIComponent(body);
 }

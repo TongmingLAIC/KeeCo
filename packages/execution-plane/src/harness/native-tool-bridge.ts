@@ -5,8 +5,19 @@ import {
 import { nativeToolParameters } from './tool-parameters.js';
 import { withAgentBindingUse, type AgentBindingUseGuard } from '../agent-binding-use.js';
 import { localizedAssetField } from '@keeco/contracts';
-import { assertSessionToolNamespace } from '@keeco/plugins/sessions';
+import {
+  assertSessionToolNamespace,
+  evidencePageDescription,
+  extendEvidencePageSchema,
+  sessionFinishView
+} from '@keeco/plugins/sessions';
+import {
+  canPreviewOfficeResult,
+  isOfficeHistoryTool
+} from '@keeco/plugins/office/host/history-tools';
+import { initialRunResultView } from '../tool-result-preview.js';
 import { ownedToolMediaBlocks } from './tool-media.js';
+import { rethrowNativeToolError } from './tools.js';
 import { nativeToolDispatchOf, nativeChildWaitOf } from './tool-dispatch-reference.js';
 /**
  * Native ToolDefinitions over the KeeCo tool inventory (handoff B05).
@@ -46,12 +57,19 @@ import type { ExecutionLease } from '@keeco/harness';
 import type { ContentBlock } from '@keeco/harness/runtime/types';
 import type { StorageEngine } from '@keeco/storage/driver';
 
+// Scope by Agent object, never by provider arguments or a reusable session id.
+const continuousSessions = new WeakSet<object>();
+export function enableSessionContinuity(agent: Agent) {
+  continuousSessions.add(agent);
+}
+
 /** One projected tool spec (from NativeAgentTools.toolSpecs or an Office adapter). */
 export interface NativeToolSpec {
   readonly sessionRole?: ToolDefinition['sessionRole'];
   readonly effects?: ToolDefinition['effects'];
   /** Only set by the owner of a non-interactive, read-only native implementation. */
   readonly taskReadScope?: 'session-folder' | 'pinned-instructions';
+  readonly parallelRead?: true;
   readonly streamingRead?: true;
   readonly display?: ToolDefinition['display'];
   readonly activity?: NonNullable<ToolDefinition['activity']>;
@@ -175,6 +193,11 @@ export function defineNativeTargetToolDefinitions(input: {
         ...(capability.sessionRole ? { sessionRole: capability.sessionRole } : {}),
         ...(capability.display ? { display: capability.display } : {}),
         ...(capability.activity ? { activity: capability.activity } : {}),
+        ...(input.target.trusted &&
+        capability.parallelRead === true &&
+        !capability.sideEffectForInput
+          ? { parallelRead: true }
+          : {}),
         description: capability.description ?? capability.id,
         schema: capability.inputSchema,
         sideEffect: capability.sideEffect
@@ -284,6 +307,10 @@ function discoveryCatalog(agent: Agent, run: RunRecord) {
       })
     )
       return [];
+    const view =
+      pin.capability === 'agent.finish' && pin.operation === undefined
+        ? sessionFinishView(schema, run.input.sessionContext, run.binding?.sessionContinuityVersion)
+        : schema;
     return [
       {
         id: schema.name,
@@ -291,10 +318,10 @@ function discoveryCatalog(agent: Agent, run: RunRecord) {
         ...(bound.plugin?.provider?.protocol === 'mcp' && pin.operation !== undefined
           ? { operation: pin.operation }
           : {}),
-        description: schema.description,
+        description: view.description,
         inputSchema:
           pin.operation === undefined
-            ? modelFacingToolSchema(schema.parameters, bound)
+            ? modelFacingToolSchema(view.parameters, bound)
             : schema.parameters
       }
     ];
@@ -316,6 +343,10 @@ export function defineNativeToolDefinitions(
     const copy = capabilityPresentation(spec.id, spec.display);
     const display = capabilityDisplay(spec.id, spec.display, spec.description);
     const localized = capabilityLocalization(spec.id, spec.display, spec.description);
+    const concurrent =
+      spec.sideEffect === 'none' &&
+      spec.sessionRole !== 'humanInput' &&
+      (spec.parallelRead === true || spec.streamingRead === true);
     const definition: ToolDefinition = {
       name,
       ...(spec.sessionRole ? { sessionRole: spec.sessionRole } : {}),
@@ -328,9 +359,8 @@ export function defineNativeToolDefinitions(
       ...(spec.taskReadScope && spec.sideEffect === 'none'
         ? { taskReadScope: spec.taskReadScope }
         : {}),
-      ...(spec.streamingRead && spec.sideEffect === 'none'
-        ? { streamingRead: true, isConcurrencySafe: () => true }
-        : {}),
+      ...(concurrent ? { isConcurrencySafe: () => true } : {}),
+      ...(concurrent && spec.streamingRead === true ? { streamingRead: true } : {}),
       // Discovery searches this same registry description. Include the owned
       // product vocabulary so Chinese queries can find English-described tools.
       // An operation without declared copy falls back to its own id and one
@@ -386,6 +416,21 @@ export function defineNativeToolDefinitions(
             text: nativeToolReceiptLocator(exec.callId)
           }
         ];
+        if (exec.agent && continuousSessions.has(exec.agent)) {
+          const [body] = result.content;
+          if (
+            !exec.parent &&
+            result.content.length === 1 &&
+            body?.type === 'text' &&
+            (!isOfficeHistoryTool(spec.id) ||
+              canPreviewOfficeResult(spec.id, exec.arguments, result.value)) &&
+            exec.agent.session.requestHeader()?.tools?.some((tool) => tool.name === 'agent.result')
+          ) {
+            const view = initialRunResultView(spec.id, exec.callId, result.value, body.text);
+            if (view) return [{ type: 'text', text: view }];
+          }
+          return receiptContent;
+        }
         const operation =
           spec.id === 'office.use'
             ? (exec.arguments as Record<string, unknown>)?.operation
@@ -486,6 +531,8 @@ export function defineNativeToolDefinitions(
           )
             exec.concludeTurn();
           return result;
+        } catch (error) {
+          rethrowNativeToolError(error);
         } finally {
           if (lease)
             await lease.release().catch(() => {
@@ -495,6 +542,15 @@ export function defineNativeToolDefinitions(
         }
       }
     };
+    if (spec.id === 'agent.result' || spec.id === 'session.evidence.read')
+      return {
+        ...definition,
+        scopedInput: {
+          applies: (scope: object) => continuousSessions.has(scope),
+          parameters: extendEvidencePageSchema(spec.id, definition.parameters),
+          description: evidencePageDescription(spec.id, definition.description)
+        }
+      };
     return definition;
   });
 }

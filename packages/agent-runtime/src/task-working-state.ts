@@ -101,7 +101,7 @@ export function nativeWorkingInputAdoption(
   return { coverage: 'native-recorded', adopted, pending, processingReceipts };
 }
 
-export function workingRunIdentity(run: RunRecord): WorkingRunIdentity {
+export function workingRunIdentity(run: WorkingRunIdentity): WorkingRunIdentity {
   const session = run.input.sessionContext;
   return structuredClone({
     id: run.id,

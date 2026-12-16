@@ -78,13 +78,32 @@ try {
     }
   });
   assert.equal(created.statusCode, 201, created.body);
+  const catalog = await api.app.inject({
+    method: 'POST',
+    url: '/api/v1/models?scope=own',
+    headers,
+    payload: {
+      providerId: created.json().data.id,
+      modelId: 'isolated/chat',
+      upstreamModelId: 'chat',
+      name: 'Chat',
+      protocol: 'openai.chat'
+    }
+  });
+  assert.equal(catalog.statusCode, 201, catalog.body);
   const key = await api.app.inject({
     method: 'POST',
     url: '/api/self/v1/gateway/api-keys',
     headers,
-    payload: { name: 'isolated-key' }
+    payload: { name: 'isolated-key', modelScope: [catalog.json().data.id], expiresAt: null }
   });
   assert.equal(key.statusCode, 201, key.body);
+  const copied = await api.app.inject({
+    method: 'POST',
+    url: '/api/self/v1/gateway/api-keys/copy?id=' + key.json().id,
+    headers
+  });
+  assert.equal(copied.statusCode, 200);
   const subject = (await pool.query('SELECT id,tenant_id,owner_user_id FROM model_providers'))
     .rows[0];
   const scheduler = new PgFairScheduler(pool);
@@ -109,7 +128,7 @@ try {
     api.app.inject({
       method: 'POST',
       url: '/api/gateway/v1/chat/completions',
-      headers: { authorization: `Bearer ${token ?? key.json().token}` },
+      headers: { authorization: `Bearer ${token ?? copied.json().token}` },
       payload: {
         model: 'isolated/chat',
         messages: [{ role: 'user', content: 'test' }],

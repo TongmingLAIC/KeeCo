@@ -41,10 +41,10 @@ import {
   SqlOfficeCallEvidenceSource,
   type DocumentDisplayNameSource
 } from '@keeco/execution-plane';
-import { openSqliteSessionMemoryStore, registerSessionMemoryPortRoutes } from './session-memory.js';
+import { SqlSessionMemoryStore, registerSessionMemoryPortRoutes } from './session-memory.js';
 import { createSessionDocumentChangePort } from './session-document-changes.js';
 import type { ProductDomains } from './shared-domains.js';
-import { applyGenuiSchema } from '@keeco/local-schema';
+import { applyGenuiSchema, applySessionMemorySchema } from '@keeco/local-schema';
 
 /** Same Session/GenUI services and HTTP adapters as the PostgreSQL root. */
 export async function openLocalSessionCapabilities(options: {
@@ -78,8 +78,9 @@ export async function openLocalSessionCapabilities(options: {
   kick(): void;
 }) {
   const { app, db, context, store, workspaceId } = options;
+  await applySessionMemorySchema(db);
   registerSessionMemoryPortRoutes(app, {
-    store: await openSqliteSessionMemoryStore(db),
+    store: new SqlSessionMemoryStore(sqliteEngine(db)),
     resolveActor: (request) => request.localActor
   });
   const fiber = context.plugin(createGenuiPlugin());

@@ -8,6 +8,7 @@ import cordisManifest from '@keeco/cordis/package.json' with { type: 'json' };
 import loaderManifest from '@keeco/cordis-plugin-loader/package.json' with { type: 'json' };
 import type { AgentContextService } from '@keeco/agent-context';
 import type { MonitorService } from '@keeco/monitor';
+import monitorPanel, { monitorPackage, monitorProjection } from '@keeco/plugins/monitor';
 import { HarnessBootstrap } from '@keeco/execution-plane';
 import {
   agentContextRegistration,
@@ -146,6 +147,11 @@ async function startPlatformRuntime(start: PlatformRuntimeStart): Promise<Platfo
         : []),
       agentContextRegistration(start.contextConfig),
       monitorRegistration(start.monitorCapacity),
+      {
+        name: monitorPackage,
+        plugin: monitorPanel,
+        ...(start.local ? { projection: monitorProjection } : {})
+      },
       ...start.extraModules
     ]);
     foundationFiber = fibers.get('keeco-foundation');
@@ -172,6 +178,7 @@ async function startPlatformRuntime(start: PlatformRuntimeStart): Promise<Platfo
     const harness = new HarnessBootstrap({
       role: 'api',
       ownerId: start.ownerId,
+      decisionSupervisor: monitor.decisions,
       logExporter,
       lifecycleOwner: context
     });

@@ -56,18 +56,9 @@
   padding: 8px 12px;
   border-radius: 999px;
   background: var(--keeco-color-bg-elevated);
+  color: var(--keeco-color-text-body);
   box-shadow: var(--keeco-shadow-modal);
 }
 .office-word-present-nav button {
   min-width: 64px;
-  padding: 4px 12px;
-  border: 1px solid var(--keeco-color-border);
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-.office-word-present-nav button:disabled {
-  opacity: 0.45;
-  cursor: default;
 }

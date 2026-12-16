@@ -86,6 +86,7 @@ class TrustedHost private constructor(
 
     @Volatile
     private var suspended = false
+    private var suspensionEpoch = 0L
     @Volatile private var deviceWindow = false
     private val deviceContinuations = setOf("device.execution.status", "device.execution.observe", "device.execution.act", "device.execution.close")
 
@@ -375,14 +376,20 @@ class TrustedHost private constructor(
      * previously queued op.
      */
     fun suspendHost(): CompletableFuture<Unit> {
-        suspended = true
-        deviceWindow = false
+        synchronized(admissionLock) {
+            suspensionEpoch++
+            suspended = true
+            deviceWindow = false
+        }
         return serialized { engine.suspendEngine(); Unit }
     }
 
     fun enterDeviceWindow(): CompletableFuture<Unit> {
-        check(!suspended && closedState == 0)
-        deviceWindow = true
+        synchronized(admissionLock) {
+            check(!suspended && closedState == 0)
+            suspensionEpoch++
+            deviceWindow = true
+        }
         return serialized {
             try { engine.enterDeviceWindow() }
             catch (error: Exception) { suspended = true; throw error }
@@ -396,12 +403,20 @@ class TrustedHost private constructor(
      * Resume clears the admission gate only AFTER the engine actually
      * resumed — a failed resume leaves the host suspended (fail closed).
      */
-    fun resumeHost(): CompletableFuture<Unit> =
+    fun resumeHost(isCurrent: () -> Boolean = { true }): CompletableFuture<Unit> =
         serialized {
-            if (deviceWindow) engine.leaveDeviceWindow() else engine.resumeEngine()
-            suspended = false
-            deviceWindow = false
-            Unit
+            val (epoch, window) = synchronized(admissionLock) {
+                if (!isCurrent()) return@serialized
+                suspensionEpoch to deviceWindow
+            }
+            if (window) engine.leaveDeviceWindow() else engine.resumeEngine()
+            // A newer pause can close admission while the engine is resuming.
+            synchronized(admissionLock) {
+                if (epoch == suspensionEpoch) {
+                    suspended = false
+                    deviceWindow = false
+                }
+            }
         }
 
     fun drain(): CompletableFuture<Unit> =

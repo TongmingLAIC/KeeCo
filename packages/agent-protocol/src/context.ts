@@ -1,5 +1,6 @@
 import type { AgentInputValidation } from './context-input.js';
 import type { ContextModelCapacity } from './context-budget.js';
+import type { SessionToolEvidence } from './context-evidence.js';
 
 import type { DriverTranscriptEntry } from './messages.js';
 import { requireDefaultAgentProtocolHash } from './platform-facilities.js';
@@ -66,6 +67,8 @@ export interface RunSessionContext {
   executionOptions?: import('@keeco/contracts').SessionExecutionOptions;
   /** The run answers one round of a persistent goal, not a fresh request. */
   goalContinuation?: { goalId: string; wake: number };
+  /** Presentation only. A proposal is reconciled against the live Session after settlement. */
+  handoffEligible?: true;
   sections: readonly {
     role: 'input' | 'agent' | 'summary' | 'notice';
     text: string;
@@ -80,7 +83,30 @@ export interface RunSessionContext {
 export function sessionContextTranscript(
   sections: RunSessionContext['sections']
 ): DriverTranscriptEntry[] {
+  return projectSections(sections, 'transcript');
+}
+
+export function sessionToolEvidence(
+  sections: RunSessionContext['sections']
+): SessionToolEvidence[] {
+  const evidence: SessionToolEvidence[] = [];
+  projectSections(sections, 'evidence', evidence);
+  return evidence;
+}
+
+export function sessionHistoryProjection(sections: RunSessionContext['sections']) {
+  const historicalEvidence: SessionToolEvidence[] = [];
+  const transcript = projectSections(sections, 'both', historicalEvidence);
+  return { transcript, historicalEvidence };
+}
+
+function projectSections(
+  sections: RunSessionContext['sections'],
+  mode: 'transcript' | 'evidence' | 'both',
+  evidence?: SessionToolEvidence[]
+): DriverTranscriptEntry[] {
   return sections.flatMap((section): DriverTranscriptEntry[] => {
+    if (mode === 'evidence' && section.role !== 'notice') return [];
     if (section.role === 'input')
       return [
         {
@@ -93,6 +119,8 @@ export function sessionContextTranscript(
     if (section.role === 'notice') {
       try {
         const wrapper = JSON.parse(section.text) as Record<string, unknown>;
+        if (mode === 'evidence' && (wrapper.truncated === true || wrapper.historicalPlan))
+          return [];
         if (wrapper.historicalPlan && typeof wrapper.traceReference === 'string')
           return [
             {
@@ -119,6 +147,28 @@ export function sessionContextTranscript(
             const id = `history_${requireDefaultAgentProtocolHash()
               .sha256Hex(JSON.stringify([trace.runId, trace.callId, invocation.id]))
               .slice(0, 32)}`;
+            const content = JSON.stringify({
+              outcome: trace.outcome,
+              result: trace.result,
+              ...(trace.reason ? { reason: trace.reason } : {})
+            });
+            if (evidence && wrapper.truncated !== true) {
+              try {
+                evidence.push({
+                  reference: wrapper.traceReference,
+                  digest: `sha256:${requireDefaultAgentProtocolHash().sha256Hex(content)}`,
+                  runId: trace.runId,
+                  callId: trace.callId,
+                  toolCallId: id,
+                  tool: invocation.name,
+                  arguments: invocation.arguments,
+                  content
+                });
+              } catch {
+                // A failed digest withholds readback without changing the transcript.
+              }
+            }
+            if (mode === 'evidence') return [];
             return [
               {
                 role: 'assistant',
@@ -135,17 +185,12 @@ export function sessionContextTranscript(
                 role: 'tool',
                 toolCallId: id,
                 toolName: invocation.name,
-                // Keep the full result and outcome. Audit ids/timestamps stay
-                // in the immutable snapshot; arguments are already above.
-                content: JSON.stringify({
-                  outcome: trace.outcome,
-                  result: trace.result,
-                  ...(trace.reason ? { reason: trace.reason } : {})
-                })
+                content
               }
             ];
           }
           // Old records lack the actual arguments. Do not fabricate a call.
+          if (mode === 'evidence') return [];
           return [
             {
               role: 'assistant',
@@ -157,6 +202,7 @@ export function sessionContextTranscript(
         // Non-receipt notices remain complete, explicitly labelled history.
       }
     }
+    if (mode === 'evidence') return [];
     return [
       {
         role: 'assistant',
@@ -190,7 +236,11 @@ export interface AgentSkillInstruction {
   text: string;
 }
 
+export const SESSION_TOOL_RESULT_BYTES = 8 * 1024;
+
 export interface AgentContextAssemblyRequest {
+  /** Only the current Run whose results already entered history under a sealed budget. */
+  sessionContinuityVersion?: 1;
   /** Already assembled immutable instructions, included in pressure planning. */
   instructions?: readonly string[];
   sessionId?: string;
@@ -217,7 +267,7 @@ export interface AgentContextAssemblyRequest {
    */
   capacity?: ContextModelCapacity;
   /** Server-derived historical receipts; never inferred from model-authored text. */
-  historicalEvidence?: readonly import('./context-evidence.js').SessionToolEvidence[];
+  historicalEvidence?: readonly SessionToolEvidence[];
   signal?: AbortSignal;
 }
 

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 export * from './context-statistics.js';
+export type * from './monitor-performance.js';
 export type {
   AutomationSignalReader,
   ContentTrust,
@@ -28,6 +29,7 @@ export type {
   NativeToolPreparationReference
 } from './native-tool-dispatch.js';
 export * from './model-origin.js';
+export * from './model-preference.js';
 export * from './provider-model-capabilities.js';
 export * from './product-rum.js';
 export * from './session-commands.js';
@@ -65,6 +67,19 @@ export const monitorSnapshotSchema = z.object({
   listenerErrors: z.number().int().nonnegative(),
   events: z.array(eventSchema)
 });
+export type DecisionSupervisor = (scope: {
+  point: string;
+  provider: string;
+  model?: string;
+  optional: boolean;
+}) => {
+  blocked: boolean;
+  finish(
+    status: 'answered' | 'resolved' | 'pending' | 'expired' | 'failed' | 'cancelled' | 'abstained',
+    reason?: string
+  ): void;
+};
+
 export type MonitorSnapshot = z.infer<typeof monitorSnapshotSchema>;
 
 export const systemStatusSchema = z.object({
@@ -519,6 +534,8 @@ export * from './session-inputs.js';
 export * from './session-goals.js';
 export * from './session-plugins.js';
 export * from './session-catalog.js';
+export * from './capability-lexicon.js';
+export * from './capability-index.js';
 export * from './knowledge-subscription.js';
 export * from './session-connectors.js';
 export * from './session-events.js';
@@ -557,7 +574,6 @@ export * from './connection-view.js';
 export * from './delegation-transport.js';
 export * from './delegation-view.js';
 
-export * from './human-decisions.js';
 export * from './enterprise-access.js';
 
 // 身份、设备与连接器的插件设计（2026-10-30）：统一主体、授权端口、

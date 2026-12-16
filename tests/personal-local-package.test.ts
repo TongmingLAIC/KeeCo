@@ -214,6 +214,18 @@ describe('H02: stage plan budget', () => {
     ).toEqual([]);
   });
 
+  it('refuses standalone console packages and stale releases in the desktop backend', () => {
+    const files = [
+      'packages/plugins/src/modules/platform-console/icon.svg',
+      'packages/plugins/dist/modules/tenant-console/index.js',
+      'node_modules/@keeco/plugins/dist/modules/console-ui/catalog.js',
+      'packages/plugins/releases/consoles/tenant-console/1.0.0/release.keeco-console'
+    ];
+    expect(stagePlanViolations(plan(files))).toEqual(
+      files.map((path) => `backend/${path}: separately released console`)
+    );
+  });
+
   it('refuses dependency debug files, renderer sources and long paths', () => {
     const long = `lib/${'a'.repeat(MAX_STAGED_PATH_LENGTH)}`;
     expect(
@@ -356,6 +368,45 @@ describe.skipIf(!canRunShim)('H02: verify-package.mjs reports a staged artifact 
     const directory = await stagedFixture();
     try {
       expect(runVerifier(directory, ['--strict']).status).toBe(1);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('recognizes a manual catalog without clearing the signed update drill', async () => {
+    const directory = await stagedFixture();
+    try {
+      const path = join(directory, 'desktop-manual-publisher.json');
+      await writeFile(
+        path,
+        JSON.stringify({ origin: 'https://updates.example', channel: 'stable' })
+      );
+      const run = runVerifier(directory);
+      expect(run.status).toBe(0);
+      const channel = checkLine(run.output, 'update-channel');
+      expect(channel).toContain('PASS');
+      expect(channel).toContain(
+        process.platform === 'linux' ? '/stable/linux.json' : '/stable/downloads.json'
+      );
+      expect(checkLine(run.output, 'update-failure-drill')).toContain('BLOCKED');
+
+      await writeFile(join(directory, 'desktop-update.json'), '{}');
+      expect(checkLine(runVerifier(directory).output, 'update-channel')).toContain('BLOCKED');
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses an insecure manual installer publisher', async () => {
+    const directory = await stagedFixture();
+    try {
+      await writeFile(
+        join(directory, 'desktop-manual-publisher.json'),
+        JSON.stringify({ origin: 'http://updates.example', channel: 'beta' })
+      );
+      const run = runVerifier(directory);
+      expect(run.status).toBe(1);
+      expect(checkLine(run.output, 'update-channel')).toContain('FAIL');
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

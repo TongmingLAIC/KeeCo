@@ -27,6 +27,7 @@ import { OFFICE_THEME_EA_FONTS, OFFICE_THEME_LATIN_FONTS } from './OfficeStylePi
 import {
   Select as AntSelect,
   Button as TextButton,
+  Checkbox,
   Popover,
   Dropdown,
   Modal
@@ -2440,22 +2441,20 @@ export function OfficeTextEditor({
           ))}
         </div>
         {draftBlock.checkbox ? (
-          <span
-            role="checkbox"
+          <Checkbox
+            checked={draftBlock.checkbox.checked}
             aria-checked={draftBlock.checkbox.checked}
             aria-label={interfaceCopy('待办事项')}
-            tabIndex={0}
+            disabled={formatLocked || block.editable === false || block.truncated}
             className="office-word-todo-box"
-            onClick={() => toggleTodoCheck(block)}
+            onChange={() => toggleTodoCheck(draftBlock)}
             onKeyDown={(event) => {
-              if (event.key === ' ' || event.key === 'Enter') {
+              if (event.key === 'Enter') {
                 event.preventDefault();
-                toggleTodoCheck(block);
+                toggleTodoCheck(draftBlock);
               }
             }}
-          >
-            {draftBlock.checkbox.checked ? '☒' : '☐'}
-          </span>
+          />
         ) : null}
         <OfficeWordText
           block={draftBlock}

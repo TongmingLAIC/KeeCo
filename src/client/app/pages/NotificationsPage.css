@@ -38,30 +38,27 @@
 }
 .app-notification-card {
   --notification-inset: clamp(var(--keeco-space-3), 4cqi, var(--keeco-space-5));
-  --notification-action-height: var(--keeco-space-8);
-  --notification-icon-surface: var(--keeco-color-info-soft);
+  --notification-action-height: var(--keeco-leading-body);
   --notification-icon-color: var(--keeco-color-info-on-soft);
   display: grid;
-  gap: var(--keeco-space-3);
+  gap: var(--keeco-space-2);
   min-width: 0;
-  padding: var(--keeco-space-4) var(--notification-inset);
+  min-height: 114px;
+  padding: calc(var(--keeco-space-4) - 1px) calc(var(--notification-inset) - 1px);
   border: 1px solid var(--keeco-color-split);
-  border-radius: var(--keeco-radius-lg);
+  border-radius: var(--keeco-radius-md);
   background: var(--keeco-color-bg-container);
 }
 .app-notification-card[data-read='false'] {
   border-color: var(--keeco-color-border);
 }
 .app-notification-card[data-level='success'] {
-  --notification-icon-surface: var(--keeco-color-success-soft);
   --notification-icon-color: var(--keeco-color-success-on-soft);
 }
 .app-notification-card[data-level='warning'] {
-  --notification-icon-surface: var(--keeco-color-warning-soft);
   --notification-icon-color: var(--keeco-color-warning-on-soft);
 }
 .app-notification-card[data-level='error'] {
-  --notification-icon-surface: var(--keeco-color-error-soft);
   --notification-icon-color: var(--keeco-color-error-on-soft);
 }
 .app-notification-card-content {
@@ -73,11 +70,9 @@
 .app-notification-card-icon {
   display: grid;
   place-items: center;
-  inline-size: calc(var(--keeco-space-8) + var(--keeco-space-2));
-  aspect-ratio: 1;
-  border-radius: var(--keeco-radius-md);
-  background: var(--notification-icon-surface);
-  color: color-mix(in srgb, var(--notification-icon-color) 72%, var(--keeco-color-text-heading));
+  inline-size: var(--keeco-space-5);
+  margin-top: 3px;
+  color: var(--notification-icon-color);
 }
 .app-notification-card-icon .state-icon {
   color: inherit;
@@ -89,16 +84,16 @@
 }
 .app-notification-card-heading {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--keeco-space-2);
+  align-items: center;
+  gap: var(--keeco-space-5);
 }
 .app-notification-card .app-notification-card-title {
   min-width: 0;
+  overflow-wrap: anywhere;
   margin: 0;
   color: var(--keeco-color-text-heading);
-  font-size: var(--keeco-font-content);
-  line-height: var(--keeco-leading-section);
+  font-size: calc(var(--keeco-font-body) + 2px);
+  line-height: var(--keeco-leading-content);
   font-weight: var(--keeco-weight-strong);
 }
 .app-notification-card-unread {
@@ -106,30 +101,24 @@
   align-items: center;
   gap: var(--keeco-space-1);
   flex: none;
-  padding: 2px var(--keeco-space-2);
-  border-radius: var(--keeco-radius-pill);
-  background: var(--keeco-color-bg-fill);
-  color: var(--keeco-color-text-heading);
+  padding: var(--keeco-space-1) var(--keeco-space-4);
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary-on-soft);
   font-size: var(--keeco-font-caption);
   line-height: var(--keeco-leading-caption);
   font-weight: var(--keeco-weight-medium);
 }
-.app-notification-card-unread::before {
-  content: '';
-  inline-size: var(--keeco-space-1);
-  block-size: var(--keeco-space-1);
-  border-radius: var(--keeco-radius-round);
-  background: currentColor;
-}
 .app-notification-card-body {
   max-inline-size: 75ch;
-  margin: var(--keeco-space-1) 0 0;
-  color: var(--keeco-color-text-secondary);
+  margin: var(--keeco-space-2) 0 0;
+  color: var(--keeco-color-text-body);
   font-size: var(--keeco-font-body);
   line-height: var(--keeco-leading-body);
   white-space: pre-wrap;
 }
 .app-notification-card-meta {
+  margin-inline-start: var(--keeco-space-8);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -155,8 +144,7 @@
   min-height: var(--notification-action-height);
   max-width: 100%;
   margin-inline-start: auto;
-  padding: var(--keeco-space-1) var(--keeco-space-3);
-  border: 1px solid var(--keeco-color-primary);
+  padding-inline: var(--keeco-space-3);
   border-radius: var(--keeco-radius-md);
   color: var(--keeco-color-primary-on-soft);
   font-size: var(--keeco-font-body);
@@ -189,4 +177,17 @@
   .app-notification-card-link {
     transition: background-color 160ms ease-out;
   }
+}
+
+.app-notification-detail {
+  display: grid;
+  justify-items: start;
+  gap: var(--keeco-space-4);
+  overflow-wrap: anywhere;
+}
+.app-notification-detail > span {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  color: var(--keeco-color-text-secondary);
 }

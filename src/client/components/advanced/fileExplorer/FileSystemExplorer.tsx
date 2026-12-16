@@ -1,4 +1,6 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { LoadingLogo } from '@keeco/components/basic/LoadingLogo';
+import { ContentLoadingIsolation } from '@keeco/components/basic/ContentLoadingBoundary';
 import { ListItemButton } from '@keeco/components/basic/ListItemButton';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -48,11 +50,18 @@ import {
   Scissors,
   Trash2,
   X,
-  SlidersHorizontal
+  SlidersHorizontal,
+  type LucideIcon
 } from 'lucide-react';
 import './FileSystemExplorer.css';
 import { useFileReadOnlyPresentation } from '@keeco/shared/hooks/useFileReadOnlyPresentation';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
+import downloadIcon from '@keeco/shared/assets/mobile/files/download.svg';
+import previewIcon from '@keeco/shared/assets/mobile/files/eye.svg';
+import openIcon from '@keeco/shared/assets/mobile/files/folder-open.svg';
+import viewIcon from '@keeco/shared/assets/mobile/files/menu.svg';
+import refreshIcon from '@keeco/shared/assets/mobile/files/refresh-cw.svg';
+import moreIcon from '@keeco/shared/assets/mobile/search/ellipsis.svg';
 import { DirectoryAddressInput } from './DirectoryAddressInput';
 import type { DirectoryDrag } from './DirectoryDrag';
 import { FileSystemToolbarContext } from './FileSystemToolbarContext';
@@ -117,7 +126,8 @@ export function FileSystemCreateMenu({
 
 export interface FileSystemExplorerProps<T extends FileSystemItem> {
   label: string;
-  root?: { name: string; title?: string };
+  root?: { name: string; title?: string; icon?: LucideIcon };
+  catalogHeading?: boolean;
   items: T[];
   path?: { id: string; name: string }[];
   onNavigate?: (id: string) => void;
@@ -147,11 +157,14 @@ export interface FileSystemExplorerProps<T extends FileSystemItem> {
   onLayoutChange?: (layout: 'grid' | 'list') => void;
   onLoadMore?: () => void;
   loading?: boolean;
+  refreshing?: boolean;
   error?: string;
+  appendError?: boolean;
   footer?: ReactNode;
   notice?: ReactNode;
   toolbar?: ReactNode;
   directoryMenu?: MenuProps['items'];
+  renderMobileHeader?: (search: ReactNode, tools: MenuProps, refreshing: boolean) => ReactNode;
   toolbarContainer?: HTMLElement | null;
   renderCreateMenu?: (actions: CreateActions, busy: boolean) => ReactNode;
   primaryAction?: ReactNode;
@@ -205,11 +218,14 @@ export function FileSystemExplorer<T extends FileSystemItem>({
   onLayoutChange,
   onLoadMore,
   loading,
+  refreshing,
   error,
+  appendError,
   footer,
   notice: ownerNotice,
   toolbar,
   directoryMenu,
+  renderMobileHeader,
   toolbarContainer: toolbarTarget,
   renderCreateMenu,
   primaryAction,
@@ -220,6 +236,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
   appearance,
   browse = false,
   chrome = true,
+  catalogHeading = false,
   emptyText,
   centerEmpty = false,
   emptyActions,
@@ -273,9 +290,17 @@ export function FileSystemExplorer<T extends FileSystemItem>({
   ];
   const empty = !error && !loading && !onLoadMore && !items.length;
   const centered = centerEmpty && empty;
+  const blockingError = Boolean(error && !items.length && !children);
+  const pageFailed = Boolean(appendError && error && items.length && !children);
+  const retryActions =
+    errorAction ??
+    (onRefresh && (
+      <ControlButton onClick={() => void refresh()}>{interfaceCopy('重试')}</ControlButton>
+    ));
   const readOnly = useFileReadOnlyPresentation();
   const mobile = useMobileForm();
   const phoneBrowser = mobile && readOnly && workbench;
+  const phoneCatalog = phoneBrowser && Boolean(renderMobileHeader);
   const countVisible =
     !phoneBrowser && showItemCount && !centered && (items.length > 0 || (!loading && !error));
   const onOperation = readOnly ? undefined : requestedOperation;
@@ -288,6 +313,8 @@ export function FileSystemExplorer<T extends FileSystemItem>({
   const [dialog, setDialog] = useState<{ action: FileSystemAction; items: T[] }>();
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
+  const [refreshPending, setRefreshPending] = useState(false);
+  const refreshBusy = refreshing || refreshPending;
   const operationsBusy = busy || Boolean(fileDrag?.busy);
   const [notice, setNotice] = useState('');
   const [dropTarget, setDropTarget] = useState<string | null>(null);
@@ -297,10 +324,11 @@ export function FileSystemExplorer<T extends FileSystemItem>({
   const operating = useRef(false);
   const location = path.map((part) => part.id).join('/');
   const dragging = Boolean(fileDrag?.active);
+  const canAppend = !dragging && !loading && !refreshBusy && !error;
   useEffect(() => {
     const root = surface.current;
     const end = listEnd.current;
-    if (!onLoadMore || !root || !end || dragging || typeof IntersectionObserver === 'undefined')
+    if (!onLoadMore || !root || !end || !canAppend || typeof IntersectionObserver === 'undefined')
       return;
     const observer = new IntersectionObserver(
       ([entry]) => {
@@ -315,7 +343,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
       observer.disconnect();
       observer.takeRecords();
     };
-  }, [dragging, onLoadMore]);
+  }, [canAppend, onLoadMore]);
   useEffect(() => {
     if (!dragging) setDropTarget(null);
   }, [dragging]);
@@ -520,10 +548,17 @@ export function FileSystemExplorer<T extends FileSystemItem>({
     }
   }
   async function refresh() {
+    if (!onRefresh || refreshBusy) return;
     try {
-      await onRefresh?.();
+      const pending = onRefresh();
+      if (pending) {
+        setRefreshPending(true);
+        await pending;
+      }
     } catch {
       setNotice(interfaceCopy('刷新失败，请重试'));
+    } finally {
+      setRefreshPending(false);
     }
   }
   const viewItems = [
@@ -625,7 +660,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
             'view',
             'new-folder',
             ...(renderCreateMenu ? ['new-file'] : []),
-            ...(!narrow ? ['preview', ...Object.keys(edits)] : [])
+            ...(!narrow && !catalogHeading ? ['preview', ...Object.keys(edits)] : [])
           ])
         : toolbarMenu && embedded && renderCreateMenu
           ? new Set(['owner:new-folder', 'owner:new-file'])
@@ -636,6 +671,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
           {
             key: 'open',
             label: interfaceCopy('打开'),
+            icon: phoneCatalog && <img src={openIcon} alt="" />,
             disabled: targets.length !== 1,
             onClick: () => targets[0] && onOpen(targets[0])
           },
@@ -644,7 +680,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
                 {
                   key: 'preview',
                   label: interfaceCopy('快速预览'),
-                  icon: <Eye size={15} />,
+                  icon: phoneCatalog ? <img src={previewIcon} alt="" /> : <Eye size={15} />,
                   disabled:
                     targets.length !== 1 || targets[0]?.folder || targets[0]?.canPreview === false,
                   onClick: () => targets[0] && onPreview(targets[0])
@@ -675,17 +711,17 @@ export function FileSystemExplorer<T extends FileSystemItem>({
           {
             key: 'refresh',
             label: interfaceCopy('刷新'),
-            icon: <RefreshCw size={15} />,
-            disabled: !onRefresh || busy,
+            icon: phoneCatalog ? <img src={refreshIcon} alt="" /> : <RefreshCw size={15} />,
+            disabled: !onRefresh || busy || loading || refreshBusy,
             onClick: () => void refresh()
           },
           {
             key: 'view',
             label: interfaceCopy('查看方式'),
-            icon: <List size={15} />,
+            icon: phoneCatalog ? <img src={viewIcon} alt="" /> : <List size={15} />,
             children: viewItems
           },
-          ...(toolbarMenu && (embedded || phoneBrowser) && onNavigateAddress
+          ...(toolbarMenu && (embedded || phoneBrowser || catalogHeading) && onNavigateAddress
             ? [
                 {
                   key: 'address',
@@ -708,7 +744,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
                 {
                   key: 'download',
                   label: interfaceCopy('下载'),
-                  icon: <Download size={15} />,
+                  icon: phoneCatalog ? <img src={downloadIcon} alt="" /> : <Download size={15} />,
                   disabled:
                     targets.length !== 1 || targets[0]?.folder || targets[0]?.canPreview === false,
                   onClick: () => targets[0] && void download(targets[0])
@@ -771,7 +807,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
   }
   const fullAddress = workbench && onNavigateAddress ? addressValue : undefined;
   const compactPath = path.length > (narrow ? (embedded ? 1 : 2) : 4);
-  const RootIcon = workbench ? Home : FolderOpen;
+  const RootIcon = root?.icon ?? (workbench ? Home : FolderOpen);
   const editablePath = embedded && Boolean(onNavigateAddress);
   const editableRoot = editablePath && !path.length;
   const editAddressLabel = interfaceCopy('输入文件夹路径');
@@ -855,7 +891,9 @@ export function FileSystemExplorer<T extends FileSystemItem>({
     <div className="file-system-find">
       <UnifiedSearchInput
         ref={searchInput}
-        presentation={embedded || compact || phoneBrowser ? 'navigation' : 'default'}
+        presentation={
+          phoneCatalog ? 'mobile' : embedded || compact || phoneBrowser ? 'navigation' : 'default'
+        }
         autoFocus={!desktop && searching}
         aria-label={interfaceCopy('查找当前列表')}
         placeholder={interfaceCopy('搜索文件')}
@@ -894,6 +932,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
     <IconButton
       label={interfaceCopy('刷新文件列表')}
       icon={<RefreshCw size={16} />}
+      loading={Boolean(refreshBusy)}
       disabled={busy || loading}
       onClick={() => void refresh()}
     />
@@ -938,7 +977,11 @@ export function FileSystemExplorer<T extends FileSystemItem>({
     </Dropdown>
   );
   const { key: pasteKey, ...pasteCommand } = editCommands(selection).paste;
-  const desktopToolbar = phoneBrowser ? (
+  const mobileHeader =
+    phoneBrowser && chrome && renderMobileHeader?.(search && find, menu([], true), refreshBusy);
+  const desktopToolbar = mobileHeader ? (
+    (path.length > 0 || editingAddress) && directoryAddress
+  ) : phoneBrowser ? (
     <div className="file-system-mobile-browse">
       {(path.length > 0 || editingAddress) && directoryAddress}
       <div className="file-system-mobile-search">
@@ -956,11 +999,29 @@ export function FileSystemExplorer<T extends FileSystemItem>({
           <IconButton
             ref={fullAddress ? undefined : addressEditButton}
             label={interfaceCopy('目录工具')}
-            icon={<SlidersHorizontal size={18} />}
+            aria-busy={refreshBusy || undefined}
+            icon={refreshBusy ? <LoadingLogo size={18} /> : <SlidersHorizontal size={18} />}
           />
         </Dropdown>
       </div>
     </div>
+  ) : catalogHeading ? (
+    <header className="file-system-chrome file-catalog-header">
+      {editingAddress ? directoryAddress : <h1>{label}</h1>}
+      <div className="file-catalog-tools">
+        {ownerTools}
+        {refreshButton}
+        <Dropdown menu={{ items: viewItems }} trigger={['click']}>
+          <IconButton
+            label={interfaceCopy('查看方式')}
+            icon={layout === 'grid' ? <LayoutGrid size={17} /> : <List size={17} />}
+          />
+        </Dropdown>
+        {moreActions}
+      </div>
+      {search && find}
+      {create}
+    </header>
   ) : embedded ? (
     <div className="file-system-chrome is-embedded">
       <div className="file-system-embedded-bar">
@@ -1039,6 +1100,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
       ref={container}
       className={`file-system-explorer${compact ? ' is-compact' : ''}${desktop ? ' is-desktop' : ''}${embedded ? ' is-embedded' : ''}`}
       data-phone-browser={phoneBrowser || undefined}
+      data-mobile-catalog={mobileHeader ? true : undefined}
       onKeyDown={(event) => {
         if (
           chrome &&
@@ -1149,13 +1211,14 @@ export function FileSystemExplorer<T extends FileSystemItem>({
           <ControlButton onClick={() => setSelected([])}>{interfaceCopy('取消选择')}</ControlButton>
         </div>
       )}
-      {error && (
-        <StatusNotice as="p" tone="error" className="file-system-notice" role="alert">
+      {error && !blockingError && !pageFailed && (
+        <StatusNotice
+          tone="warning"
+          placement={children ? 'inline' : 'overlay'}
+          role="alert"
+          actions={retryActions}
+        >
           {error}
-          {errorAction ??
-            (onRefresh && (
-              <ControlButton onClick={() => void refresh()}>{interfaceCopy('重试')}</ControlButton>
-            ))}
         </StatusNotice>
       )}
       {notice && (
@@ -1172,7 +1235,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
             className="file-system-content"
             tabIndex={0}
             aria-label={interfaceCopy('{{v0}}文件区域', { v0: label })}
-            aria-busy={loading || operationsBusy || undefined}
+            aria-busy={loading || refreshBusy || operationsBusy || undefined}
             onClick={(event) => {
               if (!(event.target as HTMLElement).closest('.file-system-entry, .file-system-check'))
                 setSelected([]);
@@ -1304,6 +1367,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
               }
             }}
           >
+            {mobileHeader}
             <div
               hidden={centered || Boolean(error && !items.length)}
               className="file-system-entries"
@@ -1458,6 +1522,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
                           <FileTypeIcon
                             name={item.name}
                             mediaType={item.mediaType}
+                            line={desktop && layout === 'list'}
                             folder={item.folder}
                             size={layout === 'grid' ? 48 : 24}
                           />
@@ -1506,12 +1571,23 @@ export function FileSystemExplorer<T extends FileSystemItem>({
                       {rowActions?.(item)}
                       <Dropdown
                         trigger={['click']}
+                        rootClassName={mobileHeader ? 'mobile-file-actions' : undefined}
                         menu={menu(selected.includes(item.id) ? selection : [item])}
                       >
                         <IconButton
                           className="file-system-entry-menu"
-                          label={interfaceCopy('更多操作')}
-                          icon={<MoreHorizontal size={16} />}
+                          label={
+                            mobileHeader
+                              ? interfaceCopy('{{v0}} 的更多操作', { v0: item.name })
+                              : interfaceCopy('更多操作')
+                          }
+                          icon={
+                            mobileHeader ? (
+                              <img className="mobile-file-symbol" src={moreIcon} alt="" />
+                            ) : (
+                              <MoreHorizontal size={16} />
+                            )
+                          }
                         />
                       </Dropdown>
                     </div>
@@ -1519,11 +1595,36 @@ export function FileSystemExplorer<T extends FileSystemItem>({
                 </Dropdown>
               ))}
             </div>
-            {loading && (
-              <p className="file-system-empty" role="status">
-                {interfaceCopy('正在加载文件…')}
-              </p>
-            )}
+            {blockingError ? (
+              <ContentState
+                layout="fill"
+                tone="error"
+                title={interfaceCopy('文件列表读取失败')}
+                description={error}
+                actions={retryActions}
+              />
+            ) : items.length && (pageFailed || loading) ? (
+              <div className="file-system-append">
+                {pageFailed ? (
+                  <StatusNotice
+                    className="file-system-append-error"
+                    tone="warning"
+                    role="alert"
+                    actions={retryActions}
+                  >
+                    {error}
+                  </StatusNotice>
+                ) : (
+                  <span role="status" aria-label={interfaceCopy('正在加载文件…')}>
+                    <LoadingLogo size={18} />
+                  </span>
+                )}
+              </div>
+            ) : loading ? (
+              <ContentLoadingIsolation>
+                <ContentState layout="fill" busy title={interfaceCopy('正在加载文件…')} />
+              </ContentLoadingIsolation>
+            ) : null}
             {centered
               ? (!term && emptyContent) || (
                   <ContentState
@@ -1534,7 +1635,15 @@ export function FileSystemExplorer<T extends FileSystemItem>({
                         ? interfaceCopy('没有匹配的文件')
                         : (emptyText ?? interfaceCopy('这里还没有文件'))
                     }
-                    actions={emptyActions}
+                    icon={term ? <Search aria-hidden /> : undefined}
+                    actions={
+                      emptyActions ||
+                      (term && (
+                        <ControlButton onClick={closeSearch}>
+                          {interfaceCopy('清除搜索')}
+                        </ControlButton>
+                      ))
+                    }
                   />
                 )
               : empty && (
@@ -1550,7 +1659,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
       )}
       {countVisible || footer ? (
         <footer className="file-system-status">
-          {countVisible ? (
+          {countVisible && (!catalogHeading || selection.length > 0) ? (
             <span>
               {items.length} {interfaceCopy(' 个项目')}
               {selection.length

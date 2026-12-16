@@ -87,3 +87,113 @@ html .agent-home-composer-palette.is-mobile-add {
   font-size: var(--keeco-font-caption);
   line-height: var(--keeco-leading-caption);
 }
+
+.keeco-composer-add-panel {
+  display: grid;
+  gap: 10px;
+  flex: none;
+  min-width: 0;
+  max-height: min(43dvh, 24rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin-inline: calc(-1 * var(--keeco-space-4));
+  margin-bottom: -11px;
+  padding: 14px 18px 23px;
+  border-radius: var(--keeco-space-6);
+  background: var(--keeco-mobile-canvas);
+  color: var(--keeco-mobile-ink);
+}
+
+.keeco-composer-add-sources {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--keeco-space-3);
+}
+
+.keeco-composer-add-panel button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  text-align: start;
+  border: 0;
+  border-radius: var(--keeco-mobile-tile-radius);
+  background: var(--keeco-mobile-paper);
+  font: inherit;
+  font-weight: var(--keeco-weight-medium);
+  color: inherit;
+  cursor: pointer;
+}
+
+.keeco-composer-add-panel .keeco-composer-add-icon {
+  background: transparent;
+  width: var(--keeco-space-8);
+  height: var(--keeco-space-8);
+}
+
+.keeco-composer-add-sources .keeco-composer-add-icon svg {
+  width: 31px;
+  height: 31px;
+}
+
+.keeco-composer-add-modes .keeco-composer-add-icon svg {
+  width: 27px;
+  height: 27px;
+}
+
+.keeco-composer-add-sources button {
+  flex-direction: column;
+  justify-content: center;
+  min-height: 83px;
+  padding: var(--keeco-space-2);
+  gap: var(--keeco-space-2);
+  color: var(--keeco-mobile-body);
+  font-size: var(--keeco-mobile-label);
+  line-height: var(--keeco-leading-body);
+  text-align: center;
+}
+
+.keeco-composer-add-sources .keeco-composer-add-label {
+  flex: none;
+}
+
+.keeco-composer-add-modes {
+  background: var(--keeco-mobile-paper);
+  border-radius: var(--keeco-space-5);
+}
+
+.keeco-composer-add-modes button {
+  gap: var(--keeco-space-3);
+  min-height: 63px;
+  padding: var(--keeco-space-2) var(--keeco-space-4);
+  font-size: var(--keeco-mobile-section);
+}
+
+.keeco-composer-add-panel button[aria-selected='true'],
+.keeco-composer-add-panel button:active:not(:disabled) {
+  background: var(--keeco-mobile-selected);
+  color: var(--keeco-mobile-accent);
+}
+
+.keeco-composer-add-panel button:focus-visible {
+  outline: 2px solid var(--keeco-mobile-accent);
+  outline-offset: -2px;
+}
+
+.keeco-composer-add-panel button:disabled {
+  color: var(--keeco-mobile-secondary);
+  cursor: not-allowed;
+}
+
+.keeco-composer-add-panel button:disabled .keeco-composer-add-icon {
+  opacity: 0.5;
+}
+
+@media (orientation: landscape) {
+  .keeco-composer-add-panel:has(> :nth-child(2)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-block: var(--keeco-space-2);
+  }
+  .keeco-composer-add-modes button {
+    min-height: 48px;
+  }
+}

@@ -1,6 +1,8 @@
+import { ChevronRight, FileText, Folder, ShieldCheck } from 'lucide-react';
+import { PermissionLevels } from './PermissionLevels';
 import { agentPermissionOptions } from './options';
 import './activity.css';
-import { useEffect, useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   useInfiniteQuery,
   useMutation,
@@ -12,7 +14,9 @@ import {
   Button,
   ConfirmActionButton,
   ContentState,
+  ListItemButton,
   LoadFailure,
+  Modal,
   Select
 } from '@keeco/components/basic';
 import { ViewTabs } from '@keeco/components/basic/ViewTabs';
@@ -191,6 +195,7 @@ export default function PermissionActivity(props: ActivitySource) {
   const { user } = useAuth();
   const subject = authSubjectId(user);
   const back = usePermissionBack();
+  const [params] = useSearchParams();
   return (
     <ProPageContainer
       className="permission-activity"
@@ -198,7 +203,7 @@ export default function PermissionActivity(props: ActivitySource) {
       breadcrumbRender={false}
       scrollable
     >
-      <PageHeader back={back} title={copy('权限许可')} />
+      <PageHeader back={back} title={copy(params.get('session') ? '授权记录' : '权限许可')} />
       {subject ? (
         <Activity key={subject} {...props} subject={subject} />
       ) : (
@@ -246,6 +251,7 @@ function Activity({
 }: ActivitySource & { subject: string }) {
   const language = useInterfaceLanguage();
   const mobile = useMobileForm();
+  const location = useLocation();
   const [params, setParams] = useSearchParams();
   const requestedTab = params.get('tab');
   // A conversation link from the composer opens that conversation's records.
@@ -265,7 +271,7 @@ function Activity({
           else next.set(key, value);
         return next;
       },
-      { replace: true }
+      { replace: true, state: location.state }
     );
   const list = useInfiniteQuery({
     queryKey: ['permission-sessions', subject],
@@ -373,18 +379,26 @@ function Activity({
   const tabs = (
     <ViewTabs
       id="permission-activity"
-      appearance="pills"
+      appearance="segmented"
       value={tab}
       onChange={(next) => update({ tab: next })}
       label={copy('视图')}
       items={[
-        { key: 'grants', label: copy('生效中的授权') },
-        { key: 'records', label: copy('记录') }
+        { key: 'records', label: copy('记录') },
+        { key: 'grants', label: copy('生效中的授权') }
       ]}
     />
   );
   return (
-    <>
+    <div className="permission-activity-body">
+      <h2 className="permission-activity-title">
+        <ShieldCheck size={21} aria-hidden />
+        {tab === 'grants'
+          ? copy('生效中的授权')
+          : sessionFilter
+            ? titles.get(sessionFilter) || copy('会话')
+            : copy('全部会话')}
+      </h2>
       {mobile && tabs}
       <ListToolbar
         actions={
@@ -424,39 +438,57 @@ function Activity({
             revokeDocument={(id) => revokeTask.mutateAsync({ id })}
           />
         ) : (
-          <Records
-            sessionFilter={sessionFilter}
-            access={access}
-            titles={titles}
-            operationName={operationName}
-            decisions={decisions}
-            calls={calls}
-            pending={journal.isPending || (!!sessionFilter && operations.isPending)}
-            failed={failed}
-            failure={
-              <>
-                {journal.isError && (
-                  <LoadFailure title={copy('决策记录读取失败')} onRetry={journal.refetch} />
-                )}
-                {operations.isError && (
-                  <LoadFailure title={copy('会话记录读取失败')} onRetry={operations.refetch} />
-                )}
-              </>
-            }
-            more={() =>
-              Promise.all(
-                [
-                  journal.hasNextPage && journal.fetchNextPage(),
-                  operations.hasNextPage && operations.fetchNextPage()
-                ].filter(Boolean)
-              )
-            }
-            hasMore={journal.hasNextPage || operations.hasNextPage}
-            loadingMore={journal.isFetchingNextPage || operations.isFetchingNextPage}
-          />
+          <>
+            {currentGrants.documents.length > 0 && (
+              <ListItemButton
+                className="permission-activity-row"
+                variant="cell"
+                onClick={() => update({ tab: 'grants' })}
+              >
+                <span className="permission-activity-link">
+                  <FileText size={17} aria-hidden />
+                  <span>{copy('文档任务授权')}</span>
+                  <small>{copy('查看有效授权')}</small>
+                  <ChevronRight size={16} aria-hidden />
+                </span>
+              </ListItemButton>
+            )}
+            <Records
+              key={sessionFilter}
+              sessionFilter={sessionFilter}
+              access={access}
+              titles={titles}
+              operationName={operationName}
+              decisions={decisions}
+              calls={calls}
+              pending={journal.isPending || (!!sessionFilter && operations.isPending)}
+              failed={failed}
+              failure={
+                <>
+                  {journal.isError && (
+                    <LoadFailure title={copy('决策记录读取失败')} onRetry={journal.refetch} />
+                  )}
+                  {operations.isError && (
+                    <LoadFailure title={copy('会话记录读取失败')} onRetry={operations.refetch} />
+                  )}
+                </>
+              }
+              more={() =>
+                Promise.all(
+                  [
+                    journal.hasNextPage && journal.fetchNextPage(),
+                    operations.hasNextPage && operations.fetchNextPage()
+                  ].filter(Boolean)
+                )
+              }
+              hasMore={journal.hasNextPage || operations.hasNextPage}
+              loadingMore={journal.isFetchingNextPage || operations.isFetchingNextPage}
+            />
+            <PermissionLevels canChange compact />
+          </>
         )}
       </div>
-    </>
+    </div>
   );
 }
 
@@ -570,6 +602,7 @@ function Grants({
                     )}
                     {task.operations.length > 1 && (
                       <ConfirmActionButton
+                        confirmationTone="danger"
                         disabled={busy}
                         aria-label={copy('撤销全部授权：{{name}}', { name: task.title })}
                         confirmTitle={copy('撤销「{{name}}」的全部授权？', { name: task.title })}
@@ -608,6 +641,7 @@ function Grants({
                           />
                         }
                       >
+                        <Folder className="permission-item-icon" aria-hidden size={17} />
                         <span className="permission-grant-operation">{operation.label}</span>
                       </ListRow>
                     </li>
@@ -633,6 +667,7 @@ function Grants({
                     />
                   }
                 >
+                  <FileText className="permission-item-icon" aria-hidden size={17} />
                   <span className="permission-grant-copy">
                     <strong>{grant.title}</strong>
                     <small>
@@ -663,6 +698,7 @@ function RevokeGrantButton({
 }) {
   return (
     <ConfirmActionButton
+      confirmationTone="danger"
       disabled={busy}
       aria-label={copy('撤销授权：{{name}}', { name })}
       confirmTitle={copy('撤销「{{name}}」的授权？', { name })}
@@ -719,6 +755,7 @@ function Records({
 }) {
   const language = useInterfaceLanguage();
   const data = access.data;
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const rows = useMemo(() => {
     // Every decision is one row. A conversation call of the same identity adds the label,
     // the human's approval and the result; a usage record names the grant an otherwise
@@ -820,6 +857,7 @@ function Records({
     // Row names follow the interface language as well as the loaded facts.
   }, [data, decisions, calls, sessionFilter, operationName, language]);
   // The reader's own assistant is the same on every row until another one appears.
+  const selected = rows.find((row) => row.id === selectedId);
   const executors = new Set(rows.flatMap((row) => (row.executor ? [row.executor] : [])));
   return (
     <>
@@ -846,7 +884,17 @@ function Records({
               <tr key={row.id}>
                 <td className="permission-records-time">{row.at ? formatDateTime(row.at) : '—'}</td>
                 <td className="permission-records-action">
-                  <span>{row.action}</span>
+                  <Button
+                    type="text"
+                    inline
+                    className="permission-action-detail"
+                    aria-haspopup="dialog"
+                    onClick={() => setSelectedId(row.id)}
+                  >
+                    <Folder className="permission-item-icon" size={17} aria-hidden />
+                    <span>{row.action}</span>
+                    <ChevronRight size={14} aria-hidden />
+                  </Button>
                   {executors.size > 1 && row.executor && <small>{row.executor}</small>}
                 </td>
                 <td data-label={copy('依据')} className="permission-records-basis">
@@ -898,6 +946,65 @@ function Records({
         </table>
       ) : (
         !failed && <ContentState title={copy('暂无记录')} />
+      )}
+      {selected && (
+        <Modal
+          open
+          title={copy('授权决策详情')}
+          onCancel={() => setSelectedId(null)}
+          footer={
+            <Button type="primary" onClick={() => setSelectedId(null)}>
+              {copy('返回记录')}
+            </Button>
+          }
+        >
+          <dl className="permission-record-detail">
+            {selected.executor && (
+              <>
+                <dt>{copy('申请执行者')}</dt>
+                <dd>{selected.executor}</dd>
+              </>
+            )}
+            <dt>{copy('操作')}</dt>
+            <dd>{selected.action}</dd>
+            {selected.at && (
+              <>
+                <dt>{copy('时间')}</dt>
+                <dd>{formatDateTime(selected.at)}</dd>
+              </>
+            )}
+            {selected.conversation && (
+              <>
+                <dt>{copy('会话')}</dt>
+                <dd>
+                  <Link to={sessionPath(selected.conversation)}>
+                    {titles.get(selected.conversation) || copy('会话')}
+                  </Link>
+                </dd>
+              </>
+            )}
+            {selected.basis && (
+              <>
+                <dt>{copy('依据')}</dt>
+                <dd>{[selected.basis, selected.detail].filter(Boolean).join(' · ')}</dd>
+              </>
+            )}
+            {!!selected.decisions.length && (
+              <>
+                <dt>{copy('决定')}</dt>
+                <dd>{selected.decisions.map((step) => copy(step.label)).join(' → ')}</dd>
+              </>
+            )}
+            {selected.outcome && (
+              <>
+                <dt>{copy('结果')}</dt>
+                <dd>
+                  {[selected.outcome.label, selected.outcome.summary].filter(Boolean).join(' · ')}
+                </dd>
+              </>
+            )}
+          </dl>
+        </Modal>
       )}
       {hasMore && (
         <div className="permission-records-more">

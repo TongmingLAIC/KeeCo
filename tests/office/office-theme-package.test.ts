@@ -426,6 +426,87 @@ describe('office theme packages', () => {
     expect(restored.allocatedIds['unmatched']).toBeUndefined();
   });
 
+  it('composes editable evidence and a lead without asking for a theme or slide layout', () => {
+    const title = '两地配送试行结果';
+    const comparison = '东区节省 1,680 元，西区增加 3,400 元';
+    const content = pptxEngine.create(title, '').document;
+    const output = pptxEngine.compose(
+      content,
+      {
+        title,
+        designMode: 'newTheme',
+        replaceExisting: true,
+        slides: [
+          { clientRef: 'intro', title, bullets: ['同一周内的费用变化'] },
+          {
+            clientRef: 'cost',
+            title: comparison,
+            blocks: [
+              { heading: '东区', body: '−1,680 元\n短途配送取消中转。' },
+              { heading: '西区', body: '+3,400 元\n增加了晚班车。' }
+            ]
+          },
+          {
+            clientRef: 'table',
+            title: '两地费用变化',
+            table: {
+              rows: 3,
+              columns: 2,
+              cells: [
+                ['区域', '变化（元）'],
+                ['东区', '−1,680'],
+                ['西区', '+3,400']
+              ]
+            }
+          },
+          {
+            clientRef: 'chart',
+            title: '东区低于预算 1,680 元，西区高于预算 3,400 元',
+            chart: {
+              chartType: 'column',
+              categories: ['东区', '西区'],
+              series: [{ name: '差额', values: [-1680, 3400] }]
+            }
+          },
+          {
+            clientRef: 'context',
+            title: '费用记录的范围',
+            bullets: ['本次仅统计配送费。', '仓储费用另计。']
+          },
+          { clientRef: 'specified', layout: 'quote', title: '原话', bullets: ['访谈记录'] }
+        ]
+      },
+      host
+    );
+    const doc = openDocument(output.document, host);
+    const slides = inspectDocument(doc).slides;
+    expect(slides.map((slide) => slide.layout)).toEqual([
+      'cover',
+      'comparison',
+      'data',
+      'data',
+      'bullets',
+      'quote'
+    ]);
+    expect(slides.flatMap((slide) => slide.elements).some((element) => element.overflow)).toBe(
+      false
+    );
+    expect(slides[0]!.elements[0]!.fontSizePt).toBeGreaterThan(slides[1]!.elements[0]!.fontSizePt!);
+    const sizes = (slide: number) =>
+      doc.model.slides[slide]!.elements[1]!.paragraphs.map(
+        (paragraph) => paragraph.runs[0]!.fontSizePt!
+      );
+    expect(sizes(1)[1]).toBeGreaterThan(sizes(1)[0]!);
+    expect(sizes(4)[0]).toBeGreaterThan(sizes(4)[1]!);
+    const table = displayList(doc.model, slides[2]!.slideId, doc.parts).items.find(
+      (item) => item.table
+    )?.table;
+    expect(table?.rows[1]?.cells[1]?.paragraphs[0]?.align).toBe('right');
+    expect(slides[3]!.elements.some((element) => element.kind === 'chart')).toBe(true);
+    const chartXml = new TextDecoder().decode(doc.parts.get('ppt/charts/chart1.xml'));
+    expect(chartXml).toContain('<c:tickLblPos val="low"/>');
+  });
+
   it('fills chart and table placeholders from a composed data page', () => {
     const opened = openDocument(deckFromTheme(officeThemePackage('briefing'), '封面'), host);
     const cover = opened.model.slides[0]?.slideId;

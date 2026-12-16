@@ -10,15 +10,15 @@ vi.mock('@keeco/plugins/connections/client/LocalPeerConnections', () => ({
     </button>
   )
 }));
-it('opens the shared pairing controls inside My Devices and links enterprise settings separately', () => {
+it('keeps shared pairing controls inside My Devices and opens enterprise settings in Starweave', () => {
   render(
     <MemoryRouter>
       <ProfileDeviceConnections />
     </MemoryRouter>
   );
   expect(screen.getByRole('button', { name: '连接设备' })).toBeTruthy();
-  expect(screen.getByRole('link', { name: 'KeeCo 企业连接' }).getAttribute('href')).toContain(
-    encodeURIComponent('@keeco/plugins/enterprise-link')
+  expect(screen.getByRole('link', { name: '管理企业连接' }).getAttribute('href')).toBe(
+    '/market/plugins?plugin=%40keeco%2Fplugins%2Fstarmap&connections=enterprise'
   );
 });
 

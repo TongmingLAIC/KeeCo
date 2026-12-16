@@ -8,6 +8,7 @@ import {
   listThemePackagesForMode,
   themePackagePalette,
   customThemePalette,
+  platformBrandAccent,
   createThemeCssVars,
   createThemePackageCssVars,
   getCustomThemeHalf,
@@ -27,6 +28,15 @@ const semanticRoles: ThemeSemanticRole[] = [
 ];
 
 describe('admin theme packages', () => {
+  it('keeps the console accent for factory profiles and respects a saved site color', () => {
+    const defaults = { profileKey: 'platform-default', revision: 1, themeColor: '#3264D6' };
+    const initial = { ...defaults, themeColor: '#7C3AED' };
+    expect(platformBrandAccent(defaults, defaults)).toBeUndefined();
+    expect(platformBrandAccent(initial, defaults)).toBeUndefined();
+    expect(platformBrandAccent({ ...initial, revision: 2 }, defaults)).toBe(initial.themeColor);
+    expect(platformBrandAccent({ ...initial, themeColor: '#123456' }, defaults)).toBe('#123456');
+  });
+
   it('defaults to the black theme with readable solid controls in both modes', () => {
     expect(defaultThemePackageId).toBe('black');
     expect(defaultThemePalette.primary).toBe('#171717');

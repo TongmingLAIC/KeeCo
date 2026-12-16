@@ -79,7 +79,7 @@ export async function prepareMountedPublishedApiAdmission(options: {
   let receipt: Promise<void> | null = null;
   const intervalMs = Math.max(250, Math.floor(options.leaseTtlMs / 3));
   const healthy = () => {
-    const rows = options.composition.snapshot();
+    const rows = options.composition.snapshot('publication');
     return (
       rows.length === options.mountedEntries.length &&
       rows.every((row, index) => {

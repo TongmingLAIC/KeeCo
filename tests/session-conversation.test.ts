@@ -286,26 +286,13 @@ describe('native plan, decision and delivery lifecycle semantics', () => {
       'decision.recorded',
       {
         decision: {
-          providerKind: 'automatic',
-          point: 'agent.failure.recover',
+          providerKind: 'llm',
+          point: 'tool.execution.admit',
           status: 'applied',
-          choice: 'retry'
+          choice: 'allow'
         }
       },
-      { kind: 'decision', title: '失败恢复', status: 'succeeded' }
-    ],
-    [
-      'notice',
-      'decision.requested',
-      {
-        decision: {
-          providerKind: 'human',
-          point: 'agent.failure.recover',
-          status: 'answered',
-          choice: 'retry'
-        }
-      },
-      { status: 'waiting', role: 'result' }
+      { kind: 'decision', title: '执行决策', status: 'succeeded', visibility: 'trajectory' }
     ],
     ['delivery', 'delivery.drafted', { status: 'draft' }, { status: 'waiting', role: 'result' }],
     ['delivery', 'delivery.approved', { status: 'approved' }, { status: 'pending' }],

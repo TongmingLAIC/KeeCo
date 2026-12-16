@@ -1,3 +1,6 @@
+export * from './strategy-decisions.js';
+export * from './read-source-decision.js';
+export * from './jev-model.js';
 /**
  * Harness bridges: the seam between KeeCo's execution plane and the unified
  * DSH host. Business semantics — authorization bindings,

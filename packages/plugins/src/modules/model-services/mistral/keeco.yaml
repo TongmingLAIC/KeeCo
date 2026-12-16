@@ -3,7 +3,7 @@ kind: Model
 metadata:
   namespace: keeco
   name: mistral
-  version: 0.1.0
+  version: 0.2.0
   title: 'Mistral AI'
 spec:
   credentials:
@@ -25,6 +25,7 @@ spec:
           protocol: openai.chat
           operations: { model.language.generate: 1.0.0 }
           discovery: { mode: list, protocol: openai.models }
+          adapter: { module: chat.js, protocol: mistral.chat, path: /chat/completions, stream: sse }
           setup:
             order: 17
             suggestedModel: 'mistral-small-latest'
@@ -63,3 +64,368 @@ spec:
           operations: { model.language.generate: 1.0.0 }
           discovery: { mode: list, protocol: openai.models }
           setup: { order: 19, suggestedModel: 'codestral-latest' }
+    embeddings:
+      routes:
+        text:
+          endpoint: mistral
+          protocol: openai.embeddings
+          operations: { model.embed: 1.0.0 }
+          discovery: { mode: manual }
+    audio:
+      routes:
+        transcribe:
+          endpoint: mistral
+          protocol: openai.audio.transcriptions
+          operations: { model.audio.transcribe: 1.0.0 }
+          discovery: { mode: manual }
+        synthesize:
+          endpoint: mistral
+          protocol: openai.audio.speech
+          operations: { model.audio.synthesize: 1.0.0 }
+          discovery: { mode: manual }
+          adapter: { module: audio.js, protocol: mistral.speech, path: /audio/speech }
+        asr:
+          endpoint: mistral
+          protocol: dashscope.asr.realtime
+          operations: { model.audio.transcribe.realtime: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            module: audio.js
+            protocol: mistral.asr
+            path: /audio/transcriptions/realtime
+            modelQuery: model
+    realtime:
+      routes:
+        live-speech:
+          endpoint: mistral
+          protocol: model.realtime
+          operations: { model.realtime.stream: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            module: audio.js
+            protocol: mistral.tts
+            path: /audio/speech/realtime
+            modelQuery: model
+    extension:
+      routes:
+        mistral-operations:
+          endpoint: mistral
+          protocol: model.extension
+          operations:
+            model.code.fim: 1.0.0
+            model.document.ocr: 1.0.0
+            model.text.moderate: 1.0.0
+            model.chat.moderate: 1.0.0
+            model.text.classify: 1.0.0
+            model.chat.classify: 1.0.0
+          discovery:
+            mode: manual
+          adapter:
+            module: operations.js
+            protocol: mistral.operations
+            path: /fim/completions
+          operationSchemas:
+            model.code.fim:
+              description: 填补前后文之间缺失的代码。
+              path: /fim/completions
+              input:
+                type: object
+                required:
+                  - prompt
+                additionalProperties: false
+                properties:
+                  prompt:
+                    type: string
+                    minLength: 1
+                    maxLength: 524288
+                  suffix:
+                    type: string
+                    minLength: 0
+                    maxLength: 524288
+                  max_tokens:
+                    type: integer
+                    minimum: 1
+                    maximum: 65536
+                  temperature:
+                    type: number
+                    minimum: 0
+                    maximum: 1.5
+              output:
+                type: object
+                required:
+                  - text
+                additionalProperties: false
+                properties:
+                  text:
+                    type: string
+                    minLength: 0
+                    maxLength: 1048576
+            model.document.ocr:
+              description: 从 PDF 或图片提取各页 Markdown，接受 HTTPS 或 data URL。
+              path: /ocr
+              input:
+                type: object
+                required:
+                  - kind
+                  - url
+                additionalProperties: false
+                properties:
+                  kind:
+                    type: string
+                    enum:
+                      - document
+                      - image
+                  url:
+                    type: string
+                    minLength: 1
+                    maxLength: 12582912
+                  pages:
+                    type: array
+                    items:
+                      type: integer
+                      minimum: 0
+                      maximum: 99999
+                    minItems: 1
+                    maxItems: 512
+              output:
+                type: object
+                required:
+                  - pages
+                additionalProperties: false
+                properties:
+                  pages:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                        - index
+                        - markdown
+                      additionalProperties: false
+                      properties:
+                        index:
+                          type: integer
+                          minimum: 0
+                          maximum: 99999
+                        markdown:
+                          type: string
+                          minLength: 0
+                          maxLength: 8388608
+                    minItems: 1
+                    maxItems: 10000
+            model.text.moderate:
+              description: 检测文本内容，按类别返回判定和得分。
+              path: /moderations
+              input:
+                type: object
+                required:
+                  - text
+                additionalProperties: false
+                properties:
+                  text:
+                    type: string
+                    minLength: 1
+                    maxLength: 524288
+              output:
+                type: object
+                required:
+                  - categories
+                additionalProperties: false
+                properties:
+                  categories:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                        - name
+                        - flagged
+                        - score
+                      additionalProperties: false
+                      properties:
+                        name:
+                          type: string
+                          minLength: 1
+                          maxLength: 256
+                        flagged:
+                          type: boolean
+                        score:
+                          type: number
+                    minItems: 1
+                    maxItems: 256
+            model.chat.moderate:
+              description: 按对话上下文进行内容检测。
+              path: /chat/moderations
+              input:
+                type: object
+                required:
+                  - messages
+                additionalProperties: false
+                properties:
+                  messages:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                        - role
+                        - content
+                      additionalProperties: false
+                      properties:
+                        role:
+                          type: string
+                          enum:
+                            - user
+                            - assistant
+                            - system
+                        content:
+                          type: string
+                          minLength: 1
+                          maxLength: 524288
+                    minItems: 1
+                    maxItems: 128
+              output:
+                type: object
+                required:
+                  - categories
+                additionalProperties: false
+                properties:
+                  categories:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                        - name
+                        - flagged
+                        - score
+                      additionalProperties: false
+                      properties:
+                        name:
+                          type: string
+                          minLength: 1
+                          maxLength: 256
+                        flagged:
+                          type: boolean
+                        score:
+                          type: number
+                    minItems: 1
+                    maxItems: 256
+            model.text.classify:
+              description: 使用已部署的分类器对文本评分。
+              path: /classifications
+              input:
+                type: object
+                required:
+                  - text
+                additionalProperties: false
+                properties:
+                  text:
+                    type: string
+                    minLength: 1
+                    maxLength: 524288
+              output:
+                type: object
+                required:
+                  - scores
+                additionalProperties: false
+                properties:
+                  scores:
+                    type: array
+                    items:
+                      type: array
+                      items:
+                        type: number
+                      minItems: 1
+                      maxItems: 4096
+                    minItems: 1
+                    maxItems: 256
+            model.chat.classify:
+              description: 使用已部署的分类器对对话评分。
+              path: /chat/classifications
+              input:
+                type: object
+                required:
+                  - messages
+                additionalProperties: false
+                properties:
+                  messages:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                        - role
+                        - content
+                      additionalProperties: false
+                      properties:
+                        role:
+                          type: string
+                          enum:
+                            - user
+                            - assistant
+                            - system
+                        content:
+                          type: string
+                          minLength: 1
+                          maxLength: 524288
+                    minItems: 1
+                    maxItems: 128
+              output:
+                type: object
+                required:
+                  - scores
+                additionalProperties: false
+                properties:
+                  scores:
+                    type: array
+                    items:
+                      type: array
+                      items:
+                        type: number
+                      minItems: 1
+                      maxItems: 4096
+                    minItems: 1
+                    maxItems: 256
+        codestral-operations:
+          endpoint: codestral
+          protocol: model.extension
+          operations:
+            model.code.fim: 1.0.0
+          discovery:
+            mode: manual
+          adapter:
+            module: operations.js
+            protocol: mistral.operations
+            path: /fim/completions
+          operationSchemas:
+            model.code.fim:
+              description: 填补前后文之间缺失的代码。
+              path: /fim/completions
+              input:
+                type: object
+                required:
+                  - prompt
+                additionalProperties: false
+                properties:
+                  prompt:
+                    type: string
+                    minLength: 1
+                    maxLength: 524288
+                  suffix:
+                    type: string
+                    minLength: 0
+                    maxLength: 524288
+                  max_tokens:
+                    type: integer
+                    minimum: 1
+                    maximum: 65536
+                  temperature:
+                    type: number
+                    minimum: 0
+                    maximum: 1.5
+              output:
+                type: object
+                required:
+                  - text
+                additionalProperties: false
+                properties:
+                  text:
+                    type: string
+                    minLength: 0
+                    maxLength: 1048576

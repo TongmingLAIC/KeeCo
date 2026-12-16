@@ -7,10 +7,16 @@ import { newEntityId } from '@keeco/ids';
 import { guardSpeechStream } from '@keeco/asr/portable';
 import type { QuotaGuard } from '@keeco/quota';
 import type { TraceSink, GatewayTraceRecord } from '@keeco/model-gateway';
+import {
+  connectionModelServiceRoute,
+  modelServiceBinding
+} from '@keeco/contracts/omniroute/model-service-setup';
+import { dialModelRealtime, openAdapterSpeech } from './model-realtime-socket.js';
 import { AsrError, dialAliyunDashScopeAt, type AsrStreamClient } from '@keeco/asr';
 import {
   resolveAuthorizedModel,
   readModelContentPolicy,
+  type ModelRealtimeDial,
   type ModelCatalogStore,
   type ModelAccessPolicy,
   type ModelPrincipal,
@@ -83,6 +89,7 @@ export class CatalogSpeechModels implements SpeechModelResources {
       policy: ModelAccessPolicy;
       credentials: ProviderCredentialResolver;
       dial?: typeof dialAliyunDashScopeAt;
+      realtimeDial?: ModelRealtimeDial;
       quotaGuard?: Pick<QuotaGuard, 'enforceRequest'>;
       traceSink?: TraceSink;
       usageMeter?: UsageMeter | null;
@@ -173,6 +180,7 @@ export class CatalogSpeechModels implements SpeechModelResources {
         windowMs: 60000
       });
     }
+    const registered = connectionModelServiceRoute(binding.provider, REALTIME_ASR_PROTOCOL);
     const endpoint = new URL(binding.provider.baseUrl);
     if (endpoint.protocol !== 'https:' && endpoint.protocol !== 'wss:') throw unavailable();
     if (endpoint.username || endpoint.password || endpoint.search || endpoint.hash)
@@ -182,13 +190,18 @@ export class CatalogSpeechModels implements SpeechModelResources {
     // The capture contract is 16 kHz; an 8 kHz-only model must not be advertised as compatible.
     if (/8k/i.test(binding.route.upstreamModelId))
       throw new AsrError('asr_invalid', '当前转写输入为 16kHz，请选择兼容的实时模型。');
-    const validate = async () => {
+    const checkPolicy = async (frameBytes = 0) => {
       await checkBinding();
-      if ((await readModelContentPolicy(store, binding.model.tenantId)).dlpEnabled)
+      const rules = await readModelContentPolicy(store, binding.model.tenantId);
+      if (rules.dlpEnabled || (registered?.adapter && rules.wafEnabled))
         throw new AsrError(
           'asr_invalid',
           '此转写资源启用了内容检查，实时音频暂不支持该检查，已停止向模型发送。'
         );
+      if (rules.maxBodyBytes && frameBytes > rules.maxBodyBytes) throw unavailable();
+    };
+    const validate = async () => {
+      await checkPolicy();
       const [model, route, provider] = await Promise.all([
         store.getModel(binding.model.tenantId, binding.model.id),
         store.getRoute(binding.model.tenantId, binding.route.id),
@@ -208,6 +221,8 @@ export class CatalogSpeechModels implements SpeechModelResources {
         provider.status !== 'active' ||
         provider.ownerUserId !== binding.provider.ownerUserId ||
         provider.credentialRef !== binding.provider.credentialRef ||
+        (provider.modelService && modelServiceBinding(provider)?.state !== 'registered') ||
+        provider.modelService?.digest !== binding.provider.modelService?.digest ||
         provider.baseUrl !== binding.provider.baseUrl
       )
         throw unavailable();
@@ -309,9 +324,24 @@ export class CatalogSpeechModels implements SpeechModelResources {
       return await guardSpeechStream(
         async () => {
           await usage.prepare();
-          const client = await (this.deps.dial ?? dialAliyunDashScopeAt)(
-            { apiKey: credentials.resolve(binding.provider), model: binding.route.upstreamModelId },
-            endpoint.href
+          const client = await (
+            registered?.adapter
+              ? openAdapterSpeech({
+                  actor,
+                  binding,
+                  store,
+                  policy,
+                  credentials,
+                  authorize: checkPolicy,
+                  dial: this.deps.realtimeDial ?? dialModelRealtime
+                })
+              : (this.deps.dial ?? dialAliyunDashScopeAt)(
+                  {
+                    apiKey: credentials.resolve(binding.provider),
+                    model: binding.route.upstreamModelId
+                  },
+                  endpoint.href
+                )
           ).catch(() => {
             throw new AsrError('asr_upstream_unavailable', '语音识别上游连接失败。');
           });

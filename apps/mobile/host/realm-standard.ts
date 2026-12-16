@@ -301,10 +301,18 @@ export function installRealmStandardFacilities(
     fetch?: unknown;
     FormData?: unknown;
     Response?: unknown;
+    performance?: { now(): number };
     structuredClone?: unknown;
     AbortController?: unknown;
     ReadableStream?: unknown;
   };
+  if (typeof realm.performance?.now !== 'function') {
+    const origin = Date.now();
+    let elapsed = 0;
+    realm.performance = {
+      now: () => (elapsed = Math.max(elapsed, Date.now() - origin))
+    };
+  }
   realm.setTimeout = (handler: unknown, delay: unknown, ...args: unknown[]) =>
     schedule('timeout', handler as (...args: unknown[]) => void, delay, args);
   realm.clearTimeout = (handle: unknown) => {
@@ -863,7 +871,7 @@ export function installRealmStandardFacilities(
     const stream = new RealmReadableStream({
       pull: (controller) => {
         if (!jobs.has(jobId)) return;
-        facilities.http.read(jobId);
+        // iOS may deliver a buffered chunk or EOF synchronously inside read().
         job.read = {
           resolve: (outcome) => {
             if (outcome.done) {
@@ -880,6 +888,7 @@ export function installRealmStandardFacilities(
             controller.error(error);
           }
         };
+        facilities.http.read(jobId);
       },
       cancel: () => {
         if (jobs.delete(jobId)) facilities.http.cancel(jobId);

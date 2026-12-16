@@ -1,3 +1,5 @@
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 export { AgendaSourceStatus } from './source-status';
@@ -190,6 +192,7 @@ export function MeetingAgendaProjectSurface() {
 }
 /** Entry point only: project identity is allocated and authorized by the native service. */
 export function MeetingAgendaSurface() {
+  const mobile = useMobileForm();
   const { user } = useAuth();
   const unavailable = useAgendaUnavailable();
   const search = new URLSearchParams(useLocation().search);
@@ -206,7 +209,8 @@ export function MeetingAgendaSurface() {
       const capability = await apiGet<{ meetingSession: boolean }>(
         '/api/v1/meeting-agenda/capability'
       );
-      if (capability.meetingSession === false) {
+      if (!current) return;
+      if (mobile || capability.meetingSession === false) {
         if (current) setEntry({ subject, projectId: null });
         return;
       }
@@ -223,7 +227,7 @@ export function MeetingAgendaSurface() {
     return () => {
       current = false;
     };
-  }, [subject, attempt, unavailable]);
+  }, [subject, attempt, unavailable, mobile]);
   if (unavailable)
     return (
       <StatusNotice as="p" tone="warning" role="status">
@@ -269,7 +273,7 @@ export function MeetingAgendaSurface() {
 
 /** The plugin chooses its project contribution by authoritative ID, never by display name. */
 export function useMeetingAgendaProject(projectId: string | null, subjectId?: string) {
-  const unavailable = useAgendaUnavailable();
+  const unavailable = useAgendaUnavailable() || hostCapability('mobileRuntime');
   const [binding, setBinding] = useState<{ subjectId: string; projectId: string }>();
   const [revision, setRevision] = useState(0);
   useEffect(() => {
@@ -334,10 +338,13 @@ export function MeetingAgendaNavigation() {
     let active = true;
     void Promise.all([
       apiGet<{ available: boolean }>('/api/v1/meeting-agenda/capability'),
-      apiGet<{ projectId: string | null }>('/api/v1/meeting-agenda/project')
+      hostCapability('mobileRuntime')
+        ? null
+        : apiGet<{ projectId: string | null }>('/api/v1/meeting-agenda/project')
     ])
       .then(([result, binding]) => {
-        if (active) setAvailableFor(result.available && !binding.projectId ? subjectId : undefined);
+        if (active)
+          setAvailableFor(result.available && !binding?.projectId ? subjectId : undefined);
       })
       .catch(() => {
         if (active) setAvailableFor(undefined);

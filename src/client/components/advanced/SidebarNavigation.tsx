@@ -46,7 +46,7 @@ export const SidebarNavigation = forwardRef<
 export const SidebarLink = forwardRef<
   HTMLAnchorElement,
   LinkProps & {
-    kind?: 'entry' | 'shortcut' | 'create' | 'menu' | 'icon' | 'rail';
+    kind?: 'entry' | 'mobile' | 'shortcut' | 'create' | 'menu' | 'icon' | 'rail';
     nested?: boolean;
   }
 >(function SidebarLink({ kind = 'entry', nested, className, ...props }, ref) {
@@ -112,6 +112,7 @@ export function SidebarItemButton({
 }: ButtonProps & { kind: 'disclosure' | 'pagination' }) {
   return (
     <Button
+      type="text"
       {...props}
       className={['keeco-sidebar-item-button', `keeco-sidebar-item-button--${kind}`, className]
         .filter(Boolean)

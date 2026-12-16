@@ -24,6 +24,7 @@ import { officePlatform } from './platform.js';
 import { OoxmlPackage } from './ooxml-package.js';
 import { tableStyleResolver, type TableStyleRule } from './xlsx-table-style.js';
 import { calculateSheetCells, displaySheetValue, type CalculatedCell } from './xlsx-calculation.js';
+import { draftLayout, draftStyles, draftTheme, draftWorksheet } from './xlsx-draft.js';
 import {
   namedCellStyleIndex,
   parseXlsxStylePatch,
@@ -2559,7 +2560,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
   const summaryRightFlag = outlineProperties ? attr(outlineProperties, 'summaryRight') : undefined;
   const outlineSummaryRight =
     summaryRightFlag === undefined ? undefined : ['1', 'true'].includes(summaryRightFlag);
-  const fitWidth = Number(attr(child(root, 'pageSetup') ?? root, 'fitToWidth'));
+  const fitWidth = Number(attr(child(root, 'pageSetup') ?? root, 'fitToWidth') ?? 1);
   const fitHeight = Number(attr(child(root, 'pageSetup') ?? root, 'fitToHeight'));
   const pageFit =
     ['1', 'true'].includes(fitToPage ?? '') &&
@@ -10673,7 +10674,12 @@ function copyXlsxThemeParts(document: Uint8Array, themeBytes: Uint8Array): Uint8
       );
   }
   if (!themePack.has('xl/theme/theme1.xml')) return next;
-  const pack = new OoxmlPackage(next);
+  return attachXlsxTheme(next, themePack.part('xl/theme/theme1.xml'));
+}
+
+function attachXlsxTheme(document: Uint8Array, theme: Uint8Array): Uint8Array {
+  const encoder = new TextEncoder();
+  const pack = new OoxmlPackage(document);
   const types = new TextDecoder().decode(pack.part('[Content_Types].xml'));
   const rels = new TextDecoder().decode(pack.part('xl/_rels/workbook.xml.rels'));
   const override = types.includes('/xl/theme/theme1.xml')
@@ -10683,7 +10689,7 @@ function copyXlsxThemeParts(document: Uint8Array, themeBytes: Uint8Array): Uint8
     ? ''
     : '<Relationship Id="rIdTheme" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme/theme1.xml"/>';
   return pack.replaceParts({
-    'xl/theme/theme1.xml': themePack.part('xl/theme/theme1.xml'),
+    'xl/theme/theme1.xml': theme,
     '[Content_Types].xml': encoder.encode(types.replace('</Types>', `${override}</Types>`)),
     'xl/_rels/workbook.xml.rels': encoder.encode(
       rels.replace('</Relationships>', `${relationship}</Relationships>`)
@@ -12962,6 +12968,106 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
   }
 };
 
+function layoutDraftSheet(
+  source: Uint8Array,
+  parsed: ParsedSheet,
+  calculated: Map<string, CalculatedCell>,
+  commands: CellEdit[],
+  tables: RangeBounds[]
+) {
+  const root = parseXml(source);
+  const data = child(root, 'sheetData');
+  if (!data || parsed.protected || parsed.mergedCells.some((range) => !range.startsWith('A1:')))
+    return source;
+  const { container, ranges } = columnRanges(root);
+  const fixed = new Map<number, number>();
+  const existing = new Set<number>();
+  for (const { min, max, element } of ranges)
+    for (let column = min; column <= max; column++) {
+      existing.add(column);
+      if (attr(element, 'bestFit') !== '1' || attr(element, 'customWidth') === '1')
+        fixed.set(column, Number(attr(element, 'width') ?? 16));
+    }
+  const { widths, heights, formats, freeze, blanks, names, printWidth } = draftLayout(
+    parsed.cells,
+    calculated,
+    fixed,
+    (cell) => tables.some((area) => inInputArea(cell, area))
+  );
+  const encoder = new TextEncoder();
+  const patches: { start: number; end: number; bytes: Uint8Array }[] = [];
+  const patch = (element: XmlElement, changes: Record<string, string>, remove: string[] = []) =>
+    patches.push({
+      start: element.start,
+      end: element.openEnd,
+      bytes: encoder.encode(openMarkupWithout(element, remove, changes))
+    });
+  const defaults = child(root, 'sheetFormatPr');
+  if (attr(defaults ?? root, 'defaultColWidth') === '16') {
+    const columns = ranges.map(({ min, max, element }) => ({
+      min,
+      xml: columnMarkup(
+        element,
+        min === max && widths.has(min) && !fixed.has(min) ? { width: String(widths.get(min)) } : {}
+      )
+    }));
+    for (const [column, width] of widths)
+      if (!existing.has(column))
+        columns.push({
+          min: column,
+          xml: `<col min="${column}" max="${column}" width="${width}" bestFit="1"/>`
+        });
+    if (columns.length)
+      patches.push({
+        start: container?.start ?? data.start,
+        end: container?.end ?? data.start,
+        bytes: encoder.encode(
+          '<cols>' +
+            columns
+              .sort((a, b) => a.min - b.min)
+              .map((item) => item.xml)
+              .join('') +
+            '</cols>'
+        )
+      });
+  }
+  let printHeight = parsed.rowCount * 23;
+  for (const row of directChildren(data, SHEET, 'row')) {
+    const index = Number(attr(row, 'r'));
+    const height = heights.get(index);
+    printHeight += (attr(row, 'customHeight') ? Number(attr(row, 'ht')) : (height ?? 23)) - 23;
+    if (height && !attr(row, 'customHeight') && attr(defaults ?? root, 'defaultRowHeight') === '23')
+      patch(row, { ht: String(height), ...(height > 23 ? { customHeight: '1' } : {}) });
+    for (const cell of directChildren(row, SHEET, 'c')) {
+      const ref = attr(cell, 'r') ?? '';
+      let style = formats.get(ref);
+      if (
+        !tables.length &&
+        style === undefined &&
+        !attr(cell, 's') &&
+        names.has(cellPosition(ref)?.column ?? 0)
+      )
+        style = blanks.get(index);
+      if (style === 0) patch(cell, {}, ['s']);
+      else if (style !== undefined) patch(cell, { s: String(style) });
+    }
+  }
+  const setup = child(root, 'pageSetup');
+  // Excel defaults fitToWidth to one. User page-fit commands always set it explicitly.
+  if (setup && parsed.pageFit && !attr(setup, 'fitToWidth') && names.size) {
+    const orientation = parsed.pageOrientation ?? (printWidth <= 110 ? 'portrait' : 'landscape');
+    const compact = parsed.rowCount <= 26 && printHeight < (orientation === 'portrait' ? 780 : 595);
+    patch(setup, { orientation, fitToHeight: compact ? '1' : '0' });
+  }
+  const styled = applyBytePatches(source, patches);
+  return freeze &&
+    !parsed.frozenRows &&
+    !parsed.frozenColumns &&
+    !commands.some((cmd) => cmd.type === 'freezePanes')
+    ? patchFrozenPanes(styled, freeze, widths.size >= 8 ? 1 : 0)
+    : styled;
+}
+
 export class XlsxFormatEngine {
   capabilities(): Record<string, unknown> {
     return {
@@ -13474,7 +13580,8 @@ export class XlsxFormatEngine {
     };
   }
 
-  create(title: string, theme = '', variant = ''): XlsxResult {
+  create(title: string, theme = '', variant = '', sheetDraft?: string): XlsxResult {
+    const draft = !theme && sheetDraft && /^[a-f0-9]{64}$/.test(sheetDraft) ? sheetDraft : '';
     const name = title.trim() || '未命名工作簿';
     if (!validCellText(name))
       throw new OfficeError('operationInvalid', 'Spreadsheet title contains invalid XML text.');
@@ -13496,7 +13603,9 @@ export class XlsxFormatEngine {
         '</Relationships>',
       'docProps/core.xml':
         `<cp:coreProperties xmlns:cp="${CORE_PROPERTIES}" xmlns:dc="${DC}">` +
-        `<dc:title>${escapeXmlText(name)}</dc:title></cp:coreProperties>`,
+        `<dc:title>${escapeXmlText(name)}</dc:title>` +
+        (draft ? `<dc:identifier>${draft}</dc:identifier>` : '') +
+        '</cp:coreProperties>',
       'xl/workbook.xml':
         `<workbook xmlns="${SHEET}" xmlns:r="${REL}">` +
         '<sheets><sheet name="数据" sheetId="1" r:id="rId1"/></sheets></workbook>',
@@ -13519,9 +13628,14 @@ export class XlsxFormatEngine {
         '<cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs>' +
         '</styleSheet>'
     };
+    if (draft) {
+      parts['xl/worksheets/sheet1.xml'] = draftWorksheet(escapeXmlText(name));
+      parts['xl/styles.xml'] = draftStyles;
+    }
     let document = zipFromParts(
       Object.fromEntries(Object.entries(parts).map(([part, xml]) => [part, encoder.encode(xml)]))
     );
+    if (draft) document = attachXlsxTheme(document, encoder.encode(draftTheme));
     if (isOfficeThemeId(theme)) {
       const styles = officePlatform().style?.('xlsx', theme);
       if (!styles)
@@ -13545,8 +13659,14 @@ export class XlsxFormatEngine {
     return { document, metadata: { kind: 'xlsx', title: name, state: 'created' } };
   }
 
-  apply(content: Uint8Array, rawCommands: unknown): XlsxResult {
+  apply(content: Uint8Array, rawCommands: unknown, sheetDraft?: string): XlsxResult {
     const commands = parseCellEdits(rawCommands);
+    const initial = sheetDraft ? new OoxmlPackage(content) : undefined;
+    const draft =
+      initial?.has('docProps/core.xml') &&
+      new TextDecoder()
+        .decode(initial.part('docProps/core.xml'))
+        .includes(`<dc:identifier>${sheetDraft}</dc:identifier>`);
     let updated = content;
     let recalculate = false;
     for (const command of commands) {
@@ -13808,7 +13928,9 @@ export class XlsxFormatEngine {
             identity.part
           );
           const worksheet = new TextEncoder().encode(
-            `<worksheet xmlns="${SHEET}"><sheetFormatPr defaultColWidth="8.54" defaultRowHeight="16.8" customHeight="1"/><sheetData/></worksheet>`
+            draft
+              ? draftWorksheet()
+              : `<worksheet xmlns="${SHEET}"><sheetFormatPr defaultColWidth="8.54" defaultRowHeight="16.8" customHeight="1"/><sheetData/></worksheet>`
           );
           updated = archive.replaceParts({
             'xl/workbook.xml': appendWorkbookSheet(
@@ -14003,6 +14125,7 @@ export class XlsxFormatEngine {
         continue;
       } else if (command.type === 'setTable') {
         updated = placeExcelTable(archive, entry, parsed, command);
+        if (draft) recalculate = true;
         continue;
       } else if (command.type === 'deleteChart') {
         updated = deleteExcelChart(archive, entry, command.chartId);
@@ -14469,7 +14592,24 @@ export class XlsxFormatEngine {
         const parsed = sheetData(archive, sheet, strings);
         const formulaCells = parsed.cells.filter((cell) => cell.formula);
         const calculated = calculatedSheetValues(parsed, formulaCells);
-        const refreshed = refreshFormulaCaches(source, calculated);
+        let refreshed = refreshFormulaCaches(source, calculated);
+        if (draft) {
+          const edits = commands.filter((cmd) => 'sheetId' in cmd && cmd.sheetId === sheet.id);
+          if (
+            edits.some((cmd) =>
+              ['setRangeValues', 'setTableCell', 'setCellFormula', 'setTable'].includes(cmd.type)
+            )
+          )
+            refreshed = layoutDraftSheet(
+              refreshed,
+              parsed,
+              calculated,
+              edits,
+              worksheetTableRanges(archive, sheet.part)
+                .map(rangeBounds)
+                .filter((bounds) => bounds !== null)
+            );
+        }
         if (refreshed !== source) replacements[sheet.part] = refreshed;
         refreshedSheets.push({ name: sheet.name, parsed, calculated });
       }

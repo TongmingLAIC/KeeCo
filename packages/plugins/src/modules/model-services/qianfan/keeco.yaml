@@ -3,7 +3,7 @@ kind: Model
 metadata:
   namespace: keeco
   name: qianfan
-  version: 0.1.0
+  version: 0.2.0
   title: '百度千帆'
   i18n: { en-US: { title: Baidu Qianfan } }
 spec:
@@ -15,6 +15,21 @@ spec:
       i18n: { en-US: { title: Baidu Qianfan } }
       baseUrl: https://qianfan.baidubce.com/v2
       credentialOptions: [api-key]
+    video:
+      title: 千帆视频
+      baseUrl: https://qianfan.baidubce.com/beta
+      credentialOptions:
+        - api-key
+    speech:
+      title: 千帆语音识别
+      baseUrl: https://aip.baidubce.com/rest/2.0/speech/publiccloudspeech/v1
+      credentialOptions:
+        - api-key
+    tts:
+      title: 千帆短文本语音合成
+      baseUrl: https://tsn.baidu.com
+      credentialOptions:
+        - api-key
   services:
     language:
       routes:
@@ -28,3 +43,113 @@ spec:
             suggestedModel: 'ernie-5.1'
             models:
               - { id: ernie-x1.1, contextLength: 64000 }
+        responses:
+          endpoint: qianfan
+          protocol: openai.responses
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: manual }
+    embeddings:
+      routes:
+        embeddings:
+          endpoint: qianfan
+          protocol: openai.embeddings
+          operations: { model.embed: 1.0.0 }
+          discovery: { mode: manual }
+    rerank:
+      routes:
+        rerank:
+          endpoint: qianfan
+          protocol: cohere.rerank
+          operations: { model.rerank: 1.0.0 }
+          discovery: { mode: manual }
+    image:
+      routes:
+        generate:
+          endpoint: qianfan
+          protocol: openai.images.generations
+          operations: { model.image.generate: 1.0.0 }
+          discovery: { mode: manual }
+        edit:
+          endpoint: qianfan
+          protocol: openai.images.edits
+          operations: { model.image.edit: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: qianfan.edit
+            module: adapter.js
+            path: /images/edits
+        variation:
+          endpoint: qianfan
+          protocol: openai.images.variations
+          operations: { model.image.variation: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: qianfan.variation
+            module: adapter.js
+            path: /images/edits
+    video:
+      routes:
+        video:
+          endpoint: video
+          protocol: video.generations
+          operations: { model.video.generate: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: qianfan.video
+            module: video.js
+            path: /video/generations/qianfan-video
+            video:
+              statusPath: /video/generations/qianfan-video
+              statusQuery: task_id
+    extension:
+      routes:
+        transcribe:
+          endpoint: speech
+          protocol: model.extension
+          operations: { model.qianfan.asr: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: qianfan.asr
+            module: speech.js
+            path: /asr/topspeed
+            clientId: anonymous
+          operationSchemas:
+            model.qianfan.asr:
+              description: 使用 qianfan-asr-v1 转写 16 kHz 录音。speech 为纯 Base64，cuid 默认使用当前连接的匿名调用者标识。
+              input:
+                type: object
+                properties:
+                  cuid:
+                    type: string
+                    minLength: 1
+                    maxLength: 60
+                  speech:
+                    type: string
+                    minLength: 1
+                    maxLength: 12000000
+                required:
+                  - speech
+                additionalProperties: false
+              output:
+                type: object
+                properties:
+                  text:
+                    type: string
+                    maxLength: 2000000
+                required:
+                  - text
+                additionalProperties: false
+    audio:
+      routes:
+        tts:
+          endpoint: tts
+          protocol: openai.audio.speech
+          operations: { model.audio.synthesize: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: qianfan.tts
+            module: speech.js
+            path: /text2audio
+            clientId: anonymous
+            requestEncoding: form
+            binary: audio

@@ -14,6 +14,7 @@ import type { SessionInputView, SessionItemView } from './types';
 import { isOlderArtifactVersion } from '../../shared/domain/artifactPayload';
 import {
   ConversationAssembler,
+  type ConversationPreview,
   type ConversationSnapshot,
   type ConversationNode
 } from '@keeco/session/conversation';
@@ -40,7 +41,6 @@ export type LiveActivity =
   | { kind: 'connection' }
   | { kind: 'model-retry'; progress: SessionModelRetry }
   | { kind: 'approval'; item: SessionItemView }
-  | { kind: 'decision'; item: SessionItemView }
   | { kind: 'question'; item: SessionItemView }
   | { kind: 'tool'; itemId: string }
   | { kind: 'starting' }
@@ -199,6 +199,26 @@ export function durationLabel(start: number, end: number): string | undefined {
 }
 
 const TERMINAL = ['succeeded', 'failed', 'canceled', 'cancelled'];
+
+export function liveModelRetries(state: SessionViewState, snapshot?: ConversationSnapshot) {
+  const retries = new Map<string, { attemptId: string; progress: SessionModelRetry }>();
+  if (state.connection !== 'live') return retries;
+  for (const preview of Object.values(state.previews)) {
+    if (!preview.modelRetry?.progress || !preview.runId) continue;
+    const anchor = preview.anchorItemId
+      ? (snapshot?.byId.get(preview.anchorItemId) ?? state.items[preview.anchorItemId])
+      : undefined;
+    const status = anchor?.process?.status;
+    if (status && status !== 'failed' && (status === 'unknown' || TERMINAL.includes(status)))
+      continue;
+    retries.set(preview.runId, {
+      attemptId: preview.attemptId,
+      progress: preview.modelRetry.progress
+    });
+  }
+  return retries;
+}
+
 export function timeOf(item: SessionItemView): number | undefined {
   const at = Date.parse(String(record(item.payload)?.timelineAt));
   return Number.isFinite(at) ? at : undefined;
@@ -256,26 +276,25 @@ function hasRetainedWork(node: ConversationNode, plan: ConversationNode | undefi
   return process.status === 'succeeded';
 }
 
+export function conversationPreviewLayout(state: SessionViewState) {
+  return visibleConversationPreviews(state).map(([itemId, preview]) => ({
+    itemId,
+    runId: preview.runId,
+    anchorItemId: preview.anchorItemId,
+    title: preview.tool ? '正在准备操作' : '正在生成回复'
+  }));
+}
+
 export function assembleSessionConversation(
   state: SessionViewState,
   assembler = new ConversationAssembler(),
-  ordered?: readonly SessionItemView[]
+  ordered?: readonly SessionItemView[],
+  previews: readonly ConversationPreview[] = conversationPreviewLayout(state).map((preview) => ({
+    ...preview,
+    summary: previewText(state, preview.itemId)
+  }))
 ): ConversationSnapshot {
-  return assembler.replace(
-    ordered ?? orderedItems(state),
-    visibleConversationPreviews(state).flatMap(([itemId, preview]) => {
-      return [
-        {
-          itemId,
-          runId: preview.runId,
-          anchorItemId: preview.anchorItemId,
-          title: preview.tool ? '正在准备操作' : '正在生成回复',
-          summary: previewText(state, itemId)
-        }
-      ];
-    }),
-    state.conversationEvents
-  );
+  return assembler.replace(ordered ?? orderedItems(state), previews, state.conversationEvents);
 }
 
 /** Chat is one projection of the same nodes used by Trajectory. Domain
@@ -375,24 +394,23 @@ export function presentationEntries(
           ...(node.process.runId ? { runId: node.process.runId } : {})
         };
   const result: PresentationEntry[] = [];
-  const groups = new Map<
-    string,
-    {
-      turn: TurnEntry;
-      nodes: ConversationNode[];
-      human: boolean;
-      humanInputSeq?: number | undefined;
-    }
-  >();
+  type Group = {
+    turn: TurnEntry;
+    nodes: ConversationNode[];
+    exchange: number;
+    humanInputSeq?: number | undefined;
+  };
+  const groups: Group[] = [];
+  const latestGroup = new Map<string, Group>();
   // Inputs separate visible exchanges even if a run continues after a steer.
-  let exchange = '';
+  let exchange = 0;
   let exchangeInputSeq: number | undefined;
   let askedAt: number | undefined;
   for (const node of snapshot.nodes) {
     if (receiptsShownByAnswer.has(node.key)) continue;
     if (node.process.role === 'input') {
       if (node.process.visibility !== 'trajectory') result.push(entryOf(node));
-      exchange = node.key;
+      exchange++;
       const sequence = node.process.inputSeq ?? record(node.item?.payload)?.inputSeq;
       exchangeInputSeq = typeof sequence === 'number' ? sequence : undefined;
       askedAt = node.item ? timeOf(node.item) : undefined;
@@ -405,12 +423,8 @@ export function presentationEntries(
     }
     // Results with stable producer lineage join the producer's existing turn,
     // even when their projection arrives after a later input.
-    const existing =
-      node.process.role === 'result'
-        ? [...groups.values()].findLast((group) => group.turn.key.startsWith(`${key}:`))
-        : undefined;
-    const groupKey = `${key}:${exchange}`;
-    let group = existing ?? groups.get(groupKey);
+    let group = latestGroup.get(key);
+    if (node.process.role !== 'result' && group?.exchange !== exchange) group = undefined;
     if (!group && node.item?.kind === 'resource_notice') {
       if (node.process.visibility !== 'trajectory') result.push(entryOf(node));
       continue;
@@ -426,8 +440,9 @@ export function presentationEntries(
         running: false,
         ...(askedAt !== undefined ? { startedAt: askedAt } : {})
       };
-      group = { turn, nodes: [], human: !!exchange, humanInputSeq: exchangeInputSeq };
-      groups.set(groupKey, group);
+      group = { turn, nodes: [], exchange, humanInputSeq: exchangeInputSeq };
+      groups.push(group);
+      latestGroup.set(key, group);
       result.push(turn);
     }
     group.nodes.push(node);
@@ -443,23 +458,10 @@ export function presentationEntries(
     )
   );
   const questions = new Set(openQuestions(state, ordered).map((item) => item.itemId));
-  const retriesByRun = new Map<string, SessionModelRetry>();
-  if (state.connection === 'live') {
-    for (const preview of Object.values(state.previews)) {
-      if (!preview.modelRetry?.progress || !preview.runId) continue;
-      const anchor = preview.anchorItemId ? snapshot.byId.get(preview.anchorItemId) : undefined;
-      if (
-        anchor &&
-        anchor.process.status !== 'failed' &&
-        (anchor.process.status === 'unknown' || TERMINAL.includes(anchor.process.status))
-      )
-        continue;
-      retriesByRun.set(preview.runId, preview.modelRetry.progress);
-    }
-  }
+  const retriesByRun = liveModelRetries(state, snapshot);
   const latestTurnOfRun = new Map<string, TurnEntry>();
   const observedStarts = new Map<string, number>();
-  for (const { turn, nodes } of groups.values()) {
+  for (const { turn, nodes } of groups) {
     turn.runIds = [
       ...new Set(nodes.flatMap((node) => (node.process.runId ? [node.process.runId] : [])))
     ];
@@ -474,7 +476,8 @@ export function presentationEntries(
         recordRunStart(observedStarts, process.runId, Date.parse(process.startedAt));
   }
   const startOfRun = runInputStartTimes(state.inputs, observedStarts);
-  for (const { turn, nodes, human, humanInputSeq } of groups.values()) {
+  for (const { turn, nodes, exchange, humanInputSeq } of groups) {
+    const human = exchange > 0;
     const runIds = turn.runIds ?? [];
     // A steer can cut a visible exchange while the same run is still executing.
     const ownsRun = (runId: string) => latestTurnOfRun.get(runId) === turn;
@@ -528,7 +531,7 @@ export function presentationEntries(
     if (resuming?.questionContinuation) continuedRuns.add(resuming.questionContinuation.runId);
     const retry =
       currentRunId && ownsRun(currentRunId) && !settledRuns.has(currentRunId)
-        ? retriesByRun.get(currentRunId)
+        ? retriesByRun.get(currentRunId)?.progress
         : undefined;
     const finalIds = new Set(
       controls.flatMap((node) =>
@@ -721,7 +724,7 @@ export function presentationEntries(
             ? { kind: 'running' }
             : waiting?.item
               ? {
-                  kind: waiting.process.kind === 'decision' ? 'decision' : 'approval',
+                  kind: 'approval',
                   item: waiting.item
                 }
               : retry

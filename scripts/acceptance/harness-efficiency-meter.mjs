@@ -1,63 +1,300 @@
-// Observe every inference at the provider boundary, including ad hoc compaction.
-// Forward the original response bytes. Retain usage and sizes only.
+// The model gateway has already assembled and authorized the wire request.
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { performance } from 'node:perf_hooks';
+import { iterateSse } from '@keeco/model-adapters/providers/sse';
+import { monitorWallTime } from '@keeco/monitor';
+import { usageFromWire, inputOf } from './harness-efficiency-usage.mjs';
+export { summarizeMeasurements } from '@keeco/monitor';
 
+const sum = (values) =>
+  values.every(Number.isSafeInteger) ? values.reduce((a, b) => a + b, 0) : null;
 export function summarizeInference(calls) {
-  const main = calls.filter((call) =>
-    call.schemas?.some((tool) => ['tools.load', 'tools_load'].includes(tool.name))
-  );
-  const seen = new Set(main[0]?.schemas.map((tool) => tool.name) ?? []);
+  const runs = new Map();
   let newSchemaBytes = 0;
   let toolTableChanges = 0;
-  for (let index = 1; index < main.length; index++) {
-    if (JSON.stringify(main[index].schemas) !== JSON.stringify(main[index - 1].schemas))
-      toolTableChanges++;
-    for (const tool of main[index].schemas) {
-      if (seen.has(tool.name)) continue;
+  for (const call of calls) {
+    const main =
+      call.purpose != null
+        ? call.purpose === 'model'
+        : call.schemas?.some((tool) => ['tools.load', 'tools_load'].includes(tool.name));
+    if (!main || !call.schemas) continue;
+    const previous = runs.get(call.runId);
+    const seen = previous?.seen ?? new Set();
+    const table = JSON.stringify(call.schemas);
+    if (previous && previous.table !== table) toolTableChanges++;
+    for (const tool of call.schemas) {
+      if (previous && !seen.has(tool.name)) newSchemaBytes += tool.bytes;
       seen.add(tool.name);
-      newSchemaBytes += tool.bytes;
     }
+    runs.set(call.runId, { table, seen });
   }
-  const usage = calls.map((call) => call.usage).filter(Boolean);
-  const inputTokens = usage.reduce(
-    (sum, row) => sum + row.input + (row.cacheRead ?? 0) + (row.cacheWrite ?? 0),
-    0
-  );
-  const cacheReadTokens = usage.reduce((sum, row) => sum + (row.cacheRead ?? row.cached ?? 0), 0);
-  const cacheReported =
-    usage.length > 0 &&
-    usage.length === calls.length &&
-    usage.every((row) => row.cacheRead != null || row.cached != null);
-  // Parallel requests overlap. Summed request durations are not wall time.
+  const usage = calls.map((call) => call.usage);
+  const inputTokens = usage.length ? sum(usage.map(inputOf)) : null;
+  const cacheReadTokens = usage.length
+    ? sum(usage.map((row) => row?.cacheRead ?? row?.cached))
+    : null;
   const timed = calls.filter((call) => call.startedAt != null && call.endedAt != null);
-  let modelWallMs = 0;
-  let end = -Infinity;
-  for (const call of [...timed].sort((a, b) => a.startedAt - b.startedAt)) {
-    modelWallMs += Math.max(0, call.endedAt - Math.max(end, call.startedAt));
-    end = Math.max(end, call.endedAt);
-  }
   return {
     modelCalls: calls.length,
-    usageReports: usage.length,
+    usageReports: usage.filter(
+      (row) =>
+        Number.isSafeInteger(row?.total) ||
+        (Number.isSafeInteger(inputOf(row)) && Number.isSafeInteger(row?.output))
+    ).length,
     inputTokens,
-    outputTokens: usage.reduce((sum, row) => sum + row.output, 0),
-    cacheReadTokens: cacheReported ? cacheReadTokens : null,
-    uncachedInputTokens: cacheReported ? inputTokens - cacheReadTokens : null,
+    outputTokens: usage.length ? sum(usage.map((row) => row?.output)) : null,
+    cacheReadTokens,
+    uncachedInputTokens:
+      cacheReadTokens != null && inputTokens != null ? inputTokens - cacheReadTokens : null,
     toolTableChanges,
     newSchemaBytes,
-    schemaBytesSent: calls.reduce((sum, call) => sum + call.schemaBytes, 0),
-    modelElapsedMs: calls.reduce((sum, call) => sum + (call.elapsedMs ?? 0), 0),
-    modelWallMs: timed.length === calls.length ? Math.round(modelWallMs) : null,
+    schemaBytesSent: sum(calls.map((call) => call.schemaBytes)),
+    modelElapsedMs: sum(calls.map((call) => call.elapsedMs)),
+    modelWallMs: timed.length === calls.length ? monitorWallTime(timed) : null,
     firstRequest: calls[0]?.anatomy ?? null
+  };
+}
+
+const digest = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const bytes = (value) => Buffer.byteLength(JSON.stringify(value));
+
+// Only the wire proves that the model received a preview. Keep its digest in memory
+// until successful ledger pages can be matched to the same Run and original call.
+export function budgetedReadbacks(version) {
+  if (version !== 1) return;
+  const previews = new Map();
+  const key = (runId, callId) => JSON.stringify([runId, callId]);
+  function preview(runId, id, content) {
+    const text = Array.isArray(content) && content.length === 1 ? content[0]?.text : content;
+    if (!runId || !id || typeof text !== 'string' || !text.startsWith('{"historicalEvidence":'))
+      return false;
+    const callId = 'tool:' + id;
+    const ref = key(runId, callId);
+    if (!previews.has(ref)) {
+      previews.set(ref, null);
+      try {
+        const view = JSON.parse(text)?.historicalEvidence;
+        const read = view?.read;
+        if (
+          view?.version === 'tool-result-preview-v1' &&
+          read?.tool === 'agent.result' &&
+          read.callId === callId &&
+          read.part === 'result'
+        )
+          previews.set(ref, { digest: read.expectedDigest, length: view.totalCharacters });
+      } catch {
+        // A non-JSON tool response is not a budget preview.
+      }
+    }
+    return !!previews.get(ref);
+  }
+  function sample(calls) {
+    const sources = new Map();
+    for (const call of calls) {
+      if (call.purpose !== 'model') continue;
+      for (const message of call.toolMessages ?? []) {
+        if (!message.budgeted) continue;
+        const ref = key(call.runId, 'tool:' + message.callId);
+        if (!sources.has(ref) && previews.get(ref))
+          sources.set(ref, { ...previews.get(ref), pages: [] });
+      }
+    }
+    function record(runId, callId, name, operation, receipt) {
+      if (receipt?.outcome !== 'succeeded' || receipt.result?.isError) return;
+      const value = receipt.result?.value;
+      if (name !== 'agent.result') {
+        const source = sources.get(key(runId, callId));
+        if (!source) return;
+        const text = JSON.stringify(value ?? {});
+        if (
+          text.length === source.length &&
+          source.digest === 'sha256:' + createHash('sha256').update(text).digest('hex')
+        ) {
+          source.tool = name;
+          source.operation =
+            typeof operation === 'string' && /^[a-z][a-z0-9._-]{0,127}$/i.test(operation)
+              ? operation
+              : null;
+        }
+        return;
+      }
+      if (value?.part !== 'result' || typeof value.content !== 'string') return;
+      const source = sources.get(key(value.historical ? value.sourceRunId : runId, value.callId));
+      if (!source || value.contentDigest !== source.digest) return;
+      const start = value.offset;
+      const end = start + value.content.length;
+      const selected = ['fieldPath', 'startLine', 'endLine'].some((field) => field in value);
+      if (
+        !Number.isSafeInteger(start) ||
+        start < 0 ||
+        !value.content.length ||
+        !Number.isSafeInteger(value.totalCharacters) ||
+        end > value.totalCharacters ||
+        value.nextOffset !== (end < value.totalCharacters ? end : null) ||
+        (!selected && value.totalCharacters !== source.length)
+      )
+        return;
+      source.pages.push({ tool: value.tool, start, end, selected });
+    }
+    function summarize() {
+      const rows = [...sources.values()]
+        .filter((source) => source.tool)
+        .map((source) => {
+          const pages = source.pages.filter((page) => page.tool === source.tool);
+          let through = 0;
+          for (const page of pages.sort((a, b) => a.start - b.start)) {
+            if (!page.selected && page.start <= through) through = Math.max(through, page.end);
+          }
+          return {
+            tool: source.tool,
+            operation: source.operation,
+            pages: pages.length,
+            full: through === source.length
+          };
+        });
+      const counts = (group) => {
+        const full = group.filter((row) => row.full).length;
+        return {
+          budgeted: group.length,
+          pages: group.reduce((total, row) => total + row.pages, 0),
+          partial: group.filter((row) => row.pages && !row.full).length,
+          full,
+          fullRate: group.length ? full / group.length : null
+        };
+      };
+      const groups = Map.groupBy(rows, (row) => key(row.tool, row.operation));
+      return {
+        ...counts(rows),
+        byOperation: [...groups.values()].map((group) => ({
+          tool: group[0].tool,
+          operation: group[0].operation,
+          ...counts(group)
+        }))
+      };
+    }
+    return { record, summarize };
+  }
+  return { preview, sample };
+}
+
+function compareView(previous, current) {
+  if (!previous) return { kind: 'first', reason: null, index: null };
+  const changes = [];
+  for (const section of ['route', 'tools', 'system', 'messages']) {
+    const before = previous[section];
+    const after = current[section];
+    const index = before.findIndex((hash, i) => hash !== after[i]);
+    if (index !== -1 || (section !== 'messages' && before.length !== after.length))
+      changes.push({ reason: section, index: index === -1 ? before.length : index });
+  }
+  const [first, ...additional] = changes;
+  return first
+    ? { kind: 'rewritten', ...first, ...(additional.length ? { additional } : {}) }
+    : { kind: 'continued', reason: null, index: null };
+}
+
+function observeView(record, body, protocol, requestBytes, readbacks) {
+  const system = [];
+  const positions = [];
+  const messages = [];
+  for (const [index, item] of (body.messages ?? []).entries()) {
+    if (item.role === 'system' || item.role === 'developer') {
+      system.push(item);
+      positions.push(index);
+    } else messages.push(item);
+  }
+  const tools = body.tools ?? [];
+  record.schemaBytes = bytes(tools);
+  record.anatomy = {
+    requestBytes,
+    systemBytes: bytes(body.system ?? system),
+    schemaBytes: record.schemaBytes,
+    messagesBytes: bytes(messages),
+    systemDigest: digest(body.system ?? system)
+  };
+  record.schemas = tools.map((tool) => ({
+    name: tool.name ?? tool.function?.name,
+    bytes: bytes(tool),
+    digest: digest(tool)
+  }));
+  const toolMessage = (callId, content, characters) => ({
+    callId,
+    characters,
+    ...(readbacks?.preview(record.runId, callId, content) ? { budgeted: true } : {})
+  });
+  record.toolMessages = messages.flatMap((m) => {
+    if (protocol === 'anthropic.messages')
+      return Array.isArray(m.content)
+        ? m.content
+            .filter((b) => b.type === 'tool_result')
+            .map((b) =>
+              toolMessage(b.tool_use_id, b.content, JSON.stringify(b.content ?? '').length)
+            )
+        : [];
+    return m.role === 'tool'
+      ? [
+          toolMessage(
+            m.tool_call_id,
+            m.content,
+            typeof m.content === 'string'
+              ? m.content.length
+              : JSON.stringify(m.content ?? []).length
+          )
+        ]
+      : [];
+  });
+  if (!record.runId || record.purpose !== 'model') return;
+  return {
+    route: [digest([protocol, body.model, record.routeId])],
+    tools: record.schemas.map((tool) => tool.digest),
+    system:
+      body.system == null
+        ? system.map((item, i) => digest([positions[i], item]))
+        : [record.anatomy.systemDigest],
+    messages: messages.map(digest)
+  };
+}
+
+function observeReply(record, protocol) {
+  let usage;
+  return (text) => {
+    let item;
+    try {
+      item = JSON.parse(text);
+    } catch {
+      return;
+    }
+    if (!item || typeof item !== 'object') return;
+    for (const choice of Array.isArray(item.choices) ? item.choices : []) {
+      const message = choice?.delta ?? choice?.message;
+      if (typeof message?.reasoning_content === 'string')
+        record.reasoningCharacters += message.reasoning_content.length;
+      if (typeof message?.content === 'string') record.answerCharacters += message.content.length;
+    }
+    for (const part of Array.isArray(item.content) ? item.content : [item.delta]) {
+      if (typeof part?.text === 'string') record.answerCharacters += part.text.length;
+      if (typeof part?.thinking === 'string') record.reasoningCharacters += part.thinking.length;
+    }
+    if (record.answerCharacters && record.firstTextMs == null) {
+      record.firstTextAt = performance.now();
+      record.firstTextMs = Math.round(record.firstTextAt - record.startedAt);
+    }
+    const delta = item.message?.usage ?? item.usage;
+    if (delta && typeof delta === 'object') {
+      usage = { ...usage, ...delta };
+      // Anthropic message_start input figures can be revised by message_delta.
+      if (item.type !== 'message_start') record.usage = usageFromWire(usage, protocol);
+    }
   };
 }
 
 export async function observeLocalInference(upstream, options = {}) {
   const key = randomBytes(32).toString('hex');
   const calls = [];
+  const refusals = [];
+  const views = new Map();
   const server = createServer(async (req, res) => {
     if (
       (req.headers.authorization !== 'Bearer ' + key && req.headers['x-api-key'] !== key) ||
@@ -74,130 +311,93 @@ export async function observeLocalInference(upstream, options = {}) {
     });
     const record = { usage: null, status: 'pending', reasoningCharacters: 0, answerCharacters: 0 };
     try {
+      const identity = await options.identify?.(req);
+      for (const field of [
+        'runId',
+        'callId',
+        'attemptId',
+        'purpose',
+        'logicalRequestId',
+        'requestId',
+        'sessionId',
+        'parentCallId',
+        'routeId'
+      ]) {
+        if (typeof identity?.[field] === 'string') record[field] = identity[field];
+      }
+      record.purpose ??= 'unknown';
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       const payload = Buffer.concat(chunks);
       const body = JSON.parse(payload);
       if (options.sampleTag) record.sampleTag = options.sampleTag(body);
-      {
-        const systemMessages = (body.messages ?? []).filter((m) =>
-          ['system', 'developer'].includes(m.role)
-        );
-        const system = JSON.stringify(body.system ?? systemMessages);
-        record.purpose = system.includes('你是会话历史压缩器')
-          ? 'session-summary'
-          : system.includes('你是运行记录压缩器')
-            ? 'run-summary'
-            : 'model';
-        record.schemaBytes = Buffer.byteLength(JSON.stringify(body.tools ?? []));
-        record.anatomy = {
-          requestBytes: payload.byteLength,
-          systemBytes: Buffer.byteLength(system),
-          schemaBytes: record.schemaBytes,
-          messagesBytes: Buffer.byteLength(
-            JSON.stringify((body.messages ?? []).filter((m) => !systemMessages.includes(m)))
-          ),
-          systemDigest: createHash('sha256').update(system).digest('hex')
-        };
-        record.schemas = (body.tools ?? []).map((tool) => ({
-          name: tool.name ?? tool.function?.name,
-          bytes: Buffer.byteLength(JSON.stringify(tool)),
-          digest: createHash('sha256').update(JSON.stringify(tool)).digest('hex')
-        }));
-        record.toolMessages = (body.messages ?? [])
-          .filter((m) => m.role === 'tool')
-          .map((m) => ({
-            callId: m.tool_call_id,
-            characters:
-              typeof m.content === 'string'
-                ? m.content.length
-                : JSON.stringify(m.content ?? []).length
-          }));
-        if (upstream.protocol === 'anthropic.messages')
-          record.toolMessages = (body.messages ?? []).flatMap((m) =>
-            Array.isArray(m.content)
-              ? m.content
-                  .filter((b) => b.type === 'tool_result')
-                  .map((b) => ({
-                    callId: b.tool_use_id,
-                    characters: JSON.stringify(b.content ?? '').length
-                  }))
-              : []
-          );
-        calls.push(record);
+      const view = observeView(
+        record,
+        body,
+        upstream.protocol,
+        payload.byteLength,
+        options.readbacks
+      );
+      record.startedAt = performance.now();
+      let response;
+      try {
+        response = await upstream.request(body, abort.signal, identity);
+      } catch (error) {
+        if (error?.dispatched === false) {
+          record.status = error.code === 'acceptance_request_limit' ? 'request_limit' : 'refused';
+          refusals.push(record);
+          res.writeHead(403).end();
+          return;
+        }
+        throw error;
+      } finally {
+        if (record.status === 'pending') {
+          if (view) {
+            record.continuity = compareView(views.get(record.runId), view);
+            views.set(record.runId, view);
+          }
+          calls.push(record);
+        }
       }
-      const started = performance.now();
-      record.startedAt = started;
-      const response = await upstream.request(body, abort.signal);
+      record.headersMs = Math.round(performance.now() - record.startedAt);
+      record.connectMs = response.connectMs ?? null;
       record.status = response.status;
       const type = response.headers.get('content-type') ?? 'application/json';
-      res.writeHead(response.status, { 'content-type': type });
-      const stream = type.includes('event-stream');
-      const decoder = new TextDecoder();
-      let pending = '';
-      const accept = (text) => {
-        try {
-          const item = JSON.parse(text);
-          for (const choice of item.choices ?? []) {
-            const message = choice.delta ?? choice.message;
-            if (typeof message?.reasoning_content === 'string')
-              record.reasoningCharacters += message.reasoning_content.length;
-            if (typeof message?.content === 'string')
-              record.answerCharacters += message.content.length;
-          }
-          if (item.delta?.type === 'text_delta')
-            record.answerCharacters += item.delta.text?.length ?? 0;
-          if (record.answerCharacters && record.firstTextMs == null) {
-            const at = performance.now();
-            record.firstTextMs = Math.round(at - started);
-            if (options.sampleTag) record.firstTextAt = at;
-          }
-          if (item.delta?.type === 'thinking_delta')
-            record.reasoningCharacters += item.delta.thinking?.length ?? 0;
-          if (item.message?.usage || (item.usage && upstream.protocol === 'anthropic.messages')) {
-            const usage = item.message?.usage ?? item.usage;
-            const input = usage.input_tokens ?? record.usage?.input ?? 0;
-            const output = usage.output_tokens ?? record.usage?.output ?? 0;
-            const cacheRead = usage.cache_read_input_tokens ?? record.usage?.cacheRead ?? null;
-            const cacheWrite =
-              usage.cache_creation_input_tokens ?? record.usage?.cacheWrite ?? null;
-            record.usage = {
-              input,
-              output,
-              total: input + output + (cacheRead ?? 0) + (cacheWrite ?? 0),
-              cacheRead,
-              cacheWrite
-            };
-          }
-          const u = item.usage;
-          if (u && Number.isSafeInteger(u.total_tokens))
-            record.usage = {
-              input: u.prompt_tokens,
-              output: u.completion_tokens,
-              total: u.total_tokens,
-              cached: u.prompt_tokens_details?.cached_tokens ?? null,
-              reasoning: u.completion_tokens_details?.reasoning_tokens ?? null
-            };
-        } catch {
-          // SSE control frames and [DONE] do not contain a usage record.
-        }
-      };
-      for await (const bytes of response.body) {
-        pending += decoder.decode(bytes, { stream: true });
-        if (stream) {
-          const lines = pending.split('\n');
-          pending = lines.pop();
-          for (const line of lines) if (line.startsWith('data:')) accept(line.slice(5));
-        }
-        res.write(bytes);
+      const headers = { 'content-type': type };
+      for (const field of ['request-id', 'x-request-id', 'retry-after']) {
+        const value = response.headers.get(field);
+        if (value) headers[field] = value;
       }
-      pending += decoder.decode();
-      if (pending) accept(stream ? pending.replace(/^data:\s*/, '') : pending);
+      res.writeHead(response.status, headers);
+      const accept = observeReply(record, upstream.protocol);
+      const stream = response.body?.pipeThrough(
+        new globalThis.TransformStream({
+          async transform(chunk, controller) {
+            if (record.firstByteAt == null) {
+              record.firstByteAt = performance.now();
+              record.firstByteMs = Math.round(record.firstByteAt - record.startedAt);
+            }
+            if (!res.write(chunk)) await once(res, 'drain', { signal: abort.signal });
+            controller.enqueue(chunk);
+          }
+        })
+      );
+      if (stream && type.includes('event-stream')) {
+        for await (const frame of iterateSse(
+          new Response(stream),
+          128 * 1024 * 1024,
+          120_000,
+          abort.signal
+        ))
+          accept(frame.data);
+      } else if (stream) {
+        accept(await new Response(stream).text());
+      }
       res.end();
     } catch {
       record.status = abort.signal.aborted ? 'canceled' : 'transport_error';
-      if (!res.headersSent) res.writeHead(502);
-      res.end();
+      if (!res.headersSent) res.writeHead(502).end();
+      else res.destroy();
     } finally {
       if (record.startedAt != null) {
         record.endedAt = performance.now();
@@ -211,6 +411,7 @@ export async function observeLocalInference(upstream, options = {}) {
     baseUrl: 'http://127.0.0.1:' + server.address().port + '/v1',
     apiKey: key,
     calls,
+    refusals,
     async close() {
       server.closeAllConnections();
       await new Promise((done) => server.close(done));

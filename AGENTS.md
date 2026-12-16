@@ -4,7 +4,7 @@ This file is the rulebook for people and agents working in the repository. Each 
 
 ## Build, submit, release
 
-- Node.js 24 and npm 11. Install with `npm ci` and run `npm run check` against an isolated test database before submitting changes. Procedure: [CONTRIBUTING.md](CONTRIBUTING.md#checks).
+- Node.js 24 and npm 11. Install with `npm ci` and run `npm run check` before submitting changes. Procedure: [CONTRIBUTING.md](CONTRIBUTING.md#checks).
 - Work on the current branch, including new tasks and chats. Changes to upstream `main`, `dev`, `release` and `master` go through [pull requests](CONTRIBUTING.md#branches-and-pull-requests).
 - Android production releases use the existing production signing identity and pass the [APK staging and official QR checks](apps/mobile/README.md#android-production-releases) before they are announced.
 - Keep credentials, deployment-specific files, local operator records and private artifacts outside version control. Report security issues through [SECURITY.md](SECURITY.md).
@@ -34,7 +34,6 @@ Preserve data ownership, identity, authorization and persistent references.
 
 ## Comments, documentation, tests
 
-- **Acceptance isolation** (验收隔离纪律): tests and acceptance runs use isolated throwaway storage, attachments and cookies, and receive their test resources explicitly. Nothing touches a daily database.
 - Keep comments, documentation and tests to the minimum. A comment states only what the code cannot: a security, authorization or data invariant, or a non-obvious reason. A document teaches only what a reader needs in order to use or change the product.
 - Leave history, plan and review references, migration provenance and restatements of the code out of comments and documents. Git holds the history.
 - Put a rule where it is enforced — a check script, a schema, a type or a `keeco.yaml` manifest — rather than in prose.

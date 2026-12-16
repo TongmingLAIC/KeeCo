@@ -176,7 +176,8 @@ export const billingAccountSubjectsTable = defineTable({
     user_id: { type: 'text', primaryKey: true },
     tenant_id: { type: 'text' },
     account_id: { type: 'text' }
-  }
+  },
+  indexes: [{ name: 'billing_account_subjects_account', columns: ['tenant_id', 'account_id'] }]
 });
 
 /**

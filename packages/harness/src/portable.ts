@@ -20,14 +20,14 @@ export * from './sessions.js';
 export * from './model-input.js';
 export * from './native-input-continuation.js';
 export { bundleToolContract, verifyPluginCapabilities } from './runtime/plugin-capabilities.js';
-export {
-  decisionRequestDigest,
-  AGENT_COMPLETION_DECISION,
-  AGENT_RECOVERY_DECISION
-} from './runtime/decision-protocol.js';
+export { decisionRequestDigest } from './runtime/decision-protocol.js';
 export type { HumanDecisionProvider, DecisionPolicy } from './runtime/decision.js';
 export {
   TOOL_EXECUTION_DECISION,
   toolReviewEventSeq,
   toolReviewModelRequest
 } from './runtime/tool-decision-protocol.js';
+
+export * from './runtime/decision-questions.js';
+export * from './runtime/jev.js';
+export * from './runtime/jev-provider.js';

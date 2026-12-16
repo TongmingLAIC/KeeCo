@@ -1,46 +1,61 @@
 import { LoadFailure, LoadFailureScope } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { ChevronRight } from 'lucide-react';
-import { useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { ChevronRight, RefreshCw } from 'lucide-react';
+import { MobileFilterGroup } from '@keeco/components/mobile/MobileFilterGroup';
+import filter from '@keeco/shared/assets/mobile/search/actions.svg';
+import next from '@keeco/shared/assets/mobile/chevronRight.svg';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, ContentState } from '@keeco/components/basic';
+import { Button, ContentState, IconButton, UnifiedSearchInput } from '@keeco/components/basic';
 import { CapabilityListSkeleton } from '@keeco/components/advanced/market/CapabilityList';
+import { marketDetailOrigin } from '@keeco/components/advanced/market/MarketDetailBack';
 import { PageHeader } from '@keeco/components/advanced/PageSkeletons';
 import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
 import { apiGet } from '@keeco/shared/api/client';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
+import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { refreshUIPlugins } from '../plugins/uiPluginRefresh';
 import { standardPluginActionFailure } from '../plugins/catalog/standardFailure';
+import { useSharedSessionLayout } from '../session/SessionLayoutContext';
 import { safeCapabilityReturn } from './capabilities/capabilityNavigation';
+import { MobilePluginControl } from './capabilities/MobilePluginControl';
+import { usePluginCatalog } from './usePluginCatalog';
 import { PluginEnableSwitch } from './PluginEnableSwitch';
 import { PluginMark } from './PluginLibraryMark';
 import {
   localText,
-  pluginCatalog,
+  catalogRowMatches,
   pluginName,
   type BuiltinOffer,
   type PluginPackage
 } from './pluginLibraryPresentation';
-import {
-  describeInstall,
-  preferredInstall,
-  setPluginEnabled,
-  type PluginInstallControl
-} from './pluginEnablement';
+import { pluginInstallActive, setPluginEnabled } from './pluginEnablement';
+import { pluginAuthorizationRows } from './pluginAuthorizationRows';
+import type { CatalogInstall } from './capabilityInventory';
 import './PluginAuthorizationList.css';
 
-type Install = PluginInstallControl & { revision: PluginPackage };
 type CatalogReturn = { catalog?: string; pluginFocus?: string; pluginScroll?: number };
 
-function detailHref(packageKey: string, catalog?: string) {
+function detailHref(row: CatalogInstall, catalog?: string, mobile = false) {
   const saved = safeCapabilityReturn(catalog);
-  const url = new URL(saved ?? '/market/plugins', 'http://keeco.local');
-  url.searchParams.set('plugin', packageKey);
+  const url = new URL(
+    mobile ? '/market/plugins' : (saved ?? '/market/plugins'),
+    'http://keeco.local'
+  );
+  url.searchParams.set('plugin', row.revision.packageKey);
   for (const key of ['tab', 'installation', 'member', 'service', 'external'])
     url.searchParams.delete(key);
+  if (mobile) {
+    url.searchParams.set('installation', row.installation.id);
+    url.searchParams.set('packageId', row.revision.packageId);
+    url.searchParams.set('digest', row.revision.digest);
+    url.searchParams.set('panel', 'settings');
+  }
   return url.pathname + url.search;
 }
 
@@ -51,10 +66,38 @@ export function PluginAuthorizationList() {
   const location = useLocation();
   const go = useNavigate();
   const client = useQueryClient();
+  const native = hostCapability('mobileRuntime');
+  const mobile = useMobileForm() || native;
+  const shell = useSharedSessionLayout();
+  const [params, setParams] = useSearchParams();
   const returned = (location.state ?? null) as CatalogReturn | null;
+  const settingsReturnTo = location.state?.settingsReturnTo;
+  const market = mobile
+    ? (safeCapabilityReturn(typeof settingsReturnTo === 'string' ? settingsReturnTo : undefined) ??
+      safeCapabilityReturn(typeof returned?.catalog === 'string' ? returned.catalog : undefined) ??
+      safeCapabilityReturn(params.get('returnTo')))
+    : undefined;
+  const search = mobile ? (params.get('q') ?? '') : '';
+  const term = search.trim().toLocaleLowerCase();
+  const status = mobile ? params.get('status') : null;
+  const stateFilter = status === 'active' || status === 'inactive' ? status : null;
+  const [expanded, setExpanded] = useState(!!stateFilter || !!location.state?.pluginFilters);
+  const update = (values: { q?: string | null; status?: string | null }) => {
+    const nextParams = new URLSearchParams(params);
+    for (const [key, value] of Object.entries(values))
+      if (value) nextParams.set(key, value);
+      else nextParams.delete(key);
+    setParams(nextParams, {
+      replace: true,
+      state: { ...location.state, focusInstallation: undefined }
+    });
+  };
+  const focused = useRef<HTMLAnchorElement>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState('');
-  const query = useQuery({
+  const nativeQuery = usePluginCatalog(null, false, native);
+  const authorization = useQuery({
+    enabled: !native,
     queryKey: ['plugin-installations', authSubjectId(user), user?.tenantId, 'authorization'],
     retry: false,
     queryFn: async ({ signal }) => {
@@ -63,7 +106,7 @@ export function PluginAuthorizationList() {
           '/api/v1/standard-plugins/packages',
           { signal }
         ),
-        apiGet<Install[]>('/api/v1/standard-plugins/installations', { signal })
+        apiGet<CatalogInstall[]>('/api/v1/standard-plugins/installations', { signal })
       ]);
       return {
         packages: packages.packages,
@@ -74,33 +117,28 @@ export function PluginAuthorizationList() {
       };
     }
   });
-  const catalog = pluginCatalog(query.data?.packages ?? [], query.data?.offers ?? []);
-  const grouped = new Map<string, Install[]>();
-  for (const row of query.data?.installations ?? []) {
-    const key = row.revision.packageKey;
-    grouped.set(key, [...(grouped.get(key) ?? []), row]);
-  }
-  const rows = [...grouped.entries()]
-    .map(([packageKey, installations]) => {
-      const selected = preferredInstall(installations);
-      if (!selected) return null;
-      const pkg =
-        catalog.find(
-          (item) => item.packageKey === packageKey && item.digest === selected.revision.digest
-        ) ??
-        catalog.find((item) => item.packageKey === packageKey) ??
-        selected.revision;
-      if (pkg.externalAgentProvider) return null;
-      return {
-        packageKey,
-        pkg,
-        installation: describeInstall(selected, pkg.hostRequirement)
-      };
-    })
-    .filter((row) => row !== null)
-    .sort((a, b) =>
-      pluginName(a.pkg, language).localeCompare(pluginName(b.pkg, language), language)
-    );
+  const query = native ? nativeQuery : authorization;
+  const rows = query.isSuccess
+    ? pluginAuthorizationRows(query.data, { native, mobile })
+        .map((row) => ({
+          ...row,
+          name: pluginName(row.pkg, language),
+          active: pluginInstallActive(row.installation.installation.observedState)
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name, language))
+    : [];
+  const results = rows.filter(
+    (row) =>
+      (!stateFilter || (stateFilter === 'active') === row.active) &&
+      (!term ||
+        catalogRowMatches(row, 'plugins', language, term) ||
+        row.pkg.originalVersion?.toLocaleLowerCase().includes(term))
+  );
+  useLayoutEffect(() => {
+    if (!mobile || !query.isSuccess || !focused.current) return;
+    focused.current.focus({ preventScroll: true });
+    focused.current.scrollIntoView?.({ block: 'nearest' });
+  }, [mobile, location.key, query.isSuccess]);
   const toggle = async (row: (typeof rows)[number], enabled: boolean) => {
     if (busyKey) return;
     setBusyKey(row.packageKey);
@@ -118,9 +156,100 @@ export function PluginAuthorizationList() {
     <ProPageContainer
       className="application-store plugin-library-page plugin-catalog-surface capability-settings plugin-authorization"
       title={false}
+      extra={
+        market ? (
+          <IconButton
+            label={copy('刷新')}
+            icon={<RefreshCw size={19} aria-hidden />}
+            disabled={query.isFetching}
+            onClick={() => void query.refetch()}
+          />
+        ) : undefined
+      }
       breadcrumbRender={false}
     >
-      <PageHeader title={copy('插件')} />
+      <PageHeader
+        title={
+          mobile ? (
+            <span
+              className="mobile-capabilities-title"
+              data-android={androidPresentation() || undefined}
+            >
+              {copy('管理插件')}
+            </span>
+          ) : (
+            copy('插件')
+          )
+        }
+        back={
+          market
+            ? {
+                label: copy('返回能力入口'),
+                onBack: () => {
+                  if (shell?.beforeNavigate?.() ?? true)
+                    go(market, {
+                      replace: true,
+                      state: returned?.catalog === market ? returned : undefined
+                    });
+                }
+              }
+            : undefined
+        }
+      />
+      {mobile && query.isSuccess && rows.length > 0 && (
+        <>
+          <div className="plugin-authorization-search">
+            <UnifiedSearchInput
+              presentation="mobile"
+              type="search"
+              enterKeyHint="search"
+              placeholder={copy('搜索插件')}
+              aria-label={copy('搜索插件')}
+              value={search}
+              onChange={(q) => update({ q })}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing)
+                  event.currentTarget.blur();
+              }}
+            />
+            <IconButton
+              htmlType="button"
+              surface="paper"
+              label={copy('筛选')}
+              aria-expanded={expanded}
+              icon={<img alt="" src={filter} />}
+              onClick={() => setExpanded(!expanded)}
+            />
+          </div>
+          {expanded && (
+            <MobileFilterGroup
+              className="plugin-authorization-filter"
+              label={copy('筛选')}
+              value={stateFilter}
+              options={[
+                { value: null, label: copy('全部') },
+                { value: 'active', label: copy('已启用') },
+                { value: 'inactive', label: copy('未启用') }
+              ]}
+              onChange={(status) => update({ status })}
+            />
+          )}
+          <div className="plugin-authorization-results">
+            <strong aria-live="polite">
+              {term || stateFilter
+                ? copy('找到 {{count}} 项', { count: results.length })
+                : copy('{{total}} 个已安装，{{count}} 个已启用', {
+                    total: rows.length,
+                    count: rows.filter((row) => row.active).length
+                  })}
+            </strong>
+            <Link to="/market/plugins" state={marketDetailOrigin(location)}>
+              {copy('浏览目录')}
+              <img src={next} alt="" />
+            </Link>
+          </div>
+        </>
+      )}
       {error && (
         <StatusNotice as="p" tone="error" role="alert">
           {error}
@@ -133,38 +262,108 @@ export function PluginAuthorizationList() {
       {query.isSuccess && !rows.length && (
         <ContentState
           title={copy('尚未安装插件')}
-          actions={<Button onClick={() => go('/market/plugins')}>{copy('浏览目录')}</Button>}
+          actions={
+            <Button
+              onClick={() =>
+                go('/market/plugins', { state: mobile ? marketDetailOrigin(location) : undefined })
+              }
+            >
+              {copy('浏览目录')}
+            </Button>
+          }
         />
       )}
-      {rows.length > 0 && (
-        <ul className="plugin-authorization-list" aria-label={copy('插件')}>
-          {rows.map((row) => {
-            const name = pluginName(row.pkg, language);
+      {query.isSuccess && rows.length > 0 && !results.length && (
+        <ContentState
+          title={copy('没有匹配的结果')}
+          actions={
+            <Button type="link" onClick={() => update({ q: null, status: null })}>
+              {copy('清除筛选')}
+            </Button>
+          }
+        />
+      )}
+      {results.length > 0 && (
+        <ul
+          className="plugin-authorization-list"
+          data-mobile={mobile || undefined}
+          aria-label={copy('插件')}
+        >
+          {results.map((row) => {
+            const { name } = row;
             const summary = localText(row.pkg.summary, language);
-            return (
-              <li key={row.packageKey}>
-                <span className="plugin-authorization-identity">
-                  <PluginMark pkg={row.pkg} />
-                  <span className="plugin-authorization-copy">
-                    <strong>{name}</strong>
-                    {summary && summary !== name && <span>{summary}</span>}
-                  </span>
+            const info = mobile
+              ? [row.pkg.originalVersion, summary !== name && summary].filter(Boolean).join(' · ')
+              : summary;
+            const target = detailHref(row.installation, returned?.catalog, mobile);
+            const id = row.installation.installation.id;
+            const origin = mobile
+              ? marketDetailOrigin({
+                  ...location,
+                  state: {
+                    ...location.state,
+                    focusInstallation: id,
+                    pluginFilters: expanded
+                  }
+                })
+              : returned;
+            const identity = (
+              <>
+                <PluginMark pkg={row.pkg} />
+                <span className="plugin-authorization-copy">
+                  <strong>{name}</strong>
+                  {info && info !== name && <span>{info}</span>}
                 </span>
-                <span className="plugin-authorization-controls">
-                  <PluginEnableSwitch
-                    row={row.installation}
-                    name={name}
-                    busy={busyKey === row.packageKey}
-                    onChange={(enabled) => void toggle(row, enabled)}
-                  />
+              </>
+            );
+            return (
+              <li
+                key={
+                  mobile
+                    ? JSON.stringify([authSubjectId(user), user?.tenantId, id, row.pkg.digest])
+                    : row.packageKey
+                }
+              >
+                {mobile ? (
                   <Link
-                    className="plugin-authorization-open"
-                    to={detailHref(row.packageKey, returned?.catalog)}
-                    state={returned}
+                    className="plugin-authorization-identity"
+                    ref={location.state?.focusInstallation === id ? focused : undefined}
+                    to={target}
+                    state={origin}
                     aria-label={copy('查看{{v0}}详情', { v0: name })}
                   >
-                    <ChevronRight size={16} aria-hidden />
+                    {identity}
+                    <img src={next} alt="" />
                   </Link>
+                ) : (
+                  <span className="plugin-authorization-identity">{identity}</span>
+                )}
+                <span className="plugin-authorization-controls">
+                  {native ? (
+                    <MobilePluginControl
+                      row={row.installation}
+                      pkg={row.pkg}
+                      name={name}
+                      busy={query.isFetching}
+                    />
+                  ) : (
+                    <PluginEnableSwitch
+                      row={row.installation}
+                      name={name}
+                      busy={busyKey === row.packageKey}
+                      onChange={(enabled) => void toggle(row, enabled)}
+                    />
+                  )}
+                  {!mobile && (
+                    <Link
+                      className="plugin-authorization-open"
+                      to={target}
+                      state={origin}
+                      aria-label={copy('查看{{v0}}详情', { v0: name })}
+                    >
+                      <ChevronRight size={16} aria-hidden />
+                    </Link>
+                  )}
                 </span>
               </li>
             );

@@ -1,4 +1,6 @@
 import { peerSessionActivities, peerSessionOverview } from './peer-session-overview.js';
+import { peerSessionComposer, type PeerSessionCatalog } from './peer-session-composer.js';
+import { createPeerSession } from './peer-session-creation.js';
 import { PeerSessionProjectFiles } from './peer-session-project-files.js';
 import type { ProjectActor, ProjectFileStore } from '@keeco/plugins/sessions';
 import { sessionApplicationFailureOf } from './session-application-policy.js';
@@ -9,14 +11,12 @@ import {
 } from './session-surfaces.js';
 import { registerSessionQuestionRoutes } from './session-members.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createHash } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import {
   fragmentPeerSessionRead,
   PeerSessionCreateInputSchema,
-  PeerSessionCreateResultSchema,
   PeerSessionRequestSchema,
   peerSessionActivity,
   PeerSessionScopeSchema,
@@ -53,6 +53,7 @@ export async function registerCloudPeerSessions(
     pool: Pool;
     devices: DeviceAuthorizationPort;
     sessions: SessionRouteOptions;
+    catalog?: PeerSessionCatalog;
     events: SessionEventRouteOptions;
     resources: SessionSurfaceRouteOptions['resources'];
     withProjectFiles<T>(
@@ -72,7 +73,8 @@ export async function registerCloudPeerSessions(
     withProjectRead?: <T>(
       proof: DeviceResourceAuthentication,
       actor: { tenantId: string; userId: string },
-      read: () => Promise<T>
+      read: () => Promise<T>,
+      commitsWrite?: boolean
     ) => Promise<T>;
     runs: RunRoutesOptions;
     account(request: FastifyRequest): Promise<AccountAuthentication | null>;
@@ -414,7 +416,9 @@ export async function registerCloudPeerSessions(
     deviceId: string,
     cursor: string | undefined,
     includeContext = false,
-    includeCreate = false
+    includeCreate = false,
+    includeMetadata = false,
+    includeComposer = false
   ) => {
     const pairingId = await grants.connected(proof, deviceId);
     const readSubjects = async () => {
@@ -446,12 +450,12 @@ export async function registerCloudPeerSessions(
       ? await deps.sessions.store.listSessions(
           { tenantId: subjects[0].tenantId, workspaceId: deps.sessions.workspaceId },
           subjects[0].userId,
-          { subjects, limit: 64, ...(cursor ? { cursor } : {}) }
+          { subjects, historyOnly: true, limit: 64, ...(cursor ? { cursor } : {}) }
         )
       : { sessions: [], nextCursor: null };
     const ids = page.sessions.map((session) => session.id);
     const native = new Set<string>();
-    const overview: Awaited<ReturnType<typeof peerSessionOverview>> = {};
+    const overview: Awaited<ReturnType<typeof peerSessionOverview>>['sessions'] = {};
     await Promise.all(
       subjects.map(async (subject) => {
         const own = page.sessions.filter((session) => session.tenantId === subject.tenantId);
@@ -464,16 +468,13 @@ export async function registerCloudPeerSessions(
         for (const id of Object.keys(sources ?? {})) native.add(id);
         if (includeContext) {
           const withProjectRead = deps.withProjectRead;
-          Object.assign(
-            overview,
-            await peerSessionOverview(
-              deps.sessions,
-              deps.events,
-              subject,
-              own,
-              withProjectRead ? (read) => withProjectRead(proof, subject, read) : undefined
-            )
-          );
+          const context = await peerSessionOverview(deps.sessions, deps.events, subject, own, {
+            withProjectRead: withProjectRead
+              ? (read) => withProjectRead(proof, subject, read)
+              : undefined,
+            includeMetadata
+          });
+          Object.assign(overview, context.sessions);
         }
       })
     );
@@ -492,22 +493,19 @@ export async function registerCloudPeerSessions(
       : [];
     const byId = new Map(roles.map(({ session_id, role }) => [session_id, role]));
     let canCreateSession = false;
-    if (includeCreate) {
-      const ownerActor = await grants.sessionCreationOwner(proof);
-      if (
-        ownerActor &&
-        subjects.some(
-          (subject) =>
-            subject.userId === ownerActor.userId && subject.tenantId === ownerActor.tenantId
-        )
-      ) {
-        try {
-          canCreateSession = await deps
-            .applicationForPrincipal(proof)
-            .withPermissions(ownerActor, ['sessions.create'], async () => true);
-        } catch (error) {
-          if (!sessionApplicationFailureOf(error)) throw error;
-        }
+    const readComposer = includeContext && includeComposer && !cursor;
+    const ownerActor =
+      includeCreate || readComposer ? await grants.sessionCreationOwner(proof) : null;
+    const ownerSubject = subjects.find(
+      (subject) => subject.userId === ownerActor?.userId && subject.tenantId === ownerActor.tenantId
+    );
+    if (includeCreate && ownerSubject) {
+      try {
+        canCreateSession = await deps
+          .applicationForPrincipal(proof)
+          .withPermissions(ownerSubject, ['sessions.create'], async () => true);
+      } catch (error) {
+        if (!sessionApplicationFailureOf(error)) throw error;
       }
     }
     const sessions = page.sessions.flatMap((session) => {
@@ -526,9 +524,7 @@ export async function registerCloudPeerSessions(
         }
       ];
     });
-    if ((await grants.connected(proof, deviceId)) !== pairingId)
-      throw new PeerTrustError('peer_not_authorized');
-    return {
+    const directory = {
       deviceId,
       accountId: proof.accountId,
       sourceDeviceId: proof.deviceId,
@@ -537,6 +533,23 @@ export async function registerCloudPeerSessions(
       sessions,
       nextCursor: page.nextCursor
     };
+    if (readComposer && ownerSubject) {
+      const projectCreation =
+        canCreateSession && deps.sessions.projects && deps.withProjectRead
+          ? await deps.withProjectRead(proof, ownerSubject, async () => true).catch(() => false)
+          : false;
+      const composer = await peerSessionComposer(
+        directory,
+        deps.applicationForPrincipal(proof),
+        { ...ownerSubject, accountAuthentication: proof },
+        deps.catalog,
+        { attachments: false, projectCreation }
+      );
+      Object.assign(directory, composer);
+    }
+    if ((await grants.connected(proof, deviceId)) !== pairingId)
+      throw new PeerTrustError('peer_not_authorized');
+    return directory;
   };
   app.post(
     CLOUD_PEER_SESSION_PATHS[2],
@@ -548,28 +561,24 @@ export async function registerCloudPeerSessions(
       }).safeParse(request.body);
       if (!parsed.success) throw new PeerTrustError('peer_request_invalid', 400);
       const proof = await authenticate(request);
-      const { accountId, sourceDeviceId, deviceId, pairingId, commandKey } = parsed.data;
+      const { accountId, sourceDeviceId, deviceId, pairingId } = parsed.data;
       if (accountId !== proof.accountId || sourceDeviceId !== proof.deviceId)
         throw new PeerTrustError('peer_resource_denied');
+      const access = deps.withProjectRead;
       return grants.withSessionCreation(proof, deviceId, pairingId, (actor) =>
-        deps.applicationForPrincipal(proof).withPermissions(actor, ['sessions.read'], () =>
-          current.run({ actor, proof }, async () => {
-            const command = createHash('sha256')
-              .update(JSON.stringify([pairingId, commandKey]))
-              .digest('hex');
-            const response = await owner.inject({
-              method: 'POST',
-              url: '/api/v1/sessions',
-              payload: { title: '新的会话', commandKey: 'peer-create:' + command }
-            });
-            if (response.statusCode !== 201)
-              throw new PeerTrustError(
-                response.json().error?.code ?? 'peer_service_unavailable',
-                response.statusCode
-              );
-            return PeerSessionCreateResultSchema.parse(response.json());
-          })
-        )
+        deps
+          .applicationForPrincipal(proof)
+          .withPermissions(actor, ['sessions.read'], () =>
+            current.run({ actor, proof }, () =>
+              createPeerSession(
+                owner,
+                deps.sessions,
+                actor,
+                parsed.data,
+                access ? (task) => access(proof, actor, task, true) : undefined
+              )
+            )
+          )
       );
     })
   );
@@ -593,6 +602,8 @@ export async function registerCloudPeerSessions(
         .object({
           scope: z.literal('account').optional(),
           context: z.literal('true').optional(),
+          metadata: z.literal('true').optional(),
+          composer: z.literal('true').optional(),
           cursor: z.string().min(1).max(256).optional()
         })
         .safeParse(request.query);
@@ -603,7 +614,9 @@ export async function registerCloudPeerSessions(
           parsed.data.targetDeviceId,
           query.data.cursor,
           query.data.context === 'true',
-          request.headers['x-keeco-peer-session-create'] === '1'
+          request.headers['x-keeco-peer-session-create'] === '1',
+          query.data.metadata === 'true',
+          query.data.composer === 'true'
         );
       const available = await grants.visible(proof, parsed.data.targetDeviceId);
       available.sort(

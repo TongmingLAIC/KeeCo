@@ -1,0 +1,41 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Model
+metadata:
+  namespace: example
+  name: atlas-live
+  version: 1.0.0
+  title: Atlas Live
+  description: 示例服务，提供实时双向通信和语音转写。
+spec:
+  credentials:
+    key: { label: Atlas Live API Key, secret: true }
+  endpoints:
+    main:
+      title: Atlas Live
+      baseUrl: https://stream.atlas.example/v1
+      credentialOptions: [key]
+  services:
+    realtime:
+      routes:
+        atlas-live:
+          endpoint: main
+          protocol: model.realtime
+          operations: { model.realtime.stream: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            module: adapter.js
+            protocol: atlas.live
+            path: /live
+            authentication: x-api-key
+    audio:
+      routes:
+        atlas-speech:
+          endpoint: main
+          protocol: dashscope.asr.realtime
+          operations: { model.audio.transcribe.realtime: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            module: adapter.js
+            protocol: atlas.speech
+            path: /asr
+            authentication: x-api-key

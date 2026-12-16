@@ -43,6 +43,7 @@ afterAll(async () => {
   await world?.close();
 });
 async function manage(tenantId: string) {
+  await world.installConsole(tenantId);
   const issued = await world.app.inject({
     method: 'POST',
     url: '/api/v1/auth/management-session',
@@ -69,6 +70,15 @@ it('requires platform management credentials even for an enterprise administrato
     (await world.app.inject({ url: endpoint, headers: { cookie: useCookie } })).statusCode
   ).toBe(403);
   expect((await world.app.inject({ url: endpoint })).statusCode).toBe(401);
+});
+it('limits the sandbox inventory to the platform management scope', async () => {
+  const url = '/api/center/v1/sandboxes';
+  const tenant = await manage(enterprise);
+  expect((await world.app.inject({ url, headers: tenant })).statusCode).toBe(403);
+  expect((await world.app.inject({ url, headers: { cookie: useCookie } })).statusCode).toBe(403);
+  const fleet = await world.app.inject({ url, headers: await manage('') });
+  expect(fleet.statusCode, fleet.body).toBe(200);
+  expect(fleet.json().scope).toBe('platform');
 });
 it('aggregates both enterprises and separates missing evidence, missing FX and known zero', async () => {
   const headers = await manage('');

@@ -1,3 +1,4 @@
+import { gatewayAPIKeysApi } from '@keeco/shared/api';
 vi.mock('../../shared/hooks/useUserDefaultModel', () => ({
   useUserDefaultModel: () => ({
     data: { available: false, defaultModelId: '', displayName: null },
@@ -60,6 +61,7 @@ const sharedMock = vi.hoisted(() => ({
   useUpdateSelfMaasModel: vi.fn(),
   useDeleteSelfMaasModel: vi.fn(),
   useSubmitFeedback: vi.fn(),
+  useGatewayKeyModels: vi.fn(),
   useGatewayAPIKeys: vi.fn(),
   useCreateGatewayAPIKey: vi.fn(),
   useDeleteGatewayAPIKey: vi.fn()
@@ -88,6 +90,7 @@ vi.mock('@keeco/shared/hooks', async (importOriginal) => {
     useUpdateSelfMaasModel: sharedMock.useUpdateSelfMaasModel,
     useDeleteSelfMaasModel: sharedMock.useDeleteSelfMaasModel,
     useSubmitFeedback: sharedMock.useSubmitFeedback,
+    useGatewayKeyModels: sharedMock.useGatewayKeyModels,
     useGatewayAPIKeys: sharedMock.useGatewayAPIKeys,
     useCreateGatewayAPIKey: sharedMock.useCreateGatewayAPIKey,
     useDeleteGatewayAPIKey: sharedMock.useDeleteGatewayAPIKey
@@ -117,6 +120,7 @@ vi.mock('@keeco/plugins/agents/client/hooks/catalog', async (importOriginal) => 
     useUpdateSelfMaasModel: sharedMock.useUpdateSelfMaasModel,
     useDeleteSelfMaasModel: sharedMock.useDeleteSelfMaasModel,
     useSubmitFeedback: sharedMock.useSubmitFeedback,
+    useGatewayKeyModels: sharedMock.useGatewayKeyModels,
     useGatewayAPIKeys: sharedMock.useGatewayAPIKeys,
     useCreateGatewayAPIKey: sharedMock.useCreateGatewayAPIKey,
     useDeleteGatewayAPIKey: sharedMock.useDeleteGatewayAPIKey
@@ -477,6 +481,10 @@ describe('ProfilePage', () => {
       mutateAsync: submitFeedback,
       isPending: false
     });
+    sharedMock.useGatewayKeyModels.mockReturnValue({
+      data: [{ id: 'model-a', modelId: 'private:chat', name: 'Chat', provider: 'Private' }],
+      refetch: vi.fn()
+    });
     sharedMock.useGatewayAPIKeys.mockReturnValue({
       data: [],
       isLoading: false,
@@ -834,89 +842,80 @@ describe('ProfilePage', () => {
     expect(screen.queryByText('个人供应商')).toBeNull();
   });
 
-  it('creates an API key with required purpose and allows repeated copy', async () => {
+  it('requires a model and copies a key repeatedly from the server without displaying the token', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: { writeText }
-    });
-    const createAPIKey = vi.fn().mockResolvedValue({
-      id: 'key-new',
-      tenantId: 'tenant-a',
-      userId: 'user-12345678',
-      name: 'Codex local',
-      purpose: 'coding_agent',
-      appKind: 'coding_agent',
-      tokenPreview: 'sk-...ocal',
-      token: 'sk-new-coding-key',
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const copy = vi
+      .spyOn(gatewayAPIKeysApi, 'copy')
+      .mockResolvedValue({ token: 'isolated-test-token' });
+    const create = vi.fn().mockResolvedValue({
+      id: 'key-a',
+      name: 'Laptop',
+      modelScope: ['model-a'],
+      tokenPreview: 'masked',
       status: 'active',
-      createdAt: '2026-07-01T00:00:00Z',
-      updatedAt: '2026-07-01T00:00:00Z'
+      recoverable: true
     });
-    sharedMock.useCreateGatewayAPIKey.mockReturnValue({
-      mutateAsync: createAPIKey,
-      isPending: false
-    });
-    sharedMock.useGatewayAPIKeys.mockReturnValue({
-      data: [
-        {
-          id: 'key-new',
-          tenantId: 'tenant-a',
-          userId: 'user-12345678',
-          name: 'Codex local',
-          purpose: 'coding_agent',
-          appKind: 'coding_agent',
-          tokenPreview: 'sk-...ocal',
-          token: 'sk-new-coding-key',
-          status: 'active',
-          createdAt: '2026-07-01T00:00:00Z',
-          updatedAt: '2026-07-01T00:00:00Z'
-        }
-      ],
-      isLoading: false,
-      error: null,
-      refetch: vi.fn()
-    });
-
+    sharedMock.useCreateGatewayAPIKey.mockReturnValue({ mutateAsync: create, isPending: false });
     renderProfile('/profile/api-keys');
-
-    expect(screen.getByText('用途')).toBeTruthy();
-    expect(screen.getByText('接入 Coding 工具')).toBeTruthy();
-    expect(screen.getByText('sk-new-c...g-key')).toBeTruthy();
-    const listCopy = screen.getByRole('button', { name: '复制 Codex local' });
-    expect((listCopy as HTMLButtonElement).disabled).toBe(false);
-    fireEvent.click(listCopy);
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith('sk-new-coding-key'));
-
     fireEvent.click(screen.getByRole('button', { name: /新建 API Key/ }));
     const dialog = await findModalDialog('新建 API Key');
-    fireEvent.change(screen.getByPlaceholderText('例如 Codex 本地开发 / 业务服务调用'), {
-      target: { value: 'Codex local' }
+    expect(within(dialog).queryByRole('radio')).toBeNull();
+    fireEvent.change(within(dialog).getByRole('textbox', { name: '名称' }), {
+      target: { value: 'Laptop' }
     });
-    fireEvent.click(within(dialog).getByRole('radio', { name: /接入 Coding 工具/ }));
-    fireEvent.click(within(dialog).getByRole('button', { name: /创\s*建/ }));
-
-    await waitFor(() =>
-      expect(createAPIKey).toHaveBeenCalledWith({
-        name: 'Codex local',
-        purpose: 'coding_agent'
-      })
-    );
-
-    const createdAlertTitle = await screen.findByText('API Key 已创建', {
-      selector: '.ant-alert-title'
+    const submit = within(dialog).getByRole('button', { name: '创建密钥' });
+    expect(submit).toHaveProperty('disabled', true);
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Chat/ }));
+    fireEvent.click(submit);
+    const details = await screen.findByRole('dialog', { name: '接入信息' });
+    expect(create).toHaveBeenCalledWith({
+      name: 'Laptop',
+      modelScope: ['model-a'],
+      expiresAt: expect.any(String)
     });
-    const createdAlert = createdAlertTitle.closest<HTMLElement>('[role="alert"]');
-    expect(createdAlert).toBeTruthy();
-    if (!createdAlert) {
-      throw new Error('API Key created alert not found');
+    const button = within(details).getByRole('button', { name: '复制密钥 Laptop' });
+    for (const attempt of [1, 2]) {
+      fireEvent.click(button);
+      await waitFor(() => expect(writeText).toHaveBeenCalledTimes(attempt));
+      expect(copy).toHaveBeenCalledTimes(attempt);
+      expect(writeText).toHaveBeenLastCalledWith('isolated-test-token');
+      expect(document.body.textContent).not.toContain('isolated-test-token');
     }
-    expect(within(createdAlert).getByText('API Key 已创建')).toBeTruthy();
-    const copyButton = within(createdAlert).getByRole('button', { name: /复制 API Key/ });
-    fireEvent.click(copyButton);
-    fireEvent.click(copyButton);
-    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(3));
-    expect(writeText).toHaveBeenCalledWith('sk-new-coding-key');
+    copy.mockRestore();
+  });
+
+  it('shows the granted models and does not offer copy for expired keys', async () => {
+    sharedMock.useGatewayKeyModels.mockReturnValue({
+      data: [
+        { id: 'a', name: 'Flash', modelId: 'flash', provider: 'Private' },
+        { id: 'b', name: 'Embed', modelId: 'embed', provider: 'Private' }
+      ]
+    });
+    const key = {
+      id: 'a',
+      name: '工作机',
+      status: 'active',
+      tokenPreview: 'masked',
+      modelScope: ['a', 'b'],
+      recoverable: true
+    };
+    sharedMock.useGatewayAPIKeys.mockReturnValue({
+      data: [
+        key,
+        { ...key, id: 'b', name: '临时任务', expiresAt: '2020-01-01T00:00:00Z', modelScope: ['a'] }
+      ]
+    });
+    renderProfile('/profile/api-keys');
+    expect(screen.getByText('+1')).toBeTruthy();
+    expect(screen.getByText('已过期')).toBeTruthy();
+    const copy = screen.getByRole('button', { name: '复制密钥 工作机' });
+    expect(copy.textContent).toBe('');
+    expect(copy.previousElementSibling?.textContent).toBe(key.tokenPreview);
+    expect(screen.queryByRole('button', { name: '复制密钥 临时任务' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '接入信息 工作机' }));
+    const info = await screen.findByRole('dialog', { name: '接入信息' });
+    for (const id of ['flash', 'embed']) expect(within(info).getByText(id)).toBeTruthy();
   });
 
   it('distinguishes an API key read error from an empty list and supports retry', () => {
@@ -938,21 +937,32 @@ describe('ProfilePage', () => {
     const create = vi
       .fn()
       .mockRejectedValueOnce(new Error('创建暂不可用'))
-      .mockResolvedValue({ id: 'key-retry', token: 'isolated-test-token' });
+      .mockResolvedValue({
+        id: 'key-retry',
+        modelScope: ['model-a'],
+        name: 'Retry key',
+        status: 'active',
+        tokenPreview: 'masked',
+        recoverable: true
+      });
     sharedMock.useCreateGatewayAPIKey.mockReturnValue({ mutateAsync: create, isPending: false });
     renderProfile('/profile/api-keys');
     fireEvent.click(screen.getByRole('button', { name: /新建 API Key/ }));
     const dialog = await findModalDialog('新建 API Key');
     const input = within(dialog).getByRole('textbox', { name: '名称' });
     fireEvent.change(input, { target: { value: 'Retry key' } });
-    fireEvent.click(within(dialog).getByRole('radio', { name: /接入 Coding 工具/ }));
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Chat/ }));
     fireEvent.click(within(dialog).getByRole('button', { name: /创\s*建/ }));
     await within(dialog).findByText('创建暂不可用');
     expect(input).toHaveProperty('value', 'Retry key');
     fireEvent.click(within(dialog).getByRole('button', { name: /创\s*建/ }));
-    await screen.findByText('API Key 已创建', { selector: '.ant-alert-title' });
+    await screen.findByRole('dialog', { name: '接入信息' });
     expect(create).toHaveBeenCalledTimes(2);
-    expect(create).toHaveBeenLastCalledWith({ name: 'Retry key', purpose: 'coding_agent' });
+    expect(create).toHaveBeenLastCalledWith({
+      name: 'Retry key',
+      modelScope: ['model-a'],
+      expiresAt: expect.any(String)
+    });
   });
 
   it('keeps failed API key deletion open for retry and cancellation never deletes', async () => {
@@ -966,7 +976,8 @@ describe('ProfilePage', () => {
         {
           id: 'key-retry',
           name: 'Retry key',
-          purpose: 'coding_agent',
+          modelScope: ['model-a'],
+          recoverable: true,
           tokenPreview: 'sk-…',
           status: 'active',
           createdAt: '2026-07-01T00:00:00Z'
@@ -985,17 +996,17 @@ describe('ProfilePage', () => {
         </AntdApp>
       </ConfigProvider>
     );
-    fireEvent.click(screen.getByRole('button', { name: '删除' }));
-    let dialog = await screen.findByRole('dialog', { name: '删除 API Key' });
+    fireEvent.click(screen.getByRole('button', { name: '撤销 Retry key' }));
+    let dialog = await screen.findByRole('dialog', { name: '撤销 API Key' });
     fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(deleteKey).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: '删除' }));
-    dialog = await screen.findByRole('dialog', { name: '删除 API Key' });
-    fireEvent.click(within(dialog).getByRole('button', { name: '确认删除' }));
+    fireEvent.click(screen.getByRole('button', { name: '撤销 Retry key' }));
+    dialog = await screen.findByRole('dialog', { name: '撤销 API Key' });
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认撤销' }));
     await within(dialog).findByText('操作未完成，请重试。');
     expect(deleteKey).toHaveBeenCalledTimes(1);
-    fireEvent.click(within(dialog).getByRole('button', { name: '确认删除' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认撤销' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(deleteKey).toHaveBeenCalledTimes(2);
   });

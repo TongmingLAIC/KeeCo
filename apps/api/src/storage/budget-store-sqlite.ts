@@ -1,6 +1,7 @@
 import {
   applyDomainMigrations,
   sqliteEngine,
+  SqliteOwnerError,
   type StorageTransaction
 } from '@keeco/storage/driver';
 import type { SqliteDatabase } from '@keeco/storage/local';
@@ -182,11 +183,7 @@ export interface SqliteMonthlyBudget {
   readonly service: MonthlyBudgetEngine<StorageTransaction>;
 }
 
-/** The desktop host's budget ledger; it creates the schema the Web host's migrations create. */
-export async function openSqliteMonthlyBudget(
-  database: SqliteDatabase,
-  now?: () => Date
-): Promise<SqliteMonthlyBudget> {
+async function migrateBudgetThroughV5(database: SqliteDatabase): Promise<void> {
   await applyDomainMigrations(database, 'monthly-budget', [
     {
       version: 1,
@@ -258,6 +255,72 @@ export async function openSqliteMonthlyBudget(
       ]
     }
   ]);
+}
+
+const ambiguousUsers =
+  'SELECT 1 FROM billing_account_subjects GROUP BY user_id HAVING COUNT(*) > 1';
+
+async function deferAmbiguousAttribution(database: SqliteDatabase): Promise<boolean> {
+  const count = Number(
+    (await database.query(`SELECT COUNT(*) AS n FROM (${ambiguousUsers})`)).rows[0]!['n']
+  );
+  if (!count) return false;
+  console.warn(
+    `[personal-local] billing_account_subject_conflict users=${count}. Keeping the tenant-scoped ledger until cross-tenant user IDs are resolved. The upgrade retries on next open.`
+  );
+  return true;
+}
+
+async function migrateBudget(database: SqliteDatabase): Promise<void> {
+  const version = Number(
+    (
+      await database.query(
+        "SELECT version FROM keeco_schema_versions WHERE domain='monthly-budget'"
+      )
+    ).rows[0]?.['version'] ?? 0
+  );
+  if (version < 6) {
+    await migrateBudgetThroughV5(database);
+    // Avoid creating another recovery snapshot on each open of an unresolved ledger.
+    if (await deferAmbiguousAttribution(database)) return;
+  }
+  try {
+    await database.migrate(
+      'monthly-budget',
+      6,
+      [
+        { sql: `${ambiguousUsers} LIMIT 1`, expectRows: 0 },
+        {
+          sql: 'CREATE TABLE billing_account_subjects_next(tenant_id TEXT NOT NULL,user_id TEXT NOT NULL PRIMARY KEY,account_id TEXT NOT NULL)'
+        },
+        {
+          sql: 'INSERT INTO billing_account_subjects_next(tenant_id,user_id,account_id) SELECT tenant_id,user_id,account_id FROM billing_account_subjects'
+        },
+        { sql: 'DROP TABLE billing_account_subjects' },
+        { sql: 'ALTER TABLE billing_account_subjects_next RENAME TO billing_account_subjects' },
+        {
+          sql: 'CREATE INDEX billing_account_subjects_account ON billing_account_subjects(tenant_id,account_id)'
+        }
+      ],
+      { rebuild: true }
+    );
+  } catch (error) {
+    if (
+      error instanceof SqliteOwnerError &&
+      error.code === 'sqlite_compare_and_swap_failed' &&
+      (await deferAmbiguousAttribution(database))
+    )
+      return;
+    throw error;
+  }
+}
+
+/** The desktop host's budget ledger; it creates the schema the Web host's migrations create. */
+export async function openSqliteMonthlyBudget(
+  database: SqliteDatabase,
+  now?: () => Date
+): Promise<SqliteMonthlyBudget> {
+  await database.coordinate('schema:monthly-budget', () => migrateBudget(database));
   await migrateSqliteUsageLedger(database);
   const storage = new SqlBudgetStorage(sqliteEngine(database));
   return { storage, service: new MonthlyBudgetEngine(storage, now) };

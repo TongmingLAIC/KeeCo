@@ -20,12 +20,38 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>KeeCoUpdateOrigin</key>
+	<string>$(KEECO_UPDATE_ORIGIN)</string>
+	<key>KeeCoUpdateChannel</key>
+	<string>$(KEECO_UPDATE_CHANNEL)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSCalendarsUsageDescription</key>
 	<string>在你查询或新建日程时访问手机日历。</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>在你确认查询时读取指定时段的日程。</string>
+	<key>NSContactsUsageDescription</key>
+	<string>在你确认读取时，查找通讯录里的联系人。</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>在你确认时，获取手机当前的位置，用来读取位置、查询当地天气或读取 Wi-Fi 名称。</string>
+	<key>NSRemindersUsageDescription</key>
+	<string>在你确认时，读取或新建提醒事项。</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>在你确认时，读取或新建提醒事项。</string>
+	<key>NSMotionUsageDescription</key>
+	<string>在你确认读取时，读取手机记录的步数、步行距离和爬楼层数。</string>
+	<key>NSAppleMusicUsageDescription</key>
+	<string>在你确认读取时，列出音乐库里歌曲的标题、歌手和专辑。</string>
+	<key>NSAlarmKitUsageDescription</key>
+	<string>在你确认时，设一个到点响铃的闹钟或倒计时。</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>NSHomeKitUsageDescription</key>
+	<string>在你确认时，读取“家庭”里的设备，或按你确认的内容开关设备、调节亮度。</string>
+	<key>NSFocusStatusUsageDescription</key>
+	<string>在你允许后，查询系统设置时读取手机现在是否开着专注模式。</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>在你确认读取时，列出相册里的照片并取用你确认的那一张。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>在你确认保存时，将图片添加到手机相册。</string>
 	<key>NSCameraUsageDescription</key>

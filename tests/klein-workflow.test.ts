@@ -15,14 +15,28 @@ import {
 } from '@keeco/plugins/klein/host/workflow';
 
 it('opens project files to a Klein run only after its static analysis', () => {
-  const tools = ['klein.draft', 'workspace.files.read'];
-  expect(kleinAnalysisPending(['workspace.files.read'], [])).toBe(false);
-  expect(kleinAnalysisPending(tools, [])).toBe(true);
-  expect(kleinAnalysisPending(tools, [{ tool: 'klein.inspect', arguments: {} }])).toBe(true);
+  const klein = { cordis: { sourceNamespace: 'bundled', packageKey: 'klein' }, operations: [] };
+  const selected = {
+    tools: [
+      { capability: 'klein.draft', sessionPlugin: klein },
+      { capability: 'workspace.files.read' }
+    ],
+    pluginComposition: [{ selection: klein }]
+  };
+  expect(kleinAnalysisPending({ tools: [{ capability: 'workspace.files.read' }] }, [])).toBe(false);
+  expect(kleinAnalysisPending(selected, [])).toBe(true);
+  expect(kleinAnalysisPending(selected, [{ tool: 'klein.inspect', arguments: {} }])).toBe(true);
   expect(
-    kleinAnalysisPending(tools, [{ tool: 'klein.inspect', arguments: { discover: true } }])
+    kleinAnalysisPending(selected, [{ tool: 'klein.inspect', arguments: { discover: true } }])
   ).toBe(false);
-  expect(kleinAnalysisPending(tools, [{ tool: 'klein.draft', arguments: {} }])).toBe(false);
+  expect(kleinAnalysisPending(selected, [{ tool: 'klein.draft', arguments: {} }])).toBe(false);
+  // Installed but only available on demand: an unrelated task keeps its workspace files.
+  expect(
+    kleinAnalysisPending(
+      { ...selected, pluginComposition: [{ selection: klein, onDemand: true }] },
+      []
+    )
+  ).toBe(false);
 });
 
 const kleinModule = (path: string) =>

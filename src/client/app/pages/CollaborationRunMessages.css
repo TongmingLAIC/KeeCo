@@ -352,9 +352,14 @@
   flex-direction: row;
   width: auto;
   margin-top: 4px;
-  opacity: 1;
-  pointer-events: auto;
   transform: none;
+}
+@media (hover: hover) {
+  .collaboration-author-message:not(:hover, :focus-within) .agent-home-reply-actions,
+  .collaboration-run-stream:not(:hover, :focus-within) .agent-home-reply-actions {
+    opacity: 0;
+    pointer-events: none;
+  }
 }
 .collaboration-author-message:hover .agent-home-reply-actions,
 .collaboration-author-message:focus-within .agent-home-reply-actions,

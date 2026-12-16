@@ -51,17 +51,18 @@ describe('plugin directory shelves', () => {
           packageKey: '@keeco/plugins/model-routing',
           hostKey: 'model-routing'
         }),
+        plugin('KeeCo Monitor', {
+          packageKey: '@keeco/plugins/monitor',
+          hostKey: 'monitor',
+          section: 'builtin'
+        }),
         plugin('KeeCo 内容订阅', {
           packageKey: '@keeco/plugins/knowledge-subscription',
           hostKey: 'knowledge-subscription'
         }),
-        plugin('企业连接', {
-          packageKey: '@keeco/plugins/enterprise-link',
-          hostKey: 'enterprise-link'
-        }),
-        plugin('设备连接', {
-          packageKey: '@keeco/plugins/device-link',
-          hostKey: 'device-link',
+        plugin('KeeCo 织星', {
+          packageKey: '@keeco/plugins/starmap',
+          hostKey: 'starmap',
           section: 'builtin'
         }),
         plugin('KeeCo Office', {
@@ -116,11 +117,11 @@ describe('plugin directory shelves', () => {
     ]);
     expect(names('灵玑OS')).toEqual(['灵玑社区', '灵玑众忆', '灵玑拓镜', '灵玑织语', '灵玑织数']);
     expect(names('KeeCo 内置')).toEqual([
-      '企业连接',
-      '设备连接',
+      'KeeCo 织星',
       'KeeCo 创作',
       'KeeCo 权限许可',
       'KeeCo 模型路由',
+      'KeeCo Monitor',
       'KeeCo Office',
       'KeeCo 内容订阅',
       '会议',

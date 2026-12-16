@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import Fastify from 'fastify';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,8 +11,6 @@ import {
 } from '@keeco/plugin-platform/resources';
 import { SqliteDatabase } from '@keeco/storage';
 import { ArtifactService, InMemoryBlobStore, openSqliteArtifactMetaStore } from '@keeco/artifacts';
-import { registerHumanDecisionRoutes } from '../apps/api/src/human-decisions.js';
-import type { HumanDecisions } from '@keeco/plugin-platform';
 import { openSqliteAutomationStore } from '@keeco/automation';
 import {
   openSqliteVideoJobStore,
@@ -176,61 +173,6 @@ describe('Idle timer exponential backoff and immediate wake', () => {
     }
   });
 
-  it('registerHumanDecisionRoutes backs off idle sweeps, wakes on unrouted/failed wake, and honors pending expiry', async () => {
-    const readyRunIds = vi.fn(async () => [] as string[]);
-    let nextExpiry: number | null = Date.now() + 90;
-    const nextExpiryAt = vi.fn(async () => nextExpiry);
-    const decisions = {
-      readyRunIds,
-      nextExpiryAt,
-      answer: vi.fn(async () => ({ runId: 'run-1', duplicate: false }))
-    } as unknown as HumanDecisions;
-    const wake = vi.fn(async () => 'routed' as unknown);
-    const app = Fastify();
-    registerHumanDecisionRoutes(app, {
-      decisions,
-      actorOf: () => ({ tenantId: 't1', userId: 'u1', ownerId: 'o1' }),
-      wake,
-      sweepBaseMs: 30,
-      sweepMaxMs: 5000
-    });
-    await app.ready();
-    await vi.waitFor(() => expect(readyRunIds.mock.calls.length).toBeGreaterThanOrEqual(2));
-    nextExpiry = null;
-
-    // Over 250ms (30 + 60 + 120 + 240ms) idle sweeps back off > 200ms.
-    await new Promise((resolve) => setTimeout(resolve, 420));
-    const countAfterIdle = readyRunIds.mock.calls.length;
-    expect(countAfterIdle).toBeLessThanOrEqual(7);
-
-    wake.mockRejectedValueOnce(new Error('temporary'));
-    await app.inject({
-      method: 'POST',
-      url: '/api/v1/sessions/s1/human-decisions/d1/answer',
-      payload: { digest: 'a'.repeat(64), choice: 'ok' }
-    });
-    await vi.waitFor(() => expect(readyRunIds.mock.calls.length).toBeGreaterThan(countAfterIdle), {
-      timeout: 150
-    });
-
-    // Wait out backoff before testing 'unrouted' wake so only requestFastRetry can wake inside 100ms.
-    await new Promise((resolve) => setTimeout(resolve, 260));
-    const countAfterReject = readyRunIds.mock.calls.length;
-    wake.mockResolvedValueOnce('unrouted');
-    await app.inject({
-      method: 'POST',
-      url: '/api/v1/sessions/s1/human-decisions/d2/answer',
-      payload: { digest: 'b'.repeat(64), choice: 'ok' }
-    });
-    await vi.waitFor(
-      () => expect(readyRunIds.mock.calls.length).toBeGreaterThan(countAfterReject),
-      {
-        timeout: 100
-      }
-    );
-    await app.close();
-  });
-
   it('createAutomationPlugin wakes immediately without starvation on repeated writes and caps delay by nextWorkAt', async () => {
     vi.useFakeTimers();
     const materializeDue = vi.fn(async () => 0);
@@ -391,51 +333,6 @@ describe('Idle timer exponential backoff and immediate wake', () => {
     await stop();
   });
 
-  it('does not lose wakes arriving while deadline lookup is in flight (human-decisions)', async () => {
-    let releaseExpiry!: (val: number | null) => void;
-    let expiryCalls = 0;
-    const readyRunIds = vi.fn(async () => [] as string[]);
-    const nextExpiryAt = vi.fn(async () => {
-      expiryCalls += 1;
-      if (expiryCalls === 2) {
-        return new Promise<number | null>((resolve) => {
-          releaseExpiry = resolve;
-        });
-      }
-      return Date.now() + 60;
-    });
-    const decisions = {
-      readyRunIds,
-      nextExpiryAt,
-      answer: vi.fn(async () => ({ runId: 'run-wake', duplicate: false }))
-    } as unknown as HumanDecisions;
-    const wake = vi.fn(async () => 'unrouted' as unknown);
-    const app = Fastify();
-    registerHumanDecisionRoutes(app, {
-      decisions,
-      actorOf: () => ({ tenantId: 't1', userId: 'u1', ownerId: 'o1' }),
-      wake,
-      sweepBaseMs: 40,
-      sweepMaxMs: 5000
-    });
-    await app.ready();
-    await vi.waitFor(() => expect(expiryCalls).toBe(2));
-    const countBeforeAnswer = readyRunIds.mock.calls.length;
-    await app.inject({
-      method: 'POST',
-      url: '/api/v1/sessions/s1/human-decisions/d-race/answer',
-      payload: { digest: 'c'.repeat(64), choice: 'ok' }
-    });
-    releaseExpiry(null);
-    await vi.waitFor(
-      () => expect(readyRunIds.mock.calls.length).toBeGreaterThan(countBeforeAnswer),
-      {
-        timeout: 200
-      }
-    );
-    await app.close();
-  });
-
   it('SQLite nextPollAt and nextWorkAt include live leases and ignore missing/corrupt deadlines', async () => {
     const root = await mkdtemp(join(tmpdir(), 'keeco-sqlite-nextwork-'));
     const db = await SqliteDatabase.open(join(root, 'store.sqlite'));
@@ -509,30 +406,5 @@ describe('Idle timer exponential backoff and immediate wake', () => {
       await db.close();
       await rm(root, { recursive: true, force: true });
     }
-  });
-
-  it('human-decisions backs off when ready rows return unrouted', async () => {
-    vi.useFakeTimers();
-    const readyRunIds = vi.fn(async () => ['run-unrouted']);
-    const wake = vi.fn(async () => 'unrouted');
-    const decisions = {
-      readyRunIds,
-      nextExpiryAt: vi.fn(async () => null)
-    } as unknown as HumanDecisions;
-    const app = Fastify();
-    registerHumanDecisionRoutes(app, {
-      decisions,
-      actorOf: () => ({ tenantId: 't1', userId: 'u1', ownerId: 'o1' }),
-      wake,
-      sweepBaseMs: 50,
-      sweepMaxMs: 400
-    });
-    await app.ready();
-    await vi.advanceTimersByTimeAsync(160);
-    const afterInitial = readyRunIds.mock.calls.length;
-    await vi.advanceTimersByTimeAsync(120);
-    // Exponential backoff (50 -> 100 -> 200 -> 400ms) avoids hammering at 50ms.
-    expect(readyRunIds.mock.calls.length - afterInitial).toBeLessThanOrEqual(1);
-    await app.close();
   });
 });

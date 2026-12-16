@@ -1,6 +1,7 @@
 import { useInstalledSkillCatalog } from '../../shared/api/installedSkillCatalog';
 import { useInterfaceLanguage } from '../../shared/interfaceCopy';
 import { useQuery } from '@tanstack/react-query';
+import { useMemo } from 'react';
 import { authSubjectId } from '../../shared/auth/subject';
 import { useAuth } from '../../shared/auth';
 import { sessionSkillCatalog, loadInstalledSessionAgents } from './sessionSkillCatalog';
@@ -8,7 +9,10 @@ import { sessionSkillCatalog, loadInstalledSessionAgents } from './sessionSkillC
 export function useSessionSkills(enabled: boolean) {
   const language = useInterfaceLanguage();
   const query = useInstalledSkillCatalog(enabled);
-  const catalog = query.data && sessionSkillCatalog(query.data, language);
+  const catalog = useMemo(
+    () => query.data && sessionSkillCatalog(query.data, language),
+    [query.data, language]
+  );
   return {
     ...query,
     data: catalog?.skills,

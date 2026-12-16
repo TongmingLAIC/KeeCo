@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Modal } from '@keeco/components/basic';
+import { useCurrentUser } from '@keeco/shared/auth';
+import { useManagementScopes } from '@keeco/shared/auth/useManagementScopes';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { SessionItemView, SessionView } from './types';
 
@@ -14,6 +16,9 @@ export function AgentDraftSessionActions({
   items: SessionItemView[];
 }) {
   const navigate = useNavigate();
+  const { scopes } = useManagementScopes(useCurrentUser());
+  const canOpenStudio =
+    !!target.tenantId && scopes.some((scope) => scope.tenantId === target.tenantId);
   const [briefOpen, setBriefOpen] = useState(false);
   const latest = items.findLast(
     (item) =>
@@ -44,16 +49,22 @@ export function AgentDraftSessionActions({
           {interfaceCopy('查看附带内容')}
         </Button>
       ) : null}
-      <span>{interfaceCopy('核对后写入草稿，发布需另行确认。')}</span>
-      <Button type="text" onClick={() => navigate(path)}>
-        {interfaceCopy('返回智能体')}
-      </Button>
-      <Button
-        type="text"
-        onClick={() => navigate(path, { state: { draftReview: { ...target, sessionId, text } } })}
-      >
-        {interfaceCopy('核对草稿修改')}
-      </Button>
+      {canOpenStudio && (
+        <>
+          <span>{interfaceCopy('核对后写入草稿，发布需另行确认。')}</span>
+          <Button type="text" onClick={() => navigate(path)}>
+            {interfaceCopy('返回智能体')}
+          </Button>
+          <Button
+            type="text"
+            onClick={() =>
+              navigate(path, { state: { draftReview: { ...target, sessionId, text } } })
+            }
+          >
+            {interfaceCopy('核对草稿修改')}
+          </Button>
+        </>
+      )}
       <Modal
         open={briefOpen}
         title="附带内容"

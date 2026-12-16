@@ -1,7 +1,7 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { Button } from '@keeco/components/basic';
-import { useEffect, useRef, useState } from 'react';
+import { Button, DialogSurface } from '@keeco/components/basic';
+import { useEffect, useState } from 'react';
 import type { OfficeSlide } from '@keeco/shared/api/types/office';
 import './OfficePptPrintPreview.css';
 
@@ -21,19 +21,12 @@ export function OfficePptPrintPreview({
   onClose: () => void;
 }) {
   useInterfaceLanguage();
-  const root = useRef<HTMLDivElement>(null);
   const [svgs, setSvgs] = useState<Record<string, string>>({});
   const [failed, setFailed] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
   // PowerPoint's default print job skips slides hidden during a show.
   const visibleSlides = slides.filter((slide) => !slide.hidden);
-
-  useEffect(() => {
-    const before = globalThis.document.activeElement as HTMLElement | null;
-    root.current?.focus();
-    return () => before?.focus();
-  }, []);
 
   useEffect(() => {
     let active = true;
@@ -73,13 +66,10 @@ export function OfficePptPrintPreview({
   }, [onClose]);
 
   return (
-    <div
-      ref={root}
+    <DialogSurface
       className="office-ppt-print"
-      role="dialog"
-      aria-modal="true"
+      aria-modal={true}
       aria-label={interfaceCopy('打印预览')}
-      tabIndex={-1}
     >
       <div className="office-ppt-print-pages">
         {visibleSlides.map((slide, index) => (
@@ -114,6 +104,6 @@ export function OfficePptPrintPreview({
           {interfaceCopy('关闭预览')}
         </Button>
       </nav>
-    </div>
+    </DialogSurface>
   );
 }

@@ -36,6 +36,7 @@ spec:
 
       operation: file.pick
       availability: host
+      effect: external-unknown
       input:
         $ref: schemas/operations.json#/$defs/file.pick
       permissions:
@@ -52,6 +53,7 @@ spec:
 
       operation: file.export
       availability: host
+      effect: external-unknown
       input:
         $ref: schemas/operations.json#/$defs/file.export
       permissions:
@@ -68,6 +70,7 @@ spec:
 
       operation: file.share
       availability: host
+      effect: external-unknown
       input:
         $ref: schemas/operations.json#/$defs/file.export
       permissions:
@@ -84,6 +87,7 @@ spec:
 
       operation: share.text
       availability: host
+      effect: external-unknown
       input:
         $ref: schemas/operations.json#/$defs/share.text
       permissions:
@@ -100,6 +104,7 @@ spec:
 
       operation: clipboard.write
       availability: host
+      effect: external-unknown
       input:
         $ref: schemas/operations.json#/$defs/share.text
       permissions:
@@ -116,6 +121,7 @@ spec:
 
       operation: phone.dial
       availability: host
+      effect: external-unknown
       input:
         $ref: schemas/operations.json#/$defs/phone.dial
       permissions:
@@ -132,9 +138,163 @@ spec:
 
       operation: browser.open
       availability: host
+      effect: external-unknown
       input:
         $ref: schemas/operations.json#/$defs/browser.open
       permissions:
         device:
           resourceType: device
           action: browser.open
+    status.read:
+      kind: application
+      entry: keeco-system-device-actions
+      version: 1.0.0
+      title: 读取手机状态
+
+      description: 读取电量、网络类型、时区和系统版本等手机状态。
+
+      operation: status.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/status.read
+      permissions:
+        device:
+          resourceType: device
+          action: status.read
+    access.read:
+      kind: application
+      entry: keeco-system-device-actions
+      version: 1.0.0
+      title: 查看系统授权状态
+
+      description: 列出各项系统授权现在是否已经允许。只看状态，不会弹出系统授权。
+
+      operation: access.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/access.read
+      permissions:
+        device:
+          resourceType: device
+          action: access.read
+    access.request:
+      kind: application
+      entry: keeco-system-device-actions
+      version: 1.0.0
+      title: 请求系统授权
+
+      description: 由你在插件页面上点按后，弹出系统授权，或打开对应的系统设置页。
+
+      operation: access.request
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/access.request
+      permissions:
+        device:
+          resourceType: device
+          action: access.request
+    share.receive:
+      kind: application
+      entry: keeco-system-device-actions
+      version: 1.0.0
+      title: 接收分享内容
+
+      description: 取用你从别的应用分享给 KeeCo 的文字或文件。
+
+      operation: share.receive
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/share.receive
+      permissions:
+        device:
+          resourceType: device
+          action: share.receive
+    scope.read:
+      kind: application
+      entry: keeco-system-device-actions
+      version: 1.0.0
+      title: 查看读取范围
+
+      description: 查看你给各类手机数据设定的读取范围。
+
+      operation: scope.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/scope.read
+      permissions:
+        device:
+          resourceType: device
+          action: scope.read
+    scope.write:
+      kind: application
+      entry: keeco-system-device-actions
+      version: 1.0.0
+      title: 设定读取范围
+
+      description: 由你在插件页面上设定各类手机数据的读取范围。智能体不能修改它。
+
+      operation: scope.write
+      availability: host
+      effect: idempotent
+      input:
+        $ref: schemas/operations.json#/$defs/scope.write
+      permissions:
+        device:
+          resourceType: device
+          action: scope.write
+    wifi.read:
+      kind: application
+      entry: keeco-system-device-actions
+      version: 1.0.0
+      title: 读取当前 Wi-Fi
+
+      description: 读取手机现在连接的 Wi-Fi 的名称，每次读取都由你在手机上确认。
+
+      operation: wifi.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/wifi.read
+      permissions:
+        device:
+          resourceType: device
+          action: wifi.read
+    signals.read:
+      kind: application
+      entry: keeco-system-device-actions
+      version: 1.0.0
+      title: 读取新到的短信、来电和通知
+
+      description: 读取你订阅的短信、未接来电和通知里新到的内容，读过的不再保留。
+
+      operation: signals.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/signals.read
+      permissions:
+        device:
+          resourceType: device
+          action: signals.read
+    accesses.read:
+      kind: application
+      entry: keeco-system-device-actions
+      version: 1.0.0
+      title: 查看最近的读取
+
+      description: 列出智能体最近读过哪些手机数据，供你在本机查看。智能体不能调用。
+
+      operation: accesses.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/accesses.read
+      permissions:
+        device:
+          resourceType: device
+          action: accesses.read

@@ -1,4 +1,5 @@
 import './runtime/platform-node.js';
+export * from './timings.js';
 export * from './runtime/output-continuation.js';
 /**
  * Public contract surface of `@keeco/harness` — the independently assemblable
@@ -11,17 +12,7 @@ export * from './runtime/tool-decision.js';
 export * from './runtime/strategy.js';
 export * from './runtime/context-policy.js';
 export * from './runtime/model-selection.js';
-export {
-  agentDecisionPlugin,
-  AGENT_COMPLETION_DECISION,
-  AGENT_RECOVERY_DECISION,
-  DecisionBlockedError,
-  DecisionWaitingError,
-  waitingHumanDecision,
-  resumeHumanLoopDecision,
-  reviewAgentToolFailures,
-  repeatedToolFailureSteps
-} from './runtime/decision-loop.js';
+export * from './runtime/tool-failure-limit.js';
 
 export {
   sealModelDispatchInput,
@@ -193,3 +184,7 @@ export type { EntryOptions } from '@keeco/cordis-plugin-loader';
 export * from './package-fetch.js';
 export * from './package-supply.js';
 export * from './package-runtime.js';
+
+export * from './runtime/decision-questions.js';
+export * from './runtime/jev.js';
+export * from './runtime/jev-provider.js';

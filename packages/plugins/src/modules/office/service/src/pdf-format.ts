@@ -4,7 +4,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { parsePdfInspectTarget, type PdfInspectTarget } from './review-scope.js';
-import { applyPdfEdits, pdfWriteState, PDF_NOTE_COMMANDS } from './pdf-edits.js';
+import { PDF_NOTE_COMMANDS } from './pdf-commands.js';
 
 const pdfAssets = dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'));
 
@@ -368,6 +368,7 @@ export class PdfFormatEngine {
     const target = parsePdfInspectTarget(rawTarget);
     if (target === undefined)
       throw new OfficeError('operationInvalid', 'Invalid PDF inspect target.');
+    const { pdfWriteState } = await import('./pdf-edits.js');
     const writable = await pdfWriteState(content);
     return withPdf(content, async (pdf) => {
       const pages: Array<Record<string, unknown>> = [];
@@ -549,6 +550,7 @@ export class PdfFormatEngine {
   }
 
   async apply(content: Uint8Array, commands: unknown): Promise<PdfResult> {
+    const { applyPdfEdits } = await import('./pdf-edits.js');
     const output = await applyPdfEdits(content, commands);
     const inspected = await this.inspect(output.content);
     return {

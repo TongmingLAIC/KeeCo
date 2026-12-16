@@ -40,10 +40,11 @@ export function runtimePolicyDiagnostics(session: Session) {
       const outcome = event.data.outcome;
       decisionStates.set(event.data.id, outcome.status);
       if (outcome.status === 'resolved' && outcome.choice === 'block') decisions.blocked++;
-    } else if (event.type === 'decision/applied') decisions.applied++;
+    } else if (event.type === 'decision/applied' || event.type === 'decision/consumed')
+      decisions.applied++;
   }
   for (const status of decisionStates.values()) {
-    if (status === 'resolved') decisions.resolved++;
+    if (status === 'resolved' || status === 'answered') decisions.resolved++;
     else if (status === 'pending') decisions.pending++;
     else decisions.failed++;
   }

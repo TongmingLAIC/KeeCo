@@ -1,3 +1,4 @@
+import { consoleFixture } from './helpers/console-plugins.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -36,6 +37,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       await migrateTestSchema(pool, schema);
       api = await buildApp(
         configSchema.parse({
+          consolePlugins: (await consoleFixture(directory)).config,
           database,
           artifacts: { directory },
           identity: { cookieName: 'keeco_' + schema },

@@ -39,6 +39,9 @@
   --sess-surface: var(--keeco-color-bg-container, #fff);
   --sess-subtle: var(--keeco-color-bg-fill, #f7f8fa);
   --sess-accent: var(--keeco-color-primary, #5e4bc8);
+  --sess-card-bg: var(--sess-surface);
+  --sess-card-border: color-mix(in srgb, var(--sess-border) 70%, var(--sess-card-bg));
+  --keeco-shadow-session: 0 2px 10px color-mix(in srgb, var(--sess-text) 4%, transparent);
   --sess-column: calc(
     var(--keeco-conversation-width, 880px) + 2 * var(--keeco-conversation-gutter, 24px)
   );
@@ -171,6 +174,25 @@
   overflow-y: auto;
   min-height: 0;
   padding: 4px 0 18px;
+  scrollbar-width: none;
+}
+.sess-history-scroll::-webkit-scrollbar {
+  display: none;
+}
+.sess-sidebar-loading {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  pointer-events: none;
+}
+.sess-project-refresh {
+  display: inline-flex;
+  margin-inline: var(--keeco-space-2) auto;
+}
+.sess-history-scroll:not(:has(.sess-project-tree-item, .sess-history-entry))
+  > .sess-sidebar-loading[data-overlay] {
+  position: absolute;
+  inset: 0;
 }
 .sess-history-group h2 {
   font-size: var(--keeco-font-caption);
@@ -311,7 +333,7 @@
 .sess-timeline-intro {
   flex: none;
 }
-.sess-timeline-intro ~ .sess-history-edge {
+.sess-timeline-intro ~ .sess-history-edge:not(:has([role='status'])) {
   justify-content: flex-end;
 }
 .sess-column {
@@ -350,9 +372,16 @@
   align-items: center;
   flex-wrap: wrap;
   column-gap: var(--keeco-space-2);
-  min-height: var(--keeco-space-8, 32px);
+  min-height: 44px;
   padding-inline: var(--keeco-conversation-gutter, 24px);
   font-size: var(--keeco-font-caption);
+}
+.sess-history-edge > .status-notice {
+  align-items: center;
+  color: var(--sess-muted);
+}
+.sess-history-edge > .status-notice > .state-icon {
+  margin-top: 0;
 }
 .sess-history-edge + .sess-column {
   padding-block-start: 0;
@@ -368,19 +397,6 @@
   margin: 0 0 8px;
 }
 .sess-empty p {
-  margin: 0;
-}
-.sess-load-state {
-  flex: 1;
-  padding: 36px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  color: var(--sess-muted);
-}
-.sess-load-state p {
   margin: 0;
 }
 .sess-connection-banner {
@@ -417,6 +433,12 @@
     calc(var(--keeco-conversation-width, 880px) + 2 * var(--keeco-composer-inset, 16px))
   );
   margin: 0 auto;
+}
+.workspace-home-content[data-home-welcome] > .home-welcome-composer,
+.sess-conversation[data-desktop-session] > .sess-composer-wrap {
+  --keeco-color-border: color-mix(in srgb, var(--keeco-color-tag) 18%, var(--sess-surface));
+  --keeco-shadow-composer: 0 var(--keeco-space-1) var(--keeco-space-4)
+    color-mix(in srgb, var(--keeco-color-tag) 6%, transparent);
 }
 .sess-composer-wrap[data-embedded] {
   padding: 0;
@@ -2330,20 +2352,15 @@
   gap: 2px;
 }
 .sess-artifact-row {
+  width: 100%;
+  justify-content: center;
+}
+.sess-artifact-row-content {
   display: flex;
   align-items: center;
   gap: 11px;
-  width: 100%;
   padding: 9px 10px;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
   color: var(--sess-text);
-  text-align: left;
-  cursor: pointer;
-}
-.sess-artifact-row:hover {
-  background: var(--sess-subtle);
 }
 .sess-artifact-row-text {
   display: flex;
@@ -3201,8 +3218,8 @@
   margin-block-start: var(--keeco-space-2);
 }
 
-.sess-remote-files .ant-drawer-body .content-loading-boundary,
-.sess-remote-files .ant-drawer-body .content-loading-body,
+.sess-remote-files .sess-remote-files-body .content-loading-boundary,
+.sess-remote-files .sess-remote-files-body .content-loading-body,
 .sess-remote-file-list,
 .sess-remote-document {
   height: 100%;
@@ -3227,19 +3244,19 @@
   max-height: none;
   background: var(--keeco-color-bg-container);
 }
-.sess-remote-files .ant-drawer-header-title {
+.sess-remote-files .sess-remote-files-header > :has(> .sess-remote-files-title) {
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr) 44px;
   align-items: center;
 }
-.sess-remote-files .ant-drawer-close {
+.sess-remote-files .sess-remote-files-close {
   width: 44px;
   height: 44px;
   margin: 0;
   border: 0;
   background: transparent;
 }
-.sess-remote-files .ant-drawer-title {
+.sess-remote-files .sess-remote-files-title {
   overflow: hidden;
   text-align: center;
   text-overflow: ellipsis;
@@ -3249,13 +3266,13 @@
   min-height: 48px;
 }
 @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
-  .sess-remote-files .ant-drawer-section {
+  .sess-remote-files .sess-remote-files-section {
     padding: var(--keeco-safe-top) var(--keeco-safe-right) var(--keeco-safe-bottom)
       var(--keeco-safe-left);
     border-radius: 0;
     background: var(--keeco-color-bg-container);
   }
-  .sess-remote-files .ant-drawer-header {
+  .sess-remote-files .sess-remote-files-header {
     padding: 2px 8px;
   }
 }

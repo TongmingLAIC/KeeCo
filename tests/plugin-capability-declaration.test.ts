@@ -1114,7 +1114,7 @@ it('imports every shipped public capability with the same owning insert as the s
     const declaration = releasePluginDeclaration(imported);
     expect(declaration?.specVersion, key).toBe('1.1');
     if (declaration?.specVersion !== '1.1') throw Error(key);
-    if (key === 'permission-control' || key === 'starmap')
+    if (key === 'permission-control' || key === 'monitor')
       expect(declaration.capabilities, key).toEqual([]);
     else if (key === 'model-routing')
       expect(declaration.capabilities.map((capability) => capability.id).sort()).toEqual([
@@ -1134,8 +1134,7 @@ it('imports every shipped public capability with the same owning insert as the s
       [
         'github',
         'gitee',
-        'device-link',
-        'enterprise-link',
+        'starmap',
         'linkee-community',
         'knowledge-subscription',
         'tencent-meeting'

@@ -84,8 +84,6 @@ export {
 export { runLedgerKey } from './run-ledger-store.js';
 export { LocalRunLedger, type LocalRunLedgerOptions } from './run-ledger-local.js';
 
-export * from './human-decisions.js';
-export * from './human-decision-routes.js';
 export * from './standard-plugin-routes.js';
 
 export * from './trusted-service-owner.js';

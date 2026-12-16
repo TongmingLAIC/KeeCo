@@ -132,7 +132,7 @@ try {
       });
     });
     const menu = await openApplicationMenu(web, status.backend.origin);
-    await menu.getByRole('menuitem', { name: '下载 macOS Apple 芯片', exact: true }).waitFor();
+    await menu.getByRole('menuitem', { name: /^下载 macOS Apple 芯片(?: · DMG)?$/ }).waitFor();
     const links = await menu
       .getByRole('menuitem', { name: /^下载 macOS / })
       .evaluateAll((elements) => elements.map((element) => element.getAttribute('href')));
@@ -251,7 +251,7 @@ try {
             throw new Error('Manual flow must not install');
           },
           recoverInstall: async () => undefined,
-          openDownload: async (url) => {
+          downloadInstaller: async ({ url }) => {
             opened.push(url);
           }
         });

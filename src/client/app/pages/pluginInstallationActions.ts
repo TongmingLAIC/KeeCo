@@ -5,14 +5,22 @@ import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import { refreshUIPlugins } from '../plugins/uiPluginRefresh';
 import type { PluginInstallControl } from './pluginEnablement';
 
-export function installPersonalPlugin(
-  packageId: string,
+type ImportedPlugin = { packageId: string; components?: readonly { kind: string }[] };
+
+export const modelServiceInstallNotice = '模型服务将安装到当前组织，审核启用后供组织成员使用。';
+
+export function isModelServicePackage(revision: ImportedPlugin) {
+  return revision.components?.some(({ kind }) => kind === 'model-service');
+}
+
+export function installImportedPlugin(
+  revision: ImportedPlugin,
   idempotencyKey = createClientIdempotencyKey('plugin-install')
 ) {
   return apiCommand('/api/v1/standard-plugins/installations', {
-    packageId,
+    packageId: revision.packageId,
     idempotencyKey,
-    scopeKind: 'user'
+    scopeKind: isModelServicePackage(revision) ? 'tenant' : 'user'
   });
 }
 

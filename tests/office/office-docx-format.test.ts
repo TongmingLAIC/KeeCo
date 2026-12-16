@@ -530,10 +530,7 @@ describe('Word format computation', () => {
       engine.apply(documentFixture(), [{ type: 'setTableAutofit', blockId: 'p10', autofit: true }])
     ).toThrow(/inside a Word table/);
     expect(() =>
-      engine.apply(documentFixture(), [
-        // @ts-expect-error a non-boolean autofit is rejected at runtime
-        { type: 'setTableAutofit', blockId: 'p11', autofit: 'yes' }
-      ])
+      engine.apply(documentFixture(), [{ type: 'setTableAutofit', blockId: 'p11', autofit: 'yes' }])
     ).toThrow(/table autofit needs/);
   });
 
@@ -557,10 +554,7 @@ describe('Word format computation', () => {
       engine.apply(documentFixture(), [{ type: 'setTableLayout', blockId: 'p10', align: 'center' }])
     ).toThrow(/inside a Word table/);
     expect(() =>
-      engine.apply(documentFixture(), [
-        // @ts-expect-error an out-of-range indent is rejected at runtime
-        { type: 'setTableLayout', blockId: 'p11', indentPt: 5000 }
-      ])
+      engine.apply(documentFixture(), [{ type: 'setTableLayout', blockId: 'p11', indentPt: 5000 }])
     ).toThrow(/table layout needs/);
   });
 
@@ -587,7 +581,6 @@ describe('Word format computation', () => {
     ).toThrow(/inside a Word table/);
     expect(() =>
       engine.apply(documentFixture(), [
-        // @ts-expect-error a zero width is rejected at runtime
         { type: 'setTableColumnWidth', blockId: 'p11', column: 0, widthPt: 0 }
       ])
     ).toThrow(/column width needs/);
@@ -615,7 +608,6 @@ describe('Word format computation', () => {
     ).toThrow(/inside a Word table cell/);
     expect(() =>
       engine.apply(documentFixture(), [
-        // @ts-expect-error a non-boolean repeatHeader is rejected at runtime
         { type: 'setTableRowStyle', blockId: 'p11', repeatHeader: 'yes' }
       ])
     ).toThrow(/row style needs/);
@@ -644,7 +636,6 @@ describe('Word format computation', () => {
     expect(rowOf(cleared.metadata)).toBeUndefined();
     expect(() =>
       engine.apply(documentFixture(), [
-        // @ts-expect-error a height without a numeric value is rejected at runtime
         { type: 'setTableRowStyle', blockId: 'p11', rowHeightPt: -1 }
       ])
     ).toThrow(/row style needs/);
@@ -654,7 +645,6 @@ describe('Word format computation', () => {
       ])
     ).toThrow(/row style needs/);
   });
-
 
   test('deletes a whole Word table and keeps the surrounding body', () => {
     const engine = new DocxFormatEngine();
@@ -668,10 +658,7 @@ describe('Word format computation', () => {
       engine.apply(documentFixture(), [{ type: 'deleteTable', blockId: 'p10' }])
     ).toThrow(/inside a Word table/);
     expect(() =>
-      engine.apply(documentFixture(), [
-        // @ts-expect-error a malformed block id is rejected at runtime
-        { type: 'deleteTable', blockId: 'table' }
-      ])
+      engine.apply(documentFixture(), [{ type: 'deleteTable', blockId: 'table' }])
     ).toThrow(/table deletion needs/);
   });
 
@@ -721,7 +708,6 @@ describe('Word format computation', () => {
     expect(cellOf(restored.metadata)).toMatchObject({ textDirection: 'lrTb' });
     expect(() =>
       engine.apply(documentFixture(), [
-        // @ts-expect-error an unsupported direction is rejected at runtime
         { type: 'setTableCellStyle', blockId: 'p11', textDirection: 'sideways' }
       ])
     ).toThrow(/cell style needs/);
@@ -748,7 +734,6 @@ describe('Word format computation', () => {
     ).toThrow(/cell style needs/);
     expect(() =>
       engine.apply(documentFixture(), [
-        // @ts-expect-error invalid vertical alignment is rejected at runtime
         { type: 'setTableCellStyle', blockId: 'p11', verticalAlign: 'middle' }
       ])
     ).toThrow(/cell style needs/);
@@ -818,7 +803,6 @@ describe('Word format computation', () => {
     expect(cellOf(cleared.metadata)['border']).toBeUndefined();
     expect(() =>
       engine.apply(documentFixture(), [
-        // @ts-expect-error an unknown border value is rejected at runtime
         { type: 'setTableCellStyle', blockId: 'p11', border: 'double' }
       ])
     ).toThrow(/cell style needs/);
@@ -846,7 +830,6 @@ describe('Word format computation', () => {
     ).toBe('right');
     expect(() =>
       engine.apply(documentFixture(), [
-        // @ts-expect-error invalid horizontal alignment is rejected at runtime
         { type: 'setTableCellStyle', blockId: 'p11', horizontalAlign: 'justify' }
       ])
     ).toThrow(/cell style needs/);
@@ -910,7 +893,6 @@ describe('Word format computation', () => {
     expect(formatOf(cleared.metadata)['tabStops']).toBeUndefined();
     expect(() =>
       engine.apply(documentFixture(), [
-        // @ts-expect-error an unknown tab alignment is rejected at runtime
         { type: 'setParagraphStyle', blockId: 'p10', tabStops: [{ posPt: 10, align: 'mid' }] }
       ])
     ).toThrow(/paragraph formatting/);
@@ -980,10 +962,7 @@ describe('Word format computation', () => {
       new TextDecoder().decode(new OoxmlPackage(off.document).part('word/document.xml'))
     ).not.toContain('<w:titlePg/>');
     expect(() =>
-      engine.apply(source, [
-        // @ts-expect-error a non-boolean value is rejected at runtime
-        { type: 'setPageLayout', pageLayout: { differentFirstPage: 'yes' } }
-      ])
+      engine.apply(source, [{ type: 'setPageLayout', pageLayout: { differentFirstPage: 'yes' } }])
     ).toThrow(/page layout/);
   });
 

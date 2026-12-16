@@ -1,3 +1,4 @@
+import { consoleFixture } from './helpers/console-plugins.js';
 import { createModelProviderFetch } from '@keeco/model-gateway';
 import { managementCookie } from './helpers/account-world.js';
 import {
@@ -150,6 +151,7 @@ describePg('personal and shared Document execution through production assemblies
     if (!address || typeof address === 'string') throw new Error('Provider socket missing');
     const providerPort = address.port;
     const config = configSchema.parse({
+      consolePlugins: (await consoleFixture(directory)).config,
       database,
       logging: { level: 'silent' },
       artifacts: { directory },

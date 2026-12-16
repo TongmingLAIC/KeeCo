@@ -31,6 +31,7 @@ import {
   type ConnectionTopology,
   type TopologyEdge,
   type TopologyNode,
+  type TopologyTone,
   type TopologySelection
 } from './connectionTopology';
 import { groupDirectoryMessage } from './starmapGroupDirectoryMessage';
@@ -45,6 +46,7 @@ import {
   type Neighbor
 } from './StarmapEntityNode';
 import { TopologyNodeIcon } from './TopologyNodeIcon';
+import { TopologySignal, TopologyStatus } from './TopologyStatus';
 import '@xyflow/react/dist/style.css';
 
 type GraphNode = Node<{
@@ -85,8 +87,8 @@ function ConnectionPreview({ id, data }: { id: string; data: NonNullable<GraphEd
           <strong>{copy(topologyRelationship(link))}</strong>
           <dl className="connection-topology-popover-facts">
             <dt>{copy('连接状态')}</dt>
-            <dd className="connection-topology-link-status" data-tone={link.tone}>
-              {copy(link.status)}
+            <dd>
+              <TopologyStatus edge={link} />
             </dd>
             {link.medium && (
               <>
@@ -191,6 +193,7 @@ function ConnectionEdge({ data, id, markerStart, markerEnd, ...positions }: Edge
     : copy(topologyRelationship(link));
   const named = data.named || active;
   const tone = multiple && !active ? 'neutral' : link.tone;
+  const phase = multiple && !active ? undefined : link.phase;
   const openDetails = () => {
     closePreview();
     activate();
@@ -216,6 +219,7 @@ function ConnectionEdge({ data, id, markerStart, markerEnd, ...positions }: Edge
     <>
       <g
         className="connection-topology-edge-line"
+        data-phase={phase}
         onPointerEnter={enterPreview}
         onPointerLeave={leavePreview}
         onClick={closePreview}
@@ -226,10 +230,17 @@ function ConnectionEdge({ data, id, markerStart, markerEnd, ...positions }: Edge
           {...(markerStart ? { markerStart } : {})}
           {...(markerEnd ? { markerEnd } : {})}
           style={{
-            stroke: edgeStroke(active),
-            strokeWidth: active ? 2.25 : 1.5,
+            stroke: edgeStroke(tone),
+            strokeWidth: active ? 2.75 : 1.75,
+            strokeLinecap: 'round',
             strokeDasharray:
-              link.kind === 'agent-client' ? '2 4' : tone === 'success' ? undefined : '5 4'
+              tone === 'success'
+                ? undefined
+                : tone === 'progress'
+                  ? '6 5'
+                  : tone === 'danger'
+                    ? '8 5 2 5'
+                    : '2 5'
           }}
         />
       </g>
@@ -267,7 +278,7 @@ function ConnectionEdge({ data, id, markerStart, markerEnd, ...positions }: Edge
           >
             {named ? (
               <span className="starmap-edge-caption" aria-hidden>
-                <i className="connection-topology-edge-light" />
+                <TopologySignal phase={phase} />
                 {label}
               </span>
             ) : multiple ? (
@@ -275,7 +286,9 @@ function ConnectionEdge({ data, id, markerStart, markerEnd, ...positions }: Edge
                 {links.length}
               </span>
             ) : (
-              <span className="connection-topology-edge-light" aria-hidden />
+              <span className="connection-topology-edge-signal" aria-hidden>
+                <TopologySignal phase={phase} />
+              </span>
             )}
           </ListItemButton>
         </Popover>
@@ -286,8 +299,14 @@ function ConnectionEdge({ data, id, markerStart, markerEnd, ...positions }: Edge
 
 const nodeTypes = { topology: ConnectionNode };
 const edgeTypes = { topology: ConnectionEdge };
-const edgeStroke = (active: boolean) =>
-  active ? 'var(--keeco-color-tag)' : 'var(--starmap-network-line)';
+const edgeStroke = (tone: TopologyTone) =>
+  ({
+    neutral: 'var(--starmap-network-line)',
+    progress: 'var(--keeco-color-primary)',
+    success: 'var(--keeco-color-success-on-soft)',
+    warning: 'var(--keeco-color-warning-on-soft)',
+    danger: 'var(--keeco-color-danger-on-soft)'
+  })[tone];
 
 function portOffset(index: number, count: number, span = 54) {
   return (index - (count - 1) / 2) * Math.min(32, span / Math.max(1, count - 1));
@@ -385,11 +404,13 @@ export function ConnectionTopologyGraph({
   directoryStates,
   editGroupAction,
   onInspect,
+  fitOverview = false,
   navigationRevision = 0
 }: ConnectionTopology & {
   selection: TopologySelection | null;
   expanded?: ReadonlySet<string>;
   navigationRevision?: number;
+  fitOverview?: boolean;
   directoryStates?: ReadonlyMap<string, GroupDirectoryState>;
   editGroupAction?: EntityData['editGroupAction'];
   onInspect?: EntityData['onInspect'];
@@ -412,18 +433,20 @@ export function ConnectionTopologyGraph({
     else children.set(parent, [neighbor]);
   }
   const outer = neighbors.filter(
-    ({ node }) => node.kind !== 'agent-group' && node.kind !== 'agent-member'
+    ({ node }) =>
+      node.kind !== 'agent-group' && (node.kind !== 'agent-member' || node.role === 'candidate')
   );
   const placed = new Map<string, PlacedNode>();
-  for (const node of [current, ...outer.map(({ node }) => node)]) {
+  for (const { node, edges } of [{ node: current, edges: [] }, ...outer]) {
     const currentNode = node.id === current.id;
     const open = node.expandable && expanded ? expanded.has(node.id) : undefined;
-    const width = open ? (vertical ? 300 : 470) : vertical ? 156 : 194;
+    const width = open ? (vertical ? 300 : 470) : vertical ? 148 : 194;
     const isEntity = node.kind === 'device' || node.kind === 'service';
     const message = open ? groupDirectoryMessage(node, directoryStates?.get(node.id)) : undefined;
     const entity: EntityData | undefined = isEntity
       ? {
           node,
+          edges,
           current: currentNode,
           width,
           selection,
@@ -470,7 +493,7 @@ export function ConnectionTopologyGraph({
     sign: number,
     edgeY = parent.position.y + (sign * parent.height) / 2
   ) {
-    let y = edgeY + sign * (vertical ? 64 : 82);
+    let y = edgeY + sign * (vertical ? 48 : 82);
     for (let i = 0; i < boxes.length; i += 2) {
       const row = boxes.slice(i, i + 2);
       for (const [column, box] of row.entries()) {
@@ -486,7 +509,7 @@ export function ConnectionTopologyGraph({
           i > 0 ? portOffset(i + column - 2, boxes.length - 2, 16) : single ? 0 : side * 22
         );
       }
-      y += sign * (Math.max(...row.map((box) => box.height)) + 80);
+      y += sign * (Math.max(...row.map((box) => box.height)) + (vertical ? 48 : 80));
     }
   }
   const hosted = client ? placed.get(client.node.id) : undefined;
@@ -557,7 +580,7 @@ export function ConnectionTopologyGraph({
       type: MarkerType.ArrowClosed,
       width: 12,
       height: 12,
-      color: edgeStroke(!!active)
+      color: edgeStroke(links.length > 1 && !active ? 'neutral' : link.tone)
     };
     return {
       id: node.id,
@@ -575,7 +598,10 @@ export function ConnectionTopologyGraph({
         link,
         links,
         vertical: stacked,
-        named: direct.length <= 4 && (link.kind === 'enterprise' || link.kind === 'peer'),
+        named:
+          direct.length <= 4 &&
+          (link.kind === 'enterprise' ||
+            (link.kind === 'peer' && (!vertical || downstream.length === 1))),
         upstream,
         sourceOffset: upstream ? 0 : offset,
         targetOffset: upstream ? offset : 0,
@@ -664,7 +690,7 @@ export function ConnectionTopologyGraph({
           bounds={bounds}
           owner={owner}
           target={target}
-          exploring={Boolean(expanded?.size)}
+          exploring={Boolean(expanded?.size) && !fitOverview}
           navigationRevision={navigationRevision}
           hasSelection={selection?.kind === 'node'}
         />

@@ -1,0 +1,57 @@
+.mobile-setting-rows {
+  padding: 2px 14px;
+  background: var(--keeco-mobile-paper);
+  border-radius: var(--keeco-radius-lg);
+  & > :is(button, a) {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--keeco-space-3);
+    min-height: 75px;
+    box-sizing: border-box;
+    width: 100%;
+    padding-block: var(--keeco-space-2);
+    text-align: start;
+    color: var(--keeco-mobile-ink);
+    overflow-wrap: anywhere;
+    text-decoration: none;
+  }
+  & > :not(:last-child) {
+    border-bottom: 1px solid var(--keeco-mobile-split);
+    border-radius: 0;
+  }
+  & > :is(button, a):active {
+    background: var(--keeco-mobile-soft);
+  }
+  .mobile-setting-artwork {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 29px;
+  }
+  .mobile-setting-label {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+    gap: var(--keeco-space-1);
+    strong {
+      font-size: var(--keeco-mobile-section);
+      line-height: 1.5;
+      font-weight: var(--keeco-weight-medium);
+    }
+    small {
+      font-size: var(--keeco-mobile-label);
+      line-height: 1.55;
+      color: var(--keeco-mobile-secondary);
+    }
+  }
+  .mobile-setting-action {
+    max-width: 30%;
+    color: var(--keeco-mobile-accent);
+    font-size: var(--keeco-font-body);
+    font-weight: var(--keeco-weight-medium);
+  }
+}
+.theme-dark .mobile-setting-rows > :is(a, button) > img:last-child {
+  filter: brightness(0) invert(0.93);
+}

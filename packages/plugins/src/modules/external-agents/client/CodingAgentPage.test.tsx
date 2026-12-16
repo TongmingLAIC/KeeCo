@@ -100,10 +100,10 @@ describe('CodingAgentPage', () => {
     });
     sharedMock.useSelfUsage.mockReturnValue({
       data: {
-        byApplication: [
+        byApiKey: [
           {
-            id: 'coding_agent',
-            label: 'coding_agent',
+            id: 'key-1',
+            label: 'key-1',
             requestCount: 3,
             promptTokens: 120,
             completionTokens: 80,
@@ -145,7 +145,7 @@ describe('CodingAgentPage', () => {
     const locations: string[] = [];
     renderCodingAgent('/maas/coding-agent/config', locations);
 
-    expect(screen.getByText(/API Key 由个人中心管理，新建时选择用途/)).toBeTruthy();
+    expect(screen.getByText(/在个人中心创建 API Key，选择需要调用的模型/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '前往个人中心' }));
     await waitFor(() => expect(locations.at(-1)).toBe('/profile/api-keys'));
   });
@@ -185,7 +185,7 @@ describe('CodingAgentPage', () => {
       { period: 'billing' },
       expect.objectContaining({ enabled: true })
     );
-    expect(screen.getByText('本结算周期 Coding Agent 用量')).toBeTruthy();
+    expect(screen.getByText('本结算周期 API Key 用量')).toBeTruthy();
     expect(screen.queryByText('模型偏好')).toBeNull();
     expect(screen.queryByText('同步个人通用任务模型偏好')).toBeNull();
     expect(screen.queryByRole('switch')).toBeNull();
@@ -473,8 +473,8 @@ function codingAgentKeyFixture(overrides: Record<string, unknown> = {}) {
     tenantId: 'tenant-1',
     userId: 'user-1',
     name: 'Coding Agent',
-    purpose: 'coding_agent',
-    appKind: 'coding_agent',
+    modelScope: ['model-1'],
+    recoverable: true,
     tokenPreview: 'sk-...gent',
     status: 'active',
     lastUsedAt: null,

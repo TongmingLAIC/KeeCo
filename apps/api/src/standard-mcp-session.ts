@@ -17,6 +17,7 @@ import {
   type InstalledMcpOwner,
   type InstalledMcpStore
 } from '@keeco/protocol-mcp';
+import type { MemoryConsoleStore } from './memory-library-console-store.js';
 import type { CordisPluginDocument } from './cordis-plugin-catalog.js';
 import { isStandaloneMcpInstallation } from './custom-mcp-connector.js';
 import { standardPluginCatalogEntry } from './standard-plugin-catalog-entry.js';
@@ -35,7 +36,8 @@ export class StandardMcpSession {
     readonly owner: InstalledMcpOwner,
     readonly store: InstalledMcpStore,
     readonly target: ExecutionTarget,
-    readonly workspaceId: string
+    readonly workspaceId: string,
+    readonly memoryConsole?: MemoryConsoleStore
   ) {}
 
   async handles(

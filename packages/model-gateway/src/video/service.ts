@@ -1,4 +1,9 @@
 import { createHash } from 'node:crypto';
+import {
+  adapterAuthentication,
+  modelApiKeyHeaders
+} from '@keeco/contracts/model-service-interfaces';
+import { normalizedProviderEndpoint } from '@keeco/contracts/provider-endpoint';
 import { newEntityId } from '@keeco/ids';
 import { resolvePricingAt } from '@keeco/usage';
 import {
@@ -21,13 +26,22 @@ import {
   readProtocolRouteGraph
 } from '../protocol-routing.js';
 import { readModelContentPolicy, checkModelContent } from '../model-content-policy.js';
+import { syncModelServicePolicy } from '../model-service-policy.js';
 import { createModelProviderFetch } from '../provider-transport.js';
 import type { NativeModelCallDeps } from '../operations.js';
-import type { ModelPrincipal } from '../resolver.js';
+import { currentProviderOrFail, type ModelPrincipal } from '../resolver.js';
+import { videoAdapter } from './adapter.js';
 import { versionedVideoPath } from './provider-path.js';
-import { VideoJobError, videoJobView, type VideoJob, type VideoJobStore } from './types.js';
+import {
+  supportsVideoCancellation,
+  VideoJobError,
+  videoJobView,
+  type VideoJob,
+  type VideoJobStore
+} from './types.js';
 
 type Lifecycle = Awaited<ReturnType<NonNullable<NativeModelCallDeps['onStart']>>>;
+type CurrentObservation = VideoObservation & { fileId?: string };
 export interface VideoActor extends ModelPrincipal {
   gatewayKeyId?: string;
   remoteAddress?: string | null;
@@ -144,7 +158,11 @@ export class VideoGateway {
     );
     const selectedRoute = this.scheduler.order(candidates, graph)[0];
     if (!selectedRoute) fail('model_route_unavailable', 503);
-    prepareVideoSubmit(selectedRoute.route.protocol, selectedRoute.route.upstreamModelId, input);
+    if (selectedRoute.route.protocol === 'video.generations')
+      await syncModelServicePolicy(this.deps.store, selectedRoute.provider.tenantId, true);
+    const adapter = videoAdapter(selectedRoute);
+    if (!adapter)
+      prepareVideoSubmit(selectedRoute.route.protocol, selectedRoute.route.upstreamModelId, input);
     await this.contentAllowed(selectedRoute.model.tenantId, input);
     // No secret envelope in task rows. Route and admitted price are immutable for recovery.
     const binding = {
@@ -161,6 +179,7 @@ export class VideoGateway {
       principal: {
         tenantId: actor.tenantId,
         userId: actor.userId,
+        ...(actor.serviceAccountId ? { serviceAccountId: actor.serviceAccountId } : {}),
         ...(actor.accountAuthentication
           ? { accountAuthentication: actor.accountAuthentication }
           : {})
@@ -180,6 +199,7 @@ export class VideoGateway {
       ...(input.returnLastFrame ? { lastFrameDelivery: 'pending' as const } : {}),
       billing: 'pending',
       cancelRequested: false,
+      upstreamCanCancel: adapter?.canCancel ?? videoCanCancel(selectedRoute.route.protocol),
       errorCode: null,
       pollFailures: 0,
       version: 0,
@@ -227,10 +247,7 @@ export class VideoGateway {
     const job = await this.owned(actor, id);
     if (!['queued', 'admitting', 'submitting', 'running'].includes(job.state))
       return videoJobView(job);
-    if (
-      ['submitting', 'running'].includes(job.state) &&
-      !videoCanCancel(job.binding.route.protocol)
-    )
+    if (['submitting', 'running'].includes(job.state) && !supportsVideoCancellation(job))
       fail('video_cancel_unsupported', 422);
     await this.deps.jobs.cancel(id, actor, this.now());
     this.notifyWake();
@@ -309,36 +326,91 @@ export class VideoGateway {
     if (release) job.leaseUntil = 0;
     if (!(await this.deps.jobs.save(job, this.now()))) fail('video_lease_lost');
   }
-  private async providerRequest(job: VideoJob, path: string, init: RequestInit = {}) {
+  private async connection(job: VideoJob) {
+    const { provider: saved, route } = job.binding;
+    const read = (id: string) => this.deps.store.getProvider(saved.tenantId, id);
+    if (route.protocol === 'video.generations') {
+      await syncModelServicePolicy(this.deps.store, saved.tenantId, true);
+      const provider = await currentProviderOrFail(read, job.binding);
+      await this.assertLease(job);
+      return { provider, adapter: videoAdapter(job.binding) };
+    }
     await this.assertLease(job);
-    const provider = await this.deps.store.getProvider(
-      job.binding.provider.tenantId,
-      job.binding.provider.id
-    );
+    const provider = await read(saved.id);
     // Recovery may poll an accepted task after model grants change, but never sends a credential to a changed endpoint/owner.
     if (
       !provider ||
       provider.status !== 'active' ||
-      provider.baseUrl !== job.binding.provider.baseUrl ||
-      provider.tenantId !== job.binding.provider.tenantId ||
-      provider.ownerUserId !== job.binding.provider.ownerUserId
+      provider.baseUrl !== saved.baseUrl ||
+      provider.tenantId !== saved.tenantId ||
+      provider.ownerUserId !== saved.ownerUserId
     )
       fail('video_provider_unavailable', 503);
+    return { provider, adapter: undefined };
+  }
+  private async providerRequest(
+    job: VideoJob,
+    operation:
+      | 'status'
+      | 'cancel'
+      | 'content'
+      | 'file'
+      | { path: string; body: Record<string, unknown>; markSent(): void },
+    fileId?: string
+  ) {
+    const { provider, adapter } = await this.connection(job);
+    const protocol = job.binding.route.protocol;
+    const submit = typeof operation === 'object';
+    if (submit && job.cancelRequested) fail('video_cancelled');
+    const wire = submit
+      ? operation
+      : adapter
+        ? adapter.taskRequest(operation, fileId ?? job.upstreamTaskId!)
+        : {
+            path:
+              videoTaskPath(protocol, job.upstreamTaskId!) +
+              (operation === 'content' ? '/content' : '')
+          };
+    const { path } = wire;
+    const body = 'body' in wire ? wire.body : undefined;
     const base = new URL(provider.baseUrl);
     if (base.search || base.hash || base.username || base.password)
       fail('video_provider_invalid', 400);
-    base.pathname = versionedVideoPath(base.pathname, path);
-    return this.fetchProvider(base, {
-      ...init,
+    if (!adapter) base.pathname = versionedVideoPath(base.pathname, path);
+    const url = adapter ? new URL(normalizedProviderEndpoint(provider.baseUrl)! + path) : base;
+    if ('query' in wire && wire.query) url.search = new URLSearchParams(wire.query).toString();
+    const fetchProvider = this.deps.fetchForProvider?.(provider) ?? this.fetchProvider;
+    const credential = this.deps.credentials.resolve(provider);
+    const init: RequestInit = {
+      method: body ? 'POST' : operation === 'cancel' ? 'DELETE' : 'GET',
+      ...(body && { body: JSON.stringify(body) }),
       redirect: 'manual',
       signal: AbortSignal.timeout(60_000),
       headers: {
-        Authorization: `Bearer ${this.deps.credentials.resolve(provider)}`,
-        ...videoHeaders(job.binding.route.protocol),
-        ...(init.body ? { 'content-type': 'application/json' } : {}),
-        ...init.headers
+        ...(adapter
+          ? modelApiKeyHeaders(adapterAuthentication(adapter.authentication), credential)
+          : { Authorization: `Bearer ${credential}`, ...videoHeaders(protocol) }),
+        ...(submit && adapter?.headers),
+        ...(body ? { 'content-type': 'application/json' } : {})
       }
-    });
+    };
+    if (submit) operation.markSent();
+    return fetchProvider(url, init);
+  }
+  private async observation(
+    job: VideoJob,
+    operation: 'create' | 'status' | 'cancel',
+    response: Response
+  ) {
+    const body = await this.json(response);
+    const protocol = job.binding.route.protocol;
+    if (protocol === 'video.generations') {
+      const { adapter } = await this.connection(job);
+      return adapter!.observe(operation, job.upstreamTaskId, response.status, body);
+    }
+    return operation === 'create'
+      ? parseVideoAcceptance(protocol, body)
+      : parseVideoObservation(protocol, body, job.upstreamTaskId);
   }
   private async json(response: Response) {
     if (!response.body) fail('video_invalid_response', 502);
@@ -438,7 +510,7 @@ export class VideoGateway {
       if (job.lastFrameDelivery) job.lastFrameDelivery = 'unavailable';
     }
   }
-  private observe(job: VideoJob, observation: VideoObservation) {
+  private observe(job: VideoJob, observation: CurrentObservation) {
     job.input = {
       model: job.input.model,
       prompt: '',
@@ -446,7 +518,7 @@ export class VideoGateway {
       size: job.input.size
     };
     job.upstreamTaskId = observation.taskId;
-    const { lastFrameUrl: _lastFrameUrl, ...snapshot } = observation;
+    const { lastFrameUrl: _lastFrameUrl, fileId: _fileId, ...snapshot } = observation;
     job.observation = snapshot;
     if (observation.downloadTtlMs !== undefined) {
       job.observation.result = { kind: 'provider-lookup' };
@@ -493,15 +565,18 @@ export class VideoGateway {
     }
     return processed;
   }
+  private cancelBeforeDispatch(job: VideoJob) {
+    this.finish(job, 'cancelled', {
+      status: 'cancelled',
+      statusCode: 200,
+      receivedBytes: 0,
+      dispatched: false
+    });
+  }
   private async process(job: VideoJob) {
-    let latestObservation: VideoObservation | undefined;
+    let latestObservation: CurrentObservation | undefined;
     if (['queued', 'admitting'].includes(job.state) && job.cancelRequested) {
-      this.finish(job, 'cancelled', {
-        status: 'cancelled',
-        statusCode: 200,
-        receivedBytes: 0,
-        dispatched: false
-      });
+      this.cancelBeforeDispatch(job);
       await this.save(job);
     }
     if (job.state === 'running' && this.now() - Date.parse(job.createdAt) > 72 * 60 * 60 * 1000) {
@@ -538,44 +613,30 @@ export class VideoGateway {
         const lifecycle = await this.deps.lifecycle(job, false);
         await lifecycle.beforeDispatch?.();
         await this.validateSubmission(job);
-        if (job.cancelRequested)
-          this.finish(job, 'cancelled', {
-            status: 'cancelled',
-            statusCode: 200,
-            receivedBytes: 0,
-            dispatched: false
-          });
+        if (job.cancelRequested) this.cancelBeforeDispatch(job);
         else {
-          const wire = prepareVideoSubmit(
-            job.binding.route.protocol,
-            job.binding.route.upstreamModelId,
-            job.input
-          );
+          const { route } = job.binding;
+          const wire =
+            route.protocol === 'video.generations'
+              ? await (await this.connection(job)).adapter!.submit(job.input)
+              : prepareVideoSubmit(route.protocol, route.upstreamModelId, job.input);
           job.state = 'submitting';
           await this.save(job);
           await lifecycle.beforeSend?.();
           await this.validateSubmission(job);
-          if (job.cancelRequested)
-            this.finish(job, 'cancelled', {
-              status: 'cancelled',
-              statusCode: 200,
-              receivedBytes: 0,
-              dispatched: false
-            });
+          if (job.cancelRequested) this.cancelBeforeDispatch(job);
           else {
-            sent = true;
-            const response = await this.providerRequest(job, wire.path, {
-              method: 'POST',
-              body: JSON.stringify(wire.body)
+            const response = await this.providerRequest(job, {
+              ...wire,
+              markSent: () => {
+                sent = true;
+              }
             });
             if (!response.ok) {
               await response.body?.cancel();
               fail('video_submit_rejected', 502);
             }
-            latestObservation = parseVideoAcceptance(
-              job.binding.route.protocol,
-              await this.json(response)
-            );
+            latestObservation = await this.observation(job, 'create', response);
             this.observe(job, latestObservation);
           }
         }
@@ -589,15 +650,19 @@ export class VideoGateway {
             'dispatched' in error &&
             error.dispatched === false
           );
-        const code = dispatched ? 'video_submission_unknown' : 'video_admission_refused';
-        this.finish(job, dispatched ? 'outcome_unknown' : 'failed', {
-          status: 'failed',
-          statusCode: dispatched ? 502 : 403,
-          receivedBytes: 0,
-          dispatched,
-          errorCode: code
-        });
-        job.errorCode = code;
+        if (!sent && job.cancelRequested) {
+          this.cancelBeforeDispatch(job);
+        } else {
+          const code = dispatched ? 'video_submission_unknown' : 'video_admission_refused';
+          this.finish(job, dispatched ? 'outcome_unknown' : 'failed', {
+            status: 'failed',
+            statusCode: dispatched ? 502 : 403,
+            receivedBytes: 0,
+            dispatched,
+            errorCode: code
+          });
+          job.errorCode = code;
+        }
       }
       await this.save(job);
       // Persist upstream ID before polling, receipt settlement or delivery.
@@ -609,21 +674,35 @@ export class VideoGateway {
     if (job.state === 'running') {
       try {
         await this.assertLease(job);
-        const path = videoTaskPath(job.binding.route.protocol, job.upstreamTaskId!);
-        if (job.cancelRequested && videoCanCancel(job.binding.route.protocol)) {
-          const response = await this.providerRequest(job, path, { method: 'DELETE' });
-          await response.body?.cancel();
-          if (![204, 404].includes(response.status)) fail('video_cancel_retry', 502);
-          this.finish(job, 'cancelled', {
-            status: 'cancelled',
-            statusCode: 200,
-            receivedBytes: 0,
-            dispatched: true,
-            upstreamRequestId: job.upstreamTaskId!,
-            errorCode: 'usage_unavailable'
-          });
+        if (job.cancelRequested && !job.cancellationAccepted && supportsVideoCancellation(job)) {
+          const response = await this.providerRequest(job, 'cancel');
+          if (
+            job.binding.route.protocol === 'video.generations' &&
+            response.ok &&
+            response.status !== 204
+          ) {
+            if (response.status === 202) {
+              await response.body?.cancel();
+              job.nextPollAt = this.now() + 5000;
+            } else {
+              latestObservation = await this.observation(job, 'cancel', response);
+              this.observe(job, latestObservation);
+            }
+            job.cancellationAccepted = true;
+          } else {
+            await response.body?.cancel();
+            if (![204, 404].includes(response.status)) fail('video_cancel_retry', 502);
+            this.finish(job, 'cancelled', {
+              status: 'cancelled',
+              statusCode: 200,
+              receivedBytes: 0,
+              dispatched: true,
+              upstreamRequestId: job.upstreamTaskId!,
+              errorCode: 'usage_unavailable'
+            });
+          }
         } else {
-          const response = await this.providerRequest(job, path);
+          const response = await this.providerRequest(job, 'status');
           if (!response.ok) {
             const delay = parseRetryAfterMs(response.headers.get('retry-after'), this.now());
             await response.body?.cancel();
@@ -631,11 +710,7 @@ export class VideoGateway {
               this.now() + computePollRetryDelayMs(5000, job.pollFailures + 1, delay);
             fail('video_poll_retry', 502);
           }
-          latestObservation = parseVideoObservation(
-            job.binding.route.protocol,
-            await this.json(response),
-            job.upstreamTaskId
-          );
+          latestObservation = await this.observation(job, 'status', response);
           this.observe(job, latestObservation);
         }
       } catch (error) {
@@ -685,33 +760,59 @@ export class VideoGateway {
       try {
         // A bounded recovery download completes an already accepted effect. Current callers
         // authorize again when reading; an expired original login must not strand paid output.
-        const download = (url: string) =>
-          this.fetchPublic(url, { redirect: 'manual', signal: AbortSignal.timeout(180_000) });
+        const download = async (url: string) => {
+          if (job.binding.route.protocol === 'video.generations') await this.connection(job);
+          return this.fetchPublic(url, {
+            redirect: 'manual',
+            signal: AbortSignal.timeout(180_000)
+          });
+        };
         const storedResult = job.observation?.result;
         let result = latestObservation?.result;
         if (storedResult?.kind === 'provider-lookup' && !result) {
-          const path = videoTaskPath(job.binding.route.protocol, job.upstreamTaskId!);
-          const response = await this.providerRequest(job, path);
+          const response = await this.providerRequest(job, 'status');
           if (!response.ok) {
             await response.body?.cancel();
             fail('video_delivery_retry', 502);
           }
-          latestObservation = parseVideoObservation(
-            job.binding.route.protocol,
-            await this.json(response),
-            job.upstreamTaskId
-          );
+          latestObservation = await this.observation(job, 'status', response);
           result = latestObservation.result;
         } else if (!result && storedResult?.kind !== 'provider-lookup') result = storedResult;
         if (!job.artifactId) {
           if (!result) fail('video_result_unavailable', 502);
-          const response =
+          const fileId = latestObservation?.fileId;
+          if (fileId) {
+            const metadata = await this.providerRequest(job, 'file', fileId);
+            if (!metadata.ok) {
+              await metadata.body?.cancel();
+              fail('video_delivery_retry', 502);
+            }
+            const body = await this.json(metadata);
+            const { adapter } = await this.connection(job);
+            const url = await adapter!.downloadUrl(
+              job.upstreamTaskId!,
+              fileId,
+              metadata.status,
+              body
+            );
+            result = { kind: 'public-url', url };
+          }
+          let response =
             result.kind === 'provider-content'
-              ? await this.providerRequest(
-                  job,
-                  `${videoTaskPath(job.binding.route.protocol, job.upstreamTaskId!)}/content`
-                )
+              ? await this.providerRequest(job, 'content')
               : await download(result.url);
+          if (result.kind === 'provider-content' && response.status === 302) {
+            await response.body?.cancel();
+            const { adapter } = await this.connection(job);
+            if (!adapter?.contentRedirect) fail('video_invalid_result', 502);
+            const target = parseVideoObservation(job.binding.route.protocol, {
+              id: job.upstreamTaskId,
+              status: 'succeeded',
+              url: response.headers.get('location')
+            }).result;
+            if (target?.kind !== 'public-url') fail('video_invalid_result', 502);
+            response = await download(target.url);
+          }
           const saved = await this.storeOutput(job, response, 'video');
           job.artifactId = saved.id;
           job.artifactDigest = saved.digest ?? null;

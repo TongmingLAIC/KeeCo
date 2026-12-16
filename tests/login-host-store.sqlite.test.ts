@@ -54,7 +54,7 @@ it('keeps hosts and OAuth settings stored as records and guards later writes', a
       event_verification_token_sealed: null,
       event_encrypt_key_sealed: 'sealed-key',
       messaging_enabled: true,
-      redirect_uri: 'https://a.example/callback',
+      redirect_uri: 'https://a.example/auth/callback?provider=feishu',
       scope: '',
       auth_url: '',
       token_url: '',
@@ -87,10 +87,11 @@ it('keeps hosts and OAuth settings stored as records and guards later writes', a
 
     let store = await openSqliteLoginHostStore(db);
     expect(await store.list()).toEqual([
-      host,
+      { ...host, feishu_oauth_ready: true },
       expect.objectContaining({
         id: 'host-b',
         is_default: false,
+        feishu_oauth_ready: false,
         password_enabled: true,
         smtp_port: 587,
         smtp_password_sealed: null,

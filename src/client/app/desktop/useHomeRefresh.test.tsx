@@ -73,6 +73,7 @@ it('pauses hidden and offline polling then reconciles once on resume', async () 
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
   document.dispatchEvent(new Event('visibilitychange'));
   window.dispatchEvent(new Event('keeco-projects-changed'));
+  expect(vi.getTimerCount()).toBe(0);
   await advance(90_000);
   expect(read).toHaveBeenCalledTimes(1);
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');

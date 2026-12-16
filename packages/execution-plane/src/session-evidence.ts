@@ -110,7 +110,7 @@ function formatHistoricalCallResult(
   const contentDigest = historyContentDigest(material.content);
   if (input.expectedDigest !== undefined && input.expectedDigest !== contentDigest)
     throw new Error('tool_evidence_digest_mismatch');
-  return {
+  return evidencePage(material.content, input, undefined, {
     callId: source.evidence.callId,
     tool: source.evidence.tool,
     part,
@@ -118,9 +118,8 @@ function formatHistoricalCallResult(
     historical: true,
     contentDigest,
     encoding: material.encoding,
-    rangeUnit: 'utf16-code-units',
-    ...evidencePage(material.content, input)
-  };
+    rangeUnit: 'utf16-code-units'
+  });
 }
 
 /** No cross-call cache: membership, receipt and source authority are re-read. */

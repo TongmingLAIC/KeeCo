@@ -13,7 +13,7 @@ export interface HostRouteInput<Params = unknown, Query = unknown, Body = unknow
  * host builds `Ctx` per request with its own identity and policy applied.
  */
 export interface HostRoute<Ctx, Params = unknown, Query = unknown, Body = unknown> {
-  readonly method: 'GET' | 'POST';
+  readonly method: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   readonly path: string;
   readonly operation: string;
   readonly capability?: string;

@@ -17,6 +17,10 @@ export function hasManagementEntry(user: Parameters<typeof hasManagementSurface>
   return !readHostBridge() && hasManagementSurface(user);
 }
 
+export function hasWebConsoleEntry(user: Parameters<typeof hasManagementSurface>[0]): boolean {
+  return user?.productSurface === 'web' && user.kind !== 'local-owner' && hasManagementEntry(user);
+}
+
 export function useManagementSurface(): boolean {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;

@@ -28,6 +28,7 @@ export function runtimeUsageToReceipt(usage: TokenUsage): ReceiptUsage {
 
 /** Assembled final result of one model stream — the replayable payload. */
 export interface StreamResult {
+  retryRoute?: { provider: string; model: string };
   contextStatistics?: import('@keeco/contracts').ModelContextStatistics;
   text: string;
   media?: Array<

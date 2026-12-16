@@ -26,14 +26,10 @@ vi.mock('@keeco/shared/auth', async (importOriginal) => {
   };
 });
 
-vi.mock('@keeco/shared/auth/useManagementScopes', () => ({
-  useManagementScopes: () => ({ scopes: [{ tenantId: 'tenant' }, { tenantId: '' }] })
-}));
-
 afterEach(cleanup);
 
 describe('ProfileLayout', () => {
-  it('renders personal center outside the user layout with permission-aware navigation', () => {
+  it('keeps the personal center navigation separate from management plugins', () => {
     render(
       <MemoryRouter initialEntries={['/profile']}>
         <Routes>
@@ -51,8 +47,8 @@ describe('ProfileLayout', () => {
     expect(screen.getByRole('banner')).toBeTruthy();
     const navigation = screen.getByRole('navigation', { name: '网站功能导航' });
     expect(within(navigation).getByRole('link', { name: '桌面' })).toBeTruthy();
-    expect(within(navigation).getByRole('link', { name: '控制台' })).toBeTruthy();
-    expect(within(navigation).getByRole('link', { name: '平台管理' })).toBeTruthy();
+    expect(within(navigation).queryByRole('link', { name: '控制台' })).toBeNull();
+    expect(within(navigation).queryByRole('link', { name: '平台管理' })).toBeNull();
     expect(within(navigation).getByRole('link', { name: '文档中心' })).toBeTruthy();
   });
 });

@@ -1,10 +1,11 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
 import type { BuiltinOffer } from '../pages/pluginLibraryPresentation';
 import type SessionComposerAdapter from '../session/SessionComposerAdapter';
-import type { SessionLayoutContext } from '../session/SessionLayout';
+import type { SessionLayoutContext } from '../session/SessionLayoutContext';
 import type { SessionPluginMention } from '../plugins/catalog/useSessionPlugins';
 import DesktopHome from './DesktopHome';
 import { homeRecentScope, recordHomeUsage } from '../../shared/systemAppearance/homeRecentUsage';
@@ -99,8 +100,8 @@ vi.mock('../session/useSessionView', () => ({
 }));
 // The unified home reads (never creates) the host session layout: history
 // drawer, search dialog and the newConversation chain stay single-authority.
-vi.mock('../session/SessionLayout', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../session/SessionLayout')>()),
+vi.mock('../session/SessionLayoutContext', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../session/SessionLayoutContext')>()),
   useSharedSessionLayout: () => mocks.sessionLayout
 }));
 vi.mock('@keeco/shared/host/useHostFeature', () => ({
@@ -121,7 +122,8 @@ vi.mock('@keeco/plugins/documents/client/OfficePreview', () => ({
   useOfficePreview: () => ({ open: vi.fn() }),
   OfficePreviewProvider: ({ children }: { children: import('react').ReactNode }) => children
 }));
-vi.mock('@tanstack/react-query', () => ({
+vi.mock('@tanstack/react-query', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@tanstack/react-query')>()),
   useQuery: (options: { queryKey: readonly unknown[] }) => {
     if (options.queryKey.includes('home-packages'))
       return { data: { packages: [], offers: mocks.catalogOffers } };
@@ -151,24 +153,26 @@ function Destination() {
     </>
   );
 }
-function setup(unified = true, withDock = false) {
+function setup(unified = true, withDock = false, client = new QueryClient()) {
   return render(
-    <MemoryRouter>
-      <Routes>
-        <Route path="/" element={<DesktopHome unified={unified} />} />
-        <Route path="*" element={<Destination />} />
-      </Routes>
-      <Link to="/" state={{ newConversation: true }}>
-        新会话
-      </Link>
-      {withDock && (
-        <nav>
-          <div id="keeco-desktop-dock-actions" />
-          <div id="keeco-desktop-dock-account" />
-          <div id="keeco-desktop-dock-overlays" />
-        </nav>
-      )}
-    </MemoryRouter>
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <Routes>
+          <Route path="/" element={<DesktopHome unified={unified} />} />
+          <Route path="*" element={<Destination />} />
+        </Routes>
+        <Link to="/" state={{ newConversation: true }}>
+          新会话
+        </Link>
+        {withDock && (
+          <nav>
+            <div id="keeco-desktop-dock-actions" />
+            <div id="keeco-desktop-dock-account" />
+            <div id="keeco-desktop-dock-overlays" />
+          </nav>
+        )}
+      </MemoryRouter>
+    </QueryClientProvider>
   );
 }
 function adapterProps() {
@@ -354,12 +358,12 @@ it('uses the shared mention action from a matching app card without changing the
   expect(mocks.preparePrompt).not.toHaveBeenCalled();
 });
 
-it('centers the device switcher between navigation and search above the existing composer', () => {
+it('keeps the brand and device switcher beside navigation and search above the existing composer', () => {
   mocks.compact = true;
   mocks.sessionLayout = { toggleHistory: vi.fn(), historyOpen: false };
   const { container } = setup();
   const header = container.querySelector('.home-mobile-header') as HTMLElement;
-  expect(within(header).getByRole('heading', { name: '本机' })).toBeTruthy();
+  expect(within(header).getByRole('heading', { name: 'KeeCo' })).toBeTruthy();
   expect(within(header).getByRole('button', { name: '展开导航' })).toBeTruthy();
   expect(within(header).getByRole('button', { name: '本机' })).toBeTruthy();
   expect(screen.getByRole('button', { name: '搜索全部内容' })).toBeTruthy();
@@ -368,7 +372,7 @@ it('centers the device switcher between navigation and search above the existing
   expect(screen.getAllByLabelText('共享会话输入区')).toHaveLength(1);
   expect(screen.queryByRole('button', { name: '理清一个想法' })).toBeNull();
 });
-it('opens ungrouped local sessions from the home list and keeps the composer available', () => {
+function mobileHomeLayout() {
   mocks.compact = true;
   mocks.sessionLayout = {
     toggleHistory: vi.fn(),
@@ -397,19 +401,121 @@ it('opens ungrouped local sessions from the home list and keeps the composer ava
           revision: 0,
           retry: vi.fn()
         },
-        reload: 0,
         hasMore: false,
-        loadMore: vi.fn(),
         retry: vi.fn()
       }
     }
   };
+  return mocks.sessionLayout;
+}
+it('keeps mobile shortcuts and composition available while reading the first local sessions', () => {
+  const history = mobileHomeLayout().recentHistory!;
+  history.sessions = [];
+  history.loading = true;
+  history.home!.catalog.loading = true;
   setup();
+  const shortcuts = screen.getByRole('navigation', { name: '首页快捷入口' });
+  const project = screen.getByRole('status', { name: '正在读取项目…' });
+  expect(shortcuts).toBeTruthy();
+  expect(project.getAttribute('aria-busy')).toBe('true');
+  expect(
+    screen.getByRole('region', { name: '本机会话' }).querySelectorAll('.loading-logo')
+  ).toHaveLength(1);
+  expect(screen.getByRole('button', { name: '会话筛选' })).toBeTruthy();
+  expect(
+    screen.getByRole('region', { name: '本机会话' }).querySelector('[aria-busy="true"]')
+  ).toBeTruthy();
+  expect(screen.queryByText('还没有会话')).toBeNull();
   expect(screen.getByLabelText('共享会话输入区')).toBeTruthy();
-  expect(screen.queryByRole('heading', { name: '今天，想做点什么？' })).toBeNull();
+});
+it('leaves recent sessions interactive below the project loading area', () => {
+  const history = mobileHomeLayout().recentHistory!;
+  history.home!.catalog.loading = true;
+  setup();
+  expect(screen.getByRole('status', { name: '正在读取项目…' })).toBeTruthy();
   fireEvent.click(screen.getByRole('link', { name: '会议笔记' }));
   expect(screen.getByLabelText('目标地址').textContent).toBe('/session/local-entry');
 });
+it('keeps mobile recents readable and retries failed home reads together', () => {
+  const history = mobileHomeLayout().recentHistory!;
+  history.error = '历史记录读取失败';
+  history.home!.catalog.error = '目录读取失败';
+  setup();
+  const local = within(screen.getByRole('region', { name: '本机会话' }));
+  expect(local.getByRole('link', { name: '会议笔记' })).toBeTruthy();
+  expect(local.getAllByRole('alert')).toHaveLength(1);
+  fireEvent.click(local.getByRole('button', { name: '重试' }));
+  expect(history.home!.retry).toHaveBeenCalledOnce();
+  expect(history.home!.catalog.retry).toHaveBeenCalledOnce();
+});
+it('opens ungrouped local sessions from the home list and keeps the composer available', () => {
+  const history = mobileHomeLayout().recentHistory!;
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  yesterday.setHours(21, 44, 0, 0);
+  history.sessions[0]!.updatedAt = yesterday.toISOString();
+  setup();
+  const recent = within(screen.getByRole('region', { name: '最近会话' }));
+  expect(recent.getByText('昨天')).toBeTruthy();
+  expect(recent.getByText('21:44')).toBeTruthy();
+  expect(screen.queryByText('未归入项目')).toBeNull();
+  expect(screen.getByLabelText('共享会话输入区')).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: '今天，想做点什么？' })).toBeNull();
+  fireEvent.click(recent.getByRole('link', { name: /会议笔记/ }));
+  expect(screen.getByLabelText('目标地址').textContent).toBe('/session/local-entry');
+});
+it('features a live pinned project and respects the navigation guard for shortcuts', async () => {
+  const layout = mobileHomeLayout();
+  layout.beforeNavigate = vi.fn(() => false);
+  const project = { description: '', revision: 1, sessionCount: 3, createdAt: '', updatedAt: '' };
+  layout.recentHistory!.home!.catalog.projects = [
+    { ...project, lifecycle: 'active', id: 'recent', name: '最近活动' },
+    { ...project, lifecycle: 'archived', id: 'archived', name: '已归档项目' },
+    { ...project, lifecycle: 'active', id: 'pinned', name: '当前迭代' }
+  ];
+  localStorage.setItem(
+    'keeco.project.navigation.undefined:user',
+    JSON.stringify({ pinned: ['archived', 'pinned'] })
+  );
+  const client = new QueryClient();
+  const key = ['home-dashboard', 'account:undefined:user', 'personal-todos'];
+  const todos = [
+    { id: 'complete', completed: true, details: { projectId: 'pinned' } },
+    { id: 'next', completed: false, details: { projectId: 'pinned' } },
+    { id: 'cancelled', completed: false, details: { projectId: 'pinned', status: 'cancelled' } },
+    { id: 'other', completed: false, details: { projectId: 'recent' } }
+  ];
+  client.setQueryData(key, { pages: [{ todos, nextCursor: 'more' }], pageParams: [undefined] });
+  setup(true, false, client);
+  expect(
+    screen.getByRole('link', { name: /置顶项目.*当前迭代.*3 个会话/ }).getAttribute('href')
+  ).toBe('/projects?project=pinned');
+  client.setQueryData(key, { pages: [{ todos }], pageParams: [undefined] });
+  await screen.findByText('已完成 1 / 2 项');
+  fireEvent.click(screen.getByRole('link', { name: '文件' }));
+  expect(layout.beforeNavigate).toHaveBeenCalledOnce();
+  expect(screen.queryByLabelText('目标地址')).toBeNull();
+});
+
+it('scopes the session filter and seeds a suggestion without submitting or replacing the draft', () => {
+  const layout = mobileHomeLayout();
+  layout.reportHomeDraft = vi.fn();
+  const open = vi.fn();
+  window.addEventListener('keeco:open-search', open, { once: true });
+  setup();
+  fireEvent.click(screen.getByRole('button', { name: '会话筛选' }));
+  expect(open.mock.calls[0]![0].detail).toBe('sessions');
+  mocks.value = '已有文字';
+  fireEvent.click(screen.getByRole('link', { name: '新会话' }));
+  expect(layout.reportHomeDraft).toHaveBeenLastCalledWith(true);
+  expect(mocks.preparePrompt).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: /整理会议纪要/ }));
+  expect(mocks.preparePrompt).toHaveBeenCalledWith(
+    '已有文字\n整理会议纪要\n提炼结论和负责人的行动项'
+  );
+  expect(screen.getAllByLabelText('共享会话输入区')).toHaveLength(1);
+});
+
 it('omits the compact phone header outside the unified mobile home', () => {
   const wide = setup(true);
   expect(wide.container.querySelector('.home-mobile-header')).toBeNull();
@@ -622,3 +728,21 @@ it.each([false, true])(
     expect(screen.queryByText('正在创建会话')).toBeNull();
   }
 );
+
+it('shows the same expandable scheduled history on this phone beyond the former six-session preview', () => {
+  const history = mobileHomeLayout().recentHistory!;
+  history.sessions = Array.from({ length: 7 }, (_, i) => ({
+    ...history.sessions[0]!,
+    id: 'entry-' + i,
+    scheduledTask: true,
+    scheduledTaskId: 'job',
+    scheduledTaskName: '会议笔记',
+    scheduledAt: `2026-11-1${i}T06:00:00.000Z`
+  }));
+  setup();
+  const tasks = within(screen.getByRole('region', { name: '定时任务运行记录' }));
+  expect(tasks.getAllByRole('link')).toHaveLength(5);
+  fireEvent.click(tasks.getByRole('button', { name: '显示更多' }));
+  expect(tasks.getAllByRole('link')).toHaveLength(7);
+  expect(tasks.getAllByRole('link')[0]?.getAttribute('href')).toBe('/session/entry-6');
+});

@@ -92,6 +92,29 @@ it('contributes only to the backend-bound project and does not reuse a prior acc
   expect(view.result.current).toBeUndefined();
 });
 
+it('opens the native personal agenda without probing unavailable project bindings', async () => {
+  const transport = await import('@keeco/shared/api/mobileNativeTransport');
+  const native = vi.spyOn(transport, 'hasMobileNativeCarrier').mockReturnValue(true);
+  try {
+    state.get.mockResolvedValue({ available: true, meetingSession: false });
+    const hook = renderHook(() => useMeetingAgendaProject('project', 'account-one'));
+    expect(hook.result.current).toBeUndefined();
+    expect(state.get).not.toHaveBeenCalled();
+    render(
+      <MemoryRouter>
+        <MeetingAgendaNavigation />
+      </MemoryRouter>
+    );
+    expect((await screen.findByRole('link', { name: '日程' })).getAttribute('href')).toBe(
+      '/session/agenda'
+    );
+    expect(state.get).toHaveBeenCalledOnce();
+    expect(state.get).toHaveBeenCalledWith('/api/v1/meeting-agenda/capability');
+  } finally {
+    native.mockRestore();
+  }
+});
+
 it('keeps the project agenda selected when switching its inner tabs', async () => {
   state.get.mockImplementation(async (path: string) => {
     if (path.endsWith('/capability')) return { available: true, manualCreate: true };

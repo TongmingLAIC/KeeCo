@@ -1260,15 +1260,6 @@
 .office-word-todo-box {
   float: left;
   margin: 6px 6px 0 2px;
-  cursor: pointer;
-  user-select: none;
-  font-size: 15px;
-  line-height: 1.7;
-  color: var(--keeco-color-primary);
-}
-.office-word-todo-box:focus-visible {
-  outline: 1px solid var(--keeco-color-primary);
-  outline-offset: 1px;
 }
 .office-word-block.is-todo-done .office-word-paragraph {
   text-decoration: line-through;
@@ -1910,4 +1901,44 @@
 }
 .office-grid-copy-status button {
   pointer-events: auto;
+}
+
+.office-document-metadata {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: var(--keeco-space-5) var(--keeco-space-8);
+  margin: 0;
+  padding-block: var(--keeco-space-4);
+  font-size: var(--keeco-font-body);
+}
+.office-document-metadata dt,
+.office-review-details .office-proposal-change span {
+  color: var(--keeco-color-text-secondary);
+}
+.office-document-metadata dd {
+  margin: 0;
+  color: var(--keeco-color-text-heading);
+  overflow-wrap: anywhere;
+}
+.office-review-details .office-proposal-diff {
+  max-height: none;
+  font-size: var(--keeco-font-body);
+}
+.office-review-details .office-proposal-change {
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-lg);
+  padding: var(--keeco-space-4);
+  margin-bottom: var(--keeco-space-3);
+  overflow-wrap: anywhere;
+}
+.office-review-details .office-proposal-change > div {
+  margin-top: var(--keeco-space-4);
+  padding: var(--keeco-space-3);
+  background: var(--keeco-color-bg-fill);
+  border-radius: var(--keeco-radius-sm);
+  grid-template-columns: minmax(0, 1fr);
+}
+.office-review-details .office-proposal-change > .is-after {
+  background: var(--keeco-color-success-soft);
 }

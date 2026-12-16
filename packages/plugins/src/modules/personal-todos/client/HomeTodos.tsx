@@ -1,15 +1,20 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
+import { canRetainQueryData } from '@keeco/components/basic/QueryState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { TodoApiProvider, useTodoApi } from './TodoApi';
 import { Dropdown, Select } from '@keeco/components/basic';
 import type { PersonalTodo, PersonalTodoPage, ProjectCatalogView } from '@keeco/contracts';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useSearchParams, Link } from 'react-router-dom';
+import { useLocation, useSearchParams, Link } from 'react-router-dom';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronLeft } from 'lucide-react';
+import { ArrowLeft, Layers, MoreHorizontal } from 'lucide-react';
 import { Button } from '@keeco/components/basic/Controls';
 import { Checkbox, ListItemButton } from '@keeco/components/basic';
 import { apiGet } from '@keeco/shared/api';
+import { ApiError } from '@keeco/shared/api/errors';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
+import { MobileTodos } from './MobileTodos';
 import { TodoEditor } from './TodoEditor';
 import { TodoDetail } from './TodoDetail';
 import { TodoFilters, filterTodos, emptyTodoFilter, type TodoFilter } from './TodoFilters';
@@ -18,6 +23,16 @@ import './todos.css';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 
 type TodoPages = { pages: PersonalTodoPage[]; pageParams: unknown[] };
+function accessRefused(error: unknown): error is ApiError {
+  return error instanceof ApiError && [401, 403, 404, 410].includes(error.status);
+}
+function missingTodo(data: TodoPages | undefined, id: string) {
+  if (!data) return false;
+  return (
+    !data.pages.at(-1)?.nextCursor &&
+    !data.pages.some((page) => page.todos.some((item) => item.id === id))
+  );
+}
 export function writeHomeTodo(
   client: ReturnType<typeof useQueryClient>,
   key: readonly unknown[],
@@ -45,11 +60,18 @@ export function useHomeTodos(identity: string, enabled: boolean) {
   return useInfiniteQuery({
     queryKey: key,
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam, signal }) =>
-      apiGet<PersonalTodoPage>('/api/v1/personal-todos', {
-        signal,
-        query: pageParam ? { cursor: pageParam } : {}
-      }),
+    queryFn: async ({ pageParam, signal, client, queryKey }) => {
+      try {
+        return await apiGet<PersonalTodoPage>('/api/v1/personal-todos', {
+          signal,
+          query: pageParam ? { cursor: pageParam } : {}
+        });
+      } catch (error) {
+        if (!signal.aborted && (!(error instanceof ApiError) || !canRetainQueryData(error)))
+          client.setQueryData(queryKey, { pages: [], pageParams: [] });
+        throw error;
+      }
+    },
     getNextPageParam: (page) => page.nextCursor,
     enabled,
     retry: false,
@@ -65,6 +87,8 @@ function HomeTodosInner({
   onClose,
   onBack,
   showCompleted = true,
+  sourceName,
+  hasSources,
   source
 }: {
   identity: string;
@@ -73,15 +97,19 @@ function HomeTodosInner({
   onClose: () => void;
   onBack?: () => void;
   showCompleted?: boolean;
+  sourceName: string;
+  hasSources: boolean;
   source?: ReactNode;
 }) {
   const { get: apiGet, command: apiCommand, remote } = useTodoApi();
   useInterfaceLanguage();
+  const { state } = useLocation();
   const [params, setParams] = useSearchParams();
   const client = useQueryClient();
   const key = ['home-dashboard', identity, 'personal-todos'];
   const query = useHomeTodos(identity, enabled);
   const [selected, setSelected] = useState<PersonalTodo>();
+  const [unlisted, setUnlisted] = useState<string>();
   const [fullEditor, setFullEditor] = useState<PersonalTodo | 'new'>();
   const editor = fullEditor ?? (adding && enabled ? 'new' : undefined);
   function closeEditor() {
@@ -96,23 +124,73 @@ function HomeTodosInner({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<string>();
   const pending = useRef(false);
+  const lostList = query.data?.pages.length === 0 || accessRefused(query.error);
+  const requestedId = params.get('todoId');
+  const existingEditor = typeof fullEditor === 'object' ? fullEditor : undefined;
+  const openId = existingEditor?.id ?? selected?.id;
+  const removed = openId && (lostList || (openId !== unlisted && missingTodo(query.data, openId)));
+  const todos = query.data?.pages.flatMap((page) => page.todos) ?? [];
+  const current = todos.find((todo) => todo.id === openId);
+  const changedToViewer = !!existingEditor && current?.sharing?.canEdit === false;
+  const canUndo =
+    undo &&
+    !lostList &&
+    !missingTodo(query.data, undo.id) &&
+    !todos.some((item) => item.id === undo.id && item.sharing?.canEdit === false);
+  const canApply = (id: string) => {
+    const state = client.getQueryState<TodoPages>(key);
+    if (!state || accessRefused(state.error)) return false;
+    if (!state.data) return !state.error && unlisted === id;
+    return state.data.pages.length > 0 && (id === unlisted || !missingTodo(state.data, id));
+  };
   useEffect(() => {
-    const id = params.get('todoId');
-    if (!showCompleted || !id || !enabled) return;
+    if (undo && !canUndo) setUndo(undefined);
+    if (unlisted && current?.id === unlisted && !query.isFetching) setUnlisted(undefined);
+    if (changedToViewer) setFullEditor(undefined);
+    if (removed || (lostList && requestedId)) {
+      if (openId)
+        client.removeQueries({ queryKey: ['todo-editor-draft', identity, openId], exact: true });
+      setFullEditor(undefined);
+      closeDetail();
+      if (!lostList) setError(interfaceCopy('内容已移除或不存在'));
+    }
+  }, [
+    canUndo,
+    undo,
+    removed,
+    changedToViewer,
+    lostList,
+    requestedId,
+    openId,
+    identity,
+    client,
+    unlisted,
+    current,
+    query.isFetching
+  ]);
+  useEffect(() => {
+    const id = requestedId;
+    if (!showCompleted || !id || !enabled || lostList) return;
     let current = true;
     void apiGet<{ todo: PersonalTodo }>('/api/v1/personal-todos/' + encodeURIComponent(id))
       .then((result) => {
-        if (current) setSelected(result.todo);
+        if (current && !accessRefused(client.getQueryState(key)?.error)) {
+          setUnlisted(id);
+          setSelected(result.todo);
+        }
       })
       .catch((e) => {
-        if (current) setError(e instanceof Error ? e.message : interfaceCopy('待办读取失败。'));
+        if (!current) return;
+        if (accessRefused(e)) void itemFailure(id, e, true);
+        else setError(e instanceof Error ? e.message : interfaceCopy('待办读取失败。'));
       });
     return () => {
       current = false;
     };
-  }, [params.get('todoId'), showCompleted, enabled]);
+  }, [requestedId, showCompleted, enabled, lostList]);
 
-  const todos = query.data?.pages.flatMap((page) => page.todos) ?? [];
+  const mobile = useMobileForm() && showCompleted;
+  const readable = !!query.data?.pages.length;
   const projects = useQuery({
     queryKey: ['todo-projects', identity],
     queryFn: () => apiGet<ProjectCatalogView>('/api/v1/projects'),
@@ -129,6 +207,8 @@ function HomeTodosInner({
     if (saved.series?.nextId) void client.invalidateQueries({ queryKey: key });
   }
   function savedFull(saved: PersonalTodo) {
+    if (existingEditor && !canApply(saved.id)) return;
+    if (!existingEditor) setUnlisted(saved.id);
     setFullEditor(undefined);
     setSelected(saved);
     onClose();
@@ -145,9 +225,11 @@ function HomeTodosInner({
         '/api/v1/personal-todos/' + encodeURIComponent(todo.id),
         { title: todo.title, completed, expectedRevision: todo.revision }
       );
+      if (!canApply(saved.id)) return;
       remember(saved);
       setUndo(saved);
     } catch (cause) {
+      await itemFailure(todo.id, cause);
       setError(cause instanceof Error ? cause.message : interfaceCopy('待办保存失败，请重试。'));
     } finally {
       pending.current = false;
@@ -160,7 +242,7 @@ function HomeTodosInner({
     ),
     showCompleted ? filter : emptyTodoFilter
   );
-  const grouped = showCompleted && filter.sort === 'due';
+  const grouped = !mobile && showCompleted && filter.sort === 'due';
   const groups = new Map<string, PersonalTodo[]>();
   if (grouped) {
     for (const todo of visible) {
@@ -176,11 +258,10 @@ function HomeTodosInner({
         .filter(({ items }) => items.length > 0)
     : [{ label: '', items: visible }];
   const selectedTodo =
-    selected &&
-    (todos.find((todo) => todo.id === selected.id && todo.revision > selected.revision) ??
-      selected);
+    selected && !removed && (current && current.revision >= selected.revision ? current : selected);
   function closeDetail() {
     setSelected(undefined);
+    setUnlisted(undefined);
     if (params.has('todoId'))
       setParams(
         (previous) => {
@@ -188,8 +269,57 @@ function HomeTodosInner({
           next.delete('todoId');
           return next;
         },
-        { replace: true }
+        { replace: true, state }
       );
+  }
+  async function itemFailure(id: string, cause: unknown, read = false) {
+    if (!accessRefused(cause)) return;
+    let denial = cause;
+    // A series edit can be refused for a later occurrence while this one remains editable.
+    let clearDraft = true;
+    if (!read && cause.status === 403) {
+      try {
+        const { todo } = await apiGet<{ todo: PersonalTodo }>(
+          '/api/v1/personal-todos/' + encodeURIComponent(id)
+        );
+        if (todo.id !== id || !canApply(id)) return;
+        client.setQueryData<TodoPages>(
+          key,
+          (data) =>
+            data && {
+              ...data,
+              pages: data.pages.map((page) => ({
+                ...page,
+                todos: page.todos.map((item) => (item.id === id ? todo : item))
+              }))
+            }
+        );
+        setSelected((current) => (current?.id === id ? todo : current));
+        if (todo.sharing?.canEdit === false) setError(cause.message);
+        return;
+      } catch (error) {
+        if (accessRefused(error)) denial = error;
+        else clearDraft = false;
+      }
+    }
+    void client.cancelQueries({ queryKey: key, exact: true });
+    client.setQueryData<TodoPages>(
+      key,
+      (data) =>
+        data && {
+          ...data,
+          pages: data.pages.map((page) => ({
+            ...page,
+            todos: page.todos.filter((todo) => todo.id !== id)
+          }))
+        }
+    );
+    if (clearDraft)
+      client.removeQueries({ queryKey: ['todo-editor-draft', identity, id], exact: true });
+    if (undo?.id === id) setUndo(undefined);
+    if (existingEditor?.id === id) setFullEditor(undefined);
+    if (selected?.id === id || requestedId === id) closeDetail();
+    setError(denial.message);
   }
   const row = (todo: PersonalTodo) => {
     const details = detailsOf(todo);
@@ -242,55 +372,31 @@ function HomeTodosInner({
           }}
         >
           <Button
+            type="text"
             className="keeco-todo-more"
+            icon={<MoreHorizontal size={18} aria-hidden />}
             aria-haspopup="menu"
             aria-label={interfaceCopy('更多操作：{{title}}', { title: todo.title })}
             onClick={(event) => event.stopPropagation()}
-          >
-            ⋯
-          </Button>
+          />
         </Dropdown>
       </li>
     );
   };
-  return (
-    <div className="home-personal-todos">
-      {showCompleted && (
-        <header className="keeco-todo-page-heading">
-          <div className="keeco-todo-page-title">
-            {onBack && (
-              <Button
-                aria-label={interfaceCopy('返回首页')}
-                icon={<ChevronLeft size={18} aria-hidden />}
-                onClick={onBack}
-              />
-            )}
-            <h1>{interfaceCopy('待办')}</h1>
-          </div>
-          <Button type="primary" disabled={!enabled} onClick={() => setFullEditor('new')}>
-            {interfaceCopy('新增待办')}
-          </Button>
-        </header>
-      )}
-      {showCompleted && (
-        <TodoFilters
-          projects={projects.data}
-          value={filter}
-          todos={todos}
-          source={source}
-          count={enabled && query.isSuccess && !query.hasNextPage ? visible.length : undefined}
-          onChange={(value) => {
-            setFilter(value);
-            client.setQueryData(filterKey, value);
-          }}
-        />
-      )}
-      {editor && (
+
+  function changeFilter(value: TodoFilter) {
+    setFilter(value);
+    client.setQueryData(filterKey, value);
+  }
+  const overlays = (
+    <>
+      {enabled && !removed && !changedToViewer && editor && (
         <TodoEditor
           key={typeof editor === 'string' ? 'new' : editor.id}
           identity={identity}
           todo={typeof editor === 'string' ? undefined : editor}
           onClose={closeEditor}
+          onFailure={itemFailure}
           onSaved={savedFull}
         />
       )}
@@ -301,7 +407,9 @@ function HomeTodosInner({
           todo={selectedTodo}
           onClose={closeDetail}
           onEdit={() => setFullEditor(selectedTodo)}
+          onFailure={itemFailure}
           onSaved={(saved) => {
+            if (!canApply(saved.id)) return;
             setSelected(saved);
             remember(saved);
             void client.invalidateQueries({ queryKey: key });
@@ -313,7 +421,11 @@ function HomeTodosInner({
           }}
         />
       )}
-      {undo && (
+    </>
+  );
+  const feedback = (
+    <>
+      {canUndo && (
         <StatusNotice as="p" tone="success" role="status" className="keeco-todo-meta">
           {interfaceCopy(undo.completed ? '已完成' : '已重新打开')}
           <Button
@@ -334,6 +446,12 @@ function HomeTodosInner({
       )}
       {!enabled ? (
         <p className="home-section-status">{interfaceCopy('登录后查看待办')}</p>
+      ) : mobile && query.isError ? (
+        <LoadFailure
+          title={query.error.message || interfaceCopy('待办读取失败')}
+          onRetry={readable && query.isFetchNextPageError ? query.fetchNextPage : query.refetch}
+          isFetching={query.isFetching}
+        />
       ) : query.isError ? (
         <StatusNotice as="p" tone="error" className="home-section-status" role="alert">
           {query.error instanceof Error ? query.error.message : interfaceCopy('待办读取失败')}
@@ -341,7 +459,7 @@ function HomeTodosInner({
             {interfaceCopy('重试')}
           </Button>
         </StatusNotice>
-      ) : query.isPending ? (
+      ) : query.isPending || (mobile && query.hasNextPage && !visible.length) ? (
         <ContentState busy title={interfaceCopy('正在读取待办…')} className="home-section-status" />
       ) : (
         <>
@@ -350,41 +468,107 @@ function HomeTodosInner({
               {interfaceCopy('暂无待办')}
             </StatusNotice>
           )}
-          {!!visible.length && (
-            <ul className="home-list" aria-label={interfaceCopy('手动待办')}>
-              {sections.map(({ label, items }) => (
-                <Fragment key={label}>
-                  {label && (
-                    <li
-                      className={
-                        'keeco-todo-group-label' + (label === '已逾期' ? ' keeco-todo-error' : '')
-                      }
-                    >
-                      <span className="keeco-todo-group-wide">{todoGroupHeading(label)}</span>
-                      <span className="keeco-todo-group-narrow">{label}</span>
-                      <span className="keeco-todo-group-count"> · {items.length}</span>
-                    </li>
-                  )}
-                  {items.map(row)}
-                </Fragment>
-              ))}
-            </ul>
-          )}
           {showCompleted && !query.hasNextPage && todos.length > 0 && !visible.length && (
             <p className="home-section-status">{interfaceCopy('没有符合条件的待办')}</p>
           )}
-          {query.hasNextPage && (
-            <Button disabled={query.isFetching} onClick={() => void query.fetchNextPage()}>
-              {interfaceCopy('更多待办')}
-            </Button>
-          )}
         </>
+      )}
+    </>
+  );
+  if (mobile)
+    return (
+      <>
+        <MobileTodos
+          todos={todos}
+          visible={visible}
+          projects={projects.data}
+          enabled={enabled}
+          ready={enabled && readable}
+          summary={query.hasNextPage ? (query.isError ? 'unavailable' : 'pending') : 'ready'}
+          busy={!!busy}
+          filter={filter}
+          source={hasSources ? source : undefined}
+          onChange={changeFilter}
+          onBack={onBack}
+          onAdd={() => setFullEditor('new')}
+          onSelect={setSelected}
+          onToggle={(todo) => void save(todo, !todo.completed)}
+        >
+          {feedback}
+        </MobileTodos>
+        {overlays}
+      </>
+    );
+  return (
+    <div className="home-personal-todos">
+      {showCompleted && (
+        <header className="keeco-todo-page-heading">
+          <div className="keeco-todo-page-title">
+            {onBack && (
+              <Button
+                aria-label={interfaceCopy('返回首页')}
+                icon={<ArrowLeft size={18} aria-hidden />}
+                onClick={onBack}
+              />
+            )}
+            <h1>{interfaceCopy('我的待办')}</h1>
+          </div>
+          <Button type="primary" disabled={!enabled} onClick={() => setFullEditor('new')}>
+            {interfaceCopy('新增待办')}
+          </Button>
+        </header>
+      )}
+      {showCompleted && (
+        <h2 className="keeco-todo-collection">
+          <Layers className="keeco-list-glyph" size={20} aria-hidden />
+          {sourceName}
+        </h2>
+      )}
+      {showCompleted && (
+        <TodoFilters
+          projects={projects.data}
+          value={filter}
+          todos={todos}
+          source={source}
+          count={enabled && query.isSuccess && !query.hasNextPage ? visible.length : undefined}
+          onChange={changeFilter}
+        />
+      )}
+      {overlays}
+      {feedback}
+      {enabled && query.isSuccess && !!visible.length && (
+        <ul className="home-list" aria-label={interfaceCopy('手动待办')}>
+          {sections.map(({ label, items }) => (
+            <Fragment key={label}>
+              {label && (
+                <li
+                  className={
+                    'keeco-todo-group-label' + (label === '已逾期' ? ' keeco-todo-error' : '')
+                  }
+                >
+                  <span className="keeco-todo-group-wide">{todoGroupHeading(label)}</span>
+                  <span className="keeco-todo-group-narrow">{label}</span>
+                  <span className="keeco-todo-group-count"> · {items.length}</span>
+                </li>
+              )}
+              {items.map(row)}
+            </Fragment>
+          ))}
+        </ul>
+      )}
+      {enabled && query.isSuccess && query.hasNextPage && (
+        <Button disabled={query.isFetching} onClick={() => void query.fetchNextPage()}>
+          {interfaceCopy('更多待办')}
+        </Button>
       )}
     </div>
   );
 }
 
-export function HomeTodos(props: Omit<Parameters<typeof HomeTodosInner>[0], 'source'>) {
+export function HomeTodos(
+  props: Omit<Parameters<typeof HomeTodosInner>[0], 'source' | 'sourceName' | 'hasSources'>
+) {
+  const { state } = useLocation();
   const [params, setParams] = useSearchParams();
   const connectionId =
     props.showCompleted !== false ? (params.get('todoConnectionId') ?? undefined) : undefined;
@@ -399,6 +583,12 @@ export function HomeTodos(props: Omit<Parameters<typeof HomeTodosInner>[0], 'sou
     retry: false
   });
   const links = connections.data?.connections?.filter((c) => c.state === 'connected') ?? [];
+  const localSourceName =
+    connections.data?.mode === 'cloud'
+      ? interfaceCopy('账号待办')
+      : connections.data?.mode === 'local'
+        ? interfaceCopy('本机待办')
+        : interfaceCopy('当前待办');
   const source =
     props.showCompleted === false ? undefined : (
       <>
@@ -409,12 +599,7 @@ export function HomeTodos(props: Omit<Parameters<typeof HomeTodosInner>[0], 'sou
           options={[
             {
               value: '',
-              label:
-                connections.data?.mode === 'cloud'
-                  ? interfaceCopy('账号待办')
-                  : connections.data?.mode === 'local'
-                    ? interfaceCopy('本机待办')
-                    : interfaceCopy('当前待办')
+              label: localSourceName
             },
             ...links.map((c) => ({
               value: c.id,
@@ -422,13 +607,16 @@ export function HomeTodos(props: Omit<Parameters<typeof HomeTodosInner>[0], 'sou
             }))
           ]}
           onChange={(value) =>
-            setParams((old) => {
-              const next = new URLSearchParams(old);
-              next.delete('todoId');
-              if (value) next.set('todoConnectionId', value);
-              else next.delete('todoConnectionId');
-              return next;
-            })
+            setParams(
+              (old) => {
+                const next = new URLSearchParams(old);
+                next.delete('todoId');
+                if (value) next.set('todoConnectionId', value);
+                else next.delete('todoConnectionId');
+                return next;
+              },
+              { state }
+            )
           }
         />
         {connectionId && (
@@ -444,6 +632,8 @@ export function HomeTodos(props: Omit<Parameters<typeof HomeTodosInner>[0], 'sou
         key={JSON.stringify([props.identity, connectionId])}
         {...props}
         source={source}
+        hasSources={!!connectionId || links.length > 0}
+        sourceName={connectionId ? interfaceCopy('账号待办') : localSourceName}
         identity={props.identity + (connectionId ? ':' + connectionId : '')}
       />
     </TodoApiProvider>

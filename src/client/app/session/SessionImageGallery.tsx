@@ -1,3 +1,4 @@
+import { formatByteSize } from '../../shared/domain/artifactPayload';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { ChevronLeft, ChevronRight, Image as ImageIcon } from 'lucide-react';
@@ -20,10 +21,20 @@ export interface GalleryPhoto {
   sizeBytes?: number;
 }
 
-function Photo({ photo, thumbnail = false }: { photo: GalleryPhoto; thumbnail?: boolean }) {
+const previewLimit = 30 * 1024 * 1024;
+
+function Photo({
+  photo,
+  thumbnail = false,
+  onSize
+}: {
+  photo: GalleryPhoto;
+  thumbnail?: boolean;
+  onSize?: (width: number, height: number) => void;
+}) {
   const transport = useMediaTransport();
   const id = photo.id ?? attachmentLinkId(photo.src);
-  const tooLarge = (photo.sizeBytes ?? 0) > (thumbnail ? 4 : 30) * 1024 * 1024;
+  const tooLarge = (photo.sizeBytes ?? 0) > (thumbnail ? 4 * 1024 * 1024 : previewLimit);
   const resolved = useMediaUrl(photo.previewUrl || tooLarge ? undefined : id, transport, true);
   const url = photo.previewUrl || (id ? resolved.url : photo.src);
   const [failed, setFailed] = useState('');
@@ -46,6 +57,9 @@ function Photo({ photo, thumbnail = false }: { photo: GalleryPhoto; thumbnail?: 
       src={url}
       alt={thumbnail ? '' : photo.caption}
       loading={thumbnail ? 'lazy' : 'eager'}
+      onLoad={({ currentTarget }) =>
+        onSize?.(currentTarget.naturalWidth, currentTarget.naturalHeight)
+      }
       onError={() => setFailed(url)}
     />
   );
@@ -64,11 +78,14 @@ export function GalleryViewer({
 }) {
   const frame = useRef<HTMLDivElement>(null);
   const touch = useRef<{ x: number; y: number } | null>(null);
+  const [dimensions, setDimensions] = useState<{ src: string; value: string }>();
+  const [notice, setNotice] = useState('');
   const photo = photos[index];
   if (!photo) return null;
   const move = (direction: number) => {
     const next = Math.max(0, Math.min(index + direction, photos.length - 1));
     if (next === 0 || next === photos.length - 1) frame.current?.focus({ preventScroll: true });
+    setNotice('');
     select(next);
   };
   const keys = (event: KeyboardEvent) => {
@@ -78,10 +95,11 @@ export function GalleryViewer({
     }
   };
   const id = photo.id ?? attachmentLinkId(photo.src);
+  const oversized = (photo.sizeBytes ?? 0) > previewLimit;
   return (
     <Modal
       open
-      overlaySize="wide"
+      overlaySize={oversized ? 'compact' : 'wide'}
       title={photo.caption}
       onCancel={close}
       footer={null}
@@ -92,6 +110,7 @@ export function GalleryViewer({
       <div ref={frame} className="sess-gallery-view" tabIndex={-1} onKeyDown={keys}>
         <div
           className="sess-gallery-stage"
+          data-oversized={oversized || undefined}
           onTouchStart={(e) => {
             const point = e.touches[0];
             touch.current =
@@ -110,7 +129,12 @@ export function GalleryViewer({
             if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.5) move(dx < 0 ? 1 : -1);
           }}
         >
-          <Photo key={photo.src} photo={photo} />
+          {oversized && <strong>{copy('图片无法显示')}</strong>}
+          <Photo
+            key={photo.src}
+            photo={photo}
+            onSize={(w, h) => setDimensions({ src: photo.src, value: w + ' × ' + h })}
+          />
         </div>
         <div className="sess-gallery-nav">
           <IconButton
@@ -128,17 +152,35 @@ export function GalleryViewer({
             disabled={index === photos.length - 1}
             onClick={() => move(1)}
           />
+          <small className="sess-gallery-info" role="status">
+            {notice ||
+              [
+                dimensions?.src === photo.src && dimensions.value,
+                typeof photo.sizeBytes === 'number' && formatByteSize(photo.sizeBytes)
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+          </small>
           {id ? (
             <>
               <PhotoSave key={id} id={id}>
                 {copy('保存到相册')}
               </PhotoSave>
-              <AttachmentDownload id={id} name={photo.caption}>
+              <AttachmentDownload
+                id={id}
+                name={photo.caption}
+                onBrowserDownload={() => setNotice(copy('请在浏览器下载列表中查看进度。'))}
+              >
                 {copy('下载原图')}
               </AttachmentDownload>
             </>
           ) : (
-            <a href={photo.src} target="_blank" rel="noopener noreferrer">
+            <a
+              href={photo.src}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => setNotice(copy('已请求在新窗口打开原图。'))}
+            >
               {copy('打开原图')}
             </a>
           )}

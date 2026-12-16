@@ -1,0 +1,43 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: music
+  version: 1.0.0
+  icon: icon.svg
+  title: 音乐库
+  description: 读取手机音乐库里的歌曲信息：标题、歌手、专辑和时长。只读信息，不读音频文件。每次读取都要你在手机上确认，并且先由你在系统里允许访问媒体与音乐。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Music library
+      description: 'Reads song details from the phone''s music library: title, artist, album and duration. Details only, never the audio. You confirm each read on the phone, after allowing access to media and music in the system.'
+  tags:
+    zh-CN:
+      - 音乐库
+    en:
+      - Music library
+spec:
+  patches:
+    insert:
+      - id: keeco-system-music
+        name: '@keeco/plugins/music'
+  platforms: [ios, android]
+  operations:
+    music.read:
+      kind: application
+      entry: keeco-system-music
+      version: 1.0.0
+      title: 读取音乐库
+
+      description: 列出手机音乐库里的歌曲信息，每次读取都由你在手机上确认。
+
+      operation: music.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/music.read
+      permissions:
+        device:
+          resourceType: device
+          action: music.read

@@ -84,3 +84,20 @@ it('rejects scripts registering another package and removes failed script elemen
   expect(document.querySelector('script')).toBeNull();
   loader.dispose();
 });
+it('shares script dispatch without exposing one loader’s imports to another', async () => {
+  const host = { '@keeco/shared/auth': {} };
+  const privileged = new ClientModuleLoader(document, host);
+  const ordinary = new ClientModuleLoader(document, {});
+  const input = { ...descriptor(), external: Object.keys(host) };
+  const factory = (require: (name: string) => unknown) => require('@keeco/shared/auth');
+  const first = privileged.load(input);
+  const second = ordinary.load(input);
+  const scripts = document.querySelectorAll('script');
+  handoff(scripts[1], { id: input.moduleId, factory });
+  await expect(second).rejects.toThrow('not supported');
+  ordinary.dispose();
+  handoff(scripts[0], { id: input.moduleId, factory });
+  expect((await first).exports).toBe(host['@keeco/shared/auth']);
+  privileged.dispose();
+  expect('__ModuleLoader__' in window).toBe(false);
+});

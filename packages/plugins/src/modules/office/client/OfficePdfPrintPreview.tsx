@@ -1,3 +1,4 @@
+import { Button, DialogSurface } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useRef, useState } from 'react';
@@ -28,12 +29,6 @@ export function OfficePdfPrintPreview({
   const [failed, setFailed] = useState<number[]>([]);
   const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
-
-  useEffect(() => {
-    const before = globalThis.document.activeElement as HTMLElement | null;
-    root.current?.focus();
-    return () => before?.focus();
-  }, []);
 
   useEffect(() => {
     let active = true;
@@ -84,13 +79,11 @@ export function OfficePdfPrintPreview({
   }, [onClose]);
 
   return (
-    <div
+    <DialogSurface
       ref={root}
       className="office-pdf-print"
-      role="dialog"
-      aria-modal="true"
+      aria-modal={true}
       aria-label={interfaceCopy('打印预览')}
-      tabIndex={-1}
     >
       <div className="office-pdf-print-pages">
         {Array.from({ length: count }, (_, index) => {
@@ -117,16 +110,16 @@ export function OfficePdfPrintPreview({
             ? interfaceCopy('正在渲染 {{v0}}/{{v1}} 页…', { v0: rendered, v1: count })
             : interfaceCopy('共 {{v0}} 页', { v0: count })}
         </span>
-        <button type="button" onClick={() => window.print()} disabled={loading}>
+        <Button type="text" onClick={() => window.print()} disabled={loading}>
           {interfaceCopy('打印')}
-        </button>
-        <button type="button" onClick={() => setRetry((value) => value + 1)} disabled={loading}>
+        </Button>
+        <Button type="text" onClick={() => setRetry((value) => value + 1)} disabled={loading}>
           {interfaceCopy('重新渲染')}
-        </button>
-        <button type="button" onClick={onClose}>
+        </Button>
+        <Button type="text" onClick={onClose}>
           {interfaceCopy('关闭预览')}
-        </button>
+        </Button>
       </nav>
-    </div>
+    </DialogSurface>
   );
 }

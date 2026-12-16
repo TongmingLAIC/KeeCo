@@ -4,6 +4,7 @@ import {
   PeerConfigureSchema,
   PeerCertificateRenewSchema,
   PeerJoinSchema,
+  PeerRemoteJoinSchema,
   PeerNearbyVerifySchema,
   PeerLocalRefSchema,
   PeerDecisionSchema,
@@ -18,7 +19,7 @@ import { DeviceDiscoveryScanSchema } from './device-discovery.js';
 /** Finite UI-to-trusted-owner commands; transport primitives never cross this bridge. */
 export const mobilePeerCommandSchema = z.discriminatedUnion('action', [
   z.strictObject({
-    action: z.enum(['status', 'invite', 'cancel-invite', 'interfaces']),
+    action: z.enum(['status', 'invite', 'cancel-invite', 'interfaces', 'remote-services']),
     input: z.strictObject({})
   }),
   z.strictObject({
@@ -31,9 +32,24 @@ export const mobilePeerCommandSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('renew-certificate'), input: PeerCertificateRenewSchema }),
   z.strictObject({ action: z.literal('prepare'), input: PeerPrepareSchema }),
   z.strictObject({ action: z.literal('configure'), input: PeerConfigureSchema }),
-  ...(['preview', 'join'] as const).map((action) =>
-    z.strictObject({ action: z.literal(action), input: PeerJoinSchema })
-  ),
+  z.strictObject({
+    action: z.literal('preview'),
+    input: PeerJoinSchema.extend({
+      connectionId: PeerRemoteJoinSchema.shape.connectionId.optional()
+    })
+  }),
+  z.strictObject({ action: z.literal('join'), input: PeerJoinSchema }),
+  z.strictObject({ action: z.literal('remote-join'), input: PeerRemoteJoinSchema }),
+  z.strictObject({
+    action: z.literal('remote-configure'),
+    input: PeerRemoteJoinSchema.omit({ code: true })
+      .extend({
+        pairingId: PeerLocalRefSchema.shape.pairingId,
+        connectionId: PeerRemoteJoinSchema.shape.connectionId.nullable(),
+        mode: z.literal('relay-only')
+      })
+      .refine((input) => input.connectionId !== null || !input.autoRenew)
+  }),
   ...(
     ['sync', 'revoke', 'inspect', 'check-connection', 'resource-grants', 'agent-groups'] as const
   ).map((action) => z.strictObject({ action: z.literal(action), input: PeerLocalRefSchema })),

@@ -133,6 +133,7 @@
   min-width: 0;
   max-width: 100%;
   overflow-wrap: anywhere;
+  user-select: all;
 }
 .device-card-footer {
   justify-content: space-between;

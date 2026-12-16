@@ -429,10 +429,19 @@ export class InteractionState implements InteractionStore {
     });
   }
 
-  expireLease(input: { leaseId: string; now: Date }): Promise<LeaseRecord | null> {
+  expireLease(input: {
+    leaseId: string;
+    now: Date;
+    expectedDeadlineAt?: string;
+  }): Promise<LeaseRecord | null> {
     return this.serialize(() => {
       const lease = this.leases.get(input.leaseId);
-      if (!lease || lease.status !== 'active') return null;
+      if (
+        !lease ||
+        lease.status !== 'active' ||
+        (input.expectedDeadlineAt !== undefined && lease.deadlineAt !== input.expectedDeadlineAt)
+      )
+        return null;
       this.leases.set(lease.id, {
         ...lease,
         status: 'expired',

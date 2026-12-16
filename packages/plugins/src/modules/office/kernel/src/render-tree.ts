@@ -1838,7 +1838,12 @@ function parseTable(
           width: cellWidth,
           height: rowHeight,
           fill: css(childColor(fillNode, theme)) ?? regionFill,
-          stroke: border ? css(childColor(border, theme)) : undefined,
+          stroke:
+            border && directChildren(border, NS.drawing, 'noFill').length
+              ? 'none'
+              : border
+                ? css(childColor(border, theme))
+                : undefined,
           anchor:
             (cellProperties && (attr(cellProperties, 'anchor') as 't' | 'ctr' | 'b' | undefined)) ??
             undefined,

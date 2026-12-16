@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
+import type { ContextCompactionProgress } from '@keeco/execution-plane';
 import { contextPolicyPlugin, DEFAULT_CONTEXT_SELECTION } from '@keeco/harness';
 import { Session, SessionId } from '@keeco/harness/runtime/session';
 import {
@@ -20,6 +21,7 @@ import { agentRuntimeTools } from '@keeco/plugins/sessions';
 import {
   modelSemanticDigest,
   historyContentDigest,
+  nativeToolReceiptLocator,
   type RunToolEvidence
 } from '@keeco/agent-runtime';
 
@@ -61,6 +63,8 @@ async function fixture(
     runtimeSnapshots?: boolean;
     clearedContext?: boolean;
     toolNames?: Record<number, string>;
+    argumentsText?: string;
+    extraText?: (step: number) => string[];
     resultText?: (step: number) => string | undefined;
     reasoningText?: string;
   } = {}
@@ -117,7 +121,7 @@ async function fixture(
               type: 'tool-call',
               id: callId,
               name: options.toolNames?.[step] ?? 'workspace.files.read',
-              arguments: '{"path":"source.ts"}'
+              arguments: options.argumentsText ?? '{"path":"source.ts"}'
             }
           ]
         })
@@ -129,7 +133,7 @@ async function fixture(
       step,
       callId,
       name: options.toolNames?.[step] ?? 'workspace.files.read',
-      arguments: '{"path":"source.ts"}'
+      arguments: options.argumentsText ?? '{"path":"source.ts"}'
     });
     session.append(
       'tool/result',
@@ -153,7 +157,8 @@ async function fixture(
                       execution: { exitCode: step === 1 ? 2 : 0, timedOut: false },
                       ...receipt?.(step)
                     }))
-            }
+            },
+            ...(options.extraText?.(step) ?? []).map((text) => ({ type: 'text' as const, text }))
           ]
         })
       },
@@ -304,7 +309,9 @@ describe('native run compaction', () => {
   );
 
   it('preserves failed result bodies while pruning older successful browsing', async () => {
-    const f = await fixture();
+    const f = await fixture(undefined, {
+      extraText: (step) => (step === 1 ? [] : [nativeToolReceiptLocator('call-' + step)])
+    });
     const failed = f.session.deriveMessages()[2]!;
     const readToolEvidence = evidenceReader(f.session);
     expect(
@@ -314,6 +321,97 @@ describe('native run compaction', () => {
     expect(readToolEvidence.mock.calls.every(([, id]) => id !== 'call-1')).toBe(true);
     expect(f.call).not.toHaveBeenCalled();
   });
+
+  it('keeps the fetch source, warnings and original readback when pruning an old page', async () => {
+    const url = 'https://news.example.org/story';
+    const argumentsText = JSON.stringify({ url });
+    const details = {
+      url,
+      finalUrl: url + '/1',
+      contentType: 'text/plain',
+      statusCode: 200,
+      truncated: true,
+      metadata: { title: 'Story', authors: [], publishedAt: '2026-01-01', links: [] }
+    };
+    const body = '正文😀'.repeat(12000);
+    const pages = [
+      { ...details, body },
+      { ...details, statusCode: 403, body: '拒绝访问'.repeat(1200) },
+      { ...details, body: 'current' },
+      { ...details, body: 'latest' }
+    ].map((result) => JSON.stringify({ action: 'fetch', result }));
+    const f = await fixture(undefined, {
+      failedSteps: [],
+      toolNames: { 1: 'web.fetch', 2: 'web.fetch', 3: 'web.fetch', 4: 'web.fetch' },
+      argumentsText,
+      extraText: (step) => [nativeToolReceiptLocator('call-' + step)],
+      resultText: (step) => pages[step - 1]
+    });
+    f.run.binding = {
+      ...f.run.binding!,
+      tools: [{ capability: 'web.fetch', capabilityVersion: '1', plugin: null, operations: [] }]
+    };
+    const runs = {
+      ...f.runs,
+      readToolEvidence: async (_run: string, id: string): Promise<RunToolEvidence | null> => {
+        const callId = id.replace(/^tool:/, '');
+        const content = pages[Number(callId.slice(5)) - 1];
+        return content
+          ? {
+              callId: 'tool:' + callId,
+              tool: 'web.fetch',
+              arguments: { content: argumentsText, encoding: 'stored-json' },
+              result: { content, encoding: 'stored-json' }
+            }
+          : null;
+      }
+    };
+    const before = f.session.deriveMessages();
+    expect(await createNativeRunCompaction(runs, f.call, capacity)(f.input)).toBe(true);
+    expect(f.call).not.toHaveBeenCalled();
+    const after = f.session.deriveMessages();
+    expect(after.slice(3)).toEqual(before.slice(3));
+    const compacted = JSON.parse((after[2]!.content[0] as { text: string }).text);
+    expect(compacted.result).toEqual(details);
+    expect(compacted.historicalEvidence.preview).toMatchObject({ totalCharacters: body.length });
+    expect(body.startsWith(compacted.historicalEvidence.preview.head)).toBe(true);
+    expect(body.endsWith(compacted.historicalEvidence.preview.tail)).toBe(true);
+    const { tool, ...locator } = compacted.historicalEvidence.read;
+    expect(tool).toBe('agent.result');
+    expect(locator.expectedDigest).toBe(historyContentDigest(pages[0]!));
+    const reader = agentRuntimeTools({
+      store: { ...runs, listCalls: async () => [] },
+      catalog: { describeCapability: () => null }
+    }).find((item) => item.id === tool)!;
+    const page = await reader.run(reader.schema.parse(locator), f.run);
+    expect(page.content).toBe(pages[0]!.slice(0, page.nextOffset as number));
+  });
+
+  it.each(['extra-text', 'wrong-locator', 'wrong-call'] as const)(
+    'only removes a separate locator backed by the same ledger entry (%s)',
+    async (caseName) => {
+      const f = await fixture(undefined, {
+        failedSteps: [],
+        extraText: (step) => [
+          nativeToolReceiptLocator(caseName === 'wrong-locator' ? 'another' : 'call-' + step),
+          ...(caseName === 'extra-text' ? ['extra'] : [])
+        ]
+      });
+      const actual = evidenceReader(f.session);
+      const readToolEvidence = async (run: string, id: string) => {
+        const evidence = await actual(run, id);
+        return evidence && caseName === 'wrong-call'
+          ? { ...evidence, callId: 'tool:others' }
+          : evidence;
+      };
+      await createNativeRunCompaction({ ...f.runs, readToolEvidence }, f.call, capacity)(f.input);
+      expect(
+        f.session.workingEvents().filter((event) => event.type === 'tool/result')
+      ).toHaveLength(4);
+      if (caseName === 'wrong-call') expect(actual).toHaveBeenCalled();
+      else expect(actual).not.toHaveBeenCalled();
+    }
+  );
 
   it('remeasures after result pruning and summarizes remaining history only when still under pressure', async () => {
     const f = await fixture(undefined, {
@@ -828,7 +926,7 @@ describe('native run compaction', () => {
 
   it('summarizes shortened results when the full history exceeds the fragment limit, keeping every original locatable', async () => {
     const f = await fixture(() => ({ text: 'x'.repeat(600000) }), { failedSteps: [] });
-    const progress: Record<string, unknown>[] = [];
+    const progress: ContextCompactionProgress[] = [];
     expect(
       await createNativeRunCompaction(f.runs, f.call, capacity, (event) => progress.push(event))(
         f.input
@@ -842,7 +940,7 @@ describe('native run compaction', () => {
     await vi.waitFor(() => expect(progress.at(-1)).toMatchObject({ phase: 'finished' }));
     expect(progress[0]).toMatchObject({ phase: 'started', scope: 'run', trigger: 'pressure' });
     expect(progress.at(-1)).toMatchObject({ outcome: 'compacted', reason: 'committed' });
-    expect(progress.at(-1)!.resultBytes).toBeLessThan(progress.at(-1)!.sourceBytes as number);
+    expect(progress.at(-1)!.resultBytes).toBeLessThan(progress.at(-1)!.sourceBytes);
   });
 
   it.each([6000, 10000])(
@@ -934,7 +1032,12 @@ describe('native run compaction', () => {
   it.each([false, true])(
     'compacts superseded runtime snapshots while preserving the latest context (cleared: %s) and human input',
     async (clearedContext) => {
-      const f = await fixture(undefined, { runtimeSnapshots: true, clearedContext });
+      const f = await fixture(undefined, {
+        runtimeSnapshots: true,
+        clearedContext,
+        resultText: (step) =>
+          step === 2 ? JSON.stringify({ text: 'source evidence\n'.repeat(700) }) : undefined
+      });
       const before = f.session.deriveMessages();
       const latest = before.findLast((message) => message.source.kind === 'runtime-context')!;
       // Superseded snapshots are absent from the dispatched view, so their
@@ -948,6 +1051,7 @@ describe('native run compaction', () => {
       const human = f.session.deriveMessages().at(-1)!;
       const originalEvents = [...f.session.workingEvents()];
       expect(await createNativeRunCompaction(f.runs, f.call, capacity)(f.input)).toBe(true);
+      expect(JSON.stringify(f.call.mock.calls)).not.toContain('Current runtime context');
       const after = f.session.deriveMessages();
       expect(after).toContainEqual(latest);
       expect(after).toContainEqual(human);

@@ -22,7 +22,7 @@
   height: 40px;
   flex-basis: 40px;
 }
-.model-settings-dialog-title img {
+.model-settings-dialog-title .provider-connection-mark img {
   width: 26px;
   height: 26px;
 }

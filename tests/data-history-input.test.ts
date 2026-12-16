@@ -1,7 +1,7 @@
 import { Context } from '@keeco/cordis';
 import { AgentContextService, agentContextConfigSchema } from '@keeco/agent-context';
-import { nativeSessionHistoryContext } from '@keeco/execution-plane';
-import { sessionToolEvidence } from '@keeco/agent-runtime';
+import { nativeSessionHistoryContext, officeHistoryInputGuard } from '@keeco/execution-plane';
+import { sessionToolEvidence, type RunHistoryScope } from '@keeco/agent-runtime';
 import { expect, it, vi } from 'vitest';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 import { dataHistoryInputGuard } from '../apps/api/src/local-data-history-input.js';
@@ -25,6 +25,7 @@ async function world() {
   });
   const runs = {
     getRun: vi.fn(async () => f.run),
+    getRunHistoryScope: vi.fn(async () => structuredClone(f.run)),
     revalidateSessionRun: vi.fn(async () => ({ ok: true as const }))
   };
   const composer = new AgentContextService(new Context(), agentContextConfigSchema.parse({}));
@@ -49,6 +50,52 @@ async function world() {
     }
   };
 }
+
+it.each([dataHistoryInputGuard, officeHistoryInputGuard])(
+  '%s validates live identity without loading tools and requires full proof for sealed sources',
+  async (createGuard) => {
+    const { run, section } = await evidenceFixture();
+    run.status = 'running';
+    run.barrier = { active: false, reason: null, targetCheckpointId: null };
+    run.input.sessionContext!.sections = [{ ...section, role: 'input' }];
+    const getRun = vi.fn(async () => structuredClone(run));
+    const getRunHistoryScope = vi.fn(async (): Promise<RunHistoryScope | null> =>
+      structuredClone(run)
+    );
+    const guard = createGuard({ getRun, getRunHistoryScope }, () => undefined);
+    const request = {
+      runId: run.id,
+      sessionId: 'session',
+      principal: structuredClone(run.input.principal!),
+      scope: { tenantId: run.tenantId, workspaceId: run.workspaceId },
+      transcript: []
+    };
+    await guard.validate(request);
+    getRunHistoryScope.mockResolvedValueOnce(null);
+    await expect(guard.validate(request)).rejects.toThrow('history_context_mismatch');
+    run.barrier.active = true;
+    await expect(guard.validate(request)).rejects.toThrow('history_context_mismatch');
+    run.barrier.active = false;
+    const altered = structuredClone(run);
+    altered.binding = {
+      ...altered.binding!,
+      principal: { ...request.principal, tenantId: 'other' }
+    };
+    getRunHistoryScope.mockResolvedValueOnce(altered);
+    await expect(guard.validate(request)).rejects.toThrow('history_context_mismatch');
+    expect(getRun).not.toHaveBeenCalled();
+    run.input.sessionContext!.sections = [section];
+    getRun.mockResolvedValueOnce(altered);
+    await expect(guard.validate(request)).rejects.toThrow('history_context_mismatch');
+    const changed = structuredClone(run);
+    changed.input.sessionContext!.sections = [];
+    getRun.mockResolvedValueOnce(changed);
+    await expect(guard.validate(request)).rejects.toThrow('history_context_mismatch');
+    run.input.sessionContext!.sections = [{ ...section, role: 'summary' }];
+    await expect(guard.validate(request)).rejects.toThrow('session_authorization_revoked');
+    expect(getRun).toHaveBeenCalledTimes(3);
+  }
+);
 
 it('rejects original Data history before native text assembly when its source is revoked', async () => {
   const w = await world();

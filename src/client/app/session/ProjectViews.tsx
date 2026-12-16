@@ -3,6 +3,8 @@ import { memoryScopeHref } from '@keeco/plugins/memory/client/sections';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { TextInput, MultilineInput } from '@keeco/components/basic/TextFields';
 import type { ProjectView, ProjectWorkspaceStateView } from '@keeco/contracts';
@@ -15,7 +17,8 @@ import { ListToolbar } from '@keeco/components/advanced/PageSkeletons';
 import { ViewTabs } from '@keeco/components/basic/ViewTabs';
 import {
   Archive,
-  ChevronLeft,
+  ArrowLeft,
+  MessageSquare,
   GitBranch,
   History,
   MoreHorizontal,
@@ -51,7 +54,10 @@ import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { defaultProjectAppearance, type ProjectAppearance } from '@keeco/contracts';
 import { ProjectAppearancePicker, ProjectMark } from './ProjectAppearance';
 import { ProjectFolderSettings } from './ProjectFolderSettings';
+import { FolderAccessBadge } from './FolderAccessBadge';
 import { ProjectPanels } from './ProjectPanels';
+import { MobileProjectOverview, MobileProjectFiles } from './MobileProjects';
+import { mobileSessionTime } from '../desktop/mobileSessionTime';
 import './projects.css';
 import './SessionHighlightsCard.css';
 import { SessionProjectDialog, SessionProjectMenu } from './SessionProjectMenu';
@@ -75,6 +81,8 @@ export function ProjectDetails({
   useInterfaceLanguage();
   const location = useLocation();
   const navigate = useNavigate();
+  const mobile = useMobileForm();
+  const native = hostCapability('mobileRuntime');
   const requestedView = new URLSearchParams(location.search).get('tab');
   const [view, setView] = useState('sessions');
   const [search, setSearch] = useState('');
@@ -84,26 +92,30 @@ export function ProjectDetails({
       [
         'sessions',
         'settings',
-        'templates',
         'files',
-        'changes',
         'memory',
-        'highlights',
+        ...(native ? [] : ['templates', 'changes', 'highlights']),
         contribution?.key
       ].includes(next ?? '')
         ? next!
         : 'sessions'
     );
-  }, [requestedView, projectId, contribution?.key]);
-  function selectView(next: string) {
-    setView(next);
+  }, [requestedView, projectId, contribution?.key, native]);
+  function viewHref(next: string) {
     const params = new URLSearchParams(location.search);
     params.set('project', projectId);
     params.set('tab', next);
-    navigate('/projects?' + params);
+    return '/projects?' + params;
   }
+  function selectView(next: string) {
+    setView(next);
+    navigate(viewHref(next));
+  }
+  const sessionOrigin = mobile ? { sessionReturnTo: projectManagementHref(projectId) } : undefined;
   function startConversation() {
-    navigate(projectHref(projectId) + '&compose=1');
+    const href = projectHref(projectId) + '&compose=1';
+    if (sessionOrigin) navigate(href, { state: sessionOrigin });
+    else navigate(href);
   }
   const [project, setProject] = useState<ProjectView>();
   useEffect(() => {
@@ -140,7 +152,9 @@ export function ProjectDetails({
         onAvailability?.(result.project.lifecycle === 'active');
       })
       .catch((error) => {
-        if (active) setError(message(error));
+        if (!active) return;
+        if (error instanceof ApiError && [401, 403].includes(error.status)) setProject(undefined);
+        setError(message(error));
       });
     return () => {
       active = false;
@@ -155,7 +169,9 @@ export function ProjectDetails({
         if (active) setSessions(result.sessions);
       })
       .catch((cause) => {
-        if (active) setSessionsError(message(cause));
+        if (!active) return;
+        if (cause instanceof ApiError && [401, 403].includes(cause.status)) setSessions([]);
+        setSessionsError(message(cause));
       })
       .finally(() => {
         if (active) setSessionsLoading(false);
@@ -211,19 +227,28 @@ export function ProjectDetails({
         <ProjectPanels
           key={project.id}
           projectId={project.id}
-          onBrowse={() => navigate(memoryScopeHref('project', project.id))}
-          active={project.lifecycle === 'active'}
+          onBrowse={() =>
+            navigate(
+              memoryScopeHref('project', project.id),
+              native ? { state: { fromMemoryCatalog: true } } : undefined
+            )
+          }
+          active={!native && project.lifecycle === 'active'}
         />
       ) : null}
       {view === 'highlights' ? <ProjectHighlights projectId={project.id} /> : null}
       {view === 'files' ? (
         <div className="project-files-mount" id={'project-files-' + project.id} tabIndex={-1}>
-          <ProjectFiles
-            key={project.id}
-            projectId={project.id}
-            folderPath={project.localFolder?.path}
-            archived={project.lifecycle !== 'active'}
-          />
+          {native ? (
+            <MobileProjectFiles project={project} settingsHref={viewHref('settings')} />
+          ) : (
+            <ProjectFiles
+              key={project.id}
+              projectId={project.id}
+              folderPath={project.localFolder?.path}
+              archived={project.lifecycle !== 'active'}
+            />
+          )}
         </div>
       ) : null}
       {view === 'changes' ? <ProjectWorkspacePanel projectId={project.id} /> : null}
@@ -266,11 +291,13 @@ export function ProjectDetails({
           <p className="sess-project-description">
             {project.description || interfaceCopy('尚未填写项目说明')}
           </p>
-          <ProjectFolderSettings
-            project={project}
-            onChanged={setProject}
-            onBrowse={() => selectView('files')}
-          />
+          {!native && (
+            <ProjectFolderSettings
+              project={project}
+              onChanged={setProject}
+              onBrowse={() => selectView('files')}
+            />
+          )}
         </section>
       ) : null}
       {project.lifecycle === 'archived' ? (
@@ -300,7 +327,11 @@ export function ProjectDetails({
                         className="project-session-card"
                         draggable={false}
                         to={'/session/' + encodeURIComponent(item.id)}
+                        state={sessionOrigin}
                       >
+                        {!mobile && (
+                          <MessageSquare className="project-session-icon" size={18} aria-hidden />
+                        )}
                         <span className="project-session-card-heading">
                           <span className="project-session-card-title" title={title}>
                             {title}
@@ -317,7 +348,9 @@ export function ProjectDetails({
                             </span>
                           )}
                           <time dateTime={item.updatedAt}>
-                            {new Date(item.updatedAt).toLocaleDateString(interfaceLocale())}
+                            {mobile
+                              ? mobileSessionTime(item.updatedAt)
+                              : new Date(item.updatedAt).toLocaleDateString(interfaceLocale())}
                           </time>
                         </span>
                       </Link>
@@ -358,24 +391,78 @@ export function ProjectDetails({
       />
     </Dropdown>
   );
-  const title = project?.name ?? interfaceCopy('项目');
-  const { hoisted, chrome } = useMobilePageChrome({
-    title,
-    back: { onBack: () => navigate(backHref), label: interfaceCopy('全部项目') },
-    actions: projectMenu
-  });
   const views = [
     { key: 'sessions', label: interfaceCopy('会话') },
     { key: 'files', label: interfaceCopy('文件') },
-    { key: 'changes', label: interfaceCopy('变更') },
+    ...(!native ? [{ key: 'changes', label: interfaceCopy('变更') }] : []),
     { key: 'memory', label: interfaceCopy('记忆') },
-    { key: 'templates', label: interfaceCopy('模板') },
-    { key: 'highlights', label: interfaceCopy('收藏') },
+    ...(native
+      ? []
+      : [
+          { key: 'templates', label: interfaceCopy('模板') },
+          { key: 'highlights', label: interfaceCopy('收藏') }
+        ]),
     ...(contribution ? [{ key: contribution.key, label: contribution.label }] : []),
     ...(view === 'settings' ? [settingsView] : [])
   ];
+  const title = project?.name ?? interfaceCopy('项目');
+  const mobileOverview = mobile && view === 'sessions' && Boolean(project);
+  const mobileSubview = mobile && view !== 'sessions';
+  const { hoisted, chrome } = useMobilePageChrome(
+    {
+      title: mobileSubview ? (
+        <span className="mobile-project-page-title">
+          {view === 'files'
+            ? interfaceCopy('项目文件')
+            : views.find((item) => item.key === view)?.label}
+        </span>
+      ) : (
+        title
+      ),
+      back: mobileSubview
+        ? { onBack: () => selectView('sessions'), label: interfaceCopy('项目空间') }
+        : { onBack: () => navigate(backHref), label: interfaceCopy('全部项目') },
+      actions: mobileSubview ? undefined : projectMenu
+    },
+    !mobileOverview
+  );
+  const failure = error && (
+    <StatusNotice as="p" tone="error" role="alert">
+      {error}
+      <TextButton
+        autoInsertSpace={false}
+        className="sess-text-button"
+        onClick={() => setReload((v) => v + 1)}
+        type="text"
+      >
+        {interfaceCopy('刷新')}
+      </TextButton>
+    </StatusNotice>
+  );
+  if (mobileOverview && project)
+    return (
+      <section className="mobile-project-overview" aria-label={interfaceCopy('项目详情')}>
+        <MobileProjectOverview
+          project={project}
+          settingsHref={viewHref('settings')}
+          backHref={backHref}
+          views={views}
+          onView={selectView}
+          startConversation={startConversation}
+          search={search}
+          onSearch={setSearch}
+        >
+          {failure}
+          {panelContent}
+        </MobileProjectOverview>
+      </section>
+    );
   return (
-    <section className="sess-project-overview" aria-label={interfaceCopy('项目详情')}>
+    <section
+      className="sess-project-overview"
+      data-project-view={view}
+      aria-label={interfaceCopy('项目详情')}
+    >
       {chrome}
       <header className="project-detail-heading" data-mobile-hoisted={hoisted || undefined}>
         {!hoisted && (
@@ -383,14 +470,23 @@ export function ProjectDetails({
             <IconButton
               className="project-detail-back"
               label={interfaceCopy('全部项目')}
-              icon={<ChevronLeft size={20} aria-hidden />}
+              icon={<ArrowLeft size={20} aria-hidden />}
               onClick={() => navigate(backHref)}
             />
-            {project && <ProjectMark appearance={project.appearance} size={24} />}
-            <h1 className="sess-project-title">{title}</h1>
+            <span className="project-section-title">
+              {view === 'sessions'
+                ? interfaceCopy('项目会话')
+                : view === 'files'
+                  ? interfaceCopy('项目文件')
+                  : views.find((item) => item.key === view)?.label}
+            </span>
+            <div className="project-detail-identity">
+              {project && <ProjectMark appearance={project.appearance} size={24} />}
+              <h1 className="sess-project-title">{title}</h1>
+            </div>
           </>
         )}
-        {project && (
+        {project && !mobileSubview && (
           <>
             {(view !== 'files' || project.externalAgent) && (
               <div className="project-detail-meta">
@@ -399,6 +495,10 @@ export function ProjectDetails({
                     {project.localFolder?.path ?? interfaceCopy('未关联文件夹')}
                   </span>
                 )}
+                {view !== 'files' &&
+                  project.localFolder &&
+                  !native &&
+                  project.lifecycle === 'active' && <FolderAccessBadge access="write" />}
                 <NativeAgentBadge source={project.externalAgent} />
               </div>
             )}
@@ -415,19 +515,7 @@ export function ProjectDetails({
           </>
         )}
       </header>
-      {error ? (
-        <StatusNotice as="p" tone="error" role="alert">
-          {error}
-          <TextButton
-            autoInsertSpace={false}
-            className="sess-text-button"
-            onClick={() => setReload((v) => v + 1)}
-            type="text"
-          >
-            {interfaceCopy('刷新')}
-          </TextButton>
-        </StatusNotice>
-      ) : null}
+      {failure}
       {!project && !error ? (
         <StatusNotice as="p" tone="info" className="sess-muted" role="status">
           {interfaceCopy('读取项目…')}
@@ -463,9 +551,10 @@ export function ProjectDetails({
           )}
           <div
             className="project-detail-panel"
-            role="tabpanel"
+            role={mobileSubview ? 'region' : 'tabpanel'}
             id={`${viewId}-panel`}
-            aria-labelledby={`${viewId}-${view}-tab`}
+            aria-label={mobileSubview ? project.name : undefined}
+            aria-labelledby={mobileSubview ? undefined : `${viewId}-${view}-tab`}
             tabIndex={0}
           >
             {panelContent}

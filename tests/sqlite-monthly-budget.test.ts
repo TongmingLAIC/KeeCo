@@ -2,12 +2,24 @@ import { UsageMeter, MonthlyQuotaReconciler, SqlMonthlyReconciliation } from '@k
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage/local';
 import { seedLegacyLocalAccount } from './helpers/local-owner.js';
 import { openSqliteMonthlyBudget } from '../apps/api/src/storage/budget-store-sqlite.js';
 import { openSqliteUsageStore } from '../apps/api/src/storage/usage-store-sqlite.js';
+
+async function openBudgetThrough(db: SqliteDatabase, through: number) {
+  const migrate = db.migrate.bind(db);
+  const step = vi.spyOn(db, 'migrate').mockImplementation(async (domain, version, ...args) => {
+    if (domain !== 'monthly-budget' || version <= through) await migrate(domain, version, ...args);
+  });
+  try {
+    await openSqliteMonthlyBudget(db);
+  } finally {
+    step.mockRestore();
+  }
+}
 
 async function setTenantLimits(
   db: SqliteDatabase,
@@ -23,6 +35,64 @@ async function setTenantLimits(
     [tenantId, limits.tokens, limits.cost, limits.memberTokens, limits.memberCost, now, now]
   );
 }
+
+it('requires exactly one live membership and rechecks its ID or exact link instant before billing', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-budget-binding-'));
+  const db = await SqliteDatabase.open(join(directory, 'db.sqlite'));
+  try {
+    const accountId = await seedLegacyLocalAccount(db);
+    const { storage } = await openSqliteMonthlyBudget(db);
+    const member = (
+      await db.query(
+        'SELECT tenant_id,user_id FROM identity_account_memberships WHERE account_id=?',
+        [accountId]
+      )
+    ).rows[0]!;
+    const tenant = String(member['tenant_id']);
+    const user = String(member['user_id']);
+    const attribution = (change?: string) =>
+      storage.transaction(tenant, (tx) =>
+        storage.attribution(
+          {
+            ...tx,
+            async guard(statements) {
+              if (change) await tx.query(change, [user]);
+              return tx.guard(statements);
+            }
+          },
+          tenant,
+          user
+        )
+      );
+    const unavailable = { code: 'billing_subject_unavailable' };
+    const removeId = 'UPDATE identity_account_memberships SET id=NULL WHERE user_id=?';
+    await expect(attribution(removeId)).rejects.toMatchObject(unavailable);
+    await db.query(removeId, [user]);
+    expect(await attribution()).toMatchObject({ accountId });
+    await expect(
+      attribution("UPDATE identity_account_memberships SET linked_at_epoch='0' WHERE user_id=?")
+    ).rejects.toMatchObject(unavailable);
+    await db.query('UPDATE identity_account_memberships SET linked_at_epoch=NULL WHERE user_id=?', [
+      user
+    ]);
+    await expect(attribution()).rejects.toMatchObject(unavailable);
+    await db.query('UPDATE identity_account_memberships SET id=? WHERE user_id=?', [
+      newEntityId(),
+      user
+    ]);
+    expect(await attribution()).toMatchObject({ accountId });
+    const other = newEntityId();
+    await db.query("INSERT INTO identity_accounts(id,created_at) VALUES(?,'2026-11-01')", [other]);
+    await db.query(
+      "INSERT INTO identity_account_memberships(id,user_id,account_id,tenant_id,created_at) VALUES(?,?,?,?,'2026-11-01')",
+      [newEntityId(), user, other, tenant]
+    );
+    await expect(attribution()).rejects.toMatchObject(unavailable);
+  } finally {
+    await db.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 it('enforces the shared monthly budget engine atomically and preserves unknown holds on restart', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-budget-sqlite-'));
@@ -227,6 +297,104 @@ it('commits corrected receipts and quota together, rejects reassignment and reco
   }
 });
 
+it.each(['before opening', 'during migration'])(
+  'preserves conflicting attributions introduced %s and retries without merging accounts',
+  async (when) => {
+    const directory = await mkdtemp(join(tmpdir(), 'keeco-budget-attribution-'));
+    const file = join(directory, 'db.sqlite');
+    let db = await SqliteDatabase.open(file);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const subjects = async () =>
+      (
+        await db.query(
+          'SELECT tenant_id,user_id,account_id FROM billing_account_subjects ORDER BY tenant_id,user_id'
+        )
+      ).rows;
+    const version = async () =>
+      (await db.query("SELECT version FROM keeco_schema_versions WHERE domain='monthly-budget'"))
+        .rows[0]?.['version'];
+    try {
+      const accountId = await seedLegacyLocalAccount(db);
+      await openBudgetThrough(db, 5);
+      const owner = (await subjects())[0]!;
+      const tenantId = String(owner['tenant_id']);
+      const userId = String(owner['user_id']);
+      await setTenantLimits(db, tenantId, {
+        tokens: 100,
+        cost: '1.000000000000',
+        memberTokens: 100,
+        memberCost: '1.000000000000'
+      });
+      const otherTenant = newEntityId();
+      const insert =
+        'INSERT INTO billing_account_subjects(tenant_id,user_id,account_id) VALUES(?,?,?)';
+      const conflict = { tenant_id: otherTenant, user_id: userId, account_id: newEntityId() };
+      const addConflict = () => db.query(insert, [otherTenant, userId, conflict.account_id]);
+      if (when === 'before opening') await addConflict();
+      await db.close();
+      db = await SqliteDatabase.open(file);
+      const migrate = db.migrate.bind(db);
+      const step = vi.spyOn(db, 'migrate').mockImplementation(async (domain, version, ...args) => {
+        if (domain === 'monthly-budget' && version === 6 && when === 'during migration')
+          await addConflict();
+        await migrate(domain, version, ...args);
+      });
+      const { service } = await openSqliteMonthlyBudget(db);
+      step.mockRestore();
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('billing_account_subject_conflict')
+      );
+      expect(await version()).toBe(5);
+      expect(await subjects()).toHaveLength(2);
+      expect(await subjects()).toEqual(expect.arrayContaining([owner, conflict]));
+      expect(await service.userView(tenantId, userId)).toMatchObject({ accountId });
+      await expect(service.userView(otherTenant, userId)).rejects.toMatchObject({
+        code: 'billing_subject_unavailable'
+      });
+
+      await db.query(
+        'UPDATE billing_account_subjects SET user_id=? WHERE tenant_id=? AND user_id=?',
+        [newEntityId(), otherTenant, userId]
+      );
+      const resolved = await subjects();
+      await openSqliteMonthlyBudget(db);
+      expect(await version()).toBe(6);
+      await db.close();
+      db = await SqliteDatabase.open(file);
+      await openSqliteMonthlyBudget(db);
+      expect(await subjects()).toEqual(resolved);
+      await expect(db.query(insert, [newEntityId(), userId, newEntityId()])).rejects.toThrow();
+      for (const membershipFirst of [false, true]) {
+        const member = newEntityId();
+        const user = {
+          sql: `INSERT INTO identity_users(id,tenant_id,email,display_name,created_at,updated_at)
+          VALUES(?,?,?,'Member','2026-11-01','2026-11-01')`,
+          params: [member, tenantId, `${member}@example.test`]
+        };
+        const membership = {
+          sql: `INSERT INTO identity_account_memberships(id,user_id,account_id,tenant_id,created_at)
+          VALUES(?,?,?,?,'2026-11-01')`,
+          params: [newEntityId(), member, accountId, tenantId]
+        };
+        await db.transaction(
+          membershipFirst
+            ? [{ sql: 'PRAGMA defer_foreign_keys=ON' }, membership, user]
+            : [user, membership]
+        );
+        expect(await subjects()).toContainEqual({
+          tenant_id: tenantId,
+          user_id: member,
+          account_id: accountId
+        });
+      }
+    } finally {
+      warn.mockRestore();
+      await db.close();
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+);
+
 it('moves every legacy JSON budget record into the relational ledger and reopens', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-budget-legacy-'));
   let db: SqliteDatabase | undefined;
@@ -242,18 +410,7 @@ it('moves every legacy JSON budget record into the relational ledger and reopens
     const tenantId = String(member.tenant_id),
       userId = String(member.user_id);
     const legacy = db;
-    const beforeRelational = new Proxy(legacy, {
-      get(target, key) {
-        if (key === 'migrate')
-          return (domain: string, version: number, statements: never[]) =>
-            domain === 'monthly-budget' && version >= 3
-              ? Promise.resolve()
-              : target.migrate(domain, version, statements);
-        const value = Reflect.get(target, key) as unknown;
-        return typeof value === 'function' ? value.bind(target) : value;
-      }
-    });
-    await openSqliteMonthlyBudget(beforeRelational);
+    await openBudgetThrough(legacy, 2);
     const at = '2026-11-01T00:00:00.000Z';
     const teamId = newEntityId(),
       periodId = newEntityId(),

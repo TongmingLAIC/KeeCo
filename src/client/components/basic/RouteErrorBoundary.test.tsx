@@ -1,7 +1,7 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBrowserRouter, RouterProvider } from 'react-router-dom';
-import { RouteErrorBoundary } from './RouteErrorBoundary';
+import { RouteErrorBoundary, RouteRecoveryOutlet } from './RouteErrorBoundary';
 
 vi.mock('../../shared/telemetry/rum', () => ({ reportFrontendError: vi.fn() }));
 
@@ -11,15 +11,17 @@ afterEach(() => {
   cleanup();
 });
 
-function renderRouteFailure(error: unknown) {
+function renderRoute(error?: Error) {
   const router = createBrowserRouter([
     {
       path: '/',
       errorElement: <RouteErrorBoundary />,
       loader: () => {
-        throw error;
+        if (error) throw error;
+        return null;
       },
-      element: <p>会话页面</p>
+      element: <RouteRecoveryOutlet />,
+      children: [{ index: true, element: <p>会话页面</p> }]
     }
   ]);
   return render(<RouterProvider router={router} />);
@@ -51,7 +53,7 @@ describe('route error recovery', () => {
     'recovers a stale-build module failure (%s) by reloading the document',
     async (message) => {
       const reload = stubReload();
-      renderRouteFailure(new Error(message));
+      renderRoute(new Error(message));
       expect(await screen.findByText('页面版本已更新')).toBeTruthy();
       expect(reload).not.toHaveBeenCalled();
       await new Promise((resolve) => setTimeout(resolve, 1200));
@@ -63,9 +65,27 @@ describe('route error recovery', () => {
     10000
   );
 
+  it('allows one more automatic reload only after the route has rendered', async () => {
+    const reload = stubReload();
+    const failure = new Error('Failed to fetch dynamically imported module: /assets/session.js');
+    const first = renderRoute(failure);
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1), { timeout: 2000 });
+    first.unmount();
+
+    const repeated = renderRoute(failure);
+    expect(await screen.findByText('页面加载失败')).toBeTruthy();
+    repeated.unmount();
+
+    const recovered = renderRoute();
+    expect(await screen.findByText('会话页面')).toBeTruthy();
+    recovered.unmount();
+    renderRoute(failure);
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(2), { timeout: 2000 });
+  });
+
   it('shows the hard failure state without reloading for ordinary errors', async () => {
     const reload = stubReload();
-    renderRouteFailure(new Error('Request failed with status 403'));
+    renderRoute(new Error('Request failed with status 403'));
     expect(await screen.findByText('页面加载失败')).toBeTruthy();
     await new Promise((resolve) => setTimeout(resolve, 1200));
     expect(reload).not.toHaveBeenCalled();

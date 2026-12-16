@@ -7,14 +7,12 @@ export { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 export { AUTH_PROCESSING_PATH, oauthCallbackPath, type OAuthProvider } from './authProcessing';
 export {
   clearLoginContexts,
-  consoleAccessFromRoles,
   currentLoginSurface,
   loginCandidateKey,
   loginIntentPath,
   loginLandingPath,
   preferredLoginCandidate,
   loginSurfaceFromPath,
-  loginSurfacePath,
   readLoginContexts,
   storeLoginContexts,
   LOGIN_CONTINUE_PATH,

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   PEER_RESOURCE_CHUNK_BYTES,
   PEER_RESOURCE_MAX_BYTES,
+  PEER_SESSION_DIRECTORY_MAX_PROJECTS,
   peerSessionAttachmentPayloads,
   type PeerSessionAttachmentOperation,
   PeerCredentialSchema,
@@ -11,7 +12,11 @@ import {
   fragmentPeerSessionRead,
   PeerSessionScopeSchema,
   peerSessionLiveRunSchema,
+  peerSessionComposerSchema,
+  peerSessionModelIdSchema,
+  peerSessionOverviewSchema,
   peerSessionProjectSchema,
+  sessionExecutionOptionsSchema,
   peerSessionActivity,
   PeerSessionDirectoryInputSchema,
   PeerSessionCreateInputSchema,
@@ -47,15 +52,11 @@ type PeerSessionSummary = Omit<
 >;
 const ownerDirectorySchema = z
   .strictObject({
+    composer: peerSessionComposerSchema.optional(),
+    projects: z.array(peerSessionProjectSchema).max(PEER_SESSION_DIRECTORY_MAX_PROJECTS).optional(),
     sessions: z
       .array(
-        z.strictObject({
-          id: z.uuidv7(),
-          title: z.string(),
-          lifecycle: z.string(),
-          updatedAt: z.string(),
-          liveRun: peerSessionLiveRunSchema.optional(),
-          project: peerSessionProjectSchema.optional(),
+        peerSessionOverviewSchema.safeExtend({
           actions: PeerSessionScopeSchema.shape.actions
         })
       )
@@ -67,14 +68,18 @@ const ownerDirectorySchema = z
 export interface PeerSessionOwner {
   attachmentsAvailable?: boolean;
   account?: {
-    create?(pair: PeerPair, commandKey: string): Promise<{ sessionId: string }>;
+    create?(pair: PeerPair, commandKey: string, projectId?: string): Promise<{ sessionId: string }>;
     actions(sessionId: string): Promise<SessionOperation[]>;
     list(
       cursor?: string,
       includeContext?: boolean,
-      includeCreate?: boolean
+      includeCreate?: boolean,
+      includeMetadata?: boolean,
+      includeComposer?: boolean
     ): Promise<{
       sessions: PeerSessionSummary[];
+      projects?: PeerSessionDirectoryGroup['projects'];
+      composer?: PeerSessionDirectoryGroup['composer'];
       nextCursor: string | null;
       canCreateSession?: boolean;
     }>;
@@ -187,12 +192,19 @@ export function peerSessionOperation(
         sessionId: z.literal(request.sessionId),
         kind: z.enum(['advance', 'queue', 'steer', 'context']),
         text: z.string().trim().min(1).max(16000),
+        modelId: peerSessionModelIdSchema.optional(),
+        executionOptions: sessionExecutionOptionsSchema.pick({ taskMode: true }).optional(),
         expectedControlRevision: z.number().int().nonnegative().optional(),
         targetRunId: z.uuidv7().optional(),
         attachmentVersionIds: z.array(z.uuidv7()).max(64).optional()
       })
       .safeParse(body);
-    if (!input.success) throw new PeerTrustError('peer_request_invalid', 400);
+    if (
+      !input.success ||
+      ((request.grantId !== request.pairingId || input.data.kind === 'steer') &&
+        (input.data.modelId !== undefined || input.data.executionOptions !== undefined))
+    )
+      throw new PeerTrustError('peer_request_invalid', 400);
     return 'input.submit';
   }
   const questions = `/api/v1/genui/sessions/${request.sessionId}/questions`;
@@ -291,7 +303,7 @@ export class PeerSessions implements PeerSessionPort {
     signal?: AbortSignal,
     includeContext = false
   ) {
-    const read = (path: string, includeCreate = false) =>
+    const read = (path: string, options: Record<string, boolean> = {}) =>
       this.peer.call(
         pair,
         path,
@@ -299,7 +311,7 @@ export class PeerSessions implements PeerSessionPort {
           version: 1,
           pairingId: pair.id,
           ...(cursor ? { cursor } : {}),
-          ...(includeCreate ? { includeCreate: true } : {})
+          ...options
         },
         undefined,
         false,
@@ -308,15 +320,29 @@ export class PeerSessions implements PeerSessionPort {
     try {
       if (includeContext) {
         try {
-          try {
-            return ownerDirectorySchema.parse(await read('/v1/sessions/owner/overview', true));
-          } catch (error) {
-            // Previous hosts strictly validate the overview body and reject the capability query.
-            if (
-              !(error instanceof PeerTrustError) ||
-              !['peer_request_invalid', 'peer_service_unavailable'].includes(error.code)
-            )
-              throw error;
+          // Older owners strictly reject unknown fields. Keep creation access when supported.
+          const metadata = { includeCreate: true, includeMetadata: true };
+          const versions = [
+            ...(!cursor ? [{ ...metadata, includeComposer: true }] : []),
+            metadata,
+            { includeCreate: true }
+          ];
+          for (const options of versions) {
+            try {
+              return ownerDirectorySchema.parse(await read('/v1/sessions/owner/overview', options));
+            } catch (error) {
+              if (
+                'includeComposer' in options &&
+                (error instanceof z.ZodError ||
+                  (error instanceof PeerTrustError && error.code === 'peer_response_too_large'))
+              )
+                continue;
+              if (
+                !(error instanceof PeerTrustError) ||
+                !['peer_request_invalid', 'peer_service_unavailable'].includes(error.code)
+              )
+                throw error;
+            }
           }
           return ownerDirectorySchema.parse(await read('/v1/sessions/owner/overview'));
         } catch (error) {
@@ -438,7 +464,7 @@ export class PeerSessions implements PeerSessionPort {
       if (!pair.useOwnerSessions || !pair.acknowledged || pair.revocationPending)
         throw new PeerTrustError('peer_not_authorized');
       if (!owner.account?.create) throw new PeerTrustError('peer_operation_unavailable', 404);
-      return owner.account.create(pair, input.commandKey);
+      return owner.account.create(pair, input.commandKey, input.projectId);
     }
     if (path === '/v1/sessions/owner/directory' || path === '/v1/sessions/owner/overview') {
       const input = z
@@ -446,7 +472,9 @@ export class PeerSessions implements PeerSessionPort {
           version: z.literal(1),
           pairingId: z.uuidv7(),
           cursor: z.string().min(1).max(256).optional(),
-          includeCreate: z.literal(true).optional()
+          includeCreate: z.literal(true).optional(),
+          includeMetadata: z.literal(true).optional(),
+          includeComposer: z.literal(true).optional()
         })
         .parse(body);
       const pair = await this.peer.trust.proof(deviceId, certificate, input.pairingId);
@@ -455,7 +483,9 @@ export class PeerSessions implements PeerSessionPort {
       const page = await owner.account.list(
         input.cursor,
         path === '/v1/sessions/owner/overview',
-        input.includeCreate
+        input.includeCreate,
+        path === '/v1/sessions/owner/overview' && input.includeMetadata,
+        path === '/v1/sessions/owner/overview' && !input.cursor && input.includeComposer
       );
       const current = await this.peer.trust.proof(deviceId, certificate, input.pairingId);
       if (!current.useOwnerSessions || !current.acknowledged || current.revocationPending)
@@ -679,6 +709,8 @@ export class PeerSessions implements PeerSessionPort {
               true
             );
             if (ownerPage) {
+              if (!selection.data.cursor && ownerPage.projects) group.projects = ownerPage.projects;
+              if (!selection.data.cursor && ownerPage.composer) group.composer = ownerPage.composer;
               group.sessions = ownerPage.sessions.map((session) => ({
                 ...session,
                 pairingId: pair.id,
@@ -782,6 +814,11 @@ export class PeerSessions implements PeerSessionPort {
         const result = await this.clouds?.create(ownerId, request);
         if (result) return result;
         throw new PeerTrustError('peer_pair_not_found', 404);
+      }
+      if (request.projectId) {
+        const directory = await this.readOwnerDirectory(pair, undefined, undefined, true);
+        if (!directory?.canCreateSession || !directory.composer?.projectCreation)
+          throw new PeerTrustError('peer_resource_denied');
       }
       return PeerSessionCreateResultSchema.parse(
         await this.peer.call(pair, '/v1/sessions/owner/create', { version: 1, ...request })

@@ -13,7 +13,7 @@ import type { RunHistorySource } from '@keeco/agent-runtime';
 import type { OfficeHistoryEntry, OfficeHistoryLedger } from './history.js';
 import type { OfficeHistoryAuthority } from './history-authority.js';
 import { sessionEvidenceMatchesReceipt } from '../../sessions/index.js';
-import { isOfficeHistoryTool } from './history-tools.js';
+import { isOfficeHistoryTool, OFFICE_PREFERENCE_OPERATIONS } from './history-tools.js';
 
 const record = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v);
@@ -49,14 +49,7 @@ export async function officePreferenceHistoryProof(
   }
   if (
     !record(input) ||
-    ![
-      'capabilities',
-      'getdefaults',
-      'listthemes',
-      'listtemplates',
-      'listbrands',
-      'render'
-    ].includes(String(input.operation)) ||
+    !OFFICE_PREFERENCE_OPERATIONS.includes(String(input.operation)) ||
     !record(input.arguments) ||
     !record(body) ||
     body.outcome !== 'succeeded' ||

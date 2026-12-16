@@ -28,7 +28,7 @@ import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { z } from 'zod';
 import type { ExecutionCommand, ExecutionReceipt, McpRegistryEntry } from '@keeco/contracts';
 import type { SessionDelegation, SessionResources, SessionTitles } from '@keeco/plugins/sessions';
-import { assertSessionToolNamespace } from '@keeco/plugins/sessions';
+import { assertSessionToolNamespace, evidenceInputSchema } from '@keeco/plugins/sessions';
 
 import type { GenuiService } from '@keeco/plugins/interactions';
 
@@ -146,6 +146,12 @@ export interface NativeAgentToolOptions {
 export type NativeAgentToolContribution = BuiltinToolContribution;
 
 type Tool = NativeAgentToolContribution;
+
+function parallelRead(tool: Tool) {
+  return tool.parallelRead === true && tool.sideEffect === 'none'
+    ? { parallelRead: true as const }
+    : {};
+}
 
 function officeFailureCode(error: OfficeServiceError): string {
   return 'office.' + ((error instanceof OfficeArgumentError && error.reason) || error.code);
@@ -590,6 +596,7 @@ export class NativeAgentTools implements ExecutionTarget {
         ...(tool.operationActivities ? { operationActivities: tool.operationActivities } : {}),
         version: '1.0.0',
         sideEffect: tool.sideEffect ?? 'none',
+        ...parallelRead(tool),
         description: tool.description,
         inputSchema: this.schemaFor(tool),
         ...(tool.executionTimeoutMs !== undefined
@@ -790,6 +797,7 @@ export class NativeAgentTools implements ExecutionTarget {
     description: string;
     schema: Record<string, unknown>;
     sideEffect: 'none' | 'idempotent' | 'external-unknown';
+    parallelRead?: true;
     effects?: NonNullable<Tool['effects']>;
   }[] {
     return (this.closed ? [] : this.tools).map((tool) => this.toolSpec(tool));
@@ -804,6 +812,7 @@ export class NativeAgentTools implements ExecutionTarget {
       description: tool.description,
       schema: this.schemaFor(tool),
       sideEffect: tool.sideEffect ?? 'none',
+      ...parallelRead(tool),
       ...(tool.effects ? { effects: tool.effects } : {})
     };
   }
@@ -853,7 +862,11 @@ export class NativeAgentTools implements ExecutionTarget {
     // Policy preparation records the exact invocation before schema defaults
     // are materialized. Keep that evidence separate from the business arguments.
     const declared = structuredClone(input);
-    const parsed = tool.schema.safeParse(declared);
+    const schema =
+      current.binding.sessionContinuityVersion === 1
+        ? evidenceInputSchema(id, tool.schema)
+        : tool.schema;
+    const parsed = schema.safeParse(declared);
     // Validation happens before the tool body: this call cannot have an external effect.
     if (!parsed.success)
       throw new HarnessError(nativeToolFailure(parsed.error).message, 'DISPATCH_REFUSED', {
@@ -864,7 +877,8 @@ export class NativeAgentTools implements ExecutionTarget {
     // writer can read these resources or receive their asynchronous results.
     const guardedDispatch =
       current.executionKind === 'harness' &&
-      (isBoundResourceRead(id) ||
+      (id.startsWith('computer.') ||
+        isBoundResourceRead(id) ||
         id === 'workspace.files.write' ||
         id === 'project.files.write' ||
         id === 'memory.write');
@@ -882,7 +896,7 @@ export class NativeAgentTools implements ExecutionTarget {
       )
         throw new Error(invalid);
       const observed = await this.options.store.readNativeToolDispatch(ref);
-      const original = observed && tool.schema.safeParse(observed.arguments);
+      const original = observed && schema.safeParse(observed.arguments);
       if (
         observed?.capabilityId !== id ||
         observed.capabilityVersion !== '1.0.0' ||
@@ -909,7 +923,7 @@ export class NativeAgentTools implements ExecutionTarget {
           );
           const result = await withModelInvocationOrigin(origin, () =>
             callBuiltinMcp(
-              tool,
+              schema === tool.schema ? tool : { ...tool, schema },
               arguments_,
               async (_id, args, signal) => {
                 const value = await tool.run(

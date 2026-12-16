@@ -25,6 +25,7 @@ it.skipIf(!existsSync(process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-
       const first = await register('first'),
         second = await register('second');
       const routes = [
+        ['monitor', '/api/v1/agent-activity/monitor'],
         ['sessions', '/api/v1/sessions'],
         ['projects', '/api/v1/projects'],
         ['todos', '/api/v1/personal-todos'],
@@ -46,16 +47,24 @@ it.skipIf(!existsSync(process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-
           row.revision.packageKey === '@keeco/plugins/starmap'
       );
       expect(starmap?.installation.observedState).toBe('active');
-      const starmapActive = async (cookie: string) => {
+      expect(
+        installations.some(
+          (row: { revision: { packageKey: string } }) =>
+            row.revision.packageKey === '@keeco/plugins/device-link'
+        )
+      ).toBe(false);
+      const uiActive = async (cookie: string, key: string) => {
         const state = await call(cookie, '/api/v1/ui-plugins');
         expect(state.statusCode, state.body).toBe(200);
         return state
           .json()
           .bindings.some(
             (binding: { pluginKey: string; active: boolean }) =>
-              binding.pluginKey === 'keeco.starmap' && binding.active
+              binding.pluginKey === key && binding.active
           );
       };
+      const starmapActive = (cookie: string) => uiActive(cookie, 'keeco.starmap');
+      expect(await uiActive(first, 'keeco.monitor')).toBe(true);
       expect(await starmapActive(first)).toBe(true);
       expect(await starmapActive(second)).toBe(true);
       const stopStarmap = await call(
@@ -66,6 +75,8 @@ it.skipIf(!existsSync(process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-
       expect(stopStarmap.statusCode, stopStarmap.body).toBe(200);
       expect(await starmapActive(first)).toBe(false);
       expect(await starmapActive(second)).toBe(true);
+      expect((await call(first, '/api/v1/account/device-access', {})).statusCode).toBe(503);
+      expect((await call(second, '/api/v1/account/device-access', {})).statusCode).toBe(200);
       expect(
         installations.some(
           (row: { revision: { packageKey: string } }) =>
@@ -83,6 +94,10 @@ it.skipIf(!existsSync(process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-
           expectedControlVersion: entry.installation.controlVersion
         });
         expect(stopped.statusCode, stopped.body).toBe(200);
+        if (name === 'monitor') {
+          expect(await uiActive(first, 'keeco.monitor')).toBe(false);
+          expect(await uiActive(second, 'keeco.monitor')).toBe(true);
+        }
         expect((await call(first, route)).statusCode).toBe(503);
         expect((await call(first, '/api/v1/files')).statusCode).toBe(200);
         expect((await call(second, route)).statusCode).toBe(200);

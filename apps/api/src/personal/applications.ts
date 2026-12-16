@@ -767,6 +767,7 @@ export async function composeApplications(d: SessionResourcesScope) {
       app,
       context: d.runtime.context,
       store: await modelRoutingStore({ sqlite: d.database }),
+      decisionCatalog: modelService,
       actor: async (request) => {
         const actor = request.localActor;
         if (!actor?.ownerId) throw new Error('authentication_required');
@@ -806,10 +807,10 @@ export async function composeApplications(d: SessionResourcesScope) {
     sessions: 'every',
     projects: 'every',
     calendar: 'every',
-    'enterprise-link': 'every',
-    'device-link': 'every',
     starmap: 'every',
     'permission-control': 'every',
+    'system-one': 'platform',
+    monitor: 'desktop',
     'model-routing': 'every',
     feishu: 'desktop',
     github: 'desktop',
@@ -819,7 +820,7 @@ export async function composeApplications(d: SessionResourcesScope) {
     appweave: 'desktop',
     'knowledge-subscription': 'desktop',
     klein: 'desktop'
-  } satisfies Record<(typeof hostRosters.desktop)[number], 'every' | 'desktop'>;
+  } satisfies Record<(typeof hostRosters.desktop)[number], 'every' | 'desktop' | 'platform'>;
   const desktopBundleNames = (profile: 'every' | 'desktop') =>
     (Object.keys(desktopBundleProfiles) as (keyof typeof desktopBundleProfiles)[]).filter(
       (name) => desktopBundleProfiles[name] === profile
@@ -830,7 +831,7 @@ export async function composeApplications(d: SessionResourcesScope) {
       ...desktopAgents.map(({ definition }) => definition.provider),
       ...(options.hostProfile === 'mobile' ? [] : desktopBundleNames('desktop'))
     ].map(async (name) => {
-      const bundle = await readHostBundle(name);
+      const bundle = await readHostBundle(name, { deferFileDecoding: true });
       const needsDesktop =
         options.hostProfile === 'mobile' &&
         bundle.platforms.length === 1 &&
@@ -1055,7 +1056,7 @@ export async function composeApplications(d: SessionResourcesScope) {
               subjectKind: 'user'
             }
           : null,
-      authority: {
+      authority: (store) => ({
         authorize: async (actor, _action, target) => {
           const owner = await d.owners.current();
           if (
@@ -1072,13 +1073,10 @@ export async function composeApplications(d: SessionResourcesScope) {
             (scope.scopeKind === 'workspace' && scope.scopeId === config.runtime.workspaceId);
           if (!permitted(target)) return false;
           if (!target.installationId) return true;
-          const installation = await d.pluginPlatform!.store.installationScope(
-            actor.tenantId,
-            target.installationId
-          );
+          const installation = await store.installationScope(actor.tenantId, target.installationId);
           return !!installation && permitted(installation);
         }
-      },
+      }),
       authorizeRun: async (actor, runId) => {
         const owner = await d.owners.current();
         const runs = d.runtime.context.personalLocalRuns;

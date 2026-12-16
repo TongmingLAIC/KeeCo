@@ -91,7 +91,6 @@
 .sess-tab-document .office-preview-surface {
   height: 100%;
 }
-/* DSH GuideBody: one centred 380px column; the guide is replaced on selection. */
 .sess-tab-start {
   box-sizing: border-box;
   display: flex;
@@ -115,16 +114,45 @@
   width: 380px;
   max-width: 100%;
 }
-.sess-tab-start-compass {
-  flex: none;
-  margin-bottom: 16px;
-  color: var(--ant-color-text-quaternary);
-}
 .sess-tab-start-grid {
   display: flex;
   flex-direction: column;
   gap: 14px;
   width: 100%;
+}
+.sess-tab-start:not([data-compact]) {
+  &::after {
+    flex-basis: 18%;
+  }
+  .sess-tab-start-content {
+    width: 100%;
+    flex-flow: row wrap;
+    justify-content: center;
+    align-items: start;
+    gap: var(--keeco-space-3);
+  }
+  .sess-tab-start-grid {
+    display: contents;
+  }
+  .sess-tab-start-content > :not(.sess-tab-start-grid),
+  .sess-tab-start-grid > * {
+    flex: 1 1 9rem;
+    max-width: 10rem;
+    min-width: 0;
+  }
+}
+.unified-workspace[data-desktop-conversation] .sess-tabs > .keeco-editor-tab-header {
+  flex-basis: 51px;
+  padding-block: var(--keeco-space-1);
+  background: var(--sess-surface);
+  .keeco-editor-tab {
+    border-radius: var(--keeco-radius-md);
+    min-width: clamp(7rem, 30cqw, 16rem);
+  }
+  .keeco-editor-tab[data-active='true'] {
+    border-color: transparent;
+    background: var(--sess-subtle);
+  }
 }
 .sess-tabs .sess-tab-panel[hidden] {
   display: none;

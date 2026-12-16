@@ -1,7 +1,7 @@
 import { createIntentRouterPlugin } from '@keeco/intent-router';
 import { createGenuiPlugin } from '@keeco/plugins/interactions';
 import { BundleSession } from '../bundle-session.js';
-import { openRuntimePluginControls } from '../runtime-plugin-management.js';
+import { mountSystemOne, openRuntimePluginControls } from '../runtime-plugin-management.js';
 import { ApiStartupCleanup } from '../startup-cleanup.js';
 import { webCompositionPatches } from '../web-composition-patches.js';
 import { InMemoryRunStore, PgRunStore } from '@keeco/agent-runtime';
@@ -104,6 +104,7 @@ export async function composeFoundation(d: Entry) {
   const runtimePluginControls = pool
     ? await openRuntimePluginControls({ pool }, config.runtime.workspaceId)
     : null;
+  await mountSystemOne(runtime, runtimePluginControls);
   if (pool) {
     await composition.mount({
       name: '@keeco/intent-router',

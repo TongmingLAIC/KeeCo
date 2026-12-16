@@ -20,7 +20,7 @@ import {
   sessionCompactionEvents
 } from '@keeco/execution-plane';
 import { readResourceAuthenticatedAccount, readResourceIdentity } from '@keeco/identity';
-import { verifySessionDocumentReferences } from '@keeco/plugins/documents';
+import { createSessionDocumentVerifier } from '@keeco/plugins/documents';
 import { SqlGenuiStore, createGenuiActionHandlers } from '@keeco/plugins/interactions';
 import {
   createMeetingPlugin,
@@ -34,8 +34,8 @@ import {
 } from '@keeco/plugins/meeting';
 import {
   pgProjectFiles,
-  pgProjectMaterials,
   pgProjects,
+  SqlProjectMaterials,
   DelegationCommands,
   readProjectWorkspaceState
 } from '@keeco/plugins/sessions';
@@ -99,6 +99,7 @@ import { SqlBudgetReservations } from '@keeco/quota';
 import { pgTransaction, postgresEngine } from '@keeco/storage';
 import { createSessionHighlightsAnalyzer } from '../highlights-analyzer.js';
 import { modelRoutingStore, mountModelRouting } from '../model-routing.js';
+import { runtimeDecisionPlugin } from '@keeco/execution-plane';
 import { SqlReplyFeedbackStore } from '../feedback-store.js';
 import { createSessionAutomationTools } from '@keeco/automation';
 import { SqlAgentPlatformStore } from '@keeco/plugins/agents';
@@ -373,23 +374,29 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
       d.apiRunLedger!,
       unifiedSessionStore
     );
-    const sessionEvidence: SessionEvidenceReader | undefined = documentStore
+    const officeSource = documentStore
+      ? officeEvidenceAuthorizer(
+          pool,
+          documentStore,
+          undefined,
+          undefined,
+          runStore,
+          documentAttachments?.metadata.bind(documentAttachments)
+        )
+      : undefined;
+    const officeOwner =
+      documentStore && officeSource
+        ? officeRunEvidenceAuthorizer(pool, documentStore, runStore, officeSource)
+        : undefined;
+    const sessionEvidence: SessionEvidenceReader | undefined = officeSource
       ? new SessionEvidenceReader({
           store: unifiedSessionStore,
           messages: sessionMessages,
           authorizeSources: withOfficeHistoryEvidence(
-            withCoreMemoryEvidence(
-              officeEvidenceAuthorizer(
-                pool,
-                documentStore,
-                undefined,
-                undefined,
-                runStore,
-                documentAttachments?.metadata.bind(documentAttachments)
-              ),
-              () => coreMemory,
-              { runs: runStore, reader: () => sessionEvidence }
-            ),
+            withCoreMemoryEvidence(officeSource, () => coreMemory, {
+              runs: runStore,
+              reader: () => sessionEvidence
+            }),
             { runs: runStore, reader: () => sessionEvidence }
           )
         })
@@ -408,10 +415,12 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
     runtime.context.effect(
       () =>
         runtime.agentContext.addInputGuard(
-          officeHistoryInputGuard(runStore, () => sessionEvidence, {
-            runs: runStore,
-            reader: () => sessionEvidence
-          })
+          officeHistoryInputGuard(
+            runStore,
+            () => sessionEvidence,
+            { runs: runStore, reader: () => sessionEvidence },
+            officeOwner
+          )
         ),
       'office-history-input'
     );
@@ -531,6 +540,23 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
         ...(accountAuthentication ? { accountAuthentication } : {})
       };
     };
+    if (nativeModelCall && pool && modelCatalog) {
+      const settings = await modelRoutingStore({ pool });
+      runtime.harness.registerDecisionPlugin(
+        runtimeDecisionPlugin({
+          call: nativeModelCall,
+          async resolve(principal) {
+            if (principal.subject.kind !== 'user') return;
+            const actor = await routingActor(
+              principal.tenantId,
+              principal.subject.id,
+              principal.accountAuthentication
+            );
+            return settings.read(actor.accountId);
+          }
+        })
+      );
+    }
     const modelRouting =
       modelCatalog && pool
         ? await mountModelRouting({
@@ -551,6 +577,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
             },
             context: runtime.context,
             store: await modelRoutingStore({ pool }),
+            decisionCatalog: modelCatalog,
             actor: async (request) => {
               const p = request.sessionPrincipal;
               if (!p) throw new Error('authentication_required');
@@ -574,6 +601,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
         await sessionEvidence.validateMaintenance(request, signal);
       };
     const sessionExecutionPort = createAgentRunSessionExecutionPort({
+      timing: monitor.timing,
       ...(modelRouting
         ? {
             modelSelection: modelRouting
@@ -607,8 +635,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
         admission: unifiedSessionAdmission,
         ...(documentStore
           ? {
-              verifyDocumentReferences: (actor, references) =>
-                verifySessionDocumentReferences(documentStore, actor, references)
+              verifyDocumentReferences: createSessionDocumentVerifier(() => documentStore)
             }
           : {}),
         attachments: documentAttachments,
@@ -943,12 +970,13 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
     const automationStore = pgAutomationStore(pool);
     const automationSessions = automationStore.sessionMetadata.bind(automationStore);
     const projectRepository = pgProjects(pool);
+    const projectMaterials = new SqlProjectMaterials(projectRepository);
     d.product.projects(
       {
         automationSessions,
         projects: projectRepository,
         office: () => (d.officeHost && !d.officeHost.released ? d.officeHost : undefined),
-        materials: pgProjectMaterials(pool),
+        materials: projectMaterials,
         files: pgProjectFiles(pool),
         workspaceState: (actor, id) => readProjectWorkspaceState(pgProjects(pool), actor, id)
       },
@@ -1282,7 +1310,16 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
     };
     d.product.sessionEvents(
       peerEventRoutes,
-      d.residentAgents ? { dialect: 'pg', read: pgAutomationSignalReader(pool) } : null
+      d.residentAgents ? { dialect: 'pg', read: pgAutomationSignalReader(pool) } : null,
+      {
+        monitor,
+        admit: async (actor) => {
+          const proof = actor.accountAuthentication;
+          if (!nativePluginAdmission || !proof || proof.accountId !== actor.accountId) return null;
+          const use = await nativePluginAdmission.resolve(proof, 'monitor');
+          return () => nativePluginAdmission.check(pool, use, false);
+        }
+      }
     );
     d.product.sessionMonitor({
       requests: gatewaySessionRequests(pool),
@@ -1293,6 +1330,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
       await registerCloudPeerSessions(app, {
         pool,
         devices: deviceTrust,
+        ...(modelCatalog ? { catalog: { service: modelCatalog } } : {}),
         resources: sessionSurfaceResources,
         withProjectFiles: (proof, actor, read) =>
           d.applicationPolicy!.withResourceAccess(
@@ -1317,14 +1355,14 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
           );
         },
         applicationForPrincipal: d.applicationPolicy.forSession,
-        withProjectRead: (proof, actor, read) =>
+        withProjectRead: (proof, actor, read, commitsWrite = false) =>
           d.applicationPolicy!.withResourceAccess(
             proof,
             actor,
             'projects',
             ['projects.read'],
             read,
-            false
+            commitsWrite
           ),
         sessions: peerSessionRoutes,
         events: peerEventRoutes,
@@ -1748,7 +1786,9 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
         }
       : null;
     const delegationCommands = new DelegationCommands(postgresEngine(pool, { detached: true }));
-    const projectTools = documentStore ? createProjectToolsAccess(pool, documentStore) : undefined;
+    const projectTools = documentStore
+      ? createProjectToolsAccess(projectMaterials, documentStore)
+      : undefined;
     d.nativeSessionCapabilities = {
       planRuntime: {
         store: runStore!,
@@ -1783,23 +1823,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
       genui: runtime.context.genui,
       titles: sessionTitles,
       ...(sessionEvidence ? { evidence: sessionEvidence } : {}),
-      ...(documentStore
-        ? {
-            officeRunEvidence: officeRunEvidenceAuthorizer(
-              pool,
-              documentStore,
-              runStore,
-              officeEvidenceAuthorizer(
-                pool,
-                documentStore,
-                undefined,
-                undefined,
-                runStore,
-                documentAttachments?.metadata.bind(documentAttachments)
-              )
-            )
-          }
-        : {}),
+      ...(officeOwner ? { officeRunEvidence: officeOwner } : {}),
       // Phase 2 material tools: pinned reads + cross-session search, both
       // rechecking owner access per call. Without the document authority the
       // tools fail closed instead of guessing.

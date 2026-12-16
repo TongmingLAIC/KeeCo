@@ -526,27 +526,6 @@ export async function openLocalAuthoring(options: {
     await archiveFor(actor);
     return true;
   };
-  // The API host retains the builtin creator/optimizer code under its startup
-  // lock. The personal host can only start retention once the owner exists.
-  // Preparing a cold archive builds its deployment closure, stages the install
-  // and imports the pinned code, so warm it outside the message delivery path.
-  //
-  // A creator command or a session with an existing job can join the same
-  // verified archive load if the warmup is still running. Ordinary messages
-  // with no authoring state can proceed while the archives are warming.
-  const warmup = setInterval(() => {
-    void options
-      .actor()
-      .then((actor) => (actor ? archiveFor(actor) : null))
-      .then((pending) => {
-        if (pending) clearInterval(warmup);
-      })
-      .catch(() => {
-        /* retry on the next tick; authoring requests also retry a failed retain */
-      });
-  }, 2000);
-  warmup.unref();
-  app.addHook('onClose', () => clearInterval(warmup));
   await applyCreatorSchema(db);
   await applyModelPublicationRevisionSchema(db);
   await applySkillPublicationSchema(db);

@@ -1,5 +1,17 @@
 import { PageErrorBoundary } from '@keeco/components/basic/PageErrorBoundary';
-import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
+import {
+  Bell,
+  Bot,
+  CircleHelp,
+  Layers,
+  MonitorCheck,
+  Plug,
+  Puzzle,
+  Settings,
+  Sparkles,
+  type LucideIcon
+} from 'lucide-react';
+import { NavigationIcon, type NavigationIconName } from '@keeco/shared/icons/NavigationIcon';
 import { useState, type ReactNode } from 'react';
 import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -16,16 +28,43 @@ import {
   translatedSettingsGroups
 } from './settingsNavigation';
 import { isMarketAuthoringPath } from '../../shared/menu/marketRoutes';
-import { useWorkspaceManagementEntry } from '../workspace/useWorkspaceManagementEntry';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { NameAvatar, Button } from '@keeco/components/basic';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
-import { useSharedSessionLayout } from '../session/SessionLayout';
+import { useSharedSessionLayout } from '../session/SessionLayoutContext';
 import './SettingsCenter.css';
 import { useWorkspaceSidebar } from '../workspace/WorkspaceSidebarContext';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
+import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
 import { isLocalOwner } from '@keeco/shared/auth/subject';
+import next from '@keeco/shared/assets/mobile/settings/next.svg';
+import {
+  MobileSettingsDevice,
+  mobileSettingsIcon,
+  useMobileSettingDetails
+} from './MobileSettings';
+
+const settingsIcons: Partial<Record<NavigationIconName, LucideIcon>> = {
+  settings: Settings,
+  models: Layers,
+  notifications: Bell,
+  device: MonitorCheck,
+  agents: Bot,
+  plugins: Puzzle,
+  skills: Sparkles,
+  mcp: Plug,
+  about: CircleHelp
+};
+
+function SettingsIcon({ name, active }: { name: NavigationIconName; active: boolean }) {
+  const Icon = settingsIcons[name];
+  return Icon ? (
+    <Icon size={17} strokeWidth={1.7} />
+  ) : (
+    <NavigationIcon name={name} active={active} />
+  );
+}
 
 export function SettingsCenter({ children }: { children: ReactNode }) {
   const location = useLocation();
@@ -39,7 +78,7 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
   const host = useDesktopWindow();
   const nativeMobile = !hostCapability('fullSettings');
   const compact = useMobileForm();
-  const { user } = useAuth();
+  const { user, status } = useAuth();
   const navigate = useNavigate();
   const shell = useSharedSessionLayout();
   const localIdentity = hostCapability('localIdentity', user);
@@ -47,35 +86,59 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
   const sidebar = useWorkspaceSidebar('settings');
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const activeId = settingsSectionFor(location.pathname, location.search, location.hash);
-  const managementEntry = useWorkspaceManagementEntry(user);
+  const mobileIndex = compact && index;
+  const details = useMobileSettingDetails(mobileIndex && status === 'authenticated');
   const groups = translatedSettingsGroups({
-    managementScopes: managementEntry.scopes,
     native: nativeMobile,
     local: isLocalOwner(user)
   })
     .map((group) => ({
       label: group.label,
-      items: group.items.map((item) => ({
-        ...item,
-        // The first mobile level is the bare path, so the general panel needs its own address.
-        href: compact && item.href === '/settings' ? '/settings?section=general' : item.href,
-        onClick: item.id === 'management' ? managementEntry.open : undefined,
-        label:
-          compact && item.id === activeId
-            ? settingsPageTitle(location.pathname, location.search, location.hash)
-            : item.label,
-        icon: <NavigationIcon name={item.navigationIcon} active={item.id === activeId} />
-      }))
+      items: group.items
+        .filter(
+          (item) =>
+            !(
+              compact &&
+              nativeMobile &&
+              item.id === 'capability-agents' &&
+              user?.unavailableFeatures?.includes('agentCatalog')
+            )
+        )
+        .map((item) => ({
+          ...item,
+          // The first mobile level is the bare path, so the general panel needs its own address.
+          href: compact && item.href === '/settings' ? '/settings?section=general' : item.href,
+          label:
+            compact && !index && item.id === activeId
+              ? settingsPageTitle(location.pathname, location.search, location.hash)
+              : item.label,
+          detail: mobileIndex && details[item.id] && (
+            <small className="mobile-settings-detail">{details[item.id]}</small>
+          ),
+          icon: (mobileIndex && mobileSettingsIcon(item.id)) || (
+            <SettingsIcon name={item.navigationIcon} active={item.id === activeId} />
+          )
+        }))
     }))
     .filter((group) => group.items.length > 0);
-  const layout = (
+  return (
     <SettingsLayout
       mobile={{
         level: index ? 'index' : 'panel',
         onBack: () => {
           if (shell?.beforeNavigate?.() ?? true) navigate('/settings', { state: location.state });
         },
-        indexHeader: !localIdentity && <SettingsIdentity />
+        indexTitle: (
+          <span className="mobile-settings-title" data-android={androidPresentation() || undefined}>
+            {interfaceCopy('设置')}
+          </span>
+        ),
+        indexHeader:
+          nativeMobile && status === 'authenticated' ? (
+            <MobileSettingsDevice />
+          ) : (
+            !localIdentity && <SettingsIdentity />
+          )
       }}
       hideHeading={location.pathname.startsWith('/settings/capabilities/')}
       title={interfaceCopy('设置')}
@@ -102,12 +165,6 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
       </DesktopWindowProvider>
     </SettingsLayout>
   );
-  return (
-    <>
-      {layout}
-      {managementEntry.prompt}
-    </>
-  );
 }
 
 function SettingsIdentity() {
@@ -118,8 +175,12 @@ function SettingsIdentity() {
     <header className="settings-identity">
       {status === 'authenticated' ? (
         <Link to="/profile" state={location.state} aria-label={interfaceCopy('个人中心')}>
-          <NameAvatar fullText={user?.name} size={72} />
-          <strong>{user?.name || interfaceCopy('我的账号')}</strong>
+          <NameAvatar fullText={user?.name} size={64} />
+          <span className="mobile-settings-device">
+            <strong>{user?.name || interfaceCopy('我的账号')}</strong>
+            <small>{interfaceCopy('个人中心')}</small>
+          </span>
+          <img src={next} alt="" />
         </Link>
       ) : status === 'loading' ? (
         <ContentState busy title={interfaceCopy('正在读取…')} />

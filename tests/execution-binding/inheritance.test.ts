@@ -1,4 +1,12 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import {
+  bindingClosureDigest,
+  buildExecutionBinding,
+  isBindingIntact,
+  nativeSessionInstructions,
+  sessionExecutionInstructions
+} from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
 import {
   AGENT_IDS,
@@ -15,6 +23,60 @@ import {
 // ---------------------------------------------------------------------------
 
 describe('execution-binding authority: inheritance cross-checks (round-4 defect 4)', () => {
+  it('seals new Session guidance and preserves unversioned instructions across continuation', async () => {
+    const fixture = makeAuthority({ deps: () => ({ sessionGuidanceVersion: 2 }) });
+    const { sessionGuidanceVersion, closureDigest, ...facts } = bindingOf(await submit(fixture));
+    expect(sessionGuidanceVersion).toBe(2);
+    expect(isBindingIntact({ ...facts, closureDigest })).toBe(false);
+    const legacy = buildExecutionBinding(facts);
+    expect(legacy).toEqual({ ...facts, closureDigest: bindingClosureDigest(facts) });
+    const principal = { ...PRINCIPAL, source: 'automation' as const };
+    const continued = bindingOf(await submit(fixture, { existing: legacy, principal }));
+    expect(continued).not.toHaveProperty('sessionGuidanceVersion');
+    expect(isBindingIntact(continued)).toBe(true);
+    // Replay authenticates the exact model input, including whitespace.
+    const digest = (value: string) => createHash('sha256').update(value).digest('hex');
+    expect(digest(nativeSessionInstructions(continued.sessionGuidanceVersion, false))).toBe(
+      'b759e7fe877d42071ff8cf3a79309ca3b28c47a19dd33e39b47df5b478d04794'
+    );
+    expect(digest(nativeSessionInstructions(continued.sessionGuidanceVersion, true))).toBe(
+      'e45911cb20b75e3cebfe2f2e9fad06c8e6bfd2e5f677f31cedee4af1610157c9'
+    );
+    expect(digest(sessionExecutionInstructions(continued))).toBe(
+      '9b268fae4be05f9998896dc6eb694ffc3016a6e14062d6df953be5218f11c825'
+    );
+  });
+
+  it('keeps the result budget and message rules sealed across host upgrades and rollbacks', async () => {
+    const enabled = makeAuthority({ deps: () => ({ sessionContinuityVersion: 1 }) });
+    const sealed = bindingOf(await submit(enabled));
+    expect(sealed.sessionContinuityVersion).toBe(1);
+    const principal = { ...PRINCIPAL, source: 'automation' as const };
+    const disabled = makeAuthority();
+    expect(
+      bindingOf(await submit(disabled, { existing: sealed, principal })).sessionContinuityVersion
+    ).toBe(1);
+    const legacy = bindingOf(await submit(disabled));
+    expect(bindingOf(await submit(enabled, { existing: legacy, principal }))).not.toHaveProperty(
+      'sessionContinuityVersion'
+    );
+    const { closureDigest, ...facts } = sealed;
+    Reflect.set(facts, 'sessionContinuityVersion', 2);
+    expect(isBindingIntact({ ...facts, closureDigest })).toBe(false);
+    expect(() => buildExecutionBinding(facts)).toThrow('invalid_session_continuity_version');
+    expect(isBindingIntact({ ...facts, closureDigest: bindingClosureDigest(facts) })).toBe(false);
+  });
+
+  it('refuses unknown guidance even with a matching closure digest', async () => {
+    const fixture = makeAuthority();
+    const { closureDigest, ...facts } = bindingOf(await submit(fixture));
+    Reflect.set(facts, 'sessionGuidanceVersion', 3);
+    expect(() => buildExecutionBinding(facts)).toThrow('invalid_session_guidance_version');
+    const existing = { ...facts, closureDigest: bindingClosureDigest(facts) };
+    expect(existing.closureDigest).not.toBe(closureDigest);
+    expect(refusalOf(await submit(fixture, { existing })).reason).toBe('binding_digest_drift');
+  });
+
   it('accepts fresh verification of the same local owner without widening owner, device or channel', async () => {
     const fixture = makeAuthority();
     const proof = {
@@ -60,13 +122,17 @@ describe('execution-binding authority: inheritance cross-checks (round-4 defect 
     }
   });
   it('reseals answer continuation provenance without changing its resource pins', async () => {
-    const fixture = makeAuthority();
+    const fixture = makeAuthority({ deps: () => ({ sessionGuidanceVersion: 1 }) });
     const sealed = bindingOf(await submit(fixture));
     const principal = { ...PRINCIPAL, source: 'automation' as const };
     const continued = bindingOf(await submit(fixture, { existing: sealed, principal }));
     expect(continued.principal).toEqual(principal);
     expect(continued.bindingId).not.toBe(sealed.bindingId);
     expect(continued.closureDigest).not.toBe(sealed.closureDigest);
+    expect(continued.sessionGuidanceVersion).toBe(1);
+    expect(nativeSessionInstructions(continued.sessionGuidanceVersion, true)).toBe(
+      nativeSessionInstructions(undefined, true)
+    );
     expect(continued.model).toEqual(sealed.model);
     expect(continued.tools).toEqual(sealed.tools);
     expect(continued.skills).toEqual(sealed.skills);
@@ -138,6 +204,7 @@ describe('execution-binding authority: inheritance cross-checks (round-4 defect 
         agent: { agentId: AGENT_IDS.agentId, installationId: AGENT_IDS.installationId }
       })
     );
+    expect(sealedAgentRun).not.toHaveProperty('sessionGuidanceVersion');
     // Different installation on the continuation.
     expect(
       refusalOf(

@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ApiError } from '@keeco/shared/api/errors';
 import { selfModelsApi, selfMaasProvidersApi, type AuthorizedModel } from '@keeco/shared/api';
 import { DefaultModelSetup } from './DefaultModelSetup';
 
@@ -41,7 +42,34 @@ function mount(firstUse = false, onClose = vi.fn(), inline = false) {
       </MemoryRouter>
     </QueryClientProvider>
   );
+  return client;
 }
+
+it('keeps connection setup accessible while the model list loads', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+    Response.json({ defaultModelId: 'auto', effectiveModelId: null, available: false })
+  );
+  vi.mocked(selfModelsApi.listExecution).mockReturnValue(new Promise(() => {}));
+  mount();
+  expect(screen.getByRole('status').querySelector('.loading-logo')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '连接模型服务' }));
+  expect(await screen.findByRole('button', { name: '自定义供应商' })).toBeTruthy();
+});
+
+it('removes cached model choices after a directory permission change', async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+    Response.json({ defaultModelId: 'auto', effectiveModelId: null, available: false })
+  );
+  vi.mocked(selfModelsApi.listExecution).mockResolvedValue({
+    data: [{ id: 'model-a', modelId: 'model-a', displayName: '企业模型 A' } as AuthorizedModel]
+  });
+  const client = mount(false, vi.fn(), true);
+  await screen.findByText('企业模型 A');
+  vi.mocked(selfModelsApi.listExecution).mockRejectedValue(new ApiError(403, '访问受限'));
+  await client.refetchQueries({ type: 'active' });
+  await screen.findByText('模型目录读取失败，请刷新后重试。');
+  expect(screen.queryByText('企业模型 A')).toBeNull();
+});
 
 it('explains the unavailable connected selection and offers valid recovery destinations', async () => {
   const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(

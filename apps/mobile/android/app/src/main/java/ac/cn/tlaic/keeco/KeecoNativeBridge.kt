@@ -36,7 +36,7 @@ import ac.cn.tlaic.keeco.trusted.TrustedWire
  *    engine's settlement to the shared envelope vocabulary with FIXED
  *    details — engine failure text and any identity data beyond the
  *    sanitized view never cross.
- *  - `session.list` / `session.create` / `session.history`,
+ *  - `session.list` / `session.create` / `session.edit` / `session.history`,
  *    `model.provider.save` / `model.model.save`, `agent.catalog`
  *    (v1.2, phase 5b): the SAME forwarding ladder against the trusted
  *    engine's durable conversation stores (the SQLite Run/session/model
@@ -104,7 +104,7 @@ import ac.cn.tlaic.keeco.trusted.TrustedWire
 object KeecoNativeBridge {
 
     private const val PROTOCOL_MAJOR = 1L
-    private const val PROTOCOL_MINOR = 24L
+    private const val PROTOCOL_MINOR = 31L
     private const val MAX_ENVELOPE_BYTES = 256 * 1024
     private const val MAX_USER_AGENT = 256
     private const val MAX_TITLE = 200
@@ -126,7 +126,7 @@ object KeecoNativeBridge {
     )
     private val MODEL_SETUP_PROTOCOLS = setOf("openai.chat", "openai.responses", "anthropic.messages", "gemini.generate_content")
     private val MODEL_SAVE_FIELDS = listOf(
-        "id", "providerId", "modelId", "upstreamModelId", "protocol", "displayName", "contextLength", "maxOutputTokens"
+        "id", "providerId", "modelId", "upstreamModelId", "protocol", "displayName", "contextLength", "maxOutputTokens", "status"
     )
     private val OPERATIONS = setOf(
 "agenda.due",
@@ -156,11 +156,13 @@ object KeecoNativeBridge {
         "peer.command",
         "host.describe",
         "host.events",
+        "app.update",
         "owner.bootstrap",
         "owner.current",
-        "project.list", "project.get", "project.create", "project.sessions", "project.sessionPages", "session.search",
+        "project.list", "project.get", "project.create", "project.update", "project.materials", "project.assign", "project.sessions", "project.sessionPages", "session.search",
         "session.list",
         "session.create",
+        "session.edit",
         "session.history",
         "memory.recall.preview",
         "memory.scopes",
@@ -173,18 +175,25 @@ object KeecoNativeBridge {
         "capability.authorizations.list",
         "capability.mode.set",
         "capability.settings.batch",
-        "run.approvals", "run.approval.decide", "run.approval.mode.get", "run.approval.mode.set", "decision.list", "decision.answer", "decision.preferences.get", "decision.preferences.set", "decision.account.preferences.get", "decision.account.preferences.set",
+        "run.approvals", "run.approval.decide", "run.approval.mode.get", "run.approval.mode.set",
         "device.execution.status", "device.execution.permission.request", "device.execution.disconnect", "device.execution.query",
         "device.execution.describe", "device.execution.open", "device.execution.observe", "device.execution.act", "device.execution.close",
-        "office.read", "files.list", "files.get", "device.describe", "device.start", "device.poll", "device.cancel",
+        "office.read", "files.list", "files.get", "files.version", "device.describe", "device.start", "device.poll", "device.cancel",
         "attachment.begin", "attachment.append", "attachment.commit", "attachment.cancel", "attachment.metadata", "attachment.read.open", "attachment.read", "attachment.read.close",
         "speech.models", "speech.open", "speech.send", "speech.poll", "speech.finish", "speech.close", "speech.preference.get", "speech.preference.save",
-        "meeting.get", "meeting.command",
+        "meeting.list", "meeting.get", "meeting.command",
         "session.draft.create",
         "session.input.submit",
         "session.submission.status",
         "session.control",
         "session.detail",
+        "session.planReview",
+        "session.contextStatistics",
+        "session.recover",
+        "session.commands",
+        "session.goals.list",
+        "session.goals.create",
+        "session.goals.control",
         "session.items",
         "session.events",
         "result.read",
@@ -249,11 +258,15 @@ object KeecoNativeBridge {
         "project.list" to "project.list",
         "project.get" to "project.get",
         "project.create" to "project.create",
+        "project.update" to "project.update",
+        "project.materials" to "project.materials",
+        "project.assign" to "project.assign",
         "project.sessions" to "project.sessions",
         "project.sessionPages" to "project.sessionPages",
         "session.search" to "session.search",
         "session.list" to "session.list",
         "session.create" to "session.create",
+        "session.edit" to "session.edit",
         "session.history" to "session.history",
         "memory.recall.preview" to "memory.recall.preview",
         "memory.scopes" to "memory.scopes",
@@ -270,15 +283,10 @@ object KeecoNativeBridge {
         "run.approval.decide" to "run.approval.decide",
         "run.approval.mode.get" to "run.approval.mode.get",
         "run.approval.mode.set" to "run.approval.mode.set",
-        "decision.list" to "decision.list",
-        "decision.answer" to "decision.answer",
-        "decision.preferences.get" to "decision.preferences.get",
-        "decision.preferences.set" to "decision.preferences.set",
-        "decision.account.preferences.get" to "decision.account.preferences.get",
-        "decision.account.preferences.set" to "decision.account.preferences.set",
         "office.read" to "office.read",
         "files.list" to "files.list",
         "files.get" to "files.get",
+        "files.version" to "files.version",
         "device.execution.status" to "device.execution.status",
         "device.execution.permission.request" to "device.execution.permission.request",
         "device.execution.disconnect" to "device.execution.disconnect",
@@ -308,6 +316,7 @@ object KeecoNativeBridge {
         "speech.close" to "speech.close",
         "speech.preference.get" to "speech.preference.get",
         "speech.preference.save" to "speech.preference.save",
+        "meeting.list" to "meeting.list",
         "meeting.get" to "meeting.get",
         "meeting.command" to "meeting.command",
         "session.draft.create" to "session.draft.create",
@@ -315,6 +324,13 @@ object KeecoNativeBridge {
         "session.submission.status" to "session.submission.status",
         "session.control" to "session.control",
         "session.detail" to "session.detail",
+        "session.planReview" to "session.planReview",
+        "session.contextStatistics" to "session.contextStatistics",
+        "session.recover" to "session.recover",
+        "session.commands" to "session.commands",
+        "session.goals.list" to "session.goals.list",
+        "session.goals.create" to "session.goals.create",
+        "session.goals.control" to "session.goals.control",
         "session.items" to "session.items",
         "session.events" to "session.events.poll",
         "result.read" to "result.read",
@@ -374,7 +390,12 @@ object KeecoNativeBridge {
      * operations answer when the engine settlement arrives — never later
      * than the caller's own bridge deadline, which the shim/page owns.
      */
-    fun handleMessage(raw: String, invokeTrusted: ((String, String?) -> java.util.concurrent.CompletableFuture<ac.cn.tlaic.keeco.trusted.TrustedSettlements.Settlement>?)? = TrustedHostHolder.captureInvoker(), reply: (String) -> Unit) {
+    fun handleMessage(
+        raw: String,
+        invokeTrusted: ((String, String?) -> java.util.concurrent.CompletableFuture<ac.cn.tlaic.keeco.trusted.TrustedSettlements.Settlement>?)? = TrustedHostHolder.captureInvoker(),
+        update: ((String, (Map<String, Any>) -> Unit) -> Unit)? = null,
+        reply: (String) -> Unit
+    ) {
         if (TrustedWire.utf8Bytes(raw) > MAX_ENVELOPE_BYTES) {
             reply(failureResponse(null, "mobile_bridge_envelope_too_large"))
             return
@@ -440,6 +461,21 @@ object KeecoNativeBridge {
             return
         }
         when (operation) {
+            "app.update" -> {
+                val action = payload?.get("action")
+                if (payload?.size != 1 || action !is String || action !in setOf("status", "check", "download", "install")) {
+                    reply(failureResponse(keyString, "mobile_bridge_malformed_envelope"))
+                } else if (update == null) {
+                    reply(failureResponse(keyString, "mobile_bridge_operation_unavailable"))
+                } else {
+                    update(action) { snapshot ->
+                        reply(TrustedWire.write(mapOf(
+                            "kind" to "result", "protocol" to protocolOf(), "key" to keyString,
+                            "result" to mapOf("data" to snapshot)
+                        )))
+                    }
+                }
+            }
             "host.describe" -> {
                 if (payload != null) {
                     reply(failureResponse(keyString, "mobile_bridge_malformed_envelope"))
@@ -562,7 +598,7 @@ object KeecoNativeBridge {
  TrustedWire.write(payload)
  }
             "peer.command" -> {
-                val actions = setOf("interfaces", "sync-resources", "status", "prepare", "check-connection", "discovery-scan", "nearby-verify", "renew-certificate", "configure", "invite", "cancel-invite", "preview", "join", "sync", "decide", "revoke", "grant", "revoke-grant", "inspect", "sessions-list", "sessions-create", "sessions-request", "resource-grants", "agent-groups")
+                val actions = setOf("interfaces", "sync-resources", "status", "prepare", "check-connection", "discovery-scan", "nearby-verify", "renew-certificate", "configure", "invite", "cancel-invite", "preview", "join", "remote-services", "remote-join", "remote-configure", "sync", "decide", "revoke", "grant", "revoke-grant", "inspect", "sessions-list", "sessions-create", "sessions-request", "resource-grants", "agent-groups")
                 if (payload == null || payload.keys != setOf("action", "input") || payload["action"] !in actions || payload["input"] !is Map<*, *>) {
                     reply(failureResponse(key, "mobile_bridge_malformed_envelope")); return
                 }
@@ -575,8 +611,15 @@ object KeecoNativeBridge {
                 }
                 if (payload == null) "null" else TrustedWire.write(payload)
             }
-            "project.list", "owner.current", "model.settings.get", "model.default.get", "agent.catalog",
-            "session.draft.create", "runtime.modes", "runtime.ui.snapshot", "plugin.installations.list",
+            "model.settings.get" -> {
+                if (payload != null && payload != mapOf("view" to "services")) {
+                    reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
+                    return
+                }
+                if (payload == null) "null" else TrustedWire.write(payload)
+            }
+            "project.list", "owner.current", "model.default.get", "agent.catalog",
+            "session.draft.create", "session.commands", "runtime.modes", "runtime.ui.snapshot", "plugin.installations.list",
             "account.connection.list", "account.connection.authorization.status",
             "account.connection.authorization.cancel" -> {
                 if (payload != null) {
@@ -597,7 +640,7 @@ object KeecoNativeBridge {
                 }
                 TrustedWire.write(payload)
             }
-            "project.get", "project.create", "project.sessions", "project.sessionPages", "session.search" -> {
+            "project.get", "project.create", "project.update", "project.materials", "project.assign", "project.sessions", "project.sessionPages", "session.search" -> {
                 if (payload == null || !validNavigationPayload(operation, payload)) {
                     reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
                     return
@@ -630,7 +673,7 @@ object KeecoNativeBridge {
                 if (payload == null) { reply(failureResponse(key, "mobile_bridge_malformed_envelope")); return }
                 TrustedWire.write(payload)
             }
-            "run.approvals", "run.approval.decide", "run.approval.mode.get", "run.approval.mode.set", "decision.list", "decision.answer", "decision.preferences.get", "decision.preferences.set", "decision.account.preferences.get", "decision.account.preferences.set" -> {
+            "run.approvals", "run.approval.decide", "run.approval.mode.get", "run.approval.mode.set" -> {
                 if (payload == null) { reply(failureResponse(key, "mobile_bridge_malformed_envelope")); return }
                 TrustedWire.write(payload)
             }
@@ -647,21 +690,27 @@ object KeecoNativeBridge {
                 }
                 TrustedWire.write(payload)
             }
-            "files.list", "files.get" -> {
+            "files.list", "files.get", "files.version" -> {
                 if (payload == null || !validFilesPayload(operation, payload)) {
                     reply(failureResponse(key, "mobile_bridge_malformed_envelope")); return
                 }
                 TrustedWire.write(payload)
             }
-            "meeting.get", "meeting.command" -> {
-                val allowed = if (operation == "meeting.get") setOf("sessionId", "history") else setOf("sessionId", "command")
-                val valid = payload != null && payload.keys.all { it in allowed } &&
-                    (payload["sessionId"] as? String)?.matches(Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")) == true &&
-                    (if (operation == "meeting.get") !payload.containsKey("history") || payload["history"] is Boolean else payload["command"] is Map<*, *>)
-                if (!valid) { reply(failureResponse(key, "mobile_bridge_malformed_envelope")); return }
+            "meeting.list", "meeting.get", "meeting.command" -> {
+                if (payload == null || !validMeetingPayload(operation, payload)) {
+                    reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
+                    return
+                }
                 TrustedWire.write(payload)
             }
-            "session.detail", "session.items", "session.events" -> {
+            "session.recover", "session.goals.list", "session.goals.create", "session.goals.control" -> {
+                if (payload == null || !validSessionActionPayload(operation, payload)) {
+                    reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
+                    return
+                }
+                TrustedWire.write(payload)
+            }
+            "session.detail", "session.planReview", "session.contextStatistics", "session.items", "session.events" -> {
                 if (payload == null || !validSessionReadPayload(operation, payload)) {
                     reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
                     return
@@ -732,8 +781,14 @@ object KeecoNativeBridge {
                     reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
                     return
                 }
-                if (payload == null || !payload.containsKey("title")) "null"
-                else TrustedWire.write(mapOf("title" to payload["title"]!!))
+                if (payload == null) "null" else TrustedWire.write(payload)
+            }
+            "session.edit" -> {
+                if (payload == null || !validSessionEditPayload(payload)) {
+                    reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
+                    return
+                }
+                TrustedWire.write(payload)
             }
             "session.history" -> {
                 if (!validSessionHistoryPayload(payload)) {
@@ -882,15 +937,17 @@ object KeecoNativeBridge {
         }
     }
 
-    /**
-     * session.create accepts null, {}, or { title: 0..200 chars } only (the
-     * shared v1.2 validator refuses every other key).
-     */
     private fun validSessionCreatePayload(payload: Map<*, *>?): Boolean {
         if (payload == null || payload.isEmpty()) return true
-        if (payload.size > 1 || !payload.containsKey("title")) return false
-        val title = payload["title"] ?: return false
-        return title is String && title.length <= MAX_TITLE
+        val keys = stringKeys(payload) ?: return false
+        if (keys.any { it != "title" && it != "commandKey" && it != "projectId" }) return false
+        val title = payload["title"] as? String ?: return false
+        if (title.length > MAX_TITLE) return false
+        if ("commandKey" !in keys) return "projectId" !in keys
+        if (title.isBlank() || !bounded(payload["commandKey"], 8, 200)) return false
+        if ("projectId" !in keys) return true
+        val projectId = payload["projectId"] as? String ?: return false
+        return projectId.matches(Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"))
     }
 
     /**
@@ -921,12 +978,12 @@ object KeecoNativeBridge {
     private fun validModelSettingsSavePayload(payload: Map<*, *>?): Boolean {
         if (payload == null) return false
         val modelId = payload["defaultModelId"]
-        if (modelId !is String || modelId.isEmpty()) return false
+        if (modelId !is String || modelId.length !in 1..256) return false
         val keys = payload.keys.filterIsInstance<String>()
         if (keys.size != payload.size) return false
         if (keys.any { it != "defaultModelId" && it != "defaultModelName" }) return false
         val name = payload["defaultModelName"]
-        if (name != null && name !is String) return false
+        if (name != null && (name !is String || name.length > 256)) return false
         return true
     }
 
@@ -953,7 +1010,10 @@ object KeecoNativeBridge {
         "contact.list"->setOf("query","cursor")
         "contact.create"->setOf("name","email","phone","notes","commandKey")
         "contact.update"->setOf("id","name","email","phone","notes","expectedRevision")
-        "agenda.snapshot","agenda.capabilities","agenda.due"->emptySet()
+        "agenda.snapshot" -> return payload.all { (key, value) ->
+            key in setOf("from", "until") && value is String && isoDay.matches(value)
+        }
+        "agenda.capabilities","agenda.due"->emptySet()
         "agenda.dismiss"->setOf("eventId","until")
         "agenda.create"->setOf("commandKey","event")
         "agenda.mutate"->setOf("sourceId","eventId","mutation")
@@ -962,6 +1022,30 @@ object KeecoNativeBridge {
       }
       return payload.keys.all{it in fields}
     }
+    private val isoDay = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
+    private val utcTime = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\\.[0-9]+)?)?Z")
+
+    private fun validMeetingPayload(operation: String, payload: Map<*, *>): Boolean {
+        if (operation == "meeting.list") return payload.all { (key, value) ->
+            value is String && when (key) {
+                "after" -> entityId.matches(value)
+                "projectId" -> value == "none" || entityId.matches(value)
+                "from", "until" -> value.length <= 64 && utcTime.matches(value)
+                else -> false
+            }
+        }
+        val read = operation == "meeting.get"
+        val allowed = setOf("sessionId", "afterSource", "meetingId", if (read) "history" else "command")
+        if (payload.keys.any { it !in allowed }) return false
+        val session = payload["sessionId"] as? String ?: return false
+        if (!session.matches(Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"))) return false
+        if (payload.containsKey("meetingId") && !entityId.matches(payload["meetingId"] as? String ?: return false)) return false
+        val cursor = payload["afterSource"]
+        if (payload.containsKey("afterSource") && (cursor !is Long || cursor !in 0L..SESSION_SEQ_MAX)) return false
+        return if (read) !payload.containsKey("history") || payload["history"] is Boolean
+               else payload["command"] is Map<*, *>
+    }
+
     private fun validSpeechPayload(operation: String, payload: Map<*, *>): Boolean {
         val allowed = when(operation) {
             "speech.models", "speech.preference.get" -> emptySet()
@@ -980,6 +1064,7 @@ object KeecoNativeBridge {
 
     private fun validFilesPayload(operation: String, payload: Map<*, *>): Boolean {
         val keys = stringKeys(payload) ?: return false
+        if (operation == "files.version") return keys.isEmpty()
         fun validId(value: Any?) = value is String && value.trim().length in 1..128
         if (operation == "files.get") {
             return keys.toSet() == setOf("kind", "id") &&
@@ -993,13 +1078,22 @@ object KeecoNativeBridge {
             ("offset" !in keys || (payload["offset"] as? Long)?.let { it in 0L..100000L } == true)
     }
 
+    private val entityId = Regex("[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
+
+    private fun validProjectAppearance(raw: Any?): Boolean {
+        val appearance = raw as? Map<*, *> ?: return false
+        return appearance.keys.all { it in setOf("kind", "value", "color", "filled") } &&
+            appearance["kind"] in setOf("icon", "emoji") && bounded(appearance["value"], 1, 32) &&
+            bounded(appearance["color"], 1, 16) &&
+            ("filled" !in appearance || appearance["kind"] == "icon" && appearance["filled"] == true)
+    }
+
     private fun validNavigationPayload(operation: String, payload: Map<*, *>): Boolean {
         val keys = stringKeys(payload) ?: return false
         if (operation == "project.sessionPages") {
             if (keys.toSet() != setOf("queries")) return false
             val queries = payload["queries"] as? List<*> ?: return false
             if (queries.size !in 1..32) return false
-            val entityId = Regex("[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
             var projectCount = 0
             for (value in queries) {
                 val query = value as? Map<*, *> ?: return false
@@ -1019,17 +1113,28 @@ object KeecoNativeBridge {
             // The shared schema additionally validates the ISO timestamp before execution.
             return true
         }
-        if (operation == "project.get" || operation == "project.sessions") {
-            return keys.toSet() == setOf("projectId") && payload["projectId"] is String &&
-                Regex("[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}").matches(payload["projectId"] as String)
+        val projectId = payload["projectId"]
+        val validProject = projectId is String && entityId.matches(projectId)
+        if (operation in setOf("project.get", "project.sessions", "project.materials"))
+            return keys.size == 1 && validProject
+        val revision = payload["expectedRevision"]
+        if (operation == "project.assign")
+            return keys.toSet() == setOf("sessionId", "projectId", "expectedRevision") &&
+                bounded(payload["sessionId"], 1, MAX_SESSION_ID) && (projectId == null || validProject) &&
+                revision is Long && revision in 0L..SESSION_SEQ_MAX
+        if (operation == "project.create" || operation == "project.update") {
+            if (payload["name"] !is String || (payload["name"] as String).trim().length !in 1..120 ||
+                ("appearance" in keys && !validProjectAppearance(payload["appearance"]))) return false
+            if (operation == "project.create")
+                return keys.all { it in setOf("name", "description", "commandKey", "appearance") } &&
+                    ("description" !in keys || bounded(payload["description"], 0, 12000)) &&
+                    bounded(payload["commandKey"], 1, 200)
+            return keys.all { it in setOf("projectId", "name", "description", "expectedRevision", "lifecycle", "appearance") } &&
+                validProject && bounded(payload["description"], 0, 12000) &&
+                payload["lifecycle"] in setOf("active", "archived") && revision is Long && revision in 1L..SESSION_SEQ_MAX
         }
-        if (operation == "project.create") {
-            return keys.all { it in setOf("name", "description", "commandKey") } &&
-                payload["name"] is String && (payload["name"] as String).trim().length in 1..120 &&
-                (!payload.containsKey("description") || bounded(payload["description"], 0, 12000)) &&
-                bounded(payload["commandKey"], 1, 200)
-        }
-        return keys.all { it in setOf("query", "offset", "limit") } &&
+        return operation == "session.search" && keys.all { it in setOf("query", "offset", "limit", "category") } &&
+            (!payload.containsKey("category") || payload["category"] in setOf("all", "sessions", "projects", "files")) &&
             payload["query"] is String && (payload["query"] as String).trim().length <= 200 &&
             (!payload.containsKey("offset") || payload["offset"] is Long && payload["offset"] as Long in 0L..10000L) &&
             (!payload.containsKey("limit") || payload["limit"] is Long && payload["limit"] as Long in 1L..50L)
@@ -1076,7 +1181,7 @@ object KeecoNativeBridge {
     }
 
     /**
-     * model.model.save (mirror of the shared v1.2 validator): requires
+     * model.model.save accepts an isolated status change. Setup requires
      * non-empty providerId and modelId (≤255), optional displayName (≤200)
      * and positive-integer contextLength/maxOutputTokens (≤10,000,000);
      * null equals absent for every optional field.
@@ -1086,6 +1191,11 @@ object KeecoNativeBridge {
         val keys = payload.keys.filterIsInstance<String>()
         if (keys.size != payload.size) return false
         if (keys.any { it !in MODEL_SAVE_FIELDS }) return false
+        if (payload.containsKey("status")) {
+            val id = payload["id"]
+            return payload.size == 2 && id is String && id.isNotBlank() && id.length <= 255 &&
+                (payload["status"] == "enabled" || payload["status"] == "disabled")
+        }
         for (field in listOf("providerId", "modelId")) {
             val value = payload[field]
             if (value !is String || value.isEmpty()) return false
@@ -1168,8 +1278,9 @@ object KeecoNativeBridge {
 
     private val SUBMIT_FIELDS = setOf(
         "submissionToken", "sessionId", "projectId", "kind", "targetRunId",
-        "expectedControlRevision", "plugins", "connectors", "skills", "modelId",
-        "externalAgent", "externalProjectGrantId", "agentId", "agentDebug", "agents",
+        "retryRunId", "expectedControlRevision", "discussionPolicyRevision", "discussionReference",
+        "plugins", "connectors", "skills", "modelId", "externalAgent", "externalProjectGrantId",
+        "agentId", "agentInstallationId", "agentInstallationRevisionId", "agentDebug", "agents",
         "knowledgeBaseIds", "resourceReferences", "documentReferences", "runtimeMode",
         "text", "content", "executionOptions", "reviewedPlan", "attachmentVersionIds"
     )
@@ -1230,10 +1341,51 @@ object KeecoNativeBridge {
         return !payload.containsKey("reason") || (payload["reason"] is String && (payload["reason"] as String).length <= 500)
     }
 
+    private val sessionEntityId = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+
+    private fun validSessionActionPayload(operation: String, payload: Map<*, *>): Boolean {
+        val keys = stringKeys(payload) ?: return false
+        if ((payload["sessionId"] as? String)?.matches(sessionEntityId) != true) return false
+        fun sequence(field: String, min: Long = 0L): Boolean {
+            val value = payload[field]
+            return value is Long && value in min..SESSION_SEQ_MAX
+        }
+        return when (operation) {
+            "session.recover" -> keys.size == 6 && sequence("inputSeq", 1L) &&
+                sequence("expectedRevision") && sequence("expectedControlRevision") &&
+                sequence("expectedPolicyRevision") && sequence("expectedEventHead")
+            "session.goals.list" -> keys.size == 1
+            "session.goals.create" -> keys.all {
+                it in setOf("sessionId", "creationToken", "draftId", "objective", "execution", "sourceInput",
+                    "nextWake", "quota", "continuationPolicy")
+            } && bounded(payload["creationToken"], 16, 200) &&
+                bounded((payload["objective"] as? String)?.trim(), 1, 20000)
+            "session.goals.control" -> keys.size == 4 && sequence("expectedRevision") &&
+                (payload["goalId"] as? String)?.matches(sessionEntityId) == true &&
+                payload["status"] in setOf("active", "paused", "complete", "stopped")
+            else -> false
+        }
+    }
+
+    private fun validSessionEditPayload(payload: Map<*, *>): Boolean {
+        if (!bounded(payload["sessionId"], 1, MAX_SESSION_ID)) return false
+        val revision = payload["expectedRevision"]
+        if (revision !is Long || revision !in 0L..SESSION_SEQ_MAX) return false
+        return when (payload["action"]) {
+            "rename" -> payload.size == 4 && bounded(payload["title"], 1, MAX_TITLE) &&
+                (payload["title"] as String).isNotBlank()
+            "archive" -> payload.size == 4 && payload["archive"] is Boolean
+            "delete" -> payload.size == 3
+            else -> false
+        }
+    }
+
     private fun validSessionListPayload(payload: Map<*, *>?): Boolean {
         if (payload == null) return true
         val keys = stringKeys(payload) ?: return false
-        if (keys.any { it != "cursor" && it != "limit" && it != "runningOnly" }) return false
+        if (keys.any { it != "cursor" && it != "limit" && it != "runningOnly" && it != "historyOnly" }) return false
+        val historyOnly = payload["historyOnly"]
+        if (historyOnly != null && historyOnly !is Boolean) return false
         val runningOnly = payload["runningOnly"]
         if (runningOnly != null && runningOnly !is Boolean) return false
         val cursor = payload["cursor"]
@@ -1329,9 +1481,10 @@ object KeecoNativeBridge {
      */
     private fun validSessionReadPayload(operation: String, payload: Map<*, *>): Boolean {
         val keys = stringKeys(payload) ?: return false
+        if (operation == "session.planReview" || operation == "session.contextStatistics") return keys.size == 1 && bounded(payload["sessionId"], 8, 64)
         val allowed = when (operation) {
             "session.detail" -> setOf("sessionId", "afterInputSeq", "limit", "pendingOnly")
-            "session.items" -> setOf("sessionId", "after", "before", "limit")
+            "session.items" -> setOf("sessionId", "after", "before", "limit", "conversation", "roundBoundary", "history")
             else -> setOf("sessionId", "cursor", "previewSeq", "limit", "from")
         }
         if (keys.any { it !in allowed }) return false
@@ -1346,7 +1499,8 @@ object KeecoNativeBridge {
                 (payload["pendingOnly"] == null || payload["pendingOnly"] is Boolean)
             "session.items" -> optionalInt("after", 0, SESSION_SEQ_MAX) &&
                 optionalInt("before", 0, SESSION_SEQ_MAX) &&
-                optionalInt("limit", 1, 1000)
+                optionalInt("limit", 1, 1000) &&
+                listOf("conversation", "roundBoundary", "history").all { payload[it] == null || payload[it] is Boolean }
             else -> optionalInt("previewSeq", 0, SESSION_SEQ_MAX) &&
                 optionalInt("limit", 1, 100) &&
                 (payload["cursor"] == null || bounded(payload["cursor"], 1, 512)) &&

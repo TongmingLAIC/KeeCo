@@ -155,7 +155,7 @@ export class SqlMemoryScopeAuthority implements MemoryScopeAuthority<ScopedMemor
           tenantId: member.tenant_id
         });
       }
-      if (member.kind === 'team')
+      if (member.kind === 'team' || member.kind === 'organization')
         scopes.push({
           kind: 'team',
           id: member.tenant_id,

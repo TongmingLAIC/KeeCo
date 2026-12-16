@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { i18n } from '@keeco/shared/i18n';
+import { ApiError } from '@keeco/shared/api/errors';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { HomeOverview } from './HomeOverview';
 const api = vi.hoisted(() => ({
@@ -648,5 +649,218 @@ it('switches the overview and full to-do page to English without reloading', asy
     expect(screen.getByRole('button', { name: 'Add a to-do' })).toBeTruthy();
   } finally {
     await act(() => i18n.changeLanguage('zh-CN'));
+  }
+});
+
+function usePhoneViewport() {
+  const media = window.matchMedia;
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    ...media?.(query),
+    matches: query.includes('max-width: 767px'),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn()
+  }));
+}
+
+it('keeps mobile todos visible while the next page loads and only reports complete progress', async () => {
+  usePhoneViewport();
+  try {
+    const item = { id: 'first', title: '确认场地', completed: false, revision: 1 };
+    let fail!: (error: ApiError) => void;
+    let attempts = 0;
+    api.get.mockImplementation(async (path, options) => {
+      if (path !== '/api/v1/personal-todos') return { sources: [], events: [], connections: [] };
+      if (!options.query.cursor) return { todos: [item], nextCursor: 'more' };
+      if (++attempts === 1)
+        return new Promise((_, reject) => {
+          fail = reject;
+        });
+      return { todos: [{ ...item, id: 'second', title: '核对材料' }] };
+    });
+    setup('/?homeView=todos', { compact: true });
+    await screen.findByRole('checkbox', { name: '确认场地' });
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(screen.getByRole('status', { name: '正在读取待办…' })).toBeTruthy();
+    await act(async () => fail(new ApiError(504, '读取超时')));
+    const retry = await screen.findByRole('button', { name: '重试' });
+    expect(screen.getByRole('checkbox', { name: '确认场地' })).toBeTruthy();
+    fireEvent.click(retry);
+    await screen.findByRole('checkbox', { name: '核对材料' });
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuemax')).toBe('2');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+const mobileItem = {
+  id: 'shared',
+  title: '共享评审',
+  createdAt: '2026-11-10T01:00:00.000Z',
+  updatedAt: '2026-11-10T01:00:00.000Z',
+  completed: false,
+  revision: 1,
+  sharing: { canEdit: true, canDelete: false, members: [] }
+};
+const todoKey = ['home-dashboard', 'account:undefined:user', 'personal-todos'];
+const draftKey = ['todo-editor-draft', todoKey[1], mobileItem.id];
+async function openMobileTodo(edit = false) {
+  usePhoneViewport();
+  const read = api.get.getMockImplementation()!;
+  api.get.mockImplementation(async (path: string) =>
+    path === '/api/v1/personal-todos' ? { todos: [mobileItem] } : read(path)
+  );
+  setup('/?homeView=todos', { compact: true });
+  fireEvent.click(await screen.findByText(mobileItem.title));
+  const detail = await screen.findByRole('dialog', { name: '待办详情' });
+  if (!edit) return within(detail);
+  fireEvent.click(within(detail).getByRole('button', { name: '编辑待办' }));
+  const form = within(await screen.findByRole('dialog', { name: '编辑待办' }));
+  fireEvent.change(form.getByRole('textbox', { name: '待办名称' }), {
+    target: { value: '尚未发送的修改' }
+  });
+  return form;
+}
+
+it('dismisses the open mobile detail and removes the inaccessible item after a refused update', async () => {
+  try {
+    const detail = await openMobileTodo();
+    api.command.mockRejectedValueOnce(new ApiError(404, '待办不存在或不可访问。'));
+    fireEvent.click(detail.getByRole('button', { name: '标记完成' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByText('待办不存在或不可访问。')).toBeTruthy();
+    expect(screen.queryByText(mobileItem.title)).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('keeps the mobile editor for an operation-only refusal but removes revoked content on refresh', async () => {
+  try {
+    const form = await openMobileTodo(true);
+    api.command.mockRejectedValueOnce(new ApiError(403, '请仅修改本次。'));
+    api.get.mockResolvedValueOnce({ todo: mobileItem });
+    fireEvent.click(form.getByRole('button', { name: '保存' }));
+    await form.findByText('请仅修改本次。');
+    expect(api.get).toHaveBeenCalledWith('/api/v1/personal-todos/shared');
+    expect(form.getByDisplayValue('尚未发送的修改')).toBeTruthy();
+    expect(client.getQueryData(draftKey)).toBeDefined();
+    const read = api.get.getMockImplementation()!;
+    api.get.mockImplementation(async (path) => {
+      if (path === '/api/v1/personal-todos') throw new ApiError(403, '授权已失效。');
+      return read(path);
+    });
+    await act(() => client.invalidateQueries({ queryKey: todoKey }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(client.getQueryData(draftKey)).toBeUndefined();
+    expect(screen.queryByText(mobileItem.title)).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('closes the mobile editor when the refreshed list no longer includes a shared item', async () => {
+  try {
+    await openMobileTodo(true);
+    api.get.mockResolvedValueOnce({ todos: [] });
+    await act(() => client.invalidateQueries({ queryKey: todoKey }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(client.getQueryData(draftKey)).toBeUndefined();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('switches a downgraded mobile todo to read-only while retaining its editable draft separately', async () => {
+  try {
+    const form = await openMobileTodo(true);
+    api.command.mockRejectedValueOnce(new ApiError(403, '仅可查看和评论。'));
+    api.get.mockResolvedValueOnce({
+      todo: { ...mobileItem, sharing: { ...mobileItem.sharing, canEdit: false } }
+    });
+    fireEvent.click(form.getByRole('button', { name: '保存' }));
+    const detail = within(await screen.findByRole('dialog', { name: '待办详情' }));
+    expect((detail.getByRole('button', { name: '编辑待办' }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+    expect((detail.getByRole('button', { name: '标记完成' }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+    expect(client.getQueryData(draftKey)).toMatchObject({ title: '尚未发送的修改' });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('does not restore a revoked mobile todo from a delayed save after a failed retry', async () => {
+  try {
+    const detail = await openMobileTodo();
+    let finish!: () => void;
+    api.command.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ todo: { ...mobileItem, revision: 2, completed: true } });
+        })
+    );
+    fireEvent.click(detail.getByRole('button', { name: '标记完成' }));
+    api.get
+      .mockRejectedValueOnce(new ApiError(403, '授权已失效。'))
+      .mockRejectedValueOnce(new ApiError(504, '重试超时'));
+    await act(() => client.invalidateQueries({ queryKey: todoKey }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await act(() => client.invalidateQueries({ queryKey: todoKey }));
+    await act(async () => finish());
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText(mobileItem.title)).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('keeps mobile filters as drafts, respects read-only items and undoes against the saved revision', async () => {
+  usePhoneViewport();
+  try {
+    const item = { id: 'writable', title: '确认场地', completed: false, revision: 7 };
+    const saved = {
+      ...item,
+      completed: true,
+      revision: 8,
+      activity: [{ kind: 'completed', at: new Date().toISOString() }]
+    };
+    api.get.mockImplementation(async (path: string) =>
+      path === '/api/v1/personal-todos'
+        ? {
+            todos: [item, { ...item, id: 'viewer', title: '共享待办', sharing: { canEdit: false } }]
+          }
+        : { sources: [], events: [], connections: [] }
+    );
+    api.command
+      .mockResolvedValueOnce({ todo: saved })
+      .mockResolvedValueOnce({ todo: { ...item, revision: 9 } });
+    setup('/?homeView=todos', { compact: true });
+    const disabled = await screen.findByRole('checkbox', { name: '共享待办' });
+    expect((disabled as HTMLInputElement).disabled).toBe(true);
+    const filters = screen.getByRole('button', { name: '筛选待办' });
+    fireEvent.click(filters);
+    const panel = await screen.findByRole('dialog', { name: '筛选待办' });
+    fireEvent.change(within(panel).getByLabelText('搜索待办'), { target: { value: '共享' } });
+    fireEvent.click(within(panel).getByRole('button', { name: '取消' }));
+    expect(screen.getByText('确认场地')).toBeTruthy();
+    fireEvent.click(screen.getByRole('checkbox', { name: '确认场地' }));
+    const undo = await screen.findByRole('button', { name: '撤销' });
+    fireEvent.click(screen.getByRole('button', { name: '今天' }));
+    expect(screen.getByText('今天已完成 1 项')).toBeTruthy();
+    expect(screen.queryByText('共享待办')).toBeNull();
+    fireEvent.click(undo);
+    await waitFor(() =>
+      expect(api.command).toHaveBeenLastCalledWith('/api/v1/personal-todos/writable', {
+        title: '确认场地',
+        completed: false,
+        expectedRevision: 8
+      })
+    );
+  } finally {
+    vi.unstubAllGlobals();
   }
 });

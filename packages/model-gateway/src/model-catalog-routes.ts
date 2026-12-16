@@ -1,8 +1,13 @@
-import { assetLocalization, type AssetText } from '@keeco/contracts';
+import {
+  assetLocalization,
+  modelDefaultSaveSchema,
+  modelPreferenceQuerySchema,
+  type AssetText
+} from '@keeco/contracts';
 import { RouteError, RouteReply, type HostRoute } from '@keeco/contracts/host-route';
 import type { z } from 'zod';
 import type { ModelCatalogService, ModelView, ProviderView } from './catalog/service.js';
-import type { CatalogActor } from './catalog/types.js';
+import type { CatalogActor, ModelPreferenceRecord } from './catalog/types.js';
 import type { DiscoveredModel } from './discovery.js';
 import {
   discoverModelsSchema,
@@ -30,7 +35,7 @@ export interface ModelCatalogRouteContext {
       displayName: AssetText | null;
       available: boolean;
     }>;
-    saveDefault(identifier: string): Promise<void>;
+    saveDefault(identifier: string): Promise<ModelPreferenceRecord>;
   };
 }
 
@@ -38,12 +43,12 @@ type Route = HostRoute<ModelCatalogRouteContext>;
 type Handler = Route['handler'];
 type Query = Record<string, string | undefined>;
 
-const invalidBody = () =>
+export const invalidModelCatalogRequest = () =>
   new RouteError(400, 'modelhub_invalid_request', 'Request body failed validation');
 
 function bodyOf<T>(schema: z.ZodType<T>, body: unknown): T {
   const parsed = schema.safeParse(body);
-  if (!parsed.success) throw invalidBody();
+  if (!parsed.success) throw invalidModelCatalogRequest();
   return parsed.data;
 }
 
@@ -277,16 +282,26 @@ const availableModels: Handler = async (ctx, input) => {
 const defaultModel = (ctx: ModelCatalogRouteContext) =>
   ctx.connected ? ctx.connected.defaultView() : ctx.service.defaultPreferenceView(ctx.actor);
 
+// The legacy scope and display name never select a write target or grant access.
+function savePreference(ctx: ModelCatalogRouteContext, defaultModelId: string) {
+  return ctx.connected && defaultModelId.startsWith('connected/')
+    ? ctx.connected.saveDefault(defaultModelId)
+    : ctx.service.savePreference(ctx.actor, { defaultModelId, modelScope: 'personal' });
+}
+
 const saveDefaultModel: Handler = async (ctx, { body }) => {
-  const input = bodyOf(preferenceUpdateSchema.omit({ modelScope: true }), body);
-  if (ctx.connected && input.defaultModelId.startsWith('connected/'))
-    await ctx.connected.saveDefault(input.defaultModelId);
-  else
-    await ctx.service.savePreference(ctx.actor, {
-      defaultModelId: input.defaultModelId,
-      modelScope: 'personal'
-    });
+  await savePreference(ctx, bodyOf(modelDefaultSaveSchema, body).defaultModelId);
   return defaultModel(ctx);
+};
+
+const readModelPreference: Handler = async (ctx, { query }) => {
+  const { modelScope } = bodyOf(modelPreferenceQuerySchema, query);
+  return { data: await ctx.service.getPreference(ctx.actor, modelScope) };
+};
+
+const saveModelPreference = async (ctx: ModelCatalogRouteContext, { body }: { body: unknown }) => {
+  const { defaultModelId } = bodyOf(preferenceUpdateSchema, body);
+  return { data: await savePreference(ctx, defaultModelId) };
 };
 
 export const listOwnProvidersRoute = {
@@ -424,6 +439,35 @@ export const saveDefaultModelRoute = {
   operation: 'model.default.save' as const,
   handler: saveDefaultModel
 } satisfies Route;
+
+export const saveModelPreferenceRoute = {
+  method: 'POST',
+  path: '/api/self/v1/runtime/model-preference/update',
+  operation: 'model.settings.save' as const,
+  handler: saveModelPreference
+} satisfies Route;
+
+export const modelPreferenceRoutes = [
+  saveModelPreferenceRoute,
+  {
+    method: 'POST',
+    path: '/api/v1/models/preference/update',
+    operation: 'model.settings.save',
+    handler: saveModelPreference
+  },
+  {
+    method: 'GET',
+    path: '/api/self/v1/runtime/model-preference',
+    operation: 'model.preference.get',
+    handler: readModelPreference
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/models/preference',
+    operation: 'model.preference.get',
+    handler: readModelPreference
+  }
+] satisfies Route[];
 
 /** The models the caller may use, and the caller's default among them. */
 export const authorizedModelRoutes = [

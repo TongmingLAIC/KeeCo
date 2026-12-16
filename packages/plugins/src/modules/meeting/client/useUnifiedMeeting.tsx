@@ -22,7 +22,19 @@ import {
   type MeetingSnapshot
 } from '@keeco/contracts';
 import { apiCommand, apiQuery, uploadMeetingAudio } from '@keeco/shared/api';
-import { fetchSpeechModels } from '@keeco/plugins/speech/client/api/asrStream';
+import {
+  fetchSpeechModels,
+  speechModelSelections
+} from '@keeco/plugins/speech/client/api/asrStream';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { audioRecordingMimeType } from '@keeco/components/advanced/audioRecordingFormat';
+import {
+  streamingSpeechCaptureSupported,
+  streamingSpeechCaptureUnsupportedMessage,
+  streamingSpeechCaptureErrorMessage
+} from '../../speech/client/streamingSpeechCapture';
+import { exportMeetingFile } from './meetingExport';
 import { type SpeechModelChoice } from '@keeco/shared/api/types/asrStream';
 import { MeetingTranscriptionController, type MeetingRecordingResult } from './transcription';
 import { MeetingAudioJournal, openMeetingAudioStore, lockMeetingAudio } from './audioJournal';
@@ -192,43 +204,37 @@ export function useUnifiedMeeting(
       return;
     saveAudioSource(value);
   };
-  const refreshSpeechModels = async () => {
+  const speechRead = useRef(0);
+  const refreshSpeechModels = async (signal?: AbortSignal) => {
+    const revision = ++speechRead.current;
     try {
-      const models = await fetchSpeechModels();
-      if (!current()) return [];
+      const models = await fetchSpeechModels(signal);
+      if (!current() || signal?.aborted || revision !== speechRead.current) return [];
       setSpeechModels(models);
       setSpeechModelsError('');
       return models;
     } catch {
-      if (current()) setSpeechModelsError('无法读取语音模型，请刷新重试或前往模型服务检查。');
+      if (current() && !signal?.aborted && revision === speechRead.current) {
+        setSpeechModels([]);
+        setSpeechModelsError('无法读取语音模型，请刷新重试或前往模型服务检查。');
+      }
+      if (signal && !signal.aborted)
+        throw new Error(interfaceCopy('无法读取语音模型，请稍后重试。'));
       return [];
     }
   };
   useEffect(() => {
-    let stopped = false;
     setSpeechModels([]);
     setSpeechModelsError('');
-    if (subjectId && needsSpeechModels)
-      void fetchSpeechModels()
-        .then((models) => {
-          if (!stopped) {
-            setSpeechModels(models);
-            setSpeechModelsError('');
-          }
-        })
-        .catch(() => {
-          if (!stopped) setSpeechModelsError('无法读取语音模型，请刷新重试或前往模型服务检查。');
-        });
+    if (subjectId && needsSpeechModels) void refreshSpeechModels();
     return () => {
-      stopped = true;
+      speechRead.current++;
     };
-  }, [subjectId, needsSpeechModels]);
-  useEffect(() => {
-    setSpeechModels([]);
-  }, [subjectId]);
+  }, [sessionId, subjectId, needsSpeechModels]);
   const setTranscriptionModel = (value: string) => {
     if (recording || busy || working.current || live.current) return;
     setTranscriptionModelState(value);
+    setStartError('');
     persistChoices([
       [speechKey, null],
       [speechDefaultKey, value]
@@ -247,6 +253,9 @@ export function useUnifiedMeeting(
   const audioLease = useRef<{ scope: string; owner: object; release: () => void } | null>(null);
   const [audioPending, setAudioPending] = useState(0);
   const [audioError, setAudioError] = useState('');
+  const [recoveryExportError, setRecoveryExportError] = useState('');
+  const [recoveryExportBusy, setRecoveryExportBusy] = useState(false);
+  const recoveryRequest = useRef<AbortController | undefined>(undefined);
   const ref = useRef(record);
   ref.current = record;
   const model = useRef<string | undefined>(undefined);
@@ -449,10 +458,13 @@ export function useUnifiedMeeting(
     chain.current = run;
     await run;
   }
-  function analyze(refresh = false): Promise<void> {
+  function analyze(refresh = false, selectedModelId?: string): Promise<void> {
     if (!current() || !sessionId) return Promise.resolve();
     if (analysisRequest.current?.owner === operation) return analysisRequest.current.promise;
-    const modelId = model.current;
+    const modelId =
+      selectedModelId === undefined
+        ? model.current
+        : models.find((item) => item.id === selectedModelId)?.id;
     const promise = Promise.resolve().then(async () => {
       if (!current()) return;
       setAnalysisBusy(true);
@@ -532,6 +544,8 @@ export function useUnifiedMeeting(
     setAnalysisBusy(false);
     setAnalysisError('');
     setRecord(null);
+    setRecoveryExportError('');
+    setRecoveryExportBusy(false);
     researchPending.current = false;
     setResearchBusy(false);
     setResearchError('');
@@ -673,6 +687,8 @@ export function useUnifiedMeeting(
     window.addEventListener('focus', onFocus);
     return () => {
       stopped = true;
+      recoveryRequest.current?.abort();
+      recoveryRequest.current = undefined;
       clearInterval(poll);
       window.removeEventListener('focus', onFocus);
       if (preparingAudio.current?.owner === operation) preparingAudio.current.abort.abort();
@@ -875,6 +891,22 @@ export function useUnifiedMeeting(
       saveAudioSource(requestedSource);
     }
     try {
+      if (hostCapability('mobileRuntime')) {
+        if (!streamingSpeechCaptureSupported())
+          throw new Error(streamingSpeechCaptureUnsupportedMessage());
+        if (!audioRecordingMimeType() || !navigator.locks || typeof indexedDB === 'undefined')
+          throw new Error(interfaceCopy('当前设备无法安全保存录音，请检查系统和应用更新后重试。'));
+        const models = await refreshSpeechModels(abort.signal);
+        if (!current() || abort.signal.aborted) return;
+        if (
+          !speechModelSelections(models, selectedTranscriptionModel).some(
+            (item) => item.value === selectedTranscriptionModel
+          )
+        )
+          throw new Error(interfaceCopy('所选语音模型暂不可用，请在语音与录制设置中重新选择。'));
+        if (!(await journal.current)) throw new Error('录音恢复存储尚未就绪，请重试。');
+        if (!current() || abort.signal.aborted) return;
+      }
       // Preserve transient user activation: request display audio before any await.
       if (!preparedAudio) {
         if (!pluginBinding.current) throw new Error('会议插件尚未就绪，请稍后重试。');
@@ -1009,7 +1041,13 @@ export function useUnifiedMeeting(
       live.current = false;
       setRecording(false);
       setStartError(
-        abort.signal.aborted ? '' : cause instanceof Error ? cause.message : '录音启动失败'
+        abort.signal.aborted
+          ? ''
+          : hostCapability('mobileRuntime')
+            ? streamingSpeechCaptureErrorMessage(cause)
+            : cause instanceof Error
+              ? cause.message
+              : '录音启动失败'
       );
       if (
         ownedCapture &&
@@ -1048,7 +1086,7 @@ export function useUnifiedMeeting(
           status,
           durationMs: ref.current?.durationMs ?? 0
         });
-        await analyze();
+        if (ref.current?.sources.length) await analyze();
       } catch (cause) {
         if (current()) setError(cause instanceof Error ? cause.message : '保存失败');
       } finally {
@@ -1091,41 +1129,53 @@ export function useUnifiedMeeting(
     });
     return settling.shutdown;
   };
+  async function exportRecovery(getFile: () => Promise<File>) {
+    if (!current() || recoveryRequest.current) return;
+    const controller = new AbortController();
+    recoveryRequest.current = controller;
+    setRecoveryExportBusy(true);
+    setRecoveryExportError('');
+    try {
+      const file = await getFile();
+      if (!current()) return;
+      await exportMeetingFile(file, controller.signal);
+    } catch (cause) {
+      if (current() && !controller.signal.aborted)
+        setRecoveryExportError(
+          cause instanceof Error ? cause.message : interfaceCopy('导出失败，请重试。')
+        );
+    } finally {
+      if (current() && recoveryRequest.current === controller) {
+        recoveryRequest.current = undefined;
+        setRecoveryExportBusy(false);
+      }
+    }
+  }
   return {
     unsavedTranscript,
     unsavedAudio,
-    exportUnsavedAudio: async (key: string) => {
-      const owner = await journal.current;
-      if (!owner || !current()) return;
-      const audio = await owner.rejectedAudio(key).catch((cause) => {
-        if (current())
-          setAudioError(cause instanceof Error ? cause.message : '录音导出失败，请重试。');
-        return undefined;
-      });
-      if (!audio || !current()) return;
-      const url = URL.createObjectURL(audio.blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = meetingAudioName(audio.blob);
-      anchor.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    },
+    recoveryExportBusy,
+    recoveryExportError,
+    exportUnsavedAudio: (key: string) =>
+      exportRecovery(async () => {
+        const owner = await journal.current;
+        const audio = await owner?.rejectedAudio(key);
+        if (!audio) throw new Error('录音导出失败，请重试。');
+        return new File([audio.blob], meetingAudioName(audio.blob), { type: audio.blob.type });
+      }),
     discardUnsavedAudio: async (key: string) => {
       const owner = await journal.current;
       if (!owner || !current()) return;
       await owner.discard(key);
       await audioStatus(owner);
     },
-    exportUnsavedTranscript: () => {
-      const url = URL.createObjectURL(
-        new Blob([JSON.stringify(unsavedTranscript, null, 2)], { type: 'application/json' })
-      );
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = '未保存转写.json';
-      anchor.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    },
+    exportUnsavedTranscript: () =>
+      exportRecovery(
+        async () =>
+          new File([JSON.stringify(unsavedTranscript, null, 2)], '未保存转写.json', {
+            type: 'application/json'
+          })
+      ),
     discardUnsavedTranscript: () => {
       localStorage.removeItem(cacheKey + '.unsaved');
       setUnsavedTranscript([]);
@@ -1226,7 +1276,7 @@ export function useUnifiedMeeting(
         ]);
         const failed = results.find((result) => result.status === 'rejected');
         if (failed?.status === 'rejected') throw failed.reason;
-        void analyze().catch(() => undefined);
+        if (ref.current?.sources.length) void analyze().catch(() => undefined);
         if (current()) setError('');
       } catch (cause) {
         if (current()) setError(String(cause));

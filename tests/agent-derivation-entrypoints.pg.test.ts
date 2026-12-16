@@ -7,7 +7,11 @@ import { PgRunStore } from '@keeco/agent-runtime';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
 import { SqlAgentPlatformStore } from '@keeco/agent-platform';
 import { SqlCreatorStore } from '@keeco/creator-runtime';
-import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import {
   nativeDerivationContract,
   creatorDerivationContract

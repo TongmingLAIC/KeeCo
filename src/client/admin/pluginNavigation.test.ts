@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildTenantNavigation } from './navigation';
+import { buildTenantNavigation } from '@keeco/plugins/tenant-console/client/navigation';
 
 describe('Plugin navigation', () => {
   it('keeps the tenant scope in a safe query while exposing one stable page route', () => {

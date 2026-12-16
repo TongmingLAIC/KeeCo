@@ -312,10 +312,6 @@ async function terminal(runId: string) {
       (await page!
         .locator('.sess-header-actions:visible')
         .getByRole('button', { name: '停止', exact: true })
-        .count()) === 0 &&
-      (await page!
-        .getByRole('button', { name: '确认完成', exact: true })
-        .filter({ visible: true })
         .count()) === 0,
     'visible terminal'
   );
@@ -432,12 +428,6 @@ try {
       }
     });
     await api('/api/self/v1/models/default', { defaultModelId: model.id });
-    const preferences = await api<{ revision: number }>('/api/v1/account/decision-preferences');
-    await api('/api/v1/account/decision-preferences', {
-      completion: 'human',
-      recovery: 'automatic',
-      revision: preferences.revision
-    });
     const scopes = await api<{ scopes: { kind: string; id: string }[] }>('/api/v1/memory/scopes');
     const personal = scopes.scopes.find((scope) => scope.kind === 'personal');
     assert(personal);
@@ -480,7 +470,7 @@ try {
     report.sessionId = sessionId;
     let runId: string | undefined;
     const seen = new Set<string>();
-    const decision = await until(
+    await until(
       async () => {
         const detail = await api<Detail>(`/api/v1/sessions/${sessionId}`);
         assert.equal(
@@ -521,19 +511,17 @@ try {
           }
           const run = await api<{ run: { status: string } }>(`/api/v1/runs/${runId}`);
           assert(!['failed', 'canceled'].includes(run.run.status), `Task ended ${run.run.status}`);
+          return run.run.status === 'succeeded';
         }
-        const decisions = await api<{ items: { id: string; status: string; point: string }[] }>(
-          `/api/v1/sessions/${sessionId}/human-decisions`
-        );
-        return decisions.items.find((item) => item.status === 'pending') ?? null;
+        return false;
       },
-      'real model completion decision',
+      'real model response',
       240_000
     );
     assert(runId);
     report.singleUseApprovalObserved = approvals.length > 0;
     report.runId = runId;
-    report.decisionId = decision.id;
+    await terminal(runId);
     const items = await api<{ items: Item[] }>(`/api/v1/sessions/${sessionId}/items?limit=200`);
     const memoryItem = items.items.find((item) => item.payload?.memory?.callItemId);
     assert(memoryItem, 'The actual model input must project memory.used');
@@ -553,33 +541,14 @@ try {
     await memoryEvent.locator('summary').click();
     await memoryEvent.getByText(memoryText, { exact: true }).waitFor();
     assert.equal(await page!.getByRole('button', { name: '使用的记忆', exact: true }).count(), 0);
-    await page!.screenshot({ path: join(evidence, 'memory-and-decision.png'), fullPage: true });
+    await page!.screenshot({ path: join(evidence, 'memory-trace.png'), fullPage: true });
     await memoryEvent.locator('summary').click();
-    await page!
-      .getByRole('button', { name: '确认完成', exact: true })
-      .filter({ visible: true })
-      .click();
-    await terminal(runId);
-    checks.push('visible_composer_real_model_memory_trace_and_ui_human_decision_terminal');
+    const answer = () =>
+      page!.locator('.sess-message[data-role="agent"] > .sess-message-bubble:visible').last();
+    const delivered = (await answer().innerText()).trim();
+    assert(delivered, 'The submitted task has a visible answer');
+    checks.push('visible_composer_real_model_memory_trace_and_answer');
     await page!.screenshot({ path: join(evidence, 'completed.png'), fullPage: true });
-    assert.equal(
-      await page!.evaluate(() => {
-        const receipt = Array.from(
-          document.querySelectorAll('.sess-notice-item[data-kind="decision"]')
-        ).find((el) => el.getClientRects().length);
-        const answers = receipt
-          ?.closest('.sess-turn')
-          ?.querySelectorAll('.sess-message[data-role="agent"] > .sess-message-bubble');
-        const answer = answers?.[answers.length - 1];
-        return (
-          !!answer &&
-          !!receipt &&
-          !!(answer.compareDocumentPosition(receipt) & Node.DOCUMENT_POSITION_FOLLOWING)
-        );
-      }),
-      true,
-      'Resolved completion must stay after the answer'
-    );
     const callsBeforeRestart = provider.calls.length;
     await stop();
     assert.equal(await boot(), ownerId);
@@ -587,19 +556,14 @@ try {
     await terminal(runId);
     const restored = await api<MemoryTrace>(tracePath);
     assert(restored.materials.some((material) => material.text === memoryText));
-    const restoredDecisions = await api<{ items: { id: string; status: string }[] }>(
-      `/api/v1/sessions/${sessionId}/human-decisions`
-    );
-    assert(
-      restoredDecisions.items.some((item) => item.id === decision.id && item.status === 'consumed')
-    );
+    assert.equal((await answer().innerText()).trim(), delivered);
     assert.equal(
       provider.calls.length,
       callsBeforeRestart,
       'Restart must not run the completed model again'
     );
     await page!.screenshot({ path: join(evidence, 'reopened.png'), fullPage: true });
-    checks.push('installed_restart_same_account_history_trace_decision_no_duplicate_model');
+    checks.push('installed_restart_same_account_history_trace_no_duplicate_model');
   }
   assert.deepEqual(pageErrors, []);
   report.passed = true;

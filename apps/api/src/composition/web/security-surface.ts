@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import helmet from '@fastify/helmet';
 import {
-  desktopDownloadRoot,
+  downloadConnectSources,
   downloadPublisherPath,
   type DownloadPublisher
 } from '@keeco/contracts/download-publisher';
@@ -45,7 +45,7 @@ export async function registerSecuritySurface(
         connectSrc: [
           (request) => {
             const active = publisherForHost(request.headers.host);
-            return active ? `'self' ${desktopDownloadRoot(active)}` : "'self'";
+            return active ? `'self' ${downloadConnectSources(active).join(' ')}` : "'self'";
           },
           ...(deps.devUi ? [`ws://${deps.devUi.host}`, `wss://${deps.devUi.host}`] : [])
         ],

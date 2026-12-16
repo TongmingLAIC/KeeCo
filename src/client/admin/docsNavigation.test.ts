@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { buildCenterNavigation, buildTenantNavigation } from './navigation';
-import { buildAdminDocsHref } from './docsNavigation';
+import { buildCenterNavigation } from '@keeco/plugins/platform-console/client/navigation';
+import { buildTenantNavigation } from '@keeco/plugins/tenant-console/client/navigation';
+import { buildAdminDocsHref } from '@keeco/plugins/console-ui/client/docsNavigation';
 
 describe('admin documentation navigation', () => {
   it('maps every center navigation item to its platform document', () => {

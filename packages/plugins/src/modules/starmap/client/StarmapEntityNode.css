@@ -19,10 +19,6 @@
 .connection-topology-canvas .react-flow {
   background: var(--starmap-map-ground);
 }
-.connection-topology-canvas .connection-topology-edge[data-named] {
-  min-width: 44px;
-  min-height: 44px;
-}
 .connection-topology-canvas .connection-topology-edge[data-named] > .starmap-edge-caption {
   display: inline-flex;
   align-items: center;
@@ -32,11 +28,6 @@
   background: var(--starmap-map-ground);
   color: var(--keeco-color-text-secondary);
   white-space: nowrap;
-}
-.starmap-edge-caption .connection-topology-edge-light {
-  width: 6px;
-  height: 6px;
-  border: 0;
 }
 .starmap-entity {
   --starmap-hub-color: var(--keeco-color-tag);
@@ -56,6 +47,9 @@
   --starmap-site-ink: var(--keeco-color-tag);
   --starmap-site-fill: var(--keeco-color-tag);
 }
+.starmap-entity[data-tone]:not([data-current]) {
+  --starmap-site-ink: var(--topology-status-color, var(--keeco-color-text-secondary));
+}
 .starmap-entity[data-open]::before {
   content: '';
   position: absolute;
@@ -67,20 +61,8 @@
   pointer-events: none;
 }
 .starmap-entity button {
-  appearance: none;
   box-sizing: border-box;
-  padding: 0;
-  border: none;
-  color: inherit;
-  background: none;
-  font: inherit;
-  cursor: pointer;
   pointer-events: auto;
-}
-.starmap-entity button:focus-visible,
-.starmap-ownership-edge:focus-visible {
-  outline: 2px solid var(--keeco-color-primary);
-  outline-offset: 2px;
 }
 .starmap-entity-header {
   box-sizing: border-box;
@@ -91,7 +73,7 @@
   height: 74px;
   padding-inline: 16px 10px;
 }
-.starmap-entity .starmap-entity-button {
+.starmap-entity-summary {
   display: flex;
   align-items: center;
   min-width: 0;
@@ -101,7 +83,9 @@
 }
 .starmap-entity[data-open] .starmap-entity-button {
   max-width: calc(100% - 42px);
-  padding-inline-end: 8px;
+}
+.starmap-entity[data-open] .starmap-entity-summary {
+  padding-inline-end: var(--keeco-space-2);
   background: var(--starmap-map-ground);
 }
 .starmap-entity:not([data-open]) .starmap-entity-header {
@@ -111,15 +95,12 @@
   padding: 0;
 }
 .starmap-entity:not([data-open]) .starmap-entity-button {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
   width: 100%;
-  text-align: center;
 }
-.starmap-entity :is(.starmap-inline-action, .starmap-create-group):hover {
-  background: var(--keeco-color-bg-fill);
+.starmap-entity:not([data-open]) .starmap-entity-summary {
+  flex-direction: column;
+  gap: var(--keeco-space-2);
+  text-align: center;
 }
 .starmap-entity-symbol {
   position: relative;
@@ -202,6 +183,18 @@
 .starmap-entity-caption small svg {
   flex: none;
 }
+.starmap-entity-caption .topology-status {
+  display: flex;
+  margin-block-start: var(--keeco-space-1);
+}
+.starmap-entity-caption .topology-status > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.starmap-entity:not([data-open]) .topology-status {
+  justify-content: center;
+}
 .starmap-entity:not([data-open]) .starmap-entity-caption {
   max-width: 100%;
   padding-inline: 3px;
@@ -211,25 +204,10 @@
   left: calc(50% + 31px);
   top: -14px;
 }
-.starmap-entity[data-open] .starmap-entity-header > .starmap-inline-action {
-  background: var(--starmap-map-ground);
-}
 .starmap-entity .starmap-entity-button:hover strong {
   color: var(--keeco-color-tag-on-soft);
 }
 
-.starmap-entity .starmap-inline-action {
-  display: grid;
-  flex: none;
-  width: 32px;
-  height: 32px;
-  place-items: center;
-  border-radius: var(--keeco-radius-md);
-  color: var(--keeco-color-text-secondary);
-}
-.starmap-entity .starmap-inline-action:hover {
-  color: var(--keeco-color-primary);
-}
 .starmap-cluster-field {
   position: relative;
 }
@@ -273,15 +251,14 @@
   stroke: var(--keeco-color-primary);
   stroke-width: 2.5px;
 }
-.starmap-entity .starmap-hub {
+.starmap-entity .starmap-cluster .starmap-hub {
   position: absolute;
-  display: flex;
+  flex-direction: row;
   align-items: center;
   width: calc(100% - 104px);
   gap: 9px;
   transform: translate(-18px, -18px);
   text-align: start;
-  border-radius: var(--keeco-radius-md);
 }
 .starmap-entity .starmap-hub[data-stacked] {
   width: min(144px, 92%);
@@ -341,16 +318,15 @@
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-body);
 }
-.starmap-entity .starmap-member {
+.starmap-entity .starmap-cluster .starmap-member {
   position: absolute;
   transform: translate(-50%, -14px);
-  display: flex;
-  flex-direction: column;
   align-items: center;
   gap: var(--keeco-space-1);
   min-height: 44px;
-  border-radius: var(--keeco-radius-sm);
   text-align: center;
+}
+.starmap-member span {
   font-size: var(--keeco-font-body);
 }
 .starmap-member svg {
@@ -394,14 +370,7 @@
   padding-inline: 16px;
 }
 .starmap-entity .starmap-create-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
   min-height: 36px;
-  border-radius: var(--keeco-radius-md);
-  font-size: var(--keeco-font-body);
-  color: var(--keeco-color-primary);
 }
 .connection-topology-canvas[data-compact] .starmap-entity[data-open] .starmap-entity-header {
   padding-inline: 12px 8px;
@@ -412,7 +381,7 @@
   > .starmap-inline-action {
   left: calc(50% + 29px);
 }
-.connection-topology-canvas[data-compact] .starmap-entity-button {
+.connection-topology-canvas[data-compact] .starmap-entity-summary {
   gap: 5px;
 }
 .connection-topology-canvas[data-compact] .starmap-inline-action {

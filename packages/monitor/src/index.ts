@@ -2,7 +2,16 @@ import { newEntityId } from '@keeco/ids';
 import { Service, type Context } from '@keeco/cordis';
 import type { PluginObject } from '@keeco/plugin-metadata';
 import { z } from 'zod';
-import type { MonitorSnapshot, RuntimeEvent } from '@keeco/contracts';
+import type {
+  MonitorSnapshot,
+  RuntimeEvent,
+  MonitorTimingSink,
+  MonitorTimeline
+} from '@keeco/contracts';
+import { readMonitorPerformance, type MonitorPerformanceRequest } from './performance.js';
+export * from './performance.js';
+import { createDecisionSupervisor } from './decision-supervisor.js';
+export { createDecisionSupervisor };
 
 type Observation = Omit<RuntimeEvent, 'id' | 'sequence' | 'time'>;
 
@@ -21,9 +30,10 @@ export const monitorConfigSchema = z.strictObject({
 });
 export type MonitorConfig = z.infer<typeof monitorConfigSchema>;
 
-/** Diagnostic ring only. Never use this cache for execution recovery or accounting. */
+/** Diagnostic events are memory-only. Performance queries use the caller's authorized ledger. */
 export class MonitorService extends Service {
   readonly instanceId = newEntityId();
+  readonly decisions = createDecisionSupervisor((event) => this.record(event));
   private sequence = 0n;
   private events: RuntimeEvent[] = [];
   private listeners = new Set<() => void>();
@@ -32,6 +42,30 @@ export class MonitorService extends Service {
   private subscriptionsCleared = false;
 
   private capacity: number;
+  private sink: MonitorTimingSink | undefined;
+
+  attachTimingSink(sink: MonitorTimingSink) {
+    this.sink = sink;
+    return () => {
+      if (this.sink === sink) this.sink = undefined;
+    };
+  }
+
+  readonly timing: MonitorTimingSink = (point) => {
+    try {
+      this.sink?.(point);
+    } catch {
+      this.listenerErrors++;
+    }
+  };
+
+  async timeline(read: (limit: number) => Promise<MonitorTimeline | null>) {
+    return read(100);
+  }
+
+  performance(request: MonitorPerformanceRequest) {
+    return readMonitorPerformance(request);
+  }
 
   constructor(ctx: Context, config: MonitorConfig) {
     super(ctx, 'monitor');

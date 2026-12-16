@@ -4,6 +4,7 @@ import type { AgentInputGuard } from '@keeco/agent-context';
 import {
   historyContentDigest,
   nativeToolReceiptLocator,
+  readRunScope,
   sessionToolEvidence,
   type RunStore,
   type RunToolEvidence
@@ -21,6 +22,7 @@ import {
   type AgentMemoryContexts
 } from '@keeco/plugins/memory/portable';
 import { coreMemoryRunEvidenceAuthorizer } from './core-memory-evidence.js';
+import { budgetedRunResultView } from './tool-result-preview.js';
 import type { SessionEvidenceOptions, SessionEvidenceReader } from './session-evidence.js';
 import {
   authorizeMemoryCopy,
@@ -128,7 +130,15 @@ export function withCoreMemoryEvidence(
 export function coreMemoryInputGuard(
   runs: Pick<
     RunStore,
-    'getRun' | 'readToolEvidence' | 'readNativeToolFailure' | 'revalidateSessionRun' | 'listCalls'
+    | 'getRun'
+    | 'getRunAuthority'
+    | 'getRunScope'
+    | 'getHistorySource'
+    | 'readToolEvidence'
+    | 'readNativeToolEvidenceBatch'
+    | 'readNativeToolFailure'
+    | 'revalidateSessionRun'
+    | 'listCalls'
   >,
   memory: () => AgentMemorySource | null,
   history: () =>
@@ -143,17 +153,49 @@ export function coreMemoryInputGuard(
     async validate(request) {
       const protectedTools = new Set(['memory.read', 'agent.result', 'session.evidence.read']);
       const calls = request.transcript.flatMap((entry) => entry.toolCalls ?? []);
+      const byId = new Map<string, (typeof calls)[number] | null>();
+      const protectedIds = new Set<string>();
+      for (const call of calls) {
+        byId.set(call.id, byId.has(call.id) ? null : call);
+        if (protectedTools.has(call.name)) protectedIds.add(call.id);
+      }
       const candidates = request.transcript.filter(
         (entry) =>
           entry.role === 'tool' &&
-          (protectedTools.has(entry.toolName ?? '') ||
-            calls.some((call) => call.id === entry.toolCallId && protectedTools.has(call.name)))
+          (protectedTools.has(entry.toolName ?? '') || protectedIds.has(entry.toolCallId ?? ''))
       );
       if (!candidates.length && !request.sessionId) return;
       request.signal?.throwIfAborted();
-      const run = await runs.getRun(request.runId);
+      const indexHint = (result: (typeof candidates)[number]) => {
+        const call = result.toolCallId && byId.get(result.toolCallId);
+        if (
+          !call ||
+          call.name !== 'agent.result' ||
+          (result.toolName !== undefined && result.toolName !== call.name)
+        )
+          return false;
+        try {
+          const args = JSON.parse(call.arguments) as unknown;
+          return object(args) && args.part === 'index';
+        } catch {
+          return false;
+        }
+      };
+      // Hints choose a read shape only. A notice can require a source callback
+      // even when no tool results appear in the current transcript.
+      const readRun = async () => {
+        if (runs.getRunAuthority && candidates.every(indexHint)) {
+          const snapshot = await runs.getRunAuthority(request.runId);
+          if (!snapshot?.bindingProof) return null;
+          if (!snapshot.input.sessionContext?.sections.some(({ role }) => role === 'notice'))
+            return snapshot;
+        }
+        return runs.getRun(request.runId);
+      };
+      const run = await readRun();
       if (
         !run ||
+        run.id !== request.runId ||
         run.status !== 'running' ||
         !isDeepStrictEqual(run.input.principal, request.principal) ||
         !isDeepStrictEqual(run.binding?.principal, request.principal) ||
@@ -163,6 +205,10 @@ export function coreMemoryInputGuard(
         !isDeepStrictEqual(run.input.context, request.reference)
       )
         throw new Error('core_memory_input_context_mismatch');
+      const sourceRun = () => {
+        if ('bindingProof' in run) throw new Error('core_memory_input_context_changed');
+        return run;
+      };
       const historical = run.input.sessionContext
         ? sessionToolEvidence(run.input.sessionContext.sections)
         : [];
@@ -195,6 +241,7 @@ export function coreMemoryInputGuard(
         workspaceId: value.workspaceId,
         status: value.status,
         binding: value.binding,
+        ...('bindingProof' in value && { bindingProof: value.bindingProof }),
         principal: value.input.principal,
         session: value.input.sessionContext,
         reference: value.input.context,
@@ -212,7 +259,7 @@ export function coreMemoryInputGuard(
         const reader = history();
         if (!reader) throw new Error('core_memory_input_history_unavailable');
         const checked = await reader.readMany(
-          run,
+          sourceRun(),
           historicalMemory.map(({ reference, digest }) => ({ reference, digest })),
           request.signal
         );
@@ -233,14 +280,16 @@ export function coreMemoryInputGuard(
         if (previous.tool === 'agent.result' && object(parameters)) {
           const copy = memoryHistoryValue(previous.content);
           if (copy.historical === true) {
-            const origin = await runs.getRun(previous.runId);
+            const origin = await (runs.getHistorySource
+              ? runs.getHistorySource(previous.runId)
+              : runs.getRun(previous.runId));
             const checked =
               origin &&
               (await history()?.readCallResult?.(
                 origin,
                 recordedEvidenceParameters(parameters, copy),
                 request.signal,
-                run
+                sourceRun()
               ));
             if (!checked || !isDeepStrictEqual(checked, copy))
               throw new Error('core_memory_input_historical_copy_unsupported');
@@ -250,7 +299,7 @@ export function coreMemoryInputGuard(
         if (previous.tool === 'agent.result' && object(parameters) && parameters.part === 'index') {
           validateAgentResultIndex(parameters, memoryHistoryValue(previous.content));
           const checked = await history()?.readMany(
-            run,
+            sourceRun(),
             [{ reference: previous.reference, digest: previous.digest }],
             request.signal
           );
@@ -275,7 +324,7 @@ export function coreMemoryInputGuard(
           sourceTool = protectedTools.has(String(copy.tool)) ? String(copy.tool) : currentTool;
         }
         if (previous.tool === 'session.evidence.read' && object(parameters)) {
-          const origin = await runs.getRun(previous.runId);
+          const origin = await readRunScope(runs, previous.runId);
           sourceTool =
             origin?.input.sessionContext &&
             sessionToolEvidence(origin.input.sessionContext.sections).find(
@@ -287,7 +336,7 @@ export function coreMemoryInputGuard(
         if (protectedTools.has(sourceTool)) {
           const reader = history();
           const checked = await reader?.readMany(
-            run,
+            sourceRun(),
             [{ reference: previous.reference, digest: previous.digest }],
             request.signal
           );
@@ -304,20 +353,81 @@ export function coreMemoryInputGuard(
         const owner = memory();
         if (!owner) throw new Error('core_memory_evidence_unavailable');
         await coreMemoryRunEvidenceAuthorizer(owner, runs, contexts, true).authorize(
-          run,
+          sourceRun(),
           evidence,
           request.signal
         );
       };
-      for (const result of candidates) {
-        const matching = calls.filter((call) => call.id === result.toolCallId);
+      const verifyPair = (
+        call: (typeof calls)[number],
+        result: (typeof candidates)[number],
+        evidence: RunToolEvidence
+      ) => {
+        const locator =
+          evidence.tool === 'memory.read' &&
+          evidence.result.encoding === 'stored-json' &&
+          evidence.callId === 'tool:' + call.id
+            ? nativeToolReceiptLocator(call.id)
+            : null;
+        const receiptContent =
+          locator && result.content.endsWith(locator)
+            ? result.content.slice(0, -locator.length)
+            : result.content;
         if (
-          matching.length !== 1 ||
-          !result.toolCallId ||
-          (result.toolName !== undefined && result.toolName !== matching[0]!.name)
+          evidence.tool !== call.name ||
+          !evidence.arguments ||
+          !(evidence.arguments.encoding === 'recorded-json'
+            ? evidence.arguments.content === call.arguments
+            : sameJson(evidence.arguments.content, call.arguments)) ||
+          !(evidence.result.encoding === 'text'
+            ? evidence.result.content === receiptContent
+            : sameJson(evidence.result.content, receiptContent) ||
+              (locator &&
+                sourceRun().binding?.sessionContinuityVersion === 1 &&
+                result.content === budgetedRunResultView(evidence)))
         )
+          throw new Error('core_memory_input_evidence_mismatch');
+        return evidence.arguments.content;
+      };
+
+      // Only adjacent index pages have no owner callback between receipt checks.
+      // A transcript hint chooses the lookup, never the proof of what was recorded.
+      const isCurrentIndex = (result: (typeof candidates)[number]) =>
+        indexHint(result) && !historical.some((entry) => entry.toolCallId === result.toolCallId);
+      let singleUntil = 0;
+      for (let i = 0; i < candidates.length; i++) {
+        const result = candidates[i]!;
+        const call = result.toolCallId && byId.get(result.toolCallId);
+        if (!call || (result.toolName !== undefined && result.toolName !== call.name))
           throw new Error('core_memory_input_pair_invalid');
-        const call = matching[0]!;
+        if (runs.readNativeToolEvidenceBatch && i >= singleUntil && isCurrentIndex(result)) {
+          let end = i + 1;
+          while (end < candidates.length && end - i < 32 && isCurrentIndex(candidates[end]!)) end++;
+          if (end > i + 1) {
+            const ids = candidates.slice(i, end).map((entry) => entry.toolCallId!);
+            request.signal?.throwIfAborted();
+            const batch = await runs.readNativeToolEvidenceBatch(run.id, ids);
+            if (batch && batch.length === ids.length) {
+              for (const [j, entry] of batch.entries()) {
+                const id = ids[j]!;
+                if (entry.callId !== id && entry.callId !== 'tool:' + id)
+                  throw new Error('core_memory_input_evidence_mismatch');
+                const args = verifyPair(byId.get(id)!, candidates[i + j]!, entry);
+                validateAgentResultIndex(parseEvidence(args), parseEvidence(entry.result.content));
+              }
+              request.signal?.throwIfAborted();
+              const current = await runs.readNativeToolEvidenceBatch(
+                run.id,
+                batch.map((entry) => entry.callId)
+              );
+              if (!isDeepStrictEqual(current, batch))
+                throw new Error('core_memory_input_evidence_changed');
+              i = end - 1;
+              continue;
+            }
+            singleUntil = end;
+          }
+        }
         const previous = historical.filter((entry) => entry.toolCallId === call.id);
         if (previous.length) {
           if (
@@ -358,30 +468,10 @@ export function coreMemoryInputGuard(
           }
           throw new Error('core_memory_input_evidence_unavailable');
         }
-        const locator =
-          evidence.tool === 'memory.read' &&
-          evidence.result.encoding === 'stored-json' &&
-          evidence.callId === 'tool:' + call.id
-            ? nativeToolReceiptLocator(call.id)
-            : null;
-        const receiptContent =
-          locator && result.content.endsWith(locator)
-            ? result.content.slice(0, -locator.length)
-            : result.content;
-        if (
-          evidence.tool !== call.name ||
-          !evidence.arguments ||
-          !(evidence.arguments.encoding === 'recorded-json'
-            ? evidence.arguments.content === call.arguments
-            : sameJson(evidence.arguments.content, call.arguments)) ||
-          !(evidence.result.encoding === 'text'
-            ? evidence.result.content === receiptContent
-            : sameJson(evidence.result.content, receiptContent))
-        )
-          throw new Error('core_memory_input_evidence_mismatch');
+        const recordedArgs = verifyPair(call, result, evidence);
         if (evidence.tool === 'memory.read') await authorizeCurrent(evidence);
         else if (evidence.tool === 'agent.result') {
-          const parameters = parseEvidence(evidence.arguments.content);
+          const parameters = parseEvidence(recordedArgs);
           if (object(parameters) && parameters.part === 'index') {
             validateAgentResultIndex(parameters, parseEvidence(evidence.result.content));
             if (!isDeepStrictEqual(await canonical(evidence.callId), evidence))
@@ -395,7 +485,7 @@ export function coreMemoryInputGuard(
             throw new Error('core_memory_input_copy_invalid');
           if (copy.historical === true) {
             const checked = await history()?.readCallResult?.(
-              run,
+              sourceRun(),
               recordedEvidenceParameters(parameters, copy),
               request.signal
             );
@@ -422,20 +512,23 @@ export function coreMemoryInputGuard(
                 : null;
           if (!original) throw new Error('core_memory_input_copy_invalid');
           if (
-            !isDeepStrictEqual(copy, {
-              callId: source.callId,
-              tool: source.tool,
-              part,
-              ...(part === 'failure' ? { outcome: 'failed' } : {}),
-              contentDigest: historyContentDigest(original.content),
-              encoding: original.encoding,
-              rangeUnit: 'utf16-code-units',
-              ...evidencePage(
+            !isDeepStrictEqual(
+              copy,
+              evidencePage(
                 original.content,
                 recordedEvidenceParameters(parameters, copy),
-                'core_memory_input_copy_invalid'
+                'core_memory_input_copy_invalid',
+                {
+                  callId: source.callId,
+                  tool: source.tool,
+                  part,
+                  ...(part === 'failure' ? { outcome: 'failed' } : {}),
+                  contentDigest: historyContentDigest(original.content),
+                  encoding: original.encoding,
+                  rangeUnit: 'utf16-code-units'
+                }
               )
-            })
+            )
           )
             throw new Error('core_memory_input_copy_mismatch');
           if (
@@ -445,7 +538,7 @@ export function coreMemoryInputGuard(
             throw new Error('core_memory_input_evidence_changed');
           if (source.tool === 'memory.read') await authorizeCurrent(source);
         } else {
-          const parameters = parseEvidence(evidence.arguments.content);
+          const parameters = parseEvidence(recordedArgs);
           if (
             !object(parameters) ||
             typeof parameters.reference !== 'string' ||
@@ -462,7 +555,7 @@ export function coreMemoryInputGuard(
             validateMemorySessionCopy(parameters, parseEvidence(evidence.result.content), source);
             const reader = history();
             const checked = await reader?.readMany(
-              run,
+              sourceRun(),
               [{ reference: source.reference, digest: source.digest }],
               request.signal
             );
@@ -473,7 +566,9 @@ export function coreMemoryInputGuard(
         if (!isDeepStrictEqual(await canonical(evidence.callId), evidence))
           throw new Error('core_memory_input_evidence_changed');
       }
-      const current = await runs.getRun(run.id);
+      const current = await ('bindingProof' in run
+        ? runs.getRunAuthority!(run.id)
+        : runs.getRun(run.id));
       if (!current || !isDeepStrictEqual(authority(current), expectedAuthority))
         throw new Error('core_memory_input_context_changed');
       if (run.input.sessionContext && !(await runs.revalidateSessionRun?.(run.id))?.ok)

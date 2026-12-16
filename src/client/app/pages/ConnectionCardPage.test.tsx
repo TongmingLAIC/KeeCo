@@ -1,5 +1,5 @@
 // @vitest-environment-options {"url":"https://company.example/"}
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -57,12 +57,10 @@ const ready = {
   pairs: [],
   settings: null
 };
-const mount = () =>
+const mount = (client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) =>
   render(
     <MemoryRouter>
-      <QueryClientProvider
-        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-      >
+      <QueryClientProvider client={client}>
         <ConnectionCardPage />
       </QueryClientProvider>
     </MemoryRouter>
@@ -73,6 +71,43 @@ beforeEach(() => {
   state.copy.mockReset().mockResolvedValue(true);
   state.invite = false;
   state.request.mockReset();
+});
+it('offers one account retry if a refresh fails after the local card and enterprise summary loaded', async () => {
+  const client = new QueryClient();
+  let offline = false;
+  state.request.mockImplementation(async (path: string) => {
+    if (path.endsWith('/status')) return ready;
+    if (offline) throw new Error('offline');
+    return { mode: 'local', connections: [] };
+  });
+  const view = mount(client);
+  try {
+    await screen.findByRole('button', { name: '添加设备' });
+    offline = true;
+    await act(() => client.invalidateQueries({ queryKey: ['account-connection'] }));
+    await screen.findByText('连接暂时无法加载');
+    expect(screen.queryByText('名片暂不可用')).toBeNull();
+    const retry = screen.getByRole('button', { name: '重试' });
+    offline = false;
+    fireEvent.click(retry);
+    await screen.findByRole('button', { name: '添加设备' });
+    expect(screen.queryByText('连接暂时无法加载')).toBeNull();
+  } finally {
+    view.unmount();
+    client.clear();
+  }
+});
+it('only offers outbound pairing on a client-only device card', async () => {
+  state.request.mockImplementation(async (path: string) =>
+    path.endsWith('/status')
+      ? { ...ready, clientOnly: true, remoteAvailable: true, listener: 'off' }
+      : { mode: 'local', connections: [] }
+  );
+  mount();
+  await screen.findByText(/使用蜂窝网络时/);
+  expect(screen.getByRole('button', { name: '输入连接码' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '添加设备' })).toBeNull();
+  expect(state.request.mock.calls.some(([url]) => /\/(prepare|invite)$/.test(url))).toBe(false);
 });
 it('creates the local device card only after an explicit action and carries the connected enterprise address without credentials', async () => {
   state.request.mockImplementation(async (path: string) => {

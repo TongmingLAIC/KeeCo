@@ -20,12 +20,17 @@ import {
 } from '@keeco/contracts/project-routes';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { mountHostRoutes } from './host-routes.js';
-import { groupLocalProjectNavigation } from './project-navigation.js';
+import { groupLocalProjectNavigation, projectNavigationPage } from './project-navigation.js';
 import type {
   ProjectApplicationGuard,
   ProjectApplicationPermission
 } from '@keeco/plugins/projects';
 import { projectApplicationFailureOf } from './project-application-policy.js';
+import {
+  projectNavigationWithSessions,
+  readProjectSessions,
+  type ProjectSessionAccess
+} from '@keeco/session';
 import type { LocalWorkspaceGit } from '@keeco/plugins/git';
 import type { LocalProjectFolders } from '@keeco/plugins/projects';
 import type {
@@ -61,7 +66,6 @@ import {
   projectFileWriteSchema,
   projectIdSchema,
   projectMaterialAddSchema,
-  projectUpdateSchema,
   projectFolderUpdateSchema
 } from '@keeco/contracts';
 import {
@@ -141,19 +145,17 @@ export function registerProjectRoutes(
     applications?.sessionApplicationForRequest?.(request) ??
     storage.sessionApplication ??
     applications?.sessionApplication;
-  const readSessions = async <T>(
+  const sessionAccess =
+    (request: FastifyRequest, actor: ProjectActor): ProjectSessionAccess =>
+    (permission, task) => {
+      const policy = sessionPolicy(request);
+      return policy ? policy.withPermissions(actor, [permission], task) : task();
+    };
+  const readSessions = <T>(
     request: FastifyRequest,
     actor: ProjectActor,
     read: () => Promise<T>
-  ): Promise<T> => {
-    const sessionApplication = sessionPolicy(request);
-    if (!sessionApplication) return read();
-    const result = await sessionApplication.withPermissions(actor, ['sessions.read'], read);
-    // Source decoration can await other providers. Recheck after the final await
-    // before exposing titles through either project history entry point.
-    await sessionApplication.withPermissions(actor, ['sessions.read'], async () => undefined);
-    return result;
-  };
+  ): Promise<T> => readProjectSessions(sessionAccess(request, actor), read);
   const withSource = async (
     actor: ProjectActor,
     project: import('@keeco/contracts').ProjectView
@@ -468,12 +470,21 @@ export function registerProjectRoutes(
         })
       );
     }
+    const selectionTokenSchema = z.string().min(32).max(100);
+    const folderAccess = z.enum(['read', 'write']);
+    const selectedFolder = z.strictObject({
+      selectionToken: selectionTokenSchema,
+      access: folderAccess
+    });
+    const savedFolder = z.strictObject({ id: z.uuidv7(), access: folderAccess });
     app.post(
       '/api/v1/projects/local-folder/choose',
       use(['projects.manage'], async (actor, request) => {
         requireLocalOrigin(request);
-        z.strictObject({}).parse(request.body);
-        return { selection: await localFolders.choose(actor) };
+        const { purpose } = z
+          .strictObject({ purpose: z.literal('auxiliary').optional() })
+          .parse(request.body);
+        return { selection: await localFolders.choose(actor, purpose) };
       })
     );
     app.post(
@@ -498,21 +509,37 @@ export function registerProjectRoutes(
       '/api/v1/projects/local-folder/create',
       use(['projects.create'], async (actor, request) => {
         requireLocalOrigin(request);
-        const { selectionToken, ...input } = projectCreateSchema
+        const { selectionToken, auxiliaryFolders, ...input } = projectCreateSchema
           .extend({
-            selectionToken: z.string().min(32).max(100)
+            selectionToken: selectionTokenSchema,
+            auxiliaryFolders: z.array(selectedFolder).optional()
           })
           .parse(request.body);
-        return { project: await localFolders.create(actor, input, selectionToken) };
+        return {
+          project: await localFolders.create(actor, input, selectionToken, auxiliaryFolders)
+        };
+      })
+    );
+    app.post(
+      '/api/v1/projects/:projectId/auxiliary-folders',
+      use(['projects.manage'], async (actor, request) => {
+        requireLocalOrigin(request);
+        const { expectedRevision, auxiliaryFolders } = z
+          .strictObject({
+            expectedRevision: z.number().int().positive(),
+            auxiliaryFolders: z.array(z.union([selectedFolder, savedFolder]))
+          })
+          .parse(request.body);
+        const project = await localFolders.updateAuxiliaryFolders(
+          actor,
+          idOf(request),
+          expectedRevision,
+          auxiliaryFolders
+        );
+        return { project: await withSource(actor, project) };
       })
     );
   }
-  app.post(
-    '/api/v1/projects/:projectId/update',
-    use(['projects.manage'], async (actor, request) => ({
-      project: await projects.update(actor, idOf(request), projectUpdateSchema.parse(request.body))
-    }))
-  );
   const decorated = async <S extends { id: string }>(actor: ProjectActor, sessions: S[]) => {
     const ids = sessions.map((s) => s.id);
     const sources = await nativeSources?.sources(actor, 'session', ids);
@@ -530,25 +557,14 @@ export function registerProjectRoutes(
       const bound: ProjectNavigationPort = {
         async list() {
           const pages = await Promise.all(
-            (request.resourceActors ?? [actor]).map(async (subject) => {
-              const page = await projects.list(subject);
-              const sources = await nativeSources?.sources(
+            (request.resourceActors ?? [actor]).map((subject) =>
+              projectNavigationPage(
                 subject,
-                'project',
-                page.projects.map((p) => p.id)
-              );
-              const entries = page.projects.map((project) => ({
-                ...project,
-                ...(sources?.[project.id] ? { externalAgent: sources[project.id] } : {})
-              }));
-              return {
-                ...page,
-                projects:
-                  request.localActor && localFolders
-                    ? await groupLocalProjectNavigation(entries)
-                    : entries
-              };
-            })
+                projects,
+                nativeSources,
+                request.localActor && localFolders ? groupLocalProjectNavigation : undefined
+              )
+            )
           );
           return {
             available: pages.some((page) => page.available),
@@ -559,39 +575,34 @@ export function registerProjectRoutes(
           };
         },
         create: (input) => projects.create(actor, input),
+        update: (id, input) => projects.update(actor, id, input),
+        materials: (id) => requireMaterials().list(actor, id),
+        assign: (sessionId, input) =>
+          projects.assign(actor, sessionId, input.projectId, input.expectedRevision),
         get: async (id) => withSource(actor, await projects.get(actor, id)),
-        sessions: (id) =>
-          readSessions(request, actor, async () =>
-            decorated(actor, await projects.sessions(actor, id))
-          ),
-        sessionPages: (queries) =>
-          readSessions(request, actor, async () => {
-            const pages = await projects.sessionPages(actor, queries);
-            const sessions = await decorated(
-              actor,
-              pages.flatMap((page) => (page.ok ? page.sessions : []))
-            );
-            const byId = new Map(sessions.map((session) => [session.id, session]));
-            return pages.map((page) =>
-              page.ok ? { ...page, sessions: page.sessions.map((s) => byId.get(s.id) ?? s) } : page
-            );
-          })
+        sessions: async (id) => decorated(actor, await projects.sessions(actor, id)),
+        sessionPages: async (queries) => {
+          const pages = await projects.sessionPages(actor, queries);
+          const sessions = await decorated(
+            actor,
+            pages.flatMap((page) => (page.ok ? page.sessions : []))
+          );
+          const byId = new Map(sessions.map((session) => [session.id, session]));
+          return pages.map((page) =>
+            page.ok ? { ...page, sessions: page.sessions.map((s) => byId.get(s.id) ?? s) } : page
+          );
+        }
       };
+      const navigation = projectNavigationWithSessions(bound, sessionAccess(request, actor));
       return {
         admitted: (permission, action) =>
-          admitted(request, actor, [permission], () => action(bound))
+          admitted(request, actor, [permission], () => action(navigation))
       };
     },
     invalid: () => new RouteError(400, 'project_invalid', '请检查请求内容。'),
     failure: refusalOf,
     refusal: (error) => ({ error: { code: error.code, message: error.message } })
   });
-  app.get(
-    '/api/v1/projects/:projectId/materials',
-    use(['projects.read'], async (actor, request) => ({
-      materials: await requireMaterials().list(actor, idOf(request))
-    }))
-  );
   app.post(
     '/api/v1/projects/:projectId/materials',
     use(['projects.manage'], async (actor, request, reply) => {
@@ -1100,29 +1111,6 @@ export function registerProjectRoutes(
           }
         });
       return workspace.gitCommit(actor, idOf(request), { message: input.message, paths });
-    })
-  );
-  app.post(
-    '/api/v1/sessions/:sessionId/project',
-    use(['projects.manage'], async (actor, request) => {
-      const sessionId = z
-        .string()
-        .min(1)
-        .max(128)
-        .parse((request.params as { sessionId: string }).sessionId);
-      const input = z
-        .strictObject({
-          projectId: projectIdSchema.nullable(),
-          expectedRevision: z.number().int().nonnegative()
-        })
-        .parse(request.body);
-      const assign = () =>
-        projects.assign(actor, sessionId, input.projectId, input.expectedRevision);
-      const sessionApplication = sessionPolicy(request);
-      if (sessionApplication)
-        await sessionApplication.withPermissions(actor, ['sessions.manage'], assign);
-      else await assign();
-      return { updated: true };
     })
   );
   return projects;

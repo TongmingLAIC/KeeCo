@@ -32,7 +32,7 @@ function ReminderCard({
   const textId = useId();
   const long = reminder.text.length > 160 || reminder.text.split('\n').length > 3;
   return (
-    <li className="kee-card kee-reminder">
+    <li className="kee-reminder">
       <KeeMarkdown
         attentionSources
         id={textId}
@@ -209,10 +209,7 @@ export function KeeToday({
           </p>
         )}
       </KeeCard>
-      <section
-        className={activityState || !unanswered.length ? 'kee-card' : undefined}
-        aria-labelledby={reminderHeadingId}
-      >
+      <section className="kee-card" aria-labelledby={reminderHeadingId}>
         <div className="kee-card-header">
           <h2 id={reminderHeadingId}>{copy('提醒')}</h2>
           <Link to={keePath('activity')}>{copy('查看近况')}</Link>
@@ -254,7 +251,7 @@ export function KeeToday({
                     to={'/session/' + encodeURIComponent(goal.sessionId)}
                   >
                     <span>{goal.objective}</span>
-                    <KeeBadge tone={goal.status === 'paused' ? 'warning' : 'info'}>
+                    <KeeBadge tone={goal.status === 'paused' ? 'warning' : 'success'}>
                       {copy(goal.status === 'paused' ? '已暂停' : '进行中')}
                     </KeeBadge>
                   </Link>

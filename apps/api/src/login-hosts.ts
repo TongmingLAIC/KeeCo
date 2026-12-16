@@ -83,6 +83,7 @@ function hostWire(row: QueryResultRow): Record<string, unknown> {
     passwordEnabled: row['password_enabled'],
     emailOtpEnabled: row['email_otp_enabled'],
     feishuEnabled: row['feishu_enabled'],
+    feishuOAuthReady: Boolean(row['feishu_oauth_ready']),
     dingtalkEnabled: row['dingtalk_enabled'],
     wecomEnabled: row['wecom_enabled'],
     smtpHost: row['smtp_host'],

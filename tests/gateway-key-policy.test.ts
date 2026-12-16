@@ -40,7 +40,7 @@ async function world(scopes: Record<string, unknown>, native = true, trustProxy:
   return { app, calls: () => calls };
 }
 
-describe('application and Coding key scope enforcement', () => {
+describe('gateway key scope enforcement', () => {
   it.each([true, false])('enforces key IP ranges before dispatch (native=%s)', async (native) => {
     const w = await world({ ipAllowlist: ['10.0.0.0/8', '2001:db8::/32'] }, native, ['127.0.0.1']);
     const post = (remoteAddress: string, forwarded: string) =>

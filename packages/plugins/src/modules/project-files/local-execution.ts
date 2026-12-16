@@ -302,8 +302,15 @@ export class LocalCodeExecution {
       return record;
     });
   }
-  async sessionCheckpoint(actor: ProjectActor, rootId: string, sessionId: string) {
+  async sessionCheckpoint(
+    actor: ProjectActor,
+    rootId: string,
+    sessionId: string,
+    additional?: { edits: number; commands: number }
+  ) {
     await this.files.validateAccess(actor, rootId, 'projects.files.read');
+    const extra = (count = 0) =>
+      Number.isSafeInteger(count) ? Math.min(32, Math.max(0, count)) : 0;
     const writes = await this.db.query(
       `SELECT call_id,run_id,
       json_extract(evidence,'$.scope') AS scope,file_result IS NOT NULL AS committed
@@ -312,8 +319,8 @@ export class LocalCodeExecution {
       AND json_extract(json_extract(evidence,'$.scope'),'$[1]')=?
       AND json_extract(json_extract(evidence,'$.scope'),'$[2]')=?
       AND json_extract(json_extract(evidence,'$.scope'),'$[3]')=?
-      ORDER BY rowid DESC LIMIT 6`,
-      [actor.tenantId, actor.userId, sessionId, rootId]
+      ORDER BY rowid DESC LIMIT ?`,
+      [actor.tenantId, actor.userId, sessionId, rootId, 6 + extra(additional?.edits)]
     );
     const canReadCommands = await this.files.validateAccess(actor, rootId, 'projects.execute').then(
       () => true,
@@ -322,8 +329,8 @@ export class LocalCodeExecution {
     const commands = canReadCommands
       ? await this.db.query(
           `SELECT id,run_id,json_extract(record,'$.status') AS status,json_extract(record,'$.result.exitCode') AS exit_code
-         FROM local_code_executions WHERE project_id=? AND session_id=? ORDER BY id DESC LIMIT 4`,
-          [rootId, sessionId]
+         FROM local_code_executions WHERE project_id=? AND session_id=? ORDER BY id DESC LIMIT ?`,
+          [rootId, sessionId, 4 + extra(additional?.commands)]
         )
       : { rows: [] };
     await this.files.validateAccess(actor, rootId, 'projects.files.read');

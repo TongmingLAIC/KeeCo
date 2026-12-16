@@ -28,6 +28,7 @@ import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { McpManagementContentContext } from '@keeco/shared/pluginUI/catalogManagement';
 import { linkeeMemConnection, memoryManagement, type MemoryLibraryRegistration } from '../public';
 import { useMemoryLibraries } from './useMemoryLibraries';
+import { MemoryConsoleGraphSettings } from './MemoryConsoleGraphSettings';
 import './MemoryPluginOverview.css';
 
 type Connection = Pick<MemoryLibraryRegistration, 'packageKey' | 'installationId' | 'name'>;
@@ -55,11 +56,13 @@ export function MemoryManagementDialog({
   const Editor = useContext(McpManagementContentContext);
   const sharing = target.kind === 'sharing';
   const { libraries } = useMemoryLibraries(!!connection);
-  const toolCount =
+  const { user } = useAuth();
+  const identity = JSON.stringify([user?.tenantId, authSubjectId(user)]);
+  const library =
     !libraries.isError && connection
       ? libraries.data?.connections.find((row) => row.installationId === connection.installationId)
-          ?.availableToolCount
       : undefined;
+  const toolCount = library?.availableToolCount;
   const title = copy(sharing ? '管理共享' : connection ? '连接设置' : '连接其他服务端');
   const loading = <ContentState busy title={copy('正在读取连接配置…')} />;
   return (
@@ -131,6 +134,13 @@ export function MemoryManagementDialog({
             }))
           }
           onBusy={setBusy}
+        />
+      )}
+      {library && !library.hostedMemory && (
+        <MemoryConsoleGraphSettings
+          key={JSON.stringify([identity, library.installationId, library.serverOrigin])}
+          identity={identity}
+          installationId={library.installationId}
         />
       )}
     </Modal>

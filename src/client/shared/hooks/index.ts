@@ -44,7 +44,6 @@ import type {
   ExchangeRate,
   ExternalIdentityListResponse,
   FeedbackRecordView,
-  GatewayAPIKeyPurpose,
   GatewayAPIKeyView,
   GatewayLLMContextPage,
   GatewayLLMContextQuery,
@@ -2226,13 +2225,17 @@ export function useSelfModelRevisions(
 
 // ---- MaaS gateway API keys ----
 
-export function useGatewayAPIKeys(
-  purpose?: GatewayAPIKeyPurpose,
-  options?: QueryOpts<GatewayAPIKeyView[]>
-) {
+export function useGatewayKeyModels() {
+  return useQuery({
+    queryKey: queryKeys.gatewayAPIKeys.models,
+    queryFn: async () => unwrap(await gatewayAPIKeysApi.models()),
+    retry: false
+  });
+}
+export function useGatewayAPIKeys(options?: QueryOpts<GatewayAPIKeyView[]>) {
   return useQuery<GatewayAPIKeyView[], ApiError>({
-    queryKey: queryKeys.gatewayAPIKeys.list(purpose),
-    queryFn: async () => unwrap(await gatewayAPIKeysApi.list(purpose)),
+    queryKey: queryKeys.gatewayAPIKeys.list,
+    queryFn: async () => unwrap(await gatewayAPIKeysApi.list()),
     ...options
   });
 }

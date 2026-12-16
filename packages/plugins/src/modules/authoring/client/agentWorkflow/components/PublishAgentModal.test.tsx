@@ -36,12 +36,14 @@ afterEach(cleanup);
 // installing the just-published store release.
 function renderModal(
   onPublish = vi.fn().mockResolvedValue(undefined),
-  onUsePersonal?: () => Promise<void>
+  onUsePersonal?: () => Promise<void>,
+  enterprise = false
 ) {
   render(
     <AntApp>
       <PublishAgentModal
         open
+        enterprise={enterprise}
         agentName="KeeCo 办公助手"
         memoryEnabled
         sandboxEnabled
@@ -97,6 +99,26 @@ describe('PublishAgentModal', () => {
     await waitFor(() => expect(onPublish).toHaveBeenCalledTimes(1));
     expect(onPublish.mock.calls[0][0]).toMatchObject({ releaseNotes: '优化办公问答体验' });
     expect(await screen.findByText('发布完成')).toBeTruthy();
+  });
+
+  it('keeps standard and translated release notes when the enterprise disclosure is closed', async () => {
+    const publish = renderModal(undefined, undefined, true);
+    fireEvent.change(screen.getByLabelText('版本说明 · 标准字段'), {
+      target: { value: '整理待办' }
+    });
+    const languages = screen.getByText('多语言设置');
+    fireEvent.click(languages);
+    fireEvent.change(screen.getByLabelText('版本说明 · English'), {
+      target: { value: 'Prepare tasks' }
+    });
+    fireEvent.click(languages);
+    fireEvent.click(screen.getByRole('button', { name: '确认发布' }));
+    await screen.findByText('发布完成');
+    expect(publish.mock.calls[0][0]).toMatchObject({
+      releaseNotes: '整理待办',
+      i18n: { defaultLocale: 'zh-CN', translations: { en: { releaseNotes: 'Prepare tasks' } } }
+    });
+    expect(screen.getByText('可在「版本与发布」中调整成员使用范围。')).toBeTruthy();
   });
 
   it('shows one business-level progress state while the platform prepares the release', async () => {

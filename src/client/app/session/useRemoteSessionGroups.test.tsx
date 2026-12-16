@@ -1,4 +1,5 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MOBILE_NATIVE_BRIDGE_DEFAULT_DEADLINE_MS as deadline } from '@keeco/contracts/mobile-native-bridge';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ApiError } from '../../shared/api/errors';
@@ -10,6 +11,8 @@ vi.mock('../../shared/api', () => ({ apiCommand: apiCommandMock }));
 afterEach(() => {
   cleanup();
   qc.clear();
+  vi.useRealTimers();
+  onlineManager.setOnline(true);
 });
 
 const authValue: AuthContextValue = {
@@ -43,15 +46,24 @@ function Probe({
   return (
     <>
       <output>{query.isPending ? 'pending' : query.isError ? 'failed' : 'ready'}</output>
+      <button onClick={() => void query.refetchDirectory()}>refresh directory</button>
       {query.data?.groups.map((device) => (
-        <div key={device.deviceId}>
+        <div
+          key={device.deviceId}
+          data-stale={device.refreshFailed}
+          data-create={device.canCreateSession}
+        >
           <output>{`${device.deviceId}:${device.state}:${device.sessionsState ?? '-'}:${device.sessions.map((s) => s.title).join(',')}`}</output>
           <button onClick={() => void query.refreshDevice(device.deviceId)}>
             refresh {device.deviceId}
           </button>
         </div>
       ))}
-      {query.hasOlder && <button onClick={query.loadOlder}>More conversations</button>}
+      {query.hasOlder && (
+        <button onClick={query.loadOlder} data-failed={query.olderFailed}>
+          More conversations
+        </button>
+      )}
     </>
   );
 }
@@ -62,13 +74,13 @@ beforeEach(() => {
   apiCommandMock.mockReset();
 });
 function mount(refresh: number, selectedDeviceId?: string) {
-  return render(
-    <QueryClientProvider client={qc}>
-      <AuthContext.Provider value={authValue}>
-        <Probe refresh={refresh} selectedDeviceId={selectedDeviceId} />
-      </AuthContext.Provider>
-    </QueryClientProvider>
-  );
+  return render(<Probe refresh={refresh} selectedDeviceId={selectedDeviceId} />, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={qc}>
+        <AuthContext.Provider value={authValue}>{children}</AuthContext.Provider>
+      </QueryClientProvider>
+    )
+  });
 }
 
 function reply(devices: RemoteSessionGroup[]) {
@@ -188,6 +200,75 @@ it('loads an older cursor for the selected device and deduplicates its sessions'
   expect(screen.getByText('b:available:ready:b conversation')).toBeTruthy();
 });
 
+it('requires a fresh expansion after switching devices even when the cursor is unchanged', async () => {
+  let older = 'old';
+  apiCommandMock.mockImplementation(async (_path, body) => {
+    if (body.devicesOnly) return reply([group('a'), group('b')]);
+    if (body.cursor) return reply([{ ...available('a'), sessions: available(older).sessions }]);
+    return reply([{ ...available(body.deviceId), nextCursor: 'same' }]);
+  });
+  const view = mount(0, 'a');
+  fireEvent.click(await screen.findByText('More conversations'));
+  await screen.findByText(/a conversation,old conversation/);
+  older = 'new';
+  view.rerender(<Probe selectedDeviceId="b" />);
+  view.rerender(<Probe selectedDeviceId="a" />);
+  expect(screen.queryByText(/old conversation/)).toBeNull();
+  expect(apiCommandMock.mock.calls.filter(([, body]) => body.cursor)).toHaveLength(1);
+  fireEvent.click(screen.getByText('More conversations'));
+  await screen.findByText(/a conversation,new conversation/);
+});
+
+it('discards earlier pages and a late append when the project changes at the same cursor', async () => {
+  let project = { id: 'original', name: 'Original' };
+  let finish!: () => void;
+  apiCommandMock.mockImplementation(async (_path, body) => {
+    if (body.devicesOnly) return reply([group('a')]);
+    const first = available('a');
+    first.sessions[0]!.project = project;
+    if (!body.cursor) return reply([{ ...first, nextCursor: 'same' }]);
+    if (body.cursor === 'next')
+      await new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+    return reply([{ ...first, sessions: available(body.cursor).sessions, nextCursor: 'next' }]);
+  });
+  mount(0, 'a');
+  const more = await screen.findByText('More conversations');
+  fireEvent.click(more);
+  await screen.findByText(/a conversation,same conversation/);
+  fireEvent.click(more);
+  await waitFor(() => expect(finish).toBeTypeOf('function'));
+  project = { id: 'moved', name: 'Moved' };
+  await act(async () => {
+    await qc.refetchQueries({ predicate: (query) => query.queryKey[2] === 'device' });
+  });
+  await screen.findByText('a:available:ready:a conversation');
+  await act(async () => finish());
+  expect(screen.getByText('a:available:ready:a conversation')).toBeTruthy();
+  expect(screen.getByText('More conversations')).toBeTruthy();
+});
+
+it('refreshes expanded sessions across consumers and stops at a repeated cursor', async () => {
+  let older = 'old';
+  apiCommandMock.mockImplementation(async (_path, body) => {
+    if (body.devicesOnly) return reply([group('a')]);
+    const page = available('a');
+    if (body.cursor) page.sessions = available(older).sessions;
+    return reply([{ ...page, nextCursor: 'same' }]);
+  });
+  mount(0, 'a');
+  fireEvent.click(await screen.findByText('More conversations'));
+  await screen.findByText(/a conversation,old conversation/);
+  mount(0);
+  older = 'new';
+  fireEvent.click(screen.getAllByText('refresh a')[1]!);
+  await screen.findByText(/a conversation,new conversation/);
+  expect(screen.queryByText(/old conversation/)).toBeNull();
+  expect(screen.queryByText('More conversations')).toBeNull();
+  expect(apiCommandMock.mock.calls.filter(([, body]) => body.cursor)).toHaveLength(2);
+});
+
 it('bounds concurrent device reads and cancels waiting work on unmount', async () => {
   const ids = ['a', 'b', 'c', 'd', 'e'];
   const finish = new Map<string, () => void>();
@@ -211,6 +292,103 @@ it('bounds concurrent device reads and cancels waiting work on unmount', async (
   expect(finish.has('e')).toBe(false);
 });
 
+async function advance(ms: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
+
+it('bounds an offline directory read and permits an explicit retry without Internet access', async () => {
+  vi.useFakeTimers();
+  onlineManager.setOnline(false);
+  apiCommandMock.mockImplementationOnce(() => new Promise(() => {})).mockResolvedValue(reply([]));
+  mount(0);
+  expect(apiCommandMock).toHaveBeenCalledTimes(1);
+  await advance(deadline * 3);
+  expect(screen.getByText('failed')).toBeTruthy();
+  expect(apiCommandMock.mock.calls[0]![2].signal.aborted).toBe(true);
+  expect(apiCommandMock).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: 'refresh directory' }));
+  await advance(5);
+  expect(screen.getByText('ready')).toBeTruthy();
+  expect(apiCommandMock).toHaveBeenCalledTimes(2);
+});
+
+it('includes the device queue in the deadline and releases slots when a transport ignores abort', async () => {
+  vi.useFakeTimers();
+  let release!: () => void;
+  const calls: string[] = [];
+  let recovered = false;
+  apiCommandMock.mockImplementation((_path, body) => {
+    if (body.devicesOnly) return Promise.resolve(reply(['a', 'b', 'c', 'd'].map(group)));
+    calls.push(body.deviceId);
+    if (recovered) return Promise.resolve(reply([available(body.deviceId)]));
+    return new Promise((resolve) => {
+      if (body.deviceId === 'b') release = () => resolve(reply([available('b')]));
+    });
+  });
+  mount(0, 'd');
+  await advance(5);
+  expect(calls).toEqual(['a', 'b', 'c']);
+  await advance(deadline / 2);
+  release();
+  await advance(5);
+  expect(calls).toEqual(['a', 'b', 'c', 'd']);
+  await advance(deadline / 2 + 10);
+  expect(screen.getByText('d:unavailable:unavailable:')).toBeTruthy();
+  await advance(deadline);
+  expect(calls.filter((id) => id === 'd')).toHaveLength(1);
+  recovered = true;
+  fireEvent.click(screen.getByRole('button', { name: 'refresh d' }));
+  await advance(5);
+  expect(screen.getByText('d:available:ready:d conversation')).toBeTruthy();
+});
+
+it('keeps older page retries explicit without discarding the authorized first page', async () => {
+  vi.useFakeTimers();
+  const first = { ...available('a'), nextCursor: 'after-a' };
+  let pageReads = 0;
+  apiCommandMock.mockImplementation((_path, body) => {
+    if (body.devicesOnly) return Promise.resolve(reply([group('a')]));
+    if (!body.cursor) return Promise.resolve(reply([first]));
+    if (++pageReads === 1) return Promise.reject(new ApiError(504, 'timeout'));
+    return Promise.resolve(reply([{ ...available('a'), sessions: available('old').sessions }]));
+  });
+  mount(0, 'a');
+  await advance(5);
+  await advance(5);
+  fireEvent.click(screen.getByRole('button', { name: 'More conversations' }));
+  await advance(deadline * 2);
+  expect(pageReads).toBe(1);
+  expect(screen.getByText('a:available:ready:a conversation')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'More conversations' }));
+  await advance(5);
+  expect(screen.getByText('a:available:ready:a conversation,old conversation')).toBeTruthy();
+});
+
+it('retains earlier pages on an append timeout but drops them after an access refusal', async () => {
+  const first = { ...available('a'), nextCursor: 'page-2' };
+  const second = { ...available('a'), sessions: available('old').sessions, nextCursor: 'page-3' };
+  let status = 504;
+  apiCommandMock.mockImplementation((_path, body) => {
+    if (body.devicesOnly) return Promise.resolve(reply([group('a')]));
+    if (!body.cursor) return Promise.resolve(reply([first]));
+    if (body.cursor === 'page-2') return Promise.resolve(reply([second]));
+    return Promise.reject(new ApiError(status, 'read failed'));
+  });
+  mount(0, 'a');
+  const more = await screen.findByRole('button', { name: 'More conversations' });
+  fireEvent.click(more);
+  const both = 'a:available:ready:a conversation,old conversation';
+  await screen.findByText(both);
+  fireEvent.click(more);
+  await waitFor(() => expect(more.dataset.failed).toBe('true'));
+  expect(screen.getByText(both)).toBeTruthy();
+  status = 403;
+  fireEvent.click(more);
+  await waitFor(() => expect(screen.queryByText(both)).toBeNull());
+});
+
 it('recovers a cold index and a device read after the native service becomes ready', async () => {
   const unavailable = new ApiError(503, 'Not ready', { code: 'mobile_native_runtime_not_ready' });
   apiCommandMock
@@ -229,7 +407,9 @@ it('recovers a cold index and a device read after the native service becomes rea
 });
 it('keeps the last transiently failed refresh visible while revocation and cancellation fail immediately', async () => {
   apiCommandMock.mockImplementation((_path, body) =>
-    Promise.resolve(reply(body.devicesOnly ? [group('a')] : [available('a')]))
+    Promise.resolve(
+      reply(body.devicesOnly ? [group('a')] : [{ ...available('a'), canCreateSession: true }])
+    )
   );
   mount(0);
   await screen.findByText('a:available:ready:a conversation');
@@ -238,12 +418,17 @@ it('keeps the last transiently failed refresh visible while revocation and cance
     new ApiError(503, 'offline', { code: 'peer_service_unavailable' })
   );
   fireEvent.click(screen.getByRole('button', { name: 'refresh a' }));
-  await screen.findByText('a:available:partial:a conversation', {}, { timeout: 3000 });
+  const retained = await screen.findByText(
+    'a:available:partial:a conversation',
+    {},
+    { timeout: 3000 }
+  );
+  expect(retained.parentElement?.dataset).toMatchObject({ stale: 'true', create: 'false' });
   expect(apiCommandMock).toHaveBeenCalledTimes(3);
   apiCommandMock.mockClear();
   apiCommandMock.mockRejectedValue(new ApiError(403, 'revoked', { code: 'peer_not_authorized' }));
   fireEvent.click(screen.getByRole('button', { name: 'refresh a' }));
-  await screen.findByText('a:unavailable:unavailable:');
+  await screen.findByText('a:blocked:unavailable:');
   expect(apiCommandMock).toHaveBeenCalledTimes(1);
   apiCommandMock.mockClear();
   apiCommandMock.mockRejectedValue(new DOMException('cancelled', 'AbortError'));

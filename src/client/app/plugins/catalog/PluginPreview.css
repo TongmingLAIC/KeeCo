@@ -1,0 +1,162 @@
+.plugin-preview {
+  min-width: 0;
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+  > p {
+    margin: var(--keeco-space-4) 0 var(--keeco-space-5);
+    font-size: var(--keeco-font-content);
+    line-height: var(--keeco-leading-content);
+  }
+  > .keeco-list-item-button {
+    width: 100%;
+  }
+  > h2 {
+    margin: var(--keeco-space-8) 0 var(--keeco-space-2);
+    font-size: calc(var(--keeco-font-body) + 4px);
+    line-height: var(--keeco-leading-title);
+    color: var(--keeco-color-text-heading);
+  }
+  > .keeco-prompt-choice {
+    padding: var(--keeco-space-4) 0;
+    border: none;
+    border-radius: 0;
+    color: var(--keeco-color-text-secondary);
+    font-size: var(--keeco-font-label);
+    line-height: var(--keeco-leading-body);
+    strong {
+      display: block;
+      margin-block-end: var(--keeco-space-1);
+      color: var(--keeco-color-text-heading);
+      font-size: var(--keeco-font-content);
+      font-weight: var(--keeco-weight-medium);
+    }
+  }
+  .keeco-prompt-choice + .keeco-prompt-choice {
+    border-top: 1px solid var(--keeco-color-split);
+  }
+  .keeco-prompt-choice-arrow {
+    background: transparent;
+  }
+  > .keeco-button:not(.keeco-prompt-choice) {
+    margin-block-start: var(--keeco-space-5);
+    min-width: 136px;
+    min-height: 38px;
+  }
+}
+.plugin-preview-steps {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--keeco-space-8);
+  align-content: center;
+  min-height: 240px;
+  padding: var(--keeco-space-6) 5%;
+  border-radius: var(--keeco-radius-lg);
+  background: color-mix(in srgb, var(--keeco-color-bg-fill) 75%, var(--keeco-color-bg-container));
+  text-align: start;
+  > span {
+    position: relative;
+    display: flex;
+  }
+  img {
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-end: calc(100% + var(--keeco-space-2));
+    transform: translateY(-50%);
+  }
+}
+.plugin-preview-step {
+  width: 100%;
+  min-height: 155px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-3);
+  padding: var(--keeco-space-3);
+  background: var(--step-fill);
+  border-radius: var(--keeco-radius-md);
+  color: var(--keeco-color-text-body);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+  strong {
+    color: var(--keeco-color-text-heading);
+    font-size: var(--keeco-font-body);
+  }
+  span:last-child {
+    margin-top: auto;
+  }
+}
+.theme-dark .plugin-preview-step {
+  background: color-mix(in srgb, var(--step-fill) 18%, var(--keeco-color-bg-container));
+}
+@container (max-width: 28rem) {
+  .plugin-preview-steps {
+    grid-auto-flow: row;
+    grid-template-columns: minmax(0, 1fr);
+    img {
+      inset: auto auto calc(100% + var(--keeco-space-2)) 50%;
+      transform: translateX(-50%) rotate(90deg);
+    }
+  }
+  .plugin-preview-step {
+    min-height: auto;
+    gap: var(--keeco-space-2);
+  }
+}
+@container (min-width: 50rem) {
+  .capabilities-workspace
+    .capabilities-content
+    .plugin-record[data-preview]
+    .plugin-detail-document {
+    width: min(100%, 68rem);
+  }
+  .capabilities-content
+    .plugin-record[data-preview]
+    .plugin-detail-header:has(> .plugin-detail-return) {
+    grid-template-columns: auto var(--detail-mark-size) minmax(0, 1fr) auto;
+    margin-bottom: var(--keeco-space-4);
+    padding-bottom: var(--keeco-space-6);
+    .plugin-detail-return {
+      grid-area: 1/1/3;
+      margin: 0;
+      .keeco-icon-button::after {
+        content: none;
+      }
+    }
+    .plugin-detail-icon {
+      grid-area: 1/2/3;
+    }
+    .plugin-detail-title {
+      grid-area: 1/3;
+    }
+    .plugin-publisher {
+      grid-area: 2/3;
+    }
+    .plugin-detail-actions {
+      grid-area: 1/4/3;
+      max-width: min(34rem, 44cqi);
+    }
+  }
+  .plugin-record[data-preview] .plugin-detail-reading:not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 30%;
+    column-gap: 4%;
+    align-items: start;
+    > :not(.plugin-detail-metadata) {
+      grid-column: 1;
+    }
+    > .plugin-detail-metadata {
+      grid-area: 1 / 2;
+      margin: 0;
+      padding: var(--keeco-space-4) 0 var(--keeco-space-6) var(--keeco-space-6);
+      border-top: none;
+      border-inline-start: 1px solid var(--keeco-color-split);
+      align-self: stretch;
+      > .plugin-access-section {
+        margin-bottom: var(--keeco-space-6);
+        padding-bottom: var(--keeco-space-4);
+        border-bottom: 1px solid var(--keeco-color-split);
+      }
+    }
+  }
+}

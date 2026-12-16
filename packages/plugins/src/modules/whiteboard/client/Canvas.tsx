@@ -10,7 +10,13 @@ import {
 import type { ExcalidrawImperativeAPI, AppState, BinaryFiles } from '@excalidraw/excalidraw/types';
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types';
 import '@excalidraw/excalidraw/index.css';
-import { objectBody, type BoardObject, type BoardBatch, type Whiteboard } from '../model';
+import {
+  objectBody,
+  stickyFills,
+  type BoardObject,
+  type BoardBatch,
+  type Whiteboard
+} from '../model';
 import {
   bodyFromShape,
   sceneFromObjects,
@@ -262,7 +268,7 @@ export function WhiteboardCanvas(props: Props) {
       captureUpdate: CaptureUpdateAction.NEVER,
       appState: {
         currentItemStrokeColor: props.color,
-        currentItemBackgroundColor: props.tool === 'sticky' ? '#fff0bb' : 'transparent',
+        currentItemBackgroundColor: props.tool === 'sticky' ? stickyFills.yellow : 'transparent',
         currentItemStrokeWidth: props.tool === 'stroke' ? props.lineWidth / 4.25 : props.lineWidth,
         currentItemRoughness: 0,
         currentItemFillStyle: 'solid',

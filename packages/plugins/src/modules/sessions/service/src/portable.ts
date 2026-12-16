@@ -18,7 +18,9 @@ export type {
   SessionSqliteDatabase
 } from './sqlite.js';
 export { SqlProjects, type ProjectOwnerKind } from './projects-store.js';
-export { openSqliteProjects, sqliteProjects } from './projects-sqlite.js';
+export { SqlSessionSearch } from './session-search.js';
+export { SqlProjectMaterials } from './project-materials-store.js';
+export { migrateIsoTimestamps, openSqliteProjects, sqliteProjects } from './projects-sqlite.js';
 export {
   ProjectError,
   ProjectFilePreconditionError,
@@ -61,6 +63,10 @@ export type {
   ControlResult
 } from './service.js';
 export * from './input-routes.js';
+export * from './management-routes.js';
+export * from './project-application-policy.js';
+export * from './detail-route.js';
+export * from './goal-routes.js';
 export type { SessionStore } from './ports.js';
 export { encodeBase64UrlText, encodeBase64UrlBytes } from './codec.js';
 // Phase 5d execution lane: the context service (context snapshots/digests),
@@ -70,7 +76,8 @@ export { encodeBase64UrlText, encodeBase64UrlBytes } from './codec.js';
 // session-run-port lane compose. All Node-free (their former node:crypto /
 // Buffer seams are ported to the shared hash port / codec).
 export { SessionContextService } from './context.js';
-export { SessionEventReader, SessionPreviewHub } from './events.js';
+export { SessionEventReader, SessionPreviewHub, sessionRunPreviewVisibility } from './events.js';
+export { readSessionItems } from './items.js';
 export type { SessionEventAccess } from './events.js';
 export { SessionItemProjection } from './projection.js';
 export type { SessionProjectionStore } from './projection.js';
@@ -82,7 +89,13 @@ export {
   contentSourceInputSeq,
   type ReadingPosition
 } from './policy.js';
-export { effectiveRole, roleAllows, SessionError, type PrincipalType } from './domain.js';
+export {
+  canTransitionSessionLifecycle,
+  effectiveRole,
+  roleAllows,
+  SessionError,
+  type PrincipalType
+} from './domain.js';
 export { canonicalJson } from './canonical-json.js';
 export { steerTextOf, validateSteerAnnotations } from './steer-annotations.js';
 export { goalAdmissionFence, goalAdmissionMatches } from './goal-admission.js';
@@ -95,6 +108,7 @@ export {
 } from './title.js';
 export { inputExcerptOf } from './admission.js';
 export {
+  SessionGoalContinuation,
   goalWakeText,
   recordGoalRound,
   settleNaturalGoalAfterTurn,

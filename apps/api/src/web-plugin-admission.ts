@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from 'pg';
 import { readResourceIdentity, type ResourceAuthentication } from '@keeco/identity';
 import type { PluginComponentBinding } from '@keeco/contracts';
+import { starmapPackage } from '@keeco/plugins/starmap';
 import {
   pgAccountPluginComponentIsCurrent,
   StandardPluginError,
@@ -85,9 +86,7 @@ export class WebPluginAdmission {
    * A joining device has only its one-use code, not the issuing account's login session. */
   async devicePairing(accountId: string) {
     const actor = await this.ownerActor(accountId);
-    const bundle = this.options.bundles.find(
-      (row) => row.supply.packageKey === '@keeco/plugins/device-link'
-    );
+    const bundle = this.options.bundles.find((row) => row.supply.packageKey === starmapPackage);
     if (!bundle) throw new PluginUnavailableError();
     const installation = await initializeHostBundle(this.options.service, actor, bundle, {
       enabled: this.options.host.available(bundle.supply.digest)

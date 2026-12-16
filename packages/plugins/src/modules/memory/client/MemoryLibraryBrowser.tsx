@@ -1,7 +1,8 @@
+import { MatchText } from './LibraryMatchText';
 import { LibraryExperienceWorkspace } from './LibraryExperienceWorkspace';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, ChevronRight, FileText, Network } from 'lucide-react';
+import { ArrowLeft, FileText, Network } from 'lucide-react';
 import { ListToolbar } from '@keeco/components/advanced/PageSkeletons';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import {
@@ -13,65 +14,67 @@ import {
 } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ViewTabs } from '@keeco/components/basic/ViewTabs';
+import { MemoryLibraryDocuments } from './MemoryLibraryDocuments';
+import { MemoryLibraryMemories } from './MemoryLibraryMemories';
+import { formatFileSize } from '@keeco/shared/domain/fileMetadata';
 import { MemoryLibraryDocument } from './MemoryLibraryDocument';
-import { LibraryGraphOverview, LibraryNeighborhood } from './MemoryLibraryGraph';
+import { LibraryGraphOverview } from './MemoryLibraryGraph';
 import { apiCommand } from '@keeco/shared/api/client';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import type { LibraryAccess } from '../public';
 import type { LibraryContent, LibraryRead } from '../library-content';
+import { useLibraryGraph } from './useLibraryGraph';
 import { librarySections as sections } from './sections';
 import './MemoryLibraryBrowser.css';
 
 type Section = (typeof sections)[number]['value'];
-type BrowserContent = Exclude<LibraryContent, { view: 'document' }>;
+type BrowserContent = Exclude<
+  LibraryContent,
+  { view: 'document' | 'documentIndex' | 'evolutionStatus' }
+>;
 type DocumentEntry = Extract<LibraryContent, { view: 'documents' }>['items'][number];
+type Neighborhood = Extract<BrowserContent, { view: 'neighbors' }>;
+
+function isSelectedNeighborhood(
+  data: BrowserContent | undefined,
+  id?: string
+): data is Neighborhood {
+  return data?.view === 'neighbors' && data.entity === id;
+}
+
+function deniesRead(error: unknown) {
+  return error instanceof ApiError && [401, 403, 404, 409].includes(error.status);
+}
+
+function recheckingRead(query: { isPending: boolean; errorUpdatedAt: number }) {
+  return query.isPending && query.errorUpdatedAt > 0;
+}
 
 function libraryRead(
   section: Section,
   query: string,
   entity: string | undefined,
-  source: string
-): LibraryRead | null {
+  source: string,
+  listMemories: boolean,
+  offset: number
+): Extract<LibraryRead, { view: BrowserContent['view'] }> | null {
   switch (section) {
     case 'experiences':
       return null;
     case 'graph':
       if (entity) return { view: 'neighbors', entity };
-      return query ? { view: 'entities', query } : { view: 'graph' };
+      return query ? { view: 'entities', query } : null;
     case 'memories':
-      return query ? { view: 'memories', query } : null;
+      return query
+        ? { view: 'memories', query }
+        : listMemories
+          ? { view: 'memories', ...(offset ? { offset } : {}) }
+          : null;
     case 'passages':
       if (query) return { view: 'passages', query, ...(source ? { source } : {}) };
       return source ? null : { view: 'documents' };
   }
-}
-
-const memoryKinds: Record<string, string> = {
-  fact: '事实',
-  decision: '决策',
-  preference: '偏好',
-  summary: '摘要',
-  workflow: '流程',
-  skill: 'Skill'
-};
-
-function MatchText({ text, query }: { text: string; query: string }) {
-  if (!query) return text;
-  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return text
-    .split(new RegExp('(' + escaped + ')', 'giu'))
-    .map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part));
-}
-
-function fileSize(bytes: number) {
-  if (bytes < 1000) return bytes + ' B';
-  const mb = bytes >= 1000000;
-  return new Intl.NumberFormat(undefined, {
-    style: 'unit',
-    unit: mb ? 'megabyte' : 'kilobyte',
-    maximumFractionDigits: 1
-  }).format(bytes / (mb ? 1000000 : 1000));
 }
 
 const documentName = (path: string) => path.slice(path.indexOf('/') + 1);
@@ -80,20 +83,14 @@ function Results({
   data,
   query,
   withinDocument,
-  fromMemory,
   open
 }: {
-  data: BrowserContent;
+  data: Extract<BrowserContent, { view: 'entities' | 'passages' }>;
   query: string;
   withinDocument: boolean;
   open(id: string): void;
-  fromMemory?: (hit: { id: string; content: string }) => void;
 }) {
   switch (data.view) {
-    case 'graph':
-      return <LibraryGraphOverview data={data} />;
-    case 'neighbors':
-      return <LibraryNeighborhood data={data} open={open} />;
     case 'entities':
       return data.entities.length ? (
         <ul className="memory-catalog-grid library-directory">
@@ -116,76 +113,6 @@ function Results({
         </ul>
       ) : (
         <ContentState title={copy('没有找到匹配的实体')} />
-      );
-    case 'documents':
-      return data.items.length ? (
-        <div className="library-document-directory">
-          {(
-            [
-              ['notes/', '笔记'],
-              ['uploads/', '上传文件']
-            ] as const
-          ).map(([folder, label]) => {
-            const items = data.items.filter((item) => item.path.startsWith(folder));
-            return (
-              items.length > 0 && (
-                <section key={folder} aria-label={copy(label)}>
-                  <h2>{copy(label)}</h2>
-                  <ul>
-                    {items.map(({ path, source, size }) => {
-                      const name = documentName(path);
-                      return (
-                        <li key={source}>
-                          <ListItemButton
-                            variant="navigation"
-                            className="library-document-row"
-                            onClick={() => open(source)}
-                            aria-label={name}
-                            data-library-item={source}
-                          >
-                            <FileTypeIcon name={name} size={24} />
-                            <span>{name}</span>
-                            {size >= 0 && <small>{fileSize(size)}</small>}
-                            <ChevronRight size={16} aria-hidden />
-                          </ListItemButton>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </section>
-              )
-            );
-          })}
-        </div>
-      ) : (
-        <ContentState title={copy('库中暂无笔记或上传文档')} />
-      );
-    case 'memories':
-      return data.results.length ? (
-        <ul className="library-reading-list">
-          {data.results.map((hit) => (
-            <li key={hit.id}>
-              <p>
-                <MatchText text={hit.content} query={query} />
-              </p>
-              <div className="library-reading-meta">
-                {hit.kind && (
-                  <span className="library-kind" data-kind={hit.kind}>
-                    {Object.hasOwn(memoryKinds, hit.kind) ? copy(memoryKinds[hit.kind]) : hit.kind}
-                  </span>
-                )}
-                {hit.person && <span>{hit.person}</span>}
-                {hit.kind === 'workflow' && fromMemory && (
-                  <Button size="small" type="text" onClick={() => fromMemory(hit)}>
-                    {copy('整理为经验')}
-                  </Button>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <ContentState title={copy('没有找到匹配的记忆')} />
       );
     case 'passages':
       return data.results.length ? (
@@ -210,6 +137,26 @@ function Results({
         <ContentState title={copy('没有找到匹配的文档片段')} />
       );
   }
+}
+
+function useLibraryRead<Content extends BrowserContent = BrowserContent>(
+  installationId: string,
+  identity: string,
+  read: (LibraryRead & { view: Content['view'] }) | null
+) {
+  return useQuery({
+    queryKey: ['linkeemem-content', identity, installationId, read],
+    queryFn: ({ signal }) =>
+      apiCommand<Content>(
+        `/api/v1/standard-plugins/mcp-registrations/${encodeURIComponent(installationId)}/library-content`,
+        read,
+        { signal }
+      ),
+    enabled: !!read,
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: true
+  });
 }
 
 export function MemoryLibraryBrowser({
@@ -245,6 +192,8 @@ export function MemoryLibraryBrowser({
     experiences: ''
   });
   const [queries, setQueries] = useState(drafts);
+  const [documentOrder, setDocumentOrder] = useState<'name' | 'size'>('name');
+  const [memoryOffset, setMemoryOffset] = useState(0);
   const [selectedDocument, setSelectedDocument] = useState<DocumentEntry>();
   const [trail, setTrail] = useState<string[]>([]);
   const tabsId = useId();
@@ -258,20 +207,52 @@ export function MemoryLibraryBrowser({
   const document = section === 'passages' ? selectedDocument : undefined;
   const selectedSource = document?.source ?? '';
   const search = section === 'passages' && access.searchDocuments === false ? '' : selected?.search;
-  const read = libraryRead(section, search ? query : '', entity, selectedSource);
-  const result = useQuery({
-    queryKey: ['linkeemem-content', identity, installationId, read],
-    queryFn: ({ signal }) =>
-      apiCommand<BrowserContent>(
-        `/api/v1/standard-plugins/mcp-registrations/${encodeURIComponent(installationId)}/library-content`,
-        read,
-        { signal }
-      ),
-    enabled: !!selected && !!read && !paused,
-    retry: false,
-    gcTime: 0,
-    refetchOnWindowFocus: true
-  });
+  const active = !!selected && !paused;
+  const { query: overview, graph } = useLibraryGraph(
+    installationId,
+    identity,
+    active && section === 'graph'
+  );
+  const fullGraph = graph?.graph && !graph.graph.truncated ? graph.graph : undefined;
+  const term = query.toLowerCase();
+  const localMatches =
+    section === 'graph' && !entity && term && fullGraph
+      ? {
+          view: 'entities' as const,
+          entities: fullGraph.nodes.filter(
+            (node) =>
+              node.label.toLowerCase().includes(term) || node.id.toLowerCase().includes(term)
+          )
+        }
+      : undefined;
+  const covered = entity && fullGraph?.nodes.some((node) => node.id === entity);
+  const read =
+    active && !localMatches && !(section === 'graph' && covered)
+      ? libraryRead(
+          section,
+          search ? query : '',
+          entity,
+          selectedSource,
+          !!access.listMemories,
+          memoryOffset
+        )
+      : null;
+  // Keep the authorized search result available for node names and types during neighbor navigation.
+  const searchEntities = useLibraryRead<Extract<BrowserContent, { view: 'entities' }>>(
+    installationId,
+    identity,
+    active && section === 'graph' && query && !fullGraph ? { view: 'entities', query } : null
+  );
+  const detail = useLibraryRead(installationId, identity, read?.view === 'entities' ? null : read);
+  const refusedGraph =
+    section === 'graph' && (overview.isError || recheckingRead(overview)) ? overview : null;
+  const result =
+    refusedGraph ||
+    (read?.view === 'entities' ? searchEntities : section === 'graph' && !read ? overview : detail);
+  const matches = localMatches ?? (!searchEntities.isError ? searchEntities.data : undefined);
+  const current = detail.data;
+  const neighborhood =
+    !detail.isError && isSelectedNeighborhood(current, entity) ? current : undefined;
   const problem = result.error instanceof ApiError ? apiProblemCode(result.error) : undefined;
   const documentError =
     problem === 'document_source_unavailable'
@@ -279,10 +260,9 @@ export function MemoryLibraryBrowser({
       : problem === 'library_index_rebuild_required'
         ? '记忆库索引需要在 LinkeeMem 中重建'
         : undefined;
-  const unavailable =
-    !documentError &&
-    result.error instanceof ApiError &&
-    [401, 403, 404, 409].includes(result.error.status);
+  const unavailable = !documentError && deniesRead(result.error);
+  const showGraph =
+    section === 'graph' && !overview.isError && !unavailable && !recheckingRead(result);
   const browsingSource = section === 'passages' && !!selectedSource;
   const canGoBack =
     section === 'graph' ? !!(entity || query) : section === 'passages' && !document && !!query;
@@ -298,13 +278,21 @@ export function MemoryLibraryBrowser({
         panel.current?.querySelectorAll<HTMLButtonElement>('[data-library-item]') ?? []
       ).find((item) => item.dataset.libraryItem === focus.item);
     }
-    (target ?? searchInput.current)?.focus();
+    (target ?? searchInput.current)?.focus({
+      preventScroll: focus === 'entity'
+    });
     pendingFocus.current = null;
-  }, [entity, selectedSource, query, paused, result.isPending]);
+  }, [entity, selectedSource, query, paused, result.isPending, graph]);
   if (paused) return null;
   if (!selected) return <ContentState title={copy('此内容当前不可访问')} />;
 
+  function selectEntity(id?: string) {
+    if (id === entity) return;
+    pendingFocus.current = id ? 'entity' : entity ? { item: entity } : 'search';
+    setTrail(id ? [...trail, id] : []);
+  }
   function clearQuery() {
+    if (section === 'memories') setMemoryOffset(0);
     if (section === 'graph') setTrail([]);
     setQueries({ ...queries, [section]: '' });
     setDrafts({ ...drafts, [section]: '' });
@@ -321,6 +309,7 @@ export function MemoryLibraryBrowser({
   }
   function submit(value: string) {
     const next = value.trim();
+    if (section === 'memories') setMemoryOffset(0);
     if (!next) {
       clearQuery();
       return;
@@ -344,7 +333,14 @@ export function MemoryLibraryBrowser({
     />
   ) : null;
   const errorTitle = copy(
-    documentError ?? (unavailable ? '当前连接无法读取此内容' : '记忆库未能返回内容')
+    documentError ??
+      (problem === 'console_graph_unavailable'
+        ? '无法从控制台读取全图。请重试，或在连接设置中更换已失效的令牌。'
+        : problem === 'console_grant_changed'
+          ? '图谱授权已变更，请重新读取。'
+          : unavailable
+            ? '当前连接无法读取此内容'
+            : '记忆库未能返回内容')
   );
   const retry = (
     <Button variant="outlined" onClick={() => void result.refetch()}>
@@ -412,6 +408,25 @@ export function MemoryLibraryBrowser({
                 </Button>
               </div>
             )}
+            {showGraph && matches && !entity && (
+              <div className="library-entity-results" aria-live="polite">
+                <Results data={matches} query={query} withinDocument={false} open={selectEntity} />
+              </div>
+            )}
+            {showGraph && graph && overview.isFetching && !fullGraph && (
+              <p className="library-meta" role="status">
+                {copy('正在补齐关系图谱…')}
+              </p>
+            )}
+            {showGraph && (graph || neighborhood) && (
+              <LibraryGraphOverview
+                data={graph}
+                selected={entity}
+                onSelect={selectEntity}
+                neighborhood={neighborhood}
+                searchNodes={matches?.entities}
+              />
+            )}
             {document && (
               <header className="library-document-header">
                 <div className="library-document-identity">
@@ -428,7 +443,7 @@ export function MemoryLibraryBrowser({
                     <small>
                       {[
                         copy(document.path.startsWith('notes/') ? '笔记' : '上传文件'),
-                        document.size >= 0 ? fileSize(document.size) : ''
+                        document.size >= 0 ? formatFileSize(document.size) : ''
                       ]
                         .filter(Boolean)
                         .join(' · ')}
@@ -484,7 +499,7 @@ export function MemoryLibraryBrowser({
                       }
                     />
                   )
-                ) : !read && inWorkspace && section === 'memories' ? null : !read ? (
+                ) : showGraph && !read && graph ? null : !read && section !== 'graph' ? (
                   <ContentState
                     title={copy(
                       section === 'memories' ? '输入关键词查找记忆' : '输入关键词查找文档片段'
@@ -492,8 +507,29 @@ export function MemoryLibraryBrowser({
                   />
                 ) : result.isPending ? (
                   <ContentState busy title={copy('正在读取内容…')} />
-                ) : (
-                  <Results
+                ) : result.data.view === 'documents' ? (
+                  <MemoryLibraryDocuments
+                    items={result.data.items}
+                    identity={identity}
+                    installationId={installationId}
+                    showIndex={!!access.documentIndex}
+                    order={documentOrder}
+                    onOrderChange={setDocumentOrder}
+                    open={(id) => {
+                      if (result.data.view !== 'documents') return;
+                      setSelectedDocument(result.data.items.find((item) => item.source === id));
+                      setDrafts({ ...drafts, passages: '' });
+                      setQueries({ ...queries, passages: '' });
+                      pendingFocus.current = 'document';
+                    }}
+                  />
+                ) : result.data.view === 'memories' ? (
+                  <MemoryLibraryMemories
+                    key={JSON.stringify([identity, installationId, query, memoryOffset])}
+                    data={result.data}
+                    query={query}
+                    offset={memoryOffset}
+                    onPage={setMemoryOffset}
                     fromMemory={
                       access.createExperience && access.sections.includes('experiences')
                         ? (hit) => {
@@ -502,21 +538,15 @@ export function MemoryLibraryBrowser({
                           }
                         : undefined
                     }
+                  />
+                ) : result.data.view === 'neighbors' ||
+                  result.data.view === 'graph' ||
+                  result.data.view === 'entities' ? null : (
+                  <Results
                     data={result.data}
                     query={query}
                     withinDocument={browsingSource}
-                    open={(id) => {
-                      const data = result.data;
-                      if (data.view === 'documents') {
-                        setSelectedDocument(data.items.find((item) => item.source === id));
-                        setDrafts({ ...drafts, passages: '' });
-                        setQueries({ ...queries, passages: '' });
-                        pendingFocus.current = 'document';
-                      } else {
-                        pendingFocus.current = 'entity';
-                        setTrail([...trail, id]);
-                      }
-                    }}
+                    open={selectEntity}
                   />
                 )}
               </div>

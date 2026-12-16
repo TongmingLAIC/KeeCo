@@ -1,6 +1,6 @@
 import { continueOfficeEdits, wholeDocumentEdit } from './edit-continuation.js';
 import { documentReviewScope } from './document-reference.js';
-import { sessionDocumentReferenceSchema } from '@keeco/contracts';
+import { sessionDocumentReferencesSchema } from '@keeco/contracts';
 import type { StorageEngine } from '@keeco/storage/driver';
 import type { ExecutionCommand, ExecutionReceipt } from '@keeco/contracts';
 import { documentDigest, type DocumentActor } from '@keeco/document/portable';
@@ -58,11 +58,12 @@ export interface OfficeResourceRelease {
 export type OfficeReleaseReporter = (release: OfficeResourceRelease) => void;
 
 export type OfficeUseDatabase = Pick<StorageEngine, 'query'>;
+type SessionReview = ReviewScope & { comparisonRole?: 'source' | 'target' };
 
 export interface OfficeUseTargetOptions {
   engine?: OfficeUseDatabase;
   /** Host-owned authority adapter; model input never supplies this function. */
-  authorize?: (invocation: InvocationContext) => Promise<ReviewScope[] | null>;
+  authorize?: (invocation: InvocationContext) => Promise<SessionReview[] | null>;
   committedEdits?: (
     runId: string
   ) => Promise<readonly import('@keeco/harness').CallCorrelationRecord[]>;
@@ -340,6 +341,97 @@ function scopedResult(
   return safe;
 }
 
+// Compare unrounded decimal values only inside one complete, already cropped table.
+function comparisonEvidence(metadata: unknown, scope: ReviewScope, window: unknown) {
+  const bounds = scope.range && xlsxRangeBounds(scope.range);
+  if (
+    !bounds ||
+    bounds.bottom === bounds.top ||
+    !isRecord(metadata) ||
+    !isRecord(window) ||
+    window.rowStart !== bounds.top ||
+    window.columnStart !== bounds.left ||
+    window.rowCount !== bounds.bottom - bounds.top + 1 ||
+    window.columnCount !== bounds.right - bounds.left + 1
+  )
+    return;
+  const sheets = metadata['sheets'];
+  if (!Array.isArray(sheets) || sheets.length !== 1) return;
+  const sheet: unknown = sheets[0];
+  if (!isRecord(sheet) || sheet.sheetId !== scope.sheetId || !Array.isArray(sheet.cells)) return;
+  const cells = new Map<string, Record<string, unknown>>();
+  const headers = new Map<string, string>();
+  let unit: string | undefined;
+  for (const cell of sheet.cells) {
+    if (!isRecord(cell) || typeof cell.cell !== 'string' || cells.has(cell.cell)) return;
+    cells.set(cell.cell, cell);
+    if (xlsxCellPosition(cell.cell)?.row !== bounds.top || typeof cell.value !== 'string') continue;
+    if (cell.formula || cell.value.length > 64) return;
+    const label = cell.value.normalize('NFKC').trim();
+    const suffix = /\(([^()]*)\)$/.exec(label);
+    const name = suffix ? label.slice(0, suffix.index).trim() : label;
+    const role = /^(?:(?:本期|本版)?(?:实绩|实际值?)|(?:current )?actual)$/i.test(name)
+      ? 'actual'
+      : /^(?:(?:本期|本版|试点)?目标值?|(?:current )?target)$/i.test(name)
+        ? 'target'
+        : undefined;
+    if (!role) continue;
+    const currentUnit = suffix?.[1]?.trim() ?? '';
+    if (suffix && !/^(元|万元|亿元|美元|万美元|CNY|USD|%|百分点)$/.test(currentUnit)) return;
+    if (headers.has(role) || (unit !== undefined && unit !== currentUnit)) return;
+    unit = currentUnit;
+    headers.set(role, cell.cell.replace(/\d+$/, ''));
+  }
+  const actualColumn = headers.get('actual');
+  const targetColumn = headers.get('target');
+  if (!actualColumn || !targetColumn) return;
+  function amount(address: string) {
+    const cell = cells.get(address);
+    if (
+      !cell ||
+      cell.valueType !== 'n' ||
+      cell.calculationMismatch ||
+      (cell.formula && cell.calculation !== 'calculated') ||
+      typeof cell.value !== 'string' ||
+      !/^-?\d{1,64}(?:\.\d{1,64})?$/.test(cell.value)
+    )
+      return;
+    const format = isRecord(cell.format)
+      ? (cell.format.numberFormat ?? cell.format.numberFormatId ?? 0)
+      : 0;
+    if (typeof format !== 'number' && typeof format !== 'string') return;
+    const percent = format === 9 || format === 10 || /^0(?:\.0+)?%$/.test(String(format));
+    if (percent && unit && unit !== '%') return;
+    if (!percent && ![0, 1, 2, 3, 4, 'General', '0', '0.00', '#,##0', '#,##0.00'].includes(format))
+      return;
+    const [whole, fraction = ''] = cell.value.split('.');
+    return { value: cell.value, scaled: BigInt(whole! + fraction.padEnd(64, '0')), percent };
+  }
+  const comparisons = [];
+  for (let row = bounds.top + 1; row <= bounds.bottom; row++) {
+    const actualCell = actualColumn + row;
+    const targetCell = targetColumn + row;
+    const actual = amount(actualCell);
+    const target = amount(targetCell);
+    if (!actual || !target || actual.percent !== target.percent) return;
+    comparisons.push({
+      sheetId: scope.sheetId,
+      ...(unit && { headerUnit: unit }),
+      ...(actual.percent && { percentageFormat: true }),
+      actualCell,
+      actual: actual.value,
+      targetCell,
+      target: target.value,
+      relation: actual.scaled < target.scaled ? '<' : actual.scaled > target.scaled ? '>' : '='
+    });
+  }
+  return {
+    comparisons,
+    scope:
+      '仅比较所选版本各行实绩和目标的原始数值。判断本期是否满足条件须另核对单位、方向、舍入约定和原规则。数值高低不能证明规则变更或失效。'
+  };
+}
+
 const SAFE_GATE_ERRORS = new Set([
   'office_capability_invalid',
   'office_invocation_unsealed',
@@ -424,7 +516,7 @@ export async function authorizeOfficeUse(
       'tenantId' | 'workspaceId' | 'subjectId' | 'subjectKind'
     >;
   }
-): Promise<ReviewScope[] | null> {
+): Promise<SessionReview[] | null> {
   const principal = invocation.principal;
   const { rows } = await engine.query(
     `WITH RECURSIVE lineage AS (
@@ -433,7 +525,9 @@ export async function authorizeOfficeUse(
        UNION ALL SELECT p.id, p.parent_run_id, p.tenant_id, p.session_id, l.depth+1
        FROM agent_runs p JOIN lineage l ON p.id=l.parent_run_id
        WHERE p.tenant_id=? AND l.depth<32
-     ) SELECT CAST(i.authority_ceiling AS TEXT) AS ceiling FROM agent_runs n
+     ) SELECT '{"documentReferences":' ||
+         CAST(i.authority_ceiling -> 'documentReferences' AS TEXT) || '}' AS ceiling
+     FROM agent_runs n
      JOIN session_memberships m ON m.session_id=n.session_id AND m.tenant_id=n.tenant_id
        AND m.principal_type='human' AND m.principal_id=? AND m.status='active'
      LEFT JOIN lineage l ON 1=1
@@ -454,15 +548,18 @@ export async function authorizeOfficeUse(
     ]
   );
   if (rows.length === 0) return null;
-  const references = sealedDocumentReferences(rows.map((row) => row['ceiling']));
-  if (references.length > 16) throw new Error('office_review_scope_invalid');
-  return references.map((reference) => {
-    const parsed = sessionDocumentReferenceSchema.safeParse(reference);
-    if (!parsed.success || !reviewScopeValid(documentReviewScope(parsed.data.selection)))
-      throw new Error('office_review_scope_invalid');
-    const scope = documentReviewScope(parsed.data.selection, parsed.data.annotations);
+  const references = sessionDocumentReferencesSchema.safeParse(
+    sealedDocumentReferences(rows.map((row) => row['ceiling']))
+  );
+  if (!references.success) throw new Error('office_review_scope_invalid');
+  return references.data.map((reference) => {
+    const scope = documentReviewScope(reference.selection, reference.annotations);
     if (!reviewScopeValid(scope)) throw new Error('office_review_scope_invalid');
-    return { ...scope, intent: parsed.data.intent ?? 'suggest' };
+    return {
+      ...scope,
+      intent: reference.intent ?? 'suggest',
+      ...(reference.comparisonRole && { comparisonRole: reference.comparisonRole })
+    };
   });
 }
 
@@ -748,12 +845,14 @@ export function createOfficeUseTarget(options: OfficeUseTargetOptions): Executio
           invocation.tool?.capabilityVersion !== command.capabilityVersion
         )
           throw new Error('office_invocation_unsealed');
-        let reviews = options.authorize
+        const authorized = options.authorize
           ? await options.authorize(invocation)
           : options.engine
             ? await authorizeOfficeUse(options.engine, invocation)
             : null;
-        if (reviews === null) throw new Error('office_session_access_denied');
+        if (authorized === null) throw new Error('office_session_access_denied');
+        const source = authorized.find((scope) => scope.comparisonRole === 'source');
+        let reviews = authorized.map(({ comparisonRole: _role, ...scope }) => scope);
         if (options.committedEdits && reviews.some(wholeDocumentEdit))
           reviews = continueOfficeEdits(
             reviews,
@@ -826,25 +925,33 @@ export function createOfficeUseTarget(options: OfficeUseTargetOptions): Executio
         )
           throw new OfficeServiceError('review_scope_denied', 'read is outside the selected scope');
         const invokeArgs = { ...args };
+        // Validate and crop the receipt against the same sheet or text fragment selected for this read.
+        let readScopes = matching;
         if (hasScopedRead && ['code', 'markdown', 'text'].includes(matching[0]?.format ?? '')) {
-          if (
-            matching.length !== 1 ||
-            !Number.isInteger(matching[0]?.startCharacter) ||
-            !Number.isInteger(matching[0]?.endCharacter)
-          )
-            throw new OfficeServiceError('review_scope_denied', 'source selection is invalid');
-          const start = matching[0]!.startCharacter!;
-          const end = matching[0]!.endCharacter!;
-          const offset = args['sourceOffset'] === undefined ? start : args['sourceOffset'];
-          if (!Number.isInteger(offset) || (offset as number) < start || (offset as number) >= end)
+          const offset = args['sourceOffset'] ?? matching[0]?.startCharacter;
+          const fragment = matching.find(
+            ({ startCharacter, endCharacter }) =>
+              typeof offset === 'number' &&
+              Number.isInteger(offset) &&
+              Number.isInteger(startCharacter) &&
+              Number.isInteger(endCharacter) &&
+              offset >= startCharacter! &&
+              offset < endCharacter!
+          );
+          if (!fragment)
             throw new OfficeServiceError(
               'review_scope_denied',
               'source offset is outside the selected scope'
             );
+          readScopes = [fragment];
           invokeArgs['sourceOffset'] = offset;
         }
-        if (hasScopedRead && matching[0]?.format === 'xlsx')
-          invokeArgs['target'] = xlsxReadTarget(matching, args['target']);
+        if (hasScopedRead && matching[0]?.format === 'xlsx') {
+          const target = args['target'];
+          if (isRecord(target))
+            readScopes = matching.filter((scope) => scope.sheetId === target['sheetId']);
+          invokeArgs['target'] = xlsxReadTarget(readScopes, target);
+        }
         const actor: DocumentActor = {
           tenantId: invocation.principal.tenantId,
           userId: invocation.principal.subjectId
@@ -931,7 +1038,7 @@ export function createOfficeUseTarget(options: OfficeUseTargetOptions): Executio
         if (!isRecord(result)) throw new Error('office_result_invalid');
         if (
           hasScopedRead &&
-          !matching.some(
+          !readScopes.some(
             (scope) =>
               result['documentId'] === scope.documentId &&
               result['version'] === scope.version &&
@@ -955,7 +1062,7 @@ export function createOfficeUseTarget(options: OfficeUseTargetOptions): Executio
                     )
                   )
                 : result,
-              matching
+              readScopes
             );
           } catch (error) {
             if (operation === 'inspect') throw error;
@@ -975,6 +1082,16 @@ export function createOfficeUseTarget(options: OfficeUseTargetOptions): Executio
                 .map((field) => [field, result[field]])
             );
           }
+        }
+        if (
+          hasScopedRead &&
+          readScopes.length === 1 &&
+          output.format === 'xlsx' &&
+          source?.documentId === output.documentId &&
+          source?.intent === 'analyze'
+        ) {
+          const evidence = comparisonEvidence(output.metadata, readScopes[0]!, invokeArgs.target);
+          if (evidence) output = { ...output, comparisonEvidence: evidence };
         }
         if (
           !selected &&

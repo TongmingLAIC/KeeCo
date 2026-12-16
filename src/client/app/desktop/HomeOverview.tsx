@@ -2,6 +2,7 @@ import { ContentState } from '@keeco/components/basic/ContentState';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { authSubjectId } from '@keeco/shared/auth/subject';
+import { pollWhileVisible } from '@keeco/shared/hooks/pollWhileVisible';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -137,13 +138,8 @@ function HomeDashboard({
   const running = useRunningAgents(identity, enabled);
   const manual = useHomeTodos(identity, enabled);
   useEffect(() => {
-    const tick = window.setInterval(() => {
-      if (document.visibilityState !== 'hidden') setNow(new Date());
-    }, 60_000);
-    return () => {
-      clearInterval(tick);
-    };
-  }, [identity, client]);
+    if (enabled) return pollWhileVisible(() => setNow(new Date()), 60_000, true);
+  }, [enabled]);
   const change = (values: Record<string, string | undefined>) =>
     setParams(
       (previous) => {

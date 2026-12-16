@@ -15,6 +15,10 @@
   color: var(--ant-color-primary-text);
   background: var(--ant-color-primary-bg);
 }
+.keeco-svg-action {
+  cursor: pointer;
+}
+.keeco-svg-action:focus-visible,
 .keeco-action-surface:focus-visible {
   outline: 2px solid var(--ant-color-primary);
   outline-offset: 2px;

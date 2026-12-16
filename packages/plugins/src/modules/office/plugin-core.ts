@@ -36,6 +36,66 @@ function record(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
+function mentionsExclusion(text: unknown) {
+  return (
+    typeof text === 'string' &&
+    /(?:与|和)[^，。！？\n]{1,40}无关|不在本次.{0,12}范围内|\b(?:unrelated to|out of scope|outside the scope of)\b/i.test(
+      text
+    )
+  );
+}
+
+function scopeReview(operation: string, body: string, receipt: Record<string, unknown>) {
+  if (!['create', 'startgeneration', 'transact'].includes(operation)) return;
+  const metadata = record(receipt.metadata);
+  const generation = record(metadata?.generation);
+  const word = receipt.format === 'docx';
+  if (word) {
+    const request = record(JSON.parse(body));
+    if (operation === 'transact') {
+      if (!Array.isArray(request?.commands)) return;
+      const flagged = request.commands.some((cmd) => {
+        const entry = record(cmd);
+        return entry?.type === 'insertParagraph' && mentionsExclusion(entry.text);
+      });
+      if (!flagged) return;
+      return {
+        check:
+          '复核刚追加的段落。用户要的是回答某个问题时，来源里与该问题无关的事项不算遗漏。若误加了另一个事项，撤回自己误加的段落，不改已有正文。保留用户明确要求的内容。'
+      };
+    }
+    if (!request?.plan || request.template) return;
+  }
+  const outline = operation === 'startgeneration' && generation?.designMode === 'newTheme';
+  const items = word ? metadata?.blocks : outline ? generation?.pages : undefined;
+  if (!Array.isArray(items)) return;
+  const locations: string[] = [];
+  for (const [index, item] of items.entries()) {
+    const entry = record(item);
+    if (!entry || (word && entry.type !== 'paragraph')) continue;
+    const text = word ? entry.text : `${entry.title} ${entry.purpose}`;
+    if (mentionsExclusion(text)) {
+      locations.push(word ? String(entry.blockId) : String(index + 1));
+      if (locations.length === 4) break;
+    }
+  }
+  if (!locations.length) {
+    if (!word) return;
+    return {
+      check:
+        '已写入正文。请按用户的问题核对成稿。材料明确说与议题无关的内容，省略是正确的，不要以补漏为由追加。用户明确要求完整收录的除外。分清原有规则与分析假设，别把测算情景写成额外的硬性条件。'
+    };
+  }
+  return {
+    [word ? 'blockIds' : 'pageNumbers']: locations,
+    check:
+      '草稿中有内容自称与议题无关。交付前对照用户原问题复核。如果是另一个事项且用户没要求收录，请移去该事项的标题、正文和附表。保留必要的范围说明、反证、引文和用户指定的内容。' +
+      (word
+        ? '单一决策简报可用 compose 在本稿以 plan.replaceExisting=true 写回精简稿，保留建议、关键差异和判断条件。'
+        : '请在生成页面前用 updateoutline 修订本次大纲。')
+  };
+}
+
 export interface OfficePluginOptions extends Omit<OfficeServiceOptions, 'compute'> {
   computeFactory: () => {
     run<T>(job: ComputeJob, signal?: AbortSignal): Promise<T>;
@@ -147,9 +207,15 @@ export class OfficeHost extends Service {
       if (context.source !== 'model') return result;
       const receipt = record(result);
       if (!receipt) return result;
+      // The model may see only the beginning and end of a large native receipt.
+      const review = !context.reviews?.length && scopeReview(operation, body, receipt);
+      const draft = review ? { draftReview: review, ...receipt } : receipt;
       let guide: string | undefined;
-      if (operation === 'create' && receipt.format === 'pptx') {
-        guide = record(receipt.template)?.kind === 'template' ? 'template-pptx' : 'report-pptx';
+      if (operation === 'create') {
+        if (receipt.format === 'pptx')
+          guide = record(receipt.template)?.kind === 'template' ? 'template-pptx' : 'report-pptx';
+        else if (receipt.format === 'docx') guide = 'word-report';
+        else if (receipt.format === 'xlsx') guide = 'excel-table';
       } else if (operation === 'generatepage') {
         const generation = record(record(receipt.metadata)?.generation);
         if (generation?.status === 'completed') guide = 'finished-check';
@@ -159,14 +225,14 @@ export class OfficeHost extends Service {
         this.options.skillDefinitions?.find((entry) => entry.key === `builtin.office.${guide}`);
       return skill
         ? {
-            ...receipt,
+            ...draft,
             authoringGuide: {
               key: skill.key,
               version: skill.version,
               instruction: skill.instruction
             }
           }
-        : result;
+        : draft;
     });
   }
 

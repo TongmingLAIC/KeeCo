@@ -1,22 +1,32 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { pollWhileVisible } from '@keeco/shared/hooks/pollWhileVisible';
+import { waitForRetry } from '@keeco/shared/api/readRecovery';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useRef, useState } from 'react';
+import { Check, Clock3, RotateCw } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useSessionSubmission, useRemoteSession, remoteSessionLink } from './SessionAccess';
+import { AcceptedSessionSubmissionError } from './submission';
 
 /** Recovery is read-only on mount; only the retry gesture submits the saved body. */
 export default function SubmissionRecovery({
   submissionKey,
   busy,
+  mobile = false,
+  draftText,
   onAccepted,
   onConfirmed,
+  onRefused,
   embedded = false
 }: {
   embedded?: boolean;
   submissionKey: string | null;
   busy: boolean;
+  mobile?: boolean;
+  draftText?: string;
   onConfirmed?: () => void;
+  onRefused?: (message: string) => void;
   onAccepted: (sessionId: string, originalText: string, goalLaunch: boolean) => void;
 }) {
   useInterfaceLanguage();
@@ -24,6 +34,7 @@ export default function SubmissionRecovery({
   const {
     acknowledgeRecoveredSubmission,
     pendingSessionSubmission,
+    presentSessionSubmissionError,
     recoverSessionSubmission,
     retryPendingSessionSubmission
   } = useSessionSubmission();
@@ -47,26 +58,39 @@ export default function SubmissionRecovery({
     if (!submissionKey || busy) return;
     const pending = pendingSessionSubmission(submissionKey);
     if (!pending) return;
-    let cancelled = false;
     setRecovery(pending);
-    void recoverSessionSubmission(submissionKey)
-      .then((status) => {
-        if (cancelled) return;
+    if (pending.sessionId) {
+      confirmed.current?.();
+      return;
+    }
+    let received = false;
+    const check = async (signal: AbortSignal) => {
+      if (received || retryLock.current) return;
+      try {
+        let status = await recoverSessionSubmission(submissionKey);
+        // Admission can still be writing the receipt when the bridge times out.
+        for (const delay of [1000, 3000, 6000]) {
+          if (!mobile || status?.status !== 'pending' || retryLock.current) break;
+          await waitForRetry(delay, signal);
+          if (document.visibilityState === 'hidden' || retryLock.current) return;
+          status = await recoverSessionSubmission(submissionKey);
+        }
+        if (signal.aborted || retryLock.current) return;
         if (status?.status === 'accepted' && status.sessionId) {
+          received = true;
           confirmed.current?.();
           setRecovery({ ...pending, sessionId: status.sessionId });
-        } else {
-          setRecovery(pending);
         }
-      })
-      .catch(() => {
-        if (!cancelled)
+      } catch {
+        if (!signal.aborted && !mobile && !retryLock.current)
           setRecovery({ ...pending, error: interfaceCopy('暂时无法确认发送结果，可重试原请求。') });
-      });
-    return () => {
-      cancelled = true;
+      }
     };
-  }, [submissionKey, busy]);
+    if (mobile) return pollWhileVisible(check, undefined, true);
+    const controller = new AbortController();
+    void check(controller.signal);
+    return () => controller.abort();
+  }, [submissionKey, busy, mobile, pendingSessionSubmission, recoverSessionSubmission]);
 
   if (!recovery || !submissionKey) return null;
   const key = submissionKey;
@@ -90,22 +114,64 @@ export default function SubmissionRecovery({
       const result = await retryPendingSessionSubmission(key);
       open(result.sessionId);
     } catch (error) {
-      if (active.current === key)
-        setRecovery({
-          ...recovery,
-          error:
-            error instanceof Error ? error.message : interfaceCopy('发送结果尚未确认，请稍后重试。')
-        });
+      if (active.current !== key) return;
+      if (error instanceof AcceptedSessionSubmissionError) {
+        confirmed.current?.();
+        setRecovery({ ...recovery, error: undefined, sessionId: error.sessionId });
+      } else if (onRefused && !pendingSessionSubmission(key)) {
+        setRecovery(null);
+        onRefused(presentSessionSubmissionError(error));
+      } else {
+        setRecovery({ ...recovery, error: presentSessionSubmissionError(error) });
+      }
     } finally {
       retryLock.current = false;
       setRetrying(false);
     }
   };
 
+  if (mobile && !recovery.goalLaunch) {
+    const { sessionId, text } = recovery;
+    const changed = text && draftText?.trim() !== text.trim();
+    return (
+      <div className="mobile-recovery-inline">
+        <div
+          role="status"
+          className="mobile-recovery-status"
+          aria-label={interfaceCopy('发送恢复')}
+        >
+          {sessionId ? <Check size={16} aria-hidden /> : <Clock3 size={16} aria-hidden />}
+          <div>
+            {sessionId
+              ? interfaceCopy('已发送')
+              : (recovery.error ?? interfaceCopy('暂未确认送达'))}
+            {changed && <q>{text}</q>}
+          </div>
+        </div>
+        {sessionId ? (
+          <ControlButton type="link" inline htmlType="button" onClick={() => open(sessionId)}>
+            {interfaceCopy('打开会话')}
+          </ControlButton>
+        ) : (
+          <ControlButton
+            type="link"
+            inline
+            htmlType="button"
+            icon={<RotateCw size={15} aria-hidden />}
+            disabled={busy || retrying}
+            onClick={() => void retry()}
+          >
+            {interfaceCopy(retrying ? '正在确认…' : changed ? '重试原消息' : '重试')}
+          </ControlButton>
+        )}
+      </div>
+    );
+  }
+
   return (
     <StatusNotice
       as="div"
-      tone="error"
+      tone={recovery.goalLaunchFailed ? 'error' : recovery.sessionId ? 'success' : 'warning'}
       className="sess-notice"
       role="status"
       aria-label={interfaceCopy('发送恢复')}

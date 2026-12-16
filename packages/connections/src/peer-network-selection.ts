@@ -1,4 +1,5 @@
 import type { HostNetworkAddress } from '@keeco/contracts';
+import type { HostNetworkPort } from './network-facilities.js';
 
 // Only the trusted host chooses a binding. Never expand a QR target beyond a local subnet.
 export function selectPeerNetwork(
@@ -6,6 +7,7 @@ export function selectPeerNetwork(
   options: {
     saved?: { interfaceName: string; address: string } | null | undefined;
     target?: string | undefined;
+    isPersonalHotspot?: HostNetworkPort['isPersonalHotspot'];
     contains(cidr: string, address: string): boolean;
   }
 ): HostNetworkAddress | undefined {
@@ -16,7 +18,7 @@ export function selectPeerNetwork(
       address.family === 'IPv4' &&
       !address.internal &&
       address.cidr &&
-      !virtual.test(address.interfaceName) &&
+      (!virtual.test(address.interfaceName) || options.isPersonalHotspot?.(address)) &&
       (!options.target || options.contains(address.cidr, options.target))
   );
   const rank = (address: HostNetworkAddress) => {

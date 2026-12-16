@@ -35,71 +35,84 @@ const initialize = {
   settings: { sessionTtlMs: 60_000, rememberMeTtlMs: 600_000 }
 };
 
-it('delivers complete large source data through bounded settlements and never reexecutes the source handler', async () => {
-  let executions = 0;
-  const value = { items: [{ text: '会议记录'.repeat(100_000) }], through: 12 };
-  const transfers = createTrustedResultTransfers({
-    now: () => 1234.5,
-    authorize: async (entry) => (entry === 'session.items' ? async () => undefined : null)
-  });
-  const settlements: TrustedSettlement[] = [];
-  const engine = createTrustedEngineCore({
-    host: {
-      settle(_id: string, envelope: TrustedSettlement) {
-        expect(validateTrustedSettlement(envelope).ok).toBe(true);
-        settlements.push(envelope);
-      }
-    },
-    entries: new Map([
-      ...transfers.entries,
-      [
-        'session.items',
-        async () => {
-          executions++;
-          return value;
+it.each(['session.items', 'plugin.packages.list', 'plugin.installations.list'])(
+  'delivers a large %s result without reexecuting its handler',
+  async (source) => {
+    let executions = 0;
+    const rows = () =>
+      Array.from({ length: 1500 }, (_, i) => ({ packageId: String(i), digest: 'a'.repeat(64) }));
+    const value =
+      source === 'plugin.packages.list'
+        ? { packages: rows() }
+        : source === 'plugin.installations.list'
+          ? rows().map((revision) => ({ revision }))
+          : { items: [{ text: '会议记录'.repeat(100_000) }], through: 12 };
+    const payload = source === 'session.items' ? {} : null;
+    const transfers = createTrustedResultTransfers({
+      now: () => 1234.5,
+      authorize: async (entry) => (entry === source ? async () => undefined : null)
+    });
+    const settlements: TrustedSettlement[] = [];
+    const engine = createTrustedEngineCore({
+      host: {
+        settle(_id: string, envelope: TrustedSettlement) {
+          expect(validateTrustedSettlement(envelope).ok).toBe(true);
+          settlements.push(envelope);
         }
-      ] as const
-    ]),
-    resultTransport: transfers.transport,
-    hooks: {
-      onInitialize: async () => undefined,
-      onResume: async () => undefined,
-      onClose: async () => transfers.dispose()
-    }
-  });
-  await engine.initialize(initialize);
-  let call = 0;
-  const invoke = async (entry: string, payload: unknown) => {
-    const id = `call-${++call}`;
-    engine.invoke(entry, payload, id);
-    await engine.drain();
-    const result = settlements.find((envelope) => envelope.callId === id)!;
-    if (!result.ok) throw new Error(result.failure.detail);
-    return result.result;
-  };
-  const descriptor = await invoke('session.items', {});
-  expect(mobileResultTransferSchema.parse(descriptor).expiresAt).toBe(1234 + MOBILE_RESULT_TTL_MS);
-  expect(
-    await receiveMobileTransferredResult(descriptor, {
-      expectedEntry: 'session.items',
-      read: (payload) => invoke('result.read', payload),
-      release: (payload) => invoke('result.release', payload)
-    })
-  ).toEqual(value);
-  expect(executions).toBe(1);
-  expect(transfers.usage()).toEqual({ active: 0, bytes: 0, pending: 0 });
-  const second = mobileResultTransferSchema.parse(await invoke('session.items', {}));
-  expect(engine.cancel(second.sourceCallId)).toBe('already_settled');
-  expect(transfers.usage().active).toBe(0);
-  await expect(
-    invoke('result.read', {
-      transferId: second.transferId,
-      sourceCallId: second.sourceCallId,
-      offset: 0
-    })
-  ).rejects.toThrow('result_transfer_missing');
-  await engine.close();
-});
+      },
+      entries: new Map([
+        ...transfers.entries,
+        [
+          source,
+          async () => {
+            executions++;
+            return value;
+          }
+        ] as const
+      ]),
+      resultTransport: transfers.transport,
+      hooks: {
+        onInitialize: async () => undefined,
+        onResume: async () => undefined,
+        onClose: async () => transfers.dispose()
+      }
+    });
+    await engine.initialize(initialize);
+    let call = 0;
+    const invoke = async (entry: string, payload: unknown) => {
+      const id = `call-${++call}`;
+      engine.invoke(entry, payload, id);
+      await engine.drain();
+      const result = settlements.find((envelope) => envelope.callId === id)!;
+      if (!result.ok) throw new Error(result.failure.detail);
+      return result.result;
+    };
+    const descriptor = await invoke(source, payload);
+    expect(mobileResultTransferSchema.parse(descriptor).expiresAt).toBe(
+      1234 + MOBILE_RESULT_TTL_MS
+    );
+    expect(
+      await receiveMobileTransferredResult(descriptor, {
+        expectedEntry: source,
+        read: (payload) => invoke('result.read', payload),
+        release: (payload) => invoke('result.release', payload)
+      })
+    ).toEqual(value);
+    expect(executions).toBe(1);
+    expect(transfers.usage()).toEqual({ active: 0, bytes: 0, pending: 0 });
+    const second = mobileResultTransferSchema.parse(await invoke(source, payload));
+    expect(engine.cancel(second.sourceCallId)).toBe('already_settled');
+    expect(transfers.usage().active).toBe(0);
+    await expect(
+      invoke('result.read', {
+        transferId: second.transferId,
+        sourceCallId: second.sourceCallId,
+        offset: 0
+      })
+    ).rejects.toThrow('result_transfer_missing');
+    await engine.close();
+  }
+);
 
 it('leaves unrelated business discriminator fields untouched', async () => {
   const value = { kind: 'keeco.result-transfer', documentTitle: 'literal user data' };

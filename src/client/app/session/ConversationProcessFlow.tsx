@@ -108,6 +108,7 @@ export default function ConversationProcessFlow({
   groupActivity,
   settled,
   open,
+  inlineSteps = false,
   answer,
   toolPreviews,
   foldReplies = false,
@@ -121,6 +122,7 @@ export default function ConversationProcessFlow({
   groupActivity?: GroupActivity | undefined;
   settled: boolean;
   open: boolean;
+  inlineSteps?: boolean;
   answer?: TimelineEntry;
   toolPreviews?: ReadonlySet<string>;
   foldReplies?: boolean;
@@ -170,7 +172,7 @@ export default function ConversationProcessFlow({
               sessionId={sessionId}
               key={group.key}
               group={group}
-              grouped={foldReplies || groupsSteps(group.turnClosed)}
+              grouped={!inlineSteps && (foldReplies || groupsSteps(group.turnClosed))}
               indicator={activeGroup === group ? groupActivity?.indicator : undefined}
               visible={open || group.entries.some(urgent)}
               renderEntry={renderEntry}

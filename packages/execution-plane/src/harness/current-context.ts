@@ -7,15 +7,22 @@ import {
   referenceRequestFacts,
   type AgentHistoryComposer,
   type ExecutionPrincipal,
+  type RunRecord,
   type RunStore
 } from '@keeco/agent-runtime';
 import type { GovernedHistoryProjection } from './models.js';
 import { withAgentBindingUse, type AgentBindingUseGuard } from '../agent-binding-use.js';
 import { resolveNativeCapacity, type NativeCapacityResolver } from './context.js';
 
+type CurrentRun = Pick<
+  RunRecord,
+  'id' | 'tenantId' | 'workspaceId' | 'status' | 'input' | 'binding'
+>;
+
 /** The Harness supplies execution facts; the replaceable Composer owns selection. */
 export function nativeCurrentRunContext(
   runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'> & {
+    createContextReader?(id: string): () => Promise<CurrentRun | null>;
     withBindingCommitGuard?: AgentBindingUseGuard;
   },
   resolveComposer: () => AgentHistoryComposer,
@@ -23,12 +30,14 @@ export function nativeCurrentRunContext(
 ): GovernedHistoryProjection {
   return {
     async project(invocation, request, hasNativeSessionHistory) {
+      const read =
+        runs.createContextReader?.(invocation.runId) ?? (() => runs.getRun(invocation.runId));
       // The sealed identity rides the return value instead of closure
       // assignment — control-flow analysis cannot narrow closure-written
       // locals at the use site (review 2026-10-09 #1).
       const current = async (signal?: AbortSignal) => {
         signal?.throwIfAborted();
-        const run = await runs.getRun(invocation.runId);
+        const run = await read();
         if (
           !run ||
           run.status !== 'running' ||
@@ -70,7 +79,9 @@ export function nativeCurrentRunContext(
               section.contentParts?.some((part) => part.type !== 'text' || part.source)
             ) ?? []
           ),
-          model: run.binding.model ?? null,
+          model: invocation.modelIdentifier
+            ? { identifier: invocation.modelIdentifier, modelCatalogId: invocation.modelCatalogId }
+            : run.binding.model,
           principal: (run.input.principal ?? null) as ExecutionPrincipal | null
         };
       };
@@ -95,7 +106,12 @@ export function nativeCurrentRunContext(
             )
           : null;
       const composer = resolveComposer();
+      const continuity =
+        sealed.binding.sessionContinuityVersion === 1
+          ? { sessionContinuityVersion: 1 as const }
+          : {};
       const projected = await composer.projectHistory({
+        ...continuity,
         ...facts,
         iteration: 0,
         transcript: [
@@ -113,6 +129,7 @@ export function nativeCurrentRunContext(
       const adoption = projected.historyAdoption;
       if (adoption) assertHistoryAdoption(facts, adoption, projected.transcript, request.tools);
       const inputValidators = await composer.validateInput?.({
+        ...continuity,
         ...facts,
         transcript: projected.transcript,
         ...(request.signal ? { signal: request.signal } : {})
@@ -126,6 +143,8 @@ export function nativeCurrentRunContext(
           const rechecked = await current(signal);
           if (
             resolveComposer() !== composer ||
+            rechecked.binding.sessionContinuityVersion !==
+              sealed.binding.sessionContinuityVersion ||
             !isDeepStrictEqual(rechecked.facts, facts) ||
             !isDeepStrictEqual(rechecked.taskMedia, sealed.taskMedia) ||
             !isDeepStrictEqual(rechecked.historyMedia, sealed.historyMedia)
@@ -141,7 +160,12 @@ export function nativeCurrentRunContext(
                   adoption
                 );
               await composer.validateInput?.(
-                { ...facts, transcript: projected.transcript, ...(signal ? { signal } : {}) },
+                {
+                  ...continuity,
+                  ...facts,
+                  transcript: projected.transcript,
+                  ...(signal ? { signal } : {})
+                },
                 inputValidators
               );
               signal?.throwIfAborted();

@@ -19,14 +19,22 @@ import {
 } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import DesktopWorkspace from './DesktopWorkspace';
-import SessionLayout, { type SessionLayoutContext } from '../session/SessionLayout';
+import SessionLayout from '../session/SessionLayout';
+import type { SessionLayoutContext } from '../session/SessionLayoutContext';
 import { applicationForLocation } from './applications';
+import { tenantMenu, testRegistry } from './menu/fixtures.test-support';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { HomeSessionOpeningContext } from '../session/HomeSessionOpening';
 import { CapabilitiesWorkspace } from './CapabilitiesWorkspace';
 import { ResourcesCenter } from './ResourcesCenter';
 
+vi.mock('@keeco/shared/auth/useManagementScopes', () => ({
+  useManagementScopes: () => ({
+    offers: [],
+    scopes: [{ tenantId: 'acme', roles: ['tenant_admin'], menu: tenantMenu }]
+  })
+}));
 vi.mock('../../shared/hooks/useAccountConnection', () => ({
   useAccountConnection: () => ({ data: { mode: 'local' } })
 }));
@@ -464,14 +472,17 @@ describe('unified application shell', () => {
     expect(await screen.findByLabelText('成员管理草稿')).toBeTruthy();
   });
 
-  it('leaves only project creation when there are no projects or conversations', async () => {
+  it('shows only the new conversation action when there are no projects or conversations', async () => {
     state.emptyHistory = true;
     setup();
-    await screen.findByRole('button', { name: '新建项目' });
-    expect(screen.queryByRole('button', { name: '项目' })).toBeNull();
-    expect(screen.queryByRole('button', { name: '未归入项目' })).toBeNull();
-    expect(screen.queryByText('暂无未归入项目的会话')).toBeNull();
-    expect(screen.queryByText('将相关会话与资料整理到项目中。')).toBeNull();
+    const sidebar = screen.getByRole('navigation', { name: '会话历史' });
+    const history = within(sidebar);
+    await waitFor(() => expect(sidebar.querySelector('.sess-history-scroll:empty')).toBeTruthy());
+    expect(history.getByRole('link', { name: '新会话' })).toBeTruthy();
+    expect(history.queryByRole('button', { name: '新建项目' })).toBeNull();
+    expect(history.queryByRole('region', { name: '项目与会话' })).toBeNull();
+    expect(history.queryByRole('button', { name: '未归入项目' })).toBeNull();
+    expect(history.queryByText('暂无未归入项目的会话')).toBeNull();
   });
 
   it('starts a new conversation on the unified home from an existing session', async () => {
@@ -675,12 +686,15 @@ describe('unified application shell', () => {
     fireEvent.click(within(open()).getByRole('button', { name: '应用菜单' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: '设置' }));
     await screen.findByLabelText('设置草稿');
-    fireEvent.click(within(open()).getByRole('link', { name: '文件' }));
+    fireEvent.click(screen.getByRole('button', { name: '关闭设置' }));
     await waitFor(() => expect(router.state.location.search).toBe('?id=first'));
     expect((screen.getByLabelText('文件草稿') as HTMLInputElement).value).toBe('文件里的草稿');
     fireEvent.click(within(open()).getByRole('link', { name: '主页' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/session/one'));
     expect((screen.getByLabelText('会话草稿') as HTMLInputElement).value).toBe('会话里的草稿');
+    fireEvent.click(within(open()).getByRole('link', { name: '文件' }));
+    await waitFor(() => expect(router.state.location.search).toBe('?id=first'));
+    expect((screen.getByLabelText('文件草稿') as HTMLInputElement).value).toBe('文件里的草稿');
   });
 
   it('preserves home and conversation drafts while other applications are active', async () => {
@@ -937,6 +951,12 @@ describe('unified application shell', () => {
     expect(applicationForLocation({ pathname: '/files', search: '?section=templates' }).id).toBe(
       'files'
     );
+    expect(
+      applicationForLocation({ pathname: '/console', search: '?tid=acme' }, testRegistry).id
+    ).toBe('tenant.overview');
+    expect(
+      applicationForLocation({ pathname: '/console/users', search: '?tid=acme' }, testRegistry).id
+    ).toBe('tenant.organization');
     expect(
       applicationForLocation({ pathname: '/tenant/settings', search: '?section=appearance' }).id
     ).toBe(applicationForLocation({ pathname: '/settings', search: '' }).id);

@@ -26,7 +26,11 @@ import {
   type ServiceObservation,
   type SubmissionResolver
 } from '@keeco/agent-runtime';
-import { nativeCurrentRunContext, nativeSessionHistoryContext } from '@keeco/execution-plane';
+import {
+  nativeCurrentRunContext,
+  nativeSessionHistoryContext,
+  type NativeCapacityResolver
+} from '@keeco/execution-plane';
 import {
   InMemoryModelCatalogStore,
   ModelCatalogService,
@@ -314,7 +318,13 @@ describe('assembly-time model capacity (four-module separation D-1/C-1)', () => 
     const service = new ModelCatalogService(
       store,
       credentials,
-      new ProviderProbe({ store, credentials, fetchImpl: fetch }),
+      new ProviderProbe({
+        store,
+        credentials,
+        fetchImpl: async () => {
+          throw new Error('Capacity resolution must not contact a provider');
+        }
+      }),
       new TenantScopeModelAccessPolicy(store)
     );
     const provider = await service.createProvider(actor, {
@@ -420,10 +430,7 @@ describe('native history projection capacity bridge (four-module separation D-1/
     async validateHistory(): Promise<void> {}
   }
 
-  type CapacityInput = {
-    modelCatalogId: string;
-    principal: { tenantId: string; userId: string } | null;
-  };
+  type CapacityInput = Parameters<NativeCapacityResolver>[0];
 
   /**
    * A live 'running' run whose sealed binding pins the capacity test model —

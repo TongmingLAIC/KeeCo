@@ -1,13 +1,18 @@
+import { ContentLoadingIsolation } from '@keeco/components/basic/ContentLoadingBoundary';
+import { canRetainQueryData } from '@keeco/components/basic/QueryState';
+import { isOutageError, useServiceUnavailable } from '@keeco/shared/api/serviceAvailability';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { starmapConnectionHref } from '@keeco/plugins/starmap/client';
 import { Check, ChevronRight, MessageSquareText, Plus } from 'lucide-react';
-import { Button, Modal, ContentState, Tooltip, UnifiedSearchInput } from '@keeco/components/basic';
+import { Button, Modal, ContentState, UnifiedSearchInput } from '@keeco/components/basic';
 import type { AuthorizedModel } from '@keeco/shared/api';
 import { matchSetupProvider } from '@keeco/contracts/omniroute/match-setup-provider';
 import { setupProviders } from '@keeco/contracts/omniroute/setup-providers';
 import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
 import { resolveModelProviderLogo } from '@keeco/shared/brandLogos';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { reportedModelCapabilityLabels } from '@keeco/shared/composerModelCapabilities';
@@ -41,6 +46,7 @@ export function DefaultModelSetup({
   onReady,
   initialModelId,
   firstUse = false,
+  draft,
   inline = false,
   onConfigure
 }: {
@@ -50,9 +56,11 @@ export function DefaultModelSetup({
   onReady?: () => void;
   initialModelId?: string;
   firstUse?: boolean;
+  draft?: string;
 }) {
   useInterfaceLanguage();
   const { user } = useAuth();
+  const compact = useMobileForm();
   const scopeKey = authSubjectId(user);
   const defaults = useUserDefaultModel({ refetchOnMount: false, retryOnMount: false });
   // Only registered, authorized chat models can be saved as a default.
@@ -66,14 +74,16 @@ export function DefaultModelSetup({
   const usageNoteId = useId();
   const usageNote = interfaceCopy('设为默认前会验证模型，并产生少量用量。');
   const finish = onReady ?? onClose;
-  const rows = (models.data ?? []).map((model) => ({
+  const available = canRetainQueryData(models.error) ? models.data : undefined;
+  const rows = (available ?? []).map((model) => ({
     id: model.modelCatalogId || model.modelId,
     name: model.displayName || model.modelId,
     capabilities: reportedModelCapabilityLabels(model),
     source: modelSource(model),
     model
   }));
-  const effective = defaults.data?.available ? defaults.data.effectiveModelId : undefined;
+  const effective =
+    !defaults.isError && defaults.data?.available ? defaults.data.effectiveModelId : undefined;
   const currentId = defaults.data?.defaultModelId === 'auto' ? undefined : effective;
   const preferred = initialModelId ?? effective;
   const query = search.trim().toLowerCase();
@@ -85,7 +95,10 @@ export function DefaultModelSetup({
     )
     .sort((a, b) => Number(b.id === preferred) - Number(a.id === preferred));
   const readError = defaults.isError || models.isError;
-  const loading = !readError && (models.isPending || defaults.isPending);
+  const unavailable =
+    useServiceUnavailable() && (isOutageError(models.error) || isOutageError(defaults.error));
+  const loading =
+    (!readError && (models.isPending || defaults.isPending)) || (unavailable && !rows.length);
   const empty = !readError && !loading && rows.length === 0;
   const prior = defaults.data?.defaultModelId;
   const brokenDefault = !defaults.data?.available && prior && prior !== 'auto';
@@ -105,6 +118,7 @@ export function DefaultModelSetup({
         signedIn
         storageKey={storageKey}
         modelState="empty"
+        draft={draft}
         onDismiss={() => onClose?.()}
         onStart={() => {
           refresh();
@@ -144,19 +158,18 @@ export function DefaultModelSetup({
     <div className={inline ? 'default-model-picker default-model-inline' : 'default-model-picker'}>
       {((inline && rows.length > 0) || rows.length > 6 || search) && (
         <div className="default-model-toolbar">
-          {(rows.length > 6 || search) && (
-            <UnifiedSearchInput
-              className="default-model-search"
-              value={search}
-              onChange={setSearch}
-              placeholder={interfaceCopy('搜索模型或供应商')}
-            />
-          )}
+          <UnifiedSearchInput
+            type="search"
+            presentation={compact ? 'mobile' : 'default'}
+            className="default-model-search"
+            value={search}
+            onChange={setSearch}
+            placeholder={interfaceCopy('搜索模型或供应商')}
+          />
           {inline && rows.length > 0 && (
             <Button
+              mobileAction={compact ? 'secondary' : undefined}
               className="default-model-connect"
-              type="primary"
-              icon={<Plus size={16} />}
               disabled={blocked}
               onClick={onConfigure}
             >
@@ -165,7 +178,7 @@ export function DefaultModelSetup({
           )}
         </div>
       )}
-      {readError && (
+      {readError && !unavailable && (
         <StatusNotice as="div" tone="error" className="default-model-read-error" role="alert">
           <span>
             {models.isError
@@ -176,7 +189,10 @@ export function DefaultModelSetup({
             type="text"
             loading={models.isFetching || defaults.isFetching}
             disabled={blocked}
-            onClick={refresh}
+            onClick={() => {
+              if (models.isError) void models.refetch();
+              if (defaults.isError) void defaults.refetch();
+            }}
           >
             {interfaceCopy('重试')}
           </Button>
@@ -213,7 +229,7 @@ export function DefaultModelSetup({
           {empty && !brokenDefault && !onReady && !formBusy && (
             <Link
               className="default-model-alternative"
-              to="/settings/capabilities/plugins?plugin=%40keeco%2Fplugins%2Fenterprise-link"
+              to={starmapConnectionHref('enterprise')}
               onClick={onClose}
             >
               {interfaceCopy('连接企业资源')}
@@ -223,9 +239,13 @@ export function DefaultModelSetup({
       )}
       {!connecting &&
         (loading ? (
-          <div role="status">
-            <ContentState busy title={interfaceCopy('正在加载模型…')} />
-          </div>
+          <ContentLoadingIsolation>
+            <ContentState
+              busy
+              className="default-model-loading"
+              title={interfaceCopy('正在加载模型…')}
+            />
+          </ContentLoadingIsolation>
         ) : (
           <>
             {initialModelId &&
@@ -237,11 +257,9 @@ export function DefaultModelSetup({
               )}
             {rows.length > 0 && (
               <>
-                {!inline && (
-                  <p className="default-model-note" id={usageNoteId}>
-                    {usageNote}
-                  </p>
-                )}
+                <p className="default-model-note" id={usageNoteId}>
+                  {usageNote}
+                </p>
                 <ul className="default-model-list">
                   {visible.map(({ id, name, model, capabilities, source }) => {
                     const current = id === currentId;
@@ -279,33 +297,30 @@ export function DefaultModelSetup({
                         <div className="default-model-row-action">
                           {current && (
                             <span className="default-model-current">
-                              <Check size={14} aria-hidden />
+                              {!inline && <Check size={14} aria-hidden />}
                               {interfaceCopy('当前默认')}
                             </span>
                           )}
                           {(!current || onReady || inline) && (
-                            <Tooltip
-                              title={inline ? usageNote : undefined}
-                              trigger={['hover', 'focus']}
+                            <Button
+                              className="default-model-apply"
+                              mobileAction={
+                                compact ? (current ? 'secondary' : 'primary') : undefined
+                              }
+                              type={inline ? 'default' : 'text'}
+                              aria-label={
+                                current
+                                  ? interfaceCopy('重新验证')
+                                  : interfaceCopy('将 {{name}} 设为默认', { name })
+                              }
+                              aria-describedby={usageNoteId}
+                              loading={checking === id}
+                              disabled={blocked}
+                              onClick={() => void verifyAndSave(id)}
                             >
-                              <Button
-                                className="default-model-apply"
-                                type="text"
-                                aria-label={
-                                  current
-                                    ? interfaceCopy('重新验证')
-                                    : interfaceCopy('将 {{name}} 设为默认', { name })
-                                }
-                                aria-describedby={inline ? undefined : usageNoteId}
-                                aria-description={inline ? usageNote : undefined}
-                                loading={checking === id}
-                                disabled={blocked}
-                                onClick={() => void verifyAndSave(id)}
-                              >
-                                {interfaceCopy(current ? '重新验证' : '设为默认')}
-                                <ChevronRight size={14} aria-hidden />
-                              </Button>
-                            </Tooltip>
+                              {interfaceCopy(current ? '重新验证' : '设为默认')}
+                              {!inline && <ChevronRight size={14} aria-hidden />}
+                            </Button>
                           )}
                         </div>
                       </li>
@@ -333,22 +348,22 @@ export function DefaultModelSetup({
                 </Button>
               </div>
             )}
-            {!inline && (
-              <Button
-                type="text"
-                className="default-model-back"
-                icon={<Plus size={16} />}
-                disabled={blocked}
-                onClick={() => {
-                  setActionError('');
-                  setStep('connect');
-                }}
-              >
-                {interfaceCopy('连接模型服务')}
-              </Button>
-            )}
           </>
         ))}
+      {!inline && !connecting && (
+        <Button
+          type="text"
+          className="default-model-back"
+          icon={<Plus size={16} />}
+          disabled={blocked}
+          onClick={() => {
+            setActionError('');
+            setStep('connect');
+          }}
+        >
+          {interfaceCopy('连接模型服务')}
+        </Button>
+      )}
     </div>
   );
   if (inline) return content;

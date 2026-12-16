@@ -1,0 +1,46 @@
+.mobile-project-progress {
+  display: flex;
+  align-items: center;
+  font-weight: var(--keeco-weight-medium);
+  font-size: var(--keeco-mobile-label);
+  line-height: var(--keeco-leading-control);
+  margin-block-start: auto;
+  min-height: 26px;
+  gap: 9px;
+}
+.mobile-project-progress progress {
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  height: 5px;
+  border: 0;
+  border-radius: var(--keeco-radius-pill);
+  overflow: hidden;
+  background-color: color-mix(in srgb, var(--keeco-color-on-media) 35%, transparent);
+  accent-color: currentColor;
+}
+.mobile-project-progress progress::-webkit-progress-bar {
+  background: transparent;
+}
+.mobile-project-progress progress::-webkit-progress-value {
+  background: var(--keeco-color-on-media);
+  border-radius: var(--keeco-radius-pill);
+}
+.mobile-project-progress progress::-moz-progress-bar {
+  background: var(--keeco-color-on-media);
+}
+.mobile-project-progress > span {
+  flex: 1;
+  display: flex;
+  gap: 3px;
+}
+.mobile-project-progress i {
+  flex: 1;
+  height: 5px;
+  background: var(--keeco-color-on-media);
+  border-radius: var(--keeco-radius-pill);
+  opacity: 0.35;
+}
+.mobile-project-progress i[data-done] {
+  opacity: 1;
+}

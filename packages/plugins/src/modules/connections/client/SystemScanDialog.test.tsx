@@ -2,7 +2,11 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { SystemScanDialog } from './SystemScanDialog';
-import { deviceConnectionCard, serviceConnectionCard } from '@keeco/contracts';
+import {
+  deviceConnectionCard,
+  peerConnectionReference,
+  serviceConnectionCard
+} from '@keeco/contracts';
 const request = vi.hoisted(() => vi.fn());
 vi.mock('@keeco/shared/api/client', () => ({ apiRequest: request }));
 const encode = (value: unknown) =>
@@ -81,6 +85,85 @@ it('does not contact services for cancelled or unknown QR results', async () => 
   await screen.findByText('暂不支持此二维码');
   expect(request).not.toHaveBeenCalled();
 });
+it.each([
+  { camera: true, paired: false },
+  { camera: false, paired: false },
+  { camera: true, paired: true },
+  { camera: false, paired: true }
+])(
+  'waits for native capabilities before routing a remote device code (camera=$camera, paired=$paired)',
+  async ({ camera, paired }) => {
+    const service = {
+      id: '019a1234-0000-7000-8000-000000000104',
+      baseUrl: 'https://service.example',
+      instanceId: '019a1234-0000-7000-8000-000000000105'
+    };
+    const code = peerConnectionReference({
+      endpoint: service.baseUrl,
+      fingerprint: 'ab'.repeat(32),
+      secret: 'a'.repeat(43),
+      relay: {
+        invitationId: '019a1234-0000-7000-8000-000000000106',
+        deviceId: '019a1234-0000-7000-8000-000000000107',
+        ticket: 'b'.repeat(43)
+      }
+    });
+    const deviceId = '019a1234-0000-7000-8000-000000000108';
+    const pairingId = '019a1234-0000-7000-8000-000000000109';
+    request.mockImplementation(async (url: string) => {
+      if (url.endsWith('/status'))
+        return {
+          available: true,
+          clientOnly: true,
+          remoteAvailable: true,
+          pairs: paired
+            ? [
+                {
+                  id: pairingId,
+                  peerDeviceId: deviceId,
+                  fingerprint: 'ab'.repeat(32),
+                  state: 'paired',
+                  acknowledged: true,
+                  connectionMode: 'lan-only'
+                }
+              ]
+            : []
+        };
+      if (url.endsWith('/remote-services')) return { services: [service] };
+      if (url.endsWith('/remote-join')) return { pairingId };
+      if (url.endsWith('/preview'))
+        return {
+          label: '家里的电脑',
+          remote: true,
+          service,
+          deviceId,
+          fingerprint: 'ab'.repeat(32),
+          expiresAt: '2030-01-01T00:00:00Z'
+        };
+      throw new Error(url);
+    });
+    scan.mockResolvedValue({ status: 'scanned', value: code });
+    mount(camera);
+    if (!camera) paste(code);
+    await screen.findByText('家里的电脑');
+    expect(request.mock.calls.filter(([url]) => url.endsWith('/preview'))).toEqual([
+      [
+        '/api/v1/connectors/devices/lan/preview',
+        { method: 'POST', body: { code, connectionId: service.id } }
+      ]
+    ]);
+    expect(screen.queryByText('让对方连接')).toBeNull();
+    expect(request.mock.calls.some(([url]) => url.endsWith('/remote-join'))).toBe(false);
+    if (paired) {
+      fireEvent.click(screen.getByRole('button', { name: '恢复跨网络连接' }));
+      await screen.findByText('跨网络连接已恢复');
+      expect(request).toHaveBeenCalledWith('/api/v1/connectors/devices/lan/remote-join', {
+        method: 'POST',
+        body: { code, connectionId: service.id, ttlSeconds: 3600 }
+      });
+    } else expect(screen.getByRole('button', { name: '确认连接' })).toBeTruthy();
+  }
+);
 it('recognizes a public agent card without contacting it or granting access', async () => {
   const agentId = '019f5aa0-1234-7000-8000-123456789abd';
   const link = 'https://publisher.example/api/public/v1/agent-cards/' + agentId + '/card.json';

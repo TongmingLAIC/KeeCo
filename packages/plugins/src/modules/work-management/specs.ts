@@ -27,6 +27,7 @@ export const workManagementSpecs = [
     purpose: '确认智能体当前所在的会话及所属项目，不用你填写编号。',
     schema: z.strictObject({}),
     read: true,
+    parallelRead: true,
     guidance:
       'Resolve "当前会话/这个项目/我在哪里" from the trusted host, returning current session and project facts. Never infer location from old messages or an open browser page. current location conversation project context.'
   },
@@ -39,6 +40,7 @@ export const workManagementSpecs = [
       lifecycle: z.enum(['active', 'archived', 'all']).default('active')
     }),
     read: true,
+    parallelRead: true,
     guidance:
       'Search/list projects by name or description before choosing an existing project. Paginate with nextOffset. 项目 查找 搜索 列表 整理。'
   },
@@ -48,6 +50,7 @@ export const workManagementSpecs = [
     purpose: '查看项目名称、说明、状态和版本，修改前先核对项目。',
     schema: z.strictObject(project),
     read: true,
+    parallelRead: true,
     guidance:
       'Read an exact project and its revision before changing it. Does not read private files or conversation bodies. 项目 详情。'
   },
@@ -91,6 +94,7 @@ export const workManagementSpecs = [
     purpose: '列出项目关联的资料及版本，不直接读取资料正文。',
     schema: z.strictObject({ ...project, offset: page.offset, limit: page.limit }),
     read: true,
+    parallelRead: true,
     guidance:
       'List project references and their pinned versions. In a session belonging to that project, pass the selected materialId to session.resource.read for content. 项目 资料 目录。'
   },
@@ -120,6 +124,7 @@ export const workManagementSpecs = [
       lifecycle: z.enum(['open', 'archived', 'all']).default('open')
     }),
     read: true,
+    parallelRead: true,
     guidance:
       'Search/list conversations by title, project and lifecycle. For "之前/昨天的讨论在哪里" locate real sessions first. This is title search, not full-text history search; read messages next. Do not create a replacement for an ambiguous or missing target. 会话 对话 搜索 查找 历史 列表。'
   },
@@ -129,6 +134,7 @@ export const workManagementSpecs = [
     purpose: '查看指定会话的名称、归属、状态和你对它的操作权限。',
     schema: z.strictObject(session),
     read: true,
+    parallelRead: true,
     guidance:
       'Read exact conversation metadata, role, project and revision; does not send a message or take over execution. 会话 信息 详情。'
   },
@@ -151,6 +157,7 @@ export const workManagementSpecs = [
     purpose: '查看会话是否正在执行、有无排队任务或待处理问题，不凭最后一条回复猜测是否完成。',
     schema: z.strictObject(session),
     read: true,
+    parallelRead: true,
     guidance:
       'Use for "做到哪了/进度/还在运行吗/卡在哪里". Read current execution facts; idle or successful run alone does not prove the user goal is complete. Does not stop/resume. 会话 任务 进度 状态 等待 排队。'
   },
@@ -194,6 +201,7 @@ export const workManagementSpecs = [
   purpose: string;
   schema: z.ZodObject;
   read?: boolean;
+  parallelRead?: true;
   guidance: string;
 }[];
 
@@ -220,10 +228,18 @@ export function workManagementToolsFor(
     description: `${spec.purpose} ${spec.guidance} Capability authorization never grants resource access. Use returned IDs/revisions; never invent them.`,
     schema: spec.schema,
     sideEffect: 'read' in spec && spec.read ? 'none' : 'idempotent',
+    ...('parallelRead' in spec ? { parallelRead: spec.parallelRead } : {}),
     async run(input, run, signal, dispatch) {
       const owner = resolve();
       if (!owner || !dispatch?.callId) throw new Error('项目与会话管理暂不可用。');
-      return owner.execute(spec.id, spec.schema.parse(input), run, dispatch.callId, signal);
+      return owner.execute(
+        spec.id,
+        spec.schema.parse(input),
+        run,
+        dispatch.callId,
+        signal,
+        dispatch.declaredArguments
+      );
     }
   }));
 }

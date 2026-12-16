@@ -6,6 +6,7 @@ import { LocalizedTextInput } from '@keeco/components/advanced/LocalizedTextInpu
 import { i18n } from '@keeco/shared/i18n';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { AdaptiveFormPanel } from '@keeco/components/advanced/AdaptiveFormPanel';
+import { createPortal } from 'react-dom';
 import { Field, type FieldRenderProps } from '@flowgram.ai/free-layout-editor';
 import type {
   EnterpriseActionConfig,
@@ -59,6 +60,7 @@ interface FlowgramNodeFormProps {
 
 export interface FlowgramNodeRenderState {
   id: string;
+  inspectorTarget?: HTMLElement | null;
   i18n?: import('@keeco/contracts').AssetI18n | undefined;
   displayName?: import('@keeco/contracts').AssetText;
   readOnly: boolean;
@@ -85,6 +87,37 @@ export interface FlowgramNodeRenderState {
 }
 
 export const FlowgramNodeRenderContext = createContext<FlowgramNodeRenderState | null>(null);
+
+function NodeFormSurface({
+  target,
+  title,
+  icon,
+  onClose,
+  children
+}: {
+  target?: HTMLElement | null;
+  title: string;
+  icon?: ReactNode;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  if (!target)
+    return (
+      <AdaptiveFormPanel title={title} onClose={onClose}>
+        {children}
+      </AdaptiveFormPanel>
+    );
+  return createPortal(
+    <aside className="workflow-console-settings" aria-label={title}>
+      <header className="workflow-settings-heading">
+        {icon}
+        <h2>{title}</h2>
+      </header>
+      <div className="workflow-settings-scroll">{children}</div>
+    </aside>,
+    target
+  );
+}
 
 /**
  * FlowGram best-practice interaction: the compact node is the form summary,
@@ -119,6 +152,7 @@ export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormPr
     authorizationGroup
   } = nodeRender;
   const isAuthorizationGroup = Boolean(authorizationGroup);
+  const inspectorTarget = expanded ? null : nodeRender.inspectorTarget;
   const nodeTitle = isAuthorizationGroup
     ? '授权 SDK'
     : localizedAssetField(nodeRender, 'displayName', i18n.language).trim() || title;
@@ -360,9 +394,11 @@ export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormPr
         </StatusNotice>
       ) : null}
 
-      {!isAuthorizationGroup && expanded ? (
-        <AdaptiveFormPanel
-          title={interfaceCopy('{{v0}}节点配置', { v0: nodeTitle })}
+      {!isAuthorizationGroup && (expanded || inspectorTarget) ? (
+        <NodeFormSurface
+          target={inspectorTarget}
+          title={inspectorTarget ? title : interfaceCopy('{{v0}}节点配置', { v0: nodeTitle })}
+          icon={EffectiveIcon ? <EffectiveIcon size={20} aria-hidden /> : null}
           onClose={toggleExpand}
         >
           <div
@@ -383,13 +419,16 @@ export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormPr
               }: FieldRenderProps<import('@keeco/contracts').AssetText | undefined>) => (
                 <label className="agent-flow-node-name-field">
                   <span className="agent-flow-node-field-label">
-                    <span>{interfaceCopy('步骤名称')}</span>
+                    <span>
+                      {inspectorTarget ? interfaceCopy('节点名称') : interfaceCopy('步骤名称')}
+                    </span>
                   </span>
                   <Field<import('@keeco/contracts').AssetI18n | undefined>
                     name="i18n"
                     render={({ field: translationField }) => (
                       <LocalizedTextInput
                         field="displayName"
+                        translationLabel={inspectorTarget ? interfaceCopy('多语言名称') : undefined}
                         i18n={translationField.value}
                         onI18nChange={translationField.onChange}
                         label={interfaceCopy('步骤名称')}
@@ -417,7 +456,7 @@ export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormPr
               <NodeDataSettings kind={kind} nodeId={id} profile={profile} />
             )}
           </div>
-        </AdaptiveFormPanel>
+        </NodeFormSurface>
       ) : null}
 
       <footer className="agent-flow-node-meta">

@@ -10,10 +10,12 @@ export function ViewTabs<T extends string>({
   label,
   items,
   panelId,
+  activation = 'automatic',
   appearance = 'line'
 }: {
   id: string;
   panelId?: string;
+  activation?: 'automatic' | 'manual';
   appearance?: 'line' | 'segmented' | 'pills';
   value: T;
   onChange: (value: T) => void;
@@ -46,7 +48,7 @@ export function ViewTabs<T extends string>({
                   : (index + (event.key === 'ArrowRight' ? 1 : -1) + items.length) % items.length;
             const target = items[next];
             if (target) {
-              onChange(target.key);
+              if (activation === 'automatic') onChange(target.key);
               document.getElementById(`${id}-${target.key}-tab`)?.focus();
             }
           }

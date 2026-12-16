@@ -1,0 +1,33 @@
+{
+  "name": "@keeco/plugins",
+  "version": "0.1.0",
+  "private": true,
+  "description": "System One 决策",
+  "type": "module",
+  "main": "./dist/plugin.mjs",
+  "exports": {
+    "./system-one": {
+      "keeco-source": "./index.ts",
+      "import": "./dist/plugin.mjs"
+    },
+    "./system-one/mobile": {
+      "keeco-source": "./mobile.ts",
+      "import": "./dist/mobile.mjs"
+    },
+    "./system-one/package.json": "./package.json"
+  },
+  "files": ["keeco.yaml", "icon.svg", "dist/plugin.mjs", "dist/mobile.mjs"],
+  "peerDependencies": {
+    "@keeco/plugin-metadata": "0.1.0"
+  },
+  "keeco": {
+    "runtime": {
+      "schemaVersion": 1,
+      "bundle": {
+        "platforms": ["desktop", "mobile", "web"],
+        "patch": ["keeco.v1alpha1.generated.patch.json"],
+        "entry": "./system-one"
+      }
+    }
+  }
+}

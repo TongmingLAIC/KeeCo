@@ -5,7 +5,7 @@ Claude Code 不是普通 OpenAI-compatible 客户端。当前接入方式使用 
 你要记住两点：
 
 - Claude Code 使用 `{{PLATFORM_ORIGIN}}/api/gateway/anthropic`
-- API Key 仍然使用你在 Coding Agent 配置页创建的专用 Key
+- 在个人中心创建 API Key 并选择需要调用的模型
 
 ## 适合的使用场景
 
@@ -45,7 +45,7 @@ Claude Code 会读取 Anthropic 相关环境变量。把平台 Key 同时写入 
 macOS / Linux：
 
 ```bash
-export KEECO_MAAS_API_KEY="<your-coding-agent-api-key>"
+export KEECO_MAAS_API_KEY="<your-api-key>"
 export ANTHROPIC_API_KEY="$KEECO_MAAS_API_KEY"
 export ANTHROPIC_AUTH_TOKEN="$KEECO_MAAS_API_KEY"
 export ANTHROPIC_BASE_URL="{{PLATFORM_ORIGIN}}/api/gateway/anthropic"
@@ -58,7 +58,7 @@ export ANTHROPIC_DEFAULT_OPUS_MODEL="<authorized-model-id>"
 Windows PowerShell：
 
 ```powershell
-$env:KEECO_MAAS_API_KEY="<your-coding-agent-api-key>"
+$env:KEECO_MAAS_API_KEY="<your-api-key>"
 $env:ANTHROPIC_API_KEY=$env:KEECO_MAAS_API_KEY
 $env:ANTHROPIC_AUTH_TOKEN=$env:KEECO_MAAS_API_KEY
 $env:ANTHROPIC_BASE_URL="{{PLATFORM_ORIGIN}}/api/gateway/anthropic"
@@ -74,7 +74,7 @@ $env:ANTHROPIC_DEFAULT_OPUS_MODEL="<authorized-model-id>"
 
 ```bash
 mkdir -p ~/.config/tongming
-printf '%s\n' 'export KEECO_MAAS_API_KEY="<your-coding-agent-api-key>"' > ~/.config/tongming/claude-code.env
+printf '%s\n' 'export KEECO_MAAS_API_KEY="<your-api-key>"' > ~/.config/tongming/claude-code.env
 printf '%s\n' 'export ANTHROPIC_API_KEY="$KEECO_MAAS_API_KEY"' >> ~/.config/tongming/claude-code.env
 printf '%s\n' 'export ANTHROPIC_AUTH_TOKEN="$KEECO_MAAS_API_KEY"' >> ~/.config/tongming/claude-code.env
 chmod 600 ~/.config/tongming/claude-code.env
@@ -176,7 +176,7 @@ CI 应使用独立 Key，并通过密钥管理系统注入环境变量。不要�
 
 ### `API Error: 401 missing/invalid gateway credential`
 
-通常是 Key 没有进入 Claude Code 进程、复制了普通 MaaS Key、Key 已删除，或旧 Base URL 把测试 Key 发到了另一套环境。检查当前 shell 和 `~/.claude/settings.json`，并重新从 [**个人中心 → API Keys**](/profile/api-keys)创建 Coding Agent 专用 Key。
+通常是 Key 没有进入 Claude Code 进程、模型未授权、Key 已撤销，或旧 Base URL 把测试 Key 发到了另一套环境。检查当前 shell 和 `~/.claude/settings.json`，并从 [**个人中心 → API Keys**](/profile/api-keys)核对模型授权，重新复制密钥。
 
 ### `API Error: 403 model not authorized`
 

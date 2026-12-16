@@ -62,6 +62,7 @@ spec:
 
       operation: calendar.list
       availability: host
+      effect: none
       input:
         $ref: schemas/operations.json#/$defs/calendar.list
       permissions:
@@ -78,9 +79,78 @@ spec:
 
       operation: calendar.create
       availability: host
+      effect: external-unknown
       input:
         $ref: schemas/operations.json#/$defs/calendar.create
       permissions:
         device:
           resourceType: device
           action: calendar.create
+    calendar.read:
+      kind: application
+      entry: keeco-system-calendar
+      version: 1.0.0
+      title: 读取日程
+
+      description: 分页读取设备系统日历里指定时间段的日程，包括所属日历、地点和备注。每次读取都由你在设备上确认。
+
+      operation: calendar.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/calendar.read
+      permissions:
+        device:
+          resourceType: device
+          action: calendar.read
+    calendars.read:
+      kind: application
+      entry: keeco-system-calendar
+      version: 1.0.0
+      title: 查看日历列表
+
+      description: 列出设备上的各个日历和所属账户。每次读取都由你在设备上确认。
+
+      operation: calendars.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/calendars.read
+      permissions:
+        device:
+          resourceType: device
+          action: calendars.read
+    event.create:
+      kind: application
+      entry: keeco-system-calendar
+      version: 1.0.0
+      title: 直接新建日程
+
+      description: 不打开系统编辑器，直接在默认日历里新建一条日程，由你在设备上确认。
+
+      operation: event.create
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/event.create
+      permissions:
+        device:
+          resourceType: device
+          action: event.create
+    event.delete:
+      kind: application
+      entry: keeco-system-calendar
+      version: 1.0.0
+      title: 删除日程
+
+      description: 删除系统日历里的一条日程。确认框里会显示要删的是哪一条。
+
+      operation: event.delete
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/event.delete
+      permissions:
+        device:
+          resourceType: device
+          action: event.delete

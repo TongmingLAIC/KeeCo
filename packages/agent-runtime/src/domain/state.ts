@@ -28,9 +28,11 @@ export interface ChildBudgetReservation {
   deadlineAt: number | null;
 }
 
-export function runDeadlineAt(
-  run: Pick<RunRecord, 'budget' | 'createdAt' | 'input'>
-): number | null {
+type DeadlineRun = Pick<RunRecord, 'budget' | 'createdAt'> & {
+  input: { sessionContext?: { budgetDeadlineAt?: number | null } };
+};
+
+export function runDeadlineAt(run: DeadlineRun): number | null {
   const relative =
     run.budget.runDeadlineMs === null
       ? Infinity
@@ -40,10 +42,7 @@ export function runDeadlineAt(
   return Number.isFinite(deadline) ? deadline : null;
 }
 
-export function runDeadlineExceeded(
-  run: Pick<RunRecord, 'budget' | 'createdAt' | 'input'>,
-  now: Date
-): boolean {
+export function runDeadlineExceeded(run: DeadlineRun, now: Date): boolean {
   const deadline = runDeadlineAt(run);
   return deadline !== null && now.getTime() >= deadline;
 }

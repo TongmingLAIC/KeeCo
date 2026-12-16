@@ -9,6 +9,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
+import java.io.Closeable
+import java.io.InputStream
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -45,13 +47,14 @@ import javax.security.auth.x500.X500Principal
 /** OS-only transport for the trusted plugin core. Never reachable from the WebView bridge. */
 internal class TrustedPeerTls(
     private val appContext: android.content.Context? = null,
+    private val relaySockets: TrustedSocket? = null,
     private val failureObserver: ((Exception) -> Unit)? = null
 ) : AutoCloseable {
     private class Refusal(val code: String, val status: Int = 403) : Exception(code)
     private val ids = AtomicLong(0)
     private val workers = ThreadPoolExecutor(4, 4, 30, TimeUnit.SECONDS, ArrayBlockingQueue(16))
     private val events = ArrayBlockingQueue<JSONObject>(64)
-    private val sockets = ConcurrentHashMap<Long, Socket>()
+    private val sockets = ConcurrentHashMap<Long, Closeable>()
     private val listeners = ConcurrentHashMap<Long, SSLServerSocket>()
     private val replies = ConcurrentHashMap<Long, CompletableFuture<JSONObject>>()
     private val incomingOwners = ConcurrentHashMap<Long, Long>()
@@ -67,22 +70,20 @@ internal class TrustedPeerTls(
             if (Build.VERSION.SDK_INT < 29 || (closed && operation != "close")) throw Refusal("peer_transport_unavailable", 503)
             val input = JSONObject(raw)
             val value: Any = when (operation) {
-                "capabilities" -> JSONObject().put("relayTls", false)
+                "capabilities" -> JSONObject().put("relayTls", relaySockets != null)
                 "addresses" -> addresses()
                 "certificate-create" -> createCertificate(input.getString("deviceId"))
                 "certificate-read" -> certificateView(readCertificate(input.getString("certificate"), input.optLong("now", System.currentTimeMillis())))
                 "listen" -> listen(input)
                 "request" -> request(input)
+                "request-channel" -> request(input, viaRelay = true)
                 "poll" -> JSONArray().also { result -> repeat(16) { events.poll()?.let { result.put(it) } } }
                 "respond" -> { replies.remove(input.getLong("id"))?.complete(input); true }
                 "cancel" -> { sockets.remove(input.getLong("id"))?.close(); true }
                 "stop" -> { stop(input.getLong("id")); true }
                 "discovery-start" -> discoveryStart(input)
                 "discovery-stop" -> { discoveryStop(input.optLong("scanId")); true }
-                // TLS over a relay channel: native SSLEngine-over-job arrives with the
-                // relay data path; until then these refuse explicitly instead of
-                // silently degrading.
-                "request-channel", "accept-channel" -> throw Refusal("peer_transport_unavailable", 503)
+                "accept-channel" -> throw Refusal("peer_transport_unavailable", 503)
                 "close" -> { close(); true }
                 else -> throw Refusal("peer_request_invalid", 400)
             }
@@ -218,7 +219,7 @@ internal class TrustedPeerTls(
     private fun emit(event: JSONObject) {
         if (!closed && !events.offer(event)) throw Refusal("peer_rate_limited", 429)
     }
-    private fun request(input: JSONObject): Long {
+    private fun request(input: JSONObject, viaRelay: Boolean = false): Long {
         if (sockets.size >= 16) throw Refusal("peer_rate_limited", 429)
         val endpoint = URI(input.getString("endpoint"))
         if (endpoint.scheme != "https" || endpoint.port !in 1..65535 || endpoint.rawUserInfo != null || !endpoint.rawPath.isNullOrEmpty() || endpoint.rawQuery != null || endpoint.rawFragment != null) throw Refusal("peer_endpoint_invalid", 400)
@@ -236,33 +237,59 @@ internal class TrustedPeerTls(
             if (!Regex("[a-f0-9]{64}").matches(pin)) throw Refusal("peer_certificate_required", 400)
             pin
         }
-        val socket = context(input, expected).socketFactory.createSocket() as SSLSocket
+        val token = input.optString("token", "")
+        if (token.isNotEmpty() && !Regex("[A-Za-z0-9_-]{43}").matches(token)) throw Refusal("peer_request_invalid", 400)
+        val headers = "POST $path HTTP/1.1\r\nHost: ${endpoint.host}:${endpoint.port}\r\nContent-Type: application/json\r\nContent-Length: ${payload.size}\r\nConnection: close\r\n" + (if (token.isEmpty()) "" else "Authorization: Bearer $token\r\n") + "\r\n"
+        val request = headers.toByteArray(Charsets.US_ASCII) + payload
+        val limit = minOf(input.optInt("responseLimit", 65536), if (path.startsWith("/v1/sessions/")) 196608 else 65536)
+        val context = context(input, expected)
+        if (viaRelay) {
+            val socketId = input.getLong("socketId")
+            if (socketId !in 1L..Int.MAX_VALUE.toLong()) throw Refusal("peer_request_invalid", 400)
+            val relay = relaySockets?.claimRelay(socketId.toInt()) ?: throw Refusal("peer_transport_unavailable", 503)
+            return submit(relay) {
+                val stream = PeerRelayTlsStream(context.createSSLEngine(), relay)
+                val session = stream.handshake()
+                if (fingerprint(session.peerCertificates.single() as X509Certificate) != expected)
+                    throw Refusal("peer_certificate_mismatch")
+                stream.write(request)
+                response(stream, limit)
+            }
+        }
+        val socket = context.socketFactory.createSocket() as SSLSocket
+        return submit(socket) {
+            socket.soTimeout = 5000; socket.enabledProtocols = arrayOf("TLSv1.3")
+            if (input.has("localAddress")) socket.bind(InetSocketAddress(ip(input.getString("localAddress")), 0))
+            socket.connect(InetSocketAddress(remote, endpoint.port), 5000); socket.startHandshake()
+            if (socket.session.protocol != "TLSv1.3") throw Refusal("peer_certificate_invalid")
+            socket.outputStream.write(request); socket.outputStream.flush()
+            response(socket.inputStream, limit)
+        }
+    }
+
+    private fun response(input: InputStream, limit: Int): Any {
+        val stream = BufferedInputStream(input)
+        val status = line(stream).split(' ').getOrNull(1)?.toIntOrNull() ?: throw Refusal("peer_response_invalid", 502)
+        val responseHeaders = headers(stream)
+        if (responseHeaders["content-type"]?.startsWith("application/json") != true) throw Refusal("peer_response_invalid", 502)
+        val bytes = body(stream, responseHeaders, limit)
+        val value = org.json.JSONTokener(bytes.toString(Charsets.UTF_8)).nextValue()
+        if (status != 200) {
+            val code = (value as? JSONObject)?.optJSONObject("error")?.optString("code")
+            throw Refusal(if (code != null && Regex("peer_[a-z_]{1,60}").matches(code)) code else "peer_remote_rejected", status)
+        }
+        return value
+    }
+
+    private fun submit(socket: Closeable, exchange: () -> Any): Long {
         val id = ids.incrementAndGet(); sockets[id] = socket
         try { workers.execute {
             try {
-                socket.use {
-                    socket.soTimeout = 5000; socket.enabledProtocols = arrayOf("TLSv1.3")
-                    if (input.has("localAddress")) socket.bind(InetSocketAddress(ip(input.getString("localAddress")), 0))
-                    socket.connect(InetSocketAddress(remote, endpoint.port), 5000); socket.startHandshake()
-                    if (socket.session.protocol != "TLSv1.3") throw Refusal("peer_certificate_invalid")
-                    val token = input.optString("token", "")
-                    if (token.isNotEmpty() && !Regex("[A-Za-z0-9_-]{43}").matches(token)) throw Refusal("peer_request_invalid", 400)
-                    val headers = "POST $path HTTP/1.1\r\nHost: ${endpoint.host}:${endpoint.port}\r\nContent-Type: application/json\r\nContent-Length: ${payload.size}\r\nConnection: close\r\n" + (if (token.isEmpty()) "" else "Authorization: Bearer $token\r\n") + "\r\n"
-                    socket.outputStream.write(headers.toByteArray(Charsets.US_ASCII)); socket.outputStream.write(payload); socket.outputStream.flush()
-                    val stream = BufferedInputStream(socket.inputStream)
-                    val status = line(stream).split(' ').getOrNull(1)?.toIntOrNull() ?: throw Refusal("peer_response_invalid", 502)
-                    val responseHeaders = headers(stream)
-                    if (responseHeaders["content-type"]?.startsWith("application/json") != true) throw Refusal("peer_response_invalid", 502)
-                    val limit = minOf(input.optInt("responseLimit", 65536), if (path.startsWith("/v1/sessions/")) 196608 else 65536)
-                    val bytes = body(stream, responseHeaders, limit)
-                    val value = org.json.JSONTokener(bytes.toString(Charsets.UTF_8)).nextValue()
-                    if (status != 200) {
-                        val code = (value as? JSONObject)?.optJSONObject("error")?.optString("code")
-                        throw Refusal(if (code != null && Regex("peer_[a-z_]{1,60}").matches(code)) code else "peer_remote_rejected", status)
-                    }
-                    emit(JSONObject().put("kind", "result").put("id", id).put("value", value))
-                }
+                if (!sockets.containsKey(id)) return@execute
+                val value = exchange()
+                if (sockets.containsKey(id)) emit(JSONObject().put("kind", "result").put("id", id).put("value", value))
             } catch (error: Exception) {
+                if (!sockets.containsKey(id)) return@execute
                 failureObserver?.invoke(error)
                 val failure = error as? Refusal
                 emit(JSONObject().put("kind", "error").put("id", id).put("code", failure?.code ?: "peer_tls_connection_failed").put("status", failure?.status ?: 503))

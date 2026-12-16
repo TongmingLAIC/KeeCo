@@ -2,41 +2,66 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { Result } from 'antd';
 import { Button } from './Controls';
 import { RefreshCw } from 'lucide-react';
-import { useEffect } from 'react';
-import { useRouteError } from 'react-router-dom';
+import { useEffect, useLayoutEffect, useState } from 'react';
+import { Outlet, useLocation, useRouteError } from 'react-router-dom';
 import { reportFrontendError } from '../../shared/telemetry/rum';
 import { isModuleLoadError } from './moduleLoadError';
 
 const CHUNK_RELOAD_KEY = 'tlaic.chunk-reload-attempted';
 
+// Inside the startup Suspense boundary, this commits only after the route renders.
+export function RouteRecoveryOutlet() {
+  useEffect(() => {
+    try {
+      window.sessionStorage.removeItem(CHUNK_RELOAD_KEY);
+    } catch {
+      // Automatic recovery is disabled when the browser blocks storage.
+    }
+  }, []);
+  return <Outlet />;
+}
+
 export function RouteErrorBoundary() {
   useInterfaceLanguage();
   const error = useRouteError();
-  const isChunkError = isDynamicImportError(error);
+  const { pathname, search } = useLocation();
+  const [reloading, setReloading] = useState(false);
 
   useEffect(() => {
     reportFrontendError(error, 'route_boundary');
   }, [error]);
 
-  useEffect(() => {
-    if (!isChunkError || typeof window === 'undefined') return;
-    const currentMarker = `${window.location.pathname}:${window.location.search}`;
-    const previousMarker = window.sessionStorage.getItem(CHUNK_RELOAD_KEY);
-    if (previousMarker === currentMarker) return;
-    window.sessionStorage.setItem(CHUNK_RELOAD_KEY, currentMarker);
-    const timer = window.setTimeout(() => window.location.reload(), 800);
+  useLayoutEffect(() => {
+    setReloading(false);
+    if (!isDynamicImportError(error)) return;
+    const marker = `${pathname}:${search}`;
+    try {
+      if (window.sessionStorage.getItem(CHUNK_RELOAD_KEY) === marker) return;
+    } catch {
+      return;
+    }
+    setReloading(true);
+    const timer = window.setTimeout(() => {
+      try {
+        window.sessionStorage.setItem(CHUNK_RELOAD_KEY, marker);
+      } catch {
+        setReloading(false);
+        return;
+      }
+      window.location.reload();
+    }, 800);
     return () => window.clearTimeout(timer);
-  }, [isChunkError]);
+  }, [error, pathname, search]);
 
-  const title = isChunkError ? interfaceCopy('页面版本已更新') : interfaceCopy('页面加载失败');
-  const subTitle = isChunkError
+  const title = reloading ? interfaceCopy('页面版本已更新') : interfaceCopy('页面加载失败');
+  const subTitle = reloading
     ? interfaceCopy('正在重新加载最新版本。如果页面没有自动恢复，请手动刷新。')
     : interfaceCopy('请刷新页面后重试，或联系管理员查看服务状态。');
 
   return (
     <div style={{ display: 'grid', minHeight: '100vh', placeItems: 'center', padding: 24 }}>
       <Result
-        status={isChunkError ? 'info' : 'error'}
+        status={reloading ? 'info' : 'error'}
         title={title}
         subTitle={subTitle}
         extra={

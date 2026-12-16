@@ -1,0 +1,93 @@
+.tenant-models-page .tm-table-action-group.tenant-model-row-actions {
+  flex-wrap: nowrap;
+  max-width: none;
+}
+
+.tenant-models-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-5);
+  min-width: 0;
+}
+.tenant-models-body > .keeco-page-header {
+  margin-bottom: 0;
+}
+
+.tenant-models-filter-provider {
+  width: calc(var(--keeco-space-12) * 3 + var(--keeco-space-4));
+}
+.tenant-models-filter-source {
+  width: calc(var(--keeco-space-12) * 2 + var(--keeco-space-5));
+}
+.keeco-list-toolbar-sheet .tenant-models-filter {
+  width: 100%;
+}
+
+.model-row-facts,
+.model-price-unit-toggle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-1) var(--keeco-space-3);
+  min-width: 0;
+}
+
+.model-row-facts {
+  flex-direction: column;
+  align-items: flex-start;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  overflow-wrap: anywhere;
+}
+
+.model-nowrap,
+.model-price-row > :last-child {
+  white-space: nowrap;
+}
+
+@container admin-content (max-width: 767px) {
+  .tenant-models-filter-provider {
+    width: calc(var(--keeco-space-12) * 3 - var(--keeco-space-3));
+  }
+  .tenant-models-filter-source {
+    width: calc(var(--keeco-space-12) * 2 + var(--keeco-space-2));
+  }
+}
+
+.tenant-models-page .model-display-title > svg {
+  color: var(--keeco-color-primary);
+}
+.tenant-models-page .model-display-title {
+  font-weight: var(--keeco-weight-medium);
+  gap: var(--keeco-space-3);
+}
+.tenant-models-page .model-identifiers {
+  padding-inline-start: calc(var(--keeco-space-6) + var(--keeco-space-1));
+}
+.tenant-models-page .model-display-cell {
+  align-content: center;
+  min-height: calc(var(--keeco-space-12) + var(--keeco-space-4));
+}
+
+@container admin-content (min-width:768px) {
+  .tenant-models-page .model-price-cell {
+    gap: 0;
+  }
+  .tenant-models-page .model-price-row {
+    line-height: var(--keeco-leading-label);
+  }
+}
+
+@container admin-content (min-width: 768px) and (max-width: 1080px) {
+  .tenant-models-page .tenant-model-row-actions button[aria-label] {
+    white-space: nowrap;
+  }
+}
+@media (min-width: 768px) and (max-height: 800px) {
+  .tenant-models-page .model-display-cell {
+    min-height: var(--keeco-space-12);
+  }
+  .tenant-models-page .model-price-cell button[aria-label] {
+    min-height: var(--keeco-space-6);
+  }
+}

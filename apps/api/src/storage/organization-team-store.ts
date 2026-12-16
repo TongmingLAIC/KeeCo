@@ -187,7 +187,7 @@ export class SqlOrganizationTeams implements OrganizationTeamStore<StorageTransa
         await tx.query(
           `INSERT INTO teams(id,tenant_id,name,description,created_by,created_at,updated_at,parent_team_id,status,deleted,
            monthly_token_limit,monthly_cost_limit,member_monthly_token_limit,member_monthly_cost_limit)
-           VALUES (?,?,?,'',?,?,?,?,'active',0,0,?,0,?)`,
+           VALUES (?,?,?,'',?,?,?,?,'active',FALSE,0,?,0,?)`,
           [a!, b!, c!, d!, now, now, e ?? null, formatPicos(0n), formatPicos(0n)]
         );
         return [];
@@ -223,7 +223,7 @@ export class SqlOrganizationTeams implements OrganizationTeamStore<StorageTransa
           [a!, a!]
         );
       case 'deleteTeam':
-        await tx.query('UPDATE teams SET deleted=1,updated_at=? WHERE id=? AND tenant_id=?', [
+        await tx.query('UPDATE teams SET deleted=TRUE,updated_at=? WHERE id=? AND tenant_id=?', [
           now,
           a!,
           b!

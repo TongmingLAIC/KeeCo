@@ -6,7 +6,7 @@ import type { FrameHub } from '@keeco/interaction-view';
 import { startComputerFrames } from '../../apps/api/src/interaction-computer-frames.js';
 
 afterEach(() => vi.useRealTimers());
-function setup() {
+function setup(viewers = 1, nativePreview = false) {
   const resourceId = newEntityId(),
     owner = newEntityId(),
     attachmentId = newEntityId(),
@@ -22,7 +22,12 @@ function setup() {
     byteSize: 100,
     transform: { transformRevision: 1 }
   }));
-  const provider = { activeResourceIds: () => [resourceId], captureLive } as unknown as CuaProvider;
+  const clear = vi.fn();
+  const provider = {
+    nativePreview,
+    activeResourceIds: () => [resourceId],
+    captureLive
+  } as unknown as CuaProvider;
   const store = {
     getResource: async () => ({
       id: resourceId,
@@ -46,7 +51,7 @@ function setup() {
   const stop = startComputerFrames({
     store,
     provider,
-    hub: { ingest } as unknown as FrameHub,
+    hub: { ingest, ring: () => ({ clear }), viewerCount: () => viewers } as unknown as FrameHub,
     attachments: { remove } as unknown as OwnedAttachmentPort,
     authorize: async () => allowed,
     onError: () => {
@@ -55,6 +60,7 @@ function setup() {
   });
   return {
     ingest,
+    clear,
     remove,
     stop,
     attachmentId,
@@ -67,6 +73,34 @@ function setup() {
 }
 
 describe('native live frame lifetime', () => {
+  it('forwards native JPEG previews only in memory and clears the ring at shutdown', async () => {
+    vi.useFakeTimers();
+    const fixture = setup(1, true);
+    const pixels = new Uint8Array([0xff, 0xd8, 0xff]);
+    const capture = fixture.captureLive.getMockImplementation()!;
+    fixture.captureLive.mockImplementation(async () => ({
+      ...(await capture()),
+      mimeType: 'image/jpeg',
+      pixels
+    }));
+    await vi.advanceTimersByTimeAsync(250);
+    await fixture.stop();
+    expect(fixture.ingest).toHaveBeenCalledTimes(2);
+    expect(fixture.ingest).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ mimeType: 'image/jpeg' }),
+      pixels
+    );
+    expect(fixture.clear).toHaveBeenCalledOnce();
+    expect(fixture.remove).not.toHaveBeenCalled();
+  });
+  it('does not capture windows without an active viewer', async () => {
+    vi.useFakeTimers();
+    const fixture = setup(0);
+    await vi.advanceTimersByTimeAsync(3000);
+    await fixture.stop();
+    expect(fixture.captureLive).not.toHaveBeenCalled();
+  });
   it('keeps deduplicated identical attachments readable after more than the retention window', async () => {
     vi.useFakeTimers();
     const fixture = setup();

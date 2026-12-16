@@ -1,5 +1,6 @@
 import { createContext, useContext, useMemo } from 'react';
 import { apiCommand, apiGet } from '@keeco/shared/api';
+export type TodoItemFailure = (id: string, error: unknown, read?: boolean) => Promise<void>;
 const Context = createContext({ get: apiGet, command: apiCommand, remote: false });
 export function TodoApiProvider({
   connectionId,

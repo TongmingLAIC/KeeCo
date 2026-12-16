@@ -9,6 +9,8 @@ export function ContentState({
   description,
   actions,
   busy = false,
+  loadingSize = 32,
+  showBusyTitle = false,
   tone = 'neutral',
   layout = 'section',
   icon,
@@ -19,22 +21,27 @@ export function ContentState({
   description?: ReactNode;
   actions?: ReactNode;
   busy?: boolean;
+  loadingSize?: 20 | 32 | 40;
+  showBusyTitle?: boolean;
   tone?: 'neutral' | 'error' | 'warning';
   /** Fill and center within the owning page or content pane. */
   layout?: 'section' | 'fill';
   icon?: ReactNode;
 }) {
   useContentLoading(busy);
+  const markOnly = busy && !showBusyTitle && !description && !actions && typeof title === 'string';
   return (
     <section
+      aria-label={markOnly ? title : undefined}
       {...props}
+      data-mark-only={markOnly || undefined}
       className={`content-state content-state--${layout} content-state--${tone}${busy ? ' content-state--busy' : ''}${className ? ` ${className}` : ''}`}
       role={tone !== 'neutral' ? 'alert' : busy ? 'status' : undefined}
       aria-busy={busy || undefined}
     >
       <div className="content-state-symbol" aria-hidden>
         {busy ? (
-          <StateIcon tone="loading" size={32} />
+          <StateIcon tone="loading" size={loadingSize} />
         ) : (
           (icon ?? <StateIcon tone={tone} size={32} />)
         )}

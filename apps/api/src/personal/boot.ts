@@ -9,6 +9,7 @@ import {
   resolveSessionConnectors
 } from '@keeco/execution-plane';
 import { pluginKeyEnabled } from '@keeco/plugins/composition';
+import { monitorPackage } from '@keeco/plugins/monitor';
 import { KnowledgeSubscriptionPlans } from '@keeco/plugins/knowledge-subscription/host/plans';
 import { CommunityError } from '@keeco/plugins/linkee-community';
 import { BundleSession } from '../bundle-session.js';
@@ -573,6 +574,8 @@ export async function composeBoot(d: Entry) {
           // database is bound long before the first submission can occur).
           identityDirectory ??= await openSqliteIdentityStore(later.database);
           localBindingAuthority = createPersonalLocalSubmissionResolver({
+            sessionGuidanceVersion: options.sessionGuidanceVersion,
+            sessionContinuityVersion: options.sessionContinuityVersion,
             components: localPluginComponents({
               owner: memoizedOwner,
               authority: builtinComponentAuthority,
@@ -834,6 +837,7 @@ export async function composeBoot(d: Entry) {
     },
     linkeePlugin,
     starmapPlugin,
+    monitorPanel: localHostPlugin(monitorPackage),
     resolveCommunity,
     knowledgePlugin,
     kleinPlugin,

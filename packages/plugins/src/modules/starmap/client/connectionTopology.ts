@@ -1,4 +1,5 @@
 import type {
+  StarmapAgentDirectory,
   PeerConnectionsStatus,
   PeerConnectionView,
   ProtocolAgentSummary
@@ -30,12 +31,42 @@ export interface TopologyAgentGroup {
   members: readonly TopologyAgentMember[];
 }
 
+const linkStates = {
+  pending: { status: '等待本机确认', tone: 'warning' },
+  waiting: { status: '等待对方确认', tone: 'neutral' },
+  receipt: { status: '等待配对结果', tone: 'progress' },
+  revoking: { status: '撤销待确认', tone: 'warning' },
+  negotiating: { status: '等待对端', tone: 'warning' },
+  stopped: { status: '跨网已停止', tone: 'neutral' },
+  expired: { status: '跨网许可已过期', tone: 'warning' },
+  connecting: { status: '连接中', tone: 'progress' },
+  probing: { status: '检测中', tone: 'progress' },
+  retrying: { status: '正在重连', tone: 'progress' },
+  connected: { status: '最近可达', tone: 'success' },
+  unprobed: { status: '未探测', tone: 'neutral' },
+  blocked: { status: '连接受阻', tone: 'danger' },
+  unavailable: { status: '连接失败', tone: 'danger' },
+  authorizing: { status: '连接未完成', tone: 'neutral' },
+  authorized: { status: '已授权', tone: 'neutral' },
+  service: { status: '已连接', tone: 'success' },
+  paused: { status: '已停止', tone: 'neutral' },
+  offline: { status: '暂不可用', tone: 'warning' }
+} as const;
+
+export type TopologyPhase = keyof typeof linkStates;
+export type TopologyTone = (typeof linkStates)[TopologyPhase]['tone'];
+
+function linkState(phase: TopologyPhase) {
+  return { phase, ...linkStates[phase] };
+}
+
 interface TopologyLink {
   id: string;
   source: string;
   target: string;
   status: string;
-  tone: 'success' | 'warning' | 'neutral';
+  tone: TopologyTone;
+  phase?: TopologyPhase;
   medium: string;
   protocol: string;
   observedAt?: string;
@@ -47,7 +78,7 @@ export type TopologyEdge = TopologyLink &
     | { kind: 'peer'; pair: PeerConnectionView }
     | { kind: 'agent-client' }
     | { kind: 'agent'; registration: ProtocolAgentSummary }
-    | { kind: 'group' | 'member' }
+    | { kind: 'group' | 'member' | 'candidate' }
   );
 
 export type TopologySelection = { kind: 'node' | 'edge'; id: string };
@@ -65,7 +96,8 @@ export const topologyRoles = {
   hosted: '本机组件',
   registered: '接入智能体',
   group: '实体所属群',
-  member: '群成员'
+  member: '群成员',
+  candidate: '未分组智能体'
 };
 
 export const topologyNodeKinds = {
@@ -87,6 +119,8 @@ export function topologyRelationship(edge: TopologyEdge) {
       return '本机承载';
     case 'agent':
       return edge.registration.protocol === 'ACP' ? 'ACP 接入' : 'A2A 接入';
+    case 'candidate':
+      return '企业智能体';
     case 'group':
       return '包含智能体群';
     case 'member':
@@ -104,21 +138,29 @@ export function activePeerPair(pair: PeerConnectionView) {
   return pair.state === 'paired' && pair.acknowledged && !pair.revocationPending;
 }
 
-function peerStatus(pair: PeerConnectionView): Pick<TopologyLink, 'status' | 'tone'> {
-  if (pair.revocationPending) return { status: '撤销待确认', tone: 'warning' };
-  if (!activePeerPair(pair)) return { status: '等待确认', tone: 'neutral' };
-  switch (pair.connection?.state) {
-    case 'connected':
-      return { status: '最近可达', tone: 'success' };
-    case 'blocked':
-      return { status: '连接受阻', tone: 'warning' };
-    case 'unavailable':
-      return { status: '暂不可用', tone: 'warning' };
-    case 'connecting':
-      return { status: '连接中', tone: 'neutral' };
-    default:
-      return { status: '未探测', tone: 'neutral' };
-  }
+export function peerNetworkPhase(pair: PeerConnectionView, now: number) {
+  if (pair.networkStopped) return 'stopped';
+  if (
+    !pair.networkMutualAutoRenew &&
+    pair.networkExpiresAt &&
+    Date.parse(pair.networkExpiresAt) <= now
+  )
+    return 'expired';
+  if (pair.networkNegotiating) return 'negotiating';
+}
+
+function peerStatus(pair: PeerConnectionView, now: number, checking: boolean) {
+  if (pair.revocationPending) return linkState('revoking');
+  if (pair.awaitingReceipt) return linkState('receipt');
+  if (!activePeerPair(pair))
+    return linkState(
+      pair.direction === 'incoming' && pair.state === 'pending' ? 'pending' : 'waiting'
+    );
+  const observation = pair.connection;
+  if (checking) return linkState(observation?.state === 'unavailable' ? 'retrying' : 'probing');
+  const network = peerNetworkPhase(pair, now);
+  if (network && observation?.path !== 'lan') return linkState(network);
+  return linkState(observation?.state ?? 'unprobed');
 }
 
 function serviceAddress(baseUrl: string) {
@@ -140,26 +182,26 @@ function serviceAddress(baseUrl: string) {
   return { host: '', medium: '未知', protocol: copy('未知') };
 }
 
-function accountStatus(
-  connection: ResourceConnection,
-  local: boolean
-): Pick<TopologyLink, 'status' | 'tone'> {
-  if (connection.state === 'revocation_pending') return { status: '撤销待确认', tone: 'warning' };
-  if (connection.state !== 'connected') return { status: '连接未完成', tone: 'neutral' };
-  if (connection.availability !== 'available') return { status: '暂不可用', tone: 'warning' };
-  return local ? { status: '已连接', tone: 'success' } : { status: '已授权', tone: 'neutral' };
+function accountStatus(connection: ResourceConnection, local: boolean) {
+  if (connection.state === 'revocation_pending') return linkState('revoking');
+  if (connection.state !== 'connected') return linkState('authorizing');
+  if (connection.availability === 'stopped') return linkState('paused');
+  if (connection.availability !== 'available') return linkState('offline');
+  return linkState(local ? 'service' : 'authorized');
 }
 
 export function connectionTopology({
   local,
   account,
   peer,
+  checking,
   registrations = [],
   groupDirectories
 }: {
   local: boolean;
   account: AccountConnectionView | undefined;
   peer: PeerConnectionsStatus | undefined;
+  checking?: string | undefined;
   registrations?: readonly ProtocolAgentSummary[];
   groupDirectories?: ReadonlyMap<string, readonly TopologyAgentGroup[] | undefined>;
 }): ConnectionTopology {
@@ -221,6 +263,7 @@ export function connectionTopology({
   }
 
   if (local && peer?.available) {
+    const now = Date.parse(peer.observedAt ?? '') || Date.now();
     for (const pair of peer.pairs) {
       if (!pair.revocationPending && pair.state !== 'paired' && pair.state !== 'pending') continue;
       const node: TopologyNode = {
@@ -229,7 +272,8 @@ export function connectionTopology({
         role: 'peer',
         kind: 'device'
       };
-      const observation = activePeerPair(pair) ? pair.connection : undefined;
+      const state = peerStatus(pair, now, checking === pair.id);
+      const observation = state.phase === pair.connection?.state ? pair.connection : undefined;
       const path = observation?.path ? peerPath[observation.path] : undefined;
       add(node, {
         id: `peer:${pair.id}`,
@@ -237,7 +281,7 @@ export function connectionTopology({
         target: node.id,
         kind: 'peer',
         pair,
-        ...peerStatus(pair),
+        ...state,
         medium: path?.medium ?? '路径待探测',
         protocol: path?.protocol ?? 'mTLS 1.3 · JSON',
         ...(observation ? { observedAt: observation.observedAt } : {})
@@ -365,4 +409,33 @@ export function addTopologyAgentGroups(
     edges
   }));
   return { current, neighbors: [...neighbors, ...contained] };
+}
+
+export function ungroupedAgents(
+  entityId: string,
+  directory: StarmapAgentDirectory
+): ConnectionTopology['neighbors'] {
+  const grouped = new Set(
+    directory.groups.flatMap((group) => group.members.map((member) => member.id))
+  );
+  return directory.candidates
+    .filter((member) => !grouped.has(member.id))
+    .map((member) => {
+      const id = 'enterprise-agent:' + encodeURIComponent(member.id);
+      return {
+        node: { id, name: member.name, kind: 'agent-member', role: 'candidate' },
+        edges: [
+          {
+            id: 'candidate:' + id,
+            source: entityId,
+            target: id,
+            kind: 'candidate',
+            status: '未分组',
+            tone: 'neutral',
+            medium: '',
+            protocol: ''
+          }
+        ]
+      };
+    });
 }

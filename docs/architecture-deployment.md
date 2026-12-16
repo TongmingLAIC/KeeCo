@@ -23,6 +23,21 @@ SPA 与后端的交互方式集中成一篇总览。实现状态以代码与可�
   `database.connectionString` 的独立配置。`packages/config` 校验 PostgreSQL 连接地址，
   默认 schema 名为 `keeco`。`storage.engine` 可显式选择引擎，必须与所提供的存储位置匹配。
 
+### 接入企业内网模型
+
+先在企业控制台保存供应商和 API Key。从 `GET /api/v1/model-providers` 取得供应商记录的 `id`，`tenantId` 使用当前管理范围的企业 ID。在 API 和执行 Worker 使用的部署 YAML 中添加授权，然后重启这些进程。
+
+```yaml
+modelGateway:
+  privateProviders:
+    - tenantId: 01942f29-580e-7c54-81a1-1f4a8fb0a977
+      providerId: 01942f29-580e-7c54-81a1-1f4a8fb0a978
+      baseUrl: 'https://<模型服务域名>/v1'
+      addresses: ['<允许连接的内网 IP>']
+```
+
+将示例值替换为实际的企业 ID、供应商记录 ID 和连接地址。域名必须列出允许连接的私网 IP，直接填写 IP 的连接地址可省略 `addresses`。私网 HTTPS 使用部署进程信任的证书。保存授权后，在供应商页面读取模型并验证实际推理。更换供应商记录或连接地址时，更新对应的部署授权。
+
 ## 2. 数据库引擎：共享契约、双轨实现
 
 核心原则（见 [CONTRIBUTING.md](../CONTRIBUTING.md)「存储端口」段）：管理页、HTTP

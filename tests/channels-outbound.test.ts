@@ -1,6 +1,5 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool, postgresEngine } from '@keeco/storage';
@@ -26,7 +25,7 @@ import {
   type RunLaunchRequest,
   type RunOutcome
 } from '@keeco/channels';
-import { migrateTestSchema } from './helpers/bounded-test-database.js';
+import { migrateTestSchema, testDatabaseConfigPath } from './helpers/bounded-test-database.js';
 
 /**
  * P15 batch 2 contract: channel outbound outbox + fenced run-completion
@@ -313,6 +312,40 @@ function contractSuite(label: string, make: () => Promise<Stores>): void {
       expect(replies.map((delivery) => delivery.text)).toEqual(['答案正文']);
     });
 
+    it('delivers a single readable excerpt only above the outbound text limit', async () => {
+      const { outbound, routes } = await make();
+      const sender = new SenderSpy();
+      const dispatcher = new OutboundDispatcher(
+        outbound,
+        stubCipher,
+        new Map([['feishu', sender]])
+      );
+      const answer = '文'.repeat(1023) + '😀' + '字'.repeat(32768 - 1025);
+      const request = launchRequest();
+      const reconciler = new RunCompletionReconciler(
+        routes,
+        {
+          outcome: async ({ runId }) => ({
+            state: 'succeeded',
+            answer: runId === request.runId ? answer : answer + '！',
+            failureCode: ''
+          })
+        },
+        new OutboundRunCompletion(new OutboundService(outbound, stubCipher))
+      );
+      await reconciler.register(request);
+      await reconciler.register({ ...request, runId: request.runId + '-long' });
+      expect(await reconciler.reconcileOnce()).toBe(2);
+      expect(await reconciler.reconcileOnce()).toBe(0);
+      await dispatcher.dispatchDue();
+      const replies = sender.deliveries.map((delivery) => delivery.text);
+      expect(replies).toHaveLength(2);
+      expect(replies).toContain(answer);
+      expect(replies).toContain(
+        '文'.repeat(1023) + '…\n\n回复较长，请在 KeeCo 工作台查看完整内容。'
+      );
+    });
+
     it('maps outcome states to reply kinds with the legacy文案', async () => {
       const { outbound, routes } = await make();
       const service = new OutboundService(outbound, stubCipher);
@@ -428,14 +461,11 @@ contractSuite('memory', () =>
   })
 );
 
-const databaseConfig = resolve(
-  process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
-);
-const describePg = existsSync(databaseConfig) ? describe : describe.skip;
+const describePg = existsSync(testDatabaseConfigPath) ? describe : describe.skip;
 
 describePg('channel stores (PostgreSQL)', () => {
   async function makePg(): Promise<Stores> {
-    const fileConfig = await loadConfig(databaseConfig);
+    const fileConfig = await loadConfig(testDatabaseConfigPath);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
     const schema = `channel_${RUN}_${testSeq}`;
     const pool = createPool({ ...fileConfig.database, schema }, () => {});

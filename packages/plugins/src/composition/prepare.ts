@@ -123,7 +123,7 @@ export async function verifyMountedPublishedComposition(
     )
   )
     throw new Error(`Mounted ${role} composition does not match the published entries`);
-  const rows = composition.snapshot();
+  const rows = composition.snapshot('publication');
   const divergent = rows
     .map((row, index) => {
       const expected = mountedEntries[index];

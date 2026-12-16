@@ -1,7 +1,7 @@
 import { lookup } from 'node:dns/promises';
-import { isIP } from 'node:net';
-import { request as httpRequest, type ClientRequest } from 'node:http';
-import { request as httpsRequest } from 'node:https';
+import { isIP, type Socket } from 'node:net';
+import { Agent as HttpAgent, request as httpRequest, type ClientRequest } from 'node:http';
+import { Agent as HttpsAgent, request as httpsRequest } from 'node:https';
 import {
   parseJSONRPCMessage,
   serializeMessage,
@@ -181,12 +181,15 @@ export async function inspectMcpHttpEndpoint(endpoint: string) {
 export class McpPinnedHttp {
   readonly fetch: FetchLike;
   private readonly requests = new Map<ClientRequest, Promise<void>>();
+  private readonly sockets = new Map<Socket, Promise<void>>();
+  private readonly agent?: HttpAgent;
   private closed = false;
   constructor(
     private readonly approved: Extract<ApprovedMcpConnection['transport'], { kind: 'http' }>,
     private readonly limits: McpLimits,
     private readonly beforeRequest: () => Promise<Readonly<Record<string, string>>>,
-    private readonly signal: AbortSignal
+    private readonly signal: AbortSignal,
+    keepAlive = false
   ) {
     const endpoint = new URL(approved.url);
     if (
@@ -198,6 +201,9 @@ export class McpPinnedHttp {
       approved.addresses.some((a) => !isIP(a))
     )
       throw new McpBoundaryError('invalid_endpoint');
+    const Agent = endpoint.protocol === 'https:' ? HttpsAgent : HttpAgent;
+    // Each transport owns its sockets. DNS admission still precedes every checkout by pinned IP.
+    if (keepAlive) this.agent = new Agent({ keepAlive: true, maxFreeSockets: 1 });
     this.fetch = async (input, init) => {
       if (this.closed || signal.aborted) throw new McpBoundaryError('closed');
       const req = new Request(input, init);
@@ -246,7 +252,7 @@ export class McpPinnedHttp {
             headers: Object.fromEntries(headers),
             signal: combined,
             ...(url.protocol === 'https:' ? { servername: hostname } : {}),
-            agent: false
+            agent: this.agent ?? false
           },
           (response) => {
             const status = response.statusCode ?? 500;
@@ -299,6 +305,13 @@ export class McpPinnedHttp {
             );
           }
         );
+        request.on('socket', (socket) => {
+          if (!this.sockets.has(socket)) {
+            const closed = new Promise<void>((done) => socket.once('close', done));
+            this.sockets.set(socket, closed);
+            void closed.then(() => this.sockets.delete(socket));
+          }
+        });
         const settled = new Promise<void>((done) => request.once('close', done));
         this.requests.set(request, settled);
         void settled.then(() => this.requests.delete(request));
@@ -312,6 +325,7 @@ export class McpPinnedHttp {
     this.closed = true;
     const pending = [...this.requests];
     for (const [request] of pending) request.destroy();
-    await Promise.all(pending.map(([, settled]) => settled));
+    this.agent?.destroy();
+    await Promise.all([...pending.map(([, settled]) => settled), ...this.sockets.values()]);
   }
 }

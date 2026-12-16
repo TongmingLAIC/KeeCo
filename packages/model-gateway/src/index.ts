@@ -11,6 +11,7 @@ export type {
   GrantScope,
   ModelPreferenceRecord,
   ModelProtocol,
+  ModelProviderTransportOptions,
   ModelRecord,
   ModelStatus,
   ProtocolCheckRecord,
@@ -25,6 +26,7 @@ export { modelCheckRoute, type ModelCheckRouteContext } from './model-check-rout
 export * from './model-catalog-routes.js';
 export { CatalogError } from './catalog/types.js';
 export { ModelServiceOwner } from './model-service-owner.js';
+export * from './realtime.js';
 export {
   applyModelServicePolicy,
   syncModelServicePolicy,
@@ -138,10 +140,8 @@ export type { DispatchModelClientDeps } from './dispatch.js';
 export type {
   GatewayApiKeyRecord,
   GatewayApiKeyView,
-  GatewayAppKind,
   GatewayHashScheme,
   GatewayKeyErrorCode,
-  GatewayKeyPurpose,
   GatewayKeyStatus
 } from './access/types.js';
 export { CURRENT_HASH_SCHEME, LEGACY_TOKEN_PREFIX, GatewayKeyError } from './access/types.js';

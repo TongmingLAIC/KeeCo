@@ -6,7 +6,11 @@ import { loadConfig } from '@keeco/config';
 import { createPool, postgresEngine } from '@keeco/storage';
 import { SqlSkillStore, SqlSkillPublicationStore } from '@keeco/skills';
 import { SqlAppStoreCatalog } from '@keeco/plugin-platform/resources';
-import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { skillStoreSourceContract } from './helpers/app-store-skill-source.js';
 const schema = `store_skill_${randomBytes(6).toString('hex')}`;
 let pool: Pool;

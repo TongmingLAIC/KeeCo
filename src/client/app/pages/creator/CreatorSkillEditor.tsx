@@ -90,6 +90,46 @@ export function CreatorSkillEditor({
     }
   }
 
+  const manifest = revision.data?.manifest;
+  if (skill && (manifest?.entry || manifest?.assets?.length)) {
+    const attachments = manifest.assets?.filter((asset) => asset.path !== manifest.entry) ?? [];
+    return (
+      <Modal
+        open
+        title={copy('技能文件')}
+        onCancel={onClose}
+        overlaySize="compact"
+        footer={
+          <Button type="primary" onClick={onClose}>
+            {copy('完成')}
+          </Button>
+        }
+      >
+        <StatusNotice as="p" tone="info">
+          {copy('这个技能带有附件，暂不支持在这里编辑。')}
+        </StatusNotice>
+        <dl className="capability-import-facts">
+          <div>
+            <dt>{copy('技能')}</dt>
+            <dd>{skill.name}</dd>
+          </div>
+          {manifest.entry && (
+            <div>
+              <dt>{copy('指令')}</dt>
+              <dd>{manifest.entry}</dd>
+            </div>
+          )}
+          {attachments.map((asset) => (
+            <div key={asset.path}>
+              <dt>{copy('附件')}</dt>
+              <dd>{asset.path}</dd>
+            </div>
+          ))}
+        </dl>
+      </Modal>
+    );
+  }
+
   // The package as a save writes it: a changed entry makes the next revision, a profile edit keeps the current one.
   const files = skillPackageFiles({
     key: skill?.key,

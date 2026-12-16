@@ -46,6 +46,7 @@ import type {
   DriverPatch,
   EventsPage,
   ExtendRunBudgetResult,
+  ListRunsOptions,
   RecoveryAction,
   RewindResult,
   RunEventRow,
@@ -443,29 +444,28 @@ export class InMemoryRunStore implements RunStore {
     return null;
   }
 
-  async listRuns(
-    scope: RunScope,
-    options: { limit: number; afterCreatedAt?: Date; afterRunId?: string; ownerId?: string }
-  ): Promise<RunRecord[]> {
-    const all = [...this.runs.values()]
+  async listRuns(scope: RunScope, options: ListRunsOptions): Promise<RunRecord[]> {
+    const direction = options.newestFirst ? -1 : 1;
+    const compare = (run: RunRecord, time: Date, id: string) =>
+      direction * (run.createdAt.getTime() - time.getTime() || run.id.localeCompare(id));
+    return [...this.runs.values()]
       .filter((run) => run.tenantId === scope.tenantId && run.workspaceId === scope.workspaceId)
+      .filter((run) => !options.status || run.status === options.status)
       .filter(
         (run) =>
           !options.ownerId ||
           (run.input.principal?.subject.kind === 'user' &&
             run.input.principal.subject.id === options.ownerId)
       )
-      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
-    let rows = all;
-    if (options.afterCreatedAt && options.afterRunId) {
-      const after = options.afterCreatedAt;
-      rows = all.filter(
+      .filter(
         (run) =>
-          run.createdAt.getTime() > after.getTime() ||
-          (run.createdAt.getTime() === after.getTime() && run.id > options.afterRunId!)
-      );
-    }
-    return rows.slice(0, options.limit).map(clone);
+          !options.afterCreatedAt ||
+          !options.afterRunId ||
+          compare(run, options.afterCreatedAt, options.afterRunId) > 0
+      )
+      .sort((a, b) => compare(a, b.createdAt, b.id))
+      .slice(0, options.limit)
+      .map(clone);
   }
 
   async countActiveDebugRuns(scope: RunScope, ownerId: string): Promise<number> {

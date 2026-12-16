@@ -38,9 +38,15 @@ const lightControlRoles = new Set([
   'menuitemradio'
 ]);
 
+type ButtonHoverStyle = 'highlight' | 'outlined';
+
 export const Button = forwardRef<
   HTMLButtonElement | HTMLAnchorElement,
-  ButtonProps & { inline?: boolean; hoverStyle?: 'highlight' | 'outlined' }
+  ButtonProps & {
+    inline?: boolean;
+    hoverStyle?: ButtonHoverStyle;
+    mobileAction?: 'primary' | 'secondary' | undefined;
+  }
 >(function Button(
   {
     type,
@@ -48,6 +54,7 @@ export const Button = forwardRef<
     variant,
     inline,
     hoverStyle,
+    mobileAction,
     className,
     loading,
     autoInsertSpace = false,
@@ -63,7 +70,16 @@ export const Button = forwardRef<
     (props.icon && props.children == null) ||
     (props.role && lightControlRoles.has(props.role));
   const resolvedType =
-    type ?? (props.href !== undefined ? 'link' : lightweight ? 'text' : groupType);
+    type ??
+    (mobileAction === 'primary'
+      ? 'primary'
+      : mobileAction
+        ? 'default'
+        : props.href !== undefined
+          ? 'link'
+          : lightweight
+            ? 'text'
+            : groupType);
   const resolvedColor =
     color ??
     (variant
@@ -75,7 +91,7 @@ export const Button = forwardRef<
       : undefined);
   const loadingIcon = (
     <span aria-hidden="true">
-      {(typeof loading === 'object' && loading.icon) || <LoadingLogo tone="inherit" />}
+      {(typeof loading === 'object' && loading.icon) || <LoadingLogo size={18} tone="inherit" />}
     </span>
   );
   // A leaving library spinner can retain its accessible text after loading stops.
@@ -84,7 +100,9 @@ export const Button = forwardRef<
     <AntButton
       {...props}
       ref={ref}
+      data-button-type={resolvedType}
       data-hover-style={hoverStyle}
+      data-mobile-action={mobileAction}
       aria-label={
         props['aria-label'] ?? (typeof props.children === 'string' ? props.children : undefined)
       }
@@ -104,7 +122,9 @@ export const Button = forwardRef<
 });
 
 /** The main submission for a page, form, dialog or empty state. */
-export type PrimaryActionButtonProps = Omit<ButtonProps, 'type' | 'color' | 'variant'>;
+export type PrimaryActionButtonProps = Omit<ButtonProps, 'type' | 'color' | 'variant'> & {
+  mobileAction?: 'primary' | undefined;
+};
 export const PrimaryActionButton = forwardRef<
   HTMLButtonElement | HTMLAnchorElement,
   PrimaryActionButtonProps
@@ -132,17 +152,20 @@ export function OutlineButton({
 export interface IconButtonProps extends Omit<ButtonProps, 'children' | 'icon'> {
   label: string;
   icon: ReactNode;
+  hoverStyle?: ButtonHoverStyle;
   /** Retain the same button and keyboard focus while its associated surface is open. */
   active?: boolean;
+  surface?: 'soft' | 'paper' | undefined;
 }
 export const IconButton = forwardRef<HTMLButtonElement | HTMLAnchorElement, IconButtonProps>(
-  function IconButton({ label, className, active, ...props }, ref) {
+  function IconButton({ label, className, active, surface, ...props }, ref) {
     useInterfaceLanguage();
     return (
       <Button
         type="text"
         aria-label={label}
         title={label}
+        data-surface={surface}
         {...props}
         ref={ref}
         className={['keeco-icon-button', active && 'keeco-icon-button-active', className]
@@ -155,18 +178,25 @@ export const IconButton = forwardRef<HTMLButtonElement | HTMLAnchorElement, Icon
 
 export function CloseButton({
   label,
+  quiet,
   iconSize = 18,
   className,
   ...props
-}: Pick<ButtonProps, 'className' | 'onClick' | 'title'> & { label: string; iconSize?: number }) {
+}: Pick<ButtonProps, 'className' | 'onClick' | 'title'> & {
+  label: string;
+  iconSize?: number;
+  quiet?: boolean;
+}) {
   const mobile = useMobileForm();
   return (
     <Button
       {...props}
       htmlType="button"
-      type={mobile ? 'text' : undefined}
+      type={mobile || quiet ? 'text' : undefined}
       aria-label={label}
-      className={['keeco-close-button', className].filter(Boolean).join(' ')}
+      className={['keeco-close-button', quiet && 'keeco-close-button-quiet', className]
+        .filter(Boolean)
+        .join(' ')}
     >
       <X size={mobile ? 20 : iconSize} aria-hidden />
     </Button>

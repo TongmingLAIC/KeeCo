@@ -86,7 +86,11 @@ export async function composeIdentity(d: FoundationScope) {
     harness: runtime.harness,
     agentContext: () => runtime.agentContext
   });
-  const { gatewayKeyStore, gatewayKeys } = assembleGatewayKeys({ pool, config });
+  const { gatewayKeyStore, gatewayKeys } = assembleGatewayKeys({
+    pool,
+    config,
+    secretsBox: modelCatalogCore.secretsBox
+  });
   let officeRuntime: OfficeExecutorBinding | null = null;
   let officeFiber: Fiber | null = null;
   let officeHost: OfficeHost | null = null;

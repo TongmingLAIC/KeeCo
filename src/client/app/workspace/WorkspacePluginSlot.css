@@ -1,0 +1,17 @@
+.keeco-sidebar-popup-menu.workspace-plugin-menu {
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  max-height: min(60dvh, 28rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.workspace-plugin-icon {
+  flex: none;
+  object-fit: contain;
+}
+
+.workspace-plugin-menu .workspace-plugin-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

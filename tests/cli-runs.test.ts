@@ -145,6 +145,12 @@ describe('runs command dispatch', () => {
       await runsCommand(['list', '--status', 'running'], store, scope);
       expect(lines.slice(before).some((line) => line.includes('run_'))).toBe(false);
       expect(lines.at(-1)).toContain('status running');
+      await service.submit({ idempotencyKey: 'cli-list-0003', prompt: 'third', tools: [] });
+      await runsCommand(['list', '--limit', '1'], store, scope);
+      expect(lines.at(-2)).toContain('third');
+      await runsCommand(['list', '--limit', '1', '--status', 'succeeded'], store, scope);
+      expect(lines.at(-2)).toContain('second');
+      expect((await store.listRuns(scope, { limit: 1 }))[0]?.input.prompt).toBe('first');
     } finally {
       restore();
     }

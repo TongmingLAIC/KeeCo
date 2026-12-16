@@ -1,0 +1,232 @@
+.keeco-mobile-top-bar:has(.mobile-knowledge-title) {
+  padding-inline: max(var(--keeco-space-3), var(--keeco-safe-left))
+    max(var(--keeco-space-3), var(--keeco-safe-right));
+  background: var(--keeco-mobile-canvas);
+  color: var(--keeco-mobile-ink);
+  border: 0;
+  .keeco-mobile-top-bar-title {
+    font-size: calc(var(--keeco-mobile-section) + 1px);
+  }
+  &:has([data-android]) {
+    grid-template-columns: auto 1fr auto;
+    gap: var(--keeco-space-2);
+    .keeco-mobile-top-bar-title {
+      font-size: var(--keeco-font-title);
+      text-align: start;
+    }
+  }
+}
+.theme-dark .keeco-mobile-top-bar:has(.mobile-knowledge-title) img {
+  filter: brightness(0) invert(0.93);
+}
+.resources-center:has(.mobile-knowledge) {
+  background: var(--keeco-mobile-canvas);
+  .resources-center-content {
+    scrollbar-width: none;
+  }
+}
+.materials-mobile-head.mobile-knowledge-tabs,
+.mobile-knowledge {
+  padding-inline: max(var(--keeco-space-5), var(--keeco-safe-left))
+    max(var(--keeco-space-5), var(--keeco-safe-right));
+  background: var(--keeco-mobile-canvas);
+}
+.materials-mobile-head.mobile-knowledge-tabs {
+  padding-block: 13px 0;
+  .catalog-view-links {
+    background: var(--keeco-mobile-selected);
+    border-radius: var(--keeco-mobile-radius);
+    padding: var(--keeco-space-1);
+    gap: 0;
+    scrollbar-width: none;
+  }
+  .catalog-view-links a {
+    flex: 1 0 auto;
+    min-height: 40px;
+    border: 0;
+    border-radius: var(--keeco-radius-lg);
+    color: var(--keeco-mobile-secondary);
+    padding-inline: var(--keeco-space-2);
+    &[aria-current='page'] {
+      background: var(--keeco-mobile-paper);
+      color: var(--keeco-mobile-ink);
+      font-weight: var(--keeco-weight-medium);
+      box-shadow: var(--keeco-shadow-selected);
+    }
+  }
+}
+.mobile-knowledge {
+  padding-block: 18px calc(var(--keeco-space-6) + var(--keeco-safe-bottom));
+  color: var(--keeco-mobile-ink);
+  min-width: 0;
+  font-size: var(--keeco-mobile-label);
+  line-height: var(--keeco-leading-control);
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--keeco-space-2);
+    min-height: 53px;
+  }
+  h2 {
+    font-size: var(--keeco-mobile-section);
+    line-height: 24px;
+    font-weight: var(--keeco-weight-strong);
+    color: inherit;
+    margin: 0;
+  }
+  .mobile-knowledge-list > :is(a, button) {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    padding: 0;
+  }
+  .mobile-knowledge-list > :is(a, button):not(:active, :focus-visible) {
+    background: transparent;
+  }
+  .mobile-knowledge-list > a {
+    text-decoration: none;
+    color: inherit;
+    &:active {
+      opacity: 0.76;
+    }
+  }
+}
+.mobile-knowledge-banner {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  min-height: 86px;
+  gap: 5px;
+  border-block-end: 1px solid var(--keeco-mobile-split);
+  text-align: start;
+  overflow-wrap: anywhere;
+  strong {
+    color: var(--keeco-mobile-ink);
+    font-size: calc(var(--keeco-font-title) + 1px);
+    line-height: var(--keeco-leading-title);
+    font-weight: var(--keeco-weight-strong);
+  }
+  > span {
+    font-size: var(--keeco-font-body);
+    color: var(--keeco-mobile-secondary);
+  }
+}
+.mobile-knowledge .mobile-device-card-trigger {
+  display: block;
+  width: 100%;
+  padding: 0;
+}
+.mobile-knowledge-list {
+  > :is(a, button) + :is(a, button) {
+    border-top: 1px solid var(--keeco-mobile-split);
+    border-radius: 0;
+  }
+  &:first-of-type .mobile-knowledge-row {
+    min-height: 85px;
+  }
+}
+.mobile-knowledge-row {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  min-height: 75px;
+  text-align: start;
+  > span:first-child {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    > img {
+      width: 23px;
+      height: 23px;
+      object-fit: contain;
+    }
+  }
+  > span:nth-child(2) {
+    display: grid;
+    min-width: 0;
+    flex: 1;
+    gap: var(--keeco-space-1);
+  }
+  small,
+  strong {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  strong {
+    font-weight: var(--keeco-weight-medium);
+    font-size: var(--keeco-mobile-section);
+    line-height: 24px;
+  }
+  small {
+    font-size: var(--keeco-mobile-label);
+    color: var(--keeco-mobile-secondary);
+  }
+}
+
+.resources-center:has(.mobile-knowledge-detail) {
+  background: var(--keeco-mobile-canvas);
+  .materials-mobile-head {
+    display: none;
+  }
+}
+.mobile-knowledge-detail {
+  margin: var(--keeco-space-4) max(var(--keeco-space-2), var(--keeco-safe-right))
+    var(--keeco-space-5) max(var(--keeco-space-2), var(--keeco-safe-left));
+  padding: 0 var(--keeco-space-3) var(--keeco-space-4);
+  border-radius: var(--keeco-radius-xl);
+  background: var(--keeco-mobile-paper);
+  color: var(--keeco-mobile-ink);
+  box-shadow: var(--keeco-shadow-mobile);
+  .mobile-knowledge-book {
+    display: flex;
+    align-items: center;
+    gap: var(--keeco-space-4);
+    margin-inline: -5px;
+    padding: var(--keeco-space-2);
+    min-height: 72px;
+    background: linear-gradient(to right, var(--keeco-mobile-selected), var(--keeco-mobile-soft));
+    border-radius: var(--keeco-mobile-tile-radius);
+    font-size: var(--keeco-mobile-section);
+    overflow-wrap: anywhere;
+  }
+  [role='tablist'] {
+    gap: var(--keeco-space-1);
+    [role='tab'] {
+      min-height: 38px;
+      margin: 0;
+    }
+  }
+  .knowledge-retrieval-snippet {
+    overflow-wrap: anywhere;
+  }
+}
+.keeco-mobile-action-bar.mobile-knowledge-bar {
+  padding: 7px max(var(--keeco-space-5), var(--keeco-safe-right))
+    calc(7px + var(--keeco-safe-bottom)) max(var(--keeco-space-5), var(--keeco-safe-left));
+  border: 0;
+  background: var(--keeco-mobile-canvas);
+  .keeco-mobile-action-bar-primary {
+    flex: 1;
+  }
+}
+
+.resources-center:has(.mobile-knowledge[data-native])
+  .resources-center-main
+  > .catalog-page-header {
+  display: none;
+}
+.mobile-knowledge[data-native] {
+  width: 100%;
+  max-width: 720px;
+  margin-inline: auto;
+}
+.mobile-knowledge-next.keeco-button {
+  width: 100%;
+  margin-top: var(--keeco-space-2);
+}

@@ -86,6 +86,18 @@ function fillConnection() {
 }
 const load = () => fireEvent.click(screen.getByRole('button', { name: '加载模型' }));
 
+it('retries the saved connection list without blocking new connections', async () => {
+  vi.mocked(selfMaasProvidersApi.list)
+    .mockRejectedValueOnce(new ApiError(503, 'Unavailable'))
+    .mockResolvedValueOnce({ data: [provider] });
+  mount();
+  const retry = await screen.findByRole('button', { name: '重试加载供应商' });
+  expect(screen.getByRole('button', { name: '自定义供应商' })).toBeTruthy();
+  fireEvent.click(retry);
+  expect(await screen.findByLabelText('连接方式')).toBeTruthy();
+  expect(selfMaasProvidersApi.list).toHaveBeenCalledTimes(2);
+});
+
 it('validates connection fields before saving or discovering', async () => {
   mount('custom');
   load();
@@ -185,6 +197,35 @@ it('loads searchable choices without creating a model and clears them when the s
     )
   );
   expect(selfMaasProvidersApi.create).toHaveBeenCalledTimes(1);
+});
+
+it('keeps discovered models through a transient failure and clears them on access loss', async () => {
+  mount('custom');
+  fillConnection();
+  load();
+  fireEvent.click(await screen.findByText('Friendly · model-a'));
+  const input = screen.getByLabelText('默认模型（选填）');
+  for (const status of [503, 403]) {
+    vi.mocked(selfMaasProvidersApi.discoverModels).mockRejectedValueOnce(
+      new ApiError(status, 'Unavailable')
+    );
+    load();
+    await waitFor(() =>
+      expect(selfMaasProvidersApi.discoverModels).toHaveBeenCalledTimes(status === 503 ? 2 : 3)
+    );
+    await screen.findByText(/模型列表加载失败/);
+    fireEvent.focus(input);
+    fireEvent.mouseDown(input);
+    if (status === 503) {
+      expect(await screen.findByRole('option', { name: /model-a/ })).toBeTruthy();
+      fireEvent.keyDown(input, { key: 'Escape', keyCode: 27 });
+    } else {
+      expect((input as HTMLInputElement).value).toBe('model-a');
+      fireEvent.change(input, { target: { value: '' } });
+      await screen.findByRole('option', { name: '自动选择可用模型' });
+      expect(screen.queryByRole('option', { name: /model-a/ })).toBeNull();
+    }
+  }
 });
 
 it('requires a new key when only the endpoint path changes on the same origin', async () => {
@@ -630,7 +671,7 @@ it('shows a clicked provider as a connection panel with its known models', async
   expect(selfMaasCatalogApi.create).toHaveBeenCalledTimes(1);
   expect(selfMaasCatalogApi.create).toHaveBeenCalledWith(
     expect.objectContaining({
-      upstreamModelId: 'kimi-k2.6',
+      upstreamModelId: 'kimi-k3.1-pro',
       protocol: 'openai.chat',
       modelFeatures: []
     })
@@ -803,6 +844,59 @@ it('refreshes the model list from the provider and leaves new rows switched off'
   expect(screen.getByRole('switch', { name: '启用 kimi-k2.6' }).getAttribute('aria-checked')).toBe(
     'true'
   );
+});
+
+it('drops only discovered panel rows and their selections after access is denied', async () => {
+  vi.mocked(selfMaasProvidersApi.discoverModels)
+    .mockResolvedValueOnce({ data: [{ id: 'model-a', providerCapabilities: ['reasoning'] }] })
+    .mockRejectedValueOnce(new ApiError(503, 'Unavailable'))
+    .mockRejectedValueOnce(new ApiError(403, 'Forbidden'))
+    .mockResolvedValueOnce({ data: [{ id: 'model-a' }] });
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}
+    >
+      <MemoryRouter>
+        <ModelSetupWizard
+          manage
+          embedded
+          fixedChoice="custom"
+          existingProvider={provider}
+          existingModels={
+            [{ id: 'saved', upstreamModelId: 'saved', status: 'enabled' }] as SelfMaasCatalogView[]
+          }
+          storageKey="provider-panel"
+          onClose={() => {}}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  fireEvent.click(await screen.findByRole('switch', { name: '启用 model-a' }));
+  fireEvent.click(screen.getByRole('button', { name: '添加模型' }));
+  const input = screen.getByLabelText('模型 ID');
+  fireEvent.change(input, { target: { value: 'manual' } });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  const refresh = async () => {
+    const button = screen.getByRole('button', { name: '刷新模型列表' });
+    await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false));
+    fireEvent.click(button);
+  };
+  await refresh();
+  await screen.findByText(/模型列表刷新失败/);
+  expect(screen.getByRole('switch', { name: '启用 model-a' }).getAttribute('aria-checked')).toBe(
+    'true'
+  );
+  await refresh();
+  await waitFor(() => expect(screen.queryByText('model-a')).toBeNull());
+  expect(screen.queryByText('推理')).toBeNull();
+  for (const id of ['saved', 'manual']) {
+    expect(screen.getByRole('switch', { name: '启用 ' + id }).getAttribute('aria-checked')).toBe(
+      'true'
+    );
+  }
+  await refresh();
+  const restored = await screen.findByRole('switch', { name: '启用 model-a' });
+  expect(restored.getAttribute('aria-checked')).toBe('false');
 });
 
 it('stores the first model the provider directory returned, without a local capability guess', async () => {

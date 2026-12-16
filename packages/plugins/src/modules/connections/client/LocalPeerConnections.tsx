@@ -9,13 +9,16 @@ import {
   Activity,
   Ellipsis,
   History,
+  Monitor,
   MonitorSmartphone,
+  Smartphone,
+  Plus,
   Settings2,
   Share2,
   Wifi
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import {
   useQuery,
   useQueryClient,
@@ -28,6 +31,7 @@ import {
   Button,
   Checkbox,
   Dropdown,
+  HighImpactActionButton,
   IconButton,
   InputNumber,
   Modal,
@@ -39,15 +43,12 @@ import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import './LocalPeerConnections.css';
 import { ConnectionIdentity } from './ConnectionInvitation';
-import {
-  pairingComplete,
-  needsPairSync,
-  refreshPeerDirectories,
-  syncPeerPair
-} from './peerConnectionFlow';
+import { usePeerRecovery } from './usePeerRecovery';
+import { pairingComplete, refreshPeerDirectories } from './peerConnectionFlow';
 import { PeerContentGrant, type PeerContentGrantTarget } from './PeerContentGrant';
 import { PeerNetworkDialog } from './PeerNetworkDialog';
 import { PeerConnectDialog } from './PeerConnectDialog';
+import { MobilePeerDetails } from './MobilePeerDetails';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { PeerPairingStatus, PeerConnectionStatus } from './PeerPairingStatus';
 import { usePeerSessionDirectory } from './usePeerSessionDirectory';
@@ -72,8 +73,14 @@ type SyncResourcePage = {
 export function LocalPeerConnections({
   unavailableAction = null,
   connectOnOpen = false,
+  detailOnOpen = null,
   showCurrentDevice = false
-}: { unavailableAction?: ReactNode; connectOnOpen?: boolean; showCurrentDevice?: boolean } = {}) {
+}: {
+  unavailableAction?: ReactNode;
+  connectOnOpen?: boolean;
+  detailOnOpen?: string | null;
+  showCurrentDevice?: boolean;
+} = {}) {
   useInterfaceLanguage();
   const client = useQueryClient();
   const directory = usePeerSessionDirectory();
@@ -81,8 +88,10 @@ export function LocalPeerConnections({
   const [checks, setChecks] = useState<
     Record<string, { pending: boolean; error?: string; message?: string }>
   >({});
+  const [detailId, setDetailId] = useState(connectOnOpen ? null : detailOnOpen);
   const query = useQuery({
     queryKey: ['local-peer-connections'],
+    networkMode: 'always',
     queryFn: () => command<PeerConnectionsStatus>('status'),
     retry: false,
     refetchInterval: (q) => (q.state.data?.available ? 5000 : false)
@@ -205,40 +214,10 @@ export function LocalPeerConnections({
     setError('');
     setNotice('');
   };
-  const pendingIds = (query.data?.pairs ?? [])
-    .filter(needsPairSync)
-    .map((pair) => pair.id)
-    .join(',');
-  const refetch = query.refetch;
-  useEffect(() => {
-    if (!pendingIds) return;
-    const ids = pendingIds.split(',');
-    const inFlight = new Set<string>();
-    let next = 0;
-    let active = true;
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'hidden' || inFlight.size >= 3) return;
-      const id = ids[next]!;
-      next = (next + 1) % ids.length;
-      if (inFlight.has(id)) return;
-      inFlight.add(id);
-      void syncPeerPair(client, id)
-        .then(async (receipt) => {
-          if (active && receipt.state !== 'pending') {
-            await refetch();
-            await refreshPeerDirectories(client);
-          }
-        })
-        .catch(() => undefined)
-        .finally(() => inFlight.delete(id));
-    }, 2500);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-    };
-  }, [pendingIds, client, refetch]);
+  usePeerRecovery(client, query.isError ? undefined : query.data, query.refetch);
   const data = query.data;
-  if (data?.error === 'plugin_unavailable' && unavailableAction) return unavailableAction;
+  if (!query.isError && data?.error === 'plugin_unavailable' && unavailableAction)
+    return unavailableAction;
   if (!data) {
     const unsupported =
       query.error instanceof ApiError &&
@@ -281,12 +260,31 @@ export function LocalPeerConnections({
   const currentPair = (pair: PeerConnectionsStatus['pairs'][number]) =>
     pair.revocationPending || pair.state === 'pending' || pair.state === 'paired';
   const currentPairs = data.pairs.filter(currentPair);
+  const directoryFailed =
+    directory.enabled && directory.isError && currentPairs.some(pairingComplete);
+  const detail =
+    data.clientOnly &&
+    !query.isError &&
+    currentPairs.find(
+      (pair) => pair.id === detailId && pairingComplete(pair) && !pair.revocationPending
+    );
+  const canConfigureNetwork = data.remoteAvailable && !query.isError;
+  const networkPair =
+    canConfigureNetwork && networkPairId
+      ? currentPairs.find(
+          (pair) => pair.id === networkPairId && pairingComplete(pair) && !pair.revocationPending
+        )
+      : undefined;
   const history = data.pairs.filter((pair) => !currentPair(pair));
   const renderPair = (pair: PeerConnectionsStatus['pairs'][number]) => (
     <article key={pair.id} aria-label={pair.label}>
       <Disclosure
         className="plugin-connection-disclosure"
-        open={pair.state === 'pending' ? true : undefined}
+        open={
+          pair.state === 'pending' || (showCurrentDevice && pairingComplete(pair))
+            ? true
+            : undefined
+        }
       >
         <Disclosure.Summary>
           <PluginConnectionIdentity
@@ -314,29 +312,35 @@ export function LocalPeerConnections({
           />
         </Disclosure.Summary>
         <div className="local-peer-device-details">
-          {pairingComplete(pair) && directory.enabled && (
+          {pairingComplete(pair) && directory.enabled && !directory.isError && (
             <div className="local-peer-access">
               <h3>{interfaceCopy('我可访问')}</h3>
               {(() => {
                 const group = directory.data?.groups.find(
                   (group) => group.deviceId === pair.peerDeviceId
                 );
+                if (group?.sessionsState === 'unavailable' && group.state !== 'blocked') {
+                  return (
+                    <StatusNotice as="div" tone="error" role="alert">
+                      {interfaceCopy('设备会话读取失败')}{' '}
+                      <Button
+                        type="text"
+                        size="small"
+                        loading={directory.refreshingDevices.has(pair.peerDeviceId)}
+                        onClick={() => void directory.refreshDevice(pair.peerDeviceId)}
+                      >
+                        {interfaceCopy('重试')}
+                      </Button>
+                    </StatusNotice>
+                  );
+                }
                 return group?.state === 'available' && group.sessions.length ? (
                   <Link to={`/?homeDevice=${encodeURIComponent(pair.peerDeviceId)}`}>
                     {interfaceCopy('查看会话')} · {group.sessions.length}
                   </Link>
                 ) : (
-                  <StatusNotice
-                    as="p"
-                    tone={directory.isError ? 'error' : group ? 'info' : 'loading'}
-                  >
-                    {interfaceCopy(
-                      directory.isError
-                        ? '设备会话读取失败'
-                        : group
-                          ? peerSessionStatus(group)!
-                          : '正在读取会话…'
-                    )}
+                  <StatusNotice as="p" tone={group ? 'info' : 'loading'}>
+                    {interfaceCopy(group ? peerSessionStatus(group)! : '正在读取会话…')}
                   </StatusNotice>
                 );
               })()}
@@ -361,9 +365,10 @@ export function LocalPeerConnections({
               {new Date(pair.connection.observedAt).toLocaleTimeString()}
             </StatusNotice>
           )}
-          {pair.state === 'pending' && (
+          {pair.state === 'pending' && (!data.clientOnly || pair.direction === 'outgoing') && (
             <PeerPairingStatus
               pair={pair}
+              clientOnly={data.clientOnly}
               localDeviceLabel={deviceLabel}
               busy={busy}
               ownerSessionAccessAvailable={data.ownerSessionAccessAvailable}
@@ -404,6 +409,15 @@ export function LocalPeerConnections({
             )}
             {pairingComplete(pair) && (
               <>
+                {data.clientOnly && !pair.revocationPending && (
+                  <Button
+                    variant="outlined"
+                    disabled={busy || query.isError}
+                    onClick={() => setDetailId(pair.id)}
+                  >
+                    {interfaceCopy('设备详情')}
+                  </Button>
+                )}
                 {!data.clientOnly && (
                   <Dropdown
                     trigger={['click']}
@@ -446,7 +460,11 @@ export function LocalPeerConnections({
                       }
                     }}
                   >
-                    <Button type="primary" icon={<Share2 size={16} />} disabled={busy}>
+                    <Button
+                      type={showCurrentDevice ? 'default' : 'primary'}
+                      icon={showCurrentDevice ? undefined : <Share2 size={16} />}
+                      disabled={busy}
+                    >
                       {interfaceCopy('共享本机内容')}
                     </Button>
                   </Dropdown>
@@ -464,7 +482,7 @@ export function LocalPeerConnections({
                   trigger={['click']}
                   menu={{
                     items: [
-                      ...(data.remoteAvailable
+                      ...(canConfigureNetwork && !pair.revocationPending
                         ? [{ key: 'network', label: interfaceCopy('跨网络连接') }]
                         : []),
                       { key: 'disconnect', label: interfaceCopy('断开设备'), danger: true }
@@ -500,8 +518,22 @@ export function LocalPeerConnections({
               </Button>
             )}
           </div>
+          {pair.networkStopped && (
+            <StatusNotice tone="neutral" role="status">
+              {interfaceCopy('已停止跨网络连接。')}
+            </StatusNotice>
+          )}
+          {pair.networkNegotiating && (
+            <StatusNotice tone="info" role="status">
+              {interfaceCopy(
+                pair.direction === 'incoming'
+                  ? '请在另一台设备上允许连接，并保持织星打开。'
+                  : '正在等待对方允许连接。双方已允许时，请保持电脑在线，手机会自动重试。'
+              )}
+            </StatusNotice>
+          )}
           {pair.state === 'paired' &&
-            pair.networkExpiresAt &&
+            (pair.networkAutoRenew || pair.networkExpiresAt) &&
             pair.connectionMode !== 'lan-only' && (
               <div className="local-peer-grant">
                 <span>
@@ -511,21 +543,37 @@ export function LocalPeerConnections({
                       : '跨网络 · 通过连接服务'
                   )}
                 </span>
-                <span>
-                  {Date.parse(pair.networkExpiresAt) <= Date.now() ? (
-                    <ProductStatus domain="device" value="expired" />
-                  ) : (
-                    `${interfaceCopy('到期')} ${stamp(pair.networkExpiresAt)}`
-                  )}
-                </span>
-                {Date.parse(pair.networkExpiresAt) <= Date.now() && data.remoteAvailable && (
-                  <Button
-                    variant="outlined"
-                    disabled={busy}
-                    onClick={() => setNetworkPairId(pair.id)}
-                  >
-                    {interfaceCopy('续期许可')}
-                  </Button>
+                {pair.networkAutoRenew && (
+                  <span>
+                    {interfaceCopy(
+                      pair.networkMutualAutoRenew
+                        ? '双方已开启自动续期'
+                        : '仅本机持续允许，连接时长取决于对方许可'
+                    )}
+                  </span>
+                )}
+                {!pair.networkMutualAutoRenew && pair.networkExpiresAt && (
+                  <>
+                    <span>
+                      {interfaceCopy('{{date}} 到期', { date: stamp(pair.networkExpiresAt) })}
+                    </span>
+                    {Date.parse(pair.networkExpiresAt) <= Date.now() && (
+                      <>
+                        <ProductStatus domain="device" value="expired" />
+                        {canConfigureNetwork &&
+                          pairingComplete(pair) &&
+                          !pair.revocationPending && (
+                            <Button
+                              variant="outlined"
+                              disabled={busy}
+                              onClick={() => setNetworkPairId(pair.id)}
+                            >
+                              {interfaceCopy('续期许可')}
+                            </Button>
+                          )}
+                      </>
+                    )}
+                  </>
                 )}
               </div>
             )}
@@ -578,15 +626,23 @@ export function LocalPeerConnections({
               {!grant.revoked &&
                 Date.parse(grant.expiresAt) > Date.now() &&
                 pair.state === 'paired' && (
-                  <Button
+                  <HighImpactActionButton
                     variant="outlined"
                     disabled={busy}
-                    onClick={() =>
-                      change('revoke-grant', { pairingId: pair.id, grantId: grant.id })
+                    confirm={{
+                      title: interfaceCopy('撤销共享授权？'),
+                      subject: [pair.label, grant.purpose].filter(Boolean).join(' · '),
+                      impact: interfaceCopy('对方将无法继续访问，之前保存的副本仍会保留。'),
+                      okText: interfaceCopy('撤销授权')
+                    }}
+                    onConfirm={() =>
+                      run(async () => {
+                        await command('revoke-grant', { pairingId: pair.id, grantId: grant.id });
+                      })
                     }
                   >
                     {interfaceCopy('撤销授权')}
-                  </Button>
+                  </HighImpactActionButton>
                 )}
             </div>
           ))}
@@ -594,6 +650,12 @@ export function LocalPeerConnections({
       </Disclosure>
     </article>
   );
+  const DeviceIcon = data.clientOnly ? Smartphone : Monitor;
+  const showSettings =
+    !showCurrentDevice ||
+    data.device?.certificate ||
+    data.remoteAvailable === false ||
+    (listening && !data.clientOnly);
   const deviceLabel = data.device?.label || data.defaultDeviceLabel || interfaceCopy('本机设备');
   const dialogDevice =
     dialog === 'certificate'
@@ -604,14 +666,14 @@ export function LocalPeerConnections({
       {showCurrentDevice && (
         <header className="profile-peer-current">
           <span className="profile-peer-icon" aria-hidden>
-            <MonitorSmartphone size={25} />
+            <DeviceIcon size={30} strokeWidth={1.7} />
           </span>
           <div className="profile-peer-current-identity">
             <span>{interfaceCopy('当前设备')}</span>
             <h2>{deviceLabel}</h2>
             {!data.clientOnly && (
               <small>
-                <Wifi size={14} aria-hidden />
+                <Wifi size={16} aria-hidden data-listening={listening || undefined} />
                 {interfaceCopy(
                   listening
                     ? '附近设备连接已开启'
@@ -626,7 +688,16 @@ export function LocalPeerConnections({
       )}
       <PluginConnectionSection title={interfaceCopy('其他设备')}>
         {currentPairs.map(renderPair)}
-        {data.available ? (
+        {data.available && showCurrentDevice && currentPairs.length > 0 ? (
+          <Button
+            className="profile-peer-connect"
+            ref={connectButton}
+            icon={<Plus size={16} />}
+            onClick={() => setConnecting(true)}
+          >
+            {interfaceCopy('连接设备')}
+          </Button>
+        ) : data.available ? (
           <ConnectAccountRow
             prompt={!currentPairs.length}
             hint={!currentPairs.length ? interfaceCopy('还没有连接其他设备') : undefined}
@@ -651,7 +722,7 @@ export function LocalPeerConnections({
           }
         />
       )}
-      {data.error && (
+      {!query.isError && data.error && (
         <StatusNotice as="p" tone="warning" role="status">
           {interfaceCopy(
             data.error === 'peer_discovery_unavailable'
@@ -662,15 +733,21 @@ export function LocalPeerConnections({
           )}
         </StatusNotice>
       )}
-      {query.isError && (
+      {(query.isError || directoryFailed) && (
         <Alert
           type="warning"
-          title={interfaceCopy('连接状态读取失败')}
+          title={interfaceCopy(query.isError ? '连接状态读取失败' : '设备会话读取失败')}
           action={
             <Button
               variant="outlined"
-              loading={query.isFetching}
-              onClick={() => void query.refetch()}
+              loading={
+                (query.isError && query.isFetching) ||
+                (directoryFailed && directory.isDirectoryFetching)
+              }
+              onClick={() => {
+                if (query.isError) void query.refetch();
+                if (directoryFailed) void directory.refetchDirectory();
+              }}
             >
               {interfaceCopy('重试')}
             </Button>
@@ -683,11 +760,34 @@ export function LocalPeerConnections({
           {notice}
         </StatusNotice>
       )}
-      {networkPairId && data.pairs.find((pair) => pair.id === networkPairId) && (
+      {detail && (
+        <MobilePeerDetails
+          key={detail.id}
+          pair={detail}
+          group={
+            !directory.isError
+              ? directory.data?.groups.find((group) => group.deviceId === detail.peerDeviceId)
+              : undefined
+          }
+          check={checks[detail.id]}
+          disabled={busy}
+          onCheck={() => void checkPair(detail.id)}
+          onNetwork={canConfigureNetwork ? () => setNetworkPairId(detail.id) : undefined}
+          onDisconnect={() => open('revoke', detail.id)}
+          onClose={() => setDetailId(null)}
+        />
+      )}
+      {networkPair && (
         <PeerNetworkDialog
-          pair={data.pairs.find((pair) => pair.id === networkPairId)!}
+          pair={networkPair}
+          relayOnly={Boolean(data.clientOnly || data.directAvailable === false)}
           onClose={() => setNetworkPairId(undefined)}
           onChanged={() => {
+            setChecks((previous) => {
+              const next = { ...previous };
+              delete next[networkPair.id];
+              return next;
+            });
             void query.refetch();
             void refreshPeerDirectories(client);
           }}
@@ -717,7 +817,7 @@ export function LocalPeerConnections({
           {history.map(renderPair)}
         </Disclosure>
       )}
-      {data.device && (
+      {data.device && showSettings && (
         <Disclosure className="local-peer-settings">
           <Disclosure.Summary>
             <Settings2 size={17} aria-hidden />
@@ -731,10 +831,8 @@ export function LocalPeerConnections({
                 {new Date(data.device.certificate.expiresAt).toLocaleDateString()}
               </p>
             )}
-            {data.remoteAvailable === false && !data.clientOnly && (
-              <p>{interfaceCopy('仅局域网可用')}</p>
-            )}
-            {listening && (
+            {data.remoteAvailable === false && <p>{interfaceCopy('仅局域网可用')}</p>}
+            {listening && !data.clientOnly && (
               <>
                 <StatusNotice as="p" tone="warning">
                   {interfaceCopy('暂停局域网访问，保留已有授权。')}
@@ -1129,7 +1227,13 @@ export function LocalPeerConnections({
           )}
           {dialog === 'revoke' && (
             <>
-              <p>{interfaceCopy('停止此设备访问本机已授权资源。')}</p>
+              <p>
+                {interfaceCopy(
+                  data.clientOnly
+                    ? '断开后将停止访问这台设备的共享资源。'
+                    : '停止此设备访问本机已授权资源。'
+                )}
+              </p>
               <Button
                 type="primary"
                 danger
@@ -1137,6 +1241,7 @@ export function LocalPeerConnections({
                 onClick={() =>
                   void run(async () => {
                     await command('revoke', { pairingId });
+                    setDetailId(null);
                     setDialog(null);
                   })
                 }

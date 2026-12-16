@@ -33,6 +33,7 @@ describe('cloud use and management credentials (isolated TEST)', () => {
         return Response.json({ data: [{ id: 'chat-a', context_length: 8192 }, { id: 'chat-b' }] });
       }
     });
+    await world.installConsole(tenantId);
     const registered = await world.app.inject({
       method: 'POST',
       url: '/api/v1/auth/register',

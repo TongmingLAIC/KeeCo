@@ -205,24 +205,11 @@ try {
   await choose('执行权限', '请求批准');
   await choose('推理强度', '高');
   await choose('速度', '稳定');
-  await choose('任务完成策略', '由我决定');
-  await page.getByRole('combobox', { name: '失败恢复策略' }).waitFor({ state: 'visible' });
-  await Promise.all([
-    page.waitForResponse(
-      (response) =>
-        response.url().includes('/api/v1/account/decision-preferences') &&
-        response.request().method() === 'POST' &&
-        response.ok()
-    ),
-    choose('失败恢复策略', '由我决定')
-  ]);
   await page.reload();
   for (const [name, label] of [
     ['执行权限', '请求批准'],
     ['推理强度', '高'],
-    ['速度', '稳定'],
-    ['任务完成策略', '由我决定'],
-    ['失败恢复策略', '由我决定']
+    ['速度', '稳定']
   ]) {
     assert.equal(
       await page.getByRole('combobox', { name, exact: true }).locator('..').getAttribute('title'),
@@ -245,9 +232,9 @@ try {
   );
   await page.screenshot({ path: join(evidence, 'general-tasks-about.png') });
   report.checks.push(
-    'task and decision preferences persist inside general settings; full-access confirmation and about links remain available'
+    'task preferences persist in general settings with full-access confirmation and about links'
   );
-  for (const section of ['preferences', 'decisions', 'about']) {
+  for (const section of ['preferences', 'about']) {
     await page.goto(origin + '/settings?section=' + section);
     await page.getByRole('heading', { name: '设置', exact: true }).waitFor();
     assert.equal(await page.getByRole('navigation', { name: '设置分类' }).count(), 0);
@@ -308,9 +295,7 @@ try {
   for (const [name, label] of [
     ['执行权限', '请求批准'],
     ['推理强度', '高'],
-    ['速度', '稳定'],
-    ['任务完成策略', '由我决定'],
-    ['失败恢复策略', '由我决定']
+    ['速度', '稳定']
   ]) {
     assert.equal(
       await page.getByRole('combobox', { name, exact: true }).locator('..').getAttribute('title'),
@@ -323,7 +308,7 @@ try {
   await permission.waitFor();
   assert.equal(await permission.getAttribute('title'), '请求批准');
   report.checks.push(
-    'desktop and backend restart restore language, custom color, typography, task and decision settings; shared composer uses the saved permission'
+    'desktop and backend restart restore language, custom color, typography and task settings. The composer uses the saved permission'
   );
   await page.goto(origin + '/settings');
 

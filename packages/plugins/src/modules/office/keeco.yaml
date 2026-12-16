@@ -36,6 +36,8 @@ spec:
       - report-pptx
       - word-report
       - excel-table
+      - cross-document-review
+      - goal-decision-review
       - finished-check
       - theme-guide
       - template-pptx
@@ -46,7 +48,7 @@ spec:
       order: 1
       resourceType: documents
       title: 读取文档
-      description: 读取文档
+      description: 查看文档内容、页面预览、待处理提案和可用模板。
       group: 文档
       effect: none
       hosts:
@@ -56,7 +58,7 @@ spec:
       order: 2
       resourceType: documents
       title: 新建和导入文档
-      description: 新建和导入文档
+      description: 创建文档，或打开你选择的 Word、Excel 和 PowerPoint 文件。
       group: 文档
       effect: idempotent
       hosts:
@@ -65,7 +67,7 @@ spec:
       order: 3
       resourceType: documents
       title: 编辑文档
-      description: 编辑文档
+      description: 修改文档内容和排版，生成页面，或撤销、重做更改。
       group: 文档
       effect: idempotent
       hosts:
@@ -74,7 +76,7 @@ spec:
       order: 4
       resourceType: documents
       title: 文档提案
-      description: 文档提案
+      description: 提出文档修改建议，按你的决定应用或驳回提案。
       group: 文档
       effect: idempotent
       hosts:
@@ -83,7 +85,7 @@ spec:
       order: 5
       resourceType: documents
       title: 导出文档
-      description: 导出文档
+      description: 将当前文档导出为可下载的文件。
       group: 文档
       effect: idempotent
       hosts:
@@ -92,7 +94,7 @@ spec:
       order: 6
       resourceType: documents
       title: 管理模板和品牌
-      description: 管理模板和品牌
+      description: 保存、确认或移除文档模板与品牌样式。
       group: 文档
       effect: idempotent
       hosts:
@@ -101,7 +103,7 @@ spec:
       order: 7
       resourceType: documents
       title: 保存文档默认值
-      description: 保存文档默认值
+      description: 保存新建文档时使用的默认设置。
       group: 文档
       effect: idempotent
       hosts:
@@ -482,7 +484,7 @@ spec:
       entry: keeco-office
       version: 1.0.0
       title: 在会话中处理办公文档
-      description: 在会话中处理办公文档
+      description: 在当前会话中处理文档、演示文稿或电子表格。 Work with office documents, presentations and spreadsheets in the conversation.
       availability: host
       permissions:
         documents:
@@ -550,6 +552,40 @@ metadata:
       - Documents
 spec:
   path: skills/excel-table/SKILL.md
+  hostEntry: keeco-office
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: cross-document-review
+  title: 跨文档复核
+  description: 依据选定的基准核对各份文档中的数据、结论和行动，按本次要求反馈。
+  i18n:
+    en:
+      title: Cross-document review
+      description: Check figures, conclusions and actions against a selected source and respond in the requested format.
+  tags:
+    zh-CN: [办公, 文档]
+    en: [Office, Documents]
+spec:
+  path: skills/cross-document-review/SKILL.md
+  hostEntry: keeco-office
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: goal-decision-review
+  title: 目标与决策复盘
+  description: 按需选用目标管理、反证检查或 PDCA，核实目标偏差、检验方案假设或复盘实施结果。
+  i18n:
+    en:
+      title: Goal and decision review
+      description: Optionally compare results with objectives, test assumptions or review outcomes with PDCA.
+  tags:
+    zh-CN: [办公, 项目管理]
+    en: [Office, Project management]
+spec:
+  path: skills/goal-decision-review/SKILL.md
   hostEntry: keeco-office
 ---
 apiVersion: keeco.dev/v1alpha1

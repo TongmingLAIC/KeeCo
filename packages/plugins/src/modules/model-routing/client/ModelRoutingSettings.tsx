@@ -28,13 +28,29 @@ import {
 } from './routingSettings';
 import './modelRouting.css';
 
-export function ModelRoutingSettings({
-  subjectId,
-  inactive = false
-}: {
+const decisionUses = [
+  ['source', '资料来源预选', '根据当前输入判断是否需要查找历史会话或知识库。'],
+  ['capabilities', '工具与技能筛选', '发送当前请求及候选工具和技能的摘要。'],
+  ['context', '上下文与记忆筛选', '仅发送当前请求和已授权的可选记忆片段，不含完整会话。'],
+  ['workflow', '工作流意图分支', '可能发送工作流节点文本和候选意图名称。'],
+  ['delegation', '多 Agent 分工', '发送当前任务的分工请求。']
+] as const;
+type DecisionUse = (typeof decisionUses)[number][0];
+
+function binding(settings: Settings, use: DecisionUse) {
+  return use === 'source' ? settings.readSourceModel : settings.strategyModels?.[use];
+}
+
+type SettingsProps = {
   subjectId?: string;
   inactive?: boolean;
-}) {
+};
+
+export function ModelRoutingSettings(props: SettingsProps) {
+  return <RoutingForm key={props.subjectId} {...props} />;
+}
+
+function RoutingForm({ subjectId, inactive = false }: SettingsProps) {
   const signal = useSurfaceSignal();
   const key = modelRoutingSettingsKey(subjectId);
   const client = useQueryClient();
@@ -65,16 +81,35 @@ export function ModelRoutingSettings({
     ) : (
       <ContentState busy title={copy('正在加载模型')} />
     );
-  const { models, defaultKey } = query.data;
+  const { models, defaultKey, decisionModels = [], settings } = query.data;
+  const decisionOptions = decisionModels.map(({ value, label, provider }) => {
+    const duplicate = decisionModels.some(
+      (item) => item.value !== value && item.label === label && item.provider === provider
+    );
+    return { value, label: [label, provider, duplicate && value].filter(Boolean).join(' · ') };
+  });
   const model = (id: string) => models.find((item) => item.value === id);
   const label = (id: string) => model(id)?.label ?? id;
   const strategy = current.strategy ?? (query.data.settings.revision ? 'cost' : undefined);
   const active = current.mode !== 'off';
   const ids = current.candidates;
   const update = (patch: Partial<Settings>) => {
-    setDraft({ ...current, ...(strategy ? { strategy } : {}), ...patch });
+    setDraft({
+      ...current,
+      ...(strategy && !('readSourceModel' in patch || 'strategyModels' in patch)
+        ? { strategy }
+        : {}),
+      ...patch
+    });
     save.reset();
     setSaved(false);
+  };
+  const setBinding = (use: DecisionUse, value: string) => {
+    if (use === 'source') return update({ readSourceModel: value || undefined });
+    const strategyModels = { ...current.strategyModels };
+    if (value) strategyModels[use] = value;
+    else delete strategyModels[use];
+    update({ strategyModels: Object.keys(strategyModels).length ? strategyModels : undefined });
   };
   const move = (id: string, target: number) => {
     const from = ids.indexOf(id);
@@ -99,15 +134,23 @@ export function ModelRoutingSettings({
       );
       return { value: m.value, label: duplicate ? name + ' · ' + m.value : name };
     });
-  const issue = !active
-    ? undefined
-    : !defaultKey
-      ? '请先在默认模型中选择可用模型。'
-      : !strategy
-        ? '请选择路由策略。'
-        : !ids.length
-          ? '请添加至少一个候选模型。'
-          : undefined;
+  const decisionOnly =
+    decisionUses.some(([use]) => binding(current, use) !== binding(settings, use)) &&
+    current.mode === settings.mode &&
+    current.strategy === settings.strategy &&
+    current.minimumSavingsRatio === settings.minimumSavingsRatio &&
+    current.candidates.length === settings.candidates.length &&
+    current.candidates.every((id, index) => id === settings.candidates[index]);
+  const issue =
+    !active || decisionOnly
+      ? undefined
+      : !defaultKey
+        ? '请先在默认模型中选择可用模型。'
+        : !strategy
+          ? '请选择路由策略。'
+          : !ids.length
+            ? '请添加至少一个候选模型。'
+            : undefined;
   return (
     <section className="model-routing" aria-label={copy('模型路由')}>
       <header>
@@ -115,7 +158,7 @@ export function ModelRoutingSettings({
         <p>{copy('会话指定模型时始终使用该模型。选择自动时，按这里的设置执行。')}</p>
         {inactive && (
           <StatusNotice as="p" tone="info" role="status">
-            {copy('插件已停用。可以保存配置，启用插件后生效。')}
+            {copy('自动路由插件已停用。路由设置将在启用后生效。')}
           </StatusNotice>
         )}
       </header>
@@ -316,6 +359,50 @@ export function ModelRoutingSettings({
             )}
           </div>
         </>
+      )}
+      {(query.data.decisionModels || decisionUses.some(([use]) => binding(settings, use))) && (
+        <div className="model-routing-block">
+          <h3>{copy('System One 决策模型')}</h3>
+          <p>{copy('各用途默认关闭。选择模型并保存后，KeeCo 会按需将当前输入发送给所选服务。')}</p>
+          <p>
+            {copy(
+              '决策模型独立于会话模型和自动路由。在插件中心停用 System One 后，以下用途均停止调用。'
+            )}
+          </p>
+          {!decisionOptions.length && <p>{copy('暂无可用的 Jev 模型。')}</p>}
+          {decisionUses.map(([use, title, description]) => {
+            const id = binding(current, use);
+            const missing = id && !decisionOptions.some((option) => option.value === id);
+            return (
+              <div className="model-routing-decision" key={use}>
+                <div className="model-routing-name">
+                  <strong>{copy(title)}</strong>
+                  <small>{copy(description)}</small>
+                  {missing && (
+                    <StatusNotice as="p" tone="info" role="status">
+                      {copy('已选模型不可用，请更换模型或关闭此项后保存。')}
+                    </StatusNotice>
+                  )}
+                </div>
+                <Select
+                  showSearch
+                  optionFilterProp="label"
+                  aria-label={copy('{{name}}模型', { name: copy(title) })}
+                  value={id ?? ''}
+                  disabled={save.isPending || (!id && !decisionOptions.length)}
+                  options={[
+                    { value: '', label: copy(use === 'source' ? '关闭预选' : '关闭') },
+                    ...(missing
+                      ? [{ value: id, label: copy('已选模型不可用'), disabled: true }]
+                      : []),
+                    ...decisionOptions
+                  ]}
+                  onChange={(value: string) => setBinding(use, value)}
+                />
+              </div>
+            );
+          })}
+        </div>
       )}
       {issue && (
         <StatusNotice as="p" tone="info" role="status">

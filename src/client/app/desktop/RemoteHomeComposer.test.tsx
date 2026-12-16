@@ -2,10 +2,19 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Link, MemoryRouter, Route, Routes, useLocation, useSearchParams } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { PeerSessionDirectoryGroup } from '@keeco/contracts';
+import {
+  PEER_SESSION_ATTACHMENT_CHUNK_BYTES,
+  type PeerSessionDirectoryGroup,
+  type PeerSessionComposer
+} from '@keeco/contracts';
+import {
+  mobileDeviceCapabilities,
+  performMobileDeviceAction
+} from '@keeco/shared/api/mobileDevice';
 import { ApiError } from '@keeco/shared/api/errors';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 import { MobileDeviceSessions } from './MobileDeviceSessions';
+import { RemoteHomeComposer } from './RemoteHomeComposer';
 
 const { command, groups } = vi.hoisted(() => ({
   command: vi.fn(),
@@ -15,11 +24,15 @@ vi.mock('@keeco/shared/api', async (original) => ({
   ...(await original<typeof import('@keeco/shared/api')>()),
   apiCommand: command
 }));
-vi.mock('../session/SessionLayout', () => ({ useSharedSessionLayout: () => undefined }));
+vi.mock('../session/SessionLayoutContext', () => ({ useSharedSessionLayout: () => undefined }));
 vi.mock('../session/useRemoteSessionGroups', () => ({
   useRemoteSessionGroups: () => ({ data: { groups }, refreshingDevices: new Set() })
 }));
 vi.mock('@keeco/shared/hooks/useMobileForm', () => ({ useMobileForm: () => true }));
+vi.mock('@keeco/shared/api/mobileDevice', () => ({
+  mobileDeviceCapabilities: vi.fn(async () => []),
+  performMobileDeviceAction: vi.fn()
+}));
 
 const first = '019a1234-0000-7000-8000-000000000001';
 const sharedPair = '019a1234-0000-7000-8000-000000000002';
@@ -99,9 +112,183 @@ const expectedRoute =
 afterEach(() => {
   cleanup();
   command.mockReset();
+  vi.mocked(mobileDeviceCapabilities).mockReset();
+  vi.mocked(performMobileDeviceAction).mockReset();
   groups.length = 0;
   sessionStorage.clear();
 });
+
+const computer: PeerSessionComposer = {
+  models: [{ modelId: 'computer-model', displayName: '电脑模型', providerName: '电脑服务' }],
+  attachments: true
+};
+
+function renderComposer(options = computer) {
+  const client = new QueryClient();
+  const identity = 'test-subject-' + ++subject;
+  client.setQueryData(queryKeys.auth.me, { kind: 'local-owner', ownerId: identity });
+  const view = (composer: PeerSessionComposer, project = true) => (
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <Routes>
+          <Route
+            path="/"
+            element={
+              <RemoteHomeComposer
+                identity={identity}
+                deviceId={first}
+                pairingId={ownerPair}
+                label="工作电脑"
+                composer={composer}
+                {...(project ? { projectId: second, projectName: '报告' } : {})}
+              />
+            }
+          />
+          <Route path="/session/:id" element={<Detail />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  const { container, rerender } = render(view(options));
+  return {
+    client,
+    identity,
+    change: (composer: PeerSessionComposer, project?: boolean) => rerender(view(composer, project)),
+    camera: () => container.querySelector<HTMLInputElement>('input[capture="environment"]')
+  };
+}
+
+it('offers the computer model before typing, refuses a revoked choice and carries it into the session', async () => {
+  const { change, identity } = renderComposer();
+  expect(screen.getByRole('button', { name: '打开扩展菜单' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '配置模型与执行偏好' }));
+  fireEvent.click(await screen.findByRole('menuitemradio', { name: /电脑模型/ }));
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: '检查周报' } });
+  change({ models: [{ modelId: 'another-model' }] });
+  send();
+  expect(command).not.toHaveBeenCalled();
+  change(computer);
+  command
+    .mockResolvedValueOnce({ sessionId })
+    .mockResolvedValueOnce(draft)
+    .mockResolvedValueOnce(accepted);
+  send();
+  await screen.findByLabelText('目标');
+  expect(command.mock.calls[2]?.[1].body).toMatchObject({
+    modelId: 'computer-model',
+    text: '检查周报'
+  });
+  const scope = 'session:' + [first, ownerPair, sessionId, ownerPair].join(':');
+  expect(
+    JSON.parse(sessionStorage.getItem('keeco.peer-composer.' + JSON.stringify([identity, scope]))!)
+  ).toMatchObject({ modelId: 'computer-model' });
+});
+
+it('uploads through the project session and restores the same remote file on retry without crossing drafts', async () => {
+  const { camera, change } = renderComposer();
+  const attachment = {
+    id: sharedPair,
+    name: '图.png',
+    mediaType: 'image/png',
+    sizeBytes: 3,
+    status: 'ready'
+  };
+  command
+    .mockResolvedValueOnce({ sessionId })
+    .mockResolvedValueOnce({
+      status: 200,
+      body: { uploadId: second, chunkBytes: PEER_SESSION_ATTACHMENT_CHUNK_BYTES }
+    })
+    .mockResolvedValueOnce({ status: 200, body: { receivedBytes: 3 } })
+    .mockResolvedValueOnce({ status: 200, body: { state: 'completed', attachment } })
+    .mockResolvedValueOnce({ status: 200, body: attachment })
+    .mockResolvedValueOnce(draft)
+    .mockResolvedValueOnce({ status: 422, body: { error: { code: 'model_not_found' } } })
+    .mockResolvedValueOnce(draft)
+    .mockResolvedValueOnce(accepted);
+  const input = screen.getByPlaceholderText('发送到 工作电脑 · 报告…');
+  fireEvent.change(input, { target: { value: '分析附件' } });
+  const photo = new File(['png'], '图.png', { type: 'image/png' });
+  fireEvent.change(camera()!, { target: { files: [photo] } });
+  await screen.findByRole('button', { name: '图.png' });
+  expect(command.mock.calls[0]).toMatchObject([
+    create,
+    { deviceId: first, pairingId: ownerPair, projectId: second },
+    {}
+  ]);
+  expect(command.mock.calls[2]?.[1]).toMatchObject({
+    sessionId,
+    pairingId: ownerPair,
+    grantId: ownerPair,
+    targetDeviceId: first,
+    path: '/api/v1/sessions/' + sessionId + '/attachments/append',
+    body: { data: 'cG5n' }
+  });
+  change(computer, false);
+  expect(screen.queryByText('图.png')).toBeNull();
+  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('');
+  change({ ...computer, attachments: false });
+  await screen.findByRole('button', { name: '移除附件 图.png' });
+  send();
+  expect(command).toHaveBeenCalledTimes(4);
+  change(computer);
+  await screen.findByRole('button', { name: '图.png' });
+  fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+  fireEvent.click(screen.getByRole('option', { name: '方案模式' }));
+  send();
+  await screen.findByText('没有可用于本次会话的模型，请在输入框选择模型后重新发送。');
+  send();
+  expect((await screen.findByLabelText('目标')).textContent).toContain(expectedRoute);
+  expect(command.mock.calls.filter(([path]) => path === create)).toHaveLength(1);
+  const sent = command.mock.calls.at(-1)?.[1].body;
+  expect(sent).toMatchObject({
+    text: '分析附件',
+    attachmentVersionIds: [sharedPair],
+    executionOptions: { taskMode: 'plan' }
+  });
+  expect(sent.modelId).toBeUndefined();
+});
+
+it('uses the system picker only while attachments are allowed, with no empty session after cancel', async () => {
+  vi.mocked(mobileDeviceCapabilities).mockResolvedValue(['file.pick', 'media.pick']);
+  vi.mocked(performMobileDeviceAction).mockResolvedValue({ status: 'cancelled' });
+  const { camera, change } = renderComposer();
+  const open = () => fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+  await act(async () => {});
+  for (const [label, method] of [
+    ['文件', 'file.pick'],
+    ['照片', 'media.pick']
+  ]) {
+    open();
+    await act(async () => fireEvent.click(screen.getByRole('option', { name: label })));
+    expect(performMobileDeviceAction).toHaveBeenLastCalledWith(method, {}, expect.any(AbortSignal));
+  }
+  change({ ...computer, attachments: false });
+  open();
+  expect(camera()).toBeNull();
+  expect(screen.queryByRole('option', { name: '文件' })).toBeNull();
+  expect(screen.getByRole('option', { name: '问答模式' })).toBeTruthy();
+  expect(command).not.toHaveBeenCalled();
+});
+
+it.each(['session', 'draft'])(
+  'refuses an empty model directory or a new account after %s creation',
+  async (step) => {
+    const { client, change } = renderComposer({ models: [] });
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '保留输入' } });
+    send();
+    expect(command).not.toHaveBeenCalled();
+    change(computer);
+    if (step === 'draft') command.mockResolvedValueOnce({ sessionId });
+    command.mockImplementationOnce(async () => {
+      client.setQueryData(queryKeys.auth.me, { accountId: 'another-account' });
+      return step === 'session' ? { sessionId } : draft;
+    });
+    await act(async () => send());
+    expect(command).toHaveBeenCalledTimes(step === 'session' ? 1 : 2);
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('保留输入');
+  }
+);
 
 it('keeps creation private to an authorized device even with an empty session list', () => {
   setup(false);
@@ -191,6 +378,18 @@ it('preserves a changed draft when a previously lost submission receipt confirms
   expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('稍后发送的修改');
   expect(command).toHaveBeenCalledTimes(5);
   expect(command.mock.calls[4]?.[1].path).toBe('/api/v1/session-submissions/' + token);
+});
+it('opens the sent conversation when the original input is confirmed after a timeout', async () => {
+  setup();
+  command
+    .mockResolvedValueOnce({ sessionId })
+    .mockResolvedValueOnce(draft)
+    .mockRejectedValueOnce(new ApiError(408, '超时'))
+    .mockResolvedValueOnce({ status: 200, body: { status: 'accepted', sessionId } });
+  enter('已经送达');
+  send();
+  expect((await screen.findByLabelText('目标')).textContent).toContain(expectedRoute);
+  expect(command).toHaveBeenCalledTimes(4);
 });
 it('refers model setup to the destination and retries in the same created session', async () => {
   setup();

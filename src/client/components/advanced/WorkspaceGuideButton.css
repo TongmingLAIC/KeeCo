@@ -38,3 +38,41 @@
 .workspace-guide-split > .keeco-button:last-child {
   margin-right: 8px;
 }
+
+.sess-tab-start:not([data-compact]) {
+  .workspace-guide-entry.keeco-button,
+  .workspace-guide-split {
+    min-height: 60px;
+    border-radius: var(--keeco-radius-lg);
+    border-color: var(--sess-border);
+    background: var(--sess-surface);
+  }
+  .workspace-guide-entry.keeco-button {
+    padding: var(--keeco-space-2);
+    justify-content: center;
+    gap: var(--keeco-space-2);
+    color: var(--sess-text);
+    font-size: var(--keeco-font-content);
+    white-space: normal;
+  }
+  .workspace-guide-entry.keeco-button > svg {
+    width: var(--keeco-space-5);
+    color: var(--sess-accent);
+  }
+  .workspace-guide-split > .workspace-guide-entry.keeco-button {
+    min-height: 58px;
+    padding-inline: var(--keeco-space-2) 0;
+    gap: var(--keeco-space-1);
+    border: none;
+    background: transparent;
+  }
+  .workspace-guide-split > .keeco-button:last-child {
+    margin-inline-end: var(--keeco-space-1);
+    padding-inline: var(--keeco-space-1);
+  }
+  .workspace-guide-split:hover,
+  .workspace-guide-entry.keeco-button:hover:not(:disabled) {
+    background: var(--sess-subtle);
+    border-color: var(--sess-accent);
+  }
+}

@@ -646,7 +646,8 @@ export class SqlFileCatalog {
       query: string;
       type: 'all' | 'document' | 'attachment';
       offset: number;
-    }
+    },
+    options?: { syncVersion: boolean }
   ) {
     if (this.directoryObserver) await this.recoverDirectory(actor);
     const { state, sources, version } = await this.snapshot(this.engine, actor, true),
@@ -669,7 +670,7 @@ export class SqlFileCatalog {
     return {
       directoriesReady: true,
       ancestors,
-      ...(this.directoryObserver ? { syncVersion: version } : {}),
+      ...(this.directoryObserver || options?.syncVersion ? { syncVersion: version } : {}),
       hasMore: rows.length > input.offset + 100,
       data: rows.slice(input.offset, input.offset + 100)
     };
@@ -707,7 +708,7 @@ export class SqlFileCatalog {
         : {})
     };
   }
-  async search(actor: Actor, input: { query: string; take: number }) {
+  async search(actor: Actor, input: { query: string; take: number; titlesOnly?: true }) {
     if (this.directoryObserver) await this.recoverDirectory(actor);
     const { state, sources } = await this.snapshot(this.engine, actor, true);
     const needle = input.query.toLocaleLowerCase();
@@ -720,6 +721,7 @@ export class SqlFileCatalog {
       if (entry.name.toLocaleLowerCase().includes(needle)) {
         matches.push({ ...entry, excerpt: '', matchedField: 'title' });
       } else if (
+        !input.titlesOnly &&
         needle &&
         entry.kind === 'document' &&
         entry.sizeBytes <= 1048576 &&
@@ -788,9 +790,15 @@ export class SqlFileCatalog {
     );
   }
   /** Opaque preview version covers catalog AND original document/attachment versions. */
-  async version(actor: Actor): Promise<string> {
+  async version(actor: Actor, options?: { listedOnly: boolean }): Promise<string> {
     if (this.directoryObserver) await this.recoverDirectory(actor);
-    return (await this.snapshot(this.engine, actor, Boolean(this.directoryObserver))).version;
+    return (
+      await this.snapshot(
+        this.engine,
+        actor,
+        Boolean(this.directoryObserver || options?.listedOnly)
+      )
+    ).version;
   }
   async lookupReceipt(actor: Actor, commandId: string) {
     if (this.directoryObserver) await this.recoverDirectory(actor);

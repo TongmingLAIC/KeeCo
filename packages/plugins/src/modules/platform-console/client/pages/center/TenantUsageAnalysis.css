@@ -1,0 +1,23 @@
+.platform-tenant-usage {
+  display: grid;
+  min-width: 0;
+  gap: var(--keeco-space-5);
+}
+.platform-tenant-usage .keeco-panel + .keeco-panel {
+  margin-top: 0;
+}
+.platform-tenant-usage-date {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  flex-wrap: wrap;
+}
+.platform-tenant-usage-date .platform-tenant-usage-month {
+  width: calc(var(--keeco-space-12) * 3);
+}
+.platform-tenant-usage-tenant {
+  width: 100%;
+}
+.platform-tenant-usage-more .keeco-panel + .keeco-panel {
+  margin-block-start: var(--keeco-space-4);
+}

@@ -1,8 +1,12 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useCallback, useState, type ReactNode } from 'react';
-import { AlertCircle } from 'lucide-react';
+import { useCallback, type ReactNode } from 'react';
+import { CloudAlert, LockKeyhole } from 'lucide-react';
 import type { FileEntry } from './FileEntries';
-import { FilePreviewContent, filePreviewPresentation } from './FilePreviewContent';
+import {
+  FilePreviewContent,
+  filePreviewPresentation,
+  useFilePreviewRead
+} from './FilePreviewContent';
 import { fileEntryKey } from '../../shared/pluginUI/fileNavigation';
 import type { RegisterFileGuard } from '@keeco/plugins/projects/client/workspace/ProjectFileEditor';
 import { FileTabActions } from '@keeco/plugins/documents/client/FileTabActions';
@@ -22,7 +26,7 @@ export function FilePreviewFailure({
 }) {
   return (
     <div className="file-preview-failure" role="alert">
-      <AlertCircle size={20} aria-hidden />
+      {denied ? <LockKeyhole size={26} aria-hidden /> : <CloudAlert size={26} aria-hidden />}
       <h2>{interfaceCopy(denied ? '无权预览' : '暂时无法预览')}</h2>
       <p>{message}</p>
       <div className="file-preview-failure-actions">{children}</div>
@@ -46,8 +50,7 @@ export function FilePreviewTab({
 }) {
   useInterfaceLanguage();
   const readOnly = useFileReadOnlyPresentation();
-  const [failure, setFailure] = useState('');
-  const [attempt, setAttempt] = useState(0);
+  const { failure, attempt, ready, onFailure, onRead, retry } = useFilePreviewRead(entry);
   const presentation = filePreviewPresentation(entry);
   const key = fileEntryKey(entry);
   const register = useCallback(
@@ -56,10 +59,10 @@ export function FilePreviewTab({
   );
   return (
     <>
-      {readOnly && !presentation.office && (
+      {readOnly && !presentation.office && !failure && (
         <p className="file-preview-mode">{interfaceCopy('只读')}</p>
       )}
-      {!presentation.office && !failure && (
+      {!presentation.office && ready && (
         <FileTabActions
           container={actionsContainer}
           more={<FileDownloadButton share entry={entry} />}
@@ -68,22 +71,11 @@ export function FilePreviewTab({
       {failure ? (
         <>
           {readOnly ? <p className="file-preview-mode">{interfaceCopy('只读')}</p> : null}
-          <FilePreviewFailure
-            denied={failure.startsWith(interfaceCopy('访问权限已撤销'))}
-            message={failure}
-          >
+          <FilePreviewFailure denied={failure.access === 'denied'} message={failure.message}>
             <Button onClick={onReturn ?? onClose}>{interfaceCopy('返回文件列表')}</Button>
-            {!failure.startsWith(interfaceCopy('访问权限已撤销')) &&
-              presentation.kind !== 'other' && (
-                <Button
-                  onClick={() => {
-                    setFailure('');
-                    setAttempt((value) => value + 1);
-                  }}
-                >
-                  {interfaceCopy('重试文件预览')}
-                </Button>
-              )}
+            {!failure.access && presentation.kind !== 'other' && (
+              <Button onClick={retry}>{interfaceCopy('重试文件预览')}</Button>
+            )}
           </FilePreviewFailure>
         </>
       ) : (
@@ -91,7 +83,8 @@ export function FilePreviewTab({
           key={attempt}
           entry={entry}
           onClose={onClose}
-          onFailure={setFailure}
+          onFailure={onFailure}
+          onRead={onRead}
           actionsContainer={actionsContainer}
           registerCloseGuard={register}
         />

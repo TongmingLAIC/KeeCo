@@ -68,6 +68,7 @@ mac:
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
+    NSScreenCaptureUsageDescription: KeeCo 仅在你授权后读取电脑操作窗口，用于智能体观察和会话预览。
     NSCalendarsUsageDescription: KeeCo 读取你选择的日历，用于整理日程和提醒会议。
     NSCalendarsFullAccessUsageDescription: KeeCo 读取你选择的日历，用于整理日程和提醒会议。
     NSAudioCaptureUsageDescription: KeeCo 在你选择系统声音录制会议时需要采集参会者的声音。
@@ -103,6 +104,5 @@ linux:
   category: Office
   maintainer: KeeCo
 
-# desktop-build --signed --update-config enables a per-platform/arch signed
-# channel and adds the macOS ZIP target. Unsigned test builds remain opt-out.
+# desktop-build sets the signed provider for builds with a pinned update key.
 publish: null

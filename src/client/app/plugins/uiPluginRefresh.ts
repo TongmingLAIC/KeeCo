@@ -8,6 +8,7 @@ async function invalidatePluginState(client: QueryClient) {
   await Promise.all([
     client.invalidateQueries({ queryKey: ['ui-plugin-state'] }),
     client.invalidateQueries({ queryKey: ['plugin-installations'] }),
+    client.invalidateQueries({ queryKey: queryKeys.selfMaas.modelServices }),
     client.invalidateQueries({ queryKey: queryKeys.sessionPluginCatalog.current })
   ]);
 }

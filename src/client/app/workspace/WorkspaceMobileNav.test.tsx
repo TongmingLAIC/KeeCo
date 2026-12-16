@@ -26,12 +26,31 @@ vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
 vi.mock('./WorkspaceAccountMenu', () => ({
   WorkspaceAccountMenu: () => <button>应用菜单</button>
 }));
-vi.mock('../session/SessionLayout', () => ({
-  useSharedSessionLayout: () => ({ toggleHistory: state.toggle, beforeNavigate: state.guard })
+vi.mock('../desktop/MobileHomeDevices', () => ({
+  MobileHomeDevices: ({
+    selected,
+    onSelect
+  }: {
+    selected: string;
+    onSelect: (id: string) => void;
+  }) => <button onClick={() => onSelect(selected ? '' : 'computer')}>{selected || '本机'}</button>
+}));
+vi.mock('../session/SessionLayoutContext', () => ({
+  useSharedSessionLayout: () => ({
+    historyOpen: true,
+    toggleHistory: state.toggle,
+    beforeNavigate: state.guard,
+    mobileSidebarHistory: { recent: '最近会话摘要', all: '完整会话列表' },
+    recentHistory: { home: { catalog: { available: true } } }
+  })
 }));
 function Location() {
   const location = useLocation();
-  return <output aria-label="地址">{location.pathname + location.search}</output>;
+  return (
+    <output aria-label="地址" data-fresh={location.state?.newConversation}>
+      {location.pathname + location.search}
+    </output>
+  );
 }
 function show(path = '/files', returnTo?: string) {
   const location = new URL(path, 'https://keeco.invalid');
@@ -97,7 +116,7 @@ it('keeps native navigation aligned with the shared application groups', () => {
   show();
   expect(screen.getByRole('link', { name: '主页' })).toBeTruthy();
   expect(screen.getByRole('link', { name: '设置' })).toBeTruthy();
-  for (const name of ['文件', '知识', '能力', '自动化']) {
+  for (const name of ['文件', '知识', '能力中心', '自动化']) {
     expect(screen.getAllByRole('link', { name })).toHaveLength(1);
   }
   for (const name of ['应用商店', '考拉', '授权']) {
@@ -149,10 +168,55 @@ it('opens the requested destination when no matching surface is retained', () =>
   expect(screen.getByLabelText('地址').textContent).toBe('/automations');
 });
 
-it('restores the matching plugin surface through the host', () => {
+it('opens the capabilities overview even when a plugin surface is retained', () => {
   show();
-  fireEvent.click(screen.getByRole('link', { name: '能力' }));
-  expect(state.activate).toHaveBeenCalledWith('market', '/market/plugins');
+  fireEvent.click(screen.getByRole('link', { name: '能力中心' }));
+  expect(state.activate).not.toHaveBeenCalled();
+  expect(screen.getByLabelText('地址').textContent).toBe('/market');
+});
+
+it('starts a fresh conversation only when the draft guard permits it', () => {
+  show('/session/current');
+  const start = screen.getByRole('link', { name: '新会话' });
+  state.guard.mockReturnValueOnce(false);
+  fireEvent.click(start);
+  expect(screen.getByLabelText('地址').textContent).toBe('/session/current');
+  expect(state.toggle).not.toHaveBeenCalled();
+  fireEvent.click(start);
+  expect(state.toggle).toHaveBeenCalledOnce();
+  expect(screen.getByLabelText('地址').textContent).toBe('/');
+  expect(screen.getByLabelText('地址').dataset.fresh).toBe('true');
+  fireEvent.click(screen.getByRole('link', { name: '主页' }));
+  expect(state.toggle).toHaveBeenCalledTimes(2);
+  expect(screen.getByLabelText('地址').textContent).toBe('/');
+  expect(screen.getByLabelText('地址').dataset.fresh).toBeUndefined();
+  expect(state.activate).not.toHaveBeenCalled();
+});
+
+it('offers the full history behind recent sessions and hands search to the workspace', () => {
+  show('/');
+  expect(screen.getByText('最近会话摘要')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '最近使用' }));
+  expect(screen.getByText('完整会话列表')).toBeTruthy();
+  const search = vi.fn();
+  window.addEventListener('keeco:open-search', search, { once: true });
+  fireEvent.click(screen.getByRole('button', { name: '搜索' }));
+  expect(search).toHaveBeenCalledOnce();
+  expect(state.toggle).toHaveBeenCalledOnce();
+});
+
+it('changes device through the guarded home route without offering local actions remotely', () => {
+  show('/session/current');
+  state.guard.mockReturnValueOnce(false);
+  fireEvent.click(screen.getByRole('button', { name: '本机' }));
+  expect(screen.getByLabelText('地址').textContent).toBe('/session/current');
+  fireEvent.click(screen.getByRole('button', { name: '本机' }));
+  expect(screen.getByLabelText('地址').textContent).toBe('/?homeDevice=computer');
+  expect(screen.queryByText('最近会话摘要')).toBeNull();
+  expect(screen.queryByRole('link', { name: '新会话' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '新建项目' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'computer' }));
+  expect(screen.getByLabelText('地址').textContent).toBe('/');
 });
 it('opens native settings directly and gives guests the real login action', () => {
   state.native = true;
@@ -164,4 +228,25 @@ it('opens native settings directly and gives guests the real login action', () =
   show();
   fireEvent.click(screen.getByRole('button', { name: '登录' }));
   expect(state.login).toHaveBeenCalledWith('manual');
+});
+
+it('keeps projects, search and home on the selected device even with a retained local session', () => {
+  show('/session/current?device=computer', '/?homeDevice=another');
+  const projects = screen.getByRole('link', { name: '项目' });
+  expect(projects.getAttribute('href')).toBe('/?homeDevice=computer&homeView=projects');
+  fireEvent.click(projects);
+  expect(screen.getByLabelText('地址').textContent).toBe('/?homeDevice=computer&homeView=projects');
+  expect(projects.getAttribute('aria-current')).toBe('page');
+  const search = screen.getByRole('button', { name: '搜索' });
+  state.guard.mockReturnValueOnce(false);
+  fireEvent.click(search);
+  expect(projects.getAttribute('aria-current')).toBe('page');
+  fireEvent.click(search);
+  expect(screen.getByLabelText('地址').textContent).toBe('/?homeDevice=computer&homeView=search');
+  fireEvent.click(screen.getByRole('link', { name: '主页' }));
+  expect(screen.getByLabelText('地址').textContent).toBe('/?homeDevice=computer');
+  expect(state.activate).not.toHaveBeenCalled();
+  fireEvent.click(projects);
+  fireEvent.click(screen.getByRole('button', { name: 'computer' }));
+  expect(screen.getByLabelText('地址').textContent).toBe('/');
 });

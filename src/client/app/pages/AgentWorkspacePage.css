@@ -1,0 +1,22 @@
+.agent-workspace-unavailable .content-state-symbol {
+  width: 56px;
+  height: 56px;
+  margin-bottom: var(--keeco-space-4);
+  color: var(--keeco-color-warning-on-soft);
+  background: var(--keeco-color-warning-soft);
+  border-radius: var(--keeco-radius-xl);
+}
+.agent-workspace-unavailable .content-state-actions {
+  margin-top: var(--keeco-space-5);
+}
+.agent-workspace-unavailable .content-state-actions > a.agent-workspace-return {
+  padding-inline: 27px;
+  border-radius: var(--keeco-radius-md);
+  font-weight: var(--keeco-weight-medium);
+  color: var(--keeco-color-on-primary);
+  background: var(--keeco-color-primary);
+}
+.agent-workspace-unavailable .content-state-actions > a.agent-workspace-return:hover {
+  background: var(--keeco-color-primary-hover);
+  text-decoration: none;
+}

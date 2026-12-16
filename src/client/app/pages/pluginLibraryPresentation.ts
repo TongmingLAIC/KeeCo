@@ -1,3 +1,4 @@
+import { pluginInstallActive } from './pluginEnablement';
 import { bundledCatalogDisplay } from '@keeco/plugins/catalog/client';
 import type { CatalogPlatformState } from '@keeco/shared/pluginUI/catalogDetail';
 import {
@@ -25,6 +26,21 @@ export function packageExamples(pkg: PluginPackage) {
   return bundled.length
     ? bundled
     : pluginScenarios({ sourceNamespace: 'bundled', packageKey: 'connector-' + host });
+}
+
+export function canOpenPlugin(pkg: PluginPackage, rows: CatalogInstall[]) {
+  if (pkg.hostRequirement) return false;
+  if (pkg.runtimeControl)
+    return pkg.runtimeControl.active && pkg.runtimeControl.status === 'enabled';
+  if (pkg.platformState) return pkg.platformState === 'active';
+  return rows.some(
+    (row) =>
+      row.revision.packageKey === pkg.packageKey &&
+      row.revision.digest === pkg.digest &&
+      !row.revision.hostRequirement &&
+      (!row.control || row.control.phase === 'idle') &&
+      pluginInstallActive(row.installation.observedState)
+  );
 }
 
 export function activePackageInstall(pkg: PluginPackage, rows: CatalogInstall[]) {
@@ -282,6 +298,9 @@ const catalogDisplayNames: Record<string, string> = {
   appweave: '灵玑织语',
   data: '灵玑织数'
 };
+
+export const packageDisplay = (pkg: PluginPackage) =>
+  bundledCatalogDisplay(pkg.hostKey ?? pkg.builtin);
 
 export function pluginName(pkg: PluginPackage, language: string) {
   const host = pkg.hostKey ?? pkg.builtin ?? '';

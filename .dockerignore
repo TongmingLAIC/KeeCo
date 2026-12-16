@@ -17,7 +17,9 @@
 !scripts
 scripts/*
 !scripts/build-plugin-bundles.mjs
+!scripts/build-model-services.mjs
 !scripts/check-container.mjs
+!scripts/check-plugin-platforms.mjs
 !scripts/prepare-terminal-runtime.mjs
 !scripts/reconcile-plugin-releases.mjs
 !scripts/release-manifest.mjs
@@ -29,6 +31,8 @@ deploy/*
 
 **/node_modules
 **/dist
+packages/plugins/releases/consoles
+**/*.keeco-console
 !vendor/svgr-plugin-svgo-8.1.0-keeco.1/dist
 # The sealed AppWeave engine stack ships with the desktop backend only (vendor/appweave/PROVENANCE.md).
 vendor/appweave/*.tar.gz

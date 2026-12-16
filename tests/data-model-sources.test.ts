@@ -1,8 +1,12 @@
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import type { RunToolEvidence } from '@keeco/agent-runtime';
+import { budgetedRunResultView } from '@keeco/execution-plane';
 import type { VersionRef } from '@keeco/plugins/data';
-import { createLocalDataModelSourceValidator } from '../apps/api/src/local-data-model-sources.js';
+import {
+  createLocalDataModelSourceValidator,
+  createNativeDataModelSourceValidator
+} from '../apps/api/src/local-data-model-sources.js';
 
 const source = (): VersionRef => ({
   resource: { kind: 'keeco', owner: 'document', entityId: newEntityId() },
@@ -58,6 +62,95 @@ function fixture(
     validate: createLocalDataModelSourceValidator({ readToolEvidence: read, consume })
   };
 }
+it('checks the original receipt before loading a native data binding', async () => {
+  const w = fixture('agent.result');
+  const read = vi.fn(async () => w.run);
+  const validate = createNativeDataModelSourceValidator({
+    readToolEvidence: w.read,
+    consume: w.consume
+  });
+  const source = { id: w.run.id, read };
+  await validate(source, w.messages);
+  expect(w.read).toHaveBeenCalledOnce();
+  expect(read).not.toHaveBeenCalled();
+  w.read.mockResolvedValueOnce(null);
+  await expect(validate(source, w.messages)).rejects.toThrow('data_model_evidence_invalid');
+  expect(w.consume).not.toHaveBeenCalled();
+});
+
+it.each(['data.read', 'app.read'])('requires a live binding to consume %s', async (tool) => {
+  const w = fixture(tool, { version: source(), text: 'original' });
+  const read = vi.fn(async () => w.run);
+  const resolveOperation = vi.fn(async () => 'data.read' as const);
+  const validate = createNativeDataModelSourceValidator({
+    readToolEvidence: w.read,
+    consume: w.consume,
+    resolveOperation
+  });
+  const reference = { id: w.run.id, read };
+  read.mockRejectedValueOnce(new Error('binding_revoked'));
+  await expect(validate(reference, w.messages)).rejects.toThrow('binding_revoked');
+  expect(w.consume).not.toHaveBeenCalled();
+  await validate(reference, w.messages);
+  expect(w.consume.mock.calls[0]?.at(0)).toBe(w.run);
+  expect(resolveOperation).toHaveBeenCalledTimes(tool === 'app.read' ? 2 : 0);
+});
+
+it.each(['data.query', 'app.query'])(
+  'reauthorizes sources omitted from the exact versioned %s preview',
+  async (tool) => {
+    const version = source();
+    const w = fixture(tool, {
+      first: '前'.repeat(4000),
+      sources: [{ version }],
+      last: '后'.repeat(4000)
+    });
+    const view = budgetedRunResultView(w.evidence)!;
+    expect(view).not.toContain(version.digest);
+    w.messages[1].content[0]!.text = view;
+    const run = { ...w.run, binding: { sessionContinuityVersion: 1 as const } };
+    const reference = { id: run.id, read: vi.fn(async () => run) };
+    const resolveOperation = vi.fn(async () => 'data.query' as const);
+    const validate = createNativeDataModelSourceValidator({
+      readToolEvidence: w.read,
+      consume: w.consume,
+      resolveOperation
+    });
+    await validate(reference, w.messages);
+    expect(reference.read).toHaveBeenCalledOnce();
+    expect(resolveOperation).toHaveBeenCalledTimes(tool === 'app.query' ? 2 : 0);
+    expect(w.consume).toHaveBeenCalledWith(
+      run,
+      'data.query',
+      w.args,
+      [version],
+      undefined,
+      undefined,
+      w.evidence
+    );
+    w.consume.mockRejectedValueOnce(new Error('original_source_revoked'));
+    await expect(validate(reference, w.messages)).rejects.toThrow('original_source_revoked');
+  }
+);
+
+it('refuses unversioned, changed, or stale data previews before consuming sources', async () => {
+  const w = fixture('data.read', { version: source(), text: 'x'.repeat(12000) });
+  const view = budgetedRunResultView(w.evidence)!;
+  const block = w.messages[1].content[0]!;
+  const run = { ...w.run, binding: { sessionContinuityVersion: 1 as const } };
+  block.text = view;
+  await expect(w.validate(w.run, w.messages)).rejects.toThrow('data_model_evidence_invalid');
+  block.text = view + ' ';
+  await expect(w.validate(run, w.messages)).rejects.toThrow('data_model_evidence_invalid');
+  block.text = view;
+  w.read.mockResolvedValueOnce({
+    ...w.evidence,
+    result: { ...w.evidence.result, content: w.evidence.result.content.replace('xxx', 'xxy') }
+  });
+  await expect(w.validate(run, w.messages)).rejects.toThrow('data_model_evidence_invalid');
+  expect(w.consume).not.toHaveBeenCalled();
+});
+
 it.each(['canonical JSON', 'native receipt locator'] as const)(
   'passes original query evidence versions to the source owner with %s',
   async (format) => {

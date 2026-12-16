@@ -1,7 +1,8 @@
 import type { LocalProjectFolders, ProjectApplicationGuard } from '@keeco/plugins/projects';
-import type { ProjectContextSource } from '@keeco/execution-plane';
+import type { ProjectCheckpoint, ProjectContextSource } from '@keeco/execution-plane';
 import type { SqlProjects, SqlProjectFiles, SqlProjectMaterials } from '@keeco/plugins/sessions';
 import type { SqliteStatement } from '@keeco/storage';
+import { commandDirectories } from './local-session-scope.js';
 
 export interface LocalWorkspaceTarget {
   kind: 'session-folder' | 'project';
@@ -64,8 +65,9 @@ export function localProjectContextSource(options: {
   sessionCheckpoint?: (
     actor: { tenantId: string; userId: string },
     root: string,
-    session: string
-  ) => Promise<unknown>;
+    session: string,
+    additional?: { edits: number; commands: number }
+  ) => Promise<ProjectCheckpoint | undefined>;
   /** The host can run shell commands, so a session without a project still has a scope. */
   runsCommands?: boolean;
   /** Folders the owner granted to the session besides its scope. */
@@ -73,6 +75,7 @@ export function localProjectContextSource(options: {
     actor: { tenantId: string; userId: string },
     sessionId: string
   ) => Promise<readonly { path: string; access: 'read' | 'write' }[]>;
+  projectDirectories?: LocalProjectFolders['projectDirectories'];
   sessionFolder?:
     | ((
         actor: { tenantId: string; userId: string },
@@ -84,11 +87,16 @@ export function localProjectContextSource(options: {
   files: Pick<SqlProjectFiles, 'target'>;
   materials: Pick<SqlProjectMaterials, 'list'>;
 }): ProjectContextSource {
-  const source: ProjectContextSource = async (actor, sessionId, signal) => {
+  const source: ProjectContextSource = async (actor, sessionId, signal, additional) => {
     signal?.throwIfAborted();
     const folder = await options.sessionFolder?.(actor, sessionId);
     if (folder) {
-      const historicalOperations = await options.sessionCheckpoint?.(actor, folder.id, sessionId);
+      const historicalOperations = await options.sessionCheckpoint?.(
+        actor,
+        folder.id,
+        sessionId,
+        additional
+      );
       return {
         format: 'keeco.session-folder.v1' as const,
         fileRootId: folder.id,
@@ -161,11 +169,23 @@ export function localProjectContextSource(options: {
       ? options.application.withPermissions(actor, ['projects.read'], read)
       : read();
   };
-  if (!options.runsCommands || !options.grantedFolders) return source;
-  return async (actor, sessionId, signal) => {
-    const context = await source(actor, sessionId, signal);
-    const folders = await options.grantedFolders!(actor, sessionId).catch(() => []);
-    if (!context || !folders.length) return context;
+  if (!options.runsCommands || (!options.grantedFolders && !options.projectDirectories))
+    return source;
+  return async (actor, sessionId, signal, additional) => {
+    const context = await source(actor, sessionId, signal, additional);
+    if (!context) return context;
+    const session = await options.grantedFolders?.(actor, sessionId).catch(() => []);
+    const project =
+      context.format === 'keeco.project-context.v1' &&
+      context.projectId &&
+      context.lifecycle === 'active' &&
+      context.files?.storage === 'local-folder'
+        ? await options
+            .projectDirectories?.(actor, context.projectId, context.files.folderRevision)
+            .catch(() => [])
+        : [];
+    const folders = commandDirectories(session ?? [], project ?? []);
+    if (!folders.length) return context;
     return {
       ...context,
       grantedFolders: {

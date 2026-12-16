@@ -1,5 +1,6 @@
+import { Button, DialogSurface } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import type { DocxBlock, OfficeInspectResult } from '@keeco/shared/api/types/office';
 import { officeWordPages, sectionFirstPages } from './OfficeWordTools';
 import { OfficeWordPaper } from './OfficeWordPaper';
@@ -40,13 +41,6 @@ export function OfficeWordPrintPreview({
   void interfaceLanguage;
   const pages = officeWordPages(blocks ?? NO_BLOCKS);
   const sectionFirstPage = sectionFirstPages(pages);
-  const root = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const before = globalThis.document.activeElement as HTMLElement | null;
-    root.current?.focus();
-    return () => before?.focus();
-  }, []);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -63,13 +57,10 @@ export function OfficeWordPrintPreview({
   }, [onClose]);
 
   return (
-    <div
-      ref={root}
+    <DialogSurface
       className="office-word-print"
-      role="dialog"
-      aria-modal="true"
+      aria-modal={true}
       aria-label={interfaceCopy('打印预览')}
-      tabIndex={-1}
     >
       <div className="office-word-print-pages">
         {pages.map((pageBlocks, index) => (
@@ -91,13 +82,13 @@ export function OfficeWordPrintPreview({
       </div>
       <nav className="office-word-print-nav" aria-label={interfaceCopy('打印操作')}>
         <span>{interfaceCopy('共 {{v0}} 页', { v0: pages.length })}</span>
-        <button type="button" onClick={() => window.print()}>
+        <Button type="text" onClick={() => window.print()}>
           {interfaceCopy('打印')}
-        </button>
-        <button type="button" onClick={onClose}>
+        </Button>
+        <Button type="text" onClick={onClose}>
           {interfaceCopy('关闭预览')}
-        </button>
+        </Button>
       </nav>
-    </div>
+    </DialogSurface>
   );
 }

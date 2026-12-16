@@ -1,0 +1,16 @@
+.mcp-input-requests {
+  padding: 10px 16px;
+  font-size: 13px;
+}
+.mcp-input-requests article {
+  padding: 12px 0;
+}
+.mcp-input-requests p {
+  margin: 6px 0;
+}
+.mcp-input-actions {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}

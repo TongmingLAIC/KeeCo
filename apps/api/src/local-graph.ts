@@ -7,6 +7,7 @@ import {
   sqliteWorkflowInteractionStore,
   StoredWorkflowGraphExecutionPort,
   type WorkflowExecutionStore,
+  type WorkflowDecision,
   StoredWorkflowGraphArtifacts,
   assertExecutableGraphPlan,
   graphRuntimeRequirements
@@ -27,6 +28,7 @@ export function assertLocalGraphPlan(
       );
 }
 export function createLocalGraphPort(options: {
+  workflowDecision?: WorkflowDecision;
   sandbox?: import('@keeco/agent-runtime/graph').SandboxedGraphRuntime;
   db: SqliteDatabase;
   platform: AgentPlatformStore;
@@ -38,6 +40,7 @@ export function createLocalGraphPort(options: {
 }) {
   const waits = new StoredWorkflowInteractions(sqliteWorkflowInteractionStore(options.db));
   return new StoredWorkflowGraphExecutionPort({
+    ...(options.workflowDecision ? { workflowDecision: options.workflowDecision } : {}),
     agentPins: options.pins,
     artifacts: new StoredWorkflowGraphArtifacts(options.platform, options.executions),
     sandboxAgentStep: (args, signal) => {

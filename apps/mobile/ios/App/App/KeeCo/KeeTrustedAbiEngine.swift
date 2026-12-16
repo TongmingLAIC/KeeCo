@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import JavaScriptCore
 import Security
+import UIKit
 
 /**
  * The actual-shared-ABI trusted engine adapter for iOS (phase 4A,
@@ -169,6 +170,10 @@ public final class KeeTrustedAbiEngine {
   private var privateFiles: KeeTrustedFiles?
   private let socketTrustAnchor: Data?
   private let device = KeeDeviceFacilities()
+  private lazy var appUpdate = KeeAppUpdate(queue: queue) { url in
+    guard !Task.isCancelled, UIApplication.shared.applicationState == .active else { return false }
+    return await UIApplication.shared.open(url)
+  }
   private var sockets: KeeTrustedSocket?
   private var network: KeeTrustedNetwork?
   private let networkConfiguration: URLSessionConfiguration
@@ -295,6 +300,11 @@ public final class KeeTrustedAbiEngine {
     }
   }
 
+  private static func containsScript(_ source: String) -> Bool {
+    let spaces = CharacterSet.whitespacesAndNewlines
+    return source.unicodeScalars.contains { !spaces.contains($0) }
+  }
+
   /** Loads the generated carrier artifact from a bundle. Nil when absent. */
   public static func carrierSource(
     bundle: Bundle = .main,
@@ -303,14 +313,13 @@ public final class KeeTrustedAbiEngine {
     guard
       let url = bundle.url(forResource: resource, withExtension: "js"),
       let source = try? String(contentsOf: url, encoding: .utf8),
-      !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      containsScript(source)
     else { return nil }
     return source
   }
 
   private func adoptLocked(carrierSource: String, patchSource: String?) -> Adoption {
-    let source = carrierSource.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !source.isEmpty else {
+    guard Self.containsScript(carrierSource) else {
       return .refused(code: "carrier_absent", reason: "the carrier artifact is empty")
     }
     guard let context = JSContext() else {
@@ -325,7 +334,7 @@ public final class KeeTrustedAbiEngine {
       jsContext?.exception = exception
       self?.recordExceptionLocked()
     }
-    context.evaluateScript(source)
+    context.evaluateScript(carrierSource)
     if context.exception != nil {
       context.exception = nil
       return .refused(code: "engine_failure", reason: "the carrier artifact threw during evaluation")
@@ -410,6 +419,10 @@ public final class KeeTrustedAbiEngine {
     edges?.setObject(nativeLifecycleBlock(in: context), forKeyedSubscript: "lifecycle" as NSString)
     edges?.setObject(
       nativeBridgeContextBlock(in: context), forKeyedSubscript: "bridgeContext" as NSString)
+    let update: @convention(block) (String) -> String? = { [weak self] action in
+      self?.appUpdate.call(action)
+    }
+    edges?.setObject(update, forKeyedSubscript: "appUpdate" as NSString)
     edges?.setObject(
       nativeMonotonicBlock(in: context), forKeyedSubscript: "monotonic" as NSString)
     guard let edges, let adoptResult = carrier.invokeMethod("adopt", withArguments: [edges]),
@@ -969,6 +982,7 @@ public final class KeeTrustedAbiEngine {
       self.timers = [:]
       for (_, work) in timers { work.cancel() }
       _ = self.device.call("close", "{}")
+      self.appUpdate.close()
       self.peers?.close()
       self.peers = nil
       try? self.privateFiles?.close(); self.privateFiles = nil
@@ -1003,6 +1017,7 @@ public final class KeeTrustedAbiEngine {
     guard !asyncFailed else { return }
     asyncFailed = true
     _ = device.call("close", "{}")
+    appUpdate.close()
     network?.close(); sockets?.close(); peers?.close()
     let pending = invokeWaiters; invokeWaiters = [:]
     for (token, waiter) in pending {
@@ -1040,7 +1055,7 @@ public final class KeeTrustedAbiEngine {
     let peer = JSValue(newObjectIn: context)!
     let peerCall: @convention(block) (String, String) -> String = { [weak self] operation, input in
       guard let self, self.context != nil else { return "{\"error\":{\"code\":\"peer_service_closed\",\"status\":503}}" }
-      let peers = self.peers ?? KeePeerTls(namespace: self.peerNamespace)
+      let peers = self.peers ?? KeePeerTls(namespace: self.peerNamespace, sockets: self.sockets)
       self.peers = peers
       let result = peers.call(operation, input)
       if operation == "close" { self.peers = nil }

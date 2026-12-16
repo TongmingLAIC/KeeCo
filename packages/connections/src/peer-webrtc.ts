@@ -1,6 +1,6 @@
 import { isIPv4 } from 'node:net';
 import { Duplex } from 'node:stream';
-import { RTCPeerConnection, type RTCDataChannel } from 'werift';
+import type { RTCPeerConnection, RTCDataChannel } from 'werift';
 import { PeerTrustError } from '@keeco/identity';
 import {
   allowedIceAddress,
@@ -66,7 +66,7 @@ export class PeerWebRtc {
 
   private readonly peers = new Set<RTCPeerConnection>();
   private closed = false;
-  private create(policy: PeerIcePolicy) {
+  private create(policy: PeerIcePolicy, PeerConnection: typeof RTCPeerConnection) {
     if (this.closed || this.peers.size >= 8)
       throw new PeerTrustError('peer_webrtc_unavailable', 503);
     // No implicit public STUN/TURN dependency or unapproved relay provider.
@@ -75,7 +75,7 @@ export class PeerWebRtc {
       throw new PeerTrustError('peer_webrtc_interface_unavailable', 503);
     // Disable automatic enumeration; werift's interface filter otherwise falls back
     // to all NICs when its normal enumeration excludes the approved address.
-    const pc = new RTCPeerConnection({
+    const pc = new PeerConnection({
       iceServers: [],
       iceUseTcp: false,
       iceUseIpv6: false,
@@ -150,6 +150,7 @@ export class PeerWebRtc {
     accept: (stream: Duplex) => Promise<void>,
     options?: PeerIcePolicy
   ): Promise<string> {
+    const { RTCPeerConnection } = await import('werift');
     const policy = this.policy(options);
     validatePeerSdp(sdp, policy);
     if (
@@ -159,7 +160,7 @@ export class PeerWebRtc {
       (sdp.match(/^a=candidate:/gm)?.length ?? 0) > 16
     )
       throw new PeerTrustError('peer_webrtc_invalid', 400);
-    const pc = this.create(policy);
+    const pc = this.create(policy, RTCPeerConnection);
     let accepted = false;
     pc.ondatachannel = ({ channel }) => {
       if (accepted) {
@@ -218,8 +219,9 @@ export class PeerWebRtc {
     signal: (offer: string) => Promise<string>,
     options?: PeerIcePolicy
   ): Promise<Duplex> {
+    const { RTCPeerConnection } = await import('werift');
     const policy = this.policy(options);
-    const pc = this.create(policy);
+    const pc = this.create(policy, RTCPeerConnection);
     let openingTimer: ReturnType<typeof setTimeout> | undefined;
     try {
       const channel = pc.createDataChannel(protocol, { ordered: true, protocol });

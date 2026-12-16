@@ -1,3 +1,6 @@
+import { z } from 'zod';
+import { readResourceIdentity } from '@keeco/identity';
+import { keyModelIds, keyExpiration, auditKeyCopy, type KeyCatalog } from './gateway-key-models.js';
 import {
   nativeGatewayInference,
   registerNativeMediaRoutes,
@@ -5,7 +8,7 @@ import {
   type NativeGatewayActor
 } from './gateway-native.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { Pool, QueryResultRow } from 'pg';
+import type { Pool } from 'pg';
 import { newEntityId } from '@keeco/ids';
 import {
   DEFAULT_GATEWAY_MAX_BODY_BYTES,
@@ -32,6 +35,8 @@ import { TLSSocket } from 'node:tls';
 
 export interface SelfGatewayRouteOptions extends NativeGatewayOptions {
   pool: Pool;
+  keyCatalog?: KeyCatalog;
+  auditCopy?: typeof auditKeyCopy;
   keys: GatewayKeyService | null;
   securityPolicies?: GatewaySecurityPolicyService;
   /**
@@ -82,168 +87,116 @@ export function registerSelfGatewayRoutes(
     return actor;
   };
 
-  // ---- API key management ----
+  const owner = async (request: FastifyRequest, reply: FastifyReply) => {
+    const actor = await requireActor(request, reply);
+    if (!actor) return null;
+    const identity = await readResourceIdentity(pool, {
+      ...(actor.accountAuthentication ? { account: actor.accountAuthentication } : {}),
+      user: { tenantId: actor.tenantId, id: actor.userId }
+    });
+    if (!identity?.accountId || !keys || !options.keyCatalog) {
+      reply.code(identity ? 503 : 403).send({
+        error: { code: 'gateway_unavailable', message: '无法确认密钥归属或网关不可用。' }
+      });
+      return null;
+    }
+    return { actor, accountId: identity.accountId, keys, models: options.keyCatalog };
+  };
+  const input = z.strictObject({
+    name: z.string().trim().min(1).max(128),
+    modelScope: keyModelIds,
+    expiresAt: keyExpiration
+  });
+  const view = (key: import('@keeco/model-gateway').GatewayApiKeyView) => ({
+    id: key.id,
+    name: key.name,
+    status: key.status,
+    tokenPreview: key.tokenPreview,
+    modelScope: key.scopes.models,
+    expiresAt: key.expiresAt,
+    lastUsedAt: key.lastUsedAt,
+    createdAt: key.createdAt,
+    recoverable: key.recoverable
+  });
   app.get('/api/self/v1/gateway/api-keys', async (request, reply) => {
-    const actor = await requireActor(request, reply);
-    if (!actor) return reply;
-    if (!keys) {
-      return reply.code(503).send({
-        error: { code: 'gateway_unavailable', message: 'Gateway key management is unavailable.' }
-      });
-    }
-    const query = request.query as { purpose?: string };
-    const purpose = String(query.purpose ?? '').trim();
-    const params: unknown[] = [actor.tenantId, actor.userId];
-    const purposeClause =
-      purpose === 'general' || purpose === 'coding_agent'
-        ? (params.push(purpose), ` AND purpose = $${params.length}`)
-        : '';
-    const rows = await pool.query<QueryResultRow>(
-      `SELECT id, tenant_id, user_id, name, token_preview, status, purpose, app_kind,
-              expires_at, last_used_at, created_at, updated_at
-       FROM gateway_api_keys
-       WHERE tenant_id = $1 AND user_id = $2
-         AND (service_account_id IS NULL OR service_account_id = '')
-         AND status <> 'revoked'${purposeClause}
-       ORDER BY created_at DESC`,
-      params
-    );
-    return reply.send({
-      data: rows.rows.map((row) => ({
-        id: row['id'],
-        tenantId: row['tenant_id'],
-        userId: row['user_id'],
-        name: row['name'],
-        tokenPreview: row['token_preview'],
-        status: row['status'],
-        purpose: row['purpose'] ?? 'general',
-        appKind: row['app_kind'] ?? 'api_key',
-        expiresAt: row['expires_at'] ? new Date(String(row['expires_at'])).toISOString() : null,
-        lastUsedAt: row['last_used_at']
-          ? new Date(String(row['last_used_at'])).toISOString()
-          : null,
-        createdAt: new Date(String(row['created_at'])).toISOString(),
-        updatedAt: new Date(String(row['updated_at'])).toISOString()
-      }))
-    });
-  });
-
-  app.post('/api/self/v1/gateway/api-keys', async (request, reply) => {
-    const actor = await requireActor(request, reply);
-    if (!actor) return reply;
-    if (!keys) {
-      return reply.code(503).send({
-        error: { code: 'gateway_unavailable', message: 'Gateway key management is unavailable.' }
-      });
-    }
-    const body = (request.body ?? {}) as {
-      name?: string;
-      purpose?: string;
-      scopes?: unknown;
-      expiresAt?: string | null;
+    const ctx = await owner(request, reply);
+    if (!ctx) return reply;
+    const rows = await ctx.keys.list(ctx.actor.tenantId, ctx.accountId);
+    return {
+      data: rows
+        .filter(
+          (k) => !k.serviceAccountId && k.ownerAccountId === ctx.accountId && k.status === 'active'
+        )
+        .map(view)
     };
-    const name = String(body['name'] ?? '').trim();
-    if (name === '') {
-      return reply
-        .code(400)
-        .send({ error: { code: 'invalid_request', message: 'name is required.' } });
-    }
-    const scopes = body.scopes ?? {};
-    if (
-      !scopes ||
-      typeof scopes !== 'object' ||
-      Array.isArray(scopes) ||
-      Object.entries(scopes).some(
-        ([dimension, values]) =>
-          !['models', 'endpoints'].includes(dimension) ||
-          !Array.isArray(values) ||
-          values.length > 128 ||
-          values.some((value) => typeof value !== 'string' || !value.trim() || value.length > 512)
-      )
-    )
+  });
+  app.get('/api/self/v1/gateway/api-keys/models', async (request, reply) => {
+    const ctx = await owner(request, reply);
+    if (!ctx) return reply;
+    return { data: await ctx.models(ctx.actor) };
+  });
+  app.post('/api/self/v1/gateway/api-keys', async (request, reply) => {
+    const ctx = await owner(request, reply);
+    if (!ctx) return reply;
+    const parsed = input.safeParse(request.body);
+    if (!parsed.success)
       return reply.code(400).send({
-        error: {
-          code: 'invalid_key_scopes',
-          message: 'Key scopes must contain bounded model and endpoint lists.'
-        }
+        error: { code: 'invalid_key_scopes', message: '请填写名称、至少一个模型和有效期。' }
       });
-    const purpose = body.purpose === 'coding_agent' ? 'coding_agent' : 'general';
-    const created = await keys.create({
-      tenantId: actor.tenantId,
-      name,
-      userId: actor.userId,
-      purpose,
-      expiresAt: body.expiresAt ?? null,
-      scopes: scopes as Record<string, unknown>
-    });
-    return reply.code(201).send({
-      id: created.key.id,
-      tenantId: created.key.tenantId,
-      userId: created.key.userId,
-      name: created.key.name,
-      tokenPreview: created.key.tokenPreview,
-      purpose: created.key.purpose ?? purpose,
-      appKind: created.key.appKind ?? (purpose === 'coding_agent' ? 'coding_agent' : 'api_key'),
-      status: created.key.status,
-      token: created.token,
-      expiresAt: created.key.expiresAt,
-      lastUsedAt: created.key.lastUsedAt,
-      createdAt: created.key.createdAt,
-      updatedAt: created.key.updatedAt
-    });
-  });
-
-  app.post('/api/self/v1/gateway/api-keys/delete', async (request, reply) => {
-    const actor = await requireActor(request, reply);
-    if (!actor) return reply;
-    if (!keys) {
-      return reply.code(503).send({
-        error: { code: 'gateway_unavailable', message: 'Gateway key management is unavailable.' }
+    const { name, modelScope, expiresAt } = parsed.data;
+    const available = await ctx.models(ctx.actor, false, modelScope);
+    if (!modelScope.every((id) => available.some((m) => m.id === id)))
+      return reply.code(403).send({
+        error: { code: 'gateway_scope_denied', message: '模型授权已变化，请刷新后重试。' }
       });
-    }
-    const body = (request.body ?? {}) as { id?: string };
-    const query = request.query as { id?: string };
-    const id = String(body['id'] ?? query.id ?? '').trim();
-    if (id === '') {
+    if (!ctx.keys.canSeal)
       return reply
-        .code(400)
-        .send({ error: { code: 'invalid_request', message: 'id is required.' } });
-    }
-    try {
-      const owner = await pool.query<QueryResultRow>(
-        `SELECT id FROM gateway_api_keys
-         WHERE tenant_id = $1 AND user_id = $2 AND id = $3
-           AND (service_account_id IS NULL OR service_account_id = '')
-           AND NOT deleted`,
-        [actor.tenantId, actor.userId, id]
-      );
-      if (owner.rowCount !== 1)
-        return reply
-          .code(404)
-          .send({ error: { code: 'gateway_key_not_found', message: 'API key not found.' } });
-      const revoked = await keys.revoke(actor.tenantId, id);
-      return reply.send({
-        id: revoked.id,
-        tenantId: revoked.tenantId,
-        userId: revoked.userId,
-        name: revoked.name,
-        tokenPreview: revoked.tokenPreview,
-        purpose: revoked.purpose ?? 'general',
-        appKind: revoked.appKind ?? 'api_key',
-        status: revoked.status,
-        expiresAt: revoked.expiresAt,
-        lastUsedAt: revoked.lastUsedAt,
-        createdAt: revoked.createdAt,
-        updatedAt: revoked.updatedAt
-      });
-    } catch (error) {
-      if (error instanceof GatewayKeyError)
-        return reply
-          .code(error.code === 'gateway_key_not_found' ? 404 : 400)
-          .send({ error: { code: error.code, message: error.message } });
-      throw error;
-    }
+        .code(503)
+        .send({ error: { code: 'gateway_unavailable', message: '密钥加密服务不可用。' } });
+    const { key } = await ctx.keys.create({
+      tenantId: ctx.actor.tenantId,
+      userId: ctx.actor.userId,
+      ownerAccountId: ctx.accountId,
+      name,
+      scopes: { models: modelScope },
+      expiresAt
+    });
+    return reply.code(201).send(view(key));
   });
+  for (const action of ['copy', 'rotate', 'delete'] as const) {
+    app.post('/api/self/v1/gateway/api-keys/' + action, async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const ctx = await owner(request, reply);
+      if (!ctx) return reply;
+      const { tenantId } = ctx.actor;
+      const id = z.uuid().safeParse((request.query as { id?: unknown }).id);
+      if (!id.success)
+        return reply
+          .code(400)
+          .send({ error: { code: 'invalid_request', message: '无效的密钥标识。' } });
+      try {
+        if (action === 'copy') {
+          const token = await ctx.keys.copy(tenantId, id.data, { accountId: ctx.accountId });
+          await (options.auditCopy ?? auditKeyCopy)(pool, ctx.actor, id.data);
+          return { token };
+        }
+        const owned = await ctx.keys.list(tenantId, ctx.accountId);
+        const key = owned.find(
+          (k) => !k.serviceAccountId && k.ownerAccountId === ctx.accountId && k.id === id.data
+        );
+        if (!key) throw new GatewayKeyError('gateway_key_not_found', '密钥不存在');
+        if (action === 'delete') return view(await ctx.keys.revoke(tenantId, id.data));
+        if (!ctx.keys.canSeal || !keyModelIds.safeParse(key.scopes.models).success)
+          throw new GatewayKeyError('gateway_key_not_found', '密钥不存在');
+        return view((await ctx.keys.rotate(tenantId, id.data)).key);
+      } catch (err) {
+        if (!(err instanceof GatewayKeyError)) throw err;
+        return reply
+          .code(err.code === 'gateway_key_not_found' ? 404 : 403)
+          .send({ error: { code: err.code, message: '密钥不可用，请刷新列表或重新创建。' } });
+      }
+    });
+  }
 
   // ---- model listing (OpenAI-compatible shape) ----
   app.get('/api/self/v1/gateway/models', async (request, reply) => {

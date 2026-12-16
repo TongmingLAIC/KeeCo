@@ -1,7 +1,8 @@
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
+import { ConfirmationDetails } from './ConfirmationDetails';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Check, Download } from 'lucide-react';
-import { Button } from '@keeco/components/basic';
 import { mcpFrameworkForClient } from '@keeco/contracts';
 import { apiCommand } from '@keeco/shared/api/client';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
@@ -14,6 +15,7 @@ export const installMcpClient = (id: string) =>
 
 export function McpClientInstall({
   id,
+  serviceName,
   name,
   installed = false,
   error,
@@ -21,6 +23,7 @@ export function McpClientInstall({
   onIssuing
 }: {
   id: string;
+  serviceName: string;
   name: string;
   installed?: boolean;
   error?: string | undefined;
@@ -57,15 +60,32 @@ export function McpClientInstall({
           {problem}
         </StatusNotice>
       )}
-      <Button
+      <ConfirmActionButton
         type={added ? 'text' : 'default'}
         icon={<Download size={15} />}
         loading={install.isPending}
         disabled={install.isPending}
-        onClick={() => install.mutate()}
+        danger={false}
+        confirmationTone="warning"
+        confirmTitle={copy('添加到 {{name}}？', { name })}
+        confirmLabel={copy('确认添加')}
+        confirmContent={
+          <>
+            <p>{copy('将服务地址和访问凭证写入本机 {{name}} 的用户配置。', { name })}</p>
+            <ConfirmationDetails
+              rows={[
+                [copy('MCP 服务'), serviceName],
+                [copy('客户端'), name],
+                [copy('位置'), copy('用户配置')]
+              ]}
+            />
+          </>
+        }
+        onConfirm={() => install.mutateAsync()}
+        describeError={(error) => (error instanceof Error ? error.message : '')}
       >
         {added ? copy('重新添加') : copy('添加到 {{name}}', { name })}
-      </Button>
+      </ConfirmActionButton>
     </div>
   );
 }

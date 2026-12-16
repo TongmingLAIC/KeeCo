@@ -13,7 +13,7 @@ import { buildApp } from '../apps/api/src/app.js';
  * from identity roles. Domain semantics are covered by
  * tests/gateway-access.test.ts and tests/usage.test.ts; this file proves the
  * HTTP wiring: 401 without a session, 403 for non-admins, tenant scoping, the
- * one-time plaintext contract, and JSON-safe (string) cost serialization.
+ * JSON-safe (string) cost serialization.
  */
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -75,7 +75,7 @@ describePg('gateway admin wiring (PostgreSQL)', () => {
 
   it('gates every gateway admin path behind the session guard', async () => {
     const { server } = await appWithGateway();
-    for (const url of ['/api/v1/gateway-keys', '/api/v1/usage/events', '/api/v1/usage/totals']) {
+    for (const url of ['/api/v1/usage/events', '/api/v1/usage/totals']) {
       const response = await server.inject({ url });
       expect(response.statusCode, url).toBe(401);
     }
@@ -84,77 +84,20 @@ describePg('gateway admin wiring (PostgreSQL)', () => {
   it('rejects non-admin members on the admin surface', async () => {
     const { server, cookie } = await appWithGateway();
     const memberCookie = await cookie('member@example.com');
-    for (const url of ['/api/v1/gateway-keys', '/api/v1/usage/events', '/api/v1/usage/totals']) {
+    for (const url of ['/api/v1/usage/events', '/api/v1/usage/totals']) {
       const response = await server.inject({ url, headers: { cookie: memberCookie } });
       expect(response.statusCode, url).toBe(403);
     }
-    const create = await server.inject({
-      method: 'POST',
-      url: '/api/v1/gateway-keys',
-      headers: { cookie: memberCookie },
-      payload: { name: 'sneaky' }
-    });
-    expect(create.statusCode).toBe(403);
   });
 
-  it('runs the full key lifecycle over HTTP with the plaintext shown once', async () => {
+  it('does not expose personal key management through the admin surface', async () => {
     const { server, cookie } = await appWithGateway();
-    const adminCookie = await cookie('admin@example.com');
-
-    const created = await server.inject({
-      method: 'POST',
-      url: '/api/v1/gateway-keys',
-      headers: { cookie: adminCookie, 'x-keeco-credential-audience': 'management' },
-      payload: { name: 'ci-bot', scopes: { endpoints: ['chat'] } }
-    });
-    expect(created.statusCode).toBe(201);
-    const createdData = (created.json() as { data: Record<string, unknown> }).data;
-    const token = createdData['token'] as string;
-    expect(token.startsWith('lkdg_')).toBe(true);
-    expect(createdData['tokenHash']).toBeUndefined();
-
-    const listed = await server.inject({
-      url: '/api/v1/gateway-keys',
-      headers: { cookie: adminCookie, 'x-keeco-credential-audience': 'management' }
-    });
-    const listRows = (listed.json() as { data: Record<string, unknown>[] }).data;
-    expect(listRows).toHaveLength(1);
-    // The list view carries neither the plaintext nor the stored hash.
-    expect(JSON.stringify(listRows[0])).not.toContain(token);
-    expect(listRows[0]?.['tokenHash']).toBeUndefined();
-    expect(listRows[0]?.['tokenPreview']).toBe(createdData['tokenPreview']);
-
-    const rotated = await server.inject({
-      method: 'POST',
-      url: `/api/v1/gateway-keys/rotate?id=${createdData['id']}`,
-      headers: { cookie: adminCookie, 'x-keeco-credential-audience': 'management' }
-    });
-    expect(rotated.statusCode).toBe(200);
-    const rotatedToken = (rotated.json() as { data: { token: string } }).data.token;
-    expect(rotatedToken).not.toBe(token);
-
-    const revoked = await server.inject({
-      method: 'POST',
-      url: `/api/v1/gateway-keys/revoke?id=${createdData['id']}`,
-      headers: { cookie: adminCookie, 'x-keeco-credential-audience': 'management' }
-    });
-    expect(revoked.statusCode).toBe(200);
-    expect((revoked.json() as { data: { status: string } }).data.status).toBe('revoked');
-
-    const missing = await server.inject({
-      method: 'POST',
-      url: '/api/v1/gateway-keys/revoke?id=gk_missing',
-      headers: { cookie: adminCookie, 'x-keeco-credential-audience': 'management' }
-    });
-    expect(missing.statusCode).toBe(404);
-
-    const invalid = await server.inject({
-      method: 'POST',
-      url: '/api/v1/gateway-keys',
-      headers: { cookie: adminCookie, 'x-keeco-credential-audience': 'management' },
-      payload: { name: '' }
-    });
-    expect(invalid.statusCode).toBe(400);
+    const headers = { cookie: await cookie('admin@example.com') };
+    for (const method of ['GET', 'POST'] as const) {
+      expect(
+        (await server.inject({ method, headers, url: '/api/v1/gateway-keys' })).statusCode
+      ).toBe(404);
+    }
   });
 
   it('serves usage events and totals with string-serialized costs and ranges', async () => {

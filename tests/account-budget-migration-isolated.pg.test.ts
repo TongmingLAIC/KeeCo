@@ -1,4 +1,8 @@
-import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import {
+  dropTestSchema,
+  migrateTestSchema,
+  testDatabaseConfigPath
+} from './helpers/bounded-test-database.js';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readdir, symlink, rm } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
@@ -10,10 +14,10 @@ import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { MonthlyBudgetService } from '@keeco/usage';
 
-const suite = existsSync('.local/test-database.yaml') ? describe : describe.skip;
+const suite = existsSync(testDatabaseConfigPath) ? describe : describe.skip;
 suite('account budget additive migration (isolated TEST)', () => {
   it('preserves every historical amount and hold, attributes proven links only, and supports member-first registration', async () => {
-    const config = await loadConfig('.local/test-database.yaml');
+    const config = await loadConfig(testDatabaseConfigPath);
     if (!config.database) throw Error('Independent TEST database required');
     const schema = `account_budget_upgrade_${randomBytes(8).toString('hex')}`;
     const directory = await mkdtemp(resolve(tmpdir(), 'keeco-budget-migrations-'));
@@ -132,8 +136,8 @@ suite('account budget additive migration (isolated TEST)', () => {
       try {
         await client.query('BEGIN');
         await client.query(
-          'INSERT INTO identity_account_memberships(user_id,tenant_id,account_id) VALUES($1,$2,$3)',
-          [next, tenant, account]
+          'INSERT INTO identity_account_memberships(id,user_id,tenant_id,account_id,created_at) VALUES($1,$2,$3,$4,now())',
+          [newEntityId(), next, tenant, account]
         );
         await client.query(
           `INSERT INTO identity_users(id,tenant_id,email,display_name,status,roles,password_hash,created_at,updated_at)

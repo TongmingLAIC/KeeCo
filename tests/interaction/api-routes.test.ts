@@ -81,6 +81,7 @@ const helloBody = (major: number) => ({
 async function routesWithProvisionedResource(extra?: {
   context?: Record<string, unknown>;
   noAccount?: boolean;
+  localDesktop?: boolean;
 }) {
   const store = new InMemoryInteractionStore();
   const resources = new ResourceManager({ store, provider: new DeterministicProvider() });
@@ -89,7 +90,7 @@ async function routesWithProvisionedResource(extra?: {
     // The session principal is ACCOUNT: the resource must be theirs or
     // every port face correctly refuses with resource_not_found.
     ownerSubjectId: ACCOUNT,
-    spec: makeSpec(),
+    spec: makeSpec(extra?.localDesktop ? { kind: 'computer', launchMode: 'attach' } : {}),
     exclusivityKey: null
   });
   if (provisioned.status !== 'ready') throw new Error('provision failed');
@@ -109,6 +110,14 @@ async function routesWithProvisionedResource(extra?: {
   const server = Fastify({ logger: false });
   server.decorateRequest('sessionPrincipal', null);
   server.addHook('onRequest', async (request) => {
+    if (extra?.localDesktop) {
+      request.localActor = {
+        ownerId: ACCOUNT,
+        userId: ACCOUNT_USER,
+        tenantId: provisioned.resource.scope.tenantId
+      } as NonNullable<typeof request.localActor>;
+      return;
+    }
     request.sessionPrincipal = {
       user: { id: ACCOUNT_USER },
       ...(extra?.noAccount ? {} : { accountId: ACCOUNT })
@@ -305,6 +314,41 @@ describe('interaction routes — deep paths over the app.ts composition', () => 
       url: `/api/v1/interactions/${resource.id}/controller-token`
     });
     expect(remint.statusCode).toBe(200);
+  });
+
+  it('requires an explicit same-origin realtime handoff at the current desktop fence', async () => {
+    let mode = 'background';
+    const { server, resource } = await routesWithProvisionedResource({
+      localDesktop: true,
+      context: {
+        prepareRealtime: () => async () => {
+          mode = 'ready';
+        },
+        desktopMode: async () => mode,
+        observeFresh: async () => ({ observationId: newEntityId() })
+      }
+    });
+    const root = '/api/v1/interactions/' + resource.id;
+    await server.inject({ method: 'POST', url: root + '/takeover' });
+    const { fence } = (await server.inject(root + '/state')).json();
+    const resume = (origin: string, expectedFence?: number) =>
+      server.inject({
+        method: 'POST',
+        url: root + '/resume',
+        headers: { host: 'localhost', origin },
+        payload: { desktopMode: 'realtime', expectedFence }
+      });
+    expect((await resume('http://different.invalid', fence)).statusCode).toBe(403);
+    expect((await resume('http://localhost')).statusCode).toBe(403);
+    expect((await resume('http://localhost', fence + 1)).statusCode).toBe(409);
+    expect(mode).toBe('background');
+    expect((await resume('http://localhost', fence)).statusCode).toBe(200);
+    expect((await server.inject(root + '/state')).json()).toMatchObject({
+      desktop: true,
+      desktopMode: 'ready',
+      controlMode: 'agent'
+    });
+    expect((await resume('http://localhost', fence)).statusCode).toBe(409);
   });
 
   it('refuses resume with 503 observer_missing when no fresh observer is wired', async () => {

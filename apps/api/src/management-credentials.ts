@@ -13,6 +13,9 @@ import {
 } from '@keeco/identity';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { z } from 'zod';
+import { activeConsole, consoleAsset, consoleCatalog } from './management-console-catalog.js';
+import { consoleReleaseKey, type ConsoleReleases } from './console-releases.js';
 import { readSessionToken } from './session-auth.js';
 
 export const managementRequestContext = new AsyncLocalStorage<{
@@ -80,10 +83,11 @@ export function registerManagementCredentials<A>(
     resolvePrincipal: (request: FastifyRequest) => Promise<ManagementPrincipal<A> | null>;
     applyScope: (request: FastifyRequest, scope: ManagementScope) => Promise<boolean>;
     service: ManagementSessionService<A>;
+    releases: ConsoleReleases;
     cookie: { name: string; secure: boolean };
   }
 ) {
-  const { service, cookie, resolvePrincipal: principal } = options;
+  const { service, releases, cookie, resolvePrincipal: principal } = options;
   app.addHook('onRequest', (request, reply, done) => {
     const context: { scope: ManagementScope | null } = { scope: null };
     managementRequestContext.run(context, () => {
@@ -246,7 +250,31 @@ export function registerManagementCredentials<A>(
   });
 
   const endpoint = '/api/v1/auth/management-session';
+  const installerCookie = (request: FastifyRequest) =>
+    managementCookieName(request, cookie.name) + '_installer';
+  const installerOptions = `Path=${endpoint}; HttpOnly; SameSite=Strict${cookie.secure ? '; Secure' : ''}`;
+  app.get<{ Params: { installationId: string; generation: string } }>(
+    '/api/v1/plugins/client-assets/consoles/:installationId/:generation/client.js',
+    async (request, reply) => {
+      reply
+        .header('cache-control', 'private, no-store')
+        .header('x-content-type-options', 'nosniff');
+      const account = await principal(request);
+      if (!account) return reply.code(401).send({ error: { code: 'authentication_required' } });
+      const asset = await consoleAsset(
+        async () => (await service.status(account)).scopes,
+        releases,
+        request.params
+      );
+      if (!asset) return reply.code(404).send({ error: { code: 'client_asset_unavailable' } });
+      return reply
+        .type('text/javascript; charset=utf-8')
+        .header('content-security-policy', "default-src 'none'; sandbox")
+        .send(asset);
+    }
+  );
   app.get(endpoint, async (request, reply) => {
+    reply.header('cache-control', 'private, no-store');
     const account = await principal(request);
     if (!account)
       return reply.code(401).send({ code: 'E100002', error: 'Authentication required' });
@@ -254,9 +282,11 @@ export function registerManagementCredentials<A>(
       request.headers.cookie,
       managementCookieName(request, cookie.name)
     );
+    const status = await service.status(account);
+    const active = token ? await service.resolve(token, account) : null;
     return {
-      scopes: await service.scopes(account),
-      active: token ? await service.resolve(token, account) : null
+      ...(await consoleCatalog(status, releases)),
+      active: active && (await activeConsole(active, releases))
     };
   });
   app.post(endpoint, async (request, reply) => {
@@ -265,10 +295,15 @@ export function registerManagementCredentials<A>(
     const account = await principal(request);
     if (!account)
       return reply.code(401).send({ code: 'E100002', error: 'Authentication required' });
-    const body = request.body as { tenantId?: unknown; password?: unknown } | null;
+    const body = request.body as {
+      tenantId?: unknown;
+      password?: unknown;
+      purpose?: unknown;
+    } | null;
     if (
       !body ||
       typeof body.tenantId !== 'string' ||
+      (body.purpose !== undefined && body.purpose !== 'console-installation') ||
       (body.password !== undefined &&
         (typeof body.password !== 'string' || body.password.length > 256))
     )
@@ -279,21 +314,72 @@ export function registerManagementCredentials<A>(
       const issued = await service.issue(
         account,
         body.tenantId,
-        typeof body.password === 'string' ? body.password : undefined
+        typeof body.password === 'string' ? body.password : undefined,
+        body.purpose
       );
-      const old = readSessionToken(
-        request.headers.cookie,
-        managementCookieName(request, cookie.name)
-      );
+      const active = body.purpose ? issued.scope : await activeConsole(issued.scope, releases);
+      if (!active) {
+        await service.revoke(issued.token, account);
+        throw new ManagementSessionError('management_denied');
+      }
+      const name = body.purpose
+        ? installerCookie(request)
+        : managementCookieName(request, cookie.name);
+      const old = readSessionToken(request.headers.cookie, name);
       if (old) await service.revoke(old, account);
       reply.header(
         'set-cookie',
-        `${managementCookieName(request, cookie.name)}=${issued.token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=900${cookie.secure ? '; Secure' : ''}`
+        body.purpose
+          ? `${name}=${issued.token}; ${installerOptions}; Max-Age=900`
+          : `${name}=${issued.token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=900${cookie.secure ? '; Secure' : ''}`
       );
-      return { active: issued.scope, expiresAt: issued.expiresAt };
+      return { active, expiresAt: issued.expiresAt };
     } catch (error) {
       if (error instanceof ManagementSessionError)
         return reply.code(error.statusCode).send({ code: error.code, error: '管理验证未通过。' });
+      throw error;
+    }
+  });
+  const consoleChange = z
+    .strictObject({
+      tenantId: z.string().max(200),
+      installed: z.boolean(),
+      expectedRevision: z.number().int().nonnegative(),
+      digest: z
+        .string()
+        .regex(/^sha256:[a-f0-9]{64}$/)
+        .optional()
+    })
+    .refine(({ installed, digest }) => installed === !!digest);
+  app.post<{ Params: { key: string } }>(endpoint + '/:key', async (request, reply) => {
+    if (!sameOrigin(request))
+      return reply.code(403).send({ code: 'origin_denied', error: 'Origin required' });
+    const key = consoleReleaseKey.safeParse(request.params.key);
+    const input = consoleChange.safeParse(request.body);
+    if (
+      !key.success ||
+      !input.success ||
+      (key.data === 'platform-console') !== (input.data.tenantId === '')
+    )
+      return reply
+        .code(400)
+        .send({ code: 'invalid_console_installation', error: '请选择有效的管理范围和安装操作。' });
+    const account = await principal(request);
+    if (!account)
+      return reply.code(401).send({ code: 'E100002', error: 'Authentication required' });
+    const token = readSessionToken(request.headers.cookie, installerCookie(request));
+    if (!token)
+      return reply.code(403).send({ code: 'management_denied', error: '请重新验证管理权限。' });
+    try {
+      await service.changeConsoleInstallation(account, token, { key: key.data, ...input.data });
+      reply.header('set-cookie', `${installerCookie(request)}=; ${installerOptions}; Max-Age=0`);
+      return {};
+    } catch (error) {
+      if (error instanceof ManagementSessionError)
+        return reply.code(error.statusCode).send({
+          code: error.code,
+          error: error.statusCode === 409 ? '安装状态已变更，请刷新后重试。' : '管理验证未通过。'
+        });
       throw error;
     }
   });
@@ -306,6 +392,11 @@ export function registerManagementCredentials<A>(
       managementCookieName(request, cookie.name)
     );
     if (account && token) await service.revoke(token, account);
+    const installer = readSessionToken(request.headers.cookie, installerCookie(request));
+    if (account && installer) {
+      await service.revoke(installer, account);
+      reply.header('set-cookie', `${installerCookie(request)}=; ${installerOptions}; Max-Age=0`);
+    }
     reply.header(
       'set-cookie',
       `${managementCookieName(request, cookie.name)}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${cookie.secure ? '; Secure' : ''}`

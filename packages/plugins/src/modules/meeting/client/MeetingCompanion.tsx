@@ -1,7 +1,12 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronUp, X } from 'lucide-react';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { BottomSheet } from '@keeco/components/mobile/BottomSheet';
+import robot from '@keeco/shared/assets/mobile/robot.png';
+import { ChevronUp, ChevronRight, X } from 'lucide-react';
 import { Button, IconButton } from '@keeco/components/basic/Controls';
+import { ListItemButton } from '@keeco/components/basic/ListItemButton';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { TextInput as Input } from '@keeco/components/basic/TextFields';
 import { formatMeetingClock } from './transcription';
@@ -23,8 +28,10 @@ const CARD_MS = 30_000;
 export function MeetingCompanionView({
   model,
   intents,
+  mobile = false,
   action
 }: {
+  mobile?: boolean;
   model: CompanionModel;
   intents: CompanionIntents;
   /** Host-owned control beside one recap action, by its position in the digest. */
@@ -139,12 +146,31 @@ export function MeetingCompanionView({
       aria-hidden="true"
     />
   );
+  if (mobile && !open)
+    return (
+      <ListItemButton variant="row" onClick={() => setOpen(true)}>
+        <span className="ys-mobile-ask">
+          <span aria-hidden>
+            <img src={robot} alt="" />
+          </span>
+          <span>
+            <strong>{interfaceCopy('问友声')}</strong>
+            <small>
+              {model.askError ||
+                (card && latest?.text) ||
+                interfaceCopy(model.phase === 'paused' ? '暂停期间不再录音' : '整理刚才的讨论')}
+            </small>
+          </span>
+          <ChevronRight size={18} aria-hidden />
+        </span>
+      </ListItemButton>
+    );
   if (!open)
     return (
       <div className="ys-companion ys-collapsed">
-        <button
-          type="button"
-          className="ys-capsule"
+        <ListItemButton
+          variant="row"
+          className="ys-capsule-trigger"
           aria-label="展开友声面板"
           aria-expanded={false}
           onClick={() => {
@@ -152,11 +178,13 @@ export function MeetingCompanionView({
             setSeen(latest?.id);
           }}
         >
-          {dot}
-          <strong>{state}</strong>
-          {model.topic ? <span className="ys-capsule-topic">{model.topic}</span> : null}
-          <time>{formatMeetingClock(model.elapsedMs)}</time>
-        </button>
+          <span className="ys-capsule">
+            {dot}
+            <strong>{state}</strong>
+            {model.topic ? <span className="ys-capsule-topic">{model.topic}</span> : null}
+            <time>{formatMeetingClock(model.elapsedMs)}</time>
+          </span>
+        </ListItemButton>
         {card && latest ? (
           <section className="ys-card" aria-label="友声回应" role="status">
             <header>
@@ -206,7 +234,7 @@ export function MeetingCompanionView({
     setDraft('');
     intents.ask(question);
   };
-  return (
+  const panel = (
     <section className="ys-companion ys-panel" aria-label="友声">
       <header>
         {dot}
@@ -314,10 +342,23 @@ export function MeetingCompanionView({
             </svg>
             {companionAllowanceLabel(model)}
           </span>
-          <Button onClick={intents.end}>结束聆听</Button>
+          {!mobile && <Button onClick={intents.end}>结束聆听</Button>}
         </div>
       </footer>
     </section>
+  );
+  return mobile ? (
+    <BottomSheet
+      open
+      titleHidden
+      title={interfaceCopy('问友声')}
+      className="ys-mobile-panel"
+      onClose={() => setOpen(false)}
+    >
+      {panel}
+    </BottomSheet>
+  ) : (
+    panel
   );
 }
 
@@ -363,11 +404,8 @@ function hostCompanion(model: CompanionModel): HostCompanionSnapshot {
 }
 
 /** Mounts the companion beside whatever the person is looking at in this window. */
-export function MeetingCompanion({ meeting: m }: { meeting: UnifiedMeeting }) {
+function companionProps(m: UnifiedMeeting) {
   const record = m.record;
-  const todos = useMeetingTodos(
-    record?.status === 'ended' && record.digest?.actions.length ? record.sessionId : undefined
-  );
   const model = record
     ? companionModel({
         record,
@@ -385,6 +423,23 @@ export function MeetingCompanion({ meeting: m }: { meeting: UnifiedMeeting }) {
     end: () => void m.stop('ended'),
     openRecord: () => m.setOpen(true)
   };
+  return { model, intents };
+}
+
+export function MobileMeetingCompanion({ meeting }: { meeting: UnifiedMeeting }) {
+  const { model, intents } = companionProps(meeting);
+  return model && model.phase !== 'ended' ? (
+    <MeetingCompanionView mobile key={model.meetingId} model={model} intents={intents} />
+  ) : null;
+}
+
+export function MeetingCompanion({ meeting: m }: { meeting: UnifiedMeeting }) {
+  const record = m.record;
+  const todos = useMeetingTodos(
+    record?.status === 'ended' && record.digest?.actions.length ? record.sessionId : undefined
+  );
+  const mobile = useMobileForm();
+  const { model, intents } = companionProps(m);
   const latest = useRef(intents);
   latest.current = intents;
   // The desktop host shows the same companion above other applications while this window is behind them.
@@ -410,7 +465,7 @@ export function MeetingCompanion({ meeting: m }: { meeting: UnifiedMeeting }) {
       void bridge?.setCompanion?.(null);
     };
   }, []);
-  if (!record || !model) return null;
+  if (!record || !model || (mobile && (m.open || model.phase === 'ended'))) return null;
   return createPortal(
     <MeetingCompanionView
       key={record.id}

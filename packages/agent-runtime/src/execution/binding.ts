@@ -495,6 +495,10 @@ const legacySessionPresetIds = [
 ] as const;
 
 export interface ExecutionBinding {
+  /** Omission preserves the original instructions and pre-dispatch feedback.
+   * Version 1 keeps those instructions with the current tool checks. */
+  readonly sessionGuidanceVersion?: 1 | 2;
+  readonly sessionContinuityVersion?: 1;
   /** Historical runs retain these sealed facts for continuation and replay. */
   readonly sessionPreset?: {
     readonly id: (typeof legacySessionPresetIds)[number];
@@ -746,6 +750,17 @@ export function buildExecutionBinding(
   // Deep copy first: validation and sealing must observe a private snapshot.
   const source = structuredClone(input as object) as typeof input;
   const inheritsSessionCapabilities = !source.agent || source.agent.capabilityPolicy === 'session';
+  if (
+    source.sessionGuidanceVersion !== undefined &&
+    source.sessionGuidanceVersion !== 1 &&
+    source.sessionGuidanceVersion !== 2
+  )
+    throw new Error('invalid_session_guidance_version');
+  if (
+    source.sessionContinuityVersion !== undefined &&
+    (source.sessionContinuityVersion !== 1 || !inheritsSessionCapabilities)
+  )
+    throw new Error('invalid_session_continuity_version');
   if (
     source.onDemandPluginContext !== undefined &&
     (source.onDemandPluginContext !== true ||
@@ -1281,6 +1296,10 @@ export function buildExecutionBinding(
       throw new Error('invalid_session_preset_tools');
   }
   const base: Omit<ExecutionBinding, 'closureDigest'> = {
+    ...(source.sessionGuidanceVersion !== undefined
+      ? { sessionGuidanceVersion: source.sessionGuidanceVersion }
+      : {}),
+    ...(source.sessionContinuityVersion === 1 ? { sessionContinuityVersion: 1 } : {}),
     ...(source.sessionPreset ? { sessionPreset: source.sessionPreset } : {}),
     ...(source.goalOperation ? { goalOperation: source.goalOperation } : {}),
     schemaVersion: source.graph ? GRAPH_BINDING_SCHEMA_VERSION : BINDING_SCHEMA_VERSION,
@@ -1312,6 +1331,18 @@ export function buildExecutionBinding(
 
 /** Re-computes the closure digest of a persisted binding to detect drift. */
 export function isBindingIntact(binding: ExecutionBinding): boolean {
+  if (
+    binding.sessionContinuityVersion !== undefined &&
+    (binding.sessionContinuityVersion !== 1 ||
+      (binding.agent && binding.agent.capabilityPolicy !== 'session'))
+  )
+    return false;
+  if (
+    binding.sessionGuidanceVersion !== undefined &&
+    binding.sessionGuidanceVersion !== 1 &&
+    binding.sessionGuidanceVersion !== 2
+  )
+    return false;
   if (binding.schemaVersion === BINDING_SCHEMA_VERSION) {
     if (Object.hasOwn(binding, 'graph') || binding.agentDebug) return false;
   } else if (binding.schemaVersion === GRAPH_BINDING_SCHEMA_VERSION) {

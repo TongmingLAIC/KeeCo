@@ -1,0 +1,23 @@
+.confirmation-details {
+  margin: var(--keeco-space-3) 0 0;
+  overflow-wrap: anywhere;
+}
+.confirmation-details > div {
+  display: grid;
+  grid-template-columns: 30% minmax(0, 1fr);
+  align-items: center;
+  min-block-size: 54px;
+  padding-block: var(--keeco-space-2);
+  gap: var(--keeco-space-2);
+}
+.confirmation-details > div + div {
+  border-block-start: 1px solid var(--keeco-color-split);
+}
+.confirmation-details dt {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+}
+.confirmation-details dd {
+  margin: 0;
+  font-weight: var(--keeco-weight-medium);
+}

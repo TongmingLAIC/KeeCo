@@ -61,7 +61,7 @@ export interface UsageSummary {
   memberQuota?: MonthlyQuota;
   trend?: UsageTrendPoint[];
   meta?: UsageStatisticsMeta;
-  byTenant?: UsageBreakdown[];
+  byTenant?: (UsageBreakdown & { activeUserCount?: number })[];
   byUser?: UsageBreakdown[];
   byModel?: UsageBreakdown[];
   byInstance?: UsageBreakdown[];

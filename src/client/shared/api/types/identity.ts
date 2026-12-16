@@ -1,12 +1,7 @@
 import type { AuditEntry } from './audit';
 import type { RoleCode } from '../../domain';
 import type { OveragePolicy } from './quota';
-import type {
-  GatewayAPIKeyAppKind,
-  GatewayAPIKeyPurpose,
-  GatewayAPIKeyStatus,
-  LoginSurface
-} from './auth';
+import type { GatewayKeyModel, GatewayAPIKeyStatus, LoginSurface } from './auth';
 import type { TableQueryParams } from './common';
 
 // ---- Identity: tenants ----
@@ -527,8 +522,7 @@ export interface TenantAPIKeyView {
   serviceAccountId?: string;
   serviceAccountName?: string;
   name: string;
-  purpose: GatewayAPIKeyPurpose;
-  appKind: GatewayAPIKeyAppKind;
+  recoverable?: boolean;
   tokenPreview: string;
   status: GatewayAPIKeyStatus;
   scopes: string[];
@@ -557,6 +551,7 @@ export interface APIKeyRiskItem {
 }
 
 export interface APIKeyGovernanceView {
+  models: GatewayKeyModel[];
   overview: GovernanceMetric[];
   serviceAccounts: ServiceAccountView[];
   keys: TenantAPIKeyView[];
@@ -607,16 +602,7 @@ export interface UpsertServiceAccountRequest {
   ipAllowlist?: string[];
 }
 
-export interface CreateTenantAPIKeyRequest {
-  name?: string;
-  purpose?: GatewayAPIKeyPurpose;
-  expiresAt?: string | null;
-  scopes?: string[];
-  endpointScope?: string[];
-  modelScope?: string[];
-  workspaceScope?: string[];
-  ipAllowlist?: string[];
-}
+export type CreateTenantAPIKeyRequest = import('./auth').CreateGatewayAPIKeyRequest;
 
 export interface RotateTenantAPIKeyRequest {
   overlapHours?: number;
@@ -625,5 +611,4 @@ export interface RotateTenantAPIKeyRequest {
 
 export interface TenantAPIKeyCreatedResponse {
   key: TenantAPIKeyView;
-  token: string;
 }

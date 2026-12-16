@@ -11,17 +11,18 @@ import {
   Alert,
   App,
   Button,
+  ConfirmActionButton,
   Drawer,
   Empty,
   Form,
   Input,
-  Popconfirm,
+  Modal,
   Radio,
   Space,
   Tag,
   Typography
 } from '@keeco/components/basic';
-import { Rocket, ShieldCheck } from 'lucide-react';
+import { Rocket, ShieldCheck, Workflow } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { workflowApi } from '@keeco/plugins/workflows/client/api/workflow';
 import {
@@ -68,21 +69,25 @@ function publishErrorMessage(error: unknown): string {
 }
 
 export function WorkflowReleaseDrawer({
+  enterprise = false,
   open,
   workflowId,
+  workflowName,
   prepareCandidate,
   onReleaseChanged,
   onClose
 }: {
+  enterprise?: boolean;
   open: boolean;
   workflowId: string;
+  workflowName?: string;
   prepareCandidate: () => ReturnType<typeof workflowApi.createProductionCandidate>;
   onReleaseChanged?: () => Promise<void>;
   onClose: () => void;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const [form] = Form.useForm<WorkflowReleaseFormValues>();
   const [releases, setReleases] = useState<WorkflowProductionRelease[]>([]);
   const [publishError, setPublishError] = useState<string>();
@@ -192,20 +197,70 @@ export function WorkflowReleaseDrawer({
     }
   }
 
+  function closeDrawer() {
+    setRunReleaseId(undefined);
+    onClose();
+  }
+
+  function releaseIdentity(release: WorkflowProductionRelease) {
+    return (
+      <Space orientation="vertical" size="small">
+        <Text strong>{workflowName || workflowId}</Text>
+        <Text type="secondary">
+          {CHANNEL_LABELS[release.channel]} · {formatFullDateTime(release.createdAt)}
+        </Text>
+      </Space>
+    );
+  }
+
+  const publishButton = (
+    <PrimaryActionButton
+      icon={<ShieldCheck size={15} />}
+      loading={publishing}
+      onClick={() => void publish()}
+    >
+      {interfaceCopy('校验并发布')}
+    </PrimaryActionButton>
+  );
   return (
     <Drawer
       open={open}
-      onClose={onClose}
+      onClose={closeDrawer}
       overlaySize="standard"
-      title={interfaceCopy('发布工作流')}
+      title={
+        enterprise ? (
+          <span className="workflow-enterprise-settings-title">
+            <Rocket size={20} aria-hidden />
+            {interfaceCopy('发布工作流')}
+          </span>
+        ) : (
+          interfaceCopy('发布工作流')
+        )
+      }
+      rootClassName={enterprise ? 'workflow-enterprise-release' : undefined}
+      footer={
+        enterprise ? (
+          <div className="workflow-enterprise-settings-actions">
+            <Button onClick={closeDrawer}>{interfaceCopy('取消')}</Button>
+            {publishButton}
+          </div>
+        ) : undefined
+      }
       className="agent-workbench-release-drawer"
     >
-      <Alert
-        type="info"
-        showIcon
-        title={interfaceCopy('发布当前内容')}
-        description={interfaceCopy('发布前会检查工作流是否可用。发布后，新执行将使用本次内容。')}
-      />
+      {enterprise ? (
+        <div className="workflow-enterprise-release-summary">
+          <strong>{workflowName || interfaceCopy('发布当前内容')}</strong>
+          <span>{interfaceCopy('发布前会检查工作流是否可用。发布后，新执行将使用本次内容。')}</span>
+        </div>
+      ) : (
+        <Alert
+          type="info"
+          showIcon
+          title={workflowName || interfaceCopy('发布当前内容')}
+          description={interfaceCopy('发布前会检查工作流是否可用。发布后，新执行将使用本次内容。')}
+        />
+      )}
       <section className="agent-workbench-release-form">
         <Space>
           <Rocket size={18} />
@@ -213,11 +268,14 @@ export function WorkflowReleaseDrawer({
         </Space>
         <Form
           form={form}
-          layout="vertical"
+          layout={enterprise ? 'horizontal' : 'vertical'}
+          labelAlign="left"
+          labelCol={enterprise ? { span: 7 } : undefined}
+          colon={enterprise ? false : undefined}
           initialValues={{ channel: 'stable', environmentId: 'production' }}
           requiredMark={false}
         >
-          <Disclosure>
+          <Disclosure open={enterprise || undefined}>
             <Disclosure.Summary>{interfaceCopy('高级发布设置')}</Disclosure.Summary>
             <Form.Item name="channel" label={interfaceCopy('发布方式')}>
               <Radio.Group
@@ -228,9 +286,14 @@ export function WorkflowReleaseDrawer({
             </Form.Item>
           </Disclosure>
           <Form.Item name="releaseNotes" label={interfaceCopy('更新说明')}>
-            <LocalizedTextInput field="releaseNotes" label={interfaceCopy('版本说明')} multiline />
+            <LocalizedTextInput
+              field="releaseNotes"
+              label={interfaceCopy('版本说明')}
+              translationLabel={interfaceCopy('多语言版本说明')}
+              multiline
+            />
           </Form.Item>
-          <Disclosure>
+          <Disclosure open={enterprise || undefined}>
             <Disclosure.Summary>{interfaceCopy('发布范围与环境')}</Disclosure.Summary>
             <Form.Item name="rolloutConstraints" label={interfaceCopy('发布范围规则')}>
               <TextArea
@@ -263,13 +326,7 @@ export function WorkflowReleaseDrawer({
               description={interfaceCopy('新执行将使用已发布内容。')}
             />
           ) : null}
-          <PrimaryActionButton
-            icon={<ShieldCheck size={15} />}
-            loading={publishing}
-            onClick={() => void publish()}
-          >
-            {interfaceCopy('校验并发布')}
-          </PrimaryActionButton>
+          {!enterprise && publishButton}
         </Form>
       </section>
       <section className="agent-workbench-release-form">
@@ -325,25 +382,114 @@ export function WorkflowReleaseDrawer({
                         {interfaceCopy('运行此版本')}
                       </Button>
                     ) : null}
-                    <Popconfirm
-                      title={interfaceCopy('撤销这个发布？')}
-                      description={interfaceCopy('新执行将不再使用该发布，历史记录仍会保留。')}
-                      okText={interfaceCopy('确认撤销')}
-                      cancelText={interfaceCopy('取消')}
-                      onConfirm={() => revoke(release)}
-                    >
-                      <Button danger type="link" loading={revokingId === release.id}>
+                    {enterprise ? (
+                      <ConfirmActionButton
+                        type="link"
+                        danger
+                        confirmationTone="danger"
+                        confirmTitle={
+                          <span className="workflow-enterprise-revoke-title">
+                            {interfaceCopy('撤销工作流发布')}
+                          </span>
+                        }
+                        confirmContent={
+                          <div className="workflow-enterprise-revoke-content">
+                            <p>{interfaceCopy('新执行将不再使用该发布，历史记录仍会保留。')}</p>
+                            <dl>
+                              <div>
+                                <dt>工作流</dt>
+                                <dd>{workflowName || workflowId}</dd>
+                              </div>
+                              <div>
+                                <dt>版本</dt>
+                                <dd>
+                                  {CHANNEL_LABELS[release.channel]} ·{' '}
+                                  {formatFullDateTime(release.createdAt)}
+                                </dd>
+                              </div>
+                            </dl>
+                          </div>
+                        }
+                        confirmLabel={interfaceCopy('确认撤销')}
+                        onConfirm={() => revoke(release)}
+                      >
+                        {interfaceCopy('撤销')}
+                      </ConfirmActionButton>
+                    ) : (
+                      <Button
+                        danger
+                        type="link"
+                        loading={revokingId === release.id}
+                        onClick={() =>
+                          modal.confirm({
+                            title: interfaceCopy('撤销工作流发布'),
+                            content: (
+                              <>
+                                {releaseIdentity(release)}
+                                <p>{interfaceCopy('新执行将不再使用该发布，历史记录仍会保留。')}</p>
+                              </>
+                            ),
+                            okText: interfaceCopy('确认撤销'),
+                            okButtonProps: { danger: true },
+                            cancelText: interfaceCopy('取消'),
+                            onOk: () => revoke(release)
+                          })
+                        }
+                      >
                         {interfaceCopy('撤销')}
                       </Button>
-                    </Popconfirm>
+                    )}
                   </Space>
                 )}
                 {open && !release.revoked && runReleaseId === release.id ? (
-                  <WorkflowReleaseRun
-                    key={release.id}
-                    release={release}
-                    onSessionOpened={onClose}
-                  />
+                  <Modal
+                    open
+                    centered
+                    className={
+                      enterprise ? 'enterprise-foreground workflow-enterprise-run' : undefined
+                    }
+                    title={
+                      enterprise ? (
+                        <span className="workflow-enterprise-settings-title">
+                          <Workflow size={20} aria-hidden />
+                          {interfaceCopy('运行工作流')}
+                        </span>
+                      ) : (
+                        interfaceCopy('运行工作流')
+                      )
+                    }
+                    overlaySize="standard"
+                    footer={null}
+                    onCancel={() => setRunReleaseId(undefined)}
+                  >
+                    {enterprise ? (
+                      <div className="workflow-enterprise-run-content">
+                        <dl>
+                          <div>
+                            <dt>名称</dt>
+                            <dd>{workflowName || workflowId}</dd>
+                          </div>
+                          <div>
+                            <dt>发布版本</dt>
+                            <dd>
+                              {CHANNEL_LABELS[release.channel]} ·{' '}
+                              {formatFullDateTime(release.createdAt)}
+                            </dd>
+                          </div>
+                        </dl>
+                        <WorkflowReleaseRun
+                          release={release}
+                          onSessionOpened={closeDrawer}
+                          onDismiss={() => setRunReleaseId(undefined)}
+                        />
+                      </div>
+                    ) : (
+                      <Space orientation="vertical" size="large" style={{ width: '100%' }}>
+                        {releaseIdentity(release)}
+                        <WorkflowReleaseRun release={release} onSessionOpened={closeDrawer} />
+                      </Space>
+                    )}
+                  </Modal>
                 ) : null}
               </div>
             ))}

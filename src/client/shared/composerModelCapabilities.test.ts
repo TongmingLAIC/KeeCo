@@ -72,7 +72,7 @@ it('describes the chat protocol used by the composer when several routes are adv
 it('shows the configured file and realtime transcription routes without granting audio generation', () => {
   for (const [protocol, label] of [
     ['openai.audio.transcriptions', '语音转写'],
-    ['dashscope.asr.realtime', '实时语音识别（Paraformer）']
+    ['dashscope.asr.realtime', '实时语音识别']
   ] as const) {
     const result = composerModelCapabilities({
       modelId: 'speech',

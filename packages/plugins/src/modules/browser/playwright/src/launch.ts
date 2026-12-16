@@ -12,7 +12,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium, type BrowserContext, type CDPSession, type Page } from 'playwright';
+import type { BrowserContext, CDPSession, Page } from 'playwright';
 import { EgressPolicy, type DevServiceMapping } from './egress.js';
 
 /** Fixed launch configuration; the only place browser args are decided. */
@@ -108,6 +108,7 @@ export async function launchIsolatedBrowser(input: {
   options: LaunchOptions;
   signal?: AbortSignal;
 }): Promise<LaunchedSession> {
+  const { chromium } = await import('playwright');
   input.signal?.throwIfAborted();
   const profileDir = join(input.options.rootDir, 'profiles', input.resourceId);
   const downloadsDir = join(input.options.rootDir, 'downloads', input.resourceId);

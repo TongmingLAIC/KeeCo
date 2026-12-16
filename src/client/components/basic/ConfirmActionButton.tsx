@@ -10,6 +10,8 @@ export interface ConfirmActionButtonProps extends Omit<
 > {
   onConfirm: () => void | Promise<unknown>;
   confirmTitle?: ReactNode;
+  mobileSheet?: boolean;
+  confirmationTone?: 'warning' | 'danger';
   confirmLabel?: string;
   confirmContent?: ReactNode;
   renderTrigger?: (requestConfirmation: () => void) => ReactNode;
@@ -21,6 +23,8 @@ export interface ConfirmActionButtonProps extends Omit<
 export function ConfirmActionButton({
   onConfirm,
   confirmTitle,
+  mobileSheet,
+  confirmationTone,
   confirmLabel,
   confirmContent = interfaceCopy('请确认后继续。'),
   renderTrigger,
@@ -62,7 +66,9 @@ export function ConfirmActionButton({
         </Button>
       )}
       <Modal
+        className={mobileSheet ? 'keeco-mobile-confirm' : undefined}
         open={open}
+        confirmationTone={confirmationTone}
         title={
           confirmTitle ?? (
             <>

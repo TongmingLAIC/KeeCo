@@ -1,5 +1,9 @@
 import type { StatementSync } from 'node:sqlite';
 
+// Owner DML, DDL, and commits made by other connections respectively.
+export const setupRevision = `(SELECT total_changes() || ':' || schema_version || ':' || data_version
+  FROM pragma_schema_version, pragma_data_version)`;
+
 /** Ordinary row writes (including CTE-prefixed DML) do not invalidate prepared reads;
  * only schema or connection-level changes do. Anything unclassified clears conservatively. */
 const DIRECT_ROW_WRITE = new Set(['INSERT', 'UPDATE', 'DELETE', 'REPLACE']);

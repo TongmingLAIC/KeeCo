@@ -26,6 +26,9 @@ describe('interfaceCopy', () => {
     setupI18n('zh-CN');
     const previous = i18n.language || 'zh-CN';
     try {
+      expect(interfaceCopy(' 工作流开始节点 ', undefined, 'zh-CN')).toBe(' 开始 ');
+      expect(interfaceCopy('{{count}} 个会话', { count: 1 }, 'en-US')).toBe('1 conversation');
+      expect(interfaceCopy('{{count}} 个会话', { count: 2 }, 'en-US')).toBe('2 conversations');
       await i18n.changeLanguage('en-US');
       expect(interfaceCopy('今天')).toBe('Today');
       expect(interfaceCopy(' 昨天 ')).toBe(' Yesterday ');

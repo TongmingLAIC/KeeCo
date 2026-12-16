@@ -42,6 +42,14 @@ monitor:
 #         capacity: 300
 #   worker: []
 #   office: []
+# Optional signed consoles for Web. Run npm run console:plugins -- --help for publishing.
+# Copy the paths printed by verify. For containers, use absolute paths inside read-only mounts.
+# Only the signing machine needs the private key. Restart the Web service after config changes.
+# consolePlugins:
+#   directory: /srv/keeco/packages/plugins/releases/consoles
+#   publicKey: /etc/keeco/console-public.pem
+#   operators: []  # Platform installation requires a listed accountId and the system_admin role.
+# Workspace administrators install the tenant console separately in the Web plugin market.
 runtime:
   # Invocation authority identity for the ledger; also the dispatch worker id.
   authority: keeco-local

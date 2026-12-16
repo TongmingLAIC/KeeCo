@@ -1,8 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
+import { Context } from '@keeco/cordis';
+import { AgentContextService, agentContextConfigSchema } from '@keeco/agent-context';
+import { canPreviewOfficeResult } from '@keeco/plugins/office/host/history-tools';
 import type { Pool } from 'pg';
-import type { RunToolEvidence } from '@keeco/agent-runtime';
+import type { AgentInputRequest, RunToolEvidence } from '@keeco/agent-runtime';
 import {
+  budgetedRunResultView,
   NativeAgentTools,
+  officeHistoryInputGuard,
   officeRunEvidenceAuthorizer,
   type NativeSessionCapabilities
 } from '@keeco/execution-plane';
@@ -57,6 +62,75 @@ async function fixture() {
 }
 
 describe('current Run Office evidence source authority', () => {
+  it('previews recoverable Office receipts only', async () => {
+    const { evidence } = await fixture();
+    const args = JSON.parse(evidence.arguments!.content);
+    const value = JSON.parse(evidence.result.content);
+    expect(canPreviewOfficeResult(evidence.tool, args, value)).toBe(true);
+    expect(canPreviewOfficeResult(evidence.tool, args, { ...value, proposalId: 'pending' })).toBe(
+      false
+    );
+    expect(canPreviewOfficeResult(evidence.tool, args, { ...value, documentId: 'foreign' })).toBe(
+      false
+    );
+    expect(canPreviewOfficeResult('office.inspect', args, value)).toBe(false);
+    const catalog = { operation: 'listthemes', arguments: { format: 'pptx' } };
+    const templates = [{ templateId: 'theme', revisionId: 'revision' }];
+    expect(canPreviewOfficeResult('office.use', catalog, { templates })).toBe(true);
+    expect(canPreviewOfficeResult('office.use', catalog, { templates: [{}] })).toBe(false);
+    expect(canPreviewOfficeResult('office.use', { ...catalog, operation: 'propose' }, value)).toBe(
+      false
+    );
+  });
+
+  it('rechecks the exact preview and its authorized Office revision at dispatch', async () => {
+    const f = await fixture();
+    f.run.input.sessionContext!.sections = [];
+    const priorBinding = f.run.binding!;
+    f.run.binding = { ...priorBinding, sessionContinuityVersion: 1 };
+    const composer = new AgentContextService(new Context(), agentContextConfigSchema.parse({}));
+    composer.addInputGuard(officeHistoryInputGuard(f.runs, () => undefined, undefined, f.owner));
+    const call = {
+      id: 'canonical',
+      name: f.evidence.tool,
+      arguments: f.evidence.arguments!.content
+    };
+    const preview = budgetedRunResultView(f.evidence)!;
+    const result = { role: 'tool' as const, content: preview, toolCallId: call.id };
+    const request: AgentInputRequest = {
+      runId: f.run.id,
+      sessionId: 'session',
+      scope: { tenantId: f.run.tenantId, workspaceId: f.run.workspaceId },
+      principal: f.run.input.principal!,
+      transcript: [{ role: 'assistant', content: '', toolCalls: [call] }, result]
+    };
+    const current = { ...request, sessionContinuityVersion: 1 as const };
+    try {
+      await composer.validateInput(request);
+      expect(f.runs.readToolEvidence).not.toHaveBeenCalled();
+      const required = await composer.validateInput(current);
+      expect(f.documents.readRevisionMetadata).toHaveBeenCalledTimes(2);
+      result.content = preview + ' ';
+      await expect(composer.validateInput(current, required)).rejects.toThrow(
+        'office_current_run_preview_invalid'
+      );
+      result.content = preview;
+      f.documents.readRevisionMetadata.mockResolvedValueOnce({
+        ...f.metadata,
+        digest: 'c'.repeat(64)
+      });
+      await expect(composer.validateInput(current, required)).rejects.toThrow(
+        'office_run_evidence_source_denied'
+      );
+      f.run.binding = priorBinding;
+      await expect(composer.validateInput(current, required)).rejects.toThrow(
+        'office_current_run_preview_invalid'
+      );
+    } finally {
+      composer.release();
+    }
+  });
+
   it.each(['recorded-json', 'stored-json'] as const)(
     'checks the owned historical revision for %s arguments without changing readback bytes',
     async (encoding) => {

@@ -122,7 +122,10 @@ export async function localDataGateway(
   credentials: ProviderCredentialResolver,
   timeoutMs?: number
 ) {
-  configureLocalUsageLookup(db, createProviderUsageLookup(store, credentials));
+  configureLocalUsageLookup(
+    db,
+    createProviderUsageLookup(store, credentials, localTransports.get(db))
+  );
   return createGovernedNativeModelCall({
     graphs: await openSqliteModelGraphStore(db),
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),

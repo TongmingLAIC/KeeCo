@@ -3,11 +3,11 @@ kind: Plugin
 metadata:
   name: computer
   title: 电脑操作
-  description: 让智能体操作这台电脑：截取当前屏幕、识别界面，并在你授权后执行点击、输入等键鼠操作。所有动作都经宿主执行，你可以随时停止。
+  description: 连接 Mac 或 Windows 桌面。智能体默认在后台协作，遇到冲突会暂停。确认实时接管后，智能体可以切换前台应用，移动鼠标或按键即可打断。
   i18n:
     en:
       title: Computer control
-      description: 'Lets an agent operate this computer: capture the current screen, read the interface and perform clicks and typing once you authorize them. Every action runs through the host, and you can stop it at any time.'
+      description: 'Connect to your Mac or Windows desktop. The agent works in the background by default and pauses on conflicts. Confirm live control to let it switch apps. Move the mouse or press a key to interrupt.'
   tags:
     zh-CN:
       - 桌面

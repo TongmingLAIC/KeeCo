@@ -2,11 +2,19 @@ import { createHash, randomBytes } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createPool, migrate } from '@keeco/storage';
-import type { Pool, PoolClient } from 'pg';
+import type { Pool, PoolClient, QueryConfig } from 'pg';
 import type { DatabaseConfig } from '@keeco/config';
+
+export const testDatabaseConfigPath = resolve(
+  process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+);
 
 const SCHEMA_NAME = /^[a-z][a-z0-9_]{0,62}$/;
 const LEDGER = 'public.keeco_test_schemas';
+
+export function queryText(query: string | QueryConfig): string {
+  return typeof query === 'string' ? query : query.text;
+}
 
 /** Bound every connection in a private test schema, including pools opened by
  * API/worker composition. Matches the cloud sync transaction horizon contract. */

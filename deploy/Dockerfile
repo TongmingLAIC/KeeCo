@@ -34,11 +34,16 @@ COPY deploy/container.yaml deploy/container.yaml
 COPY deploy/Dockerfile deploy/Dockerfile
 COPY deploy/project-runtime.Dockerfile deploy/project-runtime.Dockerfile
 COPY .dockerignore .prettierrc.json ./
-COPY scripts/release-manifest.mjs scripts/check-container.mjs scripts/build-plugin-bundles.mjs scripts/reconcile-plugin-releases.mjs scripts/
+COPY scripts/release-manifest.mjs scripts/check-container.mjs scripts/build-plugin-bundles.mjs scripts/reconcile-plugin-releases.mjs scripts/build-model-services.mjs scripts/check-plugin-platforms.mjs scripts/
 # CI typechecks the system in its required source-checks job. Both modes build
 # the complete shipped bundle. Standalone images also run the full client typecheck.
 ARG KEECO_IMAGE_BUILD=build
 RUN NODE_OPTIONS=--max-old-space-size=4096 npm run "${KEECO_IMAGE_BUILD}"
+RUN for name in platform-console tenant-console console-ui; do \
+      for base in packages/plugins/src/modules packages/plugins/dist/modules packages/plugins/dist/releases dist/plugins; do \
+        if [ -d "$base/$name" ]; then rm -r "$base/$name" || exit 1; fi; \
+      done; \
+    done
 RUN npm prune --omit=dev --no-save
 RUN node scripts/check-container.mjs --prune-links
 # The source receipt is generated here, inside the image, from the files this

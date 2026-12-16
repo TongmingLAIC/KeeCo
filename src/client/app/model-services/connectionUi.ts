@@ -4,7 +4,9 @@ import type { ModelServiceConnectionUi } from '@keeco/shared/modelServiceConnect
 import { modelConnectionText, modelServiceText } from '@keeco/shared/modelServicePresentation';
 import { modelServiceConnectionContributions } from '../plugins/catalog/modelServiceContributions';
 
-export interface ModelServiceRouteChoice {
+type ConnectionDeclaration = Pick<SetupProvider, 'modelService' | 'credentials' | 'connection'>;
+
+export interface ModelServiceRouteChoice extends ConnectionDeclaration {
   readonly label: string;
   readonly baseUrl: string;
   readonly protocol: (typeof catalogOperations)[number]['protocol'];
@@ -27,7 +29,7 @@ export interface ModelServiceConnectionContent extends ModelServiceConnectionUi 
 }
 
 export function modelServiceConnectionUi(
-  preset?: SetupProvider
+  preset?: ConnectionDeclaration
 ): ModelServiceConnectionContent | undefined {
   if (!preset) return undefined;
   const { id, endpoint } = preset.modelService;

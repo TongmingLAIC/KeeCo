@@ -11,6 +11,20 @@ import {
   theme
 } from '@keeco/components/basic';
 import { readConnectionCode, type ConnectionCode } from '@keeco/contracts';
+import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
+import { canReadClipboardText, readTextFromClipboard } from '@keeco/components/basic/copyText';
+import { MobileWelcomeChoices, MobileWelcomeModel } from './MobileWelcome';
+import { IconButton } from '@keeco/components/basic/Controls';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
+import wordmark from '@keeco/shared/assets/mobile/welcome/kee-co.svg';
+import closeIcon from '@keeco/shared/assets/mobile/welcome/x.svg';
+import arrow from '@keeco/shared/assets/mobile/session/arrowLeft.svg';
+import chevron from '@keeco/shared/assets/mobile/session/back.svg';
+import check from '@keeco/shared/assets/mobile/welcome/check.svg';
+import clipboard from '@keeco/shared/assets/mobile/welcome/clipboard.svg';
+import invitation from '@keeco/shared/assets/mobile/welcome/enterprise-icon.svg';
+import help from '@keeco/shared/assets/mobile/welcome/enterprise-help.svg';
+import shield from '@keeco/shared/assets/mobile/welcome/shield-check.svg';
 import { ArrowLeft, ScanLine, Check, type LucideIcon } from 'lucide-react';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
@@ -27,6 +41,7 @@ type Step = 'choice' | 'personal' | 'model' | 'enterprise' | 'device';
 export interface PersonalWelcomeFlowProps {
   storageKey: string;
   signedIn: boolean;
+  draft?: string;
   modelState: WelcomeModelState;
   checkingModels?: boolean;
   dialog?: boolean;
@@ -42,6 +57,7 @@ export interface PersonalWelcomeFlowProps {
 export function PersonalWelcomeFlow({
   storageKey,
   signedIn,
+  draft,
   modelState,
   checkingModels = false,
   dialog = false,
@@ -53,10 +69,12 @@ export function PersonalWelcomeFlow({
   onInteract
 }: PersonalWelcomeFlowProps) {
   useInterfaceLanguage();
+  const mobile = useMobileForm();
   const { token } = theme.useToken();
   const [step, setStep] = useState<Step>(initialStep);
   const [modelVisited, setModelVisited] = useState(initialStep === 'model');
   const [connected, setConnected] = useState(false);
+  const [service, setService] = useState('');
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [selecting, setSelecting] = useState(false);
@@ -66,16 +84,57 @@ export function PersonalWelcomeFlow({
   const [showInvitationForm, setShowInvitationForm] = useState(false);
   const [connectionError, setConnectionError] = useState('');
   const [connection, setConnection] = useState<ConnectionCode | null>(null);
+  const [review, setReview] = useState<Extract<
+    ConnectionCode,
+    { kind: 'enterprise' | 'service' }
+  > | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const alive = useRef(true);
   const request = useRef(0);
+  const clipboardRequest = useRef(0);
+  const showPaste = mobile && step === 'enterprise' && canReadClipboardText();
   const ready = connected || modelState === 'available';
+  const previous = step === 'model' || step === 'device' ? 'personal' : 'choice';
+  const back = () => {
+    if (busy || checking) return;
+    if (ready) onStart();
+    else if (review) setReview(null);
+    else if (step === 'choice' || step === initialStep) onDismiss();
+    else go(previous);
+  };
+  const splash = mobile && (ready || (step !== 'model' && step !== 'device'));
+  const headline = ready
+    ? '模型已就绪'
+    : step === 'personal'
+      ? '选择模型来源'
+      : step === 'enterprise'
+        ? review
+          ? '核对企业邀请'
+          : '填写企业邀请'
+        : '选择使用方式';
+  const subtitle = ready
+    ? draft?.trim()
+      ? '现在可以继续刚才的会话了。'
+      : '模型已连接。'
+    : step === 'personal'
+      ? '之后可以在设置中切换默认模型。'
+      : step === 'enterprise'
+        ? review
+          ? '请确认站点与收到的邀请一致。'
+          : '使用邀请链接或网页端生成的连接码。'
+        : draft?.trim()
+          ? '连接模型后，就能继续刚才的会话。'
+          : '为第一条消息选择模型来源';
   const title = ready
-    ? '准备好了，开始使用 KeeCo'
+    ? mobile
+      ? headline
+      : '准备好了，开始使用 KeeCo'
     : step === 'choice'
       ? '欢迎使用 KeeCo'
       : step === 'personal'
-        ? '从哪里开始？'
+        ? mobile
+          ? '个人使用'
+          : '从哪里开始？'
         : step === 'model'
           ? '连接你的模型'
           : step === 'enterprise'
@@ -86,11 +145,14 @@ export function PersonalWelcomeFlow({
     return () => {
       alive.current = false;
       request.current++;
+      clipboardRequest.current++;
     };
   }, []);
   useEffect(() => {
-    heading.current?.focus();
-  }, [step, ready]);
+    heading.current?.focus({ preventScroll: true });
+    const surface = heading.current?.closest('.personal-welcome');
+    if (surface) surface.scrollTop = 0;
+  }, [step, ready, review]);
   useEffect(() => {
     if (modelState === 'unavailable') {
       setStep('model');
@@ -99,6 +161,8 @@ export function PersonalWelcomeFlow({
   }, [modelState]);
   const go = (next: Step) => {
     onInteract?.();
+    clipboardRequest.current++;
+    setReview(null);
     if (next === 'enterprise' || next === 'device') {
       setConnectionValue('');
       setShowInvitationForm(false);
@@ -169,45 +233,114 @@ export function PersonalWelcomeFlow({
   );
   const content = (
     <div className="personal-welcome" data-step={ready ? 'ready' : step} style={style}>
-      <header className="personal-welcome-heading">
-        {step !== 'choice' && !ready && (
-          <Button
-            className="personal-welcome-back"
-            type="text"
-            icon={<ArrowLeft size={18} />}
-            disabled={busy || checking}
-            onClick={() => go(step === 'model' || step === 'device' ? 'personal' : 'choice')}
-          >
-            {interfaceCopy('上一步')}
-          </Button>
-        )}
-        {ready && (
-          <span className="personal-welcome-success">
-            <Check size={34} strokeWidth={2.5} aria-hidden />
-          </span>
-        )}
-        <h1 ref={heading} tabIndex={-1}>
-          {interfaceCopy(title)}
-        </h1>
-        {step === 'choice' && !ready && <p>{interfaceCopy('选择你的开始方式')}</p>}
-      </header>
+      {mobile && (
+        <div className="welcome-bar" data-android={androidPresentation() || undefined}>
+          {step !== 'choice' && !ready ? (
+            <>
+              <IconButton
+                shape="circle"
+                label={interfaceCopy('上一步')}
+                icon={<img src={androidPresentation() ? arrow : chevron} alt="" />}
+                disabled={busy || checking}
+                onClick={back}
+              />
+              {splash ? (
+                <strong>{interfaceCopy(title)}</strong>
+              ) : (
+                <h1 ref={heading} tabIndex={-1}>
+                  {interfaceCopy(title)}
+                </h1>
+              )}
+            </>
+          ) : null}
+          {(ready || step === 'choice' || !splash) && (
+            <IconButton
+              shape="circle"
+              label={interfaceCopy('关闭')}
+              icon={<img src={closeIcon} alt="" />}
+              disabled={busy || checking}
+              onClick={ready ? onStart : onDismiss}
+            />
+          )}
+        </div>
+      )}
+      {splash && (
+        <header className="welcome-hero">
+          {ready ? (
+            <span className="welcome-check">
+              <img src={check} alt="" />
+            </span>
+          ) : step === 'choice' ? (
+            <img src={wordmark} alt="KeeCo" />
+          ) : (
+            step === 'enterprise' && (
+              <span className="welcome-progress">
+                <i />
+                <i data-filled={review ? true : undefined} />
+                {review ? 2 : 1} / 2
+              </span>
+            )
+          )}
+          <h1 ref={heading} tabIndex={-1}>
+            {interfaceCopy(headline)}
+          </h1>
+          <p>{interfaceCopy(subtitle)}</p>
+        </header>
+      )}
+      {!mobile && (
+        <header className="personal-welcome-heading">
+          {step !== 'choice' && !ready && (
+            <Button
+              className="personal-welcome-back"
+              type="text"
+              icon={<ArrowLeft size={18} />}
+              disabled={busy || checking}
+              onClick={() => go(step === 'model' || step === 'device' ? 'personal' : 'choice')}
+            >
+              {interfaceCopy('上一步')}
+            </Button>
+          )}
+          {ready && (
+            <span className="personal-welcome-success">
+              <Check size={34} strokeWidth={2.5} aria-hidden />
+            </span>
+          )}
+          <h1 ref={heading} tabIndex={-1}>
+            {interfaceCopy(title)}
+          </h1>
+          {step === 'choice' && !ready && <p>{interfaceCopy('选择你的开始方式')}</p>}
+        </header>
+      )}
       {ready ? (
         <div className="personal-welcome-ready">
-          <dl className="personal-welcome-result" role="status">
-            <div>
-              <dt>{interfaceCopy('默认模型')}</dt>
-              <dd className="personal-welcome-connected">
-                <i />
-                {interfaceCopy('已连接')}
-              </dd>
-            </div>
-            <div>
-              <dt>{interfaceCopy('使用范围')}</dt>
-              <dd>{interfaceCopy('当前用户')}</dd>
-            </div>
-          </dl>
-          <PrimaryActionButton size="large" block onClick={onStart}>
-            {interfaceCopy('进入 KeeCo')}
+          {mobile ? (
+            <MobileWelcomeModel
+              service={service}
+              draft={draft}
+              onChoose={() => setSelecting(true)}
+            />
+          ) : (
+            <dl className="personal-welcome-result" role="status">
+              <div>
+                <dt>{interfaceCopy('默认模型')}</dt>
+                <dd className="personal-welcome-connected">
+                  <i />
+                  {interfaceCopy('已连接')}
+                </dd>
+              </div>
+              <div>
+                <dt>{interfaceCopy('使用范围')}</dt>
+                <dd>{interfaceCopy('当前用户')}</dd>
+              </div>
+            </dl>
+          )}
+          <PrimaryActionButton
+            mobileAction={mobile ? 'primary' : undefined}
+            size="large"
+            block
+            onClick={onStart}
+          >
+            {interfaceCopy(mobile && draft?.trim() ? '继续编辑' : '进入 KeeCo')}
           </PrimaryActionButton>
         </div>
       ) : !signedIn ? (
@@ -229,7 +362,10 @@ export function PersonalWelcomeFlow({
               }
             />
           )}
-          {step === 'choice' && (
+          {mobile && (step === 'choice' || step === 'personal') && (
+            <MobileWelcomeChoices step={step} draft={draft} go={go} />
+          )}
+          {!mobile && step === 'choice' && (
             <div className="personal-welcome-choices">
               {choice(
                 '个人使用',
@@ -247,7 +383,7 @@ export function PersonalWelcomeFlow({
               )}
             </div>
           )}
-          {step === 'personal' && (
+          {!mobile && step === 'personal' && (
             <div className="personal-welcome-choices">
               {choice(
                 '配置模型',
@@ -287,7 +423,8 @@ export function PersonalWelcomeFlow({
                 canConfigure={step === 'model'}
                 onBusyChange={setBusy}
                 onClose={onDismiss}
-                onConnected={() => {
+                onConnected={(_, provider) => {
+                  setService(provider?.alias || provider?.name || '');
                   setBusy(false);
                   setConnected(true);
                 }}
@@ -302,12 +439,44 @@ export function PersonalWelcomeFlow({
                   <li>{interfaceCopy('扫描二维码，或粘贴设备名片内容')}</li>
                 </ol>
               )}
-              {step === 'enterprise' && (
+              {step === 'enterprise' && !mobile && (
                 <p className="personal-welcome-connection-note">
                   {interfaceCopy('在 KeeCo 网页发起连接，或使用企业邀请。')}
                 </p>
               )}
-              {step === 'enterprise' && !showInvitationForm ? (
+              {review ? (
+                <>
+                  <div className="welcome-site">
+                    <span className="welcome-option-icon">
+                      <img src={invitation} alt="" />
+                    </span>
+                    <div>
+                      <strong>{interfaceCopy('站点')}</strong>
+                      <bdi>{new URL(review.origin).host}</bdi>
+                    </div>
+                  </div>
+                  <p className="welcome-hint">
+                    <img src={shield} alt="" />
+                    {interfaceCopy(
+                      '可用资源由企业授权决定。连接后，KeeCo 会检查是否有可用的默认模型。'
+                    )}
+                  </p>
+                  <div className="welcome-actions">
+                    <Button mobileAction="secondary" onClick={back}>
+                      {interfaceCopy('取消')}
+                    </Button>
+                    <PrimaryActionButton
+                      mobileAction="primary"
+                      onClick={() => {
+                        setConnection(review);
+                        setReview(null);
+                      }}
+                    >
+                      {interfaceCopy('连接企业资源')}
+                    </PrimaryActionButton>
+                  </div>
+                </>
+              ) : step === 'enterprise' && !mobile && !showInvitationForm ? (
                 <div className="personal-welcome-actions">
                   {nativeCodeScanner() && (
                     <Button type="primary" onClick={() => setScanning(true)}>
@@ -323,41 +492,96 @@ export function PersonalWelcomeFlow({
                   className="personal-welcome-connect-form"
                   onSubmit={(event) => {
                     event.preventDefault();
+                    clipboardRequest.current++;
                     setConnectionError('');
                     if (!connectionValue.trim() && nativeCodeScanner()) {
                       setScanning(true);
                       return;
                     }
                     try {
-                      setConnection(readConnectionCode(connectionValue));
+                      const parsed = readConnectionCode(connectionValue);
+                      if (
+                        mobile &&
+                        step === 'enterprise' &&
+                        (parsed.kind === 'enterprise' || parsed.kind === 'service')
+                      )
+                        setReview(parsed);
+                      else setConnection(parsed);
                     } catch {
                       setConnectionError('连接内容无效，请扫描或粘贴完整的连接码或邀请链接。');
                     }
                   }}
                 >
                   <label htmlFor="welcome-connection">
-                    {interfaceCopy(step === 'enterprise' ? '连接码或企业邀请' : '连接码')}
+                    {interfaceCopy(
+                      step === 'enterprise'
+                        ? mobile
+                          ? '邀请链接或连接码'
+                          : '连接码或企业邀请'
+                        : '连接码'
+                    )}
                   </label>
                   <Input
                     id="welcome-connection"
+                    className="welcome-input"
                     size="large"
                     autoComplete="off"
                     value={connectionValue}
-                    onChange={(event) => setConnectionValue(event.target.value)}
+                    onChange={(event) => {
+                      clipboardRequest.current++;
+                      setConnectionValue(event.target.value);
+                      setConnectionError('');
+                    }}
                     placeholder={interfaceCopy(
                       step === 'enterprise' ? '粘贴连接码或企业邀请链接' : '粘贴设备名片内容'
                     )}
                     suffix={
-                      nativeCodeScanner() ? (
-                        <Button
-                          type="text"
-                          aria-label={interfaceCopy('扫一扫')}
-                          icon={<ScanLine size={18} />}
-                          onClick={() => setScanning(true)}
-                        />
+                      showPaste || nativeCodeScanner() ? (
+                        <>
+                          {showPaste && (
+                            <IconButton
+                              label={interfaceCopy('粘贴')}
+                              icon={<img src={clipboard} alt="" />}
+                              onClick={async () => {
+                                const current = ++clipboardRequest.current;
+                                try {
+                                  const text = await readTextFromClipboard();
+                                  if (current !== clipboardRequest.current) return;
+                                  setConnectionValue(text.trim());
+                                  setConnectionError('');
+                                } catch {
+                                  if (current === clipboardRequest.current)
+                                    setConnectionError('无法读取剪贴板，请手动粘贴。');
+                                }
+                              }}
+                            />
+                          )}
+                          {nativeCodeScanner() && (
+                            <Button
+                              type="text"
+                              aria-label={interfaceCopy('扫一扫')}
+                              icon={<ScanLine size={18} />}
+                              onClick={() => setScanning(true)}
+                            />
+                          )}
+                        </>
                       ) : undefined
                     }
                   />
+                  {mobile && step === 'enterprise' && (
+                    <>
+                      <p className="welcome-hint">
+                        {interfaceCopy('下一步可以核对站点，确认后再连接。')}
+                      </p>
+                      <div className="welcome-help">
+                        <img src={help} alt="" />
+                        <div>
+                          <strong>{interfaceCopy('如何获取邀请？')}</strong>
+                          <p>{interfaceCopy('请联系企业管理员，或在 KeeCo 网页端发起连接。')}</p>
+                        </div>
+                      </div>
+                    </>
+                  )}
                   {connectionError && (
                     <StatusNotice
                       as="p"
@@ -368,7 +592,13 @@ export function PersonalWelcomeFlow({
                       {interfaceCopy(connectionError)}
                     </StatusNotice>
                   )}
+                  {mobile && step === 'enterprise' && (
+                    <Button type="link" disabled={checking} onClick={() => go('model')}>
+                      {interfaceCopy('改为配置本机模型')}
+                    </Button>
+                  )}
                   <PrimaryActionButton
+                    mobileAction={mobile ? 'primary' : undefined}
                     size="large"
                     block
                     htmlType="submit"
@@ -400,20 +630,27 @@ export function PersonalWelcomeFlow({
                   </Button>
                 </div>
               )}
-              {step === 'enterprise' ? (
-                <>
-                  <p className="personal-welcome-connection-note">
-                    {interfaceCopy('没有可用模型时，可联系管理员。')}
-                  </p>
-                </>
+              {step === 'enterprise' && !mobile ? (
+                <p className="personal-welcome-connection-note">
+                  {interfaceCopy('没有可用模型时，可联系管理员。')}
+                </p>
               ) : (
-                <Button type="link" disabled={checking} onClick={() => go('model')}>
-                  {interfaceCopy('改为配置本机模型')}
-                </Button>
+                step === 'device' && (
+                  <Button type="link" disabled={checking} onClick={() => go('model')}>
+                    {interfaceCopy('改为配置本机模型')}
+                  </Button>
+                )
               )}
             </div>
           )}
         </>
+      )}
+      {mobile && !ready && step === 'choice' && (
+        <footer className="welcome-foot">
+          <Button type="link" size="large" onClick={onDismiss}>
+            {interfaceCopy('稍后设置')}
+          </Button>
+        </footer>
       )}
     </div>
   );
@@ -423,16 +660,18 @@ export function PersonalWelcomeFlow({
         <Modal
           open={!scanning && !selecting && !connection}
           headerHidden
-          title={interfaceCopy(title)}
+          title={mobile ? undefined : interfaceCopy(title)}
+          aria-label={interfaceCopy(title)}
           footer={null}
           overlaySize="form"
-          mobileFullscreen={false}
+          mobileFullscreen={mobile}
+          bodyLayout={mobile ? 'canvas' : 'scroll'}
           afterOpenChange={(open) => {
             if (open) heading.current?.focus();
           }}
-          closable={!busy}
-          keyboard={!busy}
-          onCancel={busy ? undefined : onDismiss}
+          closable={!mobile && !busy && !checking}
+          keyboard={!busy && !checking}
+          onCancel={mobile ? back : busy || checking ? undefined : onDismiss}
           mask={{ closable: false }}
         >
           {content}
@@ -469,6 +708,7 @@ export function PersonalWelcomeFlow({
           onClose={() => setSelecting(false)}
           onReady={() => {
             setSelecting(false);
+            setService('');
             setConnected(true);
           }}
         />

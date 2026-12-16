@@ -1,0 +1,247 @@
+.connection-topology:not([data-workspace]) {
+  width: min(100%, 784px);
+  margin-inline: auto;
+}
+.connection-topology:not([data-workspace]) .connection-topology-surface {
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+}
+.connection-topology:not([data-workspace]) .starmap-canvas-toolbar {
+  padding: 0;
+  border: 0;
+  margin-block-end: var(--keeco-space-4);
+}
+.connection-topology:not([data-workspace]) [data-has-details] .connection-topology-surface {
+  display: none;
+}
+.connection-topology:not([data-workspace]) .connection-topology-card {
+  border: 0;
+  padding: 0;
+}
+.connection-topology:not([data-workspace]) .connection-topology-facts {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+.connection-topology:not([data-workspace]) .connection-topology-facts > div {
+  display: grid;
+  grid-template-columns: min(30%, 156px) minmax(0, 1fr);
+  gap: var(--keeco-space-4);
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 65px;
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.connection-topology:not([data-workspace]) .connection-topology-facts dt {
+  font-size: var(--keeco-font-label);
+}
+.connection-topology:not([data-workspace]) .connection-topology-facts dd {
+  margin: 0;
+  font-size: var(--keeco-font-body);
+}
+.device-topology-graph {
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-fill);
+  margin-block-end: var(--keeco-space-4);
+  overflow: auto;
+}
+.device-topology-tree {
+  --link: var(--keeco-color-text-tertiary);
+  display: grid;
+  justify-items: center;
+  width: max-content;
+  min-width: 100%;
+  padding: 24px 0;
+}
+.device-topology-tree .device-topology-tile {
+  width: 168px;
+  min-height: 56px;
+  height: auto;
+  max-width: 90%;
+  justify-content: flex-start;
+}
+.device-topology-tile-content {
+  display: grid;
+  gap: var(--keeco-space-1);
+  text-align: start;
+}
+.device-topology-tile-content strong {
+  font-weight: var(--keeco-weight-medium);
+}
+.device-topology-tile > span:last-child,
+.device-topology-tile-content strong,
+.device-topology-tile-content .topology-status > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.device-topology-branches {
+  position: relative;
+  display: flex;
+  padding-top: 38px;
+  width: 100%;
+}
+.device-topology-branches::before,
+.device-topology-branches > div::before,
+.device-topology-branches > div::after {
+  content: '';
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 50%;
+  height: 38px;
+  border-inline-start: 1.5px solid var(--link);
+}
+.device-topology-branches > div {
+  display: grid;
+  justify-items: center;
+  position: relative;
+  flex: 1 0 178px;
+  padding-top: 26px;
+}
+.device-topology-branches > div::before {
+  height: 26px;
+  border-color: var(--topology-status-color, var(--link));
+}
+.device-topology-branches > div[data-tone]:not([data-tone='success'])::before {
+  border-inline-start-style: dashed;
+}
+.device-topology-branches > div::after {
+  inset-inline: 0;
+  height: 0;
+  border: 0;
+  border-top: 1.5px solid var(--link);
+}
+.device-topology-branches > div:first-child::after {
+  inset-inline-start: 50%;
+}
+.device-topology-branches > div:last-child::after {
+  inset-inline-end: 50%;
+}
+@container (max-width: 720px) {
+  .device-topology-tree {
+    width: auto;
+    min-width: 0;
+    justify-items: stretch;
+    padding: var(--keeco-space-4);
+  }
+  .device-topology-tree .device-topology-tile {
+    width: 100%;
+    max-width: none;
+  }
+  .device-topology-branches {
+    flex-direction: column;
+    padding: 0;
+  }
+  .device-topology-branches::before {
+    content: none;
+  }
+  .device-topology-branches > div {
+    flex-basis: auto;
+    margin-inline-start: var(--keeco-space-6);
+    padding: var(--keeco-space-3) 0 0 var(--keeco-space-6);
+  }
+  .device-topology-branches > div::before {
+    inset-inline-start: 0;
+    inset-block-start: calc(50% + var(--keeco-space-3) / 2);
+    width: var(--keeco-space-6);
+    height: 0;
+    border: 0;
+    border-block-start: 1.5px solid var(--topology-status-color, var(--link));
+  }
+  .device-topology-branches > div[data-tone]:not([data-tone='success'])::before {
+    border-block-start-style: dashed;
+  }
+  .device-topology-branches > div::after,
+  .device-topology-branches > div:first-child::after {
+    inset-inline-start: 0;
+    width: 0;
+    height: 100%;
+    border: 0;
+    border-inline-start: 1.5px solid var(--link);
+  }
+  .device-topology-branches > div:last-child::after {
+    height: calc(50% + var(--keeco-space-3) / 2);
+  }
+}
+.device-topology-rows {
+  display: grid;
+}
+.device-topology-line {
+  display: grid;
+  width: 100%;
+  min-height: 64px;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  grid-template-columns: 42px minmax(0, 1fr) auto auto;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-body);
+  overflow-wrap: anywhere;
+}
+.device-topology-line strong {
+  text-align: start;
+  font-weight: var(--keeco-weight-medium);
+  color: var(--keeco-color-text);
+}
+.device-topology-state {
+  max-width: 36vw;
+  text-align: end;
+}
+.device-topology-icon {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  background: var(--keeco-color-bg-fill);
+  border-radius: var(--keeco-radius-md);
+  color: var(--keeco-color-text);
+}
+.device-topology-rows > :not(:last-child),
+.device-topology-link:not(:last-child) {
+  border-block-end: 1px solid var(--keeco-color-split);
+}
+.device-topology-action {
+  display: flex;
+  margin-inline-start: auto;
+  margin-block-start: var(--keeco-space-6);
+  min-height: 40px;
+}
+.device-topology-link {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  min-height: 46px;
+  color: var(--keeco-color-text);
+}
+.device-topology-link span {
+  flex: 1;
+}
+.device-topology-link:hover {
+  background: var(--keeco-color-bg-fill);
+}
+.device-topology-child {
+  min-height: 40px;
+}
+.connection-topology:not([data-workspace]) .keeco-view-tabs[data-appearance='segmented'] {
+  padding: 0;
+  background: transparent;
+}
+.connection-topology:not([data-workspace])
+  .keeco-view-tabs[data-appearance='segmented']
+  .keeco-view-tab {
+  min-width: 68px;
+  min-height: 36px;
+  box-shadow: none;
+}
+.connection-topology:not([data-workspace]) .keeco-view-tab[aria-selected='true'] {
+  background: var(--keeco-color-bg-fill);
+}
+
+.connection-topology:not([data-workspace]) .starmap-view-actions {
+  flex-wrap: wrap;
+  max-width: 100%;
+  gap: var(--keeco-space-2);
+}
+.connection-topology:not([data-workspace]) .connection-topology-facts dt {
+  font-weight: var(--keeco-weight-regular);
+}

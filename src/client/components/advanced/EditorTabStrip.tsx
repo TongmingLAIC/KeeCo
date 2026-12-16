@@ -14,19 +14,20 @@ import { Input } from '../basic';
 import { useOverflowScroll } from './useOverflowScroll';
 import './EditorTabStrip.css';
 
-export const EditorTabHeader = forwardRef<HTMLElement, HTMLAttributes<HTMLElement>>(
-  function EditorTabHeader({ className, ...props }, ref) {
-    useInterfaceLanguage();
-    return (
-      <header
-        {...props}
-        ref={ref}
-        data-variant="card"
-        className={['keeco-editor-tab-header', className].filter(Boolean).join(' ')}
-      />
-    );
-  }
-);
+export const EditorTabHeader = forwardRef<
+  HTMLElement,
+  HTMLAttributes<HTMLElement> & { variant?: 'card' | 'pill' }
+>(function EditorTabHeader({ className, variant = 'card', ...props }, ref) {
+  useInterfaceLanguage();
+  return (
+    <header
+      {...props}
+      ref={ref}
+      data-variant={variant}
+      className={['keeco-editor-tab-header', className].filter(Boolean).join(' ')}
+    />
+  );
+});
 
 export const EditorTabList = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(
   function EditorTabList({ className, ...props }, ref) {

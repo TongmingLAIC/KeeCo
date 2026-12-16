@@ -29,7 +29,9 @@ it('commits PostgreSQL original-ID document authority with the original history 
         '0274_sync_authority.sql',
         '0320_resource_handoff_owners.sql',
         '0337_document_content_references.sql',
-        '0890_document_content_bytes.sql'
+        '0810_sync_handoff_owner_column.sql',
+        '0890_document_content_bytes.sql',
+        '1102_sync_handoff_owner_contract.sql'
       ])
         await pool.query(await readFile(`migrations/${migration}`, 'utf8'));
       const owner = {

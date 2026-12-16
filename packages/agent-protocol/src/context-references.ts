@@ -9,7 +9,13 @@ import type { DriverTranscriptEntry } from './messages.js';
 export type AgentReferenceRequest = Pick<
   AgentContextAssemblyRequest,
   'runId' | 'principal' | 'scope' | 'reference' | 'sessionId' | 'signal'
->;
+> & {
+  /** Hashes of visible native receipts, never tool arguments or file contents. */
+  readonly visibleProjectOperations?: {
+    readonly edits: readonly string[];
+    readonly commands: readonly string[];
+  };
+};
 
 export interface AgentReferenceMaterial {
   readonly id: string;
@@ -80,12 +86,31 @@ export async function validateReferenceAdoption(
 export function referenceRequestFacts(
   request: AgentReferenceRequest
 ): Omit<AgentReferenceRequest, 'signal'> {
+  const visible = request.visibleProjectOperations;
+  if (
+    visible &&
+    [visible.edits, visible.commands].some(
+      (rows) =>
+        !Array.isArray(rows) ||
+        rows.length > 32 ||
+        rows.some((hash) => typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash))
+    )
+  )
+    throw new Error('invalid_visible_project_operations');
   return structuredClone({
     runId: request.runId,
     ...(request.principal !== undefined ? { principal: request.principal } : {}),
     ...(request.scope !== undefined ? { scope: request.scope } : {}),
     ...(request.reference !== undefined ? { reference: request.reference } : {}),
-    ...(request.sessionId !== undefined ? { sessionId: request.sessionId } : {})
+    ...(request.sessionId !== undefined ? { sessionId: request.sessionId } : {}),
+    ...(visible
+      ? {
+          visibleProjectOperations: {
+            edits: [...visible.edits],
+            commands: [...visible.commands]
+          }
+        }
+      : {})
   });
 }
 

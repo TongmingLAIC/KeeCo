@@ -1,0 +1,74 @@
+.model-display-cell {
+  display: grid;
+  gap: var(--keeco-space-1);
+  justify-items: start;
+  max-width: calc(var(--keeco-space-12) * 5);
+  min-width: 0;
+}
+
+.model-display-cell .model-name {
+  max-width: 100%;
+}
+
+.model-display-title {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  color: var(--keeco-color-text-heading);
+  font-weight: var(--keeco-weight-medium);
+}
+
+.model-display-title svg {
+  flex-shrink: 0;
+}
+.model-name:is(:hover, :focus-visible) .model-display-title,
+.model-name svg {
+  color: var(--keeco-color-primary);
+}
+
+.model-identifiers {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-1);
+  padding-inline-start: var(--keeco-space-6);
+  max-width: 100%;
+  font-size: var(--keeco-font-caption);
+  cursor: auto;
+}
+
+@container admin-content (max-width: 767px) {
+  .model-display-cell {
+    max-width: calc(var(--keeco-space-12) * 3);
+  }
+  .model-identifiers {
+    padding-inline-start: 0;
+  }
+}
+
+.model-price-cell {
+  display: grid;
+  gap: var(--keeco-space-1);
+  min-width: 0;
+}
+
+.model-price-row {
+  display: grid;
+  grid-template-columns: calc(var(--keeco-space-8) + var(--keeco-space-2)) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+}
+
+.admin-provider-option-label {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  gap: var(--keeco-space-2);
+}
+
+.admin-provider-option-label > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

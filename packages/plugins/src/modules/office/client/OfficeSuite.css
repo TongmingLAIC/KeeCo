@@ -413,9 +413,6 @@
   padding: 0 8px 10px;
   font-size: 12px;
 }
-.office-word-style-pane button[aria-pressed='true'] {
-  font-weight: 600;
-}
 .office-word-outline p {
   margin: 4px 8px;
   font-size: 12px;
@@ -514,6 +511,12 @@
   margin: 5px 0 0;
   font-size: 10px;
   color: var(--app-text-secondary, #687181);
+}
+.office-template-preview > span[aria-busy] {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  margin: 0;
 }
 /* The resize handle exists only in the wide side-strip layout below. */
 .office-slide-filmstrip > .keeco-split-handle {
@@ -868,22 +871,13 @@
   gap: var(--keeco-space-2);
 }
 .office-pdf-thumbnail {
+  width: 100%;
+}
+.office-pdf-thumbnail-content {
   display: grid;
   justify-items: center;
   gap: var(--keeco-space-1);
-  width: 100%;
   padding: var(--keeco-space-1);
-  border: 1px solid transparent;
-  border-radius: var(--keeco-radius-sm);
-  background: transparent;
-  cursor: pointer;
-}
-.office-pdf-thumbnail:hover {
-  border-color: var(--keeco-color-primary-border);
-}
-.office-pdf-thumbnail[aria-current='page'] {
-  border-color: var(--keeco-color-primary);
-  background: var(--keeco-color-primary-soft);
 }
 .office-pdf-thumbnail-frame {
   position: relative;
@@ -892,6 +886,14 @@
   overflow: hidden;
   min-height: 48px;
   background: var(--keeco-color-bg-container);
+  border: 1px solid transparent;
+  border-radius: var(--keeco-radius-sm);
+}
+.office-pdf-thumbnail:hover .office-pdf-thumbnail-frame {
+  border-color: var(--keeco-color-primary-border);
+}
+.office-pdf-thumbnail[aria-current='page'] .office-pdf-thumbnail-frame {
+  border-color: var(--keeco-color-primary);
 }
 .office-pdf-thumbnail-frame canvas {
   display: block;
@@ -946,21 +948,17 @@
   gap: var(--keeco-space-2);
   width: 100%;
   height: auto;
-  padding: var(--keeco-space-1) var(--keeco-space-2);
-  font-size: 12px;
   text-align: start;
 }
-.office-pdf-outline .keeco-button.is-current {
-  color: var(--keeco-color-primary);
-  font-weight: 500;
-}
 .office-pdf-outline-title {
+  font-size: var(--keeco-font-label);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .office-pdf-outline-page {
   flex: 0 0 auto;
+  font-size: var(--keeco-font-label);
   color: var(--keeco-color-text-secondary);
   font-variant-numeric: tabular-nums;
 }
@@ -1171,6 +1169,12 @@
     scrollbar-width: thin;
     padding-top: 2px;
   }
+}
+
+.office-sheet-command-menu > [role='menu'] {
+  max-height: calc(100dvh - var(--keeco-overlay-gutter, 2rem));
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /* One stable sheet command row; less frequent formatting stays in the format menu. */

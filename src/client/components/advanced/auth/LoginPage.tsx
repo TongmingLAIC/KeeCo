@@ -7,10 +7,12 @@ import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import {
   App,
   Checkbox,
+  Switch,
   Dropdown,
   Form,
   FieldActions,
   Input,
+  Modal,
   Typography
 } from '@keeco/components/basic/index';
 import { TranslationOutlined } from '@ant-design/icons';
@@ -26,7 +28,12 @@ import {
 } from '@keeco/shared/api/index';
 import { languageOptions, type LanguageCode } from '@keeco/shared/i18n';
 import { auroraTokens, defaultCustomThemeColor, type ResolvedThemeMode } from '@keeco/shared/theme';
-import { resolveBrandingAsset, useBranding, type BrandingProfile } from '@keeco/shared/branding';
+import {
+  defaultBrandingProfile,
+  resolveBrandingAsset,
+  useBranding,
+  type BrandingProfile
+} from '@keeco/shared/branding';
 import { useAuth } from '@keeco/shared/auth/useCurrentUser';
 import {
   loginActivationCandidates,
@@ -112,10 +119,12 @@ function LoginAmbient({ appearance }: { appearance: ResolvedThemeMode }) {
  */
 export function LoginPage({
   appearance = 'dark',
-  variant = 'page'
+  variant = 'page',
+  onCancel
 }: {
   appearance?: ResolvedThemeMode;
   variant?: 'page' | 'dialog';
+  onCancel?: () => void;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -134,6 +143,7 @@ export function LoginPage({
   const [otpSending, setOtpSending] = useState(false);
   const [otpSent, setOtpSent] = useState(false);
   const [otpCooldown, setOtpCooldown] = useState(0);
+  const [pendingProvider, setPendingProvider] = useState<PublicSocialProvider['id']>();
   const [loginConfig, setLoginConfig] = useState<PublicLoginConfig | null>(null);
   const [loginMode, setLoginMode] = useState<LoginMode>('password');
   const [error, setError] = useState<string | null>(null);
@@ -242,6 +252,13 @@ export function LoginPage({
   const socialProviders = useMemo(() => resolveSocialProviders(loginConfig), [loginConfig]);
   const showLoginModeSwitch = passwordEnabled && emailOtpEnabled;
   const showSocialLogin = socialProviders.length > 0;
+  const dialog = variant === 'dialog';
+  const defaultDialog =
+    dialog &&
+    branding.productName === defaultBrandingProfile.productName &&
+    !branding.assets.logo &&
+    !branding.assets.logo_dark &&
+    branding.loginCardSubtitle === defaultBrandingProfile.loginCardSubtitle;
   const loginLogoUrl = resolveBrandingAsset(
     branding,
     appearance === 'light' ? 'logo' : 'logo_dark'
@@ -300,6 +317,21 @@ export function LoginPage({
     }
   };
 
+  const languageSwitch = (
+    <Dropdown menu={languageMenu} trigger={['click']}>
+      <ControlButton
+        type={variant === 'dialog' ? 'text' : 'default'}
+        htmlType="button"
+        className="tm-login-language-button"
+        aria-label={t('auth.languageSwitch')}
+      >
+        <TranslationOutlined />
+        {currentLanguageLabel}
+        <ChevronDown size={15} />
+      </ControlButton>
+    </Dropdown>
+  );
+  const providerName = pendingProvider ? t(`auth.${pendingProvider}`) : '';
   const startSocialLogin = (provider: PublicSocialProvider['id'], ready: boolean) => {
     if (!ready || typeof window === 'undefined') {
       message.warning(
@@ -373,19 +405,7 @@ export function LoginPage({
       style={variant === 'page' ? loginScreenStyle : undefined}
     >
       {variant === 'page' && !loginBackgroundUrl ? <LoginAmbient appearance={appearance} /> : null}
-      {variant === 'page' ? (
-        <Dropdown menu={languageMenu} trigger={['click']}>
-          <ControlButton
-            htmlType="button"
-            className="tm-login-language-button"
-            aria-label={t('auth.languageSwitch')}
-          >
-            <TranslationOutlined />
-            {currentLanguageLabel}
-            <ChevronDown size={15} />
-          </ControlButton>
-        </Dropdown>
-      ) : null}
+      {variant === 'page' && languageSwitch}
 
       <main className="tm-login-shell" aria-label={branding.productName}>
         <section className="tm-login-showcase">
@@ -410,10 +430,14 @@ export function LoginPage({
 
         <section className="tm-login-panel">
           <div className="tm-login-card">
-            <div className="tm-login-card-brand">
-              <img src={loginLogoUrl} alt={branding.productName} />
-              <p>{loginCardSubtitle}</p>
-            </div>
+            {defaultDialog ? (
+              <h2 className="tm-login-dialog-title">{interfaceCopy('登录 KeeCo')}</h2>
+            ) : (
+              <div className="tm-login-card-brand">
+                <img src={loginLogoUrl} alt={branding.productName} />
+                <p>{loginCardSubtitle}</p>
+              </div>
+            )}
 
             {error && (
               <StatusNotice
@@ -456,7 +480,9 @@ export function LoginPage({
 
             <Form<LoginForm>
               form={form}
-              layout="vertical"
+              layout={dialog ? 'horizontal' : 'vertical'}
+              labelAlign={dialog ? 'left' : undefined}
+              colon={false}
               size="large"
               onFinish={handleSubmit}
               requiredMark={false}
@@ -478,7 +504,7 @@ export function LoginPage({
                 ]}
               >
                 <Input
-                  prefix={<Mail size={18} />}
+                  prefix={dialog ? undefined : <Mail size={18} />}
                   placeholder={
                     loginMode === 'emailOtp'
                       ? t('auth.enterpriseEmailPlaceholder')
@@ -495,7 +521,7 @@ export function LoginPage({
                   rules={[{ required: true, message: t('auth.passwordRequired') }]}
                 >
                   <Input.Password
-                    prefix={<Lock size={18} />}
+                    prefix={dialog ? undefined : <Lock size={18} />}
                     placeholder={t('auth.passwordPlaceholder')}
                     autoComplete="current-password"
                   />
@@ -545,12 +571,23 @@ export function LoginPage({
               ) : null}
 
               <div className="tm-login-options">
-                <Checkbox
-                  checked={remember}
-                  onChange={(event) => setRemember(event.target.checked)}
-                >
-                  {t('auth.rememberMe')}
-                </Checkbox>
+                {dialog ? (
+                  <label className="tm-login-remember">
+                    {t('auth.rememberMe')}
+                    <Switch
+                      aria-label={t('auth.rememberMe')}
+                      checked={remember}
+                      onChange={setRemember}
+                    />
+                  </label>
+                ) : (
+                  <Checkbox
+                    checked={remember}
+                    onChange={(event) => setRemember(event.target.checked)}
+                  >
+                    {t('auth.rememberMe')}
+                  </Checkbox>
+                )}
                 {passwordEnabled && loginMode === 'password' ? (
                   <ControlButton
                     htmlType="button"
@@ -567,9 +604,21 @@ export function LoginPage({
 
               {(passwordEnabled && loginMode === 'password') ||
               (emailOtpEnabled && loginMode === 'emailOtp') ? (
-                <PrimaryActionButton htmlType="submit" block size="large" loading={submitting}>
-                  {submitting ? t('auth.signingIn') : t('auth.signIn')}
-                </PrimaryActionButton>
+                <div className="tm-login-actions">
+                  {dialog && onCancel && (
+                    <ControlButton htmlType="button" onClick={onCancel}>
+                      {interfaceCopy('取消')}
+                    </ControlButton>
+                  )}
+                  <PrimaryActionButton
+                    htmlType="submit"
+                    block={!dialog}
+                    size="large"
+                    loading={submitting}
+                  >
+                    {submitting ? t('auth.signingIn') : t('auth.signIn')}
+                  </PrimaryActionButton>
+                </div>
               ) : null}
             </Form>
 
@@ -611,16 +660,46 @@ export function LoginPage({
                             )
                       }
                       disabled={!provider.ready}
-                      onClick={() => startSocialLogin(provider.id, provider.ready)}
+                      onClick={() => setPendingProvider(provider.id)}
                     />
                   ))}
                 </div>
               </>
             ) : null}
+            {variant === 'dialog' && languageSwitch}
             <LoginBrandingFooter profile={branding} />
           </div>
         </section>
       </main>
+      {pendingProvider && (
+        <Modal
+          open
+          overlaySize="compact"
+          title={interfaceCopy('正在连接{{v0}}', { v0: providerName })}
+          cancelText={interfaceCopy('取消')}
+          okText={interfaceCopy('继续')}
+          onCancel={() => setPendingProvider(undefined)}
+          onOk={() => {
+            setPendingProvider(undefined);
+            startSocialLogin(
+              pendingProvider,
+              socialProviders.some((item) => item.id === pendingProvider && item.ready)
+            );
+          }}
+        >
+          <p>{interfaceCopy('请在{{v0}}完成授权，随后将返回当前工作区。', { v0: providerName })}</p>
+          <dl className="tm-login-authorization">
+            <div>
+              <dt>{interfaceCopy('登录方式')}</dt>
+              <dd>{providerName}</dd>
+            </div>
+            <div>
+              <dt>{interfaceCopy('授权状态')}</dt>
+              <dd>{interfaceCopy('等待确认')}</dd>
+            </div>
+          </dl>
+        </Modal>
+      )}
     </div>
   );
 }

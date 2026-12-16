@@ -308,6 +308,8 @@ it('adds and removes pinned materials and surfaces revised sources honestly', as
     { name: /需求说明\.md/ }
   );
   fireEvent.click(option);
+  expect(mocks.addMaterial).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '选用此版本' }));
   await waitFor(() => expect(mocks.addMaterial).toHaveBeenCalledOnce());
   expect(mocks.addMaterial.mock.calls[0]![0]).toBe(project.id);
   expect(mocks.addMaterial.mock.calls[0]![1]).toBe('document-b');

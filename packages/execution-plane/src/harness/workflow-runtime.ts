@@ -10,7 +10,7 @@ import type {
   WorkflowExecutionStore
 } from './workflow-execution-store.js';
 import { GraphDriver, SandboxedGraphRuntime } from '@keeco/agent-runtime/graph';
-import { createHash } from 'node:crypto';
+import { WorkflowRunReconciler } from './workflow-run-reconciler.js';
 import { researchCapabilities } from '@keeco/contracts';
 import { workflowNodeRuns, workflowRunEvents } from './workflow-node-runs.js';
 import {
@@ -19,6 +19,7 @@ import {
   projectNodeOutputs
 } from './workflow-interactions.js';
 import type { WorkflowSessionProjection } from './workflow-session.js';
+import type { WorkflowDecision } from './strategy-decisions.js';
 import type { Pool } from 'pg';
 import { Service, type Context, type Plugin } from '@keeco/cordis';
 import type { ModelCatalogStore } from '@keeco/model-gateway';
@@ -774,6 +775,7 @@ function modelResponseValue(
 }
 
 export interface WorkflowGraphPortOptions {
+  readonly workflowDecision?: WorkflowDecision;
   readonly sandboxAgentStep?: (
     args: Parameters<typeof nextAgentStepDecision>,
     signal?: AbortSignal
@@ -793,6 +795,7 @@ export interface WorkflowGraphPortOptions {
 }
 
 export class NativeGraphExecutionPort implements GraphExecutionPort {
+  readonly decideIntent?: NonNullable<GraphExecutionPort['decideIntent']>;
   private defaultSandbox: SandboxedGraphRuntime | undefined;
   private graphSandbox() {
     return (this.defaultSandbox ??= new SandboxedGraphRuntime());
@@ -800,6 +803,30 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
   private readonly interactionPoll: Pick<WorkflowInteractions, 'poll'>;
   constructor(private options: WorkflowGraphPortOptions) {
     this.interactionPoll = options.interactions;
+    const decide = options.workflowDecision;
+    if (decide)
+      this.decideIntent = async (request, run, callId, signal, validate) => {
+        const principal = run.binding?.principal;
+        if (
+          request.node.kind !== 'IntentDetector' ||
+          !request.node.outputs.length ||
+          !run.idempotencyKey.startsWith(WORKFLOW_IDEMPOTENCY_PREFIX) ||
+          principal?.subject.kind !== 'user' ||
+          principal.delegatedBy
+        )
+          return;
+        const transcript = modelNodeTranscript(request);
+        if (transcript?.length !== 1 || transcript[0]?.role !== 'user') return;
+        const text = transcript[0].content.trim();
+        const ports = request.node.config.intentDetector.intents.map((intent) => intent.name);
+        if (
+          !text ||
+          text.length > 4000 ||
+          new Set(ports.map((name) => name.toLowerCase())).size !== ports.length
+        )
+          return;
+        return decide({ principal, runId: run.id, callId, text, ports, signal, validate });
+      };
   }
 
   driver(plan: import('@keeco/agent-runtime/graph').GraphPlan, run: RunRecord) {
@@ -1483,7 +1510,17 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
         `model node ${request.node.id} declares no outputs`
       );
     const result = (call.result ?? {}) as Record<string, unknown>;
-    const content = typeof result['content'] === 'string' ? result['content'] : null;
+    let content = typeof result['content'] === 'string' ? result['content'] : null;
+    if (request.node.kind === 'IntentDetector' && content === null) {
+      const decision = result['decision'] as { point?: unknown; selected?: unknown } | undefined;
+      if (decision?.point === 'workflow.intent' && typeof decision.selected === 'string') {
+        const selected = request.node.config.intentDetector.intents.find(
+          (intent) => intent.name === decision.selected
+        );
+        if (!selected) throw new Error('workflow_intent_invalid');
+        content = selected.name;
+      }
+    }
     const rawToolCalls = Array.isArray(result['toolCalls']) ? result['toolCalls'] : [];
     const outputs: GraphValue = modelResponseValue(
       content,
@@ -1694,11 +1731,15 @@ export class WorkflowRuntime {
   private readonly workflowAuthority: WorkflowAgentPinAuthority;
   private readonly executions: WorkflowExecutionStore;
   private readonly platform: AgentPlatformStore;
+  private readonly reconciler: WorkflowRunReconciler;
   readonly graph: StoredWorkflowGraphExecutionPort;
   private service: AgentRunService | null;
   constructor(private readonly options: WorkflowRuntimeOptions) {
     this.service = options.service ?? null;
     this.executions = options.executions;
+    this.reconciler = new WorkflowRunReconciler(options.executions, options.runs, (runId) =>
+      this.requireService().cancel(runId)
+    );
     this.platform = options.platform;
     this.graph = options.graph;
     this.workflowAuthority = new WorkflowAgentPinAuthority({
@@ -2018,54 +2059,16 @@ export class WorkflowRuntime {
     assertExecutableGraphPlan(plan);
   }
 
-  /** Projects terminal ledger state onto executions; never composes output. */
-  async reconcileTerminal(limit = 32): Promise<void> {
-    const rows = await this.executions.listActive(limit);
-    for (const row of rows) {
-      const run = await this.options.runs.getRun(row.agentRunId);
-      if (!run) continue;
-      if (run.status === 'succeeded') {
-        await this.executions.settle({
-          tenantId: row.tenantId,
-          id: row.id,
-          expectedVersion: row.version,
-          status: 'succeeded',
-          output: run.output === null ? null : JSON.parse(run.output),
-          outputDigest: `sha256:${createHash('sha256')
-            .update(run.output ?? '', 'utf8')
-            .digest('hex')}`
-        });
-      } else if (run.status === 'failed') {
-        await this.executions.settle({
-          tenantId: row.tenantId,
-          id: row.id,
-          expectedVersion: row.version,
-          status: 'failed',
-          failureCode:
-            `${run.failure?.code ?? 'internal_error'}:${run.failure?.message ?? ''}`.slice(0, 512)
-        });
-      } else if (run.status === 'canceled') {
-        await this.executions.settle({
-          tenantId: row.tenantId,
-          id: row.id,
-          expectedVersion: row.version,
-          status: 'cancelled'
-        });
-      }
-    }
+  reconcileTerminal(limit?: number): Promise<void> {
+    return this.reconciler.reconcileTerminal(limit);
   }
 
-  /** Cancel markers converge through the ledger's own cancel path. */
-  async propagateCancels(limit = 16): Promise<void> {
-    for (const row of await this.executions.listCancellationRequests(limit))
-      await this.requireService().cancel(row.agentRunId);
+  propagateCancels(limit?: number): Promise<void> {
+    return this.reconciler.propagateCancels(limit);
   }
 
-  async requestCancel(tenantId: string, executionId: string): Promise<boolean> {
-    const row = await this.executions.requestCancel(tenantId, executionId);
-    if (!row) return false;
-    if (row.agentRunId !== '') await this.requireService().cancel(row.agentRunId);
-    return true;
+  requestCancel(tenantId: string, executionId: string): Promise<boolean> {
+    return this.reconciler.requestCancel(tenantId, executionId);
   }
 
   // -- T4 workflow sub-task lane ----------------------------------------------
@@ -2294,7 +2297,10 @@ export class WorkflowRuntime {
 /** PostgreSQL composition over the shared runtime; keeps existing API/worker entrypoints. */
 export class PgWorkflowRuntime extends WorkflowRuntime {
   constructor(
-    options: Omit<WorkflowRuntimeOptions, 'platform' | 'executions' | 'graph'> & { pool: Pool }
+    options: Omit<WorkflowRuntimeOptions, 'platform' | 'executions' | 'graph'> & {
+      pool: Pool;
+      workflowDecision?: WorkflowDecision;
+    }
   ) {
     const platform = new SqlAgentPlatformStore(postgresEngine(options.pool, { detached: true }), {
       personalDataOwner: 'accountId'
@@ -2308,6 +2314,7 @@ export class PgWorkflowRuntime extends WorkflowRuntime {
       executions,
       graph: new WorkflowGraphExecutionPort({
         pool: options.pool,
+        ...(options.workflowDecision ? { workflowDecision: options.workflowDecision } : {}),
         agentPins: null,
         artifacts: new StoredWorkflowGraphArtifacts(platform, executions),
         ...(options.sessionComposition ? { sessionComposition: options.sessionComposition } : {}),
@@ -2338,6 +2345,7 @@ export class WorkflowRunHost extends Service {
     ctx: Context,
     options: AgentRunServiceOptions & {
       pool: Pool;
+      workflowDecision?: WorkflowDecision;
       models: ModelCatalogStore;
       workspaceId: string;
       /** Release pins for the installed graph-AGENT lane. */
@@ -2358,6 +2366,7 @@ export class WorkflowRunHost extends Service {
       agentPins,
       agentDebug,
       sessionComposition,
+      workflowDecision,
       sessionProjection,
       sandbox,
       ...serviceOptions
@@ -2369,6 +2378,7 @@ export class WorkflowRunHost extends Service {
       pool,
       models,
       runs: serviceOptions.store,
+      ...(workflowDecision ? { workflowDecision } : {}),
       ...(sessionComposition ? { sessionComposition } : {}),
       workspaceId,
       workerId: serviceOptions.workerId ?? 'workflow-runtime',
@@ -2393,6 +2403,7 @@ export class WorkflowRunHost extends Service {
 
 export function createWorkflowRunsPlugin(
   options: Omit<AgentRunServiceOptions, 'context' | 'defaultBudget' | 'driver'> & {
+    workflowDecision?: WorkflowDecision;
     sessionComposition?: GraphSessionCompositionPort;
     pool: Pool;
     models: ModelCatalogStore;

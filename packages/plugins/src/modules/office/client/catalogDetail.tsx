@@ -3,6 +3,7 @@ import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
 import { Button } from '@keeco/components/basic';
 import { useId } from 'react';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { useHref, useLinkClickHandler, useLocation } from 'react-router-dom';
 import './OfficeCatalogTemplates.css';
 
@@ -13,6 +14,8 @@ function TemplateLibrary({ href, active }: { href: string; active: boolean }) {
   const openLibrary = useLinkClickHandler(href, {
     state: { officePluginReturn: location.pathname + location.search }
   });
+  if (hostCapability('mobileRuntime'))
+    return <p className="office-catalog-template-message">{copy('请在电脑端打开模板库。')}</p>;
   return (
     <section className="office-catalog-templates" aria-labelledby={headingId}>
       <header className="office-catalog-templates-header">

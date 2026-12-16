@@ -1,7 +1,11 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
-import { InMemoryPluginPlatformStore, StandardPluginService } from '@keeco/plugin-platform';
+import {
+  InMemoryPluginPlatformStore,
+  StandardPluginError,
+  StandardPluginService
+} from '@keeco/plugin-platform';
 import { toBundlePackageSupply } from '@keeco/imports';
 import { PluginClientAssets } from '../apps/api/src/plugin-client-assets.js';
 
@@ -106,6 +110,22 @@ it('serves only approved, active, digest-verified Client bytes and closes reads 
     expect(served.statusCode).toBe(200);
     expect(served.headers['content-type']).toContain('text/javascript');
     expect(served.body).toContain('__ModuleLoader__');
+    const other = await service.install(actor, {
+      packageId: revision.packageId,
+      idempotencyKey: 'install-user',
+      scopeKind: 'user',
+      scopeId: actor.subjectId
+    });
+    const active = await service.enable(actor, other.id, other.controlVersion);
+    const authorize = vi.spyOn(service, 'authorizeComponent');
+    for (const code of ['cas_conflict', 'asset_unavailable'] as const) {
+      authorize.mockRejectedValueOnce(new StandardPluginError(code, code));
+      expect((await client.snapshot(actor)).map((row) => row.installationId)).toEqual([active.id]);
+    }
+    authorize.mockRejectedValueOnce(new StandardPluginError('unauthorized', 'actor changed'));
+    await expect(client.snapshot(actor)).rejects.toMatchObject({ code: 'unauthorized' });
+    authorize.mockRestore();
+    await service.disable(actor, active.id, active.controlVersion);
     authenticated = false;
     expect((await app.inject({ url })).statusCode).toBe(401);
     authenticated = true;

@@ -5,7 +5,7 @@ import './ListItemButton.css';
 export const ListItemButton = forwardRef<
   HTMLButtonElement,
   ButtonHTMLAttributes<HTMLButtonElement> & {
-    variant?: 'card' | 'navigation' | 'cell' | 'row' | 'option';
+    variant?: 'card' | 'mobile' | 'navigation' | 'cell' | 'row' | 'option';
   }
 >(function ListItemButton({ className, variant, type = 'button', ...props }, ref) {
   return (

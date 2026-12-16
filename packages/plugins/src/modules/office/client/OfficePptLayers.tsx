@@ -44,6 +44,8 @@ export function OfficePptLayers({
                 <Button
                   key={element.elementId}
                   type="text"
+                  variant={selected ? 'filled' : 'text'}
+                  color={selected ? 'primary' : 'default'}
                   className="office-ppt-layers-row"
                   disabled={disabled}
                   aria-pressed={selected}

@@ -15,6 +15,7 @@
       "import": "./dist/index.js"
     },
     "./composition": {
+      "keeco-source": "./src/composition/index.ts",
       "types": "./dist/composition/index.d.ts",
       "import": "./dist/composition/index.js"
     },
@@ -32,6 +33,10 @@
       "import": "./src/modules/appweave/icon.svg"
     },
     "./authoring": "./dist/modules/authoring/index.js",
+    "./authoring/icon.svg": {
+      "browser": "./src/modules/authoring/icon.svg",
+      "import": "./src/modules/authoring/icon.svg"
+    },
     "./authoring/client/creation": {
       "types": "./src/modules/authoring/client/creation/index.tsx",
       "browser": "./src/modules/authoring/client/creation/index.tsx",
@@ -114,6 +119,152 @@
       "import": "./dist/releases/model-routing/dist/plugin.mjs"
     },
     "./model-routing/package.json": "./dist/releases/model-routing/package.json",
+    "./monitor": {
+      "types": "./dist/modules/monitor/entry.d.ts",
+      "keeco-source": "./src/modules/monitor/entry.ts",
+      "import": "./dist/releases/monitor/dist/plugin.mjs"
+    },
+    "./monitor/package.json": "./dist/releases/monitor/package.json",
+    "./monitor/public": {
+      "types": "./src/modules/monitor/public.ts",
+      "browser": "./src/modules/monitor/public.ts",
+      "import": "./dist/modules/monitor/public.js"
+    },
+    "./monitor/client": {
+      "types": "./src/modules/monitor/client/index.tsx",
+      "browser": "./src/modules/monitor/client/index.tsx",
+      "import": "./src/modules/monitor/client/index.tsx"
+    },
+    "./console-ui/client": {
+      "types": "./src/modules/console-ui/client/index.tsx",
+      "browser": "./src/modules/console-ui/client/index.tsx",
+      "import": "./src/modules/console-ui/client/index.tsx"
+    },
+    "./console-ui/client/docsNavigation": {
+      "types": "./src/modules/console-ui/client/docsNavigation.ts",
+      "browser": "./src/modules/console-ui/client/docsNavigation.ts",
+      "import": "./src/modules/console-ui/client/docsNavigation.ts"
+    },
+    "./console-ui/client/pages/ManagementAccessEmptyPage": {
+      "types": "./src/modules/console-ui/client/pages/ManagementAccessEmptyPage.tsx",
+      "browser": "./src/modules/console-ui/client/pages/ManagementAccessEmptyPage.tsx",
+      "import": "./src/modules/console-ui/client/pages/ManagementAccessEmptyPage.tsx"
+    },
+    "./console-ui/client/pages/ManagementRouteButton": {
+      "types": "./src/modules/console-ui/client/pages/ManagementRouteButton.tsx",
+      "browser": "./src/modules/console-ui/client/pages/ManagementRouteButton.tsx",
+      "import": "./src/modules/console-ui/client/pages/ManagementRouteButton.tsx"
+    },
+    "./console-ui/client/pages/forbidden/ForbiddenPage": {
+      "types": "./src/modules/console-ui/client/pages/forbidden/ForbiddenPage.tsx",
+      "browser": "./src/modules/console-ui/client/pages/forbidden/ForbiddenPage.tsx",
+      "import": "./src/modules/console-ui/client/pages/forbidden/ForbiddenPage.tsx"
+    },
+    "./console-ui/client/pages/shared/UsageInsightHelpers": {
+      "types": "./src/modules/console-ui/client/pages/shared/UsageInsightHelpers.ts",
+      "browser": "./src/modules/console-ui/client/pages/shared/UsageInsightHelpers.ts",
+      "import": "./src/modules/console-ui/client/pages/shared/UsageInsightHelpers.ts"
+    },
+    "./console-ui/client/pages/shared/analysis/AnalysisRangeToolbar": {
+      "types": "./src/modules/console-ui/client/pages/shared/analysis/AnalysisRangeToolbar.tsx",
+      "browser": "./src/modules/console-ui/client/pages/shared/analysis/AnalysisRangeToolbar.tsx",
+      "import": "./src/modules/console-ui/client/pages/shared/analysis/AnalysisRangeToolbar.tsx"
+    },
+    "./console-ui/client/pages/shared/analysis/ConsoleHomeAnalysis": {
+      "types": "./src/modules/console-ui/client/pages/shared/analysis/ConsoleHomeAnalysis.tsx",
+      "browser": "./src/modules/console-ui/client/pages/shared/analysis/ConsoleHomeAnalysis.tsx",
+      "import": "./src/modules/console-ui/client/pages/shared/analysis/ConsoleHomeAnalysis.tsx"
+    },
+    "./console-ui/client/pages/shared/analysis/EnterpriseUsageTable": {
+      "types": "./src/modules/console-ui/client/pages/shared/analysis/EnterpriseUsageTable.tsx",
+      "browser": "./src/modules/console-ui/client/pages/shared/analysis/EnterpriseUsageTable.tsx",
+      "import": "./src/modules/console-ui/client/pages/shared/analysis/EnterpriseUsageTable.tsx"
+    },
+    "./console-ui/client/pages/shared/analysis/EnterpriseUsageTrend": {
+      "types": "./src/modules/console-ui/client/pages/shared/analysis/EnterpriseUsageTrend.tsx",
+      "browser": "./src/modules/console-ui/client/pages/shared/analysis/EnterpriseUsageTrend.tsx",
+      "import": "./src/modules/console-ui/client/pages/shared/analysis/EnterpriseUsageTrend.tsx"
+    },
+    "./console-ui/client/pages/shared/analysis/analysisMetrics": {
+      "types": "./src/modules/console-ui/client/pages/shared/analysis/analysisMetrics.ts",
+      "browser": "./src/modules/console-ui/client/pages/shared/analysis/analysisMetrics.ts",
+      "import": "./src/modules/console-ui/client/pages/shared/analysis/analysisMetrics.ts"
+    },
+    "./console-ui/client/pages/shared/analysis/analysisTimeRange": {
+      "types": "./src/modules/console-ui/client/pages/shared/analysis/analysisTimeRange.ts",
+      "browser": "./src/modules/console-ui/client/pages/shared/analysis/analysisTimeRange.ts",
+      "import": "./src/modules/console-ui/client/pages/shared/analysis/analysisTimeRange.ts"
+    },
+    "./console-ui/client/pages/shared/analysis/useHomeRange": {
+      "types": "./src/modules/console-ui/client/pages/shared/analysis/useHomeRange.ts",
+      "browser": "./src/modules/console-ui/client/pages/shared/analysis/useHomeRange.ts",
+      "import": "./src/modules/console-ui/client/pages/shared/analysis/useHomeRange.ts"
+    },
+    "./console-ui/client/pages/shared/auditDisplay": {
+      "types": "./src/modules/console-ui/client/pages/shared/auditDisplay.ts",
+      "browser": "./src/modules/console-ui/client/pages/shared/auditDisplay.ts",
+      "import": "./src/modules/console-ui/client/pages/shared/auditDisplay.ts"
+    },
+    "./console-ui/client/shells/AdminConsoleLayout": {
+      "types": "./src/modules/console-ui/client/shells/AdminConsoleLayout.tsx",
+      "browser": "./src/modules/console-ui/client/shells/AdminConsoleLayout.tsx",
+      "import": "./src/modules/console-ui/client/shells/AdminConsoleLayout.tsx"
+    },
+    "./console-ui/client/shells/AdminConsoleMenu": {
+      "types": "./src/modules/console-ui/client/shells/AdminConsoleMenu.tsx",
+      "browser": "./src/modules/console-ui/client/shells/AdminConsoleMenu.tsx",
+      "import": "./src/modules/console-ui/client/shells/AdminConsoleMenu.tsx"
+    },
+    "./console-ui/client/shells/ManagementDraftBoundary": {
+      "types": "./src/modules/console-ui/client/shells/ManagementDraftBoundary.tsx",
+      "browser": "./src/modules/console-ui/client/shells/ManagementDraftBoundary.tsx",
+      "import": "./src/modules/console-ui/client/shells/ManagementDraftBoundary.tsx"
+    },
+    "./console-ui/client/styles.css": {
+      "types": "./src/modules/console-ui/client/styles.css",
+      "browser": "./src/modules/console-ui/client/styles.css",
+      "import": "./src/modules/console-ui/client/styles.css"
+    },
+    "./platform-console/client/routes": {
+      "types": "./src/modules/platform-console/client/routes.tsx",
+      "browser": "./src/modules/platform-console/client/routes.tsx",
+      "import": "./src/modules/platform-console/client/routes.tsx"
+    },
+    "./platform-console/client/applications": {
+      "types": "./src/modules/platform-console/client/applications.ts",
+      "browser": "./src/modules/platform-console/client/applications.ts",
+      "import": "./src/modules/platform-console/client/applications.ts"
+    },
+    "./platform-console/client/navigation": {
+      "types": "./src/modules/platform-console/client/navigation.ts",
+      "browser": "./src/modules/platform-console/client/navigation.ts",
+      "import": "./src/modules/platform-console/client/navigation.ts"
+    },
+    "./platform-console/client": {
+      "types": "./src/modules/platform-console/client/index.tsx",
+      "browser": "./src/modules/platform-console/client/index.tsx",
+      "import": "./src/modules/platform-console/client/index.tsx"
+    },
+    "./tenant-console/client/routes": {
+      "types": "./src/modules/tenant-console/client/routes.tsx",
+      "browser": "./src/modules/tenant-console/client/routes.tsx",
+      "import": "./src/modules/tenant-console/client/routes.tsx"
+    },
+    "./tenant-console/client/applications": {
+      "types": "./src/modules/tenant-console/client/applications.ts",
+      "browser": "./src/modules/tenant-console/client/applications.ts",
+      "import": "./src/modules/tenant-console/client/applications.ts"
+    },
+    "./tenant-console/client/navigation": {
+      "types": "./src/modules/tenant-console/client/navigation.ts",
+      "browser": "./src/modules/tenant-console/client/navigation.ts",
+      "import": "./src/modules/tenant-console/client/navigation.ts"
+    },
+    "./tenant-console/client": {
+      "types": "./src/modules/tenant-console/client/index.tsx",
+      "browser": "./src/modules/tenant-console/client/index.tsx",
+      "import": "./src/modules/tenant-console/client/index.tsx"
+    },
     "./permission-control": {
       "types": "./dist/modules/permission-control/index.d.ts",
       "keeco-source": "./src/modules/permission-control/index.ts",
@@ -141,6 +292,17 @@
       "browser": "./src/modules/permission-control/client/options.ts",
       "import": "./src/modules/permission-control/client/options.ts"
     },
+    "./system-one": {
+      "keeco-source": "./src/modules/system-one/index.ts",
+      "types": "./dist/modules/system-one/index.d.ts",
+      "import": "./dist/releases/system-one/dist/plugin.mjs"
+    },
+    "./system-one/mobile": {
+      "keeco-source": "./src/modules/system-one/mobile.ts",
+      "types": "./dist/modules/system-one/mobile.d.ts",
+      "import": "./dist/releases/system-one/dist/mobile.mjs"
+    },
+    "./system-one/package.json": "./dist/releases/system-one/package.json",
     "./starmap/store": {
       "keeco-source": "./src/modules/starmap/store.ts",
       "types": "./dist/modules/starmap/store.d.ts",
@@ -150,6 +312,11 @@
       "keeco-source": "./src/modules/starmap/entry.ts",
       "types": "./dist/modules/starmap/entry.d.ts",
       "import": "./dist/releases/starmap/dist/plugin.mjs"
+    },
+    "./starmap/host": {
+      "keeco-source": "./src/modules/starmap/host.ts",
+      "types": "./dist/modules/starmap/host.d.ts",
+      "import": "./dist/releases/starmap/dist/host.mjs"
     },
     "./starmap/package.json": "./dist/releases/starmap/package.json",
     "./starmap/identity": {
@@ -271,10 +438,36 @@
       "browser": "./src/modules/memory/library-content.ts",
       "import": "./dist/modules/memory/library-content.js"
     },
+    "./work-methods": {
+      "keeco-source": "./src/modules/work-methods/index.ts",
+      "types": "./dist/modules/work-methods/index.d.ts",
+      "import": "./dist/modules/work-methods/index.js"
+    },
+    "./skill-offers/work-methods": "./src/modules/work-methods/keeco.yaml",
+    "./work-methods/public": {
+      "types": "./src/modules/work-methods/library/index.ts",
+      "browser": "./src/modules/work-methods/library/index.ts",
+      "import": "./dist/modules/work-methods/library/index.js"
+    },
+    "./work-methods/client": {
+      "types": "./src/modules/work-methods/client/index.tsx",
+      "browser": "./src/modules/work-methods/client/index.tsx",
+      "import": "./src/modules/work-methods/client/index.tsx"
+    },
     "./memory/public": {
       "types": "./src/modules/memory/public.ts",
       "browser": "./src/modules/memory/public.ts",
       "import": "./dist/modules/memory/public.js"
+    },
+    "./memory/collaboration": {
+      "types": "./src/modules/memory/collaboration.ts",
+      "browser": "./src/modules/memory/collaboration.ts",
+      "import": "./dist/modules/memory/collaboration.js"
+    },
+    "./memory/work-methods": {
+      "types": "./src/modules/memory/work-methods.ts",
+      "browser": "./src/modules/memory/work-methods.ts",
+      "import": "./dist/modules/memory/work-methods.js"
     },
     "./linkee-community/client": {
       "types": "./src/modules/linkee-community/client/index.ts",
@@ -506,6 +699,11 @@
       "types": "./src/modules/authoring/client/agentWorkflow/model/agentCatalogPresentation.ts",
       "browser": "./src/modules/authoring/client/agentWorkflow/model/agentCatalogPresentation.ts",
       "import": "./src/modules/authoring/client/agentWorkflow/model/agentCatalogPresentation.ts"
+    },
+    "./authoring/client/agentWorkflow/workbenchKind": {
+      "types": "./src/modules/authoring/client/agentWorkflow/workbenchKind.ts",
+      "browser": "./src/modules/authoring/client/agentWorkflow/workbenchKind.ts",
+      "import": "./src/modules/authoring/client/agentWorkflow/workbenchKind.ts"
     },
     "./authoring/client/agentWorkflow/model/agentStudioAccess": {
       "types": "./src/modules/authoring/client/agentWorkflow/model/agentStudioAccess.ts",
@@ -1294,17 +1492,6 @@
       "import": "./dist/releases/photos/dist/mobile.mjs"
     },
     "./photos/package.json": "./dist/releases/photos/package.json",
-    "./enterprise-link": {
-      "keeco-source": "./src/modules/enterprise-link/entry.ts",
-      "types": "./dist/modules/enterprise-link/entry.d.ts",
-      "import": "./dist/releases/enterprise-link/dist/plugin.mjs"
-    },
-    "./enterprise-link/mobile": {
-      "keeco-source": "./src/modules/enterprise-link/mobile.ts",
-      "types": "./dist/modules/enterprise-link/mobile.d.ts",
-      "import": "./dist/releases/enterprise-link/dist/mobile.mjs"
-    },
-    "./enterprise-link/package.json": "./dist/releases/enterprise-link/package.json",
     "./documents": {
       "keeco-source": "./src/modules/office/entry.ts",
       "types": "./dist/modules/office/entry.d.ts",
@@ -1354,17 +1541,6 @@
       "import": "./dist/releases/whiteboard/dist/plugin.mjs"
     },
     "./whiteboard/package.json": "./dist/releases/whiteboard/package.json",
-    "./device-link": {
-      "keeco-source": "./src/modules/device-link/entry.ts",
-      "types": "./dist/modules/device-link/entry.d.ts",
-      "import": "./dist/releases/device-link/dist/plugin.mjs"
-    },
-    "./device-link/mobile": {
-      "keeco-source": "./src/modules/device-link/mobile.ts",
-      "types": "./dist/modules/device-link/mobile.d.ts",
-      "import": "./dist/releases/device-link/dist/mobile.mjs"
-    },
-    "./device-link/package.json": "./dist/releases/device-link/package.json",
     "./agenda": {
       "keeco-source": "./src/modules/meeting-agenda/entry.ts",
       "types": "./dist/modules/meeting-agenda/entry.d.ts",
@@ -1469,6 +1645,149 @@
       "import": "./dist/releases/knowledge-subscription/dist/plugin.mjs"
     },
     "./knowledge-subscription/package.json": "./dist/releases/knowledge-subscription/package.json",
+    "./location": {
+      "keeco-source": "./src/modules/system-location/entry.ts",
+      "types": "./dist/modules/system-location/entry.d.ts",
+      "import": "./dist/releases/location/dist/plugin.mjs"
+    },
+    "./location/mobile": {
+      "keeco-source": "./src/modules/system-location/mobile.ts",
+      "types": "./dist/modules/system-location/mobile.d.ts",
+      "import": "./dist/releases/location/dist/mobile.mjs"
+    },
+    "./location/package.json": "./dist/releases/location/package.json",
+    "./reminders": {
+      "keeco-source": "./src/modules/system-reminders/entry.ts",
+      "types": "./dist/modules/system-reminders/entry.d.ts",
+      "import": "./dist/releases/reminders/dist/plugin.mjs"
+    },
+    "./reminders/mobile": {
+      "keeco-source": "./src/modules/system-reminders/mobile.ts",
+      "types": "./dist/modules/system-reminders/mobile.d.ts",
+      "import": "./dist/releases/reminders/dist/mobile.mjs"
+    },
+    "./reminders/package.json": "./dist/releases/reminders/package.json",
+    "./alarms": {
+      "keeco-source": "./src/modules/system-alarms/entry.ts",
+      "types": "./dist/modules/system-alarms/entry.d.ts",
+      "import": "./dist/releases/alarms/dist/plugin.mjs"
+    },
+    "./alarms/mobile": {
+      "keeco-source": "./src/modules/system-alarms/mobile.ts",
+      "types": "./dist/modules/system-alarms/mobile.d.ts",
+      "import": "./dist/releases/alarms/dist/mobile.mjs"
+    },
+    "./alarms/package.json": "./dist/releases/alarms/package.json",
+    "./calls": {
+      "keeco-source": "./src/modules/system-calls/entry.ts",
+      "types": "./dist/modules/system-calls/entry.d.ts",
+      "import": "./dist/releases/calls/dist/plugin.mjs"
+    },
+    "./calls/mobile": {
+      "keeco-source": "./src/modules/system-calls/mobile.ts",
+      "types": "./dist/modules/system-calls/mobile.d.ts",
+      "import": "./dist/releases/calls/dist/mobile.mjs"
+    },
+    "./calls/package.json": "./dist/releases/calls/package.json",
+    "./notification-access": {
+      "keeco-source": "./src/modules/system-notification-access/entry.ts",
+      "types": "./dist/modules/system-notification-access/entry.d.ts",
+      "import": "./dist/releases/notification-access/dist/plugin.mjs"
+    },
+    "./notification-access/mobile": {
+      "keeco-source": "./src/modules/system-notification-access/mobile.ts",
+      "types": "./dist/modules/system-notification-access/mobile.d.ts",
+      "import": "./dist/releases/notification-access/dist/mobile.mjs"
+    },
+    "./notification-access/package.json": "./dist/releases/notification-access/package.json",
+    "./phone-settings": {
+      "keeco-source": "./src/modules/system-phone-settings/entry.ts",
+      "types": "./dist/modules/system-phone-settings/entry.d.ts",
+      "import": "./dist/releases/phone-settings/dist/plugin.mjs"
+    },
+    "./phone-settings/mobile": {
+      "keeco-source": "./src/modules/system-phone-settings/mobile.ts",
+      "types": "./dist/modules/system-phone-settings/mobile.d.ts",
+      "import": "./dist/releases/phone-settings/dist/mobile.mjs"
+    },
+    "./phone-settings/package.json": "./dist/releases/phone-settings/package.json",
+    "./app-usage": {
+      "keeco-source": "./src/modules/system-app-usage/entry.ts",
+      "types": "./dist/modules/system-app-usage/entry.d.ts",
+      "import": "./dist/releases/app-usage/dist/plugin.mjs"
+    },
+    "./app-usage/mobile": {
+      "keeco-source": "./src/modules/system-app-usage/mobile.ts",
+      "types": "./dist/modules/system-app-usage/mobile.d.ts",
+      "import": "./dist/releases/app-usage/dist/mobile.mjs"
+    },
+    "./app-usage/package.json": "./dist/releases/app-usage/package.json",
+    "./bluetooth": {
+      "keeco-source": "./src/modules/system-bluetooth/entry.ts",
+      "types": "./dist/modules/system-bluetooth/entry.d.ts",
+      "import": "./dist/releases/bluetooth/dist/plugin.mjs"
+    },
+    "./bluetooth/mobile": {
+      "keeco-source": "./src/modules/system-bluetooth/mobile.ts",
+      "types": "./dist/modules/system-bluetooth/mobile.d.ts",
+      "import": "./dist/releases/bluetooth/dist/mobile.mjs"
+    },
+    "./bluetooth/package.json": "./dist/releases/bluetooth/package.json",
+    "./weather": {
+      "keeco-source": "./src/modules/system-weather/entry.ts",
+      "types": "./dist/modules/system-weather/entry.d.ts",
+      "import": "./dist/releases/weather/dist/plugin.mjs"
+    },
+    "./weather/mobile": {
+      "keeco-source": "./src/modules/system-weather/mobile.ts",
+      "types": "./dist/modules/system-weather/mobile.d.ts",
+      "import": "./dist/releases/weather/dist/mobile.mjs"
+    },
+    "./weather/package.json": "./dist/releases/weather/package.json",
+    "./home": {
+      "keeco-source": "./src/modules/system-home/entry.ts",
+      "types": "./dist/modules/system-home/entry.d.ts",
+      "import": "./dist/releases/home/dist/plugin.mjs"
+    },
+    "./home/mobile": {
+      "keeco-source": "./src/modules/system-home/mobile.ts",
+      "types": "./dist/modules/system-home/mobile.d.ts",
+      "import": "./dist/releases/home/dist/mobile.mjs"
+    },
+    "./home/package.json": "./dist/releases/home/package.json",
+    "./motion": {
+      "keeco-source": "./src/modules/system-motion/entry.ts",
+      "types": "./dist/modules/system-motion/entry.d.ts",
+      "import": "./dist/releases/motion/dist/plugin.mjs"
+    },
+    "./motion/mobile": {
+      "keeco-source": "./src/modules/system-motion/mobile.ts",
+      "types": "./dist/modules/system-motion/mobile.d.ts",
+      "import": "./dist/releases/motion/dist/mobile.mjs"
+    },
+    "./motion/package.json": "./dist/releases/motion/package.json",
+    "./music": {
+      "keeco-source": "./src/modules/system-music/entry.ts",
+      "types": "./dist/modules/system-music/entry.d.ts",
+      "import": "./dist/releases/music/dist/plugin.mjs"
+    },
+    "./music/mobile": {
+      "keeco-source": "./src/modules/system-music/mobile.ts",
+      "types": "./dist/modules/system-music/mobile.d.ts",
+      "import": "./dist/releases/music/dist/mobile.mjs"
+    },
+    "./music/package.json": "./dist/releases/music/package.json",
+    "./folders": {
+      "keeco-source": "./src/modules/system-folders/entry.ts",
+      "types": "./dist/modules/system-folders/entry.d.ts",
+      "import": "./dist/releases/folders/dist/plugin.mjs"
+    },
+    "./folders/mobile": {
+      "keeco-source": "./src/modules/system-folders/mobile.ts",
+      "types": "./dist/modules/system-folders/mobile.d.ts",
+      "import": "./dist/releases/folders/dist/mobile.mjs"
+    },
+    "./folders/package.json": "./dist/releases/folders/package.json",
     "./sms": {
       "keeco-source": "./src/modules/system-sms/entry.ts",
       "types": "./dist/modules/system-sms/entry.d.ts",
@@ -1759,10 +2078,35 @@
       "browser": "./src/modules/memory/library-content.ts",
       "import": "./dist/modules/memory/library-content.js"
     },
+    "./builtin/work-methods": {
+      "keeco-source": "./src/modules/work-methods/index.ts",
+      "types": "./dist/modules/work-methods/index.d.ts",
+      "import": "./dist/modules/work-methods/index.js"
+    },
+    "./builtin/work-methods/public": {
+      "types": "./src/modules/work-methods/library/index.ts",
+      "browser": "./src/modules/work-methods/library/index.ts",
+      "import": "./dist/modules/work-methods/library/index.js"
+    },
+    "./builtin/work-methods/client": {
+      "types": "./src/modules/work-methods/client/index.tsx",
+      "browser": "./src/modules/work-methods/client/index.tsx",
+      "import": "./src/modules/work-methods/client/index.tsx"
+    },
     "./builtin/memory/public": {
       "types": "./src/modules/memory/public.ts",
       "browser": "./src/modules/memory/public.ts",
       "import": "./dist/modules/memory/public.js"
+    },
+    "./builtin/memory/collaboration": {
+      "types": "./src/modules/memory/collaboration.ts",
+      "browser": "./src/modules/memory/collaboration.ts",
+      "import": "./dist/modules/memory/collaboration.js"
+    },
+    "./builtin/memory/work-methods": {
+      "types": "./src/modules/memory/work-methods.ts",
+      "browser": "./src/modules/memory/work-methods.ts",
+      "import": "./dist/modules/memory/work-methods.js"
     },
     "./builtin/memory/client": {
       "types": "./src/modules/memory/client/index.tsx",
@@ -2914,6 +3258,10 @@
       "types": "./dist/modules/office/host/preference-history.d.ts",
       "import": "./dist/modules/office/host/preference-history.js"
     },
+    "./office/host/comparisons": {
+      "types": "./dist/modules/office/host/comparisons.d.ts",
+      "import": "./dist/modules/office/host/comparisons.js"
+    },
     "./office/host/history-tools": {
       "types": "./dist/modules/office/host/history-tools.d.ts",
       "import": "./dist/modules/office/host/history-tools.js"
@@ -2933,6 +3281,11 @@
     "./composition/catalog-metadata": {
       "types": "./dist/composition/catalog-metadata.d.ts",
       "import": "./dist/composition/catalog-metadata.js"
+    },
+    "./composition/skill-offers": {
+      "keeco-source": "./src/composition/skill-offers.ts",
+      "types": "./dist/composition/skill-offers.d.ts",
+      "import": "./dist/composition/skill-offers.js"
     },
     "./catalog/tag-translations": {
       "types": "./dist/modules/catalog/tag-translations.d.ts",
@@ -3135,6 +3488,9 @@
   },
   "files": [
     "dist",
+    "!dist/modules/platform-console/**",
+    "!dist/modules/tenant-console/**",
+    "!dist/modules/console-ui/**",
     "documentation",
     "src/composition/profiles/keeco.yaml",
     "src/modules/appweave/icon.svg",
@@ -3164,12 +3520,18 @@
     "src/modules/kee/agents",
     "src/modules/kee/skills",
     "src/modules/kee/client",
+    "src/modules/work-methods/client",
+    "src/modules/work-methods/library",
+    "src/modules/work-methods/keeco.yaml",
+    "src/modules/work-methods/icon.svg",
+    "src/modules/work-methods/skills",
     "src/modules/memory/client",
     "src/modules/memory/keeco.yaml",
     "src/modules/memory/mcp.json",
     "src/modules/memory/icon.svg",
     "src/modules/memory/skills",
     "src/modules/memory/host/serve.py",
+    "src/modules/memory/host/library_views.py",
     "src/modules/memory/host/linkeemem-37c1197.tar.gz",
     "src/modules/appweave/runtime",
     "src/modules/appweave/THIRD_PARTY_LICENSES",
@@ -3185,12 +3547,20 @@
     "src/modules/external-agents/keeco.yaml",
     "src/modules/files/keeco.yaml",
     "src/modules/knowledge/keeco.yaml",
+    "src/modules/console-ui/client/index.tsx",
+    "src/modules/console-ui/client/sitePreferences.tsx",
+    "src/modules/console-ui/client/pages/forbidden/ForbiddenPage.tsx",
+    "src/modules/console-ui/client/pages/ManagementRouteButton.tsx",
     "src/modules/memory/experience.ts",
     "src/modules/memory/experience-workflow.ts",
     "src/modules/memory/library-content.ts",
     "src/modules/memory/public.ts",
+    "src/modules/memory/collaboration.ts",
+    "src/modules/memory/work-methods.ts",
     "src/modules/model-routing/client",
     "src/modules/model-routing/public.ts",
+    "src/modules/monitor/client",
+    "src/modules/monitor/public.ts",
     "src/modules/office/client",
     "src/modules/agents/client",
     "src/modules/sessions/client",

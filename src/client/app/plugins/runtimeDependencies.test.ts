@@ -115,6 +115,42 @@ it('rejects unsupported UI API versions without activating their slots', async (
   }
 });
 
+it('publishes member views only while their required Cordis service is active', async () => {
+  const provider = descriptor(4);
+  const consumer = descriptor(5, [provider.moduleId]);
+  consumer.members = [{ id: 'review', kind: 'agent' }];
+  const runtime = createApplicationUI(undefined, {
+    loader: {
+      async load(input) {
+        const plugin =
+          input.moduleId === provider.moduleId
+            ? {
+                apply(ctx: Context) {
+                  ctx.provide('reviewService', {});
+                }
+              }
+            : { inject: ['reviewService'], apply() {}, members: { review: () => null } };
+        return { exports: plugin, dispose() {} };
+      },
+      dispose() {}
+    }
+  });
+  try {
+    await runtime.reconcile({ bindings: [], modules: [consumer] });
+    expect(runtime.clientFailures().get(consumer.installationId)).toBe('client_load_failed');
+    expect(runtime.memberViews().size).toBe(0);
+    await runtime.reconcile({ bindings: [], modules: [consumer, provider] });
+    expect(runtime.clientFailures().size).toBe(0);
+    const [view] = runtime.memberViews().values();
+    expect(view?.signal.aborted).toBe(false);
+    await runtime.reconcile({ bindings: [], modules: [consumer] });
+    expect(view?.signal.aborted).toBe(true);
+    expect(runtime.memberViews().size).toBe(0);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
 it('never publishes either legacy or typed contributions from an activation that fails', async () => {
   let disposed = false;
   const runtime = createApplicationUI(undefined, {

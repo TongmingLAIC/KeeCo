@@ -1,6 +1,6 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { Button as TextButton } from '@keeco/components/basic';
+import { Button as TextButton, ContentState } from '@keeco/components/basic';
 import { ChevronLeft, ChevronRight, Link2, Save, Redo2, Undo2, Code, Eye } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
@@ -396,18 +396,20 @@ export function OfficeSourceEditor({
       ) : (
         <header className="office-source-toolbar">{actions}</header>
       )}
-      <StatusNotice
-        as="span"
-        tone={!windowView ? 'loading' : session.dirty ? 'info' : 'success'}
-        className="office-source-save-status"
-        role="status"
-      >
-        {!windowView
-          ? interfaceCopy('正在读取原文…')
-          : session.dirty
-            ? interfaceCopy('修改待保存')
-            : interfaceCopy('已保存')}
-      </StatusNotice>
+      {windowView && (
+        <StatusNotice
+          as="span"
+          tone={loading ? 'loading' : session.dirty ? 'info' : 'success'}
+          className="office-source-save-status"
+          role="status"
+        >
+          {loading
+            ? interfaceCopy('正在读取原文…')
+            : session.dirty
+              ? interfaceCopy('修改待保存')
+              : interfaceCopy('已保存')}
+        </StatusNotice>
+      )}
       {stale ? (
         <StatusNotice as="p" tone="error" className="office-source-warning" role="alert">
           {interfaceCopy('文档已有新版本，当前草稿仍保留。请核对后再保存。')}
@@ -527,14 +529,18 @@ export function OfficeSourceEditor({
           <div
             className="office-source-content"
             hidden={preview}
+            aria-busy={loading || undefined}
             data-office-source-start={windowView?.start}
             data-office-source-end={windowView?.next}
           >
             <Suspense
               fallback={
-                <div className="office-code-editor-loading">
-                  {interfaceCopy('正在载入文件编辑器…')}
-                </div>
+                <ContentState
+                  layout="fill"
+                  busy
+                  loadingSize={40}
+                  title={interfaceCopy('正在载入文件编辑器…')}
+                />
               }
             >
               <OfficeCodeEditor
@@ -566,9 +572,9 @@ export function OfficeSourceEditor({
           </div>
           {preview && <HtmlArtifactFrame source={draft} name={document?.name ?? 'page.html'} />}
         </>
-      ) : (
-        <div className="office-code-editor-loading">{interfaceCopy('正在读取文件…')}</div>
-      )}
+      ) : !error ? (
+        <ContentState layout="fill" busy loadingSize={40} title={interfaceCopy('正在读取文件…')} />
+      ) : null}
       {windowView?.partial || offsets.length > 1 ? (
         <footer className="office-source-pagination">
           <div>
@@ -576,6 +582,7 @@ export function OfficeSourceEditor({
               autoInsertSpace={false}
               htmlType="button"
               aria-label={interfaceCopy('上一段原文')}
+              loading={loading && windowView && offset < windowView.start}
               disabled={locked || session.dirty || loading || offsets.length === 1}
               onClick={() => setOffsets((previous) => previous.slice(0, -1))}
               type="text"
@@ -586,6 +593,7 @@ export function OfficeSourceEditor({
               autoInsertSpace={false}
               htmlType="button"
               aria-label={interfaceCopy('下一段原文')}
+              loading={loading && windowView && offset > windowView.start}
               disabled={locked || session.dirty || loading || !windowView || !windowView.partial}
               onClick={() => windowView && setOffsets((previous) => [...previous, windowView.next])}
               type="text"

@@ -1,0 +1,114 @@
+{
+  "$defs": {
+    "settings.read": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "keys": {
+          "minItems": 1,
+          "maxItems": 13,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "display.brightness",
+              "display.screen-timeout",
+              "display.dark-mode",
+              "sound.volume.media",
+              "sound.volume.ring",
+              "sound.volume.alarm",
+              "sound.ringer-mode",
+              "focus.do-not-disturb",
+              "network.wifi",
+              "network.bluetooth",
+              "network.mobile-data",
+              "network.airplane-mode",
+              "power.battery-saver"
+            ]
+          }
+        }
+      },
+      "required": [
+        "keys"
+      ],
+      "additionalProperties": false
+    },
+    "settings.set": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "enum": [
+            "display.brightness",
+            "display.screen-timeout",
+            "display.dark-mode",
+            "sound.volume.media",
+            "sound.volume.ring",
+            "sound.volume.alarm",
+            "sound.ringer-mode",
+            "focus.do-not-disturb",
+            "network.wifi",
+            "network.bluetooth",
+            "network.mobile-data",
+            "network.airplane-mode",
+            "power.battery-saver"
+          ]
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3600
+            },
+            {
+              "type": "string",
+              "enum": [
+                "normal",
+                "vibrate",
+                "silent"
+              ]
+            }
+          ]
+        }
+      },
+      "required": [
+        "key",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "settings.open": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "enum": [
+            "display.brightness",
+            "display.screen-timeout",
+            "display.dark-mode",
+            "sound.volume.media",
+            "sound.volume.ring",
+            "sound.volume.alarm",
+            "sound.ringer-mode",
+            "focus.do-not-disturb",
+            "network.wifi",
+            "network.bluetooth",
+            "network.mobile-data",
+            "network.airplane-mode",
+            "power.battery-saver"
+          ]
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

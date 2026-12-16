@@ -13,6 +13,7 @@ import {
   Briefcase,
   Camera,
   ChartColumn,
+  ChevronDown,
   Code,
   Coffee,
   FlaskConical,
@@ -34,7 +35,15 @@ import {
   Wrench,
   type LucideIcon
 } from 'lucide-react';
-import { Button, Checkbox, PickerPopover, Tabs, UnifiedSearchInput } from '@keeco/components/basic';
+import {
+  Button,
+  Checkbox,
+  IconButton,
+  PickerPopover,
+  Tabs,
+  UnifiedSearchInput
+} from '@keeco/components/basic';
+import { PickerPopoverDialog } from '@keeco/components/basic/PickerPopover';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ProjectIcon, type ProjectIconState } from '@keeco/shared/icons/ProjectIcon';
 import './ProjectAppearance.css';
@@ -173,6 +182,8 @@ export function ProjectAppearancePicker({
       {projectColors.map((color) => (
         <Button
           key={color}
+          type="text"
+          inline
           aria-label={interfaceCopy(colorLabels[color])}
           title={interfaceCopy(colorLabels[color])}
           aria-pressed={value.color === color}
@@ -192,6 +203,7 @@ export function ProjectAppearancePicker({
       open={open && !disabled}
       trigger="click"
       placement="bottomLeft"
+      align={{ overflow: { shiftY: true } }}
       destroyOnHidden
       onOpenChange={(visible) => {
         setOpen(visible);
@@ -202,15 +214,10 @@ export function ProjectAppearancePicker({
         }
       }}
       content={
-        <div
+        <PickerPopoverDialog
           className="sess-project-appearance-picker"
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') {
-              event.preventDefault();
-              event.stopPropagation();
-              close();
-            }
-          }}
+          aria-label={interfaceCopy('选择项目图标和颜色')}
+          onDismiss={close}
         >
           <Tabs
             className="sess-project-appearance-tabs"
@@ -247,6 +254,8 @@ export function ProjectAppearancePicker({
           />
           <UnifiedSearchInput
             autoFocus
+            presentation="picker"
+            variant="filled"
             value={query}
             onChange={setQuery}
             aria-label={interfaceCopy('搜索图标或表情')}
@@ -258,43 +267,34 @@ export function ProjectAppearancePicker({
             role="group"
             aria-label={interfaceCopy(kind === 'icon' ? '图标' : '表情符号')}
           >
-            {options.map((option) => (
-              <Button
-                key={option.value}
-                disabled={disabled}
-                aria-label={interfaceCopy(option.label)}
-                title={interfaceCopy(option.label)}
-                aria-pressed={value.kind === option.kind && value.value === option.value}
-                className="sess-project-symbol-option"
-                onClick={() => {
-                  onChange(
-                    option.kind === 'icon'
-                      ? {
-                          kind: 'icon',
-                          value: option.value,
-                          color: value.color,
-                          ...(filledChoice ? { filled: true as const } : {})
-                        }
-                      : { kind: 'emoji', value: option.value, color: value.color }
-                  );
-                  close();
-                }}
-              >
-                <ProjectMark
-                  appearance={
-                    option.kind === 'icon'
-                      ? {
-                          kind: 'icon',
-                          value: option.value,
-                          color: value.color,
-                          ...(filledChoice ? { filled: true as const } : {})
-                        }
-                      : { kind: 'emoji', value: option.value, color: value.color }
-                  }
-                  size={23}
+            {options.map((option) => {
+              const selected = value.kind === option.kind && value.value === option.value;
+              const appearance: ProjectAppearance =
+                option.kind === 'icon'
+                  ? {
+                      kind: 'icon',
+                      value: option.value,
+                      color: value.color,
+                      ...(filledChoice ? { filled: true as const } : {})
+                    }
+                  : { kind: 'emoji', value: option.value, color: value.color };
+              return (
+                <IconButton
+                  key={option.value}
+                  label={interfaceCopy(option.label)}
+                  icon={<ProjectMark appearance={appearance} size={23} />}
+                  color={selected ? 'primary' : 'default'}
+                  variant={selected ? 'filled' : 'text'}
+                  disabled={disabled}
+                  aria-pressed={selected}
+                  className="sess-project-symbol-option"
+                  onClick={() => {
+                    onChange(appearance);
+                    close();
+                  }}
                 />
-              </Button>
-            ))}
+              );
+            })}
           </div>
           {!options.length ? (
             <StatusNotice as="p" tone="info" role="status">
@@ -302,6 +302,8 @@ export function ProjectAppearancePicker({
             </StatusNotice>
           ) : null}
           <Button
+            type="text"
+            color="primary"
             disabled={disabled}
             onClick={() => {
               setFilledChoice(false);
@@ -311,20 +313,25 @@ export function ProjectAppearancePicker({
           >
             {interfaceCopy('恢复默认图标')}
           </Button>
-        </div>
+        </PickerPopoverDialog>
       }
     >
       <Button
         ref={trigger}
         htmlType="button"
         variant={triggerVariant}
+        inline={triggerVariant === 'text'}
+        hoverStyle={triggerVariant === 'text' ? 'outlined' : undefined}
+        color={open && !disabled ? 'primary' : 'default'}
         className="sess-project-appearance-trigger"
         disabled={disabled}
         aria-label={interfaceCopy('选择项目图标和颜色')}
         title={interfaceCopy('选择项目图标和颜色')}
+        aria-haspopup="dialog"
         aria-expanded={open && !disabled}
       >
-        <ProjectMark appearance={value} size={20} />
+        <ProjectMark appearance={value} size={triggerVariant === 'text' ? 21 : 20} />
+        {triggerVariant === 'text' && <ChevronDown size={15} aria-hidden />}
       </Button>
     </PickerPopover>
   );

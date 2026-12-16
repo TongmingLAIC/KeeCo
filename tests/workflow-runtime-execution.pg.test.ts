@@ -1,30 +1,3 @@
-// P14/F06 — real workflow execution over the run ledger (WRITTEN, NOT RUN
-// (未运行) — executed in the unified K07/F08 verification).
-//
-// These suites drive the REAL assembly the worker/API compose: the workflow
-// lifecycle tables (authoring → candidate → admission → release → runtime
-// revision, plus the debug lane), the model catalog with a live openai.chat
-// fixture provider, and `PgWorkflowRuntime` bound to a second
-// `AgentRunService` whose graph port is the workflow adapter. What is proven:
-//
-// - claim idempotency: repeated pump() passes claim a pending execution once
-//   and the durable `workflow:{executionId}` idempotency key yields exactly
-//   one agent_runs row (never a second run per scan);
-// - sealed execution identity: an execution admitted against runtime revision
-//   A executes A's artifact even after a newer revision B is published, and
-//   the run's sealed binding carries A's revision_digest_value;
-// - cancel convergence: the cancel marker reaches 'cancelled' only through
-//   the ledger run's own cancel path;
-// - upstream failure propagates as a durable failed execution;
-// - the debug lane executes through workflow_debug_runtime_revisions +
-//   authoring snapshots with the same port and ledger;
-// - delivery_key deduplication is enforced by the 0160 partial unique index;
-// - a revoked release fails the claimed execution closed, before any run
-//   exists;
-// - unclaimed executions observe as honest empties, never synthesized facts.
-//
-// PostgreSQL-only: silently skipped without `.local/test-database.yaml`
-// (same convention as every *.pg.test.ts suite).
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -32,7 +5,12 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Pool, QueryResultRow } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema,
+  testDatabaseConfigPath
+} from './helpers/bounded-test-database.js';
 import { createPool, postgresEngine } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
@@ -75,7 +53,7 @@ import {
 } from './helpers/graph-driver-fixtures.js';
 import { graphPrincipal } from './helpers/graph-bound-fixture.js';
 
-const suite = !existsSync('.local/test-database.yaml') ? describe.skip : describe;
+const suite = !existsSync(testDatabaseConfigPath) ? describe.skip : describe;
 
 const TENANT = graphPrincipal.tenantId;
 const WORKSPACE = graphPrincipal.workspaceId;
@@ -109,7 +87,7 @@ suite('workflow runtime execution (P14/F06)', () => {
   });
 
   async function fixture(question = false, modelInput?: 'text' | 'invalid'): Promise<Fixture> {
-    const config = await loadConfig('.local/test-database.yaml');
+    const config = await loadConfig(testDatabaseConfigPath);
     if (!config.database) throw new Error('PostgreSQL required');
     const schema = `wf_runtime_${randomBytes(8).toString('hex')}`;
     const pool = createPool(boundedTestDatabase(config.database, schema), () => {});

@@ -142,11 +142,6 @@ export function OfficeCodeEditor({
           language={officeCodeLanguage(name)}
           value={value}
           keepCurrentModel={false}
-          loading={
-            <span className="office-code-editor-loading">
-              {interfaceCopy('正在载入文件编辑器…')}
-            </span>
-          }
           options={{
             ariaLabel: '编辑文档原文',
             automaticLayout: true,

@@ -81,35 +81,25 @@ export const pluginInstallationsTable = defineTable({
   indexes: [{ name: 'plugin_installations_tenant_idx', columns: ['tenant_id', 'created_at', 'id'] }]
 });
 
-const companion = (name: string, index: string) =>
-  defineTable({
-    name,
-    columns: {
-      id: { type: 'text', primaryKey: true },
-      tenant_id: { type: 'text' },
-      record: { type: 'json' }
-    },
-    indexes: [{ name: index, columns: ['tenant_id'] }]
-  });
+const companionColumns = {
+  id: { type: 'text', primaryKey: true },
+  tenant_id: { type: 'text' },
+  record: { type: 'json' }
+} as const;
 
-export const pluginStandardRevisionsTable = companion(
-  'plugin_standard_revisions',
-  'plugin_standard_revision_tenant'
-);
+export const pluginStandardRevisionsTable = defineTable({
+  name: 'plugin_standard_revisions',
+  columns: companionColumns,
+  indexes: [{ name: 'plugin_standard_revision_tenant', columns: ['tenant_id'] }]
+});
 export const pluginStandardImportsTable = defineTable({
   name: 'plugin_standard_imports',
-  columns: {
-    id: { type: 'text', primaryKey: true },
-    tenant_id: { type: 'text' },
-    record: { type: 'json' }
-  }
+  columns: companionColumns
 });
 export const pluginStandardControlsTable = defineTable({
   name: 'plugin_standard_controls',
   columns: {
-    id: { type: 'text', primaryKey: true },
-    tenant_id: { type: 'text' },
-    record: { type: 'json' },
+    ...companionColumns,
     phase: { type: 'text', nullable: true }
   },
   indexes: [
@@ -117,10 +107,17 @@ export const pluginStandardControlsTable = defineTable({
     { name: 'plugin_standard_controls_phase', columns: ['phase', 'tenant_id', 'id'] }
   ]
 });
-export const pluginStandardAuditsTable = companion(
-  'plugin_standard_audits',
-  'plugin_standard_audit_tenant'
-);
+export const pluginStandardAuditsTable = defineTable({
+  name: 'plugin_standard_audits',
+  columns: {
+    ...companionColumns,
+    lifecycle_target_id: { type: 'text', nullable: true, generated: true }
+  },
+  indexes: [
+    { name: 'plugin_standard_audit_tenant', columns: ['tenant_id'] },
+    { name: 'plugin_standard_audit_target', columns: ['tenant_id', 'lifecycle_target_id', 'id'] }
+  ]
+});
 
 export const pluginComponentAdmissionsTable = defineTable({
   name: 'plugin_component_admissions',
@@ -250,29 +247,33 @@ async function pages(
   const where = `${query.alias ?? ''}tenant_id = ?${query.filter ? ` AND ${query.filter}` : ''}`;
   const rows: Row[] = [];
   for (let after = ''; ;) {
-    const { rows: sizes } = await tx.query(
-      `SELECT ${id} AS id, ${query.size ?? '0'} AS size FROM ${query.from}
+    // Only documents need a size pass. Fixed columns already fit the row limit.
+    const selection = query.size ? `${id} AS id, ${query.size} AS size` : query.select;
+    const { rows: page } = await tx.query(
+      `SELECT ${selection} FROM ${query.from}
        WHERE ${where} AND ${id} > ? ORDER BY ${id} LIMIT ${PAGE_ROWS}`,
       [tenantId, after]
     );
-    for (let start = 0; start < sizes.length;) {
-      let end = start;
-      let characters = Number(sizes[start]!['size']);
-      while (
-        end + 1 < sizes.length &&
-        characters + Number(sizes[end + 1]!['size']) <= PAGE_CHARACTERS
-      )
-        characters += Number(sizes[++end]!['size']);
-      const batch = await tx.query(
-        `SELECT ${query.select} FROM ${query.from}
+    if (!query.size) rows.push(...page);
+    else
+      for (let start = 0; start < page.length;) {
+        let end = start;
+        let characters = Number(page[start]!['size']);
+        while (
+          end + 1 < page.length &&
+          characters + Number(page[end + 1]!['size']) <= PAGE_CHARACTERS
+        )
+          characters += Number(page[++end]!['size']);
+        const batch = await tx.query(
+          `SELECT ${query.select} FROM ${query.from}
          WHERE ${where} AND ${id} >= ? AND ${id} <= ? ORDER BY ${id}`,
-        [tenantId, sizes[start]!['id']!, sizes[end]!['id']!]
-      );
-      rows.push(...batch.rows);
-      start = end + 1;
-    }
-    if (sizes.length < PAGE_ROWS) return rows;
-    after = String(sizes.at(-1)!['id']);
+          [tenantId, page[start]!['id']!, page[end]!['id']!]
+        );
+        rows.push(...batch.rows);
+        start = end + 1;
+      }
+    if (page.length < PAGE_ROWS) return rows;
+    after = String(page.at(-1)!['id']);
   }
 }
 

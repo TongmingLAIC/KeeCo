@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { Button, Select } from '@keeco/components/basic';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Button, ContentState, Select } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { WordReader, SheetReader } from './OfficeReadOnlyPreview';
 import type { BytesFormat, BytesPage, PageRequest } from './officeBytesReader';
@@ -52,6 +52,7 @@ export function OfficeBytesPreview({
     };
     const copy = bytes.slice();
     setPosition(first);
+    setPage(undefined);
     setBusy(true);
     worker.postMessage({ ...first, bytes: copy, format }, [copy.buffer]);
     deadline(worker);
@@ -61,7 +62,7 @@ export function OfficeBytesPreview({
       client.current = null;
     };
   }, [bytes, format]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!page?.svg) {
       setSvgUrl('');
       return;
@@ -94,7 +95,14 @@ export function OfficeBytesPreview({
           onChange={(value) => navigate({ ...first, page: value })}
         />
       )}
-      {busy && <p role="status">{interfaceCopy('正在读取文件…')}</p>}
+      {busy && (
+        <ContentState
+          layout="fill"
+          busy
+          loadingSize={page ? 32 : 40}
+          title={interfaceCopy('正在读取文件…')}
+        />
+      )}
       {!busy && format === 'pptx' && page?.targets.length === 0 && (
         <p>{interfaceCopy('没有幻灯片')}</p>
       )}

@@ -11,6 +11,10 @@ import {
  */
 
 import { ChevronRight } from 'lucide-react';
+import { useContext } from 'react';
+import officeIcon from '@keeco/shared/assets/logos/office-document.svg';
+import { formatFileSize } from '@keeco/shared/domain/fileMetadata';
+import { DesktopSessionContext } from './SessionConversationPane';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import type { OpenSessionArtifact } from './useOpenSessionArtifact';
 import {
@@ -49,6 +53,8 @@ export function ArtifactCard({
     versionRef
   );
   const kind = artifactKind(description?.name, description?.mediaType);
+  const desktopCard = useContext(DesktopSessionContext) && !list && !compact;
+  const office = desktopCard && ['word', 'sheet', 'slides'].includes(kind);
   const visual =
     !list &&
     !!description &&
@@ -64,6 +70,9 @@ export function ArtifactCard({
   const name = description?.name || (failed ? '文件不可读取' : '文件');
   const meta = [
     description ? artifactTypeLabel(kind) : undefined,
+    desktopCard && description && Number.isFinite(description.contentLength)
+      ? formatFileSize(description.contentLength)
+      : undefined,
     payload.state === 'stale' ? '待复核' : undefined
   ]
     .filter(Boolean)
@@ -77,14 +86,14 @@ export function ArtifactCard({
       ) : null}
       <span className="sess-file-line">
         <span className="sess-artifact-glyph" data-kind={kind}>
-          <ArtifactIcon kind={kind} size={16} />
+          {office ? <img src={officeIcon} alt="" /> : <ArtifactIcon kind={kind} size={16} />}
         </span>
         <span className="sess-file-text">
           <span className="sess-file-name">{name}</span>
           {meta ? <span className="sess-file-meta">{meta}</span> : null}
         </span>
         {onOpen && !failed ? (
-          <ChevronRight size={15} className="sess-file-chevron" aria-hidden />
+          <ChevronRight size={desktopCard ? 18 : 15} className="sess-file-chevron" aria-hidden />
         ) : null}
       </span>
     </>

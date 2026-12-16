@@ -57,6 +57,10 @@ export const LINKEEMEM_RECALL: StrategyPin = Object.freeze({
   id: 'linkeemem.lexical',
   version: '56f22f2'
 });
+export const PRIORITIZED_RECALL: StrategyPin = Object.freeze({
+  id: 'linkeemem.prioritized',
+  version: '1'
+});
 export const DEFAULT_CONTEXT_REDUCTION: StrategyPin = Object.freeze({
   id: 'context.pressure',
   version: '2'
@@ -81,7 +85,7 @@ declare module './session.js' {
   }
 }
 
-function terms(text: string): Set<string> {
+export function contextSearchTerms(text: string): Set<string> {
   const normalized = text.slice(0, 65_536).toLocaleLowerCase();
   const words = normalized.match(/[\p{L}\p{N}_]+/gu) ?? [];
   return new Set(
@@ -97,10 +101,10 @@ function terms(text: string): Set<string> {
 export const relevanceContextStrategy: RuntimeStrategy<ContextSelectionInput, readonly string[]> = {
   ...DEFAULT_CONTEXT_SELECTION,
   evaluate(input) {
-    const query = terms(input.query.slice(0, 8192));
+    const query = contextSearchTerms(input.query.slice(0, 8192));
     return input.materials
       .map((material, index) => {
-        const words = terms(material.text);
+        const words = contextSearchTerms(material.text);
         const score = [...query].filter((word) => words.has(word)).length;
         return { material, index, score };
       })
@@ -291,6 +295,17 @@ export const contextPolicyPlugin: Plugin.Object = {
     service.registerSelection({
       ...LINKEEMEM_RECALL,
       evaluate: ({ query, materials }) => recallDocuments(query, materials)
+    });
+    service.registerSelection({
+      ...PRIORITIZED_RECALL,
+      async evaluate({ query, materials }) {
+        const ranked = await recallDocuments([...contextSearchTerms(query)].join(' '), materials);
+        const preferred = materials
+          .filter((m) => (m.priority ?? 0) > 0)
+          .sort((a, b) => b.priority! - a.priority!)
+          .map((m) => m.key);
+        return [...new Set([...preferred, ...ranked])].slice(0, ranked.length);
+      }
     });
     service.registerReduction(legacyPressureStrategy);
     service.registerReduction(pressureContextStrategy);

@@ -26,6 +26,8 @@ import type { SqliteDriverPort, SqliteDriverTransaction } from './driver.js';
  *   only through `ownsExecution`.
  */
 export interface StorageEngine {
+  /** SHA-256 of the current UTF-8 text, or SQL NULL for NULL. */
+  textSha256?(column: string): string;
   /** Names the engine in diagnostics; never branch on it. */
   readonly name: string;
   /**
@@ -50,7 +52,8 @@ export interface StorageEngine {
    * the host's own: its clock.
    */
   now(): Promise<string>;
-  query(sql: string, params?: readonly EngineValue[]): Promise<EngineResult>;
+  /** An optional static diagnostic label never enters SQL or the bound values. */
+  query(sql: string, params?: readonly EngineValue[], label?: string): Promise<EngineResult>;
   transaction(statements: readonly EngineStatement[]): Promise<EngineResult[]>;
   /**
    * Runs `work` as one interactive transaction: it reads, decides in code and
@@ -201,11 +204,8 @@ export interface StorageEngine {
   ): Promise<T>;
   /** The columns of `table`, generated ones included; empty when the table does not exist. */
   describe(table: string): Promise<EngineColumn[]>;
-  /**
-   * The indexes created on `table` by name. Those that back a primary key or
-   * a unique constraint are not listed.
-   */
-  indexes(table: string): Promise<EngineIndex[]>;
+  /** Named indexes, optionally including those that enforce primary and unique constraints. */
+  indexes(table: string, options?: { includeConstraints?: boolean }): Promise<EngineIndex[]>;
   /** Whether this engine stores a declared column type as the native type `describe` reports. */
   stores(type: ColumnType, native: string): boolean;
   /** The statements that create `table` and its declared indexes on this engine. */
@@ -216,7 +216,7 @@ export interface StorageEngine {
 export interface StorageTransaction {
   /** `StorageEngine.now`, read at this point of the transaction, not at its start. */
   now(): Promise<string>;
-  query(sql: string, params?: readonly EngineValue[]): Promise<EngineResult>;
+  query(sql: string, params?: readonly EngineValue[], label?: string): Promise<EngineResult>;
   /** A guarded batch inside the transaction, all-or-nothing by itself. */
   transaction(statements: readonly EngineStatement[]): Promise<EngineResult[]>;
   /** A nested transaction: a savepoint of this one. */
@@ -392,6 +392,7 @@ export interface EngineColumn {
   /** The engine's own type name, lower case. */
   native: string;
   nullable: boolean;
+  primaryKey?: true;
   /** Stored precision and scale of a decimal, where the engine keeps them. */
   precision?: number;
   scale?: number;
@@ -405,6 +406,10 @@ export interface EngineIndex {
   columns: string[];
   unique: boolean;
   partial: boolean;
+}
+
+export function isStorageResultLimit(error: unknown): boolean {
+  return error instanceof Error && error.message === 'sqlite_result_limit';
 }
 
 export class StorageEngineError extends Error {
@@ -562,10 +567,15 @@ export async function schemaMismatches(
   );
   if (stored.size === 0) return [`${table.name} does not exist on ${engine.name}`];
   const problems: string[] = [];
+  const primary = [...stored.values()]
+    .filter((column) => column.primaryKey)
+    .map((column) => column.name);
   for (const [name, declared] of Object.entries(table.columns)) {
     const column = stored.get(name);
     if (!column) problems.push(`${table.name}.${name} is declared but not stored`);
     else {
+      if (declared.primaryKey && (primary.length !== 1 || primary[0] !== name))
+        problems.push(`${table.name} does not have the declared primary key (${name})`);
       if (!engine.stores(declared.type, column.native))
         problems.push(
           `${table.name}.${name} is declared ${declared.type} but stored as ${column.native}`
@@ -591,9 +601,19 @@ export async function schemaMismatches(
   for (const name of stored.keys())
     if (!Object.hasOwn(table.columns, name))
       problems.push(`${table.name}.${name} is stored but not declared`);
-  if (table.indexes?.length) {
-    const indexes = new Map((await engine.indexes(table.name)).map((index) => [index.name, index]));
-    for (const declared of table.indexes) {
+  if (table.indexes?.length || table.unique?.length) {
+    const storedIndexes = await engine.indexes(table.name, {
+      includeConstraints: Boolean(table.unique?.length)
+    });
+    const key = (columns: readonly string[]) => [...columns].sort().join();
+    const unique = new Set([key(primary)]);
+    for (const index of storedIndexes)
+      if (index.unique && !index.partial) unique.add(key(index.columns));
+    for (const columns of table.unique ?? [])
+      if (!unique.has(key(columns)))
+        problems.push(`${table.name} does not enforce uniqueness on (${columns.join(', ')})`);
+    const indexes = new Map(storedIndexes.map((index) => [index.name, index]));
+    for (const declared of table.indexes ?? []) {
       const index = indexes.get(declared.name);
       if (!index) problems.push(`Index ${declared.name} is declared but not stored`);
       else if (
@@ -610,12 +630,14 @@ export async function schemaMismatches(
 /** The statements of one open transaction as an engine runs them on its connection. */
 export interface TransactionConnection {
   now(): Promise<string>;
-  query(sql: string, params?: readonly EngineValue[]): Promise<EngineResult>;
+  query(sql: string, params?: readonly EngineValue[], label?: string): Promise<EngineResult>;
   /** Runs in order and rejects `engine_expectation_failed` at a failed guard; undoes nothing. */
   batch(statements: readonly EngineStatement[]): Promise<EngineResult[]>;
   lock(key: string): Promise<void>;
   /** `batch` over SELECTs whose returned rows nobody else changes or deletes until the transaction ends. */
   guard(statements: readonly EngineStatement[]): Promise<EngineResult[]>;
+  /** Same row protection, including the savepoint and its error recovery, in one request. */
+  guardInSavepoint?(statements: readonly GuardStatement[]): Promise<EngineResult[]>;
 }
 
 const GUARD_SELECT =
@@ -698,7 +720,7 @@ export async function transactionScope<T>(
     }, false);
   const tx: StorageTransaction = {
     now: () => turn(() => connection.now(), true),
-    query: (sql, params) => turn(() => connection.query(sql, params), true),
+    query: (sql, params, label) => turn(() => connection.query(sql, params, label), true),
     transaction: (statements) => savepoint(() => connection.batch(statements)),
     transact: (inner) =>
       savepoint(async () => {
@@ -710,15 +732,28 @@ export async function transactionScope<T>(
         }
       }),
     lock: (key) => turn(() => connection.lock(key), true),
-    guard: (statements) =>
-      statements.every((statement) => guardable(statement.sql))
-        ? savepoint(() => connection.guard(statements))
-        : Promise.reject(
-            new StorageEngineError(
-              'engine_guard_refused',
-              'A guard is SELECT <columns> FROM <one table> [WHERE …] and nothing more'
-            )
+    guard: (statements) => {
+      // Validate the exact predicates that will run after earlier turns settle.
+      const guards = statements.map(({ sql, params, expectRows }) => ({
+        sql,
+        expectRows,
+        ...(params && {
+          params: params.map((value) =>
+            value instanceof Uint8Array ? new Uint8Array(value) : value
           )
+        })
+      }));
+      if (!guards.every(({ sql }) => guardable(sql)))
+        return Promise.reject(
+          new StorageEngineError(
+            'engine_guard_refused',
+            'A guard is SELECT <columns> FROM <one table> [WHERE …] and nothing more'
+          )
+        );
+      return connection.guardInSavepoint
+        ? turn(() => connection.guardInSavepoint!(guards), false)
+        : savepoint(() => connection.guard(guards));
+    }
   };
   let outcome: { value: T } | { error: unknown };
   try {
@@ -792,7 +827,7 @@ type SqliteEngineDriver = Pick<
   SqliteDriverPort,
   'query' | 'transaction' | 'transact' | 'coordinate'
 > &
-  Partial<Pick<SqliteDriverPort, 'tryCoordinate' | 'commitChecks'>>;
+  Partial<Pick<SqliteDriverPort, 'tryCoordinate' | 'commitChecks' | 'supportsTextSha256'>>;
 
 /** For an engine that cannot hold rows without holding back every writer. */
 export const holdUnavailable: StorageEngine['holdRows'] = () =>
@@ -808,17 +843,20 @@ export function sqliteEngine(driver: SqliteEngineDriver): StorageEngine {
   const reentered = ['sqlite_transaction_reentered'] as const;
   const guarded = ['sqlite_compare_and_swap_failed', ...reentered] as const;
   const inside = ['sqlite_compare_and_swap_failed', 'sqlite_transaction_ended'] as const;
-  const query: StorageEngine['query'] = (sql, params) =>
-    sqliteFailures(reentered, () => driver.query(sql, params));
+  const query: StorageEngine['query'] = (sql, params, label) =>
+    sqliteFailures(reentered, () => driver.query(sql, params, label));
   const connection = (tx: SqliteDriverTransaction): TransactionConnection => ({
     now: async () => new Date().toISOString(),
-    query: async (sql, params) =>
-      (await sqliteFailures(inside, () => tx.run([{ sql, ...(params && { params }) }])))[0]!,
+    query: async (sql, params, label) =>
+      (await sqliteFailures(inside, () => tx.run([{ sql, ...(params && { params }) }], label)))[0]!,
     batch: (statements) => sqliteFailures(inside, () => tx.run(statements)),
     // The transaction already holds the whole database.
     lock: async () => {},
     // Nobody else writes from BEGIN IMMEDIATE until the transaction ends.
-    guard: (statements) => sqliteFailures(inside, () => tx.run(statements))
+    guard: (statements) => sqliteFailures(inside, () => tx.run(statements)),
+    ...(tx.runInSavepoint && {
+      guardInSavepoint: (statements) => sqliteFailures(inside, () => tx.runInSavepoint!(statements))
+    })
   });
   const committing = <T>(work: (tx: SqliteDriverTransaction) => Promise<T>): Promise<T> => {
     const context = driver.commitChecks;
@@ -843,6 +881,12 @@ export function sqliteEngine(driver: SqliteEngineDriver): StorageEngine {
     committing((tx) => transactionScope(connection(tx), work));
   return {
     name: 'sqlite',
+    ...(driver.supportsTextSha256 && {
+      textSha256: (column: string) => {
+        if (!/^[a-z_][a-z0-9_]*$/.test(column)) throw new Error('invalid_column');
+        return `keeco_text_sha256(${column})`;
+      }
+    }),
     executionScope: null,
     holdRows: holdUnavailable,
     now: async () => new Date().toISOString(),
@@ -925,16 +969,17 @@ export function sqliteEngine(driver: SqliteEngineDriver): StorageEngine {
         name: String(row['name']),
         native: String(row['type']).toLowerCase(),
         nullable: row['notnull'] === 0 && row['pk'] === 0,
+        ...(row['pk'] ? { primaryKey: true as const } : {}),
         ...(row['hidden'] === 0 ? {} : { generated: true as const })
       }));
     },
-    async indexes(table) {
+    async indexes(table, options) {
       if (!IDENTIFIER.test(table)) throw new Error(`Invalid storage identifier: ${table}`);
       const { rows } = await query(
         `SELECT l.name, l."unique" AS is_unique, l.partial, i.name AS column_name
            FROM pragma_index_list(?) AS l, pragma_index_info(l.name) AS i
-          WHERE l.origin = 'c' ORDER BY l.name, i.seqno`,
-        [table]
+          WHERE l.origin = 'c' OR ? = 1 ORDER BY l.name, i.seqno`,
+        [table, options?.includeConstraints ? 1 : 0]
       );
       return groupIndexes(rows);
     },

@@ -124,10 +124,21 @@ export function ContextStatisticsContent({ data }: { data: Statistics }) {
   );
 }
 
-export function SessionContextStatistics({ sessionId }: { sessionId: string | undefined }) {
+export function SessionContextStatistics({
+  sessionId,
+  onOpenChange
+}: {
+  sessionId: string | undefined;
+  onOpenChange?: (open: boolean) => void;
+}) {
   useInterfaceLanguage();
   const api = useSessionApi();
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open || !onOpenChange) return;
+    onOpenChange(true);
+    return () => onOpenChange(false);
+  }, [open, onOpenChange]);
   const [retry, setRetry] = useState(0);
   const [loaded, setLoaded] = useState<{
     sessionId: string;
@@ -175,6 +186,7 @@ export function SessionContextStatistics({ sessionId }: { sessionId: string | un
       onOpenChange={setOpen}
       trigger="click"
       placement="topRight"
+      align={{ overflow: { shiftY: true } }}
       afterOpenChange={(visible) => {
         if (visible) panel.current?.focus();
       }}

@@ -1,19 +1,4 @@
-/**
- * Gateway API key domain types (P09; P01c extends them with service-account
- * binding, legacy hash schemes and rotation overlap). Keys authenticate
- * machine-to-machine model access at the gateway; they are tenant-scoped
- * bearer secrets, not user sessions. The plaintext token exists exactly
- * once — at create/rotate — and is never persisted; new writes use the
- * CURRENT scheme (`v2:` + base64url(sha256)), looked up directly (256-bit
- * random tokens need no salt). Rows imported from the legacy database keep
- * their own scheme via `hashScheme` and are upgraded on first verify.
- */
-
 export type GatewayKeyStatus = 'active' | 'revoked';
-
-/** Legacy purposes (0034 CHECK): what kind of client holds the key. */
-export type GatewayKeyPurpose = 'general' | 'coding_agent';
-export type GatewayAppKind = 'api_key' | 'coding_agent';
 
 /**
  * Hash-scheme authority. The SAME `v2:` prefix means DIFFERENT
@@ -55,8 +40,8 @@ export interface GatewayApiKeyRecord {
   readonly updatedAt: string;
   /** P01c binding to an identity service account (null = personal key). */
   readonly serviceAccountId?: string | null;
-  readonly purpose?: GatewayKeyPurpose;
-  readonly appKind?: GatewayAppKind;
+  readonly tokenCiphertext?: string | null;
+  readonly ownerAccountId?: string | null;
   /** Overlap window deadline for rotated keys; active until it passes. */
   readonly rotationDueAt?: string | null;
   /**
@@ -70,8 +55,10 @@ export interface GatewayApiKeyRecord {
   readonly hashScheme?: GatewayHashScheme;
 }
 
-/** What callers and management views see: everything except the hash. */
-export type GatewayApiKeyView = Omit<GatewayApiKeyRecord, 'tokenHash'>;
+/** Management views expose neither verification nor decryption material. */
+export type GatewayApiKeyView = Omit<GatewayApiKeyRecord, 'tokenHash' | 'tokenCiphertext'> & {
+  readonly recoverable?: boolean;
+};
 
 export type GatewayKeyErrorCode =
   | 'gateway_key_not_found'

@@ -9,6 +9,12 @@ export interface WhiteboardListRow {
 
 export const entityId = z.uuidv7().regex(/^[0-9a-f-]+$/);
 const coordinate = z.number().finite().min(-1_000_000).max(1_000_000);
+export const stickyFills = {
+  yellow: '#fff0bb',
+  blue: '#d7e8ff',
+  green: '#d1f5ea',
+  pink: '#ffe0ec'
+} as const;
 const color = z.string().regex(/^(#[0-9a-fA-F]{6}|none)$/);
 export const objectBody = z.strictObject({
   kind: z.enum([

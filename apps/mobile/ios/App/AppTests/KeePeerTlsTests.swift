@@ -56,9 +56,12 @@ final class KeePeerTlsTests: XCTestCase {
   func testMutualPinnedTlsAndOpaqueKeys() async throws {
     let ids = ["019a1234-0000-7000-8000-000000000101", "019a1234-0000-7000-8000-000000000102", "019a1234-0000-7000-8000-000000000103"]
     let namespace = "test.keeco.peer.\(ProcessInfo.processInfo.globallyUniqueString)"
-    let a = KeePeerTls(namespace: namespace), b = KeePeerTls(namespace: namespace)
+    let socketQueue = DispatchQueue(label: "test.keeco.peer.sockets")
+    let sockets = KeeTrustedSocket(queue: socketQueue)
+    let a = KeePeerTls(namespace: namespace, sockets: sockets), b = KeePeerTls(namespace: namespace)
     defer {
       a.close(); b.close()
+      socketQueue.sync { sockets.close() }
       for id in ids {
         SecItemDelete([kSecClass: kSecClassKey, kSecAttrApplicationTag: Data("\(namespace).\(id)".utf8)] as CFDictionary)
         SecItemDelete([kSecClass: kSecClassGenericPassword, kSecAttrService: namespace, kSecAttrAccount: id] as CFDictionary)
@@ -80,6 +83,15 @@ final class KeePeerTlsTests: XCTestCase {
     _ = try call(b, "respond", ["id": incoming["id"]!, "status": 200, "value": ["accepted": true]])
     let response = try await event(a, kind: "result", id: request)
     XCTAssertEqual((response["value"] as? [String: Any])?["accepted"] as? Bool, true)
+    XCTAssertEqual((try call(a, "capabilities")["value"] as? [String: Bool])?["relayTls"], true)
+    XCTAssertEqual((try call(b, "capabilities")["value"] as? [String: Bool])?["relayTls"], false)
+    // A missing relay must never fall back to the valid direct endpoint above.
+    var unavailable = input
+    unavailable["socketId"] = 1
+    let missing = try XCTUnwrap(call(a, "request-channel", unavailable)["value"] as? Int)
+    let failure = try await event(a, kind: "error", id: missing)
+    XCTAssertEqual(failure["code"] as? String, "peer_transport_unavailable")
+    XCTAssertEqual((try call(b, "poll")["value"] as? [Any])?.count, 0)
     var compactInput = input
     compactInput.removeValue(forKey: "peerCertificate")
     compactInput["peerFingerprint"] = certB["fingerprint"]!

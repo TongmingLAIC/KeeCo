@@ -1,16 +1,37 @@
 apply plugin: 'com.android.application'
 apply plugin: 'kotlin-android'
 
+def updateOption = { String key, String fallback ->
+    providers.gradleProperty(key).orElse(providers.environmentVariable(key)).getOrElse(fallback)
+}
+def updateOrigin = updateOption('KEECO_UPDATE_ORIGIN', 'https://platform.tlaic.ac.cn')
+def releaseName = updateOption('KEECO_ANDROID_VERSION_NAME', '0.6.1')
+def releaseCode = updateOption('KEECO_ANDROID_VERSION_CODE', '61')
+if (releaseName.length() > 64 || !(releaseName ==~ /\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?(?:\+[a-zA-Z0-9.-]+)?/) ||
+    !(releaseCode ==~ /[1-9]\d{0,9}/) || releaseCode.toLong() > 2100000000L) {
+    throw new GradleException('Invalid Android version name or code')
+}
+def origin = new URI(updateOrigin)
+if (origin.scheme != 'https' || !origin.host || origin.userInfo != null || origin.path ||
+    origin.query != null || origin.fragment != null || origin.port == 0 || origin.port > 65535) {
+    throw new GradleException('KEECO_UPDATE_ORIGIN must be an HTTPS origin')
+}
+
 android {
     namespace = "ac.cn.tlaic.keeco"
-    buildFeatures { aidl true }
+    buildFeatures { aidl true; buildConfig true }
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
         applicationId "ac.cn.tlaic.keeco"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 61
-        versionName "0.6.1"
+        versionCode releaseCode.toInteger()
+        versionName releaseName
+        def channel = updateOption('KEECO_UPDATE_CHANNEL', versionName.tokenize('+')[0].contains('-') ? 'beta' : 'stable')
+        if (!(channel in ['stable', 'beta'])) throw new GradleException('Expected stable or beta for KEECO_UPDATE_CHANNEL')
+        buildConfigField 'String', 'KEECO_UPDATE_ORIGIN', groovy.json.JsonOutput.toJson(updateOrigin)
+        buildConfigField 'String', 'KEECO_UPDATE_CHANNEL', groovy.json.JsonOutput.toJson(channel)
+        buildConfigField 'String', 'QUICKJS_LIBRARY_VERSION', groovy.json.JsonOutput.toJson(quickjsKtVersion)
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

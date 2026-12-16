@@ -13,6 +13,7 @@ const TRANSIENT_PEER_CODE = 'provider_rate_limited';
 /** Only refusals that reported no inference: a timeout, cut stream or unreachable provider may still have been billed. */
 export function isTransientProviderRefusal(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) return false;
+  if ('retryable' in error && error.retryable === false) return false;
   const { code, status, usage } = error as { code?: unknown; status?: unknown; usage?: unknown };
   if (usage !== undefined) return false;
   if (code === TRANSIENT_PEER_CODE) return true;
@@ -24,21 +25,30 @@ export function isTransientProviderRefusal(error: unknown): boolean {
   );
 }
 
-export function transientRetryDelay(attempt: number, signal?: AbortSignal): Promise<void> {
+export function transientRetryDelay(
+  attempt: number,
+  signal?: AbortSignal,
+  minimumMs = 0
+): Promise<void> {
   const ceiling = Math.min(8_000, 1_000 * 2 ** attempt);
   return new Promise<void>((resolve, reject) => {
+    // Jitter must never shorten a provider or admission window.
+    const delay = Math.ceil(Math.max(minimumMs, ceiling * (0.5 + Math.random() / 2)));
+    const earliest = Date.now() + minimumMs;
     const abort = () => {
       clearTimeout(timer);
       reject(signal?.reason);
     };
-    const timer = setTimeout(
-      () => {
-        signal?.removeEventListener('abort', abort);
-        resolve();
-      },
-      // Jitter keeps concurrent sessions from retrying in lockstep.
-      Math.ceil(ceiling * (0.5 + Math.random() / 2))
-    );
+    const wake = () => {
+      const remaining = earliest - Date.now();
+      if (remaining > 0) {
+        timer = setTimeout(wake, Math.min(remaining, 2_147_483_647));
+        return;
+      }
+      signal?.removeEventListener('abort', abort);
+      resolve();
+    };
+    let timer = setTimeout(wake, Math.min(delay, 2_147_483_647));
     signal?.addEventListener('abort', abort, { once: true });
     if (signal?.aborted) abort();
   });
@@ -113,6 +123,7 @@ export async function generateWithEmptyCompletionRetry(
         (isTransientProviderRefusal(error) ||
           (isProviderHttpError(error) &&
             error.code === 'provider_http_error' &&
+            error.retryable !== false &&
             (error.status === 502 || error.status === 504) &&
             error.usage === undefined))
       ) {

@@ -2,7 +2,7 @@
 
 OpenClaw 是自托管 AI 助手，通常部署在本机 Docker、内网服务器或长期运行的实例里。它不像 IDE 插件那样只在当前电脑临时使用，所以 Key 管理要更谨慎。
 
-建议为每个 OpenClaw 实例创建独立 Coding Agent Key，Key 名称包含部署位置和实例用途。
+建议为每个 OpenClaw 实例创建独立的 API Key，Key 名称包含部署位置和实例用途。
 
 ## 准备部署环境
 
@@ -10,14 +10,14 @@ OpenClaw 是自托管 AI 助手，通常部署在本机 Docker、内网服务器
 
 - 一台可以访问 {{PRODUCT_NAME}} 网关的机器。
 - Docker / Docker Compose，或企业提供的 OpenClaw 部署包。
-- 一个 Coding Agent 专用 API Key。
+- 一个已授权目标模型的 API Key。
 - 一个已授权的模型 ID。
 
 平台参数：
 
 ```text
 Base URL: {{PLATFORM_ORIGIN}}/api/gateway/v1
-API Key: <your-coding-agent-api-key>
+API Key: <your-api-key>
 Model ID: <authorized-model-id>
 ```
 
@@ -26,7 +26,7 @@ Model ID: <authorized-model-id>
 在 OpenClaw 部署目录创建 `.env`：
 
 ```bash
-KEECO_MAAS_API_KEY=<your-coding-agent-api-key>
+KEECO_MAAS_API_KEY=<your-api-key>
 KEECO_MAAS_BASE_URL={{PLATFORM_ORIGIN}}/api/gateway/v1
 KEECO_MAAS_MODEL=<authorized-model-id>
 ```
@@ -87,7 +87,7 @@ docker compose logs -f
 当前可用模型有哪些？请只返回模型列表。
 ```
 
-然后检查 Coding Agent Key 的最后使用时间是否更新。管理员也可以按 Key 名称或实例标识排查请求。
+然后检查 API Key 的最近使用时间是否更新。管理员也可以按 Key 名称或实例标识排查请求。
 
 ## 常见问题
 

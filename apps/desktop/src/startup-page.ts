@@ -7,11 +7,12 @@ import {
   type StartupTimes
 } from './startup-diagnostic.js';
 
-export const lightStartupBackground = '#f7f8fa';
+export const lightStartupBackground = '#ffffff';
 export const darkStartupBackground = '#0f1115';
 
 export interface StartupAssets {
   logo: string;
+  silk?: string;
   controls: string;
   recoveryStyles: string;
 }
@@ -67,23 +68,21 @@ export function startupProgress(
 function progressPanel(
   stage: StartupStage,
   info: WorkspaceInfo,
-  language: DesktopLanguage,
-  logButton?: string
+  language: DesktopLanguage
 ): string {
   const t = (source: string) => escapeHtml(desktopText(source, language));
   const { index, detail, times } = startupProgress(stage, language, info.started);
   const status = {
     done: t('已完成'),
     pending: t('待开始'),
-    working: t('进行中'),
-    failed: t('已中断')
+    working: t('进行中')
   };
+  const labels = [t('检查启动环境'), t('本地服务'), t('打开工作区')];
   const steps = phases
-    .map((phase, i) => {
-      const state = i < index ? 'done' : i > index ? 'pending' : logButton ? 'failed' : 'working';
+    .map((_, i) => {
+      const state = i < index ? 'done' : i > index ? 'pending' : 'working';
       return `<li data-state="${state}"${i === index ? ' aria-current="step"' : ''}>
-      <span class="node" aria-hidden="true">${icon('check')}${icon('pause')}</span>
-      <div class="step"><strong>${escapeHtml(startupStageLabel(phase, language))}</strong>
+      <div class="step"><strong>${labels[i]}</strong>
         <div class="step-meta"><span data-step-state>${status[state]}</span><small data-step-detail>${i === index ? escapeHtml(detail) : ''}</small></div></div>
       <time data-step-time>${escapeHtml(times[i] ?? '')}</time>
     </li>`;
@@ -93,7 +92,7 @@ function progressPanel(
     <header class="track-head"><h2 id="progress-title">${t('启动进度')}</h2>
       <span>${escapeHtml(desktopText('第 {{v0}} 次启动', language, { v0: info.attempt }))}</span></header>
     <ol data-startup-track data-done="${status.done}" data-working="${status.working}" data-pending="${status.pending}">${steps}</ol>
-  </div>${logButton ?? ''}</aside>`;
+  </div></aside>`;
 }
 
 export function startupPageUrl(
@@ -105,11 +104,12 @@ export function startupPageUrl(
   const t = (source: string) => escapeHtml(desktopText(source, language));
   if (!retry) {
     const label = t('正在启动 KeeCo');
+    const silk = art.silk ? `--keeco-startup-silk: url(data:image/webp;base64,${art.silk});` : '';
     return staticPageUrl(
       language,
       'KeeCo',
-      `<div class="keeco-startup" role="status" aria-label="${label}">${art.logo && styles ? '<span class="keeco-startup-mark" aria-hidden="true"></span>' : label}</div>`,
-      `:root { --keeco-startup-logo: url(data:image/svg+xml;base64,${art.logo}); }\n${styles}`
+      `<div class="keeco-startup" data-boot role="status" aria-label="${label}">${art.logo && styles ? '<span class="keeco-startup-mark" aria-hidden="true"></span>' : label}</div>`,
+      `:root { --keeco-startup-logo: url(data:image/svg+xml;base64,${art.logo}); ${silk} }\n${styles}`
     );
   }
   return staticPageUrl(
@@ -121,7 +121,7 @@ export function startupPageUrl(
         <span class="state-label working">${t('正在启动')}</span>
         <h1>${t('正在重新打开工作区')}</h1><p>${t('启动完成后会自动进入原来的工作区。')}</p>
         <span class="sr-only" role="status" data-startup-stage>${t('检查启动环境')}</span>
-      </div></section>${progressPanel('environment', retry, language)}
+      </div></section>${progressPanel(retry.started.workspace !== undefined ? 'workspace' : retry.started.service !== undefined ? 'service' : 'environment', retry, language)}
     </div></main>`,
     art.recoveryStyles
   );
@@ -172,20 +172,18 @@ export function fatalPageUrl(
       '无法打开反馈页面。请保留诊断信息，稍后再试。'
     ]
   } as const;
-  const button = (action: keyof typeof buttons, kind = 'quiet') => {
+  const button = (action: keyof typeof buttons, group?: string) => {
     const [label, glyph, success, failure] = buttons[action];
-    const content =
-      action === 'log'
-        ? `<span class="file-symbol">${icon(glyph)}</span><span class="file-label"><strong>${t(label)}</strong><small>${escapeHtml(desktopText('共 {{v0}} 行', language, { v0: logLines }))}</small></span>${icon('chevron-right')}`
-        : `${icon(glyph)}<span>${t(label)}</span>`;
-    return `<button type="button" class="${kind}" data-startup-action="${action}" data-success="${t(success)}" data-failure="${t(failure)}">
-      ${content}</button>`;
+    const count =
+      action === 'log' ? escapeHtml(desktopText('共 {{v0}} 行', language, { v0: logLines })) : '';
+    const content = group
+      ? `<span>${t(group)}</span><strong>${t(label)}</strong><small>${count}</small>${icon('chevron-right')}`
+      : `${icon(glyph)}<span>${t(label)}</span>`;
+    return `<button type="button" class="${group ? 'action-row' : action === 'support' ? 'secondary' : 'primary'}" data-startup-action="${action}" data-success="${t(success)}" data-failure="${t(failure)}">${content}</button>`;
   };
   const configUnavailable = diagnostic.next === 'config' && !hasConfig;
-  const preferred = configUnavailable ? 'copy' : diagnostic.next;
   const unresolved =
     diagnostic.code === 'backend_exited' || diagnostic.code === 'desktop_start_failed';
-  const primary = repeated && unresolved ? 'copy' : preferred;
   let instruction = escapeHtml(diagnostic.action);
   if (configUnavailable)
     instruction = t('未能定位配置文件。请复制诊断信息，交给配置这台设备的人检查。');
@@ -203,22 +201,28 @@ export function fatalPageUrl(
     `${art.controls}${shellHeader(art, report.version, language)}
     <main class="workspace" aria-labelledby="failure-title" data-startup-recovery>
       <div class="workbench">
-        <section class="decision"><div class="decision-inner">
-          <span class="state-label">${t('启动中断')}</span>
-          <h1 id="failure-title" tabindex="-1">${escapeHtml(diagnostic.message)}</h1>
-          <p>${instruction}</p>
-          <div class="actions">${button(primary, 'primary')}${primary === 'retry' ? '' : button('retry', 'secondary')}</div>
-        </div></section>
-        ${progressPanel(report.stage, report, language, button('log', 'log-entry'))}
-      <div class="help">
-        <details${repeated || preferred === 'copy' ? ' open' : ''}>
+        <section class="decision">
+          <h1 id="failure-title" tabindex="-1">${t('KeeCo 启动未完成')}</h1>
+          <p><strong>${escapeHtml(diagnostic.message)}</strong> · ${instruction}</p>
+        </section>
+        <div class="interruption">
+          <span>${report.stage === 'service' ? t('本地服务') : escapeHtml(startupStageLabel(report.stage, language))}</span>
+          <span data-step-state>${t('已中断')}</span>
+        </div>
+        ${button('copy', '诊断信息')}
+        ${button('log', '本次启动')}
+        ${diagnostic.next === 'config' && hasConfig ? button('config', '配置') : ''}
+        ${button('search', '获取帮助')}
+        ${diagnostic.next === 'install' ? button('install', '重新安装') : ''}
+        <details>
           <summary>${icon('circle-question-mark')}<span>${t('诊断与帮助')}</span>${icon('chevron-right')}</summary>
           <dl>${fields}</dl>
-          <div class="support-actions">${button('search')}${button('support')}</div>
+          ${button('support')}
         </details>
-        ${primary !== 'copy' ? button('copy', 'quiet copy-summary') : ''}
-        <p class="feedback" role="status" aria-live="polite" aria-atomic="true"></p>
-      </div>
+        <div class="actions">
+          <p class="feedback" role="status" aria-live="polite" aria-atomic="true"></p>
+          ${button('retry')}
+        </div>
       </div>
       <dialog aria-labelledby="log-title" aria-describedby="log-description">
         <header class="log-head"><span class="log-symbol">${icon('terminal')}</span>
@@ -234,7 +238,8 @@ export function fatalPageUrl(
         </div>
         <p class="truncated" data-log-truncated hidden>${t('本次输出较长，仅保留最近 1 MiB 的日志。')}</p>
         <pre tabindex="0" aria-labelledby="log-title"></pre>
-        <footer class="log-foot"><span>${t('日志仅在本机显示。')}</span>${button('copy-log', 'secondary')}</footer>
+        <footer class="log-foot"><span>${t('日志仅在本机显示。')} · v${escapeHtml(report.version)}</span>
+          <form method="dialog"><button class="secondary">${t('返回')}</button></form>${button('copy-log')}</footer>
         <p class="feedback" role="status" aria-live="polite"></p>
       </dialog>
     </main>`,

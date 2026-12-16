@@ -1,7 +1,8 @@
 import { Button, PickerPopover, Select, Tabs, UnifiedSearchInput } from '@keeco/components/basic';
 import { todoDueInstant, type PersonalTodo, type ProjectCatalogView } from '@keeco/contracts';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useState, type ReactNode } from 'react';
-import { detailsOf, todoGroup, todoPriorities } from './model';
+import { completedToday, detailsOf, todoGroup, todoPriorities } from './model';
 export interface TodoFilter {
   view: string;
   search: string;
@@ -31,7 +32,8 @@ export function filterTodos(todos: PersonalTodo[], filter: TodoFilter) {
     const group = filter.view === 'today' || filter.view === 'upcoming' ? todoGroup(t) : undefined;
     return (
       (filter.view === 'all' ||
-        (filter.view === 'today' && (group === '今天' || group === '已逾期')) ||
+        (filter.view === 'today' &&
+          (group === '今天' || group === '已逾期' || completedToday(t))) ||
         (filter.view === 'upcoming' && group === '即将到期') ||
         (filter.view === 'completed' && t.completed)) &&
       (!filter.search ||
@@ -61,7 +63,7 @@ export function filterTodos(todos: PersonalTodo[], filter: TodoFilter) {
     .sort((a, b) => a.timestamp - b.timestamp)
     .map(({ todo }) => todo);
 }
-const sortLabels: Record<string, string> = {
+export const sortLabels: Record<string, string> = {
   due: '截止时间',
   priority: '优先级',
   created: '创建时间'
@@ -84,12 +86,6 @@ export function TodoFilters({
   const patch = (p: Partial<TodoFilter>) => onChange({ ...value, ...p });
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(value);
-  const field = (label: string, control: ReactNode) => (
-    <label className="keeco-todo-filter-field">
-      <span>{label}</span>
-      {control}
-    </label>
-  );
   return (
     <div className="keeco-todo-filters">
       <Tabs
@@ -140,93 +136,12 @@ export function TodoFilters({
                   <span>筛选待办</span>
                   <Button onClick={() => setOpen(false)}>取消</Button>
                 </header>
-                {field(
-                  '优先级',
-                  <Select
-                    aria-label="优先级筛选"
-                    value={draft.priority}
-                    style={{ width: '100%' }}
-                    options={[
-                      { value: '', label: '全部' },
-                      ...Object.entries(todoPriorities).map(([option, label]) => ({
-                        value: option,
-                        label
-                      }))
-                    ]}
-                    onChange={(priority) => setDraft({ ...draft, priority })}
-                  />
-                )}
-                {field(
-                  '清单',
-                  <Select
-                    aria-label="清单筛选"
-                    value={draft.list}
-                    style={{ width: '100%' }}
-                    options={[
-                      { value: '', label: '全部清单' },
-                      ...[...new Set(todos.map((t) => detailsOf(t).list).filter(Boolean))].map(
-                        (option) => ({ value: option, label: option })
-                      )
-                    ]}
-                    onChange={(list) => setDraft({ ...draft, list })}
-                  />
-                )}
-                {field(
-                  '标签',
-                  <Select
-                    aria-label="标签筛选"
-                    value={draft.tag}
-                    style={{ width: '100%' }}
-                    options={[
-                      { value: '', label: '全部标签' },
-                      ...[...new Set(todos.flatMap((t) => detailsOf(t).tags))].map((option) => ({
-                        value: option,
-                        label: option
-                      }))
-                    ]}
-                    onChange={(tag) => setDraft({ ...draft, tag })}
-                  />
-                )}
-                {field(
-                  '项目',
-                  <Select
-                    aria-label="项目筛选"
-                    value={draft.project || ''}
-                    style={{ width: '100%' }}
-                    options={[
-                      { value: '', label: '全部项目' },
-                      ...[
-                        ...new Set(
-                          todos.flatMap((t) =>
-                            detailsOf(t).projectId ? [detailsOf(t).projectId!] : []
-                          )
-                        )
-                      ].map((id) => ({
-                        value: id,
-                        label:
-                          projects?.projects?.find((p) => p.id === id)?.name ?? '不可访问的项目'
-                      }))
-                    ]}
-                    onChange={(project) => setDraft({ ...draft, project })}
-                  />
-                )}
-                {field(
-                  '关联人员',
-                  <Select
-                    aria-label="关联人员筛选"
-                    value={draft.person || ''}
-                    style={{ width: '100%' }}
-                    options={[
-                      { value: '', label: '全部人员' },
-                      ...[
-                        ...new Map(
-                          todos.flatMap((t) => detailsOf(t).people).map((p) => [p.contactId, p])
-                        ).values()
-                      ].map((p) => ({ value: p.contactId, label: p.name }))
-                    ]}
-                    onChange={(person) => setDraft({ ...draft, person })}
-                  />
-                )}
+                <TodoFilterFields
+                  projects={projects}
+                  todos={todos}
+                  draft={draft}
+                  setDraft={setDraft}
+                />
                 <footer>
                   <Button
                     onClick={() =>
@@ -272,5 +187,86 @@ export function TodoFilters({
         </div>
       </div>
     </div>
+  );
+}
+
+export function TodoFilterFields({
+  projects,
+  todos,
+  draft,
+  setDraft,
+  compact
+}: {
+  projects?: ProjectCatalogView | undefined;
+  todos: PersonalTodo[];
+  draft: TodoFilter;
+  setDraft: (value: TodoFilter) => void;
+  compact?: boolean;
+}) {
+  const details = todos.map(detailsOf);
+  const projectIds = new Set(details.flatMap((d) => (d.projectId ? [d.projectId] : [])));
+  const people = new Map(details.flatMap((d) => d.people).map((p) => [p.contactId, p.name]));
+  const field = (
+    key: 'priority' | 'list' | 'tag' | 'project' | 'person' | 'sort',
+    label: string,
+    accessibleName: string,
+    options: { value: string; label: string }[]
+  ) => (
+    <label className="keeco-todo-filter-field">
+      <span>{interfaceCopy(label)}</span>
+      <Select
+        aria-label={interfaceCopy(accessibleName)}
+        value={draft[key] || ''}
+        style={{ width: '100%' }}
+        options={options}
+        onChange={(value) => setDraft({ ...draft, [key]: value })}
+      />
+    </label>
+  );
+  const options = (values: string[]) =>
+    [...new Set(values)].map((value) => ({ value, label: value }));
+  return (
+    <>
+      {field('priority', '优先级', '优先级筛选', [
+        { value: '', label: interfaceCopy('全部') },
+        ...Object.entries(todoPriorities).map(([value, label]) => ({
+          value,
+          label: interfaceCopy(label)
+        }))
+      ])}
+      {field('list', '清单', '清单筛选', [
+        { value: '', label: interfaceCopy('全部清单') },
+        ...options(details.map((d) => d.list).filter(Boolean))
+      ])}
+      {field('tag', '标签', '标签筛选', [
+        { value: '', label: interfaceCopy('全部标签') },
+        ...options(details.flatMap((d) => d.tags))
+      ])}
+      {(!compact || projectIds.size > 0 || draft.project) &&
+        field('project', '项目', '项目筛选', [
+          { value: '', label: interfaceCopy('全部项目') },
+          ...[...projectIds].map((value) => ({
+            value,
+            label:
+              projects?.projects?.find((p) => p.id === value)?.name ??
+              interfaceCopy('不可访问的项目')
+          }))
+        ])}
+      {(!compact || people.size > 0 || draft.person) &&
+        field('person', '关联人员', '关联人员筛选', [
+          { value: '', label: interfaceCopy('全部人员') },
+          ...[...people].map(([value, label]) => ({ value, label }))
+        ])}
+      {compact &&
+        field(
+          'sort',
+          '排序',
+          '排序',
+          Object.entries(sortLabels).map(([value, label]) => ({
+            value,
+            label: interfaceCopy(label)
+          }))
+        )}
+    </>
   );
 }

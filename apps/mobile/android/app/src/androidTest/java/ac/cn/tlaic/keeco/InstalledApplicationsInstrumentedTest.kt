@@ -47,7 +47,7 @@ class InstalledApplicationsInstrumentedTest {
 
     private fun readDomains() {
         for ((operation, field) in mapOf("todo.list" to "todos", "contact.list" to "contacts",
-                "agenda.snapshot" to "events", "notification.list" to "data")) {
+                "meeting.list" to "items", "agenda.snapshot" to "events", "notification.list" to "data")) {
             assertTrue(operation, call(operation)[field] is List<*>)
         }
     }

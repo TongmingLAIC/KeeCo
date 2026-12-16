@@ -66,3 +66,23 @@
 .keeco-list-item-button[data-variant='option']:focus-visible {
   outline-offset: -2px;
 }
+
+.keeco-list-item-button[data-variant='mobile'] {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  min-height: 80px;
+  padding: var(--keeco-space-3) 14px;
+  border-radius: var(--keeco-mobile-tile-radius);
+  color: var(--keeco-mobile-ink);
+  font-size: var(--keeco-mobile-section);
+  font-weight: var(--keeco-weight-medium);
+  &[aria-pressed='true'] {
+    background: var(--keeco-mobile-selected);
+  }
+}
+@media (pointer: coarse) {
+  .keeco-list-item-button:not(:disabled):active {
+    background: var(--keeco-mobile-selected);
+  }
+}

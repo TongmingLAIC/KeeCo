@@ -1,3 +1,4 @@
+import type { KeyAccess } from './gateway-key-models.js';
 import {
   nativeGatewayInference,
   registerNativeMediaRoutes,
@@ -35,6 +36,7 @@ import type { GatewayKeyService } from '@keeco/model-gateway';
 
 export interface GatewayRouteOptions extends NativeGatewayOptions {
   keys: GatewayKeyService | null;
+  keyAccess?: KeyAccess;
   securityPolicies?: GatewaySecurityPolicyService;
   /** Same ad-hoc inference port the self gateway uses (see self-gateway.ts). */
   modelCall:
@@ -59,23 +61,24 @@ interface GatewayActor {
   tenantId: string;
   userId: string;
   keyScopes: Record<string, unknown>;
+  serviceAccountId?: string;
+  resolveModel?: (model: string) => string;
+  scopedModels?: Array<{ id: string; name: string }>;
   gatewayKeyId: string;
   remoteAddress: string | null;
   authorizeModel: (model: string, protocol: string) => Promise<void>;
 }
 
-export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRouteOptions): void {
-  const { keys, modelCall, listAuthorizedModels } = options;
-
+export function gatewayKeyAdmission(
+  keys: Pick<GatewayKeyService, 'verify'> | null,
+  access?: KeyAccess
+) {
   /**
    * Bearer gateway-key admission, mirroring the websearch gateway profile:
    * service-account keys act as their service subject, personal keys as
    * their user. Anything unverifiable fails closed into 401.
    */
-  const requireKey = async (
-    request: FastifyRequest,
-    reply: FastifyReply
-  ): Promise<GatewayActor | null> => {
+  return async (request: FastifyRequest, reply: FastifyReply): Promise<GatewayActor | null> => {
     const header = request.headers.authorization;
     const vendorHeader = request.headers['x-api-key'] ?? request.headers['x-goog-api-key'];
     const token = header?.startsWith('Bearer ')
@@ -95,13 +98,36 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
       const remoteAddress = request.ip ?? null;
       assertGatewayKeyAddress(key.scopes ?? {}, remoteAddress);
       const userId = key.serviceAccountId ?? key.userId ?? '';
-      if (userId === '') {
+      if (userId === '' || (access && !key.recoverable)) {
         reply.code(401).send({
           error: { code: 'invalid_api_key', message: 'A valid gateway API key is required.' }
         });
         return null;
       }
+      const available = await access?.(key, remoteAddress);
+      const resolveModel = (value: string) => {
+        if (!available) return value;
+        const exact = available.find((m) => m.id === value);
+        const matches = exact ? [exact] : available.filter((m) => m.modelId === value);
+        if (matches.length !== 1)
+          throw new GatewayAuthError('gateway_scope_denied', 403, 'Model is outside the key grant');
+        return matches[0]!.id;
+      };
       return {
+        ...(available
+          ? {
+              resolveModel,
+              scopedModels: available.map((m) => ({
+                id:
+                  available.filter((a) => a.modelId === m.modelId).length === 1 &&
+                  !available.some((a) => a.id === m.modelId)
+                    ? m.modelId
+                    : m.id,
+                name: m.name
+              }))
+            }
+          : {}),
+        ...(key.serviceAccountId ? { serviceAccountId: key.serviceAccountId } : {}),
         tenantId: key.tenantId,
         userId,
         keyScopes: key.scopes ?? {},
@@ -117,6 +143,8 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
           });
           if (
             current.id !== key.id ||
+            current.ownerAccountId !== key.ownerAccountId ||
+            current.serviceAccountId !== key.serviceAccountId ||
             current.tenantId !== key.tenantId ||
             (current.serviceAccountId ?? current.userId ?? '') !== userId
           ) {
@@ -126,7 +154,13 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
             });
           }
           assertGatewayKeyAddress(current.scopes ?? {}, remoteAddress);
-          assertGatewayKeyScope(current.scopes ?? {}, protocol, model);
+          const id = resolveModel(model);
+          assertGatewayKeyScope(current.scopes ?? {}, protocol, id);
+          if (
+            access &&
+            !(await access(current, remoteAddress, protocol, id)).some((m) => m.id === id)
+          )
+            throw new GatewayAuthError('gateway_scope_denied', 403, 'Model access was revoked');
         }
       };
     } catch (error) {
@@ -140,16 +174,23 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
       return null;
     }
   };
+}
+
+export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRouteOptions): void {
+  const { modelCall, listAuthorizedModels } = options;
+  const requireKey = gatewayKeyAdmission(options.keys, options.keyAccess);
 
   // ---- model listing (OpenAI-compatible shape) ----
   app.get('/api/gateway/v1/models', async (request, reply) => {
     const actor = await requireKey(request, reply);
     if (!actor) return reply;
-    const models = await listAuthorizedModels(actor.tenantId, actor.userId);
+    const models = actor.scopedModels ?? (await listAuthorizedModels(actor.tenantId, actor.userId));
     return reply.send({
       object: 'list',
       data: models
-        .filter((m) => gatewayKeyScopeAllows(actor.keyScopes, 'models', [m.id]))
+        .filter(
+          (m) => actor.scopedModels || gatewayKeyScopeAllows(actor.keyScopes, 'models', [m.id])
+        )
         .map((m) => ({
           id: m.id,
           object: 'model',
@@ -235,7 +276,7 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
         const response = await modelCall({
           tenantId: actor.tenantId,
           userId: actor.userId,
-          modelIdentifier: model,
+          modelIdentifier: actor.resolveModel?.(model) ?? model,
           generate: { transcript, tools: [], stream: false }
         });
         if (

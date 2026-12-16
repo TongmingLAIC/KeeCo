@@ -298,45 +298,49 @@ export function AutomationEditorPage({
         className="automation-editor-form"
         disabled={pending || locked}
       >
-        <Form.Item label={interfaceCopy('任务名称')} htmlFor="automation-name" required>
-          <Input
-            id="automation-name"
-            aria-label={interfaceCopy('任务名称')}
-            value={name}
-            maxLength={200}
-            placeholder={interfaceCopy('例如：每日工作简报')}
-            onChange={(event) => {
-              setName(event.target.value);
-              setError('');
-            }}
-          />
-        </Form.Item>
+        <div className="automation-editor-grid">
+          <Form.Item label={interfaceCopy('任务名称')} htmlFor="automation-name" required>
+            <Input
+              id="automation-name"
+              aria-label={interfaceCopy('任务名称')}
+              value={name}
+              maxLength={200}
+              placeholder={interfaceCopy('例如：每日工作简报')}
+              onChange={(event) => {
+                setName(event.target.value);
+                setError('');
+              }}
+            />
+          </Form.Item>
 
-        <Form.Item label={interfaceCopy('所属项目')} htmlFor="automation-project">
-          <Select
-            id="automation-project"
-            aria-label={interfaceCopy('所属项目')}
-            value={projectId ?? ''}
-            onChange={(value: string) => setProjectId(value || undefined)}
-            loading={projects.isLoading}
-            options={[
-              { value: '', label: interfaceCopy('定时任务') },
-              ...(projectId && !projects.data?.projects.some((p) => p.id === projectId)
-                ? [{ value: projectId, label: interfaceCopy('项目暂不可用'), disabled: true }]
-                : []),
-              ...(projects.data?.projects
-                .filter((p) => p.lifecycle === 'active' || p.id === projectId)
-                .map((p) => ({ value: p.id, label: p.name, disabled: p.lifecycle !== 'active' })) ??
-                [])
-            ]}
-          />
-          {projects.isError && (
-            <Button variant="outlined" onClick={() => void projects.refetch()}>
-              {interfaceCopy('项目列表读取失败，重试')}
-            </Button>
-          )}
-        </Form.Item>
-
+          <Form.Item label={interfaceCopy('所属项目')} htmlFor="automation-project">
+            <Select
+              id="automation-project"
+              aria-label={interfaceCopy('所属项目')}
+              value={projectId ?? ''}
+              onChange={(value: string) => setProjectId(value || undefined)}
+              loading={projects.isLoading}
+              options={[
+                { value: '', label: interfaceCopy('定时任务') },
+                ...(projectId && !projects.data?.projects.some((p) => p.id === projectId)
+                  ? [{ value: projectId, label: interfaceCopy('项目暂不可用'), disabled: true }]
+                  : []),
+                ...(projects.data?.projects
+                  .filter((p) => p.lifecycle === 'active' || p.id === projectId)
+                  .map((p) => ({
+                    value: p.id,
+                    label: p.name,
+                    disabled: p.lifecycle !== 'active'
+                  })) ?? [])
+              ]}
+            />
+            {projects.isError && (
+              <Button variant="outlined" onClick={() => void projects.refetch()}>
+                {interfaceCopy('项目列表读取失败，重试')}
+              </Button>
+            )}
+          </Form.Item>
+        </div>
         <Form.Item label={interfaceCopy('任务内容')} htmlFor="automation-prompt" required>
           <TextArea
             id="automation-prompt"
@@ -347,7 +351,7 @@ export function AutomationEditorPage({
               setError('');
             }}
             placeholder={interfaceCopy('描述每次触发后要完成的工作和交付结果')}
-            autoSize={{ minRows: 2, maxRows: 12 }}
+            autoSize={{ minRows: 4, maxRows: 12 }}
           />
         </Form.Item>
 

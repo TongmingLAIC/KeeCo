@@ -23,3 +23,5 @@ export {
   type DriverVerification,
   type DriverVerificationReason
 } from './verify.js';
+
+export { NativeComputerClient } from './native-client.js';

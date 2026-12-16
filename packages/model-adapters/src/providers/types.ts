@@ -19,6 +19,8 @@ export const CHAT_COMPAT_PROTOCOLS = ['ark.chat'] as const;
 
 /** Known non-language surfaces: rejected as ModelClient, not deleted. */
 export const NON_LANGUAGE_PROTOCOLS = [
+  'model.realtime',
+  'model.extension',
   'openai.embeddings',
   'multimodal.embeddings',
   'ark.multimodal.embeddings',

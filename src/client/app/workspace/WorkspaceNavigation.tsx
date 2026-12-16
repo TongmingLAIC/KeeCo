@@ -1,3 +1,4 @@
+import { useTabletForm } from '@keeco/shared/hooks/useTabletForm';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useState } from 'react';
 import { useLocation, type Location } from 'react-router-dom';
@@ -9,13 +10,15 @@ import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { WorkspaceSearch } from '../desktop/WorkspaceSearch';
-import { useSharedSessionLayout } from '../session/SessionLayout';
+import { useSharedSessionLayout } from '../session/SessionLayoutContext';
 import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
+import { WorkspacePluginSlot } from './WorkspacePluginSlot';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { WorkspaceMobileNav } from './WorkspaceMobileNav';
 import { workspaceHomeEntry, workspaceNavEntries } from './workspaceNavEntries';
 import { usePluginUpdates } from '../pages/usePluginUpdates';
 import { WorkspaceCapabilityMenu } from './WorkspaceCapabilityMenu';
+import './WorkspacePanels.css';
 import { workspaceRailTooltipProps } from './workspaceRailTooltip';
 import { capabilitySection } from './capabilitySections';
 import { useWorkspaceSidebar } from './WorkspaceSidebarContext';
@@ -35,8 +38,11 @@ export function WorkspaceNavigation({
   useInterfaceLanguage();
   const location = useLocation();
   const mobile = useMobileForm();
+  const tablet = useTabletForm();
   const entries = workspaceNavEntries.filter(
-    ({ key }) => key !== 'kee' || hostCapability('keeApplication')
+    ({ key }) =>
+      (key !== 'kee' || hostCapability('keeApplication')) &&
+      (key !== 'automation' || hostCapability('automationTasks'))
   );
   const updates = usePluginUpdates(!mobile);
   const { status, user } = useAuth();
@@ -57,7 +63,8 @@ export function WorkspaceNavigation({
     ? interfaceCopy(sidebar?.open ? '收起会话侧栏' : '展开会话侧栏')
     : interfaceCopy(sidebar?.open ? '收起侧栏' : '展开侧栏');
   const searchLabel = interfaceCopy('搜索全部内容');
-  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchCategory, setSearchCategory] = useState<'all' | 'sessions' | 'capabilities'>();
+  const searchOpen = searchCategory !== undefined;
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
       if (
@@ -68,11 +75,14 @@ export function WorkspaceNavigation({
         return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        setSearchOpen(true);
+        setSearchCategory('all');
       }
     };
     document.addEventListener('keydown', shortcut);
-    const openSearch = () => setSearchOpen(true);
+    const openSearch = (event: Event) => {
+      const category = event instanceof CustomEvent ? event.detail : undefined;
+      setSearchCategory(category === 'sessions' || category === 'capabilities' ? category : 'all');
+    };
     window.addEventListener('keeco:open-search', openSearch);
     return () => {
       document.removeEventListener('keydown', shortcut);
@@ -80,24 +90,24 @@ export function WorkspaceNavigation({
     };
   }, []);
 
-  if (mobile)
+  if (mobile || tablet)
     return (
       <>
-        {/* The phone replaces the left rail with the bottom bar; the same
-            session history panel, retained surfaces and activation authority
-            stay in charge. */}
         <WorkspaceMobileNav
+          tablet={tablet}
+          tabletSidebar={sidebar}
           entries={entries}
           surfaces={surfaces}
           activateApplication={activateApplication}
         />
         <WorkspaceSearch
           open={searchOpen}
+          initialCategory={searchCategory}
           signedIn={status === 'authenticated'}
-          onClose={() => setSearchOpen(false)}
+          onClose={() => setSearchCategory(undefined)}
           beforeNavigate={history?.beforeNavigate}
           onLogin={() => {
-            setSearchOpen(false);
+            setSearchCategory(undefined);
             requestLogin('manual');
           }}
         />
@@ -178,26 +188,32 @@ export function WorkspaceNavigation({
             })}
         </div>
         <div className="workspace-rail-utilities">
-          <Tooltip {...workspaceRailTooltipProps} title={searchOpen ? undefined : searchLabel}>
+          <Tooltip
+            {...workspaceRailTooltipProps}
+            destroyOnHidden={false}
+            trigger={searchOpen ? [] : workspaceRailTooltipProps.trigger}
+            title={searchOpen ? undefined : searchLabel}
+          >
             <SidebarRailButton
               aria-label={searchLabel}
               aria-haspopup="dialog"
               aria-expanded={searchOpen}
-              onClick={() => setSearchOpen(true)}
+              onClick={() => setSearchCategory('all')}
             >
               <NavigationIcon name="search" active={searchOpen} />
             </SidebarRailButton>
           </Tooltip>
+          <WorkspacePluginSlot beforeNavigate={history?.beforeNavigate} />
           <WorkspaceAccountMenu rail />
         </div>
       </nav>
       <WorkspaceSearch
         open={searchOpen}
         signedIn={status === 'authenticated'}
-        onClose={() => setSearchOpen(false)}
+        onClose={() => setSearchCategory(undefined)}
         beforeNavigate={history?.beforeNavigate}
         onLogin={() => {
-          setSearchOpen(false);
+          setSearchCategory(undefined);
           requestLogin('manual');
         }}
       />

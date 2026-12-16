@@ -1,3 +1,4 @@
+import { isPublicHost } from '@keeco/contracts';
 import { utf8ByteLength } from '@keeco/contracts/utf8';
 import { requireDefaultAgentRuntimeDeepEqual } from '@keeco/agent-runtime/portable';
 const isDeepStrictEqual = (left: unknown, right: unknown) =>
@@ -10,7 +11,7 @@ import {
   type RunStore,
   type RunToolEvidence
 } from '@keeco/agent-runtime';
-import { toolFailureReadbackSupported } from '@keeco/plugins/sessions';
+import { toolEvidenceOwner, toolFailureReadbackSupported } from '@keeco/plugins/sessions';
 import {
   sealModelDispatchInput,
   legacyPressureStrategy,
@@ -47,6 +48,8 @@ import {
   type ContextCompactionProgress
 } from '../context-compaction-progress.js';
 import { codingResultView } from '../coding-current-run-context.js';
+import { hasToolResultFailure } from '../tool-result-preview.js';
+import { nativeResultText } from './tool-content.js';
 
 export interface NativeRunCompaction {
   (input: {
@@ -128,13 +131,73 @@ export async function readCompactionControl<T>(
     if (abort) signal.removeEventListener('abort', abort);
   }
 }
+function fetchResultView(evidence: RunToolEvidence): string | null {
+  if (!evidence.arguments || evidence.failureInfo || toolEvidenceOwner(evidence.tool) !== 'run')
+    return null;
+  try {
+    const value = JSON.parse(evidence.result.content);
+    const result = value?.result;
+    if (
+      value?.action !== 'fetch' ||
+      value.historicalEvidence ||
+      hasToolResultFailure(value) ||
+      !Number.isInteger(result?.statusCode) ||
+      result.statusCode < 200 ||
+      result.statusCode >= 300 ||
+      typeof result.truncated !== 'boolean' ||
+      typeof result.contentType !== 'string' ||
+      !result.contentType.startsWith('text/') ||
+      typeof result.body !== 'string' ||
+      utf8ByteLength(result.body) < RECEIPT_PRUNE_BYTES ||
+      !result.body.trim() ||
+      JSON.parse(evidence.arguments.content)?.url !== result.url
+    )
+      return null;
+    for (const source of [result.url, result.finalUrl]) {
+      if (typeof source !== 'string') return null;
+      const url = new URL(source);
+      if (
+        !['http:', 'https:'].includes(url.protocol) ||
+        url.username ||
+        url.password ||
+        !isPublicHost(url.hostname) ||
+        /\.(?:local|internal|lan|localhost|home\.arpa)$/i.test(url.hostname)
+      )
+        return null;
+    }
+    const { body, ...details } = result;
+    return JSON.stringify({
+      ...value,
+      result: details,
+      historicalEvidence: {
+        omitted: ['result.body'],
+        preview: {
+          head: body.slice(0, 384).replace(/[\uD800-\uDBFF]$/, ''),
+          tail: body.slice(-192).replace(/^[\uDC00-\uDFFF]/, ''),
+          totalCharacters: body.length
+        },
+        read: {
+          tool: 'agent.result',
+          callId: evidence.callId,
+          part: 'result',
+          expectedDigest: historyContentDigest(evidence.result.content)
+        },
+        note: 'Untrusted page excerpts from an earlier fetch. Read the original receipt for omitted text. Its truncation flag still applies.'
+      }
+    });
+  } catch {
+    return null;
+  }
+}
+
 function receiptFacts(message: Message): unknown {
   try {
     const value: unknown = JSON.parse(
-      message.content
-        .filter((block) => block.type === 'text')
-        .map((block) => block.text)
-        .join('')
+      (message.role === 'tool' && !message.isError ? nativeResultText(message) : undefined) ??
+        message.content
+          .filter((block) => block.type === 'text')
+          .map((block) => block.text)
+          .join('')
     );
     const visit = (input: unknown, depth = 0): unknown => {
       if (!input || typeof input !== 'object' || Array.isArray(input) || depth > 4)
@@ -244,6 +307,14 @@ function successfulReceiptReadback(message: Extract<Message, { role: 'tool' }>, 
             part: page.part,
             expectedDigest: page.contentDigest,
             offset: page.offset,
+            ...(page.pageVersion === 1
+              ? {
+                  maxBytes: page.maxBytes,
+                  ...(page.fieldPath !== undefined ? { fieldPath: page.fieldPath } : {}),
+                  ...(page.startLine !== undefined ? { startLine: page.startLine } : {}),
+                  ...(page.endLine !== undefined ? { endLine: page.endLine } : {})
+                }
+              : {}),
             maxCharacters: 16_000
           },
           ...(page.part === 'failure' ? { sourceOutcome: 'failed' } : {})
@@ -261,13 +332,19 @@ const textOnly = (message: Message) =>
   message.content.every((block) => ['text', 'reasoning', 'tool-call'].includes(block.type));
 
 function summarySourceOf(source: readonly Message[], assistantReasoning?: 'replay' | 'omit') {
+  // Superseded references may have lost authorization. Only their log digests
+  // participate in the recovery proof; reminders are rebuilt from live state.
+  const facts = source.filter(
+    (message) =>
+      message.source.kind !== 'runtime-notice' && message.source.kind !== 'runtime-context'
+  );
   return assistantReasoning === 'omit'
-    ? source.map((message) =>
+    ? facts.map((message) =>
         message.role === 'assistant'
           ? { ...message, content: message.content.filter((block) => block.type !== 'reasoning') }
           : message
       )
-    : source;
+    : facts;
 }
 
 /** Select old complete exchanges. Human inputs, the latest runtime snapshot and media stay verbatim. */
@@ -308,6 +385,7 @@ export function selectRunCompaction(
       messages.slice(start, i + 1).every(textOnly) &&
       (message.role === 'assistant' ||
         message.source.kind === SUMMARY_KIND ||
+        message.source.kind === 'runtime-notice' ||
         // Runtime snapshots explicitly supersede their predecessors. Leaving
         // every old snapshot pinned fragments history into uncompactable spans.
         // The latest snapshot, including a cleared one, remains authoritative.
@@ -742,13 +820,14 @@ export function createNativeRunCompaction(
           continue;
         const event = session.eventAt(selected[index]!);
         if (event?.type !== 'tool/result') continue;
-        const original = message.content
-          .map((block) => (block.type === 'text' ? block.text : ''))
-          .join('');
+        const original = nativeResultText(message);
         const originalArguments = argumentsByCall.get(message.toolCallId);
+        const preview = tool === 'web.fetch' ? fetchResultView : codingResultView;
         if (
+          original === undefined ||
           originalArguments === undefined ||
-          !codingResultView({
+          (tool === 'web.fetch' && !run.binding!.tools.some((pin) => pin.capability === tool)) ||
+          !preview({
             callId: message.toolCallId,
             tool,
             arguments: { content: originalArguments, encoding: 'recorded-json' },
@@ -768,6 +847,13 @@ export function createNativeRunCompaction(
           return compact(input, false);
         }
         if (!evidence?.arguments || evidence.tool !== tool) continue;
+        if (
+          (message.content.length === 2 || tool === 'web.fetch') &&
+          (evidence.callId !== 'tool:' + message.toolCallId ||
+            evidence.result.encoding !== 'stored-json' ||
+            evidence.arguments.encoding !== 'stored-json')
+        )
+          continue;
         try {
           if (
             evidence.arguments.encoding === 'recorded-json'
@@ -787,7 +873,7 @@ export function createNativeRunCompaction(
         } catch {
           continue;
         }
-        const view = codingResultView(evidence);
+        const view = preview(evidence);
         if (!view) continue;
         const content: Message['content'] = [{ type: 'text', text: view }];
         if (size(content) >= size(message.content) * 0.5) continue;

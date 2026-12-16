@@ -1,4 +1,8 @@
 import { mobileTestSecrets } from './helpers/mobile-secrets.js';
+import { nativeBytes } from './helpers/mobile-artifact-native.js';
+import { nativeToolResultJson } from '../scripts/acceptance/native-tool-result.mjs';
+import { receiveMobileTransferredResult } from '@keeco/contracts/mobile-transfer';
+import { sessionContextStatisticsSchema } from '@keeco/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -64,10 +68,7 @@ import { NodeSqliteBinding } from './helpers/mobile-sqlite-binding.js';
  *    facility sees cancel), clears every native timer and leaves the
  *    engine `closed`.
  *
- * The fake facilities are CONTRACT FAITHFUL, not product fallbacks: every
- * event is deferred (never delivered inline inside a facility call — the
- * realm registers its read waiters only after the call returns, exactly
- * the native pump's ordering), each `read()` is answered by exactly one
+ * This fixture defers delivery like the Android pump. Each `read()` is answered by exactly one
  * chunk/end/error, terminals are end XOR error, and cancels surface as
  * `http_error: cancelled`.
  */
@@ -100,11 +101,6 @@ const byteString = (text: string): string => Buffer.from(text, 'utf8').toString(
 
 // -- fake native facilities (contract-faithful, test-scripted) ----------------
 
-/**
- * The async pump facility: captures the realm's ONE sink and delivers event
- * batches to it the way native does — DEFERRED, never inline inside a
- * facility call (the realm registers waiters after the call returns).
- */
 class FakeAsyncEvents implements TrustedAsyncEventsFacility {
   private sink: ((events: readonly TrustedAsyncEvent[]) => void) | null = null;
 
@@ -172,7 +168,7 @@ class FakeTimers implements TrustedTimerFacility {
 
 /** One scripted provider response. */
 type ScriptedResponse =
-  | { kind: 'sse'; mode: 'auto' | 'gated'; chunks: readonly string[] }
+  | { kind: 'sse'; mode: 'auto' | 'gated'; chunks: readonly (string | Buffer)[] }
   | { kind: 'hold'; firstChunk: string }
   | { kind: 'hold-headers' }
   | { kind: 'status'; status: number };
@@ -278,7 +274,8 @@ class FakeHttp implements TrustedHttpFacility {
     if (job.delivered < chunks.length) {
       const chunk = chunks[job.delivered]!;
       job.delivered += 1;
-      this.events.deliver([{ kind: 'http_chunk', jobId, b: byteString(chunk) }]);
+      const b = typeof chunk === 'string' ? byteString(chunk) : chunk.toString('latin1');
+      this.events.deliver([{ kind: 'http_chunk', jobId, b }]);
       return true;
     }
     job.done = true;
@@ -358,7 +355,11 @@ interface ChatHost {
  * native shell injects since phase 5d, so the realm standard surface
  * (fetch/timers/streams) installs and the execution lane is real.
  */
-async function freshChatHost(path: string, clockMs: number): Promise<ChatHost> {
+async function freshChatHost(
+  path: string,
+  clockMs: number,
+  platform?: 'ios' | 'android'
+): Promise<ChatHost> {
   const source = await readFile(BUNDLE_FILE, 'utf8');
   const context = createContext(Object.create(null));
   // BARE-VM poverty proof, same rule as the phase 5b harness: the realm has
@@ -382,6 +383,7 @@ async function freshChatHost(path: string, clockMs: number): Promise<ChatHost> {
   let closed = false;
   await host.engine.initialize({
     facilities: {
+      ...(platform ? { platform, files: nativeBytes().facility } : {}),
       crypto: cryptoFacility,
       sqlite: binding,
       clock: { now: () => clockMs },
@@ -467,7 +469,10 @@ async function kickUntil(
 }
 
 /** Provider + model + default preference through the REAL catalog service. */
-async function configureModel(host: TrustedEngineHost): Promise<void> {
+async function configureModel(
+  host: TrustedEngineHost,
+  protocol?: 'anthropic.messages'
+): Promise<void> {
   const provider = await ok(host, 'model.provider.save', {
     providerKey: 'zai',
     name: 'Test Provider',
@@ -476,6 +481,7 @@ async function configureModel(host: TrustedEngineHost): Promise<void> {
   });
   await ok(host, 'model.model.save', {
     providerId: (provider['data'] as Record<string, unknown>)['id'],
+    ...(protocol ? { protocol } : {}),
     modelId: MODEL_ID,
     displayName: 'GLM Test'
   });
@@ -529,6 +535,459 @@ const settledPayloads = (poll: PollResult): Record<string, unknown>[] =>
 // -- the scenarios --------------------------------------------------------------
 
 describe('trusted chat execution slice (phase 5d full vertical)', () => {
+  it('preserves Anthropic text across split bytes, previews, history and the next request', async () => {
+    await withFile(async (path) => {
+      const engine = await freshChatHost(path, Date.now(), 'ios');
+      const { host, http } = engine;
+      try {
+        await ok(host, 'owner.bootstrap', null);
+        await configureModel(host, 'anthropic.messages');
+        const text = '演示文稿📊，本页展示季度增长情况。'.repeat(6);
+        const thinking = '检查大纲与页码';
+        const submit = async (question: string, answer: string, sessionId?: string) => {
+          const body = Buffer.from(
+            [
+              {
+                type: 'content_block_start',
+                index: 0,
+                content_block: { type: 'thinking', thinking: '' }
+              },
+              {
+                type: 'content_block_delta',
+                index: 0,
+                delta: { type: 'thinking_delta', thinking }
+              },
+              { type: 'content_block_stop', index: 0 },
+              { type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } },
+              {
+                type: 'content_block_delta',
+                index: 1,
+                delta: { type: 'text_delta', text: answer }
+              },
+              { type: 'content_block_stop', index: 1 },
+              { type: 'message_delta', delta: { stop_reason: 'end_turn' } },
+              { type: 'message_stop' }
+            ]
+              .map(sseData)
+              .join('')
+          );
+          const cuts = [
+            0,
+            body.indexOf(thinking) + 1,
+            body.indexOf(answer) + 2,
+            body.indexOf('📊') + 2,
+            body.length
+          ];
+          const chunks = cuts.slice(1).map((end, i) => body.subarray(cuts[i], end));
+          http.enqueue({ kind: 'status', status: 404 }); // No model metadata on this route.
+          http.enqueue({ kind: 'sse', mode: 'auto', chunks });
+          const { submissionToken } = await ok(host, 'session.draft.create', null);
+          const input = { ...(sessionId ? { sessionId } : {}), kind: 'advance', text: question };
+          const sent = await ok(host, 'session.input.submit', { submissionToken, ...input });
+          const id = String(sent.sessionId);
+          await waitFor(
+            async () => settledPayloads(await pollEvents(host, id)).length === (sessionId ? 2 : 1),
+            'Messages response'
+          );
+          expect(http.opened.at(-1)?.url).toBe(PROVIDER_BASE_URL + '/messages');
+          return id;
+        };
+        const sessionId = await submit('请写一份中文演示大纲。', text);
+        expect(textPreviews(await pollEvents(host, sessionId)).join('')).toBe(text);
+        for (const operation of ['session.history', 'session.items']) {
+          const result = await ok(host, operation, { sessionId });
+          expect(result.items).toContainEqual(
+            expect.objectContaining({
+              kind: 'agent_message',
+              payload: expect.objectContaining({ text, reasoningSummary: thinking })
+            })
+          );
+        }
+        await submit('请继续。', '第二页📊', sessionId);
+        const messages = JSON.parse(http.opened.at(-1)!.body!).messages;
+        expect(messages).toContainEqual({ role: 'assistant', content: [{ type: 'text', text }] });
+        expect(JSON.stringify(messages)).not.toContain(thinking);
+      } finally {
+        await engine.close();
+      }
+    });
+  }, 30_000);
+
+  async function createPresentation(
+    { host, http, binding }: ChatHost,
+    approvalMode: 'on_demand' | 'on_risk',
+    review: boolean
+  ) {
+    const sent = http.opened.length;
+    const revisions = () =>
+      binding.execute('SELECT document_id FROM document_revisions', []).rows.length;
+    const before = revisions();
+    const create = { operation: 'create', arguments: { title: '周报', format: 'pptx' } };
+    for (const [id, name, args] of [
+      ['load', 'tools_load', { names: ['office.use'] }],
+      ['check', 'office_use', { operation: 'capabilities', arguments: { format: 'pptx' } }],
+      ['create', 'office_use', create]
+    ] as const) {
+      const fn = { name, arguments: JSON.stringify(args) };
+      const delta = { tool_calls: [{ index: 0, id, type: 'function', function: fn }] };
+      http.enqueue({
+        kind: 'sse',
+        mode: 'auto',
+        chunks: [
+          sseData({ choices: [{ index: 0, delta }] }),
+          sseData({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }) +
+            'data: [DONE]\n\n'
+        ]
+      });
+    }
+    if (approvalMode === 'on_risk' && review) {
+      http.enqueue({
+        kind: 'sse',
+        mode: 'auto',
+        chunks: [deltaChunk('{"choice":"ask","reason":"确认创建文档"}'), finishChunk()]
+      });
+    }
+    http.enqueue({ kind: 'sse', mode: 'auto', chunks: [deltaChunk('完成'), finishChunk()] });
+
+    const { submissionToken } = await ok(host, 'session.draft.create', null);
+    const { sessionId } = await ok(host, 'session.input.submit', {
+      submissionToken,
+      kind: 'advance',
+      text: '请创建一份名为周报的 PPTX 演示文稿。',
+      executionOptions: { taskMode: 'execute', approvalMode }
+    });
+    const run = () =>
+      binding.execute('SELECT id, status FROM agent_runs WHERE session_id=?', [String(sessionId)])
+        .rows[0];
+    const pending = await vi.waitUntil(
+      async () => {
+        const runId = run()?.id;
+        if (!runId) return;
+        const { approvals } = await ok(host, 'run.approvals', { runId });
+        return (approvals as Record<string, unknown>[]).find((row) => row.status === 'pending');
+      },
+      { timeout: 15_000 }
+    );
+    expect(pending).toMatchObject({ capabilityId: 'office.use', arguments: create });
+    expect(http.opened.length - sent).toBe(review ? 4 : 3);
+    expect(revisions()).toBe(before);
+    const receipt = (id: string) => {
+      const tool = http.opened
+        .slice(sent)
+        .flatMap((request) => JSON.parse(request.body!).messages)
+        .find((message: { tool_call_id?: string }) => message.tool_call_id === id);
+      return JSON.parse(nativeToolResultJson(tool.content));
+    };
+    expect(receipt('check')).toMatchObject({ format: 'pptx', creatable: true });
+    const { callId, requestDigest } = pending;
+    expect(
+      await ok(host, 'run.approval.decide', {
+        runId: run()!.id,
+        callId,
+        requestDigest,
+        decision: 'approved'
+      })
+    ).not.toMatchObject({ ok: false });
+    await waitFor(() => run()?.status === 'succeeded', 'PPTX creation');
+    const { documentId } = receipt('create');
+    expect(
+      await ok(host, 'office.read', { operation: 'inspect', input: { documentId } })
+    ).toMatchObject({ documentId, format: 'pptx', version: 1 });
+  }
+  it.each(['ios', 'android'] as const)(
+    'resumes before first login and creates a PPTX through the authorized office.use Session tool on %s',
+    async (platform) => {
+      await withFile(async (path) => {
+        const engine = await freshChatHost(path, Date.now(), platform);
+        try {
+          await engine.host.engine.suspend();
+          await engine.host.engine.resume();
+          expect(await ok(engine.host, 'owner.current', null)).toBeNull();
+          await ok(engine.host, 'owner.bootstrap', null);
+          await configureModel(engine.host);
+          await createPresentation(engine, 'on_demand', false);
+        } finally {
+          await engine.close();
+        }
+      });
+    },
+    30_000
+  );
+
+  it('stops and restores System One through mobile plugin controls without stopping execution', async () => {
+    await withFile(async (path) => {
+      let engine = await freshChatHost(path, Date.now(), 'android');
+      try {
+        await ok(engine.host, 'owner.bootstrap', null);
+        await configureModel(engine.host);
+        await createPresentation(engine, 'on_risk', true);
+        const entry = 'plugin.installations.list';
+        const rows = (await receiveMobileTransferredResult(await ok(engine.host, entry, null), {
+          expectedEntry: entry,
+          read: (payload) => ok(engine.host, 'result.read', payload),
+          release: (payload) => ok(engine.host, 'result.release', payload)
+        })) as {
+          installation: { id: string; controlVersion: number };
+          revision: { packageKey: string };
+        }[];
+        const plugin = rows.find(
+          (row) => row.revision.packageKey === '@keeco/plugins/system-one'
+        )!.installation;
+        const stopped = await ok(engine.host, 'plugin.installations.control', {
+          id: plugin.id,
+          action: 'disable',
+          expectedControlVersion: plugin.controlVersion
+        });
+        await createPresentation(engine, 'on_risk', false);
+        await engine.close();
+        engine = await freshChatHost(path, Date.now(), 'android');
+        await ok(engine.host, 'owner.bootstrap', null);
+        await createPresentation(engine, 'on_risk', false);
+        await ok(engine.host, 'plugin.installations.control', {
+          id: plugin.id,
+          action: 'enable',
+          expectedControlVersion: stopped.controlVersion
+        });
+        await createPresentation(engine, 'on_risk', true);
+      } finally {
+        await engine.close();
+      }
+    });
+  }, 60_000);
+
+  it('keeps plain discussion reviews distinct from explicitly structured submissions', async () => {
+    await withFile(async (path) => {
+      const engine = await freshChatHost(path, Date.now());
+      try {
+        const { host } = engine;
+        await ok(host, 'owner.bootstrap', null);
+        const { sessionId } = await ok(host, 'session.create', { title: '核对发言' });
+        const { submissionToken } = await ok(host, 'session.draft.create', null);
+        const review = {
+          sessionId,
+          submissionToken,
+          kind: 'advance',
+          agentId: 'reviewer',
+          text: '请核对',
+          discussionReference: { kind: 'review', inputId: '0199f0b6-0000-7000-8000-000000000000' },
+          discussionPolicyRevision: 0,
+          executionOptions: { taskMode: 'ask', approvalMode: 'on_demand' }
+        };
+        expect(
+          await ok(host, 'session.input.submit', { ...review, content: { text: review.text } })
+        ).toMatchObject({
+          ok: false,
+          status: 422,
+          code: 'invalid_discussion_review'
+        });
+        expect(await ok(host, 'session.input.submit', review)).toMatchObject({
+          ok: false,
+          status: 409,
+          code: 'discussion_reference_changed'
+        });
+        expect(engine.http.opened).toHaveLength(0);
+      } finally {
+        await engine.close();
+      }
+    });
+  });
+
+  it('preserves an ask turn and recovers its draft with the current session fences', async () => {
+    await withFile(async (path) => {
+      const engine = await freshChatHost(path, Date.now());
+      const { host } = engine;
+      try {
+        await ok(host, 'owner.bootstrap', null);
+        await configureModel(host);
+        engine.http.enqueue({
+          kind: 'sse',
+          mode: 'auto',
+          chunks: [deltaChunk(PIECE_1), finishChunk()]
+        });
+        const { submissionToken } = await ok(host, 'session.draft.create', null);
+        const input = {
+          kind: 'advance',
+          text: '会议摘要是什么？',
+          executionOptions: { taskMode: 'ask', approvalMode: 'on_demand' }
+        };
+        const submitted = await ok(host, 'session.input.submit', { ...input, submissionToken });
+        expect(submitted.ok).toBe(true);
+        const sessionId = String(submitted.sessionId);
+        await kickUntil(
+          host,
+          String(submissionToken),
+          input,
+          async () => settledPayloads(await pollEvents(host, sessionId)).length > 0,
+          'ask settlement'
+        );
+        const detail = await ok(host, 'session.detail', { sessionId });
+        expect(detail.session).toMatchObject({ lastTaskMode: 'ask' });
+        expect(await ok(host, 'session.planReview', { sessionId })).toEqual({ plan: null });
+        const session = detail.session as Record<string, unknown>;
+        const command = {
+          sessionId,
+          inputSeq: 1,
+          expectedRevision: session.revision,
+          expectedControlRevision: session.controlRevision,
+          expectedPolicyRevision: session.policyRevision,
+          expectedEventHead: detail.eventHead
+        };
+        expect(
+          await ok(host, 'session.recover', { ...command, expectedEventHead: 0 })
+        ).toMatchObject({ ok: false, status: 409 });
+        const recovery = await ok(host, 'session.recover', command);
+        expect(recovery).toMatchObject({
+          id: expect.any(String),
+          inputSeq: 1,
+          draft: { text: input.text, attachmentVersionIds: [], runtimeMode: null }
+        });
+        expect((await ok(host, 'session.detail', { sessionId })).session).toMatchObject({
+          recovery
+        });
+      } finally {
+        await engine.close();
+      }
+    });
+  }, 45_000);
+
+  it('routes plan to a reviewable proposal, then admits only the current reference for execution', async () => {
+    await withFile(async (path) => {
+      const engine = await freshChatHost(path, Date.now());
+      const { host } = engine;
+      try {
+        await ok(host, 'owner.bootstrap', null);
+        await configureModel(host);
+        engine.http.enqueue({
+          kind: 'sse',
+          mode: 'auto',
+          chunks: [deltaChunk(PIECE_1), finishChunk()]
+        });
+        const { submissionToken } = await ok(host, 'session.draft.create', null);
+        const input = { kind: 'advance', text: '/plan 梳理会议流程' };
+        const submitted = await ok(host, 'session.input.submit', { ...input, submissionToken });
+        expect(submitted.ok).toBe(true);
+        const sessionId = String(submitted.sessionId);
+        await kickUntil(
+          host,
+          String(submissionToken),
+          input,
+          async () => settledPayloads(await pollEvents(host, sessionId)).length > 0,
+          'plan settlement'
+        );
+        const review = await ok(host, 'session.planReview', { sessionId });
+        expect(review.plan).toMatchObject({ objective: '梳理会议流程', markdown: PIECE_1 });
+        sessionContextStatisticsSchema.parse(
+          await ok(host, 'session.contextStatistics', { sessionId })
+        );
+        const { reference } = review.plan as { reference: Record<string, unknown> };
+        const execute = {
+          sessionId,
+          submissionToken: (await ok(host, 'session.draft.create', null)).submissionToken,
+          kind: 'advance',
+          text: '按方案执行',
+          executionOptions: { taskMode: 'execute', approvalMode: 'on_demand' }
+        };
+        expect(
+          await ok(host, 'session.input.submit', {
+            ...execute,
+            reviewedPlan: { ...reference, digest: '0'.repeat(64) }
+          })
+        ).toMatchObject({ ok: false, status: 409 });
+        engine.http.enqueue({ kind: 'hold', firstChunk: deltaChunk(PIECE_1) });
+        expect(
+          await ok(host, 'session.input.submit', { ...execute, reviewedPlan: reference })
+        ).toMatchObject({ ok: true, sessionId });
+        await waitFor(() => engine.http.opened.length === 2, 'reviewed execution');
+        const detail = await ok(host, 'session.detail', { sessionId });
+        expect(detail.session).toMatchObject({ lastTaskMode: 'execute' });
+        const { runId } = detail.liveRun as { runId: string };
+        const mode = await ok(host, 'run.approval.mode.get', { runId });
+        expect(mode).toMatchObject({ mode: 'on_demand', revision: expect.any(Number) });
+        const change = { runId, mode: 'always_ask', expectedRevision: mode.revision };
+        expect(await ok(host, 'run.approval.mode.set', change)).toMatchObject({
+          mode: 'always_ask',
+          revision: Number(mode.revision) + 1
+        });
+        expect(
+          await ok(host, 'run.approval.mode.set', { ...change, mode: 'on_demand' })
+        ).toMatchObject({ ok: false, status: 409 });
+      } finally {
+        await engine.close();
+      }
+    });
+  }, 60_000);
+  it('starts one authorized goal from the composer and controls it through the same owner', async () => {
+    await withFile(async (path) => {
+      const engine = await freshChatHost(path, Date.now());
+      const { host } = engine;
+      try {
+        await ok(host, 'owner.bootstrap', null);
+        await configureModel(host);
+        const catalog = await ok(host, 'session.commands', null);
+        expect(catalog.commands).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ command: '/goal' }),
+            expect.objectContaining({ command: '/plan' })
+          ])
+        );
+        engine.http.enqueue({ kind: 'hold', firstChunk: deltaChunk(PIECE_1) });
+        const { submissionToken } = await ok(host, 'session.draft.create', null);
+        const input = {
+          submissionToken,
+          kind: 'advance',
+          text: '/goal 检查会议进度',
+          executionOptions: { taskMode: 'execute', approvalMode: 'always_ask' }
+        };
+        const submitted = await ok(host, 'session.input.submit', input);
+        expect(submitted).toMatchObject({ ok: true, goalId: expect.any(String) });
+        const { sessionId, goalId } = submitted;
+        expect(await ok(host, 'session.input.submit', input)).toMatchObject({
+          sessionId,
+          goalId,
+          replayed: true
+        });
+        await waitFor(() => engine.http.opened.length === 1, 'goal continuation');
+        const { goals } = await ok(host, 'session.goals.list', { sessionId });
+        expect(goals).toEqual([
+          expect.objectContaining({ id: goalId, objective: '检查会议进度', status: 'active' })
+        ]);
+        const [goal] = goals as { revision: number; authorization: unknown }[];
+        expect(goal!.authorization).not.toHaveProperty('localOwnerAuthentication');
+        const pause = { sessionId, goalId, status: 'paused', expectedRevision: goal!.revision };
+        expect(await ok(host, 'session.goals.control', pause)).toMatchObject({
+          goal: { id: goalId, status: 'paused' }
+        });
+        expect(
+          await ok(host, 'session.goals.control', { ...pause, status: 'active' })
+        ).toMatchObject({ ok: false, status: 409, code: 'goal_revision_conflict' });
+        const { draftId, submissionToken: creationToken } = await ok(
+          host,
+          'session.draft.create',
+          null
+        );
+        const create = {
+          sessionId,
+          draftId,
+          creationToken,
+          objective: '跟进会议',
+          nextWake: new Date(Date.now() + 60_000).toISOString()
+        };
+        expect(
+          await ok(host, 'session.goals.create', { ...create, actor: 'forged' })
+        ).toMatchObject({ ok: false, status: 400 });
+        expect(await ok(host, 'session.goals.create', create)).toMatchObject({
+          goal: { id: draftId }
+        });
+        expect(await ok(host, 'session.goals.create', create)).toMatchObject({
+          goal: { id: draftId }
+        });
+        expect((await ok(host, 'session.goals.list', { sessionId })).goals).toHaveLength(2);
+      } finally {
+        await engine.close();
+      }
+    });
+  }, 45_000);
+
   it('streams a real conversation end to end and recovers it after restart', async () => {
     await withFile(async (path) => {
       const engine = await freshChatHost(path, Date.now());
@@ -561,6 +1020,13 @@ describe('trusted chat execution slice (phase 5d full vertical)', () => {
         const draft = await ok(engine.host, 'session.draft.create', null);
         const submissionToken = String(draft['submissionToken']);
         const payload = { kind: 'advance' as const, text: USER_TEXT };
+        let receiptAtDispatch: unknown;
+        const execute = engine.binding.execute.bind(engine.binding);
+        const observe = vi.spyOn(engine.binding, 'execute').mockImplementation((sql, params) => {
+          if (sql.startsWith('INSERT INTO agent_runs'))
+            receiptAtDispatch = engine.host.settlements().at(-1);
+          return execute(sql, params);
+        });
         const submitted = (await ok(engine.host, 'session.input.submit', {
           submissionToken,
           ...payload
@@ -572,6 +1038,11 @@ describe('trusted chat execution slice (phase 5d full vertical)', () => {
         // The transport request: one https POST over the OPENED sealed
         // credential, streaming, to the provider's chat-completions route.
         await waitFor(() => engine.http.opened.length === 1, 'the model https request');
+        observe.mockRestore();
+        expect(receiptAtDispatch).toMatchObject({ ok: true, result: { sessionId, inputId } });
+        expect(
+          await ok(engine.host, 'session.submission.status', { token: submissionToken })
+        ).toMatchObject({ status: 'accepted', sessionId, inputId });
         const owner = engine.binding.execute(
           'SELECT owner_id,device_id,device_name FROM host_owners WHERE singleton=1',
           []
@@ -586,6 +1057,8 @@ describe('trusted chat execution slice (phase 5d full vertical)', () => {
         );
         expect(boundTools).toEqual(
           expect.arrayContaining([
+            'agent.plan',
+            'agent.finish',
             'meeting.transcript.read',
             'meeting.transcript.wait',
             'meeting.notes.update'
@@ -676,6 +1149,21 @@ describe('trusted chat execution slice (phase 5d full vertical)', () => {
         ).toBe(true);
         const timeline = await ok(engine.host, 'session.items', { sessionId });
         expect(JSON.stringify(timeline['items'])).toContain(ANSWER);
+        const round = await ok(engine.host, 'session.items', {
+          sessionId,
+          conversation: true,
+          roundBoundary: true,
+          before: Number.MAX_SAFE_INTEGER,
+          limit: 1
+        });
+        expect(round['items']).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ kind: 'user_message' }),
+            expect.objectContaining({ kind: 'agent_message' })
+          ])
+        );
+        expect(round['conversationEvents']).toEqual(expect.any(Array));
+        expect(round['truncated']).toBe(false);
 
         // Lost-ack idempotency: the SAME token replays the SAME input.
         const replay = (await ok(engine.host, 'session.input.submit', {
@@ -1500,58 +1988,6 @@ describe('shared Harness mobile controls', () => {
       }
     });
   });
-  it('retires completion/recovery preferences and finishes without creating a loop decision', async () => {
-    await withFile(async (path) => {
-      let engine = await freshChatHost(path, Date.now());
-      let sessionId = '';
-      try {
-        await ok(engine.host, 'owner.bootstrap', null);
-        await configureModel(engine.host);
-        expect(
-          await raw(engine.host, 'decision.account.preferences.set', {
-            completion: 'human',
-            recovery: 'automatic',
-            revision: 0
-          })
-        ).toMatchObject({ ok: false });
-        engine.http.enqueue({
-          kind: 'sse',
-          mode: 'auto',
-          chunks: [deltaChunk('Protocol completion without loop review.'), finishChunk()]
-        });
-        const draft = await ok(engine.host, 'session.draft.create', null);
-        const submitted = await ok(engine.host, 'session.input.submit', {
-          submissionToken: draft['submissionToken'],
-          kind: 'advance',
-          text: 'Complete this ordinary response.'
-        });
-        sessionId = String(submitted['sessionId']);
-        await waitFor(
-          async () =>
-            settledPayloads(await pollEvents(engine.host, sessionId)).some(
-              (row) => row['status'] === 'succeeded'
-            ),
-          'ordinary completion settlement'
-        );
-        const page = await pollEvents(engine.host, sessionId);
-        expect(page.events.some((event) => event['type'] === 'decision.requested')).toBe(false);
-        const completed = await ok(engine.host, 'decision.list', { sessionId });
-        expect(completed['items']).toEqual([]);
-        expect(completed['automatic']).toEqual([]);
-        expect(engine.http.opened).toHaveLength(1);
-        await engine.close();
-        engine = await freshChatHost(path, Date.now());
-        await ok(engine.host, 'owner.bootstrap', null);
-        const restored = await ok(engine.host, 'decision.list', { sessionId });
-        expect(restored['items']).toEqual([]);
-        expect(restored['automatic']).toEqual([]);
-        expect(engine.http.opened).toHaveLength(0);
-      } finally {
-        await engine.close();
-      }
-    });
-  }, 60_000);
-
   it('keeps concurrent sessions isolated when one is canceled and late output arrives', async () => {
     await withFile(async (path) => {
       const engine = await freshChatHost(path, Date.now());

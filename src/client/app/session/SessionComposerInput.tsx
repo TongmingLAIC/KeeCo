@@ -1,5 +1,8 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { AgentInputComposer, type AgentInputComposerProps } from '@keeco/components/advanced';
+import {
+  AgentInputComposer,
+  type AgentInputComposerProps
+} from '@keeco/components/advanced/AgentInputComposer';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
 
 function splitCommand(value: string, commands: AgentInputComposerProps['commands']) {
@@ -14,7 +17,11 @@ function splitCommand(value: string, commands: AgentInputComposerProps['commands
 
 /** Shared input surface for persisted sessions and transient authoring conversations. */
 export default function SessionComposerInput(
-  props: AgentInputComposerProps & { remote?: boolean; remoteAttachments?: boolean }
+  props: AgentInputComposerProps & {
+    remote?: boolean;
+    remoteAttachments?: boolean;
+    remoteOptions?: Partial<AgentInputComposerProps> | undefined;
+  }
 ) {
   useInterfaceLanguage();
   // Persist and submit the canonical wire value. Only its presentation is split,
@@ -25,9 +32,24 @@ export default function SessionComposerInput(
         permissionStatus: 'remote',
         commands: [],
         capabilities: [],
-        extensionActions: props.remoteAttachments ? props.extensionActions : [],
+        extensionActions: [],
+        slotActions: [],
+        onConfigureActions: undefined,
         agents: [],
         models: [],
+        modelProviders: [],
+        onModelsConfigure: undefined,
+        onModelsReload: undefined,
+        onModelProviderSelect: undefined,
+        onModelProvidersReload: undefined,
+        modelProvidersError: undefined,
+        automaticModelMode: undefined,
+        modelParameters: undefined,
+        onModelParameterChange: undefined,
+        onThinkingChange: undefined,
+        onSpeedChange: undefined,
+        modelsLoading: false,
+        modelExpired: false,
         pluginControl: undefined,
         runtimeModes: undefined,
         selectedParticipants: [],
@@ -41,6 +63,7 @@ export default function SessionComposerInput(
         modelsError: undefined,
         compact: undefined,
         taskMode: undefined,
+        ...props.remoteOptions,
         placeholder: props.inputDisabled ? props.placeholder : interfaceCopy('输入消息…')
       }
     : {};
@@ -75,14 +98,14 @@ export default function SessionComposerInput(
         props.remote
           ? {
               suggestions: false,
-              extensions: Boolean(props.remoteAttachments),
+              extensions: Boolean(props.remoteAttachments || props.remoteOptions?.taskMode),
               runtimeModes: false,
               files: Boolean(props.remoteAttachments),
               agents: false,
               quickCommands: false,
               permission: true,
-              model: false,
-              pluginActions: false,
+              model: Boolean(props.remoteOptions?.taskMode),
+              pluginActions: !props.inputDisabled,
               submit: true
             }
           : { ...props.features, quickCommands: false }

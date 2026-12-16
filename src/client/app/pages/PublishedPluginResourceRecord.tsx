@@ -1,3 +1,4 @@
+import { WorkspacePluginSwitch } from '../plugins/WorkspacePluginSwitch';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { SettingsSection } from '@keeco/components/advanced/PageSkeletons';
@@ -9,6 +10,7 @@ import { Button, ContentState, Modal } from '@keeco/components/basic';
 import { CatalogEnableSwitch } from './PluginEnableSwitch';
 import {
   canTogglePublishedResource,
+  resourceStatus,
   setPublishedResourceEnabled
 } from './publishedPluginResources';
 import type { AppStoreInstallation } from '@keeco/contracts';
@@ -152,6 +154,11 @@ export function PublishedPluginResourceRecord({
         onBack={onBack}
         actions={
           <>
+            {!management &&
+              category === 'plugins' &&
+              currentInstallations.some((row) => resourceStatus(row) === 'active') && (
+                <WorkspacePluginSwitch packageKey={pkg.packageKey} disabled={enabling} />
+              )}
             {headerInstallation && (
               <CatalogEnableSwitch
                 name={detail.item.name}

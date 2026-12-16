@@ -98,6 +98,7 @@ import {
 } from './local-data-history-source.js';
 import {
   createLocalDataModelSourceValidator,
+  createNativeDataModelSourceValidator,
   type DataModelSourcePorts
 } from './local-data-model-sources.js';
 import { dataGenerationBody, localDataGateway } from './local-data-models.js';
@@ -174,6 +175,32 @@ export function localDataArtifactRetainer(db: SqliteDatabase): ArtifactReference
       );
       return rows.rows.length > 0;
     }
+  };
+}
+
+export function createDataReaderSweep(db: SqliteDatabase) {
+  let readersReady = false;
+  const stale = `expires_at<=? OR EXISTS (
+    SELECT 1 FROM agent_runs r WHERE r.id=data_publication_readers.run_id
+      AND r.status IN ('succeeded','failed','canceled')
+  )`;
+  return async () => {
+    // The data plugin can initialize its tables after the host has started.
+    readersReady ||=
+      (
+        await db.query(
+          "SELECT 1 FROM sqlite_master WHERE type='table' AND name='data_publication_readers'"
+        )
+      ).rows.length > 0;
+    if (!readersReady) return;
+    const params = [Date.now()];
+    const due = await db.query(
+      `SELECT 1 FROM data_publication_readers WHERE ${stale} LIMIT 1`,
+      params
+    );
+    if (!due.rows.length) return;
+    // A live reader may have renewed its lease since the probe.
+    await db.transaction([{ sql: `DELETE FROM data_publication_readers WHERE ${stale}`, params }]);
   };
 }
 
@@ -1264,7 +1291,7 @@ export async function mountLocalDataChat(options: {
         )
       )
   });
-  const validateModelSources = createLocalDataModelSourceValidator(modelSourcePorts);
+  const validateModelSources = createNativeDataModelSourceValidator(modelSourcePorts);
   const validateLegacyModelSources = createLocalDataModelSourceValidator({
     ...modelSourcePorts,
     format: 'legacy',
@@ -1375,22 +1402,7 @@ export async function mountLocalDataChat(options: {
       }
     ];
   };
-  const sweep = async () => {
-    if (
-      (
-        await db.query(
-          "SELECT name FROM sqlite_master WHERE type='table' AND name='data_publication_readers'"
-        )
-      ).rows.length
-    ) {
-      await db.transaction([
-        {
-          sql: "DELETE FROM data_publication_readers WHERE expires_at<=? OR run_id IN (SELECT id FROM agent_runs WHERE status IN ('succeeded','failed','canceled'))",
-          params: [Date.now()]
-        }
-      ]);
-    }
-  };
+  const sweep = createDataReaderSweep(db);
   await sweep();
   let sweeping: Promise<void> | undefined;
   const timer = setInterval(() => {

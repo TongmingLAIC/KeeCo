@@ -3,14 +3,19 @@ kind: Model
 metadata:
   namespace: keeco
   name: cohere
-  version: 0.1.0
+  version: 0.2.0
   title: Cohere
 spec:
   credentials:
     api-key: { label: Cohere API Key, secret: true }
   endpoints:
     standard:
+      title: Cohere
       baseUrl: https://api.cohere.com/v2
+      credentialOptions: [api-key]
+    tokenizer:
+      title: Cohere Tokenization
+      baseUrl: https://api.cohere.com/v1
       credentialOptions: [api-key]
   services:
     rerank:
@@ -20,3 +25,84 @@ spec:
           protocol: cohere.rerank
           operations: { model.rerank: 1.0.0 }
           discovery: { mode: manual }
+
+    language:
+      routes:
+        cohere:
+          endpoint: standard
+          protocol: openai.chat
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: manual }
+          setup:
+            order: 31
+            suggestedModel: command-a-vision-07-2025
+            models:
+              - { id: command-a-vision-07-2025, vision: true }
+              - { id: command-a-03-2025, tools: true }
+          adapter: { module: chat.js, protocol: cohere.chat, path: /chat, stream: sse }
+    embeddings:
+      routes:
+        text:
+          endpoint: standard
+          protocol: openai.embeddings
+          operations: { model.embed: 1.0.0 }
+          discovery: { mode: manual }
+          adapter: { module: embed.js, protocol: cohere.embed, path: /embed }
+        multimodal:
+          endpoint: standard
+          protocol: multimodal.embeddings
+          operations: { model.embed: 1.0.0 }
+          discovery: { mode: manual }
+          adapter: { module: embed.js, protocol: cohere.embed, path: /embed }
+    audio:
+      routes:
+        transcribe:
+          endpoint: standard
+          protocol: openai.audio.transcriptions
+          operations: { model.audio.transcribe: 1.0.0 }
+          discovery: { mode: manual }
+
+    extension:
+      routes:
+        tokens:
+          endpoint: tokenizer
+          protocol: model.extension
+          operations: { model.text.tokenize: 1.0.0, model.text.detokenize: 1.0.0 }
+          discovery: { mode: manual }
+          adapter: { module: tokens.js, protocol: cohere.tokens, path: /tokenize }
+          operationSchemas:
+            model.text.tokenize:
+              description: 将文字转换为指定模型的词元编号。
+              input:
+                type: object
+                required: [text]
+                additionalProperties: false
+                properties:
+                  text: { type: string, minLength: 1, maxLength: 65536 }
+              output:
+                type: object
+                required: [tokens]
+                additionalProperties: false
+                properties:
+                  tokens: { type: array, items: { type: integer, minimum: 0 }, maxItems: 262144 }
+            model.text.detokenize:
+              description: 将指定模型的词元编号还原为文字。
+              path: /detokenize
+              input:
+                type: object
+                required: [tokens]
+                additionalProperties: false
+                properties:
+                  tokens:
+                    {
+                      type: array,
+                      items: { type: integer, minimum: 0 },
+                      minItems: 1,
+                      maxItems: 65536
+                    }
+              output:
+                type: object
+                required: [text]
+                additionalProperties: false
+                properties:
+                  text: { type: string, maxLength: 1048576 }

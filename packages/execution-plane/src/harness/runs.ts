@@ -1,15 +1,15 @@
 import { currentCapabilityId } from '@keeco/contracts';
+import { RetryModelSelection } from './retry-model-selection.js';
+import { sessionFinishView } from '@keeco/plugins/sessions';
+import { enableSessionContinuity } from './native-tool-bridge.js';
 import {
+  isBindingIntact,
   isOnDemandSessionTool,
-  SESSION_TOOL_USE_GUIDANCE,
+  nativeSessionInstructions,
   renderHistoryTranscript,
-  sessionContextTranscript,
-  SESSION_RESPONSE_GUIDANCE
+  sessionContextTranscript
 } from '@keeco/agent-runtime';
-import {
-  applicationDeclarationOf,
-  rememberApplicationDeclaration
-} from '../application-permission-port.js';
+import { applicationDeclarationOf } from '../application-permission-port.js';
 /**
  * The single agent loop bridge (handoff C10, B08; §27 R01/R04; §28 F02–F04).
  *
@@ -32,7 +32,7 @@ import {
  */
 
 import { confirmCommit } from './commit-confirmation.js';
-import { reviewToolExecution } from '@keeco/harness';
+import { BridgeApprovalService, type BridgeApprovals } from './bridge-approvals.js';
 import { FinalAnswerPreview } from './final-answer-preview.js';
 import { withNativeToolDispatch, type NativeChildWait } from './tool-dispatch-reference.js';
 import { resumeHostInterruptedModel } from './native-host-recovery.js';
@@ -53,8 +53,10 @@ import {
 } from './session-plugin-lifecycle.js';
 import { bindMcpTools } from './mcp-tool-selection.js';
 import { SessionPluginBindingError } from './session-plugin-error.js';
-import { nativeFinalizationRefusal, nativePlanProgressReminder } from './plan-progress.js';
-import { nativeProgressReminder, PROGRESS_REMINDER_SILENCE_MS } from './progress-reminder.js';
+import { nativeFinalizationRefusal } from './plan-progress.js';
+import { PROGRESS_REMINDER_SILENCE_MS } from './progress-reminder.js';
+import { runtimeReminders } from './runtime-notices.js';
+import { suggestedReadTools } from './lookup.js';
 import {
   contextOverflowRecovery,
   confirmedContextOverflow,
@@ -67,10 +69,11 @@ import {
   initialToolsForSession,
   hasDiscoveryFilter,
   discoverContinuedTools,
+  toolAvailabilityRefusal,
   NativeToolVisibility
 } from './tool-visibility.js';
+import { applySessionStrategies } from './session-strategies.js';
 import { boundProductSummaries, capabilityContexts } from './capability-context.js';
-import type { RunToolApprovalPolicy } from './approval.js';
 import {
   receiptUsageToRuntime,
   runtimeUsageToReceipt,
@@ -80,7 +83,6 @@ import {
 import {
   DeviceModelRequestTooLargeError,
   splitSessionPreviewText,
-  toolReviewApprovalPrefix,
   type SessionModelRetry
 } from '@keeco/contracts';
 import { sha256Hex } from '@keeco/contracts/sha256';
@@ -90,8 +92,16 @@ const isDeepStrictEqual = (left: unknown, right: unknown) =>
   requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(left, right);
 import { nativeTurnRecoveryPlan, finishRecoveredTurn } from './native-turn-recovery.js';
 import { nativeInputRecoveryPlan } from './native-model-recovery.js';
-import { nativeToolRecoveryPlan, consumeNativeToolReceipts } from './native-tool-recovery.js';
-import { nativeReferenceRevisionSource, SESSION_TRANSCRIPT_SECTION_PREFIX } from './context.js';
+import {
+  nativeToolRecoveryPlan,
+  consumeNativeToolReceipts,
+  isNativeAvailabilityRefusal
+} from './native-tool-recovery.js';
+import {
+  nativeReferenceInstructions,
+  nativeReferenceRevisionSource,
+  SESSION_TRANSCRIPT_SECTION_PREFIX
+} from './context.js';
 import { sessionModelMessageItemId } from '../session-messages.js';
 import {
   canIssueRoutineLookup,
@@ -101,8 +111,6 @@ import {
   modelFacingToolSchema,
   ReferenceMaterialChangedError
 } from '@keeco/agent-runtime';
-import { automationCreatorTools } from '@keeco/automation/creator';
-import { validateJsonSchemaValue } from '@keeco/harness/runtime/tools';
 import type { Context } from '@keeco/cordis';
 import type { Agent, AgentHandle, AgentOptions, AgentRegistry } from '@keeco/harness/runtime/agent';
 import {
@@ -115,8 +123,7 @@ import {
   type SessionStore
 } from '@keeco/harness/runtime/session';
 import type {
-  ApprovalOutcome,
-  ApprovalService,
+  ToolDefinition,
   ToolExecutionResult,
   ToolRuntime,
   ToolRunContext
@@ -131,6 +138,7 @@ import type {
 import { createUserMessage, ToolCallId } from '@keeco/harness/runtime/types';
 import {
   requestSourceOf,
+  setModelResponseRoute,
   isAgentLoopRequest,
   preparedInputEntryProtocol,
   LlmDispatchBlockedError,
@@ -139,8 +147,12 @@ import {
   adapterFailureCause,
   lastAssistantStreamChunk
 } from '@keeco/harness/runtime/models';
-import type { HarnessGeneration, RunToolApprovalPort } from '@keeco/harness';
-import { resumeHumanLoopDecision, discardLegacyOutputContinuations } from '@keeco/harness';
+import type { HarnessGeneration } from '@keeco/harness';
+import {
+  discardLegacyOutputContinuations,
+  readSessionDecisions,
+  TOOL_EXECUTION_DECISION
+} from '@keeco/harness';
 import type {
   AcceptRunInputResult,
   CallCorrelationRecord,
@@ -166,7 +178,27 @@ import {
   type ModelDispatchInput
 } from '@keeco/harness';
 
+export { BridgeApprovalService, type BridgeApprovals };
+
 const sealedModelInputs = new WeakMap<GenerateOptions, ModelDispatchInput>();
+type TimingSink = import('@keeco/contracts').MonitorTimingSink;
+const modelTimings = new WeakMap<GenerateOptions, { runId: string; timing: TimingSink }>();
+
+export function publishNativeTiming(
+  options: GenerateOptions,
+  phase: 'retry' | 'context' | 'routing' | 'planning' | 'memory',
+  startedAt: number,
+  detail?: { errorCode?: string; strategyVersion?: string }
+) {
+  const target = modelTimings.get(requestSourceOf(options));
+  target?.timing({
+    runId: target.runId,
+    phase,
+    startedAt,
+    elapsedMs: Date.now() - startedAt,
+    ...detail
+  });
+}
 const modelEntryGates = new WeakMap<GenerateOptions, () => Promise<void>>();
 const modelContextPublishers = new WeakMap<
   GenerateOptions,
@@ -180,10 +212,13 @@ export function publishNativeModelContext(
 ): void {
   modelContextPublishers.get(requestSourceOf(options))?.(request);
 }
-const modelRetryPublishers = new WeakMap<
-  GenerateOptions,
-  (progress: SessionModelRetry | null) => void
->();
+interface NativeModelRetry {
+  publish(progress: SessionModelRetry | null): void;
+  selection?: RetryModelSelection;
+  attemptId: string;
+  recordRoute(route: NonNullable<StreamResult['retryRoute']>): void;
+}
+const modelRetries = new WeakMap<GenerateOptions, NativeModelRetry>();
 interface NativeInputContinuation {
   runId: string;
   callId: string;
@@ -199,14 +234,11 @@ export async function enterNativeModelInput(options: GenerateOptions): Promise<v
   await modelEntryGates.get(requestSourceOf(options))?.();
 }
 
-export function publishNativeModelRetry(
-  options: GenerateOptions,
-  progress: SessionModelRetry | null
-): void {
-  modelRetryPublishers.get(requestSourceOf(options))?.(progress);
+export function nativeModelRetry(options: GenerateOptions): NativeModelRetry | undefined {
+  return modelRetries.get(requestSourceOf(options));
 }
 
-function modelInputOf(options: GenerateOptions): ModelDispatchInput {
+function modelInputOf(options: GenerateOptions, previous?: ModelDispatchInput): ModelDispatchInput {
   // Persist only the declared input contract, never arbitrary middleware
   // extensions, credentials, functions or process-local cancellation objects.
   return sealModelDispatchInput(
@@ -229,7 +261,8 @@ function modelInputOf(options: GenerateOptions): ModelDispatchInput {
       options.requestBoundary
         ? { boundary: options.requestBoundary }
         : {})
-    })
+    }),
+    previous?.request
   );
 }
 
@@ -238,8 +271,14 @@ export function assertNativeModelInput(options: GenerateOptions, required = fals
   const source = requestSourceOf(options);
   const saved = sealedModelInputs.get(source);
   if (required && !saved) throw new Error('native_model_dispatch_input_required');
-  if (saved && !sameModelDispatchInput(saved, modelInputOf(source)))
+  if (saved && !sameModelDispatchInput(saved, modelInputOf(source, saved)))
     throw new Error('native_model_input_changed_after_seal');
+}
+
+export function needsSessionPlugins(
+  binding: import('@keeco/agent-runtime').ExecutionBinding
+): boolean {
+  return !!binding.pluginComposition?.length || binding.tools.some((tool) => tool.cordis);
 }
 
 /** Start input for one bridged agent run. */
@@ -321,6 +360,10 @@ export interface BridgedAgentRun {
   >;
   /** Revoke this holder's execution/input admission immediately; retain its fence to drain receipts. */
   cancel(): void;
+  retryModel?(
+    attemptId: string,
+    binding: NonNullable<AgentRunStartInput['executionBinding']>
+  ): boolean;
   /** Stop the loop, drain it, unregister, release the writer (C10.13). */
   dispose(): Promise<void>;
   /** Resolves when the whole agent reaches quiescence. */
@@ -428,6 +471,8 @@ export class MissingSessionPersistenceError extends Error {
  * dispatch, input delivery, and durable write from this holder refuses.
  */
 interface LiveHold {
+  readonly retrySelection?: RetryModelSelection;
+  readonly confirmedInputs: Set<string>;
   /** Ephemeral display attribution, separate from sealed execution/adoption evidence. */
   contextAttribution?: NativeContextAttribution;
   readonly waitForChild?: NativeChildWait;
@@ -464,6 +509,30 @@ interface LiveHold {
 
 const MAX_LATE_WRITES = 50;
 class InputReconciliationError extends Error {}
+
+// A crash can leave a durable wait without its turn/end. Never replay it as fresh input.
+function hasUnsupportedWait(agent: Agent, events: readonly SessionEvent[]): boolean {
+  const boundary = events.findLast(
+    (event) =>
+      event.type === 'turn/end' || event.type === 'turn/start' || event.type === 'decision/settled'
+  );
+  return (
+    (boundary?.type === 'decision/settled' && boundary.data.outcome !== 'completed') ||
+    (boundary?.type === 'turn/end' && boundary.data.reason.kind === 'waiting-decision') ||
+    (boundary?.type === 'turn/start' &&
+      readSessionDecisions(agent.ctx, agent.session).some(
+        (record) =>
+          record.request.turn === boundary.data.turn &&
+          record.request.point !== TOOL_EXECUTION_DECISION &&
+          record.providerKind === 'human' &&
+          record.binding.policy.mode === 'enforce' &&
+          !record.applied
+      )) ||
+    [...agent.inbox.nextStep, ...agent.inbox.nextTurn].some(
+      (message) => message.source.kind === 'decision'
+    )
+  );
+}
 
 /**
  * Stored-log limits no later holder reads past: the stored bytes are the same
@@ -503,6 +572,14 @@ function unrecoverableStartReason(cause: unknown): string | undefined {
   return undefined;
 }
 
+async function confirmProcessedInput(ledger: RunLedgerPort, hold: LiveHold, inputId: string) {
+  if (hold.confirmedInputs.has(inputId)) return;
+  const { runId, runtimeSessionId, writerFence } = hold.ownership;
+  // A false result can also mean the durable log has no completion yet. Leave it retryable.
+  if (await ledger.acknowledgeInputProcessed({ runId, runtimeSessionId, inputId, writerFence }))
+    hold.confirmedInputs.add(inputId);
+}
+
 function quarantineUnconfirmedCommit(hold: LiveHold, agent: Agent, cause: unknown): void {
   const failure = new Error('durable_commit_unconfirmed', { cause });
   agent.session.blockWrites(failure);
@@ -514,14 +591,6 @@ function quarantineUnconfirmedCommit(hold: LiveHold, agent: Agent, cause: unknow
 /** Bounded `session-seq-stale` retries for one input acceptance (P06). */
 const MAX_ACCEPT_ATTEMPTS = 3;
 
-/**
- * P11/V94 (审批继续) wiring for the bridge's `ask` decisions: the durable
- * approvals port plus the per-ask deadline. When present, the bridge mounts a
- * {@link BridgeApprovalService} as the generation's `approval` service, so
- * ToolRuntime's `ask` gate persists one ledger row per ask and replays
- * crash-window human decisions instead of degrading to denial. Absent wiring
- * keeps the historical degrade-to-deny (the seam is optional by design).
- */
 /** Host preparation can wait for a durable interaction before dispatch intent.
  * It grants no tool permission; the normal approval gate still runs afterwards.
  * The receiver must validate the original writer reference in its database before
@@ -538,18 +607,14 @@ export interface BridgeToolPreparation {
   }): Promise<Exclude<import('@keeco/harness/runtime/tools').PreToolDecision, { kind: 'ask' }>>;
 }
 
-export interface BridgeApprovals {
-  readonly port: RunToolApprovalPort;
-  readonly policy?: RunToolApprovalPolicy;
-  /**
-   * The durable approval upper bound for one ask (default 10 minutes): the
-   * row's expires_at, evaluated against the database clock — it survives
-   * holder restarts, unlike any in-process timer.
-   */
-  readonly timeoutMs?: number;
+async function hasCorrelation(ledger: RunLedgerPort, runId: string, callId: string) {
+  if (ledger.hasCorrelation) return ledger.hasCorrelation(runId, callId);
+  return (await ledger.loadCorrelations(runId, [callId])).some((call) => call.callId === callId);
 }
 
-const DEFAULT_APPROVAL_TIMEOUT_MS = 10 * 60_000;
+function progressCorrelations(ledger: RunLedgerPort, runId: string) {
+  return ledger.loadProgressCorrelations?.(runId) ?? ledger.loadCorrelations(runId);
+}
 
 /**
  * Bridge for one generation. Constructed per active generation; the worker
@@ -584,22 +649,24 @@ export class AgentRunBridge {
     ) =>
       | readonly import('@keeco/cordis').Plugin[]
       | Promise<readonly import('@keeco/cordis').Plugin[]>,
-    private readonly decisionSetup?: (agent: Agent, runId: string) => Promise<void>,
     preparation?: BridgeToolPreparation,
     committedModel?: ModelReceiptProjector,
-    private readonly pluginLifecycle?: SessionPluginLifecycleSource
+    private readonly pluginLifecycle?: SessionPluginLifecycleSource,
+    timing?: TimingSink
   ) {
     this.detachDispatch = attachDurableDispatch(
       generation.internalContext(),
       ledger,
       this.holds,
       preview,
-      committedModel
+      committedModel,
+      timing
     );
     this.detachToolDispatch = attachDurableToolDispatch(
       generation.internalContext(),
       ledger,
-      this.holds
+      this.holds,
+      timing
     );
     this.detachPreparation = generation
       .internalContext()
@@ -618,9 +685,7 @@ export class AgentRunBridge {
         // semantics. Never ask for a fresh connection to consume an existing fact.
         if (
           !(hold.toolRecovery?.call?.callId === callId && !hold.toolRecovery.call.receipt) &&
-          (await ledger.loadCorrelations(hold.ownership.runId)).some(
-            (record) => record.callId === callId
-          )
+          (await hasCorrelation(ledger, hold.ownership.runId, callId))
         )
           return decision;
         if (signal.aborted || hold.lost) return { kind: 'cancel' };
@@ -750,6 +815,14 @@ export class AgentRunBridge {
     };
     let compactionPolicy = this.generation.internalContext().get('contextPolicy');
     const hold: LiveHold = {
+      confirmedInputs: new Set(),
+      ...(input.executionBinding?.model &&
+      !input.executionBinding.agent &&
+      !input.executionBinding.principal.delegatedBy &&
+      input.executionBinding.principal.subject.kind === 'user' &&
+      isBindingIntact(input.executionBinding)
+        ? { retrySelection: new RetryModelSelection(input.executionBinding) }
+        : {}),
       ...(input.executionBinding?.goalOperation
         ? { singleApprovalCapability: input.executionBinding.goalOperation.capability }
         : {}),
@@ -827,7 +900,6 @@ export class AgentRunBridge {
     // cleanup has actually completed — nothing is dropped from a registry
     // first and its cleanup error swallowed after.
     let hostRecovery: ReadonlySet<string> | undefined;
-    let humanRecovery: { restored: ReadonlySet<string>; waiting: boolean } | undefined;
     try {
       if (this.closing) throw new Error('run_bridge_closed');
       const registry = this.generation.internalContext().get('agents') as AgentRegistry | undefined;
@@ -836,7 +908,8 @@ export class AgentRunBridge {
       // unpublished setup — everything exists before either creation
       // announcement; a failed load rolls the scope back without publishing.
       const setup = async (agentCtx: Context, agent: Agent): Promise<void> => {
-        await this.decisionSetup?.(agent, input.ownership.runId);
+        if (input.sessionContext && input.executionBinding?.sessionContinuityVersion === 1)
+          enableSessionContinuity(agent);
         if (this.approvals) {
           agentCtx.tools.guard(() =>
             typeof agentCtx.get('approval')?.check === 'function'
@@ -853,11 +926,7 @@ export class AgentRunBridge {
           });
           const observer = sink && pluginLifecycleObserver(input.executionBinding, sink);
           const adapters = (await this.sessionPlugins?.(input.executionBinding, observer)) ?? [];
-          if (
-            (input.executionBinding.pluginComposition?.length ||
-              input.executionBinding.tools.some((tool) => tool.cordis)) &&
-            !adapters.length
-          )
+          if (needsSessionPlugins(input.executionBinding) && !adapters.length)
             throw new Error('session_plugin_loader_unavailable');
           for (const adapter of adapters) {
             const fiber = agentCtx.plugin(adapter);
@@ -921,9 +990,9 @@ export class AgentRunBridge {
         const continuedNames = input.executionBinding?.onDemandPluginContext
           ? undefined
           : input.sessionContext?.continuedToolNames;
-        const readContinued = (signal?: AbortSignal) =>
+        const readContinued = (names: readonly string[], signal?: AbortSignal) =>
           discoverContinuedTools(
-            continuedNames ?? [],
+            names,
             input.executionBinding!,
             ownership.runId,
             (name) => agentCtx.tools.get(name, agent),
@@ -956,6 +1025,24 @@ export class AgentRunBridge {
             );
           }
         }
+        const canProject = (definition: ToolDefinition | undefined) => {
+          if (
+            definition?.executionPin &&
+            deferred &&
+            !deferred.isReady(definition.executionPin.capability)
+          )
+            return false;
+          return taskModeAllowsTool(
+            input.sessionContext?.executionOptions?.taskMode,
+            definition
+              ? {
+                  sideEffect: definition.sideEffect ?? 'external-unknown',
+                  executionPin: definition.executionPin,
+                  sessionRole: definition.sessionRole
+                }
+              : undefined
+          );
+        };
         type Assembly = import('@keeco/harness/runtime/context').AssembleContext;
         const readSurface = async (assembly: Assembly) => {
           const binding = input.executionBinding!;
@@ -986,12 +1073,51 @@ export class AgentRunBridge {
           const fileTools = binding.onDemandPluginContext
             ? []
             : await initialToolsForSession(discovery, ownership.runId);
+          const events = assembly.agent?.session.workingEvents() ?? [];
+          const allowSuggestions = !(
+            binding.agent ||
+            binding.agentDebug ||
+            binding.catalogConsultation ||
+            binding.principal.source === 'automation' ||
+            binding.principal.delegatedBy ||
+            input.sessionContext?.parentRunId ||
+            input.sessionContext?.goalContinuation
+          );
+          const safeRead = (name: string) => {
+            const tool = agentCtx.tools.get(name, agent);
+            return (
+              tool?.sideEffect === 'none' &&
+              tool.executionPin?.capability === name &&
+              tool.executionPin.operation === undefined &&
+              canProject(tool)
+            );
+          };
+          const suggested = allowSuggestions ? suggestedReadTools(events).filter(safeRead) : [];
+          const selection =
+            allowSuggestions && input.sessionContext && !suggested.length && assembly.signal
+              ? agentCtx.get('readSourceSelection')
+              : undefined;
+          if (selection && assembly.signal) {
+            const check = async (names: string[]) =>
+              discoverContinuedTools(
+                names.filter(safeRead),
+                binding,
+                ownership.runId,
+                (name) => agentCtx.tools.get(name, agent),
+                assembly.signal,
+                catalog
+              );
+            suggested.push(
+              ...(await selection.select(agent, binding.principal, events, assembly.signal, check))
+            );
+          }
+          const continued = [...new Set([...(continuedNames ?? []), ...suggested])];
           const requested = [
             ...fileTools,
             ...pluginNames,
             ...initialTools,
             ...(binding.onDemandPluginContext ? (visibility?.loadedTools() ?? []) : []),
-            ...(continuedNames ?? [])
+            ...continued
           ];
           if (!binding.onDemandPluginContext && catalog.some((c) => !c.file))
             requested.push('catalog.consult');
@@ -999,7 +1125,7 @@ export class AgentRunBridge {
           if (binding.skills?.length || catalog.some((c) => c.kind === 'skill' && !c.file))
             requested.push('skill.read');
           const visible = await discoverContinuedTools(
-            requested,
+            [...new Set(requested)],
             binding,
             ownership.runId,
             (name) => agentCtx.tools.get(name, agent),
@@ -1007,8 +1133,11 @@ export class AgentRunBridge {
             catalog
           );
           return {
+            allowSuggestions,
             controlled,
             visible,
+            continued: continued.filter((name) => visible.has(name)),
+            events,
             catalog,
             productSummaries: products ? boundProductSummaries(products, binding, registered) : [],
             query
@@ -1034,23 +1163,7 @@ export class AgentRunBridge {
           const eligible = schemas.filter((schema) => {
             if (surface?.controlled.has(schema.name) && !surface.visible.has(schema.name))
               return false;
-            const definition = scopedTools?.get(schema.name, agent);
-            if (
-              definition?.executionPin &&
-              deferred &&
-              !deferred.isReady(definition.executionPin.capability)
-            )
-              return false;
-            return taskModeAllowsTool(
-              input.sessionContext?.executionOptions?.taskMode,
-              definition
-                ? {
-                    sideEffect: definition.sideEffect ?? 'external-unknown',
-                    executionPin: definition.executionPin,
-                    sessionRole: definition.sessionRole
-                  }
-                : undefined
-            );
+            return canProject(scopedTools?.get(schema.name, agent));
           });
           const visible = visibility
             ? visibility.project(eligible, surface?.visible, record)
@@ -1066,12 +1179,68 @@ export class AgentRunBridge {
               (tool) => tool.capability === pin.capability
             );
             if (!sealed) return schema;
-            return { ...schema, parameters: modelFacingToolSchema(schema.parameters, sealed) };
+            const view =
+              pin.capability === 'agent.finish'
+                ? sessionFinishView(
+                    schema,
+                    input.sessionContext,
+                    input.executionBinding?.sessionContinuityVersion
+                  )
+                : schema;
+            return { ...view, parameters: modelFacingToolSchema(view.parameters, sealed) };
           });
         };
+        const mode = input.sessionContext?.executionOptions?.taskMode;
+        const binding = input.executionBinding;
+        if (binding?.sessionGuidanceVersion !== undefined) {
+          agentCtx.tools.guardAvailability(async (exec, facts) => {
+            const modeAllowed = taskModeAllowsTool(mode, facts);
+            const recheckRefusal = isNativeAvailabilityRefusal(hold.toolRecovery?.call);
+            if ((!hold.toolRecovery || recheckRefusal) && !exec.parent) {
+              const ready =
+                facts &&
+                (!facts.executionPin ||
+                  !deferred ||
+                  deferred.isReady(facts.executionPin.capability));
+              const loaded = !!ready && (!visibility || visibility.loaded(exec.name));
+              if (
+                !ready ||
+                ((!loaded || !modeAllowed) &&
+                  visibility &&
+                  hasDiscoveryFilter(agentCtx.tools.get('tools.load', agent)))
+              ) {
+                const refusal = await toolAvailabilityRefusal({
+                  name: exec.name,
+                  binding,
+                  mode,
+                  runId: ownership.runId,
+                  lookup: (name) =>
+                    agentCtx.tools.get(name, agent) ?? deferred?.definitions.get(name),
+                  names: () => [
+                    ...agentCtx.tools.definitions(agent).map((tool) => tool.name),
+                    ...(deferred?.definitions.keys() ?? [])
+                  ],
+                  loaded,
+                  signal: exec.signal
+                });
+                if (refusal) return refusal;
+              }
+            }
+            if (!modeAllowed)
+              return {
+                kind: 'deny',
+                reason:
+                  mode === 'plan'
+                    ? '计划模式不允许此操作，本次未执行。请先提交方案，等待用户选择执行。'
+                    : '问答模式不允许此操作，本次未执行。请用已授权的只读资料回答，需要修改时等待用户选择执行。',
+                info: { name: 'TaskModeError', code: 'TASK_MODE_RESTRICTED' }
+              };
+            if (recheckRefusal) throw new Error('native_tool_refusal_receipt_mismatch');
+          });
+        }
         agentCtx.on('tools/pre-execute', async (exec, next) => {
-          const mode = input.sessionContext?.executionOptions?.taskMode;
-          if (!taskModeAllowsTool(mode, agentCtx.tools.dispatchFacts(exec))) {
+          const facts = agentCtx.tools.dispatchFacts(exec);
+          if (binding?.sessionGuidanceVersion === undefined && !taskModeAllowsTool(mode, facts)) {
             throw new Error(
               mode === 'plan'
                 ? '当前为计划模式，此操作会修改资源。请先审阅方案，再通过新输入选择执行。'
@@ -1083,7 +1252,7 @@ export class AgentRunBridge {
           for (const entry of pending) {
             if (entry.deliveryBoundary !== 'tool' || entry.sessionEventSeq !== undefined) continue;
             // Adopt a pending human correction only at a committed tool boundary.
-            if (agentCtx.tools.dispatchFacts(exec)?.confirmStreamingRead) return { kind: 'cancel' };
+            if (facts?.confirmStreamingRead) return { kind: 'cancel' };
             exec.signal.throwIfAborted();
             await this.handPersistedInputToLoop(hold, exec.agent, entry, 'steer');
           }
@@ -1095,9 +1264,8 @@ export class AgentRunBridge {
           const scopedTools = agentCtx.get('tools') as ToolRuntime | undefined;
           if (!scopedTools) throw new Error('session_tools_scope_required');
           const allowed = scopedTools
-            .schemas()
-            .filter((schema) => {
-              const pin = scopedTools.get(schema.name)?.executionPin;
+            .definitions()
+            .filter(({ executionPin: pin }) => {
               return (
                 !!pin &&
                 input.executionBinding!.tools.some(
@@ -1107,7 +1275,7 @@ export class AgentRunBridge {
                 )
               );
             })
-            .map((schema) => schema.name);
+            .map((definition) => definition.name);
           // This masks inherited/global tools. Trusted scope-local mechanics
           // remain owned by their published agent recipe and its guards.
           scopedTools.restrict({ allow: allowed });
@@ -1161,14 +1329,16 @@ export class AgentRunBridge {
                     input.executionBinding?.sessionPreset?.instruction ?? '',
                     taskModeInstruction(input.sessionContext?.executionOptions?.taskMode),
                     input.sessionContext?.goalContinuation
-                      ? goalRoundInstruction(input.sessionContext.goalContinuation.wake)
+                      ? goalRoundInstruction(
+                          input.sessionContext.goalContinuation.wake,
+                          input.executionBinding?.sessionContinuityVersion,
+                          !!input.executionBinding?.goalOperation
+                        )
                       : '',
-                    SESSION_TOOL_USE_GUIDANCE,
-                    canCoordinateMembers
-                      ? 'Choose how to divide the work yourself. Handle direct questions, summaries and simple comparisons in this turn. When a decision requires independently solving multiple alternatives under different constraints, delegate the independent analyses as your first action, before calculating an answer. This applies to advice as well as actions. Start local members with session.delegate even if the agent catalog is empty. Use tools.load only for a missing definition. Put independent calls in one response. Give each member a short context.role, the necessary facts from the user or supplied attachments, and a concrete question. Use sources for project files or Office documents. Retrieve settled results with session.delegations, reconcile discrepancies, then decide.'
-                      : '',
-                    'When the next action is clear, answer directly or call the tool with the information already available. Group independent reads in one step. Use their results to decide dependent actions, and ask the user only for information you need. After a task question, use the answer and the tools already available to continue.',
-                    SESSION_RESPONSE_GUIDANCE
+                    nativeSessionInstructions(
+                      input.executionBinding!.sessionGuidanceVersion,
+                      canCoordinateMembers
+                    )
                   ]
                     .filter(Boolean)
                     .join('\n\n')
@@ -1183,6 +1353,31 @@ export class AgentRunBridge {
             ) {
               const surface = await surfaceFor(context);
               result.tools = projectTools(result.tools, surface);
+              const preferred =
+                surface?.allowSuggestions &&
+                context.signal &&
+                input.sessionContext &&
+                input.executionBinding
+                  ? await applySessionStrategies({
+                      agent,
+                      runId: ownership.runId,
+                      sessionId: input.sessionContext.sessionId,
+                      binding: input.executionBinding,
+                      events: surface.events,
+                      result,
+                      signal: context.signal,
+                      canDelegate: canCoordinateMembers,
+                      catalog: surface.catalog,
+                      products: surface.productSummaries
+                    }).catch(() => {
+                      context.signal?.throwIfAborted();
+                      return undefined;
+                    })
+                  : undefined;
+              const instruction =
+                !input.sessionContext?.parentRunId &&
+                nativeReferenceInstructions(result.contexts, ownership.runId);
+              if (instruction) result.sections.push({ ...instruction, interpolate: false });
               if (surface && input.executionBinding?.onDemandPluginContext) {
                 const tools = new Set(result.tools.map((tool) => tool.name));
                 const skills = tools.has('skill.read')
@@ -1195,7 +1390,8 @@ export class AgentRunBridge {
                     tools.has('catalog.search') && tools.has('tools.load')
                       ? [...skills, ...surface.productSummaries]
                       : skills,
-                    surface.query
+                    surface.query,
+                    preferred
                   )
                 );
               } else if (surface) {
@@ -1222,6 +1418,10 @@ export class AgentRunBridge {
                         }
                       ];
                     });
+                  if (preferred?.kind === kind) {
+                    const position = rows.findIndex((row) => row.id === preferred.id);
+                    if (position > 0) rows.unshift(...rows.splice(position, 1));
+                  }
                   if (rows.length)
                     result.contexts.push({
                       name: tag,
@@ -1230,18 +1430,18 @@ export class AgentRunBridge {
                     });
                 }
               }
-              const continued = continuedNames?.filter((name) => surface?.visible.has(name));
+              const continued = surface?.continued;
               if (continued?.length) {
                 const prior = result.validate;
                 result.validate = async (signal) => {
                   await prior?.(signal);
-                  const current = await readContinued(signal);
-                  if ([...continued].some((name) => !current.has(name)))
+                  const current = await readContinued(continued, signal);
+                  if (continued.some((name) => !current.has(name)))
                     throw new Error('native_continued_tool_visibility_changed');
                 };
               }
               context.signal?.throwIfAborted();
-              const calls = await this.ledger.loadCorrelations(ownership.runId);
+              const calls = await progressCorrelations(this.ledger, ownership.runId);
               context.signal?.throwIfAborted();
               const humanInputTools = new Set(
                 agentCtx.tools
@@ -1249,32 +1449,37 @@ export class AgentRunBridge {
                   .filter((tool) => tool.sessionRole === 'humanInput')
                   .map((tool) => tool.name)
               );
-              const reminder = nativePlanProgressReminder(ownership.runId, calls, humanInputTools);
-              if (reminder)
-                result.contexts.push({
-                  name: `keeco-plan-progress:${ownership.runId}`,
-                  text: reminder,
-                  interpolate: false
-                });
-              // A child run reports to its parent, not to the user.
-              const now = Date.now();
-              const progress = input.sessionContext?.parentRunId
-                ? null
-                : nativeProgressReminder(
-                    ownership.runId,
-                    calls,
-                    now,
-                    this.progressReminders.get(ownership.runId),
-                    humanInputTools
-                  );
-              if (progress) {
-                this.rememberProgressReminder(ownership.runId, now);
-                result.contexts.push({
-                  name: `keeco-progress-reminder:${ownership.runId}`,
-                  text: progress,
-                  interpolate: false
-                });
-              }
+              const reminders = {
+                runId: ownership.runId,
+                calls,
+                humanInputTools,
+                reportProgress: !input.sessionContext?.parentRunId,
+                lookupEvents:
+                  surface &&
+                  !input.sessionContext?.parentRunId &&
+                  !input.sessionContext?.goalContinuation &&
+                  !input.executionBinding?.agent &&
+                  input.sessionContext?.executionOptions?.taskMode !== 'plan'
+                    ? surface.events
+                    : undefined
+              };
+              if (input.executionBinding?.sessionContinuityVersion === 1)
+                result.notices = (messages, events, seq) => {
+                  // An existing intent seals absence as well as presence of timed reminders.
+                  if (hold.inputSuccessor) return [];
+                  if (seq !== undefined) {
+                    const id = boundaryCallId(ownership.runtimeSessionId, seq);
+                    if (calls.some((call) => call.kind === 'model' && call.callId === id))
+                      return [];
+                  }
+                  return runtimeReminders(reminders, { messages, events });
+                };
+              else
+                for (const section of runtimeReminders(reminders, {
+                  remindedAt: this.progressReminders.get(ownership.runId),
+                  remember: (now) => this.rememberProgressReminder(ownership.runId, now)
+                }))
+                  result.contexts.push({ ...section, interpolate: false });
             }
             if (input.executionBinding && context.agent === agent)
               hold.contextAttribution = nativeContextAttribution(
@@ -1323,13 +1528,16 @@ export class AgentRunBridge {
                     runId: input.ownership.runId,
                     snapshot,
                     tools: projectTools(
-                      (agentCtx.get('tools') as ToolRuntime | undefined)?.schemas() ?? [],
+                      // Historical readback must be available in the same scoped view as the model request.
+                      (agentCtx.get('tools') as ToolRuntime | undefined)?.schemas(assembly.scope, {
+                        shareFrozenParameters: true
+                      }) ?? [],
                       await surfaceFor(assembly),
                       false
                     ).map((tool) => ({
                       id: tool.name,
                       description: tool.description,
-                      inputSchema: tool.parameters
+                      inputSchema: structuredClone(tool.parameters)
                     })),
                     ...(assembly.signal ? { signal: assembly.signal } : {})
                   })
@@ -1408,131 +1616,109 @@ export class AgentRunBridge {
             agentOptions: input.agentOptions,
             ...(input.parentAgent !== undefined ? { parentAgent: input.parentAgent } : {}),
             setup,
-            ...(this.ledger.toolReceiptRecoveryProtocol === 'native-tool-receipt-v1' ||
-            this.generation.hasService('decision')
-              ? {
-                  recover: async (agent: Agent, signal: AbortSignal) => {
-                    let events = await agent.session.readHistory();
-                    if (!foldInputProcessing(events).unresolved.size) return;
-                    const human = await resumeHumanLoopDecision(
+            recover: async (agent: Agent, signal: AbortSignal) => {
+              let events = await agent.session.readHistory();
+              if (hasUnsupportedWait(agent, events))
+                throw new InputReconciliationError(
+                  '原任务的等待状态已不再支持，请核对已完成的操作后重新发起。'
+                );
+              if (!foldInputProcessing(events).unresolved.size) return;
+              if (this.ledger.toolReceiptRecoveryProtocol !== 'native-tool-receipt-v1') return;
+              const inputs = await this.ledger.loadRunInputs(ownership.runId);
+              const calls = await this.ledger.loadCorrelations(ownership.runId);
+              hostRecovery = resumeHostInterruptedModel(agent, ownership, inputs, calls, events);
+              if (hostRecovery) return;
+              if (this.ledger.toolBatchRecoveryProtocol === 'native-tool-batch-v1') {
+                const response = nativeResponseRecoveryPlan(ownership, events, inputs, calls);
+                if (response) {
+                  consumeNativeResponse(
+                    agent,
+                    response,
+                    AbortSignal.any([signal, hold.abort.signal])
+                  );
+                  events = await agent.session.readHistory();
+                }
+              }
+              const turnPlan = nativeTurnRecoveryPlan(ownership, events, inputs, calls);
+              if (turnPlan) {
+                hold.toolRecovery = {};
+                try {
+                  for (const context of turnPlan.contexts)
+                    agent.inbox.splice('next-step', agent.inbox.nextStep.length, 0, [context]);
+                  discardLegacyOutputContinuations(agent, turnPlan.legacyContinuationIds);
+                  if (turnPlan.finish)
+                    await finishRecoveredTurn(
                       agent,
-                      AbortSignal.any([signal, hold.abort.signal])
+                      AbortSignal.any([signal, hold.abort.signal]),
+                      turnPlan,
+                      turnPlan.reason
                     );
-                    if (human) {
-                      humanRecovery = {
-                        restored:
-                          human.continuing || human.waiting
-                            ? foldInputProcessing(events).unresolved
-                            : new Set(),
-                        waiting: human.waiting
-                      };
-                      return;
-                    }
-                    if (this.ledger.toolReceiptRecoveryProtocol !== 'native-tool-receipt-v1')
-                      return;
-                    const inputs = await this.ledger.loadRunInputs(ownership.runId);
-                    const calls = await this.ledger.loadCorrelations(ownership.runId);
-                    hostRecovery = resumeHostInterruptedModel(
-                      agent,
-                      ownership,
-                      inputs,
-                      calls,
-                      events
-                    );
-                    if (hostRecovery) return;
-                    if (this.ledger.toolBatchRecoveryProtocol === 'native-tool-batch-v1') {
-                      const response = nativeResponseRecoveryPlan(ownership, events, inputs, calls);
-                      if (response) {
-                        consumeNativeResponse(
-                          agent,
-                          response,
-                          AbortSignal.any([signal, hold.abort.signal])
-                        );
-                        events = await agent.session.readHistory();
-                      }
-                    }
-                    const turnPlan = nativeTurnRecoveryPlan(ownership, events, inputs, calls);
-                    if (turnPlan) {
-                      hold.toolRecovery = {};
-                      try {
-                        for (const context of turnPlan.contexts)
-                          agent.inbox.splice('next-step', agent.inbox.nextStep.length, 0, [
-                            context
-                          ]);
-                        discardLegacyOutputContinuations(agent, turnPlan.legacyContinuationIds);
-                        if (turnPlan.finish)
-                          await finishRecoveredTurn(
-                            agent,
-                            AbortSignal.any([signal, hold.abort.signal]),
-                            turnPlan,
-                            turnPlan.reason
-                          );
-                      } finally {
-                        hold.toolRecovery = undefined;
-                      }
-                      return;
-                    }
-                    const diskCalls =
-                      hold.executionSeal &&
-                      this.ledger.listRecoverableResourceCalls &&
-                      calls.some(
-                        (call) =>
-                          !call.receipt &&
-                          currentCapabilityId(call.intent?.executionPin?.capability ?? '') ===
-                            'workspace.files.write'
-                      )
-                        ? await this.ledger.listRecoverableResourceCalls(
-                            ownership,
-                            hold.executionSeal
-                          )
-                        : [];
-                    const plan = nativeToolRecoveryPlan(
-                      ownership,
-                      events,
-                      inputs,
-                      calls,
-                      this.ledger.toolBatchRecoveryProtocol === 'native-tool-batch-v1',
-                      {
-                        pgAtomic: Boolean(
-                          this.ledger.resourceCommitProtocol === 'pg-atomic-v1' &&
-                          this.ledger.commitResourceResult &&
-                          hold.executionSeal
-                        ),
-                        diskCalls: new Set(diskCalls)
-                      }
-                    );
-                    // Even fully consumed tool receipts may still await a failure decision.
-                    if (!plan) return;
-                    hold.toolRecovery = {};
+                } finally {
+                  hold.toolRecovery = undefined;
+                }
+                return;
+              }
+              const diskCalls =
+                hold.executionSeal &&
+                this.ledger.listRecoverableResourceCalls &&
+                calls.some(
+                  (call) =>
+                    !call.receipt &&
+                    currentCapabilityId(call.intent?.executionPin?.capability ?? '') ===
+                      'workspace.files.write'
+                )
+                  ? await this.ledger.listRecoverableResourceCalls(ownership, hold.executionSeal)
+                  : [];
+              const plan = nativeToolRecoveryPlan(
+                ownership,
+                events,
+                inputs,
+                calls,
+                this.ledger.toolBatchRecoveryProtocol === 'native-tool-batch-v1',
+                {
+                  pgAtomic: Boolean(
+                    this.ledger.resourceCommitProtocol === 'pg-atomic-v1' &&
+                    this.ledger.commitResourceResult &&
+                    hold.executionSeal
+                  ),
+                  diskCalls: new Set(diskCalls)
+                }
+              );
+              if (!plan) return;
+              hold.toolRecovery = {};
+              try {
+                await consumeNativeToolReceipts(
+                  agent,
+                  AbortSignal.any([signal, hold.abort.signal]),
+                  plan,
+                  async (call, execute) => {
+                    if (
+                      isNativeAvailabilityRefusal(call) &&
+                      (!input.executionBinding ||
+                        hold.executionSeal?.bindingDigest !==
+                          input.executionBinding.closureDigest ||
+                        !isBindingIntact(input.executionBinding))
+                    )
+                      throw new Error('native_tool_receipt_consumption_blocked');
+                    const recovery: NonNullable<LiveHold['toolRecovery']> = {
+                      call,
+                      ...(!call.receipt ? { reviewedResourceInputIds: [...plan.restored] } : {})
+                    };
+                    hold.toolRecovery = recovery;
                     try {
-                      await consumeNativeToolReceipts(
-                        agent,
-                        AbortSignal.any([signal, hold.abort.signal]),
-                        plan,
-                        async (call, execute) => {
-                          const recovery: NonNullable<LiveHold['toolRecovery']> = {
-                            call,
-                            ...(!call.receipt
-                              ? { reviewedResourceInputIds: [...plan.restored] }
-                              : {})
-                          };
-                          hold.toolRecovery = recovery;
-                          try {
-                            const result = await execute();
-                            if (!recovery.consumed)
-                              throw new Error('native_tool_receipt_consumption_blocked');
-                            return result;
-                          } finally {
-                            hold.toolRecovery = {};
-                          }
-                        }
-                      );
+                      const result = await execute();
+                      if (!recovery.consumed)
+                        throw new Error('native_tool_receipt_consumption_blocked');
+                      return result;
                     } finally {
-                      hold.toolRecovery = undefined;
+                      hold.toolRecovery = {};
                     }
                   }
-                }
-              : {})
+                );
+              } finally {
+                hold.toolRecovery = undefined;
+              }
+            }
           })
         : await registry.create({
             sessionId: SessionId(input.ownership.runtimeSessionId),
@@ -1559,6 +1745,8 @@ export class AgentRunBridge {
       // (skipping one already queued by a surviving splice), so the same
       // inputId can never queue twice.
       const persisted = await this.ledger.loadRunInputs(ownership.runId);
+      for (const row of persisted)
+        if (isRunInputProcessed(row)) hold.confirmedInputs.add(row.inputId);
       const recoveryEvents = await ownedHandle.agent.session.readHistory();
       const proof = foldInputProcessing(recoveryEvents);
       const recoveryCalls = proof.unresolved.size
@@ -1594,7 +1782,6 @@ export class AgentRunBridge {
           ? nativeTurnRecoveryPlan(ownership, recoveryEvents, persisted, recoveryCalls)
           : undefined;
       const recoverable =
-        humanRecovery?.restored ??
         hostRecovery ??
         turnRecovery?.restored ??
         (toolRecovery?.pending.length === 0 ? toolRecovery.restored : recovery.restored);
@@ -1613,7 +1800,7 @@ export class AgentRunBridge {
             `input_reconciliation_required: run ${ownership.runId} input ${pending.inputId} has no proven completion or native continuation; inspect durable calls before retry`
           );
       }
-      if (resume && recoverable.size && !humanRecovery?.waiting && input.restoreBrowserPage) {
+      if (resume && recoverable.size && input.restoreBrowserPage) {
         await input.restoreBrowserPage(ownership.runId, async (resourceId, url) => {
           const tools = ownedHandle.agent.ctx.get('tools') as ToolRuntime;
           const result = await tools.execute({
@@ -1628,14 +1815,8 @@ export class AgentRunBridge {
         });
       }
       for (const pending of persisted.filter((row) => !isRunInputProcessed(row))) {
-        if (humanRecovery?.waiting) continue;
         if (proof.completed.has(pending.inputId)) {
-          await this.ledger.acknowledgeInputProcessed({
-            runId: ownership.runId,
-            runtimeSessionId: ownership.runtimeSessionId,
-            inputId: pending.inputId,
-            writerFence: ownership.writerFence
-          });
+          await confirmProcessedInput(this.ledger, hold, pending.inputId);
         } else if (pending.deliveryBoundary !== 'tool' || pending.sessionEventSeq !== undefined)
           await this.handPersistedInputToLoop(
             hold,
@@ -1652,16 +1833,20 @@ export class AgentRunBridge {
           );
       }
       if (this.closing) throw new Error('run_bridge_closed');
-      if (!humanRecovery?.waiting)
-        ownedHandle.agent.resumePending({
-          recoveringInputs: resume && persisted.some((row) => !isRunInputProcessed(row)),
-          nextStepOnly: Boolean(recovery.deferredInputIds?.size)
-        });
+      ownedHandle.agent.resumePending({
+        recoveringInputs: resume && persisted.some((row) => !isRunInputProcessed(row)),
+        nextStepOnly: Boolean(recovery.deferredInputIds?.size)
+      });
       let disposal: Promise<void> | undefined;
       let fullyDisposed = false;
       const run: BridgedAgentRun = {
         agent: ownedHandle.agent,
         ownership,
+        retryModel: (attemptId, binding) =>
+          !hold.lost &&
+          !hold.cancelled &&
+          !hold.abort.signal.aborted &&
+          hold.retrySelection?.select(attemptId, binding) === true,
         cancel: () => {
           hold.cancelled = true;
           ownedHandle.agent.cancel({ kind: 'user' });
@@ -1736,12 +1921,7 @@ export class AgentRunBridge {
           );
           const proof = foldInputProcessing(await ownedHandle.agent.session.readHistory());
           for (const inputId of proof.completed.keys())
-            await this.ledger.acknowledgeInputProcessed({
-              runId: ownership.runId,
-              runtimeSessionId: ownership.runtimeSessionId,
-              inputId,
-              writerFence: ownership.writerFence
-            });
+            await confirmProcessedInput(this.ledger, hold, inputId);
         }
       };
       this.runDisposers.set(ownedHandle, run.dispose);
@@ -2041,12 +2221,7 @@ export class AgentRunBridge {
     const processing = foldInputProcessing(await session.readHistory());
     if (processing.completed.has(input.inputId)) {
       await sessions.flush(session);
-      await this.ledger.acknowledgeInputProcessed({
-        runId: hold.ownership.runId,
-        runtimeSessionId: hold.ownership.runtimeSessionId,
-        inputId: input.inputId,
-        writerFence: hold.ownership.writerFence
-      });
+      await confirmProcessedInput(this.ledger, hold, input.inputId);
       return;
     }
     // Same-input replay during a live claimed turn must not queue another turn.
@@ -2188,480 +2363,6 @@ export class AgentRunBridge {
 }
 
 /**
- * P11/V94 — the {@link ApprovalService} behind the bridge's `ask` decisions.
- * Run identity comes from the in-process hold registry (the same F03.1
- * authority the durable dispatch uses — never a session-string derivation):
- * only a live hold may record an ask, under its immutable claim-time fence,
- * with a bounded durable deadline. The decision — whenever it arrives,
- * including after this holder's crash — applies to the ask it names: the next
- * holder's re-execution of the same (run, call) with the same arguments
- * digest replays the decided row instead of re-asking. A lost hold or a
- * digest-mismatched callId degrades to 'unavailable' (fail-closed deny) —
- * the new holder, not this process, owns the ask from that moment.
- */
-export class BridgeApprovalService implements ApprovalService {
-  private readonly pendingDelegations = new Map<string, Promise<ApprovalOutcome>>();
-  /** Pending cards of a run as this holder first saw them; a released card leaves the set. */
-  private readonly pendingCards = new WeakMap<LiveHold, Promise<Set<string>>>();
-
-  constructor(
-    private readonly holds: ReadonlyMap<string, LiveHold>,
-    private readonly approvals: BridgeApprovals
-  ) {}
-
-  async check(
-    exec: Parameters<NonNullable<ApprovalService['check']>>[0],
-    facts: Parameters<NonNullable<ApprovalService['check']>>[1],
-    mandatoryReason?: string
-  ): Promise<import('@keeco/harness/runtime/tools').PreToolDecision> {
-    const hold = exec.agent ? this.holds.get(String(exec.agent.id)) : undefined;
-    if (!hold || hold.lost) return { kind: 'deny', reason: 'approval_run_context_required' };
-    if (!facts) return { kind: 'deny', reason: 'native_tool_pin_required' };
-    // Recovery consumes a proven receipt; the around-dispatch boundary uses
-    // replayOnly and cannot execute a body on this path.
-    const recovered = hold.toolRecovery?.call;
-    if (recovered?.callId === `tool:${exec.callId}` && recovered.receipt) return { kind: 'allow' };
-    if (!this.approvals.policy) return { kind: 'deny', reason: 'approval_policy_unavailable' };
-    const args = exec.arguments;
-    if (!args || typeof args !== 'object' || Array.isArray(args))
-      return { kind: 'deny', reason: 'approval_arguments_invalid' };
-    if (exec.name.startsWith('automation.')) {
-      // A person must never be asked to approve arguments that the pinned
-      // contract or the actual Creator will reject after approval.
-      const declaration = automationCreatorTools.find((tool) => tool.id === exec.name);
-      const schemaErrors = validateJsonSchemaValue(facts.parameters, args, '');
-      const parsed = declaration?.schema.safeParse(args);
-      const semanticErrors =
-        parsed && !parsed.success
-          ? parsed.error.issues.map(
-              (issue) => `${issue.path.join('.') || '参数'}: ${issue.message}`
-            )
-          : [];
-      const errors = [...new Set([...schemaErrors, ...semanticErrors])];
-      if (errors.length)
-        return {
-          kind: 'deny',
-          reason: `自动化参数不完整或无效，请修改后重试：${errors.slice(0, 8).join('；')}`,
-          info: { name: 'AutomationInputError', code: 'AUTOMATION_INPUT_INVALID' }
-        };
-    }
-    if (exec.name === 'automation.create' && exec.agent) {
-      const prior = automationOutcomeSinceUserInput(
-        exec.agent,
-        exec.name,
-        exec.callId,
-        args,
-        'succeeded'
-      );
-      if (prior) {
-        const existing = await this.approvals.port.listApprovals(hold.ownership.runId);
-        if (exec.signal.aborted || hold.abort.signal.aborted || hold.lost)
-          return { kind: 'cancel' };
-        if (!existing.some((record) => record.callId === String(exec.callId))) {
-          return prior === 'match'
-            ? {
-                kind: 'deny',
-                reason: '该自动化已创建；如需再次创建，请明确提出。',
-                info: { name: 'AutomationDuplicateError', code: 'AUTOMATION_DUPLICATE_CREATE' }
-              }
-            : {
-                kind: 'deny',
-                reason: '无法核验此前的创建记录，请检查任务列表后重新提出。',
-                info: {
-                  name: 'AutomationHistoryError',
-                  code: 'AUTOMATION_CREATE_HISTORY_UNREADABLE'
-                }
-              };
-        }
-      }
-    }
-    const preparation = hold.executionSeal
-      ? {
-          kind: 'native-tool-preparation' as const,
-          runId: hold.ownership.runId,
-          runtimeSessionId: hold.ownership.runtimeSessionId,
-          writerFence: hold.ownership.writerFence,
-          callId: `tool:${exec.callId}`,
-          ...hold.executionSeal
-        }
-      : undefined;
-    const decision = await this.approvals.policy({
-      review: async ({ facts: evidence, authorityDigest, approvalRevision }) => {
-        const signal = AbortSignal.any([exec.signal, hold.abort.signal]);
-        const reviewed = await reviewToolExecution(
-          exec.agent!,
-          {
-            callId: String(exec.callId),
-            authorityDigest,
-            approvalRevision,
-            facts: evidence
-          },
-          signal
-        );
-        signal.throwIfAborted();
-        if (hold.lost) return { choice: 'deny', reason: '执行权已失效。' };
-        if (reviewed.choice !== 'allow' || !reviewed.decisionId) return reviewed;
-        const argumentsJson = JSON.stringify(args);
-        const saved = await this.approvals.port.recordPendingApproval({
-          runId: hold.ownership.runId,
-          runtimeSessionId: hold.ownership.runtimeSessionId,
-          callId: String(exec.callId),
-          toolName: exec.name,
-          argumentsDigest: sha256Hex(argumentsJson),
-          argumentsJson,
-          reason: 'operation-confirmation',
-          explanation: reviewed.reason,
-          policyRevision: approvalRevision,
-          reviewedDecision: { id: reviewed.decisionId, authorityDigest },
-          writerFence: hold.ownership.writerFence,
-          expiresAt: new Date(Date.now() + DEFAULT_APPROVAL_TIMEOUT_MS)
-        });
-        signal.throwIfAborted();
-        if (saved.outcome === 'refused' || saved.record.status === 'rejected')
-          return { choice: 'deny', reason: '本次调用的确认记录已拒绝或不再匹配。' };
-        if (
-          saved.record.status !== 'approved' ||
-          (saved.record.decidedBy?.startsWith('policy:') &&
-            saved.record.decidedBy !==
-              toolReviewApprovalPrefix(approvalRevision, authorityDigest) + reviewed.decisionId)
-        )
-          return { choice: 'ask', reason: '执行策略已变化，请确认本次操作。' };
-        return reviewed;
-      },
-      ...(preparation ? { preparation } : {}),
-      mandatoryReason,
-      runId: hold.ownership.runId,
-      tenantId: hold.ownership.tenantId,
-      callId: String(exec.callId),
-      toolName: exec.name,
-      toolArguments: args as Record<string, unknown>,
-      toolSchema: facts.parameters,
-      ...(facts.executionPin?.operation !== undefined
-        ? { toolOperation: facts.executionPin.operation }
-        : {}),
-      ...(facts.executionPin ? { capabilityId: facts.executionPin.capability } : {}),
-      arguments: {
-        ...args,
-        ...(facts.executionPin?.operation !== undefined
-          ? { operation: facts.executionPin.operation }
-          : {})
-      },
-      sideEffect: facts.sideEffect,
-      signal: AbortSignal.any([exec.signal, hold.abort.signal])
-    });
-    const declaration = preparation && applicationDeclarationOf(preparation);
-    if (declaration) rememberApplicationDeclaration(exec, declaration);
-    if (decision.kind === 'allow' && decision.approvalRevision !== undefined)
-      await this.releaseSupersededAsk(
-        hold,
-        String(exec.callId),
-        sha256Hex(JSON.stringify(args)),
-        decision.approvalRevision
-      );
-    return decision;
-  }
-
-  /**
-   * A pending card that only a former decision raised is closed when the live policy allows
-   * the same call again. The waiting loop does this every 500 ms while someone waits; this
-   * also covers cards nobody is waiting on, such as after a restart.
-   */
-  private async releaseSupersededAsk(
-    hold: LiveHold,
-    callId: string,
-    requestDigest: string,
-    revision: number
-  ) {
-    const runId = hold.ownership.runId;
-    try {
-      let pending = this.pendingCards.get(hold);
-      if (!pending) {
-        pending = this.approvals.port
-          .listApprovals(runId)
-          .then(
-            (rows) =>
-              new Set(rows.filter((row) => row.status === 'pending').map((row) => row.callId))
-          );
-        this.pendingCards.set(hold, pending);
-      }
-      // One attempt per card and holder: a refusal or a failure leaves it to a person.
-      if (!(await pending).delete(callId)) return;
-      await this.approvals.port.decideApproval({
-        runId,
-        callId,
-        decision: 'approved',
-        requestDigest,
-        decidedBy: `policy:recheck:${revision}`,
-        now: new Date()
-      });
-    } catch {
-      // The live verdict stands either way.
-    }
-  }
-
-  async request(input: Parameters<ApprovalService['request']>[0]): Promise<ApprovalOutcome> {
-    const hold = this.holds.get(String(input.agent.id));
-    if (input.approvalReason !== 'delegation-required' || !hold || !input.recheck)
-      return this.requestOne(input);
-    const key = JSON.stringify([hold.ownership.runId, input.delegationKey ?? input.toolName]);
-    const previous = this.pendingDelegations.get(key);
-    if (previous) {
-      const signal = AbortSignal.any([input.signal, hold.abort.signal]);
-      if (signal.aborted) return 'cancelled';
-      let abort!: () => void;
-      const cancelled = new Promise<ApprovalOutcome>((resolve) => {
-        abort = () => resolve('cancelled');
-        signal.addEventListener('abort', abort, { once: true });
-      });
-      try {
-        await Promise.race([previous, cancelled]);
-      } finally {
-        signal.removeEventListener('abort', abort);
-      }
-      if (signal.aborted) return 'cancelled';
-      // Waiting serializes requests. A different call's answer cannot decide this one.
-      const current = await input.recheck();
-      if (current?.kind === 'allow') return 'allowed-by-policy';
-      if (current?.kind !== 'ask') return 'unavailable';
-      // Use the newly evaluated ask. The other call may have supplied the
-      // delegation while a different confirmation is still due for this call.
-      return this.request({
-        agent: input.agent,
-        toolName: input.toolName,
-        callId: input.callId,
-        arguments: input.arguments,
-        signal: input.signal,
-        recheck: input.recheck,
-        ...(current.reason ? { reason: current.reason } : {}),
-        ...(current.displayReason ? { displayReason: current.displayReason } : {}),
-        ...(current.delegationKey ? { delegationKey: current.delegationKey } : {}),
-        ...(current.approvalReason ? { approvalReason: current.approvalReason } : {}),
-        ...(!current.requiresAuthorization &&
-        current.approvalReason === 'operation-confirmation' &&
-        current.approvalRevision !== undefined
-          ? {
-              policyRevision: current.approvalRevision,
-              policySideEffect: input.policySideEffect ?? ('external-unknown' as const)
-            }
-          : {})
-      });
-    }
-    const work = this.requestOne(input).finally(() => {
-      if (this.pendingDelegations.get(key) === work) this.pendingDelegations.delete(key);
-    });
-    this.pendingDelegations.set(key, work);
-    return work;
-  }
-
-  private async requestOne(
-    input: Parameters<ApprovalService['request']>[0]
-  ): Promise<ApprovalOutcome> {
-    // F03.1: the dispatch-right registry decides which asks this process may
-    // record — a session without a live hold here is not run-driven.
-    const hold = this.holds.get(String(input.agent.id));
-    if (!hold || hold.lost) return 'unavailable';
-    if (input.signal.aborted || hold.abort.signal.aborted) return 'cancelled';
-    if (
-      input.toolName.startsWith('automation.') &&
-      !automationApprovalIdentity(input.toolName, input.arguments)
-    )
-      return 'unavailable';
-    // A model can issue a new call ID after a person rejected the same
-    // automation request. Do not show the same approval again until a new
-    // user message arrives. Existing call IDs still replay their own durable
-    // decision, including the crash-recovery and stale-digest paths below.
-    if (
-      automationOutcomeSinceUserInput(
-        input.agent,
-        input.toolName,
-        input.callId,
-        input.arguments,
-        'rejected'
-      )
-    ) {
-      const existing = await this.approvals.port.listApprovals(hold.ownership.runId);
-      if (input.signal.aborted || hold.abort.signal.aborted || hold.lost) return 'cancelled';
-      if (!existing.some((record) => record.callId === String(input.callId))) return 'rejected';
-    }
-    // One (run, call) names one ask forever: the digest is over the lossless
-    // arguments snapshot the tool registry already froze, so a re-execution
-    // of the same dispatch derives the same digest and resumes/replays the
-    // same row, while changed arguments refuse (stale-ask guard).
-    const argumentsJson = input.arguments === undefined ? null : JSON.stringify(input.arguments);
-    const argumentsDigest = sha256Hex(argumentsJson ?? 'null');
-    const recorded = await this.approvals.port.recordPendingApproval({
-      ...(hold.singleApprovalCapability === input.toolName ? { oncePerRun: true as const } : {}),
-      runId: hold.ownership.runId,
-      runtimeSessionId: hold.ownership.runtimeSessionId,
-      callId: input.callId,
-      toolName: input.toolName,
-      argumentsDigest,
-      argumentsJson,
-      reason: input.approvalReason ?? input.reason ?? null,
-      explanation: input.reason ?? null,
-      ...(input.policyRevision !== undefined
-        ? { policyRevision: input.policyRevision, policySideEffect: input.policySideEffect }
-        : {}),
-      writerFence: hold.ownership.writerFence,
-      expiresAt: new Date(Date.now() + (this.approvals.timeoutMs ?? DEFAULT_APPROVAL_TIMEOUT_MS))
-    });
-    if (input.signal.aborted || hold.abort.signal.aborted || hold.lost) return 'cancelled';
-    if (recorded.outcome === 'refused') {
-      return recorded.reason === 'selection-already-used' ? 'rejected' : 'unavailable';
-    }
-    if (recorded.outcome === 'replay') {
-      // The crash-window decision: a decided row applies verbatim to this
-      // re-execution — the human verdict survives the holder that asked.
-      const status = recorded.record.status;
-      if (status === 'approved') {
-        return recorded.record.decidedBy?.startsWith('policy:')
-          ? 'allowed-by-policy'
-          : 'allowed-once';
-      }
-      if (status === 'rejected')
-        return recorded.record.decidedBy?.startsWith('policy:denied:') ? 'unavailable' : 'rejected';
-      if (status === 'cancelled' && recorded.record.decidedBy === 'expired') return 'expired';
-      return 'cancelled';
-    }
-    // recorded | resumed: the pending ask stands — wait for the decision.
-    // Both the caller's turn signal and the hold's loss abort the wait: a
-    // lost hold hands the ask to the next holder's re-execution (its row is
-    // still decidable — that IS the continue semantic); a cancelled turn
-    // settles the ask as cancelled.
-    const waiter = new AbortController();
-    const abortFromCaller = (): void => waiter.abort();
-    const abortFromHold = (): void => waiter.abort();
-    input.signal.addEventListener('abort', abortFromCaller, { once: true });
-    hold.abort.signal.addEventListener('abort', abortFromHold, { once: true });
-    if (input.signal.aborted || hold.abort.signal.aborted) waiter.abort();
-    let decision: Awaited<ReturnType<RunToolApprovalPort['awaitApproval']>>;
-    // Re-evaluate the host authority, including delegation gaps, while waiting.
-    // This also observes grants saved from another window/process. Mandatory
-    // confirmations keep returning ask and can never be approved by this path.
-    let refreshing = false;
-    let policyRejected = false;
-    const refresh = async () => {
-      if (!input.recheck || refreshing || waiter.signal.aborted) return;
-      refreshing = true;
-      try {
-        const current = await input.recheck();
-        if (current?.kind === 'deny' && !waiter.signal.aborted) {
-          const rejected = await this.approvals.port.decideApproval({
-            runId: hold.ownership.runId,
-            callId: input.callId,
-            decision: 'rejected',
-            requestDigest: argumentsDigest,
-            decidedBy: 'policy:denied:' + (current.info?.code ?? 'authorization'),
-            now: new Date()
-          });
-          policyRejected = rejected.outcome === 'decided';
-        }
-        if (current?.kind === 'allow' && !waiter.signal.aborted)
-          await this.approvals.port.decideApproval({
-            runId: hold.ownership.runId,
-            callId: input.callId,
-            decision: 'approved',
-            requestDigest: argumentsDigest,
-            decidedBy: `policy:recheck:${current.approvalRevision ?? 0}`,
-            now: new Date()
-          });
-      } catch {
-        /* A failed check never grants execution; the pending decision remains. */
-      } finally {
-        refreshing = false;
-      }
-    };
-    const refreshTimer = input.recheck
-      ? setInterval(() => {
-          void refresh();
-        }, 500)
-      : undefined;
-    try {
-      decision = await this.approvals.port.awaitApproval(
-        hold.ownership.runId,
-        input.callId,
-        waiter.signal
-      );
-    } finally {
-      if (refreshTimer) clearInterval(refreshTimer);
-      input.signal.removeEventListener('abort', abortFromCaller);
-      hold.abort.signal.removeEventListener('abort', abortFromHold);
-    }
-    if (input.signal.aborted || hold.abort.signal.aborted || hold.lost) return 'cancelled';
-    if (decision === 'approved-by-policy') return 'allowed-by-policy';
-    if (decision === 'approved') return 'allowed-once';
-    if (decision === 'rejected') return policyRejected ? 'unavailable' : 'rejected';
-    if (decision === 'expired') return 'expired';
-    // Cancellation and expiry both deny, but keep their distinct recovery guidance.
-    return 'cancelled';
-  }
-}
-
-/** A stable comparison, scoped to automation and the defaults of its create contract. */
-function automationApprovalIdentity(tool: string, args: unknown): string | null {
-  if (!tool.startsWith('automation.') || !args || typeof args !== 'object' || Array.isArray(args))
-    return null;
-  let normalized = args as Record<string, unknown>;
-  const task = normalized['task'];
-  if (
-    tool === 'automation.create' &&
-    task &&
-    typeof task === 'object' &&
-    !Array.isArray(task) &&
-    (task as Record<string, unknown>)['unattendedResearch'] === false
-  ) {
-    const { unattendedResearch: _default, ...rest } = task as Record<string, unknown>;
-    normalized = { ...normalized, task: rest };
-  }
-  try {
-    return sealModelDispatchInput({ tool, arguments: normalized }).requestDigest;
-  } catch {
-    return null;
-  }
-}
-
-function automationOutcomeSinceUserInput(
-  agent: Agent,
-  tool: string,
-  currentCallId: string,
-  args: unknown,
-  outcome: 'rejected' | 'succeeded'
-): 'match' | 'unreadable' | null {
-  const identity = automationApprovalIdentity(tool, args);
-  if (!identity || !agent.session) return null;
-  const events = agent.session.workingEvents();
-  const lastUser = events.findLastIndex(
-    (event) => event.type === 'user/message' && event.data.source.kind === 'user'
-  );
-  const calls = new Map<string, string | null>();
-  for (const event of events.slice(lastUser + 1)) {
-    if (event.type === 'tool/call' && event.data.name === tool) {
-      try {
-        calls.set(
-          String(event.data.callId),
-          automationApprovalIdentity(tool, JSON.parse(event.data.arguments))
-        );
-      } catch {
-        // An unreadable declaration cannot establish whether the action differs.
-        calls.set(String(event.data.callId), null);
-      }
-    } else if (
-      event.type === 'tool/result' &&
-      (outcome === 'rejected'
-        ? event.data.error?.code === 'TOOL_APPROVAL_REJECTED'
-        : event.data.message.isError !== true) &&
-      String(event.data.message.toolCallId) !== String(currentCallId) &&
-      calls.has(String(event.data.message.toolCallId)) &&
-      (calls.get(String(event.data.message.toolCallId)) === null ||
-        calls.get(String(event.data.message.toolCallId)) === identity)
-    ) {
-      return calls.get(String(event.data.message.toolCallId)) === null ? 'unreadable' : 'match';
-    }
-  }
-  return null;
-}
-
-/**
  * Read stored session events back through a short-lived read handle (P06
  * adoption): the stored bytes — not a local rebuild — are what the live log
  * adopts after `acceptRunInput` commits (fresh or replayed), because an
@@ -2689,6 +2390,10 @@ async function readStoredEvents(
   }
 }
 
+function boundaryCallId(sessionId: string | undefined, seq: number) {
+  return `dsh:${sessionId}:boundary:${seq}`;
+}
+
 /**
  * Deterministic call identity for one model dispatch: a rebuild of the same
  * request after a crash derives the same callId, so recovery consumes the
@@ -2711,7 +2416,7 @@ export function dispatchCallId(options: GenerateOptions): string {
       !boundary.messageId
     )
       throw new Error('native_model_boundary_invalid');
-    return `dsh:${source.sessionId}:boundary:${boundary.seq}`;
+    return boundaryCallId(source.sessionId, boundary.seq);
   }
   const header = sha256Hex(
     JSON.stringify({
@@ -2757,8 +2462,18 @@ export function dispatchCallId(options: GenerateOptions): string {
 function attachDurableToolDispatch(
   ctx: Context,
   ledger: RunLedgerPort,
-  holds: ReadonlyMap<string, LiveHold>
+  holds: ReadonlyMap<string, LiveHold>,
+  timing?: TimingSink
 ): () => void {
+  const flushCall = async (hold: LiveHold, agent: Agent) => {
+    const sessions = ctx.get('sessions') as SessionStore | undefined;
+    const session = sessions?.get(agent.id);
+    if (session && sessions)
+      await confirmCommit(() => sessions.flush(session)).catch((cause: unknown) => {
+        quarantineUnconfirmedCommit(hold, agent, cause);
+        throw new Error('native_tool_log_unconfirmed', { cause });
+      });
+  };
   const detachDispatch = ctx.on('tools/execute', async (exec, next) => {
     const sessionId = exec.agent?.id;
     if (!sessionId) return next(); // Non-agent callers retain their own authority.
@@ -2813,13 +2528,7 @@ function attachDurableToolDispatch(
       sideEffect: facts.sideEffect,
       schemaDigest: `sha256:${sha256Hex(JSON.stringify(facts.parameters))}`
     };
-    const sessions = ctx.get('sessions') as SessionStore | undefined;
-    const session = sessions?.get(SessionId(sessionId));
-    if (session && sessions)
-      await confirmCommit(() => sessions.flush(session)).catch((cause: unknown) => {
-        if (exec.agent) quarantineUnconfirmedCommit(hold, exec.agent, cause);
-        throw new Error('native_tool_log_unconfirmed', { cause });
-      });
+    if (exec.agent) await flushCall(hold, exec.agent);
     const begin = await ledger
       .beginDispatch({
         ...(original?.receipt ? { replayOnly: true } : {}),
@@ -2874,7 +2583,7 @@ function attachDurableToolDispatch(
       const finalizationRefusal = finalizing
         ? nativeFinalizationRefusal(
             ownership.runId,
-            await ledger.loadCorrelations(ownership.runId),
+            await progressCorrelations(ledger, ownership.runId),
             exec.callId
           )
         : null;
@@ -2897,6 +2606,7 @@ function attachDurableToolDispatch(
         return result;
       }
       const execute = async (): Promise<DispatchReceipt> => {
+        const toolStart = Date.now();
         const result = tools.captureDispatchResult(
           exec as ToolRunContext,
           hold.executionSeal
@@ -2922,18 +2632,38 @@ function attachDurableToolDispatch(
               )
             : await next()
         );
+        const phase = capability?.startsWith('browser.')
+          ? 'browser'
+          : capability?.startsWith('memory.')
+            ? 'memory'
+            : capability === 'agent.plan'
+              ? 'planning'
+              : capability === 'agent.finish'
+                ? 'output'
+                : undefined;
+        if (phase)
+          timing?.({
+            runId: ownership.runId,
+            phase,
+            startedAt: toolStart,
+            elapsedMs: Date.now() - toolStart,
+            ...(result.isError ? { errorCode: 'tool_failed' } : {})
+          });
         // An error the tool body settled on is its own report and stays a known
         // failure. The effect is unknown only when the tool says so, or when an
         // external-effect body was interrupted before its report could count.
         const code = result.isError ? result.error.info?.code : undefined;
-        const refusedBeforeEffect =
-          code === 'ABORTED_BEFORE_DISPATCH' || code === 'DISPATCH_REFUSED';
+        const knownFailure =
+          code === 'ABORTED_BEFORE_DISPATCH' ||
+          code === 'DISPATCH_REFUSED' ||
+          code === 'MCP_REFUSED' ||
+          code === 'MCP_TOOL_ERROR';
         const unknown =
           result.isError &&
           (code === 'EXTERNAL_UNKNOWN' ||
             result.error.message.includes('external side effect state unknown') ||
             (!atomicResource &&
-              !refusedBeforeEffect &&
+              !knownFailure &&
               facts.sideEffect === 'external-unknown' &&
               (code === 'ABORTED' || exec.signal.aborted)));
         const outcome: DispatchReceipt['outcome'] = !result.isError
@@ -2961,12 +2691,7 @@ function attachDurableToolDispatch(
           // discovery restore and result readback) until the same call has a
           // committed model declaration and a durable Session call event.
           const confirmed = await facts.confirmStreamingRead();
-          if (confirmed && session && sessions) {
-            await confirmCommit(() => sessions.flush(session)).catch((cause: unknown) => {
-              if (exec.agent) quarantineUnconfirmedCommit(hold, exec.agent, cause);
-              throw new Error('native_tool_log_unconfirmed', { cause });
-            });
-          }
+          if (confirmed && exec.agent) await flushCall(hold, exec.agent);
           const authority =
             confirmed && !exec.signal.aborted
               ? await ctx.get('approval')?.check?.(exec, facts)
@@ -3067,18 +2792,27 @@ function attachDurableToolDispatch(
             ...(facts?.display ? { display: facts.display } : {}),
             ...(facts?.activity ? { activity: facts.activity } : {})
           };
-    const begin = await ledger.beginDispatch({
-      ...(original?.receipt ? { replayOnly: true } : {}),
-      ...(recovery?.reviewedResourceInputIds
-        ? { reviewedResourceInputIds: recovery.reviewedResourceInputIds }
-        : {}),
-      ownership,
-      callId,
-      attemptId,
-      providerOrTool: exec.name,
-      kind: 'tool',
-      intent
-    });
+    // A refusal can also outlive its writer. Persist the matching call before the receipt.
+    const agent = exec.agent;
+    if (!recovery) await flushCall(hold, agent);
+    const unconfirmed = (cause: unknown): never => {
+      quarantineUnconfirmedCommit(hold, agent, cause);
+      throw cause;
+    };
+    const begin = await ledger
+      .beginDispatch({
+        ...(original?.receipt ? { replayOnly: true } : {}),
+        ...(recovery?.reviewedResourceInputIds
+          ? { reviewedResourceInputIds: recovery.reviewedResourceInputIds }
+          : {}),
+        ownership,
+        callId,
+        attemptId,
+        providerOrTool: exec.name,
+        kind: 'tool',
+        intent
+      })
+      .catch(unconfirmed);
     if (begin.state === 'completed') {
       if (!isDeepStrictEqual(begin.receipt.result, result))
         throw new Error('native_tool_refusal_receipt_mismatch');
@@ -3105,7 +2839,7 @@ function attachDurableToolDispatch(
         result,
         reason: result.error.message
       }
-    );
+    ).catch(unconfirmed);
     if (recovery) recovery.consumed = true;
   });
   return () => {
@@ -3119,7 +2853,8 @@ function attachDurableDispatch(
   ledger: RunLedgerPort,
   holds: ReadonlyMap<string, LiveHold>,
   preview?: SessionPreviewPort,
-  committedModel?: ModelReceiptProjector
+  committedModel?: ModelReceiptProjector,
+  timing?: TimingSink
 ): () => void {
   return ctx.on(
     'llm/stream',
@@ -3156,12 +2891,7 @@ function attachDurableDispatch(
           throw new LlmDispatchBlockedError('native_model_log_unconfirmed', { cause });
         });
         for (const inputId of foldInputProcessing(await session.readHistory()).completed.keys())
-          await ledger.acknowledgeInputProcessed({
-            runId: ownership.runId,
-            runtimeSessionId: ownership.runtimeSessionId,
-            inputId,
-            writerFence: ownership.writerFence
-          });
+          await confirmProcessedInput(ledger, hold, inputId);
       }
       const callId = dispatchCallId(options);
       const modelInput =
@@ -3344,7 +3074,7 @@ function attachDurableDispatch(
         try {
           await options.beforeDispatch?.(options.signal);
           options.signal?.throwIfAborted();
-          if (!sameModelDispatchInput(modelInput, modelInputOf(options)))
+          if (!sameModelDispatchInput(modelInput, modelInputOf(options, modelInput)))
             throw new Error('native_model_receipt_input_changed');
         } catch (cause) {
           throw new LlmDispatchBlockedError('native_model_receipt_adoption_blocked', { cause });
@@ -3381,6 +3111,7 @@ function attachDurableDispatch(
         if (receipt.outcome === 'succeeded' && !internalReview)
           await committedModel?.(ownership.runId, callId);
         const result = (receipt.result ?? {}) as Partial<StreamResult>;
+        if (result.retryRoute) setModelResponseRoute(options, result.retryRoute);
         for (const chunk of replayBlocks(receipt, result)) yield chunk;
         if (receipt.usage) {
           yield {
@@ -3549,7 +3280,19 @@ function attachDurableDispatch(
           /* Preview transport never controls execution. */
         }
       };
-      if (preview && !internalReview) modelRetryPublishers.set(options, publishRetry);
+      if (preview && !internalReview)
+        modelRetries.set(options, {
+          publish: publishRetry,
+          attemptId,
+          ...(isAgentLoopRequest(options) && hold.retrySelection
+            ? { selection: hold.retrySelection }
+            : {}),
+          recordRoute(route) {
+            assembler.retryRoute = route;
+            setModelResponseRoute(options, route);
+          }
+        });
+      if (timing) modelTimings.set(options, { runId: ownership.runId, timing });
       try {
         const stream = await next();
         for await (const chunk of stream) {
@@ -3685,7 +3428,16 @@ function attachDurableDispatch(
             // reply that issued it. Projection failure retains the receipt and
             // withholds finish; replay retries projection before any tool work.
             if (!internalReview) {
+              const persistStart = Date.now();
               const projected = await committedModel?.(ownership.runId, callId);
+              if (committedModel)
+                timing?.({
+                  runId: ownership.runId,
+                  phase: 'persist',
+                  startedAt: persistStart,
+                  elapsedMs: Date.now() - persistStart,
+                  ...(projected === false ? { errorCode: 'projection_skipped' } : {})
+                });
               if (projected === false && previewChunkIndex)
                 retractPreview(
                   sessionModelMessageItemId(ownership.runId, callId),
@@ -3915,7 +3667,9 @@ function attachDurableDispatch(
         throw error;
       } finally {
         if (!retryEndsWithRun) publishRetry(null);
-        modelRetryPublishers.delete(options);
+        modelTimings.delete(options);
+        hold.retrySelection?.close(attemptId);
+        modelRetries.delete(options);
         modelContextPublishers.delete(options);
         // A canceled consumer closes an async generator with return(), which
         // bypasses catch. Preserve that interrupted dispatch's receipt before
@@ -3954,6 +3708,7 @@ function attachDurableDispatch(
  * (a non-streaming adapter) is the block's only source and lands as-is.
  */
 class StreamAssembler {
+  retryRoute?: NonNullable<StreamResult['retryRoute']>;
   contextStatistics?: ModelContextStatistics;
   private readonly blocks = new Map<
     number,
@@ -4039,11 +3794,12 @@ class StreamAssembler {
   }
 
   /** The assembled aggregates in first-seen block order (never interleaved). */
-  result(): Pick<StreamResult, 'text' | 'reasoning' | 'toolCalls' | 'media' | 'contextStatistics'> {
+  result(): StreamResult {
     const assembled: StreamResult = {
       text: '',
       reasoning: '',
       toolCalls: [],
+      ...(this.retryRoute ? { retryRoute: this.retryRoute } : {}),
       ...(this.contextStatistics ? { contextStatistics: this.contextStatistics } : {})
     };
     for (const index of this.order) {

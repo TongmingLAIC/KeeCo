@@ -4,7 +4,14 @@ import path from 'node:path';
 import test from 'node:test';
 import ts from 'typescript';
 
-const sourceRoots = ['admin', 'app', 'shared'];
+const sourceRoots = [
+  'admin',
+  'app',
+  'shared',
+  ...['platform-console', 'tenant-console', 'console-ui'].map(
+    (key) => '../../packages/plugins/src/modules/' + key + '/client'
+  )
+];
 
 test('overlay width detector catches direct and indirect pixel values', () => {
   const cases = [
@@ -69,11 +76,11 @@ test('drawers and modals do not use fixed pixel widths', async () => {
 test('standardized pages avoid decorative hero treatments and fixed business layouts', async () => {
   const checks = [
     {
-      file: 'admin/pages/tenant/UserManagementPage.css',
+      file: '../../packages/plugins/src/modules/tenant-console/client/pages/tenant/UserManagementPage.css',
       patterns: [/(?:min-width|max-width|width):\s*(?:124|320)px/]
     },
     {
-      file: 'admin/pages/shared/analysis/analysis.css',
+      file: '../../packages/plugins/src/modules/console-ui/client/pages/shared/analysis/analysis.css',
       patterns: [/width:\s*min\([^;]*px/]
     },
     {

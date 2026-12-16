@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteRunStore } from '@keeco/agent-runtime';
 import { isEntityId, newEntityId } from '@keeco/ids';
@@ -9,6 +9,8 @@ import {
   openSqliteSessionStore,
   recoveryCommandKey,
   recoveryDedupeKey,
+  sessionRecoveryRoute,
+  sessionRecoveryView,
   type AcceptSubmissionInput,
   type RecoverConversationCommand,
   type SessionAdmissionRunPort,
@@ -40,6 +42,7 @@ let admission: LocalSessionAdmission;
 let turns = 0;
 
 beforeEach(async () => {
+  turns = 0;
   directory = await mkdtemp(join(tmpdir(), 'keeco-recovery-sqlite-'));
   database = await SqliteDatabase.open(join(directory, 'owner.db'));
   sessions = await openSqliteSessionStore(database);
@@ -95,6 +98,34 @@ async function command(sessionId: string, inputSeq: number): Promise<RecoverConv
     expectedEventHead: await sessions.eventHead(scope, sessionId)
   };
 }
+
+it('shares the checkpoint receipt only with the original owner at the same history boundary', async () => {
+  const { sessionId } = await send(undefined, 'succeeded');
+  const { tenantId, actorId, sessionId: id, ...body } = await command(sessionId, 1);
+  const ctx = {
+    tenantId,
+    actor: { type: 'human' as const, id: actorId },
+    recover: (cmd: RecoverConversationCommand) => admission.recoverConversation(cmd),
+    service: { createDraft: vi.fn(), submissionStatus: vi.fn(), control: vi.fn() },
+    sending: <T>(task: () => Promise<T>) => task()
+  };
+  const request = { params: { sessionId: id }, body, query: {} };
+  await expect(
+    sessionRecoveryRoute.handler(ctx, { ...request, body: { ...body, actorId } })
+  ).rejects.toMatchObject({ status: 400 });
+  await expect(
+    sessionRecoveryRoute.handler({ ...ctx, actor: { ...ctx.actor, id: 'foreign' } }, request)
+  ).rejects.toMatchObject({ status: 403 });
+  const receipt = await sessionRecoveryRoute.handler(ctx, request);
+  const session = (await sessions.getSession(scope, sessionId))!;
+  expect(sessionRecoveryView(session, actorId, true, 1)).toEqual({ recovery: receipt });
+  expect(sessionRecoveryView(session, actorId, false, 1)).toEqual({});
+  expect(sessionRecoveryView(session, actorId, true, 2)).toEqual({});
+  expect(sessionRecoveryView(session, 'foreign', true, 1)).toEqual({});
+  expect(
+    sessionRecoveryView({ ...session, nextInputSeq: session.nextInputSeq + 1 }, actorId, true, 1)
+  ).toEqual({});
+});
 
 it('restores once, keyed by the command, and replays the receipt on retry', async () => {
   const first = await send(undefined, 'succeeded');

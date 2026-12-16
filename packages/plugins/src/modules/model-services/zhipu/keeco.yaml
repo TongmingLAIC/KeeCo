@@ -3,7 +3,7 @@ kind: Model
 metadata:
   namespace: keeco
   name: zhipu
-  version: 0.1.0
+  version: 0.2.0
   title: 智谱 GLM
   i18n: { en-US: { title: Zhipu GLM } }
 spec:
@@ -37,6 +37,11 @@ spec:
     coding-catalog:
       baseUrl: https://open.bigmodel.cn/api/coding/paas/v4
       credentialOptions: [coding-personal-key, coding-team-key]
+    responses:
+      title: 智谱 Responses
+      baseUrl: https://open.bigmodel.cn/api/v1
+      credentialOptions:
+        - standard-key
   services:
     language:
       routes:
@@ -133,6 +138,11 @@ spec:
               - { id: glm-4.5, tools: true, reasoning: true, contextLength: 128000 }
               - { id: glm-4.5-air, tools: true, reasoning: true, contextLength: 128000 }
           wire: { retryParameterRefusalModels: [glm-5.3] }
+        responses:
+          endpoint: responses
+          protocol: openai.responses
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: manual }
     embeddings:
       routes:
         text:
@@ -140,3 +150,158 @@ spec:
           protocol: openai.embeddings
           operations: { model.embed: 1.0.0 }
           discovery: { mode: manual }
+    rerank:
+      routes:
+        rerank:
+          endpoint: standard
+          protocol: cohere.rerank
+          operations: { model.rerank: 1.0.0 }
+          discovery: { mode: manual }
+    image:
+      routes:
+        generate:
+          endpoint: standard
+          protocol: openai.images.generations
+          operations: { model.image.generate: 1.0.0 }
+          discovery: { mode: manual }
+    audio:
+      routes:
+        speech:
+          endpoint: standard
+          protocol: openai.audio.speech
+          operations: { model.audio.synthesize: 1.0.0 }
+          discovery: { mode: manual }
+        transcribe:
+          endpoint: standard
+          protocol: openai.audio.transcriptions
+          operations: { model.audio.transcribe: 1.0.0 }
+          discovery: { mode: manual }
+    video:
+      routes:
+        cogvideox:
+          endpoint: standard
+          protocol: video.generations
+          operations: { model.video.generate: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: glm.video
+            module: video.js
+            path: /videos/generations
+            video:
+              statusPath: /async-result
+    extension:
+      routes:
+        tools:
+          endpoint: standard
+          protocol: model.extension
+          operations:
+            model.glm.tokenize: 1.0.0
+            model.glm.search: 1.0.0
+            model.glm.ocr: 1.0.0
+          discovery: { mode: manual }
+          adapter:
+            protocol: glm.tools
+            module: adapter.js
+            path: /tokenizer
+          operationSchemas:
+            model.glm.tokenize:
+              description: 计算一条用户消息的 token 数。
+              input:
+                type: object
+                properties:
+                  text:
+                    type: string
+                    minLength: 1
+                    maxLength: 65536
+                required:
+                  - text
+                additionalProperties: false
+              output:
+                type: object
+                properties:
+                  total_tokens:
+                    type: integer
+                    minimum: 0
+                required:
+                  - total_tokens
+                additionalProperties: false
+            model.glm.ocr:
+              description: 使用 GLM-OCR 将文档或图片转换为 Markdown。
+              path: /layout_parsing
+              input:
+                type: object
+                properties:
+                  file:
+                    type: object
+                    properties:
+                      mediaType:
+                        type: string
+                        enum:
+                          - image/jpeg
+                          - image/png
+                          - application/pdf
+                      data:
+                        type: string
+                        minLength: 1
+                        maxLength: 8000000
+                    required:
+                      - mediaType
+                      - data
+                    additionalProperties: false
+                required:
+                  - file
+                additionalProperties: false
+              output:
+                type: object
+                properties:
+                  markdown:
+                    type: string
+                    minLength: 1
+                    maxLength: 8000000
+                required:
+                  - markdown
+                additionalProperties: false
+            model.glm.search:
+              description: 联网搜索并返回网页标题、摘要与链接。
+              path: /web_search
+              input:
+                type: object
+                properties:
+                  query:
+                    type: string
+                    minLength: 1
+                    maxLength: 1024
+                  count:
+                    type: integer
+                    minimum: 1
+                    maximum: 10
+                required:
+                  - query
+                additionalProperties: false
+              output:
+                type: object
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        title:
+                          type: string
+                          minLength: 1
+                          maxLength: 4096
+                        link:
+                          type: string
+                          minLength: 1
+                          maxLength: 8192
+                        content:
+                          type: string
+                          maxLength: 65536
+                      required:
+                        - title
+                        - link
+                        - content
+                      additionalProperties: false
+                required:
+                  - results
+                additionalProperties: false

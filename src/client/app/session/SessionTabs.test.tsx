@@ -13,6 +13,41 @@ afterEach(() => {
   viewport.compact = false;
 });
 
+it('opens mobile goals and files without offering unavailable project tools', () => {
+  const onOpen = vi.fn();
+  const onFile = vi.fn();
+  const onProject = vi.fn();
+  const view = render(
+    <SessionTabStart
+      hasSession
+      localMobile
+      interactionResourcesAvailable={false}
+      onOpen={onOpen}
+      onOpenFile={onFile}
+      onOpenProjectFiles={onProject}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '目标与续行' }));
+  expect(onOpen).toHaveBeenCalledWith('goals');
+  fireEvent.click(screen.getByRole('button', { name: '项目文件' }));
+  expect(onProject).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole('button', { name: '打开文档' }));
+  expect(onFile).toHaveBeenCalledOnce();
+  expect(screen.queryByText('变更')).toBeNull();
+  expect(screen.queryByText('更多工具')).toBeNull();
+  view.rerender(
+    <SessionTabStart
+      hasSession
+      localMobile
+      goalsAvailable={false}
+      interactionResourcesAvailable={false}
+      onOpen={onOpen}
+      onOpenFile={onFile}
+    />
+  );
+  expect(screen.queryByText('目标与续行')).toBeNull();
+});
+
 it('focuses only the active browser address and restores the latest page after Escape', () => {
   const navigate = vi.fn();
   function Tabs({ url, readOnly = false }: { url: string; readOnly?: boolean }) {

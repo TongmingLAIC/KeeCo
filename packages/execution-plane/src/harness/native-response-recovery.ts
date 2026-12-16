@@ -12,7 +12,7 @@ import { AssistantStreamAccumulator, assembleAssistantStream } from '@keeco/harn
 import type { SessionEvent } from '@keeco/harness/runtime/session';
 import { createAssistantMessage } from '@keeco/harness/runtime/types';
 import { nativeInputRecoveryPlan } from './native-model-recovery.js';
-import { nativeRecoveryCallsSettled } from './native-recovery-evidence.js';
+import { nativeRecoveryCallsSettled, nativeResponseRoute } from './native-recovery-evidence.js';
 import { receiptUsageToRuntime, replayBlocks, type StreamResult } from './native-model-receipt.js';
 
 type AssistantData = Extract<SessionEvent, { type: 'assistant/message' }>['data'];
@@ -46,9 +46,9 @@ export function nativeResponseRecoveryPlan(
   if (!proof.receiptReplay || !proof.restored.size) return;
   const call = calls.find((entry) => entry.callId === proof.receiptReplay!.callId)!;
   if (!validNativeModelEntry(call.modelInput) || call.receipt?.outcome !== 'succeeded') return;
-  const saved = call.modelInput.request;
-  if (typeof saved.provider !== 'string' || typeof saved.model !== 'string') return;
-  const boundarySeq = (saved.boundary as { seq: number }).seq;
+  const source = nativeResponseRoute(call);
+  if (!source) return;
+  const boundarySeq = (call.modelInput.request.boundary as { seq: number }).seq;
   if (fresh.some((row) => row.sessionEventSeq !== undefined && row.sessionEventSeq <= boundarySeq))
     return;
   let position: { turn: number; step: number } | undefined;
@@ -106,7 +106,7 @@ export function nativeResponseRecoveryPlan(
       ...position,
       message: createAssistantMessage({
         content: assembled.blocks(),
-        source: { provider: saved.provider, model: saved.model }
+        source
       }),
       stream: [...stream.snapshot()],
       receiptRecovery: {

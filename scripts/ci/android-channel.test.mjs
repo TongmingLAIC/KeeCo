@@ -80,6 +80,25 @@ test('the stable publisher and the Applications menu QR require the exact offici
   const testPath = '/downloads/mobile/android/v0.6.1/KeeCo-0.6.1-android.apk';
   const expected = origin + path;
   assertAndroidPublisher({ publisher }, origin, path);
+  const current = {
+    schemaVersion: 1,
+    platform: 'android',
+    channel: 'stable',
+    version: '0.6.1',
+    build: 61,
+    path,
+    sha256: 'a'.repeat(64),
+    bytes: 1
+  };
+  assertAndroidPublisher(
+    { publisher: { ...publisher, androidApkPath: testPath } },
+    origin,
+    path,
+    current
+  );
+  assert.throws(() =>
+    assertAndroidPublisher({ publisher }, origin, path, { ...current, channel: 'beta' })
+  );
   for (const changes of [
     { origin: testOrigin },
     { androidApkPath: testPath },

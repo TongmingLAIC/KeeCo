@@ -1,4 +1,4 @@
-import type { StorageEngine } from '@keeco/storage/driver';
+import { defineTable, type StorageEngine } from '@keeco/storage/driver';
 import { z } from 'zod';
 import type {
   AuditEvent,
@@ -29,6 +29,21 @@ export class SqlProviderStore implements ProviderStore {
     return parsed.data;
   }
 }
+
+export const webSearchAuditTable = defineTable({
+  name: 'websearch_audit',
+  columns: {
+    id: { type: 'text', primaryKey: true },
+    tenant_id: { type: 'text' },
+    subject_kind: { type: 'text' },
+    subject_id: { type: 'text' },
+    action: { type: 'text' },
+    resource_id: { type: 'text' },
+    payload: { type: 'json' },
+    created_at: { type: 'timestamp' }
+  },
+  indexes: [{ name: 'websearch_audit_tenant_time', columns: ['tenant_id', 'created_at'] }]
+});
 
 /** Can be replaced by the platform audit port. */
 export class SqlWebSearchAudit implements AuditPort {

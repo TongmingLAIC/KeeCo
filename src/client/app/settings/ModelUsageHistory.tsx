@@ -1,7 +1,10 @@
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
+import chevron from '@keeco/shared/assets/mobile/chevronRight.svg';
+import historyIcon from '@keeco/shared/assets/mobile/models/history.svg';
+import { History } from 'lucide-react';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Button, ContentState, Select } from '@keeco/components/basic';
+import { Button, ContentState, Modal, Select } from '@keeco/components/basic';
 import type {
   ModelCallStatus,
   ModelUsageFailureReason,
@@ -34,7 +37,8 @@ const failureLabels: Record<ModelUsageFailureReason, string> = {
   provider_unreachable: '无法连接模型服务'
 };
 
-function UsageRow({ row }: { row: ModelUsageHistoryRow }) {
+function UsageRow({ row, mobile = false }: { row: ModelUsageHistoryRow; mobile?: boolean }) {
+  const [open, setOpen] = useState(false);
   const locale = interfaceLocale();
   const [date, time] = formatDateTime(row.createdAt).split(' ');
   const amount = (n: number | null) => n?.toLocaleString(locale) ?? interfaceCopy('未返回');
@@ -46,31 +50,154 @@ function UsageRow({ row }: { row: ModelUsageHistoryRow }) {
         : interfaceCopy('{{n}} 秒', {
             n: (row.latencyMs / 1000).toLocaleString(locale, { maximumFractionDigits: 1 })
           });
+  const characters = row.characters == null ? null : amount(row.characters);
   const missing =
-    row.promptTokens == null && row.completionTokens == null && row.totalTokens == null;
+    characters == null &&
+    row.promptTokens == null &&
+    row.completionTokens == null &&
+    row.totalTokens == null;
   const reason = row.failureReason && failureLabels[row.failureReason];
+  const model = row.modelLabel ?? interfaceCopy('未记录模型');
+  const provider = row.providerLabel ?? interfaceCopy('未记录供应商');
+  const result = interfaceCopy(row.status ? statusLabels[row.status] : '未记录');
+  const attempt =
+    row.attemptIndex != null && row.attemptIndex > 1
+      ? interfaceCopy('第 {{n}} 次尝试', { n: row.attemptIndex })
+      : null;
+  const response = [
+    row.httpStatus && row.httpStatus >= 400 ? `HTTP ${row.httpStatus}` : null,
+    duration
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const read =
+    row.cacheReadTokens != null
+      ? interfaceCopy('缓存读取 {{n}}', { n: amount(row.cacheReadTokens) })
+      : null;
+  const write =
+    row.cacheWriteTokens != null
+      ? interfaceCopy('缓存写入 {{n}}', { n: amount(row.cacheWriteTokens) })
+      : null;
+  const reasoning =
+    row.reasoningTokens != null
+      ? interfaceCopy('推理 {{n}}', { n: amount(row.reasoningTokens) })
+      : null;
+  const detail = open && (
+    <Modal
+      open
+      className={mobile ? 'mobile-model-usage-detail' : undefined}
+      title={interfaceCopy('调用明细')}
+      onCancel={() => setOpen(false)}
+      footer={
+        <Button
+          type="primary"
+          block={mobile}
+          mobileAction={mobile ? 'primary' : undefined}
+          onClick={() => setOpen(false)}
+        >
+          {interfaceCopy('返回记录')}
+        </Button>
+      }
+    >
+      <div className="model-usage-detail">
+        <header>
+          <History size={20} aria-hidden />
+          <strong>{model}</strong>
+          <span data-status={row.status}>{result}</span>
+        </header>
+        <dl>
+          <dt>{interfaceCopy('调用时间')}</dt>
+          <dd>{formatDateTime(row.createdAt)}</dd>
+          <dt>{interfaceCopy('供应商')}</dt>
+          <dd>{provider}</dd>
+          {(reason || attempt || response) && (
+            <>
+              <dt>{interfaceCopy('调用结果')}</dt>
+              <dd>
+                {[reason && interfaceCopy(reason), attempt, response].filter(Boolean).join(' · ')}
+              </dd>
+            </>
+          )}
+          {characters != null ? (
+            <>
+              <dt>{interfaceCopy('字符')}</dt>
+              <dd>{characters}</dd>
+            </>
+          ) : missing ? (
+            <>
+              <dt>{interfaceCopy('合计 Token')}</dt>
+              <dd>{interfaceCopy('未返回 Token 用量')}</dd>
+            </>
+          ) : (
+            <>
+              <dt>{interfaceCopy('输入 Token')}</dt>
+              <dd>{[amount(row.promptTokens), read, write].filter(Boolean).join(' · ')}</dd>
+              <dt>{interfaceCopy('输出 Token')}</dt>
+              <dd>{[amount(row.completionTokens), reasoning].filter(Boolean).join(' · ')}</dd>
+              <dt>{interfaceCopy('合计 Token')}</dt>
+              <dd>{amount(row.totalTokens)}</dd>
+            </>
+          )}
+        </dl>
+      </div>
+    </Modal>
+  );
+  if (mobile)
+    return (
+      <li>
+        <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+          <img alt="" src={historyIcon} />
+          <span className="mobile-model-copy">
+            <strong>{model}</strong>
+            <small>{provider}</small>
+            <small>
+              <time dateTime={row.createdAt}>
+                {date} · {time}
+              </time>
+            </small>
+          </span>
+          <span className="model-usage-result" data-status={row.status}>
+            <span>{result}</span>
+            <small>
+              {characters != null
+                ? characters + ' ' + interfaceCopy('字符')
+                : row.totalTokens == null
+                  ? interfaceCopy('未返回 Token 用量')
+                  : amount(row.totalTokens) + ' tokens'}
+            </small>
+          </span>
+          <img alt="" src={chevron} />
+        </button>
+        {detail}
+      </li>
+    );
   return (
     <tr>
       <td className="model-usage-time">
-        <time dateTime={row.createdAt}>
-          <span>{time}</span> <small>{date}</small>
-        </time>
+        <Button
+          type="text"
+          icon={<History size={16} aria-hidden />}
+          inline
+          className="model-usage-open"
+          aria-haspopup="dialog"
+          aria-label={`${interfaceCopy('调用明细')} · ${model} · ${time}`}
+          onClick={() => setOpen(true)}
+        >
+          <time dateTime={row.createdAt}>
+            <span>{time}</span> <small>{date}</small>
+          </time>
+        </Button>
+        {detail}
       </td>
       <td className="model-usage-model">
-        <strong>{row.modelLabel ?? interfaceCopy('未记录模型')}</strong>
-        <small>{row.providerLabel ?? interfaceCopy('未记录供应商')}</small>
+        <strong>{model}</strong>
+        <small>{provider}</small>
       </td>
       <td className="model-usage-result" data-status={row.status}>
-        <span>{interfaceCopy(row.status ? statusLabels[row.status] : '未记录')}</span>
-        {row.attemptIndex != null && row.attemptIndex > 1 && (
-          <small>{interfaceCopy('第 {{n}} 次尝试', { n: row.attemptIndex })}</small>
-        )}
+        <span>{result}</span>
+        {attempt && <small>{attempt}</small>}
         {reason && <small>{interfaceCopy(reason)}</small>}
-        <small>
-          {[row.httpStatus && row.httpStatus >= 400 ? `HTTP ${row.httpStatus}` : null, duration]
-            .filter(Boolean)
-            .join(' · ')}
-        </small>
+        {response && <small>{response}</small>}
       </td>
       {missing ? (
         <td colSpan={3} className="model-usage-missing">
@@ -82,36 +209,29 @@ function UsageRow({ row }: { row: ModelUsageHistoryRow }) {
             <span className="model-usage-mobile-label" aria-hidden>
               {interfaceCopy('输入 Token')}
             </span>
-            {row.characters != null ? (
+            {characters != null ? (
               <>
-                {amount(row.characters)}
+                {characters}
                 <small>{interfaceCopy('字符')}</small>
               </>
             ) : (
               amount(row.promptTokens)
             )}
-            {row.cacheReadTokens != null && (
-              <small>{interfaceCopy('缓存读取 {{n}}', { n: amount(row.cacheReadTokens) })}</small>
-            )}
-            {row.cacheWriteTokens != null && (
-              <small>{interfaceCopy('缓存写入 {{n}}', { n: amount(row.cacheWriteTokens) })}</small>
-            )}
+            {read && <small>{read}</small>}
+            {write && <small>{write}</small>}
           </td>
           <td className="model-usage-amount model-usage-output">
             <span className="model-usage-mobile-label" aria-hidden>
               {interfaceCopy('输出 Token')}
             </span>
-            {/* Speech is metered in characters; it has no output or total tokens. */}
-            {row.characters != null ? '—' : amount(row.completionTokens)}
-            {row.reasoningTokens != null && (
-              <small>{interfaceCopy('推理 {{n}}', { n: amount(row.reasoningTokens) })}</small>
-            )}
+            {characters != null ? '—' : amount(row.completionTokens)}
+            {reasoning && <small>{reasoning}</small>}
           </td>
           <td className="model-usage-amount model-usage-total">
             <span className="model-usage-mobile-label" aria-hidden>
               {interfaceCopy('合计 Token')}
             </span>
-            {row.characters != null ? '—' : amount(row.totalTokens)}
+            {characters != null ? '—' : amount(row.totalTokens)}
           </td>
         </>
       )}
@@ -119,7 +239,13 @@ function UsageRow({ row }: { row: ModelUsageHistoryRow }) {
   );
 }
 
-export function ModelUsageHistory({ active }: { active: boolean }) {
+export function ModelUsageHistory({
+  active,
+  mobile = false
+}: {
+  active: boolean;
+  mobile?: boolean;
+}) {
   useInterfaceLanguage();
   const { user } = useAuth();
   const tenant = useActiveTenantScope();
@@ -148,10 +274,13 @@ export function ModelUsageHistory({ active }: { active: boolean }) {
   const fallbackProvider = interfaceCopy('未记录供应商');
   const fallbackModel = interfaceCopy('未记录模型');
   const nextPage = data?.next;
+  const filtered = filters.model !== undefined || filters.provider !== undefined;
   return (
     <section className="model-usage-history" aria-label={interfaceCopy('使用记录')}>
       <div className="model-usage-filters">
+        <span>{interfaceCopy('供应商')}</span>
         <Select
+          classNames={{ root: 'model-usage-filter', placeholder: 'model-usage-placeholder' }}
           aria-label={interfaceCopy('供应商')}
           placeholder={interfaceCopy('全部供应商')}
           value={filters.provider}
@@ -163,7 +292,9 @@ export function ModelUsageHistory({ active }: { active: boolean }) {
           }))}
           onChange={(provider: string | undefined) => changeFilters({ provider })}
         />
+        <span>{interfaceCopy('模型')}</span>
         <Select
+          classNames={{ root: 'model-usage-filter', placeholder: 'model-usage-placeholder' }}
           aria-label={interfaceCopy('模型')}
           placeholder={interfaceCopy('全部模型')}
           value={filters.model}
@@ -182,12 +313,22 @@ export function ModelUsageHistory({ active }: { active: boolean }) {
         <ContentState busy title={interfaceCopy('正在读取用量')} />
       ) : data.rows.length === 0 ? (
         <ContentState
-          title={interfaceCopy(
-            filters.model !== undefined || filters.provider !== undefined
-              ? '没有匹配的使用记录'
-              : '暂无使用记录'
-          )}
+          title={interfaceCopy(filtered ? '没有匹配的使用记录' : '暂无使用记录')}
+          actions={
+            filtered && (
+              <Button onClick={() => changeFilters({})}>{interfaceCopy('清除筛选')}</Button>
+            )
+          }
         />
+      ) : mobile ? (
+        <section>
+          <h2>{interfaceCopy('调用明细')}</h2>
+          <ul className="mobile-model-usage-list">
+            {data.rows.map((row) => (
+              <UsageRow key={row.id} row={row} mobile />
+            ))}
+          </ul>
+        </section>
       ) : (
         <div
           className="model-usage-scroll"
@@ -222,10 +363,15 @@ export function ModelUsageHistory({ active }: { active: boolean }) {
       )}
       {(pages.length > 0 || nextPage) && (
         <div className="model-usage-paging">
+          <span role="status">{interfaceCopy('第 {{page}} 页', { page: pages.length + 1 })}</span>
           <Button disabled={!pages.length} onClick={() => setPages(pages.slice(0, -1))}>
             {interfaceCopy('上一页')}
           </Button>
-          <Button disabled={!nextPage} onClick={() => nextPage && setPages([...pages, nextPage])}>
+          <Button
+            type="primary"
+            disabled={!nextPage}
+            onClick={() => nextPage && setPages([...pages, nextPage])}
+          >
             {interfaceCopy('下一页')}
           </Button>
         </div>

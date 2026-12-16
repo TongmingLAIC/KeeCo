@@ -1,0 +1,14 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: platform-console
+  title: 平台管理
+  icon: icon.svg
+  description: 管理企业、登录方式和模型，查看平台用量。由部署方统一配置，需平台授权。
+  i18n:
+    en:
+      title: Platform administration
+      description: Manage organizations, sign-in methods and models, and track platform usage. The deployment operator controls availability. Access requires a platform role.
+  tags:
+    zh-CN: [平台, 管理]
+    en: [Platform, Administration]

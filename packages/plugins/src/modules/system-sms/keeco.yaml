@@ -5,13 +5,13 @@ metadata:
   version: 1.0.0
   icon: icon.svg
   title: 短信
-  description: 让智能体把收件人和短信正文填好，再由你在系统短信界面里发送。插件不会自己发出短信。
+  description: 让智能体把收件人和短信正文填好，再由你在系统短信界面里发送，插件不会自己发出短信。在 Android 上，智能体还可以读取手机里的短信，每次读取都要你在手机上确认，并且先由你在系统里允许访问短信；短信里的验证码不会交给智能体。
   purpose: integrations
   section: builtin
   i18n:
     en:
       title: Text messages
-      description: Lets the agent fill in the recipient and the message, which you then send from the system messaging app. The plugin never sends a text on its own.
+      description: Lets the agent fill in the recipient and the message, which you then send from the system messaging app; the plugin never sends a text on its own. On Android the agent can also read text messages on the phone. You confirm each read on the phone, after allowing SMS access in the system, and verification codes in messages are never handed to the agent.
   tags:
     zh-CN:
       - 短信
@@ -34,9 +34,61 @@ spec:
 
       operation: sms.compose
       availability: host
+      effect: external-unknown
       input:
         $ref: schemas/operations.json#/$defs/sms.compose
       permissions:
         device:
           resourceType: device
           action: sms.compose
+    sms.read:
+      kind: application
+      entry: keeco-system-sms
+      version: 1.0.0
+      title: 读取短信
+
+      description: 列出手机里的短信，每次读取都由你在手机上确认。
+
+      operation: sms.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/sms.read
+      permissions:
+        device:
+          resourceType: device
+          action: sms.read
+    mms.read:
+      kind: application
+      entry: keeco-system-sms
+      version: 1.0.0
+      title: 读取彩信
+
+      description: 列出手机里的彩信：对方号码、主题、文字部分和附件数量。每次读取都由你在手机上确认。
+
+      operation: mms.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/mms.read
+      permissions:
+        device:
+          resourceType: device
+          action: mms.read
+    code.copy:
+      kind: application
+      entry: keeco-system-sms
+      version: 1.0.0
+      title: 复制验证码
+
+      description: 由你点按，把一条短信或通知里的验证码复制到剪贴板。验证码不会交给智能体。
+
+      operation: code.copy
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/code.copy
+      permissions:
+        device:
+          resourceType: device
+          action: code.copy

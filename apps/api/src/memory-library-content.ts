@@ -1,10 +1,20 @@
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
+import { PassThrough } from 'node:stream';
+import { isDeepStrictEqual } from 'node:util';
+import { RouteError } from '@keeco/contracts/host-route';
+import {
+  consoleGraphRead,
+  registerMemoryConsole,
+  type ResolveConsoleAccount
+} from './memory-library-console.js';
 import { ownedMemoryLibraryComponent } from '@keeco/plugins/memory/host/library-registration';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { authorizeLibraryTools, withLibraryOperation } from './memory-library-tools.js';
 import type { ReserveExperienceId } from './memory-library-experience-ids.js';
 import { profileDocumentSource } from './memory-library-document-sources.js';
 import { registerLibraryExperiences } from './memory-library-experiences.js';
+import { readLibraryGraph, readLibraryNeighbors } from './memory-library-graph.js';
 import { StandardPluginError, type StandardActor } from '@keeco/plugin-platform';
 import { experienceOperations } from '@keeco/plugins/memory/experience-workflow';
 import {
@@ -15,9 +25,11 @@ import {
   type LibrarySection
 } from '@keeco/plugins/memory/public';
 import {
+  libraryMemoryPageSize,
   libraryReadSchema,
   projectLibraryContent,
   projectLibraryPassages,
+  type LibraryContent,
   type LibraryRead
 } from '@keeco/plugins/memory/library-content';
 import { McpBoundaryError } from '@keeco/protocol-mcp';
@@ -29,6 +41,8 @@ const commands = {
   neighbors: 'graph_neighbors',
   memories: 'memory_recall',
   documents: 'kb_list_documents',
+  documentIndex: 'kb_count',
+  evolutionStatus: 'dream_status',
   document: 'raw_file_read',
   passages: 'kb_search'
 } as const;
@@ -47,8 +61,17 @@ export function libraryAccess(tools: ReadonlySet<string>): LibraryAccess {
     sections.push('skills');
   return {
     sections,
+    ...(tools.has('memory_list') && tools.has(commands.memories)
+      ? { listMemories: true as const }
+      : {}),
     ...(readDocuments ? { readDocuments: true as const } : {}),
+    ...((readDocuments || searchDocuments) && scoped(commands.documentIndex)
+      ? { documentIndex: true as const }
+      : {}),
     ...(readDocuments && !searchDocuments ? { searchDocuments: false as const } : {}),
+    ...(sections.includes('experiences') && tools.has(commands.evolutionStatus)
+      ? { evolutionStatus: true as const }
+      : {}),
     createExperience: scoped(...experienceOperations.create),
     saveSkill: scoped(...experienceOperations.saveSkill)
   };
@@ -133,15 +156,102 @@ export async function memoryLibraryUIBindings(
   ];
 }
 
+type GraphOverview = Extract<LibraryContent, { view: 'graph' }>;
+type GraphPreview = (graph: GraphOverview) => Promise<void>;
+
+async function readGraph(
+  session: StandardMcpSession,
+  actor: StandardActor,
+  id: string,
+  source: 'http-session' | 'trusted-local',
+  complete: boolean,
+  currentAccount?: () => Promise<string | null>,
+  signal?: AbortSignal,
+  onPreview?: GraphPreview
+) {
+  signal?.throwIfAborted();
+  const transport = session.owner.createCallScope();
+  try {
+    const {
+      call,
+      operations: admitted,
+      mcp
+    } = await authorizeLibraryTools(
+      session,
+      actor,
+      id,
+      source,
+      ['operation_begin', commands.graph, commands.entities, commands.neighbors, 'operation_close'],
+      ['graph_overview'],
+      transport,
+      signal
+    );
+    const hasOverview = admitted.includes('graph_overview');
+    const accountId = !hasOverview && session.memoryConsole ? await currentAccount?.() : null;
+    const scope = await withLibraryOperation(call, 'read', async (invoke, profile) => {
+      const consoleGraph =
+        accountId && currentAccount
+          ? await consoleGraphRead(
+              { session, actor, installationId: id, source, accountId },
+              mcp,
+              profile,
+              invoke,
+              currentAccount
+            )
+          : null;
+      if (consoleGraph?.result) return { graph: consoleGraph.result, check: consoleGraph.check };
+      const graph = await readLibraryGraph(
+        (command, args) => {
+          signal?.throwIfAborted();
+          return invoke(command, args);
+        },
+        hasOverview,
+        complete,
+        onPreview &&
+          (async (preview) => {
+            signal?.throwIfAborted();
+            // A preview leaves the host before operation_close can fence the final result.
+            const current = await authorizeLibraryTools(session, actor, id, source, admitted);
+            if (!isDeepStrictEqual(current.mcp, mcp))
+              throw new McpBoundaryError('library_unavailable');
+            await onPreview(preview);
+          })
+      );
+      if (consoleGraph?.available && (!graph.graph || graph.graph.truncated))
+        graph.consoleAuthorization = 'available';
+      return { graph };
+    });
+    // Fence the result after the upstream operation closes as well as before sending the credential.
+    await scope.check?.();
+    return scope.graph;
+  } finally {
+    await transport.close();
+  }
+}
+
 export async function readMemoryLibrary(
   session: StandardMcpSession,
   actor: StandardActor,
   id: string,
   read: LibraryRead,
-  source: 'http-session' | 'trusted-local'
+  source: 'http-session' | 'trusted-local',
+  currentAccount?: () => Promise<string | null>,
+  signal?: AbortSignal,
+  onPreview?: GraphPreview
 ) {
-  const command = commands[read.view];
-  const scoped = read.view !== 'memories';
+  if (read.view === 'graph')
+    return readGraph(
+      session,
+      actor,
+      id,
+      source,
+      !!read.complete,
+      currentAccount,
+      signal,
+      onPreview
+    );
+  const command = read.view === 'memories' && !read.query ? 'memory_list' : commands[read.view];
+  const scoped = read.view !== 'memories' && read.view !== 'evolutionStatus';
   const operations = scoped ? ['operation_begin', command, 'operation_close'] : [command];
   const documentSearch = read.view === 'passages' && !!read.source;
   if (documentSearch || read.view === 'document') operations.push(commands.documents);
@@ -153,8 +263,18 @@ export async function readMemoryLibrary(
     operations,
     documentSearch ? [commands.document] : []
   );
+  if (read.view === 'evolutionStatus')
+    return projectLibraryContent(read.view, await call(command, {}));
   if (read.view === 'memories')
-    return projectLibraryContent(read.view, await call(command, { query: read.query, top_k: 20 }));
+    return projectLibraryContent(
+      read.view,
+      await call(
+        command,
+        read.query
+          ? { query: read.query, top_k: 20 }
+          : { limit: libraryMemoryPageSize, offset: read.offset ?? 0 }
+      )
+    );
   if (read.view === 'document' || (read.view === 'passages' && read.source)) {
     const selectedSource = read.source;
     return withLibraryOperation(call, 'read', async (invoke, profile) => {
@@ -203,14 +323,32 @@ export async function readMemoryLibrary(
     });
   }
   return withLibraryOperation(call, 'read', async (invoke) => {
+    if (read.view === 'neighbors') return readLibraryNeighbors(invoke, read.entity);
     const args =
-      read.view === 'graph' || read.view === 'documents'
+      read.view === 'documents' || read.view === 'documentIndex'
         ? {}
-        : read.view === 'neighbors'
-          ? { entity: read.entity, limit: 30 }
-          : { query: read.query, top_k: 12 };
+        : { query: read.query, top_k: 12 };
     return projectLibraryContent(read.view, await invoke(command, args));
   });
+}
+
+function libraryReadProblem(error: unknown) {
+  if (error instanceof RouteError) return { status: error.status, code: error.code };
+  if (error instanceof StandardPluginError && ['unauthorized', 'not_found'].includes(error.code))
+    return { status: 404, code: 'library_not_found' };
+  if (error instanceof McpBoundaryError && error.code !== 'library_read_failed') {
+    const specific = [
+      'document_source_unavailable',
+      'document_changed',
+      'console_grant_changed',
+      'library_index_rebuild_required'
+    ];
+    return {
+      status: 409,
+      code: specific.includes(error.code) ? error.code : 'library_unavailable'
+    };
+  }
+  return { status: 502, code: 'library_read_failed' };
 }
 
 export function registerMemoryLibraryContent(
@@ -218,8 +356,10 @@ export function registerMemoryLibraryContent(
   session: StandardMcpSession,
   resolveActor: (request: FastifyRequest) => StandardActor | null | Promise<StandardActor | null>,
   source: 'http-session' | 'trusted-local',
-  reserveExperienceId: ReserveExperienceId
+  reserveExperienceId: ReserveExperienceId,
+  resolveConsoleAccount?: ResolveConsoleAccount
 ) {
+  registerMemoryConsole(app, session, resolveActor, source, resolveConsoleAccount);
   registerLibraryExperiences(app, session, resolveActor, source, reserveExperienceId);
   app.post<{ Params: { id: string } }>(
     '/api/v1/standard-plugins/mcp-registrations/:id/library-content',
@@ -229,26 +369,66 @@ export function registerMemoryLibraryContent(
       if (!actor) return reply.code(401).send({ error: { code: 'unauthenticated' } });
       const read = libraryReadSchema.safeParse(request.body);
       if (!read.success) return reply.code(400).send({ error: { code: 'invalid_request' } });
+      const controller = new AbortController();
+      const disconnected = () => controller.abort();
+      reply.raw.once('close', disconnected);
+      const stream =
+        read.data.view === 'graph' &&
+        read.data.complete &&
+        request.headers.accept?.split(',').some((type) => type.trim() === 'application/x-ndjson')
+          ? new PassThrough()
+          : undefined;
+      let started = false;
+      const writeFrame = async (frame: { preview: GraphOverview } | { result: LibraryContent }) => {
+        controller.signal.throwIfAborted();
+        if (!stream) return;
+        if (!started) {
+          started = true;
+          reply.type('application/x-ndjson');
+          void reply.send(stream);
+        }
+        if (!stream.write(JSON.stringify(frame) + '\n'))
+          await once(stream, 'drain', { signal: controller.signal });
+      };
       try {
-        return await readMemoryLibrary(session, actor, request.params.id, read.data, source);
+        const result = await readMemoryLibrary(
+          session,
+          actor,
+          request.params.id,
+          read.data,
+          source,
+          resolveConsoleAccount && (() => resolveConsoleAccount(request, actor)),
+          controller.signal,
+          stream &&
+            (async (graph) => {
+              const current = await resolveActor(request);
+              if (
+                current?.tenantId !== actor.tenantId ||
+                current.subjectId !== actor.subjectId ||
+                current.subjectKind !== actor.subjectKind
+              )
+                throw new McpBoundaryError('library_unavailable');
+              await writeFrame({ preview: graph });
+            })
+        );
+        if (!stream) return result;
+        await writeFrame({ result });
+        stream.end();
+        return reply;
       } catch (error) {
-        if (
-          error instanceof StandardPluginError &&
-          ['unauthorized', 'not_found'].includes(error.code)
-        )
-          return reply.code(404).send({ error: { code: 'library_not_found' } });
-        if (
-          error instanceof McpBoundaryError &&
-          [
-            'document_source_unavailable',
-            'document_changed',
-            'library_index_rebuild_required'
-          ].includes(error.code)
-        )
-          return reply.code(409).send({ error: { code: error.code } });
-        if (error instanceof McpBoundaryError && error.code !== 'library_read_failed')
-          return reply.code(409).send({ error: { code: 'library_unavailable' } });
-        return reply.code(502).send({ error: { code: 'library_read_failed' } });
+        if (controller.signal.aborted) {
+          stream?.destroy();
+          return reply;
+        }
+        const problem = libraryReadProblem(error);
+        if (stream && started) {
+          stream.end(JSON.stringify({ error: problem }) + '\n');
+          return reply;
+        }
+        stream?.destroy();
+        return reply.code(problem.status).send({ error: { code: problem.code } });
+      } finally {
+        reply.raw.off('close', disconnected);
       }
     }
   );

@@ -93,13 +93,20 @@ export interface SqliteDriverTransaction {
    * a failed `expectRows` guard included, rejects with a taxonomy code and
    * leaves the transaction open with the earlier statements applied.
    */
-  run(statements: readonly SqliteDriverStatement[]): Promise<SqliteDriverResult[]>;
+  run(statements: readonly SqliteDriverStatement[], label?: string): Promise<SqliteDriverResult[]>;
+  /** Runs one batch under a savepoint, aborting the transaction if recovery fails. */
+  runInSavepoint?(statements: readonly SqliteDriverStatement[]): Promise<SqliteDriverResult[]>;
 }
 
 export interface SqliteDriverPort {
+  readonly supportsTextSha256?: true;
   /** Absolute database file path (identity of the owner domain). */
   readonly path: string;
-  query(sql: string, params?: readonly SqliteDriverValue[]): Promise<SqliteDriverResult>;
+  query(
+    sql: string,
+    params?: readonly SqliteDriverValue[],
+    label?: string
+  ): Promise<SqliteDriverResult>;
   transaction(statements: readonly SqliteDriverStatement[]): Promise<SqliteDriverResult[]>;
   transact<T>(work: (tx: SqliteDriverTransaction) => Promise<T>): Promise<T>;
   coordinate<T>(key: string, work: () => Promise<T>): Promise<T>;
@@ -179,6 +186,7 @@ export type { SqliteOwnerErrorCode } from './sqlite-errors.js';
 // identity — composes the ONE implementation without the Node transport.
 export {
   StorageEngineError,
+  isStorageResultLimit,
   createTableSql,
   defineTable,
   ownsExecution,

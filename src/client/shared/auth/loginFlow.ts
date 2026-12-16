@@ -72,12 +72,6 @@ export function preferredLoginCandidate(candidates: LoginCandidate[]): LoginCand
   return candidates.find((candidate) => candidate.surface === 'app') ?? candidates[0];
 }
 
-export function loginSurfacePath(surface: LoginSurface): string {
-  if (surface === 'platform') return '/center';
-  if (surface === 'admin') return '/tenant';
-  return APP_HOME_PATH;
-}
-
 export function loginSurfaceFromPath(pathname: string): LoginSurface {
   if (pathname === '/center' || pathname.startsWith('/center/')) return 'platform';
   if (pathname === '/tenant' || pathname.startsWith('/tenant/')) return 'admin';
@@ -140,20 +134,6 @@ function isLoginCandidate(value: unknown): value is LoginCandidate {
   );
 }
 
-const platformRoles = new Set<RoleCode>([
-  'system_admin',
-  'license_admin',
-  'platform_operator',
-  'platform_auditor'
-]);
-const adminRoles = new Set<RoleCode>([
-  'tenant_admin',
-  'api_admin',
-  'model_admin',
-  'usage_admin',
-  'team_owner'
-]);
-
 /** Navigation only; the destination still enforces its own identity and resource access. */
 export function safeLoginReturnPath(value: unknown): string | undefined {
   if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//')) return;
@@ -179,16 +159,6 @@ export function safeLoginReturnPath(value: unknown): string | undefined {
 export function loginLandingPath(roles: RoleCode[] = [], returnTo?: unknown): string {
   void roles;
   return safeLoginReturnPath(returnTo) ?? APP_HOME_PATH;
-}
-
-export function consoleAccessFromRoles(roles: RoleCode[]): {
-  admin: boolean;
-  platform: boolean;
-} {
-  return {
-    admin: roles.some((role) => adminRoles.has(role)),
-    platform: roles.some((role) => platformRoles.has(role))
-  };
 }
 
 export function unauthenticatedLoginRedirect(): { external: boolean; to: string } {

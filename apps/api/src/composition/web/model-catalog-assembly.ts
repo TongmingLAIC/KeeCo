@@ -9,7 +9,11 @@ import {
   type RunBindingReader
 } from '@keeco/execution-plane';
 import type { RunLedgerPort } from '@keeco/harness';
-import { enterpriseModelAccessAllowed, readResourceIdentity } from '@keeco/identity';
+import {
+  enterpriseModelAccessAllowed,
+  readResourceIdentity,
+  SqlServiceAccountStore
+} from '@keeco/identity';
 import {
   GatewayKeyService,
   ModelCatalogService,
@@ -20,7 +24,8 @@ import {
   SqlModelPublicationRevisionStore,
   ProviderProbe,
   TenantScopeModelAccessPolicy,
-  createAssemblyModelCapacity
+  createAssemblyModelCapacity,
+  createWebModelProviderTransport
 } from '@keeco/model-gateway';
 import { SecretsBox } from '@keeco/secrets';
 import { postgresEngine, type createPool } from '@keeco/storage';
@@ -83,10 +88,15 @@ export function assembleModelCatalogCore(deps: ModelCatalogCoreDeps): ModelCatal
     void value.catch(() => enterpriseSources.delete(tenantId));
     return value;
   };
+  const serviceAccounts = pool
+    ? new SqlServiceAccountStore(postgresEngine(pool, { detached: true }))
+    : null;
   const modelPolicy = catalogStore
     ? new TenantScopeModelAccessPolicy(
         catalogStore,
         async (principal) => {
+          if (principal.serviceAccountId)
+            return principal.userId === principal.serviceAccountId ? [principal] : [];
           const identity = await readResourceIdentity(pool!, {
             ...(principal.accountAuthentication
               ? { account: principal.accountAuthentication }
@@ -101,19 +111,42 @@ export function assembleModelCatalogCore(deps: ModelCatalogCoreDeps): ModelCatal
           );
         },
         async (model) => model.ownerUserId === null && (await enterpriseSource(model.tenantId)),
-        async (principal, model) =>
-          model.ownerUserId !== null ||
-          enterpriseModelAccessAllowed(
-            pool!,
-            {
-              ...(principal.accountAuthentication
-                ? { account: principal.accountAuthentication }
-                : {}),
-              user: { id: principal.userId, tenantId: principal.tenantId }
-            },
-            model.tenantId,
-            model.id
-          )
+        async (principal, model) => {
+          if (principal.serviceAccountId) {
+            if (model.ownerUserId !== null || principal.tenantId !== model.tenantId) return false;
+            const sa = await serviceAccounts?.readPrincipal({
+              tenantId: model.tenantId,
+              subjectId: principal.serviceAccountId
+            });
+            if (
+              !sa ||
+              sa.status !== 'active' ||
+              sa.owner.status !== 'active' ||
+              !sa.modelScope.includes(model.id)
+            )
+              return false;
+            const identity = await readResourceIdentity(pool!, {
+              user: { id: sa.ownerUserId, tenantId: model.tenantId }
+            });
+            return !!identity?.members.some(
+              (m) => m.tenant_id === model.tenantId && m.id === sa.ownerUserId
+            );
+          }
+          return (
+            model.ownerUserId !== null ||
+            enterpriseModelAccessAllowed(
+              pool!,
+              {
+                ...(principal.accountAuthentication
+                  ? { account: principal.accountAuthentication }
+                  : {}),
+                user: { id: principal.userId, tenantId: principal.tenantId }
+              },
+              model.tenantId,
+              model.id
+            )
+          );
+        }
       )
     : null;
   // One advisory capacity resolver shared by the assembly port and both
@@ -221,7 +254,11 @@ export function assembleModelCatalogService(
     new ProviderProbe({
       store: catalogStore,
       credentials: catalogCredentials,
-      ...(deps.modelProviderFetch ? { fetchImpl: deps.modelProviderFetch } : {})
+      ...createWebModelProviderTransport(
+        catalogStore,
+        config.modelGateway?.privateProviders,
+        deps.modelProviderFetch
+      )
     }),
     core.modelPolicy,
     createCatalogHotSwap({
@@ -248,13 +285,25 @@ export interface GatewayKeysAssembly {
  * routes stay unregistered. The execution-binding service-account liveness
  * port reads key facts through the same store instance.
  */
-export function assembleGatewayKeys(deps: ModelCatalogCoreDeps): GatewayKeysAssembly {
+export function assembleGatewayKeys(
+  deps: ModelCatalogCoreDeps & { secretsBox?: SecretsBox | null }
+): GatewayKeysAssembly {
   const { pool, config } = deps;
   const gatewayKeyStore = pool
     ? new SqlGatewayApiKeyStore(postgresEngine(pool, { detached: true }))
     : null;
+  const services = pool
+    ? new SqlServiceAccountStore(postgresEngine(pool, { detached: true }))
+    : null;
   const gatewayKeys = gatewayKeyStore
     ? new GatewayKeyService(gatewayKeyStore, {
+        secrets: deps.secretsBox ?? null,
+        accounts: {
+          async isAccountActive(tenantId, subjectId) {
+            const service = await services?.readPrincipal({ tenantId, subjectId });
+            return service?.status === 'active' && service.owner.status === 'active';
+          }
+        },
         legacyPepper:
           config.gateway.legacyKeyPepper === undefined
             ? null
