@@ -557,16 +557,46 @@ export function renderSvg(list: DisplayList): string {
             const right = cell.insetR ?? 4;
             const top = cell.insetT ?? 2;
             const bottom = cell.insetB ?? 2;
-            body += renderText(
-              cell.paragraphs,
-              cell.x + left,
-              cell.y + top,
-              Math.max(4, cell.width - left - right),
-              Math.max(4, cell.height - top - bottom),
-              cell.anchor ?? 't',
-              1,
-              list.fonts
-            );
+            const innerW = Math.max(4, cell.width - left - right);
+            const innerH = Math.max(4, cell.height - top - bottom);
+            const textLeft = cell.x + left;
+            const textTop = cell.y + top;
+            if (cell.vert === 'vert' || cell.vert === 'eaVert') {
+              // Vertical cell text rotates 90° clockwise into the cell, the same
+              // mapping the shape body uses.
+              body += `<g transform="translate(${(textLeft + innerW).toFixed(2)} ${textTop.toFixed(2)}) rotate(90)">${renderText(
+                cell.paragraphs,
+                0,
+                0,
+                innerH,
+                innerW,
+                cell.anchor ?? 't',
+                1,
+                list.fonts
+              )}</g>`;
+            } else if (cell.vert === 'vert270') {
+              body += `<g transform="translate(${textLeft.toFixed(2)} ${(textTop + innerH).toFixed(2)}) rotate(-90)">${renderText(
+                cell.paragraphs,
+                0,
+                0,
+                innerH,
+                innerW,
+                cell.anchor ?? 't',
+                1,
+                list.fonts
+              )}</g>`;
+            } else {
+              body += renderText(
+                cell.paragraphs,
+                textLeft,
+                textTop,
+                innerW,
+                innerH,
+                cell.anchor ?? 't',
+                1,
+                list.fonts
+              );
+            }
           }
         }
         return `${open}${body}</g>`;
