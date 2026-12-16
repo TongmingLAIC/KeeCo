@@ -369,8 +369,14 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       : '';
     body += `<rect x="${boxX.toFixed(2)}" y="${boxY.toFixed(2)}" width="${boxWidth.toFixed(2)}" height="${boxHeight.toFixed(2)}" fill="${chart.titleFill ?? 'none'}"${boxStroke}/>`;
   }
+  // c:title/c:txPr/a:bodyPr@rot rotates the whole title about the chart centre.
+  const titleRotation = chart.titleRotation;
+  const titleTransform =
+    titleRotation !== undefined && Math.abs(titleRotation) >= 0.01
+      ? ` transform="rotate(${titleRotation} ${(item.x + item.width / 2).toFixed(2)} ${(item.y + geometry.titlePx + ((geometry.titles.length - 1) * geometry.titleLineHeight) / 2).toFixed(2)})"`
+      : '';
   geometry.titles.forEach((line, index) => {
-    body += `<text x="${item.x + item.width / 2}" y="${item.y + geometry.titlePx + index * geometry.titleLineHeight}" text-anchor="middle" font-size="${geometry.titlePx.toFixed(2)}" font-family="${escape(titleFont)}"${chartTextWeight(chart.titleStyle)} fill="${titleColor}">${escape(line)}</text>`;
+    body += `<text x="${item.x + item.width / 2}" y="${item.y + geometry.titlePx + index * geometry.titleLineHeight}"${titleTransform} text-anchor="middle" font-size="${geometry.titlePx.toFixed(2)}" font-family="${escape(titleFont)}"${chartTextWeight(chart.titleStyle)} fill="${titleColor}">${escape(line)}</text>`;
   });
   // A broken series reference (usually a deleted source worksheet) leaves the
   // cached values as a historical snapshot only; the chart says so instead of

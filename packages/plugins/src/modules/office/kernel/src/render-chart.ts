@@ -40,6 +40,8 @@ export interface DisplayChart {
   /** c:title/c:overlay val="1": the title floats over the plot, reserving no
    *  top band. */
   titleOverlay?: boolean | undefined;
+  /** c:title/c:txPr/a:bodyPr@rot: chart title rotation in degrees. */
+  titleRotation?: number | undefined;
   /** c:title/c:spPr fill: the title's background box colour. */
   titleFill?: string | undefined;
   /** c:title/c:spPr/a:ln: the title box outline colour. */
@@ -864,6 +866,11 @@ export function parseChart(
   const titleBroken = brokenReference(titleNode);
   const title = titleDeleted || titleBroken ? undefined : titleText(titleNode).trim() || undefined;
   const titleStyle = textStyle(titleNode, resolveColor);
+  // c:title/c:txPr/a:bodyPr@rot rotates the whole title (1/60000 degree).
+  const titleBodyPr = titleNode && elementsByNs(titleNode, NS.drawing, 'bodyPr')[0];
+  const titleRotRaw = titleBodyPr && attr(titleBodyPr, 'rot');
+  const titleRotNum = titleRotRaw !== undefined ? Number(titleRotRaw) : NaN;
+  const titleRotation = Number.isFinite(titleRotNum) ? titleRotNum / 60000 : undefined;
   // c:title/c:overlay val="1" floats the title over the plot.
   const titleOverlayNode = titleNode && directChildren(titleNode, NS.chart, 'overlay')[0];
   const titleOverlay = titleOverlayNode
@@ -1031,6 +1038,7 @@ export function parseChart(
     title,
     titleStyle,
     ...(titleOverlay !== undefined ? { titleOverlay } : {}),
+    ...(titleRotation !== undefined ? { titleRotation } : {}),
     ...(titleFill ? { titleFill } : {}),
     ...(titleBorder ? { titleBorder } : {}),
     ...(titleLine.width ? { titleBorderWidth: titleLine.width } : {}),
