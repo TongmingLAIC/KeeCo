@@ -364,7 +364,9 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     const boxHeight = geometry.titles.length * geometry.titleLineHeight + 6;
     const boxX = item.x + (item.width - boxWidth) / 2;
     const boxY = item.y + geometry.titlePx - geometry.titlePx * 0.9;
-    const boxStroke = chart.titleBorder ? ` stroke="${chart.titleBorder}" stroke-width="1"` : '';
+    const boxStroke = chart.titleBorder
+      ? ` stroke="${chart.titleBorder}" stroke-width="${(((chart.titleBorderWidth ?? 1) * 4) / 3).toFixed(2)}"${chart.titleBorderDash ? ` stroke-dasharray="${chart.titleBorderDash}"` : ''}`
+      : '';
     body += `<rect x="${boxX.toFixed(2)}" y="${boxY.toFixed(2)}" width="${boxWidth.toFixed(2)}" height="${boxHeight.toFixed(2)}" fill="${chart.titleFill ?? 'none'}"${boxStroke}/>`;
   }
   geometry.titles.forEach((line, index) => {
@@ -398,7 +400,9 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         ? item.x + item.width - 8 - boxWidth
         : item.x + (item.width - boxWidth) / 2;
     const boxY = item.y + legendTop - geometry.legendPx - 2;
-    const boxStroke = chart.legendBorder ? ` stroke="${chart.legendBorder}" stroke-width="1"` : '';
+    const boxStroke = chart.legendBorder
+      ? ` stroke="${chart.legendBorder}" stroke-width="${(((chart.legendBorderWidth ?? 1) * 4) / 3).toFixed(2)}"${chart.legendBorderDash ? ` stroke-dasharray="${chart.legendBorderDash}"` : ''}`
+      : '';
     body += `<rect x="${boxX.toFixed(2)}" y="${boxY.toFixed(2)}" width="${boxWidth.toFixed(2)}" height="${boxHeight.toFixed(2)}" fill="${chart.legendFill ?? 'none'}"${boxStroke}/>`;
   }
   geometry.legends.forEach((line, index) => {
