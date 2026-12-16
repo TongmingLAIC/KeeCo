@@ -25,6 +25,9 @@ export const pluginOwnerSchema = z.discriminatedUnion('kind', [
 ]);
 export type PluginOwner = z.infer<typeof pluginOwnerSchema>;
 
+/** The tenant has no live owner an installation can be read for: disabled, closed or ambiguous. */
+export class PluginOwnerUnavailableError extends Error {}
+
 export function pluginOwnerKey(owner: PluginOwner): string {
   const parsed = pluginOwnerSchema.parse(owner);
   return `${parsed.kind}:${parsed.id}`;
