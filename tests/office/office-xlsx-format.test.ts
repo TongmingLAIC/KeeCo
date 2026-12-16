@@ -4823,7 +4823,9 @@ describe('XLSX worksheet structure edits', () => {
     const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
     expect(result.metadata).toMatchObject({ sheets: [{ sheetId: 's6', name: 'Keeper' }] });
     const after = new OoxmlPackage(result.document);
-    expect(after.part('xl/maps/map1.xml')).toEqual(new OoxmlPackage(source).part('xl/maps/map1.xml'));
+    expect(after.part('xl/maps/map1.xml')).toEqual(
+      new OoxmlPackage(source).part('xl/maps/map1.xml')
+    );
     const workbook = new TextDecoder().decode(after.part('xl/workbook.xml'));
     expect(workbook).toContain('<xmlMaps><xmlMap sheetId="5" r:id="rIdMap"/></xmlMaps>');
     const rels = new TextDecoder().decode(after.part('xl/_rels/workbook.xml.rels'));
@@ -4841,7 +4843,9 @@ describe('XLSX worksheet structure edits', () => {
     const source = xmlMapsWorkbook(true);
     const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's6' }]);
     const after = new OoxmlPackage(result.document);
-    expect(after.part('xl/maps/map1.xml')).toEqual(new OoxmlPackage(source).part('xl/maps/map1.xml'));
+    expect(after.part('xl/maps/map1.xml')).toEqual(
+      new OoxmlPackage(source).part('xl/maps/map1.xml')
+    );
     const workbook = new TextDecoder().decode(after.part('xl/workbook.xml'));
     expect(workbook).toContain('<xmlMaps><xmlMap sheetId="5" r:id="rIdMap"/></xmlMaps>');
     const rels = new TextDecoder().decode(after.part('xl/_rels/workbook.xml.rels'));
@@ -5180,26 +5184,31 @@ describe('XLSX worksheet structure edits', () => {
   );
 
   test.each(['slicer', 'timeline'] as const)(
-    'still refuses the delete that would recycle the pivot cache a %s names',
+    'recycles the slicer or timeline cache with its pivot cache',
     (kind) => {
       const engine = new XlsxFormatEngine();
-      // The shape sits on the pivot-owner sheet itself: deleting it would
-      // recycle the cache definition while the slicer cache still names its
-      // cacheId. That is the co-recycle decision the engine deliberately
-      // keeps refusing, naming the cache part (#378).
+      // The shape sits on the pivot-owner sheet itself: deleting it also
+      // recycles the cache definition, so the slicer or timeline cache that
+      // names its cacheId and the shape that names that cache leave with it.
       const source = slicerWorkbook({ kind, shapeWithPivot: true });
       const inspected = engine.inspect(source).metadata;
       const inspectedSheets = inspected.sheets as Array<Record<string, unknown>>;
       const sheet = inspectedSheets.find((entry) => entry.sheetId === 's6')!;
-      expect(sheet.deleteBlocked).toBe(true);
-      expect(String(sheet.deleteReason)).toContain(
-        kind === 'slicer'
-          ? 'xl/slicerCaches/slicerCache1.xml'
-          : 'xl/timelineCaches/timelineCache1.xml'
-      );
-      expect(() => engine.apply(source, [{ type: 'deleteSheet', sheetId: 's6' }])).toThrow(
-        /not removable yet/
-      );
+      expect(sheet.deleteBlocked).toBeUndefined();
+      const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's6' }]);
+      const after = new OoxmlPackage(result.document);
+      expect(after.has('xl/pivotCache/pivotCacheDefinition1.xml')).toBe(false);
+      expect(
+        after.has(
+          kind === 'slicer'
+            ? 'xl/slicerCaches/slicerCache1.xml'
+            : 'xl/timelineCaches/timelineCache1.xml'
+        )
+      ).toBe(false);
+      expect(
+        after.has(kind === 'slicer' ? 'xl/slicers/slicer1.xml' : 'xl/timelines/timeline1.xml')
+      ).toBe(false);
+      expectPackageConsistent(after);
     }
   );
 
