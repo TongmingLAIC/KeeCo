@@ -22,7 +22,7 @@ const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-databa
     if (!config.database) throw new Error('Isolated database required');
     const schema = `connection_migration_${randomBytes(6).toString('hex')}`;
     const pool = createPool(
-      { ...boundedTestDatabase(config.database, schema), maxConnections: 2 },
+      { ...boundedTestDatabase(config.database, schema), maxConnections: 3 },
       () => {}
     );
     try {

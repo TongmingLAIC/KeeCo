@@ -96,10 +96,17 @@ describePg(
         'migrations/0880_standard_plugin_columns.sql'
       ])
         await pool.query(await readFile(resolve(path), 'utf8'));
-      // The platform store reads the effective version 0191 pins; the rest of 0191
-      // needs the harness tables 0146 creates, which this rehearsal never drives.
+      // The platform store writes the dependency lock 0130 adds and the partial
+      // activation state 0412 admits; 0191's effective version is pinned by hand
+      // because its other half needs the harness tables 0146 creates.
       await pool.query(
-        'ALTER TABLE plugin_installations ADD COLUMN effective_version bigint NOT NULL DEFAULT 1 CHECK (effective_version > 0)'
+        await readFile(resolve('migrations/0130_plugin_installation_dependency_lock.sql'), 'utf8')
+      );
+      await pool.query(
+        `ALTER TABLE plugin_installations DROP CONSTRAINT plugin_installations_observed_state_check;
+         ALTER TABLE plugin_installations ADD CONSTRAINT plugin_installations_observed_state_check
+           CHECK (observed_state IN ('installed_disabled','activating','active','partially_active','releasing','failed','tombstoned'));
+         ALTER TABLE plugin_installations ADD COLUMN effective_version bigint NOT NULL DEFAULT 1 CHECK (effective_version > 0)`
       );
       peer = await loopbackPeer();
     });

@@ -35,6 +35,7 @@ const STEPS: readonly AdditiveStep[] = [
   },
   {
     file: '0262_session_question_sources.sql',
+    requires: '0165_session_delegations.sql',
     undo: [
       `ALTER TABLE session_questions DROP COLUMN IF EXISTS source_key,
         DROP COLUMN IF EXISTS response_mode`

@@ -5,10 +5,9 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { createPool, FsObjectStore, postgresEngine } from '@keeco/storage';
+import { createPool, FsObjectStore, numberedParameters, postgresEngine } from '@keeco/storage';
 import { DocumentContentStore, SqlDocumentStore, documentDigest } from '@keeco/document';
 import { SqlDocumentRevisionSource } from '@keeco/execution-plane';
-import { numberedParameters } from './helpers/pg-sql.js';
 
 it('stores PG document files outside SQL, migrates legacy bytea recoverably and preserves proposal/handoff bytes', async () => {
   const config = await loadConfig('.local/test-database.yaml');

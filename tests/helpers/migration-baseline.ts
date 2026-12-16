@@ -52,7 +52,15 @@ export async function migrationFile(version: string): Promise<string> {
  */
 export async function applyCurrentIdentityColumns(pool: Pick<Pool, 'query'>): Promise<void> {
   await pool.query(await readFile(await migrationFile('0368'), 'utf8'));
+  // 0114 keeps the default several audit writers rely on; its generator is 0110's.
+  const uuidV7 = /CREATE OR REPLACE FUNCTION keeco_uuid_v7\(\)[\s\S]*?\n\$\$;/.exec(
+    await readFile(await migrationFile('0110'), 'utf8')
+  )?.[0];
+  if (!uuidV7) throw new Error('0110 no longer defines keeco_uuid_v7');
+  await pool.query(uuidV7);
   await pool.query(
-    'ALTER TABLE identity_audit_log ALTER COLUMN id DROP DEFAULT; ALTER TABLE identity_audit_log ALTER COLUMN id TYPE text USING id::text'
+    `ALTER TABLE identity_audit_log ALTER COLUMN id DROP DEFAULT;
+     ALTER TABLE identity_audit_log ALTER COLUMN id TYPE text USING id::text;
+     ALTER TABLE identity_audit_log ALTER COLUMN id SET DEFAULT keeco_uuid_v7()::text`
   );
 }

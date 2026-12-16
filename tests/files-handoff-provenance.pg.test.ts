@@ -4,11 +4,15 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
+import {
+  createPool,
+  numberedParameters,
+  postgresEngine,
+  postgresIsolatedEngine
+} from '@keeco/storage';
 import { ArtifactService, FsBlobStore, SqlArtifactMetaStore } from '@keeco/artifacts';
 import { newEntityId } from '@keeco/ids';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
-import { numberedParameters } from './helpers/pg-sql.js';
 
 // Storage adapter check; full authenticated handoff/coordinator behavior is covered by the SQLite two-end test.
 it('persists verified staged personal provenance through the original PostgreSQL activation statements', async () => {
