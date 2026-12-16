@@ -521,6 +521,30 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       const pointString = points
         .map((point) => `${point.x.toFixed(2)},${point.y.toFixed(2)}`)
         .join(' ');
+      // c:smooth turns the polyline into a Catmull-Rom curve through the same
+      // points; convert each span to a cubic Bézier (control points a third of
+      // the way to the neighbouring points) so the curve stays inside the plot.
+      const smoothPath =
+        chart.kind === 'line' && series.smooth
+          ? (() => {
+              if (points.length < 2) return '';
+              const at = (index: number) =>
+                points[Math.max(0, Math.min(points.length - 1, index))]!;
+              let d = `M${points[0]!.x.toFixed(2)},${points[0]!.y.toFixed(2)}`;
+              for (let index = 0; index < points.length - 1; index++) {
+                const p0 = at(index - 1),
+                  p1 = at(index),
+                  p2 = at(index + 1),
+                  p3 = at(index + 2);
+                const c1x = p1.x + (p2.x - p0.x) / 6,
+                  c1y = p1.y + (p2.y - p0.y) / 6;
+                const c2x = p2.x - (p3.x - p1.x) / 6,
+                  c2y = p2.y - (p3.y - p1.y) / 6;
+                d += `C${c1x.toFixed(2)},${c1y.toFixed(2)} ${c2x.toFixed(2)},${c2y.toFixed(2)} ${p2.x.toFixed(2)},${p2.y.toFixed(2)}`;
+              }
+              return d;
+            })()
+          : undefined;
       if (chart.kind === 'area') {
         // a:alpha on the series fill sets the opacity; 0.35 is the default.
         const areaOpacity = (series.alpha ?? 0.35).toFixed(3);
@@ -529,7 +553,9 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       const seriesWidth = ((series.width ?? 2.5) * 4) / 3;
       const seriesDash = series.dash ? ` stroke-dasharray="${series.dash}"` : '';
       const lineOpacity = series.alpha !== undefined ? ` opacity="${series.alpha.toFixed(3)}"` : '';
-      body += `<polyline points="${pointString}" fill="none" stroke="${series.color}" stroke-width="${seriesWidth.toFixed(2)}"${seriesDash}${lineOpacity} stroke-linejoin="round" stroke-linecap="round"/>`;
+      body += smoothPath
+        ? `<path d="${smoothPath}" fill="none" stroke="${series.color}" stroke-width="${seriesWidth.toFixed(2)}"${seriesDash}${lineOpacity} stroke-linejoin="round" stroke-linecap="round"/>`
+        : `<polyline points="${pointString}" fill="none" stroke="${series.color}" stroke-width="${seriesWidth.toFixed(2)}"${seriesDash}${lineOpacity} stroke-linejoin="round" stroke-linecap="round"/>`;
       if (chart.kind === 'line' && chart.showMarkers !== false) {
         // Default diameter 8px (the renderer's long-standing r=4 circle).
         const markerSize = chart.markerSizePt !== undefined ? (chart.markerSizePt * 4) / 3 : 8;
