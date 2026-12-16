@@ -521,6 +521,13 @@ const DASH_PATTERNS: Record<string, string> = {
   lgDashDotDot: '8 3 1 3 1 3'
 };
 
+/** Every a:headEnd/a:tailEnd type except "none" draws an arrowhead. */
+const ARROW_END_TYPES = new Set(['triangle', 'arrow', 'stealth', 'diamond', 'oval']);
+function isArrowEnd(end: XmlElement): boolean {
+  const type = attr(end, 'type');
+  return type !== undefined && ARROW_END_TYPES.has(type);
+}
+
 function parseLine(parent: XmlElement | undefined, theme: ThemeContext): DisplayLine | undefined {
   const ln = parent && directChildren(parent, NS.drawing, 'ln')[0];
   if (!ln || directChildren(ln, NS.drawing, 'noFill').length) return undefined;
@@ -2060,17 +2067,8 @@ function convertShape(
     flipV: xfrm.flipV || undefined,
     shapePath: customPath ?? presetPath,
     triangleStart:
-      (spPr &&
-        elementsByNs(spPr, NS.drawing, 'headEnd').some(
-          (end) => attr(end, 'type') === 'triangle'
-        )) ||
-      undefined,
-    triangleEnd:
-      (spPr &&
-        elementsByNs(spPr, NS.drawing, 'tailEnd').some(
-          (end) => attr(end, 'type') === 'triangle'
-        )) ||
-      undefined,
+      (spPr && elementsByNs(spPr, NS.drawing, 'headEnd').some(isArrowEnd)) || undefined,
+    triangleEnd: (spPr && elementsByNs(spPr, NS.drawing, 'tailEnd').some(isArrowEnd)) || undefined,
     fill,
     line,
     ...effects
