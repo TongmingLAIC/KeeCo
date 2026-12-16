@@ -1,4 +1,4 @@
-import { parseChart } from './render-chart.js';
+import { chartPointColor, parseChart } from './render-chart.js';
 import { parseXml } from './xml.js';
 import { cssFontFamily, renderText } from './text-svg.js';
 import { chartAxisScale, chartLayout, formatChartAxisValue } from './chart-layout.js';
@@ -424,8 +424,9 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       const large = sweep > Math.PI ? 1 : 0;
       const color =
         chart.pointColors?.[index] ??
-        (index === 0 ? chart.series[0]?.color : undefined) ??
-        ['#4F81BD', '#C0504D', '#9BBB59', '#8064A2', '#4BACC6', '#F79646'][index % 6];
+        chartPointColor(chart, index) ??
+        chart.series[0]?.color ??
+        '#4F81BD';
       const path =
         `M${(cx + r * Math.cos(angle)).toFixed(2)},${(cy + r * Math.sin(angle)).toFixed(2)}A${r},${r} 0 ${large} 1 ${(cx + r * Math.cos(next)).toFixed(2)},${(cy + r * Math.sin(next)).toFixed(2)}` +
         (inner
@@ -495,7 +496,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         const top = groupTop + seriesIndex * barH * (1 - overlap / 100);
         const barOpacity =
           series.alpha !== undefined ? ` opacity="${series.alpha.toFixed(3)}"` : '';
-        body += `<rect x="${Math.min(end, zeroX).toFixed(2)}" y="${top.toFixed(2)}" width="${width.toFixed(2)}" height="${barH.toFixed(2)}" fill="${(seriesIndex === 0 && chart.pointColors?.[index]) || series.color}"${barOpacity}/>`;
+        body += `<rect x="${Math.min(end, zeroX).toFixed(2)}" y="${top.toFixed(2)}" width="${width.toFixed(2)}" height="${barH.toFixed(2)}" fill="${(seriesIndex === 0 && (chart.pointColors?.[index] ?? chartPointColor(chart, index))) || series.color}"${barOpacity}/>`;
         const point = chart.pointLabels?.[index];
         if (point ? point.showValues === true : chart.showValues === true) {
           body += valueLabel(
@@ -549,7 +550,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       const height = Math.abs(end - zeroY);
       const left = groupLeft + seriesIndex * barW * (1 - overlap / 100);
       const barOpacity = series.alpha !== undefined ? ` opacity="${series.alpha.toFixed(3)}"` : '';
-      body += `<rect x="${left.toFixed(2)}" y="${Math.min(end, zeroY).toFixed(2)}" width="${barW.toFixed(2)}" height="${height.toFixed(2)}" fill="${(seriesIndex === 0 && chart.pointColors?.[index]) || series.color}"${barOpacity}/>`;
+      body += `<rect x="${left.toFixed(2)}" y="${Math.min(end, zeroY).toFixed(2)}" width="${barW.toFixed(2)}" height="${height.toFixed(2)}" fill="${(seriesIndex === 0 && (chart.pointColors?.[index] ?? chartPointColor(chart, index))) || series.color}"${barOpacity}/>`;
       const point = chart.pointLabels?.[index];
       if (point ? point.showValues === true : chart.showValues === true) {
         body += valueLabel(
