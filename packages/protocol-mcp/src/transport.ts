@@ -217,7 +217,12 @@ export async function inspectMcpHttpEndpoint(endpoint: string) {
         isIP(hostname)
           ? [hostname]
           : await Promise.race([
-              lookup(hostname, { all: true }).then((rows) => rows.map((row) => row.address)),
+              lookup(hostname, { all: true }).then(
+                (rows) => rows.map((row) => row.address),
+                () => {
+                  throw new McpBoundaryError('invalid_endpoint');
+                }
+              ),
               new Promise<never>((_resolve, reject) => {
                 timer = setTimeout(() => reject(new McpBoundaryError('invalid_endpoint')), 5000);
                 timer.unref();
@@ -267,14 +272,54 @@ export class McpPinnedHttp {
         throw new McpBoundaryError('egress_denied');
       const leaseHeaders = await this.beforeRequest();
       const hostname = url.hostname.replace(/^\[|\]$/g, '');
-      const addresses = isIP(hostname)
-        ? [hostname]
-        : (await lookup(hostname, { all: true })).map((item) => item.address);
+      let addresses: string[];
+      if (isIP(hostname)) {
+        addresses = [hostname];
+      } else {
+        if (this.closed || signal.aborted) throw new McpBoundaryError('closed');
+        if (req.signal.aborted) throw new McpBoundaryError('http_transport_failure');
+        const lookupSignal = AbortSignal.any([signal, req.signal]);
+        let lookupTimer: ReturnType<typeof setTimeout> | undefined;
+        let onLookupAbort: (() => void) | undefined;
+        try {
+          const resolved = await Promise.race([
+            lookup(hostname, { all: true }).then(
+              (rows) => rows.map((item) => item.address),
+              () => {
+                throw new McpBoundaryError(
+                  this.closed || signal.aborted ? 'closed' : 'http_transport_failure'
+                );
+              }
+            ),
+            new Promise<never>((_resolve, reject) => {
+              onLookupAbort = () =>
+                reject(
+                  new McpBoundaryError(
+                    this.closed || signal.aborted ? 'closed' : 'http_transport_failure'
+                  )
+                );
+              lookupSignal.addEventListener('abort', onLookupAbort, { once: true });
+              lookupTimer = setTimeout(
+                () => reject(new McpBoundaryError('http_transport_failure')),
+                Math.min(5000, limits.timeoutMs)
+              );
+              lookupTimer.unref?.();
+            })
+          ]);
+          addresses = [...new Set(resolved)];
+        } finally {
+          if (lookupTimer) clearTimeout(lookupTimer);
+          if (onLookupAbort) lookupSignal.removeEventListener('abort', onLookupAbort);
+        }
+      }
       if (
         addresses.length === 0 ||
+        addresses.length > 64 ||
         addresses.some(
           (a) =>
-            !approved.addresses.includes(a) || (!approved.allowPrivateNetwork && privateAddress(a))
+            !isIP(a) ||
+            !approved.addresses.includes(a) ||
+            (!approved.allowPrivateNetwork && privateAddress(a))
         )
       )
         throw new McpBoundaryError('network_not_approved');
