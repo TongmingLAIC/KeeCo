@@ -144,7 +144,8 @@ export function chartLayout(
   valueAxisTitle?: string | undefined,
   hiddenLegendSeries: number[] = [],
   legendOverlay = false,
-  axisDisplayUnit?: number | undefined
+  axisDisplayUnit?: number | undefined,
+  titleOverlay = false
 ) {
   const axisPt = text.axis?.fontSizePt ?? 10;
   const categoryPt = text.category?.fontSizePt ?? 10;
@@ -227,9 +228,11 @@ export function chartLayout(
     (max, lines) => Math.max(max, lines.length * categoryLineHeight),
     0
   );
+  // An overlaid title floats over the plot, so it reserves no top band.
+  const titleBand = titleOverlay ? 0 : titles.length * titleLineHeight;
   const topBase =
     (circular || kind === 'bar' ? 8 : 8 + axisPx / 2) +
-    titles.length * titleLineHeight +
+    titleBand +
     (kind === 'column' && labelSpace(true) ? dataPx + 4 : 0);
   // The legend band reserves room below the plot (its default) or above it,
   // never both. Circular charts keep their single-line band as before.

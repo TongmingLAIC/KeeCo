@@ -246,7 +246,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     chart.valueAxisTitle,
     chart.hiddenLegendSeries,
     chart.legendOverlay === true,
-    chart.valueAxis?.displayUnit
+    chart.valueAxis?.displayUnit,
+    chart.titleOverlay === true
   );
   const x = item.x + geometry.left,
     y = item.y + geometry.top;
