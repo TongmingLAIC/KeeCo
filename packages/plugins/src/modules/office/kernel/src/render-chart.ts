@@ -106,6 +106,8 @@ export interface DisplayChart {
   categoryLabelSkip?: number | undefined;
   /** c:catAx/c:majorTickMark: a stub at each category boundary. */
   categoryTickMark?: 'none' | 'out' | 'in' | 'cross' | undefined;
+  /** c:catAx/c:tickMarkSkip: draw a tick mark every nth category (2 = every other). */
+  categoryTickMarkSkip?: number | undefined;
   roundedCorners?: boolean | undefined;
   /** c:plotArea/c:spPr fill: the inner plotting rectangle's background. */
   plotAreaFill?: string | undefined;
@@ -816,6 +818,13 @@ export function parseChart(
     categoryLabelSkipRaw !== undefined && categoryLabelSkipRaw >= 2
       ? Math.floor(categoryLabelSkipRaw)
       : undefined;
+  const categoryTickMarkSkipRaw = numberValue(
+    categoryAxisNode && directChildren(categoryAxisNode, NS.chart, 'tickMarkSkip')[0]
+  );
+  const categoryTickMarkSkip =
+    categoryTickMarkSkipRaw !== undefined && categoryTickMarkSkipRaw >= 2
+      ? Math.floor(categoryTickMarkSkipRaw)
+      : undefined;
   // c:catAx/c:title and c:valAx/c:title are the axis captions.
   const axisTitle = (axis: XmlElement | undefined) => {
     const node = axis && directChildren(axis, NS.chart, 'title')[0];
@@ -909,6 +918,7 @@ export function parseChart(
     categoryAxisLabelsVisible,
     ...(categoryAxisNode ? { categoryTickMark: tickMarkValue(categoryAxisNode) } : {}),
     ...(categoryLabelSkip !== undefined ? { categoryLabelSkip } : {}),
+    ...(categoryTickMarkSkip !== undefined ? { categoryTickMarkSkip } : {}),
     roundedCorners,
     plotAreaFill: plotFill,
     plotAreaBorder: plotLine.color,
