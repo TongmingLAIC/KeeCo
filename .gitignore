@@ -119,3 +119,7 @@ apps/mobile/dist-ui/
 
 /.playwright-mcp/
 /.runtime/
+
+# AOCI agent host integration (machine-bound; do not commit)
+.mcp.json
+.mcp.json.backup.*

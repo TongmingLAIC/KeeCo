@@ -38,3 +38,13 @@ Preserve data ownership, identity, authorization and persistent references.
 - Leave history, plan and review references, migration provenance and restatements of the code out of comments and documents. Git holds the history.
 - Put a rule where it is enforced — a check script, a schema, a type or a `keeco.yaml` manifest — rather than in prose.
 - Tests cover behavior that production can reach. Delete a test together with the code it covers.
+
+<!-- aoci:begin -->
+## AOCI 仓库认知
+
+本仓库接入 AOCI 认知层（机器绑定，本地运行）：`aoci.txt` 为认知索引，项目 `.mcp.json` 注册 `aoci` MCP 服务，运行态在 `.aoci/`；三者均不入版本库。
+
+入口为 `aoci_rules` / `aoci_overview` / `aoci_maintain` / `aoci_update_entry` 四个 MCP 工具；仅当当前会话中这些工具实际可用时使用。工具不可用时按本文件其余指令正常工作，不视为违反本节。
+
+会话合同、执行顺序、机器结构与判据、安全停点与故障恢复，全部以工具自身返回的 Guide、Schema 与 `--help` 为准；本文件不承载手册，也不重复其规则。
+<!-- aoci:end -->
