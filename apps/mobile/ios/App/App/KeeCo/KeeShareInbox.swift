@@ -6,7 +6,7 @@ enum KeeShareInbox {
   enum Item { case text(String), file(Data, mediaType: String, name: String) }
   static let limit = 16 * 1024 * 1024
   private static var directory: URL? {
-    FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.ac.cn.tlaic.keeco")?.appendingPathComponent("share-inbox", isDirectory: true)
+    FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.cn.ac.keeco")?.appendingPathComponent("share-inbox", isDirectory: true)
   }
   static var pending: Bool { directory.map { FileManager.default.fileExists(atPath: $0.appendingPathComponent("item.json").path) } ?? false }
 

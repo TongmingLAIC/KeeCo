@@ -12,7 +12,7 @@
 	<true/>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>group.ac.cn.tlaic.keeco</string>
+		<string>group.cn.ac.keeco</string>
 	</array>
 </dict>
 </plist>
