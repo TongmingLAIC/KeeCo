@@ -157,6 +157,8 @@ function markerShape(
       return `<path d="M${cx.toFixed(2)},${(cy - r).toFixed(2)}V${(cy + r).toFixed(2)}M${(cx - r).toFixed(2)},${cy.toFixed(2)}H${(cx + r).toFixed(2)}" fill="none" stroke="${color}" stroke-width="1.5"/>`;
     case 'dot':
       return `<circle cx="${cx.toFixed(2)}" cy="${cy.toFixed(2)}" r="${Math.max(0.8, r * 0.5).toFixed(2)}" ${stroke}/>`;
+    case 'dash':
+      return `<path d="M${(cx - r).toFixed(2)},${cy.toFixed(2)}H${(cx + r).toFixed(2)}" fill="none" stroke="${color}" stroke-width="1.5"/>`;
     default:
       return `<circle cx="${cx.toFixed(2)}" cy="${cy.toFixed(2)}" r="${r.toFixed(2)}" ${stroke}/>`;
   }
