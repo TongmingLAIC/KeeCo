@@ -260,7 +260,7 @@ it('answers from the hourly rollup and partial-hour receipts exactly as the rece
     ]);
     const stats = new SqlUsageStatisticsStore(
       engine,
-      localUsageStatisticsHost(engine, budget.service, async () => labels)
+      localUsageStatisticsHost(budget.service, async () => labels)
     );
     const billed = new Map([[member, account]]);
     const filters: UsageStatisticsFilter[] = [

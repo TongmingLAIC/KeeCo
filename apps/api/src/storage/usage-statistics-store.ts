@@ -1,5 +1,5 @@
 import type { ModelUsageHistoryPage, ModelUsageHistoryQuery } from '@keeco/contracts/model-usage';
-import type { StorageEngine } from '@keeco/storage';
+import type { StorageEngine, StorageTransaction } from '@keeco/storage';
 import {
   decimalToPicos,
   formatPicos,
@@ -14,6 +14,9 @@ import { readModelUsageHistory, type UsageHistorySubject } from './model-usage-h
 import type { CurrencyRow, TotalsRow } from '../usage-statistics-projection.js';
 import { tenantSummary } from '../tenant-summary-projection.js';
 import type { TenantSummaryReader } from './tenant-store.js';
+
+/** What the statistics read through: an engine, or the transaction of the snapshot they are one state of. */
+type Reader = Pick<StorageEngine, 'query'>;
 
 export type UsageDimension =
   | 'tenant'
@@ -91,7 +94,11 @@ export interface UsageLabelRef {
   readonly id: string;
 }
 /** Display names of catalog models and providers; a ref without one is absent. */
-export type UsageLabels = (refs: readonly UsageLabelRef[]) => Promise<Map<string, string>>;
+export type UsageStatisticsReader = Pick<StorageEngine, 'query'>;
+export type UsageLabels = (
+  reader: UsageStatisticsReader,
+  refs: readonly UsageLabelRef[]
+) => Promise<Map<string, string>>;
 export const usageLabelKey = (ref: UsageLabelRef) =>
   `${ref.kind}\u001f${ref.tenantId}\u001f${ref.id}`;
 
@@ -102,15 +109,26 @@ export interface UsageTraceDetail {
 }
 
 /** What differs between hosts: identities, catalog names, traces and the member budget. */
+/** What differs between hosts: identities, catalog names, traces and the member budget.
+ * Each reads on the snapshot's own `reader`, so on an engine whose transaction
+ * is the whole database they run inside it. */
 export interface UsageStatisticsHost {
   readonly labels: UsageLabels;
   selfFilter(
+    reader: UsageStatisticsReader,
     tenantId: string,
     userId: string
   ): Promise<{ accountId: string } | { userId: string } | null>;
-  memberQuota(tenantId: string, userId: string, period: string): Promise<unknown>;
+  /** Reads the member's budget on the snapshot's own transaction, so it is one state with the rest. */
+  memberQuota(
+    tx: StorageTransaction,
+    tenantId: string,
+    userId: string,
+    period: string
+  ): Promise<unknown>;
   /** Traces of the tenant's requests, matched on the request and its subject. */
   traces(
+    reader: UsageStatisticsReader,
     tenantId: string,
     requests: readonly { requestId: string; userId: string | null }[]
   ): Promise<Map<string, UsageTraceDetail>>;
@@ -128,7 +146,7 @@ const hourOf = (instant: number) => new Date(instant).toISOString().slice(0, 13)
 
 /** Every receipt of [from, to): whole hours from the rollup, the partial hours at the ends from the receipts. */
 export async function usageRollupRows(
-  engine: StorageEngine,
+  engine: Reader,
   scope: { tenantIds: readonly string[] | null; from: string; to: string; subjectUserId?: string }
 ): Promise<UsageRollupRow[]> {
   const from = Date.parse(scope.from);
@@ -192,7 +210,7 @@ export async function usageRollupRows(
 
 type Rate = { date: string; rate: bigint };
 /** CNY conversion as the reservation ledger does it: the latest rate on or before the day, else the earliest. */
-async function currencyRates(engine: StorageEngine) {
+async function currencyRates(engine: Reader) {
   const rates = new Map<string, Rate[]>();
   for (const row of (
     await engine.query(
@@ -331,7 +349,7 @@ class Groups<K> {
 }
 
 async function namesOf(
-  engine: StorageEngine,
+  engine: Reader,
   table: 'identity_users' | 'identity_tenants',
   column: 'display_name' | 'name',
   ids: Iterable<string>
@@ -352,7 +370,7 @@ async function namesOf(
 }
 
 /** The members of a tenant's team and of every live team below it. */
-async function teamUsers(engine: StorageEngine, tenantId: string | null, teamId: string) {
+async function teamUsers(engine: Reader, tenantId: string | null, teamId: string) {
   const teams = (
     await engine.query('SELECT id,parent_team_id FROM teams WHERE tenant_id=? AND NOT deleted', [
       tenantId
@@ -383,7 +401,7 @@ async function teamUsers(engine: StorageEngine, tenantId: string | null, teamId:
 }
 
 /** Whether a receipt of (tenant, account, subject) is in the filter's population. */
-async function populationOf(engine: StorageEngine, filter: UsageStatisticsFilter) {
+async function populationOf(engine: Reader, filter: UsageStatisticsFilter) {
   const billed = new Set<string>();
   if (filter.accountId)
     for (const row of (
@@ -429,17 +447,17 @@ const unattributed: Record<'provider' | 'model' | 'api_key', [string, string]> =
 
 class SqlUsageStatisticsSnapshot implements UsageStatisticsSnapshot {
   constructor(
-    private readonly engine: StorageEngine,
+    private readonly tx: StorageTransaction,
     private readonly host: UsageStatisticsHost
   ) {}
 
   history(tenantId: string, subject: UsageHistorySubject, filters: ModelUsageHistoryQuery) {
-    return readModelUsageHistory(this.engine, this.host, tenantId, subject, filters);
+    return readModelUsageHistory(this.tx, this.host, tenantId, subject, filters);
   }
 
   async cycleDay(tenantId: string): Promise<number | null> {
     const row = (
-      await this.engine.query('SELECT billing_cycle_day FROM tenant_quotas WHERE tenant_id=?', [
+      await this.tx.query('SELECT billing_cycle_day FROM tenant_quotas WHERE tenant_id=?', [
         tenantId
       ])
     ).rows[0];
@@ -447,11 +465,11 @@ class SqlUsageStatisticsSnapshot implements UsageStatisticsSnapshot {
   }
 
   selfFilter(tenantId: string, userId: string) {
-    return this.host.selfFilter(tenantId, userId);
+    return this.host.selfFilter(this.tx, tenantId, userId);
   }
 
   memberQuota(tenantId: string, userId: string, period: string) {
-    return this.host.memberQuota(tenantId, userId, period);
+    return this.host.memberQuota(this.tx, tenantId, userId, period);
   }
 
   async read(
@@ -460,7 +478,7 @@ class SqlUsageStatisticsSnapshot implements UsageStatisticsSnapshot {
     interval: string,
     platform: boolean
   ): Promise<UsageStatisticsData> {
-    const engine = this.engine;
+    const engine = this.tx;
     const inPopulation = await populationOf(engine, filter);
     const rows = (
       await usageRollupRows(engine, {
@@ -538,7 +556,7 @@ class SqlUsageStatisticsSnapshot implements UsageStatisticsSnapshot {
     }
     const labels =
       wanted.has('by_model') || wanted.has('by_provider')
-        ? await this.host.labels([...labelRefs.values()])
+        ? await this.host.labels(this.tx, [...labelRefs.values()])
         : new Map<string, string>();
     const label = (kind: 'model' | 'provider', tenantId: string, id: string) =>
       labels.get(usageLabelKey({ kind, tenantId, id })) ?? null;
@@ -722,7 +740,7 @@ class SqlUsageStatisticsSnapshot implements UsageStatisticsSnapshot {
     const delivery: UsageStatisticsData['delivery'] = { pending: 0, failed: 0, oldest: null };
     for (let after = ''; ;) {
       const page = (
-        await this.engine.query(
+        await this.tx.query(
           `SELECT o.id,o.tenant_id,o.account_id,o.subject_user_id,o.attempts,o.created_at FROM usage_outbox o
             WHERE o.created_at>=? AND o.created_at<? AND (CAST(? AS TEXT) IS NULL OR o.tenant_id=?)
               AND NOT EXISTS (SELECT 1 FROM usage_events d WHERE d.tenant_id=o.tenant_id AND d.request_id=o.request_id)
@@ -795,7 +813,7 @@ export class SqlUsageStatisticsStore implements UsageStatisticsStore {
     private readonly host: UsageStatisticsHost
   ) {}
   snapshot<T>(work: (view: UsageStatisticsSnapshot) => Promise<T>): Promise<T> {
-    return work(new SqlUsageStatisticsSnapshot(this.engine, this.host));
+    return this.engine.snapshot((tx) => work(new SqlUsageStatisticsSnapshot(tx, this.host)));
   }
 }
 

@@ -24,7 +24,7 @@ const number = (value: unknown) => (value === null || value === undefined ? null
 
 /** One subject's own model calls, newest first, with the provider and model choices it can filter by. */
 export async function readModelUsageHistory(
-  engine: StorageEngine,
+  engine: Pick<StorageEngine, 'query'>,
   host: Pick<UsageStatisticsHost, 'labels' | 'traces'>,
   tenantId: string,
   subject: UsageHistorySubject,
@@ -43,6 +43,7 @@ export async function readModelUsageHistory(
   }
   const choices = await subjectChoices(engine, tenantId, subject);
   const labels = await host.labels(
+    engine,
     choices.flatMap((choice) => [
       ...(choice.provider
         ? [{ kind: 'provider', tenantId, id: choice.provider } as UsageLabelRef]
@@ -93,6 +94,7 @@ export async function readModelUsageHistory(
   ).rows;
   const page = records.slice(0, PAGE_SIZE);
   const traces = await host.traces(
+    engine,
     tenantId,
     page.map((row) => ({
       requestId: String(row['request_id']),
@@ -168,7 +170,7 @@ export async function readModelUsageHistory(
 
 /** The distinct providers and models of the subject's receipts, from the usage rollup. */
 async function subjectChoices(
-  engine: StorageEngine,
+  engine: Pick<StorageEngine, 'query'>,
   tenantId: string,
   subject: UsageHistorySubject
 ) {

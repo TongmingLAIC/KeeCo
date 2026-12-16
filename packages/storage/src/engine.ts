@@ -93,6 +93,19 @@ export interface StorageEngine {
    */
   transact<T>(work: (tx: StorageTransaction) => Promise<T>): Promise<T>;
   /**
+   * Runs `work` as reads of one committed state: every statement `work`
+   * issues through `tx`, and every command this engine runs inside `work`,
+   * sees the rows committed when the first of them ran, whatever other
+   * transactions commit meanwhile, where `transact` lets two reads see two
+   * states. It is for reading: a store decides no write in it, and a lock or
+   * guard taken inside holds only as long as the snapshot. `work` uses the
+   * innermost open `tx` and nothing else, as `transact` says; its rejection
+   * reaches the caller unchanged and commits nothing. Inside a host's own
+   * open transaction it is a savepoint of it and reads what that transaction
+   * reads.
+   */
+  snapshot<T>(work: (tx: StorageTransaction) => Promise<T>): Promise<T>;
+  /**
    * Runs `work` alone among the callers that name `key` on this engine's
    * database, for a read that decides a later write. It is the lock to hold
    * across slow or re-entrant work, which `transact` refuses: `work` may wait
@@ -852,6 +865,8 @@ export function sqliteEngine(driver: SqliteEngineDriver): StorageEngine {
         ? committing((tx) => sqliteFailures(inside, () => tx.run(statements)))
         : sqliteFailures(guarded, () => driver.transaction(statements)),
     transact,
+    // From BEGIN IMMEDIATE to the end nobody else writes: every read is one state.
+    snapshot: transact,
     // The driver's context is how a mutation of any engine over this database finds the open result.
     resourceResult: (capability, writer, work) => {
       const context = driver.commitChecks;

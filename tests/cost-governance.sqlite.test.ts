@@ -111,7 +111,7 @@ it('reads cost groups from receipts with traced agents, logical requests and pag
     await insert({ model: 'direct-model', mode: 'provider-direct', cost: null, currency: null });
 
     const store = new SqlCostGovernanceStore(engine, {
-      labels: async (refs) =>
+      labels: async (_reader, refs) =>
         new Map(
           refs.filter((ref) => ref.id === 'm1').map((ref) => [usageLabelKey(ref), 'Model One'])
         ),

@@ -28,7 +28,7 @@ function usageStatisticsStore(pool: Pool) {
   const engine = postgresEngine(pool, { detached: true });
   return new SqlUsageStatisticsStore(
     engine,
-    webUsageStatisticsHost(pool, engine, new MonthlyBudgetService(pool), async () => new Map())
+    webUsageStatisticsHost(pool, new MonthlyBudgetService(pool), async () => new Map())
   );
 }
 

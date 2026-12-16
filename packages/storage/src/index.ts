@@ -445,6 +445,7 @@ export { assertPersistentMountLimits, type PersistentMountLimit } from './persis
 export {
   checkPgCommit,
   pgExecutor,
+  pgSnapshot,
   pgTransaction,
   withPgCommitCheck,
   pgCoordinatedTransaction,
