@@ -120,6 +120,10 @@ export interface DisplayChart {
   categories: string[];
   /** c:catAx/c:scaling/c:orientation val="maxMin" runs categories right to left. */
   categoriesReversed?: boolean | undefined;
+  /** c:catAx/c:title: the category-axis caption, when present. */
+  categoryAxisTitle?: string | undefined;
+  /** c:valAx/c:title: the value-axis caption, when present. */
+  valueAxisTitle?: string | undefined;
   /** Names of the series whose value or category references broke (`#REF!`).
    * Their cached values are a historical snapshot only: the renderer skips
    * them and shows a data-source-deleted notice instead. */
@@ -677,6 +681,11 @@ export function parseChart(
     ? !(categoryDelete && ['1', 'true'].includes(attr(categoryDelete, 'val') ?? ''))
     : true;
   const categoryAxisLabelsVisible = categoryTick ? attr(categoryTick, 'val') !== 'none' : true;
+  // c:catAx/c:title and c:valAx/c:title are the axis captions.
+  const axisTitle = (axis: XmlElement | undefined) => {
+    const node = axis && directChildren(axis, NS.chart, 'title')[0];
+    return node ? xmlText(node).trim() || undefined : undefined;
+  };
   const axisScaling = valueAxisNode && directChildren(valueAxisNode, NS.chart, 'scaling')[0];
   const categoryScaling =
     categoryAxisNode && directChildren(categoryAxisNode, NS.chart, 'scaling')[0];
@@ -797,6 +806,8 @@ export function parseChart(
       : undefined,
     categories: Array.from({ length: width }, (_, index) => categories[index] || `${index + 1}`),
     categoriesReversed: axisReversed(categoryScaling) || undefined,
+    categoryAxisTitle: axisTitle(categoryAxisNode),
+    valueAxisTitle: axisTitle(valueAxisNode),
     titleSourceDeleted: titleBroken || undefined,
     deletedSources: series.some((item) => item.broken)
       ? series.filter((item) => item.broken).map((item) => item.name)

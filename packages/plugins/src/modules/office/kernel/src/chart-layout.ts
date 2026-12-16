@@ -133,7 +133,9 @@ export function chartLayout(
   axisScale?: ChartAxisScale,
   text: ChartTextStyles = {},
   legendPosition: ChartLegendPosition = 'bottom',
-  axisFormat?: string | undefined
+  axisFormat?: string | undefined,
+  categoryAxisTitle?: string | undefined,
+  valueAxisTitle?: string | undefined
 ) {
   const axisPt = text.axis?.fontSizePt ?? 10;
   const categoryPt = text.category?.fontSizePt ?? 10;
@@ -186,10 +188,16 @@ export function chartLayout(
     0
   );
   const axisGap = axisPx * 0.8;
+  // An axis caption reserves a band on its side: the value-axis title sits left
+  // of the tick labels (column) or below them (bar); the category-axis title
+  // sits under the category labels (column) or left of them (bar).
+  const axisTitleLine = axisPx * 1.4;
+  const valueTitleSpace = valueAxisTitle && !circular ? axisTitleLine : 0;
+  const categoryTitleSpace = categoryAxisTitle && !circular ? axisTitleLine : 0;
   const left =
     kind === 'bar'
-      ? categoryGutter + labelSpace(false)
-      : Math.max(categoryGutter, axisLabelWidth + axisGap);
+      ? categoryGutter + labelSpace(false) + categoryTitleSpace + valueTitleSpace
+      : Math.max(categoryGutter, axisLabelWidth + axisGap) + valueTitleSpace;
   const right = 8 + (kind === 'bar' ? labelSpace(true) : 0);
   const categoryWidth =
     kind === 'bar' ? categoryGutter - 8 : (width - left - right) / Math.max(1, categories.length);
@@ -213,6 +221,9 @@ export function chartLayout(
   else if (kind === 'bar') bottom += 8 + (axisLabels.length ? 16 : 0);
   else bottom += categoryBaseline + Math.max(0, labelHeight - categoryLineHeight) + 4;
   if (kind === 'column' && labelSpace(false)) bottom += dataPx + 4;
+  // The category-axis caption sits under the category labels on a column chart
+  // and left of them on a bar chart; only the column band adds to the bottom.
+  if (kind === 'column') bottom += categoryTitleSpace;
   bottom += legendOnTop ? 0 : legendReserve;
   const legendTop = legendOnTop
     ? topBase + legendLineHeight
@@ -250,6 +261,9 @@ export function chartLayout(
     categoryLineHeight,
     titleLineHeight,
     legendLineHeight,
-    legendTop
+    legendTop,
+    axisTitleLine,
+    valueTitleSpace,
+    categoryTitleSpace
   };
 }
