@@ -496,6 +496,27 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       const to = into ? py - 4 : py;
       return `<line x1="${px.toFixed(2)}" y1="${from.toFixed(2)}" x2="${px.toFixed(2)}" y2="${to.toFixed(2)}" ${tickStroke}/>`;
     };
+    // c:minorGridlines draws faint gridlines at each c:minorUnit step between
+    // the major ones. Skip values that coincide with a major tick.
+    const minorUnit = chart.valueAxis?.minorUnit;
+    if (chart.valueAxis?.showMinorGridlines && minorUnit !== undefined && minorUnit > 0) {
+      const majorSet = new Set(axisScale.ticks.map((value) => Number(value.toFixed(6))));
+      for (
+        let value = axisScale.min;
+        value <= axisScale.max + minorUnit * 1e-6;
+        value += minorUnit
+      ) {
+        const rounded = Number(value.toFixed(6));
+        if (majorSet.has(rounded)) continue;
+        if (horizontal) {
+          const px = valueX(rounded);
+          body += `<line x1="${px.toFixed(2)}" y1="${y.toFixed(2)}" x2="${px.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${gridStroke}" stroke-width="${gridStrokeWidth.toFixed(2)}" opacity="0.5"${gridDash}/>`;
+        } else {
+          const py = valueY(rounded);
+          body += `<line x1="${x.toFixed(2)}" y1="${py.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${py.toFixed(2)}" stroke="${gridStroke}" stroke-width="${gridStrokeWidth.toFixed(2)}" opacity="0.5"${gridDash}/>`;
+        }
+      }
+    }
     for (const tick of axisScale.ticks) {
       if (horizontal) {
         const px = valueX(tick);

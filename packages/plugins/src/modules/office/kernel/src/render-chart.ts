@@ -133,6 +133,10 @@ export interface DisplayChart {
         /** False when c:valAx/c:tickLblPos is "none", hiding only its labels. */
         labelsVisible?: boolean | undefined;
         showGridlines: boolean;
+        /** c:valAx/c:minorUnit: the step for faint minor gridlines. */
+        minorUnit?: number | undefined;
+        /** True when c:valAx/c:minorGridlines draws gridlines between majors. */
+        showMinorGridlines?: boolean | undefined;
         /** c:majorTickMark: 'none' | 'out' | 'in' | 'cross'. */
         majorTickMark?: 'none' | 'out' | 'in' | 'cross' | undefined;
         /** c:scaling/c:orientation val="maxMin" runs the axis top to bottom. */
@@ -970,6 +974,8 @@ export function parseChart(
           visible: !axisDeleted,
           labelsVisible: !axisDeleted && tickLabelsVisible,
           showGridlines: !!majorGridlines,
+          minorUnit: numberValue(directChildren(valueAxisNode, NS.chart, 'minorUnit')[0]),
+          showMinorGridlines: elementsByNs(valueAxisNode, NS.chart, 'minorGridlines').length > 0,
           majorTickMark: tickMarkValue(valueAxisNode),
           reversed: axisReversed(axisScaling),
           formatCode: valueAxisFormat(valueAxisNode),
