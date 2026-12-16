@@ -61,6 +61,8 @@ export interface DisplayTableCell {
   insetR?: number | undefined;
   insetT?: number | undefined;
   insetB?: number | undefined;
+  /** Vertical cell text from tcPr@vert; absent is horizontal. */
+  vert?: 'vert' | 'vert270' | 'eaVert' | undefined;
   paragraphs: DisplayParagraph[];
 }
 
@@ -1874,6 +1876,10 @@ function parseTable(
           ...(margin('marR') !== undefined ? { insetR: margin('marR') } : {}),
           ...(margin('marT') !== undefined ? { insetT: margin('marT') } : {}),
           ...(margin('marB') !== undefined ? { insetB: margin('marB') } : {}),
+          ...(cellProperties &&
+          ['vert', 'vert270', 'eaVert'].includes(attr(cellProperties, 'vert') ?? '')
+            ? { vert: attr(cellProperties, 'vert') as 'vert' | 'vert270' | 'eaVert' }
+            : {}),
           paragraphs: body
             ? directChildren(body, NS.drawing, 'p').map((node) =>
                 paragraphOf(
