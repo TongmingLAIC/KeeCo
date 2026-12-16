@@ -53,6 +53,16 @@ export const agentLifecycleApi = {
     boundWorkflowId?: string | null;
     avatarRef?: string | null;
   }) => apiCommand<Agent>('/api/v1/agents', body),
+  /** ✦ AI 自动创建: suggestions only — the caller backfills the form, never persists. */
+  authoringAssist: (
+    body: import('@keeco/contracts').AgentAuthoringAssistRequest,
+    options?: { signal?: AbortSignal | null }
+  ) =>
+    apiCommand<import('@keeco/contracts').AgentAuthoringAssistResponse>(
+      '/api/v1/agents/authoring-assist',
+      body,
+      options
+    ),
   getAgent: (agentId: string) =>
     apiQuery<Agent>('/api/v1/agents/detail', { query: { agentId: agentId } }),
   bindWorkflow: (agentId: string, workflowId: string) =>
