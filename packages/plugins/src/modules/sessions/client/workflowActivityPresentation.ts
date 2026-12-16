@@ -3,6 +3,7 @@ import type {
   WorkflowExecutionObservationView,
   WorkflowNodeRunView
 } from '@keeco/shared/api';
+import { workflowActivityLatency } from './workflow-activity-latency';
 
 /**
  * Employee-facing presentation of a workflow execution triggered by an agent
@@ -143,9 +144,7 @@ function nodeLatencyLabel(node: WorkflowNodeRunView): string | undefined {
   if (!Number.isFinite(startedAt) || !Number.isFinite(completedAt) || completedAt < startedAt) {
     return undefined;
   }
-  const millis = completedAt - startedAt;
-  if (millis < 1000) return `${millis}ms`;
-  return `${(millis / 1000).toFixed(1)}s`;
+  return workflowActivityLatency(completedAt - startedAt);
 }
 
 function nodeIterationLabel(node: WorkflowNodeRunView): string | undefined {
