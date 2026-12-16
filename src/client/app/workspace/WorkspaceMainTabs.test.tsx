@@ -93,6 +93,11 @@ function SessionHost({ persist = false }: { persist?: boolean }) {
                 item.kind === 'project-details' ? { ...item, tab: next } : item
               )
             }
+            onMaterialsSectionChange={(section) =>
+              tabs.patchTab(tab.key, (item) =>
+                item.kind === 'materials' ? { ...item, section } : item
+              )
+            }
             onUnavailable={() => tabs.close(tab.key)}
           />
         ) : null
@@ -306,6 +311,7 @@ function MarketTabHarness() {
         tab={tab}
         onCategoryChange={(category) => setTab((prev) => ({ ...prev, category }))}
         onDetailsTabChange={() => {}}
+        onMaterialsSectionChange={() => {}}
         onUnavailable={() => {}}
       />
     </>

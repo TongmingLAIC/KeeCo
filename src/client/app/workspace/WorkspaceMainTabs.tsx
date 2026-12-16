@@ -17,28 +17,53 @@ import { MemoryRouter, UNSAFE_LocationContext, useLocation, useNavigate } from '
 import { ProjectDetails } from '../session/ProjectViews';
 import CapabilitiesPage from '../pages/CapabilitiesPage';
 import { capabilitySection, capabilitySections } from './capabilitySections';
+import { MainTabMaterials } from './MainTabMaterials';
 import type { SessionTab } from './useWorkspaceTabs';
 
 /** The session window's main tabs carry the retired dock panel's surfaces. */
 export const MARKET_TAB_KEY = 'market';
 export const PROJECT_DETAILS_TAB_KEY = 'project-details';
+export const MATERIALS_TAB_KEY = 'materials';
+export const MATERIALS_SECTION_DEFAULT = 'self';
 const MARKET_CATEGORY_DEFAULT = 'plugins';
 
 function isMarketCategory(value: unknown): value is string {
   return capabilitySections.some((item) => item.key === value);
 }
 
-export type WorkspaceMainTab = Extract<SessionTab, { kind: 'market' | 'project-details' }>;
+const MATERIAL_TAB_SECTIONS = [
+  'self',
+  'local',
+  'templates',
+  'tenant',
+  'all',
+  'knowledge',
+  'memory',
+  'highlights',
+  'meetings',
+  'sources'
+] as const;
+function isMaterialSection(value: unknown): value is string {
+  return typeof value === 'string' && (MATERIAL_TAB_SECTIONS as readonly string[]).includes(value);
+}
+
+export type WorkspaceMainTab = Extract<
+  SessionTab,
+  { kind: 'market' | 'project-details' | 'materials' }
+>;
 
 export type WorkspaceMainTabRequest =
   | { id: number; kind: 'market'; category?: string; seed?: string }
-  | { id: number; kind: 'project-details'; projectId?: string; tab?: string };
+  | { id: number; kind: 'project-details'; projectId?: string; tab?: string }
+  | { id: number; kind: 'materials'; section?: string };
 
 export interface WorkspaceMainTabsApi {
   /** Deep ?market= links and the rail button open the market main tab. */
   openMarket: (category?: string, seed?: string) => void;
   /** The retired /projects surface opens the project details main tab. */
   openProject: (projectId?: string, tab?: string) => void;
+  /** The rail 资料 entry and retired /files-family deep links open the materials main tab. */
+  openMaterials: (section?: string) => void;
 }
 
 const WorkspaceMainTabsContext = createContext<WorkspaceMainTabsApi | undefined>(undefined);
@@ -72,6 +97,12 @@ export function WorkspaceMainTabsProvider({ children }: { children: ReactNode })
           kind: 'project-details',
           ...(projectId ? { projectId } : {}),
           ...(tab ? { tab } : {})
+        }),
+      openMaterials: (section) =>
+        setRequest({
+          id: ++sequence.current,
+          kind: 'materials',
+          ...(section && isMaterialSection(section) ? { section } : {})
         })
     }),
     []
@@ -119,6 +150,21 @@ export function useWorkspaceMainTabHost(workspace: WorkspaceMainTabHostWorkspace
         categoryVersion: applied ? request.id : (existing?.categoryVersion ?? 0),
         // The seed is only a deep link's remount trigger; a plain reopen drops it.
         ...(request.seed ? { seed: request.seed } : {})
+      });
+      return;
+    }
+    if (request.kind === 'materials') {
+      const existing = latest.current.tabs.find(
+        (tab): tab is Extract<WorkspaceMainTab, { kind: 'materials' }> => tab.kind === 'materials'
+      );
+      latest.current.open({
+        key: MATERIALS_TAB_KEY,
+        kind: 'materials',
+        title: interfaceCopy('资料'),
+        section:
+          request.section && isMaterialSection(request.section)
+            ? request.section
+            : (existing?.section ?? MATERIALS_SECTION_DEFAULT)
       });
       return;
     }
@@ -240,18 +286,21 @@ function MarketCategorySync({
 }
 
 /**
- * One session main tab body: the market catalog, or the project details for
- * the tab's project (an empty state until a project is chosen in the sidebar).
+ * One session main tab body: the market catalog, the project details for the
+ * tab's project (an empty state until a project is chosen in the sidebar), or
+ * the materials surface with its in-tab section strip.
  */
 export function WorkspaceMainTabView({
   tab,
   onCategoryChange,
   onDetailsTabChange,
+  onMaterialsSectionChange,
   onUnavailable
 }: {
   tab: WorkspaceMainTab;
   onCategoryChange: (category: string) => void;
   onDetailsTabChange: (tab: string) => void;
+  onMaterialsSectionChange: (section: string) => void;
   onUnavailable: () => void;
 }) {
   if (tab.kind === 'market')
@@ -261,6 +310,13 @@ export function WorkspaceMainTabView({
         categoryVersion={tab.categoryVersion}
         seed={tab.seed}
         onCategoryChange={onCategoryChange}
+      />
+    );
+  if (tab.kind === 'materials')
+    return (
+      <MainTabMaterials
+        section={tab.section ?? MATERIALS_SECTION_DEFAULT}
+        onSectionChange={onMaterialsSectionChange}
       />
     );
   if (!tab.projectId)

@@ -478,6 +478,30 @@ function descriptor(value: unknown): SessionTab | undefined {
   // stays ephemeral and never persists.
   if (kind === 'market' && key === 'market' && text(value.category, 64))
     return { key, title, kind, category: value.category };
+  // The materials main tab persists with its section; dropping it here would
+  // silently reorder the strip on restore (the ?materials= handler re-appends
+  // it at the end). An unknown section only drops the section, never the tab.
+  if (kind === 'materials' && key === 'materials')
+    return {
+      key,
+      title,
+      kind,
+      ...(typeof value.section === 'string' &&
+      [
+        'self',
+        'local',
+        'templates',
+        'tenant',
+        'all',
+        'knowledge',
+        'memory',
+        'highlights',
+        'meetings',
+        'sources'
+      ].includes(value.section)
+        ? { section: value.section }
+        : {})
+    };
   if (
     kind === 'project-details' &&
     key === 'project-details' &&

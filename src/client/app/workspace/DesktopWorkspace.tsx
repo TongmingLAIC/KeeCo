@@ -24,14 +24,8 @@ import { HomeSessionOpeningContext } from '../session/HomeSessionOpening';
 import { applicationForLocation, type DesktopApplication } from './applications';
 import { WorkspaceMainTabsProvider } from './WorkspaceMainTabs';
 import { WorkspaceNavigation } from './WorkspaceNavigation';
-import { WorkspaceSidebarProvider, useWorkspaceSidebar } from './WorkspaceSidebarContext';
+import { WorkspaceSidebarProvider } from './WorkspaceSidebarContext';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
-import {
-  MaterialsMobileHead,
-  MaterialsNavigation,
-  MaterialHistory,
-  materialSection
-} from './MaterialsNavigation';
 import { LocalFoldersProvider } from './LocalFolders';
 import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import './UnifiedWorkspace.css';
@@ -219,9 +213,7 @@ function SurfacePanel({
   useInterfaceLanguage();
   const [titlebarElement, setTitlebarElement] = useState<HTMLDivElement | null>(null);
   const compactViewport = useCompactViewport();
-  const materialsSidebar = useWorkspaceSidebar('materials');
   const home = surface.id === 'home';
-  const resources = surface.id === 'files';
   const showing = active || visible;
   const [overlay, setOverlay] = useState({ showing, generation: 0 });
   if (overlay.showing !== showing) {
@@ -272,25 +264,10 @@ function SurfacePanel({
                   applicationForLocation({ pathname, search }).id !== surface.id)
             }}
           >
-            {resources ? (
-              <MaterialHistory>
-                <div className="materials-shell">
-                  {compactViewport ? (
-                    <MaterialsMobileHead
-                      current={materialSection(surface.location.pathname, surface.location.search)}
-                    />
-                  ) : (
-                    <MaterialsNavigation
-                      current={materialSection(surface.location.pathname, surface.location.search)}
-                      sidebar={materialsSidebar}
-                    />
-                  )}
-                  <div className="materials-shell-main">{content}</div>
-                </div>
-              </MaterialHistory>
-            ) : (
-              content
-            )}
+            {/* The materials surfaces retired into the session window's
+                materials main tab: no second sidebar is mounted around their
+                (transient) route content here anymore. */}
+            {content}
           </DesktopWindowProvider>
         </Activity>
       </OverlayLifecycleContext.Provider>

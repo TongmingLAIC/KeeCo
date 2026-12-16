@@ -124,6 +124,7 @@ export type SessionTab =
       seed?: string;
     }
   | { key: 'project-details'; kind: 'project-details'; title: string; projectId?: string; tab?: string }
+  | { key: 'materials'; kind: 'materials'; title: string; section?: string }
   // Container placeholders occupy the top-level list; nested tabs live in `containers`.
   | { key: string; kind: 'editor-container'; title: string }
   | { key: string; kind: 'browser-container'; title: string }

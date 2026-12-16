@@ -866,3 +866,38 @@ it('restores the main conversation for a retired coordinator tab and preserves m
     tabs: [member]
   });
 });
+
+it('restores the materials main tab with its section so the strip order survives reloads', () => {
+  localStorage.setItem(
+    workspaceLayoutKey('materials-order'),
+    JSON.stringify({
+      version: 1,
+      active: 'materials',
+      full: false,
+      tabs: [
+        { key: 'changes', kind: 'changes', title: '产物与变更' },
+        { key: 'materials', kind: 'materials', title: '资料', section: 'knowledge' }
+      ]
+    })
+  );
+  expect(readWorkspaceLayout('materials-order')).toMatchObject({
+    active: 'materials',
+    tabs: [
+      { key: 'changes', kind: 'changes' },
+      { key: 'materials', kind: 'materials', section: 'knowledge' }
+    ]
+  });
+  // An unknown section is dropped from the tab but keeps the tab mounted.
+  localStorage.setItem(
+    workspaceLayoutKey('materials-bad-section'),
+    JSON.stringify({
+      version: 1,
+      active: 'materials',
+      full: false,
+      tabs: [{ key: 'materials', kind: 'materials', title: '资料', section: 'nope' }]
+    })
+  );
+  expect(readWorkspaceLayout('materials-bad-section')?.tabs).toEqual([
+    { key: 'materials', kind: 'materials', title: '资料' }
+  ]);
+});

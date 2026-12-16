@@ -76,6 +76,9 @@ export interface SessionLayoutContext {
     error?: string | undefined;
   };
   mobileSidebarHistory?: ReactNode;
+  /** True when the host rail owns the sidebar (unified workspace): the
+      conversation header's own navigation toggle would be a no-op there. */
+  navigationOwned?: boolean;
   reportHomeStartupPending?: ((pending: boolean | undefined) => void) | undefined;
   toggleHistory: () => void;
   beforeNavigate?: () => boolean;
@@ -302,6 +305,9 @@ function SessionLayoutHost({
     return () => document.removeEventListener('keydown', dismiss);
   }, [mobile, historyOpen, closeHistory]);
   const [activeSession, reportActiveSession] = useState<ActiveSessionActivity | null>(null);
+  // A stable primitive: the rail element identity changes every host render,
+  // but whether the host supplies one does not.
+  const navigationOwned = Boolean(navigation);
   const closeSettings = () => {
     if (context.beforeNavigate?.()) return;
     navigate(
@@ -333,6 +339,8 @@ function SessionLayoutHost({
         mobile && historyAvailable ? (
           <WorkspaceSidebarHistory mobile unified onClose={closeHistory} />
         ) : undefined,
+      navigationOwned: navigationOwned,
+
       reportHomeStartupPending: homeStarting ? setHomePending : undefined,
       homeStartupVisible,
       setSidebarPending,
@@ -351,6 +359,7 @@ function SessionLayoutHost({
       historyPanelId,
       setDraftNavigationGuard,
       mobile,
+      navigationOwned,
       setProjectFilesOpener,
       closeHistory,
       openHistory,

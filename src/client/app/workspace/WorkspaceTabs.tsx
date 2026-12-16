@@ -260,7 +260,9 @@ export function WorkspaceTabs({
                                 ? Store
                                 : tab.kind === 'project-details'
                                   ? FolderKanban
-                                  : tab.kind === 'start'
+                                  : tab.kind === 'materials'
+                                    ? LibraryBig
+                                    : tab.kind === 'start'
                                     ? Plus
                                     : tab.kind === 'editor-container'
                                       ? FolderTree

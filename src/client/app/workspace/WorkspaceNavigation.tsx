@@ -23,6 +23,7 @@ import { WorkspaceMobileNav } from './WorkspaceMobileNav';
 import { workspaceHomeEntry, workspaceNavEntries } from './workspaceNavEntries';
 import { usePluginUpdates } from '../pages/usePluginUpdates';
 import { WorkspaceCapabilityMenu } from './WorkspaceCapabilityMenu';
+import { useWorkspaceMainTabs } from './WorkspaceMainTabs';
 import { workspaceRailTooltipProps } from './workspaceRailTooltip';
 import { WorkspaceSidebarHistory } from './WorkspaceSessionSidebar';
 import { PanelLeft, PanelLeftClose, Plus } from 'lucide-react';
@@ -81,6 +82,7 @@ export function WorkspaceNavigation({
   const { requestLogin } = useAuthChallenge();
   const { profile: branding } = useBranding();
   const history = useSharedSessionLayout();
+  const mainTabs = useWorkspaceMainTabs();
   // The rail sidebar absorbs the session column: one bar, expanded by default
   // on the desktop, a pure icon rail when collapsed.
   const [expanded, setExpanded] = useState(readSidebarExpanded);
@@ -237,6 +239,66 @@ export function WorkspaceNavigation({
     );
   };
 
+  // The materials main tab lives in the session window's tab strip, the same
+  // way the market main tab does: the rail entry opens it (bringing the
+  // session window forward when needed) instead of steering to the retired
+  // /files surface with its second sidebar.
+  const openSessionForMainTab =
+    sessionPageSurface &&
+    sessionPageSurface.location.pathname === location.pathname &&
+    sessionPageSurface.location.search === location.search
+      ? undefined
+      : () =>
+          sessionPageSurface
+            ? activateApplication('session', sessionPageSurface.location.pathname)
+            : navigate('/session');
+  const renderMaterialsEntry = (expandedEntry: boolean) => {
+    const entry = railEntries.find(({ key }) => key === 'resources')!;
+    const active = entry.matches(location.pathname, location.search);
+    if (!mainTabs)
+      return (
+        <Tooltip key={entry.key} {...workspaceRailTooltipProps} title={entry.title}>
+          <SidebarLink
+            kind={expandedEntry ? 'entry' : 'rail'}
+            className={expandedEntry ? 'workspace-sidebar-entry' : undefined}
+            to={entry.href}
+            aria-label={expandedEntry ? undefined : entry.title}
+            aria-current={active ? 'page' : undefined}
+          >
+            <NavigationIcon name={entry.icon} active={active} />
+            {expandedEntry && <span>{entry.title}</span>}
+          </SidebarLink>
+        </Tooltip>
+      );
+    const open = () => {
+      mainTabs.openMaterials();
+      openSessionForMainTab?.();
+    };
+    const icon = <NavigationIcon name={entry.icon} active={active} />;
+    return expandedEntry ? (
+      <button
+        key={entry.key}
+        type="button"
+        className="workspace-sidebar-entry workspace-sidebar-entry-button"
+        aria-current={active ? 'page' : undefined}
+        onClick={open}
+      >
+        {icon}
+        <span>{entry.title}</span>
+      </button>
+    ) : (
+      <Tooltip key={entry.key} {...workspaceRailTooltipProps} title={entry.title}>
+        <SidebarRailButton
+          aria-label={entry.title}
+          aria-current={active ? 'page' : undefined}
+          onClick={open}
+        >
+          {icon}
+        </SidebarRailButton>
+      </Tooltip>
+    );
+  };
+
   return (
     <>
       <nav
@@ -311,17 +373,9 @@ export function WorkspaceNavigation({
         <div className="workspace-rail-primary">
           {expanded ? (
             <>
-              <SidebarLink
-                kind="entry"
-                className="workspace-sidebar-entry"
-                to={workspaceHomeEntry.href}
-                aria-current={homeActive ? 'page' : undefined}
-              >
-                <NavigationIcon name={workspaceHomeEntry.icon} active={homeActive} />
-                <span>{workspaceHomeEntry.title}</span>
-              </SidebarLink>
               {railEntries.map(({ key, title, href, icon, matches }) => {
                 if (key === 'capabilities') return renderCapabilityEntry(true);
+                if (key === 'resources') return renderMaterialsEntry(true);
                 const retained = [...surfaces]
                   .reverse()
                   .find((item) => matches(item.location.pathname, item.location.search));
@@ -343,22 +397,13 @@ export function WorkspaceNavigation({
             </>
           ) : (
             <>
-              <Tooltip {...workspaceRailTooltipProps} title={workspaceHomeEntry.title}>
-                <SidebarLink
-                  kind="rail"
-                  to={workspaceHomeEntry.href}
-                  aria-label={workspaceHomeEntry.title}
-                  aria-current={homeActive ? 'page' : undefined}
-                >
-                  <NavigationIcon name="home" active={homeActive} />
-                </SidebarLink>
-              </Tooltip>
               {railEntries.map(({ key, title, href, icon, matches }) => {
                 const retained = [...surfaces]
                   .reverse()
                   .find((item) => matches(item.location.pathname, item.location.search));
                 const active = matches(location.pathname, location.search);
                 if (key === 'capabilities') return renderCapabilityEntry(false);
+                if (key === 'resources') return renderMaterialsEntry(false);
                 return (
                   <Tooltip key={key} {...workspaceRailTooltipProps} title={title}>
                     <SidebarLink

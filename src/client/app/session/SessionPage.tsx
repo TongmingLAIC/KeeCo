@@ -1676,7 +1676,7 @@ function SessionPageContent() {
       );
     if (tab.kind === 'project-files')
       return <ProjectFilesHome key={tab.projectId} projectId={tab.projectId} />;
-    if (tab.kind === 'market' || tab.kind === 'project-details')
+    if (tab.kind === 'market' || tab.kind === 'project-details' || tab.kind === 'materials')
       return (
         <WorkspaceMainTabView
           tab={tab}
@@ -1688,6 +1688,11 @@ function SessionPageContent() {
           onDetailsTabChange={(next) =>
             tabs.patchTab(tab.key, (item) =>
               item.kind === 'project-details' ? { ...item, tab: next } : item
+            )
+          }
+          onMaterialsSectionChange={(section) =>
+            tabs.patchTab(tab.key, (item) =>
+              item.kind === 'materials' ? { ...item, section } : item
             )
           }
           onUnavailable={() => latestTabs.current.close(tab.key)}

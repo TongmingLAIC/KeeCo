@@ -265,7 +265,7 @@ it('retires the projects rail entry into the session surface without a dock pane
   const entries = rail.querySelectorAll('.workspace-rail-primary > a, .workspace-rail-primary > button');
   expect(
     Array.from(entries).map((entry) => entry.getAttribute('aria-label') ?? entry.textContent)
-  ).toEqual(['主页', '资料', '能力市场', '自动化任务']);
+  ).toEqual(['资料', '能力市场', '自动化任务']);
   expect(within(rail).queryByRole('link', { name: '项目' })).toBeNull();
   expect(
     applicationForLocation({ pathname: '/projects', search: '?project=a&tab=memory' }).id
@@ -354,11 +354,11 @@ describe('unified application shell', () => {
         rail.querySelectorAll('.workspace-rail-primary > a, .workspace-rail-primary > button')
       ).map((link) => link.getAttribute('aria-label') ?? link.textContent)
     ).toEqual([
-      '主页',
       ...workspaceNavEntries.filter(({ key }) => key !== 'home').map(({ title }) => title)
     ]);
-    const home = within(rail).getByRole('link', { name: '主页' });
-    expect(home.querySelector('[data-icon="home"]')?.hasAttribute('data-active')).toBe(true);
+    // The brand lockup is the home entry; it carries the active state instead.
+    const home = within(rail).getByRole('link', { name: '返回主页' });
+    expect(home.getAttribute('aria-current')).toBe('page');
     const capability = within(rail).getByRole('button', { name: '能力市场' });
     fireEvent.click(capability);
     // The market main tab lives in the session window's strip; from the home
@@ -450,14 +450,29 @@ describe('unified application shell', () => {
     expect(await screen.findByLabelText('成员管理草稿')).toBeTruthy();
   });
 
-  it('leaves only project creation when there are no projects or conversations', async () => {
+  it('shows the unified empty state when there are no projects or conversations', async () => {
     state.emptyHistory = true;
     setup();
     await screen.findByRole('button', { name: '新建项目' });
     expect(screen.queryByRole('button', { name: '项目' })).toBeNull();
     expect(screen.queryByRole('button', { name: '最近会话' })).toBeNull();
-    expect(screen.queryByText('暂无会话')).toBeNull();
+    expect(screen.getByText('暂无会话')).toBeTruthy();
+    expect(screen.getByRole('link', { name: '开始新会话' })).toBeTruthy();
     expect(screen.queryByText('将相关会话与资料整理到项目中。')).toBeNull();
+  });
+
+  it('persists the collapsed rail across remounts', async () => {
+    setup();
+    const rail = await screen.findByRole('navigation', { name: '主导航' });
+    fireEvent.click(within(rail).getByRole('button', { name: '收起导航' }));
+    expect(localStorage.getItem('keeco.workspace-sidebar.expanded')).toBe('false');
+    cleanup();
+    setup();
+    const remounted = await screen.findByRole('navigation', { name: '主导航' });
+    expect(within(remounted).getByRole('button', { name: '展开导航' })).toBeTruthy();
+    expect(within(remounted).queryByRole('button', { name: '收起导航' })).toBeNull();
+    fireEvent.click(within(remounted).getByRole('button', { name: '展开导航' }));
+    expect(localStorage.getItem('keeco.workspace-sidebar.expanded')).toBe('true');
   });
 
   it('starts a new conversation on the unified home from an existing session', async () => {
@@ -495,7 +510,12 @@ describe('unified application shell', () => {
     setup();
     const rail = screen.getByRole('navigation', { name: '主导航' });
     fireEvent.click(await within(rail).findByRole('button', { name: '最近会话' }));
-    for (const name of [applicationCatalog.files.name, '自动化任务']) {
+    // The 资料 entry retired into the session window's materials main tab: the
+    // rail entry is a button that brings the session surface forward.
+    fireEvent.click(within(rail).getByRole('button', { name: applicationCatalog.files.name }));
+    await waitFor(() => expect(screen.getByLabelText('会话草稿')).toBeTruthy());
+    expect(screen.queryByRole('navigation', { name: '资料分类' })).toBeNull();
+    for (const name of ['自动化任务']) {
       fireEvent.click(within(rail).getByRole('link', { name }));
       await waitFor(() =>
         expect(within(rail).getByRole('link', { name }).getAttribute('aria-current')).toBe('page')
@@ -506,39 +526,33 @@ describe('unified application shell', () => {
         within(rail).getByRole('button', { name: '收起导航' }).getAttribute('aria-expanded')
       ).toBe('true');
     }
-    fireEvent.click(within(rail).getByRole('link', { name: '主页' }));
+    fireEvent.click(within(rail).getByRole('link', { name: '返回主页' }));
     await screen.findByLabelText('首页草稿');
     fireEvent.click(within(rail).getByRole('link', { name: '新会话' }));
     await screen.findByLabelText('首页草稿');
-    expect(within(rail).getByRole('link', { name: '主页' }).getAttribute('aria-current')).toBe(
+    expect(within(rail).getByRole('link', { name: '返回主页' }).getAttribute('aria-current')).toBe(
       'page'
     );
   });
 
-  it('keeps the session sidebar beside the materials navigation across materials pages', async () => {
-    const router = setup('/files');
-    const draft = await screen.findByLabelText('文件草稿');
-    fireEvent.change(draft, { target: { value: '文件草稿内容' } });
+  it('opens 资料 as a session-window main tab without mounting a second sidebar', async () => {
+    const router = setup('/session/one');
+    const draft = await screen.findByLabelText('会话草稿');
+    fireEvent.change(draft, { target: { value: '会话草稿内容' } });
     const rail = screen.getByRole('navigation', { name: '主导航' });
-    const toggle = within(rail).getByRole('button', { name: '收起导航' });
-    const panel = screen.getByRole('navigation', { name: '资料分类' });
-    fireEvent.click(toggle);
-    expect(screen.queryByRole('button', { name: '最近会话' })).toBeNull();
-    // The materials column stays put: its collapse belongs to a later phase
-    // of the navigation rework.
-    expect(screen.getByRole('navigation', { name: '资料分类' })).toBe(panel);
-    expect(router.state.location.pathname).toBe('/files');
-    expect(screen.getByLabelText('文件草稿')).toBe(draft);
-    await act(async () => {
-      await router.navigate('/knowledge');
-    });
-    expect(screen.getByRole('navigation', { name: '资料分类' })).toBe(panel);
-    expect(within(rail).getByRole('button', { name: '展开导航' }).getAttribute('aria-expanded')).toBe(
-      'false'
+    fireEvent.click(within(rail).getByRole('button', { name: applicationCatalog.files.name }));
+    // The session window stays put; no materials sidebar appears anywhere.
+    await waitFor(() =>
+      expect(within(rail).getByRole('button', { name: applicationCatalog.files.name })).toBeTruthy()
     );
+    expect(router.state.location.pathname).toBe('/session/one');
+    expect(screen.queryByRole('navigation', { name: '资料分类' })).toBeNull();
+    expect(screen.getByLabelText('会话草稿')).toBe(draft);
+    fireEvent.click(within(rail).getByRole('button', { name: '收起导航' }));
+    expect(screen.queryByRole('button', { name: '最近会话' })).toBeNull();
     fireEvent.click(within(rail).getByRole('button', { name: '展开导航' }));
     expect(await screen.findByRole('button', { name: '最近会话' })).toBeTruthy();
-    fireEvent.click(within(rail).getByRole('link', { name: '主页' }));
+    fireEvent.click(within(rail).getByRole('link', { name: '返回主页' }));
     expect(await screen.findByLabelText('首页草稿')).toBeTruthy();
     expect(within(rail).getByRole('button', { name: '收起导航' })).toBeTruthy();
   });
@@ -603,8 +617,8 @@ describe('unified application shell', () => {
       expect(screen.getByLabelText('会话草稿')).toBe(input);
       expect(input.value).toBe('未发送的会话草稿');
     }
-    fireEvent.click(within(rail).getByRole('button', { name: '收起导航' }));
-    fireEvent.click(within(rail).getByRole('link', { name: '主页' }));
+    fireEvent.click(within(rail).getByRole('button', { name: '展开导航' }));
+    fireEvent.click(within(rail).getByRole('link', { name: '返回主页' }));
     await screen.findByLabelText('首页草稿');
     expect(router.state.location.pathname).toBe('/');
     expect(within(rail).getByRole('button', { name: '展开导航' }).getAttribute('aria-expanded')).toBe(
@@ -679,47 +693,25 @@ describe('unified application shell', () => {
     );
   });
 
-  it('restores the last resource location from the rail and keeps all resource destinations reachable', async () => {
+  it('retires the rail 资料 entry into the session surface and drops the second sidebar', async () => {
     const router = setup('/files?id=first');
     await screen.findByLabelText('文件草稿');
-    const categories = screen.getByRole('navigation', { name: '资料分类' });
-    const templates = within(categories).getByRole('link', { name: '模板' });
-    expect(templates.getAttribute('href')).toBe('/files?section=templates');
-    expect(templates.querySelector('[data-icon="templates"]')?.hasAttribute('data-active')).toBe(
-      false
-    );
-    expect(within(categories).getByRole('link', { name: '收藏夹' }).getAttribute('href')).toBe(
-      '/highlights'
-    );
-    expect(within(categories).getByRole('link', { name: '知识库' }).getAttribute('href')).toBe(
-      '/knowledge'
-    );
+    // The retired surface no longer mounts the materials navigation beside it.
+    expect(screen.queryByRole('navigation', { name: '资料分类' })).toBeNull();
     fireEvent.change(screen.getByLabelText('文件草稿'), { target: { value: '文件草稿内容' } });
     await act(async () => {
       await router.navigate('/settings');
     });
+    // The rail 资料 entry is a button that brings the session surface forward;
+    // the materials content lives in the session window's tab strip.
     fireEvent.click(
-      within(screen.getByRole('navigation', { name: '主导航' })).getByRole('link', {
+      within(screen.getByRole('navigation', { name: '主导航' })).getByRole('button', {
         name: applicationCatalog.files.name
       })
     );
-    await waitFor(() => expect(router.state.location.search).toBe('?id=first'));
-    expect((screen.getByLabelText('文件草稿') as HTMLInputElement).value).toBe('文件草稿内容');
-    expect(within(categories).getAllByRole('link')[0]?.textContent).toBe('会话产物');
-    expect(within(categories).queryByText('资料空间')).toBeNull();
-    expect(within(categories).queryByRole('searchbox')).toBeNull();
-    expect(within(categories).queryByRole('button', { name: '创建' })).toBeNull();
-    expect(within(categories).queryByRole('link', { name: '全部' })).toBeNull();
-    fireEvent.click(templates);
-    await waitFor(() => expect(router.state.location.search).toBe('?section=templates'));
-    expect(
-      within(categories).getByRole('link', { name: '模板' }).getAttribute('aria-current')
-    ).toBe('page');
-    expect(templates.querySelector('[data-icon="templates"]')?.hasAttribute('data-active')).toBe(
-      true
-    );
-    expect(screen.getByLabelText('文件地址').textContent).toBe('/files?section=templates');
-    expect((screen.getByLabelText('文件草稿') as HTMLInputElement).value).toBe('文件草稿内容');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/session'));
+    expect(screen.getByLabelText('会话草稿')).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: '资料分类' })).toBeNull();
   });
 
   it('keeps the marketplace in one surface and supports browser back', async () => {
@@ -737,7 +729,7 @@ describe('unified application shell', () => {
     expect((input as HTMLInputElement).value).toBe('筛选条件');
   });
 
-  it('keeps the materials navigation and heading available during module and document loading', async () => {
+  it('lands a unified-workspace knowledge deep link on the session surface', async () => {
     let finishRead!: () => void;
     function Documents() {
       const [ready, setReady] = useState(false);
@@ -754,7 +746,7 @@ describe('unified application shell', () => {
       finishModule = resolve;
     });
     const LazyDocuments = lazy(() => pending);
-    setup('/files', [
+    const router = setup('/knowledge', [
       { path: '/files', element: <Editor name="文件" /> },
       {
         path: '/knowledge',
@@ -765,19 +757,14 @@ describe('unified application shell', () => {
         )
       }
     ]);
-    const nav = screen.getByRole('navigation', { name: '资料分类' });
-    fireEvent.click(within(nav).getByRole('link', { name: '知识库' }));
-    expect(await screen.findByText('正在读取资料…')).toBeTruthy();
-    const heading = screen.getByRole('heading', { name: '知识库' });
-
-    await act(async () => finishModule({ default: Documents }));
-    expect(screen.getByText('正在读取文档')).toBeTruthy();
-    expect(screen.getByRole('textbox', { name: '搜索文档' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: '知识库' })).toBe(heading);
-    expect(screen.getByRole('navigation', { name: '资料分类' })).toBe(nav);
-
-    act(finishRead);
-    expect(screen.getByText('样例文档')).toBeTruthy();
+    // The knowledge surface retired into the session window's materials main
+    // tab, so the unified workspace redirects the legacy shell away from
+    // /knowledge; hosts without the main-tab host keep the standalone shell.
+    await waitFor(() => expect(router.state.location.pathname).toBe('/session'));
+    expect(router.state.location.search).toBe('?materials=knowledge');
+    expect(screen.queryByRole('navigation', { name: '资料分类' })).toBeNull();
+    void finishModule;
+    void finishRead;
   });
 
   it('keeps the settings menu mounted during lazy category loading, repeat clicks and back navigation', async () => {
