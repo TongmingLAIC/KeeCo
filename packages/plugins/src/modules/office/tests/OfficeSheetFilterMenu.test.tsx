@@ -62,7 +62,6 @@ it('applies the checked values as a setFilterColumn payload', () => {
     <OfficeSheetFilterMenu
       sheet={sheet()}
       column={1}
-      bounds={{ top: 1 }}
       current={undefined}
       disabled={false}
       onApply={apply}
@@ -85,7 +84,6 @@ it('clears the column filter when every value is cleared', () => {
     <OfficeSheetFilterMenu
       sheet={sheet()}
       column={2}
-      bounds={{ top: 1 }}
       current={['1']}
       disabled={false}
       onApply={apply}
@@ -99,15 +97,7 @@ it('clears the column filter when every value is cleared', () => {
 });
 
 it('disables the funnel when filtering is not available', () => {
-  render(
-    <OfficeSheetFilterMenu
-      sheet={sheet()}
-      column={2}
-      bounds={{ top: 1 }}
-      disabled
-      onApply={() => {}}
-    />
-  );
+  render(<OfficeSheetFilterMenu sheet={sheet()} column={2} disabled onApply={() => {}} />);
   const button = screen.getByRole('button', { name: '筛选 B 列' }) as HTMLButtonElement;
   expect(button.disabled).toBe(true);
 });

@@ -434,6 +434,7 @@ function Reference({
       </span>
       <CopyButton
         size="small"
+        classNames={{ content: 'mon-step-copy-label' }}
         aria-label={copy('复制{{label}}', { label })}
         title={full}
         value={value}

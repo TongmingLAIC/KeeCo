@@ -4,7 +4,7 @@ description: 把已经确认的安排写成当班人员能照着执行的行动�
 user-invocable: true
 disable-model-invocation: true
 metadata:
-  version: "1.0.0"
+  version: '1.0.0'
 ---
 
 给接班的人一张能边走边看的工作单。按用户要求的语言和篇幅只交出现场可用的内容。以下是编辑要求，无需写出方法名。

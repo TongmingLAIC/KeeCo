@@ -4,7 +4,7 @@ export const shippedSkillContexts: readonly SkillContextRegistration[] = [
   {
     id: 'keeco.work-methods',
     version: '1',
-    digest: 'sha256:ef0bc785dfa7e0aa5a9e6e76e05c2d0f82f82eacf535fd1c1b20ffc7f61f93a9',
+    digest: 'sha256:587a1e9017c48a547c7ed4328e643d78672fd3baee1779f30bf4dd97222df495',
     load: async () =>
       (await import('../modules/work-methods/skill-contexts/work-method-matching.js')).default
   }

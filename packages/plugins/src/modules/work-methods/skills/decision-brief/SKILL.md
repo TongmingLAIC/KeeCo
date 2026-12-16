@@ -4,7 +4,7 @@ description: 把经营数据写成供决策人取舍的会前简报，适用于�
 user-invocable: true
 disable-model-invocation: true
 metadata:
-  version: "1.1.0"
+  version: '1.1.0'
 ---
 
 写一份决策人开会时能直接用的短稿。按用户的语言和版式只交成稿。以下是编辑要求，别把它们的名称抄成小标题。

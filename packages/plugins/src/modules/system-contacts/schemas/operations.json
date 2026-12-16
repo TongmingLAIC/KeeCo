@@ -63,9 +63,7 @@
           }
         }
       },
-      "required": [
-        "name"
-      ],
+      "required": ["name"],
       "additionalProperties": false
     },
     "contact.delete": {
@@ -78,9 +76,7 @@
           "maxLength": 512
         }
       },
-      "required": [
-        "ref"
-      ],
+      "required": ["ref"],
       "additionalProperties": false
     }
   }

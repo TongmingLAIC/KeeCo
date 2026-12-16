@@ -35,7 +35,6 @@ export function filterColumnValues(
 export function OfficeSheetFilterMenu({
   sheet,
   column,
-  bounds,
   current,
   disabled,
   onApply
@@ -43,8 +42,6 @@ export function OfficeSheetFilterMenu({
   sheet: XlsxSheet;
   /** Zero-based absolute column index of this header. */
   column: number;
-  /** The auto-filter bounds; the header row is `bounds.top`. */
-  bounds: { top: number };
   /** The column's current accepted values, or undefined when unfiltered. */
   current?: string[];
   disabled: boolean;

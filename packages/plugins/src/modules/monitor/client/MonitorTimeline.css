@@ -604,7 +604,7 @@
   width: 14px;
   height: 14px;
 }
-.mon-step-ref > button > span:not(.ant-btn-icon) {
+.mon-step-ref .mon-step-copy-label {
   display: none;
 }
 .mon-step-source {

@@ -648,7 +648,7 @@
   .sess-history-entry[aria-current='page'] > .lucide-message-square {
     color: inherit;
   }
-  .sess-history-pagination.keeco-button.ant-btn {
+  .sess-history-pagination.keeco-button.keeco-sidebar-item-button--pagination {
     display: flex;
     justify-content: flex-start;
     width: 100%;
@@ -661,10 +661,14 @@
     font-size: var(--keeco-font-label);
     font-weight: var(--keeco-weight-regular);
   }
-  .sess-project-children .sess-history-pagination.keeco-button.ant-btn {
+  .sess-project-children
+    .sess-history-pagination.keeco-button.keeco-sidebar-item-button--pagination {
     padding-inline-start: var(--keeco-sidebar-entry-indent);
   }
-  .sess-history-pagination.keeco-button.ant-btn:not(:disabled):is(:hover, :focus-visible) {
+  .sess-history-pagination.keeco-button.keeco-sidebar-item-button--pagination:not(:disabled):is(
+      :hover,
+      :focus-visible
+    ) {
     color: var(--sess-accent);
   }
   .sess-history-content > .session-device-picker:last-child {

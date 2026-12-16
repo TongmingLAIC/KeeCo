@@ -104,7 +104,7 @@
   font-size: var(--keeco-mobile-label);
   color: var(--keeco-mobile-accent);
 }
-.mobile-device-sheet.keeco-bottom-sheet .ant-drawer-footer {
+.mobile-device-sheet.keeco-bottom-sheet .keeco-bottom-sheet-footer {
   border: 0;
 }
 .mobile-device-actions {

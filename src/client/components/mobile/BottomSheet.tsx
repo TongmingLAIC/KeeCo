@@ -37,6 +37,7 @@ export function BottomSheet({
       aria-label={titleHidden ? title : undefined}
       closable={!titleHidden}
       footer={footer}
+      classNames={{ footer: 'keeco-bottom-sheet-footer' }}
       destroyOnHidden={destroyOnHidden}
       rootClassName={['keeco-bottom-sheet', className].filter(Boolean).join(' ')}
       drawerRender={(node) => (

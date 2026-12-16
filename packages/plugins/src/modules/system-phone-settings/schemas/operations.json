@@ -28,9 +28,7 @@
           }
         }
       },
-      "required": [
-        "keys"
-      ],
+      "required": ["keys"],
       "additionalProperties": false
     },
     "settings.set": {
@@ -67,19 +65,12 @@
             },
             {
               "type": "string",
-              "enum": [
-                "normal",
-                "vibrate",
-                "silent"
-              ]
+              "enum": ["normal", "vibrate", "silent"]
             }
           ]
         }
       },
-      "required": [
-        "key",
-        "value"
-      ],
+      "required": ["key", "value"],
       "additionalProperties": false
     },
     "settings.open": {
@@ -105,9 +96,7 @@
           ]
         }
       },
-      "required": [
-        "key"
-      ],
+      "required": ["key"],
       "additionalProperties": false
     }
   }

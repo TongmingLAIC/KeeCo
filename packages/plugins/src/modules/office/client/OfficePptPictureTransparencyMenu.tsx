@@ -1,6 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
-import { Button, InputNumber, Modal } from '@keeco/components/basic';
+import { Button, InputNumber, Modal, StatusNotice } from '@keeco/components/basic';
 import { Droplet } from 'lucide-react';
 import type { OfficeElement } from '@keeco/shared/api/types/office';
 import type { OfficeSession } from './useOfficeSession';
@@ -89,9 +89,14 @@ export function OfficePptPictureTransparencyMenu({
               />
             </label>
             {error ? (
-              <p className="office-ppt-picture-adjust-error" role="alert">
+              <StatusNotice
+                as="p"
+                tone="error"
+                className="office-ppt-picture-adjust-error"
+                role="alert"
+              >
                 {error}
-              </p>
+              </StatusNotice>
             ) : null}
             <Button
               type="text"

@@ -10,7 +10,7 @@
 .session-directory .session-directory-create:active {
   background: var(--keeco-mobile-selected);
 }
-.session-directory .sess-project-tree-name.keeco-button.ant-btn {
+.session-directory .sess-project-tree-name.keeco-button.keeco-sidebar-item-button--disclosure {
   justify-content: flex-start;
   text-align: start;
 }
@@ -33,13 +33,13 @@
   --sess-accent: var(--keeco-mobile-accent);
   --sess-border: var(--keeco-mobile-split);
 
-  .sess-history-pagination.keeco-button.ant-btn,
+  .sess-history-pagination.keeco-button.keeco-sidebar-item-button--pagination,
   .sess-project-tree-row,
   .sess-history-entry.keeco-sidebar-link,
-  .sess-project-tree-name.keeco-button.ant-btn {
+  .sess-project-tree-name.keeco-button.keeco-sidebar-item-button--disclosure {
     min-height: 44px;
   }
-  .sess-project-tree-name.keeco-button.ant-btn {
+  .sess-project-tree-name.keeco-button.keeco-sidebar-item-button--disclosure {
     justify-content: flex-start;
     padding-inline: var(--keeco-space-2);
     border: 0;
@@ -76,7 +76,7 @@
   .sess-project-heading h2 {
     flex: 1;
   }
-  .sess-project-heading .sess-section-toggle.keeco-button.ant-btn {
+  .sess-project-heading .sess-section-toggle.keeco-button.keeco-sidebar-section {
     min-height: 44px;
     padding: 0;
     color: var(--sess-muted);

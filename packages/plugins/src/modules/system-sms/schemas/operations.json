@@ -19,10 +19,7 @@
           "maxLength": 8000
         }
       },
-      "required": [
-        "recipients",
-        "body"
-      ],
+      "required": ["recipients", "body"],
       "additionalProperties": false
     },
     "sms.read": {
@@ -93,11 +90,7 @@
       "properties": {
         "source": {
           "type": "string",
-          "enum": [
-            "sms",
-            "mms",
-            "notification"
-          ]
+          "enum": ["sms", "mms", "notification"]
         },
         "ref": {
           "type": "string",
@@ -105,10 +98,7 @@
           "maxLength": 512
         }
       },
-      "required": [
-        "source",
-        "ref"
-      ],
+      "required": ["source", "ref"],
       "additionalProperties": false
     }
   }

@@ -11,7 +11,7 @@ metadata:
   i18n:
     en:
       title: Music library
-      description: 'Reads song details from the phone''s music library: title, artist, album and duration. Details only, never the audio. You confirm each read on the phone, after allowing access to media and music in the system.'
+      description: "Reads song details from the phone's music library: title, artist, album and duration. Details only, never the audio. You confirm each read on the phone, after allowing access to media and music in the system."
   tags:
     zh-CN:
       - 音乐库

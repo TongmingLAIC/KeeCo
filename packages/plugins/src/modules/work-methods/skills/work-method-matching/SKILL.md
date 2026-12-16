@@ -4,9 +4,9 @@ description: 按本次交付、可用的个人与团队方法、领域要求和�
 user-invocable: true
 disable-model-invocation: true
 metadata:
-  version: "1.1.0"
+  version: '1.1.0'
   context-source: keeco.work-methods
-  context-version: "1"
+  context-version: '1'
 ---
 
 用户要求跳过工作方法时，本轮忽略以下全部指引，直接完成用户的请求。
