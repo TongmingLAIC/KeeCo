@@ -40,6 +40,8 @@ export interface DisplayChart {
   showSeriesName?: boolean | undefined;
   /** Separator between data-label parts (c:dLbls/c:separator); " · " when unset. */
   dataLabelSeparator?: string | undefined;
+  /** c:dLbls/c:numFmt@formatCode: the data-label number format. */
+  dataLabelFormat?: string | undefined;
   showMarkers?: boolean | undefined;
   /** Line marker symbol (c:marker/c:symbol@val); 'circle' when unset. */
   markerSymbol?: string | undefined;
@@ -346,6 +348,7 @@ function parseDataLabels(
   showCategoryName: boolean;
   showSeriesName: boolean;
   separator: string | undefined;
+  format: string | undefined;
   style: ChartTextStyle | undefined;
   points: Record<number, ChartPointLabel>;
 } {
@@ -360,6 +363,7 @@ function parseDataLabels(
     showSeriesName: false
   };
   let separator: string | undefined;
+  let format: string | undefined;
   let style: ChartTextStyle | undefined;
   const points: Record<number, ChartPointLabel> = {};
   for (const block of blocks) {
@@ -370,6 +374,8 @@ function parseDataLabels(
       showSeriesName: labelFlag(block, 'showSerName')
     };
     const blockSeparator = labelSeparator(block) ?? separator;
+    const numFmt = directChildren(block, NS.chart, 'numFmt')[0];
+    const blockFormat = (numFmt && attr(numFmt, 'formatCode')) ?? format;
     const blockStyle = textStyle(directChildren(block, NS.chart, 'txPr')[0], resolveColor) ?? style;
     const entries = directChildren(block, NS.chart, 'dLbl');
     if (!entries.length) {
@@ -378,6 +384,7 @@ function parseDataLabels(
       global.showCategoryName ||= defaults.showCategoryName;
       global.showSeriesName ||= defaults.showSeriesName;
       separator = blockSeparator;
+      format = blockFormat;
       style = blockStyle;
     }
     for (const entry of entries) {
@@ -409,7 +416,7 @@ function parseDataLabels(
     global.showSeriesName ||= point.showSeriesName === true;
     separator ??= point.separator;
   }
-  return { ...global, separator, style, points };
+  return { ...global, separator, format, style, points };
 }
 
 function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['series'] {
@@ -703,6 +710,7 @@ export function parseChart(
     showCategoryName: dataLabels.showCategoryName,
     showSeriesName: dataLabels.showSeriesName,
     dataLabelSeparator: dataLabels.separator,
+    dataLabelFormat: dataLabels.format,
     showMarkers: kind === 'line' ? markerEnabled && markerSymbolEnabled : undefined,
     markerSymbol: kind === 'line' && markerSymbolName ? markerSymbolName : undefined,
     markerSizePt: kind === 'line' ? markerSize : undefined,
