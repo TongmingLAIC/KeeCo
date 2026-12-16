@@ -69,7 +69,7 @@ export function reviewScopeValid(scope: ReviewScope): boolean {
 }
 
 export function xlsxCellPosition(cell: string): { row: number; column: number } | null {
-  const match = /^([A-Z]{1,3})([1-9][0-9]{0,6})$/.exec(cell);
+  const match = /^([A-Z]{1,3})([1-9][0-9]{0,6})$/.exec(cell.trim().toUpperCase());
   if (!match) return null;
   let column = 0;
   for (const letter of match[1]!) column = column * 26 + letter.charCodeAt(0) - 64;
