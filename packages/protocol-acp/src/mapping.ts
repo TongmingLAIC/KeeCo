@@ -145,6 +145,7 @@ export class BoundedQueue<T> {
   }> = [];
   private readonly pushWaiters: Array<() => void> = [];
   private closed = false;
+  private failed = false;
   private failure: unknown = null;
 
   constructor(readonly capacity: number) {
@@ -157,7 +158,7 @@ export class BoundedQueue<T> {
   }
 
   async push(item: T): Promise<void> {
-    if (this.closed) throw this.failure ?? new Error('queue closed');
+    if (this.closed) throw (this.failed ? this.failure : new Error('queue closed'));
     if (this.waiters.length > 0) {
       const waiter = this.waiters.shift();
       waiter?.resolve({ value: item, done: false });
@@ -166,7 +167,7 @@ export class BoundedQueue<T> {
     while (this.items.length >= this.capacity && !this.closed) {
       await new Promise<void>((resolve) => this.pushWaiters.push(resolve));
     }
-    if (this.closed) throw this.failure ?? new Error('queue closed');
+    if (this.closed) throw (this.failed ? this.failure : new Error('queue closed'));
     this.items.push(item);
   }
 
@@ -177,7 +178,7 @@ export class BoundedQueue<T> {
       return Promise.resolve({ value: item, done: false });
     }
     if (this.closed) {
-      if (this.failure !== null) return Promise.reject(this.failure);
+      if (this.failed) return Promise.reject(this.failure);
       return Promise.resolve({ value: undefined, done: true } as IteratorResult<T>);
     }
     return new Promise<IteratorResult<T>>((resolve, reject) => {
@@ -200,6 +201,7 @@ export class BoundedQueue<T> {
 
   fail(error: unknown): void {
     if (this.closed) return;
+    this.failed = true;
     this.failure = error;
     for (const waiter of this.waiters) waiter.reject(error);
     this.waiters.length = 0;

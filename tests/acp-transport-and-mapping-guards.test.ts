@@ -56,6 +56,16 @@ it('rejects BoundedQueue.next() with the failure error even after fail() has alr
   await expect(clean.next()).resolves.toEqual({ value: undefined, done: true });
 });
 
+it('preserves null and undefined as BoundedQueue failure reasons', async () => {
+  const nullFailure = new BoundedQueue<string>(1);
+  nullFailure.fail(null);
+  await expect(nullFailure.next()).rejects.toBeNull();
+
+  const undefinedFailure = new BoundedQueue<string>(1);
+  undefinedFailure.fail(undefined);
+  await expect(undefinedFailure.next()).rejects.toBeUndefined();
+});
+
 it('rejects invalid chunkChars in chunkOutput instead of entering an infinite loop', () => {
   for (const invalid of [0, -5, Number.NaN, Number.POSITIVE_INFINITY, 2.5]) {
     expect(() => chunkOutput('hello', invalid), String(invalid)).toThrow(RangeError);
