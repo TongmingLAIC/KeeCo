@@ -28,6 +28,7 @@ describe('artifactKind', () => {
     expect(formatByteSize(42)).toBe('42 B');
     expect(formatByteSize(4269)).toBe('4.2 KB');
     expect(formatByteSize(2 * 1024 * 1024)).toBe('2.0 MB');
+    expect(formatByteSize(1_048_064)).toBe('1.0 MB');
     expect(formatByteSize(Number.NaN)).toBe('');
   });
 });
