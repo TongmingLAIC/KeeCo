@@ -137,6 +137,8 @@ export interface DisplayChart {
         minorUnit?: number | undefined;
         /** True when c:valAx/c:minorGridlines draws gridlines between majors. */
         showMinorGridlines?: boolean | undefined;
+        /** c:valAx/c:minorTickMark: a small stub at each minor unit. */
+        minorTickMark?: 'none' | 'out' | 'in' | 'cross' | undefined;
         /** c:majorTickMark: 'none' | 'out' | 'in' | 'cross'. */
         majorTickMark?: 'none' | 'out' | 'in' | 'cross' | undefined;
         /** c:scaling/c:orientation val="maxMin" runs the axis top to bottom. */
@@ -446,6 +448,15 @@ function tickMarkValue(axis: XmlElement | undefined): 'none' | 'out' | 'in' | 'c
   const node = axis && directChildren(axis, NS.chart, 'majorTickMark')[0];
   const val = node ? attr(node, 'val') : undefined;
   return val === 'none' || val === 'in' || val === 'cross' ? val : 'out';
+}
+
+/** c:minorTickMark@val, defaulting to 'none' (PowerPoint's default). */
+function minorTickMarkValue(
+  axis: XmlElement | undefined
+): 'none' | 'out' | 'in' | 'cross' | undefined {
+  const node = axis && directChildren(axis, NS.chart, 'minorTickMark')[0];
+  const val = node ? attr(node, 'val') : undefined;
+  return val === 'out' || val === 'in' || val === 'cross' ? val : undefined;
 }
 
 function hasLabelFlag(node: XmlElement | undefined, name: string): boolean {
@@ -976,6 +987,7 @@ export function parseChart(
           showGridlines: !!majorGridlines,
           minorUnit: numberValue(directChildren(valueAxisNode, NS.chart, 'minorUnit')[0]),
           showMinorGridlines: elementsByNs(valueAxisNode, NS.chart, 'minorGridlines').length > 0,
+          minorTickMark: minorTickMarkValue(valueAxisNode),
           majorTickMark: tickMarkValue(valueAxisNode),
           reversed: axisReversed(axisScaling),
           formatCode: valueAxisFormat(valueAxisNode),
