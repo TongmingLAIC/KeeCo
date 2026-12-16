@@ -4759,6 +4759,111 @@ describe('XLSX worksheet structure edits', () => {
     expectPackageConsistent(after);
   });
 
+  /** A two-sheet workbook whose Data tab is the sheet an XML map registers,
+   * wired the way Excel wires one: the map part hangs off the workbook's own
+   * relationships (`.../xmlMaps`) and `xl/workbook.xml` names the user through
+   * `<xmlMap sheetId="N" r:id="..."/>`. A map is workbook property, not a
+   * worksheet-owned object, so a sheet delete must leave the part, the
+   * registration and the relationship alone (#378). `calcPr` switches the
+   * recalculation-flag path: present, the delete patches it in place; absent,
+   * it must be inserted next to the registration it does not know about. */
+  function xmlMapsWorkbook(calcPr: boolean): Uint8Array {
+    const engine = new XlsxFormatEngine();
+    const base = new OoxmlPackage(
+      engine.apply(fixture(blank), [{ type: 'addSheet', name: 'Keeper' }]).document
+    );
+    const decode = (part: string): string => new TextDecoder().decode(base.part(part));
+    return base.replaceParts({
+      'xl/workbook.xml': bytes(
+        decode('xl/workbook.xml').replace(
+          '</sheets>',
+          `</sheets><xmlMaps><xmlMap sheetId="5" r:id="rIdMap"/></xmlMaps>${
+            calcPr ? '<calcPr calcId="191029"/>' : ''
+          }`
+        )
+      ),
+      'xl/_rels/workbook.xml.rels': bytes(
+        decode('xl/_rels/workbook.xml.rels').replace(
+          '</Relationships>',
+          `<Relationship Id="rIdMap" Type="${REL}/xmlMaps" Target="maps/map1.xml"/></Relationships>`
+        )
+      ),
+      'xl/maps/map1.xml': bytes(
+        `<Map xmlns="urn:schemas-microsoft-com:office:excel"><Entry ID="1" ProductName="KeeCo">` +
+          '<Table ColumnCount="1" RowCount="1"><Row><Cell>Value</Cell></Row></Table>' +
+          '</Entry></Map>'
+      ),
+      '[Content_Types].xml': bytes(
+        decode('[Content_Types].xml').replace(
+          '</Types>',
+          '<Override PartName="/xl/maps/map1.xml" ContentType="text/xml"/></Types>'
+        )
+      )
+    });
+  }
+
+  test('keeps the workbook XML maps when the registered sheet is deleted', () => {
+    const engine = new XlsxFormatEngine();
+    // The registration names Data's sheetId, so deleting Data is the delete
+    // that would orphan the map if it were sheet property. It never is: the
+    // map's source relationship is the workbook, so the part, the
+    // registration and the relationship all stay (#378).
+    const source = xmlMapsWorkbook(true);
+    const inspected = engine.inspect(source).metadata;
+    const inspectedSheets = inspected.sheets as Array<Record<string, unknown>>;
+    expect(inspectedSheets[0]).not.toHaveProperty('deleteBlocked');
+    const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    expect(result.metadata).toMatchObject({ sheets: [{ sheetId: 's6', name: 'Keeper' }] });
+    const after = new OoxmlPackage(result.document);
+    expect(after.part('xl/maps/map1.xml')).toEqual(new OoxmlPackage(source).part('xl/maps/map1.xml'));
+    const workbook = new TextDecoder().decode(after.part('xl/workbook.xml'));
+    expect(workbook).toContain('<xmlMaps><xmlMap sheetId="5" r:id="rIdMap"/></xmlMaps>');
+    const rels = new TextDecoder().decode(after.part('xl/_rels/workbook.xml.rels'));
+    expect(rels).toContain(`Type="${REL}/xmlMaps"`);
+    expect(rels).toContain('maps/map1.xml');
+    const types = new TextDecoder().decode(after.part('[Content_Types].xml'));
+    expect(types).toContain('/xl/maps/map1.xml');
+    expectPackageConsistent(after);
+  });
+
+  test('keeps the workbook XML maps when an unregistered sheet is deleted', () => {
+    const engine = new XlsxFormatEngine();
+    // Keeper is not the registered user, so deleting it must not touch the
+    // map any more than deleting the registered sheet does.
+    const source = xmlMapsWorkbook(true);
+    const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's6' }]);
+    const after = new OoxmlPackage(result.document);
+    expect(after.part('xl/maps/map1.xml')).toEqual(new OoxmlPackage(source).part('xl/maps/map1.xml'));
+    const workbook = new TextDecoder().decode(after.part('xl/workbook.xml'));
+    expect(workbook).toContain('<xmlMaps><xmlMap sheetId="5" r:id="rIdMap"/></xmlMaps>');
+    const rels = new TextDecoder().decode(after.part('xl/_rels/workbook.xml.rels'));
+    expect(rels).toContain(`Type="${REL}/xmlMaps"`);
+    expectPackageConsistent(after);
+  });
+
+  test('inserts the recalculation flag in schema order beside an XML map registration', () => {
+    const engine = new XlsxFormatEngine();
+    // A workbook without calcPr has to gain one on the delete, inserted in
+    // CT_Workbook order after the sheets and the xmlMaps registration it
+    // meets on the way. Before xmlMaps was a known child, this insert refused
+    // the whole delete with an unknown-direct-extension error.
+    const source = xmlMapsWorkbook(false);
+    const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    expect(result.metadata).toMatchObject({ sheets: [{ sheetId: 's6', name: 'Keeper' }] });
+    const workbook = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('xl/workbook.xml')
+    );
+    expect(workbook).toContain('<xmlMaps><xmlMap sheetId="5" r:id="rIdMap"/></xmlMaps>');
+    const sheets = workbook.indexOf('</sheets>');
+    const maps = workbook.indexOf('<xmlMaps>');
+    const calc = workbook.indexOf('<calcPr ');
+    expect(sheets).toBeGreaterThanOrEqual(0);
+    expect(maps).toBeGreaterThan(sheets);
+    expect(calc).toBeGreaterThan(maps);
+    expect(workbook).toContain('fullCalcOnLoad="1"');
+    expectPackageConsistent(new OoxmlPackage(result.document));
+  });
+
   test('deleting a worksheet keeps the view and name indexes consistent', () => {
     const engine = new XlsxFormatEngine();
     const added = engine.apply(fixture(blank), [
