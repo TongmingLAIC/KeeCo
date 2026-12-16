@@ -188,6 +188,8 @@ export interface DisplayChart {
     outlineWidth?: number | undefined;
     /** c:marker/c:spPr fill: the marker's own colour, distinct from the line. */
     markerColor?: string | undefined;
+    /** c:invertIfNegative/c:spPr fill: the explicit colour a negative bar takes. */
+    negativeColor?: string | undefined;
     /** c:marker/c:symbol@val on this series; falls back to the chart-level symbol. */
     markerSymbol?: string | undefined;
     /** c:marker/c:size@val on this series, in points. */
@@ -668,6 +670,13 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
       // this only reaches the bar/column renderer.
       const outlineColor = colorValue(lineFill, resolveColor);
       const markerColor = colorValue(markerFill, resolveColor);
+      // c:invertIfNegative/c:spPr names the explicit fill a negative bar takes.
+      const invertNode = directChildren(series, NS.chart, 'invertIfNegative')[0];
+      const invertProps = invertNode && directChildren(invertNode, NS.chart, 'spPr')[0];
+      const negativeColor = colorValue(
+        invertProps && directChildren(invertProps, NS.drawing, 'solidFill')[0],
+        resolveColor
+      );
       // a:solidFill/a:srgbClr/a:alpha@val is the remaining opacity in 1/100000.
       const alphaNode = colorNode && elementsByNs(colorNode, NS.drawing, 'alpha')[0];
       const alphaVal = alphaNode ? Number(attr(alphaNode, 'val')) : NaN;
@@ -696,6 +705,7 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
         ...(outlineColor ? { outlineColor } : {}),
         ...(width ? { outlineWidth: Number(width) / 12700 } : {}),
         ...(markerColor ? { markerColor } : {}),
+        ...(negativeColor ? { negativeColor } : {}),
         ...(seriesMarkerSymbolName ? { markerSymbol: seriesMarkerSymbolName } : {}),
         ...(seriesMarkerSize !== undefined ? { markerSizePt: seriesMarkerSize } : {}),
         ...(seriesMarkerHidden ? { hideMarkers: true } : {}),
