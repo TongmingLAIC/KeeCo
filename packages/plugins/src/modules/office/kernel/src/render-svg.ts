@@ -221,7 +221,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       title: chart.titleStyle,
       legend: chart.legendStyle
     },
-    chart.legendPosition
+    chart.legendPosition,
+    chart.valueAxis?.formatCode
   );
   const x = item.x + geometry.left,
     y = item.y + geometry.top;
@@ -401,7 +402,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         if (chart.valueAxis?.visible !== false) {
           body +=
             horizontalTick(px, y + h) +
-            `<text x="${px.toFixed(2)}" y="${(y + h + geometry.axisPx * 1.1).toFixed(2)}" text-anchor="middle" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick)}</text>`;
+            `<text x="${px.toFixed(2)}" y="${(y + h + geometry.axisPx * 1.1).toFixed(2)}" text-anchor="middle" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick, chart.valueAxis?.formatCode)}</text>`;
         }
       } else {
         const py = valueY(tick);
@@ -411,7 +412,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         if (chart.valueAxis?.visible !== false) {
           body +=
             verticalTick(x, py) +
-            `<text x="${(x - geometry.axisGap).toFixed(2)}" y="${(py + geometry.axisPx * 0.35).toFixed(2)}" text-anchor="end" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick)}</text>`;
+            `<text x="${(x - geometry.axisGap).toFixed(2)}" y="${(py + geometry.axisPx * 0.35).toFixed(2)}" text-anchor="end" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick, chart.valueAxis?.formatCode)}</text>`;
         }
       }
     }
