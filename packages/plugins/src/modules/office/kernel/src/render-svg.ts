@@ -593,7 +593,21 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         : chart.showCategoryName === true;
       const showSeriesName = point ? point.showSeriesName === true : chart.showSeriesName === true;
       if (showValues || showPercent || showCategoryName || showSeriesName) {
-        const labelRadius = inner ? inner + (r - inner) / 2 : r * 0.62;
+        // c:dLblPos moves a slice label radially: inEnd near the centre, inBase
+        // at the inner edge, ctr mid-slice, outEnd/bestFit near the rim (the
+        // default the renderer used for every slice before).
+        const labelPosition = point?.position ?? chart.dataLabelPosition;
+        const bandStart = inner;
+        const labelRadius =
+          labelPosition === 'inEnd'
+            ? bandStart + (r - bandStart) * 0.2
+            : labelPosition === 'inBase'
+              ? bandStart + (r - bandStart) * 0.35
+              : labelPosition === 'ctr'
+                ? bandStart + (r - bandStart) * 0.5
+                : inner
+                  ? bandStart + (r - bandStart) * 0.5
+                  : r * 0.62;
         const labelX = sliceX + labelRadius * Math.cos(middle);
         const labelY = sliceY + labelRadius * Math.sin(middle);
         const style = point?.style ?? chart.dataLabelStyle;
