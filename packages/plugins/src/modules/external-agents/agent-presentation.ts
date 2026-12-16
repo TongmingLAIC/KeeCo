@@ -1,14 +1,14 @@
 import type { ExternalAgentActivity as Activity } from '@keeco/contracts';
 import { record } from './desktop-rpc.js';
+import { boundedUtf16 } from './bounded-utf16.js';
 
 export type PresentationEvent = {
   protocol: 'acp' | 'zcode' | 'a2a' | 'resource';
   value: Record<string, unknown>;
 };
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
-const ref = (v: unknown) => str(v).slice(0, 512);
-const bounded = (v: unknown, max = 24000) =>
-  (typeof v === 'string' ? v : v == null ? '' : JSON.stringify(v)).slice(0, max);
+const ref = (v: unknown) => boundedUtf16(str(v), 512);
+const bounded = (v: unknown, max = 24000) => boundedUtf16(v, max);
 function content(v: unknown): string {
   if (typeof v === 'string') return v;
   if (!Array.isArray(v)) return v == null ? '' : bounded(v, 24001);

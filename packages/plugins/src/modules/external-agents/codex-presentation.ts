@@ -1,12 +1,12 @@
 import type { ExternalAgentActivity } from '@keeco/contracts';
 import type { RpcObject } from './rpc.js';
+import { boundedUtf16 } from './bounded-utf16.js';
 const object = (value: unknown): RpcObject =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as RpcObject) : {};
 
 const TEXT_LIMIT = 128_000;
 const TOOL_LIMIT = 24_000;
-const bounded = (value: unknown, limit = TOOL_LIMIT): string =>
-  (typeof value === 'string' ? value : value == null ? '' : JSON.stringify(value)).slice(0, limit);
+const bounded = (value: unknown, limit = TOOL_LIMIT): string => boundedUtf16(value, limit);
 const visibleContent = (value: unknown): unknown =>
   Array.isArray(value)
     ? value
