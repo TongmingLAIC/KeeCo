@@ -102,6 +102,8 @@ describe('token window helpers', () => {
     expect(formatTokenWindow(1000000)).toBe('1M');
     expect(formatTokenWindow('1M')).toBe('1M');
     expect(formatTokenWindow(1500000)).toBe('1.5M');
+    expect(formatTokenWindow(999_500)).toBe('1M');
+    expect(formatTokenWindow(1_000_000_000)).toBe('1B');
     expect(formatTokenWindow(0)).toBe('-');
     expect(formatTokenWindow(Infinity)).toBe('-');
     expect(formatTokenWindow(4096.5)).toBe('-');
