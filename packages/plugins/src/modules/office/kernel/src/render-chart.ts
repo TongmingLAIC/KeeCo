@@ -796,10 +796,14 @@ export function parseChart(
         'v'
       );
   const width = Math.max(...series.map((item) => item.values.length), categories.length);
-  const titleNode = elementsByNs(chartRoot, NS.chart, 'title')[0];
+  // c:chart/c:title is the chart title. Axis captions are c:catAx/c:title and
+  // c:valAx/c:title, which are nested deeper; searching descendants would pick
+  // an axis caption up as the chart title and draw it twice.
+  const chartNode = elementsByNs(chartRoot, NS.chart, 'chart')[0];
+  const titleNode = chartNode && directChildren(chartNode, NS.chart, 'title')[0];
   // c:autoTitleDeleted val="1" means the auto title is gone; a stale <c:title>
   // left behind must not be drawn as the current title.
-  const autoTitleDeleted = elementsByNs(chartRoot, NS.chart, 'autoTitleDeleted')[0];
+  const autoTitleDeleted = chartNode && directChildren(chartNode, NS.chart, 'autoTitleDeleted')[0];
   const titleDeleted =
     !!autoTitleDeleted && !['0', 'false'].includes(attr(autoTitleDeleted, 'val') ?? '1');
   // A title that read the deleted range keeps only its cached text; drawing
