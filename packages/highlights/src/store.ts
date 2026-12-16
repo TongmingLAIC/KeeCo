@@ -29,6 +29,7 @@ import {
   editHighlightSchema,
   highlightListQuerySchema
 } from '@keeco/contracts';
+import { boundedText } from './bounded-text.js';
 import { withdrawHighlightView, withdrawnHighlightText } from './retention.js';
 
 export class HighlightsError extends Error {
@@ -264,10 +265,8 @@ export function humanSourceEventKey(
     : `quote:${sessionId}:${locator.itemId}`;
 }
 
-const clip = (text: string, max: number): string => {
-  const flat = text.replace(/\s+/g, ' ').trim();
-  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
-};
+const clip = (text: string, max: number): string =>
+  boundedText(text.replace(/\s+/g, ' ').trim(), max);
 
 /** Message text as the timeline shows it — one extraction, used by marking,
  * validation, drift detection and discovery alike. */
