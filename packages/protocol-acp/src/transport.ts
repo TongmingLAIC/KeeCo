@@ -190,6 +190,10 @@ export function boundedLineLength(
   source: ReadableStream<Uint8Array>,
   maxLineBytes: number
 ): ReadableStream<Uint8Array> {
+  if (!Number.isSafeInteger(maxLineBytes) || maxLineBytes < 1)
+    throw new RangeError(
+      `acp boundedLineLength: maxLineBytes must be a positive safe integer, got ${maxLineBytes}`
+    );
   let lineBytes = 0;
   return source.pipeThrough(
     new TransformStream<Uint8Array, Uint8Array>({
@@ -285,8 +289,18 @@ export function spawnFirstPartyTrustedChild(input: {
   const stdout = child.stdout!;
   const stderr = child.stderr!;
   const stdin = child.stdin!;
+  let settled = false;
   const exit = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
-    child.once('exit', (code, signal) => resolve({ code, signal }));
+    const finish = (code: number | null, signal: NodeJS.Signals | null): void => {
+      if (settled) return;
+      settled = true;
+      resolve({ code, signal });
+    };
+    child.once('exit', (code, signal) => finish(code, signal));
+    // Spawn failures (e.g. ENOENT/EACCES) emit 'error' without 'exit'; settle
+    // cleanly instead of crashing the host with an uncaught 'error' event or
+    // hanging exit/killTree forever.
+    child.once('error', () => finish(null, null));
   });
   if (input.onStderr && !stderr.readableEnded) {
     let buffer = '';
@@ -311,7 +325,8 @@ export function spawnFirstPartyTrustedChild(input: {
     pid: child.pid ?? null,
     exit,
     killTree() {
-      if (child.exitCode !== null || child.signalCode !== null) return exit.then(() => undefined);
+      if (settled || child.exitCode !== null || child.signalCode !== null)
+        return exit.then(() => undefined);
       if (child.pid !== null && child.pid !== undefined) {
         try {
           // Negative pid = the whole detached process group.
