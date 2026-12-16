@@ -18,7 +18,7 @@ import { logPgFailures } from './helpers/log-pg-failures.js';
 logPgFailures();
 
 it('reads cloud session deliveries and project file receipts and fences stale or unlinked versions', async () => {
-  const world = await cloudCredentialWorld();
+  const world = await cloudCredentialWorld({ maxConnections: 8 });
   try {
     const registration = await world.app.inject({
       method: 'POST',

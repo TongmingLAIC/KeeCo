@@ -16,7 +16,10 @@ it('holds the authorizing rows across a remote commit so revocation and a device
   const loaded = await loadConfig('.local/test-database.yaml');
   if (!loaded.database) throw new Error('Independent test database required');
   const schema = 'peercommit_' + newEntityId().replaceAll('-', '');
-  const pool = createPool(boundedTestDatabase(loaded.database, schema), () => {});
+  const pool = createPool(
+    boundedTestDatabase({ ...loaded.database, maxConnections: 8 }, schema),
+    () => {}
+  );
   const binding = {
     accountId: newEntityId(),
     deviceId: newEntityId(),
