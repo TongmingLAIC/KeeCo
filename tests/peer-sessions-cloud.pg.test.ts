@@ -13,6 +13,7 @@ logPgFailures();
 
 it('uses one cloud node and separate account/session grants, original drafts and revocation fences', async () => {
   const world = await cloudCredentialWorld({
+    maxConnections: 8,
     modelProviderFetch: createModelProviderFetch({ allowPrivate: true })
   });
   let modelCalls = 0;
