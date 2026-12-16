@@ -640,10 +640,11 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
             <colgroup>
               {hideHeaders ? null : <col />}
               {shownColumns.map((column) => {
-                // A custom column width renders at its native size; the default
-                // width falls back to the CSS min-width.
+                // A custom column width renders at its native size; absent falls
+                // back to sheetFormatPr@defaultColWidth before the CSS min-width.
                 const width =
-                  current?.sheet?.columnWidths?.[sheetColumnName(position.columnStart + column)];
+                  current?.sheet?.columnWidths?.[sheetColumnName(position.columnStart + column)] ??
+                  current?.sheet?.defaultColumnWidth;
                 return (
                   <col key={column} style={width ? { width: `${width * 7 + 5}px` } : undefined} />
                 );

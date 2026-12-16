@@ -283,6 +283,44 @@ it('sizes snapshot columns and rows by their stored widths and heights', async (
   expect((bodyRows[1] as HTMLElement).style.height).toBe('0pt');
 });
 
+it('sizes snapshot columns by sheetFormatPr@defaultColWidth when they have no stored width', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 5, columnCount: 5, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 5,
+            columnCount: 5,
+            defaultColumnWidth: 12,
+            cells: [{ cell: 'A1', value: 'A1-值' }]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('A1-值');
+  const cols = document.querySelectorAll('colgroup col');
+  // 12 * 7 + 5 = 89px; A is the first data column after the row-number gutter.
+  expect((cols[1] as HTMLElement).style.width).toBe('89px');
+});
+
 it('shows a snapshot sheet chart below the value grid', async () => {
   const view: OfficeDocument = {
     documentId: 'sheet-doc',
