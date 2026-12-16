@@ -176,7 +176,19 @@ export function chartLayout(
   const legendNames = circular
     ? categories
     : series.filter((_item, index) => !hiddenLegendSeries.includes(index)).map((item) => item.name);
-  const legends = showLegend ? wrap(legendNames.join(' · '), width - 16, legendPt) : [];
+  // c:legendPos l/r reserves a horizontal band beside the plot; the legend then
+  // stacks one entry per line in that band instead of a bottom/top row. Circular
+  // charts keep their single-line band, and an overlay floats over the plot.
+  const legendSide = legendPosition === 'left' || legendPosition === 'right';
+  const sideBandActive = legendSide && !legendOverlay && !circular;
+  const sideLegendBand = sideBandActive
+    ? legendNames.reduce((max, name) => Math.max(max, name.length * legendPx * 0.56), 0) + 12
+    : 0;
+  const legends = showLegend
+    ? sideBandActive
+      ? legendNames.flatMap((name) => wrap(name, sideLegendBand - 12, legendPt))
+      : wrap(legendNames.join(' · '), width - 16, legendPt)
+    : [];
   // Keep end labels inside the chart even when an extreme value touches a plot edge.
   const values = showValues ? series.flatMap((item) => item.values) : [];
   const labelSpace = (positive: boolean) =>
@@ -202,10 +214,12 @@ export function chartLayout(
   const valueTitleSpace = valueAxisTitle && !circular ? axisTitleLine : 0;
   const categoryTitleSpace = categoryAxisTitle && !circular ? axisTitleLine : 0;
   const left =
-    kind === 'bar'
+    (kind === 'bar'
       ? categoryGutter + labelSpace(false) + categoryTitleSpace + valueTitleSpace
-      : Math.max(categoryGutter, axisLabelWidth + axisGap) + valueTitleSpace;
-  const right = 8 + (kind === 'bar' ? labelSpace(true) : 0);
+      : Math.max(categoryGutter, axisLabelWidth + axisGap) + valueTitleSpace) +
+    (legendPosition === 'left' ? sideLegendBand : 0);
+  const right =
+    8 + (kind === 'bar' ? labelSpace(true) : 0) + (legendPosition === 'right' ? sideLegendBand : 0);
   const categoryWidth =
     kind === 'bar' ? categoryGutter - 8 : (width - left - right) / Math.max(1, categories.length);
   const labels = circular ? [] : categories.map((label) => wrap(label, categoryWidth, categoryPt));
@@ -221,7 +235,8 @@ export function chartLayout(
   // never both. Circular charts keep their single-line band as before.
   const legendLineTotal = legends.length * legendLineHeight;
   // An overlaid legend floats over the plot, so it reserves no band.
-  const legendReserve = legendOverlay ? 0 : circular ? legendLineTotal : legendLineTotal * 2;
+  const legendReserve =
+    legendOverlay || legendSide ? 0 : circular ? legendLineTotal : legendLineTotal * 2;
   const legendOnTop = legendPosition === 'top';
   const top = topBase + (legendOnTop ? legendReserve : 0);
   let bottom = 0;
@@ -240,6 +255,11 @@ export function chartLayout(
     : legendOverlay
       ? height - legendLineTotal + legendLineHeight
       : height - legendReserve + (circular ? 0 : legendLineHeight);
+  // A side legend stacks its entries down the band it reserved beside the plot;
+  // text is left-aligned so the entries line up in the column.
+  const sideLegendX =
+    legendPosition === 'left' ? left - sideLegendBand + 6 : width - sideLegendBand + 6;
+  const sideLegendTop = sideBandActive ? top + legendLineHeight : legendTop;
   const plotHeight = height - top - bottom,
     plotWidth = width - left - right;
   const groupSize = (kind === 'bar' ? plotHeight : plotWidth) / Math.max(1, categories.length);
@@ -274,6 +294,10 @@ export function chartLayout(
     titleLineHeight,
     legendLineHeight,
     legendTop,
+    sideLegendBand,
+    sideLegendActive: sideBandActive,
+    sideLegendX,
+    sideLegendTop,
     axisTitleLine,
     valueTitleSpace,
     categoryTitleSpace
