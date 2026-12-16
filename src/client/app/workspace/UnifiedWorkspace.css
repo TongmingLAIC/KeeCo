@@ -114,6 +114,12 @@
 .unified-workspace > .sess-main {
   overflow: hidden;
 }
+.unified-workspace .sess-history-tools {
+  margin: 0 0 var(--keeco-space-3);
+  /* Matches the keeco-editor-tab-header baseline so the sidebar toolbar and a
+     container top bar sit flush when both views are open. */
+  min-height: 46px;
+}
 .unified-surface {
   display: flex;
   flex: 1;

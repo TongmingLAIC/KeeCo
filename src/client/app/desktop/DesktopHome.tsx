@@ -446,7 +446,9 @@ function DesktopHomeShell({
               ) : todoPage ? (
                 <>
                   <TodoHomeSection active={!background} />
-                  <div className="workspace-home-composer" hidden>
+                  {/* Kept mounted for draft retention, but inert: hidden content must not
+                      keep focusable send/project controls in the tab and a11y tree. */}
+                  <div className="workspace-home-composer" hidden inert aria-hidden="true">
                     {sessionComposeCard}
                   </div>
                 </>
@@ -494,7 +496,13 @@ function DesktopHomeShell({
           </div>
         )}
         {!inlineComposer && (
-          <div ref={composerDock} className="os-desktop-compose-dock" hidden={composerHidden}>
+          <div
+            ref={composerDock}
+            className="os-desktop-compose-dock"
+            hidden={composerHidden}
+            inert={composerHidden}
+            aria-hidden={composerHidden || undefined}
+          >
             {sessionComposeCard}
           </div>
         )}

@@ -67,7 +67,12 @@ export function HomeOverview({
           />
         </div>
         {composer && (
-          <div className="workspace-home-composer" hidden={todoPage}>
+          <div
+            className="workspace-home-composer"
+            hidden={todoPage}
+            inert={todoPage}
+            aria-hidden={todoPage || undefined}
+          >
             {composer}
           </div>
         )}
