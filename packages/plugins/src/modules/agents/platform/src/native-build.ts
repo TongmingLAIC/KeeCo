@@ -219,6 +219,46 @@ function compileNativeDeclarationV1(
   return { candidate, artifact, replayed: false };
 }
 
+/** Names the exact unsupported semantics behind native_execution_unsupported:
+ * graph artifacts cannot run on the agent loop, and each failed declaration
+ * conformance check carries a reason code a publisher can act on. */
+const NATIVE_UNIMPLEMENTED_REASON_TEXT: Record<string, string> = {
+  agent_graph_unsupported: 'spec declares graph nodes outside a versioned graph definition',
+  native_execution_target_unsupported:
+    'spec requests a non-platform deployment target or sandbox provider',
+  native_state_contract_unsupported: 'spec declares state contract slots',
+  native_experience_unsupported: 'spec declares experience surfaces'
+};
+const NATIVE_UNIMPLEMENTED_MESSAGE_PREFIX =
+  'native declaration requests runtime semantics that are not implemented';
+
+function describeUnimplementedNativeSemantics(
+  version: unknown,
+  reports: { conformance?: { details?: { reasonCodes?: unknown } } } | undefined,
+  checks: ArtifactRevision['inspectionChecks']
+): string {
+  const parts: string[] = [];
+  if (version === NATIVE_GRAPH_BUILD_VERSION)
+    parts.push('native graph plan artifacts are not executable on this runtime');
+  const codes: string[] = [];
+  const declared = reports?.conformance?.details?.reasonCodes;
+  if (Array.isArray(declared))
+    for (const code of declared)
+      if (typeof code === 'string' && code.trim() && !codes.includes(code)) codes.push(code);
+  for (const check of checks) {
+    if (check.outcome !== 'failed') continue;
+    const code = check.reasonCode.trim() || check.key;
+    if (!codes.includes(code)) codes.push(code);
+  }
+  for (const code of codes)
+    parts.push(
+      `${code} (${NATIVE_UNIMPLEMENTED_REASON_TEXT[code] ?? 'the spec requests runtime semantics this host does not implement'})`
+    );
+  return parts.length
+    ? parts.join('; ')
+    : 'the spec requests runtime semantics this host does not implement';
+}
+
 /** Recompute exact bytes, reports and source binding rather than trusting
  * stored success strings. Callers may require supported runtime semantics. */
 export function verifyNativeCandidate(
@@ -241,10 +281,16 @@ export function verifyNativeCandidate(
     );
   let spec: AgentSpec;
   let version: unknown;
+  let bundleReports: { conformance?: { details?: { reasonCodes?: unknown } } } | undefined;
   try {
-    const bundle = JSON.parse(artifact.nativeBundle) as { schema: unknown; spec: unknown };
+    const bundle = JSON.parse(artifact.nativeBundle) as {
+      schema: unknown;
+      spec: unknown;
+      reports?: { conformance?: { details?: { reasonCodes?: unknown } } };
+    };
     version = bundle.schema;
     spec = parseAgentSpec(bundle.spec);
+    bundleReports = bundle.reports;
   } catch {
     throw new AgentPlatformError('native_artifact_invalid', 'native declaration is not decodable');
   }
@@ -305,25 +351,15 @@ export function verifyNativeCandidate(
     requireConformance &&
     (version === NATIVE_GRAPH_BUILD_VERSION ||
       expected.artifact.inspectionChecks.some((check) => check.outcome === 'failed'))
-  ) {
-    const unsupported: string[] = [];
-    if (spec.graph.nodes.length > 0) unsupported.push('agent_graph_unsupported (graph nodes)');
-    if (
-      spec.executionRequirements.deploymentTarget !== 'platform' ||
-      spec.executionRequirements.sandboxProvider
-    )
-      unsupported.push(
-        'native_execution_target_unsupported (non-platform deployment target or sandbox provider)'
-      );
-    if (spec.stateContract.slots.length > 0)
-      unsupported.push('native_state_contract_unsupported (state contract slots)');
-    if (spec.experience.surfaces.length > 0)
-      unsupported.push('native_experience_unsupported (experience surfaces)');
+  )
     throw new AgentPlatformError(
       'native_execution_unsupported',
-      `native graph plan artifacts are not executable${unsupported.length ? `: ${unsupported.join('; ')}` : ''}`
+      `${NATIVE_UNIMPLEMENTED_MESSAGE_PREFIX}: ${describeUnimplementedNativeSemantics(
+        version,
+        bundleReports,
+        expected.artifact.inspectionChecks
+      )}`
     );
-  }
 }
 
 /** Load an integrity-checked plan for a candidate. This is artifact data only;
