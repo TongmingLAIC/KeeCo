@@ -162,6 +162,16 @@ function markerShape(
   }
 }
 
+/** c:invertIfNegative draws a negative bar in its inverted fill; invert the
+ *  series colour's RGB so the bar stays recognisable but clearly negative. */
+function invertedFill(color: string): string {
+  const match = /^#([0-9A-Fa-f]{6})$/.exec(color);
+  if (!match) return color;
+  const value = match[1]!;
+  const channels = [0, 2, 4].map((at) => 255 - parseInt(value.slice(at, at + 2), 16));
+  return `#${channels.map((channel) => channel.toString(16).padStart(2, '0')).join('')}`;
+}
+
 function renderChart(item: DisplayItem, chart: DisplayChart): string {
   const ink = chart.ink ?? '#272727';
   // Bar/column/area charts can stack their series. percentStacked normalises
@@ -434,6 +444,10 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   // c:dLbls/c:numFmt@formatCode formats a data label's numeric part; the
   // percent-stacked labels already read as a percent, so they keep their form.
   const dataLabelNumber = (value: number) => formatChartAxisValue(value, chart.dataLabelFormat);
+  // A bar's fill: the per-point or series colour, inverted for a negative value
+  // when c:invertIfNegative is on.
+  const barFill = (color: string, value: number) =>
+    chart.invertIfNegative && value < 0 ? invertedFill(color) : color;
   const valueLabel = (
     value: number | string,
     px: number,
@@ -565,7 +579,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         const top = stacked ? groupTop : groupTop + seriesIndex * barH * (1 - overlap / 100);
         const barOpacity =
           series.alpha !== undefined ? ` opacity="${series.alpha.toFixed(3)}"` : '';
-        body += `<rect x="${left.toFixed(2)}" y="${top.toFixed(2)}" width="${width.toFixed(2)}" height="${barH.toFixed(2)}" fill="${(seriesIndex === 0 && (chart.pointColors?.[index] ?? chartPointColor(chart, index))) || series.color}"${barOpacity}/>`;
+        body += `<rect x="${left.toFixed(2)}" y="${top.toFixed(2)}" width="${width.toFixed(2)}" height="${barH.toFixed(2)}" fill="${barFill((seriesIndex === 0 && (chart.pointColors?.[index] ?? chartPointColor(chart, index))) || series.color, value)}"${barOpacity}/>`;
         const point = chart.pointLabels?.[index];
         if (point ? point.showValues === true : chart.showValues === true) {
           const raw = series.values[index] ?? 0;
@@ -703,7 +717,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       const height = Math.abs(end - start);
       const left = stacked ? groupLeft : groupLeft + seriesIndex * barW * (1 - overlap / 100);
       const barOpacity = series.alpha !== undefined ? ` opacity="${series.alpha.toFixed(3)}"` : '';
-      body += `<rect x="${left.toFixed(2)}" y="${Math.min(end, start).toFixed(2)}" width="${barW.toFixed(2)}" height="${height.toFixed(2)}" fill="${(seriesIndex === 0 && (chart.pointColors?.[index] ?? chartPointColor(chart, index))) || series.color}"${barOpacity}/>`;
+      body += `<rect x="${left.toFixed(2)}" y="${Math.min(end, start).toFixed(2)}" width="${barW.toFixed(2)}" height="${height.toFixed(2)}" fill="${barFill((seriesIndex === 0 && (chart.pointColors?.[index] ?? chartPointColor(chart, index))) || series.color, value)}"${barOpacity}/>`;
       const point = chart.pointLabels?.[index];
       if (point ? point.showValues === true : chart.showValues === true) {
         const raw = series.values[index] ?? 0;

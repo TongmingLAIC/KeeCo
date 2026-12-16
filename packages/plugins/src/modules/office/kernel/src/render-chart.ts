@@ -34,6 +34,8 @@ export interface DisplayChart {
   /** c:grouping: clustered (default) bars sit side by side, stacked bars share
    *  one column per category, percentStacked normalises each category to 100. */
   grouping?: 'clustered' | 'stacked' | 'percentStacked' | 'standard' | undefined;
+  /** c:invertIfNegative: a negative bar draws in its inverted fill. */
+  invertIfNegative?: boolean | undefined;
   showValues?: boolean | undefined;
   showPercent?: boolean | undefined;
   showCategoryName?: boolean | undefined;
@@ -220,6 +222,12 @@ function varyColorsValue(host: XmlElement): boolean | undefined {
   const node = directChildren(host, NS.chart, 'varyColors')[0];
   if (!node) return undefined;
   return !['0', 'false'].includes(attr(node, 'val') ?? '1');
+}
+
+/** c:invertIfNegative on a bar/column series: a negative bar draws inverted. */
+function invertIfNegativeValue(series: XmlElement | undefined): boolean {
+  const node = series && directChildren(series, NS.chart, 'invertIfNegative')[0];
+  return !!node && !['0', 'false'].includes(attr(node, 'val') ?? '1');
 }
 
 /** c:dispBlanksAs: 'gap' (default) breaks the line at a blank, 'span' connects
@@ -688,6 +696,8 @@ export function parseChart(
     title,
     titleStyle,
     blankMode: blankModeValue(chartRoot),
+    invertIfNegative:
+      kind === 'bar' || kind === 'column' ? invertIfNegativeValue(firstSeries) : undefined,
     pointColors,
     pointExplosion: Object.keys(pointExplosion).length ? pointExplosion : undefined,
     explosionPercent: seriesExplosion,
