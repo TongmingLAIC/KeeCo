@@ -2,6 +2,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { theme } from 'antd';
 import { chartTypography } from './chartTypography';
+import { compactRequestCount as formatCompactRequestCount } from './compact-request-count';
 import { Alert, Button, DatePicker, Empty, Spin, Typography } from '@keeco/components/basic';
 import enUSLocale from 'antd/locale/en_US';
 import zhCNLocale from 'antd/locale/zh_CN';
@@ -1567,11 +1568,6 @@ function weekdayLabels(language: LanguageCode) {
 
 function formatRequestCount(value: number) {
   return `${value.toLocaleString(interfaceLocale())} 次`;
-}
-
-function formatCompactRequestCount(value: number) {
-  if (value >= 10000) return `${(value / 10000).toFixed(1)}万`;
-  return value.toLocaleString(interfaceLocale());
 }
 
 function normalizeChartError(error: Error | string) {
