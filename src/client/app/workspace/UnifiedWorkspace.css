@@ -111,14 +111,40 @@
   margin-block-end: 3px;
   border-top: 1px solid var(--sess-border);
 }
-.unified-workspace > .sess-main {
-  overflow: hidden;
+.unified-workspace > .sess-history {
+  /* Same proportion as preferredHistoryWidth, with the unified floor of 260px. */
+  --sess-history-width: clamp(260px, 22vw, 440px);
+  flex-basis: var(--sess-history-width);
+  width: var(--sess-history-width);
+  padding: 16px 10px 0;
 }
 .unified-workspace .sess-history-tools {
+  gap: 8px;
   margin: 0 0 var(--keeco-space-3);
   /* Matches the keeco-editor-tab-header baseline so the sidebar toolbar and a
      container top bar sit flush when both views are open. */
   min-height: 46px;
+}
+.unified-workspace .sess-history-tools .sess-new-session {
+  min-height: 40px;
+  margin: 0;
+}
+.unified-workspace > .sess-history:has(.sess-history-scroll:empty) {
+  padding-block-start: 0;
+
+  .sess-history-tools {
+    flex: 1;
+    margin-block: 0;
+  }
+  .sess-history-scroll {
+    display: none;
+  }
+  .session-device-picker {
+    margin-block-start: 0;
+  }
+}
+.unified-workspace > .sess-main {
+  overflow: hidden;
 }
 .unified-surface {
   display: flex;
