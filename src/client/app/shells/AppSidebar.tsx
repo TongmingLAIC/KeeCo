@@ -18,7 +18,8 @@ import { AppSearch, AppSearchButton } from './AppSearch';
 import './AppSidebar.css';
 import { UserTaskDefaultsSettings } from './UserTaskDefaultsSettings';
 import { DesktopUpdateButton } from '../components/DesktopUpdateButton';
-import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { useMobileForm } from '../../shared/hooks/useMobileForm';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 
 /** Persisted drag width of the sidebar (px). Scoped key, unrelated to any
     workspace layout storage; absent = the CSS default (10.5rem). */
@@ -63,7 +64,7 @@ export function AppSidebar({
   // The persisted width belongs to the desktop bar only; the narrow-viewport
   // drawer keeps its own --app-mobile-sidebar-width, so the inline value and
   // the drag handle both step aside there.
-  const compactViewport = useCompactViewport();
+  const compactViewport = useMobileForm();
   const drag = useRef<{ x: number; width: number } | null>(null);
   const [dragging, setDragging] = useState(false);
   const onResizeStart = (event: ReactPointerEvent<HTMLDivElement>) => {

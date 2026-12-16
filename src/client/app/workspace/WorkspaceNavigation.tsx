@@ -1,4 +1,3 @@
-import { useTabletForm } from '@keeco/shared/hooks/useTabletForm';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   useEffect,
@@ -11,24 +10,26 @@ import {
 import { Link, useLocation, useNavigate, type Location } from 'react-router-dom';
 import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
 import { Tooltip } from '@keeco/components/basic';
+import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
 // (Entry definitions live in ./workspaceNavEntries, shared with the phone bar.)
 import { SidebarLink, SidebarRailButton } from '@keeco/components/advanced/SidebarNavigation';
 import { useAuth } from '@keeco/shared/auth';
-import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
-import { WorkspaceSidebarHistory } from './WorkspaceSessionSidebar';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { WorkspaceSearch } from '../desktop/WorkspaceSearch';
 import { useSharedSessionLayout } from '../session/SessionLayoutContext';
 import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
-import { WorkspacePluginSlot } from './WorkspacePluginSlot';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
+import { useTabletForm } from '@keeco/shared/hooks/useTabletForm';
 import { WorkspaceMobileNav } from './WorkspaceMobileNav';
 import { workspaceHomeEntry, workspaceNavEntries } from './workspaceNavEntries';
 import { usePluginUpdates } from '../pages/usePluginUpdates';
 import { WorkspaceCapabilityMenu } from './WorkspaceCapabilityMenu';
-import './WorkspacePanels.css';
+import { useWorkspaceMainTabs } from './WorkspaceMainTabs';
 import { workspaceRailTooltipProps } from './workspaceRailTooltip';
+import { WorkspaceSidebarHistory } from './WorkspaceSessionSidebar';
+import { PanelLeft, PanelLeftClose, Plus } from 'lucide-react';
+import './WorkspaceSidebar.css';
 
 const railEntries = workspaceNavEntries.filter((entry) => entry.key !== workspaceHomeEntry.key);
 
@@ -76,8 +77,15 @@ export function WorkspaceNavigation({
 }) {
   useInterfaceLanguage();
   const location = useLocation();
+  const navigate = useNavigate();
   const mobile = useMobileForm();
   const tablet = useTabletForm();
+  const updates = usePluginUpdates(!mobile);
+  const { status } = useAuth();
+  const { requestLogin } = useAuthChallenge();
+  const { profile: branding } = useBranding();
+  const history = useSharedSessionLayout();
+  const mainTabs = useWorkspaceMainTabs();
   const entries = workspaceNavEntries.filter(
     ({ key }) =>
       (key !== 'kee' || hostCapability('keeApplication')) &&
@@ -155,7 +163,7 @@ export function WorkspaceNavigation({
   const sidebar = history
     ? { id: history.historyPanelId, open: history.historyOpen, toggle: history.toggleHistory }
     : undefined;
-  const sidebarToggleLabel = interfaceCopy(sidebar?.open ? '收起会话侧栏' : '展开会话侧栏');
+  const sidebarFeed = history ? { beforeNavigate: history.beforeNavigate } : undefined;
   const searchLabel = interfaceCopy('搜索全部内容');
   const [searchCategory, setSearchCategory] = useState<'all' | 'sessions' | 'capabilities'>();
   const searchOpen = searchCategory !== undefined;
@@ -184,9 +192,12 @@ export function WorkspaceNavigation({
     };
   }, []);
 
-  if (mobile || tablet)
+  if (mobile)
     return (
       <>
+        {/* The phone replaces the left rail with the bottom bar; the same
+            session history panel, retained surfaces and activation authority
+            stay in charge. */}
         <WorkspaceMobileNav
           tablet={tablet}
           tabletSidebar={sidebar}
@@ -207,6 +218,106 @@ export function WorkspaceNavigation({
         />
       </>
     );
+
+  // The session window's main tabs (market, project details) render only on a
+  // session page; the agenda page keeps its own surface without a tab strip.
+  const sessionPageSurface = [...surfaces]
+    .reverse()
+    .find(
+      (item) => item.id === 'session' && /^\/session(?:\/[^/]+)?$/.test(item.location.pathname)
+    );
+
+  const renderCapabilityEntry = (expandedEntry: boolean) => {
+    const entry = entries.find(({ key }) => key === 'capabilities')!;
+    const retained = [...surfaces]
+      .reverse()
+      .find((item) => entry.matches(item.location.pathname, item.location.search));
+    const active = entry.matches(location.pathname, location.search);
+    return (
+      <WorkspaceCapabilityMenu
+        key={entry.key}
+        active={active}
+        expanded={expandedEntry}
+        to={retained?.location ?? entry.href}
+        state={retained?.location.state}
+        updateCount={updates.data?.packageKeys.length ?? 0}
+        // The market main tab lives in the session window's tab strip; from
+        // another surface the session page comes forward first. Retired
+        // market routes lose their session identity, so a retained surface
+        // only counts when it carries a real session page.
+        onOpenSession={
+          sessionPageSurface &&
+          sessionPageSurface.location.pathname === location.pathname &&
+          sessionPageSurface.location.search === location.search
+            ? undefined
+            : () =>
+                sessionPageSurface
+                  ? activateApplication('session', sessionPageSurface.location.pathname)
+                  : navigate('/session')
+        }
+      />
+    );
+  };
+
+  // The materials main tab lives in the session window's tab strip, the same
+  // way the market main tab does: the rail entry opens it (bringing the
+  // session window forward when needed) instead of steering to the retired
+  // /files surface with its second sidebar.
+  const openSessionForMainTab =
+    sessionPageSurface &&
+    sessionPageSurface.location.pathname === location.pathname &&
+    sessionPageSurface.location.search === location.search
+      ? undefined
+      : () =>
+          sessionPageSurface
+            ? activateApplication('session', sessionPageSurface.location.pathname)
+            : navigate('/session');
+  const renderMaterialsEntry = (expandedEntry: boolean) => {
+    const entry = entries.find(({ key }) => key === 'resources')!;
+    const active = entry.matches(location.pathname, location.search);
+    if (!mainTabs)
+      return (
+        <Tooltip key={entry.key} {...workspaceRailTooltipProps} title={entry.title}>
+          <SidebarLink
+            kind={expandedEntry ? 'entry' : 'rail'}
+            className={expandedEntry ? 'workspace-sidebar-entry' : undefined}
+            to={entry.href}
+            aria-label={expandedEntry ? undefined : entry.title}
+            aria-current={active ? 'page' : undefined}
+          >
+            <NavigationIcon name={entry.icon} active={active} />
+            {expandedEntry && <span>{entry.title}</span>}
+          </SidebarLink>
+        </Tooltip>
+      );
+    const open = () => {
+      mainTabs.openMaterials();
+      openSessionForMainTab?.();
+    };
+    const icon = <NavigationIcon name={entry.icon} active={active} />;
+    return expandedEntry ? (
+      <button
+        key={entry.key}
+        type="button"
+        className="workspace-sidebar-entry workspace-sidebar-entry-button"
+        aria-current={active ? 'page' : undefined}
+        onClick={open}
+      >
+        {icon}
+        <span>{entry.title}</span>
+      </button>
+    ) : (
+      <Tooltip key={entry.key} {...workspaceRailTooltipProps} title={entry.title}>
+        <SidebarRailButton
+          aria-label={entry.title}
+          aria-current={active ? 'page' : undefined}
+          onClick={open}
+        >
+          {icon}
+        </SidebarRailButton>
+      </Tooltip>
+    );
+  };
 
   return (
     <>
@@ -280,82 +391,69 @@ export function WorkspaceNavigation({
           </SidebarLink>
         )}
         <div className="workspace-rail-primary">
-          <div className="workspace-rail-sidebar-slot">
-            {sidebar ? (
-              <Tooltip {...workspaceRailTooltipProps} title={sidebarToggleLabel}>
-                <SidebarRailButton
-                  aria-label={sidebarToggleLabel}
-                  aria-controls={sidebar.id}
-                  aria-expanded={sidebar.open}
-                  onClick={sidebar.toggle}
-                >
-                  <NavigationIcon name="workspace-sidebar" active={!sidebar.open} />
-                </SidebarRailButton>
-              </Tooltip>
-            ) : (
-              <NavigationIcon name="workspace-sidebar" />
-            )}
-          </div>
-          <Tooltip {...workspaceRailTooltipProps} title={workspaceHomeEntry.title}>
-            <SidebarLink
-              kind="rail"
-              to={workspaceHomeEntry.href}
-              aria-label={workspaceHomeEntry.title}
-              aria-current={homeActive ? 'page' : undefined}
-              onClick={(event) => {
-                if (
-                  event.button === 0 &&
-                  !event.metaKey &&
-                  !event.ctrlKey &&
-                  !event.shiftKey &&
-                  !event.altKey &&
-                  history?.beforeNavigate?.() === false
-                )
-                  event.preventDefault();
-              }}
-            >
-              <NavigationIcon name="home" active={homeActive} />
-            </SidebarLink>
-          </Tooltip>
-          {entries
-            .filter(({ key }) => key !== workspaceHomeEntry.key)
-            .map(({ key, title, href, icon, matches }) => {
-              const retained = [...surfaces]
-                .reverse()
-                .find((item) => matches(item.location.pathname, item.location.search));
-              const active = matches(location.pathname, location.search);
-              if (key === 'capabilities')
+          {expanded ? (
+            <>
+              {entries.map(({ key, title, href, icon, matches }) => {
+                if (key === 'capabilities') return renderCapabilityEntry(true);
+                if (key === 'resources') return renderMaterialsEntry(true);
+                const retained = [...surfaces]
+                  .reverse()
+                  .find((item) => matches(item.location.pathname, item.location.search));
+                const active = matches(location.pathname, location.search);
                 return (
-                  <WorkspaceCapabilityMenu
-                    key={key}
-                    active={active}
-                    to={retained?.location ?? href}
-                    state={retained?.location.state}
-                    updateCount={updates.data?.packageKeys.length ?? 0}
-                  />
-                );
-              return (
-                <Tooltip key={key} {...workspaceRailTooltipProps} title={title}>
                   <SidebarLink
-                    kind="rail"
+                    key={key}
+                    kind="entry"
+                    className="workspace-sidebar-entry"
                     to={retained?.location ?? href}
                     state={retained?.location.state}
-                    aria-label={title}
                     aria-current={active ? 'page' : undefined}
                   >
                     <NavigationIcon name={icon} active={active} />
+                    <span>{title}</span>
                   </SidebarLink>
-                </Tooltip>
-              );
-            })}
+                );
+              })}
+            </>
+          ) : (
+            <>
+              {entries.map(({ key, title, href, icon, matches }) => {
+                const retained = [...surfaces]
+                  .reverse()
+                  .find((item) => matches(item.location.pathname, item.location.search));
+                const active = matches(location.pathname, location.search);
+                if (key === 'capabilities') return renderCapabilityEntry(false);
+                if (key === 'resources') return renderMaterialsEntry(false);
+                return (
+                  <Tooltip key={key} {...workspaceRailTooltipProps} title={title}>
+                    <SidebarLink
+                      kind="rail"
+                      to={retained?.location ?? href}
+                      state={retained?.location.state}
+                      aria-label={title}
+                      aria-current={active ? 'page' : undefined}
+                    >
+                      <NavigationIcon name={icon} active={active} />
+                    </SidebarLink>
+                  </Tooltip>
+                );
+              })}
+            </>
+          )}
+        </div>
+        <div className="workspace-sidebar-history">
+          {/* The session column stays mounted across collapse so its reads
+              and scroll survive; the collapsed rail only hides it. */}
+          {sidebarFeed ? (
+            <WorkspaceSidebarHistory
+              unified
+              hidden={!expanded}
+              beforeNavigate={sidebarFeed.beforeNavigate}
+            />
+          ) : null}
         </div>
         <div className="workspace-rail-utilities">
-          <Tooltip
-            {...workspaceRailTooltipProps}
-            destroyOnHidden={false}
-            trigger={searchOpen ? [] : workspaceRailTooltipProps.trigger}
-            title={searchOpen ? undefined : searchLabel}
-          >
+          <Tooltip {...workspaceRailTooltipProps} title={searchOpen ? undefined : searchLabel}>
             <SidebarRailButton
               aria-label={searchLabel}
               aria-haspopup="dialog"
@@ -365,7 +463,6 @@ export function WorkspaceNavigation({
               <NavigationIcon name="search" active={searchOpen} />
             </SidebarRailButton>
           </Tooltip>
-          <WorkspacePluginSlot beforeNavigate={history?.beforeNavigate} />
           <WorkspaceAccountMenu rail />
         </div>
         {expanded && (
@@ -396,6 +493,7 @@ export function WorkspaceNavigation({
       </nav>
       <WorkspaceSearch
         open={searchOpen}
+        initialCategory={searchCategory}
         signedIn={status === 'authenticated'}
         onClose={() => setSearchCategory(undefined)}
         beforeNavigate={history?.beforeNavigate}

@@ -30,10 +30,8 @@ import { applicationForLocation, type DesktopApplication } from './applications'
 import { WorkspaceMainTabsProvider } from './WorkspaceMainTabs';
 import { ToolPanel, ToolPanelProvider } from './ToolPanel';
 import { WorkspaceNavigation } from './WorkspaceNavigation';
-import { WorkspaceSidebarProvider, useWorkspaceSidebar } from './WorkspaceSidebarContext';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
-import { MaterialsMobileHead, MaterialsNavigation, MaterialHistory } from './MaterialsNavigation';
-import { fileSections, materialSection } from './materialSections';
+import { WorkspaceSidebarProvider } from './WorkspaceSidebarContext';
 import { LocalFoldersProvider } from './LocalFolders';
 import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import './UnifiedWorkspace.css';
@@ -242,14 +240,8 @@ function SurfacePanel({
 }) {
   useInterfaceLanguage();
   const [titlebarElement, setTitlebarElement] = useState<HTMLDivElement | null>(null);
-  const { status } = useAuth();
   const compactViewport = useMobileForm();
-  const area = surface.id === 'files' || surface.id === 'knowledge' ? surface.id : undefined;
-  const materialsSidebar = useWorkspaceSidebar(area);
   const home = surface.id === 'home';
-  const section = area && materialSection(surface.location.pathname, surface.location.search);
-  const fileChrome =
-    area === 'files' && !compactViewport && fileSections.some((item) => item.key === section);
   const showing = active || visible;
   const [overlay, setOverlay] = useState({ showing, generation: 0 });
   if (overlay.showing !== showing) {
@@ -258,7 +250,6 @@ function SurfacePanel({
   const titlebar = !home && (
     <div
       className="unified-page-toolbar"
-      data-file-chrome={(fileChrome && status === 'authenticated') || undefined}
       ref={setTitlebarElement}
     />
   );
@@ -286,19 +277,6 @@ function SurfacePanel({
       </div>
     </>
   );
-  const panel =
-    area && section ? (
-      <div className="materials-shell">
-        {compactViewport ? (
-          <MaterialsMobileHead area={area} current={section} />
-        ) : (
-          <MaterialsNavigation area={area} current={section} sidebar={materialsSidebar} />
-        )}
-        <div className="materials-shell-main">{content}</div>
-      </div>
-    ) : (
-      content
-    );
   return (
     <section
       className="unified-surface"
@@ -322,7 +300,10 @@ function SurfacePanel({
                   applicationForLocation({ pathname, search }, registry).id !== surface.id)
             }}
           >
-            {area === 'files' ? <MaterialHistory>{panel}</MaterialHistory> : panel}
+            {/* The materials surfaces retired into the session window's
+                materials main tab: no second sidebar is mounted around their
+                (transient) route content here anymore. */}
+            {content}
           </DesktopWindowProvider>
         </Activity>
       </OverlayLifecycleContext.Provider>

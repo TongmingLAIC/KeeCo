@@ -1,0 +1,56 @@
+/* The session window's materials main tab: the retired /files surface's
+   category navigation folded into an in-tab strip (the second sidebar is
+   gone), with the section content filling the rest of the tab panel. */
+
+.materials-main-tab {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.materials-main-tab-sections {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  align-items: center;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--keeco-color-border, #e4e4e7);
+  background: var(--keeco-color-bg-container, #ffffff);
+}
+
+.materials-main-tab-sections a {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--keeco-color-text-body, #3f3f46);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.materials-main-tab-sections a:hover {
+  background: var(--keeco-color-fill-tertiary, #f4f4f5);
+}
+
+.materials-main-tab-sections a[aria-current='page'] {
+  font-weight: 600;
+  color: var(--keeco-color-primary, #4f46e5);
+  background: color-mix(in srgb, var(--keeco-color-primary, #4f46e5) 10%, transparent);
+}
+
+.materials-main-tab-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.materials-main-tab-content .files-page,
+.materials-main-tab-content .workspace-app-page {
+  height: 100%;
+  min-height: 0;
+}
