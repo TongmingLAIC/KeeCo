@@ -17,6 +17,8 @@ export type ChartDataLabelPosition =
   'outEnd' | 'inEnd' | 'inBase' | 'ctr' | 'bestFit' | 'top' | 'bottom' | 'left' | 'right';
 
 export interface ChartPointLabel {
+  /** c:dLbl/c:delete val="1": suppress this point's label entirely. */
+  deleted?: boolean | undefined;
   showValues?: boolean | undefined;
   showPercent?: boolean | undefined;
   showCategoryName?: boolean | undefined;
@@ -458,19 +460,30 @@ function parseDataLabels(
       if (!Number.isInteger(index) || index < 0) continue;
       const entrySeparator = labelSeparator(entry) ?? blockSeparator;
       const entryPosition = labelPosition(entry) ?? blockPosition;
+      // c:delete val="1" on the entry turns that point's label off outright.
+      const deleted = labelFlag(entry, 'delete') === true;
       points[index] = {
-        showValues: hasLabelFlag(entry, 'showVal')
-          ? labelFlag(entry, 'showVal')
-          : defaults.showValues,
-        showPercent: hasLabelFlag(entry, 'showPercent')
-          ? labelFlag(entry, 'showPercent')
-          : defaults.showPercent,
-        showCategoryName: hasLabelFlag(entry, 'showCatName')
-          ? labelFlag(entry, 'showCatName')
-          : defaults.showCategoryName,
-        showSeriesName: hasLabelFlag(entry, 'showSerName')
-          ? labelFlag(entry, 'showSerName')
-          : defaults.showSeriesName,
+        ...(deleted ? { deleted: true } : {}),
+        showValues: deleted
+          ? false
+          : hasLabelFlag(entry, 'showVal')
+            ? labelFlag(entry, 'showVal')
+            : defaults.showValues,
+        showPercent: deleted
+          ? false
+          : hasLabelFlag(entry, 'showPercent')
+            ? labelFlag(entry, 'showPercent')
+            : defaults.showPercent,
+        showCategoryName: deleted
+          ? false
+          : hasLabelFlag(entry, 'showCatName')
+            ? labelFlag(entry, 'showCatName')
+            : defaults.showCategoryName,
+        showSeriesName: deleted
+          ? false
+          : hasLabelFlag(entry, 'showSerName')
+            ? labelFlag(entry, 'showSerName')
+            : defaults.showSeriesName,
         ...(entrySeparator !== undefined ? { separator: entrySeparator } : {}),
         ...(entryPosition !== undefined ? { position: entryPosition } : {}),
         style: textStyle(directChildren(entry, NS.chart, 'txPr')[0], resolveColor) ?? blockStyle
