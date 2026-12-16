@@ -344,6 +344,17 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       : ' stroke="none"';
     body += `<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" fill="${chart.plotAreaFill ?? 'none'}"${stroke}/>`;
   }
+  // c:title/c:spPr paints a box behind the title text. Its width tracks the
+  // longest title line at the title font size.
+  if (geometry.titles.length && (chart.titleFill || chart.titleBorder)) {
+    const widest = geometry.titles.reduce((max, line) => Math.max(max, line.length), 0);
+    const boxWidth = Math.min(item.width - 8, widest * geometry.titlePx * 0.56 + 16);
+    const boxHeight = geometry.titles.length * geometry.titleLineHeight + 6;
+    const boxX = item.x + (item.width - boxWidth) / 2;
+    const boxY = item.y + geometry.titlePx - geometry.titlePx * 0.9;
+    const boxStroke = chart.titleBorder ? ` stroke="${chart.titleBorder}" stroke-width="1"` : '';
+    body += `<rect x="${boxX.toFixed(2)}" y="${boxY.toFixed(2)}" width="${boxWidth.toFixed(2)}" height="${boxHeight.toFixed(2)}" fill="${chart.titleFill ?? 'none'}"${boxStroke}/>`;
+  }
   geometry.titles.forEach((line, index) => {
     body += `<text x="${item.x + item.width / 2}" y="${item.y + geometry.titlePx + index * geometry.titleLineHeight}" text-anchor="middle" font-size="${geometry.titlePx.toFixed(2)}" font-family="${escape(titleFont)}"${chartTextWeight(chart.titleStyle)} fill="${titleColor}">${escape(line)}</text>`;
   });
