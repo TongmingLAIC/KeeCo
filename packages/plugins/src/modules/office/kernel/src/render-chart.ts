@@ -44,6 +44,10 @@ export interface DisplayChart {
   titleFill?: string | undefined;
   /** c:title/c:spPr/a:ln: the title box outline colour. */
   titleBorder?: string | undefined;
+  /** c:title/c:spPr/a:ln@w: the title box outline width in points. */
+  titleBorderWidth?: number | undefined;
+  /** c:title/c:spPr/a:ln/a:prstDash: the title box outline dash pattern. */
+  titleBorderDash?: string | undefined;
   highlightCategory?: string | undefined;
   /** c:varyColors: colour each point from the palette instead of the series.
    *  Absent keeps each chart kind's default (bar/column no, pie/doughnut yes). */
@@ -94,6 +98,10 @@ export interface DisplayChart {
   legendFill?: string | undefined;
   /** c:legend/c:spPr/a:ln: the legend box outline colour. */
   legendBorder?: string | undefined;
+  /** c:legend/c:spPr/a:ln@w: the legend box outline width in points. */
+  legendBorderWidth?: number | undefined;
+  /** c:legend/c:spPr/a:ln/a:prstDash: the legend box outline dash pattern. */
+  legendBorderDash?: string | undefined;
   axisLabelStyle?: ChartTextStyle | undefined;
   categoryLabelStyle?: ChartTextStyle | undefined;
   dataLabelStyle?: ChartTextStyle | undefined;
@@ -911,7 +919,8 @@ export function parseChart(
     legendProps && directChildren(legendProps, NS.drawing, 'solidFill')[0],
     resolveColor
   );
-  const legendBorder = lineStyle(legendProps, resolveColor).color;
+  const legendLine = lineStyle(legendProps, resolveColor);
+  const legendBorder = legendLine.color;
   const valueAxisNode = elementsByNs(plot, NS.chart, 'valAx')[0];
   const categoryAxisNode = elementsByNs(plot, NS.chart, 'catAx')[0];
   const categoryDelete =
@@ -1010,6 +1019,8 @@ export function parseChart(
     ...(titleOverlay !== undefined ? { titleOverlay } : {}),
     ...(titleFill ? { titleFill } : {}),
     ...(titleBorder ? { titleBorder } : {}),
+    ...(titleLine.width ? { titleBorderWidth: titleLine.width } : {}),
+    ...(titleLine.dash ? { titleBorderDash: titleLine.dash } : {}),
     blankMode: blankModeValue(chartRoot),
     invertIfNegative:
       kind === 'bar' || kind === 'column' ? invertIfNegativeValue(firstSeries) : undefined,
@@ -1028,6 +1039,8 @@ export function parseChart(
     legendStyle,
     ...(legendFill ? { legendFill } : {}),
     ...(legendBorder ? { legendBorder } : {}),
+    ...(legendLine.width ? { legendBorderWidth: legendLine.width } : {}),
+    ...(legendLine.dash ? { legendBorderDash: legendLine.dash } : {}),
     axisLabelStyle,
     categoryLabelStyle,
     dataLabelStyle: dataLabels.style,
