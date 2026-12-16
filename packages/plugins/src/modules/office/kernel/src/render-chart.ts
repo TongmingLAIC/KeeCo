@@ -101,6 +101,8 @@ export interface DisplayChart {
         majorTickMark?: 'none' | 'out' | 'in' | 'cross' | undefined;
         /** c:scaling/c:orientation val="maxMin" runs the axis top to bottom. */
         reversed?: boolean | undefined;
+        /** c:numFmt@formatCode: the value-axis label format (percent/grouped). */
+        formatCode?: string | undefined;
       }
     | undefined;
   categories: string[];
@@ -211,6 +213,13 @@ function varyColorsValue(host: XmlElement): boolean | undefined {
   const node = directChildren(host, NS.chart, 'varyColors')[0];
   if (!node) return undefined;
   return !['0', 'false'].includes(attr(node, 'val') ?? '1');
+}
+
+/** c:valAx/c:numFmt@formatCode: the value-axis label format, when the author
+ *  overrode the linked source format. */
+function valueAxisFormat(axis: XmlElement | undefined): string | undefined {
+  const node = axis && directChildren(axis, NS.chart, 'numFmt')[0];
+  return node ? attr(node, 'formatCode') : undefined;
 }
 
 /** c:scaling/c:orientation val="maxMin" reverses an axis; minMax (the default)
@@ -705,7 +714,8 @@ export function parseChart(
           visible: !axisDeleted && tickLabelsVisible,
           showGridlines: !!majorGridlines,
           majorTickMark: tickMarkValue(valueAxisNode),
-          reversed: axisReversed(axisScaling)
+          reversed: axisReversed(axisScaling),
+          formatCode: valueAxisFormat(valueAxisNode)
         }
       : undefined,
     categories: Array.from({ length: width }, (_, index) => categories[index] || `${index + 1}`),

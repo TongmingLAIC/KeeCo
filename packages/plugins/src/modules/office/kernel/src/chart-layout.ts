@@ -87,8 +87,28 @@ export function chartAxisScale(
   return { min, max, ticks };
 }
 
-export function formatChartAxisValue(value: number): string {
-  return String(Number(value.toFixed(6)));
+/** Decimal places the first numeric section of a format code asks for, or
+ *  undefined when the code declares no decimal point. */
+function axisDecimals(formatCode: string): number | undefined {
+  const section = formatCode.split(';')[0] ?? '';
+  const dot = section.indexOf('.');
+  if (dot < 0) return section ? 0 : undefined;
+  return (section.slice(dot + 1).match(/[0#]/g) ?? []).length;
+}
+
+/** c:numFmt@formatCode for value-axis labels. Supports the percent and grouped
+ *  thousands forms; anything else falls back to the plain number. */
+export function formatChartAxisValue(value: number, formatCode?: string): string {
+  const rounded = Number(value.toFixed(6));
+  if (!formatCode || formatCode === 'General') return String(rounded);
+  const decimals = axisDecimals(formatCode) ?? 0;
+  if (formatCode.includes('%')) return `${(rounded * 100).toFixed(decimals)}%`;
+  if (formatCode.includes(','))
+    return rounded.toLocaleString('en-US', {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals
+    });
+  return decimals > 0 ? rounded.toFixed(decimals) : String(rounded);
 }
 
 export interface ChartTextStyles {
@@ -112,7 +132,8 @@ export function chartLayout(
   showLegend = series.length > 1 || kind === 'pie' || kind === 'doughnut',
   axisScale?: ChartAxisScale,
   text: ChartTextStyles = {},
-  legendPosition: ChartLegendPosition = 'bottom'
+  legendPosition: ChartLegendPosition = 'bottom',
+  axisFormat?: string | undefined
 ) {
   const axisPt = text.axis?.fontSizePt ?? 10;
   const categoryPt = text.category?.fontSizePt ?? 10;
@@ -157,7 +178,9 @@ export function chartLayout(
       0
     );
   const categoryGutter = kind === 'bar' ? Math.min(width * 0.35, 140) : 28;
-  const axisLabels = circular ? [] : (axisScale?.ticks.map(formatChartAxisValue) ?? []);
+  const axisLabels = circular
+    ? []
+    : (axisScale?.ticks.map((tick) => formatChartAxisValue(tick, axisFormat)) ?? []);
   const axisLabelWidth = axisLabels.reduce(
     (max, label) => Math.max(max, label.length * axisPx * 0.56),
     0
