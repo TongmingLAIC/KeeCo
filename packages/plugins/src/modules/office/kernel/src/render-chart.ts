@@ -143,6 +143,8 @@ export interface DisplayChart {
   overlap?: number | undefined;
   borderColor?: string | undefined;
   borderWidth?: number | undefined;
+  /** c:ser/c:spPr/a:ln/a:prstDash: a pie/doughnut slice border dash pattern. */
+  borderDash?: string | undefined;
   /** Doughnut inner radius as a percent of the outer (c:holeSize); 50 when unset. */
   holeSizePercent?: number | undefined;
   /** Pie/doughnut first slice angle in degrees clockwise from 12 o'clock
@@ -1074,6 +1076,7 @@ export function parseChart(
     overlap: numberValue(directChildren(host, NS.chart, 'overlap')[0]),
     borderColor: kind === 'pie' || kind === 'doughnut' ? border.color : undefined,
     borderWidth: kind === 'pie' || kind === 'doughnut' ? border.width : undefined,
+    borderDash: kind === 'pie' || kind === 'doughnut' ? border.dash : undefined,
     holeSizePercent:
       kind === 'doughnut' ? numberValue(directChildren(host, NS.chart, 'holeSize')[0]) : undefined,
     firstSliceAngle:

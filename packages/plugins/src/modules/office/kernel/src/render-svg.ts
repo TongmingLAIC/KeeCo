@@ -712,7 +712,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     const holeRatio = chart.holeSizePercent !== undefined ? chart.holeSizePercent / 100 : 0.45;
     const inner = chart.kind === 'doughnut' ? r * holeRatio : 0;
     const border = chart.borderColor
-      ? ` stroke="${chart.borderColor}" stroke-width="${(((chart.borderWidth ?? 0.75) * 4) / 3).toFixed(2)}" stroke-linejoin="round"`
+      ? ` stroke="${chart.borderColor}" stroke-width="${(((chart.borderWidth ?? 0.75) * 4) / 3).toFixed(2)}"${chart.borderDash ? ` stroke-dasharray="${chart.borderDash}"` : ''} stroke-linejoin="round"`
       : '';
     values.forEach((value, index) => {
       const sweep = (Math.max(0, value) / total) * Math.PI * 2;
