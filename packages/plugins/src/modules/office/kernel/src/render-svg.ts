@@ -497,9 +497,17 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       return `<line x1="${px.toFixed(2)}" y1="${from.toFixed(2)}" x2="${px.toFixed(2)}" y2="${to.toFixed(2)}" ${tickStroke}/>`;
     };
     // c:minorGridlines draws faint gridlines at each c:minorUnit step between
-    // the major ones. Skip values that coincide with a major tick.
+    // the major ones; c:minorTickMark draws a small stub at those steps. Skip
+    // values that coincide with a major tick.
     const minorUnit = chart.valueAxis?.minorUnit;
-    if (chart.valueAxis?.showMinorGridlines && minorUnit !== undefined && minorUnit > 0) {
+    const minorTickMark = chart.valueAxis?.minorTickMark;
+    const minorTickOut = minorTickMark === 'out' || minorTickMark === 'cross';
+    const minorTickIn = minorTickMark === 'in' || minorTickMark === 'cross';
+    if (
+      (chart.valueAxis?.showMinorGridlines || minorTickMark) &&
+      minorUnit !== undefined &&
+      minorUnit > 0
+    ) {
       const majorSet = new Set(axisScale.ticks.map((value) => Number(value.toFixed(6))));
       for (
         let value = axisScale.min;
@@ -510,10 +518,22 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         if (majorSet.has(rounded)) continue;
         if (horizontal) {
           const px = valueX(rounded);
-          body += `<line x1="${px.toFixed(2)}" y1="${y.toFixed(2)}" x2="${px.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${gridStroke}" stroke-width="${gridStrokeWidth.toFixed(2)}" opacity="0.5"${gridDash}/>`;
+          if (chart.valueAxis?.showMinorGridlines)
+            body += `<line x1="${px.toFixed(2)}" y1="${y.toFixed(2)}" x2="${px.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${gridStroke}" stroke-width="${gridStrokeWidth.toFixed(2)}" opacity="0.5"${gridDash}/>`;
+          if (minorTickMark) {
+            const from = minorTickOut ? y + h + 3 : y + h;
+            const to = minorTickIn ? y + h - 3 : y + h;
+            body += `<line x1="${px.toFixed(2)}" y1="${from.toFixed(2)}" x2="${px.toFixed(2)}" y2="${to.toFixed(2)}" ${tickStroke}/>`;
+          }
         } else {
           const py = valueY(rounded);
-          body += `<line x1="${x.toFixed(2)}" y1="${py.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${py.toFixed(2)}" stroke="${gridStroke}" stroke-width="${gridStrokeWidth.toFixed(2)}" opacity="0.5"${gridDash}/>`;
+          if (chart.valueAxis?.showMinorGridlines)
+            body += `<line x1="${x.toFixed(2)}" y1="${py.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${py.toFixed(2)}" stroke="${gridStroke}" stroke-width="${gridStrokeWidth.toFixed(2)}" opacity="0.5"${gridDash}/>`;
+          if (minorTickMark) {
+            const from = minorTickOut ? x - 3 : x;
+            const to = minorTickIn ? x + 3 : x;
+            body += `<line x1="${from.toFixed(2)}" y1="${py.toFixed(2)}" x2="${to.toFixed(2)}" y2="${py.toFixed(2)}" ${tickStroke}/>`;
+          }
         }
       }
     }
