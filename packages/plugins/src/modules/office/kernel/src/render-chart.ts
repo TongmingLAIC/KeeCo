@@ -176,6 +176,8 @@ export interface DisplayChart {
     markerSymbol?: string | undefined;
     /** c:marker/c:size@val on this series, in points. */
     markerSizePt?: number | undefined;
+    /** c:marker val="0" or symbol val="none" hides this series' markers. */
+    hideMarkers?: boolean | undefined;
     /** c:smooth: draw the line as a smooth curve through its points. Absent
      *  and false keep straight segments. */
     smooth?: boolean | undefined;
@@ -622,6 +624,11 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
       const seriesMarkerSize = marker
         ? numberValue(directChildren(marker, NS.chart, 'size')[0])
         : undefined;
+      // c:marker val="0" or symbol val="none" hides this series' markers only.
+      const seriesMarkerHidden =
+        !!marker &&
+        (['0', 'false'].includes(attr(marker, 'val') ?? '') ||
+          (seriesMarkerSymbolName !== undefined && seriesMarkerSymbolName === 'none'));
       const colorNode = fill ?? lineFill ?? markerFill;
       const color =
         colorNode && attr(elementsByNs(colorNode, NS.drawing, 'srgbClr')[0] ?? colorNode, 'val');
@@ -663,6 +670,7 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
         ...(markerColor ? { markerColor } : {}),
         ...(seriesMarkerSymbolName ? { markerSymbol: seriesMarkerSymbolName } : {}),
         ...(seriesMarkerSize !== undefined ? { markerSizePt: seriesMarkerSize } : {}),
+        ...(seriesMarkerHidden ? { hideMarkers: true } : {}),
         ...(alpha !== undefined ? { alpha } : {}),
         ...(smooth !== undefined ? { smooth } : {})
       };
@@ -841,12 +849,17 @@ export function parseChart(
     valueAxisNode && elementsByNs(valueAxisNode, NS.chart, 'majorGridlines')[0];
   const categoryGridlines =
     categoryAxisNode && elementsByNs(categoryAxisNode, NS.chart, 'majorGridlines')[0];
-  const marker =
-    directChildren(host, NS.chart, 'marker')[0] ??
-    (firstSeries && directChildren(firstSeries, NS.chart, 'marker')[0]);
+  // The plot-kind marker is the chart-wide default; each series' own c:marker
+  // (symbol/size/hidden) is read in seriesOf so a mixed chart keeps them apart.
+  // A lone series' marker also feeds the chart-level default for its tests.
+  const plotMarker = directChildren(host, NS.chart, 'marker')[0];
+  const marker = plotMarker ?? (firstSeries && directChildren(firstSeries, NS.chart, 'marker')[0]);
   const markerSymbol = marker && directChildren(marker, NS.chart, 'symbol')[0];
-  const markerEnabled = !marker || !['0', 'false'].includes(attr(marker, 'val') ?? '');
-  const markerSymbolEnabled = !markerSymbol || attr(markerSymbol, 'val') !== 'none';
+  // Only an explicit plot-level marker disables all markers; a series-level
+  // "none" hides just that series (via hideMarkers in seriesOf).
+  const markerEnabled = !plotMarker || !['0', 'false'].includes(attr(plotMarker, 'val') ?? '');
+  const markerSymbolEnabled =
+    !plotMarker || !(markerSymbol && attr(markerSymbol, 'val') === 'none');
   const markerSymbolName = markerSymbol ? attr(markerSymbol, 'val') : undefined;
   const markerSize = marker ? numberValue(directChildren(marker, NS.chart, 'size')[0]) : undefined;
   const valueAxisLine = lineStyle(

@@ -859,7 +859,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
             );
         });
       }
-      if (chart.kind === 'line' && chart.showMarkers !== false) {
+      if (chart.kind === 'line' && chart.showMarkers !== false && series.hideMarkers !== true) {
         // Each series keeps its own c:marker/c:symbol and c:size, falling back
         // to the chart-level style. Default diameter 8px (r=4 circle).
         const seriesMarkerSize = series.markerSizePt ?? chart.markerSizePt;
