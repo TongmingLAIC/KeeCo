@@ -1,6 +1,6 @@
 import { OfficeError, type OfficeChartSeries } from './protocol.js';
 import { wrapParagraph } from './render-tree.js';
-import type { ChartKind, ChartTextStyle } from './render-chart.js';
+import type { ChartKind, ChartLegendPosition, ChartTextStyle } from './render-chart.js';
 
 export function compactBarLabels(kind: ChartKind, series: OfficeChartSeries[]): boolean {
   const values = series.length === 1 ? series[0]!.values : [];
@@ -111,7 +111,8 @@ export function chartLayout(
   showValues = compactBarLabels(kind, series),
   showLegend = series.length > 1 || kind === 'pie' || kind === 'doughnut',
   axisScale?: ChartAxisScale,
-  text: ChartTextStyles = {}
+  text: ChartTextStyles = {},
+  legendPosition: ChartLegendPosition = 'bottom'
 ) {
   const axisPt = text.axis?.fontSizePt ?? 10;
   const categoryPt = text.category?.fontSizePt ?? 10;
@@ -174,17 +175,25 @@ export function chartLayout(
     (max, lines) => Math.max(max, lines.length * categoryLineHeight),
     0
   );
-  const top =
+  const topBase =
     (circular || kind === 'bar' ? 8 : 8 + axisPx / 2) +
     titles.length * titleLineHeight +
     (kind === 'column' && labelSpace(true) ? dataPx + 4 : 0);
+  // The legend band reserves room below the plot (its default) or above it,
+  // never both. Circular charts keep their single-line band as before.
+  const legendLineTotal = legends.length * legendLineHeight;
+  const legendReserve = circular ? legendLineTotal : legendLineTotal * 2;
+  const legendOnTop = legendPosition === 'top';
+  const top = topBase + (legendOnTop ? legendReserve : 0);
   let bottom = 0;
   if (circular) bottom += 8;
   else if (kind === 'bar') bottom += 8 + (axisLabels.length ? 16 : 0);
   else bottom += categoryBaseline + Math.max(0, labelHeight - categoryLineHeight) + 4;
   if (kind === 'column' && labelSpace(false)) bottom += dataPx + 4;
-  bottom += legends.length * legendLineHeight;
-  if (legends.length && !circular) bottom += legends.length * legendLineHeight;
+  bottom += legendOnTop ? 0 : legendReserve;
+  const legendTop = legendOnTop
+    ? topBase + legendLineHeight
+    : height - legendReserve + (circular ? 0 : legendLineHeight);
   const plotHeight = height - top - bottom,
     plotWidth = width - left - right;
   const groupSize = (kind === 'bar' ? plotHeight : plotWidth) / Math.max(1, categories.length);
@@ -217,6 +226,7 @@ export function chartLayout(
     categoryBaseline,
     categoryLineHeight,
     titleLineHeight,
-    legendLineHeight
+    legendLineHeight,
+    legendTop
   };
 }
