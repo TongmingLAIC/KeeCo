@@ -525,7 +525,7 @@ export function useWorkspaceTabs(
         const tab: SessionTab = existing ?? {
           key,
           kind: 'start',
-          title: interfaceCopy('新标签页')
+          title: interfaceCopy('工具')
         };
         return {
           ...base,

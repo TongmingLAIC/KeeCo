@@ -8,6 +8,7 @@ import { renderWithApplicationUI } from '../test/applicationUI';
 import {
   WorkspaceMainTabView,
   WorkspaceMainTabsProvider,
+  useWorkspaceActiveMainTab,
   useWorkspaceMainTabHost,
   useWorkspaceMainTabs
 } from './WorkspaceMainTabs';
@@ -69,7 +70,16 @@ function Address() {
 /** The session side of the host: real tab strip plus the request consumer. */
 function SessionHost({ persist = false }: { persist?: boolean }) {
   const tabs = useWorkspaceTabs('test:main-tabs', persist);
-  useWorkspaceMainTabHost(tabs);
+  // Mirrors SessionPage's derived read for the rail highlight channel.
+  const selected = tabs.tabs.find((tab) => tab.key === tabs.active);
+  const activeMainTab =
+    selected &&
+    (selected.kind === 'market' ||
+      selected.kind === 'materials' ||
+      selected.kind === 'project-details')
+      ? selected.kind
+      : null;
+  useWorkspaceMainTabHost({ ...tabs, activeMainTab, foreground: true });
   return (
     <SessionTabs
       scopeToken={tabs.scopeToken}
@@ -123,6 +133,11 @@ function Probe({ action }: { action: 'project' | 'market' }) {
   );
 }
 
+function RailProbe() {
+  const activeMainTab = useWorkspaceActiveMainTab();
+  return <output aria-label="激活主标签">{activeMainTab ?? ''}</output>;
+}
+
 function mount(initialEntry = '/session/one', persist = false) {
   return render(
     <WorkspaceMainTabsProvider>
@@ -130,6 +145,7 @@ function mount(initialEntry = '/session/one', persist = false) {
         <Probe action="project" />
         <Probe action="market" />
         <SessionHost persist={persist} />
+        <RailProbe />
         <Address />
       </MemoryRouter>
     </WorkspaceMainTabsProvider>
@@ -201,6 +217,16 @@ it('keeps main tabs side by side and closes each through the strip', async () =>
   fireEvent.click(screen.getByRole('button', { name: '打开项目标签' }));
   expect(await screen.findByRole('heading', { name: '个人产品' })).toBeTruthy();
   expect(screen.getByRole('tab', { name: '项目详情' }).getAttribute('aria-selected')).toBe('true');
+});
+
+it('publishes the foreground main tab for the rail and clears it when the tab leaves', async () => {
+  mount('/session/one');
+  expect(screen.getByLabelText('激活主标签').textContent).toBe('');
+  fireEvent.click(screen.getByRole('button', { name: '打开市场标签' }));
+  await screen.findByText('插件目录面板');
+  expect(screen.getByLabelText('激活主标签').textContent).toBe('market');
+  fireEvent.click(screen.getByRole('button', { name: '关闭标签页：能力市场' }));
+  await waitFor(() => expect(screen.getByLabelText('激活主标签').textContent).toBe(''));
 });
 
 it('restores a persisted market tab through the workspace layout storage', async () => {

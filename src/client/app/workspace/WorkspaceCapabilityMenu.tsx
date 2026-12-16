@@ -54,6 +54,7 @@ export function WorkspaceCapabilityMenu({
       <button
         type="button"
         className="workspace-sidebar-entry workspace-sidebar-entry-button"
+        aria-current={active ? 'page' : undefined}
         {...warm}
         onClick={() => {
           mainTabs.openMarket();
@@ -66,6 +67,7 @@ export function WorkspaceCapabilityMenu({
     ) : (
       <SidebarRailButton
         aria-label={label}
+        aria-current={active ? 'page' : undefined}
         {...warm}
         onClick={() => {
           mainTabs.openMarket();

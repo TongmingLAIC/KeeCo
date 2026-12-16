@@ -68,10 +68,19 @@ export interface WorkspaceMainTabsApi {
 
 const WorkspaceMainTabsContext = createContext<WorkspaceMainTabsApi | undefined>(undefined);
 const WorkspaceMainTabRequestContext = createContext<WorkspaceMainTabRequest | null>(null);
+const WorkspaceActiveMainTabContext = createContext<WorkspaceMainTab['kind'] | null>(null);
+const WorkspaceActiveMainTabRegistryContext = createContext<
+  (kind: WorkspaceMainTab['kind'] | null) => void
+>(() => {});
 
 /** Absent outside the unified workspace: standalone hosts keep their own surfaces. */
 export function useWorkspaceMainTabs() {
   return useContext(WorkspaceMainTabsContext);
+}
+
+/** The foreground session surface's selected main tab, for the rail highlight. */
+export function useWorkspaceActiveMainTab() {
+  return useContext(WorkspaceActiveMainTabContext);
 }
 
 /**
@@ -81,6 +90,7 @@ export function useWorkspaceMainTabs() {
  */
 export function WorkspaceMainTabsProvider({ children }: { children: ReactNode }) {
   const [request, setRequest] = useState<WorkspaceMainTabRequest | null>(null);
+  const [activeMainTab, setActiveMainTab] = useState<WorkspaceMainTab['kind'] | null>(null);
   const sequence = useRef(0);
   const api = useMemo<WorkspaceMainTabsApi>(
     () => ({
@@ -109,7 +119,13 @@ export function WorkspaceMainTabsProvider({ children }: { children: ReactNode })
   );
   return (
     <WorkspaceMainTabRequestContext.Provider value={request}>
-      <WorkspaceMainTabsContext.Provider value={api}>{children}</WorkspaceMainTabsContext.Provider>
+      <WorkspaceActiveMainTabRegistryContext.Provider value={setActiveMainTab}>
+        <WorkspaceActiveMainTabContext.Provider value={activeMainTab}>
+          <WorkspaceMainTabsContext.Provider value={api}>
+            {children}
+          </WorkspaceMainTabsContext.Provider>
+        </WorkspaceActiveMainTabContext.Provider>
+      </WorkspaceActiveMainTabRegistryContext.Provider>
     </WorkspaceMainTabRequestContext.Provider>
   );
 }
@@ -120,6 +136,10 @@ export interface WorkspaceMainTabHostWorkspace {
   open: (tab: SessionTab) => void;
   patchTab: (key: string, patch: (tab: SessionTab) => SessionTab) => void;
   close: (key: string) => void;
+  /** Derived read: this surface's selected main-tab kind, or null. */
+  activeMainTab?: WorkspaceMainTab['kind'] | null;
+  /** False for a hidden retained surface: it never registers its main tab. */
+  foreground?: boolean;
 }
 
 /**
@@ -128,8 +148,17 @@ export interface WorkspaceMainTabHostWorkspace {
  */
 export function useWorkspaceMainTabHost(workspace: WorkspaceMainTabHostWorkspace) {
   const request = useContext(WorkspaceMainTabRequestContext);
+  const registerActiveMainTab = useContext(WorkspaceActiveMainTabRegistryContext);
+  const { activeMainTab, foreground } = workspace;
   const latest = useRef(workspace);
   latest.current = workspace;
+  // Rail highlight channel, independent of the request flow: only the
+  // foreground surface registers (hidden surfaces' effects are torn down by
+  // Activity and re-run on return), so the last writer is the visible one.
+  useEffect(() => {
+    if (foreground === false) return;
+    registerActiveMainTab(activeMainTab ?? null);
+  }, [activeMainTab, foreground, registerActiveMainTab]);
   useEffect(() => {
     if (!request) return;
     if (request.kind === 'market') {

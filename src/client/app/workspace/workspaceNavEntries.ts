@@ -2,6 +2,8 @@ import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { NavigationIconName } from '@keeco/shared/icons/NavigationIcon';
 import { marketPluginsPath } from '@keeco/shared/menu/marketRoutes';
+import { materialsPanelRequest } from './materialsPanel';
+import { marketPanelRequest } from './marketPanel';
 
 /**
  * Shared workspace navigation config (phone bottom navigation design,
@@ -49,7 +51,11 @@ export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
     },
     href: '/files',
     icon: 'resources',
-    matches: (path: string) => /^\/(files|highlights|memory|knowledge)(\/|$)/.test(path)
+    // The materials surface retired into the session window's ?materials=
+    // main tab; the retired route families stay for legacy addresses.
+    matches: (path: string, search: string) =>
+      /^\/(files|highlights|memory|knowledge)(\/|$)/.test(path) ||
+      (path === '/session' && materialsPanelRequest(search) !== null)
   },
   {
     key: 'capabilities',
@@ -61,8 +67,11 @@ export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
     },
     href: marketPluginsPath,
     icon: 'capabilities',
-    matches: (path: string) =>
-      /^\/(market|plugins|skills|maas)(\/|$)/.test(path) || path === '/profile/model-access'
+    // Same retirement for the market: its main tab lives on /session?market=.
+    matches: (path: string, search: string) =>
+      /^\/(market|plugins|skills|maas)(\/|$)/.test(path) ||
+      path === '/profile/model-access' ||
+      (path === '/session' && marketPanelRequest(search) !== null)
   },
   {
     key: 'automation',

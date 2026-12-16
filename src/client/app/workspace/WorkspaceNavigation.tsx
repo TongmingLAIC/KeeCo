@@ -23,7 +23,7 @@ import { WorkspaceMobileNav } from './WorkspaceMobileNav';
 import { workspaceHomeEntry, workspaceNavEntries } from './workspaceNavEntries';
 import { usePluginUpdates } from '../pages/usePluginUpdates';
 import { WorkspaceCapabilityMenu } from './WorkspaceCapabilityMenu';
-import { useWorkspaceMainTabs } from './WorkspaceMainTabs';
+import { useWorkspaceActiveMainTab, useWorkspaceMainTabs } from './WorkspaceMainTabs';
 import { workspaceRailTooltipProps } from './workspaceRailTooltip';
 import { WorkspaceSidebarHistory } from './WorkspaceSessionSidebar';
 import { PanelLeft, PanelLeftClose, Plus } from 'lucide-react';
@@ -83,6 +83,10 @@ export function WorkspaceNavigation({
   const { profile: branding } = useBranding();
   const history = useSharedSessionLayout();
   const mainTabs = useWorkspaceMainTabs();
+  // The session window's selected main tab lights its rail entry even when the
+  // address carries no deep-link parameter (the rail button's in-place open).
+  const activeMainTab = useWorkspaceActiveMainTab();
+  const sessionWindowAddress = /^\/session(\/|$)/.test(location.pathname);
   // The rail sidebar absorbs the session column: one bar, expanded by default
   // on the desktop, a pure icon rail when collapsed.
   const [expanded, setExpanded] = useState(readSidebarExpanded);
@@ -212,7 +216,9 @@ export function WorkspaceNavigation({
     const retained = [...surfaces]
       .reverse()
       .find((item) => entry.matches(item.location.pathname, item.location.search));
-    const active = entry.matches(location.pathname, location.search);
+    const active =
+      entry.matches(location.pathname, location.search) ||
+      (sessionWindowAddress && activeMainTab === 'market');
     return (
       <WorkspaceCapabilityMenu
         key={entry.key}
@@ -254,7 +260,9 @@ export function WorkspaceNavigation({
             : navigate('/session');
   const renderMaterialsEntry = (expandedEntry: boolean) => {
     const entry = railEntries.find(({ key }) => key === 'resources')!;
-    const active = entry.matches(location.pathname, location.search);
+    const active =
+      entry.matches(location.pathname, location.search) ||
+      (sessionWindowAddress && activeMainTab === 'materials');
     if (!mainTabs)
       return (
         <Tooltip key={entry.key} {...workspaceRailTooltipProps} title={entry.title}>

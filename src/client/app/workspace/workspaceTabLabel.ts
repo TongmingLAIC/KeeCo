@@ -3,7 +3,7 @@ import type { SessionTab } from './useWorkspaceTabs';
 /** Display disambiguation never changes authoritative resource identity or stored names. */
 export function workspaceTabLabel(tab: SessionTab, tabs: SessionTab[]) {
   const fixed: Partial<Record<SessionTab['kind'], string>> = {
-    start: '新标签页',
+    start: '工具',
     changes: '产物与变更',
     goals: '目标与续行',
     participants: '参与与权限',
@@ -22,6 +22,14 @@ export function workspaceTabLabel(tab: SessionTab, tabs: SessionTab[]) {
     return { label, description: label };
   }
   const source = fixed[tab.kind];
+  // Start tabs persist their creation-time title ('新标签页' before the
+  // 工具 rename): both stored spellings resolve to the live label.
+  const legacyTitles =
+    tab.kind === 'start'
+      ? ['新标签页', interfaceCopy('新标签页', {}, 'zh-CN'), interfaceCopy('新标签页', {}, 'en-US')]
+      : tab.kind === 'computer'
+        ? ['Computer Use']
+        : [];
   if (
     source &&
     // Container titles are managed placeholders; legacy storage may still carry the
@@ -31,7 +39,7 @@ export function workspaceTabLabel(tab: SessionTab, tabs: SessionTab[]) {
         source,
         interfaceCopy(source, {}, 'zh-CN'),
         interfaceCopy(source, {}, 'en-US'),
-        ...(tab.kind === 'computer' ? ['Computer Use'] : [])
+        ...legacyTitles
       ].includes(tab.title))
   ) {
     const label = interfaceCopy(source);

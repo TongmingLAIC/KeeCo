@@ -469,9 +469,21 @@ function SessionPageContent() {
   // next visits this session. The host drops the request; the rail's own
   // surface (home/capabilities) renders the market for its own route instead.
   const workspaceInactive = desktopWindow?.foreground === false;
+  // Derived read for the rail highlight: the selected tab only counts when it
+  // is one of the session window's main tabs.
+  const activeWorkspaceTab = tabs.tabs.find((tab) => tab.key === tabs.active);
+  const activeMainTab =
+    activeWorkspaceTab &&
+    (activeWorkspaceTab.kind === 'market' ||
+      activeWorkspaceTab.kind === 'materials' ||
+      activeWorkspaceTab.kind === 'project-details')
+      ? activeWorkspaceTab.kind
+      : null;
   const mainTabHost = useMemo(
     () => ({
       tabs: tabs.tabs,
+      activeMainTab,
+      foreground: !workspaceInactive,
       open: (tab: SessionTab) => {
         if (workspaceInactive) return;
         tabs.open(tab);
@@ -479,7 +491,7 @@ function SessionPageContent() {
       patchTab: tabs.patchTab,
       close: tabs.close
     }),
-    [tabs, workspaceInactive]
+    [tabs, workspaceInactive, activeMainTab]
   );
   // The session window fulfills the workspace's main-tab open requests (rail
   // capability market, retired /projects and /market deep links) as its own tabs.

@@ -11,6 +11,7 @@ import { useSharedSessionLayout } from '../session/SessionLayout';
 import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
 import { workspaceNavEntries } from './workspaceNavEntries';
+import { materialsPanelHref } from './materialsPanel';
 
 /** Navigation shares the workspace's retained routes; SessionLayout owns the push motion. */
 export function WorkspaceMobileNav({
@@ -30,6 +31,10 @@ export function WorkspaceMobileNav({
     if (!(history?.beforeNavigate?.() ?? true)) event.preventDefault();
   };
   const entries = workspaceNavEntries;
+  // The 资料 entry opens the session window's materials main tab directly
+  // instead of the retired /files surface's redirect hop.
+  const entryDestination = (key: string, href: string) =>
+    key === 'resources' ? materialsPanelHref(href, '') : href;
   const returnTo = sessionReturnPath(location.state?.sessionReturnTo);
   const device = /^\/session\//.test(location.pathname)
     ? new URLSearchParams(location.search).get('device')
@@ -67,11 +72,12 @@ export function WorkspaceMobileNav({
                 onClick={(event) => {
                   event.preventDefault();
                   if (!(history?.beforeNavigate?.() ?? true)) return;
+                  const destination = entryDestination(key, href);
                   const retained = [...surfaces]
                     .reverse()
                     .find((item) => matches(item.location.pathname, item.location.search));
-                  if (retained) activateApplication(retained.id, href);
-                  else navigate(href);
+                  if (retained) activateApplication(retained.id, destination);
+                  else navigate(destination);
                 }}
               >
                 <NavigationIcon name={icon} active={active} />

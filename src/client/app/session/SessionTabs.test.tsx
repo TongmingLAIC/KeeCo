@@ -234,7 +234,7 @@ it('keeps tab navigation and actions reachable when widening the workspace', () 
     resize: { width: 400, min: 360, max: 800, onResize: vi.fn(), onReset: vi.fn() }
   };
   const mounted = render(<SessionTabs {...props} />);
-  const list = screen.getByRole('tablist', { name: '协作内容' });
+  const list = screen.getByRole('tablist', { name: '工具面板主标签' });
   let available = 291;
   Object.defineProperty(list, 'clientWidth', { get: () => available });
   Object.defineProperty(list, 'scrollWidth', { get: () => 454 });

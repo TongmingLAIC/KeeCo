@@ -224,7 +224,7 @@ export function WorkspaceTabs({
       <EditorTabHeader className="workspace-main-tabs">
         <EditorTabList
           ref={tabList}
-          aria-label={interfaceCopy('协作内容')}
+          aria-label={interfaceCopy('工具面板主标签')}
           data-dragging={Boolean(sorting.draggingKey)}
         >
           {stripTabs.map((tab, index) => {

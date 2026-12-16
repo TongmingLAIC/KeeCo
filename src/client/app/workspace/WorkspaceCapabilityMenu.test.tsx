@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { WorkspaceMainTabsProvider } from './WorkspaceMainTabs';
 import { WorkspaceCapabilityMenu } from './WorkspaceCapabilityMenu';
@@ -23,13 +24,19 @@ function Location() {
 }
 
 function mount(entry = '/') {
+  // The market prefetch warms on focus and reads the shared query cache.
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } }
+  });
   return render(
-    <WorkspaceMainTabsProvider>
-      <MemoryRouter initialEntries={[entry]}>
-        <WorkspaceCapabilityMenu active={false} />
-        <Location />
-      </MemoryRouter>
-    </WorkspaceMainTabsProvider>
+    <QueryClientProvider client={queryClient}>
+      <WorkspaceMainTabsProvider>
+        <MemoryRouter initialEntries={[entry]}>
+          <WorkspaceCapabilityMenu active={false} />
+          <Location />
+        </MemoryRouter>
+      </WorkspaceMainTabsProvider>
+    </QueryClientProvider>
   );
 }
 
@@ -50,10 +57,14 @@ it('opens the session window market main tab in place', () => {
 
 it('keeps the direct catalog link for hosts without the main-tab host', () => {
   render(
-    <MemoryRouter>
-      <WorkspaceCapabilityMenu active />
-      <Location />
-    </MemoryRouter>
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <MemoryRouter>
+        <WorkspaceCapabilityMenu active />
+        <Location />
+      </MemoryRouter>
+    </QueryClientProvider>
   );
   const entry = screen.getByRole('link', { name: '能力市场' });
   expect(entry.getAttribute('aria-current')).toBe('page');
@@ -62,11 +73,15 @@ it('keeps the direct catalog link for hosts without the main-tab host', () => {
 
 it('shows available updates in the capability link tooltip', async () => {
   render(
-    <WorkspaceMainTabsProvider>
-      <MemoryRouter>
-        <WorkspaceCapabilityMenu active updateCount={2} />
-      </MemoryRouter>
-    </WorkspaceMainTabsProvider>
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <WorkspaceMainTabsProvider>
+        <MemoryRouter>
+          <WorkspaceCapabilityMenu active updateCount={2} />
+        </MemoryRouter>
+      </WorkspaceMainTabsProvider>
+    </QueryClientProvider>
   );
   const entry = screen.getByRole('button', { name: /能力市场/ });
   fireEvent.mouseEnter(entry);

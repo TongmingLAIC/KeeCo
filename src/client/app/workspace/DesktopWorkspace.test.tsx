@@ -559,13 +559,16 @@ describe('unified application shell', () => {
 
   it('closes pushed navigation when switching applications', async () => {
     state.appearance = { style: 'android', compact: true };
-    setup('/session/one');
+    const router = setup('/session/one');
     fireEvent.click(screen.getByRole('button', { name: '展开导航' }));
     const sidebar = screen.getByRole('complementary', { name: '主导航' });
     expect(screen.getByRole('navigation', { name: '会话历史' })).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
+    // The 资料 entry opens the session window's materials main tab directly
+    // instead of the retired /files surface's redirect hop.
     fireEvent.click(within(sidebar).getByRole('link', { name: '资料' }));
-    await screen.findByLabelText('文件草稿');
+    await waitFor(() => expect(router.state.location.search).toBe('?materials=self'));
+    expect(screen.queryByRole('navigation', { name: '资料分类' })).toBeNull();
     expect(document.querySelector('.sess-main')?.hasAttribute('inert')).toBe(false);
   });
 
@@ -617,10 +620,11 @@ describe('unified application shell', () => {
       expect(screen.getByLabelText('会话草稿')).toBe(input);
       expect(input.value).toBe('未发送的会话草稿');
     }
-    fireEvent.click(within(rail).getByRole('button', { name: '展开导航' }));
     fireEvent.click(within(rail).getByRole('link', { name: '返回主页' }));
     await screen.findByLabelText('首页草稿');
     expect(router.state.location.pathname).toBe('/');
+    // History stays collapsible on the home surface too.
+    fireEvent.click(within(rail).getByRole('button', { name: '收起导航' }));
     expect(within(rail).getByRole('button', { name: '展开导航' }).getAttribute('aria-expanded')).toBe(
       'false'
     );
