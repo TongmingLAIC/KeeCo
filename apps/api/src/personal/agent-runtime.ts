@@ -2851,6 +2851,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       instructions: () => d.localBindingAuthority ?? null,
       workspaceSkills: (authorize) => workspaceSkillProvider(localBuiltins.projectFiles, authorize),
       sessionFileScope: localBuiltins.sessionFileScope,
+      localSourceRoot: localBuiltins.codingRoot,
       canSearchLocalPaths,
       sourceToolDeferral: async (run) =>
         kleinAnalysisPending(
@@ -3140,9 +3141,6 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         ...automationCreatorNativeTools(() => d.runtime.context.automationCreator ?? null),
         ...externalTools,
         ...localBuiltins.tools,
-        ...(d.runtime.context.peerFiles?.tools ?? []),
-        ...(d.runtime.context.peerSync?.tools ?? []),
-        ...(d.runtime.context.peerHandoff?.tools ?? []),
         ...localDocuments.tools,
         ...whiteboardTools(
           () => d.runtime.context.get('whiteboard'),
@@ -3169,6 +3167,13 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       ]
     });
     await d.localTools.mountOwners(d.runtime.context);
+    const localTools = d.localTools;
+    for (const service of ['peerFiles', 'peerSync', 'peerHandoff'] as const)
+      await d.runtime.context.inject([service], (ctx) => {
+        localTools.registerOwnedContributions(ctx[service].tools);
+        sessionPluginContexts.invalidate();
+        ctx.effect(() => () => sessionPluginContexts.invalidate());
+      });
     d.localTools.registerCapabilities({
       register: (definitions) => d.runtime.harness.registerCapabilityTools(definitions),
       runFor: async (input) => {

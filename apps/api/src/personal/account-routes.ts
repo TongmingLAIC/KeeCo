@@ -296,6 +296,15 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
   }
   d.product.connectors({
     repositoryOAuth: {
+      prepareConnection: (_, actor, connector) =>
+        d.prepareConnectionProvider(
+          actor,
+          connector === 'feishu-calendar'
+            ? 'feishu'
+            : connector === 'tencent-meeting-cli' || connector === 'tencent-meeting-calendar'
+              ? 'tencent-meeting'
+              : connector
+        ),
       configs: repositoryOAuthConfigs,
       hosting: {
         github: { ...repositoryDns, ...options.repositoryHosting?.github },

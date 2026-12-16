@@ -1,6 +1,6 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useRef, useState } from 'react';
-import { Button, Modal } from '@keeco/components/basic';
+import { Button, KeeCoLogo, Modal } from '@keeco/components/basic';
 import {
   ArrowDownToLine,
   ChevronRight,
@@ -136,7 +136,7 @@ export function ApplicationDownloadDialog({
         </div>
       ) : (
         <>
-          <div className="workspace-download-brand">KeeCo</div>
+          <KeeCoLogo wordmark className="workspace-download-brand" />
           <div
             className="workspace-download-list keeco-sidebar-menu-list"
             ref={(menu) => {

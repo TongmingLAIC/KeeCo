@@ -2,6 +2,7 @@ import { accountAuthority } from './helpers/account-world.js';
 import { openIdentityDirectory } from './helpers/identity-directory.js';
 import Fastify from 'fastify';
 import { agentCardPath } from '@keeco/contracts';
+import { newEntityId } from '@keeco/ids';
 import {
   createMemorySessionCore,
   InMemorySessionStore,
@@ -95,7 +96,8 @@ import {
  * every KeeCo-side service in between is the production object.
  */
 
-const SCOPE = { tenantId: 'local', workspaceId: 'default' };
+const SCOPE = { tenantId: newEntityId(), workspaceId: 'default' };
+const SCOPE_KEY = `${SCOPE.tenantId}/${SCOPE.workspaceId}`;
 const ADMIN: CatalogActor = {
   tenantId: SCOPE.tenantId,
   userId: 'admin-1',
@@ -1078,7 +1080,7 @@ describe('P25b production A2A adapter: real identity → published agent → E01
       expect(res.status).toBe(403);
       expect(res.body.error?.code).toBe(-32091);
       const intents = await h.protocolStore.listInboundIntents({
-        peerKey: `local/default/user/${h.owner.id}`,
+        peerKey: `${SCOPE_KEY}/user/${h.owner.id}`,
         limit: 10
       });
       expect(intents.filter((i) => i.messageId === 'prod-msg-after-revoke')).toHaveLength(0);
@@ -1144,7 +1146,7 @@ describe('P25b round-3 machine credentials: REAL service chain over http-api-key
       expect(binding?.ownerSubjectId).toBe(account.id);
       // The intent's peer key carries the full subject (kind included).
       const intents = await h.protocolStore.listInboundIntents({
-        peerKey: `local/default/service/${account.id}`,
+        peerKey: `${SCOPE_KEY}/service/${account.id}`,
         limit: 10
       });
       expect(intents.filter((i) => i.messageId === 'svc-msg-1')).toHaveLength(1);
@@ -1332,7 +1334,7 @@ describe('P25b round-3 machine credentials: REAL service chain over http-api-key
       expect(noGrantSubmit.status).toBe(403);
       expect(noGrantSubmit.body.error?.code).toBe(-32091);
       const residue = await h.protocolStore.listInboundIntents({
-        peerKey: `local/default/service/${account.id}`,
+        peerKey: `${SCOPE_KEY}/service/${account.id}`,
         limit: 10
       });
       expect(residue.filter((i) => i.messageId === 'svc-nogrant-1')).toHaveLength(0);
@@ -2010,8 +2012,9 @@ describe('P25b production A2A adapter: encrypted outbound peer credentials (revi
       const rejectedIntent = await h.protocolStore.getOutboundIntent({
         peerId: 'peer-cred-1',
         messageId: 'cred-out-3',
-        scopeKey: `local/default/user/${h.owner.id}`
+        scopeKey: `${SCOPE_KEY}/user/${h.owner.id}`
       });
+      expect(rejectedIntent).not.toBeNull();
       expect(JSON.stringify(rejectedIntent)).not.toContain('peer-secret');
 
       // CREDENTIAL REVOCATION: the very next send fails closed BEFORE the

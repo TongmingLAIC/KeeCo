@@ -1,6 +1,6 @@
 import { coreFilePermissions } from './core-file-permissions.js';
 import { shippedPermissionDefinitions } from '@keeco/plugins/composition';
-import type { WebPluginAdmission } from './web-plugin-admission.js';
+import type { WebPluginAdmission, WebPluginUse } from './web-plugin-admission.js';
 import { TodoError } from '@keeco/plugins/todos';
 import type { FastifyInstance } from 'fastify';
 import type { Pool, PoolClient } from 'pg';
@@ -22,7 +22,8 @@ export function webPluginPolicy(pool: Pool, plugins: WebPluginAdmission) {
     proof: ResourceAuthentication | undefined,
     domain: PolicyDomain,
     required: readonly string[],
-    user?: { id: string; tenantId: string }
+    user?: { id: string; tenantId: string },
+    session?: { binding?: WebPluginUse }
   ) => {
     if (!proof)
       throw Object.assign(new Error('application_credential_required'), {
@@ -33,7 +34,9 @@ export function webPluginPolicy(pool: Pool, plugins: WebPluginAdmission) {
       domain === 'files' ? webFileCapabilities : definitions[domain]?.map((p) => p.id);
     if (!required.every((id) => (declared as readonly string[] | undefined)?.includes(id)))
       throw Object.assign(new Error('undeclared_application_permission'), { statusCode: 403 });
-    const use = domain === 'files' ? null : await plugins.resolve(proof, domain);
+    const prepared = session && pgExecutor(pool) !== pool ? session.binding : undefined;
+    const use = domain === 'files' ? null : (prepared ?? (await plugins.resolve(proof, domain)));
+    if (session && use) session.binding = use;
     return async (db: Pool | PoolClient, lock: boolean) => {
       if (use) await plugins.check(db, use, lock);
       const identity = await readResourceIdentity(
@@ -48,16 +51,19 @@ export function webPluginPolicy(pool: Pool, plugins: WebPluginAdmission) {
         });
     };
   };
-  const forSession = (proof?: ResourceAuthentication): SessionApplicationGuard => ({
-    async withPermissions(actor, required, task) {
-      const check = await policyFor(proof, 'sessions', required, {
-        id: actor.userId,
-        tenantId: actor.tenantId
-      });
-      await check(pgExecutor(pool), false);
-      return withSessionCommitPolicy(pool, (client) => check(client, true), task);
-    }
-  });
+  const forSession = (proof?: ResourceAuthentication): SessionApplicationGuard => {
+    // Project creation must resolve the binding before entering the project transaction.
+    // Its nested Session calls still check this exact binding and actor on every commit.
+    const session = proof?.kind === 'device-resource' ? {} : undefined;
+    return {
+      async withPermissions(actor, required, task) {
+        const user = { id: actor.userId, tenantId: actor.tenantId };
+        const check = await policyFor(proof, 'sessions', required, user, session);
+        await check(pgExecutor(pool), false);
+        return withSessionCommitPolicy(pool, (client) => check(client, true), task);
+      }
+    };
+  };
   const discloseSession = async (
     proof: ResourceAuthentication | undefined,
     actor: { tenantId: string; userId: string },

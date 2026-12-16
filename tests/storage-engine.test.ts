@@ -46,11 +46,16 @@ async function sqlite(): Promise<StorageEngine> {
   return sqliteEngine(db);
 }
 
-async function postgresPool(executionScope?: string): Promise<Pool> {
+async function postgresPool(executionScope?: string, maxConnections?: number): Promise<Pool> {
   const config = await loadConfig(testDatabaseConfigPath);
   if (!config.database) throw new Error('Integration database is not configured');
   const schema = `engine_${randomBytes(8).toString('hex')}`;
-  const pool = createPool(boundedTestDatabase(config.database, schema), () => {}, executionScope);
+  const database = boundedTestDatabase(config.database, schema);
+  const pool = createPool(
+    { ...database, maxConnections: maxConnections ?? database.maxConnections },
+    () => {},
+    executionScope
+  );
   cleanup.push(async () => {
     try {
       await dropTestSchema(pool, schema);
@@ -194,6 +199,90 @@ describe('storage engine contract (sqlite)', () => {
         held: true,
         value: 'again'
       });
+    });
+
+    it.each(['acquire', 'release'] as const)(
+      'discards a session when a lock statement fails during %s',
+      async (phase) => {
+        const pool = await postgresPool(undefined, 1);
+        const engine = postgresIsolatedEngine(pool);
+        const key = `peer-grant/${randomBytes(8).toString('hex')}`;
+        const client = await pool.connect();
+        const pid = (await client.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+        const query = client.query.bind(client);
+        client.release();
+        const fail = () => query('SELECT 1 / 0');
+        const spy = vi.spyOn(client, 'query');
+        if (phase === 'acquire')
+          spy.mockImplementationOnce((...args) => query(...args)).mockImplementationOnce(fail);
+        const work = vi.fn(async () => {
+          if (phase === 'release') spy.mockImplementationOnce(fail);
+        });
+        try {
+          const outcome =
+            phase === 'acquire' ? engine.tryCoordinate(key, work) : engine.coordinate(key, work);
+          await expect(outcome).rejects.toMatchObject({ code: '22012' });
+        } finally {
+          spy.mockRestore();
+        }
+        expect(work).toHaveBeenCalledTimes(phase === 'acquire' ? 0 : 1);
+        expect((await pool.query('SELECT pg_backend_pid() AS pid')).rows[0].pid).not.toBe(pid);
+        await vi.waitFor(async () => {
+          expect(
+            (await pool.query("SELECT 1 FROM pg_locks WHERE pid=$1 AND locktype='advisory'", [pid]))
+              .rows
+          ).toEqual([]);
+        });
+        expect(await engine.tryCoordinate(key, async () => 'recovered')).toEqual({
+          held: true,
+          value: 'recovered'
+        });
+      }
+    );
+
+    it('allows standalone row guards and nested locks with two connections', async () => {
+      const engine = postgresIsolatedEngine(await postgresPool(undefined, 2));
+      await engine.query('CREATE TABLE guards (id INTEGER)');
+      await engine.query('INSERT INTO guards VALUES (1)');
+      const rows = [{ sql: 'SELECT id FROM guards', expectRows: 1 }];
+      const standalone = await engine.holdRows(rows, () => engine.query('SELECT id FROM guards'));
+      expect(standalone.rows).toEqual([{ id: 1 }]);
+      const key = randomBytes(8).toString('hex');
+      const nested = await engine.coordinate('peer-grant/' + key, () =>
+        engine.holdRows(rows, () => engine.tryCoordinate('artifact/' + key, async () => 'done'))
+      );
+      expect(nested).toEqual({ held: true, value: 'done' });
+    });
+
+    it('rolls back another holder on the same session when a lock went missing', async () => {
+      const pool = await postgresPool(undefined, 2);
+      const engine = postgresIsolatedEngine(pool);
+      await engine.query('CREATE TABLE fenced (id INTEGER)');
+      const client = await pool.connect();
+      client.release();
+      let entered!: () => void, resume!: () => void;
+      const ready = new Promise<void>((resolve) => (entered = resolve));
+      const waiting = new Promise<void>((resolve) => (resume = resolve));
+      const key = randomBytes(8).toString('hex');
+      const other = engine.coordinate('artifact/' + key, () =>
+        engine.transact(async (tx) => {
+          await tx.query('INSERT INTO fenced VALUES (1)');
+          entered();
+          await waiting;
+        })
+      );
+      await ready;
+      try {
+        await expect(
+          engine.tryCoordinate('peer-grant/' + key, async () => {
+            await client.query('SELECT pg_advisory_unlock_all()');
+          })
+        ).rejects.toMatchObject({ code: 'engine_coordination_lost' });
+      } finally {
+        resume();
+        await expect(other).rejects.toMatchObject({ code: 'engine_coordination_lost' });
+      }
+      expect((await engine.query('SELECT id FROM fenced')).rows).toEqual([]);
     });
 
     it('excludes a transaction that locks the key an isolated engine holds', async () => {
@@ -520,6 +609,24 @@ describe('storage engine contract (sqlite)', () => {
       await engine.transact((tx) => tx.guard(guard));
       release();
       await open;
+    });
+
+    it('rejects a nested snapshot across detached engines sharing one connection', async () => {
+      const pool = await postgresPool(undefined, 1);
+      const writer = postgresEngine(pool, { detached: true });
+      const reader = postgresEngine(pool, { detached: true });
+      await writer.transact(async (tx) => {
+        await tx.query('CREATE TABLE snapshot_rows (id INTEGER)');
+        await expect(
+          reader.readSnapshot!((inner) => inner.query('SELECT 1'))
+        ).rejects.toMatchObject({
+          code: 'engine_transaction_reentered'
+        });
+        await tx.query('INSERT INTO snapshot_rows VALUES (1)');
+      });
+      const result = await reader.readSnapshot!((tx) => tx.query('SELECT id FROM snapshot_rows'));
+      expect(result.rows).toEqual([{ id: 1 }]);
+      expect(pool.totalCount).toBe(1);
     });
 
     it('runs the commit checks of a pool once wherever a transaction on it commits', async () => {

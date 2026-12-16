@@ -1,4 +1,5 @@
 import { currentCapabilityId } from '@keeco/contracts';
+import { supportsFolderWriteRecovery } from '../application-permission-port.js';
 import { toolResultContext } from '@keeco/harness/runtime/tools';
 import {
   nativeAssistantBoundary,
@@ -16,6 +17,7 @@ import {
   validNativeModelEntry,
   type CallCorrelationRecord,
   type RunInputRecord,
+  type RunLedgerPort,
   type SessionOwnershipRecord
 } from '@keeco/harness';
 import type { Agent } from '@keeco/harness/runtime/agent';
@@ -158,7 +160,9 @@ export function nativeToolRecoveryPlan(
           capability === 'memory.write');
       const disk =
         resources?.diskCalls?.has(call.callId) &&
-        currentCapabilityId(capability ?? '') === 'workspace.files.write';
+        !call.intent?.resourceCommit &&
+        call.providerOrTool === capability &&
+        supportsFolderWriteRecovery(capability);
       return (
         (pg || disk || isSessionPlanWaitIntent(call.intent)) &&
         call.runId === ownership.runId &&
@@ -476,12 +480,44 @@ export function nativeToolRecoveryPlan(
   };
 }
 
+// The folder owner can upgrade an interrupted edit's apparent refusal to an
+// unknown effect. Only consume the exact refusal it settled as a known failure.
+async function settledEditRefusal(
+  ledger: RunLedgerPort,
+  call: CallCorrelationRecord,
+  result: ToolExecutionResult
+) {
+  if (
+    !ledger.listRecoverableResourceCalls ||
+    result.error?.info?.code !== 'DISPATCH_REFUSED' ||
+    call.intent?.notDispatched ||
+    call.intent?.resourceCommit ||
+    call.intent?.executionPin?.capability !== call.providerOrTool ||
+    currentCapabilityId(call.providerOrTool) !== 'workspace.files.edit'
+  )
+    return false;
+  const settled = call.receipt
+    ? call
+    : (await ledger.loadCorrelations(call.runId, [call.callId]))[0];
+  return (
+    settled?.callId === call.callId &&
+    settled.runId === call.runId &&
+    settled.attemptId === call.attemptId &&
+    settled.providerOrTool === call.providerOrTool &&
+    settled.dispatchState === 'completed' &&
+    settled.receipt?.outcome === 'failed' &&
+    settled.receipt.toolResultVersion === 'native-tool-result-v1' &&
+    digest(settled.receipt.result) === digest(result)
+  );
+}
+
 /** Consume known receipts and recover fenced resource calls through ToolRuntime.
  * Declarations without a durable intent remain explicit non-execution results. */
 export async function consumeNativeToolReceipts(
   agent: Agent,
   signal: AbortSignal,
   plan: NativeToolRecoveryPlan,
+  ledger: RunLedgerPort,
   executeCall: (
     call: CallCorrelationRecord,
     execute: () => Promise<ToolExecutionResult>
@@ -536,7 +572,7 @@ export async function consumeNativeToolReceipts(
       })
     );
     signal.throwIfAborted();
-    // Only a revalidated, identical pre-dispatch refusal can itself be the receipt.
+    // Refusals require a matching, revalidated receipt.
     if (
       result.isError &&
       (pending.kind !== 'resource-retry' && pending.kind !== 'child-wait'
@@ -547,7 +583,8 @@ export async function consumeNativeToolReceipts(
         pending.kind === 'receipt' &&
         isNativeAvailabilityRefusal(pending.call) &&
         digest(result) === digest(pending.call.receipt?.result)
-      )
+      ) &&
+      !(await settledEditRefusal(ledger, pending.call, result))
     )
       throw new Error('native_tool_receipt_consumption_blocked');
     agent.session.append(

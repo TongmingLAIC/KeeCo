@@ -16,6 +16,7 @@ const SESSION_HINT_KEY = 'tlaic.sessionHint';
 
 let hasSession = false;
 let generation = 0;
+let loginAttempt = -1;
 const peerSession =
   typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined'
     ? new BroadcastChannel('keeco-session-presence')
@@ -45,8 +46,34 @@ export function getSessionGeneration(): number {
   return generation;
 }
 
-export function beginSessionAttempt(): number {
-  return ++generation;
+export function isSessionAttemptPending(): boolean {
+  return loginAttempt === generation;
+}
+
+export async function runSessionAttempt<T>(work: (attempt: number) => Promise<T>): Promise<T> {
+  const attempt = ++generation;
+  loginAttempt = attempt;
+  let completed = false;
+  try {
+    const result = await work(attempt);
+    completed = true;
+    return result;
+  } finally {
+    // Retire reads made during the cookie change. If it failed, recheck the
+    // previous identity unless another login or logout already superseded it.
+    if (generation === attempt) {
+      generation++;
+      if (!completed) notifyListeners('expired');
+    }
+  }
+}
+
+export function requestLoginCredentials<T>(request: () => Promise<T>): Promise<T> {
+  return runSessionAttempt(async (attempt) => {
+    const result = await request();
+    if (generation !== attempt) throw new DOMException('Session changed', 'AbortError');
+    return result;
+  });
 }
 
 export function hasSessionHint(): boolean {

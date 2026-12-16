@@ -38,7 +38,7 @@ function icon(name: string): string {
 
 function shellHeader(art: StartupAssets, version: string, language: DesktopLanguage): string {
   return `<header class="windowbar"><div class="identity">
-    ${art.logo ? `<img src="data:image/svg+xml;base64,${art.logo}" alt="">` : ''}<strong>KeeCo</strong>
+    ${art.logo ? `<img src="data:image/svg+xml;base64,${art.logo}" alt="KeeCo">` : '<strong>KeeCo</strong>'}
     <span class="workspace-name">${escapeHtml(desktopText('本机工作区', language))}</span>
   </div><span class="version" aria-label="${escapeHtml(desktopText('KeeCo 版本', language))}">v${escapeHtml(version)}</span></header>`;
 }

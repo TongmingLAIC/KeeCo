@@ -95,6 +95,8 @@ export interface StorageEngine {
    * commits with that transaction, and its rejection undoes only its own writes.
    */
   transact<T>(work: (tx: StorageTransaction) => Promise<T>): Promise<T>;
+  /** Reads through tx see one committed snapshot. As with transact, only use tx inside work. */
+  readSnapshot?<T>(work: (tx: StorageTransaction) => Promise<T>): Promise<T>;
   /**
    * Runs `work` alone among the callers that name `key` on this engine's
    * database, for a read that decides a later write. It is the lock to hold
@@ -153,11 +155,13 @@ export interface StorageEngine {
    * statements `work` issues afterwards through this engine reject
    * `engine_coordination_lost`, and so does this call.
    *
+   * An optional key excludes coordinate and tryCoordinate on that key before
+   * taking the row locks. The key and rows are held on one connection.
    * Only an engine with its own connection for the hold gives it. Any other
    * rejects `engine_hold_unavailable` and never runs `work`; a store that
    * needs the hold says so and its host supplies such an engine.
    */
-  holdRows<T>(guards: readonly GuardStatement[], work: () => Promise<T>): Promise<T>;
+  holdRows<T>(guards: readonly GuardStatement[], work: () => Promise<T>, key?: string): Promise<T>;
   /**
    * Runs the result of one capability call as one transaction: the resource
    * writes the capability makes and the statements `work` issues through
@@ -373,6 +377,13 @@ export type LeaseFence = <T>(
 ) => Promise<T>;
 
 export type EngineValue = string | number | null | Uint8Array;
+
+// Date loses sub-millisecond ordering. CAST(timestamp AS TEXT) retains the stored fraction.
+export function utcTimestampCursor(instant: string, stored = instant): string {
+  const iso = new Date(instant).toISOString();
+  const fraction = stored.match(/:\d{2}(\.\d{4,6})/)?.[1];
+  return fraction ? iso.replace(/\.\d+Z$/, fraction + 'Z') : iso;
+}
 
 export interface EngineStatement {
   sql: string;
@@ -896,6 +907,7 @@ export function sqliteEngine(driver: SqliteEngineDriver): StorageEngine {
         ? committing((tx) => sqliteFailures(inside, () => tx.run(statements)))
         : sqliteFailures(guarded, () => driver.transaction(statements)),
     transact,
+    readSnapshot: transact,
     // The driver's context is how a mutation of any engine over this database finds the open result.
     resourceResult: (capability, writer, work) => {
       const context = driver.commitChecks;

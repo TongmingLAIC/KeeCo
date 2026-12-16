@@ -1,6 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
-import { App, Button, Menu } from '@keeco/components/basic';
+import { App, Button, KeeCoLogo, Menu } from '@keeco/components/basic';
 import { PanelLeft, Plus } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -87,14 +87,16 @@ export function AppSidebar({
             aria-label={interfaceCopy('返回桌面')}
             onClick={() => onNavigate?.()}
           >
-            {collapsed ? (
+            {collapsed && !branding.assets.logo_mark ? (
+              <KeeCoLogo className="app-app-sidebar-mark" draggable={false} />
+            ) : collapsed ? (
               <span className="app-app-sidebar-mark-well">
                 <img
                   className="app-app-sidebar-mark"
-                  src={resolveBrandingAsset(branding, 'logo_mark', '/keeco.png')}
+                  src={resolveBrandingAsset(branding, 'logo_mark')}
                   alt=""
                   draggable={false}
-                  data-brand-asset={branding.assets.logo_mark ? 'custom' : undefined}
+                  data-brand-asset="custom"
                 />
               </span>
             ) : (

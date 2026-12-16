@@ -191,7 +191,10 @@ type Row = Awaited<ReturnType<StandardPluginService['listInstallations']>>[numbe
 export class SessionCommandPlugins implements StandardResourceOwner {
   constructor(
     private readonly hostContext: Context,
-    private readonly permissionControlReady?: (installationId: string) => boolean
+    private readonly permissionControlReady?: (
+      installationId: string,
+      row: Awaited<ReturnType<StandardPluginService['installationContext']>>[number]
+    ) => boolean
   ) {
     hostContext.effect(() => () => this.close(), 'session command installations');
   }
@@ -386,10 +389,11 @@ export class SessionCommandPlugins implements StandardResourceOwner {
     if (this.permissionControlReady) {
       const service = this.platform();
       const bundles = await service.installationContext(actor, 'bundle-host');
-      for (const { installation, revision } of bundles) {
+      for (const row of bundles) {
+        const { installation, revision } = row;
         if (
           revision.packageKey !== permissionCommandDefinition.plugin ||
-          !this.permissionControlReady(installation.id)
+          !this.permissionControlReady(installation.id, row)
         )
           continue;
         try {
@@ -400,7 +404,7 @@ export class SessionCommandPlugins implements StandardResourceOwner {
             installation.controlVersion,
             revision.digest
           );
-          if (!this.permissionControlReady(installation.id)) continue;
+          if (!this.permissionControlReady(installation.id, row)) continue;
           result.push({
             ...permissionCommandDefinition,
             icon: 'data:image/svg+xml;base64,' + permissionCommandIcon

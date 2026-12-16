@@ -19,6 +19,7 @@ import {
 import {
   classifyAuthChallenge,
   getSessionGeneration,
+  isSessionAttemptPending,
   markSessionAbsent,
   requestAuthChallenge
 } from './session';
@@ -66,22 +67,38 @@ function confirmSessionExpiry(generation: number, probe: SessionProbe): Promise<
 // A late logout Set-Cookie would otherwise erase a newer login even if the
 // client discards the response. Serialize cookie writes across same-origin tabs.
 let cookieWrite: Promise<void> = Promise.resolve();
-function fetchWithSessionCookie(path: string, url: string, init: RequestInit): Promise<Response> {
+async function fetchWithSessionCookie(
+  path: string,
+  url: string,
+  init: RequestInit,
+  generation: number
+): Promise<Response> {
+  const management =
+    path === '/api/v1/auth/management-session' &&
+    (init.method === 'POST' || init.method === 'DELETE');
   if (
-    init.method !== 'POST' ||
-    !/^\/api\/(?:center\/)?v1\/auth\/(?:logout|login|register|active|email-otp\/verify|[^/]+\/(?:callback|complete))$/.test(
-      path
-    )
+    !management &&
+    (init.method !== 'POST' ||
+      !/^\/api\/(?:center\/)?v1\/auth\/(?:logout|login|register|active|email-otp\/verify|[^/]+\/(?:callback|complete))$/.test(
+        path
+      ))
   )
     return observedFetch(url, init);
-  const write = () =>
-    path.endsWith('/logout')
-      ? withRequestDeadline(init.signal, 15_000, (signal) =>
-          observedFetch(url, { ...init, signal })
-        )
-      : observedFetch(url, init);
+  const write = () => {
+    if (management && (generation !== getSessionGeneration() || isSessionAttemptPending()))
+      throw new DOMException('Session changed', 'AbortError');
+    return withRequestDeadline(init.signal, path.endsWith('/logout') ? 15_000 : 30_000, (signal) =>
+      observedFetch(url, { ...init, signal })
+    );
+  };
   if (typeof navigator !== 'undefined' && navigator.locks)
     return navigator.locks.request('keeco-session-cookie', write);
+  // This queue cannot order a logout response against another tab's login.
+  if (path.endsWith('/logout')) {
+    const headers = new Headers(init.headers);
+    headers.set('X-KeeCo-Logout', 'revoke-only');
+    init.headers = headers;
+  }
   const response = cookieWrite.then(write);
   cookieWrite = response.then(
     () => {},
@@ -401,7 +418,7 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
   try {
     res = recoverRead
       ? await fetchReadWithRecovery(requestURL, init)
-      : await fetchWithSessionCookie(path, requestURL, init);
+      : await fetchWithSessionCookie(path, requestURL, init, generation);
     if (
       requiresLocalSession(res) &&
       generation === getSessionGeneration() &&
@@ -419,8 +436,9 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
       if (recovered.ok) res = await observedFetch(requestURL, init);
       else if (recovered.status >= 500) res = recovered.clone();
     }
-  } catch {
+  } catch (error) {
     init.signal?.throwIfAborted();
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
     throw markOutageError(
       new ApiError(0, interfaceCopy('网络请求失败，请检查后端服务是否可用'), undefined)
     );
@@ -459,7 +477,12 @@ async function observeUnauthorized(
 ): Promise<void> {
   if (res.status !== 401 || options.tolerate401 || options.unauthenticated) return;
   const parsed = await parseBody(res.clone());
-  if (isMissingTenantContext(parsed) || generation !== getSessionGeneration()) return;
+  if (
+    isMissingTenantContext(parsed) ||
+    generation !== getSessionGeneration() ||
+    isSessionAttemptPending()
+  )
+    return;
   if (probe) {
     if (!(await confirmSessionExpiry(generation, probe)) || generation !== getSessionGeneration())
       return;

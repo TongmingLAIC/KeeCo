@@ -179,6 +179,7 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
           pool,
           service: standardPlugins,
           host: nativeBundleOwner,
+          sharedReady: d.sharedBundleReady,
           bundles: [...nativeBundles, ...accountBundles].filter(
             (bundle) => bundle.supply.packageKey !== '@keeco/plugins/model-routing'
           ),

@@ -521,7 +521,9 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
   const logout = async (request: FastifyRequest, reply: FastifyReply) => {
     const token = readToken(request);
     if (token) await options.accounts?.logout(token);
-    clearSessionCookie(reply);
+    // An unordered logout response could delete another tab's newer session cookie.
+    if (request.headers['x-keeco-logout'] !== 'revoke-only' || (token && !options.accounts))
+      clearSessionCookie(reply);
     return {};
   };
   app.post('/api/v1/auth/logout', logout);

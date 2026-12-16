@@ -26,6 +26,7 @@ import {
   type PublicLoginConfig,
   type PublicSocialProvider
 } from '@keeco/shared/api/index';
+import { requestLoginCredentials } from '@keeco/shared/api/session';
 import { languageOptions, type LanguageCode } from '@keeco/shared/i18n';
 import { auroraTokens, defaultCustomThemeColor, type ResolvedThemeMode } from '@keeco/shared/theme';
 import {
@@ -213,7 +214,9 @@ export function LoginPage({
   };
 
   const completeEmailOtpLogin = async (email: string, code: string) => {
-    const result = await authApi.verifyEmailOTP({ email, code, rememberMe: remember });
+    const result = await requestLoginCredentials(() =>
+      authApi.verifyEmailOTP({ email, code, rememberMe: remember })
+    );
     const candidates = loginActivationCandidates(result);
     if (!candidates) {
       throw new Error('login returned no activation candidate');

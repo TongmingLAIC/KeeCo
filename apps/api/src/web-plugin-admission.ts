@@ -27,6 +27,7 @@ export class WebPluginAdmission {
       service: StandardPluginService;
       host: HostBundleOwner;
       bundles: readonly HostBundle[];
+      sharedReady?(packageKey: string, digest: string): boolean;
       ownerContext(accountId: string): Promise<{ tenantId: string; userId: string } | null>;
     }
   ) {}
@@ -111,18 +112,25 @@ export class WebPluginAdmission {
           throw new PluginUnavailableError();
         throw error;
       });
+    const use = { actor, accountId, binding };
+    // A different live replica can own the acquisition. Its exact receipt must still be current.
     if (!this.options.host.ready(binding.installationId, binding.resourceId))
-      throw new PluginUnavailableError();
-    return { actor, accountId, binding };
+      await this.check(this.options.pool, use, false);
+    return use;
   }
 
   /** Run inside the original business transaction. The tenant lock is the same
    * lock used by StandardPluginStore, so stop/trust changes cannot pass a write.
    * No service calls here: their independent mutation transaction would deadlock. */
   async check(db: Pool | PoolClient, use: WebPluginUse, lock: boolean): Promise<void> {
+    const { binding } = use;
     if (
       !(await pgAccountPluginComponentIsCurrent(db, use, lock)) ||
-      !this.options.host.ready(use.binding.installationId, use.binding.resourceId)
+      (!this.options.host.ready(binding.installationId, binding.resourceId) &&
+        !(
+          binding.componentId === 'host' &&
+          this.options.sharedReady?.(binding.packageKey, binding.packageDigest)
+        ))
     )
       throw new PluginUnavailableError();
   }

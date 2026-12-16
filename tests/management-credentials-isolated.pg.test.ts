@@ -1,7 +1,6 @@
 import type { InjectOptions } from 'fastify';
 import { beforeAll, afterAll, describe, it, expect } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { GatewayKeyService, SqlGatewayApiKeyStore } from '@keeco/model-gateway';
 import { postgresEngine } from '@keeco/storage';
 import { DeviceTrustStore } from '@keeco/identity';
 import { randomBytes } from 'node:crypto';
@@ -208,14 +207,42 @@ describe('cloud use and management credentials (isolated TEST)', () => {
       (await world.app.inject({ url: '/api/self/v1/models?view=execution', headers: { cookie } }))
         .json()
         .data.map((m: { id: string }) => m.id);
-    const keys = new GatewayKeyService(
-      new SqlGatewayApiKeyStore(postgresEngine(world.pool, { detached: true }))
-    );
-    const { token } = await keys.create({
-      tenantId,
-      userId: memberId,
-      name: 'Team directory',
-      scopes: { models: ['batch:chat-b'] }
+    const withTeam = async <T>(work: () => Promise<T>) => {
+      await world.pool.query('INSERT INTO team_members(team_id,user_id) VALUES($1,$2)', [
+        teamId,
+        memberId
+      ]);
+      try {
+        return await work();
+      } finally {
+        await world.pool.query('DELETE FROM team_members WHERE team_id=$1 AND user_id=$2', [
+          teamId,
+          memberId
+        ]);
+      }
+    };
+    const keyPath = '/api/self/v1/gateway/api-keys';
+    const createKey = () =>
+      world.app.inject({
+        method: 'POST',
+        url: keyPath,
+        headers: { cookie },
+        payload: { name: 'Team directory', modelScope: [imported], expiresAt: null }
+      });
+    const denied = await createKey();
+    expect(denied.statusCode).toBe(403);
+    expect(denied.json().error.code).toBe('gateway_scope_denied');
+    const token = await withTeam(async () => {
+      const key = await createKey();
+      expect(key.statusCode, key.body).toBe(201);
+      expect(key.json()).toMatchObject({ recoverable: true, modelScope: [imported] });
+      const copied = await world.app.inject({
+        method: 'POST',
+        url: keyPath + '/copy?id=' + key.json().id,
+        headers: { cookie }
+      });
+      expect(copied.statusCode).toBe(200);
+      return copied.json().token;
     });
     const listed = async () => {
       const response = await world.app.inject({
@@ -227,11 +254,7 @@ describe('cloud use and management credentials (isolated TEST)', () => {
     };
     expect(await listed()).toEqual([]);
     expect(await visibleIds()).not.toContain(imported);
-    await world.pool.query('INSERT INTO team_members(team_id,user_id) VALUES($1,$2)', [
-      teamId,
-      memberId
-    ]);
-    try {
+    await withTeam(async () => {
       expect(await visibleIds()).toEqual(expect.arrayContaining([imported, prior.json().data.id]));
       expect(await listed()).toEqual(['batch:chat-b']);
       const other = await createProvider('batch-other');
@@ -286,9 +309,7 @@ describe('cloud use and management credentials (isolated TEST)', () => {
       });
       expect(granted.statusCode, granted.body).toBe(201);
       expect(await visibleIds()).toContain(manualId);
-    } finally {
-      await world.pool.query('DELETE FROM team_members WHERE team_id=$1', [teamId]);
-    }
+    });
     expect(await listed()).toEqual([]);
   });
 

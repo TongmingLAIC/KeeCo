@@ -42,7 +42,7 @@ import {
   type ReactNode
 } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { ChevronDown, ChevronRight, MessageSquare, PanelLeft, Plus, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, PanelLeft, Plus, X } from 'lucide-react';
 import {
   MobileShellActionBar,
   MobileShellProvider,
@@ -100,9 +100,8 @@ const HISTORY_WIDTH_MAX = 520;
 const HISTORY_WIDTH_MAIN_RESERVE = 480;
 const HISTORY_WIDTH_FLOOR_UNIFIED = 260;
 const HISTORY_WIDTH_FLOOR_SESSION = 280;
-/** Share of the viewport used until the reader drags the column. */
 const HISTORY_WIDTH_RATIO = 0.22;
-const HISTORY_WIDTH_PREFERRED_CAP = 440;
+const HISTORY_WIDTH_PREFERRED_CAP = 315;
 
 function storedHistoryWidth() {
   try {
@@ -114,12 +113,6 @@ function storedHistoryWidth() {
   } catch {
     return null;
   }
-}
-
-function preferredHistoryWidth(floor: number, viewportWidth: number) {
-  const span = Number.isFinite(viewportWidth) ? Math.max(0, viewportWidth) : 0;
-  const ratioWidth = Math.min(HISTORY_WIDTH_PREFERRED_CAP, Math.round(span * HISTORY_WIDTH_RATIO));
-  return Math.min(HISTORY_WIDTH_MAX, Math.max(HISTORY_WIDTH_MIN, floor, ratioWidth));
 }
 
 interface SessionLayoutProps {
@@ -197,34 +190,48 @@ function SessionLayoutHost({
   const historyPanelId = useId();
   const historyVisible = (mobile || historyAvailable) && historyOpen;
   const [sidebarPending, setSidebarPending] = useState(false);
-  const defaultHistoryWidth = navigation
-    ? HISTORY_WIDTH_FLOOR_UNIFIED
-    : HISTORY_WIDTH_FLOOR_SESSION;
   const historyPanel = useRef<HTMLElement>(null);
   const historyDrag = useRef<{ x: number; width: number } | null>(null);
-  const historyWidthCustom = useRef(storedHistoryWidth() != null);
-  const [historyWidth, setHistoryWidth] = useState(
-    () =>
-      storedHistoryWidth() ??
-      preferredHistoryWidth(
-        defaultHistoryWidth,
-        typeof window === 'undefined' ? 0 : window.innerWidth
-      )
+  const [customHistoryWidth, setCustomHistoryWidth] = useState(storedHistoryWidth);
+  const [availableWidth, setAvailableWidth] = useState(() =>
+    typeof window === 'undefined' ? 0 : window.innerWidth
   );
   const [historyResizing, setHistoryResizing] = useState(false);
-  const maxHistoryWidth = useCallback(() => {
-    const hostWidth = historyPanel.current?.parentElement?.getBoundingClientRect().width ?? 0;
-    if (hostWidth < HISTORY_WIDTH_MIN + HISTORY_WIDTH_MAIN_RESERVE) return HISTORY_WIDTH_MAX;
-    return Math.min(
-      HISTORY_WIDTH_MAX,
-      Math.max(HISTORY_WIDTH_MIN, hostWidth - HISTORY_WIDTH_MAIN_RESERVE)
-    );
-  }, []);
+  useLayoutEffect(() => {
+    const host = historyPanel.current?.parentElement;
+    if (mobile || !host) return;
+    const rail = host.querySelector<HTMLElement>(':scope > .workspace-rail');
+    const measure = () => {
+      const width = host.clientWidth || window.innerWidth;
+      setAvailableWidth(width - (rail?.offsetWidth ?? 0));
+    };
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(host);
+    if (rail) observer?.observe(rail);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [mobile, tablet]);
+  const maxHistoryWidth = Math.min(
+    HISTORY_WIDTH_MAX,
+    Math.max(HISTORY_WIDTH_MIN, availableWidth - HISTORY_WIDTH_MAIN_RESERVE)
+  );
+  const defaultHistoryWidth = Math.min(
+    HISTORY_WIDTH_PREFERRED_CAP,
+    Math.max(
+      navigation ? HISTORY_WIDTH_FLOOR_UNIFIED : HISTORY_WIDTH_FLOOR_SESSION,
+      Math.round(availableWidth * HISTORY_WIDTH_RATIO)
+    )
+  );
+  // A smaller window can constrain the column without replacing the reader's preference.
+  const historyWidth = Math.min(maxHistoryWidth, customHistoryWidth ?? defaultHistoryWidth);
   const applyHistoryWidth = useCallback(
     (value: number) => {
-      historyWidthCustom.current = true;
-      const next = Math.round(Math.min(maxHistoryWidth(), Math.max(HISTORY_WIDTH_MIN, value)));
-      setHistoryWidth(next);
+      const next = Math.round(Math.min(maxHistoryWidth, Math.max(HISTORY_WIDTH_MIN, value)));
+      setCustomHistoryWidth(next);
       try {
         localStorage.setItem(HISTORY_WIDTH_KEY, String(next));
       } catch {
@@ -234,24 +241,13 @@ function SessionLayoutHost({
     [maxHistoryWidth]
   );
   const resetHistoryWidth = useCallback(() => {
-    historyWidthCustom.current = false;
+    setCustomHistoryWidth(null);
     try {
       localStorage.removeItem(HISTORY_WIDTH_KEY);
     } catch {
-      // The column still returns to the viewport proportion for this visit.
+      // The automatic width still applies for this visit.
     }
-    setHistoryWidth(preferredHistoryWidth(defaultHistoryWidth, window.innerWidth));
-  }, [defaultHistoryWidth]);
-  useEffect(() => {
-    if (mobile) return;
-    const apply = () => {
-      if (historyWidthCustom.current) return;
-      setHistoryWidth(preferredHistoryWidth(defaultHistoryWidth, window.innerWidth));
-    };
-    apply();
-    window.addEventListener('resize', apply);
-    return () => window.removeEventListener('resize', apply);
-  }, [defaultHistoryWidth, mobile]);
+  }, []);
   const home = Boolean(navigation) && isDesktopHome(location);
   const mobileHome = mobile && home;
   const navigationSearch = mobileHome
@@ -596,17 +592,13 @@ function SessionLayoutHost({
               if (mobile) closeHistory();
             }}
           >
-            {!recent &&
-              taskName === undefined &&
-              (!mobile && !entry.scheduledTask && !entry.externalAgent ? (
-                <MessageSquare size={15} aria-hidden />
-              ) : (
-                <NativeAgentBadge
-                  iconOnly
-                  fallback={entry.scheduledTask ? 'automation' : 'keeco'}
-                  source={entry.externalAgent}
-                />
-              ))}
+            {!recent && taskName === undefined && (
+              <NativeAgentBadge
+                iconOnly
+                fallback={entry.scheduledTask ? 'automation' : 'keeco'}
+                source={entry.externalAgent}
+              />
+            )}
             <SessionHistoryLabel
               session={entry}
               projectName={recent ? undefined : projectNames(entry.projectId)}
@@ -939,7 +931,7 @@ function SessionLayoutHost({
                     active={historyResizing}
                     aria-label={interfaceCopy('调整会话列表宽度')}
                     aria-valuemin={HISTORY_WIDTH_MIN}
-                    aria-valuemax={HISTORY_WIDTH_MAX}
+                    aria-valuemax={maxHistoryWidth}
                     aria-valuenow={historyWidth}
                     title={interfaceCopy('拖动调整宽度；双击恢复默认比例')}
                     onDoubleClick={resetHistoryWidth}
@@ -953,7 +945,7 @@ function SessionLayoutHost({
                             : event.key === 'Home'
                               ? HISTORY_WIDTH_MIN
                               : event.key === 'End'
-                                ? maxHistoryWidth()
+                                ? maxHistoryWidth
                                 : undefined;
                       if (next === undefined) return;
                       event.preventDefault();

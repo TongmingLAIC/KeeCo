@@ -356,7 +356,7 @@ export default function ModelDetailPage({
       webSearchEnabled: record.webSearchEnabled ?? true,
       inferencePricing: record.inferencePricing ?? {},
       maxOutputTokens: record.maxOutputTokens,
-      contextLength: record.contextLength ? formatTokenWindow(record.contextLength) : '',
+      contextLength: record.contextLength ?? '',
       modelSource: record.modelSource ?? 'unknown',
       ...catalogPriceFormValues(record)
     });
@@ -417,7 +417,7 @@ export default function ModelDetailPage({
         if (catalogForm.getFieldValue('maxOutputTokens') == null && exactMatch.maxOutputTokens)
           catalogForm.setFieldValue('maxOutputTokens', exactMatch.maxOutputTokens);
         if (!catalogForm.getFieldValue('contextLength') && exactMatch.contextLength) {
-          catalogForm.setFieldValue('contextLength', formatTokenWindow(exactMatch.contextLength));
+          catalogForm.setFieldValue('contextLength', exactMatch.contextLength);
         }
         message.success(`已在上游模型列表中找到 ${upstreamModelID}`);
         return;
@@ -1610,7 +1610,7 @@ function buildCatalogUpdatePayload(
       values.protocolCapabilities ?? model.protocolCapabilities
     ),
     ...(sections.includes('channel') ? { maxOutputTokens: values.maxOutputTokens ?? null } : {}),
-    contextLength: parseTokenWindow(values.contextLength) ?? 0,
+    contextLength: parseTokenWindow(values.contextLength) || undefined,
     modelSource: values.modelSource ?? 'unknown',
     status: model.status
   };

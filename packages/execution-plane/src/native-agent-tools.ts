@@ -1,4 +1,5 @@
 import { permissionSource } from '@keeco/plugin-permissions';
+import { localDefinitionSession, localFileDefinition } from '@keeco/plugins/workspace-files';
 import {
   registerDiscoveryFilter,
   registerSessionInitialTools,
@@ -7,6 +8,7 @@ import {
 } from './harness/tool-visibility.js';
 import {
   isBoundResourceRead,
+  supportsFolderWriteRecovery,
   supportsPeerProjectFileCall,
   workspaceProjectPermission
 } from './application-permission-port.js';
@@ -34,7 +36,10 @@ import type { GenuiService } from '@keeco/plugins/interactions';
 
 export interface NativeSessionCapabilities {
   planRuntime?: NonNullable<import('@keeco/plugins/sessions').SessionRuntimeHost['planRuntime']>;
-  beforeCodingFinish?(run: RunRecord): Promise<void>;
+  beforeCodingFinish?(
+    run: RunRecord,
+    checks: import('@keeco/plugins/sessions').SessionFinishChecks
+  ): Promise<void>;
   goalCompletionPreflight?: ReturnType<
     typeof import('./goal-completion-preflight.js').createGoalCompletionPreflight
   >;
@@ -86,14 +91,19 @@ import type { SkillsAdmin } from '@keeco/plugins/skills';
 import type { AgentMemoryContexts, AgentMemorySource } from '@keeco/plugins/memory';
 import type { MemoryCommands } from '@keeco/plugins/memory';
 
-const projectSourceTools = [
+const initialProjectSourceTools = [
   'workspace.files.list',
   'workspace.files.glob',
   'workspace.files.search',
   'workspace.files.read'
 ];
+const projectSourceTools = [...initialProjectSourceTools, localFileDefinition.id];
 
 export interface NativeAgentToolOptions {
+  localSourceRoot?(
+    actor: { tenantId: string; userId: string },
+    sessionId: string
+  ): Promise<string | null>;
   canSearchLocalPaths?: ((run: RunRecord) => Promise<boolean>) | undefined;
   sourceToolDeferral?(run: RunRecord): Promise<string | undefined>;
   sessionFileScope?(
@@ -243,8 +253,8 @@ export class NativeAgentTools implements ExecutionTarget {
         runtime: {
           store,
           catalog: this,
-          beforeFinish: async (run) => {
-            await this.sessionOwners?.()?.beforeCodingFinish?.(run);
+          beforeFinish: async (run, checks) => {
+            await this.sessionOwners?.()?.beforeCodingFinish?.(run, checks);
           },
           goalCompletionPreflight: async (run, report, signal) => {
             const validate = this.sessionOwners?.()?.goalCompletionPreflight;
@@ -508,8 +518,22 @@ export class NativeAgentTools implements ExecutionTarget {
       !(await this.options.canSearchLocalPaths?.(run).catch(() => false))
     )
       visible.delete('local.paths.search');
-    if (!this.permissions || principal?.subject.kind !== 'user') return visible;
     const session = run.input.sessionContext;
+    if (
+      visible.has(localFileDefinition.id) &&
+      (!this.permissions ||
+        principal?.subject.kind !== 'user' ||
+        !session ||
+        !localDefinitionSession(run) ||
+        !(await this.options
+          .localSourceRoot?.(
+            { tenantId: principal.tenantId, userId: principal.subject.id },
+            session.sessionId
+          )
+          .catch(() => null)))
+    )
+      visible.delete(localFileDefinition.id);
+    if (!this.permissions || principal?.subject.kind !== 'user') return visible;
     const peer = Boolean(principal.peerAccess);
     const workspaceScopes = new Map<
       NonNullable<ReturnType<typeof workspaceProjectPermission>>,
@@ -721,7 +745,9 @@ export class NativeAgentTools implements ExecutionTarget {
                 Boolean(principal.peerAccess)
               ).catch(() => null);
               if (scope === 'workspace')
-                return (await this.options.sourceToolDeferral?.(run)) ? [] : projectSourceTools;
+                return (await this.options.sourceToolDeferral?.(run))
+                  ? []
+                  : initialProjectSourceTools;
               return scope === 'desktop' &&
                 principal.localOwnerAuthentication &&
                 !principal.peerAccess
@@ -879,8 +905,7 @@ export class NativeAgentTools implements ExecutionTarget {
       current.executionKind === 'harness' &&
       (id.startsWith('computer.') ||
         isBoundResourceRead(id) ||
-        id === 'workspace.files.write' ||
-        id === 'project.files.write' ||
+        supportsFolderWriteRecovery(id) ||
         id === 'memory.write');
     const checkResourceDispatch = async () => {
       const invalid = isBoundResourceRead(id)

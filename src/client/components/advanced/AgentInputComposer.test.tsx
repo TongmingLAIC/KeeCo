@@ -44,6 +44,7 @@ function ComposerHarness({
   onCommandSelect,
   extensionActions,
   actionLayout,
+  folderMentions,
   pluginControl,
   usageMeter
 }: {
@@ -52,7 +53,10 @@ function ComposerHarness({
   commands?: readonly AgentInputComposerCommand[];
   onCommandSelect?: (command: AgentInputComposerCommand) => void;
   extensionActions?: readonly AgentInputComposerExtensionAction[];
-} & Pick<AgentInputComposerProps, 'actionLayout' | 'pluginControl' | 'usageMeter'>) {
+} & Pick<
+  AgentInputComposerProps,
+  'actionLayout' | 'folderMentions' | 'pluginControl' | 'usageMeter'
+>) {
   const [value, setValue] = useState('');
   const [permission, setPermission] = useState<AgentInputComposerPermissionMode>('on_demand');
   const [collaborationMode, setCollaborationMode] =
@@ -72,6 +76,7 @@ function ComposerHarness({
         onCommandSelect={onCommandSelect}
         extensionActions={extensionActions}
         actionLayout={actionLayout}
+        folderMentions={folderMentions}
         pluginControl={pluginControl}
         usageMeter={usageMeter}
         agents={[{ id: 'agent-1', name: '财务助手', description: '审核报销材料' }]}
@@ -1407,6 +1412,67 @@ describe('AgentInputComposer', () => {
     fireEvent.pointerDown(document.body);
     expect(screen.queryByRole('listbox', { name: '选择智能体' })).toBeNull();
     expect((input as HTMLTextAreaElement).value).toBe('');
+  });
+
+  it('finds linked folders by name or path in @ and inserts the chosen full path', () => {
+    const onSubmit = vi.fn();
+    render(
+      <ComposerHarness
+        folderMentions={['/work/KeeCo', '/archive/My Notes', 'C:\\work\\My Notes']}
+        onSubmit={onSubmit}
+      />
+    );
+    const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: '@' } });
+    const list = screen.getByRole('listbox', { name: '引用上下文' });
+    expect(within(list).getAllByRole('option')[0].textContent).toContain('/work/KeeCo');
+    expect(within(list).getByRole('option', { name: /财务助手/ })).toBeTruthy();
+    fireEvent.change(input, { target: { value: '查看 @my notes' } });
+    const matches = within(list).getAllByRole('option');
+    expect(matches).toHaveLength(2);
+    expect(list.textContent).not.toContain('没有匹配');
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(matches[0]);
+    fireEvent.keyDown(matches[0], { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(matches[1]);
+    expect(within(matches[1]).getByText('My Notes')).toBeTruthy();
+    fireEvent.click(matches[1]);
+    expect(input.value).toBe('查看 `C:\\work\\My Notes` ');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    fireEvent.change(input, { target: { value: '比较 @/archive/my' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(input.value).toBe('比较 `/archive/My Notes` ');
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('chooses a folder before a matching plugin or agent without selecting either', () => {
+    const select = vi.fn();
+    const onValueChange = vi.fn();
+    render(
+      <AgentInputComposer
+        value="@docs"
+        onValueChange={onValueChange}
+        onSubmit={vi.fn()}
+        folderMentions={['/work/docs']}
+        agents={[{ id: 'agent', name: 'docs' }]}
+        onSelectedParticipantsChange={select}
+        pluginControl={{
+          count: 0,
+          onOpen: vi.fn(),
+          palette: {
+            plugins: [{ id: 'plugin', name: 'docs', description: 'plugin', onSelect: select }],
+            operations: [],
+            loading: false,
+            onBrowse: vi.fn(),
+            onRetry: vi.fn()
+          }
+        }}
+      />
+    );
+    expect(screen.getAllByRole('option')).toHaveLength(3);
+    fireEvent.keyDown(screen.getByRole('textbox', { name: '消息输入' }), { key: 'Enter' });
+    expect(onValueChange).toHaveBeenCalledWith('`/work/docs` ');
+    expect(select).not.toHaveBeenCalled();
   });
 
   it('opens the file picker immediately from the plus attachment item', () => {

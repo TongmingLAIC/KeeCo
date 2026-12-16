@@ -87,7 +87,7 @@ export function WorkspaceMobileNav({
     >
       <header className="mobile-menu-heading">
         <Link to={home} onClick={guardLink} aria-label={interfaceCopy('返回首页')}>
-          {tablet ? <MobileWordmark /> : 'KeeCo'}
+          <MobileWordmark />
         </Link>
         {tablet ? (
           tabletSidebar && (

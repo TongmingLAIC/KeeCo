@@ -19,7 +19,8 @@ import {
   SocketHostControlTransport
 } from '../../apps/api/dist/host-key-provider.js';
 
-export async function openOwnerDefaultInference() {
+export async function openOwnerDefaultInference({ outputLimit = 4096 } = {}) {
+  assert(Number.isSafeInteger(outputLimit) && outputLimit > 0 && outputLimit <= 8192);
   const { personal } = await loadConfig(configPath([]));
   assert(personal?.dataRoot, '当前开发宿主尚未配置个人数据目录。');
   const layout = desktopLayout(personal.dataRoot, process.platform, tmpdir());
@@ -94,7 +95,7 @@ export async function openOwnerDefaultInference() {
       modelId: selected.route.upstreamModelId,
       protocol: selected.route.protocol,
       contextLength: selected.model.contextLength,
-      maxOutputTokens: Math.min(selected.model.maxOutputTokens ?? 4096, 4096),
+      maxOutputTokens: Math.min(selected.model.maxOutputTokens ?? outputLimit, outputLimit),
       async request(body, signal) {
         assert.equal(body.model, selected.route.upstreamModelId);
         assert(++calls <= 32, 'Acceptance request limit');

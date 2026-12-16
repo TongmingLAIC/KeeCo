@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { performMobileDeviceAction } from '@keeco/shared/api/mobileDevice';
 import { Button, CopyButton, ListItemButton } from '@keeco/components/basic';
+import { KeeCoLogo } from '@keeco/components/basic/KeeCoLogo';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { BottomSheet } from '@keeco/components/mobile/BottomSheet';
 import { useMobilePageChrome } from '@keeco/components/mobile/MobileShell';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
-import logo from '@keeco/shared/assets/mobile/settings/logo.svg';
-import footer from '@keeco/shared/assets/mobile/settings/footer.svg';
 import { MobileSettingsRow } from './MobileSettingsRow';
 import { MobileAppUpdate, useMobileAppUpdate } from './MobileAppUpdate';
 import './MobileAboutSettings.css';
@@ -88,8 +87,7 @@ export function MobileAboutSettings({
     >
       {chrome}
       <header>
-        <img src={logo} width="39" alt="" />
-        <strong>KeeCo</strong>
+        <KeeCoLogo wordmark />
         <span>{current}</span>
       </header>
       <div className="mobile-setting-rows">
@@ -143,7 +141,7 @@ export function MobileAboutSettings({
         </ListItemButton>
       </div>
       <footer>
-        <img src={footer} alt="" /> KeeCo
+        <KeeCoLogo wordmark alt="" />
       </footer>
       <BottomSheet
         className="keeco-sheet-actions mobile-help-sheet"

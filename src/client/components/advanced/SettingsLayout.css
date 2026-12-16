@@ -102,11 +102,13 @@
 .settings-layout-panel-inner {
   display: flex;
   flex-direction: column;
-  width: min(100%, var(--keeco-width-reading));
-  margin-inline: auto;
+  width: 100%;
   min-height: 100%;
   padding: 0 var(--keeco-workspace-inset) var(--keeco-page-padding);
   box-sizing: border-box;
+}
+.settings-layout:not([data-mobile-level]) .settings-layout-panel-inner {
+  padding-inline: var(--keeco-main-gutter);
 }
 .settings-layout-heading {
   display: flex;
@@ -121,14 +123,6 @@
   padding-block: var(--keeco-space-5);
   margin-bottom: var(--keeco-space-6);
   border-bottom: 1px solid var(--keeco-color-split);
-}
-.settings-layout:not([data-mobile-level])[data-section='general'] .settings-layout-panel-inner {
-  width: min(100%, calc(var(--keeco-width-reading) + 2 * var(--keeco-workspace-inset)));
-}
-.settings-layout:not([data-mobile-level])[data-section='general'] .settings-layout-heading {
-  padding-block: var(--keeco-space-2) var(--keeco-space-3);
-  margin: 0;
-  border: 0;
 }
 .settings-layout .keeco-page-header h1 {
   margin: 0;
@@ -190,6 +184,12 @@
   box-shadow: none;
 }
 .settings-layout-content :is(.settings-detail, .voice-input-settings) {
+  max-width: none;
+}
+.settings-layout-content
+  .capability-settings
+  :is(.plugin-settings-record, .plugin-detail-document) {
+  width: 100%;
   max-width: none;
 }
 .settings-layout-content .resource-explorer.settings-resource-explorer {
@@ -271,10 +271,6 @@
   overflow: hidden;
 }
 .settings-layout-workspace .settings-layout-panel-inner {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  margin-inline: 0;
   height: 100%;
 }
 .settings-layout-workspace .settings-layout-content {

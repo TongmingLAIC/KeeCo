@@ -62,7 +62,7 @@ describe('apiRequest', () => {
     expect(fetchMock.mock.calls[0][0]).toBe('/api/center/v1/me');
   });
 
-  it('waits for the logout cookie to clear before sending a new login', async () => {
+  it('queues login after revocation without clearing a shared cookie when Web Locks are unavailable', async () => {
     const pending = pendingResponse();
     fetchMock.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(new Response('{}'));
     const logout = authApi.logout();
@@ -72,10 +72,45 @@ describe('apiRequest', () => {
     pending.resolve(new Response('{}'));
     await Promise.all([logout, login]);
     expect(beforeLogout).toEqual(['/api/center/v1/auth/logout']);
+    expect(new Headers(fetchMock.mock.calls[0][1].headers).get('X-KeeCo-Logout')).toBe(
+      'revoke-only'
+    );
+    expect(new Headers(fetchMock.mock.calls[1][1].headers).has('X-KeeCo-Logout')).toBe(false);
     expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
       '/api/center/v1/auth/logout',
       '/api/v1/auth/login'
     ]);
+  });
+
+  it.each(['DELETE', 'POST'] as const)(
+    'orders management issuance after an earlier %s cookie response',
+    async (method) => {
+      const endpoint = '/api/v1/auth/management-session';
+      const pending = pendingResponse();
+      fetchMock.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(new Response('{}'));
+      const first = apiResponse(endpoint, { method });
+      const second = apiResponse(endpoint, { method: 'POST', body: { tenantId: 'next' } });
+      await new Promise((done) => setTimeout(done, 0));
+      const before = fetchMock.mock.calls.length;
+      pending.resolve(new Response('{}'));
+      await Promise.all([first, second]);
+      expect(before).toBe(1);
+      expect(fetchMock.mock.calls.map(([, init]) => init.method)).toEqual([method, 'POST']);
+    }
+  );
+
+  it('drops queued management issuance on an account change', async () => {
+    const endpoint = '/api/v1/auth/management-session';
+    const pending = pendingResponse();
+    fetchMock.mockReturnValueOnce(pending.promise);
+    const leaving = apiResponse(endpoint, { method: 'DELETE' });
+    const entering = apiResponse(endpoint, { method: 'POST', body: { tenantId: 'other' } });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    markSessionPresent();
+    pending.resolve(new Response('{}'));
+    await leaving;
+    await expect(entering).rejects.toMatchObject({ name: 'AbortError' });
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 
   it('releases a stalled logout and uses the same browser lock for credential changes', async () => {
@@ -90,6 +125,7 @@ describe('apiRequest', () => {
       await vi.advanceTimersByTimeAsync(15_000);
       await failed;
       expect(fetchMock.mock.calls[0][1].signal.aborted).toBe(true);
+      expect(new Headers(fetchMock.mock.calls[0][1].headers).has('X-KeeCo-Logout')).toBe(false);
       await authApi.feishuCallback({ authCode: 'test' });
       expect(request.mock.calls.map(([key]) => key)).toEqual([
         'keeco-session-cookie',

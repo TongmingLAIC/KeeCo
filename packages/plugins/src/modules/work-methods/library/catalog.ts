@@ -140,6 +140,108 @@ const definitions: readonly Definition[] = [
     }
   },
   {
+    id: 'coding.requirements',
+    version: '1',
+    examples: ['明确软件需求的边界'],
+    zh: {
+      name: '用实例澄清软件需求',
+      scenes: ['梳理软件需求', '明确功能边界'],
+      steps:
+        '从用户实际操作举一个例子，明确输入、期望结果和必须保留的行为。若有两种解释，找一个能让结果不同的边界输入，先查现有约定，只追问仍影响实现的分歧。'
+    },
+    en: {
+      name: 'Specification by example',
+      scenes: ['clarify software requirements', 'define feature scope'],
+      steps:
+        'Use a real user action to specify the input, expected result and behavior to preserve. If two readings differ, try a boundary input that separates them. Check existing contracts before asking about an unresolved choice.'
+    }
+  },
+  {
+    id: 'coding.responsibilities',
+    version: '1',
+    examples: ['划分模块职责'],
+    zh: {
+      name: '模块职责划分',
+      scenes: ['划分模块职责', '设计接口契约'],
+      steps:
+        '沿一次调用追到原始数据，分清谁接收输入、谁执行规则、谁展示结果。把规则放在掌握必要信息且能覆盖相关入口的位置。调整共享接口前检查依赖旧行为的调用方。'
+    },
+    en: {
+      name: 'Separation of concerns',
+      scenes: ['assign module responsibilities', 'design an API contract'],
+      steps:
+        'Trace one call to its source data. Separate input handling, business rules and presentation. Put the rule where the necessary facts and affected paths meet. Check existing callers before changing a shared contract.'
+    }
+  },
+  {
+    id: 'coding.vertical-slice',
+    version: '1',
+    examples: ['在代码库中新增功能'],
+    zh: {
+      name: '纵向切片开发',
+      scenes: ['实现新功能', '从零开发应用'],
+      steps:
+        '先打通一个用户能直接使用的场景，从入口经过处理到可见结果。已有项目沿用相近功能的路径，空项目先提供可运行入口。再补齐其余需求和错误处理，出现实际差异时再抽象。'
+    },
+    en: {
+      name: 'Vertical slice development',
+      scenes: ['implement a feature', 'build an app from scratch'],
+      steps:
+        'Connect one usable path from entry through processing to a visible result. Follow a similar feature or provide a runnable entry point in a new project. Finish the remaining cases and error handling. Abstract only when real variations warrant it.'
+    }
+  },
+  {
+    id: 'coding.tradeoffs',
+    version: '1',
+    examples: ['比较软件实现方案'],
+    zh: {
+      name: '软件方案权衡',
+      scenes: ['架构选型', '比较实现方案'],
+      steps:
+        '用同一组真实约束比较可行方案。找出最可能推翻首选方案的合法输入、旧调用或运行条件。都满足要求时，优先复用现有能力，选择改动集中、容易撤回的实现。'
+    },
+    en: {
+      name: 'Software design trade-offs',
+      scenes: ['compare implementations', 'choose an architecture'],
+      steps:
+        'Compare alternatives against the same constraints. Look for a valid input, existing caller or operating condition that would rule out the leading option. When both fit, prefer reuse and a focused, reversible change.'
+    }
+  },
+  {
+    id: 'coding.debugging',
+    version: '1',
+    examples: ['定位代码缺陷'],
+    zh: {
+      name: '假设驱动调试',
+      scenes: ['排查代码错误', '修复程序缺陷'],
+      steps:
+        '沿出错的输入追到实际值首次偏离预期的位置。原因不明时，选一次能区分不同解释的观察。根据结果排除错误假设，修复共同原因，再用原触发条件检查。'
+    },
+    en: {
+      name: 'Hypothesis-driven debugging',
+      scenes: ['fix a bug', 'debug a failing test'],
+      steps:
+        'Trace a failing input to the first unexpected value. If the cause is unclear, choose an observation that distinguishes plausible causes. Drop contradicted hypotheses, fix the underlying cause and retry the original case.'
+    }
+  },
+  {
+    id: 'coding.refactoring',
+    version: '1',
+    examples: ['重构已有代码'],
+    zh: {
+      name: '渐进式重构',
+      scenes: ['重构代码', '迁移旧接口'],
+      steps:
+        '先确认调用方依赖的行为和已保存的数据格式。分开结构调整与行为改变，按依赖顺序逐步迁移。每步保持入口可用，确认旧契约已无使用者或有兼容路径后再移除。'
+    },
+    en: {
+      name: 'Incremental refactoring',
+      scenes: ['refactor code', 'migrate a legacy API'],
+      steps:
+        'Identify behavior callers depend on and formats already stored. Separate structural edits from behavior changes. Migrate in dependency order, keeping each step usable. Retire old contracts only after migration or with a compatibility path.'
+    }
+  },
+  {
     id: 'office.word-review',
     examples: ['核实原稿里的结论'],
     version: '1',

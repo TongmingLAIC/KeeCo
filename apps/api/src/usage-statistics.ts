@@ -43,7 +43,7 @@ function parseRange(
 ): {
   range: Range;
   interval: string;
-  billingPeriod?: unknown;
+  billingPeriod: ReturnType<typeof billingPeriod> & { cycleDay: number };
 } {
   const query = request.query as Record<string, string | undefined>;
   const currentBillingPeriod = { cycleDay, ...billingPeriod(new Date(), cycleDay) };
@@ -145,7 +145,11 @@ export function registerUsageStatisticsRoutes(
           } else if (query.accountId) filter.accountId = query.accountId;
           else if (query.userId) filter.userId = query.userId;
           if (query.teamId) filter.teamId = query.teamId;
-          const data = await view.read(filter, wanted, interval, platform);
+          const member =
+            scope === 'self' && cycleDay !== null
+              ? { tenantId: actor.tenantId, userId: actor.id, period: billingPeriod.key }
+              : undefined;
+          const data = await view.read(filter, wanted, interval, platform, member);
           const response: Record<string, unknown> = {
             scope,
             ...(filter.tenantId !== null ? { tenantId: filter.tenantId } : {}),
@@ -230,12 +234,7 @@ export function registerUsageStatisticsRoutes(
                 ? 'degraded'
                 : 'healthy'
           };
-          if (scope === 'self' && billingPeriod && cycleDay !== null)
-            response.memberQuota = await view.memberQuota(
-              actor.tenantId,
-              actor.id,
-              (billingPeriod as { key: string }).key
-            );
+          if (member) response.memberQuota = data.memberQuota;
           return reply.send(response);
         },
         platform ? null : actor.tenantId

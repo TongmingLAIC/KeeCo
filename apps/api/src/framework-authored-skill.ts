@@ -83,7 +83,7 @@ export async function builtinSkillSource(
   services: {
     skills: SkillService;
     artifacts: SkillArtifactAccess;
-    ensure(bundle: 'documents' | 'meeting'): Promise<void>;
+    ensure?(bundle: 'documents' | 'meeting'): Promise<void>;
   },
   owner: LocalActor,
   release: StandardRevision,
@@ -101,16 +101,22 @@ export async function builtinSkillSource(
     release.digest !== expected.supply.digest
   )
     throw new IntegrationFailure('技能版本不可用。', 404);
-  await services.ensure(bundle);
-  const skill = await services.skills.getSkill(owner.tenantId, { key });
+  await services.ensure?.(bundle);
+  const skill = await services.skills.getSkill(owner.tenantId, { key }).catch((error) => {
+    if (error instanceof SkillError && error.code === 'skill_not_found') return null;
+    throw error;
+  });
   if (
+    !skill ||
     skill.createdBy !== (office ? OFFICE_SKILL_ACTOR : MEETING_SKILL_ACTOR) ||
     skill.status !== 'active' ||
     !skill.latestRevisionId ||
     skill.latestRevisionStatus !== 'ready' ||
     skill.latestRevisionRevoked
-  )
+  ) {
+    if (!services.ensure) return { name: definition.slug, revisionId: null, files: null };
     throw new IntegrationFailure('技能版本不可用。', 404);
+  }
   const revisionId = skill.latestRevisionId;
   const slug = definition.slug;
   return {

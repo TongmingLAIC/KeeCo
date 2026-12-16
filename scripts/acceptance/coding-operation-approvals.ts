@@ -1,6 +1,7 @@
 export type CodingApprovalScope = {
   mutablePaths: readonly string[];
   testCommand: readonly string[];
+  allowNodeVersion?: boolean;
 };
 
 export function codingDocumentApprovalAllowed(
@@ -52,9 +53,14 @@ export function codingApprovalAllowed(
   if (capability === 'project.process.run') {
     const command = JSON.stringify(args.command);
     return (
-      keysWithin(['command', 'cwd', 'timeoutMs']) &&
+      keysWithin(['command', 'cwd', 'timeoutMs', 'verifyBehavior']) &&
+      (args.verifyBehavior === undefined ||
+        (typeof args.verifyBehavior === 'string' &&
+          command === JSON.stringify(scope.testCommand))) &&
       (args.cwd === undefined || args.cwd === '') &&
-      (command === JSON.stringify(scope.testCommand) || command === '["git","diff"]')
+      (command === JSON.stringify(scope.testCommand) ||
+        command === '["git","diff"]' ||
+        (scope.allowNodeVersion === true && command === '["node","--version"]'))
     );
   }
   if (capability === 'workspace.files.edit' || capability === 'workspace.files.write') {

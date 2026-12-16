@@ -273,6 +273,7 @@ export async function composeHostServices(d: IdentityScope) {
     d.product.connections({
       connections: d.runtime.context.connections,
       principalOf: keecoPrincipalOf,
+      prepareConnection: (_, actor, provider) => d.prepareConnectionProvider(actor, provider),
       legacyList: async (scope) => {
         const rows = await connections.listServices(scope.tenantId, scope.userId);
         return rows as unknown as Record<string, unknown>[];
@@ -323,10 +324,17 @@ export async function composeHostServices(d: IdentityScope) {
             ? () => options.hostKey!.chooseProjectDirectory!()
             : undefined,
           () => d.localSkills?.service,
-          (bundle, tenantId) =>
-            bundle === 'documents'
-              ? d.runtime.context.officeSkills.ensure(tenantId)
-              : d.runtime.context.meetingSkills.ensure(tenantId)
+          async (bundle, actor, packageId) => {
+            const authority = bundle === 'documents' ? d.documentsPlugin : d.meetingPlugin;
+            const binding = await authority.resolve(actor, undefined, 'installed');
+            if (!binding || binding.packageId !== packageId)
+              throw new IntegrationFailure('请先启用对应版本的插件。', 409);
+            const catalog = d.runtime.context.get(
+              bundle === 'documents' ? 'officeSkills' : 'meetingSkills'
+            );
+            if (!catalog) throw new IntegrationFailure('技能服务暂不可用。', 503);
+            await authority.withCommit(actor, binding, () => catalog.ensure(actor.tenantId));
+          }
         );
   await frameworkSkills?.initialize();
   registerFrameworkSkillRoutes(app, frameworkSkills);

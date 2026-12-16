@@ -510,6 +510,12 @@ export async function composeBoot(d: Entry) {
   const agendaPlugin = localHostPlugin('@keeco/plugins/agenda');
   const calendarPlugin = localHostPlugin('@keeco/plugins/calendar');
   const feishuPlugin = localHostPlugin('@keeco/plugins/feishu');
+  const connectionPlugins = new Map([
+    ['feishu', feishuPlugin],
+    ['github', localHostPlugin('@keeco/plugins/github')],
+    ['gitee', localHostPlugin('@keeco/plugins/gitee')],
+    ['tencent-meeting', localHostPlugin('@keeco/plugins/tencent-meeting')]
+  ]);
   const sessionsPlugin = localHostPlugin('@keeco/plugins/sessions');
   const projectsPlugin = localHostPlugin('@keeco/plugins/projects');
   const domainPlugins: Partial<Record<string, LocalPluginAuthority>> = {
@@ -854,6 +860,19 @@ export async function composeBoot(d: Entry) {
     agendaPlugin,
     calendarPlugin,
     feishuPlugin,
+    async prepareConnectionProvider(
+      scope: { tenantId: string; userId: string },
+      providerId: string
+    ) {
+      const plugin = connectionPlugins.get(providerId);
+      if (!plugin || options.hostProfile === 'mobile' || !pluginPlatform) return;
+      const binding = await plugin.resolve({
+        tenantId: scope.tenantId,
+        subjectKind: 'user',
+        subjectId: scope.userId
+      });
+      if (!binding) throw new PluginUnavailableError();
+    },
     sessionsPlugin,
     projectsPlugin,
     get localPluginModelClient() {

@@ -216,7 +216,7 @@ it('keeps the notice template’s fixed line spacing in points alongside its fon
   ] as const) {
     const format = blocks.find((b) => b.style === style)?.format;
     expect(format).toMatchObject({ fontSizePt, lineSpacingRule: 'exact', lineSpacingPt });
-    expect(format).not.toHaveProperty('lineSpacingPercent');
+    expect(format?.['lineSpacingPercent']).toBe((lineSpacingPt / fontSizePt) * 100);
   }
   expect(JSON.stringify(blocks)).not.toContain('_lineSpacingTwips');
 });

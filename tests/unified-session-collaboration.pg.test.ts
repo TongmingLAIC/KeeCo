@@ -27,6 +27,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import type { Pool } from 'pg';
 import { createPool, migrate } from '@keeco/storage';
+import { migrateSessionColumns } from './helpers/retired-execution/historical-schema.js';
 import { AgentRunService, ExecutionBindingAuthority, InMemoryRunStore } from '@keeco/agent-runtime';
 import {
   PgCollaborationStore,
@@ -116,6 +117,7 @@ async function freshSchema(prefix: string): Promise<Pool> {
   });
   // Replay the historical contract before migration 0203 archives its tables and aliases.
   await migrate(pool, resolve('migrations'), schema, { throughVersion: '0202' });
+  await migrateSessionColumns(pool, 'delegation');
   return pool;
 }
 

@@ -801,7 +801,7 @@ class DesktopHost {
     if (!this.startupAssets.recoveryStyles) {
       const resources = join(app.getAppPath(), 'resources');
       const [logo, controls, recoveryStyles] = await Promise.all([
-        readFile(join(this.clientAssets, 'logo-mark.svg'), 'base64').catch(() => ''),
+        readFile(join(this.clientAssets, 'logo.svg'), 'base64').catch(() => ''),
         readFile(join(resources, 'startup-controls.svg'), 'utf8').catch(() => ''),
         readFile(join(resources, 'startup-recovery.css'), 'utf8').catch(() => '')
       ]);

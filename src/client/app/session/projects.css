@@ -461,13 +461,6 @@
   white-space: normal;
   text-align: left;
 }
-.sess-granted-folders {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--keeco-space-1) var(--keeco-space-3);
-  min-width: 0;
-}
 .sess-project-git-summary {
   overflow: hidden;
   text-overflow: ellipsis;

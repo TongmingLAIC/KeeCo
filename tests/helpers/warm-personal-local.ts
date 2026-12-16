@@ -18,7 +18,7 @@
  */
 
 import { createHash, randomBytes } from 'node:crypto';
-import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { TEMPLATE_PREFIX, sourceFingerprint, templateRoot } from './warm-template-location.js';
@@ -109,15 +109,20 @@ async function ensureTemplate(name: string): Promise<WarmHostKey> {
     pending = (async () => {
       await ensureImmutableDirectory(location.root, async (staging) => {
         await buildTemplate(name, staging);
-        // Templates of other source states can never be opened again.
+        // A running suite may still be copying a different source revision.
         const cache = resolve(location.root, '..');
-        for (const entry of await readdir(cache))
+        const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+        for (const entry of await readdir(cache)) {
           if (
-            entry.startsWith(TEMPLATE_PREFIX) &&
-            !entry.includes('.building-') &&
-            !entry.endsWith(`-${sourceFingerprint()}`)
+            !entry.startsWith(TEMPLATE_PREFIX) ||
+            entry.includes('.building-') ||
+            entry.endsWith(`-${sourceFingerprint()}`)
           )
-            await rm(join(cache, entry), { recursive: true, force: true });
+            continue;
+          const path = join(cache, entry);
+          const info = await stat(path).catch(() => null);
+          if (info && info.mtimeMs < cutoff) await rm(path, { recursive: true, force: true });
+        }
       });
       // Read the published winner's key, which may belong to another process.
       return readTemplateKey(location.keyFile);

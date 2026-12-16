@@ -205,6 +205,7 @@ type StandardInstallInput = {
 export class StandardPluginService {
   readonly durability: StandardPluginStore['standardDurability'];
   private readonly now: () => Date;
+  private readonly builtinUploads = new Map<string, Promise<void>>();
   private standardTransitionCursor: { tenantId: string; installationId: string } | null = null;
   constructor(
     private readonly store: StandardPluginStore,
@@ -213,6 +214,21 @@ export class StandardPluginService {
     this.durability = store.standardDurability;
     this.now = options.now ?? (() => new Date());
   }
+  // Builtins acquired together share the same upload quota. Never hold a database
+  // connection while waiting for a different bundle's uploads.
+  private async queueBuiltinUploads(actor: StandardActor, work: () => Promise<void>) {
+    const key = JSON.stringify([actor.tenantId, actor.subjectId]);
+    const previous = this.builtinUploads.get(key) ?? Promise.resolve();
+    const next = previous.then(work);
+    const done = next.catch(() => {});
+    this.builtinUploads.set(key, done);
+    try {
+      await next;
+    } finally {
+      if (this.builtinUploads.get(key) === done) this.builtinUploads.delete(key);
+    }
+  }
+
   private async authorize(
     actor: StandardActor,
     action: StandardAction,
@@ -455,18 +471,25 @@ export class StandardPluginService {
           });
           return asset;
         };
-        const batchSize = acquisition?.channel === 'builtin' ? 3 : 1;
-        for (let offset = 0; offset < supply.files.length; offset += batchSize) {
-          const files = supply.files.slice(offset, offset + batchSize);
-          const writes = await Promise.allSettled(files.map(upload));
-          for (const [index, write] of writes.entries()) {
-            if (write.status === 'fulfilled') assets.push(write.value);
-            // The other uploads have released their slots. A tight quota can still import serially.
-            else if (files.length > 1 && write.reason instanceof ArtifactUploadCapacityError)
-              assets.push(await upload(files[index]!));
-            else throw write.reason;
+        const uploadFiles = async (batchSize: number) => {
+          for (let offset = 0; offset < supply.files.length; offset += batchSize) {
+            const files = supply.files.slice(offset, offset + batchSize);
+            const writes = await Promise.allSettled(files.map(upload));
+            for (const [index, write] of writes.entries()) {
+              if (write.status === 'fulfilled') assets.push(write.value);
+              // The other uploads have released their slots. A tight quota can still import serially.
+              else if (files.length > 1 && write.reason instanceof ArtifactUploadCapacityError)
+                assets.push(await upload(files[index]!));
+              else throw write.reason;
+            }
           }
-        }
+        };
+        if (acquisition?.channel === 'builtin') {
+          await this.queueBuiltinUploads(actor, async () => {
+            await this.authorize(actor, 'import', { packageKey: supply.packageKey });
+            await uploadFiles(3);
+          });
+        } else await uploadFiles(1);
       }
       await this.checkAssets(actor, assets);
       await this.authorize(actor, 'import', { packageKey: supply.packageKey });

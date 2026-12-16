@@ -2,7 +2,6 @@
   --console-header-height: calc(
     var(--keeco-space-12) + var(--keeco-space-6) + var(--keeco-space-1)
   );
-  --console-gutter: calc(var(--keeco-page-padding) + var(--keeco-space-3));
   --console-nav-inset: calc(var(--keeco-space-3) + var(--keeco-space-1) / 2);
   --console-edge: var(--keeco-color-border);
   --console-row-height: calc(2 * var(--keeco-space-12) + var(--keeco-space-1) * 0.75);
@@ -14,7 +13,7 @@
   container: enterprise / inline-size;
 }
 .console-frame[data-surface] .console-global-header {
-  padding-inline: 0 var(--console-gutter);
+  padding-inline: 0 var(--keeco-main-gutter);
   border-color: var(--console-edge);
   gap: var(--keeco-space-4);
 }
@@ -26,19 +25,6 @@
   box-sizing: border-box;
   justify-content: space-between;
   gap: var(--keeco-space-2);
-}
-.console-brand .enterprise-brand-mark {
-  width: auto;
-  height: auto;
-}
-.console-frame[data-surface] .console-brand strong {
-  font-size: var(--keeco-font-display);
-  font-family: Inter, system-ui, sans-serif;
-  font-weight: var(--keeco-weight-strong);
-  letter-spacing: -0.046em;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .console-frame[data-surface] .console-surface-name {
   min-height: calc(var(--keeco-space-6) + var(--keeco-space-1) / 2);
@@ -341,8 +327,7 @@
   width: var(--keeco-touch-target);
 }
 .console-frame[data-surface] .admin-pro-layout-content {
-  padding: calc(var(--keeco-space-6) + var(--keeco-space-1)) var(--console-gutter)
-    var(--keeco-space-12);
+  padding-block-start: calc(var(--keeco-space-6) + var(--keeco-space-1));
 }
 .console-frame[data-surface] :is(.keeco-panel, .keeco-metric-card) {
   border-color: var(--console-edge);
@@ -441,7 +426,7 @@
 }
 @container admin-content (max-width: 800px) {
   .console-frame[data-surface] .admin-pro-layout-content {
-    padding: var(--keeco-space-4);
+    padding-block: var(--keeco-space-4);
   }
   .console-frame[data-surface] .keeco-metric-grid {
     gap: var(--keeco-space-3);
@@ -1036,11 +1021,6 @@ body:has(.enterprise-modal-open .enterprise-foreground) .keeco-overlay-drawer {
       calc(4 * var(--keeco-space-12) + var(--keeco-space-6)),
       16.667vw,
       calc(5 * var(--keeco-space-12))
-    );
-    --console-gutter: clamp(
-      var(--keeco-space-5),
-      calc(5vw - var(--keeco-space-12) + var(--keeco-space-1)),
-      calc(var(--keeco-page-padding) + var(--keeco-space-3))
     );
   }
 }

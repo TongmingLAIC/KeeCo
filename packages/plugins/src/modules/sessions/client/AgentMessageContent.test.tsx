@@ -170,7 +170,10 @@ describe('AgentMessageContent', () => {
         ? { ...document, attachmentId: 'current-version', name: 'deck.pptx' }
         : document
     );
-    vi.mocked(downloadOfficeAttachment).mockRejectedValueOnce(new Error('文件下载失败，请重试。'));
+    vi.mocked(downloadOfficeAttachment)
+      .mockReset()
+      .mockRejectedValueOnce(new Error('文件下载失败，请重试。'))
+      .mockResolvedValueOnce(undefined);
     render(
       <OfficePreviewProvider>
         <AgentMessageContent
@@ -184,14 +187,26 @@ describe('AgentMessageContent', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开 deck.pptx' }));
     await screen.findByRole('img', { name: '第 1 页：幻灯片' });
     const preview = screen.getByRole('region', { name: '文档预览：deck.pptx' });
-    const link = within(preview).getByRole('button', { name: '下载 deck.pptx' });
-    fireEvent.click(link);
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('文件下载失败'));
+    const link = within(preview).getByRole<HTMLButtonElement>('button', { name: '下载 deck.pptx' });
+    async function confirmDownload(previousAttempts: number) {
+      await waitFor(() => {
+        expect(link.disabled).toBe(false);
+        expect(link.classList.contains('ant-btn-loading')).toBe(false);
+      });
+      fireEvent.click(link);
+      const dialog = await screen.findByRole('dialog', { name: '导出文档' });
+      expect(downloadOfficeAttachment).toHaveBeenCalledTimes(previousAttempts);
+      fireEvent.click(within(dialog).getByRole('button', { name: /下\s*载/ }));
+    }
+    await confirmDownload(0);
+    expect((await within(preview).findByRole('alert')).textContent).toContain('文件下载失败');
     expect(downloadOfficeAttachment).toHaveBeenCalledWith('current-version', 'deck.pptx');
-    vi.mocked(downloadOfficeAttachment).mockResolvedValueOnce(undefined);
-    fireEvent.click(link);
-    await waitFor(() => expect(link.classList.contains('ant-btn-loading')).toBe(false));
-    expect(screen.queryByRole('alert')).toBeNull();
+    await confirmDownload(1);
+    await waitFor(() => {
+      expect(downloadOfficeAttachment).toHaveBeenCalledTimes(2);
+      expect(link.classList.contains('ant-btn-loading')).toBe(false);
+      expect(within(preview).queryByRole('alert')).toBeNull();
+    });
   });
 
   it('never authenticates external URLs disguised as attachment downloads', () => {

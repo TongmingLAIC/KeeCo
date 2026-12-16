@@ -1,6 +1,6 @@
 import type { Pool } from 'pg';
 import { AccountParticipationService } from '@keeco/identity';
-import type { StorageEngine } from '@keeco/storage';
+import type { StorageEngine, StorageTransaction } from '@keeco/storage';
 import {
   usageLabelKey,
   type UsageLabels,
@@ -10,7 +10,12 @@ import {
 
 /** A member's own budget view for a billing period. */
 export interface MemberBudget {
-  userView(tenantId: string, userId: string, month?: string): Promise<unknown>;
+  userViewInTransaction(
+    tx: StorageTransaction,
+    tenantId: string,
+    userId: string,
+    month?: string
+  ): Promise<unknown>;
 }
 
 /** The catalog lookups usage labels need; either host's model catalog store has them. */
@@ -66,7 +71,8 @@ export function webUsageStatisticsHost(
       const accountId = await new AccountParticipationService(pool).accountOfUser(userId);
       return accountId ? { accountId } : null;
     },
-    memberQuota: (tenantId, userId, period) => budget.userView(tenantId, userId, period),
+    memberQuota: (tx, { tenantId, userId, period }) =>
+      budget.userViewInTransaction(tx, tenantId, userId, period),
     async traces(tenantId, requests) {
       const traces = new Map<string, UsageTraceDetail>();
       if (!requests.length) return traces;
@@ -118,7 +124,8 @@ export function localUsageStatisticsHost(
       ).rows[0];
       return membership ? { accountId: String(membership['account_id']) } : null;
     },
-    memberQuota: (tenantId, userId, period) => budget.userView(tenantId, userId, period),
+    memberQuota: (tx, { tenantId, userId, period }) =>
+      budget.userViewInTransaction(tx, tenantId, userId, period),
     async traces(tenantId, requests) {
       const traces = new Map<string, UsageTraceDetail>();
       if (!requests.length) return traces;

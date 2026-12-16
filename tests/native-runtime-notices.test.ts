@@ -62,6 +62,42 @@ const input = (calls: CallCorrelationRecord[]) => ({
 const history = (messages: Message[]) => ({ messages, events: [] });
 
 describe('native runtime reminders', () => {
+  it('tracks distinct confirmed saves across a revised plan without counting failed or unrelated writes', () => {
+    const plan = {
+      steps: [{ text: 'Connect the caller', status: 'in_progress', editPaths: ['a.ts', 'b.ts'] }]
+    };
+    const saved = (id: string, path: string) =>
+      ({
+        ...tool(id, { file: { path, version: 2 }, replacements: 1 }),
+        providerOrTool: 'workspace.files.edit',
+        intent: { arguments: { path }, schemaDigest: 'test', sideEffect: 'external-unknown' }
+      }) as CallCorrelationRecord;
+    const calls = [
+      model('plan', 'agent.plan', 0, plan),
+      tool('plan', plan),
+      model('a', 'workspace.files.edit', 2),
+      saved('a', 'a.ts'),
+      saved('a2', 'a.ts'),
+      { ...saved('b', 'b.ts'), runId: 'another' },
+      { ...saved('bad', 'b.ts'), receipt: { outcome: 'failed' as const } },
+      { ...saved('wrong', 'b.ts'), intent: saved('a', 'a.ts').intent! }
+    ];
+    const reminders = () =>
+      runtimeReminders(input(calls), history([]))
+        .map((r) => r.text)
+        .join('\n');
+    expect(reminders()).toContain('1/2. Unconfirmed paths (data): ["b.ts"]');
+    const revised = { steps: [{ ...plan.steps[0], editPaths: ['a.ts', 'c.ts'] }] };
+    calls.push(
+      model('revised', 'agent.plan', 4, revised),
+      tool('revised', revised),
+      model('c', 'workspace.files.edit', 6),
+      saved('c', 'c.ts')
+    );
+    expect(reminders()).toContain('2/2. Check affected callers');
+    expect(reminders()).not.toContain('b.ts');
+  });
+
   it('retains a visible plan receipt, appends one review and restores missing plan data', () => {
     const plan = { steps: [{ text: 'Read the requirements', status: 'in_progress' }] };
     const calls = [model('p', 'agent.plan', 0, plan), tool('p', plan)];

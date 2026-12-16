@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
+import { generateMasterKey } from '@keeco/secrets';
 import {
   EnterpriseCodeService,
   hashPassword,
@@ -20,7 +21,9 @@ const email = 'person@example.test';
 const password = 'personal-password-456';
 const managedPassword = 'managed-password-123';
 async function world() {
-  const { pool, app, config, store, accounts } = await accountWorld(cleanup, 'personal_enroll');
+  const { pool, app, config, store, accounts } = await accountWorld(cleanup, 'personal_enroll', {
+    secrets: { masterKey: generateMasterKey() }
+  });
   // A historical directory member and session are independent of registration.
   // Their matching email and valid member password cannot prove account ownership.
   const member = newEntityId();
@@ -137,14 +140,10 @@ describePg('personal account and enterprise participation', { timeout: 60_000 },
     expect((await contexts()).json().contexts).toContainEqual(
       expect.objectContaining({ id: memberId, state: 'suspended' })
     );
-    expect(
-      (
-        await app.inject({
-          url: '/api/v1/models/available',
-          headers: { cookie, 'x-keeco-context': memberId }
-        })
-      ).statusCode
-    ).toBe(403);
+    const url = '/api/v1/models/available';
+    expect((await app.inject({ url, headers: { cookie } })).statusCode).toBe(200);
+    const denied = await app.inject({ url, headers: { cookie, 'x-keeco-context': memberId } });
+    expect(denied.statusCode, denied.body).toBe(403);
     expect(
       (
         await app.inject({

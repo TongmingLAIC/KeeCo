@@ -315,7 +315,11 @@ it.each([false, true])(
 );
 
 it('keeps the current message on screen during three successive wheel-triggered prepends', async () => {
-  const page = await browser.newPage({ viewport: { width: 1120, height: 680 }, locale: 'zh-CN' });
+  const page = await browser.newPage({
+    viewport: { width: 1120, height: 680 },
+    deviceScaleFactor: 1,
+    locale: 'zh-CN'
+  });
   try {
     const session = await openHistory(page);
     const timeline = page.locator('.sess-scroll');
@@ -333,9 +337,18 @@ it('keeps the current message on screen during three successive wheel-triggered 
       })
       .toBe(true);
     await page.locator('.sess-history-edge [role="status"]').waitFor({ state: 'hidden' });
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
     await timeline.hover();
     const offsets: number[] = [];
     for (let pageIndex = 0; pageIndex < 3; pageIndex++) {
+      if (pageIndex > 0) {
+        // Reverse direction between gestures so momentum cannot merge two requests.
+        const previous = await position();
+        await page.mouse.wheel(0, 70);
+        await expect.poll(async () => (await position()).top).toBeGreaterThan(previous.top);
+      }
       const gate = session.holdOlder();
       try {
         const before = await position();
@@ -344,10 +357,13 @@ it('keeps the current message on screen during three successive wheel-triggered 
         await page.mouse.wheel(0, -70);
         await expect.poll(async () => (await position()).top).toBeLessThan(before.height * 0.7);
         const anchor = await timeline.evaluate((element) => {
-          const top = element.getBoundingClientRect().top;
+          const { top, bottom } = element.getBoundingClientRect();
           const visible = Array.from(
             element.querySelectorAll<HTMLElement>('.sess-round [data-item-id]')
-          ).find((node) => node.getBoundingClientRect().bottom > top);
+          ).find((node) => {
+            const rect = node.getBoundingClientRect();
+            return rect.height > 0 && rect.bottom > top && rect.top < bottom;
+          });
           return visible
             ? { id: visible.dataset.itemId!, offset: visible.getBoundingClientRect().top - top }
             : null;

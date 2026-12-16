@@ -1,17 +1,28 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor
+} from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { authApi } from '../api/endpoints';
+import { apiResponse } from '../api/client';
 import { ApiError } from '../api/errors';
 import { setClientApp } from '../api/clientApp';
 import {
   clearSessionHint,
   getSessionFlag,
+  getSessionGeneration,
   markSessionAbsent,
   markSessionPresent
 } from '../api/session';
 import { queryKeys } from '../hooks/queryKeys';
+import { createReadCache } from '../hooks/querySupport';
 import { AuthProvider } from '@keeco/components/advanced/auth/AuthProvider';
 import { useAuth } from './useCurrentUser';
 
@@ -63,8 +74,24 @@ function authUserResponse() {
   };
 }
 
+async function activeSession() {
+  const client = new QueryClient({ queryCache: createReadCache() });
+  const me = vi.spyOn(authApi, 'meCenter').mockResolvedValue(authUserResponse());
+  const { result } = renderHook(useAuth, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>
+        <AuthProvider>{children}</AuthProvider>
+      </QueryClientProvider>
+    )
+  });
+  await waitFor(() => expect(result.current.status).toBe('authenticated'));
+  return { client, me, result };
+}
+
 beforeEach(() => {
   setClientApp('app');
+  // A real jsdom socket can close after activation and probe the new cookie.
+  vi.stubGlobal('WebSocket', undefined);
   vi.spyOn(authApi, 'getAuthMode').mockResolvedValue({ mode: 'managed' });
 });
 
@@ -78,6 +105,73 @@ afterEach(() => {
 });
 
 describe('AuthProvider', () => {
+  it('keeps a password login alive while the previous device session is being rejected', async () => {
+    const { client, me, result } = await activeSession();
+    const fetch = vi
+      .fn()
+      .mockImplementation(() => Promise.resolve(new Response('', { status: 401 })));
+    vi.stubGlobal('fetch', fetch);
+    let finish!: () => void;
+    vi.spyOn(authApi, 'login').mockReturnValue(
+      new Promise((resolve) => {
+        finish = () => resolve({ activeSurface: 'app' });
+      })
+    );
+    vi.spyOn(authApi, 'activate').mockResolvedValue({ activeSurface: 'app' });
+    const login = result.current.login('next@example.com', 'test');
+    expect((await apiResponse('/api/v1/account/devices')).status).toBe(401);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(getSessionFlag()).toBe(true);
+    finish();
+    await expect(login).resolves.toMatchObject({ activeSurface: 'app' });
+    me.mockResolvedValue({ ...authUserResponse(), id: 'user-2', email: 'next@example.com' });
+    await act(async () => {
+      await result.current.activateLogin('app', 'tenant-1');
+    });
+    await waitFor(() => expect(result.current.user?.email).toBe('next@example.com'));
+    client.clear();
+  });
+
+  it.each([true, false])(
+    'rechecks the previous session after a rejected login (valid: %s)',
+    async (valid) => {
+      const { client, me, result } = await activeSession();
+      vi.spyOn(authApi, 'login').mockRejectedValue(new ApiError(401, 'invalid credentials'));
+      if (!valid) me.mockRejectedValue(new ApiError(401, 'expired'));
+      await act(async () => {
+        await expect(result.current.login('next@example.com', 'wrong')).rejects.toMatchObject({
+          status: 401
+        });
+      });
+      await waitFor(() => expect(me).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(getSessionFlag()).toBe(valid));
+      expect(result.current.status).toBe(valid ? 'authenticated' : 'unauthenticated');
+      client.clear();
+    }
+  );
+
+  it.each(['refresh', 'background'])(
+    'retires old reads and private data after an unannounced account switch by %s',
+    async (mode) => {
+      const { client, me, result } = await activeSession();
+      const generation = getSessionGeneration();
+      client.setQueryData(['private'], 'old data');
+      me.mockResolvedValue({
+        ...authUserResponse(),
+        accountId: 'new-account',
+        email: 'other@example.com'
+      });
+      await act(async () => {
+        if (mode === 'refresh') await result.current.refreshUser();
+        else await client.invalidateQueries({ queryKey: queryKeys.auth.me });
+      });
+      await waitFor(() => expect(result.current.user?.email).toBe('other@example.com'));
+      expect(client.getQueryData(['private'])).toBeUndefined();
+      expect(getSessionGeneration()).toBeGreaterThan(generation);
+      client.clear();
+    }
+  );
+
   it('replaces an active identity and clears account data on sibling activation', async () => {
     const first = authUserResponse();
     const second = { ...first, id: 'user-2', email: 'second@example.com' };
@@ -118,7 +212,7 @@ describe('AuthProvider', () => {
 
   it('keeps the active identity when a bootstrap prerequisite returns 401', async () => {
     vi.spyOn(authApi, 'meCenter').mockResolvedValue(authUserResponse());
-    const client = new QueryClient();
+    const client = new QueryClient({ queryCache: createReadCache() });
     render(
       <QueryClientProvider client={client}>
         <AuthProvider>
@@ -132,8 +226,60 @@ describe('AuthProvider', () => {
       await client.refetchQueries({ queryKey: queryKeys.auth.me });
     });
     await waitFor(() => expect(client.getQueryState(queryKeys.auth.me)?.status).toBe('error'));
+    expect(client.getQueryData(queryKeys.auth.me)).toEqual(authUserResponse());
     expect(getSessionFlag()).toBe(true);
     expect(screen.getByText('authenticated:admin@example.com')).toBeTruthy();
+    client.clear();
+  });
+
+  it.each([
+    new ApiError(401, 'missing scope', { code: 'tenant_context_required' }),
+    new ApiError(408, 'timeout'),
+    new ApiError(429, 'busy')
+  ])('retains a signed-in identity on a nonterminal /me failure ($status)', async (error) => {
+    const { client, me, result } = await activeSession();
+    me.mockRejectedValue(error);
+    await act(async () => {
+      await client.refetchQueries({ queryKey: queryKeys.auth.me });
+    });
+    expect(client.getQueryData(queryKeys.auth.me)).toEqual(authUserResponse());
+    expect(result.current.status).toBe('authenticated');
+    expect(getSessionFlag()).toBe(true);
+    client.clear();
+  });
+
+  it.each([
+    new ApiError(401, 'session expired'),
+    new ApiError(403, 'account inactive', { code: 'account_unavailable' })
+  ])('clears the account and private data when /me refuses it ($status)', async (error) => {
+    const { client, me, result } = await activeSession();
+    client.setQueryData(queryKeys.auth.selfProfile, { id: 'old' });
+    me.mockRejectedValue(error);
+    await act(async () => {
+      await client.refetchQueries({ queryKey: queryKeys.auth.me });
+    });
+    await waitFor(() => expect(result.current.status).toBe('unauthenticated'));
+    expect(getSessionFlag()).toBe(false);
+    expect(client.getQueryData(queryKeys.auth.me)).toBeNull();
+    expect(client.getQueryData(queryKeys.auth.selfProfile)).toBeUndefined();
+    client.clear();
+  });
+
+  it('only exempts the exact account identity key from automatic 4xx eviction', async () => {
+    const client = new QueryClient({ queryCache: createReadCache() });
+    for (const key of [queryKeys.auth.me, queryKeys.auth.selfProfile]) {
+      client.setQueryData([...key], authUserResponse());
+      await expect(
+        client.fetchQuery({
+          queryKey: key,
+          queryFn: async () => {
+            throw new ApiError(403, 'denied');
+          }
+        })
+      ).rejects.toMatchObject({ status: 403 });
+    }
+    expect(client.getQueryData(queryKeys.auth.me)).toEqual(authUserResponse());
+    expect(client.getQueryData(queryKeys.auth.selfProfile)).toBeUndefined();
     client.clear();
   });
 

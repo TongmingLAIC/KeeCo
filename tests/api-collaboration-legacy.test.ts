@@ -57,7 +57,7 @@ describe('legacy collaboration REST (no database): retired surface', () => {
     }
   });
 
-  it('keeps the session gate first once identity is active', async () => {
+  it('guards registered routes without reviving retired collaboration routes', async () => {
     const identity = new IdentityService({
       store: new InMemoryIdentityStore(),
       tenantId: 'local'
@@ -72,9 +72,12 @@ describe('legacy collaboration REST (no database): retired surface', () => {
     });
     cleanup.push(() => built.app.close());
 
-    // Anonymous: the guard's 401 precedes the surface refusal.
-    const anonymous = await built.app.inject({ url: '/api/self/v1/collaborations' });
+    const anonymous = await built.app.inject({ url: '/api/v1/runs' });
     expect(anonymous.statusCode).toBe(401);
+    expect(anonymous.json().error.code).toBe('E100002');
+    const retired = await built.app.inject({ url: '/api/self/v1/collaborations' });
+    expect(retired.statusCode).toBe(404);
+    expect(retired.json().error.code).toBe('NOT_FOUND');
 
     // A directory row is not an account credential and cannot mint a session.
     const login = await built.app.inject({

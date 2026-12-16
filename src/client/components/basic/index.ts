@@ -23,6 +23,7 @@ export {
   type TableActionItem
 } from './ActionComponents';
 export { BrandLoading, type BrandLoadingProps } from './BrandLoading';
+export { KeeCoLogo } from './KeeCoLogo';
 export { CatalogBrowseControls, type CatalogBrowseOption } from './CatalogBrowseControls';
 export { CatalogViewControls, type CatalogLayout } from './CatalogViewControls';
 export { ComponentsProvider } from './ComponentsProvider';

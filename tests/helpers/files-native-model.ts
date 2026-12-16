@@ -234,6 +234,8 @@ export async function filesNativeModelFixture(
           : undefined;
       return { ...accepted, prepared, attachmentId };
     };
+    const boardReady = await hostPluginBinding(host, 'whiteboard');
+    const documentsReady = await hostPluginBinding(host, 'documents');
     const initial = await submit(
       'original extracted text',
       mode === 'original' || mode === 'both' || mode === 'repeated'
@@ -288,6 +290,7 @@ export async function filesNativeModelFixture(
       : nativeInitial
         ? 'original extracted text'
         : '';
+    const meetingReady = await hostPluginBinding(host, 'meeting');
     const meeting = host.runtime.context.meeting;
     const audioLinks: { sessionId: string; attachmentId: string }[] = [];
     const addAudioSource = async (attachmentId: string) => {
@@ -543,11 +546,6 @@ export async function filesNativeModelFixture(
       model: model.identifier
     });
     if (!invocation) throw new Error('invocation absent');
-    const actor = {
-      tenantId: owner.tenantId,
-      subjectId: owner.userId,
-      subjectKind: 'user' as const
-    };
     const scope = coreFilesPermissionScope(() => host.owners.current());
     const permissions = new CapabilityPermissions(
       await SqliteCapabilityPermissionStorage.open(db, store),
@@ -578,7 +576,6 @@ export async function filesNativeModelFixture(
         )
     });
     const documentsPlugin = hostPluginAuthority(host, 'documents');
-    const documentsReady = (await documentsPlugin.resolve(actor))!;
     const documentPermissions = new CapabilityPermissions(
       await SqliteCapabilityPermissionStorage.open(db, store),
       () => [
@@ -616,7 +613,6 @@ export async function filesNativeModelFixture(
         documentPermissions.withApplicationPolicy(owner.userId, capability, work),
       fileInput: authority.input
     });
-    const meetingReady = await hostPluginBinding(host, 'meeting');
     const meetingPermissions = new CapabilityPermissions(
       await SqliteCapabilityPermissionStorage.open(db, store),
       () =>
@@ -658,7 +654,6 @@ export async function filesNativeModelFixture(
       })
     });
     const seen: string[] = [];
-    const boardReady = await hostPluginBinding(host, 'whiteboard');
     const boardPermissions = new CapabilityPermissions(
       await SqliteCapabilityPermissionStorage.open(db, store),
       () =>

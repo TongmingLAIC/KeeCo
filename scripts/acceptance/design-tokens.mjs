@@ -11,6 +11,94 @@ import { chromium } from 'playwright';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
 
+async function checkDesktopLayout(page, origin) {
+  const rails = new Map();
+  const columns = new Map();
+  const gutters = new Map();
+  await page.setViewportSize({ width: 1512, height: 1000 });
+  const settings = [
+    '.settings-layout-panel',
+    '.settings-layout-content',
+    '.settings-layout-heading h1'
+  ];
+  for (const [route, panel, selector, heading] of [
+    ['/', '.workspace-home', '.sess-composer'],
+    ['/session', '.sess-conversation', '.sess-composer'],
+    ['/settings', ...settings],
+    ['/settings/models', ...settings],
+    ['/profile/devices', ...settings],
+    ['/market/plugins', '.capabilities-content', '.plugin-directory', '.catalog-page-header h1']
+  ]) {
+    await page.goto(origin + route, { waitUntil: 'networkidle' });
+    const widths = [];
+    for (const width of [1280, 1440, 1512, 1920, 2560]) {
+      await page.setViewportSize({ width, height: 1000 });
+      const label = `${route} at ${width}px`;
+      const rail = await page.locator('nav.workspace-rail:visible').evaluate((nav) => {
+        const icon = nav.querySelector('[data-icon="files"] svg');
+        const { x, y, width, height } = icon.getBoundingClientRect();
+        const style = window.getComputedStyle(nav);
+        return {
+          width: nav.getBoundingClientRect().width,
+          background: style.backgroundColor,
+          border: style.borderRightColor,
+          icon: [x, y, width, height, window.getComputedStyle(icon).color]
+        };
+      });
+      if (!rails.has(width)) rails.set(width, rail);
+      assert.deepEqual(rail, rails.get(width), `Shared navigation differs on ${label}`);
+      const pane = page.locator(panel + ':visible');
+      const bounds = await pane.evaluate((el) => ({
+        x: el.getBoundingClientRect().x + el.clientLeft,
+        width: el.clientWidth
+      }));
+      const body = await pane.locator(selector + ':visible').boundingBox();
+      assert.ok(body && body.x >= rail.width && body.x + body.width <= width, label);
+      const left = body.x - bounds.x;
+      const right = bounds.width - left - body.width;
+      assert.ok(
+        left > 0 && body.width >= bounds.width * 0.6,
+        `Excessive or missing inset on ${label}`
+      );
+      assert.ok(Math.abs(left - right) <= 1, `Uneven gutters on ${label}`);
+      if (!gutters.has(width)) gutters.set(width, left);
+      assert.ok(Math.abs(left - gutters.get(width)) <= 1, `Gutter differs on ${label}`);
+      if (route === '/settings' && (width === 1280 || width === 2560)) {
+        const cards = await pane
+          .locator('.general-settings-card:visible')
+          .evaluateAll((nodes) => nodes.slice(0, 2).map((node) => node.getBoundingClientRect().x));
+        assert.equal(cards.length, 2);
+        assert.equal(cards[1] > cards[0], width === 2560, `Settings grouping on ${label}`);
+      }
+      widths.push(body.width);
+      const position = [body.x, body.width];
+      if (heading) {
+        const title = await page.locator(heading + ':visible').boundingBox();
+        assert.ok(title && Math.abs(title.x - body.x) <= 1, label);
+        position.push(title.y, body.y);
+      }
+      const key = `${selector}-${width}`;
+      if (!columns.has(key)) columns.set(key, position);
+      const reference = columns.get(key);
+      assert.ok(
+        position.every((value, i) => Math.abs(value - reference[i]) <= 1),
+        `Column alignment on ${label}`
+      );
+    }
+    assert.ok(widths.at(-1) > widths[0], `Column does not grow on ${route}`);
+    assert.deepEqual(
+      widths,
+      widths.toSorted((a, b) => a - b),
+      route
+    );
+  }
+  const addedInset = gutters.get(2560) - gutters.get(1920);
+  assert.ok(
+    Math.abs(addedInset - (2560 - 1920) / 4) <= 1,
+    'Wide windows share extra space between content and gutters'
+  );
+}
+
 const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-create-project-')));
 const evidence = resolve(process.argv[2] || '.local/design-tokens/current');
 const report = {
@@ -97,6 +185,7 @@ try {
         new StorageEvent('storage', { key: 'tlaic.app.themeMode', newValue: value })
       );
     }, mode);
+    await checkDesktopLayout(page, origin);
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width: 1440, height: 1000 });
       await page.goto(`${origin}/session`, { waitUntil: 'networkidle' });
@@ -133,17 +222,6 @@ try {
         report.checks.push({ mode, width, label, dimensions });
       }
     }
-  }
-  await page.goto(origin + '/market/plugins', { waitUntil: 'networkidle' });
-  const directory = page.locator('.plugin-directory');
-  const title = page.locator('.catalog-page-header h1');
-  for (const width of [1440, 1920, 2560]) {
-    await page.setViewportSize({ width, height: 1000 });
-    const contentBox = await directory.boundingBox();
-    const titleBox = await title.boundingBox();
-    assert.ok(contentBox && titleBox, 'Plugin directory and title are visible');
-    assert.equal(contentBox.width, 960, `Plugin directory width at ${width}px`);
-    assert.ok(Math.abs(titleBox.x - contentBox.x) <= 1, 'Directory and title align');
   }
   assert.deepEqual(report.pageErrors, []);
   report.passed = true;

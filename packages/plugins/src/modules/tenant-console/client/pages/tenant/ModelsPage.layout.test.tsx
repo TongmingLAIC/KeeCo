@@ -568,7 +568,7 @@ describe('ModelsPage layout', () => {
     expect(screen.getByRole('dialog', { name: '模型详情' })).toBeTruthy();
   });
 
-  it('preserves mixed currencies, unconfigured rates and media pricing in the list editor', async () => {
+  it.each([null, 131_072])('preserves mixed pricing and context %s', async (contextLength) => {
     const pricing = {
       'openai.images.generations': { unit: 'image', pricePerUnit: '0.02', reserveTokens: 1024 }
     };
@@ -579,7 +579,7 @@ describe('ModelsPage layout', () => {
         inputPriceCurrency: 'USD',
         outputPriceCurrency: 'CNY',
         cachePriceCurrency: 'USD',
-        contextLength: null,
+        contextLength,
         priceTiers: [
           { minInputTokens: 0, maxInputTokens: 32000, implicitCacheHitPricePer1k: 0 },
           { minInputTokens: 32000, outputPricePer1k: 0.035 }
@@ -647,7 +647,7 @@ describe('ModelsPage layout', () => {
             }
           },
           webSearchEnabled: true,
-          contextLength: undefined,
+          contextLength: contextLength ?? undefined,
           pricing: expect.objectContaining({
             inferencePricing: pricing,
             inputCurrency: 'USD',

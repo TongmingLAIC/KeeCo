@@ -295,7 +295,9 @@ export async function composeIdentity(d: RuntimeScope) {
     options.staticRoot ?? (existsSync(join(client, 'index.html')) ? client : undefined);
   const calendarProductApps = resolveCalendarProductApps(config.calendarConnections);
   const bootstrapProofs = new LocalBootstrapProofs();
+  const shutdownUpgrades = new AbortController();
   const app = createLocalHttpApp({
+    shutdownSignal: shutdownUpgrades.signal,
     ...(config.downloadPublisher ? { downloadPublisher: config.downloadPublisher } : {}),
     bootstrapProofs,
     loggingLevel: config.logging.level,
@@ -402,6 +404,7 @@ export async function composeIdentity(d: RuntimeScope) {
     readConnectionToken,
     moduleDir,
     bootstrapProofs,
+    shutdownUpgrades,
     app,
     managementStores,
     managementAuthority,

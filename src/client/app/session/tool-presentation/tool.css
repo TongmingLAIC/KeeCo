@@ -182,6 +182,11 @@ button.sess-tool-file-link {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.sess-tool-subject .sess-tool-file-link > span {
+  white-space: nowrap;
+  /* Ellipsize the directory prefix while the inner bdi preserves path and line order. */
+  direction: rtl;
+}
 .sess-tool-call[data-file-result] [data-disclosure-header] {
   flex-wrap: wrap;
   gap: 0 var(--keeco-space-2);

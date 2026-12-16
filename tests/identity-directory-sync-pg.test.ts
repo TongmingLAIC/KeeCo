@@ -15,7 +15,11 @@ import {
   SqlIdentityTransactor,
   SqlRoleDirectoryStore
 } from '@keeco/identity';
-import { migrateBaselineBefore, migrationFile } from './helpers/migration-baseline.js';
+import {
+  migrateBaselineBefore,
+  migrateIdentityStoreDependencies,
+  migrationFile
+} from './helpers/migration-baseline.js';
 import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
 
 /**
@@ -76,6 +80,7 @@ describePg('round 23 directory-sync PostgreSQL rehearsal', () => {
       // hand below, exactly like the integrator will).
       await migrateBaselineBefore(admin, '0051', schemaName);
       const pool = createPool(scoped, () => {});
+      await migrateIdentityStoreDependencies(pool, '0050');
       const users = new HistoricalIdentityStore(pool);
       const directory = new SqlRoleDirectoryStore(postgresEngine(pool, { detached: true }));
       const judge = new IdentityAuthorizationService({

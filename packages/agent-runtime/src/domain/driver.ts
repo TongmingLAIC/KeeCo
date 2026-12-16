@@ -59,7 +59,7 @@ export interface DriverState {
   /** Accepted supplements awaiting an actual tool dispatch, without waking the loop. */
   pendingSteers?: SteerSupplement[];
   /** Only successful plan receipts from this run; never inferred from prose. */
-  plan?: { text: string; status: 'pending' | 'in_progress' | 'completed' }[];
+  plan?: { text: string; status: 'pending' | 'in_progress' | 'completed'; editPaths?: string[] }[];
   /** Work since the last plan update. Persists the progress reminder, not an execution permission. */
   planReviewRequired?: boolean;
   completionRetries?: number;

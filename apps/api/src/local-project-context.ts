@@ -4,6 +4,11 @@ import type { SqlProjects, SqlProjectFiles, SqlProjectMaterials } from '@keeco/p
 import type { SqliteStatement } from '@keeco/storage';
 import { commandDirectories } from './local-session-scope.js';
 
+const codingGuidance =
+  '仅对编程请求，按用户指定的方法和范围工作。从实际入口追到负责规则的代码，保留既有契约和用户改动。新增功能先连通可用路径，修错先找首次偏差。局部修改优先按版本精确编辑，不用片段覆盖全文。';
+const localPlanGuidance =
+  '执行本机跨文件修改时用 agent.plan 按可验证行为安排步骤，editPaths 列本轮需联动保存的文件。失败先保留成功改动，按新证据调整方案，交付前逐项核对原始要求。';
+
 export interface LocalWorkspaceTarget {
   kind: 'session-folder' | 'project';
   rootId: string;
@@ -66,7 +71,7 @@ export function localProjectContextSource(options: {
     actor: { tenantId: string; userId: string },
     root: string,
     session: string,
-    additional?: { edits: number; commands: number }
+    additional?: { edits: number; commands: number; folderRevision?: number }
   ) => Promise<ProjectCheckpoint | undefined>;
   /** The host can run shell commands, so a session without a project still has a scope. */
   runsCommands?: boolean;
@@ -104,10 +109,12 @@ export function localProjectContextSource(options: {
         folderRevision: 1,
         instructions: [
           'The user selected a local directory for this conversation. File paths are relative to this directory. Follow the selected plugin’s workflow and use the file operations available at the current step. The folder can be empty or outside Git. Preserve changes made by the user.',
+          codingGuidance,
+          localPlanGuidance,
           ...(historicalOperations === undefined
             ? []
             : [
-                'When the task requires tests, discover project.process.run for an isolated snapshot of the saved files. Inspect the actual results, fix failures and rerun the relevant tests on the final saved files. On continuation, check historical operations against the current files.'
+                'When authorized, test saved files with project.process.run. Inspect exit code and diagnostics, read the reported source, fix the cause and rerun the same check. sourcePaths limits the inputs. Omit it for final verification. Check earlier results against current files. Use verifyBehavior for assertions covering missed requirements.'
               ])
         ].join(' ')
       };
@@ -141,9 +148,22 @@ export function localProjectContextSource(options: {
       const project = await options.projects.get(actor, target.projectId);
       const materials = await options.materials.list(actor, project.id);
       signal?.throwIfAborted();
+      const historicalOperations =
+        project.localFolder && project.lifecycle === 'active'
+          ? await options
+              .sessionCheckpoint?.(actor, project.id, sessionId, {
+                ...(additional ?? { edits: 0, commands: 0 }),
+                folderRevision: project.folderRevision ?? 0
+              })
+              .catch(() => undefined)
+          : undefined;
+      signal?.throwIfAborted();
       return {
         format: 'keeco.project-context.v1' as const,
         projectId: project.id,
+        ...(historicalOperations?.edits.length || historicalOperations?.commands.length
+          ? { historicalOperations }
+          : {}),
         name: project.name,
         description: project.description,
         lifecycle: project.lifecycle,
@@ -161,7 +181,10 @@ export function localProjectContextSource(options: {
           storage: project.localFolder ? ('local-folder' as const) : ('managed' as const),
           folderRevision: project.folderRevision ?? 0,
           instructions:
-            '当前会话属于此项目。项目文件、聊天附件和已接入资料各有独立来源；附件或资料为空不能说明项目没有文件。按所选插件的工作流程使用当前步骤可用的工具。若插件要求先分析源码，先完成分析，再按它返回的位置补读。已知相对路径时可直接按行读取；路径未知时可按文件名或路径模式查找、按正文关键字定位，或按需列出目录。仅在实际查找后报告未找到；目录结果截断时只说明已查范围，权限或读取失败时说明原因。资料工具可用时，本地文件夹中的 PPTX、PDF、DOCX、XLSX 可用 data.ingest({projectPath:实际相对路径}) 接入，再用 data.query 分析。'
+            '当前会话属于此项目。项目文件、聊天附件和已接入资料各有独立来源；附件或资料为空不能说明项目没有文件。按所选插件的工作流程使用当前步骤可用的工具。若插件要求先分析源码，先完成分析，再按它返回的位置补读。已知相对路径时可直接按行读取；路径未知时可按文件名或路径模式查找、按正文关键字定位，或按需列出目录。仅在实际查找后报告未找到；目录结果截断时只说明已查范围，权限或读取失败时说明原因。资料工具可用时，本地文件夹中的 PPTX、PDF、DOCX、XLSX 可用 data.ingest({projectPath:实际相对路径}) 接入，再用 data.query 分析。' +
+            (project.lifecycle === 'active'
+              ? codingGuidance + (project.localFolder ? localPlanGuidance : '')
+              : '')
         }
       };
     };

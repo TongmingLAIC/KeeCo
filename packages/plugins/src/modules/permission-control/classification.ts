@@ -126,6 +126,7 @@ const classes: Readonly<Record<string, ToolClass>> = {
   'web.fetch': 'observe',
   'web.search': 'observe',
   'workspace.files.copy': 'workspace',
+  'workspace.files.definition': 'observe',
   'workspace.files.edit': 'workspace',
   'workspace.files.glob': 'observe',
   'workspace.files.list': 'observe',

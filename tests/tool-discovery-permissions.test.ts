@@ -1,5 +1,8 @@
 import { builtinCapabilityOwner } from '@keeco/plugins/catalog';
 import { localPathSearchAccess } from '@keeco/plugins/workspace-files/local-path-search';
+import { localFileDefinition, projectFileDeclaration } from '@keeco/plugins/workspace-files';
+import { supportsPeerProjectFileCall } from '../packages/execution-plane/src/application-permission-port.js';
+import { isWebApplicationTool } from '../packages/execution-plane/src/web-application-call.js';
 import { localizedText, parseConnectorCapability } from '@keeco/contracts';
 import { expect, it, vi } from 'vitest';
 import { InMemoryRunStore } from '@keeco/agent-runtime';
@@ -91,10 +94,12 @@ async function fixture(
     getRun: vi.fn()
   };
   const permissions = new CapabilityPermissions(storage, () => definitions);
+  const localSourceRoot = vi.fn(async (): Promise<string | null> => null);
   const native = new NativeAgentTools({
     store: new InMemoryRunStore(),
     permissions,
     sessionFileScope,
+    localSourceRoot,
     canSearchLocalPaths,
     ...(sourceToolDeferral ? { sourceToolDeferral } : {})
   });
@@ -120,6 +125,7 @@ async function fixture(
     permissions,
     native,
     discover,
+    localSourceRoot,
     tool,
     block: (...capabilities: string[]) => {
       for (const id of capabilities.length ? capabilities : definitions.map((item) => item.id))
@@ -219,6 +225,63 @@ it('offers workspace operations only while the session has an authorized directo
   }
 });
 
+function desktopOwner(f: Awaited<ReturnType<typeof fixture>>, ownerId: string) {
+  const principal = {
+    ...f.run.input.principal!,
+    source: 'trusted-local' as const,
+    localOwnerAuthentication: {
+      kind: 'local-owner' as const,
+      ownerId,
+      deviceId: 'device',
+      proof: {
+        kind: 'loopback' as const,
+        channel: 'trusted-host' as const,
+        verifiedAt: new Date().toISOString()
+      }
+    }
+  };
+  f.run.input.principal = principal;
+  f.run.binding = { ...f.run.binding!, principal };
+  return principal;
+}
+
+it('discovers definitions on demand only for a live local source folder', async () => {
+  const { id, schema } = localFileDefinition;
+  const args = { path: 'src/page.tsx', expectedVersion: 1, line: 4, column: 3 };
+  expect(schema.safeParse(args).success).toBe(true);
+  for (const extra of [
+    { path: '../page.tsx' },
+    { expectedVersion: 0 },
+    { line: 0 },
+    { column: 0 },
+    { projectId: 'other' }
+  ])
+    expect(schema.safeParse({ ...args, ...extra }).success).toBe(false);
+  expect(isWebApplicationTool(id)).toBe(false);
+  expect(supportsPeerProjectFileCall(id)).toBe(false);
+  expect(projectFileDeclaration('project.files.definition')).toBeUndefined();
+  let reason: string | undefined;
+  const f = await fixture(id, 'files.read', async () => reason);
+  const request = { names: [id] };
+  try {
+    f.run.executionKind = 'harness';
+    desktopOwner(f, 'local-owner');
+    await expect(f.discover(request)).rejects.toThrow('Only tools currently available');
+    f.localSourceRoot.mockResolvedValue('folder');
+    await expect(f.discover(request)).resolves.toMatchObject({ loadedTools: [id] });
+    reason = 'Complete the pending analysis.';
+    await expect(f.discover(request)).resolves.toMatchObject({
+      loadedTools: [],
+      nextAction: reason
+    });
+    reason = undefined;
+    f.run.parentRunId = 'parent';
+    await expect(f.discover(request)).rejects.toThrow('Only tools currently available');
+  } finally {
+    await f.native.close();
+  }
+});
+
 it('loads local name search only for the desktop owner or its resident installation in the private home session', async () => {
   const home = { ...AGENT_IDS, ownerId: 'local-owner', ownerUserId: 'owner' };
   const folders = { canSearchPaths: vi.fn(async () => true) };
@@ -234,22 +297,7 @@ it('loads local name search only for the desktop owner or its resident installat
     localPathSearchAccess(folders, residentFor)
   );
   try {
-    const principal = {
-      ...f.run.input.principal!,
-      source: 'trusted-local' as const,
-      localOwnerAuthentication: {
-        kind: 'local-owner' as const,
-        ownerId: home.ownerId,
-        deviceId: 'device',
-        proof: {
-          kind: 'loopback' as const,
-          channel: 'trusted-host' as const,
-          verifiedAt: new Date().toISOString()
-        }
-      }
-    };
-    f.run.input.principal = principal;
-    f.run.binding = { ...f.run.binding!, principal };
+    const principal = desktopOwner(f, home.ownerId);
     await expect(f.discover(search)).resolves.toMatchObject({ loadedTools: search.names });
     const agent = {
       ...AGENT_IDS,
@@ -260,7 +308,7 @@ it('loads local name search only for the desktop owner or its resident installat
       behaviorDigest: RELEASE_DIGESTS.behavior,
       compilerVersion: '1'
     };
-    f.run.binding = { ...f.run.binding, agent };
+    f.run.binding = { ...f.run.binding!, agent };
     await expect(f.discover(search)).resolves.toMatchObject({ loadedTools: search.names });
     for (const field of ['ownerId', 'ownerUserId', 'agentId', 'installationId'] as const) {
       residentFor.mockResolvedValueOnce({ ...home, [field]: 'other' });

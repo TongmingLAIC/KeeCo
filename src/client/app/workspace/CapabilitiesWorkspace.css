@@ -108,6 +108,9 @@
   }
 }
 @media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
+  .capabilities-workspace:not([data-editor]) .capabilities-main {
+    --catalog-gutter: var(--keeco-main-gutter);
+  }
   .capabilities-main .catalog-page-header {
     margin-inline: var(--catalog-gutter);
   }

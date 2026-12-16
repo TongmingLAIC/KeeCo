@@ -24,7 +24,7 @@ import {
 } from '@keeco/contracts';
 import { peerSessionOperation } from '@keeco/connections';
 import { effectiveRole, roleAllows, withSessionCommitPolicy } from '@keeco/session';
-import { postgresIsolatedEngine, postgresTransactionEngine } from '@keeco/storage';
+import { postgresTransactionEngine, type StorageEngine } from '@keeco/storage';
 import {
   CloudPeerSessionAuthorization,
   PeerTrustError,
@@ -51,6 +51,7 @@ export async function registerCloudPeerSessions(
   app: FastifyInstance,
   deps: {
     pool: Pool;
+    resourceCoordinator: StorageEngine;
     devices: DeviceAuthorizationPort;
     sessions: SessionRouteOptions;
     catalog?: PeerSessionCatalog;
@@ -80,9 +81,10 @@ export async function registerCloudPeerSessions(
     account(request: FastifyRequest): Promise<AccountAuthentication | null>;
   }
 ) {
-  const grants = new CloudPeerSessionAuthorization(postgresIsolatedEngine(deps.pool));
+  const grants = new CloudPeerSessionAuthorization(deps.resourceCoordinator);
   type Invocation = {
     actor: { tenantId: string; userId: string };
+    application?: ReturnType<typeof deps.applicationForPrincipal>;
     binding?: CloudPeerSessionBinding;
     resourceAudience?: 'members' | 'editors';
     proof: DeviceResourceAuthentication;
@@ -91,7 +93,8 @@ export async function registerCloudPeerSessions(
   const owner = Fastify({ logger: false, bodyLimit: 32768 });
   registerSessionRoutes(owner, {
     ...deps.sessions,
-    applicationForRequest: () => deps.applicationForPrincipal(current.getStore()?.proof),
+    applicationForRequest: () =>
+      current.getStore()?.application ?? deps.applicationForPrincipal(current.getStore()?.proof),
     resolveActor: () => current.getStore()?.actor ?? null,
     requestEvidence: () => ({
       ...(current.getStore()?.binding ? { peerAccess: current.getStore()!.binding! } : {}),
@@ -565,20 +568,19 @@ export async function registerCloudPeerSessions(
       if (accountId !== proof.accountId || sourceDeviceId !== proof.deviceId)
         throw new PeerTrustError('peer_resource_denied');
       const access = deps.withProjectRead;
+      const application = deps.applicationForPrincipal(proof);
       return grants.withSessionCreation(proof, deviceId, pairingId, (actor) =>
-        deps
-          .applicationForPrincipal(proof)
-          .withPermissions(actor, ['sessions.read'], () =>
-            current.run({ actor, proof }, () =>
-              createPeerSession(
-                owner,
-                deps.sessions,
-                actor,
-                parsed.data,
-                access ? (task) => access(proof, actor, task, true) : undefined
-              )
+        application.withPermissions(actor, ['sessions.read'], () =>
+          current.run({ actor, proof, application }, () =>
+            createPeerSession(
+              owner,
+              deps.sessions,
+              actor,
+              parsed.data,
+              access ? (task) => access(proof, actor, task, true) : undefined
             )
           )
+        )
       );
     })
   );

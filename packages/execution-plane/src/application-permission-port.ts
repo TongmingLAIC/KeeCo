@@ -2,7 +2,11 @@ import {
   shippedResourcePermissions,
   shippedSessionToolPermissions
 } from '@keeco/plugins/composition/resource-permissions';
-import { projectFileDeclaration, workspaceFileDeclaration } from '@keeco/plugins/workspace-files';
+import {
+  localFileDefinition,
+  projectFileDeclaration,
+  workspaceFileDeclaration
+} from '@keeco/plugins/workspace-files';
 import { gitResourcePermission } from '@keeco/plugins/git';
 import {
   documentApplicationPermission,
@@ -10,7 +14,11 @@ import {
   officeToolOperation
 } from '@keeco/office/task-policy';
 import { isEntityId } from '@keeco/ids';
-import { projectFilePathSchema, type NativeToolPreparationReference } from '@keeco/contracts';
+import {
+  currentCapabilityId,
+  projectFilePathSchema,
+  type NativeToolPreparationReference
+} from '@keeco/contracts';
 import type {
   RunRecord,
   RunToolEvidence,
@@ -79,8 +87,14 @@ export interface ApplicationWorkspaceTarget {
   revision: number;
 }
 
+export function supportsFolderWriteRecovery(id: string | undefined): boolean {
+  const capability = currentCapabilityId(id ?? '');
+  return capability === 'workspace.files.write' || capability === 'workspace.files.edit';
+}
+
 // Project reads and journaled writes can recheck the original peer grant at use.
 export function supportsPeerProjectFileCall(id: string): boolean {
+  if (id === localFileDefinition.id) return false;
   return (
     id === 'workspace.files.write' ||
     id === 'project.files.write' ||

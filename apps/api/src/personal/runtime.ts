@@ -1,5 +1,6 @@
 import { ownerItemSessionOwnedTools } from '../owner-item-tools.js';
 import { openSqliteEgressAuditStore } from '@keeco/connections';
+import { Inject } from '@keeco/cordis';
 import { openSqliteAuthorizationAuditStore } from '@keeco/identity';
 import {
   openSqliteVideoJobStore,
@@ -706,38 +707,42 @@ export async function composeRuntime(d: BootScope) {
     links: remoteCloudLinks,
     trust: deviceTrust
   });
-  await runtime.composition.mount({
-    name: '@keeco/plugins/connections',
-    projection: connectionsProjection,
-    plugin: createConnectionsPlugin({
-      ...(credentialStore ? {} : { store: null }),
-      ...(connectionCoreStore ? { coreStore: connectionCoreStore } : { coreStore: null }),
-      egress: runtime.context.egress,
-      hostFacts: localHostFacts,
-      authorization: runtime.context.authorization,
-      evaluatorPort: runtime.context.authorization,
-      remoteIndex: createHttpRemoteConnectionIndex(remoteConnectionTargets),
-      remoteInvoke: createHttpRemoteInvokeChannel(remoteConnectionTargets),
-      legacyOwner: async (accountId, reader) => {
-        const sql = 'SELECT owner_id FROM host_owner_legacy_accounts WHERE account_id=?';
-        const row = (await (reader ?? database).query(sql, [accountId])).rows[0];
-        if (!row) return null;
-        const ownerId = String(row.owner_id);
-        requireOwnerAtCommit(sql + ' AND owner_id=?', [accountId, ownerId]);
-        return ownerId;
-      },
-      resolveOwnerId: async (tenantId, userId, reader) => {
-        const sql = `SELECT h.owner_id FROM host_owners h
+  const connections = createConnectionsPlugin({
+    ...(credentialStore ? {} : { store: null }),
+    ...(connectionCoreStore ? { coreStore: connectionCoreStore } : { coreStore: null }),
+    egress: runtime.context.egress,
+    hostFacts: localHostFacts,
+    authorization: runtime.context.authorization,
+    evaluatorPort: runtime.context.authorization,
+    remoteIndex: createHttpRemoteConnectionIndex(remoteConnectionTargets),
+    remoteInvoke: createHttpRemoteInvokeChannel(remoteConnectionTargets),
+    legacyOwner: async (accountId, reader) => {
+      const sql = 'SELECT owner_id FROM host_owner_legacy_accounts WHERE account_id=?';
+      const row = (await (reader ?? database).query(sql, [accountId])).rows[0];
+      if (!row) return null;
+      const ownerId = String(row.owner_id);
+      requireOwnerAtCommit(sql + ' AND owner_id=?', [accountId, ownerId]);
+      return ownerId;
+    },
+    resolveOwnerId: async (tenantId, userId, reader) => {
+      const sql = `SELECT h.owner_id FROM host_owners h
           JOIN identity_users u ON u.id=h.owner_user_id AND u.tenant_id=h.tenant_id
           JOIN identity_tenants t ON t.id=h.tenant_id AND t.status='active'
           WHERE h.singleton=1 AND u.status='active' AND h.tenant_id=? AND u.id=?`;
-        const row = (await (reader ?? database).query(sql, [tenantId, userId])).rows[0];
-        if (!row) return null;
-        const ownerId = String(row.owner_id);
-        requireOwnerAtCommit(sql + ' AND h.owner_id=?', [tenantId, userId, ownerId]);
-        return ownerId;
-      }
-    })
+      const row = (await (reader ?? database).query(sql, [tenantId, userId])).rows[0];
+      if (!row) return null;
+      const ownerId = String(row.owner_id);
+      requireOwnerAtCommit(sql + ' AND h.owner_id=?', [tenantId, userId, ownerId]);
+      return ownerId;
+    }
+  });
+  await runtime.composition.mount({
+    name: '@keeco/plugins/connections',
+    projection: connectionsProjection,
+    plugin: {
+      ...connections,
+      inject: Inject.resolve(connections.inject, { sqliteDatabase: null })
+    }
   });
   // 认证方式（§12）：桌面/移动发起授权（含 CLI）；设备码与秘密表单常备。
   await runtime.composition.mount(

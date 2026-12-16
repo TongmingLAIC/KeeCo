@@ -1,5 +1,6 @@
 import { execFile, fork } from 'node:child_process';
 import { resolve } from 'node:path';
+import type { cloudCredentialWorld } from './cloud-credentials.js';
 
 /** The isolated host config and cookie go only over the child's private stdin. */
 export const probeResourceProcess = (input: object) =>
@@ -29,8 +30,11 @@ export const probeResourceProcess = (input: object) =>
   });
 
 /** IPC signals the exact commit boundary. Resolve only after observing SIGKILL. */
-export const killResourceWriter = (input: {
-  config: unknown;
+export const killResourceWriter = ({
+  world,
+  ...input
+}: {
+  world: Pick<Awaited<ReturnType<typeof cloudCredentialWorld>>, 'config' | 'runtime'>;
   call?: { capability: string };
   request?: unknown;
   takeover?: boolean;
@@ -63,5 +67,8 @@ export const killResourceWriter = (input: {
       if (message.point === input.point) value = message.value;
       child.kill('SIGKILL');
     });
-    child.stdin!.end(JSON.stringify(input));
+    const capabilities = input.call
+      ? world.runtime.harness.capabilityCatalog.list(input.call.capability)
+      : undefined;
+    child.stdin!.end(JSON.stringify({ ...input, config: world.config, capabilities }));
   });

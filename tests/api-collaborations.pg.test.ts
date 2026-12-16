@@ -28,6 +28,11 @@ describe('retired collaboration API on the current PostgreSQL composition', () =
     });
     if (!login) throw new Error('Account login failed');
     const cookie = `${config.identity.cookieName}=${login.token}`;
+    const sessions = '/api/v1/sessions?limit=1';
+    const anonymous = await app.inject({ url: sessions });
+    expect(anonymous.statusCode).toBe(401);
+    expect(anonymous.json().error.code).toBe('E100002');
+    expect((await app.inject({ url: sessions, headers: { cookie } })).statusCode).toBe(200);
     const paths = [
       '/api/v1/collaborations',
       '/api/v1/collaborations/legacy',
@@ -38,19 +43,20 @@ describe('retired collaboration API on the current PostgreSQL composition', () =
       '/api/self/v1/collaborations',
       '/api/self/v1/collaboration-resources/reconcile'
     ];
-    for (const headers of [{}, { cookie }])
-      for (const url of paths)
-        for (const method of ['GET', 'POST'] as const) {
+    for (const url of paths)
+      for (const method of ['GET', 'POST'] as const) {
+        expect(app.hasRoute({ method, url }), `${method} ${url}`).toBe(false);
+        for (const headers of [{}, { cookie }]) {
           const response = await app.inject({
             method,
             url,
             headers,
             ...(method === 'POST' ? { payload: { title: 'Must not create' } } : {})
           });
-          expect(response.statusCode, `${method} ${url}: ${response.body}`).toBe(
-            'cookie' in headers ? 404 : 401
-          );
+          expect(response.statusCode, `${method} ${url}`).toBe(404);
+          expect(response.json().error.code).toBe('NOT_FOUND');
         }
+      }
     const tables = await pool.query(
       "SELECT tablename FROM pg_tables WHERE schemaname = current_schema() AND tablename IN ('collaborations', 'collaboration_messages', 'collaboration_runs')"
     );

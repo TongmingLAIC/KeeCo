@@ -201,9 +201,6 @@
 }
 
 .sess-conversation[data-desktop-session] {
-  --keeco-conversation-width: calc(
-    var(--keeco-width-reading) - var(--keeco-space-2) - 2 * var(--keeco-composer-inset)
-  );
   --sess-detail-size: calc(var(--keeco-font-body) - 1px);
   --sess-warning-text: color-mix(
     in srgb,
@@ -213,7 +210,11 @@
 
   .sess-conversation-header {
     min-height: 51px;
+    padding-inline: calc(var(--keeco-conversation-gutter) + var(--sess-timeline-inset, 0px));
     border-color: color-mix(in srgb, var(--sess-accent) 8%, var(--sess-surface));
+  }
+  .sess-message[data-role='agent'] .sess-message-markdown > :is(p, ul, ol, blockquote) {
+    max-inline-size: var(--keeco-text-measure);
   }
   .sess-conversation-title,
   .sess-project-title {
@@ -292,7 +293,6 @@
   .sess-process > [data-turn-process-answer] {
     --dsh-chat-flow-gap: var(--keeco-space-4);
   }
-  [data-turn-process][data-open] ~ [data-step-process],
   .sess-dock-page[data-kind='approval'] .sess-dock-changes {
     border: 1px solid var(--keeco-color-border);
     border-radius: var(--keeco-radius-md);

@@ -402,7 +402,7 @@ it('rechecks original file, project and memory access across a Web host restart'
     expect(await fileState()).toEqual([[1, body]]);
     await switchPlugin('projects', 'allow');
     const provisional = await killResourceWriter({
-      config: w.config,
+      world: w,
       call: writeCall,
       point: 'before-commit'
     });
@@ -412,7 +412,7 @@ it('rechecks original file, project and memory access across a Web host restart'
       (await ledger.loadCorrelations(runId, [writeCall.native.callId]))[0]?.receipt
     ).toBeFalsy();
     const committed = await killResourceWriter({
-      config: w.config,
+      world: w,
       call: writeCall,
       point: 'after-commit'
     });
@@ -436,10 +436,10 @@ it('rechecks original file, project and memory access across a Web host restart'
     expect(await memoryState()).toEqual(disabled);
     await editMemory(true);
     const priorMemory = await memoryState();
-    await killResourceWriter({ config: w.config, call: memoryCall, point: 'before-commit' });
+    await killResourceWriter({ world: w, call: memoryCall, point: 'before-commit' });
     expect(await memoryState()).toEqual(priorMemory);
     const savedMemory = await killResourceWriter({
-      config: w.config,
+      world: w,
       call: memoryCall,
       point: 'after-commit'
     });
@@ -473,7 +473,7 @@ it('rechecks original file, project and memory access across a Web host restart'
     });
     expect(logout.statusCode, logout.body).toBe(200);
     expect((await w.app.inject({ ...request, headers: revokedHeaders })).statusCode).toBe(401);
-    await killResourceWriter({ config: w.config, request, point: 'before-commit' });
+    await killResourceWriter({ world: w, request, point: 'before-commit' });
     expect((await get('/api/v1/files/version')).json().version).toBe(folderCommand.expectedVersion);
     expect(
       (
@@ -483,7 +483,7 @@ it('rechecks original file, project and memory access across a Web host restart'
       ).rowCount
     ).toBe(0);
     const savedFolder = await killResourceWriter({
-      config: w.config,
+      world: w,
       request,
       point: 'after-commit'
     });
@@ -584,7 +584,7 @@ it('rechecks original file, project and memory access across a Web host restart'
     );
     const crashBeforeTakeover = async (call: Awaited<ReturnType<typeof dispatch>>) => {
       const crashed = await killResourceWriter({
-        config: w.config,
+        world: w,
         call,
         point: 'before-commit',
         expiringLeaseMs: 1500
@@ -608,7 +608,7 @@ it('rechecks original file, project and memory access across a Web host restart'
     };
     const afterTakeover = async (call: Awaited<ReturnType<typeof dispatch>>, oldPid: unknown) => {
       const recovered = await killResourceWriter({
-        config: w.config,
+        world: w,
         call,
         takeover: true,
         point: 'after-commit'
@@ -640,7 +640,7 @@ it('rechecks original file, project and memory access across a Web host restart'
       // A sibling operation checks the same live writer. Its shared lock
       // must survive until the resource transaction has committed the receipt.
       const result = await killResourceWriter({
-        config: w.config,
+        world: w,
         call: sibling,
         point: 'after-commit'
       });

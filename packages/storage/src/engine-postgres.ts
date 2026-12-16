@@ -23,6 +23,7 @@ import {
   pgCommitBody,
   pgCoordinatedTransaction,
   pgExecutor,
+  pgHasOpenTransaction,
   pgResourceMutation,
   pgResourceResult,
   pgTransaction,
@@ -146,11 +147,15 @@ function run(
 
 async function detachedTransaction<T>(
   pool: Pool,
-  work: (client: PoolClient) => Promise<T>
+  work: (client: PoolClient) => Promise<T>,
+  isolation: 'default' | 'snapshot' = 'default'
 ): Promise<T> {
   const client = await pool.connect();
   try {
-    await client.query('BEGIN');
+    // A snapshot may still need FOR SHARE to guard live authorization.
+    await client.query(
+      isolation === 'snapshot' ? 'BEGIN ISOLATION LEVEL REPEATABLE READ' : 'BEGIN'
+    );
     const result = await pgCommitBody(pool, client, () => work(client));
     await client.query('COMMIT');
     return result;
@@ -192,8 +197,6 @@ function shareGuards(
     guards.map((guard) => ({ ...guard, sql: `${guard.sql} FOR SHARE` }))
   );
 }
-
-const ADVISORY_LOCK = 'SELECT pg_advisory_xact_lock(hashtextextended($1,0))';
 
 /**
  * Namespaces whose earlier writers exclude each other with an advisory key
@@ -356,9 +359,8 @@ function legacyLock(key: string): { of: string; params: string[] } | undefined {
 
 /** Always the legacy lock first, so two holders never wait for each other. */
 async function advisoryLock(client: PoolClient, key: string): Promise<void> {
-  const legacy = legacyLock(key);
-  if (legacy) await client.query(`SELECT pg_advisory_xact_lock(${legacy.of})`, legacy.params);
-  await client.query(ADVISORY_LOCK, [key]);
+  for (const lock of sessionLocks(key))
+    await client.query(`SELECT pg_advisory_xact_lock(${lock.of})`, lock.params);
 }
 
 /**
@@ -487,7 +489,9 @@ function engineOver(
     | 'withCommitCheck'
     | 'executionScope'
   > &
-    Partial<Pick<StorageEngine, 'holdRows' | 'resourceResult' | 'resourceMutation'>>
+    Partial<
+      Pick<StorageEngine, 'holdRows' | 'resourceResult' | 'resourceMutation' | 'readSnapshot'>
+    >
 ): StorageEngine {
   return {
     name: 'postgres',
@@ -585,6 +589,20 @@ export function postgresEngine(pool: Pool, options: { detached?: boolean } = {})
         enclosed([holder], () => transactionScope(connection(owned), work))
       );
     },
+    async readSnapshot(work) {
+      refuseInside(holder);
+      refuseInside(pool);
+      if (pgExecutor(pool) !== pool || pgHasOpenTransaction(pool))
+        throw new StorageEngineError(
+          'engine_transaction_reentered',
+          'A snapshot requires a new transaction'
+        );
+      return detachedTransaction(
+        pool,
+        (owned) => enclosed([holder, pool, owned], () => transactionScope(connection(owned), work)),
+        'snapshot'
+      );
+    },
     withCommitCheck: (check, work) => poolCommitCheck(pool, check, work),
     // Atop the pool's own result protocol, which resource owners not yet on an engine also join.
     ...(options.detached
@@ -628,14 +646,22 @@ export function postgresEngine(pool: Pool, options: { detached?: boolean } = {})
 /** The advisory locks of `key`, the legacy one first as `advisoryLock` takes them. */
 function sessionLocks(key: string): readonly { of: string; params: string[] }[] {
   const legacy = legacyLock(key);
-  return [...(legacy ? [legacy] : []), { of: 'hashtextextended($1,0)', params: [key] }];
+  // Artifact owners are schema-local, including when importing identical built-in content.
+  const of =
+    key.startsWith('artifact/') || key.startsWith('artifact-deployment/')
+      ? 'hashtextextended(jsonb_build_array(current_schema(), $1::text)::text,0)'
+      : 'hashtextextended($1,0)';
+  return [...(legacy ? [legacy] : []), { of, params: [key] }];
 }
+
+const keyedRowHolds = new WeakMap<Pool, number>();
 
 interface LockSession {
   readonly client: Promise<PoolClient>;
   users: number;
-  /** The connection ended, and its locks with it. */
+  /** A lock command failed or the connection ended. Its locks can no longer be trusted. */
   lost: boolean;
+  released?: boolean;
   readonly ended: () => void;
 }
 
@@ -654,15 +680,21 @@ interface LockSession {
 export function postgresIsolatedEngine(pool: Pool): StorageEngine {
   const holder = {};
   const fenced = new AsyncLocalStorage<readonly LockSession[]>();
+  const lostKey = () =>
+    new StorageEngineError(
+      'engine_coordination_lost',
+      'The coordinated key was lost with its connection'
+    );
   const refuseLost = () => {
-    if (fenced.getStore()?.some((used) => used.lost))
-      throw new StorageEngineError(
-        'engine_coordination_lost',
-        'The coordinated key was lost with its connection'
-      );
+    if (fenced.getStore()?.some((used) => used.lost)) throw lostKey();
   };
   const holding = <T>(used: LockSession, work: () => Promise<T>) =>
-    fenced.run([...(fenced.getStore() ?? []), used], work);
+    fenced.run([...(fenced.getStore() ?? []), used], async () => {
+      refuseLost();
+      const result = await work();
+      refuseLost();
+      return result;
+    });
   const queue = new Map<string, Promise<unknown>>();
   let session: LockSession | undefined;
   const enter = (): LockSession => {
@@ -687,59 +719,123 @@ export function postgresIsolatedEngine(pool: Pool): StorageEngine {
     return session;
   };
   const leave = async (used: LockSession): Promise<void> => {
-    if (--used.users > 0) return;
+    if ((--used.users > 0 && !used.lost) || used.released) return;
+    used.released = true;
     if (session === used) session = undefined;
     const client = await used.client.catch(() => undefined);
     if (!client) return;
     client.off('error', used.ended).off('end', used.ended);
     client.release(used.lost);
   };
-  const hold = async (used: LockSession, key: string): Promise<() => Promise<void>> => {
+  const command = async <T>(used: LockSession, work: (client: PoolClient) => Promise<T>) => {
     const client = await used.client;
+    return inTurn(client, async () => {
+      if (used.lost) throw lostKey();
+      try {
+        return await work(client);
+      } catch (error) {
+        // A failed statement can leave earlier session locks held even on a healthy connection.
+        used.ended();
+        throw error;
+      }
+    });
+  };
+  const attempt = async (
+    used: LockSession,
+    key: string
+  ): Promise<(() => Promise<void>) | undefined> => {
     const locks = sessionLocks(key);
-    const unlock = async (count: number) => {
-      for (const lock of locks.slice(0, count).reverse())
-        await client.query(`SELECT pg_advisory_unlock(${lock.of})`, lock.params);
+    let taken = 0;
+    const unlock = async (client: PoolClient) => {
+      for (const lock of locks.slice(0, taken).reverse()) {
+        const { rows } = await client.query(
+          `SELECT pg_advisory_unlock(${lock.of}) AS released`,
+          lock.params
+        );
+        if (rows[0]?.released !== true) throw lostKey();
+      }
     };
-    // Polling: a statement that waited for one key would hold up this connection's other keys.
-    for (let wait = 10; ; wait = Math.min(wait * 2, 250)) {
-      let taken = 0;
+    return command(used, async (client) => {
       for (const lock of locks) {
         const { rows } = await client.query(
           `SELECT pg_try_advisory_lock(${lock.of}) AS held`,
           lock.params
         );
-        if (rows[0]?.held !== true) break;
+        if (rows[0]?.held !== true) {
+          await unlock(client);
+          return undefined;
+        }
         taken++;
       }
-      if (taken === locks.length) return () => unlock(taken);
-      await unlock(taken);
+      return () => command(used, unlock);
+    });
+  };
+  const hold = async (used: LockSession, key: string) => {
+    // Polling leaves the shared connection available to release and acquire other keys.
+    for (let wait = 10; ; wait = Math.min(wait * 2, 250)) {
+      refuseLost();
+      const release = await attempt(used, key);
+      if (release) return release;
       await new Promise((resolve) => setTimeout(resolve, wait));
     }
   };
-  /** One pass of `hold`: every lock of `key`, or none and undefined. */
-  const attempt = async (
+  const underLock = async <T>(
     used: LockSession,
-    key: string
-  ): Promise<(() => Promise<void>) | undefined> => {
-    const client = await used.client;
-    const locks = sessionLocks(key);
-    let taken = 0;
-    for (const lock of locks) {
-      const { rows } = await client.query(
-        `SELECT pg_try_advisory_lock(${lock.of}) AS held`,
-        lock.params
-      );
-      if (rows[0]?.held !== true) break;
-      taken++;
+    release: () => Promise<void>,
+    work: () => Promise<T>
+  ) => {
+    let result: T;
+    try {
+      result = await holding(used, work);
+    } catch (error) {
+      await release().catch(() => undefined);
+      throw error;
     }
-    const unlock = async () => {
-      for (const lock of locks.slice(0, taken).reverse())
-        await client.query(`SELECT pg_advisory_unlock(${lock.of})`, lock.params);
+    await release();
+    return result;
+  };
+  const queued = <T>(key: string, work: () => Promise<T>): Promise<T> => {
+    const current = (queue.get(key) ?? Promise.resolve()).catch(() => undefined).then(work);
+    queue.set(key, current);
+    void current
+      .finally(() => {
+        if (queue.get(key) === current) queue.delete(key);
+      })
+      .catch(() => undefined);
+    return current;
+  };
+  const holdRows = async <T>(
+    guards: readonly GuardStatement[],
+    work: () => Promise<T>,
+    key?: string
+  ) => {
+    const client = await pool.connect();
+    const used: LockSession = {
+      client: Promise.resolve(client),
+      users: 1,
+      lost: false,
+      ended: () => {
+        used.lost = true;
+      }
     };
-    if (taken === locks.length) return unlock;
-    await unlock();
-    return undefined;
+    client.on('error', used.ended).on('end', used.ended);
+    let open = false;
+    try {
+      await client.query('BEGIN');
+      open = true;
+      if (key !== undefined) await advisoryLock(client, key);
+      await enclosed([client], () =>
+        transactionScope(connection(client), (tx) => tx.guard(guards))
+      );
+      const value = await holding(used, work);
+      await client.query('COMMIT');
+      open = false;
+      return value;
+    } finally {
+      if (open) await client.query('ROLLBACK').catch(used.ended);
+      client.off('error', used.ended).off('end', used.ended);
+      client.release(used.lost);
+    }
   };
   return engineOver({
     executionScope: executionScopeOf(pool),
@@ -767,67 +863,36 @@ export function postgresIsolatedEngine(pool: Pool): StorageEngine {
       });
     },
     withCommitCheck: (check, work) => poolCommitCheck(pool, check, work),
-    async holdRows<T>(guards: readonly GuardStatement[], work: () => Promise<T>): Promise<T> {
+    async holdRows(guards, work, key) {
       refuseInside(holder);
       refuseLost();
-      const client = await pool.connect();
-      const used: LockSession = {
-        client: Promise.resolve(client),
-        users: 1,
-        lost: false,
-        ended: () => {
-          used.lost = true;
+      if (key === undefined) return holdRows(guards, work);
+      return queued(key, async () => {
+        // Only active holds count. Nested coordination and the owner transaction
+        // must still be able to borrow a connection each.
+        const active = keyedRowHolds.get(pool) ?? 0;
+        if (active + 2 >= (pool.options.max ?? 10))
+          throw new StorageEngineError('engine_hold_unavailable', 'No capacity for a row hold');
+        keyedRowHolds.set(pool, active + 1);
+        try {
+          return await holdRows(guards, work, key);
+        } finally {
+          keyedRowHolds.set(pool, keyedRowHolds.get(pool)! - 1);
         }
-      };
-      client.on('error', used.ended).on('end', used.ended);
-      let open = false;
-      try {
-        await client.query('BEGIN');
-        open = true;
-        await enclosed([client], () =>
-          transactionScope(connection(client), (tx) => tx.guard(guards))
-        );
-        const value = await holding(used, work);
-        if (used.lost)
-          throw new StorageEngineError(
-            'engine_coordination_lost',
-            'The held rows were lost with their connection'
-          );
-        await client.query('COMMIT');
-        open = false;
-        return value;
-      } finally {
-        if (open) await client.query('ROLLBACK').catch(used.ended);
-        client.off('error', used.ended).off('end', used.ended);
-        client.release(used.lost);
-      }
+      });
     },
     coordinate(key, work) {
       refuseInside(holder);
       refuseLost();
-      // One session holds its locks re-entrantly, so local contenders queue here.
-      const current = (queue.get(key) ?? Promise.resolve())
-        .catch(() => undefined)
-        .then(async () => {
-          const used = enter();
-          try {
-            const release = await hold(used, key);
-            try {
-              return await holding(used, work);
-            } finally {
-              if (!used.lost) await release().catch(() => undefined);
-            }
-          } finally {
-            await leave(used);
-          }
-        });
-      queue.set(key, current);
-      void current
-        .finally(() => {
-          if (queue.get(key) === current) queue.delete(key);
-        })
-        .catch(() => undefined);
-      return current;
+      return queued(key, async () => {
+        const used = enter();
+        try {
+          const release = await hold(used, key);
+          return await underLock(used, release, work);
+        } finally {
+          await leave(used);
+        }
+      });
     },
     async tryCoordinate<T>(key: string, work: () => Promise<T>) {
       refuseInside(holder);
@@ -838,11 +903,7 @@ export function postgresIsolatedEngine(pool: Pool): StorageEngine {
         try {
           const release = await attempt(used, key);
           if (!release) return { held: false };
-          try {
-            return { held: true, value: await holding(used, work) };
-          } finally {
-            if (!used.lost) await release().catch(() => undefined);
-          }
+          return { held: true, value: await underLock(used, release, work) };
         } finally {
           await leave(used);
         }

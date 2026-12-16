@@ -7,7 +7,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig, type DatabaseConfig } from '@keeco/config';
 import { createPool, postgresEngine } from '@keeco/storage';
-import { migrateBaselineBefore, migrationFile } from './helpers/migration-baseline.js';
+import {
+  migrateBaselineBefore,
+  migrateIdentityStoreDependencies,
+  migrationFile
+} from './helpers/migration-baseline.js';
 import {
   AuthorizationUnavailableError,
   IdentityAuthorizationService,
@@ -81,6 +85,7 @@ describePg('round 22 resource-authorization PostgreSQL rehearsal', () => {
       ] as const) {
         await pool.query(`INSERT INTO identity_tenants (id, name) VALUES ('${id}', '${label}')`);
       }
+      await migrateIdentityStoreDependencies(pool, '0049');
       const users = new HistoricalIdentityStore(pool);
       const mkUser = (id: string, tenantId: string, roles: readonly string[]) =>
         users.createUser({

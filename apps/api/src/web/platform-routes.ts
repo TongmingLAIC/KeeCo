@@ -106,7 +106,6 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
     managementSessionService,
     matter,
     monitor,
-    nativeBundleOwner,
     nativeBundles,
     nativeManagement,
     nonModelUsage,
@@ -667,10 +666,7 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
           { packageKey: '@keeco/plugins/model-routing', projection: modelRoutingProjection }
         ].flatMap(({ packageKey, projection }) => {
           const active = rows.find(
-            ({ installation, revision }) =>
-              revision.packageKey === packageKey &&
-              installation.observedState === 'active' &&
-              nativeBundleOwner.lifetime(revision.packageKey, installation.id).active
+            (row) => row.revision.packageKey === packageKey && d.activeSharedBundle(row)
           );
           return active
             ? [

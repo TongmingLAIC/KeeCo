@@ -213,7 +213,7 @@ export function modelSpecCatalogDefaults(
     modelVendor: spec ? spec.publisher || spec.vendor : undefined,
     modelTypes: spec?.modelTypes ?? [],
     capabilities: spec?.modelFeatures ?? [],
-    contextLength: spec ? formatTokenWindow(spec.contextWindow) : undefined,
+    contextLength: spec?.contextWindow || undefined,
     modelSource: spec?.modelSource
   };
 }

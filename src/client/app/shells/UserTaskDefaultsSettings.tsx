@@ -17,7 +17,7 @@ import { useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { languageOptions, type LanguageCode } from '@keeco/shared/domain/i18n';
 import { AppearanceSettings } from '@keeco/components/advanced';
-import { Button, Modal, Select } from '@keeco/components/basic';
+import { Button, KeeCoLogo, Modal, Select } from '@keeco/components/basic';
 import { ArrowUpRight, BookOpen, History, Settings } from 'lucide-react';
 import { SettingsSection } from '@keeco/components/advanced/PageSkeletons';
 import { useEffect, useState } from 'react';
@@ -407,7 +407,7 @@ function AboutSettingsPanel() {
   return (
     <div className="about-settings" id="settings-about">
       <div className="about-settings-identity">
-        <strong>KeeCo</strong>
+        <KeeCoLogo wordmark />
         <span>{interfaceCopy('灵玑原生的开源智能体基础框架')}</span>
       </div>
       <section className="about-settings-update" aria-label={interfaceCopy('关于 KeeCo')}>

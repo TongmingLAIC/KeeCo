@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import type { LightMyRequestResponse } from 'fastify';
 import { configSchema } from '@keeco/config';
 import { connectionsListSchema, readConnectionCode } from '@keeco/contracts';
@@ -10,6 +10,7 @@ import { newEntityId } from '@keeco/ids';
 import { SecretsError } from '@keeco/secrets';
 import { readResourceIdentity, readResourceAuthenticatedAccount } from '@keeco/identity';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
+import { PeerSessionAttachments } from '../apps/api/src/peer-session-attachments.js';
 import { hostPluginBinding, setHostPluginEnabled } from './helpers/host-plugin.js';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 
@@ -245,6 +246,42 @@ async function local(
     await rm(root, { recursive: true, force: true });
   }
 }
+
+it('drains first-use peer session setup before closing the local database', async () => {
+  const withdrawn = Promise.withResolvers<void>();
+  const order: string[] = [];
+  const initialize = PeerSessionAttachments.prototype.initialize;
+  const setup = vi
+    .spyOn(PeerSessionAttachments.prototype, 'initialize')
+    .mockImplementationOnce(async function (this: PeerSessionAttachments) {
+      await withdrawn.promise;
+      await initialize.call(this);
+      order.push('ready');
+    });
+  try {
+    await local(async ({ host, send }) => {
+      const ctx = host.runtime.context;
+      const connections = ctx.connections;
+      expect(connections.available).toBe(true);
+      ctx.events.on('internal/service', (name, value) => {
+        if (name === 'sqliteDatabase' && !value) withdrawn.resolve();
+      });
+      ctx.sqliteDatabase.beforeClose(async () => {
+        order.push(connections.available ? 'still polling' : 'closing');
+      });
+      expect(setup).not.toHaveBeenCalled();
+      const response = await send('/api/v1/account/connection/authorization/start', {
+        origin: cloudOrigin
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      await expect.poll(() => setup.mock.calls.length).toBe(1);
+    });
+    expect(order).toEqual(['ready', 'closing']);
+  } finally {
+    withdrawn.resolve();
+    setup.mockRestore();
+  }
+}, 60000);
 
 it('enforces the local and Web Starmap lifetimes independently and preserves the original device grants', async () => {
   await local(async ({ send, host, restart, credential }) => {

@@ -202,6 +202,7 @@ export {
   applicationDomains,
   workspaceProjectPermission,
   applicationPolicyCapability,
+  supportsFolderWriteRecovery,
   supportsPeerProjectFileCall,
   type ApplicationDependencyParent,
   type ApplicationDependencyResolution,

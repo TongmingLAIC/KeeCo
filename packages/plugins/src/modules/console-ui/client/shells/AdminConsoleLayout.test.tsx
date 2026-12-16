@@ -11,6 +11,8 @@ import { AdminConsoleLayout } from './AdminConsoleLayout';
 import { ManagementToolbarContext } from '@keeco/shared/auth/ManagementScopeContext';
 import { MOBILE_FORM_QUERY } from '@keeco/shared/hooks/useMobileForm';
 import { apiRequest } from '@keeco/shared/api/client';
+import markUrl from '@keeco/shared/assets/logo-mark.svg';
+import wordmarkUrl from '@keeco/shared/assets/logo.svg';
 import type { AuthUser } from '@keeco/shared/auth/AuthContext';
 
 vi.mock('@keeco/shared/branding', () => ({
@@ -113,7 +115,10 @@ describe('AdminConsoleLayout', () => {
     expect(screen.getByRole('tab', { name: '企业' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.queryByRole('button', { name: /关闭标签页：首页/ })).toBeNull();
     expect(screen.getByRole('button', { name: '关闭标签页：企业' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'KeeCo · 返回应用' }).getAttribute('href')).toBe('/');
+    const brand = screen.getByRole('link', { name: 'KeeCo · 返回应用' });
+    expect(brand.getAttribute('href')).toBe('/');
+    expect(within(brand).getByRole('img', { name: 'KeeCo' }).getAttribute('src')).toBe(wordmarkUrl);
+    expect(brand.textContent).toBe('');
     expect(
       within(screen.getByRole('banner')).getByRole('button', { name: '查找页面' })
     ).toBeTruthy();
@@ -252,7 +257,9 @@ describe('AdminConsoleLayout', () => {
     );
 
     const toggle = screen.getByRole('button', { name: '收起菜单' });
+    const brand = screen.getByRole('link', { name: 'KeeCo · 返回应用' });
     fireEvent.click(toggle);
+    expect(brand.querySelector('img')?.getAttribute('src')).toBe(markUrl);
     expect(screen.getByRole('button', { name: '展开菜单' }).getAttribute('aria-expanded')).toBe(
       'false'
     );
@@ -270,6 +277,7 @@ describe('AdminConsoleLayout', () => {
     fireEvent.keyDown(scope, { key: 'Escape' });
     expect(document.activeElement).toBe(menuTrigger);
     fireEvent.click(screen.getByRole('button', { name: '展开菜单' }));
+    expect(within(brand).getByRole('img', { name: 'KeeCo' }).getAttribute('src')).toBe(wordmarkUrl);
     expect(screen.getByRole('button', { name: '查找页面' })).toBeTruthy();
   });
 

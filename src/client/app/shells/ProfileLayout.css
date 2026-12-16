@@ -36,6 +36,10 @@
   object-fit: contain;
 }
 
+.profile-site-brand .keeco-logo {
+  width: auto;
+}
+
 .profile-site-brand span {
   font-size: 14px;
   font-weight: 600;
@@ -70,10 +74,6 @@
 @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .profile-site-header {
     padding-inline: 12px;
-  }
-
-  .profile-site-brand span {
-    display: none;
   }
 
   .profile-site-brand em {

@@ -1668,6 +1668,7 @@ export class SqlSessionStore implements SessionStore, SessionProjectionStore, Se
       itemIds?: readonly string[];
     }
   ): Promise<SessionItemView[]> {
+    if (options?.itemIds?.length === 0) return [];
     const limit = Math.min(Math.max(options?.limit ?? 100, 1), 1000);
     const recovery = recoveryFilter(await this.conversationRecovery(sessionId));
     const params: EngineValue[] = [
@@ -1678,7 +1679,7 @@ export class SqlSessionStore implements SessionStore, SessionProjectionStore, Se
       ...recovery.params
     ];
     let filters = recovery.sql;
-    if (options?.itemIds && options.itemIds.length > 0) {
+    if (options?.itemIds) {
       filters += ` AND id IN (${marks(options.itemIds)})`;
       params.push(...options.itemIds);
     }

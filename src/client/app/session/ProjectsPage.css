@@ -372,11 +372,22 @@
   display: none;
 }
 @media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
+  .project-management {
+    container-type: inline-size;
+    padding-inline: 0;
+  }
+  .project-management
+    > :is(
+      .keeco-page-header,
+      .keeco-list-toolbar,
+      .project-management-list,
+      .sess-project-overview
+    ) {
+    width: calc(100% - 2 * var(--keeco-main-gutter));
+    margin-inline: auto;
+  }
   .project-management:has(> .sess-project-overview) {
     padding-block-start: 0;
-  }
-  .project-management .sess-project-overview {
-    --project-panel-width: 784px;
   }
   .project-management .sess-project-overview > .project-detail-heading {
     grid-template-columns: auto auto minmax(0, 1fr) auto;
@@ -393,7 +404,7 @@
     grid-column: 1 / -1;
     grid-row: 1;
     align-self: end;
-    margin-inline: calc(-1 * var(--keeco-space-6));
+    margin-inline: calc(-1 * var(--keeco-main-gutter));
     border-bottom: 1px solid var(--keeco-color-split);
   }
   .project-section-title {
@@ -425,22 +436,15 @@
   .project-management .project-detail-identity .sess-project-title {
     font-size: var(--keeco-font-title);
   }
-  .project-management :is(.project-detail-identity, .project-detail-meta, .project-detail-toolbar),
-  .project-management
-    [data-project-view]:is(
-      [data-project-view='files'],
-      [data-project-view='sessions'],
-      [data-project-view='settings']
-    )
-    > .project-detail-panel:not(:has(.material-preview-layout[data-open='true'])) {
-    width: min(100%, var(--project-panel-width));
-    margin-inline: auto;
+  .project-management .project-detail-panel:has(.material-preview-layout[data-open='true']) {
+    margin-inline: calc(var(--keeco-space-6) - var(--keeco-main-gutter));
   }
   .project-management .project-detail-meta {
     padding-block-start: var(--keeco-space-2);
     font-size: var(--keeco-font-body);
   }
   .project-management .project-session-list {
+    max-inline-size: none;
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
   }

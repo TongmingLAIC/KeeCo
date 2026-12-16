@@ -1,4 +1,8 @@
-import { budgetedRunResultView, hasToolResultFailure } from './tool-result-preview.js';
+import {
+  budgetedRunResultView,
+  hasToolResultFailure,
+  workspaceSearchPreview
+} from './tool-result-preview.js';
 import { toolEvidenceOwner } from '@keeco/plugins/sessions';
 import { utf8ByteLength } from '@keeco/contracts/utf8';
 import { currentCapabilityId } from '@keeco/contracts';
@@ -89,7 +93,11 @@ export function codingResultView(evidence: RunToolEvidence): string | null {
   if (tool === 'workspace.files.read') shrink(receipt, 'text');
   if (tool === 'workspace.files.list') shrink(receipt, 'entries');
   if (tool === 'workspace.files.glob') shrink(receipt, 'paths');
-  if (tool === 'workspace.files.search') shrink(receipt, 'hits');
+  if (tool === 'workspace.files.search') {
+    shrink(receipt, 'hits');
+    if (omitted.includes('hits') && !hasToolResultFailure(value))
+      receipt.searchPreview = workspaceSearchPreview(value.hits);
+  }
   if (tool === 'git.diff') shrink(receipt, 'patch');
   if (['git.log', 'git.status'].includes(tool)) shrink(receipt, 'entries');
   const shrinkOutput = (result: Record<string, unknown>, prefix = '') => {

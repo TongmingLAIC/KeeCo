@@ -8,11 +8,13 @@ import { hostCapability } from '../host/hostCapabilities';
 import {
   clearSessionHint,
   announceSessionActivation,
-  beginSessionAttempt,
   getSessionFlag,
   getSessionGeneration,
+  isSessionAttemptPending,
   markSessionAbsent,
   markSessionPresent,
+  requestLoginCredentials,
+  runSessionAttempt,
   onSessionChange
 } from '../api/session';
 import type { LoginResponse, LoginSurface, MeResponse } from '../api/types';
@@ -103,13 +105,30 @@ function clearAccountData(qc: QueryClient) {
   qc.removeQueries({ predicate: (query) => query !== current });
 }
 
+function reconcileIdentity(qc: QueryClient, me: MeResponse) {
+  const previous = qc.getQueryData<MeResponse>(queryKeys.auth.me);
+  if (!previous) return;
+  const before = mapMe(previous);
+  const after = mapMe(me);
+  if (
+    before.kind === after.kind &&
+    before.accountId === after.accountId &&
+    before.ownerId === after.ownerId &&
+    before.tenantId === after.tenantId &&
+    before.id === after.id
+  )
+    return;
+  // The cookie can change before a sibling tab's broadcast arrives.
+  clearLoginContexts();
+  clearAccountData(qc);
+  markSessionPresent();
+}
+
 async function readIdentity(generation: number, signal?: AbortSignal): Promise<MeResponse> {
   requireCurrent(generation);
   signal?.throwIfAborted();
   try {
-    const me = await authApi.me({ tolerate401: true });
-    if (signal) requireCurrent(generation);
-    return me;
+    return await authApi.me({ tolerate401: true });
   } catch (error) {
     if (
       !signal?.aborted &&
@@ -159,6 +178,7 @@ export function useAuthSession() {
   const meQuery = useQuery({
     queryKey: queryKeys.auth.me,
     queryFn: async ({ signal }) => {
+      if (isSessionAttemptPending()) throw new DOMException('Login in progress', 'AbortError');
       const generation = getSessionGeneration();
       // Deployment posture is authoritative; managed login failure never
       // triggers local identity fallback. Bootstrap is automatic only here.
@@ -166,7 +186,11 @@ export function useAuthSession() {
       signal.throwIfAborted();
       if (mode.mode === 'local-host') await authApi.localHost();
       if (mode.mode === 'local-default') await authApi.localDefault();
-      return readIdentity(generation, signal);
+      const me = await readIdentity(generation, signal);
+      signal.throwIfAborted();
+      requireCurrent(generation);
+      reconcileIdentity(qc, me);
+      return me;
     },
     enabled: sessionFlag,
     // Native identity lives on the device, including when the WebView is offline.
@@ -193,12 +217,13 @@ export function useAuthSession() {
     () =>
       onSessionChange((peer) => {
         if (peer === 'expired') {
-          void qc.invalidateQueries(identity);
+          if (!isSessionAttemptPending()) void qc.invalidateQueries(identity);
           return;
         }
         const hasSession = getSessionFlag();
         setSessionFlag(hasSession);
         if (peer || !hasSession) {
+          if (peer) clearLoginContexts();
           clearAccountData(qc);
           if (hasSession) void qc.resetQueries(identity);
           else {
@@ -222,11 +247,17 @@ export function useAuthSession() {
     sessionFlag &&
       !!meUser &&
       meUser.kind !== 'local-owner' &&
-      !meUser.unavailableFeatures?.includes('loginPresence')
+      !meUser.unavailableFeatures?.includes('loginPresence'),
+    user?.accountId
   );
 
   useEffect(() => {
-    if (user && !getSessionFlag() && qc.getQueryData(queryKeys.auth.me) === meQuery.data)
+    if (
+      user &&
+      !getSessionFlag() &&
+      !isSessionAttemptPending() &&
+      qc.getQueryData(queryKeys.auth.me) === meQuery.data
+    )
       markSessionPresent();
   }, [user, qc, meQuery.data]);
 
@@ -239,29 +270,32 @@ export function useAuthSession() {
     : 'unauthenticated';
 
   const refreshUser = useCallback(async () => {
+    if (isSessionAttemptPending()) return null;
     // A pending bootstrap may still return the previous cookie's 401 after activation.
     const generation = getSessionGeneration();
     await qc.cancelQueries(identity);
     if (generation !== getSessionGeneration()) return null;
     const me = await readIdentity(generation);
     if (generation !== getSessionGeneration()) return null;
+    reconcileIdentity(qc, me);
     qc.setQueryData(queryKeys.auth.me, me);
     return me ? mapMe(me) : null;
   }, [qc]);
 
-  const beginLogin = useCallback(() => {
-    void qc.cancelQueries(identity);
-    return beginSessionAttempt();
-  }, [qc]);
+  const runLogin = useCallback(
+    <T,>(work: (generation: number) => Promise<T>) => {
+      void qc.cancelQueries(identity);
+      return runSessionAttempt(work);
+    },
+    [qc]
+  );
 
   const login = useCallback(
-    async (email: string, password: string, rememberMe = false) => {
-      const generation = beginLogin();
-      const result = await authApi.login({ email, password, rememberMe });
-      requireCurrent(generation);
-      return result;
+    (email: string, password: string, rememberMe = false) => {
+      void qc.cancelQueries(identity);
+      return requestLoginCredentials(() => authApi.login({ email, password, rememberMe }));
     },
-    [beginLogin]
+    [qc]
   );
 
   const finishLogin = useCallback(
@@ -278,41 +312,38 @@ export function useAuthSession() {
   );
 
   const activateLogin = useCallback(
-    async (surface: LoginSurface, tenantId: string) => {
-      const generation = beginLogin();
-      let result: LoginResponse;
-      try {
-        result = await authApi.activate({
-          surface,
-          ...(tenantId ? { tenantId: tenantId } : {})
-        });
-      } catch (error) {
-        if (!(error instanceof ApiError) || !error.isUnauthorized) throw error;
+    (surface: LoginSurface, tenantId: string) =>
+      runLogin(async (generation) => {
+        let result: LoginResponse;
+        try {
+          result = await authApi.activate({
+            surface,
+            ...(tenantId ? { tenantId: tenantId } : {})
+          });
+        } catch (error) {
+          if (!(error instanceof ApiError) || !error.isUnauthorized) throw error;
 
-        // A browser refresh can revisit /auth/processing after activation has
-        // already consumed the one-time cookie. If the surface session minted
-        // by that successful activation is valid, resume instead of showing a
-        // misleading terminal activation error.
-        const existing = await readIdentity(generation);
-        const existingUser = mapMe(existing);
-        if (tenantId && existingUser.tenantId !== tenantId) throw error;
-        await finishLogin(generation, existing);
-        return {
-          activeSurface: surface,
-          tenantId: existingUser.tenantId ?? tenantId,
-          passwordChangeRequired: existingUser.passwordChangeRequired
-        };
-      }
-      await finishLogin(generation);
-      return result;
-    },
-    [beginLogin, finishLogin]
+          // A browser refresh can revisit /auth/processing after activation has
+          // already consumed the one-time cookie. If the surface session minted
+          // by that successful activation is valid, resume instead of showing a
+          // misleading terminal activation error.
+          const existing = await readIdentity(generation);
+          const existingUser = mapMe(existing);
+          if (tenantId && existingUser.tenantId !== tenantId) throw error;
+          await finishLogin(generation, existing);
+          return {
+            activeSurface: surface,
+            tenantId: existingUser.tenantId ?? tenantId,
+            passwordChangeRequired: existingUser.passwordChangeRequired
+          };
+        }
+        await finishLogin(generation);
+        return result;
+      }),
+    [runLogin, finishLogin]
   );
 
-  const completeExternalLogin = useCallback(
-    () => finishLogin(beginLogin()),
-    [beginLogin, finishLogin]
-  );
+  const completeExternalLogin = useCallback(() => runLogin(finishLogin), [runLogin, finishLogin]);
 
   const logout = useCallback(() => {
     // Best-effort: ask the backend to clear the HttpOnly cookie (it can't be

@@ -10,6 +10,7 @@ import { useSessionLocalFolder } from './useSessionLocalFolder';
 import { useSessionGrantedFolders, type FolderGrantSelection } from './useSessionGrantedFolders';
 import { FolderAccessBadge } from './FolderAccessBadge';
 import { SessionFolderGrantDialog } from './SessionFolderGrantDialog';
+import { SessionFolderDetails } from './SessionFolderDetails';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
 import { createRemoteSessionAttachments } from './remoteSessionAttachments';
@@ -83,7 +84,7 @@ import { useDocumentCollaborationSync } from './DocumentCollaborationSync';
  */
 
 import type { JSX, ReactNode } from 'react';
-import { IconButton, Modal } from '@keeco/components/basic';
+import { Modal } from '@keeco/components/basic';
 import type { ProjectView } from '@keeco/contracts';
 import { ProjectPicker, projectMessage } from './ProjectControls';
 import { getProject, type LocalFolderSelection } from '@keeco/plugins/projects/client/projectApi';
@@ -1704,11 +1705,11 @@ export default function SessionComposerAdapter({
   const localFolder = useSessionLocalFolder(
     grantOwner,
     existingSession?.id,
+    currentProjectId,
     localFoldersEnabled &&
       !draftAdvice &&
       (!scope.startsWith('session:') || !!existingSession) &&
       (!existingSession || session.state.role === 'owner') &&
-      (!!existingSession || !currentProjectId) &&
       !presentingFirstMessage &&
       !preparingFresh
   );
@@ -1732,9 +1733,11 @@ export default function SessionComposerAdapter({
     scope: object;
     selection: FolderGrantSelection;
   }>();
+  const [folderDetailsOpen, setFolderDetailsOpen] = useState(false);
   const grantChooser = useRef<object | null>(null);
   useEffect(() => {
     setGrantPrompt(undefined);
+    setFolderDetailsOpen(false);
     if (grantChooser.current) {
       grantChooser.current = null;
       setPickingFolder(false);
@@ -1758,30 +1761,14 @@ export default function SessionComposerAdapter({
       }
     }
   }
-  const grantedFolderChips = grantedFolders.folders.length ? (
-    <span className="sess-granted-folders" aria-label={interfaceCopy('已授权的文件夹')}>
-      {grantedFolders.folders.map((folder) => (
-        <span key={folder.id} className="sess-granted-folder" title={folder.path}>
-          <FolderOpen size={15} aria-hidden />
-          <span className="sess-granted-folder-name">{folder.path.split(/[/\\]/).pop()}</span>
-          <FolderAccessBadge access={folder.access} />
-          <IconButton
-            type="text"
-            size="small"
-            icon={<X size={13} />}
-            label={interfaceCopy('撤销对「{{v0}}」的授权', { v0: folder.path })}
-            disabled={!!grantedFolders.revoking || pickingFolder}
-            loading={grantedFolders.revoking === folder.id}
-            onClick={() =>
-              void grantedFolders
-                .revoke(folder.id)
-                .catch((cause) => setNotice(projectMessage(cause)))
-            }
-          />
-        </span>
-      ))}
-    </span>
-  ) : null;
+  const mainPath = localFolder.folder?.path;
+  const folderMentions = [
+    ...new Set([
+      ...(mainPath ? [mainPath] : []),
+      ...localFolder.auxiliaryFolders.map(({ path }) => path),
+      ...grantedFolders.folders.map(({ path }) => path)
+    ])
+  ];
 
   async function chooseLocalFolder(selection?: LocalFolderSelection) {
     if (!localFolder.canChoose || currentProjectId || projectAssignmentBlocked) return;
@@ -3231,6 +3218,16 @@ export default function SessionComposerAdapter({
               ) : null}
             </div>
           ) : null}
+          {folderDetailsOpen && folderMentions.length > 0 && (
+            <SessionFolderDetails
+              mainPath={mainPath}
+              auxiliaryFolders={localFolder.auxiliaryFolders}
+              grants={grantedFolders.folders}
+              revoking={grantedFolders.revoking}
+              onRevoke={grantedFolders.revoke}
+              onClose={() => setFolderDetailsOpen(false)}
+            />
+          )}
           {grantPrompt?.scope === grantScope && (
             <SessionFolderGrantDialog
               path={grantPrompt.selection.path}
@@ -3407,24 +3404,20 @@ export default function SessionComposerAdapter({
             slotActionsLabel={
               contributions.length === 1 ? contributions[0].action?.menuLabel : undefined
             }
+            folderMentions={folderMentions}
             contextControls={
-              attachedTop ? undefined : localFolder.folder ? (
-                <>
-                  {!mobileProjectStart && projectChrome}
-                  <span className="sess-granted-folder" title={localFolder.folder.path}>
-                    <FolderOpen size={15} aria-hidden />
-                    <span className="sess-granted-folder-name">
-                      {localFolder.folder.path.split(/[/\\]/).pop()}
-                    </span>
-                    <FolderAccessBadge access="write" />
-                  </span>
-                  {grantedFolderChips}
-                </>
-              ) : grantedFolderChips ? (
-                <>
-                  {!mobileProjectStart && projectChrome}
-                  {grantedFolderChips}
-                </>
+              attachedTop ? undefined : existingSession && mainPath ? (
+                <ControlButton
+                  type="text"
+                  size="small"
+                  className="sess-project-trigger"
+                  title={mainPath}
+                  aria-haspopup="dialog"
+                  icon={<FolderOpen size={15} aria-hidden />}
+                  onClick={() => setFolderDetailsOpen(true)}
+                >
+                  {mainPath.split(/[/\\]/).pop() || mainPath}
+                </ControlButton>
               ) : (
                 !mobileProjectStart && projectChrome
               )
@@ -3598,6 +3591,17 @@ export default function SessionComposerAdapter({
                       icon: FolderLock,
                       disabled: grantBlocked,
                       onSelect: () => void chooseGrantFolder()
+                    }
+                  ]
+                : []),
+              ...(!mainPath && grantedFolders.folders.length
+                ? [
+                    {
+                      id: 'manage-folders',
+                      label: interfaceCopy('管理文件夹'),
+                      description: interfaceCopy('已授权的文件夹'),
+                      icon: FolderOpen,
+                      onSelect: () => setFolderDetailsOpen(true)
                     }
                   ]
                 : [])
