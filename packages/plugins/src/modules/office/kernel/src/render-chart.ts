@@ -82,6 +82,8 @@ export interface DisplayChart {
         majorUnit?: number | undefined;
         visible: boolean;
         showGridlines: boolean;
+        /** c:majorTickMark: 'none' | 'out' | 'in' | 'cross'. */
+        majorTickMark?: 'none' | 'out' | 'in' | 'cross' | undefined;
       }
     | undefined;
   categories: string[];
@@ -195,6 +197,13 @@ function lineStyle(
     ...(width ? { width: Number(width) / 12700 } : {}),
     ...(dash ? { dash } : {})
   };
+}
+
+/** c:majorTickMark@val, defaulting to 'out' (PowerPoint's default). */
+function tickMarkValue(axis: XmlElement | undefined): 'none' | 'out' | 'in' | 'cross' {
+  const node = axis && directChildren(axis, NS.chart, 'majorTickMark')[0];
+  const val = node ? attr(node, 'val') : undefined;
+  return val === 'none' || val === 'in' || val === 'cross' ? val : 'out';
 }
 
 function hasLabelFlag(node: XmlElement | undefined, name: string): boolean {
@@ -559,7 +568,8 @@ export function parseChart(
           max: numberValue(axisScaling && directChildren(axisScaling, NS.chart, 'max')[0]),
           majorUnit: numberValue(directChildren(valueAxisNode, NS.chart, 'majorUnit')[0]),
           visible: !axisDeleted && tickLabelsVisible,
-          showGridlines: !!majorGridlines
+          showGridlines: !!majorGridlines,
+          majorTickMark: tickMarkValue(valueAxisNode)
         }
       : undefined,
     categories: Array.from({ length: width }, (_, index) => categories[index] || `${index + 1}`),
