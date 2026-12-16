@@ -126,6 +126,9 @@ export interface DisplayChart {
         reversed?: boolean | undefined;
         /** c:numFmt@formatCode: the value-axis label format (percent/grouped). */
         formatCode?: string | undefined;
+        /** c:dispUnits/c:builtInUnit: the divisor applied to axis labels
+         *  (thousands → 1000, millions → 1e6, ...). */
+        displayUnit?: number | undefined;
       }
     | undefined;
   categories: string[];
@@ -265,6 +268,34 @@ function blankModeValue(chartRoot: XmlElement): 'gap' | 'span' | 'zero' {
   const node = elementsByNs(chartRoot, NS.chart, 'dispBlanksAs')[0];
   const value = node ? attr(node, 'val') : undefined;
   return value === 'span' || value === 'zero' ? value : 'gap';
+}
+
+/** c:valAx/c:dispUnits/c:builtInUnit@val: the divisor shown on axis labels. */
+function displayUnitValue(axis: XmlElement | undefined): number | undefined {
+  const dispUnits = axis && directChildren(axis, NS.chart, 'dispUnits')[0];
+  const unit = dispUnits && directChildren(dispUnits, NS.chart, 'builtInUnit')[0];
+  switch (unit ? attr(unit, 'val') : undefined) {
+    case 'hundreds':
+      return 100;
+    case 'thousands':
+      return 1000;
+    case 'tenThousands':
+      return 10000;
+    case 'hundredThousands':
+      return 100000;
+    case 'millions':
+      return 1_000_000;
+    case 'tenMillions':
+      return 10_000_000;
+    case 'hundredMillions':
+      return 100_000_000;
+    case 'billions':
+      return 1_000_000_000;
+    case 'trillions':
+      return 1_000_000_000_000;
+    default:
+      return undefined;
+  }
 }
 
 /** c:valAx/c:numFmt@formatCode: the value-axis label format, when the author
@@ -874,7 +905,8 @@ export function parseChart(
           showGridlines: !!majorGridlines,
           majorTickMark: tickMarkValue(valueAxisNode),
           reversed: axisReversed(axisScaling),
-          formatCode: valueAxisFormat(valueAxisNode)
+          formatCode: valueAxisFormat(valueAxisNode),
+          displayUnit: displayUnitValue(valueAxisNode)
         }
       : undefined,
     categories: Array.from({ length: width }, (_, index) => categories[index] || `${index + 1}`),
