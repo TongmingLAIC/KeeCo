@@ -149,6 +149,8 @@ export interface DisplayChart {
      *  series stroke which uses `color`/`width`. */
     outlineColor?: string | undefined;
     outlineWidth?: number | undefined;
+    /** c:marker/c:spPr fill: the marker's own colour, distinct from the line. */
+    markerColor?: string | undefined;
     /** c:smooth: draw the line as a smooth curve through its points. Absent
      *  and false keep straight segments. */
     smooth?: boolean | undefined;
@@ -538,6 +540,7 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
       // the border width. A line series reuses the same a:ln as its stroke, so
       // this only reaches the bar/column renderer.
       const outlineColor = colorValue(lineFill, resolveColor);
+      const markerColor = colorValue(markerFill, resolveColor);
       // a:solidFill/a:srgbClr/a:alpha@val is the remaining opacity in 1/100000.
       const alphaNode = colorNode && elementsByNs(colorNode, NS.drawing, 'alpha')[0];
       const alphaVal = alphaNode ? Number(attr(alphaNode, 'val')) : NaN;
@@ -565,6 +568,7 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
         ...(dash ? { dash } : {}),
         ...(outlineColor ? { outlineColor } : {}),
         ...(width ? { outlineWidth: Number(width) / 12700 } : {}),
+        ...(markerColor ? { markerColor } : {}),
         ...(alpha !== undefined ? { alpha } : {}),
         ...(smooth !== undefined ? { smooth } : {})
       };
