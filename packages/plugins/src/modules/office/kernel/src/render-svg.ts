@@ -939,9 +939,12 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
             body += `<polygon points="${band}" fill="${series.color}" opacity="${areaOpacity}"/>`;
           }
         }
+        // An area series' edge uses its a:ln colour when present, falling back to
+        // the fill colour; a line series' a:ln is already its stroke colour.
+        const strokeColor = series.outlineColor ?? series.color;
         body += path
-          ? `<path d="${path}" fill="none" stroke="${series.color}" stroke-width="${seriesWidth.toFixed(2)}"${seriesDash}${lineOpacity} stroke-linejoin="round" stroke-linecap="round"/>`
-          : `<polyline points="${pointString}" fill="none" stroke="${series.color}" stroke-width="${seriesWidth.toFixed(2)}"${seriesDash}${lineOpacity} stroke-linejoin="round" stroke-linecap="round"/>`;
+          ? `<path d="${path}" fill="none" stroke="${strokeColor}" stroke-width="${seriesWidth.toFixed(2)}"${seriesDash}${lineOpacity} stroke-linejoin="round" stroke-linecap="round"/>`
+          : `<polyline points="${pointString}" fill="none" stroke="${strokeColor}" stroke-width="${seriesWidth.toFixed(2)}"${seriesDash}${lineOpacity} stroke-linejoin="round" stroke-linecap="round"/>`;
       });
       if (stacked && chart.kind === 'area') previousAreaPoints = points;
       if (chart.kind === 'line' || chart.kind === 'area') {
