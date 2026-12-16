@@ -196,6 +196,8 @@ export interface DisplayChart {
     negativeColor?: string | undefined;
     /** c:invertIfNegative on this series: its negative bars draw inverted. */
     invertNegative?: boolean | undefined;
+    /** c:ser/c:spPr/a:noFill: the series draws outline only, with no fill. */
+    noFill?: boolean | undefined;
     /** c:marker/c:symbol@val on this series; falls back to the chart-level symbol. */
     markerSymbol?: string | undefined;
     /** c:marker/c:size@val on this series, in points. */
@@ -652,6 +654,8 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
       const fill = properties && directChildren(properties, NS.drawing, 'solidFill')[0];
       const line = properties && directChildren(properties, NS.drawing, 'ln')[0];
       const lineFill = line && directChildren(line, NS.drawing, 'solidFill')[0];
+      // c:ser/c:spPr/a:noFill: a bar/column with no fill draws outline only.
+      const noFill = !!properties && directChildren(properties, NS.drawing, 'noFill').length > 0;
       const marker = directChildren(series, NS.chart, 'marker')[0];
       const markerProps = marker && directChildren(marker, NS.chart, 'spPr')[0];
       const markerFill = markerProps && directChildren(markerProps, NS.drawing, 'solidFill')[0];
@@ -716,6 +720,7 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
         ...(markerColor ? { markerColor } : {}),
         ...(negativeColor ? { negativeColor } : {}),
         ...(invertNegative !== undefined ? { invertNegative } : {}),
+        ...(noFill ? { noFill: true } : {}),
         ...(seriesMarkerSymbolName ? { markerSymbol: seriesMarkerSymbolName } : {}),
         ...(seriesMarkerSize !== undefined ? { markerSizePt: seriesMarkerSize } : {}),
         ...(seriesMarkerHidden ? { hideMarkers: true } : {}),
