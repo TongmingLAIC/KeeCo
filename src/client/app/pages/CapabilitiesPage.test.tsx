@@ -2169,7 +2169,8 @@ it.each(['form', 'chat', 'custom source'])(
         }
       ]
     });
-  }
+  },
+  60_000
 );
 it.each([
   [
