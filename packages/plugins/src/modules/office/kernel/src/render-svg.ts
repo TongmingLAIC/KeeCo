@@ -454,7 +454,10 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       const count = chart.categories.length;
       const out = categoryTickMark === 'out' || categoryTickMark === 'cross';
       const into = categoryTickMark === 'in' || categoryTickMark === 'cross';
+      const markSkip = chart.categoryTickMarkSkip;
       for (let index = 0; index <= count; index++) {
+        // c:tickMarkSkip draws a tick every nth boundary (0 and the last always).
+        if (markSkip && index !== 0 && index !== count && index % markSkip !== 0) continue;
         if (horizontal) {
           const py = y + (index / count) * h;
           const from = out ? x - 4 : x;
