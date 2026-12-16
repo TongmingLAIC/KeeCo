@@ -963,7 +963,7 @@ export function parseChart(
   // c:catAx/c:title and c:valAx/c:title are the axis captions.
   const axisTitle = (axis: XmlElement | undefined) => {
     const node = axis && directChildren(axis, NS.chart, 'title')[0];
-    return node ? xmlText(node).trim() || undefined : undefined;
+    return node ? titleText(node).trim() || undefined : undefined;
   };
   // c:title/c:txPr/a:bodyPr@rot rotates a caption (1/60000 degree, clockwise).
   const axisTitleRotation = (axis: XmlElement | undefined): number | undefined => {
