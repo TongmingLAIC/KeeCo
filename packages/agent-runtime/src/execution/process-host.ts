@@ -21,6 +21,7 @@ import {
   terminateProcessGroup,
   type CleanupResult
 } from './process-lifecycle.js';
+import { versionedRelayBase } from './model-relay-base.js';
 import {
   IsolationPolicyError,
   RLIMIT_LAUNCHER,
@@ -888,7 +889,7 @@ export class EgressProxy {
       return;
     }
     const relay = this.modelRelay!;
-    const endpoint = new URL(`${relay.baseUrl.replace(/\/+$/, '')}/chat/completions`);
+    const endpoint = new URL(`${versionedRelayBase(relay.baseUrl)}/chat/completions`);
     if (
       !['http:', 'https:'].includes(endpoint.protocol) ||
       endpoint.username ||
