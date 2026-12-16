@@ -409,7 +409,7 @@ export class CoreMemory<Actor> {
       const rows = (
         await this.engine.query(
           `SELECT revision,command_id,enabled,updated_at,erased FROM memory_versions
-           WHERE record_id=(${historyRecord}) AND (CAST(? AS INTEGER) IS NULL OR revision<?)
+           WHERE record_id=(${historyRecord}) AND (CAST(? AS BIGINT) IS NULL OR revision<CAST(? AS BIGINT))
            ORDER BY revision DESC LIMIT ?`,
           [scope.kind, scope.id, before, before, limit + 1]
         )
