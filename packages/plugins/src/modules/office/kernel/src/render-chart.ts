@@ -49,10 +49,13 @@ export interface DisplayChart {
   pointLabels?: Record<number, ChartPointLabel> | undefined;
   axisLineColor?: string | undefined;
   axisLineWidth?: number | undefined;
+  axisLineDash?: string | undefined;
   gridlineColor?: string | undefined;
   gridlineWidth?: number | undefined;
+  gridlineDash?: string | undefined;
   categoryAxisLineColor?: string | undefined;
   categoryAxisLineWidth?: number | undefined;
+  categoryAxisLineDash?: string | undefined;
   /** False when c:catAx is deleted (c:delete), hiding the axis and its labels. */
   categoryAxisVisible?: boolean | undefined;
   /** False when c:catAx/c:tickLblPos is "none", hiding only its labels. */
@@ -175,14 +178,17 @@ function textStyle(
 function lineStyle(
   node: XmlElement | undefined,
   resolveColor?: ResolveColor
-): { color?: string | undefined; width?: number | undefined } {
+): { color?: string | undefined; width?: number | undefined; dash?: string | undefined } {
   const line = node && directChildren(node, NS.drawing, 'ln')[0];
   if (!line) return {};
   const color = colorValue(directChildren(line, NS.drawing, 'solidFill')[0], resolveColor);
   const width = attr(line, 'w');
+  const dashNode = directChildren(line, NS.drawing, 'prstDash')[0];
+  const dash = dashNode ? CHART_DASH[attr(dashNode, 'val') ?? ''] : undefined;
   return {
     ...(color ? { color } : {}),
-    ...(width ? { width: Number(width) / 12700 } : {})
+    ...(width ? { width: Number(width) / 12700 } : {}),
+    ...(dash ? { dash } : {})
   };
 }
 
@@ -504,10 +510,13 @@ export function parseChart(
     pointLabels: Object.keys(dataLabels.points).length ? dataLabels.points : undefined,
     axisLineColor: valueAxisLine.color,
     axisLineWidth: valueAxisLine.width,
+    axisLineDash: valueAxisLine.dash,
     gridlineColor: gridline.color,
     gridlineWidth: gridline.width,
+    gridlineDash: gridline.dash,
     categoryAxisLineColor: categoryAxisLine.color,
     categoryAxisLineWidth: categoryAxisLine.width,
+    categoryAxisLineDash: categoryAxisLine.dash,
     categoryAxisVisible,
     categoryAxisLabelsVisible,
     roundedCorners,
