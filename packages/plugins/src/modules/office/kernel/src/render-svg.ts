@@ -649,6 +649,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   // chart-level default (read from the first series). A series' explicit
   // c:invertIfNegative/c:spPr colour wins over the RGB-inversion fallback.
   const barFill = (color: string, value: number, series?: DisplayChart['series'][number]) => {
+    // c:ser/c:spPr/a:noFill: an outline-only bar paints no fill.
+    if (series?.noFill) return 'none';
     const invert = series?.invertNegative ?? chart.invertIfNegative;
     return invert && value < 0 ? (series?.negativeColor ?? invertedFill(color)) : color;
   };
