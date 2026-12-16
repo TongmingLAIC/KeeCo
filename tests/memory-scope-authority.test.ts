@@ -46,8 +46,19 @@ async function world() {
     accountId,
     userId
   ]);
-  await db.query("INSERT INTO agents VALUES(?,?,'Own',?)", [ownAgent, tenantId, userId]);
-  await db.query("INSERT INTO agents VALUES(?,?,'Other',?)", [otherAgent, tenantId, otherUser]);
+  // A name is the JSON scalar 0306 stores, not a bare text.
+  await db.query('INSERT INTO agents VALUES(?,?,? ,?)', [
+    ownAgent,
+    tenantId,
+    JSON.stringify('Own'),
+    userId
+  ]);
+  await db.query('INSERT INTO agents VALUES(?,?,?,?)', [
+    otherAgent,
+    tenantId,
+    JSON.stringify('Other'),
+    otherUser
+  ]);
   await db.query("INSERT INTO identity_roles VALUES(?,'tenant_admin',0)", [adminRole]);
   const identity: ResourceIdentity = {
     accountId,
@@ -90,7 +101,7 @@ it.each([
   ['the membership leaves', "UPDATE identity_account_memberships SET status='left'"],
   ['the account is suspended', "UPDATE identity_accounts SET status='suspended'"],
   ['the project is archived', "UPDATE projects SET lifecycle='archived'"],
-  ['the agent is renamed', "UPDATE agents SET name='Renamed'"]
+  ['the agent is renamed', 'UPDATE agents SET name=\'"Renamed"\'']
 ])('refuses a held decision once %s', async (_case, change) => {
   const { db, engine, authority, actor } = await world();
   const decided = await authority.scopes(actor);
