@@ -180,7 +180,12 @@ export function MobileHome({
               )))}
         </div>
       </div>
-      <div className="mobile-home-composer" hidden={Boolean(device || todos)}>
+      <div
+        className="mobile-home-composer"
+        hidden={Boolean(device || todos)}
+        inert={Boolean(device || todos)}
+        aria-hidden={Boolean(device || todos) || undefined}
+      >
         <MobileHomeComposerContext value>
           <MobileComposerDraftTarget value={draftTarget}>{composer}</MobileComposerDraftTarget>
         </MobileHomeComposerContext>
