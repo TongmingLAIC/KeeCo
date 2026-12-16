@@ -411,11 +411,6 @@
     pointer-events: auto;
   }
 }
-.sess-unavailable-pins ul {
-  margin: 0;
-  padding-inline-start: var(--keeco-space-4);
-  overflow-wrap: anywhere;
-}
 
 .sess-project-children {
   padding-left: 22px;
