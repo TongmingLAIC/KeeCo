@@ -134,16 +134,17 @@ export function formatTokenWindow(tokens: string | number | null | undefined): s
     [1_000_000, 'M'],
     [1_000_000_000, 'B']
   ];
+  const rounded = (value: number, unit: number): number =>
+    unit >= 1_000_000 ? Number((value / unit).toFixed(1)) : Math.round(value / unit);
   let size = 1;
   let label = '';
   for (const [next, nextLabel] of steps) {
-    if (tokens < next && Math.round(tokens / size) < 1000) break;
+    if (tokens < next && rounded(tokens, size) < 1000) break;
     size = next;
     label = nextLabel;
   }
   if (!label) return `${tokens}`;
-  const scaled = size >= 1_000_000 ? Number((tokens / size).toFixed(1)) : Math.round(tokens / size);
-  return `${scaled}${label}`;
+  return `${rounded(tokens, size)}${label}`;
 }
 
 export function parseTokenWindow(value: string | number | null | undefined): number | null {
