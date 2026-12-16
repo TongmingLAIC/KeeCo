@@ -92,21 +92,37 @@ export function formatTokens(tokens: number, language?: string): string {
   const chinese = usesChineseTokenUnits(language);
   const units: ReadonlyArray<readonly [number, string]> = chinese
     ? [
-        [100_000_000, '亿'],
-        [10_000, '万']
+        [1, ''],
+        [10_000, '万'],
+        [100_000_000, '亿']
       ]
     : [
-        [1_000_000_000, 'B'],
+        [1, ''],
+        [1_000, 'K'],
         [1_000_000, 'M'],
-        [1_000, 'K']
+        [1_000_000_000, 'B']
       ];
   const locale = chinese ? 'zh-CN' : 'en-US';
-  const unit = units.find(([size]) => value >= size);
-  if (unit) {
-    const scaled = value / unit[0];
-    return `${scaled.toLocaleString(locale, { maximumFractionDigits: 2, useGrouping: false })}${unit[1]}`;
+  let index = 0;
+  for (let cursor = 0; cursor < units.length; cursor += 1) {
+    if (value >= units[cursor]![0]) index = cursor;
   }
-  return Math.round(value).toLocaleString(locale);
+  while (index < units.length - 1) {
+    const [size, label] = units[index]!;
+    const text =
+      size === 1
+        ? Math.round(value).toLocaleString(locale)
+        : (value / size).toLocaleString(locale, { maximumFractionDigits: 2, useGrouping: false });
+    const displayed = size === 1 ? Math.round(value) : Number(text);
+    if (displayed * size < units[index + 1]![0]) return label ? `${text}${label}` : text;
+    index += 1;
+  }
+  const [size, label] = units[index]!;
+  const text = (value / size).toLocaleString(locale, {
+    maximumFractionDigits: 2,
+    useGrouping: false
+  });
+  return `${text}${label}`;
 }
 
 function usesChineseTokenUnits(language?: string): boolean {
