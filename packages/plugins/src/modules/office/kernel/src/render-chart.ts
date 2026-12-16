@@ -12,6 +12,10 @@ export interface ChartTextStyle {
   eaFontFamily?: string | undefined;
 }
 
+/** c:dLblPos: where a bar/column data label sits relative to its mark. */
+export type ChartDataLabelPosition =
+  'outEnd' | 'inEnd' | 'inBase' | 'ctr' | 'bestFit' | 'top' | 'bottom' | 'left' | 'right';
+
 export interface ChartPointLabel {
   showValues?: boolean | undefined;
   showPercent?: boolean | undefined;
@@ -19,6 +23,8 @@ export interface ChartPointLabel {
   showSeriesName?: boolean | undefined;
   /** Separator between label parts (c:separator); " · " when unset. */
   separator?: string | undefined;
+  /** c:dLblPos on this point, overriding the block-level position. */
+  position?: ChartDataLabelPosition | undefined;
   style?: ChartTextStyle | undefined;
 }
 
@@ -44,6 +50,8 @@ export interface DisplayChart {
   dataLabelSeparator?: string | undefined;
   /** c:dLbls/c:numFmt@formatCode: the data-label number format. */
   dataLabelFormat?: string | undefined;
+  /** c:dLbls/c:dLblPos: where bar/column data labels sit relative to their mark. */
+  dataLabelPosition?: ChartDataLabelPosition | undefined;
   showMarkers?: boolean | undefined;
   /** Line marker symbol (c:marker/c:symbol@val); 'circle' when unset. */
   markerSymbol?: string | undefined;
@@ -359,6 +367,25 @@ function labelSeparator(node: XmlElement | undefined): string | undefined {
   return child ? (attr(child, 'val') ?? '') : undefined;
 }
 
+const DATA_LABEL_POSITIONS = new Set<string>([
+  'outEnd',
+  'inEnd',
+  'inBase',
+  'ctr',
+  'bestFit',
+  'top',
+  'bottom',
+  'left',
+  'right'
+]);
+
+/** c:dLblPos@val: the data label's position, or undefined when unset. */
+function labelPosition(node: XmlElement | undefined): ChartDataLabelPosition | undefined {
+  const child = node && directChildren(node, NS.chart, 'dLblPos')[0];
+  const val = child ? attr(child, 'val') : undefined;
+  return val && DATA_LABEL_POSITIONS.has(val) ? (val as ChartDataLabelPosition) : undefined;
+}
+
 function parseDataLabels(
   host: XmlElement,
   firstSeries: XmlElement | undefined,
@@ -370,6 +397,7 @@ function parseDataLabels(
   showSeriesName: boolean;
   separator: string | undefined;
   format: string | undefined;
+  position: ChartDataLabelPosition | undefined;
   style: ChartTextStyle | undefined;
   points: Record<number, ChartPointLabel>;
 } {
@@ -385,6 +413,7 @@ function parseDataLabels(
   };
   let separator: string | undefined;
   let format: string | undefined;
+  let position: ChartDataLabelPosition | undefined;
   let style: ChartTextStyle | undefined;
   const points: Record<number, ChartPointLabel> = {};
   for (const block of blocks) {
@@ -397,6 +426,7 @@ function parseDataLabels(
     const blockSeparator = labelSeparator(block) ?? separator;
     const numFmt = directChildren(block, NS.chart, 'numFmt')[0];
     const blockFormat = (numFmt && attr(numFmt, 'formatCode')) ?? format;
+    const blockPosition = labelPosition(block) ?? position;
     const blockStyle = textStyle(directChildren(block, NS.chart, 'txPr')[0], resolveColor) ?? style;
     const entries = directChildren(block, NS.chart, 'dLbl');
     if (!entries.length) {
@@ -406,12 +436,14 @@ function parseDataLabels(
       global.showSeriesName ||= defaults.showSeriesName;
       separator = blockSeparator;
       format = blockFormat;
+      position = blockPosition;
       style = blockStyle;
     }
     for (const entry of entries) {
       const index = Number(attr(directChildren(entry, NS.chart, 'idx')[0] ?? entry, 'val'));
       if (!Number.isInteger(index) || index < 0) continue;
       const entrySeparator = labelSeparator(entry) ?? blockSeparator;
+      const entryPosition = labelPosition(entry) ?? blockPosition;
       points[index] = {
         showValues: hasLabelFlag(entry, 'showVal')
           ? labelFlag(entry, 'showVal')
@@ -426,6 +458,7 @@ function parseDataLabels(
           ? labelFlag(entry, 'showSerName')
           : defaults.showSeriesName,
         ...(entrySeparator !== undefined ? { separator: entrySeparator } : {}),
+        ...(entryPosition !== undefined ? { position: entryPosition } : {}),
         style: textStyle(directChildren(entry, NS.chart, 'txPr')[0], resolveColor) ?? blockStyle
       };
     }
@@ -436,8 +469,9 @@ function parseDataLabels(
     global.showCategoryName ||= point.showCategoryName === true;
     global.showSeriesName ||= point.showSeriesName === true;
     separator ??= point.separator;
+    position ??= point.position;
   }
-  return { ...global, separator, format, style, points };
+  return { ...global, separator, format, position, style, points };
 }
 
 function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['series'] {
@@ -745,6 +779,7 @@ export function parseChart(
     showSeriesName: dataLabels.showSeriesName,
     dataLabelSeparator: dataLabels.separator,
     dataLabelFormat: dataLabels.format,
+    dataLabelPosition: dataLabels.position,
     showMarkers: kind === 'line' ? markerEnabled && markerSymbolEnabled : undefined,
     markerSymbol: kind === 'line' && markerSymbolName ? markerSymbolName : undefined,
     markerSizePt: kind === 'line' ? markerSize : undefined,

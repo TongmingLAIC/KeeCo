@@ -722,13 +722,19 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       if (point ? point.showValues === true : chart.showValues === true) {
         const raw = series.values[index] ?? 0;
         const label = percentStacked ? `${Math.round(value)}%` : dataLabelNumber(raw);
-        body += valueLabel(
-          label,
-          left + barW / 2,
-          end + (value < 0 ? 12 : -3),
-          'middle',
-          point?.style
-        );
+        // c:dLblPos places the label relative to the column: outEnd above the
+        // bar end (the default), inEnd just inside it, inBase near the zero
+        // line, ctr at the bar's midpoint.
+        const position = point?.position ?? chart.dataLabelPosition ?? 'outEnd';
+        const labelY =
+          position === 'ctr'
+            ? (start + end) / 2 + geometry.dataPx * 0.35
+            : position === 'inBase'
+              ? start + (value < 0 ? geometry.dataPx : -geometry.dataPx * 0.4)
+              : position === 'inEnd'
+                ? end + (value < 0 ? -geometry.dataPx * 0.4 : geometry.dataPx)
+                : end + (value < 0 ? 12 : -3);
+        body += valueLabel(label, left + barW / 2, labelY, 'middle', point?.style);
       }
     });
   });
