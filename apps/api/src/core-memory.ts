@@ -13,6 +13,7 @@ import {
 import type { Context } from '@keeco/cordis';
 import { type ScopedMemoryActor } from '@keeco/execution-plane';
 import {
+  MEMORY_DOCUMENT_BODY_LIMIT,
   memoryScopeRefSchema,
   saveScopedMemorySchema,
   personalMemoryEntryCommandSchema,
@@ -137,7 +138,7 @@ export function registerCoreMemoryRoutes(
   );
   app.post(
     '/api/v1/memory/records',
-    { bodyLimit: 4_100_000 },
+    { bodyLimit: MEMORY_DOCUMENT_BODY_LIMIT },
     use((source, request) => {
       const input = saveScopedMemorySchema.parse(request.body);
       if (input.scope.kind === 'project') throw new CoreMemoryError('memory_invalid');
@@ -205,7 +206,7 @@ export function registerCoreMemoryRoutes(
   );
   app.post(
     '/api/v1/projects/:projectId/memory',
-    { bodyLimit: 4_100_000 },
+    { bodyLimit: MEMORY_DOCUMENT_BODY_LIMIT },
     use(async (source, request) => {
       const input = saveProjectMemorySchema.parse(request.body);
       const receipt = await service.save(source, {
