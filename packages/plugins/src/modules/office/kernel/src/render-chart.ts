@@ -27,6 +27,9 @@ export interface DisplayChart {
   titleSourceDeleted?: boolean | undefined;
   titleStyle?: ChartTextStyle | undefined;
   highlightCategory?: string | undefined;
+  /** c:varyColors: colour each point from the palette instead of the series.
+   *  Absent keeps each chart kind's default (bar/column no, pie/doughnut yes). */
+  varyColors?: boolean | undefined;
   showValues?: boolean | undefined;
   showPercent?: boolean | undefined;
   showCategoryName?: boolean | undefined;
@@ -111,6 +114,20 @@ export interface DisplaySmartArt {
 
 const PALETTE = ['#4F81BD', '#C0504D', '#9BBB59', '#8064A2', '#4BACC6', '#F79646'];
 
+/** Per-point palette colour for varyColors, or undefined to keep the series
+ *  colour. A chart kind's own default applies when c:varyColors is absent:
+ *  bar/column paint one series colour, pie/doughnut vary their slices (the
+ *  first slice keeps the series colour, matching the renderer's baseline). */
+export function chartPointColor(chart: DisplayChart, index: number): string | undefined {
+  const palette = PALETTE[index % PALETTE.length];
+  if (chart.kind === 'pie' || chart.kind === 'doughnut') {
+    if (chart.varyColors === false) return chart.series[0]?.color;
+    if (chart.varyColors === true) return palette;
+    return index === 0 ? chart.series[0]?.color : palette;
+  }
+  return chart.varyColors ? palette : undefined;
+}
+
 /** a:prstDash presets mapped to an SVG stroke-dasharray, matching the shape
  *  renderer's fixed gap sequences. */
 const CHART_DASH: Record<string, string> = {
@@ -150,6 +167,14 @@ function numberValue(node: XmlElement | undefined): number | undefined {
 }
 
 type ResolveColor = (fill: XmlElement | undefined) => string | undefined;
+
+/** c:varyColors, an on/off element on the plot kind; absent means the chart
+ *  kind's own default (bar/column single colour, pie/doughnut per slice). */
+function varyColorsValue(host: XmlElement): boolean | undefined {
+  const node = directChildren(host, NS.chart, 'varyColors')[0];
+  if (!node) return undefined;
+  return !['0', 'false'].includes(attr(node, 'val') ?? '1');
+}
 
 function colorValue(node: XmlElement | undefined, resolveColor?: ResolveColor): string | undefined {
   if (!node) return undefined;
@@ -554,6 +579,7 @@ export function parseChart(
     categoryAxisVisible,
     categoryAxisLabelsVisible,
     roundedCorners,
+    varyColors: varyColorsValue(host),
     gapWidth: numberValue(directChildren(host, NS.chart, 'gapWidth')[0]),
     overlap: numberValue(directChildren(host, NS.chart, 'overlap')[0]),
     borderColor: kind === 'pie' || kind === 'doughnut' ? border.color : undefined,
