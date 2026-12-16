@@ -32,7 +32,12 @@ export function conciseHomeText(value: string, limit: number): string {
   if (value.length <= limit) return value;
   const sentence = value.match(/^[\s\S]*?[。！？!?](?:\s|$)/)?.[0]?.trim();
   if (sentence && sentence.length <= limit) return sentence;
-  return value.slice(0, limit - 1).replace(/[，、：；\s]+$/, '') + '…';
+  let end = Math.max(0, limit - 1);
+  if (end > 0) {
+    const code = value.charCodeAt(end - 1);
+    if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+  }
+  return value.slice(0, end).replace(/[，、：；\s]+$/, '') + '…';
 }
 export function summarizeHomeThread(
   session: SessionSummary,
