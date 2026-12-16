@@ -542,7 +542,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   }
   // c:dLbls/c:numFmt@formatCode formats a data label's numeric part; the
   // percent-stacked labels already read as a percent, so they keep their form.
-  const dataLabelNumber = (value: number) => formatChartAxisValue(value, chart.dataLabelFormat);
+  const dataLabelNumber = (value: number, format = chart.dataLabelFormat) =>
+    formatChartAxisValue(value, format);
   // c:dLbls turns each label part on independently (showVal/showCatName/
   // showSerName); bar, column and line labels join the enabled parts.
   const cartesianLabel = (
@@ -559,7 +560,9 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     const parts: string[] = [];
     if (showValues)
       parts.push(
-        percentStacked ? `${Math.round(plotted)}%` : dataLabelNumber(series.values[index] ?? 0)
+        percentStacked
+          ? `${Math.round(plotted)}%`
+          : dataLabelNumber(series.values[index] ?? 0, point?.format ?? chart.dataLabelFormat)
       );
     if (showCategoryName) parts.push(chart.categories[index] ?? '');
     if (showSeriesName) parts.push(series.name);
@@ -662,7 +665,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           style?.eaFontFamily ?? chart.dataLabelStyle?.eaFontFamily
         );
         const parts: string[] = [];
-        if (showValues) parts.push(dataLabelNumber(value));
+        if (showValues) parts.push(dataLabelNumber(value, point?.format ?? chart.dataLabelFormat));
         if (showPercent) {
           const percent = total ? (Math.max(0, value) / total) * 100 : 0;
           parts.push(`${Number.isInteger(percent) ? percent : Number(percent.toFixed(1))}%`);

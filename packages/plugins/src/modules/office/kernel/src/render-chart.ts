@@ -27,6 +27,8 @@ export interface ChartPointLabel {
   separator?: string | undefined;
   /** c:dLblPos on this point, overriding the block-level position. */
   position?: ChartDataLabelPosition | undefined;
+  /** c:dLbl/c:numFmt@formatCode, overriding the block-level number format. */
+  format?: string | undefined;
   style?: ChartTextStyle | undefined;
 }
 
@@ -534,6 +536,8 @@ function parseDataLabels(
       if (!Number.isInteger(index) || index < 0) continue;
       const entrySeparator = labelSeparator(entry) ?? blockSeparator;
       const entryPosition = labelPosition(entry) ?? blockPosition;
+      const entryNumFmt = directChildren(entry, NS.chart, 'numFmt')[0];
+      const entryFormat = entryNumFmt ? attr(entryNumFmt, 'formatCode') : undefined;
       // c:delete val="1" on the entry turns that point's label off outright.
       const deleted = labelFlag(entry, 'delete') === true;
       points[index] = {
@@ -560,6 +564,7 @@ function parseDataLabels(
             : defaults.showSeriesName,
         ...(entrySeparator !== undefined ? { separator: entrySeparator } : {}),
         ...(entryPosition !== undefined ? { position: entryPosition } : {}),
+        ...(entryFormat !== undefined ? { format: entryFormat } : {}),
         style: textStyle(directChildren(entry, NS.chart, 'txPr')[0], resolveColor) ?? blockStyle
       };
     }
