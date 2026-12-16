@@ -240,7 +240,7 @@ export function chartLayout(
   // An overlaid legend floats over the plot, so it reserves no band.
   const legendReserve =
     legendOverlay || legendSide ? 0 : circular ? legendLineTotal : legendLineTotal * 2;
-  const legendOnTop = legendPosition === 'top';
+  const legendOnTop = legendPosition === 'top' || legendPosition === 'topRight';
   const top = topBase + (legendOnTop ? legendReserve : 0);
   let bottom = 0;
   if (circular) bottom += 8;
