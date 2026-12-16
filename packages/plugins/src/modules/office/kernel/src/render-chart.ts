@@ -49,6 +49,10 @@ export interface DisplayChart {
   gridlineWidth?: number | undefined;
   categoryAxisLineColor?: string | undefined;
   categoryAxisLineWidth?: number | undefined;
+  /** False when c:catAx is deleted (c:delete), hiding the axis and its labels. */
+  categoryAxisVisible?: boolean | undefined;
+  /** False when c:catAx/c:tickLblPos is "none", hiding only its labels. */
+  categoryAxisLabelsVisible?: boolean | undefined;
   roundedCorners?: boolean | undefined;
   gapWidth?: number | undefined;
   overlap?: number | undefined;
@@ -414,6 +418,14 @@ export function parseChart(
   );
   const valueAxisNode = elementsByNs(plot, NS.chart, 'valAx')[0];
   const categoryAxisNode = elementsByNs(plot, NS.chart, 'catAx')[0];
+  const categoryDelete =
+    categoryAxisNode && directChildren(categoryAxisNode, NS.chart, 'delete')[0];
+  const categoryTick =
+    categoryAxisNode && directChildren(categoryAxisNode, NS.chart, 'tickLblPos')[0];
+  const categoryAxisVisible = categoryAxisNode
+    ? !(categoryDelete && ['1', 'true'].includes(attr(categoryDelete, 'val') ?? ''))
+    : true;
+  const categoryAxisLabelsVisible = categoryTick ? attr(categoryTick, 'val') !== 'none' : true;
   const axisScaling = valueAxisNode && directChildren(valueAxisNode, NS.chart, 'scaling')[0];
   const axisDelete = valueAxisNode && directChildren(valueAxisNode, NS.chart, 'delete')[0];
   const axisTick = valueAxisNode && directChildren(valueAxisNode, NS.chart, 'tickLblPos')[0];
@@ -474,6 +486,8 @@ export function parseChart(
     gridlineWidth: gridline.width,
     categoryAxisLineColor: categoryAxisLine.color,
     categoryAxisLineWidth: categoryAxisLine.width,
+    categoryAxisVisible,
+    categoryAxisLabelsVisible,
     roundedCorners,
     gapWidth: numberValue(directChildren(host, NS.chart, 'gapWidth')[0]),
     overlap: numberValue(directChildren(host, NS.chart, 'overlap')[0]),
