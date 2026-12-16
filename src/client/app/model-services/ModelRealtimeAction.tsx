@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, CopyableText, Input, Modal, Space } from '@keeco/components/basic';
+import { FilePicker } from '@keeco/components/basic/SpecialFields';
 import { modelRealtimeGateway } from '@keeco/contracts/model-protocol';
 import { apiURL } from '@keeco/shared/api/client';
 import { getActiveTenantScope } from '@keeco/shared/api/tenantScope';
@@ -133,9 +134,8 @@ function RealtimeDialog({ model, close }: { model: string; close(): void }) {
               <Button type="primary" onClick={sendJson}>
                 {copy('发送 JSON')}
               </Button>
-              <input
+              <FilePicker
                 hidden
-                type="file"
                 ref={file}
                 onChange={(event) => {
                   const selected = event.target.files?.[0];

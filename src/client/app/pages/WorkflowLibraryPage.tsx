@@ -340,6 +340,7 @@ export function WorkflowLibraryPage() {
           canEdit && (
             <Button
               className="mobile-work-create"
+              mobileAction={mobile ? 'primary' : undefined}
               type="primary"
               icon={<Plus size={16} />}
               onClick={() => change('create', 'workflow')}

@@ -19,9 +19,6 @@
 .mobile-plugin-members .mobile-directory-facts > a + a {
   border-top: 1px solid var(--keeco-color-split);
 }
-.mobile-plugin-facts .keeco-button[aria-haspopup='dialog'] {
-  color: var(--keeco-mobile-accent);
-}
 .mobile-plugin-members {
   h3 {
     margin: var(--keeco-space-5) 0 var(--keeco-space-3);

@@ -114,10 +114,6 @@
 .mon-mobile-agent {
   display: none;
 }
-.mon-refresh .mon-poll {
-  font-size: var(--keeco-font-caption);
-  color: var(--mon-muted);
-}
 .mon-poll i {
   width: 6px;
   height: 6px;
@@ -275,21 +271,13 @@
 .mon-decisions .mon-inline {
   flex-wrap: wrap;
 }
-.mon-decisions button[aria-pressed='true'] {
-  background: var(--mon-ice);
-  color: var(--mon-accent);
-}
 .mon-records {
   padding-block: 20px 14px;
 }
 .mon-records h2 {
   font-size: var(--keeco-font-section);
 }
-.mon-records button[aria-pressed] {
-  color: var(--mon-muted);
-  font-size: var(--keeco-font-caption);
-}
-.mon-search .tm-search-input {
+.mon-search .mon-records-search {
   width: 248px;
   min-width: 0;
 }
@@ -462,14 +450,9 @@
   }
   .mon-refresh .mon-poll {
     margin-inline-start: auto;
-    padding-inline: 4px;
   }
   .mon-refresh .mon-agent-filter > span[title] {
     max-width: clamp(5em, 100cqw - 290px, 9em);
-  }
-  .mon-refresh :is(.mon-agent-filter, .mon-range) {
-    padding-inline: 8px;
-    gap: 4px;
   }
   .mon-mobile-agent {
     display: inline;
@@ -517,7 +500,7 @@
   .mon-search {
     width: 100%;
   }
-  .mon-search .tm-search-input {
+  .mon-search .mon-records-search {
     flex: 1;
   }
   .mon-records {
@@ -586,9 +569,6 @@
   }
 }
 @container monitor (max-width: 360px) {
-  .mon-refresh :is(.mon-agent-filter, .mon-range) {
-    padding-inline: 6px;
-  }
   .mon-refresh .mon-range .lucide-calendar-days {
     display: none;
   }

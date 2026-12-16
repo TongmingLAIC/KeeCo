@@ -114,11 +114,8 @@
     .file-system-find {
       min-width: 0;
     }
-    > button.keeco-icon-button.keeco-button {
-      border: none;
-      background: var(--keeco-mobile-paper);
-      min-width: 44px;
-      min-height: 44px;
+    > .keeco-icon-button {
+      flex: none;
     }
   }
   .mobile-file-heading {

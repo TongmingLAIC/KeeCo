@@ -27,7 +27,7 @@ export function MobileVoiceSettings({
       <section>
         <h2>{interfaceCopy('听写与会议转写')}</h2>
         <div className="mobile-setting-rows">
-          <ListItemButton onClick={() => setSheet('model')} aria-haspopup="dialog">
+          <ListItemButton variant="row" onClick={() => setSheet('model')} aria-haspopup="dialog">
             <MobileSettingsRow
               icon="file-audio"
               title={interfaceCopy('默认语音模型')}
@@ -35,7 +35,7 @@ export function MobileVoiceSettings({
               action={interfaceCopy('选择模型')}
             />
           </ListItemButton>
-          <ListItemButton onClick={() => setSheet('voice')} aria-haspopup="dialog">
+          <ListItemButton variant="row" onClick={() => setSheet('voice')} aria-haspopup="dialog">
             <MobileSettingsRow
               icon={<img src={audioLines} alt="" />}
               title={interfaceCopy('录音与转写')}

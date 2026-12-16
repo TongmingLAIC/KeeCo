@@ -21,6 +21,7 @@ import {
   Select,
   Tag
 } from '@keeco/components/basic';
+import { FilePicker } from '@keeco/components/basic/SpecialFields';
 import { apiCommand, apiGet, apiURL } from '@keeco/shared/api/client';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
 import { formatFullDateTime } from '@keeco/shared/format';
@@ -255,29 +256,23 @@ function VideoDialog({
         </Flex>
         {options.firstFrame && (
           <Flex wrap gap="middle">
-            <label>
-              {copy('首帧（可选）')}
-              <input
-                type="file"
-                key={fileReset}
+            <FilePicker
+              key={fileReset}
+              aria-label={copy('首帧（可选）')}
+              disabled={busy}
+              accept={videoFrameTypes.join(',')}
+              onChange={(event) => {
+                setFirst(event.target.files?.[0]);
+                if (!event.target.files?.length) setLast(undefined);
+              }}
+            />
+            {first && options.lastFrame && (
+              <FilePicker
+                aria-label={copy('尾帧（可选）')}
                 disabled={busy}
                 accept={videoFrameTypes.join(',')}
-                onChange={(event) => {
-                  setFirst(event.target.files?.[0]);
-                  if (!event.target.files?.length) setLast(undefined);
-                }}
+                onChange={(event) => setLast(event.target.files?.[0])}
               />
-            </label>
-            {first && options.lastFrame && (
-              <label>
-                {copy('尾帧（可选）')}
-                <input
-                  type="file"
-                  disabled={busy}
-                  accept={videoFrameTypes.join(',')}
-                  onChange={(event) => setLast(event.target.files?.[0])}
-                />
-              </label>
             )}
             {first && (
               <Button

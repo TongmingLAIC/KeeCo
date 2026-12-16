@@ -21,6 +21,7 @@ import {
   ManagementToolbarContext
 } from '@keeco/shared/auth/ManagementScopeContext';
 import { PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
+import { ConnectionActionPlacement } from '@keeco/components/advanced/market/PluginAccountRow';
 import { isResourceConnectionAvailable } from '@keeco/shared/api/accountResourceCatalog';
 import { apiRequest } from '@keeco/shared/api/client';
 import { useProtocolAgents } from '@keeco/shared/api/protocolAgents';
@@ -63,9 +64,9 @@ import { groupDirectoryMessage } from './starmapGroupDirectoryMessage';
 export function MobileConnectionManagement({ local }: { local: boolean }) {
   const management = useConnectionManagement();
   return (
-    <div className="starmap-mobile-management">
+    <ConnectionActionPlacement.Provider value="standalone">
       <ConnectionManagement local={local} {...management} />
-    </div>
+    </ConnectionActionPlacement.Provider>
   );
 }
 
@@ -118,7 +119,9 @@ function StarmapHeader({
               {host.label}
             </span>
           )}
-          <StarmapConnectionActions {...props} />
+          <ConnectionActionPlacement.Provider value={compact && !embedded ? 'toolbar' : undefined}>
+            <StarmapConnectionActions {...props} />
+          </ConnectionActionPlacement.Provider>
         </>
       }
     />
@@ -625,6 +628,7 @@ export default function ConnectionTopologyPage({
                   id={viewId}
                   panelId={viewId + '-panel'}
                   appearance="segmented"
+                  layout={workspace === 'page' ? 'toolbar' : 'default'}
                   value={view}
                   onChange={setView}
                   label={copy('连接视图')}

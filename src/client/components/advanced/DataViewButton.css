@@ -1,0 +1,83 @@
+.keeco-button.keeco-data-action {
+  font-size: var(--keeco-font-label);
+}
+.keeco-data-action.keeco-data-action-filter {
+  padding-inline: var(--keeco-space-2);
+  font-weight: var(--keeco-weight-medium);
+}
+.keeco-data-action:is(
+    .keeco-data-action-filter,
+    .keeco-data-action-jump,
+    .keeco-data-action-count,
+    .keeco-data-action-summary
+  ):enabled {
+  color: var(--keeco-color-text-secondary);
+}
+.keeco-data-action:is(
+    .keeco-data-action-filter,
+    .keeco-data-action-jump,
+    .keeco-data-action-count
+  ):enabled:is(:hover, :focus-visible),
+tr:is(:hover, :focus-within) .keeco-data-action.keeco-data-action-jump:enabled {
+  color: var(--keeco-color-text-heading);
+}
+.keeco-data-action.keeco-data-action-filter[aria-pressed='true']:enabled {
+  font-weight: var(--keeco-weight-strong);
+  background: var(--keeco-color-bg-fill);
+}
+.keeco-data-action:is(.keeco-data-action-count, .keeco-data-action-summary) {
+  font-size: var(--keeco-font-caption);
+}
+.keeco-button.keeco-data-action-count {
+  flex: none;
+  padding: 0 var(--keeco-space-1);
+  min-width: 25px;
+  min-height: 21px;
+  background: var(--keeco-color-bg-fill);
+}
+.keeco-data-action.keeco-data-action-jump {
+  padding: 0;
+  gap: var(--keeco-space-1);
+}
+.keeco-data-action.keeco-data-action-primary:enabled {
+  background: var(--keeco-color-text-heading);
+  color: var(--keeco-color-bg-container);
+  box-shadow: none;
+}
+.keeco-data-action.keeco-data-action-primary:enabled:hover {
+  opacity: 0.84;
+}
+.keeco-data-action.keeco-data-action-command {
+  font-weight: var(--keeco-weight-strong);
+  min-height: 38px;
+}
+.keeco-button.keeco-data-copy[data-button-type='text'] {
+  color: var(--keeco-color-text-secondary);
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  flex-shrink: 0;
+}
+.keeco-data-copy svg {
+  width: 14px;
+  height: 14px;
+}
+.keeco-data-copy-label {
+  display: none;
+}
+@container (max-width: 650px) {
+  .keeco-data-action.keeco-data-action-picker {
+    padding-inline: var(--keeco-space-2);
+    gap: var(--keeco-space-1);
+  }
+  .keeco-data-action:is(.keeco-data-action-filter, .keeco-data-action-summary) {
+    padding-inline: var(--keeco-space-1);
+  }
+}
+@container (max-width: 360px) {
+  .keeco-data-action.keeco-data-action-picker {
+    padding-inline: 6px;
+  }
+}

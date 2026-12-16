@@ -1,3 +1,4 @@
+import { DataViewButton } from '@keeco/components/advanced/DataViewButton';
 import type { MonitorAgentProfile, MonitorRunMetrics } from '@keeco/contracts';
 import {
   Button,
@@ -441,14 +442,14 @@ function TimelineView({
           <div className="mon-trace-tools">
             <div className="mon-trace-filters" role="group" aria-label={copy('筛选步骤')}>
               {primary.map((key) => (
-                <Button
+                <DataViewButton
+                  kind="filter"
                   key={key}
-                  type="text"
                   aria-pressed={filter === key}
                   onClick={() => choose(key)}
                 >
                   {copy(filters[key])}
-                </Button>
+                </DataViewButton>
               ))}
               <Dropdown
                 trigger={['click']}
@@ -461,13 +462,13 @@ function TimelineView({
                   selectedKeys: [filter]
                 }}
               >
-                <Button
-                  type="text"
+                <DataViewButton
+                  kind="filter"
                   aria-pressed={secondary.includes(filter)}
                   icon={<ChevronDown size={14} />}
                 >
                   {copy(secondary.includes(filter) ? filters[filter] : '更多')}
-                </Button>
+                </DataViewButton>
               </Dropdown>
             </div>
             <div className="mon-trace-search">
@@ -574,22 +575,22 @@ function TimelineView({
                     .filter(Boolean)
                     .join('　·　')}
             </span>
-            <Button
-              type="text"
+            <DataViewButton
+              kind="filter"
               icon={<BookOpen size={15} />}
               aria-pressed={filter === 'evidence'}
               onClick={() => choose('evidence')}
             >
               {copy('参考资料')}
-            </Button>
-            <Button
-              type="text"
+            </DataViewButton>
+            <DataViewButton
+              kind="filter"
               icon={<Bookmark size={15} />}
               aria-pressed={filter === 'recovery'}
               onClick={() => choose('recovery')}
             >
               {copy('恢复位置')}
-            </Button>
+            </DataViewButton>
           </div>
           <LoadMore more={more} label={copy('加载后续步骤')} />
           {current && (

@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Building2, ChevronDown, Globe2, Link2, Plus, QrCode, Radio, ScanLine } from 'lucide-react';
 import { desktopConnectionLink, type PeerConnectionsStatus } from '@keeco/contracts';
 import { Button, Dropdown, type MenuProps } from '@keeco/components/basic';
+import { ConnectionActionButton } from '@keeco/components/advanced/market/PluginAccountRow';
 import { AccountConnectionCode } from '@keeco/plugins/connections/client/AccountConnectionCode';
 import { PeerConnectDialog } from '@keeco/plugins/connections/client/PeerConnectDialog';
 import {
@@ -132,7 +133,7 @@ export function StarmapConnectionActions({
         placement="bottomRight"
         menu={{ items }}
       >
-        <Button
+        <ConnectionActionButton
           type="primary"
           mobileAction={compact ? 'primary' : undefined}
           icon={<Plus size={16} />}
@@ -140,7 +141,7 @@ export function StarmapConnectionActions({
           aria-haspopup="menu"
         >
           {copy('添加连接')} <ChevronDown size={14} aria-hidden />
-        </Button>
+        </ConnectionActionButton>
       </Dropdown>
       {(action === 'scan' || action === 'code') && (
         <SystemScanDialog

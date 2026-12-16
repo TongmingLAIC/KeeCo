@@ -82,15 +82,6 @@
   min-height: calc(64px + var(--keeco-safe-top));
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 10px;
-  & > .keeco-icon-button.keeco-button {
-    border-radius: var(--keeco-radius-round);
-    background: var(--keeco-mobile-paper);
-    color: inherit;
-    svg {
-      width: 21px;
-      height: 21px;
-    }
-  }
   .keeco-mobile-top-bar-title {
     font-size: min(24px, var(--keeco-font-display));
     text-align: start;

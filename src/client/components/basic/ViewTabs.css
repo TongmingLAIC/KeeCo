@@ -65,6 +65,31 @@
 .keeco-view-tabs[data-appearance='segmented'] .keeco-view-tab:focus-visible {
   outline-offset: -2px;
 }
+.keeco-view-tabs[data-appearance='segmented'][data-layout='stretch'] {
+  width: 100%;
+  border-radius: var(--keeco-mobile-radius);
+  background: var(--keeco-mobile-soft);
+  .keeco-view-tab {
+    flex: 1;
+    color: var(--keeco-mobile-secondary);
+    &[aria-selected='true'] {
+      color: var(--keeco-mobile-accent);
+      background: var(--keeco-mobile-paper);
+    }
+  }
+}
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .keeco-view-tabs[data-appearance='segmented'][data-layout='toolbar'] {
+    color: var(--keeco-mobile-accent);
+    background: var(--keeco-mobile-soft);
+    border-radius: var(--keeco-mobile-radius);
+  }
+}
+@container (max-width: 330px) {
+  .keeco-view-tabs[data-appearance='segmented'][data-layout='toolbar'] .keeco-view-tab {
+    padding-inline: var(--keeco-space-1);
+  }
+}
 @media (pointer: coarse) {
   .keeco-view-tabs[data-appearance='segmented'] .keeco-view-tab {
     min-height: 44px;

@@ -17,7 +17,7 @@ export function MobileSettingsRow({
   large?: boolean;
 }) {
   return (
-    <>
+    <span className="mobile-setting-row">
       <span className="mobile-setting-artwork">
         {typeof icon === 'string' ? (
           <SpectrumIcon name={icon} fitArtwork size={large ? 37.231 : 22.846} />
@@ -31,6 +31,6 @@ export function MobileSettingsRow({
       </span>
       {action && <span className="mobile-setting-action">{action}</span>}
       <img src={next} alt="" />
-    </>
+    </span>
   );
 }

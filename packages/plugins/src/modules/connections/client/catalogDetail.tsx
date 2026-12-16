@@ -4,7 +4,11 @@ import { useLocation, useSearchParams } from 'react-router-dom';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { BottomSheet } from '@keeco/components/mobile/BottomSheet';
-import { Button, Drawer } from '@keeco/components/basic';
+import { Drawer } from '@keeco/components/basic';
+import {
+  ConnectionActionButton,
+  ConnectionActionPlacement
+} from '@keeco/components/advanced/market/PluginAccountRow';
 import { ViewTabs } from '@keeco/components/basic/ViewTabs';
 import { LocalPeerConnections } from './LocalPeerConnections';
 
@@ -40,6 +44,7 @@ export function ConnectionManagement({
     <div className="local-peer">
       <ViewTabs
         appearance={compact ? 'segmented' : 'line'}
+        layout={compact ? 'stretch' : 'default'}
         id={id}
         panelId={id + '-panel'}
         label={copy('管理连接')}
@@ -59,9 +64,9 @@ export function ConnectionManagement({
   );
   return (
     <>
-      <Button variant="outlined" onClick={() => manage('devices')}>
+      <ConnectionActionButton variant="outlined" onClick={() => manage('devices')}>
         {title}
-      </Button>
+      </ConnectionActionButton>
       {compact ? (
         <BottomSheet
           className="keeco-sheet-actions mobile-connection-management"
@@ -69,7 +74,9 @@ export function ConnectionManagement({
           onClose={onClose}
           title={title}
         >
-          {content}
+          <ConnectionActionPlacement.Provider value={local ? 'sheet' : undefined}>
+            {content}
+          </ConnectionActionPlacement.Provider>
         </BottomSheet>
       ) : (
         <Drawer open={open} title={title} overlaySize="standard" destroyOnHidden onClose={onClose}>

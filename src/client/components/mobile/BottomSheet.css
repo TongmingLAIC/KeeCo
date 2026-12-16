@@ -43,6 +43,31 @@
     calc(var(--keeco-space-2) + var(--keeco-safe-bottom))
     max(var(--keeco-space-4), var(--keeco-safe-left));
 }
+.keeco-bottom-sheet.keeco-overlay-drawer .keeco-sheet-paired-footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: var(--keeco-space-3);
+  border: 0;
+  > :is(a, .keeco-button) {
+    display: flex;
+    align-items: center;
+    gap: var(--keeco-space-2);
+    height: auto;
+    min-height: 50px;
+    justify-content: center;
+    white-space: normal;
+    text-align: center;
+    overflow-wrap: anywhere;
+    border-radius: var(--keeco-radius-pill);
+  }
+  > a:not(.keeco-button) {
+    font-size: var(--keeco-mobile-section);
+    font-weight: var(--keeco-weight-medium);
+    color: var(--keeco-mobile-accent);
+    background: var(--keeco-mobile-selected);
+    text-decoration: none;
+  }
+}
 .keeco-bottom-sheet.keeco-overlay-drawer .ant-drawer-body:has(~ .ant-drawer-footer) {
   padding-bottom: var(--keeco-space-4);
 }

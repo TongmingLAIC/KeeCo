@@ -585,6 +585,12 @@
 .office-ppt-tool-row > * {
   flex: 0 0 auto;
 }
+.office-ppt-transition-duration {
+  display: inline-grid;
+  grid-template-columns: auto auto 10ch auto;
+  align-items: center;
+  gap: var(--keeco-space-1);
+}
 .office-ppt-zoom-control {
   display: inline-flex;
   flex-direction: column;
@@ -768,7 +774,6 @@
   display: inline-flex;
   gap: 2px;
   height: 24px;
-  padding-inline: 4px;
 }
 .office-ppt-settings-menu .office-pending-command,
 .office-ppt-settings-menu .keeco-button {

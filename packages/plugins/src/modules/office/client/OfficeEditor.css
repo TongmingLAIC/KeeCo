@@ -1529,10 +1529,6 @@
   gap: 2px;
   padding: 0 2px 0 6px;
 }
-.office-grid-column-head button {
-  min-width: 0;
-  padding: 0 2px;
-}
 .office-sheet-filter-menu {
   display: flex;
   flex-direction: column;

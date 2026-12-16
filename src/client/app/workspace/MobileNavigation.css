@@ -105,15 +105,6 @@
     min-width: 44px;
     min-height: 44px;
   }
-  .mobile-menu-heading .keeco-icon-button.keeco-button {
-    color: var(--keeco-mobile-body);
-    background: var(--keeco-mobile-soft);
-  }
-  .mobile-menu-create .keeco-icon-button.keeco-button:not(:disabled),
-  .mobile-menu-history-heading .keeco-button.mobile-menu-search {
-    color: var(--keeco-mobile-accent);
-    background: var(--keeco-mobile-selected);
-  }
   .mobile-menu-close,
   .mobile-menu-project,
   .mobile-menu-magnifier,
@@ -206,19 +197,9 @@
     gap: var(--keeco-space-1);
     min-height: 44px;
   }
-  .mobile-menu-history-heading > .keeco-button:not(.mobile-menu-search) {
-    color: inherit;
-    font-size: inherit;
-    font-weight: inherit;
-  }
-  .mobile-menu-history-heading > .keeco-button.mobile-menu-search {
+  .mobile-menu-history-heading > .mobile-menu-search {
     flex: none;
     margin-inline-start: auto;
-    padding-inline: 14px;
-    gap: 6px;
-    border: 3px solid transparent;
-    border-inline: 0;
-    background-clip: padding-box;
   }
   .mobile-menu-recent {
     margin: 0;
@@ -230,12 +211,6 @@
   }
   .mobile-menu-recent .sess-history-row {
     min-height: 50px;
-  }
-  .mobile-menu-recent .sess-history-row .sess-history-entry {
-    gap: 11px;
-    padding-inline-start: var(--keeco-space-3);
-    font-size: calc(var(--keeco-font-body) + 1px);
-    color: var(--keeco-mobile-body);
   }
   .mobile-menu-recent .sess-history-row > .sess-browser-activity-row {
     padding-right: 0;

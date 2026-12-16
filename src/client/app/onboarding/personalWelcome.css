@@ -205,12 +205,6 @@
       &[data-android] {
         text-align: start;
       }
-      & > button.keeco-icon-button {
-        min-width: 44px;
-        width: 44px;
-        height: 44px;
-        background: var(--keeco-mobile-canvas);
-      }
       & > button:last-child {
         grid-column: 3;
       }
@@ -275,13 +269,10 @@
     .welcome-options {
       display: grid;
       grid-template-columns: minmax(0, 1fr);
-      button + button {
-        position: relative;
-      }
-      button + button::before {
+      &::before {
         content: '';
-        position: absolute;
-        inset: 0 16px auto;
+        grid-area: 2 / 1;
+        margin-inline: var(--keeco-space-4);
         height: 1px;
         background: var(--keeco-mobile-split);
       }
@@ -453,19 +444,8 @@
         }
         .welcome-input {
           min-height: 58px;
-          padding-block: 6px;
           input:not(:focus) {
             text-overflow: ellipsis;
-          }
-          padding-inline: 16px 4px;
-          background: var(--keeco-mobile-canvas);
-          border-radius: var(--keeco-radius-lg);
-          &:not(:focus-within) {
-            border-color: var(--welcome-edge);
-          }
-          button {
-            width: 44px;
-            height: 44px;
           }
         }
         & > button {
@@ -475,7 +455,6 @@
           margin-top: auto;
           height: auto;
           min-height: 56px;
-          font-size: var(--keeco-font-content);
         }
       }
       .welcome-help {
@@ -518,17 +497,6 @@
       min-height: 50px;
       height: auto;
     }
-    &:is([data-step='enterprise'], [data-step='ready']) .keeco-button[data-mobile-action] {
-      min-height: 52px;
-      height: auto;
-      border-radius: var(--keeco-radius-lg);
-      background: var(--keeco-mobile-soft);
-      color: var(--keeco-mobile-body);
-      &[data-mobile-action='primary']:not(:disabled):not([aria-disabled='true']) {
-        background: var(--keeco-mobile-accent);
-        color: var(--keeco-color-on-media);
-      }
-    }
     .model-setup-form {
       margin-top: 14px;
       display: flex;
@@ -567,10 +535,6 @@
       img {
         filter: brightness(1.7);
       }
-    }
-    &:is([data-step='enterprise'], [data-step='ready'])
-      .keeco-button[data-mobile-action='primary']:not(:disabled):not([aria-disabled='true']) {
-      color: var(--keeco-mobile-paper);
     }
   }
 }

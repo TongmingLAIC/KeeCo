@@ -11,6 +11,18 @@
   padding-inline: var(--keeco-space-1);
   font-weight: var(--keeco-weight-medium);
 }
+.keeco-picker-trigger.keeco-button[data-emphasis='identity'] {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 9px;
+  min-height: 55px;
+  color: var(--keeco-mobile-ink);
+  font-size: calc(var(--keeco-font-body) + 1px);
+  text-align: start;
+  &:not(:active) {
+    background: transparent;
+  }
+}
 .ant-popover.keeco-picker-popover-root {
   filter: none;
 }

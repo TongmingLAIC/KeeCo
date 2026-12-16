@@ -12,6 +12,7 @@ import { MobileHomeDevices } from '../desktop/MobileHomeDevices';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { historyDateGroups, ScheduledHistory } from './SessionHistoryGroups';
 import {
+  SidebarDirectory,
   SidebarLink,
   SidebarIconButton,
   SidebarItemButton,
@@ -584,6 +585,7 @@ function SessionLayoutHost({
       >
         <BrowserActivityRow sessionId={entry.id}>
           <SidebarLink
+            recent={recent}
             nested={taskName !== undefined}
             draggable={false}
             to={`/session/${encodeURIComponent(entry.id)}`}
@@ -751,7 +753,8 @@ function SessionLayoutHost({
             )}
           </div>
         )}
-        <div
+        <SidebarDirectory
+          density={mobile ? 'touch' : navigation ? 'compact' : undefined}
           className="sess-history-scroll"
           aria-busy={!mobile && !historyDevice && sidebarPending ? true : undefined}
         >
@@ -800,7 +803,7 @@ function SessionLayoutHost({
               {status !== 'authenticated' || displayMode !== 'recent' ? historyList : null}
             </SidebarLoadingScope>
           )}
-        </div>
+        </SidebarDirectory>
         {mobile ? null : deviceSwitcher}
       </div>
     );

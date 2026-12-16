@@ -132,6 +132,7 @@ export function OfficeSheetFilterMenu({
       <Button
         type="text"
         size="small"
+        icon={<Filter size={11} aria-hidden />}
         aria-label={interfaceCopy('筛选 {{v0}} 列', { v0: name })}
         aria-pressed={Boolean(current?.length)}
         title={
@@ -141,9 +142,7 @@ export function OfficeSheetFilterMenu({
         }
         disabled={disabled}
         onMouseDown={(event) => event.preventDefault()}
-      >
-        <Filter size={11} aria-hidden />
-      </Button>
+      />
     </Popover>
   );
 }

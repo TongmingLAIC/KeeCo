@@ -1,6 +1,7 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   ConnectAccountRow,
+  ConnectionActionButton,
   PluginConnectionIdentity,
   PluginConnectionSection,
   PluginConnectionMessage
@@ -689,14 +690,14 @@ export function LocalPeerConnections({
       <PluginConnectionSection title={interfaceCopy('其他设备')}>
         {currentPairs.map(renderPair)}
         {data.available && showCurrentDevice && currentPairs.length > 0 ? (
-          <Button
+          <ConnectionActionButton
             className="profile-peer-connect"
             ref={connectButton}
             icon={<Plus size={16} />}
             onClick={() => setConnecting(true)}
           >
             {interfaceCopy('连接设备')}
-          </Button>
+          </ConnectionActionButton>
         ) : data.available ? (
           <ConnectAccountRow
             prompt={!currentPairs.length}

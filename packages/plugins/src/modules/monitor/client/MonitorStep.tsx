@@ -1,3 +1,4 @@
+import { DataCopyButton, DataViewButton } from '@keeco/components/advanced/DataViewButton';
 import type {
   MonitorAgentProfile,
   MonitorDecision,
@@ -7,7 +8,6 @@ import type {
   MonitorTimeline
 } from '@keeco/contracts';
 import type { ReactNode } from 'react';
-import { Button, CopyButton } from '@keeco/components/basic';
 import { formatDateTime } from '@keeco/shared/dateTime';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { modelFailureSummary, providerFailure } from '@keeco/shared/modelFailure';
@@ -432,15 +432,7 @@ function Reference({
       <span title={full} data-short={short}>
         <span>{full}</span>
       </span>
-      <CopyButton
-        size="small"
-        classNames={{ content: 'mon-step-copy-label' }}
-        aria-label={copy('复制{{label}}', { label })}
-        title={full}
-        value={value}
-      >
-        {null}
-      </CopyButton>
+      <DataCopyButton label={copy('复制{{label}}', { label })} title={full} value={value} />
     </span>
   );
 }
@@ -722,43 +714,60 @@ export function StepDetail({
           </Link>
         )}
         {failed && onDiagnostic && (
-          <Button type="primary" onClick={onDiagnostic}>
+          <DataViewButton kind="primary" onClick={onDiagnostic}>
             {copy('效率诊断')}
-          </Button>
+          </DataViewButton>
         )}
         {!reply && back && (
-          <Button icon={<MessageSquare size={15} />} onClick={() => go(back)}>
+          <DataViewButton
+            kind="command"
+            icon={<MessageSquare size={15} />}
+            onClick={() => go(back)}
+          >
             {copy('返回回复')}
-          </Button>
+          </DataViewButton>
         )}
         {generation && !model && (
-          <Button icon={<Cpu size={15} />} onClick={() => go(generation)}>
+          <DataViewButton kind="command" icon={<Cpu size={15} />} onClick={() => go(generation)}>
             {copy('查看模型调用')}
-          </Button>
+          </DataViewButton>
         )}
         {tool && (
-          <Button icon={<Wrench size={15} />} onClick={() => go(tool)}>
+          <DataViewButton kind="command" icon={<Wrench size={15} />} onClick={() => go(tool)}>
             {copy('查看工具调用')}
-          </Button>
+          </DataViewButton>
         )}
         {approval && (
-          <Button icon={<ShieldCheck size={15} />} onClick={() => go(approval)}>
+          <DataViewButton
+            kind="command"
+            icon={<ShieldCheck size={15} />}
+            onClick={() => go(approval)}
+          >
             {copy('查看授权记录')}
-          </Button>
+          </DataViewButton>
         )}
         {checkpoint && (
-          <Button icon={<Bookmark size={15} />} onClick={() => go(checkpoint)}>
+          <DataViewButton
+            kind="command"
+            icon={<Bookmark size={15} />}
+            onClick={() => go(checkpoint)}
+          >
             {copy('恢复位置')}
-          </Button>
+          </DataViewButton>
         )}
         {!reply && !tool && !approval && onDetail && (
-          <Button icon={<ListTree size={15} />} onClick={onDetail}>
+          <DataViewButton kind="command" icon={<ListTree size={15} />} onClick={onDetail}>
             {copy('任务详情')}
-          </Button>
+          </DataViewButton>
         )}
-        <Button className="mon-trace-mobile" icon={<ArrowLeft size={15} />} onClick={onBack}>
+        <DataViewButton
+          kind="command"
+          className="mon-trace-mobile"
+          icon={<ArrowLeft size={15} />}
+          onClick={onBack}
+        >
           {copy('返回执行轨迹')}
-        </Button>
+        </DataViewButton>
       </div>
     </>
   );

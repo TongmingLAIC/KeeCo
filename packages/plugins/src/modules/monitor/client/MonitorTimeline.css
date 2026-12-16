@@ -261,25 +261,6 @@
   flex-wrap: wrap;
   gap: var(--keeco-space-1);
 }
-.mon-trace-tools .mon-trace-filters button,
-.mon-trace-bottom button {
-  font-size: var(--keeco-font-label);
-  padding-inline: var(--keeco-space-2);
-  font-weight: var(--keeco-weight-medium);
-  color: var(--quiet);
-}
-.mon-trace-tools .mon-trace-filters button[aria-pressed='true'] {
-  font-weight: var(--keeco-weight-strong);
-}
-.mon-trace-tools .mon-trace-filters button:hover,
-.mon-trace-bottom button:hover {
-  color: var(--ink);
-}
-
-.mon-trace :is(.mon-trace-filters, .mon-trace-bottom) button[aria-pressed='true'] {
-  background: var(--wash);
-  color: var(--ink);
-}
 .mon-trace-search {
   margin-left: auto;
   flex: 1 1 190px;
@@ -526,11 +507,11 @@
 }
 .mon-trace-info .mon-step-actions > :is(a, button) {
   flex: 1 1 128px;
-  font-size: var(--keeco-font-label);
-  font-weight: var(--keeco-weight-strong);
   min-height: 38px;
 }
 .mon-trace-info .mon-step-actions > a {
+  font-size: var(--keeco-font-label);
+  font-weight: var(--keeco-weight-strong);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -591,21 +572,6 @@
   width: 1px;
   height: 1px;
   overflow: hidden;
-}
-.mon-step-ref > button {
-  color: var(--quiet);
-  width: 24px;
-  min-width: 24px;
-  height: 24px;
-  flex-shrink: 0;
-  padding: 0;
-}
-.mon-step-ref > button svg {
-  width: 14px;
-  height: 14px;
-}
-.mon-step-ref .mon-step-copy-label {
-  display: none;
 }
 .mon-step-source {
   overflow: hidden;
@@ -738,7 +704,6 @@
     align-self: start;
   }
   .mon-trace-tools .mon-trace-filters button {
-    padding-inline: 4px;
     white-space: nowrap;
     flex-shrink: 0;
   }

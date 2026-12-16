@@ -1,3 +1,4 @@
+import { DataViewButton } from '@keeco/components/advanced/DataViewButton';
 import type { MonitorRunMetrics } from '@keeco/contracts';
 import { Button, Dropdown, IconButton, QueryState, StatusNotice } from '@keeco/components/basic';
 import { capabilityHref } from '@keeco/shared/pluginUI/catalogLinks';
@@ -375,12 +376,12 @@ function Dashboard({
         )}
         <div className="mon-inline mon-refresh">
           {!hoisted && manage}
-          <Button
+          <DataViewButton
+            kind="summary"
             role="switch"
             aria-label={copy('自动刷新')}
             aria-checked={polling}
             className="mon-poll"
-            type="text"
             title={history ? copy('返回最新任务并自动刷新') : copy('每 15 秒自动刷新')}
             disabled={!!report.error || report.more.busy}
             onClick={() => {
@@ -393,7 +394,7 @@ function Dashboard({
             {data && !report.error && !history && (
               <time dateTime={data.generatedAt}>· {shortTime(data.generatedAt)}</time>
             )}
-          </Button>
+          </DataViewButton>
           <IconButton
             label={copy('刷新')}
             loading={report.refreshing}
@@ -424,7 +425,8 @@ function Dashboard({
                 onClick: ({ key }) => go({ monitorAgent: key === 'all' ? null : key }, true)
               }}
             >
-              <Button
+              <DataViewButton
+                kind="picker"
                 className="mon-agent-filter"
                 aria-label={copy('筛选智能体') + ' · ' + scopeLabel}
                 icon={<Bot size={16} />}
@@ -432,7 +434,7 @@ function Dashboard({
               >
                 <span title={scopeLabel}>{scopeLabel}</span>
                 <ChevronDown size={14} aria-hidden />
-              </Button>
+              </DataViewButton>
             </Dropdown>
           )}
           <Dropdown
@@ -445,11 +447,11 @@ function Dashboard({
               onClick: ({ key }) => go({ days: key }, true)
             }}
           >
-            <Button className="mon-range" aria-label={copy('统计范围')}>
+            <DataViewButton kind="picker" className="mon-range" aria-label={copy('统计范围')}>
               <CalendarDays size={15} aria-hidden />
               {periods[days]}
               <ChevronDown size={14} aria-hidden />
-            </Button>
+            </DataViewButton>
           </Dropdown>
         </div>
       </header>

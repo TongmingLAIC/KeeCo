@@ -109,6 +109,7 @@ export function MobileHomeDevices({
   ) : variant === 'footer' ? (
     <PickerTrigger
       ref={triggerRef}
+      emphasis="identity"
       inline
       className="mobile-device-footer-trigger"
       aria-expanded={open}
@@ -281,7 +282,8 @@ export function MobileHomeDevices({
             title={interfaceCopy(workspace ? '切换设备' : '设备')}
             open={open}
             onClose={closePicker}
-            footer={<div className="mobile-device-actions">{actions}</div>}
+            footerLayout="paired"
+            footer={actions}
           >
             {options}
           </BottomSheet>

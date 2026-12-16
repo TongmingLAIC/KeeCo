@@ -25,7 +25,6 @@
 .mobile-home-list .session-directory,
 .workspace-mobile-sidebar .sess-history-scroll {
   --sess-tree-axis: 18px;
-  --keeco-sidebar-entry-indent: calc(var(--keeco-space-8) + var(--keeco-space-1));
   --sess-card-bg: var(--keeco-mobile-paper);
   --sess-card-border: var(--keeco-mobile-split);
   --sess-text: var(--keeco-mobile-ink);
@@ -33,17 +32,8 @@
   --sess-accent: var(--keeco-mobile-accent);
   --sess-border: var(--keeco-mobile-split);
 
-  .sess-history-pagination.keeco-button.keeco-sidebar-item-button--pagination,
-  .sess-project-tree-row,
-  .sess-history-entry.keeco-sidebar-link,
-  .sess-project-tree-name.keeco-button.keeco-sidebar-item-button--disclosure {
+  .sess-project-tree-row {
     min-height: 44px;
-  }
-  .sess-project-tree-name.keeco-button.keeco-sidebar-item-button--disclosure {
-    justify-content: flex-start;
-    padding-inline: var(--keeco-space-2);
-    border: 0;
-    gap: var(--keeco-space-2);
   }
   .sess-project-tree-name > .sess-project-title {
     display: block;
@@ -57,16 +47,6 @@
     margin: 0;
     padding: 0;
   }
-  .sess-project-children li a.sess-history-entry {
-    padding-inline-start: var(--keeco-sidebar-entry-indent);
-  }
-  .sess-history-entry.keeco-sidebar-link {
-    gap: var(--keeco-space-2);
-    padding-inline: var(--keeco-space-2);
-    color: var(--sess-text);
-    font-size: var(--keeco-font-body);
-    font-weight: var(--keeco-weight-regular);
-  }
   .sess-history-entry > small {
     flex: none;
     color: var(--sess-muted);
@@ -75,12 +55,6 @@
   }
   .sess-project-heading h2 {
     flex: 1;
-  }
-  .sess-project-heading .sess-section-toggle.keeco-button.keeco-sidebar-section {
-    min-height: 44px;
-    padding: 0;
-    color: var(--sess-muted);
-    font-size: var(--keeco-font-label);
   }
   .sess-history-group > h2 {
     display: flex;

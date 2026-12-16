@@ -67,7 +67,15 @@
   outline-offset: -2px;
 }
 
-.keeco-list-item-button[data-variant='mobile'] {
+.keeco-list-item-button[data-variant='detail'] {
+  flex-direction: row;
+  align-items: center;
+  width: 100%;
+  padding-block: var(--keeco-space-3);
+  color: var(--keeco-mobile-ink);
+}
+
+.keeco-list-item-button:is([data-variant='mobile'], [data-variant='mobile-card']) {
   flex-direction: row;
   align-items: center;
   gap: var(--keeco-space-3);
@@ -80,6 +88,15 @@
   &[aria-pressed='true'] {
     background: var(--keeco-mobile-selected);
   }
+}
+.keeco-list-item-button[data-variant='mobile-card'] {
+  width: 100%;
+  min-height: 96px;
+  gap: var(--keeco-space-4);
+  padding: var(--keeco-space-4);
+  border-radius: var(--keeco-radius-xl);
+  background: var(--keeco-mobile-paper);
+  box-shadow: var(--keeco-shadow-mobile);
 }
 @media (pointer: coarse) {
   .keeco-list-item-button:not(:disabled):active {

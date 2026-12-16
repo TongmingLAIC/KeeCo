@@ -6,7 +6,7 @@ import './PickerPopover.css';
 export const PickerTrigger = forwardRef<
   HTMLButtonElement | HTMLAnchorElement,
   Omit<ComponentPropsWithoutRef<typeof Button>, 'type' | 'aria-haspopup'> & {
-    emphasis?: 'heading' | 'label' | 'default' | 'pill' | 'row';
+    emphasis?: 'heading' | 'label' | 'default' | 'pill' | 'row' | 'identity';
   }
 >(function PickerTrigger({ emphasis = 'default', className, ...props }, ref) {
   return (

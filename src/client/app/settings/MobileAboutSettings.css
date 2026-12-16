@@ -54,7 +54,7 @@
     padding-block: var(--keeco-space-1);
     border-radius: var(--keeco-radius-xl);
     box-shadow: var(--keeco-shadow-mobile);
-    & > :is(button, a) {
+    & > :is(button, a) .mobile-setting-row {
       min-height: 76px;
       border: 0;
     }

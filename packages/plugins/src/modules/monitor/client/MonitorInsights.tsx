@@ -1,5 +1,6 @@
+import { DataViewButton } from '@keeco/components/advanced/DataViewButton';
 import type { MonitorDiagnostic, MonitorPerformance, MonitorRunMetrics } from '@keeco/contracts';
-import { Button, CopyableText, Dropdown, Tooltip } from '@keeco/components/basic';
+import { CopyableText, Dropdown, ListItemButton, Tooltip } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import {
@@ -195,10 +196,10 @@ function Priority({ finding, onTrace }: { finding: Finding; onTrace: InsightProp
       </div>
       <p>{copy(hint)}</p>
       <footer>
-        <Button type="primary" onClick={() => onTrace(run, filter)}>
+        <DataViewButton kind="primary" onClick={() => onTrace(run, filter)}>
           {failure ? copy('查看失败步骤') : copy('查看相关步骤')}
           <ArrowRight size={15} aria-hidden />
-        </Button>
+        </DataViewButton>
         <time dateTime={run.createdAt}>{shortTime(run.createdAt)}</time>
       </footer>
     </aside>
@@ -220,9 +221,13 @@ function MoreIssues({ finding, onTrace }: { finding: Finding; onTrace: InsightPr
         }))
       }}
     >
-      <Button type="text" size="small" aria-label={copy('查看其他诊断项') + ' · ' + run.title}>
+      <DataViewButton
+        kind="count"
+        size="small"
+        aria-label={copy('查看其他诊断项') + ' · ' + run.title}
+      >
         +{others.length}
-      </Button>
+      </DataViewButton>
     </Dropdown>
   );
 }
@@ -274,21 +279,23 @@ export function Diagnostics({ report, onTrace }: InsightProps) {
           {distribution.map(({ code, count }) => {
             const { label, icon: Icon, color } = signals[code];
             return (
-              <button
-                type="button"
+              <ListItemButton
+                variant="row"
                 key={code}
                 data-tone={color}
-                className="mi-bar"
+                className="mi-distribution"
                 aria-pressed={selected === code}
                 onClick={() => setSelected(selected === code ? 'all' : code)}
               >
-                <Icon size={17} aria-hidden />
-                <span>{copy(label)}</span>
-                <span className="mi-track" aria-hidden>
-                  <span style={{ width: (count / runs.length) * 100 + '%' }} />
+                <span className="mi-bar">
+                  <Icon size={17} aria-hidden />
+                  <span>{copy(label)}</span>
+                  <span className="mi-track" aria-hidden>
+                    <span style={{ width: (count / runs.length) * 100 + '%' }} />
+                  </span>
+                  <span>{copy('{{count}} 项任务', { count })}</span>
                 </span>
-                <span>{copy('{{count}} 项任务', { count })}</span>
-              </button>
+              </ListItemButton>
             );
           })}
         </section>
@@ -303,18 +310,22 @@ export function Diagnostics({ report, onTrace }: InsightProps) {
           })}
         </span>
         <div className="mi-tabs" role="group" aria-label={copy('筛选诊断项')}>
-          <Button type="text" aria-pressed={selected === 'all'} onClick={() => setSelected('all')}>
+          <DataViewButton
+            kind="filter"
+            aria-pressed={selected === 'all'}
+            onClick={() => setSelected('all')}
+          >
             {copy('全部')}
-          </Button>
+          </DataViewButton>
           {quick.map((code) => (
-            <Button
-              type="text"
+            <DataViewButton
+              kind="filter"
               key={code}
               aria-pressed={selected === code}
               onClick={() => setSelected(code)}
             >
               {copy(signals[code].label)}
-            </Button>
+            </DataViewButton>
           ))}
           {counts.length > quick.length && (
             <Dropdown
@@ -331,7 +342,9 @@ export function Diagnostics({ report, onTrace }: InsightProps) {
                 onClick: ({ key }) => setSelected(key as Code | 'all')
               }}
             >
-              <Button icon={<SlidersHorizontal size={15} aria-hidden />}>{copy('筛选')}</Button>
+              <DataViewButton kind="picker" icon={<SlidersHorizontal size={15} aria-hidden />}>
+                {copy('筛选')}
+              </DataViewButton>
             </Dropdown>
           )}
         </div>
@@ -396,10 +409,14 @@ export function Diagnostics({ report, onTrace }: InsightProps) {
                     <RunBadge status={run.status} />
                   </td>
                   <td>
-                    <Button type="link" aria-label={copy('定位步骤') + ' · ' + name} onClick={go}>
+                    <DataViewButton
+                      kind="jump"
+                      aria-label={copy('定位步骤') + ' · ' + name}
+                      onClick={go}
+                    >
                       {copy('定位步骤')}
                       <ChevronRight size={14} aria-hidden />
-                    </Button>
+                    </DataViewButton>
                   </td>
                 </tr>
               );
@@ -492,31 +509,33 @@ function TrendChart({
                 series.map(([key, label]) => copy(label) + ' ' + point[key]).join(' · ');
               return (
                 <Tooltip key={point.label} title={title}>
-                  <button
-                    type="button"
+                  <ListItemButton
+                    variant="row"
                     disabled={!point.count}
                     aria-label={title}
                     onClick={() => select(point.label)}
                   >
-                    {series.map(
-                      ([key, , color]) =>
-                        !!point[key] && (
-                          <span
-                            key={key}
-                            data-tone={color}
-                            style={{ height: (point[key] / (step * 4)) * 100 + '%' }}
-                          />
-                        )
-                    )}
-                    {point.count > 0 && (points.length <= 12 || point === peak) && (
-                      <b aria-hidden>{point.count}</b>
-                    )}
-                    {i % skip === 0 && (
-                      <small>
-                        {hourly ? point.label.slice(-5) : point.label.slice(5).replace('-', '/')}
-                      </small>
-                    )}
-                  </button>
+                    <span className="mi-column">
+                      {series.map(
+                        ([key, , color]) =>
+                          !!point[key] && (
+                            <span
+                              key={key}
+                              data-tone={color}
+                              style={{ height: (point[key] / (step * 4)) * 100 + '%' }}
+                            />
+                          )
+                      )}
+                      {point.count > 0 && (points.length <= 12 || point === peak) && (
+                        <b aria-hidden>{point.count}</b>
+                      )}
+                      {i % skip === 0 && (
+                        <small>
+                          {hourly ? point.label.slice(-5) : point.label.slice(5).replace('-', '/')}
+                        </small>
+                      )}
+                    </span>
+                  </ListItemButton>
                 </Tooltip>
               );
             })}
@@ -571,8 +590,8 @@ function Members({
     <ul className="mi-members">
       {group.runs.map((run) => (
         <li key={run.runId}>
-          <button
-            type="button"
+          <ListItemButton
+            variant="cell"
             onClick={() => onTrace(run, dimension === 'tool' ? 'tool' : undefined)}
           >
             <span className="mi-truncate" title={run.title}>
@@ -589,7 +608,7 @@ function Members({
               {copy('查看执行过程')}
               <ArrowRight size={14} aria-hidden />
             </span>
-          </button>
+          </ListItemButton>
         </li>
       ))}
     </ul>
@@ -655,9 +674,9 @@ export function Trends({ report, onTrace, days }: InsightProps) {
         <span>{copy(help)}</span>
         <div className="mi-tabs mi-dimensions" role="group" aria-label={copy('对比维度')}>
           {(Object.keys(dimensions) as Dimension[]).map((key) => (
-            <Button
+            <DataViewButton
+              kind="filter"
               key={key}
-              type="text"
               aria-pressed={dimension === key}
               onClick={() => {
                 setDimension(key);
@@ -665,7 +684,7 @@ export function Trends({ report, onTrace, days }: InsightProps) {
               }}
             >
               {copy(dimensions[key].label)}
-            </Button>
+            </DataViewButton>
           ))}
         </div>
       </header>
@@ -712,8 +731,8 @@ export function Trends({ report, onTrace, days }: InsightProps) {
                 <Fragment key={key}>
                   <tr onClick={toggle}>
                     <th scope="row">
-                      <button
-                        type="button"
+                      <ListItemButton
+                        variant="row"
                         aria-label={name}
                         aria-description={g.partial ? copy('记录不完整') : undefined}
                         aria-expanded={open}
@@ -729,7 +748,7 @@ export function Trends({ report, onTrace, days }: InsightProps) {
                           {name}
                         </span>
                         {g.partial && <Partial />}
-                      </button>
+                      </ListItemButton>
                     </th>
                     <td data-label={headings[1]}>{g.count}</td>
                     <td data-label={headings[2]}>

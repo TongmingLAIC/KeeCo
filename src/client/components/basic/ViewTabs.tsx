@@ -11,11 +11,13 @@ export function ViewTabs<T extends string>({
   items,
   panelId,
   activation = 'automatic',
+  layout = 'default',
   appearance = 'line'
 }: {
   id: string;
   panelId?: string;
   activation?: 'automatic' | 'manual';
+  layout?: 'default' | 'stretch' | 'toolbar';
   appearance?: 'line' | 'segmented' | 'pills';
   value: T;
   onChange: (value: T) => void;
@@ -26,6 +28,7 @@ export function ViewTabs<T extends string>({
     <div
       className={appearance === 'pills' ? 'tm-option-pills' : 'keeco-view-tabs'}
       data-appearance={appearance}
+      data-layout={layout}
       role="tablist"
       aria-label={label}
     >

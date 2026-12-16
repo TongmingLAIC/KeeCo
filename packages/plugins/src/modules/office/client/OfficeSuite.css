@@ -320,9 +320,28 @@
   overflow: auto;
   padding: 8px 0;
 }
-.office-ppt-table-edit label {
+.office-ppt-table-edit > div > label {
   display: grid;
   gap: 3px;
+}
+.office-ppt-table-edit > .office-ppt-table-styles {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+}
+.office-ppt-table-style-grid,
+.office-ppt-table-style-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+}
+.office-ppt-table-style-options {
+  grid-column: 1 / -1;
+}
+.office-ppt-table-style-swatch-bar {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border-radius: var(--keeco-radius-sm);
 }
 .office-ppt-table-rows {
   display: grid;

@@ -1,3 +1,4 @@
+import { DataViewButton } from '@keeco/components/advanced/DataViewButton';
 import type { MonitorPerformance, MonitorRunMetrics } from '@keeco/contracts';
 import {
   Button,
@@ -276,31 +277,31 @@ export function MonitorOverview({
             </small>
           </div>
           <div className="mon-inline">
-            <Button
-              type="text"
+            <DataViewButton
+              kind="filter"
               size="small"
               aria-pressed={active === 'decision'}
               onClick={() => toggleDecisionFilter('decision')}
             >
               {copy('查看决策任务')}
-            </Button>
-            <Button
-              type="text"
+            </DataViewButton>
+            <DataViewButton
+              kind="filter"
               size="small"
               aria-pressed={active === 'decision-fallback'}
               onClick={() => toggleDecisionFilter('decision-fallback')}
               disabled={!decisions.fallback && active !== 'decision-fallback'}
             >
               {copy('只看回退')}
-            </Button>
+            </DataViewButton>
           </div>
         </section>
       )}
       <div className="mon-bar mon-records">
         <div className="mon-inline">
           <h2>{copy('任务记录')}</h2>
-          <Button
-            type="text"
+          <DataViewButton
+            kind="summary"
             size="small"
             icon={slow ? <ArrowDownWideNarrow size={14} /> : <CalendarClock size={14} />}
             aria-pressed={slow}
@@ -311,10 +312,11 @@ export function MonitorOverview({
             }}
           >
             {slow ? copy('耗时最长优先') : copy('最新在前')}
-          </Button>
+          </DataViewButton>
         </div>
         <div className="mon-inline mon-search">
           <SearchInput
+            className="mon-records-search"
             value={search}
             placeholder={copy('搜索任务、智能体或模型')}
             onChange={(text) => {

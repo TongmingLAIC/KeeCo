@@ -146,6 +146,7 @@ export function ScheduledHistory<T extends ScheduledRun>({
                 {task.runs.length > limit && (
                   <SidebarItemButton
                     kind="pagination"
+                    nested
                     htmlType="button"
                     className="sess-text-button sess-history-pagination"
                     onClick={() => setLimits((current) => ({ ...current, [key]: limit + 10 }))}

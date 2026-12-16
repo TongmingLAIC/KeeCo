@@ -502,6 +502,7 @@
 .unified-workspace > .sess-history-column {
   --keeco-sidebar-entry-color: var(--sess-text);
   --keeco-sidebar-section-color: var(--sess-muted);
+  --keeco-sidebar-accent: var(--sess-accent);
   --keeco-sidebar-entry-indent: calc(var(--keeco-space-8) + var(--keeco-space-2));
   --sess-tree-axis: 18px;
   padding-inline: var(--keeco-space-3);
@@ -647,29 +648,6 @@
   }
   .sess-history-entry[aria-current='page'] > .lucide-message-square {
     color: inherit;
-  }
-  .sess-history-pagination.keeco-button.keeco-sidebar-item-button--pagination {
-    display: flex;
-    justify-content: flex-start;
-    width: 100%;
-    gap: var(--keeco-space-1);
-    padding-inline: var(--keeco-space-2);
-    border: 0;
-    box-shadow: none;
-    background: transparent;
-    color: var(--sess-muted);
-    font-size: var(--keeco-font-label);
-    font-weight: var(--keeco-weight-regular);
-  }
-  .sess-project-children
-    .sess-history-pagination.keeco-button.keeco-sidebar-item-button--pagination {
-    padding-inline-start: var(--keeco-sidebar-entry-indent);
-  }
-  .sess-history-pagination.keeco-button.keeco-sidebar-item-button--pagination:not(:disabled):is(
-      :hover,
-      :focus-visible
-    ) {
-    color: var(--sess-accent);
   }
   .sess-history-content > .session-device-picker:last-child {
     padding-inline: 0;

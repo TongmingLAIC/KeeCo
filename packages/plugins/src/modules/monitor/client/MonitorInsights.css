@@ -30,19 +30,6 @@
 .mi-section svg {
   flex: none;
 }
-.mi-section :where(.mi-bar, .mi-bars button, th button, .mi-members button) {
-  background: none;
-  border: 0;
-  min-width: 0;
-  padding: 0;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-.mi-section button:focus-visible {
-  outline: 2px solid var(--mon-accent);
-  outline-offset: 1px;
-}
 .mi-section .mi-truncate {
   display: block;
   min-width: 0;
@@ -92,20 +79,8 @@
   flex-wrap: wrap;
   gap: 2px;
 }
-.mi-section .mi-tabs button {
-  height: 32px;
-  color: var(--mon-muted);
-  font-size: var(--keeco-font-label);
-  padding-inline: 11px;
-}
-.mi-section .mi-tabs button[aria-pressed='true'] {
-  color: var(--mon-ink);
-  background: var(--mi-rail);
-  font-weight: var(--keeco-weight-medium);
-}
 .mi-section .mi-tabs button:not([aria-pressed]) {
   margin-inline-start: 6px;
-  color: var(--mon-ink);
 }
 .mi-note {
   align-items: flex-start;
@@ -140,6 +115,9 @@
   padding-block: 0;
   margin-bottom: 4px;
 }
+.mi-distribution {
+  width: 100%;
+}
 .mi-section .mi-bar {
   display: grid;
   grid-template-columns: auto minmax(7em, auto) minmax(0, 1fr) auto;
@@ -154,11 +132,11 @@
 .mi-bar svg {
   color: var(--mon-muted);
 }
-.mi-bar:is(:hover, [aria-pressed='true']) {
+.mi-distribution:is(:hover, [aria-pressed='true']) .mi-bar {
   background: var(--mon-fill);
   color: var(--mon-ink);
 }
-.mi-bar:is(:hover, [aria-pressed='true']) .mi-track > span {
+.mi-distribution:is(:hover, [aria-pressed='true']) .mi-bar .mi-track > span {
   background: var(--mon-ink);
 }
 .mi-bar > span:last-child {
@@ -217,23 +195,11 @@
   gap: 14px;
   margin-top: 6px;
 }
-.mi-priority footer button {
-  min-height: 32px;
-  font-size: var(--keeco-font-label);
-}
 .mi-priority footer time,
 .mi-issues time {
   font-size: var(--keeco-font-caption);
   color: var(--mon-muted);
   font-weight: normal;
-}
-.mi-priority footer button[data-button-type='primary'] {
-  color: var(--mon-paper);
-  background: var(--mon-ink);
-  box-shadow: none;
-}
-.mi-priority footer button[data-button-type='primary']:hover {
-  opacity: 0.84;
 }
 .mi-section .mi-table {
   width: 100%;
@@ -272,7 +238,7 @@
   cursor: pointer;
 }
 .mi-table tbody tr:not(.mi-child):is(:focus-within, :hover),
-.mi-members button:hover {
+.mi-members li:is(:hover, :focus-within) {
   background: var(--mon-fill);
 }
 .mi-table tbody :is(th, td) {
@@ -320,18 +286,6 @@
 .mi-issues td:last-child {
   text-align: end;
 }
-.mi-issues td:last-child button {
-  white-space: normal;
-  padding: 0;
-  color: var(--mon-muted);
-  font-size: var(--keeco-font-label);
-  height: auto;
-  min-height: 32px;
-  gap: 4px;
-}
-.mi-issues tr:is(:hover, :focus-within) td:last-child button {
-  color: var(--mon-ink);
-}
 .mi-operation {
   overflow: hidden;
   gap: 5px;
@@ -339,20 +293,10 @@
 .mi-operation code {
   font-size: var(--keeco-font-caption);
 }
-.mi-operation > span,
-.mi-signal button[data-button-type='text'] {
+.mi-operation > span {
   flex: none;
   color: var(--mon-muted);
   font-size: var(--keeco-font-caption);
-}
-.mi-signal button[data-button-type='text'] {
-  background: var(--mon-fill);
-  min-width: 25px;
-  padding: 0 4px;
-  height: 21px;
-}
-.mi-signal button[data-button-type='text']:hover {
-  color: var(--mon-ink);
 }
 .mi-signal {
   gap: 6px;
@@ -424,27 +368,28 @@
   isolation: isolate;
 }
 .mi-bars button {
-  display: flex;
   flex: 1;
+}
+.mi-column {
+  width: 100%;
+  height: 100%;
+  display: flex;
   flex-direction: column-reverse;
   align-items: center;
   position: relative;
 }
-.mi-bars button:enabled:hover,
-.mi-bars button:focus-visible {
+.mi-bars button:enabled:hover .mi-column,
+.mi-bars button:focus-visible .mi-column {
   background: var(--mon-fill);
 }
-.mi-bars button:disabled {
-  cursor: default;
-}
-.mi-bars button > span {
+.mi-column > span {
   width: min(49%, 46px);
   min-height: 1px;
   background: var(--tone);
   box-sizing: border-box;
   border-top: 1px solid var(--mon-paper);
 }
-.mi-bars button > span:last-of-type {
+.mi-column > span:last-of-type {
   border-radius: var(--keeco-radius-sm) var(--keeco-radius-sm) 0 0;
 }
 .mi-bars button b {
@@ -515,8 +460,9 @@
 .mi-comparison tr:not(.mi-child) td {
   white-space: nowrap;
 }
-.mi-comparison th button,
+.mi-section .mi-comparison th button,
 .mi-members span:last-child {
+  flex-direction: row;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -583,7 +529,7 @@
   font-size: var(--keeco-font-caption);
   margin-bottom: 8px;
 }
-.mi-members button {
+.mi-section .mi-members button {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto auto;
   gap: var(--keeco-space-4);
@@ -696,9 +642,11 @@
     padding-block: var(--keeco-space-3);
     line-height: var(--keeco-leading-body);
   }
-  .mi-members button {
+  .mi-section .mi-members button {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: var(--keeco-space-2);
+  }
+  .mi-members li {
     padding-block: var(--keeco-space-3);
     border-top: 1px solid var(--mon-line);
   }
@@ -720,9 +668,6 @@
     font-size: var(--keeco-font-label);
     gap: var(--keeco-space-2);
   }
-  .mi-section .mi-tabs button {
-    padding-inline: 8px;
-  }
   .mi-section .mi-dimensions {
     flex-wrap: nowrap;
     justify-content: space-between;
@@ -730,7 +675,6 @@
     scrollbar-width: thin;
   }
   .mi-section .mi-dimensions button {
-    padding-inline: 4px;
     flex-shrink: 0;
     white-space: nowrap;
   }

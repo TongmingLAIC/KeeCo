@@ -4,7 +4,7 @@ import historyIcon from '@keeco/shared/assets/mobile/models/history.svg';
 import { History } from 'lucide-react';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Button, ContentState, Modal, Select } from '@keeco/components/basic';
+import { Button, ContentState, ListItemButton, Modal, Select } from '@keeco/components/basic';
 import type {
   ModelCallStatus,
   ModelUsageFailureReason,
@@ -145,7 +145,7 @@ function UsageRow({ row, mobile = false }: { row: ModelUsageHistoryRow; mobile?:
   if (mobile)
     return (
       <li>
-        <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        <ListItemButton variant="detail" aria-haspopup="dialog" onClick={() => setOpen(true)}>
           <img alt="" src={historyIcon} />
           <span className="mobile-model-copy">
             <strong>{model}</strong>
@@ -167,7 +167,7 @@ function UsageRow({ row, mobile = false }: { row: ModelUsageHistoryRow; mobile?:
             </small>
           </span>
           <img alt="" src={chevron} />
-        </button>
+        </ListItemButton>
         {detail}
       </li>
     );

@@ -104,6 +104,7 @@ export function MobileAboutSettings({
           );
           return hostCapability('deviceActions') ? (
             <ListItemButton
+              variant="row"
               key={item.href}
               aria-haspopup="dialog"
               onClick={() => void openHelp(item)}
@@ -122,7 +123,11 @@ export function MobileAboutSettings({
             </a>
           );
         })}
-        <ListItemButton aria-haspopup="dialog" onClick={() => setSelection('version')}>
+        <ListItemButton
+          variant="row"
+          aria-haspopup="dialog"
+          onClick={() => setSelection('version')}
+        >
           <MobileSettingsRow
             icon="mobile"
             large

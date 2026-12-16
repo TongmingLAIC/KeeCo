@@ -155,7 +155,7 @@ export interface IconButtonProps extends Omit<ButtonProps, 'children' | 'icon'> 
   hoverStyle?: ButtonHoverStyle;
   /** Retain the same button and keyboard focus while its associated surface is open. */
   active?: boolean;
-  surface?: 'soft' | 'paper' | undefined;
+  surface?: 'soft' | 'paper' | 'canvas' | undefined;
 }
 export const IconButton = forwardRef<HTMLButtonElement | HTMLAnchorElement, IconButtonProps>(
   function IconButton({ label, className, active, surface, ...props }, ref) {

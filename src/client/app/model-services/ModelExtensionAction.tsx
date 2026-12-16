@@ -5,6 +5,7 @@ import {
   Button,
   ContentState,
   CopyableText,
+  Disclosure,
   Input,
   LoadFailure,
   Modal,
@@ -111,14 +112,14 @@ function ModelExtensionDialog({ model, close }: { model: string; close(): void }
             }}
           />
           <strong>{schema.description}</strong>
-          <details open>
-            <summary>{copy('输入格式')}</summary>
+          <Disclosure open>
+            <Disclosure.Summary>{copy('输入格式')}</Disclosure.Summary>
             <pre tabIndex={0}>{JSON.stringify(schema.input, null, 2)}</pre>
-          </details>
-          <details>
-            <summary>{copy('输出格式')}</summary>
+          </Disclosure>
+          <Disclosure>
+            <Disclosure.Summary>{copy('输出格式')}</Disclosure.Summary>
             <pre tabIndex={0}>{JSON.stringify(schema.output, null, 2)}</pre>
-          </details>
+          </Disclosure>
           <Input.TextArea
             aria-label={copy('输入参数（JSON）')}
             autoSize={{ minRows: 3, maxRows: 10 }}

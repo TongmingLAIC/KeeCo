@@ -510,6 +510,7 @@ export function CreatorCenterPage() {
   const createButton = (
     <Button
       className="mobile-work-create"
+      mobileAction={mobile ? 'primary' : undefined}
       type="primary"
       aria-haspopup="dialog"
       onClick={() => setChooser('create')}

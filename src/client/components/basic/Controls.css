@@ -221,6 +221,9 @@
   min-height: 44px;
   border-radius: var(--keeco-radius-round);
   background: var(--keeco-mobile-soft, var(--keeco-color-bg-fill));
+  &[data-surface='canvas'] {
+    background: var(--keeco-mobile-canvas);
+  }
   &[data-surface='paper'] {
     background: var(--keeco-mobile-paper, var(--keeco-color-bg-container));
   }

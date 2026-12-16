@@ -877,6 +877,7 @@ function ProjectTreeRow({
           {showMore ? (
             <SidebarItemButton
               kind="pagination"
+              nested
               className="sess-text-button sess-history-pagination"
               disabled={loading}
               loading={loading}

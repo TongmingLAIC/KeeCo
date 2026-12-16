@@ -415,19 +415,6 @@
 .mobile-connection-management {
   --sheet-top: var(--keeco-space-4);
   color: var(--keeco-mobile-body);
-  .keeco-view-tabs[data-appearance='segmented'] {
-    width: 100%;
-    background: var(--keeco-mobile-soft);
-    border-radius: var(--keeco-mobile-radius);
-    [role='tab'] {
-      flex: 1;
-      color: var(--keeco-mobile-secondary);
-      &[aria-selected='true'] {
-        color: var(--keeco-mobile-accent);
-        background: var(--keeco-mobile-paper);
-      }
-    }
-  }
   .profile-peer-current {
     padding: var(--keeco-space-4);
     background: var(--keeco-mobile-soft);
@@ -465,16 +452,6 @@
       border: none;
       color: var(--keeco-mobile-secondary);
       gap: var(--keeco-space-4);
-    }
-    .plugin-account-empty .keeco-button,
-    .profile-peer-connect {
-      width: 100%;
-      min-height: 46px;
-      border: none;
-      border-radius: var(--keeco-mobile-radius);
-      color: var(--keeco-color-on-media);
-      font-size: var(--keeco-mobile-section);
-      background: var(--keeco-mobile-gradient);
     }
   }
 }

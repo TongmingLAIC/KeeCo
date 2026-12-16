@@ -79,10 +79,6 @@
     display: block;
     width: 100%;
     min-width: 0;
-    padding: 0;
-  }
-  .mobile-knowledge-list > :is(a, button):not(:active, :focus-visible) {
-    background: transparent;
   }
   .mobile-knowledge-list > a {
     text-decoration: none;
@@ -113,15 +109,9 @@
     color: var(--keeco-mobile-secondary);
   }
 }
-.mobile-knowledge .mobile-device-card-trigger {
-  display: block;
-  width: 100%;
-  padding: 0;
-}
 .mobile-knowledge-list {
-  > :is(a, button) + :is(a, button) {
+  > :is(a, button) + :is(a, button) .mobile-knowledge-row {
     border-top: 1px solid var(--keeco-mobile-split);
-    border-radius: 0;
   }
   &:first-of-type .mobile-knowledge-row {
     min-height: 85px;

@@ -886,20 +886,6 @@
       }
     }
   }
-  .starmap-mobile-management .keeco-button,
-  .starmap-workspace:not([data-embedded])
-    .keeco-page-actions
-    > .keeco-button:not([data-mobile-action]) {
-    background: var(--keeco-mobile-soft);
-    color: var(--keeco-mobile-accent);
-    border: none;
-    box-shadow: none;
-    min-height: var(--keeco-touch-target);
-    border-radius: var(--keeco-mobile-radius);
-  }
-  .starmap-mobile-management .keeco-button {
-    width: 100%;
-  }
   .starmap-workspace:not([data-embedded]) {
     min-height: 100%;
     background: var(--keeco-mobile-canvas);
@@ -910,15 +896,6 @@
     .keeco-page-actions {
       width: 100%;
       gap: var(--keeco-space-3);
-      > .keeco-button {
-        flex: 1 1 auto;
-        padding-inline: var(--keeco-space-2);
-        min-height: 46px;
-        font-size: var(--keeco-font-body);
-      }
-      > .keeco-button:not([data-mobile-action]) {
-        background: var(--keeco-mobile-paper);
-      }
     }
     .connection-topology-surface {
       background: var(--keeco-mobile-paper);
@@ -933,11 +910,6 @@
     }
     .starmap-trail {
       font-size: var(--keeco-mobile-section);
-    }
-    .starmap-view-actions .keeco-view-tabs {
-      color: var(--keeco-mobile-accent);
-      background: var(--keeco-mobile-soft);
-      border-radius: var(--keeco-mobile-radius);
     }
     .connection-topology[data-workspace='page'] .connection-topology-workspace {
       --starmap-canvas-height: clamp(
@@ -980,12 +952,6 @@
   }
   .starmap-trail li > button {
     min-height: 36px;
-  }
-}
-
-@container (max-width: 330px) {
-  .connection-topology[data-workspace='page'] .starmap-view-actions .keeco-view-tabs [role='tab'] {
-    padding-inline: var(--keeco-space-1);
   }
 }
 

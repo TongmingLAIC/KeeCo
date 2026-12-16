@@ -43,18 +43,6 @@
   min-width: 0;
   flex: 1;
 }
-.mobile-device-footer .mobile-device-footer-trigger.keeco-button {
-  width: 100%;
-  justify-content: flex-start;
-  gap: 9px;
-  min-height: 55px;
-  color: var(--keeco-mobile-ink);
-  font-size: calc(var(--keeco-font-body) + 1px);
-  text-align: start;
-}
-.mobile-device-footer .mobile-device-footer-trigger.keeco-button:not(:active) {
-  background: transparent;
-}
 .mobile-device-footer-trigger > .mobile-device-local {
   flex: none;
   width: 21px;
@@ -103,31 +91,4 @@
   gap: var(--keeco-space-3);
   font-size: var(--keeco-mobile-label);
   color: var(--keeco-mobile-accent);
-}
-.mobile-device-sheet.keeco-bottom-sheet .keeco-bottom-sheet-footer {
-  border: 0;
-}
-.mobile-device-actions {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
-  gap: var(--keeco-space-3);
-}
-.mobile-device-sheet .mobile-device-actions > :is(a, button.keeco-button) {
-  display: flex;
-  align-items: center;
-  gap: var(--keeco-space-2);
-  height: auto;
-  min-height: 50px;
-  justify-content: center;
-  white-space: normal;
-  text-align: center;
-  overflow-wrap: anywhere;
-  border-radius: var(--keeco-radius-pill);
-}
-.mobile-device-actions > a {
-  font-size: var(--keeco-mobile-section);
-  font-weight: var(--keeco-weight-medium);
-  color: var(--keeco-mobile-accent);
-  background: var(--keeco-mobile-selected);
-  text-decoration: none;
 }

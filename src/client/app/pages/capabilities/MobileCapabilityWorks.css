@@ -1,6 +1,6 @@
 @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .capabilities-workspace:is([data-category='creator'], [data-category='workflows']):has(
-      .catalog-page-header .tm-search-input-mobile
+      .catalog-page-header .application-search
     ) {
     --catalog-gutter: clamp(
       var(--keeco-space-3),
@@ -47,13 +47,8 @@
     .keeco-mobile-action-bar-primary {
       flex: 1;
     }
-    .keeco-button.mobile-work-create {
+    .mobile-work-create {
       flex: 1;
-      min-height: 50px;
-      border-radius: var(--keeco-radius-lg);
-      background: var(--keeco-mobile-accent);
-      color: var(--keeco-mobile-paper);
-      font-size: var(--keeco-mobile-section);
     }
   }
   .workflow-directory .capability-list-section > header {

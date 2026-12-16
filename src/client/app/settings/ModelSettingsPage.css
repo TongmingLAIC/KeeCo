@@ -377,7 +377,7 @@
   }
 }
 .mobile-voice-settings {
-  section:first-child .mobile-setting-rows > button:first-child {
+  section:first-child .mobile-setting-rows > button:first-child .mobile-setting-row {
     min-height: 88px;
   }
   & > .mobile-setting-rows {
@@ -567,7 +567,6 @@
   }
   .model-usage-paging .keeco-button {
     min-height: var(--keeco-touch-target);
-    border-radius: var(--keeco-mobile-radius);
   }
 }
 .mobile-model-usage-list {
@@ -577,18 +576,6 @@
   margin: 0;
   padding: var(--keeco-space-1) var(--keeco-space-3);
   list-style: none;
-  button {
-    display: flex;
-    width: 100%;
-    text-align: start;
-    align-items: center;
-    gap: var(--keeco-space-2);
-    border: 0;
-    color: var(--keeco-mobile-ink);
-    background: transparent;
-    overflow-wrap: anywhere;
-    padding: var(--keeco-space-3) 0;
-  }
   li + li {
     border-top: 1px solid var(--keeco-color-split);
   }

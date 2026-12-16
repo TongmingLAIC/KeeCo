@@ -5,6 +5,7 @@ import {
   Button,
   ContentState,
   IconButton,
+  ListItemButton,
   LoadFailure,
   UnifiedSearchInput
 } from '@keeco/components/basic';
@@ -411,19 +412,14 @@ export function MobileModelServices({ onDefaultSaved }: { onDefaultSaved(): void
         <LoadFailure title={copy('模型服务读取失败')} onRetry={directoryQuery.refetch} />
       ) : customPage ? (
         <section className="mobile-model-custom">
-          <button
-            type="button"
-            className="mobile-model-custom-provider"
-            onClick={back}
-            disabled={busy}
-          >
+          <ListItemButton variant="mobile-card" onClick={back} disabled={busy}>
             {mark(customLarge)}
             <span className="mobile-model-copy">
               <strong>{copy('自定义服务')}</strong>
               <small>{copy('填写兼容的 API 地址')}</small>
             </span>
             {mark(next)}
-          </button>
+          </ListItemButton>
           <ModelSetupWizard
             embedded
             manage

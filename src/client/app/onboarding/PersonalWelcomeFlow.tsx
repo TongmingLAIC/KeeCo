@@ -238,7 +238,7 @@ export function PersonalWelcomeFlow({
           {step !== 'choice' && !ready ? (
             <>
               <IconButton
-                shape="circle"
+                surface="canvas"
                 label={interfaceCopy('上一步')}
                 icon={<img src={androidPresentation() ? arrow : chevron} alt="" />}
                 disabled={busy || checking}
@@ -255,7 +255,7 @@ export function PersonalWelcomeFlow({
           ) : null}
           {(ready || step === 'choice' || !splash) && (
             <IconButton
-              shape="circle"
+              surface="canvas"
               label={interfaceCopy('关闭')}
               icon={<img src={closeIcon} alt="" />}
               disabled={busy || checking}
@@ -489,7 +489,11 @@ export function PersonalWelcomeFlow({
                 </div>
               ) : (
                 <form
-                  className="personal-welcome-connect-form"
+                  className={
+                    mobile && step === 'enterprise'
+                      ? 'personal-welcome-connect-form keeco-sheet-fields'
+                      : 'personal-welcome-connect-form'
+                  }
                   onSubmit={(event) => {
                     event.preventDefault();
                     clipboardRequest.current++;
@@ -540,6 +544,7 @@ export function PersonalWelcomeFlow({
                         <>
                           {showPaste && (
                             <IconButton
+                              surface="soft"
                               label={interfaceCopy('粘贴')}
                               icon={<img src={clipboard} alt="" />}
                               onClick={async () => {
@@ -557,9 +562,9 @@ export function PersonalWelcomeFlow({
                             />
                           )}
                           {nativeCodeScanner() && (
-                            <Button
-                              type="text"
-                              aria-label={interfaceCopy('扫一扫')}
+                            <IconButton
+                              surface={mobile && step === 'enterprise' ? 'soft' : undefined}
+                              label={interfaceCopy('扫一扫')}
                               icon={<ScanLine size={18} />}
                               onClick={() => setScanning(true)}
                             />
@@ -593,7 +598,12 @@ export function PersonalWelcomeFlow({
                     </StatusNotice>
                   )}
                   {mobile && step === 'enterprise' && (
-                    <Button type="link" disabled={checking} onClick={() => go('model')}>
+                    <Button
+                      type="link"
+                      size="large"
+                      disabled={checking}
+                      onClick={() => go('model')}
+                    >
                       {interfaceCopy('改为配置本机模型')}
                     </Button>
                   )}

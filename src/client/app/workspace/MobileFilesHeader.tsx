@@ -107,7 +107,7 @@ export function MobileFilesHeader({
         <IconButton
           label={interfaceCopy('筛选文件')}
           shape="circle"
-          variant="outlined"
+          surface="paper"
           icon={<img className="mobile-file-symbol" src={filterIcon} alt="" />}
           onClick={() => setDraft(value)}
         />

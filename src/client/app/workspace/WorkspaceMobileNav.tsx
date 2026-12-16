@@ -1,4 +1,8 @@
 import { Button, IconButton } from '@keeco/components/basic';
+import {
+  SidebarQuickAction,
+  SidebarSectionButton
+} from '@keeco/components/advanced/SidebarNavigation';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
 import capabilities from '@keeco/shared/assets/mobile/sidebar/capabilities.svg';
@@ -101,7 +105,7 @@ export function WorkspaceMobileNav({
             htmlType="button"
             label={interfaceCopy('收起导航')}
             shape="circle"
-            variant="filled"
+            surface="soft"
             icon={<span className="mobile-menu-close" aria-hidden />}
             aria-controls={history?.historyPanelId}
             aria-expanded={history?.historyOpen}
@@ -125,12 +129,10 @@ export function WorkspaceMobileNav({
               {interfaceCopy('新会话')}
             </Link>
             {!tablet && status === 'authenticated' && (
-              <IconButton
+              <SidebarQuickAction
                 htmlType="button"
                 label={interfaceCopy('新建项目')}
-                shape="circle"
-                color="primary"
-                variant="filled"
+                iconOnly
                 icon={<span className="mobile-menu-project" aria-hidden />}
                 disabled={!catalog?.available || catalog.loading || !!catalog.error}
                 onClick={() => setCreating(true)}
@@ -284,8 +286,7 @@ function MobileMenuHistory({ remote, onSearch }: { remote: boolean; onSearch: ()
     <nav className="mobile-menu-history" aria-label={interfaceCopy('会话历史')}>
       <div className="mobile-menu-history-heading">
         {rows && !remote ? (
-          <Button
-            type="text"
+          <SidebarSectionButton
             inline
             aria-controls={listId}
             aria-expanded={expanded}
@@ -293,20 +294,16 @@ function MobileMenuHistory({ remote, onSearch }: { remote: boolean; onSearch: ()
           >
             {interfaceCopy(expanded ? '全部会话' : '最近使用')}
             {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-          </Button>
+          </SidebarSectionButton>
         ) : rows ? (
           <span>{interfaceCopy('设备会话')}</span>
         ) : null}
-        <Button
-          color="primary"
-          variant="filled"
-          shape="round"
+        <SidebarQuickAction
+          label={interfaceCopy('搜索')}
           className="mobile-menu-search"
           icon={<span className="mobile-menu-magnifier" aria-hidden />}
           onClick={onSearch}
-        >
-          {interfaceCopy('搜索')}
-        </Button>
+        />
       </div>
       {rows && (
         <div id={listId} className="sess-history sess-history-sheet">

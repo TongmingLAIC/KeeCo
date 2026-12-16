@@ -2,7 +2,11 @@ import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ChevronDown, MessageSquare, Plus } from 'lucide-react';
 import type { ProjectAppearance } from '@keeco/contracts';
-import { SidebarItemButton, SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
+import {
+  SidebarDirectory,
+  SidebarItemButton,
+  SidebarLink
+} from '@keeco/components/advanced/SidebarNavigation';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ProjectMark } from './ProjectAppearance';
 import { ScheduledHistory, HistorySection, historyDateGroups } from './SessionHistoryGroups';
@@ -112,7 +116,7 @@ export function SessionDirectory({
   };
   const recentsOnly = home && !grouped.size && !scheduled.length;
   return (
-    <div className="session-directory">
+    <SidebarDirectory className="session-directory" density={home ? 'touch' : undefined}>
       {!recentsOnly && (grouped.size > 0 || actions) && (
         <HistorySection
           title={interfaceCopy('项目与会话')}
@@ -152,7 +156,7 @@ export function SessionDirectory({
           ))}
         </HistorySection>
       )}
-    </div>
+    </SidebarDirectory>
   );
 }
 

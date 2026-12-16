@@ -2,6 +2,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import type { ReactNode } from 'react';
 import { Button, Popover, Select, Tooltip } from '@keeco/components/basic';
 import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
+import { TextInput } from '@keeco/components/basic/TextFields';
 import {
   ChevronDown,
   FilePlus,
@@ -359,7 +360,8 @@ export function OfficePptRibbonPanels({
             <label className="office-ppt-transition-duration">
               <Timer size={14} aria-hidden />
               <span>{interfaceCopy('持续时间')}</span>
-              <input
+              <TextInput
+                size="small"
                 type="number"
                 min={0}
                 max={60000}

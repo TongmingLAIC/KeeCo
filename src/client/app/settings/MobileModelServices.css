@@ -61,9 +61,6 @@
     }
     .personal-model-row-actions .keeco-button {
       min-height: var(--keeco-touch-target);
-      color: var(--keeco-mobile-accent);
-      background: var(--keeco-mobile-soft);
-      border-radius: var(--keeco-radius-lg);
     }
     .mobile-model-usage-note {
       grid-column: 1 / -1;
@@ -198,20 +195,6 @@
   }
 }
 
-.mobile-model-custom-provider {
-  display: flex;
-  width: 100%;
-  min-height: 96px;
-  align-items: center;
-  gap: var(--keeco-space-4);
-  text-align: start;
-  padding: var(--keeco-space-4);
-  background: var(--keeco-mobile-paper);
-  border: 0;
-  border-radius: var(--keeco-radius-xl);
-  color: var(--keeco-mobile-ink);
-  box-shadow: var(--keeco-shadow-mobile);
-}
 .mobile-model-custom,
 .mobile-model-dialog {
   label.mobile-model-label {
@@ -241,11 +224,7 @@
   }
   .provider-model-list-actions .keeco-button,
   .provider-credential-status .keeco-button {
-    border-radius: var(--keeco-radius-lg);
-    color: var(--keeco-mobile-accent);
-    border: 0;
     min-height: var(--keeco-touch-target);
-    background: var(--keeco-mobile-selected);
   }
   .provider-model-list,
   .self-model-dialog .self-model-list {
@@ -277,7 +256,6 @@
   }
   .model-setup-actions > button {
     min-height: var(--keeco-touch-target);
-    color: var(--keeco-mobile-accent);
   }
 }
 .mobile-model-dialog {
@@ -316,13 +294,6 @@
     > .keeco-button {
       height: 46px;
       margin: 0;
-      border-radius: var(--keeco-mobile-radius);
-      color: var(--keeco-mobile-accent);
-      background: var(--keeco-mobile-selected);
-      &:last-child:not(:disabled) {
-        background: var(--keeco-mobile-gradient);
-        color: var(--keeco-color-on-media);
-      }
     }
   }
   .model-settings-provider-form {
