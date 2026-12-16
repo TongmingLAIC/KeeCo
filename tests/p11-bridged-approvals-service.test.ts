@@ -554,7 +554,7 @@ describe('P11 BridgeApprovalService — cards nobody waits on', () => {
 
   const execFor = (callId = 'call-p11s') =>
     ({
-      agent: { id: SessionId('sess-p11s') } as unknown as Agent,
+      agent: { id: SessionId('sess-p11s'), ctx: { get: () => undefined } } as unknown as Agent,
       name: 'p11.tool',
       callId: ToolCallId(callId),
       arguments: { path: '/tmp/p11', force: true },
