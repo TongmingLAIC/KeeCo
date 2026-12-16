@@ -637,11 +637,30 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         if (point ? point.showValues === true : chart.showValues === true) {
           const raw = series.values[index] ?? 0;
           const label = percentStacked ? `${Math.round(value)}%` : dataLabelNumber(raw);
+          // c:dLblPos on a horizontal bar slides the label along the value axis:
+          // outEnd past the tip (the default), inEnd just inside it, inBase near
+          // the zero line, ctr at the bar's midpoint.
+          const position = point?.position ?? chart.dataLabelPosition ?? 'outEnd';
+          const outward = value < 0 ? -1 : 1;
+          const labelX =
+            position === 'ctr'
+              ? (start + end) / 2
+              : position === 'inBase'
+                ? start + outward * 3
+                : position === 'inEnd'
+                  ? end - outward * 3
+                  : end + outward * 3;
+          const anchor =
+            position === 'ctr'
+              ? 'middle'
+              : (position === 'inEnd' ? outward < 0 : outward > 0)
+                ? 'start'
+                : 'end';
           body += valueLabel(
             label,
-            end + (value < 0 ? -3 : 3),
+            labelX,
             top + barH / 2 + geometry.dataPx * 0.35,
-            value < 0 ? 'end' : 'start',
+            anchor,
             point?.style
           );
         }
