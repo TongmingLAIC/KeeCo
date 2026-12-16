@@ -43,13 +43,8 @@ import {
   TimeRangeBar,
   type MonitorTimeRange
 } from './TimeRangeBar';
+import { formatServiceBytes as formatBytes } from './service-bytes';
 import './ServicesRuntimePage.css';
-
-function formatBytes(bytes?: number): string {
-  if (bytes === undefined || bytes === null || !Number.isFinite(bytes) || bytes <= 0) return '—';
-  if (bytes >= 1073741824) return `${(bytes / 1073741824).toFixed(0)} GB`;
-  return `${(bytes / 1048576).toFixed(0)} MB`;
-}
 
 function formatDateTime(iso?: string | null): string {
   if (!iso) return '—';
