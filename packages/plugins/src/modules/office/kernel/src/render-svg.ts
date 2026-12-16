@@ -362,10 +362,15 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       `<text x="${(x + w / 2).toFixed(2)}" y="${(noticeY + 10).toFixed(2)}" text-anchor="middle" font-size="11" font-family="${escape(titleFont)}" fill="${titleColor}">${escape(affected)}</text>`;
   }
   const sideLegend = geometry.sideLegendActive;
+  const topRightLegend = chart.legendPosition === 'topRight' && !sideLegend;
   geometry.legends.forEach((line, index) => {
-    const legendX = sideLegend ? item.x + geometry.sideLegendX : item.x + item.width / 2;
+    const legendX = sideLegend
+      ? item.x + geometry.sideLegendX
+      : topRightLegend
+        ? item.x + item.width - 8
+        : item.x + item.width / 2;
     const legendTop = sideLegend ? geometry.sideLegendTop : geometry.legendTop;
-    const anchor = sideLegend ? 'start' : 'middle';
+    const anchor = sideLegend ? 'start' : topRightLegend ? 'end' : 'middle';
     body += `<text x="${legendX.toFixed(2)}" y="${(item.y + legendTop + index * geometry.legendLineHeight).toFixed(2)}" text-anchor="${anchor}" font-size="${geometry.legendPx.toFixed(2)}" font-family="${escape(legendFont)}"${chartTextWeight(chart.legendStyle)} fill="${legendColor}">${escape(line)}</text>`;
   });
   // Axis captions (c:catAx/c:title, c:valAx/c:title). On a column chart the
