@@ -615,15 +615,20 @@ export function renderSvg(list: DisplayList): string {
       let arrowEnd = '';
       if (item.line && (item.triangleStart || item.triangleEnd)) {
         const id = 'arrow-' + paintIndex;
+        // markerWidth runs along the line (length), markerHeight across it (width).
         if (item.triangleEnd) {
+          const w = item.arrowEndSize?.width ?? 4;
+          const l = item.arrowEndSize?.length ?? 4;
           defs.push(
-            `<marker id="${id}-end" viewBox="0 0 6 6" refX="6" refY="3" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L6 3L0 6Z" fill="${item.line.color}"/></marker>`
+            `<marker id="${id}-end" viewBox="0 0 6 6" refX="6" refY="3" markerWidth="${l}" markerHeight="${w}" orient="auto"><path d="M0 0L6 3L0 6Z" fill="${item.line.color}"/></marker>`
           );
           arrowEnd = ` marker-end="url(#${id}-end)"`;
         }
         if (item.triangleStart) {
+          const w = item.arrowStartSize?.width ?? 4;
+          const l = item.arrowStartSize?.length ?? 4;
           defs.push(
-            `<marker id="${id}-start" viewBox="0 0 6 6" refX="0" refY="3" markerWidth="4" markerHeight="4" orient="auto"><path d="M6 0L0 3L6 6Z" fill="${item.line.color}"/></marker>`
+            `<marker id="${id}-start" viewBox="0 0 6 6" refX="0" refY="3" markerWidth="${l}" markerHeight="${w}" orient="auto"><path d="M6 0L0 3L6 6Z" fill="${item.line.color}"/></marker>`
           );
           arrowStart = ` marker-start="url(#${id}-start)"`;
         }

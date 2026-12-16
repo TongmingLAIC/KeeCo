@@ -96,6 +96,9 @@ export interface DisplayItem {
   shapePath?: string | undefined;
   triangleStart?: boolean | undefined;
   triangleEnd?: boolean | undefined;
+  /** Arrowhead marker size (a:headEnd/tailEnd @w/@len) as SVG px width/length. */
+  arrowStartSize?: { width: number; length: number } | undefined;
+  arrowEndSize?: { width: number; length: number } | undefined;
   fill?: DisplayFill | undefined;
   line?: DisplayLine | undefined;
   paragraphs?: DisplayParagraph[];
@@ -530,6 +533,16 @@ const ARROW_END_TYPES = new Set(['triangle', 'arrow', 'stealth', 'diamond', 'ova
 function isArrowEnd(end: XmlElement): boolean {
   const type = attr(end, 'type');
   return type !== undefined && ARROW_END_TYPES.has(type);
+}
+
+/** a:headEnd/a:tailEnd @w/@len (sm/med/lg) scale the marker box. */
+const ARROW_SIZE_PX: Record<string, number> = { sm: 3, med: 4, lg: 6 };
+function arrowSize(end: XmlElement | undefined): { width: number; length: number } | undefined {
+  if (!end) return undefined;
+  const width = ARROW_SIZE_PX[attr(end, 'w') ?? ''];
+  const length = ARROW_SIZE_PX[attr(end, 'len') ?? ''];
+  if (width === undefined && length === undefined) return undefined;
+  return { width: width ?? 4, length: length ?? 4 };
 }
 
 function parseLine(parent: XmlElement | undefined, theme: ThemeContext): DisplayLine | undefined {
@@ -2086,6 +2099,8 @@ function convertShape(
     triangleStart:
       (spPr && elementsByNs(spPr, NS.drawing, 'headEnd').some(isArrowEnd)) || undefined,
     triangleEnd: (spPr && elementsByNs(spPr, NS.drawing, 'tailEnd').some(isArrowEnd)) || undefined,
+    arrowStartSize: spPr ? arrowSize(elementsByNs(spPr, NS.drawing, 'headEnd')[0]) : undefined,
+    arrowEndSize: spPr ? arrowSize(elementsByNs(spPr, NS.drawing, 'tailEnd')[0]) : undefined,
     fill,
     line,
     ...effects
