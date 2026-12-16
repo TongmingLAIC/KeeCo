@@ -92,7 +92,10 @@ export function xlsxScopeContainsCell(scope: ReviewScope, sheetId: string, cell:
   if (scope.format !== 'xlsx' || (scope.sheetId && scope.sheetId !== sheetId)) return false;
   const position = xlsxCellPosition(cell);
   if (!position) return false;
-  if (scope.cell) return scope.cell === cell;
+  if (scope.cell) {
+    const allowed = xlsxCellPosition(scope.cell);
+    return allowed !== null && allowed.row === position.row && allowed.column === position.column;
+  }
   if (!scope.range) return true;
   const bounds = xlsxRangeBounds(scope.range);
   return Boolean(

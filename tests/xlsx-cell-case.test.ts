@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import {
   xlsxCellPosition,
-  xlsxRangeBounds
+  xlsxRangeBounds,
+  xlsxScopeContainsCell
 } from '../packages/plugins/src/modules/office/service/src/review-scope.js';
 
 it('accepts a lowercase spreadsheet cell the same way the sheet window does', () => {
@@ -15,4 +16,10 @@ it('accepts a lowercase range', () => {
 
 it('still rejects a column past the sheet', () => {
   expect(xlsxCellPosition('XFE1')).toBeNull();
+});
+
+it('matches a cell grant and request across case and surrounding whitespace', () => {
+  const scope = { format: 'xlsx', documentId: 'd', version: 1, digest: 'x', cell: ' a1 ' } as const;
+  expect(xlsxScopeContainsCell(scope, 's1', 'A1')).toBe(true);
+  expect(xlsxScopeContainsCell({ ...scope, cell: 'A1' }, 's1', ' a1 ')).toBe(true);
 });
