@@ -26,11 +26,23 @@ export function compareFileOrder(
 }
 
 export function formatFileSize(bytes: number) {
-  return bytes < 1024
-    ? `${bytes} B`
-    : bytes < 1024 * 1024
-      ? `${(bytes / 1024).toFixed(1)} KB`
-      : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  const units: ReadonlyArray<readonly [number, string, number]> = [
+    [1, 'B', 0],
+    [1024, 'KB', 1],
+    [1024 * 1024, 'MB', 1]
+  ];
+  let index = 0;
+  for (let cursor = 0; cursor < units.length; cursor += 1) {
+    if (bytes >= units[cursor]![0]) index = cursor;
+  }
+  while (index < units.length - 1) {
+    const [size, label, digits] = units[index]!;
+    const text = digits === 0 ? String(bytes) : (bytes / size).toFixed(digits);
+    if (Number(text) * size < units[index + 1]![0]) return `${text} ${label}`;
+    index += 1;
+  }
+  const [size, label, digits] = units[index]!;
+  return `${(bytes / size).toFixed(digits)} ${label}`;
 }
 
 export function formatMaterialTime(iso: string) {
