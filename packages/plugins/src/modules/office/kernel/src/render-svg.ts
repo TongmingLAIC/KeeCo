@@ -519,7 +519,9 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         .map((point) => `${point.x.toFixed(2)},${point.y.toFixed(2)}`)
         .join(' ');
       if (chart.kind === 'area') {
-        body += `<polygon points="${(x + slot / 2).toFixed(2)},${zeroY.toFixed(2)} ${pointString} ${(x + w - slot / 2).toFixed(2)},${zeroY.toFixed(2)}" fill="${series.color}" opacity="0.35"/>`;
+        // a:alpha on the series fill sets the opacity; 0.35 is the default.
+        const areaOpacity = (series.alpha ?? 0.35).toFixed(3);
+        body += `<polygon points="${(x + slot / 2).toFixed(2)},${zeroY.toFixed(2)} ${pointString} ${(x + w - slot / 2).toFixed(2)},${zeroY.toFixed(2)}" fill="${series.color}" opacity="${areaOpacity}"/>`;
       }
       const seriesWidth = ((series.width ?? 2.5) * 4) / 3;
       const seriesDash = series.dash ? ` stroke-dasharray="${series.dash}"` : '';

@@ -99,6 +99,9 @@ export interface DisplayChart {
     width?: number | undefined;
     /** Line dash pattern from a:ln/a:prstDash, when the series is dashed. */
     dash?: string | undefined;
+    /** Fill opacity (0–1) from a:solidFill/a:srgbClr/a:alpha; absent uses the
+     *  renderer's area default. */
+    alpha?: number | undefined;
   }>;
 }
 
@@ -336,6 +339,12 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
       const width = line && attr(line, 'w');
       const dashNode = line && directChildren(line, NS.drawing, 'prstDash')[0];
       const dash = dashNode ? CHART_DASH[attr(dashNode, 'val') ?? ''] : undefined;
+      // a:solidFill/a:srgbClr/a:alpha@val is the remaining opacity in 1/100000.
+      const alphaNode = colorNode && elementsByNs(colorNode, NS.drawing, 'alpha')[0];
+      const alphaVal = alphaNode ? Number(attr(alphaNode, 'val')) : NaN;
+      const alpha = Number.isFinite(alphaVal)
+        ? Math.min(1, Math.max(0, alphaVal / 100000))
+        : undefined;
       return {
         name: name.trim() || `系列 ${index + 1}`,
         values,
@@ -346,7 +355,8 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
             ? `#${color}`
             : PALETTE[index % PALETTE.length]!),
         ...(width ? { width: Number(width) / 12700 } : {}),
-        ...(dash ? { dash } : {})
+        ...(dash ? { dash } : {}),
+        ...(alpha !== undefined ? { alpha } : {})
       };
     })
     .filter((series) => series.values.length > 0 || series.broken === true);
