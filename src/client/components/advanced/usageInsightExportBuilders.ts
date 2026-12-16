@@ -1,4 +1,5 @@
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
+import { formatExportAxisValue } from './export-axis-value';
 import type {
   UsageBillingPeriod,
   UsageBreakdown,
@@ -985,15 +986,6 @@ function niceAxisMax(value: number) {
   const normalized = value / base;
   const nice = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
   return nice * base;
-}
-
-function formatExportAxisValue(value: number, metric: UsageInsightMetric) {
-  if (metric === 'cost') {
-    if (value >= 1_000_000) return `￥${(value / 1_000_000).toFixed(1)}万`;
-    return `￥${Math.round(value / 100).toLocaleString(interfaceLocale())}`;
-  }
-  if (value >= 10000) return `${(value / 10000).toFixed(1)}万`;
-  return value.toLocaleString(interfaceLocale());
 }
 
 function exportHtmlStyles(): string {
