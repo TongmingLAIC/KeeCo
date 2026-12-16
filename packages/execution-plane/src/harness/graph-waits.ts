@@ -92,14 +92,18 @@ export class GraphWaitInteractions {
         : node.kind === 'HumanApproval'
           ? 'approval'
           : 'event';
+    const timeoutAt = now.getTime() + config.timeoutSeconds * 1000;
+    const notBeforeAt = now.getTime() + (duration ?? 0) * 1000;
+    if (!(timeoutAt <= 8.64e15) || !(notBeforeAt <= 8.64e15))
+      throw new Error('workflow time limit is not a valid date');
     const deadline = new Date(
       Math.min(
-        now.getTime() + config.timeoutSeconds * 1000,
+        timeoutAt,
         run.createdAt.getTime() + (run.budget.runDeadlineMs ?? Infinity),
         context?.deadlineAt.getTime() ?? Infinity
       )
     );
-    const notBefore = new Date(now.getTime() + (duration ?? 0) * 1000);
+    const notBefore = new Date(notBeforeAt);
     const row = await this.store.ensureAndPoll(
       {
         id: newEntityId(),

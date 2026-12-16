@@ -9,6 +9,7 @@ import { dirname, join, isAbsolute } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createInterface } from 'node:readline';
 import { deliveredSummary, refusedImageHostsNotice } from './refused-image-hosts.mjs';
+import { clipProgressText } from './progress-text.mjs';
 const exec = promisify(execFile);
 const root = fileURLToPath(new URL('../', import.meta.url));
 const digest = (data) => createHash('sha256').update(data).digest('hex');
@@ -129,7 +130,10 @@ export function videoFailureGuidance(code) {
   if (code === 'app_host_video_budget_exhausted')
     return '本次视频未完成：渲染次数超出上限。本轮不自动重试，请稍后再试。';
   if (code === 'host_video_render_failed')
-    return '本次视频未完成：FFmpeg 渲染画面时出错。请确认 FFmpeg 为 release full 或 essentials 完整版本，并稍后重试。配音配置不需要改动。';
+    return (
+      '本次视频未完成：FFmpeg 渲染画面时出错。请确认 FFmpeg 为 release full 或 essentials 完整版本' +
+      '（标题卡需要它自带的 drawtext），并稍后重试。配音配置不需要改动。'
+    );
   if (code === 'host_video_cancelled') return '本次视频已被取消，没有生成成片。';
   if (code === 'host_video_paths_invalid')
     return '本次视频未完成：FFmpeg 或 FFprobe 的路径不是有效的绝对路径。请到「能力 → 插件 → 知识订阅」页面的“本机运行配置”里检查这两项后重试。';
@@ -137,10 +141,26 @@ export function videoFailureGuidance(code) {
     return '本次视频未完成：本机 FFmpeg 不支持所需的视频编码。请安装完整版本的 FFmpeg（Windows 为 release full 或 essentials 版本）后重试。配音配置不需要改动。';
   return '本次视频未完成。请检查本机 FFmpeg 与配音配置，或稍后重试。本轮不自动重试。';
 }
+/** "2026-11-25 科技趣闻简报：AI 手搓 MV、…" is a date, a name and a deck; any other title stays whole. */
+/** A real civil date. `Date.UTC` rolls 2026-02-31 into March, which must not become the edition date. */
+function editionDate(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  return (
+    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+  );
+}
 /** "2026-11-25 科技趣闻日报：AI 手搓 MV、…" is a date, a name and a deck; any other title stays whole. */
 function editionTitle(title) {
   const match = /^(\d{4}-\d{2}-\d{2})\s*(.+?)\s*[：:]\s*(.+)$/.exec(title);
-  return match ? { date: match[1], name: match[2], deck: match[3] } : { name: title };
+  return match && editionDate(match[1])
+    ? { date: match[1], name: match[2], deck: match[3] }
+    : { name: title };
 }
 
 /** Only a layout the host draws counts as chosen; anything else is left to the content. */
@@ -163,7 +183,15 @@ export function briefDocument(brief, chosen) {
   const articles = Array.isArray(brief.articles) ? brief.articles : [];
   if (!report || !Array.isArray(report.items) || !report.items.length) return undefined;
   const clean = (value) => (typeof value === 'string' ? value.trim() : '');
-  const clip = (value, max) => clean(value).slice(0, max);
+  const clip = (value, max) => {
+    const text = clean(value);
+    if (max <= 0 || text.length <= max) return max <= 0 ? '' : text;
+    // A cut between an emoji's pair is stored on the brief as U+FFFD.
+    let end = max;
+    const code = text.charCodeAt(end - 1);
+    if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+    return text.slice(0, end);
+  };
   const publicUrl = (value) => {
     try {
       const url = new URL(value);
@@ -476,7 +504,15 @@ export async function createPluginEngine({ configuration }) {
             throw Error('knowledge_video_host_unavailable');
           }
           const { generateVideo } = await import('./video.mjs');
-          return await generateVideo({ host, configuration, signal: callerSignal, assertCurrent });
+          return await generateVideo({
+            host,
+            configuration,
+            // The canvas the host decided from the plan's own setting; the
+            // tool's schema admits no argument, so this is never the model's.
+            orientation: args.orientation === 'portrait' ? 'portrait' : 'landscape',
+            signal: callerSignal,
+            assertCurrent
+          });
         } catch (error) {
           if (callerSignal.aborted) throw error;
           await assertCurrent();
@@ -509,7 +545,7 @@ export async function createPluginEngine({ configuration }) {
           // Progress text is capped at 240 characters. The full guidance stays
           // on structuredContent, which is what the assistant actually reads;
           // a rejected progress note must not replace that guidance.
-          const progressText = guidance.length <= 240 ? guidance : guidance.slice(0, 239) + '…';
+          const progressText = clipProgressText(guidance);
           await host
             .call('progress.report', { stage: 'failed', message: progressText })
             .catch(() => {});

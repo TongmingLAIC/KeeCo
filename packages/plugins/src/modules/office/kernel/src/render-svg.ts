@@ -127,6 +127,41 @@ function croppedImage(
   };
 }
 
+/** Bold/italic attributes for a chart text style, shared by every label. */
+function chartTextWeight(style: DisplayChart['axisLabelStyle']): string {
+  return (style?.bold ? ' font-weight="700"' : '') + (style?.italic ? ' font-style="italic"' : '');
+}
+
+/** One line-chart marker glyph for a c:marker/c:symbol@val at (cx, cy).
+ *  `size` is the glyph diameter in px; unknown symbols fall back to a circle. */
+function markerShape(
+  symbol: string | undefined,
+  size: number,
+  cx: number,
+  cy: number,
+  color: string
+): string {
+  const r = Math.max(1, size / 2);
+  const stroke = `fill="${color}" stroke="${color}" stroke-width="1"`;
+  switch (symbol) {
+    case 'square':
+      return `<rect x="${(cx - r).toFixed(2)}" y="${(cy - r).toFixed(2)}" width="${(2 * r).toFixed(2)}" height="${(2 * r).toFixed(2)}" ${stroke}/>`;
+    case 'diamond':
+      return `<polygon points="${cx.toFixed(2)},${(cy - r).toFixed(2)} ${(cx + r).toFixed(2)},${cy.toFixed(2)} ${cx.toFixed(2)},${(cy + r).toFixed(2)} ${(cx - r).toFixed(2)},${cy.toFixed(2)}" ${stroke}/>`;
+    case 'triangle':
+      return `<polygon points="${cx.toFixed(2)},${(cy - r).toFixed(2)} ${(cx + r).toFixed(2)},${(cy + r).toFixed(2)} ${(cx - r).toFixed(2)},${(cy + r).toFixed(2)}" ${stroke}/>`;
+    case 'x':
+      return `<path d="M${(cx - r).toFixed(2)},${(cy - r).toFixed(2)}L${(cx + r).toFixed(2)},${(cy + r).toFixed(2)}M${(cx + r).toFixed(2)},${(cy - r).toFixed(2)}L${(cx - r).toFixed(2)},${(cy + r).toFixed(2)}" fill="none" stroke="${color}" stroke-width="1.5"/>`;
+    case 'star':
+    case 'plus':
+      return `<path d="M${cx.toFixed(2)},${(cy - r).toFixed(2)}V${(cy + r).toFixed(2)}M${(cx - r).toFixed(2)},${cy.toFixed(2)}H${(cx + r).toFixed(2)}" fill="none" stroke="${color}" stroke-width="1.5"/>`;
+    case 'dot':
+      return `<circle cx="${cx.toFixed(2)}" cy="${cy.toFixed(2)}" r="${Math.max(0.8, r * 0.5).toFixed(2)}" ${stroke}/>`;
+    default:
+      return `<circle cx="${cx.toFixed(2)}" cy="${cy.toFixed(2)}" r="${r.toFixed(2)}" ${stroke}/>`;
+  }
+}
+
 function renderChart(item: DisplayItem, chart: DisplayChart): string {
   const ink = chart.ink ?? '#272727';
   const axisScale =
@@ -205,6 +240,16 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   const categoryAxisStrokeWidth =
     ((chart.categoryAxisLineWidth ?? chart.axisLineWidth ?? 1) * 4) / 3;
   const gridStrokeWidth = ((chart.gridlineWidth ?? 0.5) * 4) / 3;
+  const axisDash = chart.axisLineDash ? ` stroke-dasharray="${chart.axisLineDash}"` : '';
+  const categoryAxisDash = chart.categoryAxisLineDash
+    ? ` stroke-dasharray="${chart.categoryAxisLineDash}"`
+    : '';
+  const gridDash = chart.gridlineDash ? ` stroke-dasharray="${chart.gridlineDash}"` : '';
+  const categoryGridStroke = chart.categoryGridlineColor ?? gridStroke;
+  const categoryGridStrokeWidth = ((chart.categoryGridlineWidth ?? 0.5) * 4) / 3;
+  const categoryGridDash = chart.categoryGridlineDash
+    ? ` stroke-dasharray="${chart.categoryGridlineDash}"`
+    : '';
   const areaId = `chart-area-${Math.round(item.x)}-${Math.round(item.y)}-${Math.round(item.width)}-${Math.round(item.height)}`;
   const areaRadius = chart.roundedCorners
     ? Math.min(8, Math.min(item.width, item.height) * 0.06)
@@ -226,7 +271,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     }
   }
   geometry.titles.forEach((line, index) => {
-    body += `<text x="${item.x + item.width / 2}" y="${item.y + geometry.titlePx + index * geometry.titleLineHeight}" text-anchor="middle" font-size="${geometry.titlePx.toFixed(2)}" font-family="${escape(titleFont)}" font-weight="${chart.titleStyle?.bold ? 700 : 400}" fill="${titleColor}">${escape(line)}</text>`;
+    body += `<text x="${item.x + item.width / 2}" y="${item.y + geometry.titlePx + index * geometry.titleLineHeight}" text-anchor="middle" font-size="${geometry.titlePx.toFixed(2)}" font-family="${escape(titleFont)}"${chartTextWeight(chart.titleStyle)} fill="${titleColor}">${escape(line)}</text>`;
   });
   // A broken series reference (usually a deleted source worksheet) leaves the
   // cached values as a historical snapshot only; the chart says so instead of
@@ -243,52 +288,104 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       `<text x="${(x + w / 2).toFixed(2)}" y="${(noticeY + 10).toFixed(2)}" text-anchor="middle" font-size="11" font-family="${escape(titleFont)}" fill="${titleColor}">${escape(affected)}</text>`;
   }
   geometry.legends.forEach((line, index) => {
-    body += `<text x="${item.x + item.width / 2}" y="${item.y + item.height - geometry.legends.length * geometry.legendLineHeight + index * geometry.legendLineHeight}" text-anchor="middle" font-size="${geometry.legendPx.toFixed(2)}" font-family="${escape(legendFont)}" fill="${legendColor}">${escape(line)}</text>`;
+    body += `<text x="${item.x + item.width / 2}" y="${item.y + item.height - geometry.legends.length * geometry.legendLineHeight + index * geometry.legendLineHeight}" text-anchor="middle" font-size="${geometry.legendPx.toFixed(2)}" font-family="${escape(legendFont)}"${chartTextWeight(chart.legendStyle)} fill="${legendColor}">${escape(line)}</text>`;
   });
-  geometry.labels.forEach((lines, index) =>
-    lines.forEach((line, lineIndex) => {
-      const horizontal = chart.kind === 'bar';
-      const labelX = horizontal ? item.x + 4 : x + ((index + 0.5) * w) / chart.categories.length;
-      const labelY = horizontal
-        ? y +
-          (index * h) / chart.categories.length +
-          geometry.categoryPx * 0.8 +
-          lineIndex * geometry.categoryLineHeight
-        : y +
-          h +
-          geometry.categoryBaseline +
-          lineIndex * geometry.categoryLineHeight +
-          (chart.kind === 'column' && anyValueLabels && min < 0 ? 14 : 0);
-      body += `<text x="${labelX.toFixed(2)}" y="${labelY.toFixed(2)}" text-anchor="${horizontal ? 'start' : 'middle'}" font-size="${geometry.categoryPx.toFixed(2)}" font-family="${escape(categoryFont)}" fill="${categoryColor}">${escape(line)}</text>`;
-    })
-  );
+  // A deleted category axis drops both its line and its labels; tickLblPos=none
+  // keeps the line but hides the labels, matching PowerPoint.
+  const showCategoryAxis = chart.categoryAxisVisible !== false;
+  const showCategoryLabels = showCategoryAxis && chart.categoryAxisLabelsVisible !== false;
+  if (showCategoryLabels)
+    geometry.labels.forEach((lines, index) =>
+      lines.forEach((line, lineIndex) => {
+        const horizontal = chart.kind === 'bar';
+        const labelX = horizontal ? item.x + 4 : x + ((index + 0.5) * w) / chart.categories.length;
+        const labelY = horizontal
+          ? y +
+            (index * h) / chart.categories.length +
+            geometry.categoryPx * 0.8 +
+            lineIndex * geometry.categoryLineHeight
+          : y +
+            h +
+            geometry.categoryBaseline +
+            lineIndex * geometry.categoryLineHeight +
+            (chart.kind === 'column' && anyValueLabels && min < 0 ? 14 : 0);
+        body += `<text x="${labelX.toFixed(2)}" y="${labelY.toFixed(2)}" text-anchor="${horizontal ? 'start' : 'middle'}" font-size="${geometry.categoryPx.toFixed(2)}" font-family="${escape(categoryFont)}"${chartTextWeight(chart.categoryLabelStyle)} fill="${categoryColor}">${escape(line)}</text>`;
+      })
+    );
   if (axisScale) {
     const horizontal = chart.kind === 'bar';
+    // Category-axis major gridlines run perpendicular to the category axis:
+    // vertical on a column chart, horizontal on a bar chart. They fall on the
+    // category boundaries, including both plot edges.
+    if (chart.showCategoryGridlines) {
+      const count = Math.max(1, chart.categories.length);
+      for (let index = 0; index <= count; index++) {
+        if (horizontal) {
+          const py = y + (index / count) * h;
+          body += `<line x1="${x.toFixed(2)}" y1="${py.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${py.toFixed(2)}" stroke="${categoryGridStroke}" stroke-width="${categoryGridStrokeWidth.toFixed(2)}"${categoryGridDash}/>`;
+        } else {
+          const px = x + (index / count) * w;
+          body += `<line x1="${px.toFixed(2)}" y1="${y.toFixed(2)}" x2="${px.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${categoryGridStroke}" stroke-width="${categoryGridStrokeWidth.toFixed(2)}"${categoryGridDash}/>`;
+        }
+      }
+    }
+    // A tick stub extends out from the axis line (out), into the plot (in) or
+    // both ways (cross); majorTickMark=none draws none.
+    const tickMark = chart.valueAxis?.majorTickMark ?? 'out';
+    const tickStroke = `stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"${axisDash}`;
+    const verticalTick = (px: number, py: number) => {
+      if (tickMark === 'none') return '';
+      const out = tickMark === 'out' || tickMark === 'cross';
+      const into = tickMark === 'in' || tickMark === 'cross';
+      const from = out ? px - 4 : px;
+      const to = into ? px + 4 : px;
+      return `<line x1="${from.toFixed(2)}" y1="${py.toFixed(2)}" x2="${to.toFixed(2)}" y2="${py.toFixed(2)}" ${tickStroke}/>`;
+    };
+    const horizontalTick = (px: number, py: number) => {
+      if (tickMark === 'none') return '';
+      const out = tickMark === 'out' || tickMark === 'cross';
+      const into = tickMark === 'in' || tickMark === 'cross';
+      const from = out ? py + 4 : py;
+      const to = into ? py - 4 : py;
+      return `<line x1="${px.toFixed(2)}" y1="${from.toFixed(2)}" x2="${px.toFixed(2)}" y2="${to.toFixed(2)}" ${tickStroke}/>`;
+    };
     for (const tick of axisScale.ticks) {
       if (horizontal) {
         const px = x + fraction(tick) * w;
         if (chart.valueAxis?.showGridlines !== false && tick !== axisScale.min) {
-          body += `<line x1="${px.toFixed(2)}" y1="${y.toFixed(2)}" x2="${px.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${gridStroke}" stroke-width="${gridStrokeWidth.toFixed(2)}"/>`;
+          body += `<line x1="${px.toFixed(2)}" y1="${y.toFixed(2)}" x2="${px.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${gridStroke}" stroke-width="${gridStrokeWidth.toFixed(2)}"${gridDash}/>`;
         }
         if (chart.valueAxis?.visible !== false) {
-          body += `<line x1="${px.toFixed(2)}" y1="${(y + h).toFixed(2)}" x2="${px.toFixed(2)}" y2="${(y + h + 4).toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"/><text x="${px.toFixed(2)}" y="${(y + h + geometry.axisPx * 1.1).toFixed(2)}" text-anchor="middle" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}" fill="${axisColor}">${formatChartAxisValue(tick)}</text>`;
+          body +=
+            horizontalTick(px, y + h) +
+            `<text x="${px.toFixed(2)}" y="${(y + h + geometry.axisPx * 1.1).toFixed(2)}" text-anchor="middle" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick)}</text>`;
         }
       } else {
         const py = y + h * (1 - fraction(tick));
         if (chart.valueAxis?.showGridlines !== false && tick !== axisScale.min) {
-          body += `<line x1="${x.toFixed(2)}" y1="${py.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${py.toFixed(2)}" stroke="${gridStroke}" stroke-width="${gridStrokeWidth.toFixed(2)}"/>`;
+          body += `<line x1="${x.toFixed(2)}" y1="${py.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${py.toFixed(2)}" stroke="${gridStroke}" stroke-width="${gridStrokeWidth.toFixed(2)}"${gridDash}/>`;
         }
         if (chart.valueAxis?.visible !== false) {
-          body += `<line x1="${(x - 4).toFixed(2)}" y1="${py.toFixed(2)}" x2="${x.toFixed(2)}" y2="${py.toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"/><text x="${(x - geometry.axisGap).toFixed(2)}" y="${(py + geometry.axisPx * 0.35).toFixed(2)}" text-anchor="end" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}" fill="${axisColor}">${formatChartAxisValue(tick)}</text>`;
+          body +=
+            verticalTick(x, py) +
+            `<text x="${(x - geometry.axisGap).toFixed(2)}" y="${(py + geometry.axisPx * 0.35).toFixed(2)}" text-anchor="end" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick)}</text>`;
         }
       }
     }
-    if (chart.valueAxis?.visible !== false) {
-      body +=
-        chart.kind === 'bar'
-          ? `<line x1="${x.toFixed(2)}" y1="${(y + h).toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${categoryAxisStroke}" stroke-width="${categoryAxisStrokeWidth.toFixed(2)}"/><line x1="${x.toFixed(2)}" y1="${y.toFixed(2)}" x2="${x.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"/>`
-          : `<line x1="${x.toFixed(2)}" y1="${y.toFixed(2)}" x2="${x.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"/><line x1="${x.toFixed(2)}" y1="${(y + h).toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${categoryAxisStroke}" stroke-width="${categoryAxisStrokeWidth.toFixed(2)}"/>`;
-    }
+    // A column chart's value axis is the left line and its category axis the
+    // bottom one; a bar chart is the reverse. Each axis carries its own dash,
+    // and a deleted axis drops its line.
+    const valueLeftLine = `<line x1="${x.toFixed(2)}" y1="${y.toFixed(2)}" x2="${x.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"${axisDash}/>`;
+    const valueBottomLine = `<line x1="${x.toFixed(2)}" y1="${(y + h).toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"${axisDash}/>`;
+    const categoryLeftLine = `<line x1="${x.toFixed(2)}" y1="${y.toFixed(2)}" x2="${x.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${categoryAxisStroke}" stroke-width="${categoryAxisStrokeWidth.toFixed(2)}"${categoryAxisDash}/>`;
+    const categoryBottomLine = `<line x1="${x.toFixed(2)}" y1="${(y + h).toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${categoryAxisStroke}" stroke-width="${categoryAxisStrokeWidth.toFixed(2)}"${categoryAxisDash}/>`;
+    const leftLine = chart.kind === 'bar' ? categoryLeftLine : valueLeftLine;
+    const bottomLine = chart.kind === 'bar' ? valueBottomLine : categoryBottomLine;
+    const valueAxisVisible = chart.valueAxis?.visible !== false;
+    const leftVisible = chart.kind === 'bar' ? showCategoryAxis : valueAxisVisible;
+    const bottomVisible = chart.kind === 'bar' ? valueAxisVisible : showCategoryAxis;
+    if (leftVisible) body += leftLine;
+    if (bottomVisible) body += bottomLine;
   }
   const valueLabel = (
     value: number,
@@ -303,16 +400,21 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       style?.fontFamily ?? chart.dataLabelStyle?.fontFamily ?? 'Arial',
       style?.eaFontFamily ?? chart.dataLabelStyle?.eaFontFamily
     );
-    return `<text x="${px.toFixed(2)}" y="${py.toFixed(2)}" text-anchor="${anchor}" font-size="${size.toFixed(2)}" font-family="${escape(family)}" fill="${color}">${value}</text>`;
+    return `<text x="${px.toFixed(2)}" y="${py.toFixed(2)}" text-anchor="${anchor}" font-size="${size.toFixed(2)}" font-family="${escape(family)}"${chartTextWeight(style)} fill="${color}">${value}</text>`;
   };
   if (chart.kind === 'pie' || chart.kind === 'doughnut') {
     const values = chart.series[0]?.values ?? [];
     const total = values.reduce((sum, value) => sum + Math.max(0, value), 0) || 1;
-    let angle = -Math.PI / 2;
+    // c:firstSliceAng rotates the first slice clockwise from 12 o'clock; the
+    // renderer's baseline start is 12 o'clock (-π/2).
+    let angle = -Math.PI / 2 + (((chart.firstSliceAngle ?? 0) % 360) * Math.PI) / 180;
     const cx = x + w / 2,
       cy = y + h / 2,
       r = Math.min(w, h) / 2 - 2;
-    const inner = chart.kind === 'doughnut' ? r * 0.45 : 0;
+    // c:holeSize is a percentage of the outer radius; absent keeps the
+    // renderer's long-standing 0.45 hole.
+    const holeRatio = chart.holeSizePercent !== undefined ? chart.holeSizePercent / 100 : 0.45;
+    const inner = chart.kind === 'doughnut' ? r * holeRatio : 0;
     const border = chart.borderColor
       ? ` stroke="${chart.borderColor}" stroke-width="${(((chart.borderWidth ?? 0.75) * 4) / 3).toFixed(2)}" stroke-linejoin="round"`
       : '';
@@ -358,7 +460,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         if (showCategoryName) parts.push(chart.categories[index] ?? '');
         if (showSeriesName) parts.push(chart.series[0]?.name ?? '');
         if (parts.length) {
-          body += `<text x="${labelX.toFixed(2)}" y="${(labelY + size * 0.35).toFixed(2)}" text-anchor="middle" font-size="${size.toFixed(2)}" font-family="${escape(family)}" fill="${colorText}">${escape(parts.join(' · '))}</text>`;
+          const separator = point?.separator ?? chart.dataLabelSeparator ?? ' · ';
+          body += `<text x="${labelX.toFixed(2)}" y="${(labelY + size * 0.35).toFixed(2)}" text-anchor="middle" font-size="${size.toFixed(2)}" font-family="${escape(family)}"${chartTextWeight(style)} fill="${colorText}">${escape(parts.join(separator))}</text>`;
         }
       }
       angle = next;
@@ -416,13 +519,18 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         .map((point) => `${point.x.toFixed(2)},${point.y.toFixed(2)}`)
         .join(' ');
       if (chart.kind === 'area') {
-        body += `<polygon points="${(x + slot / 2).toFixed(2)},${zeroY.toFixed(2)} ${pointString} ${(x + w - slot / 2).toFixed(2)},${zeroY.toFixed(2)}" fill="${series.color}" opacity="0.35"/>`;
+        // a:alpha on the series fill sets the opacity; 0.35 is the default.
+        const areaOpacity = (series.alpha ?? 0.35).toFixed(3);
+        body += `<polygon points="${(x + slot / 2).toFixed(2)},${zeroY.toFixed(2)} ${pointString} ${(x + w - slot / 2).toFixed(2)},${zeroY.toFixed(2)}" fill="${series.color}" opacity="${areaOpacity}"/>`;
       }
       const seriesWidth = ((series.width ?? 2.5) * 4) / 3;
-      body += `<polyline points="${pointString}" fill="none" stroke="${series.color}" stroke-width="${seriesWidth.toFixed(2)}" stroke-linejoin="round" stroke-linecap="round"/>`;
+      const seriesDash = series.dash ? ` stroke-dasharray="${series.dash}"` : '';
+      body += `<polyline points="${pointString}" fill="none" stroke="${series.color}" stroke-width="${seriesWidth.toFixed(2)}"${seriesDash} stroke-linejoin="round" stroke-linecap="round"/>`;
       if (chart.kind === 'line' && chart.showMarkers !== false) {
+        // Default diameter 8px (the renderer's long-standing r=4 circle).
+        const markerSize = chart.markerSizePt !== undefined ? (chart.markerSizePt * 4) / 3 : 8;
         for (const point of points) {
-          body += `<circle cx="${point.x.toFixed(2)}" cy="${point.y.toFixed(2)}" r="4" fill="${series.color}" stroke="${series.color}" stroke-width="1"/>`;
+          body += markerShape(chart.markerSymbol, markerSize, point.x, point.y, series.color);
         }
       }
     });
@@ -518,23 +626,86 @@ export function renderSvg(list: DisplayList): string {
         let body = '';
         for (const row of item.table.rows) {
           for (const cell of row.cells) {
-            body += `<rect x="${cell.x.toFixed(2)}" y="${cell.y.toFixed(2)}" width="${cell.width.toFixed(2)}" height="${cell.height.toFixed(2)}" fill="${cell.fill ?? '#FFFFFF'}" stroke="${cell.stroke ?? '#D5DCE6'}"/>`;
+            if (cell.edges) {
+              // A cell that declares its own ln* borders paints only those
+              // edges; an edge coloured 'none' is left blank. Each edge carries
+              // its own stroke width and optional dash.
+              body += `<rect x="${cell.x.toFixed(2)}" y="${cell.y.toFixed(2)}" width="${cell.width.toFixed(2)}" height="${cell.height.toFixed(2)}" fill="${cell.fill ?? '#FFFFFF'}"/>`;
+              const edge = (
+                edge: { color: string; width: number; dash?: string | undefined } | undefined,
+                x1: number,
+                y1: number,
+                x2: number,
+                y2: number
+              ) =>
+                edge && edge.color !== 'none'
+                  ? `<line x1="${x1.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}" stroke="${edge.color}" stroke-width="${edge.width}"${edge.dash ? ` stroke-dasharray="${edge.dash}"` : ''}/>`
+                  : '';
+              body += edge(cell.edges.top, cell.x, cell.y, cell.x + cell.width, cell.y);
+              body += edge(
+                cell.edges.bottom,
+                cell.x,
+                cell.y + cell.height,
+                cell.x + cell.width,
+                cell.y + cell.height
+              );
+              body += edge(cell.edges.left, cell.x, cell.y, cell.x, cell.y + cell.height);
+              body += edge(
+                cell.edges.right,
+                cell.x + cell.width,
+                cell.y,
+                cell.x + cell.width,
+                cell.y + cell.height
+              );
+            } else {
+              body += `<rect x="${cell.x.toFixed(2)}" y="${cell.y.toFixed(2)}" width="${cell.width.toFixed(2)}" height="${cell.height.toFixed(2)}" fill="${cell.fill ?? '#FFFFFF'}" stroke="${cell.stroke ?? '#D5DCE6'}"/>`;
+            }
             // A cell's own tcPr margins inset its text; absent keeps the 4/2
             // padding the renderer has always used.
             const left = cell.insetL ?? 4;
             const right = cell.insetR ?? 4;
             const top = cell.insetT ?? 2;
             const bottom = cell.insetB ?? 2;
-            body += renderText(
-              cell.paragraphs,
-              cell.x + left,
-              cell.y + top,
-              Math.max(4, cell.width - left - right),
-              Math.max(4, cell.height - top - bottom),
-              cell.anchor ?? 't',
-              1,
-              list.fonts
-            );
+            const innerW = Math.max(4, cell.width - left - right);
+            const innerH = Math.max(4, cell.height - top - bottom);
+            const textLeft = cell.x + left;
+            const textTop = cell.y + top;
+            if (cell.vert === 'vert' || cell.vert === 'eaVert') {
+              // Vertical cell text rotates 90° clockwise into the cell, the same
+              // mapping the shape body uses.
+              body += `<g transform="translate(${(textLeft + innerW).toFixed(2)} ${textTop.toFixed(2)}) rotate(90)">${renderText(
+                cell.paragraphs,
+                0,
+                0,
+                innerH,
+                innerW,
+                cell.anchor ?? 't',
+                1,
+                list.fonts
+              )}</g>`;
+            } else if (cell.vert === 'vert270') {
+              body += `<g transform="translate(${textLeft.toFixed(2)} ${(textTop + innerH).toFixed(2)}) rotate(-90)">${renderText(
+                cell.paragraphs,
+                0,
+                0,
+                innerH,
+                innerW,
+                cell.anchor ?? 't',
+                1,
+                list.fonts
+              )}</g>`;
+            } else {
+              body += renderText(
+                cell.paragraphs,
+                textLeft,
+                textTop,
+                innerW,
+                innerH,
+                cell.anchor ?? 't',
+                1,
+                list.fonts
+              );
+            }
           }
         }
         return `${open}${body}</g>`;
@@ -548,22 +719,29 @@ export function renderSvg(list: DisplayList): string {
       let arrowEnd = '';
       if (item.line && (item.triangleStart || item.triangleEnd)) {
         const id = 'arrow-' + paintIndex;
+        // markerWidth runs along the line (length), markerHeight across it (width).
         if (item.triangleEnd) {
+          const w = item.arrowEndSize?.width ?? 4;
+          const l = item.arrowEndSize?.length ?? 4;
           defs.push(
-            `<marker id="${id}-end" viewBox="0 0 6 6" refX="6" refY="3" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L6 3L0 6Z" fill="${item.line.color}"/></marker>`
+            `<marker id="${id}-end" viewBox="0 0 6 6" refX="6" refY="3" markerWidth="${l}" markerHeight="${w}" orient="auto"><path d="M0 0L6 3L0 6Z" fill="${item.line.color}"/></marker>`
           );
           arrowEnd = ` marker-end="url(#${id}-end)"`;
         }
         if (item.triangleStart) {
+          const w = item.arrowStartSize?.width ?? 4;
+          const l = item.arrowStartSize?.length ?? 4;
           defs.push(
-            `<marker id="${id}-start" viewBox="0 0 6 6" refX="0" refY="3" markerWidth="4" markerHeight="4" orient="auto"><path d="M6 0L0 3L6 6Z" fill="${item.line.color}"/></marker>`
+            `<marker id="${id}-start" viewBox="0 0 6 6" refX="0" refY="3" markerWidth="${l}" markerHeight="${w}" orient="auto"><path d="M6 0L0 3L6 6Z" fill="${item.line.color}"/></marker>`
           );
           arrowStart = ` marker-start="url(#${id}-start)"`;
         }
       }
       const stroke = item.line
         ? ` stroke="${item.line.color}" stroke-width="${item.line.width}"` +
-          (item.line.dash ? ` stroke-dasharray="${item.line.dash}"` : '')
+          (item.line.dash ? ` stroke-dasharray="${item.line.dash}"` : '') +
+          (item.line.cap ? ` stroke-linecap="${item.line.cap}"` : '') +
+          (item.line.join ? ` stroke-linejoin="${item.line.join}"` : '')
         : '';
       let body = item.shapePath
         ? `<path d="${item.shapePath}" transform="translate(${item.x},${item.y})" ${paint.attribute}${stroke}${arrowStart}${arrowEnd}${effect.attribute}/>`

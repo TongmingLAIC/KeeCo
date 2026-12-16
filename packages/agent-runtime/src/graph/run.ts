@@ -422,12 +422,13 @@ export class GraphRunDriver {
     const nodeTransitions: GraphNodeTransition[] = [];
     const calls = await store.listCalls(runId);
     const graphWallTime = plan.definition.graph.limits.maxWallTimeSeconds;
-    const deadlineAtMs = Math.min(
-      runDeadlineAt(run) ?? Infinity,
+    const wallAt =
       graphWallTime > 0
         ? run.createdAt.getTime() + graphWallTime * 1000 + graphApprovalWaitMs(run, calls, now())
-        : Infinity
-    );
+        : Infinity;
+    if (graphWallTime > 0 && !(wallAt <= 8.64e15))
+      throw new GraphDriverError('graph_state_invalid', 'Graph time limit is not a valid date');
+    const deadlineAtMs = Math.min(runDeadlineAt(run) ?? Infinity, wallAt);
     if (now().getTime() >= deadlineAtMs) {
       // An in-flight effect still needs its receipt/lease recovery. Do not
       // label it failed or retry it merely because the graph deadline elapsed.
@@ -620,14 +621,12 @@ export class GraphRunDriver {
           'Graph continuation proposed an existing call'
         );
       const nodeTimeout = request.node.failurePolicy.timeoutSeconds;
-      const timeoutAt =
-        nodeTimeout && nodeTimeout > 0 ? new Date(now().getTime() + nodeTimeout * 1000) : null;
+      const timeoutAtMs =
+        nodeTimeout && nodeTimeout > 0 ? now().getTime() + nodeTimeout * 1000 : undefined;
+      if (timeoutAtMs !== undefined && !(timeoutAtMs <= 8.64e15))
+        throw new GraphDriverError('graph_state_invalid', 'Graph time limit is not a valid date');
       const deadlineAt = new Date(
-        Math.min(
-          deadlineAtMs,
-          prepared.deadlineAt?.getTime() ?? Infinity,
-          timeoutAt?.getTime() ?? Infinity
-        )
+        Math.min(deadlineAtMs, prepared.deadlineAt?.getTime() ?? Infinity, timeoutAtMs ?? Infinity)
       );
       const sideEffect =
         this.options.classifyEffect?.(prepared.capabilityId, prepared.input, run) ??

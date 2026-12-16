@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ConnectorInvokeError } from '@keeco/connections';
 import { feishuCalendarTooManyInstances } from '../provider/calendar-protocol.js';
+import { feishuTokenExpiryMs } from './token-lifetime.js';
 
 export const FEISHU_CALENDAR_SCOPES = [
   'calendar:calendar:read',
@@ -163,8 +164,8 @@ export function createFeishuApi(fetchImpl: typeof fetch = fetch, now = () => Dat
       scopes,
       accessToken: result.access_token,
       refreshToken: result.refresh_token,
-      expiresAt: now() + result.expires_in * 1000,
-      refreshExpiresAt: now() + result.refresh_token_expires_in * 1000
+      expiresAt: feishuTokenExpiryMs(result.expires_in, now()),
+      refreshExpiresAt: feishuTokenExpiryMs(result.refresh_token_expires_in, now())
     };
   }
   async function token(

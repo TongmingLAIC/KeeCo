@@ -126,7 +126,7 @@ test('renders line markers and value-axis labels', () => {
     )
   )!;
   const svg = renderChart(chart);
-  expect(svg.match(/<circle cx="[\d.]+" cy="[\d.]+" r="4"/g)).toHaveLength(6);
+  expect(svg.match(/<circle cx="[\d.]+" cy="[\d.]+" r="4\.00"/g)).toHaveLength(6);
   expect(svg).toContain('>2000</text>');
   const hidden = parseChart(
     chartXml(

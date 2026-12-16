@@ -24,7 +24,13 @@ const DEFAULT_CONFIRM_MS = 5_000;
 
 export function clip(text: string, width: number): string {
   const flat = text.replace(/\s+/g, ' ').trim();
-  return flat.length > width ? `${flat.slice(0, width - 1)}…` : flat;
+  if (flat.length <= width) return flat;
+  // Leave room for the ellipsis, and never end on a high surrogate. A cut
+  // between an emoji's pair is persisted as U+FFFD in sandbox diagnostics.
+  let end = Math.max(0, width - 1);
+  const code = end > 0 ? flat.charCodeAt(end - 1) : 0;
+  if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+  return `${flat.slice(0, end)}…`;
 }
 
 export function redactDiagnostic(text: string): string {

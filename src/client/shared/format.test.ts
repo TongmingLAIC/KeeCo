@@ -86,6 +86,7 @@ describe('formatTokens', () => {
     expect(formatTokens(1234, 'zh-CN')).toBe('1,234');
     expect(formatTokens(16405000, 'zh-CN')).toBe('1640.5万');
     expect(formatTokens(123456789, 'zh-CN')).toBe('1.23亿');
+    expect(formatTokens(99_999_950, 'zh-CN')).toBe('1亿');
   });
 
   it('formats English token counts as whole numbers, K, M or B with up to two decimals', () => {
@@ -93,6 +94,7 @@ describe('formatTokens', () => {
     expect(formatTokens(1234, 'en-US')).toBe('1.23K');
     expect(formatTokens(1_640_500, 'en-US')).toBe('1.64M');
     expect(formatTokens(1_234_567_890, 'en-US')).toBe('1.23B');
+    expect(formatTokens(999_999, 'en-US')).toBe('1M');
   });
 });
 
@@ -102,6 +104,10 @@ describe('token window helpers', () => {
     expect(formatTokenWindow(1000000)).toBe('1M');
     expect(formatTokenWindow('1M')).toBe('1M');
     expect(formatTokenWindow(1500000)).toBe('1.5M');
+    expect(formatTokenWindow(999_500)).toBe('1M');
+    expect(formatTokenWindow(1_000_000_000)).toBe('1B');
+    expect(formatTokenWindow(999_500_000)).toBe('999.5M');
+    expect(formatTokenWindow(999_950_000)).toBe('1B');
     expect(formatTokenWindow(0)).toBe('-');
     expect(formatTokenWindow(Infinity)).toBe('-');
     expect(formatTokenWindow(4096.5)).toBe('-');

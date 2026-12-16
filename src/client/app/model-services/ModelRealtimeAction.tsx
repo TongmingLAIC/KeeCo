@@ -5,6 +5,7 @@ import { modelRealtimeGateway } from '@keeco/contracts/model-protocol';
 import { apiURL } from '@keeco/shared/api/client';
 import { getActiveTenantScope } from '@keeco/shared/api/tenantScope';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
+import { clipRealtimeLine } from './realtime-line';
 import './ModelExtensionAction.css';
 
 export function ModelRealtimeAction({ model, disabled }: { model: string; disabled?: boolean }) {
@@ -75,9 +76,7 @@ function RealtimeDialog({ model, close }: { model: string; close(): void }) {
         if (data instanceof ArrayBuffer) setBinary(data);
         const line =
           typeof data === 'string'
-            ? data.length > 8192
-              ? data.slice(0, 8192) + '…'
-              : data
+            ? clipRealtimeLine(data)
             : copy('二进制消息（{{count}} 字节）', { count: data.byteLength });
         setOutput((lines) => [...lines.slice(-19), line]);
       };

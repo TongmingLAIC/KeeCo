@@ -16,6 +16,8 @@ export interface ChartPointLabel {
   showPercent?: boolean | undefined;
   showCategoryName?: boolean | undefined;
   showSeriesName?: boolean | undefined;
+  /** Separator between label parts (c:separator); " · " when unset. */
+  separator?: string | undefined;
   style?: ChartTextStyle | undefined;
 }
 
@@ -29,7 +31,13 @@ export interface DisplayChart {
   showPercent?: boolean | undefined;
   showCategoryName?: boolean | undefined;
   showSeriesName?: boolean | undefined;
+  /** Separator between data-label parts (c:dLbls/c:separator); " · " when unset. */
+  dataLabelSeparator?: string | undefined;
   showMarkers?: boolean | undefined;
+  /** Line marker symbol (c:marker/c:symbol@val); 'circle' when unset. */
+  markerSymbol?: string | undefined;
+  /** Line marker size in points (c:marker/c:size@val); 4px when unset. */
+  markerSizePt?: number | undefined;
   background?: string | undefined;
   ink?: string | undefined;
   pointColors?: Record<number, string>;
@@ -41,15 +49,32 @@ export interface DisplayChart {
   pointLabels?: Record<number, ChartPointLabel> | undefined;
   axisLineColor?: string | undefined;
   axisLineWidth?: number | undefined;
+  axisLineDash?: string | undefined;
   gridlineColor?: string | undefined;
   gridlineWidth?: number | undefined;
+  gridlineDash?: string | undefined;
+  /** Category-axis major gridlines (vertical lines on a column chart). */
+  showCategoryGridlines?: boolean | undefined;
+  categoryGridlineColor?: string | undefined;
+  categoryGridlineWidth?: number | undefined;
+  categoryGridlineDash?: string | undefined;
   categoryAxisLineColor?: string | undefined;
   categoryAxisLineWidth?: number | undefined;
+  categoryAxisLineDash?: string | undefined;
+  /** False when c:catAx is deleted (c:delete), hiding the axis and its labels. */
+  categoryAxisVisible?: boolean | undefined;
+  /** False when c:catAx/c:tickLblPos is "none", hiding only its labels. */
+  categoryAxisLabelsVisible?: boolean | undefined;
   roundedCorners?: boolean | undefined;
   gapWidth?: number | undefined;
   overlap?: number | undefined;
   borderColor?: string | undefined;
   borderWidth?: number | undefined;
+  /** Doughnut inner radius as a percent of the outer (c:holeSize); 50 when unset. */
+  holeSizePercent?: number | undefined;
+  /** Pie/doughnut first slice angle in degrees clockwise from 12 o'clock
+   *  (c:firstSliceAng); 0 when unset. */
+  firstSliceAngle?: number | undefined;
   valueAxis?:
     | {
         min?: number | undefined;
@@ -57,6 +82,8 @@ export interface DisplayChart {
         majorUnit?: number | undefined;
         visible: boolean;
         showGridlines: boolean;
+        /** c:majorTickMark: 'none' | 'out' | 'in' | 'cross'. */
+        majorTickMark?: 'none' | 'out' | 'in' | 'cross' | undefined;
       }
     | undefined;
   categories: string[];
@@ -70,6 +97,11 @@ export interface DisplayChart {
     broken?: boolean | undefined;
     color: string;
     width?: number | undefined;
+    /** Line dash pattern from a:ln/a:prstDash, when the series is dashed. */
+    dash?: string | undefined;
+    /** Fill opacity (0–1) from a:solidFill/a:srgbClr/a:alpha; absent uses the
+     *  renderer's area default. */
+    alpha?: number | undefined;
   }>;
 }
 
@@ -78,6 +110,20 @@ export interface DisplaySmartArt {
 }
 
 const PALETTE = ['#4F81BD', '#C0504D', '#9BBB59', '#8064A2', '#4BACC6', '#F79646'];
+
+/** a:prstDash presets mapped to an SVG stroke-dasharray, matching the shape
+ *  renderer's fixed gap sequences. */
+const CHART_DASH: Record<string, string> = {
+  dash: '4 3',
+  dot: '1 3',
+  sysDash: '3 1',
+  sysDot: '1 1',
+  sysDashDot: '3 1 1 1',
+  sysDashDotDot: '3 1 1 1 1 1',
+  lgDash: '8 3',
+  lgDashDot: '8 3 1 3',
+  lgDashDotDot: '8 3 1 3 1 3'
+};
 
 function xmlText(node: XmlElement | undefined): string {
   if (!node) return '';
@@ -142,15 +188,25 @@ function textStyle(
 function lineStyle(
   node: XmlElement | undefined,
   resolveColor?: ResolveColor
-): { color?: string | undefined; width?: number | undefined } {
+): { color?: string | undefined; width?: number | undefined; dash?: string | undefined } {
   const line = node && directChildren(node, NS.drawing, 'ln')[0];
   if (!line) return {};
   const color = colorValue(directChildren(line, NS.drawing, 'solidFill')[0], resolveColor);
   const width = attr(line, 'w');
+  const dashNode = directChildren(line, NS.drawing, 'prstDash')[0];
+  const dash = dashNode ? CHART_DASH[attr(dashNode, 'val') ?? ''] : undefined;
   return {
     ...(color ? { color } : {}),
-    ...(width ? { width: Number(width) / 12700 } : {})
+    ...(width ? { width: Number(width) / 12700 } : {}),
+    ...(dash ? { dash } : {})
   };
+}
+
+/** c:majorTickMark@val, defaulting to 'out' (PowerPoint's default). */
+function tickMarkValue(axis: XmlElement | undefined): 'none' | 'out' | 'in' | 'cross' {
+  const node = axis && directChildren(axis, NS.chart, 'majorTickMark')[0];
+  const val = node ? attr(node, 'val') : undefined;
+  return val === 'none' || val === 'in' || val === 'cross' ? val : 'out';
 }
 
 function hasLabelFlag(node: XmlElement | undefined, name: string): boolean {
@@ -162,6 +218,12 @@ function labelFlag(node: XmlElement | undefined, name: string): boolean {
   return !!child && ['1', 'true'].includes(attr(child, 'val') ?? '1');
 }
 
+/** c:separator@val: the text between label parts, or undefined when unset. */
+function labelSeparator(node: XmlElement | undefined): string | undefined {
+  const child = node && directChildren(node, NS.chart, 'separator')[0];
+  return child ? (attr(child, 'val') ?? '') : undefined;
+}
+
 function parseDataLabels(
   host: XmlElement,
   firstSeries: XmlElement | undefined,
@@ -171,6 +233,7 @@ function parseDataLabels(
   showPercent: boolean;
   showCategoryName: boolean;
   showSeriesName: boolean;
+  separator: string | undefined;
   style: ChartTextStyle | undefined;
   points: Record<number, ChartPointLabel>;
 } {
@@ -184,6 +247,7 @@ function parseDataLabels(
     showCategoryName: false,
     showSeriesName: false
   };
+  let separator: string | undefined;
   let style: ChartTextStyle | undefined;
   const points: Record<number, ChartPointLabel> = {};
   for (const block of blocks) {
@@ -193,6 +257,7 @@ function parseDataLabels(
       showCategoryName: labelFlag(block, 'showCatName'),
       showSeriesName: labelFlag(block, 'showSerName')
     };
+    const blockSeparator = labelSeparator(block) ?? separator;
     const blockStyle = textStyle(directChildren(block, NS.chart, 'txPr')[0], resolveColor) ?? style;
     const entries = directChildren(block, NS.chart, 'dLbl');
     if (!entries.length) {
@@ -200,11 +265,13 @@ function parseDataLabels(
       global.showPercent ||= defaults.showPercent;
       global.showCategoryName ||= defaults.showCategoryName;
       global.showSeriesName ||= defaults.showSeriesName;
+      separator = blockSeparator;
       style = blockStyle;
     }
     for (const entry of entries) {
       const index = Number(attr(directChildren(entry, NS.chart, 'idx')[0] ?? entry, 'val'));
       if (!Number.isInteger(index) || index < 0) continue;
+      const entrySeparator = labelSeparator(entry) ?? blockSeparator;
       points[index] = {
         showValues: hasLabelFlag(entry, 'showVal')
           ? labelFlag(entry, 'showVal')
@@ -218,6 +285,7 @@ function parseDataLabels(
         showSeriesName: hasLabelFlag(entry, 'showSerName')
           ? labelFlag(entry, 'showSerName')
           : defaults.showSeriesName,
+        ...(entrySeparator !== undefined ? { separator: entrySeparator } : {}),
         style: textStyle(directChildren(entry, NS.chart, 'txPr')[0], resolveColor) ?? blockStyle
       };
     }
@@ -227,8 +295,9 @@ function parseDataLabels(
     global.showPercent ||= point.showPercent === true;
     global.showCategoryName ||= point.showCategoryName === true;
     global.showSeriesName ||= point.showSeriesName === true;
+    separator ??= point.separator;
   }
-  return { ...global, style, points };
+  return { ...global, separator, style, points };
 }
 
 function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['series'] {
@@ -268,6 +337,14 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
       const color =
         colorNode && attr(elementsByNs(colorNode, NS.drawing, 'srgbClr')[0] ?? colorNode, 'val');
       const width = line && attr(line, 'w');
+      const dashNode = line && directChildren(line, NS.drawing, 'prstDash')[0];
+      const dash = dashNode ? CHART_DASH[attr(dashNode, 'val') ?? ''] : undefined;
+      // a:solidFill/a:srgbClr/a:alpha@val is the remaining opacity in 1/100000.
+      const alphaNode = colorNode && elementsByNs(colorNode, NS.drawing, 'alpha')[0];
+      const alphaVal = alphaNode ? Number(attr(alphaNode, 'val')) : NaN;
+      const alpha = Number.isFinite(alphaVal)
+        ? Math.min(1, Math.max(0, alphaVal / 100000))
+        : undefined;
       return {
         name: name.trim() || `系列 ${index + 1}`,
         values,
@@ -277,7 +354,9 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
           (color && /^[0-9A-Fa-f]{6}$/.test(color)
             ? `#${color}`
             : PALETTE[index % PALETTE.length]!),
-        ...(width ? { width: Number(width) / 12700 } : {})
+        ...(width ? { width: Number(width) / 12700 } : {}),
+        ...(dash ? { dash } : {}),
+        ...(alpha !== undefined ? { alpha } : {})
       };
     })
     .filter((series) => series.values.length > 0 || series.broken === true);
@@ -391,6 +470,14 @@ export function parseChart(
   );
   const valueAxisNode = elementsByNs(plot, NS.chart, 'valAx')[0];
   const categoryAxisNode = elementsByNs(plot, NS.chart, 'catAx')[0];
+  const categoryDelete =
+    categoryAxisNode && directChildren(categoryAxisNode, NS.chart, 'delete')[0];
+  const categoryTick =
+    categoryAxisNode && directChildren(categoryAxisNode, NS.chart, 'tickLblPos')[0];
+  const categoryAxisVisible = categoryAxisNode
+    ? !(categoryDelete && ['1', 'true'].includes(attr(categoryDelete, 'val') ?? ''))
+    : true;
+  const categoryAxisLabelsVisible = categoryTick ? attr(categoryTick, 'val') !== 'none' : true;
   const axisScaling = valueAxisNode && directChildren(valueAxisNode, NS.chart, 'scaling')[0];
   const axisDelete = valueAxisNode && directChildren(valueAxisNode, NS.chart, 'delete')[0];
   const axisTick = valueAxisNode && directChildren(valueAxisNode, NS.chart, 'tickLblPos')[0];
@@ -398,12 +485,16 @@ export function parseChart(
   const tickLabelsVisible = !axisTick || attr(axisTick, 'val') !== 'none';
   const majorGridlines =
     valueAxisNode && elementsByNs(valueAxisNode, NS.chart, 'majorGridlines')[0];
+  const categoryGridlines =
+    categoryAxisNode && elementsByNs(categoryAxisNode, NS.chart, 'majorGridlines')[0];
   const marker =
     directChildren(host, NS.chart, 'marker')[0] ??
     (firstSeries && directChildren(firstSeries, NS.chart, 'marker')[0]);
   const markerSymbol = marker && directChildren(marker, NS.chart, 'symbol')[0];
   const markerEnabled = !marker || !['0', 'false'].includes(attr(marker, 'val') ?? '');
   const markerSymbolEnabled = !markerSymbol || attr(markerSymbol, 'val') !== 'none';
+  const markerSymbolName = markerSymbol ? attr(markerSymbol, 'val') : undefined;
+  const markerSize = marker ? numberValue(directChildren(marker, NS.chart, 'size')[0]) : undefined;
   const valueAxisLine = lineStyle(
     valueAxisNode && directChildren(valueAxisNode, NS.chart, 'spPr')[0],
     resolveColor
@@ -414,6 +505,10 @@ export function parseChart(
   );
   const gridline = lineStyle(
     majorGridlines && directChildren(majorGridlines, NS.chart, 'spPr')[0],
+    resolveColor
+  );
+  const categoryGridline = lineStyle(
+    categoryGridlines && directChildren(categoryGridlines, NS.chart, 'spPr')[0],
     resolveColor
   );
   const axisLabelStyle = textStyle(
@@ -445,27 +540,46 @@ export function parseChart(
     pointLabels: Object.keys(dataLabels.points).length ? dataLabels.points : undefined,
     axisLineColor: valueAxisLine.color,
     axisLineWidth: valueAxisLine.width,
+    axisLineDash: valueAxisLine.dash,
     gridlineColor: gridline.color,
     gridlineWidth: gridline.width,
+    gridlineDash: gridline.dash,
+    showCategoryGridlines: !!categoryGridlines,
+    categoryGridlineColor: categoryGridline.color,
+    categoryGridlineWidth: categoryGridline.width,
+    categoryGridlineDash: categoryGridline.dash,
     categoryAxisLineColor: categoryAxisLine.color,
     categoryAxisLineWidth: categoryAxisLine.width,
+    categoryAxisLineDash: categoryAxisLine.dash,
+    categoryAxisVisible,
+    categoryAxisLabelsVisible,
     roundedCorners,
     gapWidth: numberValue(directChildren(host, NS.chart, 'gapWidth')[0]),
     overlap: numberValue(directChildren(host, NS.chart, 'overlap')[0]),
     borderColor: kind === 'pie' || kind === 'doughnut' ? border.color : undefined,
     borderWidth: kind === 'pie' || kind === 'doughnut' ? border.width : undefined,
+    holeSizePercent:
+      kind === 'doughnut' ? numberValue(directChildren(host, NS.chart, 'holeSize')[0]) : undefined,
+    firstSliceAngle:
+      kind === 'pie' || kind === 'doughnut'
+        ? numberValue(directChildren(host, NS.chart, 'firstSliceAng')[0])
+        : undefined,
     showValues: dataLabels.showValues,
     showPercent,
     showCategoryName: dataLabels.showCategoryName,
     showSeriesName: dataLabels.showSeriesName,
+    dataLabelSeparator: dataLabels.separator,
     showMarkers: kind === 'line' ? markerEnabled && markerSymbolEnabled : undefined,
+    markerSymbol: kind === 'line' && markerSymbolName ? markerSymbolName : undefined,
+    markerSizePt: kind === 'line' ? markerSize : undefined,
     valueAxis: valueAxisNode
       ? {
           min: numberValue(axisScaling && directChildren(axisScaling, NS.chart, 'min')[0]),
           max: numberValue(axisScaling && directChildren(axisScaling, NS.chart, 'max')[0]),
           majorUnit: numberValue(directChildren(valueAxisNode, NS.chart, 'majorUnit')[0]),
           visible: !axisDeleted && tickLabelsVisible,
-          showGridlines: !!majorGridlines
+          showGridlines: !!majorGridlines,
+          majorTickMark: tickMarkValue(valueAxisNode)
         }
       : undefined,
     categories: Array.from({ length: width }, (_, index) => categories[index] || `${index + 1}`),

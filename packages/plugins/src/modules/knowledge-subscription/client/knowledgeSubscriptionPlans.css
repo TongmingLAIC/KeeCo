@@ -14,6 +14,19 @@
   border: 0;
   font-size: var(--keeco-font-label);
 }
+/* The look-back window and the video format sit side by side on a wide
+   dialog and stack on a narrow one. */
+.knowledge-plan-window {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--keeco-space-3);
+  margin: 0 0 var(--keeco-space-4);
+}
+.knowledge-plan-window small {
+  display: block;
+  margin-block-start: var(--keeco-space-1);
+  color: var(--keeco-color-text-secondary);
+}
 
 .knowledge-plans {
   display: grid;

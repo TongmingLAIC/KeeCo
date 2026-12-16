@@ -1,4 +1,5 @@
 import type { RemoteRepositoryView, RepositoryProvider } from '@keeco/contracts';
+import { repositoryOAuthExpiryMs, UnrepresentableTokenLifetime } from './oauth-expiry.js';
 import type { RepositoryHostingProtocol } from './protocol.js';
 
 export type RepositoryOAuthApp = {
@@ -115,12 +116,15 @@ async function requestToken(
   if (app.githubAppSlug && !result.access_token.startsWith('ghu_'))
     throw new RepositoryTokenError();
   const now = Date.now();
-  const expiration = (seconds: unknown) =>
-    typeof seconds === 'number' && Number.isSafeInteger(seconds) && seconds > 0
-      ? now + seconds * 1_000
-      : undefined;
-  const expiresAt = expiration(result.expires_in);
-  const refreshExpiresAt = expiration(result.refresh_token_expires_in);
+  let expiresAt: number | undefined;
+  let refreshExpiresAt: number | undefined;
+  try {
+    expiresAt = repositoryOAuthExpiryMs(result.expires_in, now);
+    refreshExpiresAt = repositoryOAuthExpiryMs(result.refresh_token_expires_in, now);
+  } catch (error) {
+    if (error instanceof UnrepresentableTokenLifetime) throw new RepositoryTokenError();
+    throw error;
+  }
   return {
     accessToken: result.access_token,
     ...(validToken(result.refresh_token) && { refreshToken: result.refresh_token }),
