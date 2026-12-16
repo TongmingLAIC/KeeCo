@@ -350,8 +350,9 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   // The plot-area fill/outline paints the inner rectangle the marks sit on,
   // behind the gridlines and bars.
   if (chart.plotAreaFill || chart.plotAreaBorder) {
+    // The a:ln colour, width and dash all apply to the plot rectangle.
     const stroke = chart.plotAreaBorder
-      ? ` stroke="${chart.plotAreaBorder}" stroke-width="1"`
+      ? ` stroke="${chart.plotAreaBorder}" stroke-width="${(((chart.plotAreaBorderWidth ?? 1) * 4) / 3).toFixed(2)}"${chart.plotAreaBorderDash ? ` stroke-dasharray="${chart.plotAreaBorderDash}"` : ''}`
       : ' stroke="none"';
     body += `<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" fill="${chart.plotAreaFill ?? 'none'}"${stroke}/>`;
   }
