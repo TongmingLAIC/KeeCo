@@ -374,6 +374,21 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   }
   const sideLegend = geometry.sideLegendActive;
   const topRightLegend = chart.legendPosition === 'topRight' && !sideLegend;
+  // c:legend/c:spPr paints a box behind the legend text.
+  if (geometry.legends.length && (chart.legendFill || chart.legendBorder)) {
+    const widest = geometry.legends.reduce((max, line) => Math.max(max, line.length), 0);
+    const boxWidth = Math.min(item.width - 8, widest * geometry.legendPx * 0.56 + 16);
+    const boxHeight = geometry.legends.length * geometry.legendLineHeight + 4;
+    const legendTop = sideLegend ? geometry.sideLegendTop : geometry.legendTop;
+    const boxX = sideLegend
+      ? item.x + geometry.sideLegendX - 6
+      : topRightLegend
+        ? item.x + item.width - 8 - boxWidth
+        : item.x + (item.width - boxWidth) / 2;
+    const boxY = item.y + legendTop - geometry.legendPx - 2;
+    const boxStroke = chart.legendBorder ? ` stroke="${chart.legendBorder}" stroke-width="1"` : '';
+    body += `<rect x="${boxX.toFixed(2)}" y="${boxY.toFixed(2)}" width="${boxWidth.toFixed(2)}" height="${boxHeight.toFixed(2)}" fill="${chart.legendFill ?? 'none'}"${boxStroke}/>`;
+  }
   geometry.legends.forEach((line, index) => {
     const legendX = sideLegend
       ? item.x + geometry.sideLegendX
