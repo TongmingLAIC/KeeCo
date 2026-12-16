@@ -638,10 +638,13 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       : undefined;
   };
   // A bar's fill: the per-point or series colour, inverted for a negative value
-  // when c:invertIfNegative is on. A series' explicit c:invertIfNegative/c:spPr
-  // colour wins over the RGB-inversion fallback.
-  const barFill = (color: string, value: number, series?: DisplayChart['series'][number]) =>
-    chart.invertIfNegative && value < 0 ? (series?.negativeColor ?? invertedFill(color)) : color;
+  // when c:invertIfNegative is on. The flag is per series, falling back to the
+  // chart-level default (read from the first series). A series' explicit
+  // c:invertIfNegative/c:spPr colour wins over the RGB-inversion fallback.
+  const barFill = (color: string, value: number, series?: DisplayChart['series'][number]) => {
+    const invert = series?.invertNegative ?? chart.invertIfNegative;
+    return invert && value < 0 ? (series?.negativeColor ?? invertedFill(color)) : color;
+  };
   // A bar/column's a:ln outline becomes the rect's stroke.
   const barOutline = (series: DisplayChart['series'][number]) =>
     series.outlineColor
