@@ -5,8 +5,8 @@ def updateOption = { String key, String fallback ->
     providers.gradleProperty(key).orElse(providers.environmentVariable(key)).getOrElse(fallback)
 }
 def updateOrigin = updateOption('KEECO_UPDATE_ORIGIN', 'https://platform.tlaic.ac.cn')
-def releaseName = updateOption('KEECO_ANDROID_VERSION_NAME', '0.6.1')
-def releaseCode = updateOption('KEECO_ANDROID_VERSION_CODE', '61')
+def releaseName = updateOption('KEECO_ANDROID_VERSION_NAME', '0.7.0')
+def releaseCode = updateOption('KEECO_ANDROID_VERSION_CODE', '70')
 if (releaseName.length() > 64 || !(releaseName ==~ /\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?(?:\+[a-zA-Z0-9.-]+)?/) ||
     !(releaseCode ==~ /[1-9]\d{0,9}/) || releaseCode.toLong() > 2100000000L) {
     throw new GradleException('Invalid Android version name or code')
