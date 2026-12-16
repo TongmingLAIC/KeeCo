@@ -630,7 +630,9 @@ export function renderSvg(list: DisplayList): string {
       }
       const stroke = item.line
         ? ` stroke="${item.line.color}" stroke-width="${item.line.width}"` +
-          (item.line.dash ? ` stroke-dasharray="${item.line.dash}"` : '')
+          (item.line.dash ? ` stroke-dasharray="${item.line.dash}"` : '') +
+          (item.line.cap ? ` stroke-linecap="${item.line.cap}"` : '') +
+          (item.line.join ? ` stroke-linejoin="${item.line.join}"` : '')
         : '';
       let body = item.shapePath
         ? `<path d="${item.shapePath}" transform="translate(${item.x},${item.y})" ${paint.attribute}${stroke}${arrowStart}${arrowEnd}${effect.attribute}/>`
