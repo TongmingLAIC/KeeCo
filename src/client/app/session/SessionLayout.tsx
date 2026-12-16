@@ -771,7 +771,7 @@ function SessionLayoutHost({
             <SidebarLoadingScope overlay onPendingChange={mobile ? undefined : setSidebarPending}>
               {status === 'authenticated' ? (
                 <PinnedSessions
-                  heading={mobile ? interfaceCopy('置顶') : undefined}
+                  heading={interfaceCopy('置顶')}
                   key={`pins:${identity}`}
                   activeId={activeId}
                   reload={reload}
