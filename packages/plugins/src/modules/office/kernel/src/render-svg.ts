@@ -323,6 +323,14 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       body += `<rect x="${item.x}" y="${item.y}" width="${item.width}" height="${item.height}" fill="${chart.background}"/>`;
     }
   }
+  // The plot-area fill/outline paints the inner rectangle the marks sit on,
+  // behind the gridlines and bars.
+  if (chart.plotAreaFill || chart.plotAreaBorder) {
+    const stroke = chart.plotAreaBorder
+      ? ` stroke="${chart.plotAreaBorder}" stroke-width="1"`
+      : ' stroke="none"';
+    body += `<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" fill="${chart.plotAreaFill ?? 'none'}"${stroke}/>`;
+  }
   geometry.titles.forEach((line, index) => {
     body += `<text x="${item.x + item.width / 2}" y="${item.y + geometry.titlePx + index * geometry.titleLineHeight}" text-anchor="middle" font-size="${geometry.titlePx.toFixed(2)}" font-family="${escape(titleFont)}"${chartTextWeight(chart.titleStyle)} fill="${titleColor}">${escape(line)}</text>`;
   });

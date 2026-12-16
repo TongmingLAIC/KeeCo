@@ -93,6 +93,10 @@ export interface DisplayChart {
   /** False when c:catAx/c:tickLblPos is "none", hiding only its labels. */
   categoryAxisLabelsVisible?: boolean | undefined;
   roundedCorners?: boolean | undefined;
+  /** c:plotArea/c:spPr fill: the inner plotting rectangle's background. */
+  plotAreaFill?: string | undefined;
+  /** c:plotArea/c:spPr/a:ln: the plotting rectangle's outline colour. */
+  plotAreaBorder?: string | undefined;
   gapWidth?: number | undefined;
   overlap?: number | undefined;
   borderColor?: string | undefined;
@@ -665,6 +669,13 @@ export function parseChart(
   }
   const props = directChildren(chartRoot, NS.chart, 'spPr')[0];
   const textProps = directChildren(chartRoot, NS.chart, 'txPr')[0];
+  // c:plotArea/c:spPr fills/outlines the inner plotting rectangle, distinct from
+  // the chart-area fill on c:chartSpace/c:spPr.
+  const plotProps = directChildren(plot, NS.chart, 'spPr')[0];
+  const plotFill = plotProps
+    ? colorValue(directChildren(plotProps, NS.drawing, 'solidFill')[0], resolveColor)
+    : undefined;
+  const plotLine = lineStyle(plotProps, resolveColor);
   const chartTextStyle = textStyle(textProps, resolveColor);
   const legendNode = elementsByNs(chartRoot, NS.chart, 'legend')[0];
   const legendStyle = textStyle(
@@ -770,6 +781,8 @@ export function parseChart(
     categoryAxisVisible,
     categoryAxisLabelsVisible,
     roundedCorners,
+    plotAreaFill: plotFill,
+    plotAreaBorder: plotLine.color,
     varyColors: varyColorsValue(host),
     grouping: groupingValue(host),
     gapWidth: numberValue(directChildren(host, NS.chart, 'gapWidth')[0]),
