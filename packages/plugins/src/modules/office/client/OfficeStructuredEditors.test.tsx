@@ -1200,6 +1200,36 @@ it('renders the updated column width after applying the column-width command', a
   await waitFor(() => expect(column().style.width).toBe('355px'));
 });
 
+it('sticks the columns pane@xSplit froze to the left edge of the grid', async () => {
+  const sheet = {
+    sheetId: 's1',
+    name: '明细',
+    rowCount: 10,
+    columnCount: 6,
+    cells: [],
+    frozenColumns: 1,
+    window: { rowStart: 1, columnStart: 1, rowCount: 10, columnCount: 6 }
+  };
+  view = {
+    documentId: 'word',
+    version: 1,
+    digest: 'sheet-freeze',
+    format: 'xlsx',
+    result: { inspect: { kind: 'xlsx', partial: true, sheets: [sheet] } }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="冻结.xlsx" onClose={() => {}} />);
+  await screen.findByRole('textbox', { name: '跳转到单元格' });
+  // The header row's 44px gutter sits to the left, so the frozen column A
+  // sticks at 44px; column B and beyond stay in normal flow.
+  const heads = () =>
+    Array.from(document.querySelectorAll<HTMLTableCellElement>('.office-grid-table thead th'));
+  const firstCell = document.querySelector<HTMLTableCellElement>('.office-grid-table tbody td')!;
+  await waitFor(() => expect(heads()[1]!.style.left).toBe('44px'));
+  expect(heads()[2]!.style.left).toBe('');
+  expect(firstCell.style.position).toBe('sticky');
+  expect(firstCell.style.left).toBe('44px');
+});
+
 it('toggles the dark sheet palette from the view menu without writing the workbook', async () => {
   view = {
     documentId: 'word',
