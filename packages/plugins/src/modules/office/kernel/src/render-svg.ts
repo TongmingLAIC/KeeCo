@@ -414,30 +414,34 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     `<text x="${cx.toFixed(2)}" y="${cy.toFixed(2)}" transform="rotate(-90 ${cx.toFixed(2)} ${cy.toFixed(2)})" ${axisTitleAttrs}>${escape(text)}</text>`;
   const horizontalTitle = (text: string, cx: number, cy: number) =>
     `<text x="${cx.toFixed(2)}" y="${cy.toFixed(2)}" ${axisTitleAttrs}>${escape(text)}</text>`;
+  // c:title/c:txPr/a:bodyPr@rot overrides the default orientation: 0° keeps the
+  // caption horizontal, any other angle rotates it clockwise about its anchor.
+  const orientedTitle = (text: string, cx: number, cy: number, rotation: number | undefined) => {
+    if (rotation === undefined) return undefined;
+    const transform =
+      Math.abs(rotation) < 0.01
+        ? ''
+        : ` transform="rotate(${rotation} ${cx.toFixed(2)} ${cy.toFixed(2)})"`;
+    return `<text x="${cx.toFixed(2)}" y="${cy.toFixed(2)}"${transform} ${axisTitleAttrs}>${escape(text)}</text>`;
+  };
   const barChart = chart.kind === 'bar';
   if (chart.valueAxisTitle) {
-    if (barChart)
-      body += horizontalTitle(
-        chart.valueAxisTitle,
-        x + w / 2,
-        y + h + geometry.axisPx * 1.1 + geometry.axisTitleLine
-      );
-    else
-      body += verticalTitle(chart.valueAxisTitle, item.x + geometry.axisTitleLine * 0.5, y + h / 2);
+    const cx = barChart ? x + w / 2 : item.x + geometry.axisTitleLine * 0.5;
+    const cy = barChart ? y + h + geometry.axisPx * 1.1 + geometry.axisTitleLine : y + h / 2;
+    body +=
+      orientedTitle(chart.valueAxisTitle, cx, cy, chart.valueAxisTitleRotation) ??
+      (barChart
+        ? horizontalTitle(chart.valueAxisTitle, cx, cy)
+        : verticalTitle(chart.valueAxisTitle, cx, cy));
   }
   if (chart.categoryAxisTitle) {
-    if (barChart)
-      body += verticalTitle(
-        chart.categoryAxisTitle,
-        item.x + geometry.axisTitleLine * 0.5,
-        y + h / 2
-      );
-    else
-      body += horizontalTitle(
-        chart.categoryAxisTitle,
-        x + w / 2,
-        y + h + geometry.categoryBaseline + geometry.axisTitleLine
-      );
+    const cx = barChart ? item.x + geometry.axisTitleLine * 0.5 : x + w / 2;
+    const cy = barChart ? y + h / 2 : y + h + geometry.categoryBaseline + geometry.axisTitleLine;
+    body +=
+      orientedTitle(chart.categoryAxisTitle, cx, cy, chart.categoryAxisTitleRotation) ??
+      (barChart
+        ? verticalTitle(chart.categoryAxisTitle, cx, cy)
+        : horizontalTitle(chart.categoryAxisTitle, cx, cy));
   }
   // A deleted category axis drops both its line and its labels; tickLblPos=none
   // keeps the line but hides the labels, matching PowerPoint.
