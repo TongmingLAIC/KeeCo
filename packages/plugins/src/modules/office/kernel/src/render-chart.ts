@@ -53,6 +53,11 @@ export interface DisplayChart {
   gridlineColor?: string | undefined;
   gridlineWidth?: number | undefined;
   gridlineDash?: string | undefined;
+  /** Category-axis major gridlines (vertical lines on a column chart). */
+  showCategoryGridlines?: boolean | undefined;
+  categoryGridlineColor?: string | undefined;
+  categoryGridlineWidth?: number | undefined;
+  categoryGridlineDash?: string | undefined;
   categoryAxisLineColor?: string | undefined;
   categoryAxisLineWidth?: number | undefined;
   categoryAxisLineDash?: string | undefined;
@@ -461,6 +466,8 @@ export function parseChart(
   const tickLabelsVisible = !axisTick || attr(axisTick, 'val') !== 'none';
   const majorGridlines =
     valueAxisNode && elementsByNs(valueAxisNode, NS.chart, 'majorGridlines')[0];
+  const categoryGridlines =
+    categoryAxisNode && elementsByNs(categoryAxisNode, NS.chart, 'majorGridlines')[0];
   const marker =
     directChildren(host, NS.chart, 'marker')[0] ??
     (firstSeries && directChildren(firstSeries, NS.chart, 'marker')[0]);
@@ -479,6 +486,10 @@ export function parseChart(
   );
   const gridline = lineStyle(
     majorGridlines && directChildren(majorGridlines, NS.chart, 'spPr')[0],
+    resolveColor
+  );
+  const categoryGridline = lineStyle(
+    categoryGridlines && directChildren(categoryGridlines, NS.chart, 'spPr')[0],
     resolveColor
   );
   const axisLabelStyle = textStyle(
@@ -514,6 +525,10 @@ export function parseChart(
     gridlineColor: gridline.color,
     gridlineWidth: gridline.width,
     gridlineDash: gridline.dash,
+    showCategoryGridlines: !!categoryGridlines,
+    categoryGridlineColor: categoryGridline.color,
+    categoryGridlineWidth: categoryGridline.width,
+    categoryGridlineDash: categoryGridline.dash,
     categoryAxisLineColor: categoryAxisLine.color,
     categoryAxisLineWidth: categoryAxisLine.width,
     categoryAxisLineDash: categoryAxisLine.dash,
