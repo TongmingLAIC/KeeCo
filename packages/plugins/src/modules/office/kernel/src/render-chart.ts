@@ -60,6 +60,9 @@ export interface DisplayChart {
   borderWidth?: number | undefined;
   /** Doughnut inner radius as a percent of the outer (c:holeSize); 50 when unset. */
   holeSizePercent?: number | undefined;
+  /** Pie/doughnut first slice angle in degrees clockwise from 12 o'clock
+   *  (c:firstSliceAng); 0 when unset. */
+  firstSliceAngle?: number | undefined;
   valueAxis?:
     | {
         min?: number | undefined;
@@ -497,6 +500,10 @@ export function parseChart(
     borderWidth: kind === 'pie' || kind === 'doughnut' ? border.width : undefined,
     holeSizePercent:
       kind === 'doughnut' ? numberValue(directChildren(host, NS.chart, 'holeSize')[0]) : undefined,
+    firstSliceAngle:
+      kind === 'pie' || kind === 'doughnut'
+        ? numberValue(directChildren(host, NS.chart, 'firstSliceAng')[0])
+        : undefined,
     showValues: dataLabels.showValues,
     showPercent,
     showCategoryName: dataLabels.showCategoryName,
