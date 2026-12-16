@@ -465,16 +465,23 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       const sweep = (Math.max(0, value) / total) * Math.PI * 2;
       const next = angle + sweep;
       const large = sweep > Math.PI ? 1 : 0;
+      const middle = angle + sweep / 2;
+      // c:explosion pushes a slice out along its mid-angle by a percent of the
+      // radius; a slice's own value overrides the series-wide explosion.
+      const explosion = chart.pointExplosion?.[index] ?? chart.explosionPercent ?? 0;
+      const offset = (Math.max(0, explosion) / 100) * r;
+      const sliceX = cx + offset * Math.cos(middle);
+      const sliceY = cy + offset * Math.sin(middle);
       const color =
         chart.pointColors?.[index] ??
         chartPointColor(chart, index) ??
         chart.series[0]?.color ??
         '#4F81BD';
       const path =
-        `M${(cx + r * Math.cos(angle)).toFixed(2)},${(cy + r * Math.sin(angle)).toFixed(2)}A${r},${r} 0 ${large} 1 ${(cx + r * Math.cos(next)).toFixed(2)},${(cy + r * Math.sin(next)).toFixed(2)}` +
+        `M${(sliceX + r * Math.cos(angle)).toFixed(2)},${(sliceY + r * Math.sin(angle)).toFixed(2)}A${r},${r} 0 ${large} 1 ${(sliceX + r * Math.cos(next)).toFixed(2)},${(sliceY + r * Math.sin(next)).toFixed(2)}` +
         (inner
-          ? `L${(cx + inner * Math.cos(next)).toFixed(2)},${(cy + inner * Math.sin(next)).toFixed(2)}A${inner},${inner} 0 ${large} 0 ${(cx + inner * Math.cos(angle)).toFixed(2)},${(cy + inner * Math.sin(angle)).toFixed(2)}Z`
-          : `L${cx},${cy}Z`);
+          ? `L${(sliceX + inner * Math.cos(next)).toFixed(2)},${(sliceY + inner * Math.sin(next)).toFixed(2)}A${inner},${inner} 0 ${large} 0 ${(sliceX + inner * Math.cos(angle)).toFixed(2)},${(sliceY + inner * Math.sin(angle)).toFixed(2)}Z`
+          : `L${sliceX},${sliceY}Z`);
       body += `<path d="${path}" fill="${color}"${border}/>`;
       const point = chart.pointLabels?.[index];
       const showValues = point ? point.showValues === true : chart.showValues === true;
@@ -484,10 +491,9 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         : chart.showCategoryName === true;
       const showSeriesName = point ? point.showSeriesName === true : chart.showSeriesName === true;
       if (showValues || showPercent || showCategoryName || showSeriesName) {
-        const middle = angle + sweep / 2;
         const labelRadius = inner ? inner + (r - inner) / 2 : r * 0.62;
-        const labelX = cx + labelRadius * Math.cos(middle);
-        const labelY = cy + labelRadius * Math.sin(middle);
+        const labelX = sliceX + labelRadius * Math.cos(middle);
+        const labelY = sliceY + labelRadius * Math.sin(middle);
         const style = point?.style ?? chart.dataLabelStyle;
         const size = ((style?.fontSizePt ?? 10) * 4) / 3;
         const colorText = style?.color ?? dataColor;
