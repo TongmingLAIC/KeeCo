@@ -223,7 +223,7 @@ export class SqlOrganizationTeams implements OrganizationTeamStore<StorageTransa
           [a!, a!]
         );
       case 'deleteTeam':
-        await tx.query('UPDATE teams SET deleted=1,updated_at=? WHERE id=? AND tenant_id=?', [
+        await tx.query('UPDATE teams SET deleted=true,updated_at=? WHERE id=? AND tenant_id=?', [
           now,
           a!,
           b!
