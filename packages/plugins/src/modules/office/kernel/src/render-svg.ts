@@ -525,17 +525,18 @@ export function renderSvg(list: DisplayList): string {
           for (const cell of row.cells) {
             if (cell.edges) {
               // A cell that declares its own ln* borders paints only those
-              // edges; an edge set to 'none' is left blank.
+              // edges; an edge coloured 'none' is left blank. Each edge carries
+              // its own stroke width and optional dash.
               body += `<rect x="${cell.x.toFixed(2)}" y="${cell.y.toFixed(2)}" width="${cell.width.toFixed(2)}" height="${cell.height.toFixed(2)}" fill="${cell.fill ?? '#FFFFFF'}"/>`;
               const edge = (
-                color: string | undefined,
+                edge: { color: string; width: number; dash?: string | undefined } | undefined,
                 x1: number,
                 y1: number,
                 x2: number,
                 y2: number
               ) =>
-                color && color !== 'none'
-                  ? `<line x1="${x1.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}" stroke="${color}"/>`
+                edge && edge.color !== 'none'
+                  ? `<line x1="${x1.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}" stroke="${edge.color}" stroke-width="${edge.width}"${edge.dash ? ` stroke-dasharray="${edge.dash}"` : ''}/>`
                   : '';
               body += edge(cell.edges.top, cell.x, cell.y, cell.x + cell.width, cell.y);
               body += edge(

@@ -43,6 +43,13 @@ export interface DisplayFill {
   pattern?: { preset: string; foreground: string; background: string };
 }
 
+/** One table-cell edge: a stroke colour, width in px, and optional dash pattern. */
+export interface DisplayEdge {
+  color: string;
+  width: number;
+  dash?: string | undefined;
+}
+
 export interface DisplayTableCell {
   x: number;
   y: number;
@@ -50,10 +57,18 @@ export interface DisplayTableCell {
   height: number;
   fill?: string | undefined;
   stroke?: string | undefined;
-  /** Per-edge borders from tcPr lnL/lnR/lnT/lnB. Each entry is a colour, or
-   *  'none' to suppress that edge. Absent when the cell sets no ln* at all, in
+  /** Per-edge borders from tcPr lnL/lnR/lnT/lnB. Each entry carries the edge
+   *  colour and its stroke width (px) plus an optional dash pattern; `color`
+   *  'none' suppresses that edge. Absent when the cell sets no ln* at all, in
    *  which case the renderer keeps the default table grid. */
-  edges?: { top?: string; right?: string; bottom?: string; left?: string } | undefined;
+  edges?:
+    | {
+        top?: DisplayEdge;
+        right?: DisplayEdge;
+        bottom?: DisplayEdge;
+        left?: DisplayEdge;
+      }
+    | undefined;
   /** Vertical text anchor from tcPr@anchor; defaults to top when absent. */
   anchor?: 't' | 'ctr' | 'b' | undefined;
   /** Text insets from tcPr@marL/marR/marT/marB in px; absent uses the default. */
@@ -1861,20 +1876,25 @@ function parseTable(
         const cellProperties = directChildren(cell, NS.drawing, 'tcPr')[0];
         const fillNode =
           cellProperties && directChildren(cellProperties, NS.drawing, 'solidFill')[0];
-        // Each tcPr lnL/lnR/lnT/lnB draws only its own edge. A declared edge is
-        // its colour, or 'none' when it carries noFill. A cell with no ln* at
-        // all leaves `edges` undefined so the renderer keeps the default grid.
-        const edgeColor = (name: string) => {
+        // Each tcPr lnL/lnR/lnT/lnB draws only its own edge: its colour, width
+        // and dash, or a 'none' colour when it carries noFill. A cell with no
+        // ln* at all leaves `edges` undefined so the renderer keeps the default
+        // grid. Width defaults to 1px when the edge declares no @w.
+        const edgeOf = (name: string): DisplayEdge | undefined => {
           const ln = cellProperties && directChildren(cellProperties, NS.drawing, name)[0];
           if (!ln) return undefined;
-          return directChildren(ln, NS.drawing, 'noFill').length
+          const color = directChildren(ln, NS.drawing, 'noFill').length
             ? 'none'
             : (css(childColor(ln, theme)) ?? 'none');
+          const width = Math.max(0.5, px(Number(attr(ln, 'w') ?? '9525')));
+          const dashNode = directChildren(ln, NS.drawing, 'prstDash')[0];
+          const dash = dashNode ? DASH_PATTERNS[attr(dashNode, 'val') ?? ''] : undefined;
+          return { color, width, ...(dash ? { dash } : {}) };
         };
-        const top = edgeColor('lnT');
-        const right = edgeColor('lnR');
-        const bottom = edgeColor('lnB');
-        const left = edgeColor('lnL');
+        const top = edgeOf('lnT');
+        const right = edgeOf('lnR');
+        const bottom = edgeOf('lnB');
+        const left = edgeOf('lnL');
         const edges: NonNullable<DisplayTableCell['edges']> = {
           ...(top !== undefined ? { top } : {}),
           ...(right !== undefined ? { right } : {}),
