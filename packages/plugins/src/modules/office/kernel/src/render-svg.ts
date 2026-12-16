@@ -245,6 +245,11 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     ? ` stroke-dasharray="${chart.categoryAxisLineDash}"`
     : '';
   const gridDash = chart.gridlineDash ? ` stroke-dasharray="${chart.gridlineDash}"` : '';
+  const categoryGridStroke = chart.categoryGridlineColor ?? gridStroke;
+  const categoryGridStrokeWidth = ((chart.categoryGridlineWidth ?? 0.5) * 4) / 3;
+  const categoryGridDash = chart.categoryGridlineDash
+    ? ` stroke-dasharray="${chart.categoryGridlineDash}"`
+    : '';
   const areaId = `chart-area-${Math.round(item.x)}-${Math.round(item.y)}-${Math.round(item.width)}-${Math.round(item.height)}`;
   const areaRadius = chart.roundedCorners
     ? Math.min(8, Math.min(item.width, item.height) * 0.06)
@@ -309,6 +314,21 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     );
   if (axisScale) {
     const horizontal = chart.kind === 'bar';
+    // Category-axis major gridlines run perpendicular to the category axis:
+    // vertical on a column chart, horizontal on a bar chart. They fall on the
+    // category boundaries, including both plot edges.
+    if (chart.showCategoryGridlines) {
+      const count = Math.max(1, chart.categories.length);
+      for (let index = 0; index <= count; index++) {
+        if (horizontal) {
+          const py = y + (index / count) * h;
+          body += `<line x1="${x.toFixed(2)}" y1="${py.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${py.toFixed(2)}" stroke="${categoryGridStroke}" stroke-width="${categoryGridStrokeWidth.toFixed(2)}"${categoryGridDash}/>`;
+        } else {
+          const px = x + (index / count) * w;
+          body += `<line x1="${px.toFixed(2)}" y1="${y.toFixed(2)}" x2="${px.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${categoryGridStroke}" stroke-width="${categoryGridStrokeWidth.toFixed(2)}"${categoryGridDash}/>`;
+        }
+      }
+    }
     for (const tick of axisScale.ticks) {
       if (horizontal) {
         const px = x + fraction(tick) * w;
