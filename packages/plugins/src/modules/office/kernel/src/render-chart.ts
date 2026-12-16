@@ -102,6 +102,9 @@ export interface DisplayChart {
     width?: number | undefined;
     /** Line dash pattern from a:ln/a:prstDash, when the series is dashed. */
     dash?: string | undefined;
+    /** c:smooth: draw the line as a smooth curve through its points. Absent
+     *  and false keep straight segments. */
+    smooth?: boolean | undefined;
     /** Fill opacity (0–1) from a:solidFill/a:srgbClr/a:alpha; absent uses the
      *  renderer's area default. */
     alpha?: number | undefined;
@@ -370,6 +373,13 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
       const alpha = Number.isFinite(alphaVal)
         ? Math.min(1, Math.max(0, alphaVal / 100000))
         : undefined;
+      // c:smooth draws the line as a curve; an explicit 0 keeps straight
+      // segments, and absent leaves it undefined so the default (straight)
+      // applies. PowerPoint's own line charts write smooth val="0".
+      const smoothNode = directChildren(series, NS.chart, 'smooth')[0];
+      const smooth = smoothNode
+        ? !['0', 'false'].includes(attr(smoothNode, 'val') ?? '1')
+        : undefined;
       return {
         name: name.trim() || `系列 ${index + 1}`,
         values,
@@ -381,7 +391,8 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
             : PALETTE[index % PALETTE.length]!),
         ...(width ? { width: Number(width) / 12700 } : {}),
         ...(dash ? { dash } : {}),
-        ...(alpha !== undefined ? { alpha } : {})
+        ...(alpha !== undefined ? { alpha } : {}),
+        ...(smooth !== undefined ? { smooth } : {})
       };
     })
     .filter((series) => series.values.length > 0 || series.broken === true);
