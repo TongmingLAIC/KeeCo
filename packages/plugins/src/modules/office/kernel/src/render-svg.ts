@@ -875,7 +875,11 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       // points; convert each span to a cubic Bézier (control points a third of
       // the way to the neighbouring points) so the curve stays inside the plot.
       const smoothPath = (segment: Array<{ x: number; y: number }>) => {
-        if (!(chart.kind === 'line' && series.smooth) || segment.length < 2) return undefined;
+        if (
+          !((chart.kind === 'line' || chart.kind === 'area') && series.smooth) ||
+          segment.length < 2
+        )
+          return undefined;
         const at = (index: number) => segment[Math.max(0, Math.min(segment.length - 1, index))]!;
         let d = `M${segment[0]!.x.toFixed(2)},${segment[0]!.y.toFixed(2)}`;
         for (let index = 0; index < segment.length - 1; index++) {
@@ -896,19 +900,25 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         const pointString = segment
           .map((point) => `${point.x.toFixed(2)},${point.y.toFixed(2)}`)
           .join(' ');
+        const path = smoothPath(segment);
         if (chart.kind === 'area') {
           // a:alpha on the series fill sets the opacity; 0.35 is the default.
           const areaOpacity = (series.alpha ?? 0.35).toFixed(3);
-          const band = stackBand
-            ? `${pointString} ${previousAreaPoints
-                .slice()
-                .reverse()
-                .map((point) => `${point.x.toFixed(2)},${point.y.toFixed(2)}`)
-                .join(' ')}`
-            : `${(x + slot / 2).toFixed(2)},${zeroY.toFixed(2)} ${pointString} ${(x + w - slot / 2).toFixed(2)},${zeroY.toFixed(2)}`;
-          body += `<polygon points="${band}" fill="${series.color}" opacity="${areaOpacity}"/>`;
+          // A smoothed area's fill follows the same curve as its top edge.
+          if (path && !stackBand) {
+            const closeDown = `L${(x + w - slot / 2).toFixed(2)},${zeroY.toFixed(2)} L${(x + slot / 2).toFixed(2)},${zeroY.toFixed(2)} Z`;
+            body += `<path d="${path} ${closeDown}" fill="${series.color}" opacity="${areaOpacity}"/>`;
+          } else {
+            const band = stackBand
+              ? `${pointString} ${previousAreaPoints
+                  .slice()
+                  .reverse()
+                  .map((point) => `${point.x.toFixed(2)},${point.y.toFixed(2)}`)
+                  .join(' ')}`
+              : `${(x + slot / 2).toFixed(2)},${zeroY.toFixed(2)} ${pointString} ${(x + w - slot / 2).toFixed(2)},${zeroY.toFixed(2)}`;
+            body += `<polygon points="${band}" fill="${series.color}" opacity="${areaOpacity}"/>`;
+          }
         }
-        const path = smoothPath(segment);
         body += path
           ? `<path d="${path}" fill="none" stroke="${series.color}" stroke-width="${seriesWidth.toFixed(2)}"${seriesDash}${lineOpacity} stroke-linejoin="round" stroke-linecap="round"/>`
           : `<polyline points="${pointString}" fill="none" stroke="${series.color}" stroke-width="${seriesWidth.toFixed(2)}"${seriesDash}${lineOpacity} stroke-linejoin="round" stroke-linecap="round"/>`;
