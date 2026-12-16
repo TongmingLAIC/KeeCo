@@ -22,6 +22,7 @@ import {
   BrowserNativeDialog,
   BrowserPageSwitcher
 } from './BrowserPageControls';
+import { formatInteractionBytes as formatBytes } from './interaction-bytes';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import type { BrowserPageTab, HumanDragAction } from '@keeco/contracts/interaction';
 import { BrowserToolbar } from '@keeco/components/advanced/BrowserToolbar';
@@ -3222,10 +3223,4 @@ function laneStatusText(status: LaneStatus): string {
     default:
       return '画面未连接';
   }
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${bytes} B`;
 }
