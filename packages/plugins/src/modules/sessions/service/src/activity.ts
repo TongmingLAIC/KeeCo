@@ -7,6 +7,7 @@ import {
   type SessionItemView,
   type ReadRecordedToolActivity
 } from '@keeco/contracts';
+import { activityText as text } from './activity-text.js';
 const object = (value: unknown): Record<string, unknown> | undefined =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -20,16 +21,6 @@ function decode(value: unknown): unknown {
     }
   }
   return value;
-}
-function text(value: unknown, limit = 300): string | undefined {
-  if (typeof value !== 'string') return undefined;
-  const clean = value
-    // Control bytes are intentionally removed from the single-line activity summary.
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u001f\u007f]/gu, ' ')
-    .replace(/\s+/gu, ' ')
-    .trim();
-  return clean ? (clean.length > limit ? `${clean.slice(0, limit - 1)}…` : clean) : undefined;
 }
 /** The command a command call ran: one script, or an argv joined with spaces. */
 function commandLine(value: unknown): string | undefined {
