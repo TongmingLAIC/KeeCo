@@ -468,20 +468,25 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       if (chart.categoryLabelSkip && index % chart.categoryLabelSkip !== 0) return;
       lines.forEach((line, lineIndex) => {
         const horizontal = chart.kind === 'bar';
+        const farEnd = chart.categoryLabelAtFarEnd === true;
         const slotIndex = categorySlot(index);
         const labelX = horizontal
           ? item.x + 4
           : x + ((slotIndex + 0.5) * w) / chart.categories.length;
+        // tickLblPos high/low places the labels at the far end of the axis: the
+        // top of a column chart's category axis, or the right of a bar's.
         const labelY = horizontal
           ? y +
             (slotIndex * h) / chart.categories.length +
-            geometry.categoryPx * 0.8 +
+            (farEnd ? -geometry.categoryPx * 0.2 : geometry.categoryPx * 0.8) +
             lineIndex * geometry.categoryLineHeight
-          : y +
-            h +
-            geometry.categoryBaseline +
-            lineIndex * geometry.categoryLineHeight +
-            (chart.kind === 'column' && anyValueLabels && min < 0 ? 14 : 0);
+          : farEnd
+            ? y - geometry.categoryPx * 0.4 + lineIndex * geometry.categoryLineHeight
+            : y +
+              h +
+              geometry.categoryBaseline +
+              lineIndex * geometry.categoryLineHeight +
+              (chart.kind === 'column' && anyValueLabels && min < 0 ? 14 : 0);
         body += `<text x="${labelX.toFixed(2)}" y="${labelY.toFixed(2)}" text-anchor="${horizontal ? 'start' : 'middle'}" font-size="${geometry.categoryPx.toFixed(2)}" font-family="${escape(categoryFont)}"${chartTextWeight(chart.categoryLabelStyle)} fill="${categoryColor}">${escape(line)}</text>`;
       });
     });
