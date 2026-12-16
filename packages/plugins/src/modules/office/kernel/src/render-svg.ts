@@ -360,8 +360,12 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       `<text x="${(x + w / 2).toFixed(2)}" y="${(noticeY - 8).toFixed(2)}" text-anchor="middle" font-size="13" font-family="${escape(titleFont)}" fill="${titleColor}">${escape(notice)}</text>` +
       `<text x="${(x + w / 2).toFixed(2)}" y="${(noticeY + 10).toFixed(2)}" text-anchor="middle" font-size="11" font-family="${escape(titleFont)}" fill="${titleColor}">${escape(affected)}</text>`;
   }
+  const sideLegend = geometry.sideLegendActive;
   geometry.legends.forEach((line, index) => {
-    body += `<text x="${item.x + item.width / 2}" y="${item.y + geometry.legendTop + index * geometry.legendLineHeight}" text-anchor="middle" font-size="${geometry.legendPx.toFixed(2)}" font-family="${escape(legendFont)}"${chartTextWeight(chart.legendStyle)} fill="${legendColor}">${escape(line)}</text>`;
+    const legendX = sideLegend ? item.x + geometry.sideLegendX : item.x + item.width / 2;
+    const legendTop = sideLegend ? geometry.sideLegendTop : geometry.legendTop;
+    const anchor = sideLegend ? 'start' : 'middle';
+    body += `<text x="${legendX.toFixed(2)}" y="${(item.y + legendTop + index * geometry.legendLineHeight).toFixed(2)}" text-anchor="${anchor}" font-size="${geometry.legendPx.toFixed(2)}" font-family="${escape(legendFont)}"${chartTextWeight(chart.legendStyle)} fill="${legendColor}">${escape(line)}</text>`;
   });
   // Axis captions (c:catAx/c:title, c:valAx/c:title). On a column chart the
   // value-axis title runs vertically at the far left and the category-axis
