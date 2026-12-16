@@ -99,6 +99,8 @@ export interface DisplayChart {
   categoryAxisVisible?: boolean | undefined;
   /** False when c:catAx/c:tickLblPos is "none", hiding only its labels. */
   categoryAxisLabelsVisible?: boolean | undefined;
+  /** c:catAx/c:majorTickMark: a stub at each category boundary. */
+  categoryTickMark?: 'none' | 'out' | 'in' | 'cross' | undefined;
   roundedCorners?: boolean | undefined;
   /** c:plotArea/c:spPr fill: the inner plotting rectangle's background. */
   plotAreaFill?: string | undefined;
@@ -884,6 +886,7 @@ export function parseChart(
     categoryAxisLineDash: categoryAxisLine.dash,
     categoryAxisVisible,
     categoryAxisLabelsVisible,
+    ...(categoryAxisNode ? { categoryTickMark: tickMarkValue(categoryAxisNode) } : {}),
     roundedCorners,
     plotAreaFill: plotFill,
     plotAreaBorder: plotLine.color,
