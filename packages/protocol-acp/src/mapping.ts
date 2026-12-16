@@ -11,15 +11,15 @@ export const ACP_OUTPUT_CHUNK_CHARS = 2_000;
 export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(signal.reason ?? new Error('aborted'));
-    const timer = setTimeout(() => resolve(), ms);
-    signal?.addEventListener(
-      'abort',
-      () => {
-        clearTimeout(timer);
-        reject(signal.reason ?? new Error('aborted'));
-      },
-      { once: true }
-    );
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(signal?.reason ?? new Error('aborted'));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
   });
 }
 
@@ -111,6 +111,10 @@ export function wireStopReason(reason: AcpStopReason): StopReason {
 }
 
 export function chunkOutput(text: string, chunkChars = ACP_OUTPUT_CHUNK_CHARS): string[] {
+  if (!Number.isSafeInteger(chunkChars) || chunkChars < 1)
+    throw new RangeError(
+      `chunkOutput: chunkChars must be a positive safe integer, got ${chunkChars}`
+    );
   if (text.length === 0) return [];
   const chunks: string[] = [];
   for (let offset = 0; offset < text.length; offset += chunkChars)
@@ -141,6 +145,7 @@ export class BoundedQueue<T> {
   }> = [];
   private readonly pushWaiters: Array<() => void> = [];
   private closed = false;
+  private failed = false;
   private failure: unknown = null;
 
   constructor(readonly capacity: number) {
@@ -153,7 +158,7 @@ export class BoundedQueue<T> {
   }
 
   async push(item: T): Promise<void> {
-    if (this.closed) throw this.failure ?? new Error('queue closed');
+    if (this.closed) throw (this.failed ? this.failure : new Error('queue closed'));
     if (this.waiters.length > 0) {
       const waiter = this.waiters.shift();
       waiter?.resolve({ value: item, done: false });
@@ -162,7 +167,7 @@ export class BoundedQueue<T> {
     while (this.items.length >= this.capacity && !this.closed) {
       await new Promise<void>((resolve) => this.pushWaiters.push(resolve));
     }
-    if (this.closed) throw this.failure ?? new Error('queue closed');
+    if (this.closed) throw (this.failed ? this.failure : new Error('queue closed'));
     this.items.push(item);
   }
 
@@ -172,7 +177,10 @@ export class BoundedQueue<T> {
       this.releasePushers();
       return Promise.resolve({ value: item, done: false });
     }
-    if (this.closed) return Promise.resolve({ value: undefined, done: true } as IteratorResult<T>);
+    if (this.closed) {
+      if (this.failed) return Promise.reject(this.failure);
+      return Promise.resolve({ value: undefined, done: true } as IteratorResult<T>);
+    }
     return new Promise<IteratorResult<T>>((resolve, reject) => {
       this.waiters.push({ resolve, reject });
     });
@@ -192,8 +200,9 @@ export class BoundedQueue<T> {
   }
 
   fail(error: unknown): void {
-    this.failure = error;
     if (this.closed) return;
+    this.failed = true;
+    this.failure = error;
     for (const waiter of this.waiters) waiter.reject(error);
     this.waiters.length = 0;
     this.close();
