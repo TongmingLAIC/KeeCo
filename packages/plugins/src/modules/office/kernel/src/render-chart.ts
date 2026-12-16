@@ -86,6 +86,10 @@ export interface DisplayChart {
    *  bottom bands; left/right and the absent default keep the bottom band. */
   legendPosition?: ChartLegendPosition | undefined;
   legendStyle?: ChartTextStyle | undefined;
+  /** c:legend/c:spPr fill: the legend box background. */
+  legendFill?: string | undefined;
+  /** c:legend/c:spPr/a:ln: the legend box outline colour. */
+  legendBorder?: string | undefined;
   axisLabelStyle?: ChartTextStyle | undefined;
   categoryLabelStyle?: ChartTextStyle | undefined;
   dataLabelStyle?: ChartTextStyle | undefined;
@@ -840,6 +844,13 @@ export function parseChart(
     legendNode && directChildren(legendNode, NS.chart, 'txPr')[0],
     resolveColor
   );
+  // c:legend/c:spPr fills/outlines the legend box.
+  const legendProps = legendNode && directChildren(legendNode, NS.chart, 'spPr')[0];
+  const legendFill = colorValue(
+    legendProps && directChildren(legendProps, NS.drawing, 'solidFill')[0],
+    resolveColor
+  );
+  const legendBorder = lineStyle(legendProps, resolveColor).color;
   const valueAxisNode = elementsByNs(plot, NS.chart, 'valAx')[0];
   const categoryAxisNode = elementsByNs(plot, NS.chart, 'catAx')[0];
   const categoryDelete =
@@ -944,6 +955,8 @@ export function parseChart(
     background: props && resolveColor?.(directChildren(props, NS.drawing, 'solidFill')[0]),
     ink: chartTextStyle?.color,
     legendStyle,
+    ...(legendFill ? { legendFill } : {}),
+    ...(legendBorder ? { legendBorder } : {}),
     axisLabelStyle,
     categoryLabelStyle,
     dataLabelStyle: dataLabels.style,
