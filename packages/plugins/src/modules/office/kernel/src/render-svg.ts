@@ -139,10 +139,14 @@ function markerShape(
   size: number,
   cx: number,
   cy: number,
-  color: string
+  color: string,
+  outline?: string
 ): string {
   const r = Math.max(1, size / 2);
-  const stroke = `fill="${color}" stroke="${color}" stroke-width="1"`;
+  // c:marker/c:spPr/a:ln colours the marker's ring separately from its fill;
+  // without one the ring matches the fill (the previous behaviour).
+  const ring = outline ?? color;
+  const stroke = `fill="${color}" stroke="${ring}" stroke-width="1"`;
   switch (symbol) {
     case 'square':
       return `<rect x="${(cx - r).toFixed(2)}" y="${(cy - r).toFixed(2)}" width="${(2 * r).toFixed(2)}" height="${(2 * r).toFixed(2)}" ${stroke}/>`;
@@ -151,14 +155,14 @@ function markerShape(
     case 'triangle':
       return `<polygon points="${cx.toFixed(2)},${(cy - r).toFixed(2)} ${(cx + r).toFixed(2)},${(cy + r).toFixed(2)} ${(cx - r).toFixed(2)},${(cy + r).toFixed(2)}" ${stroke}/>`;
     case 'x':
-      return `<path d="M${(cx - r).toFixed(2)},${(cy - r).toFixed(2)}L${(cx + r).toFixed(2)},${(cy + r).toFixed(2)}M${(cx + r).toFixed(2)},${(cy - r).toFixed(2)}L${(cx - r).toFixed(2)},${(cy + r).toFixed(2)}" fill="none" stroke="${color}" stroke-width="1.5"/>`;
+      return `<path d="M${(cx - r).toFixed(2)},${(cy - r).toFixed(2)}L${(cx + r).toFixed(2)},${(cy + r).toFixed(2)}M${(cx + r).toFixed(2)},${(cy - r).toFixed(2)}L${(cx - r).toFixed(2)},${(cy + r).toFixed(2)}" fill="none" stroke="${ring}" stroke-width="1.5"/>`;
     case 'star':
     case 'plus':
-      return `<path d="M${cx.toFixed(2)},${(cy - r).toFixed(2)}V${(cy + r).toFixed(2)}M${(cx - r).toFixed(2)},${cy.toFixed(2)}H${(cx + r).toFixed(2)}" fill="none" stroke="${color}" stroke-width="1.5"/>`;
+      return `<path d="M${cx.toFixed(2)},${(cy - r).toFixed(2)}V${(cy + r).toFixed(2)}M${(cx - r).toFixed(2)},${cy.toFixed(2)}H${(cx + r).toFixed(2)}" fill="none" stroke="${ring}" stroke-width="1.5"/>`;
     case 'dot':
       return `<circle cx="${cx.toFixed(2)}" cy="${cy.toFixed(2)}" r="${Math.max(0.8, r * 0.5).toFixed(2)}" ${stroke}/>`;
     case 'dash':
-      return `<path d="M${(cx - r).toFixed(2)},${cy.toFixed(2)}H${(cx + r).toFixed(2)}" fill="none" stroke="${color}" stroke-width="1.5"/>`;
+      return `<path d="M${(cx - r).toFixed(2)},${cy.toFixed(2)}H${(cx + r).toFixed(2)}" fill="none" stroke="${ring}" stroke-width="1.5"/>`;
     default:
       return `<circle cx="${cx.toFixed(2)}" cy="${cy.toFixed(2)}" r="${r.toFixed(2)}" ${stroke}/>`;
   }
@@ -970,7 +974,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
               markerSize,
               point.x,
               point.y,
-              series.markerColor ?? series.color
+              series.markerColor ?? series.color,
+              series.markerOutlineColor
             );
           }
         }

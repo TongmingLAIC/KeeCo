@@ -196,6 +196,8 @@ export interface DisplayChart {
     outlineWidth?: number | undefined;
     /** c:marker/c:spPr fill: the marker's own colour, distinct from the line. */
     markerColor?: string | undefined;
+    /** c:marker/c:spPr/a:ln outline colour, distinct from the marker fill. */
+    markerOutlineColor?: string | undefined;
     /** c:invertIfNegative/c:spPr fill: the explicit colour a negative bar takes. */
     negativeColor?: string | undefined;
     /** c:invertIfNegative on this series: its negative bars draw inverted. */
@@ -663,6 +665,9 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
       const marker = directChildren(series, NS.chart, 'marker')[0];
       const markerProps = marker && directChildren(marker, NS.chart, 'spPr')[0];
       const markerFill = markerProps && directChildren(markerProps, NS.drawing, 'solidFill')[0];
+      // c:marker/c:spPr/a:ln is the marker's own outline, distinct from its fill.
+      const markerLine = markerProps && directChildren(markerProps, NS.drawing, 'ln')[0];
+      const markerLineFill = markerLine && directChildren(markerLine, NS.drawing, 'solidFill')[0];
       const seriesMarkerSymbol = marker && directChildren(marker, NS.chart, 'symbol')[0];
       const seriesMarkerSymbolName = seriesMarkerSymbol
         ? attr(seriesMarkerSymbol, 'val')
@@ -686,6 +691,7 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
       // this only reaches the bar/column renderer.
       const outlineColor = colorValue(lineFill, resolveColor);
       const markerColor = colorValue(markerFill, resolveColor);
+      const markerOutline = colorValue(markerLineFill, resolveColor);
       // c:invertIfNegative/c:spPr names the explicit fill a negative bar takes.
       const invertNode = directChildren(series, NS.chart, 'invertIfNegative')[0];
       const invertProps = invertNode && directChildren(invertNode, NS.chart, 'spPr')[0];
@@ -722,6 +728,7 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
         ...(outlineColor ? { outlineColor } : {}),
         ...(width ? { outlineWidth: Number(width) / 12700 } : {}),
         ...(markerColor ? { markerColor } : {}),
+        ...(markerOutline ? { markerOutlineColor: markerOutline } : {}),
         ...(negativeColor ? { negativeColor } : {}),
         ...(invertNegative !== undefined ? { invertNegative } : {}),
         ...(noFill ? { noFill: true } : {}),
