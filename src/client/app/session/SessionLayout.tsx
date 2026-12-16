@@ -402,6 +402,7 @@ function SessionLayoutHost({
     document.addEventListener('keydown', dismiss);
     return () => document.removeEventListener('keydown', dismiss);
   }, [mobile, historyOpen, closeHistory]);
+  const navigationOwned = Boolean(navigation);
   const [historyCollapsed, setHistoryCollapsed] = useState(false);
   const catalog = useProjectsCatalog(
     (historyVisited || (mobile && historyVisible)) && status === 'authenticated'
@@ -561,6 +562,8 @@ function SessionLayoutHost({
       refreshHistory: () => setReload((value) => value + 1),
       setDraftNavigationGuard,
       reportActiveSession,
+      activeSession,
+      navigationOwned,
       historyOpen: historyVisible,
       historyPanelId,
       toggleHistory: () => (historyVisible ? closeHistory() : openHistory()),
@@ -571,6 +574,7 @@ function SessionLayoutHost({
       historyPanelId,
       setDraftNavigationGuard,
       mobile,
+      navigationOwned,
       setProjectFilesOpener,
       beforeNavigate,
       navigate,

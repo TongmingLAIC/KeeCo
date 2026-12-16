@@ -2,6 +2,7 @@ import { useEffect, type ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useWorkspaceMainTabs } from '../workspace/WorkspaceMainTabs';
 import { marketPanelRequest } from '../workspace/marketPanel';
+import { materialsPanelRequest } from '../workspace/materialsPanel';
 
 export function projectManagementRedirect(search: string): string | null {
   const params = new URLSearchParams(search);
@@ -33,6 +34,7 @@ export function ProjectSessionEntry({ children }: { children: ReactNode }) {
   // state, so a value-dependent dependency loops forever).
   const openProjects = useWorkspaceMainTabs()?.openProject;
   const openMarket = useWorkspaceMainTabs()?.openMarket;
+  const openMaterials = useWorkspaceMainTabs()?.openMaterials;
   const request = projectPanelRequest(location.search);
   useEffect(() => {
     if (openProjects && request) openProjects(request.projectId, request.tab);
@@ -43,6 +45,12 @@ export function ProjectSessionEntry({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (openMarket && marketRequest) openMarket(marketRequest.category, marketRequest.seed);
   }, [openMarket, marketRequest?.category, marketRequest?.seed]);
+  // The retired /files-family surfaces land here with ?materials=<section>; the
+  // session window's materials main tab takes over from there.
+  const materialsRequest = materialsPanelRequest(location.search);
+  useEffect(() => {
+    if (openMaterials && materialsRequest) openMaterials(materialsRequest.section);
+  }, [openMaterials, materialsRequest?.section]);
   // Without the main-tab host (standalone windows) the legacy /projects redirect
   // still carries the project reference to the management page.
   const redirect = openProjects ? null : projectManagementRedirect(location.search);
