@@ -94,9 +94,13 @@ export interface DisplayChart {
         showGridlines: boolean;
         /** c:majorTickMark: 'none' | 'out' | 'in' | 'cross'. */
         majorTickMark?: 'none' | 'out' | 'in' | 'cross' | undefined;
+        /** c:scaling/c:orientation val="maxMin" runs the axis top to bottom. */
+        reversed?: boolean | undefined;
       }
     | undefined;
   categories: string[];
+  /** c:catAx/c:scaling/c:orientation val="maxMin" runs categories right to left. */
+  categoriesReversed?: boolean | undefined;
   /** Names of the series whose value or category references broke (`#REF!`).
    * Their cached values are a historical snapshot only: the renderer skips
    * them and shows a data-source-deleted notice instead. */
@@ -202,6 +206,13 @@ function varyColorsValue(host: XmlElement): boolean | undefined {
   const node = directChildren(host, NS.chart, 'varyColors')[0];
   if (!node) return undefined;
   return !['0', 'false'].includes(attr(node, 'val') ?? '1');
+}
+
+/** c:scaling/c:orientation val="maxMin" reverses an axis; minMax (the default)
+ *  keeps it ascending. */
+function axisReversed(scaling: XmlElement | undefined): boolean {
+  const node = scaling && directChildren(scaling, NS.chart, 'orientation')[0];
+  return node ? attr(node, 'val') === 'maxMin' : false;
 }
 
 /** c:legend/c:legendPos: the legend band position; PowerPoint's default is
@@ -574,6 +585,8 @@ export function parseChart(
     : true;
   const categoryAxisLabelsVisible = categoryTick ? attr(categoryTick, 'val') !== 'none' : true;
   const axisScaling = valueAxisNode && directChildren(valueAxisNode, NS.chart, 'scaling')[0];
+  const categoryScaling =
+    categoryAxisNode && directChildren(categoryAxisNode, NS.chart, 'scaling')[0];
   const axisDelete = valueAxisNode && directChildren(valueAxisNode, NS.chart, 'delete')[0];
   const axisTick = valueAxisNode && directChildren(valueAxisNode, NS.chart, 'tickLblPos')[0];
   const axisDeleted = axisDelete ? !['0', 'false'].includes(attr(axisDelete, 'val') ?? '') : false;
@@ -677,10 +690,12 @@ export function parseChart(
           majorUnit: numberValue(directChildren(valueAxisNode, NS.chart, 'majorUnit')[0]),
           visible: !axisDeleted && tickLabelsVisible,
           showGridlines: !!majorGridlines,
-          majorTickMark: tickMarkValue(valueAxisNode)
+          majorTickMark: tickMarkValue(valueAxisNode),
+          reversed: axisReversed(axisScaling)
         }
       : undefined,
     categories: Array.from({ length: width }, (_, index) => categories[index] || `${index + 1}`),
+    categoriesReversed: axisReversed(categoryScaling) || undefined,
     titleSourceDeleted: titleBroken || undefined,
     deletedSources: series.some((item) => item.broken)
       ? series.filter((item) => item.broken).map((item) => item.name)
