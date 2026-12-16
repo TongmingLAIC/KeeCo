@@ -114,9 +114,14 @@ export interface DisplayChart {
    * Their cached values are a historical snapshot only: the renderer skips
    * them and shows a data-source-deleted notice instead. */
   deletedSources?: string[] | undefined;
+  /** c:dispBlanksAs: how a blank cell (a cache gap) is plotted; 'gap' (the
+   *  default) breaks the line, 'span' connects across it, 'zero' plots at 0. */
+  blankMode?: 'gap' | 'span' | 'zero' | undefined;
   series: Array<{
     name: string;
     values: number[];
+    /** Indices whose cache value was a gap (a blank cell), not a real zero. */
+    blanks?: number[] | undefined;
     broken?: boolean | undefined;
     color: string;
     width?: number | undefined;
@@ -215,6 +220,14 @@ function varyColorsValue(host: XmlElement): boolean | undefined {
   const node = directChildren(host, NS.chart, 'varyColors')[0];
   if (!node) return undefined;
   return !['0', 'false'].includes(attr(node, 'val') ?? '1');
+}
+
+/** c:dispBlanksAs: 'gap' (default) breaks the line at a blank, 'span' connects
+ *  across it, 'zero' plots it at zero. */
+function blankModeValue(chartRoot: XmlElement): 'gap' | 'span' | 'zero' {
+  const node = elementsByNs(chartRoot, NS.chart, 'dispBlanksAs')[0];
+  const value = node ? attr(node, 'val') : undefined;
+  return value === 'span' || value === 'zero' ? value : 'gap';
 }
 
 /** c:valAx/c:numFmt@formatCode: the value-axis label format, when the author
@@ -436,15 +449,24 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
       const broken =
         brokenReference(elementsByNs(series, NS.chart, 'val')[0]) ||
         brokenReference(elementsByNs(series, NS.chart, 'cat')[0]);
-      const values = broken
+      // cacheValues pads a blank cell with an empty string; keep those indices
+      // so dispBlanksAs can decide whether the blank breaks, spans or zeros.
+      const rawValues = broken
         ? []
         : cacheValues(
             elementsByNs(series, NS.chart, 'numCache')[0] ??
               elementsByNs(series, NS.chart, 'val')[0],
             'v'
-          )
-            .map((item) => Number(item))
-            .map((item) => (Number.isFinite(item) ? item : 0));
+          );
+      const blanks: number[] = [];
+      const values = rawValues.map((item, at) => {
+        if (item === '') {
+          blanks.push(at);
+          return 0;
+        }
+        const value = Number(item);
+        return Number.isFinite(value) ? value : 0;
+      });
       const properties = directChildren(series, NS.chart, 'spPr')[0];
       const fill = properties && directChildren(properties, NS.drawing, 'solidFill')[0];
       const line = properties && directChildren(properties, NS.drawing, 'ln')[0];
@@ -474,6 +496,7 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
       return {
         name: name.trim() || `系列 ${index + 1}`,
         values,
+        ...(blanks.length ? { blanks } : {}),
         broken,
         color:
           colorValue(colorNode, resolveColor) ??
@@ -664,6 +687,7 @@ export function parseChart(
     kind,
     title,
     titleStyle,
+    blankMode: blankModeValue(chartRoot),
     pointColors,
     pointExplosion: Object.keys(pointExplosion).length ? pointExplosion : undefined,
     explosionPercent: seriesExplosion,

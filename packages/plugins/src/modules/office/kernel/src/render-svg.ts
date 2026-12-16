@@ -599,59 +599,84 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         areaBases[index] = top;
         return { x: x + slot * (categorySlot(index) + 0.5), y: valueY(top) };
       });
+      // c:dispBlanksAs decides how a blank cell draws: zero keeps it at 0, span
+      // connects the neighbours directly, gap breaks the line into separate
+      // segments. A stacked area always needs every category, so it keeps the
+      // zero treatment.
+      const blankSet = new Set(series.blanks ?? []);
+      const blankMode = chart.blankMode ?? 'gap';
+      const keepBlank = blankMode === 'zero' || (stacked && chart.kind === 'area');
+      const segments: Array<Array<{ x: number; y: number }>> = [];
+      if (keepBlank || blankSet.size === 0) {
+        segments.push(points);
+      } else if (blankMode === 'span') {
+        segments.push(points.filter((_, index) => !blankSet.has(index)));
+      } else {
+        let run: Array<{ x: number; y: number }> = [];
+        points.forEach((point, index) => {
+          if (blankSet.has(index)) {
+            if (run.length) segments.push(run);
+            run = [];
+          } else run.push(point);
+        });
+        if (run.length) segments.push(run);
+      }
       const stackBand =
         stacked && chart.kind === 'area' && previousAreaPoints.length === points.length;
-      const pointString = points
-        .map((point) => `${point.x.toFixed(2)},${point.y.toFixed(2)}`)
-        .join(' ');
-      // c:smooth turns the polyline into a Catmull-Rom curve through the same
-      // points; convert each span to a cubic Bézier (control points a third of
-      // the way to the neighbouring points) so the curve stays inside the plot.
-      const smoothPath =
-        chart.kind === 'line' && series.smooth
-          ? (() => {
-              if (points.length < 2) return '';
-              const at = (index: number) =>
-                points[Math.max(0, Math.min(points.length - 1, index))]!;
-              let d = `M${points[0]!.x.toFixed(2)},${points[0]!.y.toFixed(2)}`;
-              for (let index = 0; index < points.length - 1; index++) {
-                const p0 = at(index - 1),
-                  p1 = at(index),
-                  p2 = at(index + 1),
-                  p3 = at(index + 2);
-                const c1x = p1.x + (p2.x - p0.x) / 6,
-                  c1y = p1.y + (p2.y - p0.y) / 6;
-                const c2x = p2.x - (p3.x - p1.x) / 6,
-                  c2y = p2.y - (p3.y - p1.y) / 6;
-                d += `C${c1x.toFixed(2)},${c1y.toFixed(2)} ${c2x.toFixed(2)},${c2y.toFixed(2)} ${p2.x.toFixed(2)},${p2.y.toFixed(2)}`;
-              }
-              return d;
-            })()
-          : undefined;
-      if (chart.kind === 'area') {
-        // a:alpha on the series fill sets the opacity; 0.35 is the default.
-        const areaOpacity = (series.alpha ?? 0.35).toFixed(3);
-        const band = stackBand
-          ? `${pointString} ${previousAreaPoints
-              .slice()
-              .reverse()
-              .map((point) => `${point.x.toFixed(2)},${point.y.toFixed(2)}`)
-              .join(' ')}`
-          : `${(x + slot / 2).toFixed(2)},${zeroY.toFixed(2)} ${pointString} ${(x + w - slot / 2).toFixed(2)},${zeroY.toFixed(2)}`;
-        body += `<polygon points="${band}" fill="${series.color}" opacity="${areaOpacity}"/>`;
-      }
-      if (stacked && chart.kind === 'area') previousAreaPoints = points;
       const seriesWidth = ((series.width ?? 2.5) * 4) / 3;
       const seriesDash = series.dash ? ` stroke-dasharray="${series.dash}"` : '';
       const lineOpacity = series.alpha !== undefined ? ` opacity="${series.alpha.toFixed(3)}"` : '';
-      body += smoothPath
-        ? `<path d="${smoothPath}" fill="none" stroke="${series.color}" stroke-width="${seriesWidth.toFixed(2)}"${seriesDash}${lineOpacity} stroke-linejoin="round" stroke-linecap="round"/>`
-        : `<polyline points="${pointString}" fill="none" stroke="${series.color}" stroke-width="${seriesWidth.toFixed(2)}"${seriesDash}${lineOpacity} stroke-linejoin="round" stroke-linecap="round"/>`;
+      // c:smooth turns the polyline into a Catmull-Rom curve through the same
+      // points; convert each span to a cubic Bézier (control points a third of
+      // the way to the neighbouring points) so the curve stays inside the plot.
+      const smoothPath = (segment: Array<{ x: number; y: number }>) => {
+        if (!(chart.kind === 'line' && series.smooth) || segment.length < 2) return undefined;
+        const at = (index: number) => segment[Math.max(0, Math.min(segment.length - 1, index))]!;
+        let d = `M${segment[0]!.x.toFixed(2)},${segment[0]!.y.toFixed(2)}`;
+        for (let index = 0; index < segment.length - 1; index++) {
+          const p0 = at(index - 1),
+            p1 = at(index),
+            p2 = at(index + 1),
+            p3 = at(index + 2);
+          const c1x = p1.x + (p2.x - p0.x) / 6,
+            c1y = p1.y + (p2.y - p0.y) / 6;
+          const c2x = p2.x - (p3.x - p1.x) / 6,
+            c2y = p2.y - (p3.y - p1.y) / 6;
+          d += `C${c1x.toFixed(2)},${c1y.toFixed(2)} ${c2x.toFixed(2)},${c2y.toFixed(2)} ${p2.x.toFixed(2)},${p2.y.toFixed(2)}`;
+        }
+        return d;
+      };
+      segments.forEach((segment) => {
+        if (segment.length < 2) return;
+        const pointString = segment
+          .map((point) => `${point.x.toFixed(2)},${point.y.toFixed(2)}`)
+          .join(' ');
+        if (chart.kind === 'area') {
+          // a:alpha on the series fill sets the opacity; 0.35 is the default.
+          const areaOpacity = (series.alpha ?? 0.35).toFixed(3);
+          const band = stackBand
+            ? `${pointString} ${previousAreaPoints
+                .slice()
+                .reverse()
+                .map((point) => `${point.x.toFixed(2)},${point.y.toFixed(2)}`)
+                .join(' ')}`
+            : `${(x + slot / 2).toFixed(2)},${zeroY.toFixed(2)} ${pointString} ${(x + w - slot / 2).toFixed(2)},${zeroY.toFixed(2)}`;
+          body += `<polygon points="${band}" fill="${series.color}" opacity="${areaOpacity}"/>`;
+        }
+        const path = smoothPath(segment);
+        body += path
+          ? `<path d="${path}" fill="none" stroke="${series.color}" stroke-width="${seriesWidth.toFixed(2)}"${seriesDash}${lineOpacity} stroke-linejoin="round" stroke-linecap="round"/>`
+          : `<polyline points="${pointString}" fill="none" stroke="${series.color}" stroke-width="${seriesWidth.toFixed(2)}"${seriesDash}${lineOpacity} stroke-linejoin="round" stroke-linecap="round"/>`;
+      });
+      if (stacked && chart.kind === 'area') previousAreaPoints = points;
       if (chart.kind === 'line' && chart.showMarkers !== false) {
         // Default diameter 8px (the renderer's long-standing r=4 circle).
         const markerSize = chart.markerSizePt !== undefined ? (chart.markerSizePt * 4) / 3 : 8;
-        for (const point of points) {
-          body += markerShape(chart.markerSymbol, markerSize, point.x, point.y, series.color);
+        // A blank in gap/span mode has no point to mark.
+        for (const segment of segments) {
+          for (const point of segment) {
+            body += markerShape(chart.markerSymbol, markerSize, point.x, point.y, series.color);
+          }
         }
       }
     });
