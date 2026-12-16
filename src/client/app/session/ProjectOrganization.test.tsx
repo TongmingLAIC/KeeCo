@@ -346,7 +346,7 @@ it('resolves pinned sessions outside the recent page and retains pins after a re
   );
   await screen.findByText(/会话暂不可用/);
   expect(JSON.parse(localStorage.getItem('keeco.session.pins.personal:owner')!)).toEqual(['old']);
-  fireEvent.click(screen.getByText('管理无法读取的置顶会话'));
+  // The failed pin stays listed in place; its unpin control sits beside it.
   fireEvent.click(
     within(screen.getByRole('region', { name: '置顶会话' })).getByRole('button', {
       name: '取消置顶'

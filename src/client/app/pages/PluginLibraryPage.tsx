@@ -1410,6 +1410,11 @@ export function PluginLibraryPage({
     // An unlinked account authorizes in place; browsing the community still changes views.
     run: () => (canBrowseCommunity ? go(viewHref('community')) : setCommunityDrawer(true))
   };
+  const communityActionNode = (
+    <PrimaryActionButton onClick={communityAction.run}>
+      {copy(communityAction.label)}
+    </PrimaryActionButton>
+  );
   const sourceOptions = [
     { value: '', label: copy('全部') },
     ...presentOriginOptions(offeredSources)
@@ -1931,7 +1936,10 @@ export function PluginLibraryPage({
             ) : connection.isLoading ? (
               <CapabilityListSkeleton heading label={copy('正在读取目录')} />
             ) : (
-              <ContentState title={copy('请先在插件中心启用灵玑社区。')} />
+              <ContentState
+                title={copy('请先在插件中心启用灵玑社区。')}
+                actions={communityActionNode}
+              />
             )
           ) : (
             browsing &&

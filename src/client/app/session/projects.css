@@ -420,11 +420,6 @@
     pointer-events: auto;
   }
 }
-.sess-unavailable-pins ul {
-  margin: 0;
-  padding-inline-start: var(--keeco-space-4);
-  overflow-wrap: anywhere;
-}
 
 /* Tree children hang from a guide line under the disclosure chevron; the line
    plus the shared indent carries the project→session hierarchy. The wrapper is

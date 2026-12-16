@@ -495,7 +495,9 @@ export function CreatorCenterPage() {
               );
             })}
           </div>
-        ) : reading || failed ? null : (
+        ) : reading ? (
+          <ContentState busy title={copy('正在加载')} />
+        ) : failed ? null : (
           <ContentState
             // A kind with nothing yet is not a failed search: it says what is missing and how to start.
             title={copy(term ? '没有匹配的结果' : kind ? kindEmpty[kind] : '还没有作品')}

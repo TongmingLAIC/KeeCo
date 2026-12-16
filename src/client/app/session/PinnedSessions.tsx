@@ -6,9 +6,8 @@ import { SidebarLoading } from './SidebarLoading';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
-import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { ApiError } from '@keeco/shared/api';
 import { Pin } from 'lucide-react';
 import { getSessionDetail } from './sessionApi';
@@ -73,15 +72,22 @@ export function PinnedSessions({
 
   const visiblePins = pins.ids.filter((id) => !rows[id]?.session?.externalHistoryOnly);
   const failed = visiblePins.filter((id) => rows[id]?.failed);
-  const unavailable = failed.filter((id) => !rows[id]?.session);
-  const retry = async () => {
+  const retry = async (ids: string[]) => {
     const signal = batch.current?.signal;
     if (!signal || signal.aborted || reading) return;
     setReading(true);
     try {
-      await read(failed, signal);
+      await read(ids, signal);
     } finally {
       if (!signal.aborted) setReading(false);
+    }
+  };
+  const unpin = (id: string) => {
+    try {
+      pins.toggle(id);
+      setError('');
+    } catch (cause) {
+      setError((cause as Error).message);
     }
   };
 
@@ -94,7 +100,7 @@ export function PinnedSessions({
       {failed.length > 0 && (
         <LoadFailure
           title={interfaceCopy('置顶会话暂不可用')}
-          onRetry={retry}
+          onRetry={() => void retry(failed)}
           isFetching={reading}
         />
       )}
@@ -103,7 +109,35 @@ export function PinnedSessions({
       )}
       {visiblePins.map((id) => {
         const session = rows[id]?.session;
-        if (!session) return null;
+        if (!session)
+          // A pin whose read failed stays in place with a readable fallback;
+          // a bare id would leak and dropping the row would hide the pin.
+          return (
+            <Fragment key={id}>
+              <SidebarLink
+                draggable={false}
+                className="sess-history-entry"
+                to={`/session/${encodeURIComponent(id)}`}
+                onClick={onOpen}
+                aria-current={id === activeId ? 'page' : undefined}
+              >
+                <Pin size={14} />
+                <span>{interfaceCopy('会话 {{id}}', { id: id.slice(-8) })}</span>
+              </SidebarLink>
+              <div style={{ display: 'flex', gap: 'var(--keeco-space-2)' }}>
+                <ControlButton
+                  className="sess-text-button"
+                  disabled={reading}
+                  onClick={() => void retry([id])}
+                >
+                  {interfaceCopy('重试')}
+                </ControlButton>
+                <ControlButton className="sess-text-button" onClick={() => unpin(id)}>
+                  {interfaceCopy('取消置顶')}
+                </ControlButton>
+              </div>
+            </Fragment>
+          );
         return (
           <SessionProjectMenu key={id} session={session}>
             <BrowserActivityRow sessionId={id}>
@@ -128,31 +162,6 @@ export function PinnedSessions({
           </SessionProjectMenu>
         );
       })}
-      {unavailable.length > 0 && (
-        <Disclosure className="sess-unavailable-pins">
-          <Disclosure.Summary>{interfaceCopy('管理无法读取的置顶会话')}</Disclosure.Summary>
-          <ul>
-            {unavailable.map((id) => (
-              <li key={id}>
-                <span>{id}</span>{' '}
-                <ControlButton
-                  className="sess-text-button"
-                  onClick={() => {
-                    try {
-                      pins.toggle(id);
-                      setError('');
-                    } catch (cause) {
-                      setError((cause as Error).message);
-                    }
-                  }}
-                >
-                  {interfaceCopy('取消置顶')}
-                </ControlButton>
-              </li>
-            ))}
-          </ul>
-        </Disclosure>
-      )}
       {error ? (
         <StatusNotice as="p" tone="error" role="alert" className="sess-muted">
           {error}

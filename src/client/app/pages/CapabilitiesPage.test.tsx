@@ -3354,7 +3354,7 @@ it('opens the community source and keeps remote keywords separate from verified 
     return { import: false, catalog: true } as never;
   });
   mount('/market/plugins?view=community');
-  await screen.findByText('关联社区账号后，即可浏览社区市场。');
+  await screen.findByText('请先在插件中心启用灵玑社区。');
   expect(pluginApiGet).not.toHaveBeenCalledWith(
     '/api/v1/plugins/markets/community',
     expect.anything()
@@ -3820,7 +3820,7 @@ it('opens the three markets only while a verified community account is connected
   expect(screen.queryByRole('button', { name: '向社区投稿' })).toBeNull();
   linked = false;
   await act(() => client.invalidateQueries({ queryKey: ['linkee-community'] }));
-  await screen.findByText('关联社区账号后，即可浏览社区市场。');
+  await screen.findByText('请先在插件中心启用灵玑社区。');
   expect(screen.queryByText('此分类暂无可用内容')).toBeNull();
 });
 

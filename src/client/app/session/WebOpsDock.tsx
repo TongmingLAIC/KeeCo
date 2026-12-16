@@ -64,8 +64,17 @@ export default function WebOpsDock(props: SurfaceProps) {
     staleTime: 120_000
   });
   const catalog = useSessionPluginCatalog(authenticated);
-  if (!authenticated || directory.isPending || installations.isPending || catalog.isPending)
-    return null;
+  if (!authenticated) return null;
+  // The dock stays mounted while its sources read, so the composer row never
+  // loses its entry without explanation.
+  if (directory.isPending || installations.isPending || catalog.isPending)
+    return (
+      <div className="webops-dock" role="toolbar" aria-label={interfaceCopy('Web 操作')}>
+        <Button type="text" loading disabled>
+          {interfaceCopy('正在加载')}
+        </Button>
+      </div>
+    );
   const items = catalog.data?.items;
   const packages = directory.data
     ? pluginCatalog(directory.data.packages, directory.data.offers)

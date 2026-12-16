@@ -134,7 +134,9 @@ export function CommunityPluginDirectory({
           clear={clear}
         />
       ) : (
-        !connection.isError && <ContentState title={copy('关联社区账号后，即可浏览社区市场。')} />
+        // The CommunityAccount strip above already offers the account action
+        // for this state, so the empty state itself carries none.
+        !connection.isError && <ContentState title={copy('请先在插件中心启用灵玑社区。')} />
       )}
     </>
   );
