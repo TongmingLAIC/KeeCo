@@ -998,6 +998,15 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
             );
         });
       }
+      // c:lineChart/c:dropLines drops a vertical line from each point to the
+      // category axis (the zero line), one per plotted point.
+      if (chart.kind === 'line' && chart.dropLines) {
+        for (const segment of segments) {
+          for (const point of segment) {
+            body += `<line x1="${point.x.toFixed(2)}" y1="${point.y.toFixed(2)}" x2="${point.x.toFixed(2)}" y2="${zeroY.toFixed(2)}" stroke="${series.color}" stroke-width="1"/>`;
+          }
+        }
+      }
       if (chart.kind === 'line' && chart.showMarkers !== false && series.hideMarkers !== true) {
         // Each series keeps its own c:marker/c:symbol and c:size, falling back
         // to the chart-level style. Default diameter 8px (r=4 circle).
