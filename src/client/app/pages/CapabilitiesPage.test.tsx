@@ -4114,16 +4114,22 @@ it('opens the community source and keeps remote keywords separate from verified 
 
     fireEvent.click(within(drawer).getByRole('button', { name: '前往社区授权' }));
     const retry = await within(drawer).findByRole('button', { name: '重试授权' });
+    // An untrusted identity is reported in place; the reserved tab is cancelled, not reused.
     expect(
-      within(drawer).getByText('网页授权中，请前往网页操作。').closest('[role=status]')
-    ).not.toBeNull();
+      within(drawer)
+        .getAllByRole('status')
+        .map((s) => s.textContent)
+    ).toContain('社区尚未信任当前 KeeCo 身份，请先在社区完成实名核验。');
+    expect(within(drawer).queryByText('网页授权中，请前往网页操作。')).toBeNull();
     expect(within(drawer).queryByRole('alert')).toBeNull();
-    expect(popup.location.replace).toHaveBeenCalledWith(settingsUrl);
-    expect(popup.close).not.toHaveBeenCalled();
+    expect(popup.location.replace).not.toHaveBeenCalled();
+    expect(popup.close).toHaveBeenCalledOnce();
 
     fireEvent.click(retry);
     await waitFor(() => expect(popup.location.replace).toHaveBeenCalledWith(target));
-    expect(pluginApiCommand).toHaveBeenCalledWith('/api/v1/linkee-community/authorize', {});
+    expect(pluginApiCommand).toHaveBeenCalledWith('/api/v1/linkee-community/authorize', {
+      returnTo: window.location.origin
+    });
     const remote = await screen.findByRole('link', { name: /社区项目/ });
     expect(remote.getAttribute('href')).toContain(id(42));
     expect(within(remote).getByText('协作')).toBeTruthy();

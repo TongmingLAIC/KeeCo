@@ -281,6 +281,7 @@ it('automatically selects an available issuer, isolates pending requests and res
   });
   try {
     const ticket = await service.beginAuthorization(actor);
+    if (!('url' in ticket)) throw new Error('expected a pending authorization request');
     expect(new URL(ticket.url).origin).toBe(backupOps);
     expect(calls).toEqual([
       primaryOps + '/api/keeco/authorization',
