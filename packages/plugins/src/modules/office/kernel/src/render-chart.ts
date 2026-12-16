@@ -68,6 +68,8 @@ export interface DisplayChart {
   pointExplosion?: Record<number, number> | undefined;
   explosionPercent?: number | undefined;
   showLegend?: boolean;
+  /** Series indices hidden from the legend by c:legendEntry/c:delete. */
+  hiddenLegendSeries?: number[] | undefined;
   /** c:legendPos: where the legend band sits. The renderer lays out the top and
    *  bottom bands; left/right and the absent default keep the bottom band. */
   legendPosition?: ChartLegendPosition | undefined;
@@ -274,6 +276,21 @@ function valueAxisFormat(axis: XmlElement | undefined): string | undefined {
 function axisReversed(scaling: XmlElement | undefined): boolean {
   const node = scaling && directChildren(scaling, NS.chart, 'orientation')[0];
   return node ? attr(node, 'val') === 'maxMin' : false;
+}
+
+/** c:legend/c:legendEntry/c:delete val="1" hides that series from the legend;
+ *  returns the hidden series indices. */
+function hiddenLegendEntries(legend: XmlElement | undefined): number[] | undefined {
+  if (!legend) return undefined;
+  const hidden: number[] = [];
+  for (const entry of directChildren(legend, NS.chart, 'legendEntry')) {
+    const idxNode = directChildren(entry, NS.chart, 'idx')[0];
+    const index = idxNode ? Number(attr(idxNode, 'val')) : NaN;
+    if (!Number.isInteger(index) || index < 0) continue;
+    const del = directChildren(entry, NS.chart, 'delete')[0];
+    if (del && !['0', 'false'].includes(attr(del, 'val') ?? '1')) hidden.push(index);
+  }
+  return hidden.length ? hidden : undefined;
 }
 
 /** c:legend/c:legendPos: the legend band position; PowerPoint's default is
@@ -789,6 +806,7 @@ export function parseChart(
     explosionPercent: seriesExplosion,
     highlightCategory: emphasis ? categories[Number(attr(emphasis, 'val'))] : undefined,
     showLegend: elementsByNs(chartRoot, NS.chart, 'legend').length > 0,
+    hiddenLegendSeries: hiddenLegendEntries(legendNode),
     legendPosition: legendNode ? legendPositionValue(legendNode) : undefined,
     background: props && resolveColor?.(directChildren(props, NS.drawing, 'solidFill')[0]),
     ink: chartTextStyle?.color,

@@ -135,7 +135,8 @@ export function chartLayout(
   legendPosition: ChartLegendPosition = 'bottom',
   axisFormat?: string | undefined,
   categoryAxisTitle?: string | undefined,
-  valueAxisTitle?: string | undefined
+  valueAxisTitle?: string | undefined,
+  hiddenLegendSeries: number[] = []
 ) {
   const axisPt = text.axis?.fontSizePt ?? 10;
   const categoryPt = text.category?.fontSizePt ?? 10;
@@ -164,13 +165,10 @@ export function chartLayout(
       'operationUnsupported',
       `${kind} 图表当前只能绘制一个数据系列；请使用柱形、折线图或拆为多个图表。全部数据已保留，原文件未修改。`
     );
-  const legends = showLegend
-    ? wrap(
-        (circular ? categories : series.map((item) => item.name)).join(' · '),
-        width - 16,
-        legendPt
-      )
-    : [];
+  const legendNames = circular
+    ? categories
+    : series.filter((_item, index) => !hiddenLegendSeries.includes(index)).map((item) => item.name);
+  const legends = showLegend ? wrap(legendNames.join(' · '), width - 16, legendPt) : [];
   // Keep end labels inside the chart even when an extreme value touches a plot edge.
   const values = showValues ? series.flatMap((item) => item.values) : [];
   const labelSpace = (positive: boolean) =>
