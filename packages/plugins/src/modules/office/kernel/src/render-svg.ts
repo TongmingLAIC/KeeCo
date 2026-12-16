@@ -280,23 +280,28 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   geometry.legends.forEach((line, index) => {
     body += `<text x="${item.x + item.width / 2}" y="${item.y + item.height - geometry.legends.length * geometry.legendLineHeight + index * geometry.legendLineHeight}" text-anchor="middle" font-size="${geometry.legendPx.toFixed(2)}" font-family="${escape(legendFont)}"${chartTextWeight(chart.legendStyle)} fill="${legendColor}">${escape(line)}</text>`;
   });
-  geometry.labels.forEach((lines, index) =>
-    lines.forEach((line, lineIndex) => {
-      const horizontal = chart.kind === 'bar';
-      const labelX = horizontal ? item.x + 4 : x + ((index + 0.5) * w) / chart.categories.length;
-      const labelY = horizontal
-        ? y +
-          (index * h) / chart.categories.length +
-          geometry.categoryPx * 0.8 +
-          lineIndex * geometry.categoryLineHeight
-        : y +
-          h +
-          geometry.categoryBaseline +
-          lineIndex * geometry.categoryLineHeight +
-          (chart.kind === 'column' && anyValueLabels && min < 0 ? 14 : 0);
-      body += `<text x="${labelX.toFixed(2)}" y="${labelY.toFixed(2)}" text-anchor="${horizontal ? 'start' : 'middle'}" font-size="${geometry.categoryPx.toFixed(2)}" font-family="${escape(categoryFont)}"${chartTextWeight(chart.categoryLabelStyle)} fill="${categoryColor}">${escape(line)}</text>`;
-    })
-  );
+  // A deleted category axis drops both its line and its labels; tickLblPos=none
+  // keeps the line but hides the labels, matching PowerPoint.
+  const showCategoryAxis = chart.categoryAxisVisible !== false;
+  const showCategoryLabels = showCategoryAxis && chart.categoryAxisLabelsVisible !== false;
+  if (showCategoryLabels)
+    geometry.labels.forEach((lines, index) =>
+      lines.forEach((line, lineIndex) => {
+        const horizontal = chart.kind === 'bar';
+        const labelX = horizontal ? item.x + 4 : x + ((index + 0.5) * w) / chart.categories.length;
+        const labelY = horizontal
+          ? y +
+            (index * h) / chart.categories.length +
+            geometry.categoryPx * 0.8 +
+            lineIndex * geometry.categoryLineHeight
+          : y +
+            h +
+            geometry.categoryBaseline +
+            lineIndex * geometry.categoryLineHeight +
+            (chart.kind === 'column' && anyValueLabels && min < 0 ? 14 : 0);
+        body += `<text x="${labelX.toFixed(2)}" y="${labelY.toFixed(2)}" text-anchor="${horizontal ? 'start' : 'middle'}" font-size="${geometry.categoryPx.toFixed(2)}" font-family="${escape(categoryFont)}"${chartTextWeight(chart.categoryLabelStyle)} fill="${categoryColor}">${escape(line)}</text>`;
+      })
+    );
   if (axisScale) {
     const horizontal = chart.kind === 'bar';
     for (const tick of axisScale.ticks) {
@@ -318,12 +323,15 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         }
       }
     }
-    if (chart.valueAxis?.visible !== false) {
-      body +=
-        chart.kind === 'bar'
-          ? `<line x1="${x.toFixed(2)}" y1="${(y + h).toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${categoryAxisStroke}" stroke-width="${categoryAxisStrokeWidth.toFixed(2)}"/><line x1="${x.toFixed(2)}" y1="${y.toFixed(2)}" x2="${x.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"/>`
-          : `<line x1="${x.toFixed(2)}" y1="${y.toFixed(2)}" x2="${x.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"/><line x1="${x.toFixed(2)}" y1="${(y + h).toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${categoryAxisStroke}" stroke-width="${categoryAxisStrokeWidth.toFixed(2)}"/>`;
-    }
+    const leftLine = `<line x1="${x.toFixed(2)}" y1="${y.toFixed(2)}" x2="${x.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"/>`;
+    const bottomLine = `<line x1="${x.toFixed(2)}" y1="${(y + h).toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${categoryAxisStroke}" stroke-width="${categoryAxisStrokeWidth.toFixed(2)}"/>`;
+    // A column chart's value axis is the left line and its category axis the
+    // bottom one; a bar chart is the reverse. A deleted axis drops its line.
+    const valueAxisVisible = chart.valueAxis?.visible !== false;
+    const leftVisible = chart.kind === 'bar' ? showCategoryAxis : valueAxisVisible;
+    const bottomVisible = chart.kind === 'bar' ? valueAxisVisible : showCategoryAxis;
+    if (leftVisible) body += leftLine;
+    if (bottomVisible) body += bottomLine;
   }
   const valueLabel = (
     value: number,
