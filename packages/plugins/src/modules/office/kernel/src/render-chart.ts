@@ -121,6 +121,8 @@ export interface DisplayChart {
         max?: number | undefined;
         majorUnit?: number | undefined;
         visible: boolean;
+        /** False when c:valAx/c:tickLblPos is "none", hiding only its labels. */
+        labelsVisible?: boolean | undefined;
         showGridlines: boolean;
         /** c:majorTickMark: 'none' | 'out' | 'in' | 'cross'. */
         majorTickMark?: 'none' | 'out' | 'in' | 'cross' | undefined;
@@ -917,7 +919,8 @@ export function parseChart(
           min: numberValue(axisScaling && directChildren(axisScaling, NS.chart, 'min')[0]),
           max: numberValue(axisScaling && directChildren(axisScaling, NS.chart, 'max')[0]),
           majorUnit: numberValue(directChildren(valueAxisNode, NS.chart, 'majorUnit')[0]),
-          visible: !axisDeleted && tickLabelsVisible,
+          visible: !axisDeleted,
+          labelsVisible: !axisDeleted && tickLabelsVisible,
           showGridlines: !!majorGridlines,
           majorTickMark: tickMarkValue(valueAxisNode),
           reversed: axisReversed(axisScaling),
