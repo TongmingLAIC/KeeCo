@@ -99,6 +99,8 @@ export interface DisplayChart {
   categoryAxisVisible?: boolean | undefined;
   /** False when c:catAx/c:tickLblPos is "none", hiding only its labels. */
   categoryAxisLabelsVisible?: boolean | undefined;
+  /** c:catAx/c:tickLblSkip: label every nth category (2 = every other one). */
+  categoryLabelSkip?: number | undefined;
   /** c:catAx/c:majorTickMark: a stub at each category boundary. */
   categoryTickMark?: 'none' | 'out' | 'in' | 'cross' | undefined;
   roundedCorners?: boolean | undefined;
@@ -798,6 +800,14 @@ export function parseChart(
     ? !(categoryDelete && ['1', 'true'].includes(attr(categoryDelete, 'val') ?? ''))
     : true;
   const categoryAxisLabelsVisible = categoryTick ? attr(categoryTick, 'val') !== 'none' : true;
+  // c:catAx/c:tickLblSkip val="n" labels every nth category (n=1 labels all).
+  const categoryLabelSkipRaw = numberValue(
+    categoryAxisNode && directChildren(categoryAxisNode, NS.chart, 'tickLblSkip')[0]
+  );
+  const categoryLabelSkip =
+    categoryLabelSkipRaw !== undefined && categoryLabelSkipRaw >= 2
+      ? Math.floor(categoryLabelSkipRaw)
+      : undefined;
   // c:catAx/c:title and c:valAx/c:title are the axis captions.
   const axisTitle = (axis: XmlElement | undefined) => {
     const node = axis && directChildren(axis, NS.chart, 'title')[0];
@@ -889,6 +899,7 @@ export function parseChart(
     categoryAxisVisible,
     categoryAxisLabelsVisible,
     ...(categoryAxisNode ? { categoryTickMark: tickMarkValue(categoryAxisNode) } : {}),
+    ...(categoryLabelSkip !== undefined ? { categoryLabelSkip } : {}),
     roundedCorners,
     plotAreaFill: plotFill,
     plotAreaBorder: plotLine.color,

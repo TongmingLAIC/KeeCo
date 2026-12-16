@@ -405,7 +405,9 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   const showCategoryAxis = chart.categoryAxisVisible !== false;
   const showCategoryLabels = showCategoryAxis && chart.categoryAxisLabelsVisible !== false;
   if (showCategoryLabels)
-    geometry.labels.forEach((lines, index) =>
+    geometry.labels.forEach((lines, index) => {
+      // c:catAx/c:tickLblSkip labels every nth category; the others stay blank.
+      if (chart.categoryLabelSkip && index % chart.categoryLabelSkip !== 0) return;
       lines.forEach((line, lineIndex) => {
         const horizontal = chart.kind === 'bar';
         const slotIndex = categorySlot(index);
@@ -423,8 +425,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
             lineIndex * geometry.categoryLineHeight +
             (chart.kind === 'column' && anyValueLabels && min < 0 ? 14 : 0);
         body += `<text x="${labelX.toFixed(2)}" y="${labelY.toFixed(2)}" text-anchor="${horizontal ? 'start' : 'middle'}" font-size="${geometry.categoryPx.toFixed(2)}" font-family="${escape(categoryFont)}"${chartTextWeight(chart.categoryLabelStyle)} fill="${categoryColor}">${escape(line)}</text>`;
-      })
-    );
+      });
+    });
   if (axisScale) {
     const horizontal = chart.kind === 'bar';
     // Category-axis major gridlines run perpendicular to the category axis:
