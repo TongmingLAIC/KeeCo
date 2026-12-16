@@ -109,6 +109,10 @@ describe('composerAttachments', () => {
     expect(visibleComposerMessage('请总结附件', 1)).toBe('请总结附件');
   });
 
+  it('rolls a rounded 1024 KB attachment into megabytes', () => {
+    expect(formatAttachmentSize(1_048_064)).toBe('1.0 MB');
+  });
+
   it('does not restrict the native file picker by type or a 10 MB size cap', () => {
     expect(AGENT_COMPOSER_FILE_ACCEPT).toBe('');
     expect(AGENT_COMPOSER_MAX_ATTACHMENT_BYTES).toBeGreaterThan(10 * 1024 * 1024);
