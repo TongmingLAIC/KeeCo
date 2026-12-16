@@ -1254,6 +1254,11 @@
       "browser": "./src/modules/authoring/client/api/agentLifecycle.ts",
       "import": "./src/modules/authoring/client/api/agentLifecycle.ts"
     },
+    "./authoring/client/agentWorkflow/useResolvedAvatarUrl": {
+      "types": "./src/modules/authoring/client/agentWorkflow/useResolvedAvatarUrl.ts",
+      "browser": "./src/modules/authoring/client/agentWorkflow/useResolvedAvatarUrl.ts",
+      "import": "./src/modules/authoring/client/agentWorkflow/useResolvedAvatarUrl.ts"
+    },
     "./knowledge/client/api/knowledge": {
       "types": "./src/modules/knowledge/client/api/knowledge.ts",
       "browser": "./src/modules/knowledge/client/api/knowledge.ts",
@@ -2846,6 +2851,11 @@
       "types": "./src/modules/authoring/client/api/agentLifecycle.ts",
       "browser": "./src/modules/authoring/client/api/agentLifecycle.ts",
       "import": "./src/modules/authoring/client/api/agentLifecycle.ts"
+    },
+    "./builtin/authoring/client/agentWorkflow/useResolvedAvatarUrl": {
+      "types": "./src/modules/authoring/client/agentWorkflow/useResolvedAvatarUrl.ts",
+      "browser": "./src/modules/authoring/client/agentWorkflow/useResolvedAvatarUrl.ts",
+      "import": "./src/modules/authoring/client/agentWorkflow/useResolvedAvatarUrl.ts"
     },
     "./builtin/knowledge/client/api/knowledge": {
       "types": "./src/modules/knowledge/client/api/knowledge.ts",

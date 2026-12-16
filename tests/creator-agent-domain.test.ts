@@ -377,8 +377,14 @@ async function sessionModelHost() {
 it('pins explicit, current tool run and main run model selections in order', async () => {
   const f = await sessionModelHost();
   const toolActor = { ...f.actor, modelOrigin: f.modelOrigin };
+  // Display-name uniqueness: each creation in one tenant needs its own name.
   const create = (actor: CreatorActor, key: string, modelId?: string) =>
-    f.service.create(actor, 'agent-creator', { ...f.input, modelId }, key);
+    f.service.create(
+      actor,
+      'agent-creator',
+      { ...f.input, name: `${f.input.name} ${key}`, modelId },
+      key
+    );
   expect(await f.pinnedModel(await create(f.actor, 'main-run'))).toBe(f.main.id);
   expect(await f.pinnedModel(await create(toolActor, 'current-run'))).toBe(f.current.id);
   expect(await f.pinnedModel(await create(toolActor, 'override', f.accountDefault.id))).toBe(

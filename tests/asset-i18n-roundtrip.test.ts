@@ -247,13 +247,24 @@ it('preserves Hub tags and release notes and merges detail metadata without inve
 it('merges root i18n into an explicit spec without replacing its standard metadata', async () => {
   const store = new InMemoryAgentPlatformStore();
   const service = new AgentAuthoringService(store);
+  // Display-name uniqueness: the second agent reuses this draft spec, so the
+  // first agent must not own the spec's display name.
   const first = await service.createAgent({
     tenantId: 't',
     actor: 'u',
-    name: 'spec-name',
+    name: 'first-name',
     i18n: { defaultLocale: 'fr', translations: { fr: { name: 'Français' } } }
   });
   const original = await service.getDraft('t', first.agent.id);
+  // Display-name uniqueness: the second agent reuses this draft spec, so the
+  // first agent renames its own draft before the second creation reuses it.
+  await service.updateDraft({
+    tenantId: 't',
+    actor: 'u',
+    agentId: first.agent.id,
+    expectedVersion: original.version,
+    spec: { ...original.spec, metadata: { ...original.spec.metadata, name: 'renamed-first' } }
+  });
   const created = await service.createAgent({
     tenantId: 't',
     actor: 'u',
@@ -262,7 +273,7 @@ it('merges root i18n into an explicit spec without replacing its standard metada
     i18n
   });
   const draft = await service.getDraft('t', created.agent.id);
-  expect(draft.spec.metadata.name).toBe('spec-name');
+  expect(draft.spec.metadata.name).toBe('first-name');
   expect(draft.spec.metadata.i18n).toEqual({
     ...i18n,
     translations: { fr: { name: 'Français' }, ...i18n.translations }

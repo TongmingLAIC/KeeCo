@@ -52,6 +52,7 @@ const ERROR_STATUS: Record<string, number> = {
   agent_invalid: 400,
   agent_version_conflict: 409,
   agent_idempotency_conflict: 409,
+  agent_name_conflict: 409,
   agent_spec_not_valid: 422
 };
 
@@ -220,6 +221,43 @@ export function registerAgentPlatformRoutes(
       );
       const draft = await service.getDraft(who.tenantId, agent.id).catch(() => null);
       return reply.code(replayed ? 200 : 201).send(toAgentView(agent, draft));
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+
+  app.get('/api/v1/agents/deletion-preview', async (request, reply) => {
+    const who = await resolveActor(request);
+    try {
+      return await service.previewDeletion(who.tenantId, agentIdOf(request));
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+
+  app.delete('/api/v1/agents', async (request, reply) => {
+    const who = await resolveActor(request);
+    const query = request.query as Record<string, string | undefined>;
+    try {
+      const agentId = agentIdOf(request);
+      const preview = await service.previewDeletion(who.tenantId, agentId);
+      if (query['confirm'] !== 'true')
+        return fail(
+          reply,
+          request,
+          409,
+          'agent_deletion_confirmation_required',
+          `Deleting this agent removes ${preview.releases} release(s) and ${preview.installations} installation(s); resend with confirm=true`
+        );
+      const summary = await service.deleteAgent({
+        tenantId: who.tenantId,
+        agentId,
+        actor: who.userId,
+        reasonCode: 'agent_deleted'
+      });
+      return { deleted: true, agentId, ...summary };
     } catch (error) {
       if (sendError(error, request, reply)) return reply;
       throw error;

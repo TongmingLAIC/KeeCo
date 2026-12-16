@@ -141,7 +141,8 @@ function contract(make: () => Promise<AgentPlatformStore>) {
     const other = await h.author.createAgent({
       tenantId: actor.tenantId,
       name: 'Other',
-      spec,
+      // Display-name uniqueness: the second agent needs its own draft name.
+      spec: { ...spec, metadata: { ...spec.metadata, name: 'Other' } },
       actor: actor.userId
     });
     await expect(
