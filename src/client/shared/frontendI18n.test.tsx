@@ -184,7 +184,7 @@ it('updates static menus while keeping keys stable and never translates user fil
   expect(keys(officeSheetInsertItems('A1:C3'))).toEqual(before);
   expect(JSON.stringify(officeSheetFormulaItems())).toContain('Common functions');
   expect(JSON.stringify(officeSheetFormulaItems())).not.toContain('财务');
-  expect(workspaceTabLabel(tabs[0], tabs).label).toBe('New tab');
+  expect(workspaceTabLabel(tabs[0], tabs).label).toBe('Tools');
   expect(workspaceTabLabel(tabs[1], tabs).label).toBe('保存');
   expect(JSON.stringify(tabs)).toBe(original);
   expect(applicationCatalog.profile.name).not.toMatch(/\p{Script=Han}/u);

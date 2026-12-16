@@ -16,8 +16,8 @@
   gap: 2px 4px;
   align-items: center;
   padding: 6px 12px;
-  border-bottom: 1px solid var(--keeco-color-border, #e4e4e7);
-  background: var(--keeco-color-bg-container, #ffffff);
+  border-bottom: 1px solid var(--keeco-color-border);
+  background: var(--keeco-color-bg-container);
 }
 
 .materials-main-tab-sections a {
@@ -28,19 +28,19 @@
   border-radius: 8px;
   font-size: 13px;
   line-height: 20px;
-  color: var(--keeco-color-text-body, #3f3f46);
+  color: var(--keeco-color-text-body);
   text-decoration: none;
   white-space: nowrap;
 }
 
 .materials-main-tab-sections a:hover {
-  background: var(--keeco-color-fill-tertiary, #f4f4f5);
+  background: var(--keeco-color-fill-tertiary);
 }
 
 .materials-main-tab-sections a[aria-current='page'] {
   font-weight: 600;
-  color: var(--keeco-color-primary, #4f46e5);
-  background: color-mix(in srgb, var(--keeco-color-primary, #4f46e5) 10%, transparent);
+  color: var(--keeco-color-primary);
+  background: color-mix(in srgb, var(--keeco-color-primary) 10%, transparent);
 }
 
 .materials-main-tab-content {
