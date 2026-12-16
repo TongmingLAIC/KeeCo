@@ -2461,6 +2461,72 @@ describe('SessionTimeline', () => {
     expect(screen.getByText('停止前正文')).toBeTruthy();
     expect(screen.getByText('已停止。')).toBeTruthy();
   });
+  it('collapses the interrupted and stopped flags into one partial-content flag', () => {
+    render(
+      <SessionTimeline
+        state={stateWith([
+          item('message:r1:c1', 'agent_message', {
+            runId: 'r1',
+            callId: 'c1',
+            text: '停止前正文',
+            status: 'canceled',
+            interrupted: true,
+            externalActivity: { provider: 'codex', evidence: 'external-agent-reported' }
+          }),
+          item('run:r1', 'agent_message', {
+            runId: 'r1',
+            status: 'canceled',
+            lastEventType: 'run.settled'
+          })
+        ])}
+        draft={false}
+        onSurfaceApplied={vi.fn()}
+      />
+    );
+    expect(screen.getByText('已停止。')).toBeTruthy();
+    expect(screen.getAllByText('已停止，以上为部分内容。')).toHaveLength(1);
+    expect(screen.queryByText('回复中断，以上为部分内容。')).toBeNull();
+  });
+  it('keeps the stop flag on an external activity message with no content', () => {
+    render(
+      <SessionTimeline
+        state={stateWith([
+          item('message:r1:c1', 'agent_message', {
+            runId: 'r1',
+            callId: 'c1',
+            status: 'cancelled',
+            interrupted: true,
+            externalActivity: { provider: 'codex', evidence: 'external-agent-reported' }
+          }),
+          item('run:r1', 'agent_message', {
+            runId: 'r1',
+            status: 'cancelled',
+            lastEventType: 'run.settled'
+          })
+        ])}
+        draft={false}
+        onSurfaceApplied={vi.fn()}
+      />
+    );
+    expect(screen.getByText('已停止。')).toBeTruthy();
+    expect(screen.getAllByText('已停止，以上为部分内容。')).toHaveLength(1);
+  });
+  it('shows the round row stop notice for the cancelled spelling', () => {
+    render(
+      <SessionTimeline
+        state={stateWith([
+          item('run:r1', 'notice', {
+            runId: 'r1',
+            status: 'cancelled',
+            modelMessageProjection: true
+          })
+        ])}
+        draft={false}
+        onSurfaceApplied={vi.fn()}
+      />
+    );
+    expect(screen.getByText('已停止。')).toBeTruthy();
+  });
   it.each(['full', 'assistant'] as const)(
     'keeps completed work and files above one failure card, including steps under a failed parent (%s)',
     async (presentation) => {
