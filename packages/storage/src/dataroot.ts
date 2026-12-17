@@ -200,18 +200,6 @@ function existingLayoutEntry(path: string, directory = false) {
   }
 }
 
-function existingLayoutEntry(path: string, directory = false) {
-  try {
-    const info = lstatSync(path);
-    if (directory ? !info.isDirectory() : !info.isFile())
-      throw new Error(`Unexpected personal data entry: ${path}`);
-    return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
-    throw error;
-  }
-}
-
 export function resolvePersonalDataRoot(root: string): PersonalDataLayout {
   if (!root.trim()) throw new Error('Personal data root must be a non-empty path');
   const base = resolve(root);

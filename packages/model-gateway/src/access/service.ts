@@ -334,7 +334,6 @@ export class GatewayKeyService {
         tokenCiphertext: next.tokenCiphertext ?? null,
         hashScheme: CURRENT_HASH_SCHEME,
         tokenPreview: next.tokenPreview,
-        hashScheme: CURRENT_HASH_SCHEME,
         updatedAt: now
       });
       return { key: toGatewayKeyView(next), token };

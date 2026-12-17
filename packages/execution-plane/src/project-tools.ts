@@ -37,16 +37,6 @@ export function createProjectToolsAccess(
     sessionApplication?: SessionServiceOptions['application'];
   }
 ): ProjectToolsAccess {
-  const storage =
-    'materialForRead' in source
-      ? source
-      : (() => {
-          const materials = pgProjectMaterials(source);
-          return {
-            materialForRead: materials.forRead.bind(materials),
-            searchSessions: materials.searchSessions.bind(materials)
-          };
-        })();
   const access: ProjectToolsAccess = {
     async readMaterial(input) {
       input.signal?.throwIfAborted();

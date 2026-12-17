@@ -262,7 +262,6 @@ port.on(
           ends = false;
           savepoint = 'open';
         }
-        const violationsBefore = rebuilding ? foreignKeyViolations() : undefined;
         const results = [];
         let bytes = 0;
         for (const statement of request.statements) {

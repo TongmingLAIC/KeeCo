@@ -96,7 +96,7 @@ function requireMaterial(material: MasterKeyMaterial): MasterKeyMaterial {
  * the local assembly can block the capability instead of degrading it.
  */
 export class SecretsAccess {
-  private cache: { keyId: string; box: SecretsBox } | undefined;
+  private cache: { keyId: string; retiredKeyIdsKey: string; box: SecretsBox } | undefined;
   private generation = 0;
   private queued: Promise<SecretsBox> | undefined;
   private tail: Promise<void> = Promise.resolve();
@@ -132,7 +132,7 @@ export class SecretsAccess {
         // Anyone arriving after the vault read starts needs a new lock and key check.
         this.queued = undefined;
         let generation: number;
-        let ring: { keyId: string; box: SecretsBox };
+        let ring: { keyId: string; retiredKeyIdsKey: string; box: SecretsBox };
         do {
           generation = this.generation;
           ring = await this.readRing();
@@ -160,14 +160,9 @@ export class SecretsAccess {
       throw new SecretsError(code, `Host master key provider '${this.label}' is ${state}`);
     }
     const active = requireMaterial(await this.provider.current());
-    if (
-      this.cache?.keyId === active.keyId &&
-      this.cache.box.activeKeyId === keyIdOf(this.crypto, active.key)
-    )
-      return this.cache;
-    const retired: string[] = [];
+    const uniqueRetiredIds: string[] = [];
     if (this.provider.retiredKeyIds) {
-      const seenIds = new Set<string>([active.keyId]);
+      const seenIds = new Set([active.keyId]);
       for (const keyId of await this.provider.retiredKeyIds()) {
         if (seenIds.has(keyId)) continue;
         seenIds.add(keyId);
@@ -180,7 +175,7 @@ export class SecretsAccess {
       this.cache.keyId === active.keyId &&
       this.cache.retiredKeyIdsKey === retiredKeyIdsKey
     )
-      return this.cache.box;
+      return this.cache;
     const retired: string[] = [];
     for (const keyId of uniqueRetiredIds) {
       const material = await this.provider.historical(keyId);
@@ -204,7 +199,7 @@ export class SecretsAccess {
       if (error instanceof SecretsError) throw error;
       throw new SecretsError('secret_key_unavailable', String(error));
     }
-    return { keyId: active.keyId, box };
+    return { keyId: active.keyId, retiredKeyIdsKey, box };
   }
 
   async seal(plaintext: string, aad?: Uint8Array): Promise<string> {

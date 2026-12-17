@@ -157,12 +157,11 @@ export async function readModelUsageHistory(
       currency: text(row['currency'])?.trim() || null
     };
   });
-  const last = page.at(-1);
+  const last = rows.at(-1);
   return {
     providers,
     models,
     rows,
-    // The cursor keeps the stored microseconds; a Date would round them and skip tied rows.
     next:
       records.length > rows.length && last
         ? {

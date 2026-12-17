@@ -152,7 +152,7 @@ export function rankToolQuery(
   // the owner, but naming that operation takes precedence over prose mentioning
   // it; otherwise the byte budget can be spent entirely on preparatory tools.
   const competitiveNamed = named.filter(
-    (tool) => tool.score >= (ranked[0]?.score ?? 0) * RELEVANCE_FLOOR
+    (tool) => tool.score >= (ranked[0]?.score ?? 0) * capabilityRelevanceFloor
   );
   const namedIds = new Set(competitiveNamed.map((tool) => tool.id));
   const ordered =

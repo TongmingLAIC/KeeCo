@@ -25,10 +25,6 @@ export type OfficeHistoryEntry = Pick<SessionToolEvidence, 'tool' | 'arguments' 
   Partial<Pick<SessionToolEvidence, 'runId' | 'callId'>>;
 export type OfficeHistoryLedger = Pick<RunStore, 'getHistorySource' | 'readToolEvidence'>;
 
-export type OfficeHistoryEntry = Pick<SessionToolEvidence, 'tool' | 'arguments' | 'content'> &
-  Partial<Pick<SessionToolEvidence, 'runId' | 'callId'>>;
-export type OfficeHistoryLedger = Pick<RunStore, 'getHistorySource' | 'readToolEvidence'>;
-
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
