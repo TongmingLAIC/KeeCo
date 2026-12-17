@@ -96,7 +96,7 @@ function CapabilityPageContent({ embedded = false }: { embedded?: boolean }) {
     const workspace = bundledCatalogWorkspaces.find(({ path }) => path === location.pathname);
     if (workspace)
       return (
-        <CapabilitiesWorkspace>
+        <CapabilitiesWorkspace embedded={embedded}>
           <Suspense fallback={<ContentState layout="fill" busy title={copy('正在读取目录')} />}>
             <workspace.Page
               key={JSON.stringify([owner, user?.tenantId])}
