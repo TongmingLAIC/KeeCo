@@ -134,6 +134,7 @@ describe('selected session command toolbar', () => {
 
     fireEvent.change(input, { target: { value: '保留草稿' } });
     fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    fireEvent.click(screen.getByRole('button', { name: /^指令/ }));
     fireEvent.click(screen.getByRole('option', { name: /^计划/ }));
     expect(screen.queryByRole('button', { name: '移除指令 目标' })).toBeNull();
     const plan = screen.getByRole('button', { name: '移除指令 计划' });
