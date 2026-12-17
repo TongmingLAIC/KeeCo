@@ -1053,7 +1053,11 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         (inner
           ? `L${(sliceX + inner * Math.cos(next)).toFixed(2)},${(sliceY + inner * Math.sin(next)).toFixed(2)}A${inner},${inner} 0 ${large} 0 ${(sliceX + inner * Math.cos(angle)).toFixed(2)},${(sliceY + inner * Math.sin(angle)).toFixed(2)}Z`
           : `L${sliceX},${sliceY}Z`);
-      body += `<path d="${path}" fill="${color}"${border}/>`;
+      // c:dPt/c:spPr/a:ln overrides this slice's border colour.
+      const sliceBorder = chart.pointBorders?.[index]
+        ? ` stroke="${chart.pointBorders[index]}" stroke-width="${(((chart.borderWidth ?? 0.75) * 4) / 3).toFixed(2)}" stroke-linejoin="round"`
+        : border;
+      body += `<path d="${path}" fill="${color}"${sliceBorder}/>`;
       const point = chart.pointLabels?.[index];
       const showValues = point ? point.showValues === true : chart.showValues === true;
       const showPercent = point ? point.showPercent === true : chart.showPercent === true;
