@@ -291,8 +291,15 @@ export interface DisplayChart {
           value?: number | undefined;
         }
       | undefined;
-    /** c:trendline/c:trendlineType val="linear": draw a least-squares fit line. */
-    trendline?: boolean | undefined;
+    /** c:trendline: the fit line's type, plus c:order (polynomial) or c:period
+     *  (moving average). */
+    trendline?:
+      | {
+          type: 'linear' | 'exp' | 'log' | 'poly' | 'power' | 'movingAvg';
+          order?: number | undefined;
+          period?: number | undefined;
+        }
+      | undefined;
   }>;
 }
 
@@ -895,11 +902,33 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
           ? errBarsType
           : undefined;
       const errorBar = errorBarType ? { type: errorBarType, value: errorBarValue } : undefined;
-      // c:trendline/c:trendlineType val="linear": a least-squares fit line.
+      // c:trendline/c:trendlineType picks the fit: linear, exp, log, poly,
+      // power or movingAvg. c:order is the polynomial degree, c:period the
+      // moving-average window.
       const trendlineNode = directChildren(series, NS.chart, 'trendline')[0];
       const trendlineTypeNode =
         trendlineNode && directChildren(trendlineNode, NS.chart, 'trendlineType')[0];
-      const trendline = !!trendlineTypeNode && attr(trendlineTypeNode, 'val') === 'linear';
+      const trendlineType = trendlineTypeNode ? attr(trendlineTypeNode, 'val') : undefined;
+      const trendlineKind: 'linear' | 'exp' | 'log' | 'poly' | 'power' | 'movingAvg' | undefined =
+        trendlineType === 'linear' ||
+        trendlineType === 'exp' ||
+        trendlineType === 'log' ||
+        trendlineType === 'poly' ||
+        trendlineType === 'power' ||
+        trendlineType === 'movingAvg'
+          ? trendlineType
+          : undefined;
+      const trendline = trendlineKind
+        ? {
+            type: trendlineKind,
+            order: numberValue(
+              trendlineNode && directChildren(trendlineNode, NS.chart, 'order')[0]
+            ),
+            period: numberValue(
+              trendlineNode && directChildren(trendlineNode, NS.chart, 'period')[0]
+            )
+          }
+        : undefined;
       // c:dPt on this series colours individual points (keyed by idx). Reading
       // only the first series' dPt dropped later series' point overrides.
       const seriesPointColors: Record<number, string> = {};
@@ -937,7 +966,7 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
         ...(seriesMarkerHidden ? { hideMarkers: true } : {}),
         ...(alpha !== undefined ? { alpha } : {}),
         ...(errorBar !== undefined ? { errorBar } : {}),
-        ...(trendline ? { trendline: true } : {}),
+        ...(trendline ? { trendline } : {}),
         ...(smooth !== undefined ? { smooth } : {})
       };
     })

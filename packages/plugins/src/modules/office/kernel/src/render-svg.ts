@@ -169,29 +169,131 @@ function markerShape(
   }
 }
 
-/** Least-squares fit line through the plotted points, returning the two ends of
- *  the fitted segment. Skips blanks. Undefined with fewer than two points. */
-function leastSquares(
-  points: Array<{ x: number; y: number }>,
-  blanks: Set<number>
-): Array<{ x: number; y: number }> | undefined {
-  const usable = points.filter((_point, index) => !blanks.has(index));
-  if (usable.length < 2) return undefined;
-  const n = usable.length;
-  const sumX = usable.reduce((sum, point) => sum + point.x, 0);
-  const sumY = usable.reduce((sum, point) => sum + point.y, 0);
-  const sumXY = usable.reduce((sum, point) => sum + point.x * point.y, 0);
-  const sumXX = usable.reduce((sum, point) => sum + point.x * point.x, 0);
+/** Solve an n×n linear system with Gaussian elimination; undefined when the
+ *  matrix is singular. */
+function solveLinear(matrix: number[][], rhs: number[]): number[] | undefined {
+  const n = rhs.length;
+  const a = matrix.map((row, i) => [...row, rhs[i]!]);
+  for (let col = 0; col < n; col++) {
+    let pivot = col;
+    for (let row = col + 1; row < n; row++) {
+      if (Math.abs(a[row]![col]!) > Math.abs(a[pivot]![col]!)) pivot = row;
+    }
+    if (Math.abs(a[pivot]![col]!) < 1e-12) return undefined;
+    [a[col], a[pivot]] = [a[pivot]!, a[col]!];
+    const lead = a[col]![col]!;
+    for (let k = col; k <= n; k++) a[col]![k] = a[col]![k]! / lead;
+    for (let row = 0; row < n; row++) {
+      if (row === col) continue;
+      const factor = a[row]![col]!;
+      if (factor === 0) continue;
+      for (let k = col; k <= n; k++) a[row]![k] = a[row]![k]! - factor * a[col]![k]!;
+    }
+  }
+  return a.map((row) => row[n]!);
+}
+
+/** Least-squares polynomial fit of degree `order` through (x, y) samples. */
+function polyFit(samples: Array<{ x: number; y: number }>, order: number): number[] | undefined {
+  const size = order + 1;
+  if (samples.length < size) return undefined;
+  const matrix = Array.from({ length: size }, () => new Array<number>(size).fill(0));
+  const rhs = new Array<number>(size).fill(0);
+  for (const { x, y } of samples) {
+    const powers = Array.from({ length: 2 * order + 1 }, (_, k) => x ** k);
+    for (let row = 0; row < size; row++) {
+      for (let col = 0; col < size; col++) matrix[row]![col]! += powers[row + col]!;
+      rhs[row]! += y * powers[row]!;
+    }
+  }
+  return solveLinear(matrix, rhs);
+}
+
+/** c:trendline fit over the plotted points, returning one fitted value per
+ *  category index (skipping blanks). The type picks the model; linear and
+ *  movingAvg fit in pixel space, the multiplicative models (exp/log/power) fit
+ *  in value space so the curve reads on the value axis. Undefined when the fit
+ *  is impossible (too few points, non-positive values). */
+function trendlineFit(
+  type: 'linear' | 'exp' | 'log' | 'poly' | 'power' | 'movingAvg',
+  order: number | undefined,
+  period: number | undefined,
+  samples: Array<{ index: number; value: number }>
+): Array<{ index: number; value: number }> | undefined {
+  const n = samples.length;
+  if (type === 'movingAvg') {
+    const window = Math.max(2, Math.floor(period ?? 2));
+    if (n < window) return undefined;
+    const out: Array<{ index: number; value: number }> = [];
+    for (let at = window - 1; at < n; at++) {
+      const slice = samples.slice(at - window + 1, at + 1);
+      const mean = slice.reduce((sum, s) => sum + s.value, 0) / window;
+      out.push({ index: samples[at]!.index, value: mean });
+    }
+    return out;
+  }
+  const xs = samples.map((s) => s.index);
+  const ys = samples.map((s) => s.value);
+  const at = (index: number) => {
+    // Evaluate the fitted model back at a category index.
+    switch (type) {
+      case 'exp': {
+        const fit = linearFit(
+          xs,
+          ys.map((y) => Math.log(y))
+        );
+        return fit ? Math.exp(fit.slope * index + fit.intercept) : NaN;
+      }
+      case 'log': {
+        const fit = linearFit(
+          xs.map((x) => Math.log(x + 1)),
+          ys
+        );
+        return fit ? fit.slope * Math.log(index + 1) + fit.intercept : NaN;
+      }
+      case 'power': {
+        const fit = linearFit(
+          xs.map((x) => Math.log(x + 1)),
+          ys.map((y) => Math.log(y))
+        );
+        return fit ? Math.exp(fit.intercept) * (index + 1) ** fit.slope : NaN;
+      }
+      case 'poly': {
+        const coeffs = polyFit(
+          xs.map((x, i) => ({ x, y: ys[i]! })),
+          Math.max(2, Math.floor(order ?? 2))
+        );
+        if (!coeffs) return NaN;
+        return coeffs.reduce((sum, c, power) => sum + c * index ** power, 0);
+      }
+      default: {
+        const fit = linearFit(xs, ys);
+        return fit ? fit.slope * index + fit.intercept : NaN;
+      }
+    }
+  };
+  if (type === 'exp' || type === 'power') {
+    // The log-space fit needs strictly positive values.
+    if (ys.some((y) => y <= 0)) return undefined;
+  }
+  if (type === 'log' && xs.some((x) => x + 1 <= 0)) return undefined;
+  const out = samples.map((s) => ({ index: s.index, value: at(s.index) }));
+  if (out.some((point) => !Number.isFinite(point.value))) return undefined;
+  return out;
+}
+
+/** Ordinary least-squares line y = slope·x + intercept. */
+function linearFit(xs: number[], ys: number[]): { slope: number; intercept: number } | undefined {
+  const n = xs.length;
+  if (n < 2) return undefined;
+  const sumX = xs.reduce((a, b) => a + b, 0);
+  const sumY = ys.reduce((a, b) => a + b, 0);
+  const sumXY = xs.reduce((a, x, i) => a + x * ys[i]!, 0);
+  const sumXX = xs.reduce((a, x) => a + x * x, 0);
   const denom = n * sumXX - sumX * sumX;
   if (denom === 0) return undefined;
   const slope = (n * sumXY - sumX * sumY) / denom;
-  const intercept = (sumY - slope * sumX) / n;
-  const first = usable[0]!;
-  const last = usable[n - 1]!;
-  return [
-    { x: first.x, y: slope * first.x + intercept },
-    { x: last.x, y: slope * last.x + intercept }
-  ];
+  return { slope, intercept: (sumY - slope * sumX) / n };
 }
 
 /** c:invertIfNegative draws a negative bar in its inverted fill; invert the
@@ -1239,11 +1341,21 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           body += `<line x1="${(point.x - capWidth).toFixed(2)}" y1="${bottom.toFixed(2)}" x2="${(point.x + capWidth).toFixed(2)}" y2="${bottom.toFixed(2)}" stroke="${series.color}" stroke-width="1"/>`;
         });
       }
-      // c:trendline linear: a least-squares fit line through the series points.
+      // c:trendline: a dashed fit line through the series points. The type picks
+      // the model; a poly fit curves through every category, the others draw a
+      // straight (or moving-average) segment.
       if (series.trendline) {
-        const fit = leastSquares(points, blankSet);
-        if (fit) {
-          body += `<polyline points="${fit.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ')}" fill="none" stroke="${series.color}" stroke-width="2" stroke-dasharray="6 3"/>`;
+        const { type, order, period } = series.trendline;
+        const samples = series.values
+          .map((value, index) => ({ index, value }))
+          .filter((sample) => !blankSet.has(sample.index) && Number.isFinite(sample.value));
+        const fitted = trendlineFit(type, order, period, samples);
+        if (fitted) {
+          const fittedPoints = fitted.map((point) => ({
+            x: x + slot * (categorySlot(point.index) + 0.5),
+            y: valueY(point.value)
+          }));
+          body += `<polyline points="${fittedPoints.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ')}" fill="none" stroke="${series.color}" stroke-width="2" stroke-dasharray="6 3"/>`;
         }
       }
     });
