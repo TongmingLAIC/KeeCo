@@ -793,7 +793,11 @@ function parseDataLabels(
   return { ...global, separator, format, position, style, leaderLines, fill, rotation, points };
 }
 
-function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['series'] {
+function seriesOf(
+  plot: XmlElement,
+  kind: ChartKind,
+  resolveColor?: ResolveColor
+): DisplayChart['series'] {
   return elementsByNs(plot, NS.chart, 'ser')
     .map((series, index) => {
       const tx = elementsByNs(series, NS.chart, 'tx')[0];
@@ -852,7 +856,10 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
         !!marker &&
         (['0', 'false'].includes(attr(marker, 'val') ?? '') ||
           (seriesMarkerSymbolName !== undefined && seriesMarkerSymbolName === 'none'));
-      const colorNode = fill ?? lineFill ?? markerFill;
+      // A line series draws its stroke from a:ln; the spPr solidFill is the
+      // unused area fill. Other kinds fill from spPr and outline from a:ln.
+      const lineKind = kind === 'line';
+      const colorNode = (lineKind ? lineFill : fill) ?? lineFill ?? fill ?? markerFill;
       const color =
         colorNode && attr(elementsByNs(colorNode, NS.drawing, 'srgbClr')[0] ?? colorNode, 'val');
       const width = line && attr(line, 'w');
@@ -1027,7 +1034,7 @@ export function parseChart(
     const dir = attr(directChildren(host, NS.chart, 'barDir')[0] ?? host, 'val');
     if (dir === 'col') kind = 'column';
   }
-  const series = seriesOf(host, resolveColor);
+  const series = seriesOf(host, kind, resolveColor);
   if (!series.length) return undefined;
   const firstSeries = elementsByNs(host, NS.chart, 'ser')[0];
   const categoryHost = firstSeries && elementsByNs(firstSeries, NS.chart, 'cat')[0];
