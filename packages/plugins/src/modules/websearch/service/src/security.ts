@@ -211,12 +211,39 @@ function stripHTML(body: string): string {
         cursor = end + 1;
         continue;
       }
-      const closing = lower.indexOf(`</${tag[1]!.toLowerCase()}`, end + 1);
-      if (closing < 0) break;
+      const needle = `</${tag[1]!.toLowerCase()}`;
+      const foldedFrom = lower.length === body.length ? end + 1 : foldedOffset(body, end + 1);
+      const foldedClosing = lower.indexOf(needle, foldedFrom);
+      if (foldedClosing < 0) break;
+      const closing =
+        lower.length === body.length ? foldedClosing : originalIndex(body, foldedClosing);
       const closingEnd = body.indexOf('>', closing);
       if (closingEnd < 0) break;
       cursor = closingEnd + 1;
     } else cursor = end + 1;
   }
   return (main.join('').trim() ? main : output).join('');
+}
+
+function foldedOffset(text: string, original: number): number {
+  let foldedAt = 0;
+  for (let index = 0; index < original && index < text.length;) {
+    const size = text.codePointAt(index)! > 0xffff ? 2 : 1;
+    if (index + size > original) break;
+    foldedAt += text.slice(index, index + size).toLowerCase().length;
+    index += size;
+  }
+  return foldedAt;
+}
+
+function originalIndex(text: string, foldedIndex: number): number {
+  let foldedAt = 0;
+  for (let index = 0; index < text.length;) {
+    const size = text.codePointAt(index)! > 0xffff ? 2 : 1;
+    const lower = text.slice(index, index + size).toLowerCase();
+    if (foldedIndex < foldedAt + lower.length) return index;
+    foldedAt += lower.length;
+    index += size;
+  }
+  return text.length;
 }
