@@ -87,6 +87,8 @@ export interface DisplayChart {
   dataLabelFill?: string | undefined;
   /** c:dLbls/c:spPr/a:ln: the data-label box outline colour. */
   dataLabelBorder?: string | undefined;
+  /** c:dLbls/c:spPr/a:ln@w: the data-label box outline width in points. */
+  dataLabelBorderWidth?: number | undefined;
   /** c:dLbls/c:txPr/a:bodyPr@rot: data-label text rotation in degrees. */
   dataLabelRotation?: number | undefined;
   showMarkers?: boolean | undefined;
@@ -729,6 +731,7 @@ function parseDataLabels(
   legendKey: boolean;
   fill: string | undefined;
   border: string | undefined;
+  borderWidth: number | undefined;
   rotation: number | undefined;
   points: Record<number, ChartPointLabel>;
 } {
@@ -750,6 +753,7 @@ function parseDataLabels(
   let leaderLines: boolean | undefined;
   let fill: string | undefined;
   let border: string | undefined;
+  let borderWidth: number | undefined;
   let rotation: number | undefined;
   const points: Record<number, ChartPointLabel> = {};
   for (const block of blocks) {
@@ -783,10 +787,14 @@ function parseDataLabels(
     style = blockStyle;
     leaderLines = blockLeaderLines;
     const blockSpPr = directChildren(block, NS.chart, 'spPr')[0];
-    const blockFill = blockSpPr && elementsByNs(blockSpPr, NS.drawing, 'solidFill')[0];
+    // Read the fill from spPr's own solidFill, not the a:ln outline's inner
+    // solidFill (which is the border colour).
+    const blockFill = blockSpPr && directChildren(blockSpPr, NS.drawing, 'solidFill')[0];
     fill = colorValue(blockFill, resolveColor) ?? fill;
-    // c:dLbls/c:spPr/a:ln outlines the label boxes.
-    border = lineStyle(blockSpPr, resolveColor).color ?? border;
+    // c:dLbls/c:spPr/a:ln outlines the label boxes; its w is the stroke width.
+    const blockLine = lineStyle(blockSpPr, resolveColor);
+    border = blockLine.color ?? border;
+    borderWidth = blockLine.width ?? borderWidth;
     // c:txPr/a:bodyPr@rot rotates the data-label text (1/60000 degree).
     const blockTxPr = directChildren(block, NS.chart, 'txPr')[0];
     const blockBodyPr = blockTxPr && elementsByNs(blockTxPr, NS.drawing, 'bodyPr')[0];
@@ -870,6 +878,7 @@ function parseDataLabels(
     leaderLines,
     fill,
     border,
+    borderWidth,
     rotation,
     points
   };
@@ -1560,6 +1569,7 @@ export function parseChart(
     showLegendKey: dataLabels.legendKey,
     dataLabelFill: dataLabels.fill,
     dataLabelBorder: dataLabels.border,
+    dataLabelBorderWidth: dataLabels.borderWidth,
     dataLabelRotation: dataLabels.rotation,
     showMarkers: kind === 'line' ? markerEnabled && markerSymbolEnabled : undefined,
     serLines:
