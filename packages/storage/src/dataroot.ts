@@ -149,9 +149,9 @@ export function classifyPersonalDiskCapacity(
   if (!Number.isSafeInteger(freeBytes) || freeBytes < 0)
     throw new TypeError('freeBytes must be a non-negative safe integer');
   const minFreeBytes = computePersonalDiskMinFreeBytes(dataDirBytes, limits);
-  const criticalBelowBytes = Math.max(
-    PERSONAL_DISK_POLICY_CRITICAL_FLOOR_BYTES,
-    Math.floor(minFreeBytes / 4)
+  const criticalBelowBytes = Math.min(
+    minFreeBytes,
+    Math.max(PERSONAL_DISK_POLICY_CRITICAL_FLOOR_BYTES, Math.floor(minFreeBytes / 4))
   );
   const tier: PersonalDiskTier =
     freeBytes < criticalBelowBytes ? 'critical' : freeBytes < minFreeBytes ? 'warn' : 'ok';
