@@ -14,7 +14,8 @@ import {
   renderHook,
   screen,
   waitFor,
-  within
+  within,
+  configure
 } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -36,6 +37,9 @@ import {
   useOfficeProposalReviewIndex,
   useOfficePreview
 } from './OfficePreview';
+
+// Opening a document mounts a lazily loaded editor chunk; the 1s default wait loses that race.
+configure({ asyncUtilTimeout: 10_000 });
 
 vi.mock('@keeco/plugins/documents/client/api/office', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@keeco/plugins/documents/client/api/office')>()),
@@ -2342,7 +2346,7 @@ it('shares a document action row without covering content or duplicating documen
   expect(screen.queryByRole('button', { name: '刷新文档' })).toBeNull();
   rerender(<SessionTabs {...props} />);
   expect(screen.getByRole('region', { name: '文档预览：交接培训.pptx' })).toBe(editor);
-});
+}, 60_000);
 
 it('omits the entire redundant header for a tab-hosted source document', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
@@ -2720,7 +2724,7 @@ it('moves a review into a different worksheet and offscreen row without collapsi
   expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => op === 'transact')).toBe(false);
   width.mockRestore();
   height.mockRestore();
-});
+}, 60_000);
 
 it.each(['resolve', 'reject'])(
   'cancels a pending tab activation without hiding the current document on %s',

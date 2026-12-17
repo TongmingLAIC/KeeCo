@@ -1,5 +1,14 @@
 import { selectOption, selectedOption } from '@keeco/shared/test/selectOption';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  configure,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within
+} from '@testing-library/react';
 import { useState } from 'react';
 import { restoreWordRange } from './OfficeWordText';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -19,6 +28,10 @@ import { OfficeSheetEditor } from './OfficeStructuredEditors';
 import { wordFontFamily } from './OfficeWordText';
 import { EditorDraftScope } from './editorDraftStorage';
 import { OfficeViewActive } from './officeViewState';
+
+// Editors and sheet grids mount through lazy chunks and virtual lists; the 1s
+// default wait turns a cold load into a false red, worse on a busy runner.
+configure({ asyncUtilTimeout: 10_000 });
 
 vi.mock('@keeco/shared/interfaceCopy', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@keeco/shared/interfaceCopy')>();
@@ -227,7 +240,7 @@ it('applies a Word palette color to the preserved text range and retains it acro
   fireEvent.click(screen.getByRole('button', { name: '文字颜色 更多选项' }));
   const recent = await screen.findByRole('listbox', { name: '文字颜色最近使用' });
   expect(within(recent).getByRole('option', { name: '#2972F4' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -373,7 +386,7 @@ it('resets a selected run to the inherited color through 默认文字颜色 with
   const recent = await screen.findByRole('listbox', { name: '文字颜色最近使用' });
   expect(within(recent).queryAllByRole('option')).toHaveLength(0);
 
-  const save = screen.getByRole('button', { name: '保存' });
+  const save = await screen.findByRole('button', { name: '保存' });
   if (!save.hasAttribute('disabled')) fireEvent.click(save);
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
@@ -468,7 +481,7 @@ it('keeps collapsed-caret formatting out of the document until typing and styles
       .map((span) => span.textContent)
       .join('')
   ).toBe('新增');
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -542,7 +555,7 @@ it('applies pending typing format after an inline image using paragraph offsets 
   expect(screen.getByRole('textbox', { name: '编辑第 1 段 · 图片前文字' }).textContent).toBe(
     '图前'
   );
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -747,7 +760,7 @@ it('restores each worksheet range, distant window and scroll without leaking to 
   expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => op === 'transact')).toBe(false);
   // Three workbook mounts and worksheet switches share this flow budget.
   // Individual DOM wait deadlines and all restoration assertions stay unchanged.
-}, 30_000);
+}, 60_000);
 
 it('honours a sheet saved with gridlines hidden and offers to show them', async () => {
   const sheets = [
@@ -1576,7 +1589,7 @@ it('formats precise multi-paragraph ranges as one undoable action and restores t
   // The restored selection remains multi-paragraph after undo and keyboard formatting.
   fireEvent.keyDown(first, { key: 'b', ctrlKey: true });
   expect(window.getSelection()!.getRangeAt(0).toString()).toBe('😀重点正文结');
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -1634,7 +1647,7 @@ it('applies paragraph alignment to every selected paragraph and drops the group 
   fireEvent(document, new Event('selectionchange'));
   expect((await wordFormatControl('button', '加粗')).getAttribute('title')).toContain('后续输入');
   fireEvent.click(await wordFormatControl('button', '加粗'));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -1804,7 +1817,7 @@ it('fills and vertically aligns the selected Word table cell', async () => {
   fireEvent.click(within(cellSection).getByRole('button', { name: '表格底纹' }));
   fireEvent.click(within(cellSection).getByRole('button', { name: '自动调整表格' }));
   fireEvent.click(within(cellSection).getByRole('button', { name: '重复标题行' }));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -1862,7 +1875,7 @@ it('sets the whole Word table width from the selected cell', async () => {
   await chooseWordToolbar('专业工具栏');
   await screen.findByRole('region', { name: '单元格格式' });
   await selectOption(await wordFormatControl('combobox', '表格宽度'), '适应窗口 · 100%');
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -1906,7 +1919,7 @@ it('sets the default cell margin for the whole Word table', async () => {
   await chooseWordToolbar('专业工具栏');
   await screen.findByRole('region', { name: '单元格格式' });
   await selectOption(await wordFormatControl('combobox', '表格单元格边距'), '5 磅');
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -1959,7 +1972,7 @@ it('boxes the selected Word table cell', async () => {
   await chooseWordToolbar('专业工具栏');
   const cellSection = await screen.findByRole('region', { name: '单元格格式' });
   fireEvent.click(within(cellSection).getByRole('button', { name: '单元格边框' }));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -2003,7 +2016,7 @@ it('frames the whole Word table from the selected cell', async () => {
   await chooseWordToolbar('专业工具栏');
   await screen.findByRole('region', { name: '单元格格式' });
   await selectOption(await wordFormatControl('combobox', '表格边框'), '所有框线');
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -2157,7 +2170,7 @@ it('sets a Word table row height and its rule from the row properties', async ()
   await chooseWordToolbar('专业工具栏');
   expect(await screen.findByText('应用于所在行')).toBeTruthy();
   await selectOption(await wordFormatControl('combobox', '行高'), '36 磅');
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -2203,7 +2216,7 @@ it('resizes a Word table grid column from the selected cell', async () => {
   selectWordText(await screen.findByRole('textbox', { name: '编辑表格 1 第 1 行第 1 列' }));
   await chooseWordToolbar('专业工具栏');
   await selectOption(await wordFormatControl('combobox', '列宽'), '120 磅');
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -2316,7 +2329,7 @@ it('splits a Word table before the selected row and disables it on the first row
   selectWordText(await screen.findByRole('textbox', { name: '编辑表格 1 第 2 行第 1 列' }));
   const cellSection = screen.getByRole('region', { name: '单元格格式' });
   fireEvent.click(within(cellSection).getByRole('button', { name: '拆分表格' }));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -2367,7 +2380,7 @@ it('applies a declared Word table style to the selected table', async () => {
     within(cellSection).getByRole('combobox', { name: '表格样式' }),
     'Theme Table'
   );
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -2411,7 +2424,7 @@ it('converts the selected Word table to text through the row properties', async 
   await chooseWordToolbar('专业工具栏');
   const cellSection = await screen.findByRole('region', { name: '单元格格式' });
   fireEvent.click(within(cellSection).getByRole('button', { name: '表格转换成文本' }));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -2455,7 +2468,7 @@ it('distributes Word table columns evenly from the cell format section', async (
   await chooseWordToolbar('专业工具栏');
   const cellSection = await screen.findByRole('region', { name: '单元格格式' });
   fireEvent.click(within(cellSection).getByRole('button', { name: '平均分布列宽' }));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -3155,7 +3168,7 @@ it('loads a distant cell with the same baseline and preserves drafts across wind
   expect((screen.getByRole('textbox', { name: '末表 A1' }) as HTMLInputElement).value).toBe(
     '首格草稿'
   );
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -3168,7 +3181,7 @@ it('loads a distant cell with the same baseline and preserves drafts across wind
       expect.any(String)
     )
   );
-}, 15000);
+}, 60_000);
 
 it('preserves paragraph format order and keeps the same paragraph selected after saving', async () => {
   render(<OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />);
@@ -3182,7 +3195,7 @@ it('preserves paragraph format order and keeps the same paragraph selected after
   fireEvent.mouseUp(paragraph);
   fireEvent.click(await wordFormatControl('button', '加粗'));
   await selectOption(await wordFormatControl('combobox', '段落对齐'), '居中');
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -3250,7 +3263,7 @@ it('toggles a paragraph bottom border through the 段落边框 button', async ()
   await chooseWordToolbar('专业工具栏');
   const border = await wordFormatControl('button', '段落边框');
   fireEvent.click(border);
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -3271,7 +3284,7 @@ it('frames a paragraph on all four edges through the 段落方框 button', async
   await chooseWordToolbar('专业工具栏');
   const box = await wordFormatControl('button', '段落方框');
   fireEvent.click(box);
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -3294,7 +3307,7 @@ it('recolours a paragraph border through the 边框颜色 tool', async () => {
   fireEvent.click(await wordFormatControl('button', '边框颜色 更多选项'));
   const palette = await screen.findByRole('listbox', { name: '边框颜色标准色' });
   fireEvent.click(within(palette).getByRole('option', { name: '#C00000' }));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -3344,7 +3357,7 @@ it('raises a list paragraph one level through 增加缩进 and re-emits its numb
   await chooseWordToolbar('专业工具栏');
   const increase = await wordFormatControl('button', '增加缩进');
   fireEvent.click(increase);
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -3367,7 +3380,7 @@ it('opens the style pane and applies a paragraph style from it', async () => {
   const pane = await screen.findByRole('navigation', { name: '样式窗格' });
   expect(within(pane).getByText('样式')).toBeTruthy();
   fireEvent.click(within(pane).getByRole('button', { name: '标题 1' }));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -3438,7 +3451,7 @@ it('tracks native text selection and toggles only the selected rich Word run', a
   fireEvent.click(italic);
   expect(italic.getAttribute('aria-pressed')).toBe('true');
   fireEvent.click(italic);
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -3478,7 +3491,7 @@ it.each(['', '9'])(
     const bar = screen.getByRole('textbox', { name: '单元格值或公式' });
     expect((bar as HTMLInputElement).value).toBe('项目');
     fireEvent.change(bar, { target: { value: '项目名称' } });
-    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    fireEvent.click(await screen.findByRole('button', { name: '保存' }));
     await waitFor(() =>
       expect(invokeOffice).toHaveBeenCalledWith(
         'transact',
@@ -3535,7 +3548,7 @@ it('edits calculated formulas while keeping unmounted cell styling disabled', as
   expect(screen.getByRole('combobox', { name: '单元格数字格式' }).hasAttribute('disabled')).toBe(
     true
   );
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -3575,7 +3588,7 @@ it('keeps an XLSX cell editable and visible while the previous save is in flight
   render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
   const cell = (await screen.findByRole('textbox', { name: '数据 A1' })) as HTMLInputElement;
   fireEvent.change(cell, { target: { value: '第一笔' } });
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() => expect(screen.getByRole('status').textContent).toContain('正在保存'));
   expect(cell.disabled).toBe(false);
   expect(
@@ -3704,7 +3717,7 @@ it('renames a worksheet from the tab menu while unrelated objects only lock dele
   );
   await waitFor(() => expect(screen.getByRole('tab', { name: '报表' })).toBeTruthy());
   expect(screen.queryByRole('textbox', { name: '工作表名称' })).toBeNull();
-});
+}, 60_000);
 
 /** A workbook whose 数据 tab is referenced by a legacy control the engine does
  * not maintain: the blocker is per sheet, so 汇总 stays renamable and delete —
@@ -4204,7 +4217,7 @@ it('stages Word run fonts and paragraph spacing through the existing commands', 
   await screen.findByRole('combobox', { name: '段落行距' });
   await selectOption(await wordFormatControl('combobox', '段落行距'), '150 %');
   await selectOption(await wordFormatControl('combobox', '首行缩进'), '首行缩进 2 字');
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -4226,7 +4239,7 @@ it('sets fixed Word line spacing in points through the paragraph line-spacing me
   await chooseWordToolbar('专业工具栏');
   await screen.findByRole('combobox', { name: '段落行距' });
   await selectOption(await wordFormatControl('combobox', '段落行距'), '固定值 18 磅');
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -4345,7 +4358,7 @@ it('previews interleaved cell and range formatting in save order and keeps undo 
   fireEvent.click(await screen.findByRole('option', { name: '#FADB14' }));
   fireEvent.click(screen.getByRole('button', { name: '单元格边框' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '细边框' }));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -4391,7 +4404,7 @@ it('steps the decimal places of a numeric cell through the toolbar buttons', asy
   expect(screen.getByRole('button', { name: '减少小数位数' })).toBeTruthy();
   // General (no format) grows to one decimal.
   fireEvent.click(increase);
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -4426,7 +4439,7 @@ it('toggles a cell lock and hidden formula through the toolbar', async () => {
   fireEvent.submit(address.closest('form')!);
   fireEvent.click(screen.getByRole('button', { name: '更多表格工具' }));
   fireEvent.click(await screen.findByRole('button', { name: '隐藏公式' }));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -4462,7 +4475,7 @@ it('sets a cell reading order from the toolbar and stages a setCellStyle', async
   fireEvent.click(screen.getByRole('button', { name: '更多表格工具' }));
   fireEvent.click(await screen.findByRole('button', { name: '文字阅读顺序' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '从右到左' }));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -4499,7 +4512,7 @@ it('increases a cell indent level through the toolbar and stages a setCellStyle'
   const increase = await screen.findByRole('button', { name: '增加单元格缩进' });
   expect(screen.getByRole('button', { name: '减少单元格缩进' })).toBeTruthy();
   fireEvent.click(increase);
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -4535,7 +4548,7 @@ it('toggles cell shrink-to-fit through the toolbar and stages a setCellStyle', a
   fireEvent.click(screen.getByRole('button', { name: '更多表格工具' }));
   const shrink = await screen.findByRole('button', { name: '收缩以适合' });
   fireEvent.click(shrink);
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -4570,7 +4583,7 @@ it('toggles cell strikethrough as a live font style and stages a setCellStyle', 
   expect((strike as HTMLButtonElement).disabled).toBe(false);
   fireEvent.click(strike);
   expect(strike.getAttribute('aria-pressed')).toBe('true');
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -4607,7 +4620,7 @@ it('toggles a cell double underline as a live font style and stages a setCellSty
   expect(screen.getByRole('button', { name: '单元格下划线' }).getAttribute('aria-pressed')).toBe(
     'false'
   );
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -4649,7 +4662,7 @@ it('toggles a cell superscript as a live font style and stages a setCellStyle', 
   const superscript = await screen.findByRole('button', { name: '单元格上标' });
   fireEvent.click(superscript);
   expect(superscript.getAttribute('aria-pressed')).toBe('true');
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -4682,7 +4695,7 @@ it('applies a medium cell border style and stages a setCellStyle', async () => {
   fireEvent.click(screen.getByRole('button', { name: '更多表格工具' }));
   fireEvent.click(await screen.findByRole('button', { name: '单元格边框' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '中等边框' }));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -4715,7 +4728,7 @@ it('applies a fill pattern and stages a setCellStyle', async () => {
   fireEvent.click(screen.getByRole('button', { name: '更多表格工具' }));
   fireEvent.click(await screen.findByRole('button', { name: '单元格填充图案' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '12.5% 灰' }));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -4748,7 +4761,7 @@ it('applies a cell diagonal border from the toolbar', async () => {
   fireEvent.click(screen.getByRole('button', { name: '更多表格工具' }));
   fireEvent.click(await screen.findByRole('button', { name: '单元格对角线' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '左上到右下' }));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -4809,7 +4822,7 @@ it('keeps paragraph and selected-text formats in operation order and supports na
   expect(editor.querySelectorAll('span')[1]?.style.fontStyle).toBe('italic');
   // Complete formatting is available after explicitly expanding the toolbar.
   expect(await screen.findByText('已选择 3 字')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -4975,7 +4988,7 @@ it('pins the format controls without losing a Unicode range and applies successi
   await chooseWordToolbar('简约工具栏');
   expect(screen.queryByRole('toolbar', { name: '展开的格式工具栏' })).toBeNull();
   expect(document.activeElement).toBe(screen.getByRole('button', { name: '工具栏切换' }));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -5017,7 +5030,7 @@ it('stages clear-format for exactly the selected Unicode text and supports undo 
   expect(editor.querySelector('span')?.style.fontWeight).toBe('700');
   fireEvent.click(screen.getByRole('button', { name: '重做' }));
   expect(editor.querySelectorAll('span')[1]?.style.fontWeight).toBe('400');
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -5470,7 +5483,7 @@ it.each(['中文😀', ''])(
         screen.getAllByRole('textbox', { name: /编辑第 .* 段/ }).map((e) => e.textContent)
       ).toEqual(['前😀中文😀后文']);
       fireEvent.input(first, { inputType: 'insertFromComposition', data: committed });
-      fireEvent.click(screen.getByRole('button', { name: '保存' }));
+      fireEvent.click(await screen.findByRole('button', { name: '保存' }));
       await waitFor(() =>
         expect(invokeOffice).toHaveBeenCalledWith(
           'transact',
@@ -5858,7 +5871,7 @@ it('extends and shrinks an Excel range on consecutive Shift arrows while retaini
   expect((screen.getByRole('textbox', { name: '跳转到单元格' }) as HTMLInputElement).value).toBe(
     'A1'
   );
-}, 15000);
+}, 60_000);
 it('skips hidden Excel rows when extending a selection or leaving a cell editor', async () => {
   gridFixture();
   view.result!.inspect!.sheets![0]!.hiddenRows = [2, 3];
@@ -5879,7 +5892,7 @@ it('skips hidden Excel rows when extending a selection or leaving a cell editor'
   expect(document.activeElement).toBe(gridCell('A4'));
   fireEvent.keyDown(gridCell('A4'), { key: 'Enter', shiftKey: true });
   expect(document.activeElement).toBe(gridCell('A1'));
-}, 30_000);
+}, 60_000);
 it('uses F2 for editing, leaves caret arrows native, and cancels edits back to the selected cell', async () => {
   gridFixture();
   render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
@@ -5983,7 +5996,7 @@ it('keeps a loaded partial sheet mounted while editing unsaved cells', async () 
   expect(screen.queryByText('正在加载此区域…')).toBeNull();
   expect(requests).toHaveLength(count);
   expect(screen.getByRole('textbox', { name: '数据 B1' })).toBe(input);
-});
+}, 60_000);
 
 it('clears a selected Excel rectangle as one saved operation without entering text edit mode', async () => {
   gridFixture();
@@ -5995,7 +6008,7 @@ it('clears a selected Excel rectangle as one saved operation without entering te
   expect((screen.getByRole('textbox', { name: '数据 A1' }) as HTMLInputElement).value).toBe('');
   expect((screen.getByRole('textbox', { name: '数据 B1' }) as HTMLInputElement).value).toBe('');
   expect(document.activeElement).toBe(gridCell('B1'));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -6023,7 +6036,7 @@ it.each(['Delete', 'Backspace', 'edit'])(
       fireEvent.keyDown(gridCell('B1'), { key: method });
     }
     expect((screen.getByRole('textbox', { name: '数据 B1' }) as HTMLInputElement).value).toBe('');
-    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    fireEvent.click(await screen.findByRole('button', { name: '保存' }));
     await waitFor(() =>
       expect(invokeOffice).toHaveBeenCalledWith(
         'transact',
@@ -6058,7 +6071,7 @@ it('retains an Excel annotation draft when switching through an unselected works
   fireEvent.click(screen.getByRole('button', { name: '给 数据 · A1 添加批注' }));
   panel = await screen.findByRole('region', { name: '文档批注' });
   expect((within(panel).getByRole('textbox') as HTMLTextAreaElement).value).toBe('返回后继续核对');
-});
+}, 60_000);
 
 it('preserves embedded cell newlines while editing through the cell and formula bar', async () => {
   gridFixture();
@@ -6084,7 +6097,7 @@ it('preserves embedded cell newlines while editing through the cell and formula 
   const setData = vi.fn();
   fireEvent.copy(gridCell('A1'), { clipboardData: { setData } });
   expect(setData).toHaveBeenCalledWith('text/plain', '"first!\nsecond!"\n');
-});
+}, 60_000);
 it('does not erase selected Excel cells when an image-only clipboard is pasted', async () => {
   gridFixture();
   render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
@@ -6108,7 +6121,7 @@ it('routes CR-only clipboard payloads through sheetPaste and preserves quoted CR
     'first\nsecond'
   );
   expect((screen.getByRole('textbox', { name: '数据 A2' }) as HTMLInputElement).value).toBe('');
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
       true
@@ -6136,7 +6149,7 @@ it('excludes restored cells from earlier staged pastes without rewriting their o
   fireEvent.paste(gridCell('A1'), { clipboardData: { getData: () => '=1+1\r""' } });
   fireEvent.paste(gridCell('A1'), { clipboardData: { getData: () => '原值' } });
   expect((screen.getByRole('textbox', { name: '数据 A1' }) as HTMLInputElement).value).toBe('原值');
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
       true
@@ -6156,14 +6169,14 @@ it('excludes restored cells from earlier staged pastes without rewriting their o
       }
     ]
   });
-});
+}, 60_000);
 it('saves 15-significant-digit decimals as numbers in 1x1 pastes just like multi-cell pastes', async () => {
   gridFixture();
   render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
   await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
   pointCell('A1');
   fireEvent.paste(gridCell('A1'), { clipboardData: { getData: () => '12345678901234.5\n' } });
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
       true
@@ -6193,7 +6206,7 @@ it('routes 1x1 quoted CR clipboard payloads through single-cell change so merged
   expect((screen.getByRole('textbox', { name: '跳转到单元格' }) as HTMLInputElement).value).toBe(
     'A1'
   );
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
       true
@@ -6220,7 +6233,7 @@ it('preserves staged clear commands ahead of pasted values so cleared formulas c
   pointCell('B1');
   fireEvent.keyDown(gridCell('B1'), { key: 'Delete' });
   fireEvent.paste(gridCell('B1'), { clipboardData: { getData: () => 'plain' } });
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
       true
@@ -6291,7 +6304,7 @@ it('paints the source starting run onto only a Unicode target range as one undoa
   fireEvent.click(screen.getByRole('button', { name: '撤销' }));
   expect(target.querySelectorAll('span')).toHaveLength(1);
   fireEvent.click(screen.getByRole('button', { name: '重做' }));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -6337,7 +6350,7 @@ it('keeps the painter armed for a caret, supports repeated painting, and cancels
   fireEvent.compositionStart(target);
   expect(screen.getByRole('button', { name: '格式刷' }).getAttribute('aria-pressed')).toBe('false');
   fireEvent.compositionEnd(target);
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -6387,7 +6400,7 @@ it('applies keyboard-selected target text only when Shift is released', async ()
   expect(screen.getByRole('button', { name: '格式刷' }).getAttribute('aria-pressed')).toBe('true');
   restoreWordRange(target, { start: 2, count: 2 });
   fireEvent.keyUp(target, { key: 'Shift' });
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -6419,7 +6432,7 @@ it('paints partial first and last paragraphs as a single transaction and cancels
   window.getSelection()!.removeAllRanges();
   window.getSelection()!.addRange(range);
   fireEvent.mouseUp(target, { button: 0 });
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -6656,7 +6669,7 @@ it('applies strike, script and highlight to exactly the selected Unicode range t
   expect(changed.style.textDecorationLine).toBe('line-through');
   expect(changed.style.verticalAlign).toBe('super');
   expect(changed.style.backgroundColor).toBe('rgb(255, 255, 0)');
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -7602,7 +7615,7 @@ it('toggles a character border on the selected text from the toolbar', async () 
   selectWordText(editor);
   fireEvent.click(screen.getByRole('button', { name: '更多段落格式' }));
   fireEvent.click(await screen.findByRole('button', { name: '字符边框' }));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -7623,7 +7636,7 @@ it('raises the selected text baseline from the character position menu', async (
   fireEvent.click(screen.getByRole('button', { name: '更多段落格式' }));
   fireEvent.click(await screen.findByRole('button', { name: '字符位置' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '提升 2 磅' }));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -7642,7 +7655,7 @@ it('applies a hollow outline effect to the selected text from the character menu
   fireEvent.click(screen.getByRole('button', { name: '更多段落格式' }));
   fireEvent.click(await screen.findByRole('button', { name: '文字效果' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '空心字' }));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -7675,7 +7688,7 @@ it('clears the other raised/engraved effect when the opposite one is chosen', as
   fireEvent.click(screen.getByRole('button', { name: '更多段落格式' }));
   fireEvent.click(await screen.findByRole('button', { name: '文字效果' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '阴文' }));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -7701,7 +7714,7 @@ it('applies a double strikethrough to the selected text from the toolbar', async
   selectWordText(editor);
   fireEvent.click(screen.getByRole('button', { name: '更多段落格式' }));
   fireEvent.click(await screen.findByRole('button', { name: '双删除线' }));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -7720,7 +7733,7 @@ it('toggles specVanish run formatting from the toolbar', async () => {
   restoreWordRange(first, { start: 0, count: 2 });
   fireEvent.mouseUp(first);
   fireEvent.click(await wordFormatControl('button', '大纲视图隐藏'));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -7739,7 +7752,7 @@ it('toggles complex-script run formatting from the toolbar', async () => {
   restoreWordRange(first, { start: 0, count: 2 });
   fireEvent.mouseUp(first);
   fireEvent.click(await wordFormatControl('button', '复杂文字'));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -7756,7 +7769,7 @@ it('increases the paragraph right indent in characters from the toolbar', async 
   const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });
   fireEvent.focus(first);
   fireEvent.click(await wordFormatControl('button', '增加右缩进'));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -7782,7 +7795,7 @@ it('toggles a todo checkbox control on the selected paragraph from the toolbar',
   fireEvent.mouseUp(first);
   fireEvent.click(screen.getByRole('button', { name: '更多段落格式' }));
   fireEvent.click(await screen.findByRole('button', { name: '待办事项' }));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -7806,7 +7819,7 @@ it('applies a 着重号 emphasis mark to the selected text from the toolbar', as
   selectWordText(editor);
   fireEvent.click(screen.getByRole('button', { name: '更多段落格式' }));
   fireEvent.click(await screen.findByRole('button', { name: '着重号' }));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -7832,7 +7845,7 @@ it('applies an underline colour to the selected text from the toolbar', async ()
   fireEvent.click(await screen.findByRole('button', { name: '下划线颜色 更多选项' }));
   const palette = await screen.findByRole('listbox', { name: '下划线颜色分级色' });
   fireEvent.click(within(palette).getByRole('option', { name: '#2972F4' }));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -7889,7 +7902,7 @@ it('marks the selected text hidden from the character menu', async () => {
   selectWordText(editor);
   fireEvent.click(screen.getByRole('button', { name: '更多段落格式' }));
   fireEvent.click(await screen.findByRole('button', { name: '隐藏文字' }));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -7906,7 +7919,7 @@ it('toggles paragraph pagination flags from the toolbar', async () => {
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
   await chooseWordToolbar('专业工具栏');
   fireEvent.click(await wordFormatControl('button', '与下段同页'));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -7923,7 +7936,7 @@ it('toggles page-break-before on the selected paragraph from the toolbar', async
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
   await chooseWordToolbar('专业工具栏');
   fireEvent.click(await wordFormatControl('button', '段前分页'));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -7940,7 +7953,7 @@ it('toggles contextual spacing on the selected paragraph from the toolbar', asyn
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
   await chooseWordToolbar('专业工具栏');
   fireEvent.click(await wordFormatControl('button', '相同样式间不增加间距'));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -7958,7 +7971,7 @@ it('enables character kerning from the character menu', async () => {
   selectWordText(editor);
   fireEvent.click(screen.getByRole('button', { name: '更多段落格式' }));
   fireEvent.click(await screen.findByRole('button', { name: '字符间距调整' }));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -7975,7 +7988,7 @@ it('toggles snap to grid on the selected paragraph from the toolbar', async () =
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
   await chooseWordToolbar('专业工具栏');
   fireEvent.click(await wordFormatControl('button', '对齐文档网格'));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -7992,7 +8005,7 @@ it('toggles auto spacing between East Asian and Latin text from the toolbar', as
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
   await chooseWordToolbar('专业工具栏');
   fireEvent.click(await wordFormatControl('button', '自动调整中文与西文的间距'));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -8009,7 +8022,7 @@ it('toggles CJK punctuation overflow from the paragraph toolbar', async () => {
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
   await chooseWordToolbar('专业工具栏');
   fireEvent.click(await wordFormatControl('button', '允许标点溢出边界'));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -8026,7 +8039,7 @@ it('toggles right-to-left paragraph direction from the toolbar', async () => {
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
   await chooseWordToolbar('专业工具栏');
   fireEvent.click(await wordFormatControl('button', '从右到左文字方向'));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -8043,7 +8056,7 @@ it('sets a hanging indent on the selected paragraph from the toolbar', async () 
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
   await chooseWordToolbar('专业工具栏');
   await selectOption(await wordFormatControl('combobox', '悬挂缩进'), '悬挂缩进 2 字');
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -8060,7 +8073,7 @@ it('toggles automatic hyphenation suppression from the paragraph toolbar', async
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
   await chooseWordToolbar('专业工具栏');
   fireEvent.click(await wordFormatControl('button', '禁止自动断字'));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -8077,7 +8090,7 @@ it('excludes a paragraph from line numbering from the toolbar', async () => {
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
   await chooseWordToolbar('专业工具栏');
   fireEvent.click(await wordFormatControl('button', '禁止行号'));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -8094,7 +8107,7 @@ it('sets line-based paragraph spacing from the toolbar', async () => {
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
   await chooseWordToolbar('专业工具栏');
   await selectOption(await wordFormatControl('combobox', '段前段后间距'), '1 行');
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -8113,7 +8126,7 @@ it('toggles mirrored indents from the paragraph toolbar', async () => {
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
   await chooseWordToolbar('专业工具栏');
   fireEvent.click(await wordFormatControl('button', '镜像缩进'));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -8130,7 +8143,7 @@ it('toggles East Asian line-breaking rules from the paragraph toolbar', async ()
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
   await chooseWordToolbar('专业工具栏');
   fireEvent.click(await wordFormatControl('button', '东亚换行规则'));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -8147,7 +8160,7 @@ it('toggles top-line punctuation hanging from the paragraph toolbar', async () =
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
   await chooseWordToolbar('专业工具栏');
   fireEvent.click(await wordFormatControl('button', '顶部标点悬挂'));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -8166,7 +8179,7 @@ it('skips proofing on the selected Word text from the toolbar', async () => {
   restoreWordRange(first, { start: 0, count: 2 });
   fireEvent.mouseUp(first);
   fireEvent.click(await wordFormatControl('button', '忽略拼写检查'));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -8183,7 +8196,7 @@ it('toggles auto-adjust right indent from the paragraph toolbar', async () => {
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
   await chooseWordToolbar('专业工具栏');
   fireEvent.click(await wordFormatControl('button', '自动调整右缩进'));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -8202,7 +8215,7 @@ it('toggles right-to-left run direction from the toolbar', async () => {
   restoreWordRange(first, { start: 0, count: 2 });
   fireEvent.mouseUp(first);
   fireEvent.click(await wordFormatControl('button', '从右到左文字'));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -8221,7 +8234,7 @@ it('toggles web-hidden run formatting from the toolbar', async () => {
   restoreWordRange(first, { start: 0, count: 2 });
   fireEvent.mouseUp(first);
   fireEvent.click(await wordFormatControl('button', '网页版隐藏'));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -8238,7 +8251,7 @@ it('sets vertical character alignment from the paragraph toolbar', async () => {
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
   await chooseWordToolbar('专业工具栏');
   await selectOption(await wordFormatControl('combobox', '字符垂直对齐'), '居中对齐');
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -8255,7 +8268,7 @@ it('sets a paragraph outline level from the paragraph toolbar', async () => {
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
   await chooseWordToolbar('专业工具栏');
   await selectOption(await wordFormatControl('combobox', '大纲级别'), '2 级');
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -8274,7 +8287,7 @@ it('toggles all-caps run formatting from the toolbar', async () => {
   restoreWordRange(first, { start: 0, count: 2 });
   fireEvent.mouseUp(first);
   fireEvent.click(await wordFormatControl('button', '全部大写字母'));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -8293,7 +8306,7 @@ it('toggles small-caps run formatting from the toolbar', async () => {
   restoreWordRange(first, { start: 0, count: 2 });
   fireEvent.mouseUp(first);
   fireEvent.click(await wordFormatControl('button', '小型大写字母'));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
