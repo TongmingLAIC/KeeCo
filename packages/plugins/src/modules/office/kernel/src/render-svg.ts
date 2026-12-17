@@ -1265,6 +1265,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           )(raw);
           if (whisker > 0) {
             const direction = series.errorBar.direction;
+            const noCap = series.errorBar.noEndCap === true;
             const { high, low } = errorBarEnds(endValue, whisker, direction);
             const cy = top + barH / 2;
             body += errorBarWhisker(
@@ -1273,8 +1274,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
               valueX(high),
               cy,
               series.color,
-              direction !== 'minus',
-              direction !== 'plus'
+              !noCap && direction !== 'minus',
+              !noCap && direction !== 'plus'
             );
           }
         }
@@ -1492,6 +1493,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         );
         const halfLength = errorBarHalfLength(series.errorBar, measured);
         const direction = series.errorBar.direction;
+        const noCap = series.errorBar.noEndCap === true;
         points.forEach((point, index) => {
           if (!keepBlank && blankSet.has(index)) return;
           const value = series.values[index] ?? 0;
@@ -1504,8 +1506,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
             point.x,
             valueY(low),
             series.color,
-            direction !== 'minus',
-            direction !== 'plus'
+            !noCap && direction !== 'minus',
+            !noCap && direction !== 'plus'
           );
         });
       }
@@ -1616,6 +1618,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         )(raw);
         if (whisker > 0) {
           const direction = series.errorBar.direction;
+          const noCap = series.errorBar.noEndCap === true;
           const { high, low } = errorBarEnds(endValue, whisker, direction);
           const cx = left + barW / 2;
           body += errorBarWhisker(
@@ -1624,8 +1627,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
             cx,
             valueY(low),
             series.color,
-            direction !== 'minus',
-            direction !== 'plus'
+            !noCap && direction !== 'minus',
+            !noCap && direction !== 'plus'
           );
         }
       }
