@@ -122,6 +122,13 @@ export interface DisplayChart {
   /** c:chartSpace/c:txPr: the chart-wide default text style (font, size). */
   chartTextStyle?: ChartTextStyle | undefined;
   pointColors?: Record<number, string>;
+  /** c:dPt/c:spPr/a:gradFill: per-slice gradient fills, keyed by index. */
+  pointGradients?:
+    | Record<number, { stops: Array<{ offset: number; color: string }>; angleDeg: number }>
+    | undefined;
+  /** c:dPt/c:spPr/a:pattFill: per-slice hatch pattern fills, keyed by index. */
+  pointPatterns?:
+    Record<number, { preset: string; foreground: string; background: string }> | undefined;
   /** c:dPt/c:spPr/a:ln fills on a pie/doughnut slice: per-slice border colours. */
   pointBorders?: Record<number, string> | undefined;
   /** c:explosion on a pie/doughnut slice (c:dPt/c:explosion), as a percent of
@@ -1337,6 +1344,12 @@ export function parseChart(
       ? directChildren(overrides[0]!, NS.chart, 'idx')[0]
       : undefined;
   const pointColors: Record<number, string> = {};
+  const pointGradients: Record<
+    number,
+    { stops: Array<{ offset: number; color: string }>; angleDeg: number }
+  > = {};
+  const pointPatterns: Record<number, { preset: string; foreground: string; background: string }> =
+    {};
   const pointBorders: Record<number, string> = {};
   const pointExplosion: Record<number, number> = {};
   const seriesExplosion =
@@ -1353,6 +1366,12 @@ export function parseChart(
     // (the xlsx chart preview path passes none), so the slice fill still shows.
     const color = colorValue(fill, resolveColor);
     if (index && color) pointColors[Number(attr(index, 'val'))] = color;
+    // c:dPt/c:spPr/a:gradFill or a:pattFill paints this slice with a gradient
+    // or hatch pattern.
+    const pointGradient = gradientFill(pointProps, resolveColor);
+    if (index && pointGradient) pointGradients[Number(attr(index, 'val'))] = pointGradient;
+    const pointPattern = patternFill(pointProps, resolveColor);
+    if (index && pointPattern) pointPatterns[Number(attr(index, 'val'))] = pointPattern;
     // c:dPt/c:spPr/a:ln fills the slice's own border, overriding the series.
     const pointLine = pointProps && directChildren(pointProps, NS.drawing, 'ln')[0];
     const pointBorder = colorValue(
@@ -1557,6 +1576,8 @@ export function parseChart(
     invertIfNegative:
       kind === 'bar' || kind === 'column' ? invertIfNegativeValue(firstSeries) : undefined,
     pointColors,
+    ...(Object.keys(pointGradients).length ? { pointGradients } : {}),
+    ...(Object.keys(pointPatterns).length ? { pointPatterns } : {}),
     ...(Object.keys(pointBorders).length ? { pointBorders } : {}),
     pointExplosion: Object.keys(pointExplosion).length ? pointExplosion : undefined,
     explosionPercent: seriesExplosion,
