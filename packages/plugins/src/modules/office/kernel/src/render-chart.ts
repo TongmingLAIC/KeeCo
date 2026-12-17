@@ -330,12 +330,14 @@ export interface DisplayChart {
         }
       | undefined;
     /** c:trendline: the fit line's type, plus c:order (polynomial) or c:period
-     *  (moving average). */
+     *  (moving average). c:spPr/a:ln gives the line its own colour/width. */
     trendline?:
       | {
           type: 'linear' | 'exp' | 'log' | 'poly' | 'power' | 'movingAvg';
           order?: number | undefined;
           period?: number | undefined;
+          color?: string | undefined;
+          width?: number | undefined;
         }
       | undefined;
   }>;
@@ -1021,6 +1023,9 @@ function seriesOf(
         trendlineType === 'movingAvg'
           ? trendlineType
           : undefined;
+      // c:trendline/c:spPr/a:ln gives the line its own colour/width.
+      const trendlineProps = trendlineNode && directChildren(trendlineNode, NS.chart, 'spPr')[0];
+      const trendlineLine = lineStyle(trendlineProps, resolveColor);
       const trendline = trendlineKind
         ? {
             type: trendlineKind,
@@ -1029,7 +1034,9 @@ function seriesOf(
             ),
             period: numberValue(
               trendlineNode && directChildren(trendlineNode, NS.chart, 'period')[0]
-            )
+            ),
+            ...(trendlineLine.color ? { color: trendlineLine.color } : {}),
+            ...(trendlineLine.width ? { width: trendlineLine.width } : {})
           }
         : undefined;
       // c:dPt on this series colours individual points (keyed by idx). Reading
