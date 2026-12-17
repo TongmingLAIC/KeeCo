@@ -191,6 +191,9 @@ export interface DisplayChart {
         visible: boolean;
         /** False when c:valAx/c:tickLblPos is "none", hiding only its labels. */
         labelsVisible?: boolean | undefined;
+        /** c:valAx/c:tickLblPos "high"/"low": draw the value labels at the far
+         *  end of the category axis instead of next to the value axis. */
+        labelsAtFarEnd?: boolean | undefined;
         showGridlines: boolean;
         /** c:valAx/c:minorUnit: the step for faint minor gridlines. */
         minorUnit?: number | undefined;
@@ -1086,7 +1089,10 @@ export function parseChart(
   const axisDelete = valueAxisNode && directChildren(valueAxisNode, NS.chart, 'delete')[0];
   const axisTick = valueAxisNode && directChildren(valueAxisNode, NS.chart, 'tickLblPos')[0];
   const axisDeleted = axisDelete ? !['0', 'false'].includes(attr(axisDelete, 'val') ?? '') : false;
-  const tickLabelsVisible = !axisTick || attr(axisTick, 'val') !== 'none';
+  const axisTickValue = axisTick ? attr(axisTick, 'val') : undefined;
+  const tickLabelsVisible = axisTickValue !== 'none';
+  // tickLblPos "high"/"low" on the value axis draws its labels at the far end.
+  const valueLabelsAtFarEnd = axisTickValue === 'high' || axisTickValue === 'low';
   const majorGridlines =
     valueAxisNode && elementsByNs(valueAxisNode, NS.chart, 'majorGridlines')[0];
   const categoryGridlines =
@@ -1234,6 +1240,7 @@ export function parseChart(
           majorUnit: numberValue(directChildren(valueAxisNode, NS.chart, 'majorUnit')[0]),
           visible: !axisDeleted,
           labelsVisible: !axisDeleted && tickLabelsVisible,
+          ...(valueLabelsAtFarEnd ? { labelsAtFarEnd: true } : {}),
           showGridlines: !!majorGridlines,
           minorUnit: numberValue(directChildren(valueAxisNode, NS.chart, 'minorUnit')[0]),
           showMinorGridlines: elementsByNs(valueAxisNode, NS.chart, 'minorGridlines').length > 0,
