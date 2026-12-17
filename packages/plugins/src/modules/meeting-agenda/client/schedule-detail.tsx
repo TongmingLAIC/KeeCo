@@ -215,7 +215,14 @@ export function ScheduleDetail({
                 <MapPin size={20} aria-hidden />
                 {interfaceCopy('地点')}
               </dt>
-              <dd>{event.location?.name || interfaceCopy('未设置')}</dd>
+              <dd>
+                {event.location?.name || event.location?.address || interfaceCopy('未设置')}
+                {/* A provider or personal entry may carry a street address
+                    alongside the place name; show it on its own line. */}
+                {event.location?.name && event.location?.address ? (
+                  <span className="keeco-agenda-detail-address">{event.location.address}</span>
+                ) : null}
+              </dd>
             </div>
             <div>
               <dt>
