@@ -505,7 +505,10 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       if (chart.categoryLabelSkip && index % chart.categoryLabelSkip !== 0) return;
       lines.forEach((line, lineIndex) => {
         const horizontal = chart.kind === 'bar';
-        const farEnd = chart.categoryLabelAtFarEnd === true;
+        // tickLblPos high/low or valAx crosses=max puts the labels at the far
+        // end of the axis (top of a column, right of a bar).
+        const atMax = chart.categoryAxisAtMax === true;
+        const farEnd = chart.categoryLabelAtFarEnd === true || (!horizontal && atMax);
         const slotIndex = categorySlot(index);
         // c:catAx/c:lblOffset scales the label's distance from the axis (100 =
         // default). A larger offset pushes the labels further out.
@@ -515,7 +518,9 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
             : 1;
         const offsetExtra = (offsetScale - 1) * geometry.categoryBaseline;
         const labelX = horizontal
-          ? item.x + 4 - offsetExtra
+          ? atMax
+            ? x + w + 4
+            : item.x + 4 - offsetExtra
           : x + ((slotIndex + 0.5) * w) / chart.categories.length;
         // tickLblPos high/low places the labels at the far end of the axis: the
         // top of a column chart's category axis, or the right of a bar's.
@@ -698,12 +703,26 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     const categoryBottomLine = `<line x1="${x.toFixed(2)}" y1="${(y + h).toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${categoryAxisStroke}" stroke-width="${categoryAxisStrokeWidth.toFixed(2)}"${categoryAxisDash}/>`;
     const valueRightLine = `<line x1="${(x + w).toFixed(2)}" y1="${y.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"${axisDash}/>`;
     const valueTopLine = `<line x1="${x.toFixed(2)}" y1="${y.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${y.toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"${axisDash}/>`;
+    // c:valAx/c:crosses=max moves the category axis to the value axis's far end
+    // (the top of a column, the right of a bar).
+    const categoryTopLine = `<line x1="${x.toFixed(2)}" y1="${y.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${y.toFixed(2)}" stroke="${categoryAxisStroke}" stroke-width="${categoryAxisStrokeWidth.toFixed(2)}"${categoryAxisDash}/>`;
+    const categoryRightLine = `<line x1="${(x + w).toFixed(2)}" y1="${y.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${categoryAxisStroke}" stroke-width="${categoryAxisStrokeWidth.toFixed(2)}"${categoryAxisDash}/>`;
+    const categoryAxisAtMax = chart.categoryAxisAtMax === true;
     const leftLine = chart.kind === 'bar' ? categoryLeftLine : valueLeftLine;
     const bottomLine = chart.kind === 'bar' ? valueBottomLine : categoryBottomLine;
     const valueAxisVisible = chart.valueAxis?.visible !== false;
     const leftVisible = chart.kind === 'bar' ? showCategoryAxis : valueAxisVisible;
     const bottomVisible = chart.kind === 'bar' ? valueAxisVisible : showCategoryAxis;
-    if (valueAxisRight) {
+    if (categoryAxisAtMax) {
+      // The category axis moved to the far edge; the value axis stays put.
+      if (chart.kind === 'bar') {
+        if (valueAxisVisible) body += valueBottomLine;
+        if (showCategoryAxis) body += categoryRightLine;
+      } else {
+        if (valueAxisVisible) body += valueLeftLine;
+        if (showCategoryAxis) body += categoryTopLine;
+      }
+    } else if (valueAxisRight) {
       // The value axis moved to the right edge; the category axis stays put.
       if (showCategoryAxis) body += chart.kind === 'bar' ? categoryLeftLine : categoryBottomLine;
       if (valueAxisVisible) body += valueRightLine;
