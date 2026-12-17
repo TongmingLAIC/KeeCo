@@ -39,8 +39,16 @@ function niceStepAtLeast(value: number): number {
 
 export function chartAxisScale(
   values: number[],
-  axis?: { min?: number | undefined; max?: number | undefined; majorUnit?: number | undefined }
+  axis?: {
+    min?: number | undefined;
+    max?: number | undefined;
+    majorUnit?: number | undefined;
+    logBase?: number | undefined;
+  }
 ): ChartAxisScale {
+  if (axis?.logBase !== undefined && axis.logBase >= 2) {
+    return logAxisScale(values, axis.logBase, axis.min, axis.max);
+  }
   let dataMin = 0;
   let dataMax = 0;
   for (const value of values) {
@@ -84,6 +92,37 @@ export function chartAxisScale(
     ticks.push(Number(value.toFixed(6)));
   }
   if (ticks.length < 200 && ticks.at(-1)! < max - 1e-6) ticks.push(Number(max.toFixed(6)));
+  return { min, max, ticks };
+}
+
+/** c:scaling/c:logBase: the value axis runs on a logarithmic scale. Equal
+ *  ratios take equal space, so the major ticks are the powers of the base. A
+ *  log axis needs positive bounds; a non-positive min/max falls back to the
+ *  data's positive range (or a decade above 1 when there is none). */
+function logAxisScale(
+  values: number[],
+  base: number,
+  axisMin?: number,
+  axisMax?: number
+): ChartAxisScale {
+  const positive = values.filter((value) => value > 0);
+  let min =
+    axisMin !== undefined && axisMin > 0 ? axisMin : positive.length ? Math.min(...positive) : 1;
+  let max =
+    axisMax !== undefined && axisMax > 0 ? axisMax : positive.length ? Math.max(...positive) : 10;
+  if (!Number.isFinite(min) || min <= 0) min = 1;
+  if (!Number.isFinite(max) || max <= 0) max = min * base;
+  if (max <= min) max = min * base;
+  // Ticks at each power of the base spanning [min, max], plus the exact bounds
+  // so the axis ends align with the data.
+  const ticks: number[] = [];
+  const firstPower = Math.floor(Math.log(min) / Math.log(base));
+  const lastPower = Math.ceil(Math.log(max) / Math.log(base));
+  for (let power = firstPower; power <= lastPower && ticks.length < 200; power++) {
+    const value = Number((base ** power).toPrecision(12));
+    if (value >= min - 1e-9 && value <= max + 1e-9) ticks.push(value);
+  }
+  if (!ticks.length) ticks.push(min, max);
   return { min, max, ticks };
 }
 

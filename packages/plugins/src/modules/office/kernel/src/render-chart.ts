@@ -195,6 +195,8 @@ export interface DisplayChart {
         majorTickMark?: 'none' | 'out' | 'in' | 'cross' | undefined;
         /** c:scaling/c:orientation val="maxMin" runs the axis top to bottom. */
         reversed?: boolean | undefined;
+        /** c:scaling/c:logBase: the axis runs on a logarithmic scale. */
+        logBase?: number | undefined;
         /** c:numFmt@formatCode: the value-axis label format (percent/grouped). */
         formatCode?: string | undefined;
         /** c:dispUnits/c:builtInUnit: the divisor applied to axis labels
@@ -1209,6 +1211,9 @@ export function parseChart(
           minorTickMark: minorTickMarkValue(valueAxisNode),
           majorTickMark: tickMarkValue(valueAxisNode),
           reversed: axisReversed(axisScaling),
+          logBase: numberValue(
+            directChildren(axisScaling ?? valueAxisNode, NS.chart, 'logBase')[0]
+          ),
           formatCode: valueAxisFormat(valueAxisNode),
           displayUnit: displayUnitValue(valueAxisNode)
         }
