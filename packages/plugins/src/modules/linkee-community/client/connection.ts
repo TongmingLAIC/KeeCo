@@ -39,16 +39,27 @@ export function communityDirectoryQueryKey(parts: {
     parts.term
   ];
 }
+export type CommunityDirectoryRow = {
+  id: string;
+  name: string;
+  summary: string;
+  tags: string[];
+  version: string | null;
+  detailUrl: string;
+  iconUrl?: string | null;
+  heat?: number | null;
+  latestVersion?: string;
+  publisher: {
+    label: string;
+    logoUrl?: string | null;
+    kind: 'official' | 'team' | 'individual' | 'catalog';
+  } | null;
+  sourceOrgName?: string;
+  sourceOrgKind?: string;
+};
 export type CommunityDirectoryPage = {
   configured: boolean;
-  plugins: {
-    id: string;
-    name: string;
-    summary: string;
-    tags: string[];
-    version: string | null;
-    detailUrl: string;
-  }[];
+  plugins: CommunityDirectoryRow[];
   total?: number;
 };
 /**
