@@ -251,7 +251,7 @@ it('maps project deep links into the main tab and keeps the conversation route',
       </MemoryRouter>
     </WorkspaceMainTabsProvider>
   );
-  expect(await screen.findByText('未关联文件夹')).toBeTruthy();
+  expect(await screen.findByRole('button', { name: '创建默认工作区' })).toBeTruthy();
   expect(screen.getByRole('status', { name: '地址' }).textContent).toBe(
     '/session?project=project-a&tab=files'
   );
