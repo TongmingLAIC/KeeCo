@@ -162,6 +162,9 @@ export interface DisplayChart {
   /** c:catAx/c:crosses val="max": the value axis crosses the category axis at
    *  its maximum, so on a column chart the value axis moves to the right edge. */
   valueAxisAtMax?: boolean | undefined;
+  /** c:valAx/c:crosses val="max": the category axis crosses the value axis at
+   *  its maximum, so on a column chart the category axis moves to the top edge. */
+  categoryAxisAtMax?: boolean | undefined;
   /** c:catAx/c:tickLblSkip: label every nth category (2 = every other one). */
   categoryLabelSkip?: number | undefined;
   /** c:catAx/c:majorTickMark: a stub at each category boundary. */
@@ -1121,6 +1124,10 @@ export function parseChart(
   const tickLabelsVisible = axisTickValue !== 'none';
   // tickLblPos "high"/"low" on the value axis draws its labels at the far end.
   const valueLabelsAtFarEnd = axisTickValue === 'high' || axisTickValue === 'low';
+  // c:valAx/c:crosses val="max" puts the category axis at the value axis's far
+  // end (the top edge of a column chart).
+  const valueCrossesNode = valueAxisNode && directChildren(valueAxisNode, NS.chart, 'crosses')[0];
+  const categoryAxisAtMax = valueCrossesNode ? attr(valueCrossesNode, 'val') === 'max' : false;
   const majorGridlines =
     valueAxisNode && elementsByNs(valueAxisNode, NS.chart, 'majorGridlines')[0];
   const categoryGridlines =
@@ -1225,6 +1232,7 @@ export function parseChart(
     categoryAxisLabelsVisible,
     ...(categoryLabelAtFarEnd ? { categoryLabelAtFarEnd } : {}),
     ...(valueAxisAtMax ? { valueAxisAtMax } : {}),
+    ...(categoryAxisAtMax ? { categoryAxisAtMax } : {}),
     ...(categoryLabelAlign ? { categoryLabelAlign } : {}),
     ...(categoryLabelOffset !== undefined ? { categoryLabelOffset } : {}),
     ...(categoryAxisNode ? { categoryTickMark: tickMarkValue(categoryAxisNode) } : {}),
