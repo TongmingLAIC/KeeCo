@@ -2,7 +2,6 @@ import { RecordOverlayTitle } from './RecordOverlayTitle';
 import { MousePointer2 } from 'lucide-react';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Fragment, useContext, useState, type ReactNode } from 'react';
-import { Link, useLocation } from 'react-router-dom';
 import {
   Drawer,
   Switch,
