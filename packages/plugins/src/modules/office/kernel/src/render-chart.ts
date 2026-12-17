@@ -310,12 +310,14 @@ export interface DisplayChart {
      *  c:val as absolute units, stdErr uses the series standard error, stdDev
      *  scales the sample deviation by c:val, percentage scales each point by
      *  c:val percent. c:errBarType picks which side(s) draw: both (default),
-     *  plus (above only) or minus (below only). */
+     *  plus (above only) or minus (below only). c:noEndCap val="1" omits the
+     *  caps at the whisker ends. */
     errorBar?:
       | {
           type: 'fixedVal' | 'stdDev' | 'stdErr' | 'percentage';
           value?: number | undefined;
           direction?: 'both' | 'plus' | 'minus' | undefined;
+          noEndCap?: boolean | undefined;
         }
       | undefined;
     /** c:trendline: the fit line's type, plus c:order (polynomial) or c:period
@@ -953,11 +955,15 @@ function seriesOf(
         errBarDirectionRaw === 'plus' || errBarDirectionRaw === 'minus'
           ? errBarDirectionRaw
           : undefined;
+      // c:noEndCap val="1" omits the caps at the whisker ends.
+      const noEndCapNode = errBarsNode && directChildren(errBarsNode, NS.chart, 'noEndCap')[0];
+      const noEndCap = !!noEndCapNode && !['0', 'false'].includes(attr(noEndCapNode, 'val') ?? '1');
       const errorBar = errorBarType
         ? {
             type: errorBarType,
             value: errorBarValue,
-            ...(errBarDirection !== undefined ? { direction: errBarDirection } : {})
+            ...(errBarDirection !== undefined ? { direction: errBarDirection } : {}),
+            ...(noEndCap ? { noEndCap } : {})
           }
         : undefined;
       // c:trendline/c:trendlineType picks the fit: linear, exp, log, poly,
