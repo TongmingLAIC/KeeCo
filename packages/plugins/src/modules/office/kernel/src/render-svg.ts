@@ -969,7 +969,12 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     return `<rect x="${(left - swatch - 2).toFixed(2)}" y="${(baseline - swatch).toFixed(2)}" width="${swatch.toFixed(2)}" height="${swatch.toFixed(2)}" fill="${color}"/>`;
   };
   if (chart.kind === 'pie' || chart.kind === 'doughnut') {
-    const values = chart.series[0]?.values ?? [];
+    // c:dPt/c:delete val="1" removes a slice outright; the deleted value does
+    // not count towards the slice share either.
+    const deletedSlices = new Set(chart.series[0]?.deletedPoints ?? []);
+    const values = (chart.series[0]?.values ?? []).map((value, index) =>
+      deletedSlices.has(index) ? 0 : value
+    );
     const total = values.reduce((sum, value) => sum + Math.max(0, value), 0) || 1;
     // c:firstSliceAng rotates the first slice clockwise from 12 o'clock; the
     // renderer's baseline start is 12 o'clock (-π/2).
@@ -985,6 +990,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       ? ` stroke="${chart.borderColor}" stroke-width="${(((chart.borderWidth ?? 0.75) * 4) / 3).toFixed(2)}"${chart.borderDash ? ` stroke-dasharray="${chart.borderDash}"` : ''} stroke-linejoin="round"`
       : '';
     values.forEach((value, index) => {
+      if (deletedSlices.has(index)) return;
       const sweep = (Math.max(0, value) / total) * Math.PI * 2;
       const next = angle + sweep;
       const large = sweep > Math.PI ? 1 : 0;
@@ -1097,6 +1103,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       let positiveBase = 0;
       let negativeBase = 0;
       drawable.forEach((series, seriesIndex) => {
+        // c:dPt/c:delete val="1" removes this bar from the series.
+        if (series.deletedPoints?.includes(index)) return;
         const value = stacked ? stackValue(series, index) : (series.values[index] ?? 0);
         const startValue = stacked ? (value >= 0 ? positiveBase : negativeBase) : 0;
         const endValue = stacked ? startValue + value : value;
@@ -1168,6 +1176,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       // segments. A stacked area always needs every category, so it keeps the
       // zero treatment.
       const blankSet = new Set(series.blanks ?? []);
+      // c:dPt/c:delete val="1" drops a line point as if the cell were blank.
+      for (const index of series.deletedPoints ?? []) blankSet.add(index);
       const blankMode = chart.blankMode ?? 'gap';
       const keepBlank = blankMode === 'zero' || (stacked && chart.kind === 'area');
       const segments: Array<Array<{ x: number; y: number }>> = [];
@@ -1424,6 +1434,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     let positiveBase = 0;
     let negativeBase = 0;
     drawable.forEach((series, seriesIndex) => {
+      // c:dPt/c:delete val="1" removes this column from the series.
+      if (series.deletedPoints?.includes(index)) return;
       const value = stacked ? stackValue(series, index) : (series.values[index] ?? 0);
       const startValue = stacked ? (value >= 0 ? positiveBase : negativeBase) : 0;
       const endValue = stacked ? startValue + value : value;
