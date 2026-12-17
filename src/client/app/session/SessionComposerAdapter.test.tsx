@@ -1332,6 +1332,7 @@ function renderWithProps(
             renderSurface={props.renderSurface}
             attachedTop={props.attachedTop}
             locked={props.locked}
+            {...(props.focusRequest ? { focusRequest: props.focusRequest } : {})}
             showStart={props.showStart}
             scope={scope}
             session={session}
@@ -1366,6 +1367,7 @@ function renderWithProps(
                 renderSurface={next.renderSurface}
                 attachedTop={next.attachedTop}
                 locked={next.locked}
+                {...(next.focusRequest ? { focusRequest: next.focusRequest } : {})}
                 showStart={next.showStart}
                 scope={next.scope ?? scope}
                 session={session}
