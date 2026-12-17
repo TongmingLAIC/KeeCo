@@ -1,6 +1,7 @@
 import { PluginDetailSectionHeading } from '@keeco/components/advanced/market/PluginDetailLayout';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './knowledgeSubscriptionPlans.css';
+import { KnowledgeBriefHistory } from './KnowledgeBriefHistory';
 import { KnowledgeSourceDialog } from './KnowledgeSourceDialog';
 import {
   Check,
@@ -1319,7 +1320,7 @@ export function KnowledgePlanManager() {
           </Modal>
         )}
       </section>
-      {/* The settings cards are siblings of the plans card, not inside it. */}
+      <KnowledgeBriefHistory />
       <HostSettings />
       <KnowledgeNetworkSettings />
       {plans.data && <SpeechSettings videoAvailable={Boolean(plans.data.videoAvailable)} />}

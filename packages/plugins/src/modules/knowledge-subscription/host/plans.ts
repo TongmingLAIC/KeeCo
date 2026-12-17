@@ -23,6 +23,7 @@ import type {
   LocalPluginAdmission
 } from '../../../composition/local-authority-contracts.js';
 import { cdnSettingsLock, cdnTable } from './cdn-settings.js';
+import { briefHistoryQuery, listBriefHistory, type BriefHistorySessions } from './brief-history.js';
 
 type Settings = { configuration: Record<string, string> };
 export class KnowledgeSubscriptionError extends Error {
@@ -240,6 +241,22 @@ export class KnowledgeSubscriptionPlans {
     return this.plugin.withCommit(principal, binding, () =>
       task(() => this.plugin.assert(principal, binding))
     );
+  }
+
+  async briefHistory(
+    actor: LocalActor,
+    sessions: BriefHistorySessions,
+    workspaceId: string,
+    query: unknown,
+    signal: AbortSignal
+  ) {
+    const parsed = briefHistoryQuery.safeParse(query);
+    if (!parsed.success) throw new KnowledgeSubscriptionError('简报日期或翻页参数无效。', 400);
+    return this.admitted(actor, async (check) => {
+      const history = await listBriefHistory(sessions, workspaceId, actor, parsed.data, signal);
+      await check();
+      return history;
+    });
   }
 
   private admittedSourceChange<T>(actor: LocalActor, task: () => Promise<T>): Promise<T> {

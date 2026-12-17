@@ -29,8 +29,51 @@
 /* The settings cards follow the plans card as siblings: separate frames
    need breathing room between them. */
 .knowledge-plans + .knowledge-settings,
-.knowledge-settings + .knowledge-settings {
+.knowledge-settings + .knowledge-settings,
+.knowledge-plans + .knowledge-history {
   margin-block-start: var(--keeco-space-6);
+}
+
+.knowledge-history-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-2);
+}
+.knowledge-history-controls input {
+  color: var(--keeco-color-text);
+  background: var(--keeco-color-bg-container);
+  border: 1px solid var(--keeco-color-border);
+  border-radius: var(--keeco-radius-md);
+  padding: var(--keeco-space-2);
+}
+.knowledge-history-weeks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  align-items: start;
+  gap: var(--keeco-space-4);
+}
+.knowledge-history-week {
+  display: grid;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.knowledge-history-week h3,
+.knowledge-history-week h4,
+.knowledge-history-week p {
+  margin: 0;
+}
+.knowledge-history-issue {
+  border-block-start: 1px solid var(--keeco-color-split);
+  padding-block: var(--keeco-space-2);
+}
+.knowledge-history-issue time {
+  color: var(--keeco-color-text-secondary);
+}
+.knowledge-history-issue ul {
+  margin-block: var(--keeco-space-2);
+  padding-inline-start: var(--keeco-space-5);
 }
 /* A split line above the host-rendered "功能概览" section: our cards are
    framed, and the reading column that follows needs a visible separation

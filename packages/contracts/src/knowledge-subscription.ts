@@ -68,3 +68,17 @@ export function isKnowledgeSubscription(
     selection.cordis.packageKey === 'knowledge-subscription'
   );
 }
+export interface BriefHistoryEntry {
+  id: string;
+  sessionId: string;
+  itemId: string;
+  artifactId: string;
+  publishedAt: string;
+  title: string;
+  headlines: string[];
+}
+
+export interface BriefHistoryPage {
+  issues: BriefHistoryEntry[];
+  next: string | null;
+}
