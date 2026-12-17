@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { createInterface } from 'node:readline';
 import { deliveredSummary, refusedImageHostsNotice } from './refused-image-hosts.mjs';
 import { clipProgressText } from './progress-text.mjs';
+import { boundedWorkerError } from './worker-error.mjs';
 const exec = promisify(execFile);
 const root = fileURLToPath(new URL('../', import.meta.url));
 const digest = (data) => createHash('sha256').update(data).digest('hex');
@@ -328,7 +329,7 @@ async function runWorker({
         if (processing || final) throw Error('knowledge_worker_protocol');
         const message = JSON.parse(line);
         if (message.error)
-          throw Error('knowledge_worker_failed: ' + String(message.error).slice(0, 240));
+          throw Error('knowledge_worker_failed: ' + boundedWorkerError(message.error));
         if (message.result) {
           final = message.result;
           return;
