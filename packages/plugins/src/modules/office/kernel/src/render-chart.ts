@@ -31,6 +31,8 @@ export interface ChartPointLabel {
   format?: string | undefined;
   /** c:dLbl/c:tx: custom label text that replaces the computed value. */
   text?: string | undefined;
+  /** c:dLbl/c:txPr/a:bodyPr@rot: this point's label rotation in degrees. */
+  rotation?: number | undefined;
   style?: ChartTextStyle | undefined;
 }
 
@@ -763,6 +765,12 @@ function parseDataLabels(
       // c:dLbl/c:tx carries custom label text (a rich run) for this point.
       const entryTx = directChildren(entry, NS.chart, 'tx')[0];
       const entryText = entryTx ? titleText(entryTx).trim() : '';
+      // c:dLbl/c:txPr/a:bodyPr@rot rotates this point's label (1/60000 degree).
+      const entryTxPr = directChildren(entry, NS.chart, 'txPr')[0];
+      const entryBodyPr = entryTxPr && elementsByNs(entryTxPr, NS.drawing, 'bodyPr')[0];
+      const entryRotRaw = entryBodyPr && attr(entryBodyPr, 'rot');
+      const entryRot = entryRotRaw !== undefined ? Number(entryRotRaw) : NaN;
+      const entryRotation = Number.isFinite(entryRot) ? entryRot / 60000 : undefined;
       // c:delete val="1" on the entry turns that point's label off outright.
       const deleted = labelFlag(entry, 'delete') === true;
       points[index] = {
@@ -791,6 +799,7 @@ function parseDataLabels(
         ...(entryPosition !== undefined ? { position: entryPosition } : {}),
         ...(entryFormat !== undefined ? { format: entryFormat } : {}),
         ...(entryText ? { text: entryText } : {}),
+        ...(entryRotation !== undefined ? { rotation: entryRotation } : {}),
         style: textStyle(directChildren(entry, NS.chart, 'txPr')[0], resolveColor) ?? blockStyle
       };
     }
