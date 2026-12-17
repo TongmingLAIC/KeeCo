@@ -421,6 +421,14 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   const categorySlot = (index: number) => (reversedCategory ? groupsForSlot - 1 - index : index);
   const zeroX = valueX(0),
     zeroY = valueY(0);
+  // The category axis crosses the value axis at zero (c:crosses autoZero, the
+  // default), so on a column/line chart it rides the zero line. For all-positive
+  // data that is the bottom edge (unchanged); for all-negative data the zero line
+  // is the top edge, so the axis and its labels move there instead of staying at
+  // the bottom. c:valAx/c:crosses=max still pins it to the top. Bar charts keep
+  // their left-hand axis; mixed-sign data keeps the bottom axis with a separate
+  // zero line.
+  const categoryAxisLineY = max <= 0 && min < 0 ? y : y + h;
   const axisColor = chart.axisLabelStyle?.color ?? ink;
   const categoryColor = chart.categoryLabelStyle?.color ?? axisColor;
   const dataColor = chart.dataLabelStyle?.color ?? ink;
@@ -627,6 +635,9 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
             ? x + w + 4
             : item.x + 4 - offsetExtra
           : x + ((slotIndex + 0.5) * w) / chart.categories.length;
+        // An all-negative column chart's category axis rides the top edge, so its
+        // labels sit above it like a far-end axis.
+        const atTop = !horizontal && max <= 0 && min < 0;
         // tickLblPos high/low places the labels at the far end of the axis: the
         // top of a column chart's category axis, or the right of a bar's.
         const labelY = horizontal
@@ -634,7 +645,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
             (slotIndex * h) / chart.categories.length +
             (farEnd ? -geometry.categoryPx * 0.2 : geometry.categoryPx * 0.8) +
             lineIndex * geometry.categoryLineHeight
-          : farEnd
+          : farEnd || atTop
             ? y - geometry.categoryPx * 0.4 + lineIndex * geometry.categoryLineHeight
             : y +
               h +
@@ -695,8 +706,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           body += `<line x1="${from.toFixed(2)}" y1="${py.toFixed(2)}" x2="${to.toFixed(2)}" y2="${py.toFixed(2)}" stroke="${categoryAxisStroke}" stroke-width="${categoryAxisStrokeWidth.toFixed(2)}"${categoryAxisDash}/>`;
         } else {
           const px = x + (index / count) * w;
-          const from = out ? y + h + 4 : y + h;
-          const to = into ? y + h - 4 : y + h;
+          const from = out ? categoryAxisLineY + 4 : categoryAxisLineY;
+          const to = into ? categoryAxisLineY - 4 : categoryAxisLineY;
           body += `<line x1="${px.toFixed(2)}" y1="${from.toFixed(2)}" x2="${px.toFixed(2)}" y2="${to.toFixed(2)}" stroke="${categoryAxisStroke}" stroke-width="${categoryAxisStrokeWidth.toFixed(2)}"${categoryAxisDash}/>`;
         }
       }
@@ -825,7 +836,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     const valueLeftLine = `<line x1="${x.toFixed(2)}" y1="${y.toFixed(2)}" x2="${x.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"${axisDash}/>`;
     const valueBottomLine = `<line x1="${x.toFixed(2)}" y1="${(y + h).toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"${axisDash}/>`;
     const categoryLeftLine = `<line x1="${x.toFixed(2)}" y1="${y.toFixed(2)}" x2="${x.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${categoryAxisStroke}" stroke-width="${categoryAxisStrokeWidth.toFixed(2)}"${categoryAxisDash}/>`;
-    const categoryBottomLine = `<line x1="${x.toFixed(2)}" y1="${(y + h).toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${categoryAxisStroke}" stroke-width="${categoryAxisStrokeWidth.toFixed(2)}"${categoryAxisDash}/>`;
+    const categoryBottomLine = `<line x1="${x.toFixed(2)}" y1="${categoryAxisLineY.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${categoryAxisLineY.toFixed(2)}" stroke="${categoryAxisStroke}" stroke-width="${categoryAxisStrokeWidth.toFixed(2)}"${categoryAxisDash}/>`;
     const valueRightLine = `<line x1="${(x + w).toFixed(2)}" y1="${y.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"${axisDash}/>`;
     const valueTopLine = `<line x1="${x.toFixed(2)}" y1="${y.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${y.toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"${axisDash}/>`;
     // c:valAx/c:crosses=max moves the category axis to the value axis's far end
@@ -1077,7 +1088,10 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     });
     return body + areaSuffix;
   }
-  if (min < 0) {
+  // A separate zero line marks where bars change sign. An all-negative column
+  // chart already has its category axis on the zero line, so skip the duplicate.
+  const zeroOnCategoryAxis = chart.kind !== 'bar' && max <= 0 && min < 0;
+  if (min < 0 && !zeroOnCategoryAxis) {
     body +=
       chart.kind === 'bar'
         ? `<path d="M${zeroX},${y}v${h}" fill="none" stroke="${axisStroke}"/>`
