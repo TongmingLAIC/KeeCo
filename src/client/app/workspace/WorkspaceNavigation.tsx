@@ -14,7 +14,6 @@ import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
 // (Entry definitions live in ./workspaceNavEntries, shared with the phone bar.)
 import { SidebarLink, SidebarRailButton } from '@keeco/components/advanced/SidebarNavigation';
 import { useAuth } from '@keeco/shared/auth';
-import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { WorkspaceSearch } from '../desktop/WorkspaceSearch';
 import { useSharedSessionLayout } from '../session/SessionLayoutContext';
@@ -86,16 +85,10 @@ export function WorkspaceNavigation({
   const { profile: branding } = useBranding();
   const history = useSharedSessionLayout();
   const mainTabs = useWorkspaceMainTabs();
-  const entries = workspaceNavEntries.filter(
-    ({ key }) =>
-      (key !== 'kee' || hostCapability('keeApplication')) &&
-      (key !== 'automation' || hostCapability('automationTasks'))
+  // The brand logo is the home anchor; the entry lists carry surfaces only.
+  const sidebarEntries = workspaceNavEntries.filter(
+    ({ key }) => key !== workspaceHomeEntry.key
   );
-  // The rail can display the cached badge without starting a background catalog poll.
-  const updates = usePluginUpdates(false);
-  const { status, user } = useAuth();
-  const { requestLogin } = useAuthChallenge();
-  const history = useSharedSessionLayout();
   // The session window's selected main tab lights its rail entry even when the
   // address carries no deep-link parameter (the rail button's in-place open).
   const activeMainTab = useWorkspaceActiveMainTab();
@@ -205,7 +198,7 @@ export function WorkspaceNavigation({
         <WorkspaceMobileNav
           tablet={tablet}
           tabletSidebar={sidebar}
-          entries={entries}
+          entries={workspaceNavEntries}
           surfaces={surfaces}
           activateApplication={activateApplication}
         />
@@ -232,7 +225,7 @@ export function WorkspaceNavigation({
     );
 
   const renderCapabilityEntry = (expandedEntry: boolean) => {
-    const entry = entries.find(({ key }) => key === 'capabilities')!;
+    const entry = workspaceNavEntries.find(({ key }) => key === 'capabilities')!;
     const retained = [...surfaces]
       .reverse()
       .find((item) => entry.matches(item.location.pathname, item.location.search));
@@ -279,7 +272,7 @@ export function WorkspaceNavigation({
             ? activateApplication('session', sessionPageSurface.location.pathname)
             : navigate('/session');
   const renderMaterialsEntry = (expandedEntry: boolean) => {
-    const entry = entries.find(({ key }) => key === 'resources')!;
+    const entry = workspaceNavEntries.find(({ key }) => key === 'resources')!;
     const active =
       entry.matches(location.pathname, location.search) ||
       (sessionWindowAddress && activeMainTab === 'materials');
@@ -401,7 +394,7 @@ export function WorkspaceNavigation({
         <div className="workspace-rail-primary">
           {expanded ? (
             <>
-              {entries.map(({ key, title, href, icon, matches }) => {
+              {sidebarEntries.map(({ key, title, href, icon, matches }) => {
                 if (key === 'capabilities') return renderCapabilityEntry(true);
                 if (key === 'resources') return renderMaterialsEntry(true);
                 const retained = [...surfaces]
@@ -425,7 +418,7 @@ export function WorkspaceNavigation({
             </>
           ) : (
             <>
-              {entries.map(({ key, title, href, icon, matches }) => {
+              {sidebarEntries.map(({ key, title, href, icon, matches }) => {
                 const retained = [...surfaces]
                   .reverse()
                   .find((item) => matches(item.location.pathname, item.location.search));
@@ -452,9 +445,7 @@ export function WorkspaceNavigation({
         <div className="workspace-sidebar-history">
           {/* The session column stays mounted across collapse so its reads
               and scroll survive; the collapsed rail only hides it. */}
-          {/* On session surfaces the conversation shell owns the history column;
-              the sidebar hosts it everywhere else. */}
-          {sidebarFeed && !history?.navigationOwned ? (
+          {sidebarFeed ? (
             <WorkspaceSidebarHistory
               unified
               hidden={!expanded}

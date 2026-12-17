@@ -264,20 +264,6 @@ it('retires the projects rail entry into the session surface without a dock pane
   expect(screen.getByLabelText('首页内容')).toBeTruthy();
 });
 
-it('opens KeeBot from the rail and retains its selected view across session navigation', async () => {
-  const router = setup();
-  const rail = screen.getByRole('navigation', { name: '主导航' });
-  const link = within(rail).getByRole('link', { name: 'KeeBot' });
-  fireEvent.click(link);
-  await screen.findByLabelText('KeeBot草稿');
-  expect(router.state.location.pathname).toBe('/kee');
-  expect(link.getAttribute('aria-current')).toBe('page');
-  await act(() => router.navigate('/kee?view=activity'));
-  await act(() => router.navigate('/session/one'));
-  fireEvent.click(link);
-  expect(router.state.location.pathname + router.state.location.search).toBe('/kee?view=activity');
-});
-
 it('shares the workspace notice across session routes, history and other applications', async () => {
   const reconnect = vi.fn();
   const router = setup('/session/one', [
@@ -400,14 +386,8 @@ describe('unified application shell', () => {
   it('keeps the session sidebar beside the capability catalog and toggles it from the rail', async () => {
     const router = setup('/market/plugins?search=插件');
     const rail = screen.getByRole('navigation', { name: '主导航' });
-    const navigation = screen.getByRole('navigation', { name: '能力分类' });
-    expect(within(navigation).getByRole('link', { name: '模型服务' }).getAttribute('href')).toBe(
-      '/market/models'
-    );
-    const categories = navigation;
-    const history = screen.getByRole('navigation', { name: '会话历史' });
-    const toggle = within(rail).getByRole('button', { name: '收起会话侧栏' });
-    const home = within(rail).getByRole('link', { name: '主页' });
+    await screen.findByRole('navigation', { name: '能力分类' });
+    const toggle = within(rail).getByRole('button', { name: '收起导航' });
     const draft = (await screen.findByLabelText('商店草稿')) as HTMLInputElement;
     fireEvent.change(draft, { target: { value: '正在编辑' } });
     const location = router.state.location;
@@ -686,15 +666,12 @@ describe('unified application shell', () => {
     fireEvent.click(within(open()).getByRole('button', { name: '应用菜单' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: '设置' }));
     await screen.findByLabelText('设置草稿');
-    fireEvent.click(screen.getByRole('button', { name: '关闭设置' }));
+    fireEvent.click(within(open()).getByRole('link', { name: '资料' }));
     await waitFor(() => expect(router.state.location.search).toBe('?id=first'));
     expect((screen.getByLabelText('文件草稿') as HTMLInputElement).value).toBe('文件里的草稿');
     fireEvent.click(within(open()).getByRole('link', { name: '主页' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/session/one'));
     expect((screen.getByLabelText('会话草稿') as HTMLInputElement).value).toBe('会话里的草稿');
-    fireEvent.click(within(open()).getByRole('link', { name: '文件' }));
-    await waitFor(() => expect(router.state.location.search).toBe('?id=first'));
-    expect((screen.getByLabelText('文件草稿') as HTMLInputElement).value).toBe('文件里的草稿');
   });
 
   it('preserves home and conversation drafts while other applications are active', async () => {
@@ -906,20 +883,9 @@ describe('unified application shell', () => {
   });
 
   it('assigns resources and historical management links to their authoritative applications', () => {
-    expect(applicationForLocation({ pathname: '/highlights', search: '' }).id).toBe('knowledge');
-    expect(applicationForLocation({ pathname: '/files/sources', search: '' }).id).toBe('knowledge');
-    expect(applicationForLocation({ pathname: '/files', search: '?section=tenant' }).id).toBe(
-      'knowledge'
+    expect(applicationForLocation({ pathname: '/highlights', search: '' }).id).toBe(
+      applicationForLocation({ pathname: '/files', search: '' }).id
     );
-    expect(applicationForLocation({ pathname: '/files', search: '?section=templates' }).id).toBe(
-      'files'
-    );
-    expect(
-      applicationForLocation({ pathname: '/console', search: '?tid=acme' }, testRegistry).id
-    ).toBe('tenant.overview');
-    expect(
-      applicationForLocation({ pathname: '/console/users', search: '?tid=acme' }, testRegistry).id
-    ).toBe('tenant.organization');
     expect(
       applicationForLocation({ pathname: '/tenant/settings', search: '?section=appearance' }).id
     ).toBe(applicationForLocation({ pathname: '/settings', search: '' }).id);

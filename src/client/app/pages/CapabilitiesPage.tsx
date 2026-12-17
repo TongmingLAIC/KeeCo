@@ -53,7 +53,7 @@ export default function CapabilitiesPage({ embedded = false }: { embedded?: bool
   );
 }
 
-function CapabilityPageContent() {
+function CapabilityPageContent({ embedded = false }: { embedded?: boolean }) {
   const { t } = useTranslation();
   const { user, status } = useAuth();
   const native = hostCapability('mobileRuntime');
@@ -61,6 +61,7 @@ function CapabilityPageContent() {
   const location = useLocation();
   const [params] = useSearchParams();
   const panel = useWorkspaceMainTabs();
+  const management = location.pathname.startsWith('/settings/capabilities/');
   const owner = authSubjectId(user);
   if (status === 'unauthenticated')
     return <GuestAccessEmpty description={t('auth.catalogAfterLogin')} />;
