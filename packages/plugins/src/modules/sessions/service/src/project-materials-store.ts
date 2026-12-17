@@ -9,6 +9,7 @@ import type {
   ProjectMaterialStore
 } from './project-store.js';
 import { isExpectationFailure, type SqlProjects } from './projects-store.js';
+import { materialExcerpt } from './material-excerpt.js';
 import { itemInRecovery, type ConversationRecovery } from './recovery/model.js';
 
 type Row = Record<string, EngineValue>;
@@ -69,11 +70,7 @@ function materialView(r: Row): ProjectMaterialView {
 
 /** Excerpt window around the first case-insensitive match, honestly bounded. */
 function excerptOf(text: string, query: string): string {
-  if (!text) return '';
-  const at = text.toLowerCase().indexOf(query.toLowerCase());
-  if (at < 0) return text.slice(0, 280);
-  const start = Math.max(0, at - 80);
-  return (start > 0 ? '…' : '') + text.slice(start, start + 360);
+  return materialExcerpt(text, query);
 }
 
 const marks = (count: number) => Array.from({ length: count }, () => '?').join(',');
