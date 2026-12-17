@@ -1576,10 +1576,12 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         if (chart.kind === 'area' && !series.noFill) {
           // a:alpha on the series fill sets the opacity; 0.35 is the default.
           const areaOpacity = (series.alpha ?? 0.35).toFixed(3);
+          // A series gradFill/patternFill paints the area; otherwise its colour.
+          const areaFill = patternPaint(series, 0) ?? gradientPaint(series, 0) ?? series.color;
           // A smoothed area's fill follows the same curve as its top edge.
           if (path && !stackBand) {
             const closeDown = `L${(x + w - slot / 2).toFixed(2)},${zeroY.toFixed(2)} L${(x + slot / 2).toFixed(2)},${zeroY.toFixed(2)} Z`;
-            body += `<path d="${path} ${closeDown}" fill="${series.color}" opacity="${areaOpacity}"/>`;
+            body += `<path d="${path} ${closeDown}" fill="${areaFill}" opacity="${areaOpacity}"/>`;
           } else {
             const band = stackBand
               ? `${pointString} ${previousAreaPoints
@@ -1588,7 +1590,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
                   .map((point) => `${point.x.toFixed(2)},${point.y.toFixed(2)}`)
                   .join(' ')}`
               : `${(x + slot / 2).toFixed(2)},${zeroY.toFixed(2)} ${pointString} ${(x + w - slot / 2).toFixed(2)},${zeroY.toFixed(2)}`;
-            body += `<polygon points="${band}" fill="${series.color}" opacity="${areaOpacity}"/>`;
+            body += `<polygon points="${band}" fill="${areaFill}" opacity="${areaOpacity}"/>`;
           }
         }
         // An area series' edge uses its a:ln colour when present, falling back to
