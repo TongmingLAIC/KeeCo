@@ -1,4 +1,5 @@
 import './GatewayRequestTracesPage.css';
+import { formatByteCount } from './trace-byte-count';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import {
   ChartCanvas as SharedChartCanvas,
@@ -2930,13 +2931,6 @@ function payloadFileExtension(mediaType: string) {
   return '.bin';
 }
 
-function formatByteCount(value: number) {
-  if (!Number.isFinite(value) || value < 0) return '—';
-  if (value < 1024) return `${value} B`;
-  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KiB`;
-  if (value < 1024 * 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MiB`;
-  return `${(value / (1024 * 1024 * 1024)).toFixed(1)} GiB`;
-}
 
 function llmCaptureStatusLabel(status: GatewayLLMCaptureSummary['status']) {
   switch (status) {
