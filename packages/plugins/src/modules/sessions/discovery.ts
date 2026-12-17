@@ -249,9 +249,14 @@ export function rankToolQuery(
   // Several modules can declare "create". Their context scores still decide
   // the owner, but naming that operation takes precedence over prose mentioning
   // it; otherwise the byte budget can be spent entirely on preparatory tools.
-  const namedIds = new Set(named.map((tool) => tool.id));
+  const competitiveNamed = named.filter(
+    (tool) => tool.score >= (ranked[0]?.score ?? 0) * RELEVANCE_FLOOR
+  );
+  const namedIds = new Set(competitiveNamed.map((tool) => tool.id));
   const ordered =
-    named.length > 1 ? [...named, ...ranked.filter((tool) => !namedIds.has(tool.id))] : ranked;
+    competitiveNamed.length > 1
+      ? [...competitiveNamed, ...ranked.filter((tool) => !namedIds.has(tool.id))]
+      : ranked;
   const relevant = ordered.filter((tool) => tool.score >= floor);
   const fresh = relevant.filter((tool) => !context.loaded?.has(tool.id));
   return {
