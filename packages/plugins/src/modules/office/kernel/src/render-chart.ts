@@ -77,6 +77,8 @@ export interface DisplayChart {
   showLeaderLines?: boolean | undefined;
   /** c:dLbls/c:showLegendKey: a small colour swatch precedes each data label. */
   showLegendKey?: boolean | undefined;
+  /** c:dLbls/c:spPr fill: a background box behind each data label. */
+  dataLabelFill?: string | undefined;
   showMarkers?: boolean | undefined;
   /** c:lineChart/c:dropLines: a vertical line from each point to the axis. */
   dropLines?: boolean | undefined;
@@ -612,6 +614,7 @@ function parseDataLabels(
   style: ChartTextStyle | undefined;
   leaderLines: boolean | undefined;
   legendKey: boolean;
+  fill: string | undefined;
   points: Record<number, ChartPointLabel>;
 } {
   const blocks = [
@@ -630,6 +633,7 @@ function parseDataLabels(
   let position: ChartDataLabelPosition | undefined;
   let style: ChartTextStyle | undefined;
   let leaderLines: boolean | undefined;
+  let fill: string | undefined;
   const points: Record<number, ChartPointLabel> = {};
   for (const block of blocks) {
     const defaults = {
@@ -658,6 +662,9 @@ function parseDataLabels(
       position = blockPosition;
       style = blockStyle;
       leaderLines = blockLeaderLines;
+      const blockSpPr = directChildren(block, NS.chart, 'spPr')[0];
+      const blockFill = blockSpPr && elementsByNs(blockSpPr, NS.drawing, 'solidFill')[0];
+      fill = colorValue(blockFill, resolveColor) ?? fill;
     }
     for (const entry of entries) {
       const index = Number(attr(directChildren(entry, NS.chart, 'idx')[0] ?? entry, 'val'));
@@ -709,7 +716,7 @@ function parseDataLabels(
     separator ??= point.separator;
     position ??= point.position;
   }
-  return { ...global, separator, format, position, style, leaderLines, points };
+  return { ...global, separator, format, position, style, leaderLines, fill, points };
 }
 
 function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['series'] {
@@ -1192,6 +1199,7 @@ export function parseChart(
     dataLabelPosition: dataLabels.position,
     showLeaderLines: dataLabels.leaderLines,
     showLegendKey: dataLabels.legendKey,
+    dataLabelFill: dataLabels.fill,
     showMarkers: kind === 'line' ? markerEnabled && markerSymbolEnabled : undefined,
     dropLines: kind === 'line' && !!directChildren(host, NS.chart, 'dropLines').length,
     hiLowLines: kind === 'line' && !!directChildren(host, NS.chart, 'hiLowLines').length,
