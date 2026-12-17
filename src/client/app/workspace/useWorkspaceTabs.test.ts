@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { useWorkspaceTabs, type SessionTab } from './useWorkspaceTabs';
 import type { EditorSubTab, BrowserSubTab, TerminalSubTab } from './workspaceTabStorage';
 import type { EditorScopeContinuation } from '@keeco/plugins/documents/client/editorDraftStorage';
-import { writeWorkspaceLayout } from './workspaceTabStorage';
+import { editorContainerKey, writeWorkspaceLayout } from './workspaceTabStorage';
 const file = (key: string): EditorSubTab => ({
   key,
   kind: 'project-file',
@@ -473,10 +473,13 @@ it('restores a project browser tab and reselects it without duplicating file edi
   expect(first.result.current.tabs).toHaveLength(2);
   first.unmount();
   const restored = renderHook(() => useWorkspaceTabs(scope, true));
-  expect(restored.result.current.active).toBe(tree.key);
-  expect(restored.result.current.tabs).toEqual([tree, file('main.ts')]);
-  act(() => restored.result.current.close(tree.key));
-  expect(restored.result.current.tabs).toEqual([file('main.ts')]);
+  // A stored tree page folds into the kept files container on read; the file
+  // and its selection resolve through the container's own nested selection.
+  expect(restored.result.current.active).toBe('main.ts');
+  expect(restored.result.current.tabs.map((tab) => tab.key)).toEqual(['main.ts']);
+  expect(restored.result.current.containers?.editor?.subTabs.map((tab) => tab.key)).toEqual([
+    'main.ts'
+  ]);
   restored.unmount();
   localStorage.clear();
 });
@@ -632,7 +635,7 @@ it('keeps the files main tab after the last file closes; only its own close remo
   expect(result.current.topTabs).toEqual([]);
 });
 
-it('creates each container lazily exactly once without showing placeholder tabs', () => {
+it('creates each container lazily exactly once; the ensured files container keeps its placeholder', () => {
   const { result } = renderHook(() => useWorkspaceTabs('lazy-containers'));
   // Browser/terminal containers keep no empty surface: ensuring one without
   // content leaves no shell in the layout or on the strip.
@@ -647,7 +650,8 @@ it('creates each container lazily exactly once without showing placeholder tabs'
     terminalPanel: { open: false, subTabs: [], activeSub: null }
   });
   act(() => result.current.openTool('browser'));
-  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['browser']);
+  // The ensured-but-empty files container keeps its placeholder on the strip.
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['editor-container', 'browser']);
   expect(result.current.containers?.browser?.subTabs.map((tab) => tab.key)).toEqual(['browser']);
   expect(result.current.containers?.browser?.activeSub).toBe('browser');
   // Selecting a top-level tab keeps the per-container selection for the return trip.

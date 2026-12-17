@@ -3,7 +3,6 @@ import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { NavigationIconName } from '@keeco/shared/icons/NavigationIcon';
 import { marketPluginsPath } from '@keeco/shared/menu/marketRoutes';
 import { applicationCatalog } from '@keeco/shared/applications/catalog';
-import { materialArea } from './materialSections';
 import { materialsPanelRequest } from './materialsPanel';
 import { marketPanelRequest } from './marketPanel';
 
@@ -41,6 +40,8 @@ export const workspaceHomeEntry: WorkspaceNavEntry = {
 
 export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
   workspaceHomeEntry,
+  // 'projects' retired: projects enter through the session sidebar and the
+  // session surface's dock tool panel (2026-12 三栏布局二期).
   {
     key: 'kee',
     label: applicationCatalog.kee.name,
@@ -49,29 +50,15 @@ export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
     icon: 'agents',
     matches: (path) => path === applicationCatalog.kee.href
   },
-
-
   {
-    key: 'files',
+    key: 'resources',
     get label() {
-      return applicationCatalog.files.name;
+      return interfaceCopy('资料');
     },
     get title() {
-      return applicationCatalog.files.name;
+      return interfaceCopy('资料');
     },
-    href: applicationCatalog.files.href,
-    icon: 'files',
-    matches: (path, search) => materialArea(path, search) === 'files'
-  },
-  {
-    key: 'knowledge',
-    get label() {
-      return applicationCatalog.knowledge.name;
-    },
-    get title() {
-      return applicationCatalog.knowledge.name;
-    },
-    href: applicationCatalog.knowledge.href,
+    href: '/files',
     icon: 'resources',
     // The materials surface retired into the session window's ?materials=
     // main tab; the retired route families stay for legacy addresses.

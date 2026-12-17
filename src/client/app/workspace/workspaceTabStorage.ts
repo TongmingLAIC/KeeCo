@@ -154,7 +154,11 @@ export function projectWorkspaceView(
   for (const tab of tabs) {
     if (tab.kind === editorContainerKey) {
       const editor = containers?.editor;
-      if (editor) view.push(...editor.subTabs, ...editor.terminalPanel.subTabs);
+      // A populated container flattens to its content; an emptied one keeps its
+      // placeholder so the strip position survives the flat round-trip.
+      if (editor && (editor.subTabs.length || editor.terminalPanel.subTabs.length))
+        view.push(...editor.subTabs, ...editor.terminalPanel.subTabs);
+      else if (editor) view.push(tab);
     } else if (tab.kind === browserContainerKey) {
       const browser = containers?.browser;
       if (browser) view.push(...browser.subTabs);
@@ -165,7 +169,11 @@ export function projectWorkspaceView(
   }
   const map = (key: string | null): string | null =>
     key === editorContainerKey
-      ? (containers?.editor?.activeSub ?? null)
+      ? // An explicitly opened files container stays selected even while empty;
+        // flat callers only need a truthy selection, never the nested detail.
+        containers?.editor
+        ? (containers.editor.activeSub ?? editorContainerKey)
+        : null
       : key === browserContainerKey
         ? (containers?.browser?.activeSub ?? null)
         : key === terminalContainerKey
@@ -320,7 +328,7 @@ export function normalizeWorkspaceView(
     if (key === editorContainerKey)
       return containers?.editor?.activeSub && editorKeys.has(containers.editor.activeSub)
         ? containers.editor.activeSub
-        : null;
+        : editorContainerKey;
     if (key === browserContainerKey)
       return containers?.browser?.activeSub && browserKeys.has(containers.browser.activeSub)
         ? containers.browser.activeSub
@@ -787,9 +795,9 @@ function readV1Layout(value: unknown): V1Layout | undefined {
         : undefined
   };
 }
-/** v1 → v2: adopt file, browser and terminal tabs into containers; retire the tree tab. */
+/** v1 → v2: adopt file, browser and terminal tabs into containers; the tree page folds into the files container. */
 function migrateV1Layout(old: V1Layout): WorkspaceLayout | undefined {
-  const tabs = old.tabs.filter((tab) => tab.kind !== 'project-files');
+  const tabs = old.tabs;
   // Flat v1 layouts stacked blank browser tabs; legacy migration keeps one launch page.
   const launch = tabs.find((tab) => tab.kind === 'browser');
   const migrated = tabs.flatMap((tab) =>
@@ -812,6 +820,63 @@ function migrateV1Layout(old: V1Layout): WorkspaceLayout | undefined {
     ...(old.ratio !== undefined ? { ratio: old.ratio } : {}),
     dismissed: old.dismissed,
     closed: []
+  };
+}
+/**
+ * Files unification: stored per-project files pages fold into the files container
+ * (the former editor container), a container that lost its placeholder regains one,
+ * and closed files-page entries are purged so reopening cannot resurrect the page.
+ * Idempotent on already unified layouts.
+ */
+function migrateV2Layout(layout: WorkspaceLayout): WorkspaceLayout {
+  const hasFilesPages = layout.tabs.some((tab) => tab.kind === 'project-files');
+  const hasPlaceholder = layout.tabs.some((tab) => tab.kind === editorContainerKey);
+  const closedFilesPages = Boolean(
+    layout.closed?.some((entry) => entry.tab.kind === 'project-files')
+  );
+  if (!hasFilesPages && !closedFilesPages && hasPlaceholder) return layout;
+  const missingPlaceholder = !hasPlaceholder && Boolean(layout.containers?.editor);
+  if (!hasFilesPages) {
+    const next = missingPlaceholder
+      ? { ...layout, tabs: [...layout.tabs, workspaceContainerPlaceholder('editor')] }
+      : layout;
+    const closed = closedFilesPages
+      ? next.closed?.filter((entry) => entry.tab.kind !== 'project-files')
+      : next.closed;
+    return closed === next.closed ? next : { ...next, closed };
+  }
+  const removed = new Set(
+    layout.tabs.filter((tab) => tab.kind === 'project-files').map((tab) => tab.key)
+  );
+  const firstFilesPage = layout.tabs.findIndex((tab) => tab.kind === 'project-files');
+  const tabs = layout.tabs.filter((tab) => tab.kind !== 'project-files');
+  const containers: WorkspaceContainers = { ...(layout.containers ?? {}) };
+  const editor = containers.editor ?? emptyEditorContainer();
+  containers.editor = editor;
+  // The fold always ends with the container on the strip: either it kept its
+  // placeholder, or the placeholder returns at the first folded page position.
+  if (!hasPlaceholder)
+    tabs.splice(Math.min(firstFilesPage, tabs.length), 0, workspaceContainerPlaceholder('editor'));
+  // A folded selection returns to the container; the last view resolves to the
+  // container's own nested selection so the result stays a write-path fixed point.
+  const nestedSelection = editor.subTabs.some((tab) => tab.key === editor.activeSub)
+    ? editor.activeSub!
+    : editorContainerKey;
+  const remapActive = (key: string | null) =>
+    key !== null && removed.has(key) ? editorContainerKey : key;
+  const remapLastActive = (key: string) => (removed.has(key) ? nestedSelection : key);
+  const dismissed = layout.dismissed?.filter((key) => !removed.has(key));
+  const closed = closedFilesPages
+    ? layout.closed?.filter((entry) => entry.tab.kind !== 'project-files')
+    : layout.closed;
+  return {
+    ...layout,
+    tabs,
+    containers,
+    active: remapActive(layout.active),
+    ...(layout.lastActive !== undefined ? { lastActive: remapLastActive(layout.lastActive) } : {}),
+    ...(dismissed !== undefined ? { dismissed } : {}),
+    ...(closed !== undefined ? { closed } : {})
   };
 }
 function serializeLayout(layout: WorkspaceLayout): string {
@@ -837,11 +902,12 @@ export function readWorkspaceLayout(scope: string): WorkspaceLayout | undefined 
     if (!raw || raw.length > 512_000) return;
     const value: unknown = JSON.parse(raw);
     const v2 = validateV2Layout(value);
-    if (v2) return v2;
+    if (v2) return migrateV2Layout(v2);
     // Corruption fallback chain: re-read as v1, migrate again, else the layout is lost.
     const v1 = readV1Layout(value);
     if (!v1) return;
-    const migrated = migrateV1Layout(v1);
+    const migratedRaw = migrateV1Layout(v1);
+    const migrated = migratedRaw ? migrateV2Layout(migratedRaw) : undefined;
     if (!migrated || !validateV2Layout(migrated)) return;
     try {
       localStorage.setItem(workspaceLayoutKey(scope), serializeLayout(migrated));
