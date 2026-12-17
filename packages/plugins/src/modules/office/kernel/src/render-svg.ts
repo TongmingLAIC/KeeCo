@@ -506,8 +506,15 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         const horizontal = chart.kind === 'bar';
         const farEnd = chart.categoryLabelAtFarEnd === true;
         const slotIndex = categorySlot(index);
+        // c:catAx/c:lblOffset scales the label's distance from the axis (100 =
+        // default). A larger offset pushes the labels further out.
+        const offsetScale =
+          chart.categoryLabelOffset !== undefined
+            ? Math.max(0, chart.categoryLabelOffset) / 100
+            : 1;
+        const offsetExtra = (offsetScale - 1) * geometry.categoryBaseline;
         const labelX = horizontal
-          ? item.x + 4
+          ? item.x + 4 - offsetExtra
           : x + ((slotIndex + 0.5) * w) / chart.categories.length;
         // tickLblPos high/low places the labels at the far end of the axis: the
         // top of a column chart's category axis, or the right of a bar's.
@@ -521,6 +528,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
             : y +
               h +
               geometry.categoryBaseline +
+              offsetExtra +
               lineIndex * geometry.categoryLineHeight +
               (chart.kind === 'column' && anyValueLabels && min < 0 ? 14 : 0);
         // c:catAx/c:lblAlgn: ctr (default), l (start) or r (end) within the slot.
