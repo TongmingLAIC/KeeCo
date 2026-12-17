@@ -17,18 +17,13 @@ import { type ProColumns } from '@keeco/components/advanced/ProControls';
 import { DetailSection, DetailSummary } from '@keeco/components/advanced/DetailLayout';
 import { PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { MetricCard, MetricGrid } from '@keeco/components/advanced/MetricCard';
-import {
-  Activity,
-  Bot,
-  ChartColumn,
-  ChevronRight,
-  FileCode2,
-  FolderOpen,
-  RefreshCw
-} from 'lucide-react';
+import { Bot, ChevronRight, FileCode2, FolderOpen, RefreshCw, Send, UserCheck } from 'lucide-react';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useCan } from '@keeco/shared/auth';
-import { ManagementToolbarContext } from '@keeco/shared/auth/ManagementScopeContext';
+import {
+  ManagementToolbarContext,
+  ManagementScopeContext
+} from '@keeco/shared/auth/ManagementScopeContext';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import type { AvailableAgentGrant } from '@keeco/shared/api';
@@ -383,6 +378,8 @@ export default function AgentCenterPage() {
 
   const agentsQuery = useAgents();
   const canManage = useCan('agent.manage');
+  const canGrant = useCan('capability.policy.manage');
+  const shared = useContext(ManagementScopeContext)?.kind !== 'personal';
   const grantsQuery = useTenantAgentGrants(undefined, { enabled: canManage });
   const [createOpen, setCreateOpen] = useState(false);
   const [importKind, setImportKind] = useState<'git' | 'source'>();
@@ -680,7 +677,7 @@ export default function AgentCenterPage() {
           />
           <MetricCard
             label="已发布"
-            icon={Activity}
+            icon={Send}
             tone="primary"
             loading={agentsQuery.isLoading}
             unavailable={!agentsReady}
@@ -691,7 +688,7 @@ export default function AgentCenterPage() {
           {canManage && (
             <MetricCard
               label="已向成员授权"
-              icon={ChartColumn}
+              icon={UserCheck}
               tone="primary"
               loading={agentsQuery.isLoading || grantsQuery.isLoading}
               unavailable={!grantsReady}
@@ -839,6 +836,22 @@ export default function AgentCenterPage() {
         <AgentGrantDrawer
           key={selectedGrant.grant.grantId}
           grantEntry={selectedGrant}
+          resourceAction={
+            canGrant &&
+            shared && (
+              <Link
+                to={rebaseAdminHref(
+                  tenantRoute(tenantId, 'resource-grants', {
+                    resourceKind: 'Agent',
+                    resource: grantAgent.id
+                  }),
+                  pathname
+                )}
+              >
+                管理资源授权
+              </Link>
+            )
+          }
           name={assetDisplayView(grantAgent).name.trim() || grantAgent.id}
           tenantName={tenantName}
           disabled={grantsQuery.isFetching}
@@ -882,7 +895,11 @@ export default function AgentCenterPage() {
               ) : (
                 <DetailSection
                   title="创建授权"
-                  description="选择发布版本和授权范围。成员使用前，企业还需安装对应版本。"
+                  description={
+                    canGrant && shared
+                      ? '选择发布版本和可见范围。安装后可在「安全与审计 → 资源授权」中分配使用权限。'
+                      : '选择发布版本和可见范围。成员使用前还需安装对应版本。'
+                  }
                 >
                   <AgentGrantCreatePanel
                     key={grantAgent.id}

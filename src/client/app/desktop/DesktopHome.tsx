@@ -4,6 +4,7 @@ import { MobileHome } from './MobileHome';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
+import { publicWordmarkLightUrl, publicWordmarkUrl } from '@keeco/shared/productBrand';
 import { useTranslation } from 'react-i18next';
 import { WhiteboardDialog, useWhiteboardCommands } from '@keeco/plugins/whiteboard/client';
 import { useAuth } from '@keeco/shared/auth';
@@ -474,13 +475,13 @@ function DesktopHomeShell({
         <Link to="/" className="os-brand" aria-label={branding.productName}>
           <img
             className="os-brand-logo-light"
-            src={resolveBrandingAsset(branding, 'logo', '/logo.svg')}
+            src={resolveBrandingAsset(branding, 'logo', publicWordmarkUrl)}
             alt=""
             data-brand-asset={branding.assets.logo ? 'custom' : undefined}
           />
           <img
             className="os-brand-logo-dark"
-            src={resolveBrandingAsset(branding, 'logo_dark', '/logo-dark.svg')}
+            src={resolveBrandingAsset(branding, 'logo_dark', publicWordmarkLightUrl)}
             alt=""
             data-brand-asset={branding.assets.logo_dark ? 'custom' : undefined}
           />

@@ -142,6 +142,7 @@ export const runFailureCodeSchema = z.enum([
   'budget_exhausted',
   'unknown_side_effect',
   'model_unavailable',
+  'provider_truncated',
   'internal_error',
   'bridge_receipt_failed',
   'bridge_settled_failed',

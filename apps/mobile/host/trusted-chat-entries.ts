@@ -107,6 +107,7 @@ import type { MobileSqliteDriver } from './sqlite-driver.js';
 import type { TrustedLocalOwnerView } from './trusted-entries.js';
 import type { TrustedPluginRegistry } from './trusted-plugin-registry.js';
 import type { TrustedSessionStores } from './trusted-session-entries.js';
+import { createTrustedSessionTitles } from './trusted-session-titles.js';
 
 /**
  * The trusted domain's typed session-read refusal — desktop `readRole` parity.
@@ -336,7 +337,7 @@ export async function openTrustedChatServices(
   runtimeOptions: {
     deviceTools?: readonly BuiltinToolContribution[];
     sessionContext?: () => Promise<SessionManagementContext>;
-    withSessions?: (task: () => Promise<void>) => Promise<void>;
+    withSessions?: <T>(task: () => Promise<T>) => Promise<T>;
     components?: import('@keeco/agent-runtime/portable').ExecutionBindingAuthorityDeps['components'];
     onUnhandledRejection?: () => void;
     memory?: ResourceMemoryProvider & MemoryCommands & MemoryWritePolicySource;
@@ -553,6 +554,9 @@ export async function openTrustedChatServices(
             scope
           });
           harness = await openMobileHarness({
+            onSettled: () => {
+              if (!closing && !suspended) kickLoop();
+            },
             decisionGuard: async () => {
               const guard = decisionGuard;
               return !!guard && (await guard()) && guard === decisionGuard;
@@ -706,6 +710,18 @@ export async function openTrustedChatServices(
     }
   };
 
+  const titles =
+    runtimeOptions.sessionContext && runtimeOptions.withSessions
+      ? createTrustedSessionTitles(
+          driver,
+          stores,
+          connectedModels,
+          now,
+          runtimeOptions.sessionContext,
+          runtimeOptions.withSessions
+        )
+      : undefined;
+
   // The service's kick and the port's wake both target the pump; the pump is
   // created after the service (its schedule lane advances the service), so a
   // late-bound kick holder closes the cycle.
@@ -726,6 +742,7 @@ export async function openTrustedChatServices(
       }
     },
     execution,
+    onInputAccepted: (...args) => driver.independentWork(() => titles?.active?.afterInput(...args)),
     now: () => new Date(now()),
     kick: () => kickLoop(),
     leadingCommands: async () => sessionCommands
@@ -790,6 +807,9 @@ export async function openTrustedChatServices(
     },
     service,
     admission,
+    titles: {
+      afterTurn: (...args) => driver.independentWork(() => titles?.active?.afterTurn(...args))
+    },
     store: stores.sessions,
     goals: stores.sessions,
     unref: false,
@@ -828,8 +848,9 @@ export async function openTrustedChatServices(
     closing = true;
     realPort = null;
     fencedAgent = (async (): Promise<void> => {
+      const closingTitles = titles?.close();
       const composed = agent ?? (await agentInit?.catch(() => null)) ?? null;
-      await Promise.all([composed?.quiesce({ abort: true }), harness?.close()]);
+      await Promise.all([closingTitles, composed?.quiesce({ abort: true }), harness?.close()]);
     })().catch((error) => {
       fencedAgent = null;
       throw error;
@@ -870,29 +891,20 @@ export async function openTrustedChatServices(
     // Stop new ticks now, then abort active dispatch before waiting for the
     // pass to drain. A stalled native stream can otherwise hold pause forever.
     const paused = pump.pause();
+    const pausedTitles = titles?.suspend();
     const composed = agent ?? (await agentInit);
-    await Promise.all([paused, composed?.quiesce({ abort: true }), harness?.close()]);
+    await Promise.all([paused, pausedTitles, composed?.quiesce({ abort: true }), harness?.close()]);
     await Promise.allSettled(localDeliveries);
     agent = null;
     harness = null;
     laneBegun = false;
   };
   const resume = (): void => {
+    if (suspended && !closing) titles?.resume();
     pump.resume();
     suspended = false;
     begin();
   };
-
-  const previewVisible = sessionRunPreviewVisibility(async (scope, sessionId, runId, access) => {
-    const run = await stores.runs.getRun(runId);
-    return (
-      !!run &&
-      run.tenantId === scope.tenantId &&
-      run.sessionId === sessionId &&
-      run.runRole !== 'child' &&
-      contentVisible(access, 'members', run.input.sessionContext?.sourceInputSeq ?? null)
-    );
-  });
 
   // The poll the bridge lane drives: durable page + preview tail in ONE
   // settlement. Ownership is checked against the session row with the SAME
@@ -924,17 +936,48 @@ export async function openTrustedChatServices(
             owned.record.nextEventSeq - 1
           )
         : input.cursor;
+    const limit = Math.min(Math.max(input.limit ?? 50, 1), 100);
     const page = await eventReader.page({ tenantId: owner.tenantId }, input.sessionId, access, {
       ...(cursor !== undefined ? { cursor } : {}),
-      limit: Math.min(Math.max(input.limit ?? 50, 1), 100)
+      limit
     });
-    const after = input.from === 'head' ? previewSeq : (input.previewSeq ?? 0);
-    const candidates =
-      input.from === 'head'
-        ? previewHub.currentModelRetries(input.sessionId).map((frame) => ({ seq: after, frame }))
-        : previewTail.filter(
-            (entry) => entry.seq > after && entry.frame.sessionId === input.sessionId
-          );
+    // A durable cursor does not cover previews. Opening or resuming a stream
+    // needs chunk zero of the live turn, including deltas published before mount.
+    const head = previewSeq;
+    const oldest = previewTail[0]?.seq ?? 1;
+    const opening = input.from === 'head' || (input.cursor !== undefined && !input.previewSeq);
+    let after = opening ? 0 : (input.previewSeq ?? 0);
+    let candidates = previewTail.filter(
+      (entry) => entry.seq > after && entry.frame.sessionId === input.sessionId
+    );
+    if (opening) {
+      const statuses = previewHub.currentModelStatuses(input.sessionId);
+      const live =
+        candidates.length || statuses.length
+          ? await admission.liveRootRun(owned.scope, input.sessionId)
+          : null;
+      candidates = candidates.filter(
+        ({ frame }) =>
+          frame.runId === live?.runId &&
+          frame.modelRetry === undefined &&
+          frame.modelThinking === undefined
+      );
+      after = candidates.length ? candidates[0]!.seq - 1 : head;
+      for (const frame of statuses) {
+        if (frame.runId === live?.runId) candidates.unshift({ seq: after, frame });
+      }
+    }
+    const previewVisible = sessionRunPreviewVisibility(async (scope, sessionId, runId, access) => {
+      const run = await stores.runs.getRun(runId);
+      return (
+        !!run &&
+        (cursor === undefined || run.status === 'running') &&
+        run.tenantId === scope.tenantId &&
+        run.sessionId === sessionId &&
+        run.runRole !== 'child' &&
+        contentVisible(access, 'members', run.input.sessionContext?.sourceInputSeq ?? null)
+      );
+    });
     const mine: typeof candidates = [];
     const visibility = new Map<string, boolean>();
     for (const entry of candidates) {
@@ -951,18 +994,19 @@ export async function openTrustedChatServices(
     // committed projection instead of silently rendering a hole.
     const batch = mine.slice(0, PREVIEW_BATCH_MAX);
     const previews = batch.map((entry) => ({ seq: entry.seq, frame: entry.frame }));
-    const previewsTruncated =
-      previewTail.length > 0 &&
-      previewTail[0]!.seq > after + 1 &&
-      mine.length > 0 &&
-      mine[0]!.seq > after + 1;
+    const firstDelta = mine.find(
+      ({ frame }) => frame.modelRetry === undefined && frame.modelThinking === undefined
+    );
+    const previewsTruncated = opening
+      ? oldest > 1 && (firstDelta?.frame.chunkIndex ?? 0) > 0
+      : oldest > after + 1 && mine.length > 0 && mine[0]!.seq > after + 1;
     const result = await boundedNativeEventPage({
       events: page.events,
       cursor: page.cursor,
       resyncRequired: page.resyncRequired,
       policyRevision: page.policyRevision,
       previews,
-      afterPreview: after,
+      afterPreview: mine.length ? after : Math.max(after, head),
       previewPending: mine.length > batch.length,
       previewsTruncated,
       cursorAt: (seq) => eventReader.cursorAt(owned.scope, input.sessionId, access, seq)
@@ -970,7 +1014,7 @@ export async function openTrustedChatServices(
     const current = await readOwnedSession(input.sessionId);
     if (!current.ok) return current.refusal;
     if (!sameSessionAccess(owned, current)) return sessionForbidden();
-    return result;
+    return { ...result, eventsPending: result.eventsPending || page.events.length === limit };
   };
 
   // The item projection the items lane advances — the SAME class the desktop

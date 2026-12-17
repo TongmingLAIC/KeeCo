@@ -169,15 +169,12 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
           }
         ]
       }),
-      policies: async (_ids: string[]) =>
+      resourceAccess: async (_ids: string[]) =>
         mandatory
           ? _ids.map((capability) => ({
               capability,
-              tenant_id: tenant,
-              allow_use: true,
-              allow_delegation: true,
-              allow_persistent: true,
-              require_confirmation: true
+              tenantId: tenant,
+              requiresConfirmation: true
             }))
           : [],
       settings: async (_account: string, ids: string[]) =>

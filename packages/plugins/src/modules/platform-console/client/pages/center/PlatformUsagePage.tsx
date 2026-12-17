@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { formatSuccessPercent } from './platform-success-percent';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Activity, ChartColumn, ChevronRight, CircleCheck, RotateCw } from 'lucide-react';
+import { ChevronRight, CircleCheck, RotateCw } from 'lucide-react';
 import {
   ApiError,
   usageApi,
@@ -24,6 +24,7 @@ import {
 } from '@keeco/components/advanced';
 import { PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { MetricCard, MetricGrid } from '@keeco/components/advanced/MetricCard';
+import { usageMetricIcons } from '@keeco/plugins/console-ui/client/pages/shared/analysis/analysisMetrics';
 import { rebaseAdminHref, withRouteQuery } from '@keeco/shared/menu/consoleRoutes';
 import { PLATFORM_USAGE_INSIGHT_SECTIONS as sections } from '@keeco/plugins/console-ui/client/pages/shared/UsageInsightHelpers';
 import { ManagementRouteButton } from '@keeco/plugins/console-ui/client/pages/ManagementRouteButton';
@@ -503,13 +504,13 @@ export default function PlatformUsagePage() {
                 <MetricGrid label="平台用量概况">
                   <MetricCard
                     label={t.missingUsageRequestCount ? '已记录 Token' : 'Token 用量'}
-                    icon={ChartColumn}
+                    icon={usageMetricIcons.tokens}
                     value={formatTokens(t.totalTokens)}
                     meta={`输入 ${formatTokens(t.promptTokens)} · 输出 ${formatTokens(t.completionTokens)}`}
                   />
                   <MetricCard
                     label="费用"
-                    icon={Activity}
+                    icon={usageMetricIcons.cost}
                     value={cost}
                     to={withRouteQuery(pathname + search, { metric: 'cost' })}
                     meta={
@@ -524,7 +525,7 @@ export default function PlatformUsagePage() {
                   />
                   <MetricCard
                     label="请求数"
-                    icon={ChartColumn}
+                    icon={usageMetricIcons.requests}
                     value={number(t.requestCount)}
                     to={withRouteQuery(pathname + search, { metric: 'requests' })}
                     meta={counts && `其中 ${number(counts.successCount)} 次成功`}

@@ -14,10 +14,14 @@ import {
   type RunFacts,
   type SkillMetadataPort
 } from './session-advance.js';
+import { hasEnteredMemory } from './session-memory-event.js';
 
 export interface LedgerRunFactsOptions {
   readonly runs: Pick<RunStore, 'getRun' | 'listCalls'>;
-  readonly ledger: Pick<RunLedgerPort, 'loadCorrelations' | 'loadRunInputs'>;
+  readonly ledger: Pick<
+    RunLedgerPort,
+    'loadCorrelations' | 'loadProgressCorrelations' | 'loadRunInputs'
+  >;
   /** Absent ⇒ RunFacts carries no nativeApprovals (no approvals owner wired). */
   readonly approvals?: {
     listApprovals(runId: string): Promise<readonly BridgedToolApprovalRecord[]>;
@@ -45,11 +49,35 @@ function toNativeApprovalFacts(record: BridgedToolApprovalRecord): NativeApprova
 
 export function createLedgerRunFactsPort(options: LedgerRunFactsOptions): RunFactsPort {
   const skills = options.skills ?? EMPTY_SKILL_METADATA;
+  const memoryChecks = new Map<string, boolean>();
+  const { ledger } = options;
   return {
     async getRun(tenantId: string, runId: string): Promise<RunFacts | null> {
       const run = await options.runs.getRun(runId);
       if (!run || run.tenantId !== tenantId) return null;
       const calls = await options.runs.listCalls(runId);
+      const userId =
+        run.input.principal?.subject.kind === 'user' ? run.input.principal.subject.id : undefined;
+      // Only memory evidence needs the sealed model input. Verify one at a time
+      // and never retain a prompt or cache an uncommitted negative result.
+      const enteredMemory =
+        userId && ledger.loadProgressCorrelations
+          ? async (sessionId: string, callId: string) => {
+              const key = JSON.stringify([tenantId, sessionId, userId, runId, callId]);
+              const known = memoryChecks.get(key);
+              if (known !== undefined) return known;
+              const call = (await ledger.loadCorrelations(runId, [callId])).find(
+                (row) => row.runId === runId && row.callId === callId
+              );
+              if (!call) return false;
+              const used = hasEnteredMemory(call, { tenantId, sessionId, userId });
+              if (call.dispatchState === 'completed' && call.receipt) {
+                if (memoryChecks.size >= 4096) memoryChecks.clear();
+                memoryChecks.set(key, used);
+              }
+              return used;
+            }
+          : undefined;
       return {
         runId: run.id,
         status: run.status,
@@ -77,7 +105,8 @@ export function createLedgerRunFactsPort(options: LedgerRunFactsOptions): RunFac
           .map((tool) => tool.capability),
         skills: await describeSessionSkills(skills, tenantId, run.binding?.skills ?? []),
         calls,
-        nativeCalls: await options.ledger.loadCorrelations(runId),
+        nativeCalls: await (ledger.loadProgressCorrelations?.(runId) ??
+          ledger.loadCorrelations(runId)),
         approvalMode: effectiveApprovalMode(run) ?? 'on_demand',
         ...(options.approvals
           ? {
@@ -95,9 +124,8 @@ export function createLedgerRunFactsPort(options: LedgerRunFactsOptions): RunFac
                 : {})
             }
           : {}),
-        ...(run.input.principal?.subject.kind === 'user'
-          ? { principalUserId: run.input.principal.subject.id }
-          : {}),
+        ...(userId ? { principalUserId: userId } : {}),
+        ...(enteredMemory ? { enteredMemory } : {}),
         ...(run.binding?.model
           ? {
               modelIdentifier: run.binding.model.identifier,

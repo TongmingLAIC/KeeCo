@@ -1,3 +1,4 @@
+import { RouteReturnProvider } from '@keeco/shared/hooks/useRouteReturn';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ConfigProvider } from 'antd';
@@ -81,7 +82,9 @@ function Page() {
   const location = useLocation();
   return (
     <>
-      <output aria-label="location">{location.pathname + location.search}</output>
+      <output aria-label="location" data-key={location.key}>
+        {location.pathname + location.search}
+      </output>
       <output aria-label="state">{JSON.stringify(location.state)}</output>
       {location.pathname === settings ? (
         <PluginAuthorizationList />
@@ -98,10 +101,12 @@ function mount(route = path, state: unknown = null) {
     <ConfigProvider theme={{ token: { motion: false } }}>
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={[{ pathname: url.pathname, search: url.search, state }]}>
-          <MobileShellProvider>
-            <MobileShellTopBar title="KeeCo" actions={<button>关闭设置</button>} />
-            <Page />
-          </MobileShellProvider>
+          <RouteReturnProvider>
+            <MobileShellProvider>
+              <MobileShellTopBar title="KeeCo" actions={<button>关闭设置</button>} />
+              <Page />
+            </MobileShellProvider>
+          </RouteReturnProvider>
         </MemoryRouter>
       </QueryClientProvider>
     </ConfigProvider>
@@ -188,8 +193,10 @@ it('enters settings for the exact installed release and returns to the filtered 
   expect(screen.queryByRole('button', { name: '关闭设置' })).toBeNull();
   const link = await screen.findByRole('link', { name: /查看.*详情/ });
   expect(link.getAttribute('href')).toContain('installation=' + installationId);
+  const key = screen.getByLabelText('location').dataset.key;
   fireEvent.click(link);
   fireEvent.click(await screen.findByRole('button', { name: '完成' }));
+  expect(screen.getByLabelText('location').dataset.key).toBe(key);
   expect(screen.getByLabelText('location').textContent).toBe(settings);
   expect(screen.getByLabelText('state').textContent).toContain('settingsReturnTo');
   fireEvent.click(await screen.findByRole('button', { name: '返回能力入口' }));

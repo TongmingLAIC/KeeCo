@@ -15,7 +15,9 @@ import {
   TreeSelect
 } from '@keeco/components/basic';
 import { DetailSection, FieldGrid } from '@keeco/components/advanced/DetailLayout';
-import { Cloud, FileSpreadsheet, Network } from 'lucide-react';
+import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
+import { resolveCommunicationLogo } from '@keeco/shared/brandLogos';
+import { FileSpreadsheet, Network } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -162,7 +164,7 @@ function SyncSources({ feishuReady, loading }: { feishuReady: boolean; loading: 
   }> = [
     {
       key: 'feishu',
-      icon: <Cloud size={16} aria-hidden />,
+      icon: <BrandLogoAvatar logo={resolveCommunicationLogo('feishu')} size={20} />,
       name: '飞书通讯录',
       status: loading ? null : (
         <Tag bordered={false} color={feishuReady ? 'success' : 'default'}>
@@ -173,7 +175,7 @@ function SyncSources({ feishuReady, loading }: { feishuReady: boolean; loading: 
     },
     {
       key: 'dingtalk',
-      icon: <Cloud size={16} aria-hidden />,
+      icon: <BrandLogoAvatar logo={resolveCommunicationLogo('dingtalk')} size={20} />,
       name: '钉钉通讯录',
       status: (
         <Tag bordered={false} color="default">

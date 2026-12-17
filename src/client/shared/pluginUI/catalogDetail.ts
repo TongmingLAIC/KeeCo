@@ -1,10 +1,27 @@
 import type {
+  AppStoreInstallation,
   PluginConnectionDeclaration,
   PluginDeclaration,
   pluginPublicActions
 } from '@keeco/contracts';
 import type { LucideIcon } from 'lucide-react';
-import { createContext, type ReactNode } from 'react';
+import { createContext, type ComponentType, type ReactNode } from 'react';
+
+import type {
+  PluginResourceDetail,
+  PluginResourceInstallationDetail
+} from '../api/pluginResources';
+
+export interface CatalogResourceControls {
+  Actions: ComponentType<{
+    compact?: boolean;
+    detail: PluginResourceDetail;
+    installations: AppStoreInstallation[];
+    queryScope: string[];
+    onInstalled(): void;
+  }>;
+  Settings: ComponentType<{ installation: PluginResourceInstallationDetail; queryScope: string[] }>;
+}
 
 export const AccountConnectionControls = createContext<ReactNode>(null);
 export const CatalogRuntimeSidebar = createContext<HTMLElement | null>(null);
@@ -39,6 +56,7 @@ export interface CatalogDetailContext {
     builtin?: string;
     digest: string;
     hostRequirement?: string;
+    calendarSource?: string;
     capabilityGroups?: Declaration['capabilityGroups'];
     declaredCapabilities?: PluginDeclaration['capabilities'];
     declaredConnections?: PluginConnectionDeclaration[];
@@ -57,6 +75,8 @@ export interface CatalogDetailContext {
   onInstall(endpoint?: string): void;
   onManage(): void;
   hostAccountConnection: ReactNode;
+  resourceControls?: CatalogResourceControls;
+  renderCapabilities?(groups?: readonly string[]): ReactNode;
 }
 
 export interface CatalogDetailContribution {

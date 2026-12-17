@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 /** Both native hosts bundle the same portable owners. */
 export function trustedAliases(repoRoot) {
   return {
+    '@keeco/plugins/catalog/portable': resolve(repoRoot, 'packages/plugins/src/modules/catalog.ts'),
     '@keeco/plugins/starmap/store': resolve(
       repoRoot,
       'packages/plugins/src/modules/starmap/store.ts'

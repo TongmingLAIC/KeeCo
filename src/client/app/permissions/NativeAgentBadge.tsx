@@ -1,7 +1,7 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { NativeAgentSource } from '@keeco/contracts';
 import { externalAgentProfile } from '../../shared/assets/logos/coding-agents';
-import logoMark from '../../shared/assets/logo-mark.png';
+import { logoMarkUrl } from '@keeco/shared/productBrand';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import './NativeAgentBadge.css';
 
@@ -31,7 +31,7 @@ export function NativeAgentBadge({
   const profile = source
     ? externalAgentProfile(source.provider)
     : fallback === 'keeco'
-      ? { name: 'KeeCo', avatarUrl: logoMark }
+      ? { name: 'KeeCo', avatarUrl: logoMarkUrl }
       : { name: interfaceCopy('智能体会话'), avatarUrl: undefined };
   return (
     <small

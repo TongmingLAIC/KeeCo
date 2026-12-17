@@ -1,6 +1,57 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
+    "mcp-catalog-call": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "发现结果中的 MCP 工具名。"
+        },
+        "arguments": {
+          "type": "object",
+          "propertyNames": { "type": "string" },
+          "additionalProperties": {},
+          "description": "严格按发现结果的 inputSchema 填写参数。"
+        }
+      },
+      "required": ["name", "arguments"],
+      "additionalProperties": false
+    },
+    "mcp-discover": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "query": {
+          "description": "按关键词查找工具，例如 日历、审批、邮件、wiki。",
+          "type": "string",
+          "maxLength": 180
+        },
+        "name": {
+          "description": "指定完整工具名可查看其当前参数定义。",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "offset": { "type": "integer", "minimum": 0, "maximum": 100000 },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 50 }
+      },
+      "additionalProperties": false
+    },
+    "mcp-call": {
+      "type": "object",
+      "properties": {
+        "arguments": {
+          "type": "object",
+          "description": "按授权后返回的 MCP inputSchema 填写。省略 arguments 可查看参数，不执行工具。",
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": false
+    },
     "list-calendars": {
       "type": "object",
       "properties": {},
@@ -216,6 +267,36 @@
       },
       "additionalProperties": false
     },
+    "drive-search-documents": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "资料关键词，如项目名称或会议主题"
+        },
+        "types": {
+          "description": "按文件类型筛选，doc 包含新旧文档",
+          "minItems": 1,
+          "maxItems": 6,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["doc", "sheet", "bitable", "slides", "mindnote", "file"]
+          }
+        },
+        "offset": {
+          "description": "继续查找时使用上一页返回的 nextOffset",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 198
+        }
+      },
+      "required": ["query"],
+      "additionalProperties": false
+    },
     "sheets-read-range": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
@@ -407,19 +488,28 @@
         "creatorIds": {
           "type": "array",
           "maxItems": 20,
-          "items": { "type": "string", "minLength": 1 },
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
           "description": "创建人 open_id 列表"
         },
         "assigneeIds": {
           "type": "array",
           "maxItems": 20,
-          "items": { "type": "string", "minLength": 1 },
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
           "description": "负责人 open_id 列表"
         },
         "followerIds": {
           "type": "array",
           "maxItems": 20,
-          "items": { "type": "string", "minLength": 1 },
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
           "description": "关注人 open_id 列表"
         },
         "completed": {
@@ -446,6 +536,56 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {},
+      "additionalProperties": false
+    },
+    "task-list-tasklist-tasks": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "tasklistGuid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "description": "清单 GUID，从 list-tasklists 获取。"
+        },
+        "completed": {
+          "description": "true 只看已完成，false 只看未完成，省略时两者都返回",
+          "type": "boolean"
+        },
+        "createdFrom": {
+          "description": "创建时间起点（含），ISO 8601，带时区。",
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "createdTo": {
+          "description": "创建时间终点（含），ISO 8601，带时区。",
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        }
+      },
+      "required": ["tasklistGuid"],
+      "additionalProperties": false
+    },
+    "task-list-subtasks": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "taskGuid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "description": "父任务 GUID，从 list-tasklist-tasks、get-my-tasks 或 search 获取。"
+        },
+        "completed": {
+          "description": "true 只看已完成，false 只看未完成，省略时两者都返回",
+          "type": "boolean"
+        }
+      },
+      "required": ["taskGuid"],
       "additionalProperties": false
     },
     "minutes-read-transcript": {

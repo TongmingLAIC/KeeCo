@@ -347,7 +347,10 @@ it('shows the native default and keeps home filters across a device switch', asy
 it('retains the source device of a remote session without copying its query to local home', async () => {
   state.native = state.compact = true;
   state.mode = 'local';
-  setup('/settings', '/session/0194b125-d88f-7cf5-a8b1-0ece3c811846?device=' + state.deviceId);
+  setup(
+    '/settings',
+    '/session/0194b125-d88f-7cf5-a8b1-0ece3c811846?device=' + state.deviceId + '#draft'
+  );
   fireEvent.click(screen.getByRole('button', { name: /KeeCo.*办公电脑/ }));
   const sheet = await screen.findByRole('dialog', { name: '切换设备' });
   expect(

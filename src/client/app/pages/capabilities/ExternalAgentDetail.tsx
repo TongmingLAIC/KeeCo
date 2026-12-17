@@ -10,7 +10,7 @@ import { Button, ContentState, Switch } from '@keeco/components/basic';
 import { Settings, MessageCircle } from 'lucide-react';
 import { useSelfModels } from '@keeco/shared/hooks';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
-import { externalAgentIcons } from '@keeco/shared/assets/logos/coding-agents';
+import { externalAgentIcon } from '@keeco/shared/assets/logos/coding-agents';
 import {
   PluginDetailLayout,
   type PluginDetailSection
@@ -168,7 +168,7 @@ export function ExternalAgentDetail({
         name={externalAgentDisplay(agent).name}
         publisher={copy('本机外部智能体')}
         description={externalAgentDisplay(agent).description}
-        icon={<img src={agent.icon ?? externalAgentIcons[agent.provider]} alt="" />}
+        icon={<img src={externalAgentIcon(agent)} alt="" />}
         actions={
           <>
             {canEnable && (

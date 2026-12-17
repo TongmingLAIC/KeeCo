@@ -17,6 +17,7 @@ import { accountSubjectActive, readUser } from './identity-store.js';
 import {
   directoryStorage,
   isTenantRoleTemplate,
+  PERMISSION_DEFINITIONS,
   type DirectoryTx,
   type EffectiveAccess,
   type GovernanceSubject,
@@ -121,10 +122,15 @@ function toRoleEntry(row: Row): RoleDirectoryEntry {
 }
 
 function toPermissionEntry(row: Row): PermissionDirectoryEntry {
+  const code = String(row['code']);
+  const name = String(row['name']);
   return {
     id: String(row['id']),
-    code: String(row['code']),
-    name: String(row['name']),
+    code,
+    name:
+      code === 'capability.policy.manage' && name === 'Manage enterprise agent delegation policies'
+        ? (PERMISSION_DEFINITIONS.find((entry) => entry.code === code)?.name ?? name)
+        : name,
     createdAt: String(row['created_at'])
   };
 }

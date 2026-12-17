@@ -1,4 +1,4 @@
-import { ChartColumn } from 'lucide-react';
+import { Server } from 'lucide-react';
 import { Button } from '@keeco/components/basic';
 import { MetricCard } from '@keeco/components/advanced/MetricCard';
 import type { ApiError } from '@keeco/shared/api';
@@ -20,7 +20,7 @@ export function PlatformHomeStatus({ to }: { to?: string }) {
     <MetricCard
       label="节点服务"
       to={!runtime.error ? to : undefined}
-      icon={ChartColumn}
+      icon={Server}
       tone={
         runtime.error || !services?.length
           ? 'neutral'

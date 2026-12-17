@@ -31,6 +31,50 @@ spec:
           protocol: anthropic.messages
           operations: { model.language.generate: 1.0.0 }
           discovery: { mode: list, protocol: anthropic.models }
+          parameterProfiles:
+            - models:
+                - claude-fable-5-1
+                - claude-fable-5
+                - claude-opus-5-5
+                - claude-opus-5
+                - claude-opus-4-8
+                - claude-opus-4.8
+                - claude-opus-4-7
+                - claude-opus-4.7
+                - claude-sonnet-5-5
+                - claude-sonnet-5
+                - claude-haiku-5-5
+              profile:
+                revision: claude-effort-1
+                controls:
+                  - id: reasoning.effort
+                    label: 推理强度
+                    widget: select
+                    options:
+                      - &low { value: low, label: 低 }
+                      - &medium { value: medium, label: 中 }
+                      - &high { value: high, label: 高 }
+                      - { value: xhigh, label: 极高 }
+                      - &max { value: max, label: 最高 }
+                    bindings: &effort [{ target: body, path: output_config.effort }]
+            - models: [claude-opus-4-6, claude-opus-4.6, claude-sonnet-4-6]
+              profile:
+                revision: claude-4-6-effort-1
+                controls:
+                  - id: reasoning.effort
+                    label: 推理强度
+                    widget: select
+                    options: [*low, *medium, *high, *max]
+                    bindings: *effort
+            - models: [claude-opus-4-5, claude-opus-4-5-20251101, claude-opus-4.5]
+              profile:
+                revision: claude-4-5-effort-1
+                controls:
+                  - id: reasoning.effort
+                    label: 推理强度
+                    widget: select
+                    options: [*low, *medium, *high]
+                    bindings: *effort
           setup:
             order: 7
             suggestedModel: 'claude-haiku-5-5'

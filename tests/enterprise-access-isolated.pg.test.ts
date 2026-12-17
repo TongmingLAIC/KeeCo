@@ -517,22 +517,22 @@ it.skipIf(process.env.KEECO_ENTERPRISE_BROWSER !== '1')(
       const page = await context.newPage();
       page.setDefaultTimeout(15000);
       page.on('pageerror', (error) => errors.push(error.message));
-      await page.goto(`${origin}/console/enterprise-integration?tid=${tenantId}`);
-      const accessTab = page.getByRole('tab', { name: '成员与权限', exact: true });
-      await accessTab.waitFor({ timeout: 30000 });
-      await page.getByRole('button', { name: '分配权限', exact: true }).click();
-      await page.getByRole('heading', { name: '分配权限', exact: true }).waitFor();
+      await page.goto(`${origin}/console/resource-grants?tid=${tenantId}&kind=Model`);
+      const modelRow = page.getByRole('button', { name: /基础模型.*管理授权/ });
+      await modelRow.click({ timeout: 30000 });
+      await page.getByRole('button', { name: '添加授权', exact: true }).click();
+      await page.getByRole('dialog', { name: '添加授权', exact: true }).waitFor();
       await page.getByRole('combobox', { name: '授权对象' }).click();
       await page.getByText('验收成员 · member-loop@example.test', { exact: true }).click();
-      await page.getByRole('combobox', { name: '企业模型' }).click();
-      await page.getByText('基础模型', { exact: true }).last().click();
       await page.screenshot({
         path: join(evidence, 'admin-assign.png'),
         fullPage: true,
         animations: 'disabled'
       });
-      await page.getByRole('button', { name: '保存授权' }).click();
-      const revokeGrant = page.getByRole('button', { name: '撤销此项授权' });
+      await page.getByRole('button', { name: '确认授权' }).click();
+      const revokeGrant = page.getByRole('button', {
+        name: /撤销 .*member-loop@example.test.*的授权/
+      });
       await revokeGrant.waitFor();
       await allowedBoth();
       await page.screenshot({
@@ -559,7 +559,7 @@ it.skipIf(process.env.KEECO_ENTERPRISE_BROWSER !== '1')(
       expect(await localPage.getByRole('link', { name: /申请或管理模型授权/ }).count()).toBe(0);
       await page.bringToFront();
       await revokeGrant.click();
-      const confirmation = page.getByRole('dialog', { name: '撤销这项模型权限？' });
+      const confirmation = page.getByRole('dialog', { name: '撤销这项授权？' });
       await confirmation.getByRole('button', { name: '取消', exact: true }).click();
       await confirmation.waitFor({ state: 'hidden' });
       await allowedBoth();
@@ -587,8 +587,8 @@ it.skipIf(process.env.KEECO_ENTERPRISE_BROWSER !== '1')(
       await refreshResources.click();
       await resources.getByText('暂无获授权的模型', { exact: true }).waitFor();
       await page.bringToFront();
-      await page.getByRole('button', { name: '返回授权列表' }).click();
-      await accessTab.waitFor();
+      await page.getByRole('button', { name: '返回资源授权' }).click();
+      await modelRow.waitFor();
       await page.setViewportSize({ width: 390, height: 844 });
       await page.screenshot({
         path: join(evidence, 'admin-mobile.png'),

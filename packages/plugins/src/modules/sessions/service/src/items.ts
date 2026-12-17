@@ -27,7 +27,11 @@ interface SessionItemsOptions<Failure extends ReadFailure> {
   hydrateItems(items: SessionItemView[]): Promise<SessionItemView[]>;
   readActivity?: ReadRecordedToolActivity;
   measure?<T>(name: string, read: () => Promise<T>): Promise<T>;
-  fitPage?<T>(read: (limit: number) => Promise<T>, limit: number): Promise<T>;
+  fitPage?<T>(
+    read: (limit: number, extendToQuestion: boolean) => Promise<T>,
+    limit: number,
+    extendToQuestion: boolean
+  ): Promise<T>;
 }
 
 export async function readSessionItems<Failure extends ReadFailure>(
@@ -54,41 +58,45 @@ export async function readSessionItems<Failure extends ReadFailure>(
     ]);
     through = (await measure('projection', () => projection.advance(scope, sessionId))).throughSeq;
   }
-  const fitPage = options.fitPage ?? ((read, limit) => read(limit));
-  const result = await fitPage(async (limit) => {
-    const page = await measure('page', () =>
-      reader.items(scope, sessionId, initial.access, store, {
-        ...(after != null ? { afterSeq: after } : {}),
-        ...(before != null ? { beforeSeq: before } : {}),
-        ...(conversation && before === Number.MAX_SAFE_INTEGER
-          ? { includeActivePlugins: true }
-          : {}),
-        ...(covered ? { includeActionable: false } : {}),
-        ...(conversation && query.roundBoundary ? { extendToQuestion: true } : {}),
-        limit
-      })
-    );
-    const items = await measure('hydrate', () => options.hydrateItems(page.items));
-    const conversationEvents = conversation
-      ? await measure('conversation', () =>
-          reader.conversationWindow(
-            scope,
-            sessionId,
-            initial.access,
-            items,
-            Math.max(through, ...items.map((item) => Number(item.throughCursor)))
+  const fitPage = options.fitPage ?? ((read, limit, extend) => read(limit, extend));
+  const result = await fitPage(
+    async (limit, extendToQuestion) => {
+      const page = await measure('page', () =>
+        reader.items(scope, sessionId, initial.access, store, {
+          ...(after != null ? { afterSeq: after } : {}),
+          ...(before != null ? { beforeSeq: before } : {}),
+          ...(conversation && before === Number.MAX_SAFE_INTEGER
+            ? { includeActivePlugins: true }
+            : {}),
+          ...(covered ? { includeActionable: false } : {}),
+          ...(extendToQuestion ? { extendToQuestion: true } : {}),
+          limit
+        })
+      );
+      const items = await measure('hydrate', () => options.hydrateItems(page.items));
+      const conversationEvents = conversation
+        ? await measure('conversation', () =>
+            reader.conversationWindow(
+              scope,
+              sessionId,
+              initial.access,
+              items,
+              Math.max(through, ...items.map((item) => Number(item.throughCursor)))
+            )
           )
-        )
-      : undefined;
-    return {
-      ...page,
-      ...(before != null ? { through: Math.max(page.through, through) } : {}),
-      items: items.map((item) => withSessionActivity(item, options.readActivity)),
-      ...(conversationEvents ? { conversationEvents } : {}),
-      policyRevision: initial.policyRevision,
-      cursor: await reader.cursorAt(scope, sessionId, initial.access, through)
-    };
-  }, query.limit ?? 100);
+        : undefined;
+      return {
+        ...page,
+        ...(before != null ? { through: Math.max(page.through, through) } : {}),
+        items: items.map((item) => withSessionActivity(item, options.readActivity)),
+        ...(conversationEvents ? { conversationEvents } : {}),
+        policyRevision: initial.policyRevision,
+        cursor: await reader.cursorAt(scope, sessionId, initial.access, through)
+      };
+    },
+    query.limit ?? 100,
+    Boolean(before != null && conversation && query.roundBoundary)
+  );
 
   // Recheck after all hydration and cursor reads, including any smaller transport pages.
   const current = await options.authorize();

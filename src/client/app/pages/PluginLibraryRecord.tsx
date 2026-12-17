@@ -22,6 +22,7 @@ import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
 import { ScopedCatalogContext } from '@keeco/shared/pluginUI/scopedCatalog';
 import { useContext, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { marketDetailOrigin } from '@keeco/components/advanced/market/MarketDetailBack';
 import { MessageCircle, Settings2, Download, BookOpen } from 'lucide-react';
 import { Button, Modal } from '@keeco/components/basic';
 import {
@@ -33,6 +34,8 @@ import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/inter
 import { applicationCatalog, type ApplicationId } from '@keeco/shared/applications/catalog';
 import { PluginPreview } from '../plugins/catalog/PluginPreview';
 import { PluginScenarioShowcase } from '../plugins/catalog/PluginScenarioShowcase';
+import { ResourceInstallActions } from './plugin-resources/ResourceInstallActions';
+import { ResourceInstallationSettings } from './plugin-resources/ResourceInstallationSettings';
 import { PluginMarketActions } from './PluginMarketActions';
 import type { CatalogInstall } from './capabilityInventory';
 import { ProfileUnifiedConnection } from './ProfileUnifiedConnection';
@@ -155,7 +158,9 @@ export function PluginLibraryRecord({
     onInstall,
     onManage,
     busy,
-    hostAccountConnection: <ProfileUnifiedConnection />
+    hostAccountConnection: <ProfileUnifiedConnection />,
+    resourceControls: { Actions: ResourceInstallActions, Settings: ResourceInstallationSettings },
+    renderCapabilities: (groups) => <DeclaredPluginCapabilities pkg={pkg} groupIds={groups} />
   });
   const accountPage =
     category === 'plugins' &&
@@ -386,6 +391,7 @@ export function PluginLibraryRecord({
                   item.localizedTags ? <PluginMemberTags tags={item.localizedTags} /> : undefined
                 }
                 link={{
+                  state: marketDetailOrigin(location),
                   to:
                     matching.length === 1 && matching[0]!.standaloneMcp
                       ? registeredMcpHref(matching[0]!.installation.id, item.key)
@@ -420,6 +426,7 @@ export function PluginLibraryRecord({
       children: (
         <>
           <Link
+            state={marketDetailOrigin(location)}
             to={pluginMemberHref(pkg.packageKey, 'sharing', {
               installation: matching.length === 1 ? matching[0]!.installation.id : null,
               digest: pkg.digest

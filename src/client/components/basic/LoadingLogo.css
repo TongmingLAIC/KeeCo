@@ -11,8 +11,7 @@
   display: block;
   width: 100%;
   height: 100%;
-  /* Reuse the application's original icon asset, including its stroke and proportions. */
-  mask: url('../../../../public/logo-mark.svg') center / 140% no-repeat;
+  mask: var(--loading-logo-mask) center / 140% no-repeat;
   background: var(--keeco-color-text-body, currentColor);
   opacity: 0.62;
   animation:

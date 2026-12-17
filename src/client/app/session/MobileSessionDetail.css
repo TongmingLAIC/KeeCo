@@ -22,12 +22,6 @@
   font-size: calc(var(--keeco-mobile-section) * 17 / 16);
   font-weight: var(--keeco-weight-strong);
 }
-.sess-mobile-detail-actions {
-  display: flex;
-  grid-column: 3;
-  grid-row: 1;
-  justify-self: end;
-}
 .sess-conversation[data-mobile-detail]
   :is(.sess-conversation-header, .sess-mobile-turn-heading)
   .keeco-button {
@@ -35,11 +29,6 @@
   min-width: 44px;
   width: 44px;
   min-height: 44px;
-}
-.sess-conversation[data-mobile-detail]:has(.sess-mobile-turn-heading)
-  .sess-mobile-detail-actions:has(> .sess-icon-button)
-  > .keeco-icon-button {
-  display: none;
 }
 .theme-dark
   .sess-conversation[data-mobile-detail]
@@ -125,26 +114,24 @@
   font-size: calc(var(--keeco-mobile-section) + 1px);
   font-weight: var(--keeco-weight-strong);
 }
-.sess-conversation[data-mobile-detail] .sess-turn-files:not([data-list]) {
-  gap: 0;
-  border-block-start: 1px solid var(--keeco-mobile-split);
+.sess-conversation[data-mobile-detail] .sess-turn-files {
+  gap: var(--keeco-space-2);
+  border: 0;
 }
-.sess-conversation[data-mobile-detail] .sess-turn-files:not([data-list]) > li + li {
-  border-block-start: 1px solid var(--keeco-mobile-split);
+.sess-conversation[data-mobile-detail] .sess-turn-files > li + li {
+  border: 0;
 }
-.sess-mobile-plan-progress {
-  display: flex;
-  gap: 1px;
-  height: 4px;
-  margin-block: 11px;
+.sess-conversation[data-mobile-detail] .sess-process > [data-turn-process] {
+  min-height: 44px;
+  gap: var(--keeco-space-2);
+  color: var(--keeco-mobile-secondary);
+  font-size: var(--keeco-mobile-label);
 }
-.sess-mobile-plan-progress > span {
-  flex: 1;
-  border-radius: var(--keeco-radius-pill);
-  background: color-mix(in srgb, var(--keeco-mobile-secondary) 12%, var(--keeco-mobile-canvas));
+.sess-conversation[data-mobile-detail] [data-turn-process] > .lucide-circle-check {
+  color: var(--keeco-color-success);
 }
-.sess-mobile-plan-progress > [data-complete] {
-  background: var(--keeco-mobile-accent);
+.sess-conversation[data-mobile-detail] [data-turn-process] > .lucide-triangle-alert {
+  color: var(--keeco-color-warning);
 }
 .sess-conversation[data-mobile-detail] .sess-plan-steps li {
   padding-block: var(--keeco-space-2);
@@ -160,21 +147,40 @@
   background: var(--keeco-mobile-paper);
   border-color: var(--keeco-color-border);
 }
-.sess-conversation[data-mobile-detail] .sess-turn-files:not([data-list]) .sess-file-card {
-  border: 0;
-  border-radius: 0;
+.sess-conversation[data-mobile-detail] .sess-turn-files .sess-file-card {
+  border: 1px solid var(--keeco-mobile-split);
+  border-radius: var(--keeco-mobile-compact-radius);
+  background: var(--keeco-mobile-canvas);
   box-shadow: none;
 }
-.sess-conversation[data-mobile-detail] .sess-turn-files:not([data-list]) .sess-file-line {
-  min-height: 70px;
-  padding-inline: 0;
+.sess-conversation[data-mobile-detail] .sess-turn-files .sess-file-card .sess-file-line {
+  min-block-size: 68px;
+  gap: var(--keeco-space-3);
+  padding: var(--keeco-space-3);
+}
+.sess-conversation[data-mobile-detail] .sess-file-line > .file-type-icon {
+  width: 40px;
+  height: 40px;
+}
+.sess-conversation[data-mobile-detail] .sess-file-card .sess-file-text {
+  gap: 2px;
 }
 .sess-conversation[data-mobile-detail] .sess-file-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  font-size: var(--keeco-font-content);
+  line-height: 1.4;
   font-weight: var(--keeco-weight-medium);
   color: var(--keeco-mobile-ink);
 }
 .sess-conversation[data-mobile-detail] .sess-file-meta {
   font-size: var(--keeco-mobile-label);
+  line-height: var(--keeco-leading-caption);
+  color: var(--keeco-mobile-secondary);
 }
 .sess-conversation[data-mobile-detail] > .sess-composer-wrap.mobile-home-composer {
   padding: 11px max(var(--keeco-space-4), var(--keeco-safe-right))
@@ -232,9 +238,6 @@
     }
     .sess-conversation[data-mobile-detail] .sess-mobile-detail-back img {
       content: url('../../shared/assets/mobile/session/arrowLeft.svg');
-    }
-    .sess-conversation[data-mobile-detail] .sess-mobile-detail-actions > .keeco-icon-button {
-      background: var(--keeco-mobile-soft);
     }
     .sess-conversation[data-mobile-detail] .sess-column {
       --sess-mobile-gutter: 30px;

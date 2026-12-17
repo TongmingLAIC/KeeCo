@@ -1,3 +1,4 @@
+import type { Location } from 'react-router-dom';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { marketplaceTabFromPath } from '../../shared/menu/marketRoutes';
 
@@ -83,6 +84,14 @@ const phoneData = {
 export function isSettingsManagedPath(path: string): boolean {
   if (/^\/(market|memory|knowledge)(\/|$)/.test(path) || path === '/authorizations') return false;
   return /^\/(settings|notifications|profile)(\/|$)/.test(path);
+}
+
+export function settingsEntryState(location: Location) {
+  return {
+    settingsReturnTo: isSettingsManagedPath(location.pathname)
+      ? location.state?.settingsReturnTo
+      : location.pathname + location.search + location.hash
+  };
 }
 
 export function settingsSectionFor(path: string, search = '', hash = ''): string {

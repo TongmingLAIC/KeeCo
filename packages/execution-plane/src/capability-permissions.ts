@@ -4,12 +4,7 @@ import {
   webApplicationMode
 } from './web-application-call.js';
 import { AccountParticipationService } from '@keeco/identity';
-import type { IdentityAuthentication } from '@keeco/identity';
-import {
-  currentEnterpriseCapabilityPolicyBasis,
-  setEnterpriseCapabilityPolicy,
-  type EnterpriseCapabilityPolicyCommand
-} from './capability-policy-evidence.js';
+import { enterpriseToolAccess } from './enterprise-tool-access.js';
 import { ownedSessionProjectFile, pgProjects } from '@keeco/plugins/sessions';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { pgSessionOwnershipPolicy } from './session-tool-waivers-pg.js';
@@ -39,9 +34,6 @@ export class CapabilityPermissions extends Core {
     }
     return super.assertCall(...args);
   }
-  setEnterprisePolicy(source: IdentityAuthentication, command: EnterpriseCapabilityPolicyCommand) {
-    return setEnterpriseCapabilityPolicy(this, source, command);
-  }
   constructor(
     storage: Pool | CapabilityPermissionStorage,
     catalog?: SystemCapabilitySource,
@@ -61,7 +53,7 @@ export class CapabilityPermissions extends Core {
               ? postgresTransactionEngine(pool as unknown as PoolClient)
               : postgresEngine(pool, { detached: true }),
             new PgRunStore(pool),
-            { owner: 'account' }
+            { owner: 'account', resourceAccess: enterpriseToolAccess(pool, catalog) }
           ),
         transactionClient: (pool) => {
           const database = pgExecutor(pool);
@@ -75,8 +67,7 @@ export class CapabilityPermissions extends Core {
         },
         webApplicationCall,
         isWebApplicationTool,
-        webApplicationMode,
-        policyBasis: currentEnterpriseCapabilityPolicyBasis
+        webApplicationMode
       },
       availability
     );

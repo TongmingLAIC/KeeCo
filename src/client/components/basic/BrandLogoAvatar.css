@@ -6,6 +6,11 @@
   --keeco-brand-logo-color-scheme: dark;
 }
 
+.keeco-brand-logo-img[width] {
+  display: block;
+  object-fit: contain;
+}
+
 .keeco-brand-logo-img {
   color-scheme: var(--keeco-brand-logo-color-scheme, light dark);
 }

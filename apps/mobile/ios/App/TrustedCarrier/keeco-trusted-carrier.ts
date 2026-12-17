@@ -229,6 +229,8 @@ const BRIDGE_DOMAIN_OPERATIONS: readonly string[] = [
   'session.detail',
   'session.planReview',
   'session.contextStatistics',
+  'session.feedback.get',
+  'session.feedback.save',
   'session.recover',
   'session.commands',
   'session.goals.list',

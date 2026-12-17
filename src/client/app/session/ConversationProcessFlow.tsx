@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from 'react';
+import { useContext, useRef, type ReactNode } from 'react';
 import { ChatProcessGroup } from '@keeco/components/advanced/conversation/dsh/ChatProcessGroup';
 import '@keeco/components/advanced/conversation/dsh/host.css';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
@@ -9,6 +9,7 @@ import {
   type ConversationProcessGroup
 } from './conversationProcessGroups';
 import { QuestionResultSequence } from './QuestionResultSequence';
+import { MobileSessionActionsContext } from './SessionConversationPane';
 import { transcriptPolicy } from './sessionTranscriptPolicy';
 import { ChangeFileChips } from './ChangeFileChips';
 import {
@@ -37,6 +38,7 @@ function ProcessGroup({
   sessionId,
   group,
   grouped,
+  defaultOpen,
   visible,
   indicator,
   renderEntry,
@@ -45,6 +47,7 @@ function ProcessGroup({
   sessionId: string | undefined;
   group: ConversationProcessGroup;
   grouped: boolean;
+  defaultOpen: boolean;
   visible: boolean;
   indicator?: ReactNode;
   renderEntry: (entry: TimelineEntry) => ReactNode;
@@ -70,6 +73,7 @@ function ProcessGroup({
   return (
     <ChatProcessGroup
       grouped={grouped && !inlineSingle}
+      defaultOpen={defaultOpen}
       inlineSingle={inlineSingle}
       groupKey={group.key}
       disclosureKey={JSON.stringify([sessionId, 'group', group.key])}
@@ -131,6 +135,7 @@ export default function ConversationProcessFlow({
   urgent: (entry: TimelineEntry) => boolean;
   parallelGroup: (entry: TimelineEntry) => string | undefined;
 }) {
+  const mobile = useContext(MobileSessionActionsContext);
   const grouping = useRef<ConversationProcessGroups | null>(null);
   grouping.current ??= new ConversationProcessGroups();
   const flow = grouping.current.replace(
@@ -173,6 +178,7 @@ export default function ConversationProcessFlow({
               key={group.key}
               group={group}
               grouped={!inlineSteps && (foldReplies || groupsSteps(group.turnClosed))}
+              defaultOpen={!!mobile && !foldReplies && open}
               indicator={activeGroup === group ? groupActivity?.indicator : undefined}
               visible={open || group.entries.some(urgent)}
               renderEntry={renderEntry}

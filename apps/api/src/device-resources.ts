@@ -18,6 +18,8 @@ import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
 import {
   readResourceIdentity,
+  enterpriseResourceKey,
+  allowedEnterpriseResources,
   type DeviceAuthorizationPort,
   type DeviceResourceAuthentication,
   type ResourceIdentityMember
@@ -211,6 +213,7 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
     return { auth, models: await listModels(auth, usable) };
   };
   const readEnterpriseCapabilities = async (
+    accountId: string,
     members: ResourceIdentityMember[],
     usable: ReadonlySet<string>
   ) => {
@@ -228,7 +231,29 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
         const read = deps.enterpriseCapabilities?.[kind];
         if (!read) return;
         const outcomes = await Promise.allSettled(
-          members.map((member) => (usable.has(member.tenant_id) ? read(memberActor(member)) : null))
+          members.map(async (member) => {
+            if (!usable.has(member.tenant_id)) return null;
+            const items = await read(memberActor(member));
+            if (!items?.length) return items;
+            const resourceKinds = {
+              skills: 'Skill',
+              plugins: 'Plugin',
+              workflows: 'Workflow',
+              mcp: 'Mcp',
+              directories: 'Plugin'
+            } as const;
+            const refs = items.map(({ id }) => ({
+              kind: resourceKinds[kind],
+              id: kind === 'directories' ? 'directory' : id
+            }));
+            const allowed = await allowedEnterpriseResources(
+              deps.pool,
+              accountId,
+              member.tenant_id,
+              refs
+            );
+            return items.filter((_, index) => allowed.has(enterpriseResourceKey(refs[index]!)));
+          })
         );
         const state = { denied: [] as string[], unavailable: [] as string[] };
         const entries: AccountResourceCatalogEntry[] = [];
@@ -336,7 +361,8 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
         };
 
       const { enterpriseCatalog, ...capabilities } = await readEnterpriseCapabilities(
-        auth.members.filter((member) => member.kind === 'organization'),
+        auth.proof.accountId,
+        auth.members.filter(isSharedAgentTenant),
         usable
       );
       const groupStore = deps.agentGroups;

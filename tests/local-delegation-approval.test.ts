@@ -75,7 +75,7 @@ it('uses current capability authorization for direct local delegation, rechecks 
       };
     },
     settings: async () => settings,
-    policies: async () => [],
+    resourceAccess: async () => [],
     updateSettings: async (_account, updates, enabled, verify) => {
       await verify();
       const changes = updates.map((update) => {

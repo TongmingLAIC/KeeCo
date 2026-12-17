@@ -36,6 +36,7 @@ import type { ModelCatalogStore } from './catalog/port.js';
 import type {
   CatalogActor,
   DiscoveredModel,
+  DiscoveredEffort,
   ModelProviderTransportOptions,
   ProtocolCheckRecord,
   ProviderRecord,
@@ -229,10 +230,31 @@ function classify(status: number | null): { endpointExists: boolean; failureKind
   return { endpointExists: true, failureKind: null };
 }
 
+function discoveredEffort(metadata: Record<string, unknown>): DiscoveredEffort | undefined {
+  const { supported_levels: levels, default_level: defaultLevel } = record(metadata.effort);
+  // A directory supplies values only. It cannot choose a binding, label or request field.
+  if (
+    !Array.isArray(levels) ||
+    !levels.length ||
+    levels.length > 31 ||
+    !levels.every(
+      (level) =>
+        typeof level === 'string' && /^[a-z][a-z0-9_-]{0,31}$/.test(level) && level !== 'none'
+    ) ||
+    new Set(levels).size !== levels.length
+  )
+    return;
+  return {
+    levels,
+    ...(typeof defaultLevel === 'string' && levels.includes(defaultLevel) && { defaultLevel })
+  };
+}
+
 function parseDiscoveredModels(
   list: unknown[],
   gemini: boolean,
-  includeProtocolMetadata: boolean
+  includeProtocolMetadata: boolean,
+  discoverEffort: boolean
 ): DiscoveredModel[] {
   const models: DiscoveredModel[] = [];
   for (const entry of list) {
@@ -261,13 +283,16 @@ function parseDiscoveredModels(
     }
     const contextLength = gemini
       ? metadata.inputTokenLimit
-      : firstCapacity(metadata.context_length, metadata.max_input_tokens);
+      : firstCapacity(metadata.context_length, metadata.max_input_tokens, metadata.context_window);
     const maxOutputTokens = gemini
       ? metadata.outputTokenLimit
       : firstCapacity(metadata.max_output_tokens, metadata.max_tokens);
+    const effort = discoverEffort ? discoveredEffort(metadata) : undefined;
     const declared = declaredCapabilities(metadata);
+    if (effort && !declared.includes('reasoning')) declared.push('reasoning');
     models.push({
       ...model,
+      ...(effort && { effort }),
       ...(positiveCapacity(contextLength) ? { contextLength } : {}),
       ...(positiveCapacity(maxOutputTokens) ? { maxOutputTokens } : {}),
       ...(declared.includes('image-input') ? { vision: true } : {}),
@@ -525,7 +550,12 @@ export class ProviderProbe implements ProviderProbePort {
       const discovered =
         discovery?.protocol === 'ark.language-models'
           ? parseArkLanguageModels(list)
-          : parseDiscoveredModels(list, gemini, reportsRouteCapabilities);
+          : parseDiscoveredModels(
+              list,
+              gemini,
+              reportsRouteCapabilities,
+              !!registered && 'discoverEffort' in registered && registered.discoverEffort === true
+            );
       for (const model of discovered) models.set(model.upstreamModelId, model);
       const pagination = directory.pagination;
       if (pagination.mode === 'single') return [...models.values()];

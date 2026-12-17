@@ -13,7 +13,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import type { SessionAttentionPage } from '@keeco/contracts';
 import { Button } from '@keeco/components/basic';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
-import keeBotIcon from '@keeco/shared/assets/logos/keebot.svg';
+import { keeBotLogoUrl } from '@keeco/shared/assets/logos';
 import { PageHeader } from '@keeco/components/advanced';
 import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
 import { ContentState } from '@keeco/components/basic/ContentState';
@@ -199,7 +199,7 @@ export default function KeePage({
           onResize={setConversationShare}
           renderSession={(heading, scrollIntro) =>
             session(resident.homeSessionId, {
-              profile: { name: 'KeeBot', avatarUrl: keeBotIcon },
+              profile: { name: 'KeeBot', avatarUrl: keeBotLogoUrl },
               greeting: resident.greeting,
               onAdmissionBlocked,
               heading,

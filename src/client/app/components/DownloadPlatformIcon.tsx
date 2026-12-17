@@ -1,5 +1,5 @@
-import windowsMark from '../../shared/assets/logos/windows.svg';
-import { AndroidFilled, AppleFilled, LinuxOutlined } from '@ant-design/icons';
+import { windowsLogoUrl } from '@keeco/shared/assets/logos';
+import { AndroidLogo, AppleLogo, LinuxLogo } from '@keeco/shared/assets/logos/vendors';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { DesktopDownload } from '../../shared/host/desktopDownloads';
 
@@ -31,8 +31,7 @@ export function DownloadPlatformIcon({
   className?: string;
 }) {
   if (platform === 'win32')
-    return <img className={className} src={windowsMark} alt="" aria-hidden="true" />;
-  const Icon =
-    platform === 'android' ? AndroidFilled : platform === 'linux' ? LinuxOutlined : AppleFilled;
+    return <img className={className} src={windowsLogoUrl} alt="" aria-hidden="true" />;
+  const Icon = platform === 'android' ? AndroidLogo : platform === 'linux' ? LinuxLogo : AppleLogo;
   return <Icon className={className} aria-hidden />;
 }

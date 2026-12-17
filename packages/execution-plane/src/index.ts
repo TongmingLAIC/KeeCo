@@ -108,6 +108,7 @@ export * from './session-result-history.js';
 export * from './session-run-port.js';
 export * from './session-scheduler.js';
 export * from './session-title-generation.js';
+export * from './session-title-source.js';
 
 // Unified DSH harness bridges: governed LLM adapter, native tool
 // definitions, trusted invocation binding, prompt contributors, agent loop.

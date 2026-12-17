@@ -12,6 +12,7 @@ import type { RegisterFileGuard } from '@keeco/plugins/projects/client/workspace
 import { FileTabActions } from '@keeco/plugins/documents/client/FileTabActions';
 import { FileDownloadButton } from '@keeco/plugins/documents/client/FileDownloadButton';
 import { Button } from '@keeco/components/basic/Controls';
+import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { useFileReadOnlyPresentation } from '../../shared/hooks/useFileReadOnlyPresentation';
 
 /** Shared preview-failure state: icon, title, reason and follow-up actions. */
@@ -49,7 +50,8 @@ export function FilePreviewTab({
   registerGuard?: RegisterFileGuard;
 }) {
   useInterfaceLanguage();
-  const readOnly = useFileReadOnlyPresentation();
+  const mobile = useMobileForm();
+  const showReadOnly = useFileReadOnlyPresentation() && !mobile;
   const { failure, attempt, ready, onFailure, onRead, retry } = useFilePreviewRead(entry);
   const presentation = filePreviewPresentation(entry);
   const key = fileEntryKey(entry);
@@ -59,10 +61,10 @@ export function FilePreviewTab({
   );
   return (
     <>
-      {readOnly && !presentation.office && !failure && (
+      {showReadOnly && !presentation.office && !failure && (
         <p className="file-preview-mode">{interfaceCopy('只读')}</p>
       )}
-      {!presentation.office && ready && (
+      {!mobile && !presentation.office && ready && (
         <FileTabActions
           container={actionsContainer}
           more={<FileDownloadButton share entry={entry} />}
@@ -70,7 +72,7 @@ export function FilePreviewTab({
       )}
       {failure ? (
         <>
-          {readOnly ? <p className="file-preview-mode">{interfaceCopy('只读')}</p> : null}
+          {showReadOnly ? <p className="file-preview-mode">{interfaceCopy('只读')}</p> : null}
           <FilePreviewFailure denied={failure.access === 'denied'} message={failure.message}>
             <Button onClick={onReturn ?? onClose}>{interfaceCopy('返回文件列表')}</Button>
             {!failure.access && presentation.kind !== 'other' && (

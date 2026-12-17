@@ -14,16 +14,25 @@ import { officeActions } from './officeActions';
 const usesOfficeEnvelope = (tool: unknown) =>
   tool === 'office.use' || tool === 'session.office' || tool === 'plugin.keeco-office';
 
+type OfficeReceipt = { operation: string | undefined; parameters: RecordValue; output: unknown };
+const decodedReceipts = new WeakMap<
+  RecordValue,
+  { tool: string; raw: string; receipt: OfficeReceipt }
+>();
+
 /** Normalize the two first-party Office transports without changing durable facts. */
-export function officeCallReceipt(
-  value: unknown
-): { operation: string | undefined; parameters: RecordValue; output: unknown } | undefined {
+export function officeCallReceipt(value: unknown): OfficeReceipt | undefined {
   const payload = record(value);
-  const tool = String(payload?.tool);
+  if (!payload) return;
+  const tool = String(payload.tool);
   const envelope = usesOfficeEnvelope(tool);
   const nativeOperation = envelope ? undefined : /^office\.([a-z]+)$/.exec(tool)?.[1];
   if (!envelope && !(nativeOperation && Object.hasOwn(officeActions, nativeOperation))) return;
-  const receipt = record(decode(payload?.receipt ?? payload?.detail));
+  // Serialized receipts can include the whole document. Live object receipts may change in place.
+  const raw = payload.receipt ?? payload.detail;
+  const cached = decodedReceipts.get(payload);
+  if (cached && cached.tool === tool && cached.raw === raw) return cached.receipt;
+  const receipt = record(decode(raw));
   const rawParameters = record(decode(receipt?.parameters));
   const operation =
     nativeOperation ??
@@ -36,11 +45,13 @@ export function officeCallReceipt(
       : rawOutput && typeof rawOutput.isError === 'boolean' && Object.hasOwn(rawOutput, 'value')
         ? record(rawOutput.value)
         : decodedOutput;
-  return {
+  const result = {
     operation,
     parameters: { ...rawParameters, ...(operation ? { operation } : {}) },
     output
   };
+  if (typeof raw === 'string') decodedReceipts.set(payload, { tool, raw, receipt: result });
+  return result;
 }
 
 /** Index page narration by its producing model call, only after a confirmed page save. */
@@ -79,11 +90,11 @@ export function officeArtifactReceipt(
   const payload = record(item.payload);
   if (
     item.kind !== 'call' ||
-    !officeCallReceipt(payload) ||
     !['succeeded', 'completed', 'ok'].includes(String(payload?.status).toLowerCase())
   )
     return;
-  const office = officeCallReceipt(payload)!;
+  const office = officeCallReceipt(payload);
+  if (!office) return;
   const parameters = office.parameters;
   if (
     ![
@@ -145,11 +156,7 @@ export function officeDocumentName(
     const candidate = items[index];
     if (!candidate || candidate.sessionId !== sessionId || candidate.kind !== 'call') continue;
     const facts = record(candidate.payload);
-    if (
-      !officeCallReceipt(facts) ||
-      !['succeeded', 'completed', 'ok'].includes(String(facts?.status).toLowerCase())
-    )
-      continue;
+    if (!['succeeded', 'completed', 'ok'].includes(String(facts?.status).toLowerCase())) continue;
     const output = record(officeCallReceipt(facts)?.output);
     const name = officeFileName(output);
     if (output?.documentId === documentId && name) return name;

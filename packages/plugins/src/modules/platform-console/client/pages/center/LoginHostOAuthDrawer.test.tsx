@@ -79,6 +79,15 @@ it('shows DingTalk and WeCom as unsupported without editable fields', async () =
       </App>
     </ComponentsProvider>
   );
+  for (const [name, key] of [
+    ['飞书', 'feishu'],
+    ['钉钉', 'dingtalk'],
+    ['企业微信', 'wecom']
+  ]) {
+    expect(
+      screen.getByRole('tab', { name }).querySelector('[data-brand="' + key + '"] img')
+    ).toBeTruthy();
+  }
   fireEvent.click(screen.getByRole('tab', { name: '钉钉' }));
   await screen.findByText('登录页不提供钉钉登录，以下设置不会生效。');
   expect(screen.getAllByText('当前版本暂不支持').length).toBeGreaterThan(0);

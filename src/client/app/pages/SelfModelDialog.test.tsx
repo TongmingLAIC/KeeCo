@@ -234,6 +234,62 @@ it('preselects stored input types and updates them without discarding other capa
   );
 });
 
+it('edits an explicit parameter profile without persisting service defaults or losing other capabilities', async () => {
+  const inherited = { revision: 'service', controls: [] };
+  mount({
+    editing: {
+      ...registered,
+      sessionProtocol: 'openai.chat',
+      sessionParameterProfile: inherited
+    }
+  });
+  fireEvent.click(screen.getByText('会话参数（JSON）'));
+  const editor = await screen.findByRole<HTMLTextAreaElement>('textbox', {
+    name: '会话参数（JSON）'
+  });
+  expect(editor.value).toBe('');
+  expect(JSON.parse(editor.placeholder)).toEqual(inherited);
+  fireEvent.change(editor, { target: { value: '{"revision":"draft"}' } });
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: '保存' }).disabled).toBe(true);
+  const override = { revision: 'personal', controls: [] };
+  fireEvent.change(editor, { target: { value: JSON.stringify(override) } });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(selfMaasCatalogApi.update).toHaveBeenCalledWith(registered.id, {
+      protocolCapabilities: {
+        'openai.chat': { inputModalities: ['text', 'image'], parameterProfile: override }
+      }
+    })
+  );
+});
+
+it('clears only the selected protocol override and preserves simultaneous modality changes', async () => {
+  const override = { revision: 'personal', controls: [] };
+  mount({
+    editing: {
+      ...registered,
+      sessionProtocol: 'openai.responses',
+      nativeProtocols: ['openai.chat', 'openai.responses'],
+      protocolCapabilities: {
+        'openai.chat': { parameterProfile: override },
+        'openai.responses': { tools: true, parameterProfile: override }
+      }
+    }
+  });
+  fireEvent.click(screen.getByText('会话参数（JSON）'));
+  fireEvent.click(await screen.findByRole('button', { name: '恢复默认' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: '图片理解' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(selfMaasCatalogApi.update).toHaveBeenCalledWith(registered.id, {
+      protocolCapabilities: {
+        'openai.chat': { parameterProfile: override },
+        'openai.responses': { tools: true, inputModalities: ['text', 'image'] }
+      }
+    })
+  );
+});
+
 it('closes an unchanged model without writing anything', async () => {
   const { onClose } = mount({ editing: registered });
   fireEvent.click(screen.getByRole('button', { name: '保存' }));

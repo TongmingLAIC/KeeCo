@@ -101,7 +101,7 @@ import {
   createNativeDataModelSourceValidator,
   type DataModelSourcePorts
 } from './local-data-model-sources.js';
-import { dataGenerationBody, localDataGateway } from './local-data-models.js';
+import { boundDataGenerationBody, localDataGateway } from './local-data-models.js';
 import { applyDataModelBudgetSchema, applyDataDeliverySchema } from '@keeco/local-schema';
 import { sqliteEngine } from '@keeco/storage/driver';
 const DATA_PACKAGE_NAME = 'keeco-data';
@@ -596,19 +596,7 @@ export async function mountLocalDataChat(options: {
         prepareGeneration: async (body) => {
           const current = await runFor(pin.actor, pin.runId);
           const bound = current.binding!.model!;
-          const record = bound.modelCatalogId
-            ? await deps.catalog.getModel(actor.tenantId, bound.modelCatalogId)
-            : null;
-          if (bound.modelCatalogId && !record) throw Error('data_generation_model_unavailable');
-          return dataGenerationBody({
-            protocol: bound.routeProtocol,
-            capabilities: record?.protocolCapabilities,
-            ...(bound.parameterProfileDigest
-              ? { profileDigest: bound.parameterProfileDigest }
-              : {}),
-            ...(bound.parameters ? { selections: bound.parameters } : {}),
-            body
-          });
+          return boundDataGenerationBody(deps.catalog, actor, bound, body);
         },
         models: {
           generation,

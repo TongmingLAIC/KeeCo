@@ -17,6 +17,7 @@ import type { MobileBack } from '@keeco/components/mobile/MobileTopBar';
 import { CatalogMobileNavigation } from './CatalogMobileNavigation';
 import { usePluginUpdates } from '../pages/usePluginUpdates';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
+import { useRouteReturn } from '@keeco/shared/hooks/useRouteReturn';
 import { useWorkspaceSidebar } from './WorkspaceSidebarContext';
 import './CapabilitiesWorkspace.css';
 
@@ -79,6 +80,7 @@ export function CapabilitiesWorkspace({
   useInterfaceLanguage();
   const location = useLocation();
   const navigate = useNavigate();
+  const { back } = useRouteReturn();
   const compact = useMobileForm();
   const mobileSections = useMobileCapabilitySections();
   const sidebarSections = hostCapability('mobileRuntime') ? mobileSections : capabilitySections;
@@ -93,7 +95,13 @@ export function CapabilitiesWorkspace({
   const { hoisted, chrome } = useMobilePageChrome(
     {
       title: interfaceCopy(selected?.label ?? '能力中心'),
-      back: editor ? undefined : { onBack: () => navigate(marketRootPath) }
+      back: editor
+        ? undefined
+        : {
+            onBack: () => {
+              if (!back()) navigate(marketRootPath, { replace: true });
+            }
+          }
     },
     compact
   );

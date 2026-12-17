@@ -630,6 +630,19 @@ class KeecoNativeBridgeTest {
     }
 
     @Test
+    fun replyFeedbackRejectsExtraIdentityAndUnboundedInput() {
+        val target = mapOf("sessionId" to "019a0245-3b42-7000-8000-000000000001", "itemId" to "run:reply")
+        val input = mapOf("rating" to "up", "reasons" to listOf("解决了我的问题"), "details" to "")
+        fun code(operation: String, payload: Map<String, Any>) =
+            failureCode(exchange(envelope("nb-0123abcd", operation, payload)))
+        assertEquals("mobile_bridge_operation_unavailable", code("session.feedback.get", target))
+        assertEquals("mobile_bridge_operation_unavailable", code("session.feedback.save", target + ("input" to input)))
+        assertEquals("mobile_bridge_malformed_envelope", code("session.feedback.get", target + ("userId" to "forged")))
+        assertEquals("mobile_bridge_malformed_envelope",
+            code("session.feedback.save", target + ("input" to input + ("details" to "a".repeat(4001)))))
+    }
+
+    @Test
     fun sessionGoalsAndRecoveryRejectForgedAuthorityOrMissingRevision() {
         val sessionId = "019a0245-3b42-7000-8000-000000000001"
         val goalId = "019a0245-3b42-7000-8000-000000000002"

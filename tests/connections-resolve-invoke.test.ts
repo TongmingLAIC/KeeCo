@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
-import { InMemoryCredentialStore } from '@keeco/credentials';
+import { credentialKey, InMemoryCredentialStore } from '@keeco/credentials';
 import { InMemoryRunStore } from '@keeco/agent-runtime';
 import { ConnectorToolTarget } from '@keeco/execution-plane';
 import type {
@@ -20,6 +20,7 @@ import {
   createInMemoryTestConnector,
   ConnectorRegistry,
   EgressService,
+  setConnectionModuleAccess,
   type ConnectionCoreStore,
   type ConnectorExec,
   type RemoteInvokeChannel,
@@ -144,7 +145,7 @@ function githubRegistry(
 function serviceOf(options: {
   registry: ConnectorRegistry;
   store: ConnectionCoreStore;
-  credentials?: ReturnType<typeof fakeCredentials>;
+  credentials?: InMemoryCredentialStore;
   egress?: EgressService;
   decisions?: Decision[];
   beforeAuthorize?: () => void | Promise<void>;
@@ -781,6 +782,7 @@ describe('connection invocation (§4.4/§4.5)', () => {
     });
     expect(seenExec[0]!.fetch.boundOrigins).toEqual(['https://api.github.com']);
     expect(seenExec[0]!.authority).toEqual({ runId: 'run-1', callId: 'call-1' });
+    expect(seenExec[0]).not.toHaveProperty('grant');
     // 凭据只在连接器真正发起请求时读取，注入由网关完成。
     expect(credentials.readRecord).toHaveBeenCalledTimes(1);
     expect(credentials.readRecord).toHaveBeenCalledWith(tenantId, 'connection/conn-1');
@@ -880,6 +882,268 @@ describe('connection invocation (§4.4/§4.5)', () => {
       service.invoke({ ...invokeBase, principal: accountPrincipal })
     ).rejects.toMatchObject({ code: 'connection_reauth', message: '连接凭据缺失，请重新授权' });
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe('public catalog during connector dispatch', () => {
+  const baseUrl = 'https://catalog.example/vendor/';
+  const url = baseUrl + 'manifest.json';
+  it('issues only declared catalog access, independently audits concurrent reads and never uses business credentials', async () => {
+    const registry = githubRegistry(async (_id, _input, exec) => {
+      if (!exec.catalogFetch) return 'no catalog';
+      const fetch = exec.catalogFetch;
+      return Promise.all(
+        ['a', 'b', 'c', 'd'].map(
+          async (name) => (await fetch(baseUrl + 'services/' + name + '.json')).status
+        )
+      );
+    });
+    const connector = registry.connectorOf('github-repos')!;
+    Object.assign(connector.operations[0]!, { effect: 'external-unknown' });
+    const inject = vi.fn();
+    Object.assign(registry.providerOf('github')!.hooks, {
+      injectCredential: inject,
+      connectionOrigins: inject
+    });
+    const credentials = fakeCredentials();
+    const refresh = vi.fn();
+    const egress = new EgressService(new Context(), { refresh: { refresh } });
+    const service = serviceOf({
+      registry,
+      credentials,
+      egress,
+      store: fakeStore([connectionOf()]),
+      decisions: Array.from({ length: 10 }, () => allowDecision())
+    });
+    const markEffectStarted = vi.fn();
+    const request = { ...invokeBase, principal: accountPrincipal, markEffectStarted };
+    expect((await service.invoke(request)).output).toBe('no catalog');
+    const send = vi.fn(async (_request: Request) => new Response(null, { status: 401 }));
+    Object.assign(connector, {
+      publicCatalog: { baseUrl, transport: { prepare: async () => ({ send }) } }
+    });
+    expect((await service.invoke(request)).output).toEqual([401, 401, 401, 401]);
+    expect(send).toHaveBeenCalledTimes(4);
+    for (const [sent] of send.mock.calls) {
+      expect(sent).toMatchObject({
+        method: 'GET',
+        credentials: 'omit',
+        redirect: 'manual',
+        body: null
+      });
+      expect([...sent.headers]).toEqual([]);
+    }
+    expect(credentials.readRecord).not.toHaveBeenCalled();
+    expect(inject).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(markEffectStarted).not.toHaveBeenCalled();
+    const entries = egress.auditLog().filter((e) => e.outcome === 'response');
+    expect(new Set(entries.map((e) => e.requestId)).size).toBe(4);
+    expect(new Set(entries.map((e) => e.authorizationDecisionId)).size).toBe(4);
+    expect(entries[0]).toMatchObject({
+      ...invokeBase.call,
+      activity: 'agent-call',
+      providerId: 'github',
+      operation: invokeBase.operationId,
+      connectionId: 'conn-1'
+    });
+  });
+
+  it('rechecks authority after preparation and blocks a subsequent business write on a swallowed denial', async () => {
+    const row = connectionOf();
+    const send = vi.fn();
+    const credentials = fakeCredentials();
+    const registry = githubRegistry(async (_id, _input, exec) => {
+      await exec.catalogFetch!(url).catch(() => undefined);
+      Object.assign(row, { status: 'active' });
+      await exec.fetch('https://api.github.com/write', { method: 'POST' }).catch(() => undefined);
+      return 'fallback';
+    });
+    const connector = registry.connectorOf('github-repos')!;
+    Object.assign(connector.operations[0]!, { effect: 'external-unknown' });
+    Object.assign(connector, {
+      publicCatalog: {
+        baseUrl,
+        transport: {
+          prepare: async () => {
+            Object.assign(row, { status: 'revoked' });
+            return { send };
+          }
+        }
+      }
+    });
+    const service = serviceOf({ registry, credentials, store: fakeStore([row]) });
+    await expect(
+      service.invoke({ ...invokeBase, principal: accountPrincipal })
+    ).rejects.toMatchObject({ code: 'connection_reauth' });
+    expect(send).not.toHaveBeenCalled();
+    expect(credentials.readRecord).not.toHaveBeenCalled();
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe('per-invocation connector grants', () => {
+  function grantedRegistry(invoke: ConnectorInvoke) {
+    const registry = githubRegistry(invoke);
+    Object.assign(registry.connectorOf('github-repos')!, { includeGrant: true });
+    Object.assign(registry.providerOf('github')!.hooks, {
+      defaultDisabledModules: ['private'],
+      refresh: async () => ({ kind: 'expired' })
+    });
+    return registry;
+  }
+
+  it('inherits only explicit parent grants and preserves per-connection overrides across toggles', async () => {
+    const registry = grantedRegistry(async (_id, _input, exec) => exec.grant!.disabledModules);
+    const defaults = ['catalog', 'child', 'other', 'private'];
+    Object.assign(registry.providerOf('github')!.hooks, {
+      defaultDisabledModules: defaults,
+      defaultModuleParent: (id: string) => (id === 'private' ? undefined : 'catalog')
+    });
+    const credentials = new InMemoryCredentialStore();
+    const service = serviceOf({
+      registry,
+      credentials,
+      store: fakeStore([connectionOf(), connectionOf({ connectionId: 'conn-2' })])
+    });
+    const disabled = async (connectionId = 'conn-1') =>
+      (await service.invoke({ ...invokeBase, principal: accountPrincipal, connectionId })).output;
+    const toggle = (module: string, enabled: boolean) =>
+      setConnectionModuleAccess(credentials, tenantId, 'conn-1', module, enabled);
+    expect(await disabled()).toEqual(defaults);
+    await toggle('child', true);
+    await toggle('catalog', true);
+    expect(await disabled()).toEqual(['private']);
+    expect(await disabled('conn-2')).toEqual(defaults);
+    await toggle('catalog', false);
+    expect(await disabled()).toEqual(['catalog', 'other', 'private']);
+    await toggle('other', false);
+    await toggle('catalog', true);
+    expect(await disabled()).toEqual(['other', 'private']);
+  });
+
+  it('rechecks inherited permissions before publishing a read and when preparing the next call', async () => {
+    const credentials = new InMemoryCredentialStore();
+    const toggle = (enabled: boolean) =>
+      setConnectionModuleAccess(credentials, tenantId, 'conn-1', 'catalog', enabled);
+    const registry = grantedRegistry(async () => {
+      await toggle(false);
+      return { privateResult: true };
+    });
+    Object.assign(registry.providerOf('github')!.hooks, {
+      permissionModule: () => 'private',
+      defaultModuleParent: () => 'catalog'
+    });
+    const service = serviceOf({ registry, credentials, store: fakeStore([connectionOf()]) });
+    const request = { ...invokeBase, principal: accountPrincipal };
+    await expect(service.prepare(request)).rejects.toMatchObject({ code: 'connection_scope' });
+    await toggle(true);
+    expect(await service.prepare(request)).toMatchObject({ kind: 'ready' });
+    await expect(service.invoke(request)).rejects.toMatchObject({ code: 'connection_scope' });
+    await expect(service.prepare(request)).rejects.toMatchObject({ code: 'connection_scope' });
+  });
+
+  it('gives the connector a frozen, non-secret grant only after refresh', async () => {
+    const row = connectionOf({ expiresAt: new Date(0).toISOString() });
+    const credentials = new InMemoryCredentialStore();
+    await setConnectionModuleAccess(credentials, tenantId, row.connectionId, 'public', false);
+    const registry = grantedRegistry(async (_id, _input, exec) => {
+      expect(Object.isFrozen(exec.grant)).toBe(true);
+      expect(Object.values(exec.grant!).every(Object.isFrozen)).toBe(true);
+      return exec.grant;
+    });
+    const service = serviceOf({
+      registry,
+      credentials,
+      store: fakeStore([row]),
+      refresh: {
+        async refresh() {
+          Object.assign(row, {
+            expiresAt: null,
+            credentialRevision: 2,
+            grantedScopes: ['repo', 'profile'],
+            enabledOperations: ['repos-list']
+          });
+          return { accessToken: 'refreshed' };
+        }
+      }
+    });
+    const result = await service.invoke({ ...invokeBase, principal: accountPrincipal });
+    expect(result.output).toEqual({
+      grantedScopes: ['profile', 'repo'],
+      enabledOperations: ['repos-list'],
+      disabledModules: ['private', 'public']
+    });
+  });
+
+  it.each([
+    { grantedScopes: ['repo'] },
+    { enabledOperations: ['repos-list'] },
+    { providerAppId: 'other' },
+    { externalAccountId: 'other' },
+    { authMethod: 'oauth-pkce' }
+  ])('blocks a write before dispatch when the grant changes by %o', async (change) => {
+    const row = connectionOf({ grantedScopes: ['repo', 'profile'] });
+    const credentials = new InMemoryCredentialStore();
+    const registry = grantedRegistry(async (_id, _input, exec) => {
+      Object.assign(row, change);
+      await exec.fetch('https://api.github.com/user', { method: 'POST' });
+    });
+    Object.assign(registry.connectorOf('github-repos')!.operations[0]!, {
+      effect: 'external-unknown'
+    });
+    const service = serviceOf({ registry, store: fakeStore([row]), credentials });
+    const mark = vi.fn();
+    await expect(
+      service.invoke({ ...invokeBase, principal: accountPrincipal, markEffectStarted: mark })
+    ).rejects.toMatchObject({
+      code:
+        'grantedScopes' in change || 'enabledOperations' in change
+          ? 'connection_scope'
+          : 'connection_forbidden'
+    });
+    expect(mark).not.toHaveBeenCalled();
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('refuses to publish an in-flight read when a nested module is disabled', async () => {
+    const row = connectionOf();
+    const credentials = new InMemoryCredentialStore();
+    const registry = grantedRegistry(async () => {
+      await setConnectionModuleAccess(credentials, tenantId, row.connectionId, 'public', false);
+      return { privateResult: true };
+    });
+    const service = serviceOf({ registry, store: fakeStore([row]), credentials });
+    await expect(
+      service.invoke({ ...invokeBase, principal: accountPrincipal })
+    ).rejects.toMatchObject({ code: 'connection_scope' });
+  });
+
+  it('never replays a read with a narrower grant after an HTTP 401', async () => {
+    const row = connectionOf({ grantedScopes: ['repo', 'profile'] });
+    const credentials = new InMemoryCredentialStore();
+    await credentials.modifyRecord(tenantId, credentialKey('connection', row.connectionId), () => ({
+      accessToken: 'initial'
+    }));
+    const registry = grantedRegistry(async (_id, _input, exec) => {
+      await exec.fetch('https://api.github.com/user');
+    });
+    fetchImpl.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    const service = serviceOf({
+      registry,
+      credentials,
+      store: fakeStore([row]),
+      refresh: {
+        async refresh() {
+          Object.assign(row, { credentialRevision: 2, grantedScopes: ['repo'] });
+          return { accessToken: 'refreshed' };
+        }
+      }
+    });
+    await expect(
+      service.invoke({ ...invokeBase, principal: accountPrincipal })
+    ).rejects.toMatchObject({ code: 'connection_scope' });
+    expect(fetchImpl).toHaveBeenCalledOnce();
   });
 });
 

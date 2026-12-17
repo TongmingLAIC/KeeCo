@@ -88,6 +88,8 @@ import {
   mobileModelStatusSchema,
   mobileNavigationPayloads,
   mobileSessionListSchema,
+  mobileSessionFeedbackPayloads,
+  mobileReplyFeedbackView,
   mobileSessionGoalPayloads,
   type MobileNativeBridge,
   type MobileNativeBridgeCarrier
@@ -354,6 +356,7 @@ function meResponseFromOwner(view: NativeOwnerView, minor: number): Response {
       'sessionRecommendations',
       'sessionResourceDeliveries',
       'sessionBranching',
+      ...(minor < 32 ? ['sessionReplyFeedback'] : []),
       ...(minor < 26 ? ['sessionPlanReview'] : []),
       ...(minor < 27
         ? [
@@ -395,7 +398,7 @@ function bridgeFailureResponse(error: unknown, path: string): Response {
 
 // -- session stream (SSE semantics over the polled events op) ----------------
 
-/** Mirrors the desktop stream route: poll the durable tail every second. */
+const STREAM_PREVIEW_INTERVAL_MS = 240;
 const STREAM_POLL_INTERVAL_MS = 1000;
 const STREAM_IDLE_INTERVAL_MS = 5000;
 // Local hints carry no authority or data; every awakened read still goes through the host.
@@ -452,6 +455,7 @@ async function sessionEventsStreamResponse(
   let closed = false;
   let quietRounds = 0;
   let activeUntil = 0;
+  let expectPreview = false;
   let removeWake = () => {};
   let pollTimer: ReturnType<typeof setTimeout> | undefined;
   let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
@@ -509,10 +513,12 @@ async function sessionEventsStreamResponse(
     controllerRef.enqueue(encoder.encode(frame(envelope, sseId)));
   };
   const applyOutcome = (outcome: Record<string, unknown>): void => {
-    const changed =
-      (Array.isArray(outcome['events']) && outcome['events'].length > 0) ||
-      (Array.isArray(outcome['previews']) && outcome['previews'].length > 0) ||
-      outcome['resyncRequired'] === true;
+    const events = Array.isArray(outcome['events']) ? outcome['events'] : [];
+    const previews = Array.isArray(outcome['previews']) ? outcome['previews'] : [];
+    expectPreview =
+      previews.length > 0 ||
+      events.some((event) => event?.type === 'run.started' || event?.type === 'input.delivered');
+    const changed = events.length > 0 || previews.length > 0 || outcome['resyncRequired'] === true;
     if (changed) {
       quietRounds = 0;
       activeUntil = Date.now() + 30_000;
@@ -532,32 +538,28 @@ async function sessionEventsStreamResponse(
       // forever.
       write({ kind: 'resync_required', reason: 'cursor_expired', policyRevision }, pageCursor);
     }
-    if (!resyncRequired) {
+    if (!resyncRequired && events.length > 0) {
       // A durable-cursor resync emits the repair only (desktop parity); the
       // reader reloads the log through its own snapshot path.
-      const events = outcome['events'];
-      if (Array.isArray(events) && events.length > 0) {
-        write(
-          {
-            kind: 'events',
-            page: { events, cursor: pageCursor, resyncRequired: false, policyRevision }
-          },
-          pageCursor
-        );
-      }
+      write(
+        {
+          kind: 'events',
+          page: { events, cursor: pageCursor, resyncRequired: false, policyRevision }
+        },
+        pageCursor
+      );
     }
     cursor = pageCursor;
-    const previews = outcome['previews'];
-    if (Array.isArray(previews)) {
-      for (const entry of previews) {
-        if (isObject(entry)) write({ kind: 'preview', frame: entry['frame'] });
-      }
+    for (const entry of previews) {
+      if (isObject(entry)) write({ kind: 'preview', frame: entry['frame'] });
     }
     const nextPreviewSeq = outcome['nextPreviewSeq'];
     if (typeof nextPreviewSeq === 'number' && nextPreviewSeq > previewSeq) {
       previewSeq = nextPreviewSeq;
     }
   };
+  const hasBacklog = (outcome: Record<string, unknown>) =>
+    outcome['previewPending'] === true || outcome['eventsPending'] === true;
   const pollOnce = async (): Promise<'again' | 'done' | 'stop'> => {
     const outcome = await bridge.request(
       'session.events',
@@ -579,9 +581,7 @@ async function sessionEventsStreamResponse(
       return 'stop';
     }
     applyOutcome(outcome);
-    return outcome['previewPending'] === true || outcome['eventsPending'] === true
-      ? 'again'
-      : 'done';
+    return hasBacklog(outcome) ? 'again' : 'done';
   };
   // Serialized tail: poll bursts and heartbeats keep their sequence.
   let tail: Promise<void> = Promise.resolve();
@@ -617,6 +617,12 @@ async function sessionEventsStreamResponse(
       if (verdict !== 'again') return;
     }
   };
+  const nextPollDelay = () => {
+    // A quiet read immediately leaves the high-frequency preview cadence.
+    if (expectPreview) return STREAM_PREVIEW_INTERVAL_MS;
+    if (Date.now() < activeUntil) return STREAM_POLL_INTERVAL_MS;
+    return Math.min(STREAM_IDLE_INTERVAL_MS, STREAM_POLL_INTERVAL_MS * Math.max(1, quietRounds));
+  };
   const schedulePoll = (delay: number): void => {
     // ONE armed timer at a time, re-armed only after the previous burst
     // settled: a slow or deadline-stalled poll can never accumulate an
@@ -626,15 +632,7 @@ async function sessionEventsStreamResponse(
       pollTimer = undefined;
       run(async () => {
         await pollBurst();
-        if (!closed)
-          schedulePoll(
-            Date.now() < activeUntil
-              ? STREAM_POLL_INTERVAL_MS
-              : Math.min(
-                  STREAM_IDLE_INTERVAL_MS,
-                  STREAM_POLL_INTERVAL_MS * Math.max(1, quietRounds)
-                )
-          );
+        if (!closed) schedulePoll(nextPollDelay());
       });
     }, delay);
   };
@@ -714,7 +712,7 @@ async function sessionEventsStreamResponse(
           close();
           return;
         }
-        schedulePoll(STREAM_POLL_INTERVAL_MS);
+        schedulePoll(hasBacklog(opening) ? 0 : nextPollDelay());
         const wake = () => {
           quietRounds = 0;
           activeUntil = Date.now() + 30_000;
@@ -758,7 +756,12 @@ async function sessionEventsStreamResponse(
     headers: {
       'content-type': 'text/event-stream',
       'cache-control': 'no-store',
-      'x-keeco-transport': 'mobile-native'
+      'x-keeco-transport': 'mobile-native',
+      // A head poll can skip commits made after the concurrent item read,
+      // even when there are no event frames in its response.
+      ...(fromHead && !startCursor && cursor && /^[A-Za-z0-9_-]{1,512}$/.test(cursor)
+        ? { 'x-keeco-session-cursor': cursor }
+        : {})
     }
   });
 }
@@ -1268,6 +1271,8 @@ async function dispatchMobileNativeRequest(
         if (!isObject(raw)) return null;
         const id = raw['sessionId'];
         const title = raw['title'];
+        const preview = raw['preview'];
+        const inputPreview = raw['inputPreview'];
         const lifecycle = raw['lifecycle'];
         const revision = raw['revision'];
         const mainRunId = raw['mainRunId'];
@@ -1276,6 +1281,8 @@ async function dispatchMobileNativeRequest(
         if (
           typeof id !== 'string' ||
           typeof title !== 'string' ||
+          (preview !== undefined && typeof preview !== 'string') ||
+          (inputPreview !== undefined && typeof inputPreview !== 'string') ||
           typeof lifecycle !== 'string' ||
           typeof revision !== 'number' ||
           (mainRunId !== null && typeof mainRunId !== 'string') ||
@@ -1303,6 +1310,8 @@ async function dispatchMobileNativeRequest(
             : {}),
           projectId: typeof raw['projectId'] === 'string' ? raw['projectId'] : null,
           title,
+          ...(preview ? { preview } : {}),
+          ...(inputPreview ? { inputPreview } : {}),
           lifecycle,
           revision,
           mainRunId,
@@ -1598,6 +1607,28 @@ async function dispatchMobileNativeRequest(
       );
       if (control.status < 400) wakeSessionStreams(segments[3]!);
       return jsonResponse(control.status, control.body);
+    }
+    const feedback = /^\/api\/v1\/sessions\/([^/]+)\/items\/([^/]+)\/feedback$/u.exec(barePath);
+    if (feedback && (method === 'GET' || method === 'POST')) {
+      if (readiness.minor < 32) return unavailableResponse(path);
+      const operation = method === 'GET' ? 'session.feedback.get' : 'session.feedback.save';
+      const payload = mobileSessionFeedbackPayloads[operation].safeParse({
+        sessionId: decodeURIComponent(feedback[1]!),
+        itemId: decodeURIComponent(feedback[2]!),
+        ...(method === 'POST' ? { input: body } : {})
+      });
+      if (!payload.success)
+        return jsonResponse(400, { error: { code: 'invalid_request', message: '反馈内容无效。' } });
+      const result = await bridge.request(operation, payload.data, options);
+      if (!isObject(result)) return transportFailureResponse(path);
+      const refusal = entryRefusalResponse(result);
+      if (refusal) return refusal;
+      if (method === 'GET' && result.feedback === null)
+        return jsonResponse(200, { feedback: null });
+      const saved = mobileReplyFeedbackView.safeParse(result.feedback);
+      return saved.success
+        ? jsonResponse(200, { feedback: saved.data })
+        : transportFailureResponse(path);
     }
     if (route === 'GET /api/v1/session-commands/standard') {
       if (readiness.minor < 27) return unavailableResponse(path);

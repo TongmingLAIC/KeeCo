@@ -34,7 +34,7 @@ export {
   type InstalledModelServiceSource
 } from './model-service-policy.js';
 export type { ContextBudgetPolicy } from './context-budget.js';
-export { contextModelCapacityOf } from './context-budget.js';
+export { contextModelCapacityOf, sessionGenerationLimit } from './context-budget.js';
 export { createAssemblyModelCapacity } from './assembly-capacity.js';
 export {
   ModelPublicationRevisionService,

@@ -16,7 +16,7 @@ import { DetailSection, FieldGrid } from '@keeco/components/advanced/DetailLayou
 import { ApiError, type LoginHost } from '@keeco/shared/api';
 import { useUpdateLoginHost } from '@keeco/shared/hooks';
 import { useId, useRef, useState } from 'react';
-import { ChevronRight, Globe } from 'lucide-react';
+import { ChevronRight, Earth } from 'lucide-react';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { LoginHostConfirm } from './LoginHostConfirm';
 import type { LoginMethod } from './LoginHostPreview';
@@ -208,7 +208,7 @@ function HostSettings({
       overlaySize="standard"
       title={
         <div className="platform-detail-heading">
-          <Globe size={20} aria-hidden />
+          <Earth size={20} aria-hidden />
           <div>
             <strong>{interfaceCopy('域名基本信息')}</strong>
             <small>{savedHost.displayName}</small>

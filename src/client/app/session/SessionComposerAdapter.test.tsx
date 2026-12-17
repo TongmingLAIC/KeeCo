@@ -383,6 +383,7 @@ vi.mock('@keeco/components/advanced/AgentInputComposer', () => ({
     onSelectedParticipantsChange,
     models,
     onModelChange,
+    onModelParameterChange,
     permission,
     taskMode,
     permissionPending,
@@ -395,6 +396,7 @@ vi.mock('@keeco/components/advanced/AgentInputComposer', () => ({
   }: {
     models?: readonly { modelId: string }[];
     onModelChange?: (id: string) => void;
+    onModelParameterChange?: (id: string, value: string) => void;
     permission?: string;
     taskMode?: import('@keeco/components/advanced/TaskModeControl').TaskModeSelection;
     permissionPending?: boolean;
@@ -476,6 +478,9 @@ vi.mock('@keeco/components/advanced/AgentInputComposer', () => ({
             {command.name}
           </button>
         ))}
+      <button onClick={() => onModelParameterChange?.('reasoning.effort', 'high')}>
+        high-effort
+      </button>
       <output data-testid="permission-mode">{permission}</output>
       {models?.map((model) => (
         <button key={model.modelId} onClick={() => onModelChange?.(model.modelId)}>
@@ -1762,6 +1767,24 @@ describe('unified session composer', () => {
     expect(screen.getByLabelText('项目上下文')).toBeTruthy();
   });
 
+  it('hides the submitted mobile draft while it is on the timeline and restores it on refusal', () => {
+    viewport.compact = true;
+    const session = hookWith(vi.fn(), openSessionState());
+    const props = { scope: 'session:s1' as const };
+    const view = renderWithProps(session, props);
+    const input = screen.getByLabelText('message') as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: '  手机上的草稿  ' } });
+    session.submitting = true;
+    session.outgoingMessage = '手机上的草稿';
+    view.rerenderWith(props);
+    expect(input.value).toBe('');
+    session.submitting = false;
+    session.outgoingMessage = undefined;
+    view.rerenderWith(props);
+    expect(input.value).toBe('  手机上的草稿  ');
+    expect(input.disabled).toBe(false);
+  });
+
   it('keeps the text for editing when admission refuses', async () => {
     get.mockResolvedValue({ items: [] });
     const submit = vi.fn().mockResolvedValue({ ok: false, error: '模型暂不可用' });
@@ -2372,6 +2395,44 @@ describe('unified session composer', () => {
     });
   });
 
+  it('submits only explicit service parameters and clears them when switching models', async () => {
+    const profile = {
+      revision: 'v1',
+      controls: [{ id: 'reasoning.effort', widget: 'select', options: [{ value: 'high' }] }]
+    };
+    modelCatalog.current = ['default-model', 'second'].map((modelId) => ({
+      modelId,
+      nativeProtocols: ['openai.chat'],
+      sessionProtocol: 'openai.responses',
+      sessionParameterProfile: profile
+    }));
+    updateUserTaskDefaults({ thinking: 'high' });
+    const submit = okSubmit();
+    renderComposer(hookWith(submit));
+    const send = async (n: number) => {
+      fireEvent.change(screen.getByLabelText('message'), { target: { value: 'message ' + n } });
+      fireEvent.click(screen.getByText('send'));
+      await waitFor(() => expect(submit).toHaveBeenCalledTimes(n));
+      const options = submit.mock.calls[n - 1]![0].executionOptions;
+      expect(options).not.toHaveProperty('thinkingEffort');
+      return options?.modelParameters;
+    };
+    expect(await send(1)).toEqual({});
+    fireEvent.click(screen.getByText('high-effort'));
+    expect(await send(2)).toEqual({ 'reasoning.effort': 'high' });
+    fireEvent.click(screen.getByText('second'));
+    expect(await send(3)).toEqual({});
+    fireEvent.click(screen.getByText('high-effort'));
+    expect(await send(4)).toEqual({ 'reasoning.effort': 'high' });
+    modelCatalog.current[1] = {
+      modelId: 'second',
+      upstreamModelId: 'replacement',
+      sessionProtocol: 'openai.responses',
+      sessionParameterProfile: profile
+    };
+    expect(await send(5)).toEqual({});
+  });
+
   it('submits current catalog controls and drops a retired preset from a restored draft', async () => {
     modelCatalog.current = [
       {
@@ -2383,7 +2444,9 @@ describe('unified session composer', () => {
               revision: 'r1',
               controls: [
                 { id: 'reasoning.effort', widget: 'select', options: [{ value: 'low' }] },
-                { id: 'execution.speed', widget: 'select', options: [{ value: 'stable' }] }
+                { id: 'execution.speed', widget: 'select', options: [{ value: 'stable' }] },
+                { id: 'thinking.budget', widget: 'integer', minimum: 1, maximum: 1000 },
+                { id: 'thinking.enabled', widget: 'toggle' }
               ]
             }
           }
@@ -2405,6 +2468,8 @@ describe('unified session composer', () => {
           modelParameters: {
             'reasoning.effort': 'low',
             'execution.speed': 'fast',
+            'thinking.budget': 2000,
+            'thinking.enabled': 'false',
             'retired.option': 'old'
           }
         }

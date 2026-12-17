@@ -170,6 +170,7 @@ export { getSurface, actOnSurface } from '../genui/api';
 
 export interface SessionStreamHandlers {
   onEnvelope: (envelope: SessionStreamEnvelope) => void;
+  onOpeningCursor?: (cursor: string) => void;
   onServerError?: (code: string) => void;
 }
 
@@ -847,6 +848,8 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
       handlers.onServerError?.('STREAM_UNAVAILABLE');
       return;
     }
+    const openingCursor = !cursor && response.headers?.get('x-keeco-session-cursor');
+    if (openingCursor && !signal.aborted) handlers.onOpeningCursor?.(openingCursor);
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let previews: SessionStreamEnvelope[] = [];

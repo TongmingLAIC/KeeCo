@@ -92,19 +92,25 @@ function ActionList({
 
 export function DeclaredPluginCapabilities({
   pkg,
+  groupIds,
   compact = false,
   mobile = false
 }: {
   pkg: PluginPackage;
+  groupIds?: readonly string[] | undefined;
   compact?: boolean;
   mobile?: boolean;
 }) {
   const language = useInterfaceLanguage();
   const [search, setSearch] = useState('');
   const query = search.trim().toLocaleLowerCase();
-  const actions = actionsOf(pkg);
+  const declared = (pkg.capabilityGroups ?? []).filter(
+    (group) => !groupIds || groupIds.includes(group.id)
+  );
+  const actions = actionsOf(pkg).filter(
+    (action) => !groupIds || declared.some((group) => group.capabilities.includes(action.id))
+  );
   const remaining = new Map(actions.map((action) => [action.id, action]));
-  const declared = pkg.capabilityGroups ?? [];
   const groups = declared.map((group) => {
     const { title, summary } = localized(group, language);
     const members = group.capabilities.flatMap((id) => {
