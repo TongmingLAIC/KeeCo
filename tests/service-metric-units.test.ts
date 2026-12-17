@@ -12,6 +12,7 @@ describe('formatMetricValue', () => {
   it('rolls rounded binary labels into the next unit', () => {
     expect(formatMetricValue(1023.95, 'MB')).toBe('1.00 GB');
     expect(formatMetricValue(40, 'b/s')).toBe('40 B/s');
+    expect(formatMetricValue(0.4, 'b/s')).toBe('0.4 B/s');
     expect(formatMetricValue(1_048_525, 'b/s')).toBe('1.0 MB/s');
   });
 });

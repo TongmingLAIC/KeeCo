@@ -24,7 +24,7 @@ export function formatMetricValue(value: number, unit: string): string {
       return `${value.toFixed(1)} 次/秒`;
     case 'b/s': {
       if (value > 0 && value < 1024 && Number((value / 1024).toFixed(1)) === 0) {
-        return `${Math.round(value)} B/s`;
+        return `${Number(value.toPrecision(3))} B/s`;
       }
       const kilobytes = (value / 1024).toFixed(1);
       if (value < 1024 * 1024 && Number(kilobytes) < 1024) return `${kilobytes} KB/s`;
