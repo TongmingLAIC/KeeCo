@@ -25,6 +25,13 @@
 .office-sheet-print-pages.is-horizontal-centered {
   align-items: center;
 }
+/* Excel aligns the print area to the top margin by default and only centers it
+   vertically when the sheet sets printOptions@verticalCentered. The container
+   grows to fill the preview so its content can center between the margins. */
+.office-sheet-print-pages.is-vertical-centered {
+  flex: 1;
+  justify-content: center;
+}
 .office-sheet-print-table {
   border-collapse: collapse;
   background: var(--keeco-color-bg-container);
