@@ -5,6 +5,7 @@ import {
   type ProjectFileView,
   type ProjectFileSearchHit
 } from '@keeco/contracts';
+import { foldedIndexOf } from './folded-index.js';
 import { ProjectError, ProjectFilePreconditionError } from './project-errors.js';
 /** Bounded workspace: small text files, enforced per write inside one transaction. */
 export const PROJECT_FILE_MAX_BYTES = 1_048_576;
@@ -98,8 +99,7 @@ export function applyFileEdit(
 /** Case-insensitive occurrences with 1-based line/column, capped per file. */
 export function matchesIn(text: string, needle: string): ProjectFileSearchHit[] {
   const found: ProjectFileSearchHit[] = [];
-  const lowered = text.toLowerCase();
-  let at = lowered.indexOf(needle);
+  let at = foldedIndexOf(text, needle);
   while (at >= 0 && found.length < MATCHES_PER_FILE) {
     const line = text.slice(0, at).split('\n').length;
     const lineStart = text.lastIndexOf('\n', at - 1) + 1;
@@ -111,7 +111,7 @@ export function matchesIn(text: string, needle: string): ProjectFileSearchHit[] 
       column: at - lineStart + 1,
       excerpt: lineText.trim().slice(0, 300)
     });
-    at = lowered.indexOf(needle, at + 1);
+    at = foldedIndexOf(text, needle, at + 1);
   }
   return found;
 }
