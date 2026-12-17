@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-12-15T12:33:15.701Z",
+  "updatedAt": "2026-12-17T06:50:03.096Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -875,7 +875,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/community-model-hub.ts:296",
+        "locator": "apps/api/src/community-model-hub.ts:301",
         "route": "GET /api/center/v1/model-specs"
       },
       "evidence": [
@@ -916,7 +916,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/community-model-hub.ts:314",
+        "locator": "apps/api/src/community-model-hub.ts:319",
         "route": "POST /api/center/v1/model-specs"
       },
       "evidence": [
@@ -957,7 +957,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/community-model-hub.ts:316",
+        "locator": "apps/api/src/community-model-hub.ts:321",
         "route": "POST /api/center/v1/model-specs/delete"
       },
       "evidence": [],
@@ -989,7 +989,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/community-model-hub.ts:315",
+        "locator": "apps/api/src/community-model-hub.ts:320",
         "route": "POST /api/center/v1/model-specs/update"
       },
       "evidence": [],
@@ -7474,7 +7474,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/community-model-hub.ts:298",
+        "locator": "apps/api/src/community-model-hub.ts:303",
         "route": "GET /api/self/v1/maas/model-specs"
       },
       "evidence": [
@@ -7706,7 +7706,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/community-model-hub.ts:300",
+        "locator": "apps/api/src/community-model-hub.ts:305",
         "route": "GET /api/self/v1/maas/protocol-specs"
       },
       "evidence": [
@@ -11026,6 +11026,11 @@
           "file": "src/client/app/session/SessionMedia.tsx",
           "line": 28,
           "group": "literal:comparison"
+        },
+        {
+          "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeBriefHistory.tsx",
+          "line": 82,
+          "group": "literal:call-argument"
         }
       ],
       "node": {
@@ -19782,6 +19787,41 @@
       "unsupportedDecision": null
     },
     {
+      "key": "GET /api/v1/knowledge-subscription/history",
+      "method": "GET",
+      "path": "/api/v1/knowledge-subscription/history",
+      "matchPath": "/api/v1/knowledge-subscription/history",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "knowledge-subscription",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeBriefHistory.tsx",
+          "line": 33,
+          "group": "query",
+          "anchor": "/api/v1/knowledge-subscription/history"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:55",
+        "route": "GET /api/v1/knowledge-subscription/history"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/knowledge-subscription-plugin.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": [],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
       "key": "GET /api/v1/knowledge-subscription/host-settings",
       "method": "GET",
       "path": "/api/v1/knowledge-subscription/host-settings",
@@ -19793,25 +19833,25 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
-          "line": 522,
+          "line": 523,
           "group": "settings",
           "anchor": "/api/v1/knowledge-subscription/host-settings"
         },
         {
           "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
-          "line": 637,
+          "line": 638,
           "group": "settings",
           "anchor": "/api/v1/knowledge-subscription/host-settings"
         },
         {
           "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
-          "line": 777,
+          "line": 778,
           "group": "hostSettings",
           "anchor": "/api/v1/knowledge-subscription/host-settings"
         }
       ],
       "node": {
-        "locator": "apps/api/src/knowledge-subscription-routes.ts:79",
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:92",
         "route": "GET /api/v1/knowledge-subscription/host-settings"
       },
       "evidence": [
@@ -19840,13 +19880,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
-          "line": 543,
+          "line": 544,
           "group": "result",
           "anchor": "/api/v1/knowledge-subscription/host-settings"
         }
       ],
       "node": {
-        "locator": "apps/api/src/knowledge-subscription-routes.ts:83",
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:96",
         "route": "POST /api/v1/knowledge-subscription/host-settings"
       },
       "evidence": [
@@ -19875,13 +19915,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
-          "line": 652,
+          "line": 653,
           "group": "result",
           "anchor": "/api/v1/knowledge-subscription/host-settings"
         }
       ],
       "node": {
-        "locator": "apps/api/src/knowledge-subscription-routes.ts:87",
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:100",
         "route": "POST /api/v1/knowledge-subscription/host-settings/cdn"
       },
       "evidence": [],
@@ -19905,13 +19945,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
-          "line": 122,
+          "line": 123,
           "group": "useKnowledgePlans",
           "anchor": "/api/v1/knowledge-subscription/plans"
         }
       ],
       "node": {
-        "locator": "apps/api/src/knowledge-subscription-routes.ts:49",
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:52",
         "route": "GET /api/v1/knowledge-subscription/plans"
       },
       "evidence": [
@@ -19944,13 +19984,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
-          "line": 843,
+          "line": 844,
           "group": "removePlan",
           "anchor": "/api/v1/knowledge-subscription/plans/remove"
         }
       ],
       "node": {
-        "locator": "apps/api/src/knowledge-subscription-routes.ts:43",
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:46",
         "route": "POST /api/v1/knowledge-subscription/plans/remove"
       },
       "evidence": [],
@@ -19980,7 +20020,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/knowledge-subscription-routes.ts:34",
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:37",
         "route": "POST /api/v1/knowledge-subscription/sources"
       },
       "evidence": [],
@@ -20010,7 +20050,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/knowledge-subscription-routes.ts:31",
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:34",
         "route": "POST /api/v1/knowledge-subscription/sources/preview"
       },
       "evidence": [],
@@ -20034,13 +20074,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
-          "line": 827,
+          "line": 828,
           "group": "removeSource",
           "anchor": "/api/v1/knowledge-subscription/sources/remove"
         }
       ],
       "node": {
-        "locator": "apps/api/src/knowledge-subscription-routes.ts:40",
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:43",
         "route": "POST /api/v1/knowledge-subscription/sources/remove"
       },
       "evidence": [],
@@ -20064,13 +20104,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
-          "line": 810,
+          "line": 811,
           "group": "renameSource",
           "anchor": "/api/v1/knowledge-subscription/sources/update"
         }
       ],
       "node": {
-        "locator": "apps/api/src/knowledge-subscription-routes.ts:37",
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:40",
         "route": "POST /api/v1/knowledge-subscription/sources/update"
       },
       "evidence": [],
@@ -20094,13 +20134,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
-          "line": 196,
+          "line": 197,
           "group": "defaults",
           "anchor": "/api/v1/knowledge-subscription/speech-defaults"
         }
       ],
       "node": {
-        "locator": "apps/api/src/knowledge-subscription-routes.ts:77",
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:90",
         "route": "GET /api/v1/knowledge-subscription/speech-defaults"
       },
       "evidence": [],
@@ -20124,13 +20164,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
-          "line": 189,
+          "line": 190,
           "group": "prefs",
           "anchor": "/api/v1/knowledge-subscription/speech-prefs"
         }
       ],
       "node": {
-        "locator": "apps/api/src/knowledge-subscription-routes.ts:60",
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:73",
         "route": "GET /api/v1/knowledge-subscription/speech-prefs"
       },
       "evidence": [],
@@ -20154,13 +20194,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
-          "line": 248,
+          "line": 249,
           "group": "save",
           "anchor": "/api/v1/knowledge-subscription/speech-prefs"
         }
       ],
       "node": {
-        "locator": "apps/api/src/knowledge-subscription-routes.ts:68",
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:81",
         "route": "POST /api/v1/knowledge-subscription/speech-prefs"
       },
       "evidence": [],
@@ -20184,13 +20224,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
-          "line": 324,
+          "line": 325,
           "group": "verify",
           "anchor": "/api/v1/knowledge-subscription/speech-verify"
         }
       ],
       "node": {
-        "locator": "apps/api/src/knowledge-subscription-routes.ts:71",
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:84",
         "route": "POST /api/v1/knowledge-subscription/speech-verify"
       },
       "evidence": [],
@@ -20214,13 +20254,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
-          "line": 277,
+          "line": 278,
           "group": "report",
           "anchor": "/api/v1/knowledge-subscription/speech-voices"
         }
       ],
       "node": {
-        "locator": "apps/api/src/knowledge-subscription-routes.ts:63",
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:76",
         "route": "GET /api/v1/knowledge-subscription/speech-voices"
       },
       "evidence": [],
@@ -20244,13 +20284,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
-          "line": 309,
+          "line": 310,
           "group": "removeVoice",
           "anchor": "/api/v1/knowledge-subscription/speech-voices/remove"
         }
       ],
       "node": {
-        "locator": "apps/api/src/knowledge-subscription-routes.ts:74",
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:87",
         "route": "POST /api/v1/knowledge-subscription/speech-voices/remove"
       },
       "evidence": [],
@@ -20274,13 +20314,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
-          "line": 206,
+          "line": 207,
           "group": "models",
           "anchor": "/api/v1/knowledge-subscription/tts-models"
         }
       ],
       "node": {
-        "locator": "apps/api/src/knowledge-subscription-routes.ts:100",
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:113",
         "route": "GET /api/v1/knowledge-subscription/tts-models"
       },
       "evidence": [],
@@ -21853,7 +21893,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/memory/routes.ts:76",
+        "locator": "packages/plugins/src/modules/memory/routes.ts:77",
         "route": "GET /api/v1/memory/document"
       },
       "evidence": [
@@ -21908,7 +21948,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/memory/routes.ts:83",
+        "locator": "packages/plugins/src/modules/memory/routes.ts:84",
         "route": "POST /api/v1/memory/document"
       },
       "evidence": [
@@ -22062,7 +22102,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/core-memory.ts:148",
+        "locator": "apps/api/src/core-memory.ts:149",
         "route": "POST /api/v1/memory/document/organize"
       },
       "evidence": [],
@@ -22092,7 +22132,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/core-memory.ts:118",
+        "locator": "apps/api/src/core-memory.ts:119",
         "route": "GET /api/v1/memory/entries"
       },
       "evidence": [],
@@ -22122,7 +22162,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/core-memory.ts:122",
+        "locator": "apps/api/src/core-memory.ts:123",
         "route": "POST /api/v1/memory/entries"
       },
       "evidence": [],
@@ -22261,7 +22301,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/memory/routes.ts:69",
+        "locator": "packages/plugins/src/modules/memory/routes.ts:70",
         "route": "GET /api/v1/memory/scopes"
       },
       "evidence": [
@@ -22471,7 +22511,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/community-model-hub.ts:295",
+        "locator": "apps/api/src/community-model-hub.ts:300",
         "route": "GET /api/v1/model-hub"
       },
       "evidence": [
@@ -23022,7 +23062,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/community-model-hub.ts:297",
+        "locator": "apps/api/src/community-model-hub.ts:302",
         "route": "GET /api/v1/model-specs"
       },
       "evidence": [
@@ -26710,7 +26750,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/core-memory.ts:196",
+        "locator": "apps/api/src/core-memory.ts:197",
         "route": "GET /api/v1/projects/:projectId/memory"
       },
       "evidence": [
@@ -26753,7 +26793,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/core-memory.ts:206",
+        "locator": "apps/api/src/core-memory.ts:207",
         "route": "POST /api/v1/projects/:projectId/memory"
       },
       "evidence": [
@@ -27751,7 +27791,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/community-model-hub.ts:299",
+        "locator": "apps/api/src/community-model-hub.ts:304",
         "route": "GET /api/v1/protocol-specs"
       },
       "evidence": [
@@ -47720,13 +47760,13 @@
       "method": "GET",
       "path": "/api/v1/memory/records",
       "matchPath": "/api/v1/memory/records",
-      "locator": "apps/api/src/core-memory.ts:129"
+      "locator": "apps/api/src/core-memory.ts:130"
     },
     {
       "method": "POST",
       "path": "/api/v1/memory/records",
       "matchPath": "/api/v1/memory/records",
-      "locator": "apps/api/src/core-memory.ts:138"
+      "locator": "apps/api/src/core-memory.ts:139"
     },
     {
       "method": "POST",
@@ -48122,13 +48162,13 @@
       "method": "POST",
       "path": "/api/v1/knowledge-subscription/plans",
       "matchPath": "/api/v1/knowledge-subscription/plans",
-      "locator": "apps/api/src/knowledge-subscription-routes.ts:52"
+      "locator": "apps/api/src/knowledge-subscription-routes.ts:65"
     },
     {
       "method": "POST",
       "path": "/api/v1/knowledge-subscription/plans/:id/update",
       "matchPath": "/api/v1/knowledge-subscription/plans/{}/update",
-      "locator": "apps/api/src/knowledge-subscription-routes.ts:55"
+      "locator": "apps/api/src/knowledge-subscription-routes.ts:68"
     },
     {
       "method": "GET",
@@ -49641,7 +49681,7 @@
       },
       {
         "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
-        "line": 866,
+        "line": 867,
         "group": "plan",
         "kind": "apiCommand"
       },
