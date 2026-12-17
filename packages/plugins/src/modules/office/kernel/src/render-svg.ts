@@ -270,7 +270,18 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   // Normalize before subtracting to keep mixed extremes such as ±1e308 finite.
   const scale = Math.max(Math.abs(min), max) || 1;
   const range = max / scale - min / scale || 1;
-  const fraction = (value: number) => (value / scale - min / scale) / range;
+  // c:scaling/c:logBase maps the value axis logarithmically: equal ratios take
+  // equal space. A non-positive value clamps to the axis floor.
+  const logBase = chart.valueAxis?.logBase;
+  const fraction = (value: number) => {
+    if (logBase !== undefined && logBase >= 2) {
+      const lo = Math.log(Math.max(min, Number.MIN_VALUE)) / Math.log(logBase);
+      const hi = Math.log(Math.max(max, Number.MIN_VALUE)) / Math.log(logBase);
+      const v = Math.log(Math.max(value, min, Number.MIN_VALUE)) / Math.log(logBase);
+      return hi - lo === 0 ? 0 : (v - lo) / (hi - lo);
+    }
+    return (value / scale - min / scale) / range;
+  };
   // c:scaling/c:orientation val="maxMin" reverses an axis: the value axis runs
   // top-to-bottom (bar: right-to-left), the category axis right-to-left (bar:
   // bottom-to-top). valueX/valueY already fold that in.
