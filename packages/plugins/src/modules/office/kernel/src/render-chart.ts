@@ -33,6 +33,8 @@ export interface ChartPointLabel {
   text?: string | undefined;
   /** c:dLbl/c:txPr/a:bodyPr@rot: this point's label rotation in degrees. */
   rotation?: number | undefined;
+  /** c:dLbl/c:spPr/a:solidFill: this point's label background fill. */
+  fill?: string | undefined;
   style?: ChartTextStyle | undefined;
 }
 
@@ -790,6 +792,11 @@ function parseDataLabels(
       const entryRotation = Number.isFinite(entryRot) ? entryRot / 60000 : undefined;
       // c:delete val="1" on the entry turns that point's label off outright.
       const deleted = labelFlag(entry, 'delete') === true;
+      // c:dLbl/c:spPr/a:solidFill paints this point's label background.
+      const entrySpPr = directChildren(entry, NS.chart, 'spPr')[0];
+      const entryFill = entrySpPr
+        ? colorValue(directChildren(entrySpPr, NS.drawing, 'solidFill')[0], resolveColor)
+        : undefined;
       points[index] = {
         ...(deleted ? { deleted: true } : {}),
         showValues: deleted
@@ -817,6 +824,7 @@ function parseDataLabels(
         ...(entryFormat !== undefined ? { format: entryFormat } : {}),
         ...(entryText ? { text: entryText } : {}),
         ...(entryRotation !== undefined ? { rotation: entryRotation } : {}),
+        ...(entryFill !== undefined ? { fill: entryFill } : {}),
         style: textStyle(directChildren(entry, NS.chart, 'txPr')[0], resolveColor) ?? blockStyle
       };
     }
