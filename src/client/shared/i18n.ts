@@ -228,6 +228,18 @@ const baseResources = {
         dingtalkStateInvalid: '钉钉登录状态已失效，请重新发起登录',
         feishu: '飞书',
         feishuLogin: '使用飞书登录',
+        feishuProgress: {
+          redirect: '正在前往飞书',
+          redirectHint: '请在飞书完成登录授权',
+          callback: '正在验证飞书身份',
+          callbackHint: '验证通过后将自动返回',
+          profile: '基本资料',
+          profileHint: '用飞书姓名和账号标识确认你的身份。',
+          email: '邮箱地址',
+          emailHint: '用飞书返回的邮箱匹配 {{product}} 账号。',
+          workspace: '返回工作区',
+          workspaceHint: '登录后自动回到你刚才的页面。'
+        },
         feishuNotConfigured: '飞书登录未配置',
         feishuLoginFailed: '飞书登录失败，请稍后重试',
         feishuOrgNotBound: '当前飞书企业尚未接入本平台，请联系工作区管理员绑定飞书 Tenant Key',
@@ -773,6 +785,18 @@ const baseResources = {
         dingtalkStateInvalid: 'DingTalk sign-in state expired. Start again.',
         feishu: 'Feishu',
         feishuLogin: 'Sign in with Feishu',
+        feishuProgress: {
+          redirect: 'Opening Feishu',
+          redirectHint: 'Approve sign-in in Feishu',
+          callback: 'Verifying your Feishu identity',
+          callbackHint: 'You’ll return automatically after verification',
+          profile: 'Basic profile',
+          profileHint: 'Your Feishu name and account ID confirm your identity.',
+          email: 'Email address',
+          emailHint: 'Your Feishu email helps match your {{product}} account.',
+          workspace: 'Return to your workspace',
+          workspaceHint: 'You’ll return to the page you were on after sign-in.'
+        },
         feishuNotConfigured: 'Feishu login is not configured',
         feishuLoginFailed: 'Feishu sign-in failed. Please try again later.',
         feishuOrgNotBound:

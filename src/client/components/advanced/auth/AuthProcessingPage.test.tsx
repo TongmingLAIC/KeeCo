@@ -1,11 +1,19 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { saveOAuthAttempt, clearOAuthAttempt } from '@keeco/shared/auth/authProcessing';
+import { setupI18n } from '@keeco/shared/i18n';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  AuthProcessingPage,
   AuthProcessingStatus,
   FeishuAccountChoice
 } from '@keeco/components/advanced/auth/AuthProcessingPage';
 import { authApi } from '@keeco/shared/api/endpoints';
 import { markSessionAbsent } from '@keeco/shared/api/session';
+
+vi.mock('@keeco/shared/auth/useCurrentUser', () => ({
+  useAuth: () => ({ completeExternalLogin: vi.fn() })
+}));
 
 afterEach(() => {
   cleanup();
@@ -27,6 +35,34 @@ describe('AuthProcessingStatus', () => {
     expect(screen.getByRole('status', { name: labels.processingLabel })).toBeTruthy();
     expect(container.querySelector('.brand-loading-page')).toBeTruthy();
     expect(screen.queryByText('正在完成登录')).toBeNull();
+  });
+
+  it('shows Feishu verification only while the callback is pending', async () => {
+    setupI18n('zh-CN');
+    saveOAuthAttempt('feishu', { state: 'expected', remember: false, returnTo: '/files' });
+    let reject!: () => void;
+    const callback = vi.spyOn(authApi, 'feishuCallback').mockReturnValue(
+      new Promise((_, fail) => {
+        reject = () => fail(new Error('denied'));
+      })
+    );
+    try {
+      render(
+        <MemoryRouter initialEntries={['/auth/callback/feishu?state=expected&code=test']}>
+          <Routes>
+            <Route path="/auth/callback/:provider" element={<AuthProcessingPage />} />
+          </Routes>
+        </MemoryRouter>
+      );
+      await waitFor(() => expect(callback).toHaveBeenCalledOnce());
+      expect(screen.getByRole('status', { name: '正在验证飞书身份' })).toBeTruthy();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      await act(async () => reject());
+      expect(screen.queryByRole('status', { name: '正在验证飞书身份' })).toBeNull();
+      expect(await screen.findByRole('button', { name: '返回登录' })).toBeTruthy();
+    } finally {
+      clearOAuthAttempt('feishu');
+    }
   });
 
   it('shows only the failure reason and the return action when authentication fails', () => {
