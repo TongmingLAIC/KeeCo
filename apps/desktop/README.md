@@ -68,7 +68,7 @@ Closing the app does not opt into installing. Development hosts and ordinary
 one manual installation. Settings → About and KeeCo → 检查更新… offer manual checks
 with explicit results.
 
-Direct builds without a signed feed use `https://platform.tlaic.ac.cn` by default.
+Direct builds without a signed feed use `https://keeco.tlaic.ac.cn` by default.
 Override it with `KEECO_UPDATE_ORIGIN` or `--manual-publisher-origin`. Prerelease
 versions select beta, other versions select stable. Checks run at startup and
 every 30 minutes. **下载更新** downloads the matching installer, checks its size

@@ -116,7 +116,7 @@ it('refuses changed destinations, scope and revoked credentials', async () => {
 });
 
 it('seals the distinct public console routes for the two platform MCP registrations', async () => {
-  const platform = 'https://platform.tlaic.ac.cn';
+  const platform = 'https://keeco.tlaic.ac.cn';
   const personal = platform + '/linkeemem/admin/graph?full=1&workspace=sales-east';
   const enterprise = platform + '/linkeemem-admin/api/workspaces/sales-east/view/graph?full=1';
   expect(memoryConsoleGraphEndpoint(platform + '/mcp/linkeemem', ws)).toBe(personal);
@@ -134,7 +134,7 @@ it('seals the distinct public console routes for the two platform MCP registrati
   revoked.mockClear();
   for (const url of [
     enterprise.replace('sales-east', 'other'),
-    enterprise.replace('platform.tlaic.ac.cn', 'example.test'),
+    enterprise.replace(platform, 'https://example.test'),
     enterprise.replace('/view/graph', '/tokens'),
     enterprise + '&workspace=other',
     enterprise + '#fragment'
@@ -144,6 +144,7 @@ it('seals the distinct public console routes for the two platform MCP registrati
     });
   expect(revoked).not.toHaveBeenCalled();
   for (const source of [
+    'https://example.test/mcp/linkeemem',
     'https://example.test/mcp/linkeemem-enterprise',
     platform + '/mcp/linkeemem?upstream=other',
     platform + '/mcp/unknown'
